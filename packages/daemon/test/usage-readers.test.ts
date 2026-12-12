@@ -39,7 +39,6 @@ describe('Claude status line', () => {
           expires_at: sec('2026-12-09T11:00:00Z'),
         },
       }),
-      NOW,
     );
     expect(r?.cache).toBe('warm');
     expect(r?.cacheTtlSec).toBe(3600);
@@ -53,7 +52,6 @@ describe('Claude status line', () => {
           seven_day: { used_percentage: 12.5, resets_at: sec('2026-12-14T00:00:00Z') },
         },
       }),
-      NOW,
     );
     expect(r?.windows).toEqual([
       { id: 'session', label: '5-hour', usedPct: 42, resetsAt: '2026-12-09T14:00:00.000Z' },
@@ -70,43 +68,39 @@ describe('Claude status line', () => {
       statusLine({
         rate_limits: { five_hour: { used_percentage: 99, resets_at: sec('2026-12-09T13:00:00Z') } },
       }),
-      NOW,
     );
     expect(r?.windows).toHaveLength(1);
     expect(r?.windows?.[0]?.id).toBe('session');
   });
 
   it('API key: cost, no rate_limits ⇒ no windows reported', () => {
-    const r = parseClaudeStatusLine(statusLine(), NOW);
+    const r = parseClaudeStatusLine(statusLine());
     expect(r?.windows).toBeUndefined();
     expect(r?.spend?.session).toBe(0.42);
   });
 
   it('before the first response: nulls stay unreported', () => {
-    const r = parseClaudeStatusLine(
-      {
-        session_id: 'abc',
-        cost: { total_cost_usd: null },
-        context_window: { total_input_tokens: null, context_window_size: 200000, used_percentage: null },
-        prompt_cache: { caching_observed: false, warm: false },
-        rate_limits: null,
-      },
-      NOW,
-    );
+    const r = parseClaudeStatusLine({
+      session_id: 'abc',
+      cost: { total_cost_usd: null },
+      context_window: { total_input_tokens: null, context_window_size: 200000, used_percentage: null },
+      prompt_cache: { caching_observed: false, warm: false },
+      rate_limits: null,
+    });
     expect(r).toEqual({ source: 'claude-statusline' });
   });
 
-  it('expired window dropped, spend_limit rendered as a window', () => {
-    const r = parseClaudeStatusLine(
-      {
-        rate_limits: {
-          five_hour: { used_percentage: 100, resets_at: sec('2026-12-09T11:00:00Z') },
-          spend_limit: { used_pct: 50, used_usd: 5, limit_usd: 10, period: 'month' },
-        },
+  it('passes the original reset through for store-level expiry', () => {
+    const r = parseClaudeStatusLine({
+      rate_limits: {
+        five_hour: { used_percentage: 100, resets_at: sec('2026-12-09T11:00:00Z') },
+        spend_limit: { used_pct: 50, used_usd: 5, limit_usd: 10, period: 'month' },
       },
-      NOW,
-    );
-    expect(r?.windows).toEqual([{ id: 'spend-limit', label: 'Spend limit (month)', usedPct: 50 }]);
+    });
+    expect(r?.windows).toEqual([
+      { id: 'session', label: '5-hour', usedPct: 100, resetsAt: '2026-12-09T11:00:00.000Z' },
+      { id: 'spend-limit', label: 'Spend limit (month)', usedPct: 50 },
+    ]);
   });
 
   it('rejects non-objects', () => {
@@ -197,7 +191,7 @@ describe('ACP readers', () => {
     ).toBeNull();
   });
 
-  it('limit hit: explicit and rate-limit error keep the CLI message', () => {
+  it('limit hit: explicit limit hits keep the CLI message and 429s are ignored', () => {
     expect(
       readAcpUsage(
         { limitHit: { windowId: 'weekly', message: 'Weekly limit reached', resetsAt: 1_800_000_000 } },
@@ -216,12 +210,8 @@ describe('ACP readers', () => {
         { error: { code: 429, message: 'Rate limited, retry later', retryAfter: 60 } },
         'claude-acp',
         NOW,
-      )?.limitHit,
-    ).toEqual({
-      windowId: 'session',
-      message: 'Rate limited, retry later',
-      resetsAt: new Date(NOW + 60_000).toISOString(),
-    });
+      ),
+    ).toBeNull();
   });
 
   it('generic envelope', () => {

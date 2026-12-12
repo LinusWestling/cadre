@@ -22,6 +22,7 @@ export class ClaudeStatusLineWatcher {
   #store: UsageStore;
   #sessions: Pick<SessionRegistry, 'get'>;
   #watcher: FSWatcher | null = null;
+  #stopped = false;
   #timers = new Map<string, NodeJS.Timeout>();
 
   constructor(dataDir: string, store: UsageStore, sessions: Pick<SessionRegistry, 'get'>) {
@@ -33,6 +34,7 @@ export class ClaudeStatusLineWatcher {
   async start(): Promise<void> {
     await mkdir(this.#dir, { recursive: true, mode: 0o700 });
     await chmod(this.#dir, 0o700).catch(() => {});
+    if (this.#stopped) return;
     try {
       this.#watcher = watch(this.#dir, { persistent: false }, (_ev, name) => {
         if (name) this.#schedule(name.toString());
@@ -69,6 +71,7 @@ export class ClaudeStatusLineWatcher {
     const file = path.join(this.#dir, name);
     try {
       const [text, st] = await Promise.all([readFile(file, 'utf8'), stat(file)]);
+      if (this.#stopped) return;
       const report = parseClaudeStatusLine(JSON.parse(text));
       if (!report) return;
       // The backend comes from the registry when the session exists; until then it is assumed native.
@@ -83,6 +86,7 @@ export class ClaudeStatusLineWatcher {
   }
 
   stop(): void {
+    this.#stopped = true;
     this.#watcher?.close();
     this.#watcher = null;
     for (const t of this.#timers.values()) clearTimeout(t);

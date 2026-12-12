@@ -51,9 +51,14 @@ describe('MiniMax /usage panel', () => {
   });
 });
 
-async function setup({ render = true }: { render?: boolean } = {}) {
+async function setup({
+  render = true,
+  status = 'signed-out',
+}: {
+  render?: boolean;
+  status?: LoginStatus;
+} = {}) {
   const t = await testContext();
-  let status: LoginStatus = 'signed-out';
   vi.spyOn(t.sessions, 'probeAll').mockImplementation(async () => [
     {
       backend: 'minimax-acp',
@@ -161,8 +166,7 @@ describe('MiniMax account refresh through a PTY', () => {
   });
 
   it('stops a probe that is still waiting for the panel when the daemon shuts down', async () => {
-    const t = await setup({ render: false });
-    t.signIn();
+    const t = await setup({ render: false, status: 'signed-in' });
     const refresh = t.call('usage.refresh');
     try {
       const pid = await eventually(() =>

@@ -16,7 +16,15 @@ import { overlays } from '../../state/overlays.ts';
 import { useAgents } from '../agents/data.ts';
 import { useSettings } from '../settings/data.ts';
 import { useUsage } from './data.ts';
-import { fmtAgo, fmtMoney, fmtResetAt, fmtTokens, orderWindows, roundPct } from './format.ts';
+import {
+  fmtAgo,
+  fmtMoney,
+  fmtResetAt,
+  fmtTokens,
+  orderWindows,
+  quotaReadingLabel,
+  roundPct,
+} from './format.ts';
 import { type InstalledUsageRow, installedUsageRows, type PlanProgress } from './logic.ts';
 import { type CacheInfo, fmtCache, fmtTtl } from './statusbar.ts';
 
@@ -90,8 +98,9 @@ function InstalledProviderRow({ row, warnPct }: { row: InstalledUsageRow; warnPc
               key={w.id}
               label={w.label}
               pct={w.usedPct}
+              title={quotaReadingLabel(w)}
               resetLabel={
-                fmtResetAt(w.resetsAt) ||
+                (!w.stale && fmtResetAt(w.resetsAt)) ||
                 (w.usedPct !== null && w.usedPct >= warnPct ? 'Reset unavailable' : '')
               }
               provider={provider}

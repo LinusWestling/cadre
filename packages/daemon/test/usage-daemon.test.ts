@@ -16,7 +16,7 @@ describe('usage over the daemon WebSocket', () => {
   let dataDir: string;
 
   beforeAll(async () => {
-    // `usage.snapshot` reads account limits: mock mode has none, so no installed CLI is started.
+    // Usage polls at startup: mock mode has no account limits and starts no real CLI.
     vi.stubEnv(envVar('MOCK_AGENTS'), '1');
     dataDir = await tempDir();
     d = await startDaemon(testConfig(dataDir, { desktopToken: TOKEN }));

@@ -135,10 +135,12 @@ export async function checkTarget(
 export function usageRow(u: ProviderUsage | undefined): AgentUsageRow | undefined {
   if (!u || (u.windows.length === 0 && !u.limitHit)) return undefined;
   return {
+    ...(u.windows[0]?.asOf ? { as_of: u.windows[0].asOf } : {}),
     windows: u.windows.map((w) => ({
       id: w.id,
       label: w.label,
       used_pct: w.usedPct,
+      ...(w.stale ? { stale: true } : {}),
       ...(w.resetsAt ? { resets_at: w.resetsAt } : {}),
     })),
     ...(u.limitHit

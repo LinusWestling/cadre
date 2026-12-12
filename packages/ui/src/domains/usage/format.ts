@@ -29,6 +29,12 @@ export function fmtReset(iso: string | undefined, now = new Date()): string {
   return d.toLocaleDateString('en', { month: 'short', day: 'numeric' });
 }
 
+export function quotaReadingLabel(window: UsageWindow): string | undefined {
+  if (!window.asOf) return undefined;
+  const time = new Date(window.asOf).toLocaleString();
+  return window.stale ? `Stale quota reading from ${time}` : `Quota as of ${time}`;
+}
+
 /** Session window first, then weekly, then whatever else the CLI reports; nothing is invented. */
 export function orderWindows(windows: UsageWindow[]): UsageWindow[] {
   const rank = (w: UsageWindow) => (w.id === 'session' ? 0 : w.id === 'weekly' ? 1 : 2);

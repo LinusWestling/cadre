@@ -14,7 +14,7 @@ import { useAgents } from '../agents/data.ts';
 import { buildTree, subCounts } from '../sessions/list.ts';
 import { ActivityView } from './ActivityView.tsx';
 import { type UsageSnapshot, useUsage } from './data.ts';
-import { fmtMoney, fmtReset, fmtTokens, highestPct, roundPct } from './format.ts';
+import { fmtMoney, fmtReset, fmtTokens, highestPct, quotaReadingLabel, roundPct } from './format.ts';
 import { HandoffConfirm, useHandoff } from './handoff.tsx';
 import {
   compactWindows,
@@ -227,7 +227,13 @@ export function UsageStrip({ sessionId, provider, items = [], files = 0, perms =
                       pct={pct}
                       tone={u?.limitHit?.windowId === w.id ? 'bad' : meterTone(pct, warnPct)}
                       label={windowShort(w)}
-                      extra={near ? (w.resetsAt ? fmtReset(w.resetsAt) : 'Reset unavailable') : undefined}
+                      extra={
+                        near
+                          ? !w.stale && w.resetsAt
+                            ? fmtReset(w.resetsAt)
+                            : 'Reset unavailable'
+                          : undefined
+                      }
                       onClick={toggle}
                       testid={`meter-${w.id}`}
                       aria={`${w.label} limit ${pct === null ? 'unknown' : `${roundPct(pct)}% used`}`}
@@ -239,7 +245,8 @@ export function UsageStrip({ sessionId, provider, items = [], files = 0, perms =
                     <div key={w.id}>
                       {i > 0 && <hr />}
                       <Row k={w.label} v={usageWindowText(w)} strong />
-                      {w.resetsAt ? (
+                      {w.asOf && <Row k="Reading" v={quotaReadingLabel(w) ?? ''} />}
+                      {!w.stale && w.resetsAt ? (
                         <Row
                           k="Resets"
                           v={`${fmtResetLong(w.resetsAt)} · in ${fmtIn(Date.parse(w.resetsAt) - now)}`}

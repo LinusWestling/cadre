@@ -46,7 +46,7 @@ export const HUB_TOOLS = {
   },
   list_agents: {
     description:
-      "List the coding agents you can spawn_session: installed providers and backends with sign-in state, models, effort levels and each account's plan usage (5-hour, weekly or monthly windows). Call it before choosing provider, model or effort.",
+      "List the coding agents you can spawn_session: installed providers and backends with sign-in state, models, effort levels and each account's plan usage (5-hour, weekly or monthly windows). A null used_pct means quota is unknown. A limit_hit means the account reported exhaustion. Call it before choosing provider, model or effort.",
     input: z.object({}).strict(),
   },
   spawn_session: {
@@ -181,9 +181,11 @@ export interface AgentProviderRow {
 }
 
 export interface AgentUsageRow {
-  /** e.g. 5-hour session, weekly, monthly. `used_pct` null: the CLI did not report this one. */
-  windows: Array<{ id: string; label: string; used_pct: number | null; resets_at?: string }>;
-  /** Set while a limit is hit: spawns on this provider stall until `resets_at`. */
+  /** Time of the last quota reading (ISO). */
+  as_of?: string;
+  /** A null percentage is unknown. A stale percentage must be treated as unknown. */
+  windows: Array<{ id: string; label: string; used_pct: number | null; resets_at?: string; stale?: boolean }>;
+  /** A reported exhausted window. The provider may omit its reset time. */
   limit_hit?: { window: string; resets_at?: string };
 }
 
