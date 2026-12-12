@@ -1,30 +1,37 @@
-import { marked, type Token, type Tokens } from 'marked';
+import type { Token, Tokens } from 'marked';
 import { memo, type ReactNode, useContext, useState } from 'react';
 import { Icon } from '../../../design/Icon.tsx';
 import { useAppOptional } from '../../../state/app.tsx';
 import { PREVIEW_SCHEME, PreviewOpener, previewPath, requestPreview } from '../../../state/previewLink.ts';
+
+import { chatFilePath, chatMarkdownTokens, decodeChatText as decode } from '../chatFiles.ts';
+import { chatFileParts } from '../logic.ts';
+import { ChatFileLink } from './ChatFileLink.tsx';
 
 /**
  * Agent text as GitHub-flavoured Markdown, built from marked's token tree straight into React elements.
  * Nothing goes through innerHTML: raw HTML in the text shows as literal text, links are limited to
  * http(s)/mailto and open outside the app, `preview:<path>` links open a repo file in the Preview tab (or where a
  * `PreviewOpener` says: the phone chat's temporary sheet),
- * and images show as links (no remote loads from agent text).
+ * local file links open through the session API, and images show as links (no remote loads from agent text).
  */
 export const Markdown = memo(function Markdown({
   text,
+  sessionId,
   rel = (s) => s,
 }: {
   text: string;
+  sessionId?: string | undefined;
   /** Rewrites absolute paths for display (repo-relative, ~). */
   rel?: (s: string) => string;
 }) {
-  // breaks: agents write single newlines on purpose ("one per line"); the CLI shows them, so do we.
-  const tokens = marked.lexer(text, { gfm: true, breaks: true });
-  return <div className="ag-md">{blocks(tokens, rel)}</div>;
+  return <div className="ag-md">{blocks(chatMarkdownTokens(text), { rel, sessionId })}</div>;
 });
 
-type Rel = (s: string) => string;
+interface RenderOptions {
+  rel: (s: string) => string;
+  sessionId?: string | undefined;
+}
 
 const SAFE_URL = /^(https?:|mailto:)/i;
 export const safeHref = (href: string | undefined | null): string | null => {
@@ -32,22 +39,25 @@ export const safeHref = (href: string | undefined | null): string | null => {
   return SAFE_URL.test(h) ? h : null;
 };
 
-const ENT: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  '#39': "'",
-  apos: "'",
-  nbsp: ' ',
-};
-const decode = (s: string) => s.replace(/&(amp|lt|gt|quot|#39|apos|nbsp);/g, (_, e: string) => ENT[e] ?? _);
-
-function blocks(tokens: Token[], rel: Rel): ReactNode[] {
-  return tokens.map((t, i) => block(t, i, rel));
+function renderText(text: string, { rel, sessionId }: RenderOptions): ReactNode {
+  if (!sessionId) return rel(text);
+  return chatFileParts(text).map((part, i) =>
+    part.path ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: parts come from the fixed message text
+      <ChatFileLink key={i} path={part.path} sessionId={sessionId}>
+        {rel(part.text)}
+      </ChatFileLink>
+    ) : (
+      rel(part.text)
+    ),
+  );
 }
 
-function block(t: Token, key: number, rel: Rel): ReactNode {
+function blocks(tokens: Token[], opts: RenderOptions): ReactNode[] {
+  return tokens.map((t, i) => block(t, i, opts));
+}
+
+function block(t: Token, key: number, opts: RenderOptions): ReactNode {
   switch (t.type) {
     case 'space':
     case 'def':
@@ -55,20 +65,20 @@ function block(t: Token, key: number, rel: Rel): ReactNode {
     case 'heading': {
       const h = t as Tokens.Heading;
       const Tag = `h${Math.min(6, Math.max(1, h.depth))}` as 'h1';
-      return <Tag key={key}>{inline(h.tokens, rel)}</Tag>;
+      return <Tag key={key}>{inline(h.tokens, opts)}</Tag>;
     }
     case 'paragraph':
-      return <p key={key}>{inline((t as Tokens.Paragraph).tokens, rel)}</p>;
+      return <p key={key}>{inline((t as Tokens.Paragraph).tokens, opts)}</p>;
     case 'text': {
       const x = t as Tokens.Text;
-      return <p key={key}>{x.tokens ? inline(x.tokens, rel) : rel(decode(x.text))}</p>;
+      return <p key={key}>{x.tokens ? inline(x.tokens, opts) : renderText(decode(x.text), opts)}</p>;
     }
     case 'code': {
       const c = t as Tokens.Code;
       return <CodeBlock key={key} code={c.text} lang={c.lang} />;
     }
     case 'blockquote':
-      return <blockquote key={key}>{blocks((t as Tokens.Blockquote).tokens, rel)}</blockquote>;
+      return <blockquote key={key}>{blocks((t as Tokens.Blockquote).tokens, opts)}</blockquote>;
     case 'hr':
       return <hr key={key} />;
     case 'list': {
@@ -77,7 +87,7 @@ function block(t: Token, key: number, rel: Rel): ReactNode {
         // biome-ignore lint/suspicious/noArrayIndexKey: list items have no ids
         <li key={j} className={it.task ? 'task' : undefined}>
           {it.task && <span className={`ag-md-chk${it.checked ? ' on' : ''}`} aria-hidden />}
-          {listItem(it, rel)}
+          {listItem(it, opts)}
         </li>
       ));
       return l.ordered ? (
@@ -99,7 +109,7 @@ function block(t: Token, key: number, rel: Rel): ReactNode {
                 {tb.header.map((c, j) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: table cells have no ids
                   <th key={j} style={align(c.align)}>
-                    {inline(c.tokens, rel)}
+                    {inline(c.tokens, opts)}
                   </th>
                 ))}
               </tr>
@@ -111,7 +121,7 @@ function block(t: Token, key: number, rel: Rel): ReactNode {
                   {r.map((c, k) => (
                     // biome-ignore lint/suspicious/noArrayIndexKey: table cells have no ids
                     <td key={k} style={align(c.align)}>
-                      {inline(c.tokens, rel)}
+                      {inline(c.tokens, opts)}
                     </td>
                   ))}
                 </tr>
@@ -130,56 +140,73 @@ function block(t: Token, key: number, rel: Rel): ReactNode {
       );
     default:
       return 'tokens' in t && Array.isArray(t.tokens) ? (
-        <p key={key}>{inline(t.tokens as Token[], rel)}</p>
+        <p key={key}>{inline(t.tokens as Token[], opts)}</p>
       ) : (
-        <p key={key}>{rel(decode(String((t as { text?: string }).text ?? t.raw)))}</p>
+        <p key={key}>{opts.rel(decode(String((t as { text?: string }).text ?? t.raw)))}</p>
       );
   }
 }
 
-function listItem(it: Tokens.ListItem, rel: Rel): ReactNode {
+function listItem(it: Tokens.ListItem, opts: RenderOptions): ReactNode {
   const toks = it.tokens.filter((x) => x.type !== 'checkbox');
   // Tight items hold a bare text token: render it inline, not as a paragraph.
   if (!it.loose && toks.every((x) => x.type === 'text')) {
     return toks.map((x, j) => {
       const tx = x as Tokens.Text;
       // biome-ignore lint/suspicious/noArrayIndexKey: inline runs have no ids
-      return <span key={j}>{tx.tokens ? inline(tx.tokens, rel) : rel(decode(tx.text))}</span>;
+      return <span key={j}>{tx.tokens ? inline(tx.tokens, opts) : renderText(decode(tx.text), opts)}</span>;
     });
   }
-  return blocks(toks, rel);
+  return blocks(toks, opts);
 }
 
-function inline(tokens: Token[] | undefined, rel: Rel): ReactNode[] {
-  return (tokens ?? []).map((t, i) => inl(t, i, rel));
+function inline(tokens: Token[] | undefined, opts: RenderOptions): ReactNode[] {
+  return (tokens ?? []).map((t, i) => inl(t, i, opts));
 }
 
-function inl(t: Token, key: number, rel: Rel): ReactNode {
+function inl(t: Token, key: number, opts: RenderOptions): ReactNode {
   switch (t.type) {
     case 'text': {
       const x = t as Tokens.Text;
-      return x.tokens ? <span key={key}>{inline(x.tokens, rel)}</span> : rel(decode(x.text));
+      return x.tokens ? <span key={key}>{inline(x.tokens, opts)}</span> : renderText(decode(x.text), opts);
     }
     case 'escape':
       return (t as Tokens.Escape).text;
     case 'strong':
-      return <strong key={key}>{inline((t as Tokens.Strong).tokens, rel)}</strong>;
+      return <strong key={key}>{inline((t as Tokens.Strong).tokens, opts)}</strong>;
     case 'em':
-      return <em key={key}>{inline((t as Tokens.Em).tokens, rel)}</em>;
+      return <em key={key}>{inline((t as Tokens.Em).tokens, opts)}</em>;
     case 'del':
-      return <del key={key}>{inline((t as Tokens.Del).tokens, rel)}</del>;
-    case 'codespan':
-      return <code key={key}>{rel(decode((t as Tokens.Codespan).text))}</code>;
+      return <del key={key}>{inline((t as Tokens.Del).tokens, opts)}</del>;
+    case 'codespan': {
+      const text = decode((t as Tokens.Codespan).text);
+      const path = opts.sessionId && chatFilePath(text);
+      const code = <code key={key}>{opts.rel(text)}</code>;
+      return path && opts.sessionId ? (
+        <ChatFileLink key={key} path={path} sessionId={opts.sessionId}>
+          {code}
+        </ChatFileLink>
+      ) : (
+        code
+      );
+    }
     case 'br':
       return <br key={key} />;
     case 'link': {
       const l = t as Tokens.Link;
-      const body = inline(l.tokens, rel);
+      const body = inline(l.tokens, { rel: opts.rel });
       if (PREVIEW_SCHEME.test(l.href.trim()))
         return (
           <PreviewLink key={key} href={l.href.trim()}>
             {body}
           </PreviewLink>
+        );
+      const path = opts.sessionId && chatFilePath(l.href, true);
+      if (path && opts.sessionId)
+        return (
+          <ChatFileLink key={key} path={path} sessionId={opts.sessionId}>
+            {body}
+          </ChatFileLink>
         );
       const href = safeHref(l.href);
       return href ? (
@@ -192,6 +219,13 @@ function inl(t: Token, key: number, rel: Rel): ReactNode {
     }
     case 'image': {
       const im = t as Tokens.Image;
+      const path = opts.sessionId && chatFilePath(im.href, true);
+      if (path && opts.sessionId)
+        return (
+          <ChatFileLink key={key} path={path} sessionId={opts.sessionId}>
+            [image: {im.text || path}]
+          </ChatFileLink>
+        );
       const href = safeHref(im.href);
       return href ? (
         <a key={key} href={href} target="_blank" rel="noopener noreferrer">
@@ -205,7 +239,7 @@ function inl(t: Token, key: number, rel: Rel): ReactNode {
       return <span key={key}>{(t as Tokens.HTML).text}</span>;
     default:
       return 'tokens' in t && Array.isArray(t.tokens) ? (
-        <span key={key}>{inline(t.tokens as Token[], rel)}</span>
+        <span key={key}>{inline(t.tokens as Token[], opts)}</span>
       ) : (
         String((t as { text?: string }).text ?? t.raw)
       );

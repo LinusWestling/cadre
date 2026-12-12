@@ -1,0 +1,220 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, realpath, rename, stat, symlink, writeFile } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import { HTTP } from '@aieditor/shared';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { registerSessions } from '../src/modules/sessions/index.ts';
+import { noDevices } from '../src/server/auth.ts';
+import { createHttpHandler } from '../src/server/http.ts';
+import { desktop, device, type TestContext, testContext } from './support/context.ts';
+import { tempDir } from './support/tmp.ts';
+
+describe('signed chat files', () => {
+  let test: TestContext;
+  let workspace: string;
+  let outside: string;
+  let sessionId: string;
+  let base: string;
+  let server: Server;
+  const devices = new Set([device.deviceId, 'temporary-device']);
+
+  beforeAll(async () => {
+    test = await testContext();
+    workspace = await realpath(await tempDir('chat-workspace-'));
+    outside = await realpath(await tempDir('chat-outside-'));
+    const repo = await test.repos.open(workspace, true);
+    sessionId = (await test.sessions.create({ repoId: repo.id, provider: 'claude', cwd: workspace })).id;
+    test.ctx.auth.devices = { ...noDevices, has: (id) => devices.has(id) };
+    registerSessions(test.router, test.ctx, { newWorktree: async () => workspace });
+    const policy = test.ctx.auth.policy;
+    server = createServer(createHttpHandler({ uiDir: null, policy, routes: test.ctx.httpRoutes }));
+    await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+    const { port } = server.address() as AddressInfo;
+    policy.allowLoopback(port);
+    base = `http://127.0.0.1:${port}`;
+
+    await mkdir(path.join(workspace, 'docs'));
+    await writeFile(path.join(workspace, 'docs', 'report.pdf'), 'abcdefghij');
+    await writeFile(path.join(workspace, 'docs', 'ungranted.pdf'), 'ungranted');
+    await writeFile(path.join(workspace, 'empty.mp4'), '');
+    await writeFile(path.join(outside, 'local shot.png'), 'snapshot');
+    await writeFile(path.join(outside, 'local shot.png.bak'), 'backup');
+    await writeFile(path.join(outside, 'hidden.pdf'), 'unknown');
+    await writeFile(path.join(workspace, '.env.local'), 'secret');
+    await writeFile(path.join(workspace, 'private.pem'), 'secret');
+    await writeFile(path.join(outside, 'id_rsa.backup'), 'secret');
+    await mkdir(path.join(workspace, '.ssh'));
+    await writeFile(path.join(workspace, '.ssh', 'config'), 'secret');
+    await mkdir(path.join(workspace, 'Keychains'));
+    await writeFile(path.join(workspace, 'Keychains', 'login.keychain-db'), 'secret');
+    await mkdir(path.join(workspace, 'sensitive'));
+    await writeFile(path.join(workspace, 'sensitive', '.env'), 'secret');
+    if (process.platform !== 'win32') {
+      await symlink(path.join(workspace, 'docs', 'report.pdf'), path.join(workspace, 'report alias.pdf'));
+      await symlink(path.join(outside, 'hidden.pdf'), path.join(workspace, 'escaped.pdf'));
+      await symlink(path.join(workspace, 'sensitive', '.env'), path.join(workspace, 'secret alias.txt'));
+    }
+  });
+
+  afterAll(() => server?.close());
+
+  const mint = (file: string, session = sessionId, caller = device) =>
+    test.call('session.fileUrl', { sessionId: session, path: file }, caller);
+  const grant = async (file: string, caller = device): Promise<string> => {
+    const result = await mint(file, sessionId, caller);
+    expect(result).toMatchObject({ ok: true, result: { url: expect.stringContaining(HTTP.sessionFiles) } });
+    return base + (result as { result: { url: string } }).result.url;
+  };
+  const mention = (text: string, kind: 'agent' | 'user' = 'agent', session = sessionId) => {
+    const item = { id: randomUUID(), at: new Date().toISOString(), text };
+    test.sessions
+      .items(session)
+      .push(kind === 'agent' ? { ...item, kind } : { ...item, kind, source: 'device' });
+  };
+
+  it('opens only a referenced workspace file and supports browser byte ranges', async () => {
+    expect(await mint('./docs/report.pdf')).toMatchObject({ ok: false });
+    expect(await mint('./docs/report.pdf', sessionId, desktop)).toMatchObject({
+      ok: true,
+      result: { desktopPath: path.join(workspace, 'docs', 'report.pdf') },
+    });
+    mention('[report](./docs/report.pdf)');
+    const url = await grant('./docs/report.pdf');
+    const full = await fetch(url);
+    expect(full.status).toBe(200);
+    expect(full.headers.get('content-type')).toBe('application/pdf');
+    expect(full.headers.get('content-disposition')).toBe("inline; filename*=UTF-8''report.pdf");
+    expect(full.headers.get('cache-control')).toBe('private, no-store');
+    expect(await full.text()).toBe('abcdefghij');
+    const partial = await fetch(url, { headers: { Range: 'bytes=2-5' } });
+    expect(partial.status).toBe(206);
+    expect(partial.headers.get('content-range')).toBe('bytes 2-5/10');
+    expect(await partial.text()).toBe('cdef');
+    const tail = await fetch(url, { headers: { Range: 'bytes=-2' } });
+    expect(tail.status).toBe(206);
+    expect(await tail.text()).toBe('ij');
+    const invalid = await fetch(url, { headers: { Range: 'bytes=10-' } });
+    expect(invalid.status).toBe(416);
+    expect(invalid.headers.get('content-range')).toBe('bytes */10');
+    mention('[empty](empty.mp4)');
+    expect((await fetch(await grant('empty.mp4'), { headers: { Range: 'bytes=0-' } })).status).toBe(416);
+    expect((await fetch(url, { method: 'HEAD' })).headers.get('content-length')).toBe('10');
+    expect(await mint('docs/report.pdf')).not.toMatchObject({ result: { desktopPath: expect.anything() } });
+  });
+
+  it('requires an exact path in this session’s agent transcript for an outside file', async () => {
+    const shot = path.join(outside, 'local shot.png');
+    expect(await mint(shot)).toMatchObject({ ok: false });
+    mention(`[shot](<${shot}>)`, 'user');
+    expect(await mint(shot)).toMatchObject({ ok: false });
+    mention(`[backup](<${shot}.bak>)`);
+    expect(await mint(shot)).toMatchObject({ ok: false });
+    mention(`Here is the screenshot \`${shot}\`.`);
+    const response = await fetch(await grant(shot));
+    expect(response.headers.get('content-type')).toBe('image/png');
+    expect(await response.text()).toBe('snapshot');
+
+    const repo = await test.repos.open(workspace, true);
+    const another = await test.sessions.create({ repoId: repo.id, provider: 'claude', cwd: workspace });
+    expect(await mint(shot, another.id)).toMatchObject({ ok: false });
+  });
+
+  it('does not authorize files referenced only by a user prompt or tool output', async () => {
+    const file = path.join(workspace, 'docs', 'ungranted.pdf');
+    mention(`[ungranted](<${file}>)`, 'user');
+    expect(await mint(file)).toMatchObject({ ok: false });
+    const at = new Date().toISOString();
+    test.sessions.items(sessionId).push({
+      kind: 'tool',
+      id: randomUUID(),
+      at,
+      toolCall: {
+        id: randomUUID(),
+        sessionId,
+        kind: 'read',
+        title: 'Read file',
+        status: 'completed',
+        output: `[ungranted](<${file}>)`,
+        startedAt: at,
+      },
+    });
+    expect(await mint(file)).toMatchObject({ ok: false });
+  });
+
+  it('rejects unknown paths, traversal, sensitive names, directories and symlink escapes', async () => {
+    expect(await mint(path.join(outside, 'hidden.pdf'))).toMatchObject({ ok: false });
+    mention(`[key](<${path.join(outside, 'id_rsa.backup')}>)`);
+    for (const file of [
+      '../hidden.pdf',
+      `${workspace}/docs/../docs/report.pdf`,
+      '.env.local',
+      'private.pem',
+      '.ssh/config',
+      'Keychains/login.keychain-db',
+      path.join(outside, 'id_rsa.backup'),
+      'docs',
+      'missing.pdf',
+    ]) {
+      mention(`[file](<${file}>)`);
+      expect(await mint(file), file).toMatchObject({ ok: false });
+    }
+    if (process.platform !== 'win32') {
+      mention(`[escape](<${path.join(workspace, 'escaped.pdf')}>)`);
+      expect(await mint('escaped.pdf')).toMatchObject({ ok: false });
+      mention('[secret](secret%20alias.txt)');
+      expect(await mint('secret alias.txt')).toMatchObject({ ok: false });
+      mention('[alias](report%20alias.pdf)');
+      expect((await fetch(await grant('report alias.pdf'))).status).toBe(200);
+    }
+  });
+
+  it('rejects unsigned, tampered, expired and revoked links and mints a fresh URL on a later tap', async () => {
+    mention('[report](docs/report.pdf)');
+    const url = await grant('docs/report.pdf', { ...device, deviceId: 'temporary-device' });
+    expect((await fetch(url.split('?')[0] as string)).status).toBe(403);
+    expect((await fetch(`${url}tampered`)).status).toBe(403);
+    expect((await fetch(url.replace('report.pdf', 'hidden.pdf'))).status).toBe(404);
+    const time = Date.now;
+    try {
+      Date.now = () => time() + 11 * 60_000;
+      expect((await fetch(url)).status).toBe(403);
+      const refreshed = await grant('docs/report.pdf', { ...device, deviceId: 'temporary-device' });
+      expect(refreshed).not.toBe(url);
+      expect((await fetch(refreshed)).status).toBe(200);
+    } finally {
+      Date.now = time;
+    }
+    devices.delete('temporary-device');
+    expect((await fetch(url)).status).toBe(403);
+    expect(
+      await mint('docs/report.pdf', sessionId, { ...device, deviceId: 'temporary-device' }),
+    ).toMatchObject({ ok: false });
+  });
+
+  it('keeps daemon data private even when the file is mentioned', async () => {
+    const data = await realpath(test.dataDir);
+    const file = path.join(data, '..private.json');
+    await writeFile(file, 'daemon data');
+    mention(`[data](<${file}>)`);
+    expect(await mint(file)).toMatchObject({ ok: false });
+    if (process.platform === 'darwin') {
+      const alias = path.join(data.toUpperCase(), '..private.json');
+      if (await stat(alias).catch(() => null)) {
+        mention(`[alias](<${alias}>)`);
+        expect(await mint(alias)).toMatchObject({ ok: false });
+      }
+    }
+  });
+
+  it('serves the originally authorized file identity and rejects a replacement', async () => {
+    const file = path.join(workspace, 'switch.png');
+    await writeFile(file, 'original');
+    mention(`[switch](<${file}>)`);
+    const url = await grant(file);
+    await rename(file, path.join(workspace, 'original.png'));
+    await writeFile(file, 'replacement');
+    expect((await fetch(url)).status).toBe(404);
+  });
+});

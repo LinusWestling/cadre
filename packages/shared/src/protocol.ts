@@ -105,6 +105,8 @@ export const HTTP = {
   files: '/api/files/',
   /** Signed URLs for images attached to a chat message. */
   sessionImages: '/api/session-images/',
+  /** Signed URLs for local files opened from a chat message. */
+  sessionFiles: '/api/session-files/',
   /** Claude native hooks (loopback only + per-session token). */
   claudeHooks: '/hooks/claude/',
   /** PWA install page reached from the pairing QR. */

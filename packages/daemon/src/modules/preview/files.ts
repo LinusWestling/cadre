@@ -3,10 +3,11 @@ import { stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { HTTP } from '@aieditor/shared';
+import { mimeOf } from '../../core/fileMime.ts';
 import { resolveInside } from '../../core/paths.ts';
 import type { Signer } from '../../core/signing.ts';
 import type { RepoRegistry } from '../repos/index.ts';
-import { inlineKinds, kindOf, mimeOf } from './kinds.ts';
+import { inlineKinds, kindOf } from './kinds.ts';
 
 /**
  * CSP for every served preview file. `sandbox` (no allow-* flags) gives the document an opaque

@@ -15,7 +15,7 @@ arguments. Those two files are the only places that construct module implementat
 | `git` | git commands, status, diff, refs, history, merge, watcher | `registerGit`; `readHead` | `runner.ts` (`runGit`, `git`, `GitError`) |
 | `fs` | light-editor file reads/writes (confined to the repo) | `registerFs` | — |
 | `worktrees` | worktree create/list/remove, the one `git worktree list` read | `createWorktreeService`, `registerWorktrees`, `listCheckouts`/`Checkout` | — |
-| `sessions` | session registry, chat timeline, approvals queue, prompt delivery, revert, deleting archived sessions (`deleteArchived.ts`) | `registerSessions({ newWorktree })` | `registry.ts` (SessionRegistry; single publisher of `session.*` events) |
+| `sessions` | session registry, chat timeline, approvals queue, prompt delivery, revert, chat file authorization and streaming, deleting archived sessions (`deleteArchived.ts`) | `registerSessions({ newWorktree })` | `registry.ts` (SessionRegistry; single publisher of `session.*` events) |
 | `agents` | agent backends: `acp/` (generic ACP client + per-CLI profiles, including MiniMax Code), `claude-native/` (PTY + hooks) | `registerAgents({ terminals })` (installs backends, native hook route, `native.attention`); `subagentHistory` (Claude's sub-agent files) | `backend.ts` (AgentBackend), `launch.ts` (`resolveLaunch`, `launcherFor`), `env.ts` (`agentEnv`), `editPatch.ts` |
 | `hub` | hub MCP server + stdio shim, spawn approval, agent-to-agent messages | `registerHub({ worktrees })` → `HubRuntime`; `SHIM_PATH`, `HUB_TOKEN_ENV` | — |
 | `usage` | per-provider usage readers and store, Claude status-line shim | `registerUsage`, `stopUsage`; `UsageStore`, `readAcpUsage`, `claudeStatusLineSetting`, `ensureShim` | — |

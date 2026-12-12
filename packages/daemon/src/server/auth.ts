@@ -29,6 +29,8 @@ export interface PairingAttempt {
 
 /** Device token verification + pairing (W5, modules/remote/devices.ts). */
 export interface DeviceAuthority {
+  /** Check whether a device that received a signed HTTP link is still paired. */
+  has(deviceId: string): boolean;
   verify(token: string): Promise<{ deviceId: string } | null>;
   pair(req: {
     code: string;
@@ -41,6 +43,7 @@ export interface DeviceAuthority {
 }
 
 export const noDevices: DeviceAuthority = {
+  has: () => false,
   verify: async () => null,
   pair: async () => null,
 };
