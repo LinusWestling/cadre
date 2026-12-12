@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { ChatItem, ModelOption } from '@aieditor/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../src/core/events.ts';
+import * as jsonFile from '../src/core/jsonFile.ts';
 import { createLogger, type Logger } from '../src/core/log.ts';
 import type { ErrorClass } from '../src/modules/agents/backend.ts';
 import { BackendCatalog } from '../src/modules/sessions/backendCatalog.ts';
@@ -401,6 +402,7 @@ describe('model cache', () => {
   });
 
   it('refreshes cached models and distinguishes an empty catalog from a probe failure', async () => {
+    const write = vi.spyOn(jsonFile, 'writeJson');
     const cat = new BackendCatalog(await tempDir(), quiet);
     const { backend } = fakeBackend();
     const model = { id: 'm', label: 'M' };
@@ -416,20 +418,19 @@ describe('model cache', () => {
     await expect(cat.models('codex-acp', true)).resolves.toEqual([]);
     await expect(cat.models('codex-acp')).resolves.toEqual([]);
     await expect(cat.models('codex-acp', true)).rejects.toThrow('sign-in required');
+    const finalWrite = await eventually(() => write.mock.results[1]);
+    await finalWrite.value;
   });
 
   it('writes the model lists in order, ending with the latest', async () => {
+    const write = vi.spyOn(jsonFile, 'writeJson');
     const dataDir = await tempDir();
     const cat = new BackendCatalog(dataDir, quiet);
     const list = (n: number): ModelOption[] => [{ id: `m${n}`, label: `Model ${n}` }];
     for (let n = 0; n < 20; n++) cat.learn('codex-acp', list(n));
     const file = path.join(dataDir, 'agent-models.json');
-    await eventually(async () => {
-      const raw = await readFile(file, 'utf8').catch(() => '');
-      return raw.includes('"m19"');
-    });
-    // Nothing older lands after the latest.
-    await tick();
+    const finalWrite = await eventually(() => write.mock.results[19]);
+    await finalWrite.value;
     expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ 'codex-acp': list(19) });
   });
 
