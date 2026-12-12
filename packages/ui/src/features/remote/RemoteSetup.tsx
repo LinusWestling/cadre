@@ -39,7 +39,7 @@ function Ck({ state, children }: { state: 'ok' | 'run' | 'todo' | 'bad'; childre
 const CF_STEPS: Array<[RemoteSetupStep, string]> = [
   ['login', 'Signed in to Cloudflare in your browser'],
   ['tunnel', 'Named tunnel'],
-  ['dns', 'DNS for the app and preview hostnames'],
+  ['dns', 'DNS for the app hostname'],
   ['access-test', 'Test: a request without sign-in must be refused'],
   ['serve', 'Tunnel open to the app'],
 ];
