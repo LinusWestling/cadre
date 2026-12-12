@@ -180,7 +180,30 @@ export class FakeSessionRegistry implements SessionRegistry {
     });
     this.delivered.push(msg);
     const started = msg.deliver !== false && !to.summary.archived;
+    // Like `prompt`: an agent that answers its task, so a spawn's first turn can be confirmed.
+    if (started && msg.direction === 'task') this.#echo(to, msg.text);
     return { delivered: started, started, state: to.summary.state };
+  }
+  async relaunchHubTask(msg: HubDelivery): Promise<HubPromptResult> {
+    const to = this.#entry(msg.toSessionId);
+    if (to.summary.archived)
+      return { delivered: false, started: false, state: to.summary.state, reason: 'Session is archived' };
+    this.delivered.push(msg);
+    this.#echo(to, msg.text);
+    return { delivered: true, started: true, state: to.summary.state };
+  }
+  async markStartFailed(sessionId: string, reason: string): Promise<void> {
+    const e = this.#entry(sessionId);
+    e.items.push({
+      kind: 'system',
+      id: randomUUID(),
+      at: new Date().toISOString(),
+      level: 'error',
+      text: `This session never started its task: ${reason}`,
+      code: 'start-failed',
+    });
+    e.summary = { ...e.summary, statusLine: `never started · ${reason}` };
+    this.#touch(e.summary, 'error');
   }
   setHubLauncher(fn: (session: SessionSummary) => HubLaunch | null): void {
     this.#hub = fn;
@@ -212,6 +235,10 @@ export class FakeSessionRegistry implements SessionRegistry {
   }
   async stopAll(): Promise<void> {
     this.sessions.clear();
+  }
+
+  #echo(e: { items: ChatItem[] }, text: string): void {
+    e.items.push({ kind: 'agent', id: randomUUID(), at: new Date().toISOString(), text: `echo: ${text}` });
   }
 
   #entry(sessionId: string) {

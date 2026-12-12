@@ -170,8 +170,16 @@ export class PromptDelivery {
     this.#host.save(e);
   }
 
-  /** Bound hub delivery across both CLI startup and the backend's turn confirmation. */
-  async hub(to: Entry, msg: HubDelivery, body: string): Promise<HubPromptResult> {
+  /**
+   * Bound hub delivery across both CLI startup and the backend's turn confirmation. `resume: false`:
+   * the caller has just started a fresh CLI (spawn retry), so never start another one here.
+   */
+  async hub(
+    to: Entry,
+    msg: HubDelivery,
+    body: string,
+    opts: { resume?: boolean } = {},
+  ): Promise<HubPromptResult> {
     const failed = (reason: string): HubPromptResult => ({
       delivered: false,
       started: false,
@@ -195,21 +203,23 @@ export class PromptDelivery {
     const stopped = to.hubStop.signal;
     if (stopped.aborted) return failed(String(stopped.reason));
     const timeout = new AbortController();
-    const timer = setTimeout(
-      () => timeout.abort(new Error('Agent did not confirm a turn within 20 seconds')),
-      HUB_START_MS,
-    );
-    const signal = AbortSignal.any([stopped, timeout.signal]);
+    const signal = AbortSignal.any([stopped, timeout.signal, ...(msg.signal ? [msg.signal] : [])]);
+    let timer: NodeJS.Timeout | undefined;
     const deliver = async () => {
       if (to.starting) await to.starting;
+      // The bound covers the turn confirmation only: a slow cold start must not eat it.
+      timer = setTimeout(
+        () => timeout.abort(new Error(`Agent did not confirm a turn within ${HUB_START_MS / 1000} seconds`)),
+        HUB_START_MS,
+      );
       signal.throwIfAborted();
-      if (!to.live || to.live.isAlive?.() === false || msg.resumeAfterLimit) {
+      if (opts.resume !== false && (!to.live || to.live.isAlive?.() === false || msg.resumeAfterLimit)) {
         await this.#host.resume(to, stopped, msg.resumeAfterLimit);
       }
       signal.throwIfAborted();
       if (!to.live || to.live.isAlive?.() === false)
         throw new Error(
-          `Could not resume session: ${to.startError ?? to.summary.statusLine ?? 'CLI unavailable'}`,
+          `Could not ${opts.resume === false ? 'start the session again' : 'resume session'}: ${to.startError ?? to.summary.statusLine ?? 'CLI unavailable'}`,
         );
       const latest = activeLimit();
       if (latest) throw new Error(limitStatus(latest));
@@ -232,7 +242,7 @@ export class PromptDelivery {
         return failed(limitStatus(to.summary.usagePause ?? {}));
       return failed(error instanceof Error ? error.message : String(error));
     } finally {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       if (abort) signal.removeEventListener('abort', abort);
     }
   }

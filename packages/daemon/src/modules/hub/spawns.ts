@@ -16,6 +16,7 @@ import { fail } from '../../core/errors.ts';
 import { providerSlotInUse } from '../sessions/registry.ts';
 import type { HubConnections, HubReady } from './connections.ts';
 import { HubToolError } from './error.ts';
+import type { FirstTurnResult, FirstTurnWatch } from './firstTurn.ts';
 import {
   autoQueueable,
   checkApproval,
@@ -47,6 +48,8 @@ interface PendingSpawn {
   bump: EventEmitter;
   /** Decided and starting (worktree, session): no longer a card, can't be answered again. */
   starting?: boolean;
+  /** The result is out: a later answer (hub stopped, parent closed) changes nothing. */
+  done?: boolean;
   /** Queued by auto-delegate itself (limit reached), not by the user's "Queue" answer. */
   autoQueued?: boolean;
 }
@@ -69,10 +72,16 @@ export interface SpawnAnswer {
   queue?: boolean;
 }
 
+/** What a parent is told about a child that never began its task. */
+const neverStarted = (title: string, reason: string) =>
+  `${title} never started: ${reason}. Respawn, pick another provider, or check the CLI.`;
+const ABANDONED = 'The child was stopped or closed before its task started';
+
 /**
  * Owner of spawn requests: pending cards, decided results, approved spawns still starting (they hold a
  * slot), the FIFO queue and its recheck timer. Limits and approval rules come from the pure `policy.ts`;
- * which children have finished comes from `HubReports` (read-only here).
+ * which children have finished comes from `HubReports` (read-only here). A request is decided when
+ * the child's first turn is confirmed, not when its session exists (`FirstTurnWatch`).
  */
 export class HubSpawns {
   readonly #d: HubDeps;
@@ -84,19 +93,29 @@ export class HubSpawns {
   readonly #finished: ReadonlySet<string>;
   readonly #connections: HubConnections;
   readonly #notice: (child: SessionSummary, text: string) => void;
+  readonly #watch: FirstTurnWatch;
+  /** `HubReports`: the child's start is settled, so its turns count again. */
+  readonly #settled: (child: SessionSummary) => void;
   /** Start tasks waiting for their Claude Code child's hub connection, by child id. */
-  readonly #gated = new Map<string, (prompt?: false) => Promise<HubPromptResult>>();
+  readonly #gated = new Map<
+    string,
+    { p: PendingSpawn; by: SpawnResolution['by']; send: (prompt?: false) => Promise<void> }
+  >();
 
   constructor(
     deps: HubDeps,
     finished: ReadonlySet<string>,
     connections: HubConnections,
     notice: (child: SessionSummary, text: string) => void,
+    watch: FirstTurnWatch,
+    settled: (child: SessionSummary) => void,
   ) {
     this.#d = deps;
     this.#finished = finished;
     this.#connections = connections;
     this.#notice = notice;
+    this.#watch = watch;
+    this.#settled = settled;
   }
 
   /**
@@ -104,14 +123,14 @@ export class HubSpawns {
    * record the task but don't wake the child (that would treat its assignment as a follow-up).
    */
   async #ungate(childId: string, r: HubReady): Promise<void> {
-    const deliver = this.#gated.get(childId);
+    const gated = this.#gated.get(childId);
     this.#gated.delete(childId);
-    if (!deliver || r === 'gone') return;
-    const child = this.#d.sessions.get(childId);
-    if (!child) return;
-    const result = await deliver(child.archived ? false : undefined);
-    if (!result.started && !child.archived && result.state !== 'paused')
-      this.#notice(child, `Task did not start in ${child.title}. ${result.reason}`);
+    if (!gated) return;
+    if (r === 'gone' || !this.#d.sessions.get(childId)) {
+      this.#decide(gated.p, gated.by, childId, false, 'The child was closed before its task was delivered');
+      return;
+    }
+    await gated.send(this.#d.sessions.get(childId)?.archived ? false : undefined);
   }
 
   /**
@@ -122,8 +141,8 @@ export class HubSpawns {
     const gated = [...this.#gated.values()];
     this.#gated.clear();
     this.#connections.stop();
-    for (const deliver of gated)
-      await deliver(false).catch((e: unknown) => this.#d.log.warn('task not kept', { error: String(e) }));
+    for (const g of gated)
+      await g.send(false).catch((e: unknown) => this.#d.log.warn('task not kept', { error: String(e) }));
     if (this.#queueTimer) clearInterval(this.#queueTimer);
     for (const p of this.#pending.values())
       p.resolve({ status: 'denied', request_id: p.req.id, reason: 'hub stopped' });
@@ -217,6 +236,8 @@ export class HubSpawns {
       decided,
       bump: new EventEmitter(),
       resolve: (r) => {
+        if (p.done) return;
+        p.done = true;
         this.#pending.delete(req.id);
         this.#decided.set(req.id, { parentId: req.parentSessionId, result: r });
         if (this.#decided.size > MAX_DECIDED)
@@ -331,20 +352,17 @@ export class HubSpawns {
     };
   }
 
-  /** Create the child session, its worktree and deliver the TASK. */
-  async #start(p: PendingSpawn, by: SpawnResolution['by']): Promise<SpawnResult> {
+  /**
+   * Create the child session and its worktree, then hand it its TASK. The request is decided later,
+   * when the child's first turn is confirmed or has failed to start (`#firstTurn`): `spawn_session`
+   * and `wait` wait for that, the user's card does not.
+   */
+  async #start(p: PendingSpawn, by: SpawnResolution['by']): Promise<void> {
     p.starting = true;
     const parent = this.#d.sessions.get(p.req.parentSessionId);
     if (!parent) {
-      const r: SpawnResult = { status: 'denied', request_id: p.req.id, reason: 'parent session is gone' };
-      p.resolve(r);
-      this.#d.bus.emit('hub.spawnResolved', {
-        requestId: p.req.id,
-        approved: false,
-        by,
-        note: 'parent session is gone',
-      });
-      return r;
+      this.#denied(p, by, 'parent session is gone');
+      return;
     }
     const parentId = parent.id;
     this.#starting.set(p.req.id, { parentId, provider: p.input.provider });
@@ -382,54 +400,137 @@ export class HubSpawns {
           .tag(cwd, { sessionId: child.id, sessionTitle: child.title })
           .catch(() => undefined);
       }
-      const deliver = (prompt?: false) =>
-        this.#d.sessions.deliverHubMessage({
-          fromSessionId: parentId,
-          toSessionId: child.id,
-          direction: 'task',
-          text: p.input.task,
-          ...(prompt === false ? { deliver: false } : {}),
-        });
-      if (child.backend === 'claude-native') {
-        // Claude Code loads its MCP servers after it starts: a task handed over at once can find no
-        // report_to_parent yet. Wait (bounded) for the child's hub connection, without holding the parent.
-        this.#gated.set(child.id, deliver);
-        void this.#connections
-          .ready(child.id, this.#d.nativeHubWaitMs ?? NATIVE_HUB_WAIT_MS)
-          .then((r) => this.#ungate(child.id, r))
-          .catch((e: unknown) =>
-            this.#d.log.warn('task not delivered', { child: child.id, error: String(e) }),
-          );
-      }
-      const delivery = child.backend === 'claude-native' ? undefined : await deliver();
-      const result: SpawnResult = {
-        status: 'started',
-        request_id: p.req.id,
-        session_id: child.id,
-        started: delivery?.started ?? false,
-        ...(delivery?.started
-          ? {}
-          : { reason: delivery?.reason ?? 'Task is waiting for the native hub connection' }),
-      };
-      p.resolve(result);
+      // The card goes as soon as the child exists; whether it starts working is settled later.
       this.#d.bus.emit('hub.spawnResolved', {
         requestId: p.req.id,
         approved: true,
         childSessionId: child.id,
         by,
       });
-      this.#d.log.info('spawned', { parent: parentId, child: child.id, provider: child.provider, by });
-      return result;
+      const msg = {
+        fromSessionId: parentId,
+        toSessionId: child.id,
+        direction: 'task' as const,
+        text: p.input.task,
+      };
+      const deliver = (signal: AbortSignal, prompt?: false) =>
+        this.#d.sessions.deliverHubMessage({
+          ...msg,
+          signal,
+          ...(prompt === false ? { deliver: false } : {}),
+        });
+      const firstTurn = () => this.#firstTurn(p, by, child.id, msg, (signal) => deliver(signal));
+      const failed = (e: unknown) =>
+        this.#d.log.warn('spawn verification failed', { child: child.id, error: String(e) });
+      if (child.backend === 'claude-native') {
+        // Claude Code loads its MCP servers after it starts: a task handed over at once can find no
+        // report_to_parent yet. Wait (bounded) for the child's hub connection, without holding the parent.
+        this.#gated.set(child.id, {
+          p,
+          by,
+          send: async (prompt) => {
+            if (prompt === false) {
+              await deliver(new AbortController().signal, false);
+              this.#decide(
+                p,
+                by,
+                child.id,
+                false,
+                'The task was recorded only: the child is archived or the hub is stopping',
+              );
+            } else await firstTurn();
+          },
+        });
+        void this.#connections
+          .ready(child.id, this.#d.nativeHubWaitMs ?? NATIVE_HUB_WAIT_MS)
+          .then((r) => this.#ungate(child.id, r))
+          .catch((e: unknown) =>
+            this.#d.log.warn('task not delivered', { child: child.id, error: String(e) }),
+          );
+      } else void firstTurn().catch(failed);
     } catch (e) {
       const reason = `could not start: ${(e as Error).message}`;
-      const result: SpawnResult = { status: 'denied', request_id: p.req.id, reason };
-      p.resolve(result);
-      this.#d.bus.emit('hub.spawnResolved', { requestId: p.req.id, approved: false, by, note: reason });
+      this.#denied(p, by, reason);
       this.#d.log.warn('spawn failed', { parent: parentId, error: String(e) });
       throw e;
     } finally {
       if (this.#starting.delete(p.req.id)) this.#startAllQueued();
     }
+  }
+
+  /**
+   * Hand the child its TASK and decide the request once its first turn is confirmed. A child that
+   * stays silent gets one relaunch of the same session (same worktree, same task, no second TASK
+   * item); one that still does not start is marked and reported to its parent, once.
+   */
+  async #firstTurn(
+    p: PendingSpawn,
+    by: SpawnResolution['by'],
+    childId: string,
+    msg: { fromSessionId: string; toSessionId: string; direction: 'task'; text: string },
+    send: (signal: AbortSignal) => Promise<HubPromptResult>,
+  ): Promise<void> {
+    const title = () => this.#d.sessions.get(childId)?.title ?? p.input.title;
+    const why = (r: FirstTurnResult) =>
+      r.started
+        ? undefined
+        : r.abandoned
+          ? ABANDONED
+          : neverStarted(title(), r.reason ?? 'the agent did not start');
+    const first = await this.#watch.confirm(childId, send);
+    if (first.started || first.abandoned || !this.#d.sessions.get(childId)) {
+      const child = this.#d.sessions.get(childId);
+      // Checked: an idle moment under way (a finished turn) is a real one now.
+      if (child) this.#settled(child);
+      return this.#decide(p, by, childId, first.started, why(first));
+    }
+    this.#d.log.warn('spawned child did not start its task', { child: childId, reason: first.reason });
+    const again = await this.#watch.confirm(childId, (signal) =>
+      this.#d.sessions.relaunchHubTask({ ...msg, signal }),
+    );
+    if (again.started) {
+      const child = this.#d.sessions.get(childId);
+      if (child) this.#settled(child);
+    } else if (!again.abandoned) {
+      const reason = again.reason ?? 'the agent did not start';
+      // Both at once: a parent in `wait` wakes on the first of them and must see the other too.
+      const marked = this.#d.sessions.markStartFailed(childId, reason);
+      const child = this.#d.sessions.get(childId);
+      if (child && !child.archived) this.#notice(child, neverStarted(child.title, reason));
+      await marked.catch((e: unknown) =>
+        this.#d.log.warn('could not mark a failed start', { child: childId, error: String(e) }),
+      );
+    }
+    this.#decide(p, by, childId, again.started, why(again));
+  }
+
+  /** The child's start is settled (confirmed, failed or given up): tell the agent and the log. */
+  #decide(
+    p: PendingSpawn,
+    by: SpawnResolution['by'],
+    childId: string,
+    started: boolean,
+    reason?: string,
+  ): void {
+    const result: SpawnResult = {
+      status: 'started',
+      request_id: p.req.id,
+      session_id: childId,
+      started,
+      ...(reason ? { reason } : {}),
+    };
+    this.#d.log.info(started ? 'spawned' : 'spawn did not start', {
+      parent: p.req.parentSessionId,
+      child: childId,
+      by,
+      ...(reason ? { reason } : {}),
+    });
+    p.resolve(result);
+  }
+
+  #denied(p: PendingSpawn, by: SpawnResolution['by'], note: string): void {
+    p.resolve({ status: 'denied', request_id: p.req.id, reason: note });
+    this.#d.bus.emit('hub.spawnResolved', { requestId: p.req.id, approved: false, by, note });
   }
 
   listRequests(): SpawnRequest[] {
@@ -581,9 +682,8 @@ export class HubSpawns {
     for (const id of parents) this.#refreshCards(id);
   }
 
-  /** Withdraw the spawn requests of a closed parent. */
+  /** Withdraw the spawn requests of a closed parent. A gated child is settled by its own `gone`. */
   sessionGone(sessionId: string) {
-    this.#gated.delete(sessionId);
     for (const p of [...this.#pending.values()]) {
       if (p.req.parentSessionId !== sessionId) continue;
       p.resolve({ status: 'denied', request_id: p.req.id, reason: 'parent session closed' });

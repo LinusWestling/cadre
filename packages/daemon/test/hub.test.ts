@@ -331,15 +331,17 @@ describe('hub MCP server through the stdio shim', () => {
     const r = await rig();
     const parent = await r.session({ autoDelegate: true });
     const p = connect(r.rt.launchFor(parent));
-    const res = await p.tool('spawn_session', {
+    // spawn_session answers once the child's first turn is confirmed: it waits for the task to go out.
+    const spawning = p.tool('spawn_session', {
       provider: 'claude',
       backend: 'claude-native',
       title: 'Review',
       task: 'Review the onboarding.',
       worktree: 'parent',
     });
-    const childId = res.data.session_id as string;
-    expect(res.data.status).toBe('started');
+    const childId = await eventually(() => r.sessions.list().find((s) => s.parentId === parent.id)?.id, {
+      what: 'the child session',
+    });
     // Claude Code has not loaded its MCP servers yet: the task is held.
     await new Promise((ok) => setTimeout(ok, 150));
     expect(r.sessions.delivered.filter((d) => d.toSessionId === childId)).toHaveLength(0);
@@ -347,6 +349,11 @@ describe('hub MCP server through the stdio shim', () => {
     await c.req('tools/list');
     const task = await eventually(() => r.sessions.delivered.find((d) => d.toSessionId === childId));
     expect(task).toMatchObject({ direction: 'task', text: 'Review the onboarding.' });
+    expect((await spawning).data).toMatchObject({
+      status: 'started',
+      session_id: childId,
+      started: true,
+    });
   });
 
   it('a Claude Code child whose hub never connects still gets its task after the wait', async () => {
@@ -363,23 +370,25 @@ describe('hub MCP server through the stdio shim', () => {
     await eventually(() => r.sessions.delivered.find((d) => d.toSessionId === res.data.session_id));
   });
 
-  /** Spawns a Claude Code child whose hub never connects; returns its id. */
+  /** Spawns a Claude Code child whose hub never connects; returns its id (spawn_session still waits). */
   async function gatedChild(r: Rig): Promise<string> {
     const parent = await r.session({ autoDelegate: true });
     const p = connect(r.rt.launchFor(parent));
-    const res = await p.tool('spawn_session', {
+    p.tool('spawn_session', {
       provider: 'claude',
       backend: 'claude-native',
       title: 'Review',
       task: 'Check the tide chart.',
       worktree: 'parent',
+    }).catch(() => {});
+    return eventually(() => r.sessions.list().find((s) => s.parentId === parent.id)?.id, {
+      what: 'the gated child',
     });
-    return res.data.session_id as string;
   }
   const tasksTo = (r: Rig, id: string) => r.sessions.delivered.filter((d) => d.toSessionId === id);
 
   it('a child archived while its task waits gets the task recorded, not a restart', async () => {
-    const r = await rig();
+    const r = await rig({ nativeHubWaitMs: 1_000 });
     const childId = await gatedChild(r);
     await r.sessions.archive(childId, true);
     r.rt.service.connected(childId);
@@ -388,7 +397,7 @@ describe('hub MCP server through the stdio shim', () => {
   });
 
   it('a child closed while its task waits gets nothing', async () => {
-    const r = await rig();
+    const r = await rig({ nativeHubWaitMs: 1_000 });
     const childId = await gatedChild(r);
     await r.sessions.close(childId);
     await r.rt.service.dispose();
@@ -1076,6 +1085,11 @@ describe('hub with the W0 mock agents (real MCP client → shim → hub)', () =>
     cleanups.push(() => ca.close());
     await ca.initialize();
     const { sessionId: cSid } = await ca.newSession(child.worktreePath!, [mcpSpec(r.rt.launchFor(child))]);
+    // The parent spawns and then waits: its report must find that wait (spawn_session now answers
+    // only once the child's first turn is confirmed, so the child may be done before the wait).
+    await eventually(() => pa.of(pSid, 'tool_call').find((c) => c.title === 'Wait for Verify curve'), {
+      what: "the parent's wait",
+    });
     expect(await ca.prompt(cSid, task.text)).toEqual({ stopReason: 'end_turn' });
     const report = ca.of(cSid, 'tool_call').find((t) => t.title === 'Report to parent');
     const reportDone = ca
@@ -1286,7 +1300,7 @@ function stubBackend(
 
 describe('hub: delegating to a chosen provider, backend, model and effort', () => {
   async function agentRig() {
-    const r = await rig();
+    const r = await rig({ nativeHubWaitMs: 100 });
     r.sessions.registerBackend(
       stubBackend('claude-native', { efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }),
     );
