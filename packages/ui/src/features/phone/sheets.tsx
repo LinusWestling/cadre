@@ -39,15 +39,22 @@ export function UsageSheet({
       .pop() ?? '';
   const rows = installedUsageRows(agents, usage, warnPct);
   return (
-    <Sheet onClose={onClose} gap="var(--s2)" tall testId="ph-usage">
-      <div className="row">
-        <b className="lg">Plan usage</b>
-        {upd && (
-          <span className="t3 xs">
-            updated {Math.max(0, Math.round((now - new Date(upd).getTime()) / 1000))} s ago
-          </span>
-        )}
-      </div>
+    <Sheet
+      title={
+        <>
+          Plan usage
+          {upd && (
+            <div className="t3 xs">
+              Updated {Math.max(0, Math.round((now - new Date(upd).getTime()) / 1000))} s ago
+            </div>
+          )}
+        </>
+      }
+      onClose={onClose}
+      gap="var(--s2)"
+      tall
+      testId="ph-usage"
+    >
       <UsageDetails
         rows={rows}
         activeProvider={activeProvider}
@@ -72,11 +79,16 @@ export function ModeSheet({
 }) {
   const label = PROVIDERS[s.provider].label;
   return (
-    <Sheet onClose={onClose} gap="2px" testId="ph-mode">
-      <div className="row psheet-hd">
-        <b className="lg">Approval mode</b>
-        <span className="t3 xs">this session · {label}</span>
-      </div>
+    <Sheet
+      title={
+        <>
+          Approval mode<div className="t3 xs">This session · {label}</div>
+        </>
+      }
+      onClose={onClose}
+      gap="2px"
+      testId="ph-mode"
+    >
       {MODE_ORDER.map((k) => {
         const map = info?.modes.find((m) => m.mode === k);
         const off = !!map && map.native === null;
@@ -128,11 +140,16 @@ export function YoloSheet({
 }) {
   const label = PROVIDERS[s.provider].label;
   return (
-    <Sheet onClose={onCancel} testId="ph-yolo-confirm">
-      <div className="row">
-        <Glyph icon="bolt" tone="bad" size="l" />
-        <b className="lg">Turn on Yolo?</b>
-      </div>
+    <Sheet
+      title={
+        <span className="row">
+          <Glyph icon="bolt" tone="bad" size="l" />
+          Turn on Yolo?
+        </span>
+      }
+      onClose={onCancel}
+      testId="ph-yolo-confirm"
+    >
       <div className="t2 sm">
         {label} will edit, run commands and use the network <b>without asking</b>. You’ll get no approval
         requests for “{s.title}”.

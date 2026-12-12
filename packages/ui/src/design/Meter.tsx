@@ -3,7 +3,7 @@ import { providerVar } from './Icon.tsx';
 
 /**
  * One usage-limit line: label, a bar in the provider's hue (warn from the configured threshold), the
- * percentage and the reset time. `pct: null` shows "unknown · not reported".
+ * percentage and the reset time. `pct: null` shows "not reported".
  */
 export function Meter({
   label,
@@ -25,8 +25,7 @@ export function Meter({
       <div className="mline" title={title}>
         <span>{label}</span>
         <span className="meter na" />
-        <b className="t3">unknown</b>
-        <span className="rs">not reported</span>
+        <span className="rs missing">not reported</span>
       </div>
     );
   return (

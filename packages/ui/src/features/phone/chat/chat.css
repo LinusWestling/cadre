@@ -1,8 +1,30 @@
+/* Phone presentation for the shared transcript and composer controls. */
+.phone.app .phd.pchat-header {
+  gap: var(--s2);
+  padding-block: var(--s1);
+}
+.pchat-header .ttl {
+  font-size: var(--t-lg);
+}
+.pchat-header .av {
+  width: var(--s8);
+  height: var(--s8);
+  border-radius: var(--r2);
+}
+.pchat-header .dot {
+  width: var(--s1h);
+  height: var(--s1h);
+  box-shadow: none;
+}
+.pchat-header .dot.run {
+  background: var(--run);
+}
+
 /* Readable transcript with independent horizontal scrolling for code and command output */
 .pstream.scroll {
   display: block;
   padding: 0;
-  background: var(--phone-canvas);
+  background: var(--pop-solid);
   overflow: auto;
   overflow-anchor: none;
   overscroll-behavior-y: contain;
@@ -12,7 +34,7 @@
   flex-direction: column;
   gap: var(--s3);
   width: min(100%, 720px);
-  padding: var(--s4);
+  padding: var(--s4) var(--s5) var(--s5);
   margin-inline: auto;
   overflow-wrap: anywhere;
 }
@@ -34,13 +56,16 @@
 }
 .phone.app .ptranscript .msg {
   max-width: 100%;
-  font-size: var(--t-lg);
+  font-size: max(16px, var(--t-lg));
   line-height: 1.6;
 }
 .phone.app .ptranscript .msg.me {
-  max-width: 88%;
+  max-width: 86%;
+  margin-block: var(--s2) var(--s1);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r4);
   white-space: pre-wrap;
-  background: var(--ac-soft);
+  background: var(--phone-canvas);
   color: var(--text);
   box-shadow: none;
 }
@@ -51,9 +76,42 @@
 .phone.app :is(.ptranscript, .pinbox) .tc {
   box-shadow: none;
 }
-.phone.app .ptranscript .tc > button.h {
+.phone.app .ptool {
+  background: transparent;
+  border: 0;
+  border-radius: var(--r1);
+  color: var(--text-2);
+}
+.ptool + .ptool {
+  margin-top: calc(-1 * var(--s2));
+}
+.phone.app .ptool > .h {
+  min-height: var(--s8);
   height: auto;
-  min-height: 44px;
+  padding-inline: var(--s1);
+}
+.ptool > .h[aria-expanded="true"] {
+  background: var(--hover);
+}
+.ptool > .h .ttl {
+  flex: 1;
+  font-family: var(--font);
+  font-size: var(--t-sm);
+}
+.ptool > .h .kind {
+  color: var(--text-2);
+  flex: none;
+}
+.ptool > .h .meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ptool .dot.run {
+  box-shadow: none;
+}
+.ptool .out {
+  border: 0;
+  border-radius: var(--r1);
 }
 .ptranscript .msg summary {
   min-height: 44px;
@@ -86,70 +144,95 @@
   white-space: nowrap;
 }
 
-/* Keep the draft across the full width and give mode, usage and send their own row. */
-.pcmp {
+/* Keep the field and the three controls within reach, with one row even on narrow screens. */
+.phone.app .pcmp {
   flex-direction: column;
   align-items: stretch;
   gap: var(--s1);
-  padding: var(--s2) var(--s3);
-  border-top: 1px solid var(--line);
+  width: min(100%, 720px);
+  margin-inline: auto;
+  padding: var(--s2) var(--s3) var(--s1);
 }
-.pcmp textarea {
-  width: 100%;
+.pcmp-field {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s1);
+  padding: var(--s1);
+  background: var(--phone-canvas);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r4);
+}
+.pcmp-field:focus-within {
+  border-color: var(--ac-line);
+}
+.pcmp-field textarea {
+  flex: 1;
+  min-width: 0;
   min-height: 44px;
   max-height: min(120px, 24dvh);
   padding: var(--s2) var(--s3);
-  border: 1px solid var(--line-2);
-  border-radius: var(--r2);
-  background: var(--phone-canvas);
+  border: 0;
+  border-radius: var(--r3);
+  background: transparent;
   color: var(--text);
-  font-size: 16px;
+  font-size: max(16px, var(--t-lg));
   line-height: 1.5;
   resize: none;
   field-sizing: content;
   overflow: auto;
 }
-.pcmp textarea::placeholder {
+.pcmp-field textarea::placeholder {
   color: var(--text-2);
+}
+.phone.app .pcmp-field .send {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  box-shadow: none;
+}
+.phone.app .pcmp-field .send:disabled {
+  cursor: default;
 }
 .pcmp-actions {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: var(--s2);
+  gap: var(--s1);
 }
 .phone.app .pcmp-actions :is(.pmode, .pus, .ag-cmp-agent) {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
   height: auto;
-  gap: var(--s1h);
+  min-width: 0;
+  gap: var(--s1);
   margin: 0;
   padding: 0 var(--s2);
-  border-radius: var(--r1);
+  border-radius: var(--r2);
   background: transparent;
   border: 1px solid transparent;
   box-shadow: none;
   color: var(--text-2);
-  font-size: var(--t-md);
+  font-size: var(--t-sm);
   font-weight: 600;
-  cursor: pointer;
+  white-space: nowrap;
 }
-.phone.app .pcmp-actions .pmode.yolo {
+.phone.app .pcmp-actions .pus {
+  flex: 0 1 auto;
+  margin-inline-start: auto;
+}
+.pcmp-actions :is(.pus, .ag-cmp-agent) > span:last-of-type {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.phone.app .pcmp-actions .pmode {
+  flex: none;
+}
+.phone.app .pcmp-actions button.pmode.yolo {
   background: var(--bad-soft);
+  border-color: transparent;
   color: var(--bad);
 }
-.phone.app .pcmp-actions :is(.pmode, .ag-cmp-agent).ag-locked {
-  border-style: dashed;
-  border-color: var(--line-2);
+.phone.app .pcmp-actions .ag-locked {
   cursor: not-allowed;
-}
-.phone.app .pcmp-actions .send {
-  width: 44px;
-  height: 44px;
-  border-radius: var(--r2);
-  box-shadow: none;
-}
-.phone.app .pcmp-actions .send:disabled {
-  cursor: default;
 }

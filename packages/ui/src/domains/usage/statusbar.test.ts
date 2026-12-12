@@ -12,6 +12,7 @@ import {
   meterTone,
   rereadWarning,
   showsResetInline,
+  usagePill,
   windowShort,
   withChildren,
 } from './statusbar.ts';
@@ -38,6 +39,36 @@ const plan = (...e: [string, 'pending' | 'in_progress' | 'completed', string?][]
     status,
     ...(activeForm ? { activeForm } : {}),
   })),
+});
+
+describe('phone quota pill', () => {
+  const now = new Date(2026, 11, 12, 14, 30);
+  const resetsAt = new Date(2026, 11, 12, 18, 23).toISOString();
+  const session = { id: 'session', label: '5-hour', usedPct: 14, resetsAt };
+  const weekly = { id: 'weekly', label: '7-day', usedPct: 34 };
+
+  it('shows just the highest reported window, across all windows', () => {
+    expect(usagePill({ windows: [session, weekly] }, 90, now)).toEqual({ text: '34% · 7d', tone: 'ok' });
+    const monthly = { id: 'monthly', label: '30d', usedPct: 92 };
+    expect(usagePill({ windows: [monthly, weekly, session] }, 90, now)).toEqual({
+      text: '92% · 30d',
+      tone: 'warn',
+    });
+  });
+
+  it('shows the reset from the actual limit, even if another window has higher usage', () => {
+    expect(usagePill({ windows: [session, weekly], limitHit: { windowId: 'session' } }, 90, now)).toEqual({
+      text: 'Limit · resets 18:23',
+      tone: 'bad',
+    });
+    expect(usagePill({ windows: [{ ...session, usedPct: 100 }] }, 90, now).text).toBe('Limit · resets 18:23');
+    expect(usagePill({ windows: [session], limitHit: { windowId: 'weekly' } }, 90, now).text).toBe('Limit');
+  });
+
+  it('keeps usage accessible when the provider has no reported percentage', () => {
+    expect(usagePill(undefined, 90, now)).toEqual({ text: 'Usage', tone: 'ok' });
+    expect(usagePill({ windows: [{ ...session, usedPct: null }] }, 90, now).text).toBe('Usage');
+  });
 });
 
 describe('meter colouring', () => {
