@@ -136,7 +136,15 @@ function prettyModel(id: string): string {
   return /^[a-z]+$/.test(id) ? cap(id) : id;
 }
 
-export type SessionState = 'starting' | 'running' | 'waiting' | 'idle' | 'done' | 'error' | 'stopped';
+export type SessionState =
+  | 'starting'
+  | 'running'
+  | 'waiting'
+  | 'idle'
+  | 'done'
+  | 'error'
+  | 'stopped'
+  | 'paused';
 
 export type SessionOrigin = 'user' | 'hub' | 'subagent';
 
@@ -171,6 +179,8 @@ export interface SessionSummary {
   externalId?: string;
   /** One-line live status: "running typecheck", "needs you", … */
   statusLine?: string;
+  /** A hub task interrupted by an account limit, pending a confirmed recovery. */
+  usagePause?: { windowId: string; resetsAt?: string; at: string } | undefined;
   /** The last few tool calls (newest last, at most RECENT_MAX): the sidebar's one-line "what it runs". */
   recent?: RecentCommand[];
   /** How many tool calls the transcript holds (the sidebar's "N more"). */

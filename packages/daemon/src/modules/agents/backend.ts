@@ -119,6 +119,7 @@ export interface RelaunchOpts {
 
 export interface BackendSession {
   readonly externalId?: string;
+  isAlive?(): boolean;
   /**
    * Send a prompt. A backend that queues prompts behind a running turn calls `hooks.onStart` when this
    * one actually goes to the CLI (the chat then drops its "Queued" label); otherwise settling counts.
@@ -141,7 +142,7 @@ export interface BackendSession {
   /** The CLI answers this prompt beside the running turn, without notes or a queue (Claude native `/btw`). */
   isSideQuestion?(text: string): boolean;
   /** Deliver an untrusted hub message (native: asyncRewake hook, never the keyboard). */
-  deliverHubMessage(text: string, fromSessionId: string): Promise<void>;
+  deliverHubMessage(text: string, fromSessionId: string, signal?: AbortSignal): Promise<void>;
   close(): Promise<void>;
 }
 

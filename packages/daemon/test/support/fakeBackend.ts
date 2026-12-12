@@ -28,7 +28,7 @@ export class FakeLive implements BackendSession {
   async respond(requestId: string, optionId: string, answers?: QuestionAnswers) {
     this.responses.push({ requestId, optionId, ...(answers ? { answers } : {}) });
   }
-  async deliverHubMessage() {}
+  async deliverHubMessage(_text: string, _from: string, _signal?: AbortSignal) {}
   async close() {
     this.closes++;
   }

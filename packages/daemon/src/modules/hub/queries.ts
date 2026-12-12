@@ -62,6 +62,7 @@ export async function listSessions(deps: HubDeps, caller: SessionSummary) {
       depth: s.depth,
       worktree: await worktreeLabel(deps, s),
       ...(s.statusLine ? { status: s.statusLine } : {}),
+      ...(s.usagePause?.resetsAt ? { resets_at: s.usagePause.resetsAt } : {}),
       ...(s.id === caller.id ? { you: true } : {}),
     });
   }

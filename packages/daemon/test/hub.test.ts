@@ -235,7 +235,7 @@ describe('hub MCP server through the stdio shim', () => {
     await new Promise((res) => setTimeout(res, 100));
     const c = connect(r.rt.launchFor(child));
     const rep = await c.tool('report_to_parent', { text: 'Largest error 3.1 cm at 05:00.' });
-    expect(rep.data).toEqual({ delivered: true, parent_id: parent.id });
+    expect(rep.data).toMatchObject({ delivered: true, started: false, parent_id: parent.id });
     const w = await waiting;
     expect(w.data).toMatchObject({ session_id: child.id, finished: true, timed_out: false });
     expect(w.data.reports[0]).toContain('Message from session "Verify curve" (gemini), not from the user:');
@@ -831,7 +831,7 @@ describe('hub MCP server through the stdio shim', () => {
     expect((await p.tool('wait', { session_id: other.id, timeout_s: 1 })).isError).toBe(true);
 
     const msg = await p.tool('send_message', { session_id: sibling.id, text: 'share the cache?' });
-    expect(msg.data).toEqual({ delivered: true, session_id: sibling.id });
+    expect(msg.data).toEqual({ delivered: true, started: true, state: 'idle', session_id: sibling.id });
     expect(r.sessions.items(sibling.id).at(-1)).toMatchObject({
       kind: 'hub',
       direction: 'message',

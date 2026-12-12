@@ -127,7 +127,7 @@ export class AccountUsage {
 
   readonly launch: LaunchFor;
   readonly cwd: string;
-  readonly report: (provider: AccountProvider, r: UsageReport) => void;
+  readonly report: (provider: AccountProvider, r: UsageReport, startedAt: number) => void;
   readonly miniMaxSignedIn: () => Promise<boolean>;
 
   constructor(
@@ -159,13 +159,14 @@ export class AccountUsage {
     const launch = this.launch(provider);
     if (!launch?.installed) {
       if (provider === 'minimax' && this.#readAt.delete(provider))
-        this.report(provider, { source: 'cli-command', windows: [] });
+        this.report(provider, { source: 'cli-command', windows: [] }, Date.now());
       return Promise.resolve();
     }
-    this.#readAt.set(provider, Date.now());
+    const startedAt = Date.now();
+    this.#readAt.set(provider, startedAt);
     const read = this.#readReport(provider, launch)
       .then((r) => {
-        if (r && !this.#abort.signal.aborted) this.report(provider, r);
+        if (r && !this.#abort.signal.aborted) this.report(provider, r, startedAt);
       })
       .finally(() => this.#running.delete(provider));
     this.#running.set(provider, read);

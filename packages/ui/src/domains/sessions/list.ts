@@ -157,6 +157,11 @@ export function statusText(
   parent?: SessionSummary,
 ): { text: string; cls: string } {
   if (s.archived) return { text: 'Archived', cls: '' };
+  if (s.state === 'paused') {
+    const at = s.usagePause?.resetsAt ? new Date(s.usagePause.resetsAt) : undefined;
+    const until = at?.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    return { text: until ? `Paused · usage limit until ${until}` : 'Paused · usage limit', cls: 'need' };
+  }
   if (s.statusLine === 'stopping') return { text: 'Stopping…', cls: '' };
   // "worktree": a child working in its own checkout, not its parent's.
   const ownWt = parent !== undefined && s.worktreePath !== parent.worktreePath;

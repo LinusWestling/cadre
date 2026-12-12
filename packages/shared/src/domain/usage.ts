@@ -31,6 +31,8 @@ export interface ProviderUsage {
    */
   logins?: { backend: BackendId; status: LoginStatus; method: LoginMethod | null; plan?: string }[];
   windows: UsageWindow[];
+  /** When the limits were read, independent of context updates or local expiry. */
+  windowsUpdatedAt?: string;
   context?: { usedTokens: number; limitTokens?: number };
   cache?: 'warm' | 'cold';
   /** When the cache goes cold (ISO), if the CLI reports it; `cacheTtlSec` is the CLI's own TTL. */

@@ -1,5 +1,6 @@
 import { RpcFailure } from '../../../core/errors.ts';
-import type { ErrorClass } from '../backend.ts';
+import type { BackendSink, ErrorClass } from '../backend.ts';
+import { sys } from './items.ts';
 import { JsonRpcError } from './jsonrpc.ts';
 import type { AgentProcess } from './process.ts';
 
@@ -56,4 +57,30 @@ export function classify(e: unknown): ErrorClass {
     return { code: 'rate-limited', retryAfterSec: retry > 0 ? retry : 15 };
   }
   return { code: 'agent-error' };
+}
+
+/** Hub callers wait for confirmation; record any turn failure even after the caller has returned. */
+export function reportHubTurnFailure(sink: BackendSink, error: unknown): void {
+  const err = error as Error & { failure?: ErrorClass; cancelled?: boolean };
+  if (err.cancelled) return;
+  const message = err.message ?? String(error);
+  const failure = err.failure;
+  if (!failure) {
+    sink.item('append', sys('error', `A hub message could not be delivered: ${message}`, 'hub-failed'));
+  } else if (failure.code === 'limit') {
+    const when = failure.resetsAt
+      ? { resetsAt: failure.resetsAt }
+      : failure.retryAfterSec
+        ? { retryAfter: failure.retryAfterSec }
+        : {};
+    sink.usage({ limitHit: { message, ...when } });
+    sink.item('append', sys('error', message, 'limit'));
+    sink.state('error', 'limit reached');
+  } else if (failure.code === 'auth-expired') {
+    sink.item('append', sys('warn', message, 'auth-expired'));
+    sink.state('error', 'signed out');
+  } else {
+    sink.item('append', sys('error', message, 'agent-error'));
+    sink.state('idle', 'error · your turn');
+  }
 }

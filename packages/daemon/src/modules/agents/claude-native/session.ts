@@ -501,8 +501,17 @@ export class NativeSession implements BackendSession, HookTarget {
     return isSideQuestion(text);
   }
 
-  async deliverHubMessage(text: string, _fromSessionId: string): Promise<void> {
-    this.#rewake.push(text);
+  isAlive(): boolean {
+    return !this.#closed && !this.gate.exited;
+  }
+
+  async deliverHubMessage(text: string, _fromSessionId: string, signal?: AbortSignal): Promise<void> {
+    if (!this.isAlive()) throw new Error('Claude is no longer running');
+    await this.#rewake.push(text, signal);
+    if (signal && this.#state === 'idle') {
+      this.#transcript.turnStarted();
+      this.#setState('running', 'thinking');
+    }
   }
 
   async close(): Promise<void> {

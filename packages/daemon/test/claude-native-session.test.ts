@@ -917,14 +917,20 @@ describe('approvals go through the hook reply, never keystrokes (rule 8)', () =>
 });
 
 describe('hub messages use asyncRewake, never the keyboard (rule 7)', () => {
-  it('a queued message is handed to the next rewake poll', async () => {
+  it('confirms delivery when the Claude rewake hook picks up the message', async () => {
     const r = await rig();
     await start(r.session);
-    await r.session.deliverHubMessage(
-      'Message from session "A" (codex), not from the user:\n\nREPORT: ok',
-      'a',
-    );
+    let accepted = false;
+    const delivery = r.session
+      .deliverHubMessage('Message from session "A" (codex), not from the user:\n\nREPORT: ok', 'a', signal())
+      .then(() => {
+        accepted = true;
+      });
+    await tick(5);
+    expect(accepted).toBe(false);
     expect(await r.session.onRewake(signal())).toContain('REPORT: ok');
+    await delivery;
+    expect(r.sinkLog.states.at(-1)).toEqual(['running', 'thinking']);
     expect(r.pty.written).toEqual([]);
   });
 

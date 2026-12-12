@@ -1,15 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import type { ChatItem, SessionSummary } from '@aieditor/shared';
+import type { ChatItem, HubPromptResult, ProviderId, ProviderUsage, SessionSummary } from '@aieditor/shared';
 import { fail, RpcFailure } from '../../core/errors.ts';
 import type { Logger } from '../../core/log.ts';
 import type { PromptImage as BackendPromptImage, BackendSession, ErrorClass } from '../agents/backend.ts';
 import { loadImages, saveImages } from './images.ts';
 import { inlinePrompt } from './longPrompt.ts';
-import type { PromptImage, PromptSource } from './registry.ts';
+import { type HubDelivery, limitStatus, type PromptImage, type PromptSource } from './registry.ts';
 import type { Entry, PendingPrompt } from './store.ts';
 import { findItem, now, systemItem } from './timeline.ts';
 
 const MAX_RATE_RETRIES = 5;
+const HUB_START_MS = 20_000;
 
 /** What prompt delivery needs from the registry that owns the entries. */
 export interface DeliveryHost {
@@ -18,9 +19,11 @@ export interface DeliveryHost {
   item(e: Entry, op: 'append' | 'replace', item: ChatItem): void;
   update(e: Entry, patch: Partial<SessionSummary>): void;
   save(e: Entry): void;
-  usage(s: SessionSummary, raw: unknown): void;
+  usage(e: Entry, raw: unknown): void;
   /** session.retry: (re)start the session, which then sends what is pending. */
   retry(sessionId: string): Promise<unknown>;
+  resume(e: Entry, signal: AbortSignal, recycle?: boolean): Promise<void>;
+  limit(provider: ProviderId): ProviderUsage['limitHit'];
 }
 
 /**
@@ -35,8 +38,8 @@ const busy = (e: Entry) =>
   Boolean(e.live) && (e.summary.state === 'running' || e.summary.state === 'waiting');
 
 /**
- * Getting user prompts, hub messages and notes to the agent: what waits for a start (`pendingPrompts`,
- * `pendingHub`, `notes`), how each delivery ended (queued / sent / not sent) and
+ * Getting user prompts, hub messages and notes to the agent: what waits for a start (pending prompts
+ * and notes), how each delivery ended (queued / sent / not sent) and
  * rate-limit retries (`rate`). The only code that changes those entry fields.
  */
 export class PromptDelivery {
@@ -167,37 +170,71 @@ export class PromptDelivery {
     this.#host.save(e);
   }
 
-  /** A hub message (already in its envelope) for this session: deliver now, after the start, or as a note. */
-  async hub(to: Entry, text: string, from: string): Promise<void> {
-    if (to.live) await to.live.deliverHubMessage(text, from);
-    else if (to.starting) {
-      // Hub children start without a prompt and get their task this way: send it once the backend is up.
-      to.pendingHub = [...(to.pendingHub ?? []), { text, from }];
-    } else if (to.summary.archived && !to.childExternalId) {
-      // A finished, archived child got a follow-up: bring it back (resume) and hand it the message.
-      to.pendingHub = [...(to.pendingHub ?? []), { text, from }];
-      void this.#host.retry(to.summary.id).catch((err: unknown) =>
-        this.#host.log.warn('could not restart archived session', {
-          id: to.summary.id,
-          error: String(err),
+  /** Bound hub delivery across both CLI startup and the backend's turn confirmation. */
+  async hub(to: Entry, msg: HubDelivery, body: string): Promise<HubPromptResult> {
+    const failed = (reason: string): HubPromptResult => ({
+      delivered: false,
+      started: false,
+      state: to.summary.state,
+      reason,
+    });
+    if (msg.deliver === false) return failed('Recorded in the transcript only');
+    if (to.summary.archived) return failed('Session is archived');
+    if (to.childExternalId) return failed('CLI sub-agents cannot be prompted directly');
+    if (to.summary.state === 'paused' && !msg.resumeAfterLimit)
+      return failed(limitStatus(to.summary.usagePause ?? {}));
+    const activeLimit = () => {
+      const hit = this.#host.limit(to.summary.provider);
+      return hit && (!hit.resetsAt || Date.parse(hit.resetsAt) > Date.now()) ? hit : undefined;
+    };
+    const limit = activeLimit();
+    if (limit) return failed(limitStatus(limit));
+    if (msg.resumeAfterLimit && to.summary.state !== 'paused') return failed('Session is no longer paused');
+
+    to.hubStop ??= new AbortController();
+    const stopped = to.hubStop.signal;
+    if (stopped.aborted) return failed(String(stopped.reason));
+    const timeout = new AbortController();
+    const timer = setTimeout(
+      () => timeout.abort(new Error('Agent did not confirm a turn within 20 seconds')),
+      HUB_START_MS,
+    );
+    const signal = AbortSignal.any([stopped, timeout.signal]);
+    const deliver = async () => {
+      if (to.starting) await to.starting;
+      signal.throwIfAborted();
+      if (!to.live || to.live.isAlive?.() === false || msg.resumeAfterLimit) {
+        await this.#host.resume(to, stopped, msg.resumeAfterLimit);
+      }
+      signal.throwIfAborted();
+      if (!to.live || to.live.isAlive?.() === false)
+        throw new Error(
+          `Could not resume session: ${to.startError ?? to.summary.statusLine ?? 'CLI unavailable'}`,
+        );
+      const latest = activeLimit();
+      if (latest) throw new Error(limitStatus(latest));
+      await to.live.deliverHubMessage(body, msg.fromSessionId, signal);
+    };
+
+    let abort: (() => void) | undefined;
+    try {
+      await Promise.race([
+        new Promise<never>((_, reject) => {
+          abort = () => reject(signal.reason);
+          signal.addEventListener('abort', abort, { once: true });
         }),
-      );
-    } else this.note(to, text);
-  }
-
-  /** The backend started: hand it the hub messages that arrived meanwhile. */
-  async sendHeldHub(e: Entry, live: BackendSession): Promise<void> {
-    for (const m of e.pendingHub?.splice(0) ?? []) {
-      await live.deliverHubMessage(m.text, m.from).catch((err: unknown) => {
-        this.#system(e, 'error', `A hub message could not be delivered: ${String(err)}`, 'hub-failed');
-      });
+        deliver(),
+      ]);
+      if (to.summary.state === 'paused') return failed(limitStatus(to.summary.usagePause ?? {}));
+      return { delivered: true, started: true, state: to.summary.state };
+    } catch (error) {
+      if (to.summary.state === 'paused' && !signal.aborted)
+        return failed(limitStatus(to.summary.usagePause ?? {}));
+      return failed(error instanceof Error ? error.message : String(error));
+    } finally {
+      clearTimeout(timer);
+      if (abort) signal.removeEventListener('abort', abort);
     }
-  }
-
-  /** The start failed: keep held hub messages as notes for the next prompt or resume. */
-  keepHeldHub(e: Entry): void {
-    const held = e.pendingHub?.splice(0) ?? [];
-    this.note(e, ...held.map((m) => m.text));
   }
 
   /** Signed out: the prompt waits for sign-in. */
@@ -312,7 +349,7 @@ export class PromptDelivery {
         }
         if (f.code === 'limit') {
           // The usage strip shows the limit banner (with the CLI's own message and the reset time).
-          this.#host.usage(e.summary, {
+          this.#host.usage(e, {
             limitHit: {
               message: err.message,
               ...(f.resetsAt

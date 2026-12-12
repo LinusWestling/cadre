@@ -7,6 +7,7 @@ import {
   type ChatItem,
   DEFAULT_APPROVAL_MODE,
   type GitOpResult,
+  type HubPromptResult,
   type ModelOption,
   type PermissionRequest,
   type SessionState,
@@ -165,7 +166,7 @@ export class FakeSessionRegistry implements SessionRegistry {
       check();
     });
   }
-  async deliverHubMessage(msg: HubDelivery): Promise<void> {
+  async deliverHubMessage(msg: HubDelivery): Promise<HubPromptResult> {
     const to = this.#entry(msg.toSessionId);
     to.items.push({
       kind: 'hub',
@@ -178,6 +179,8 @@ export class FakeSessionRegistry implements SessionRegistry {
       untrusted: true,
     });
     this.delivered.push(msg);
+    const started = msg.deliver !== false && !to.summary.archived;
+    return { delivered: started, started, state: to.summary.state };
   }
   setHubLauncher(fn: (session: SessionSummary) => HubLaunch | null): void {
     this.#hub = fn;
@@ -186,6 +189,7 @@ export class FakeSessionRegistry implements SessionRegistry {
     return this.#hub?.(session) ?? null;
   }
   setUsageListener(): void {}
+  observeUsage(): void {}
   permissions(sessionId?: string): PermissionRequest[] {
     return [...this.#perms.values()].filter((p) => (sessionId ? p.sessionId === sessionId : true));
   }

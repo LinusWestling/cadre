@@ -11,6 +11,7 @@ import { type Clock, UsageStore } from './store.ts';
 export { readAcpUsage } from './acp.ts';
 export { claudeStatusLineSetting, parseClaudeStatusLine } from './claude-statusline.ts';
 export { type UsageEnvelope, usageEnvelopeSchema } from './envelope.ts';
+export { parseUsageLimit } from './limit.ts';
 export { ensureShim, STATUSLINE_SHIM_SOURCE } from './statuslineShim.ts';
 export { type Clock, UsageStore } from './store.ts';
 
@@ -40,11 +41,12 @@ export function registerUsage(
     opts.accountLaunch ??
       ((p) => resolveAccountLaunch(p, ctx.settings.get().backends[ACCOUNT_BACKEND[p]]?.command)),
     ctx.config.dataDir,
-    (provider, report) =>
+    (provider, report, startedAt) =>
       store.report(
         { sessionId: `account:${provider}`, provider, backend: ACCOUNT_BACKEND[provider] },
         report,
         {
+          at: startedAt,
           keepLimit: true,
         },
       ),
@@ -59,6 +61,7 @@ export function registerUsage(
     if (session.provider === 'codex' || session.provider === 'kimi' || session.provider === 'minimax')
       void account.read(session.provider);
     const report = readAcpUsage(raw, session.backend);
+    if (report?.limitHit && session.origin === 'hub') void account.refresh();
     if (report)
       store.report({ sessionId: session.id, provider: session.provider, backend: session.backend }, report);
   });
@@ -76,6 +79,7 @@ export function registerUsage(
   }
   void watcher.start().catch((e) => ctx.log.warn('usage: status-line watcher failed', { error: String(e) }));
   void store.refreshLogin();
+  if (ctx.sessions.list().some((s) => s.state === 'paused')) void account.refresh();
 
   running.add(async () => {
     offBus();

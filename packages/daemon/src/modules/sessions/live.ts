@@ -6,9 +6,12 @@ import {
   type ChatItem,
   EFFORT_ID_RE,
   type GitOpResult,
+  type HubPromptResult,
   type ModelOption,
   type PermissionRequest,
   PROVIDERS,
+  type ProviderId,
+  type ProviderUsage,
   type QuestionAnswers,
   type SessionState,
   type SessionSummary,
@@ -21,6 +24,7 @@ import type { AgentBackend, BackendSink, HubLaunch, RelaunchOpts } from '../agen
 import { agentEnv } from '../agents/env.ts';
 import type { SubagentHistory } from '../agents/index.ts';
 import type { SettingsStore } from '../settings/index.ts';
+import { parseUsageLimit, readAcpUsage } from '../usage/index.ts';
 import { Approvals } from './approvals.ts';
 import { BackendCatalog } from './backendCatalog.ts';
 import { removeImages } from './images.ts';
@@ -30,6 +34,7 @@ import {
   type CreateSessionRequest,
   type HubDelivery,
   hubEnvelope,
+  limitStatus,
   type PromptImage,
   type PromptSource,
   type SessionRegistry,
@@ -80,6 +85,7 @@ export class LiveSessionRegistry implements SessionRegistry {
   #approvals: Approvals;
   #hub: ((s: SessionSummary) => HubLaunch | null) | null = null;
   #usage: ((s: SessionSummary, raw: unknown) => void) | null = null;
+  readonly #providerUsage = new Map<ProviderId, ProviderUsage>();
   #waiters = new StateWaiters((id) => this.get(id));
   /** stopAll ran (quit): no CLI starts any more (D14). */
   #stopping = false;
@@ -95,8 +101,10 @@ export class LiveSessionRegistry implements SessionRegistry {
       item: (e, op, item) => this.#item(e, op, item),
       update: (e, patch) => this.#update(e, patch),
       save: (e) => this.#store.save(e),
-      usage: (s, raw) => this.#usage?.(s, raw),
+      usage: (e, raw) => this.#recordUsage(e, raw),
       retry: (id) => this.retry(id),
+      resume: (e, signal, recycle) => this.#resume(e, signal, recycle),
+      limit: (provider) => this.#providerUsage.get(provider)?.limitHit,
     });
   }
 
@@ -202,6 +210,19 @@ export class LiveSessionRegistry implements SessionRegistry {
   /* ---------------- events ---------------- */
 
   #update(e: Entry, patch: Partial<SessionSummary>): void {
+    if (patch.state && ['idle', 'error', 'done', 'stopped'].includes(patch.state)) {
+      if (e.turnLimit && !e.stopTimer && !e.closing && !patch.archived && !e.hubStop?.signal.aborted) {
+        patch = { ...patch, state: 'paused', usagePause: e.turnLimit, statusLine: limitStatus(e.turnLimit) };
+        this.#delivery.stopRetry(e);
+        this.#blockHub(e, limitStatus(e.turnLimit));
+        e.hubStop = undefined;
+      }
+      e.turnLimit = undefined;
+    }
+    if (patch.state === 'running' && !e.turnLimit && e.summary.origin === 'hub') {
+      const hit = this.#providerUsage.get(e.summary.provider)?.limitHit;
+      if (hit && (!hit.resetsAt || Date.parse(hit.resetsAt) > Date.now())) this.#markLimit(e, hit);
+    }
     if (e.stopTimer && patch.state) {
       if (patch.state === 'running' || patch.state === 'waiting') {
         patch = { ...patch, statusLine: 'stopping' };
@@ -252,13 +273,25 @@ export class LiveSessionRegistry implements SessionRegistry {
     return {
       state: (state, statusLine) => {
         // Archived: late callbacks of the stopped CLI must not bring the session back to life.
-        if (e.closing || e.summary.archived) return;
+        if (e.closing || e.summary.archived || e.summary.state === 'paused') return;
         this.#update(e, { state, statusLine });
       },
       item: (op, item) => {
         // Same as `state`: a stopped CLI's late output does not land in an archived or closing session.
         if (e.closing || e.summary.archived) return;
         this.#item(e, op, item);
+        if (
+          e.summary.origin === 'hub' &&
+          !e.turnLimit?.resetsAt &&
+          (e.summary.state === 'running' || e.summary.state === 'waiting') &&
+          (item.kind === 'agent' || (item.kind === 'system' && item.level === 'error'))
+        ) {
+          const hit = parseUsageLimit(item.text);
+          if (hit && (!e.turnLimit || hit.resetsAt)) {
+            this.#markLimit(e, hit);
+            this.#usage?.(e.summary, { limitHit: hit });
+          }
+        }
       },
       toolCall: (call: ToolCall) =>
         this.#deps.bus.emit('toolcall.updated', { ...call, sessionId: e.summary.id }),
@@ -269,7 +302,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       externalId: (id) => {
         if (e.summary.externalId !== id) this.#update(e, { externalId: id });
       },
-      usage: (raw) => this.#usage?.(e.summary, raw),
+      usage: (raw) => this.#recordUsage(e, raw),
       info: ({ title, mode, model, models, effort, efforts, pendingRelaunch }) => {
         if (e.closing) return;
         this.#catalog.learn(e.summary.backend, models, efforts);
@@ -345,7 +378,8 @@ export class LiveSessionRegistry implements SessionRegistry {
       code: 'crashed',
       text: `${label} stopped unexpectedly${code !== null ? ` (exit ${code})` : ''}.${error ? `\n${error}` : ''}`,
     });
-    this.#update(e, { state: 'error', statusLine: `stopped${code !== null ? ` · exit ${code}` : ''}` });
+    if (e.summary.state !== 'paused')
+      this.#update(e, { state: 'error', statusLine: `stopped${code !== null ? ` · exit ${code}` : ''}` });
     this.#stopSubagents(e);
   }
 
@@ -418,19 +452,29 @@ export class LiveSessionRegistry implements SessionRegistry {
     return e.starting;
   }
 
-  async #start(e: Entry, resumeExternalId?: string, replayHistory = false): Promise<void> {
+  async #start(
+    e: Entry,
+    resumeExternalId?: string,
+    replayHistory = false,
+    signal?: AbortSignal,
+  ): Promise<void> {
     const backend = this.#catalog.get(e.summary.backend);
     if (!backend) {
       this.#system(e, 'error', `Backend ${e.summary.backend} is not available.`, 'unavailable');
       this.#update(e, { state: 'error', statusLine: 'unavailable' });
       return;
     }
-    // Starting again (a prompt, a hub message, Retry) takes a session out of the archive.
+    // An explicit user prompt or Retry takes a session out of the archive.
     if (e.summary.archived) {
       const { archived: _drop, ...rest } = e.summary;
       e.summary = rest;
     }
-    this.#update(e, { state: 'starting', statusLine: resumeExternalId ? 'resuming' : 'starting' });
+    e.startError = undefined;
+    this.#update(e, {
+      state: 'starting',
+      usagePause: undefined,
+      statusLine: resumeExternalId ? 'resuming' : 'starting',
+    });
     try {
       const live = await backend.start(
         {
@@ -446,21 +490,19 @@ export class LiveSessionRegistry implements SessionRegistry {
         this.#sink(e),
       );
       // Archived, closed or quit while it started: that caller is waiting for this start, so stop it here.
-      if (e.closing || this.#stopping) {
+      if (e.closing || this.#stopping || signal?.aborted) {
         await live.close().catch((err) => this.#deps.log.warn('close failed', { error: String(err) }));
         return;
       }
       e.live = live;
       if (!this.#delivery.sendPending(e) && !['waiting', 'running'].includes(e.summary.state))
         this.#update(e, { state: 'idle', statusLine: 'your turn' });
-      await this.#delivery.sendHeldHub(e, live);
     } catch (err) {
-      // Not delivered: keep hub messages for the next prompt or resume.
-      this.#delivery.keepHeldHub(e);
-      if (e.closing || this.#stopping) return;
+      if (e.closing || this.#stopping || signal?.aborted) return;
       const data =
         err instanceof RpcFailure ? (err.data as { code?: string; stderr?: string } | undefined) : undefined;
       const msg = err instanceof Error ? err.message : String(err);
+      e.startError = msg;
       if (data?.code === 'auth-expired') this.#delivery.signedOut(e, msg);
       else {
         this.#system(
@@ -477,6 +519,9 @@ export class LiveSessionRegistry implements SessionRegistry {
   async prompt(sessionId: string, text: string, from: PromptSource, images?: PromptImage[]): Promise<void> {
     const e = this.#entry(sessionId);
     if (e.childExternalId) fail('unsupported', 'a sub-agent cannot be prompted; message its parent');
+    e.hubStop = undefined;
+    if (e.summary.state === 'paused')
+      this.#update(e, { state: 'idle', usagePause: undefined, statusLine: 'your turn' });
     // A session created without a prompt (the draft sent images separately) is titled by its first message.
     if (!e.userTitle && e.summary.title === 'New session' && !e.items.some((i) => i.kind === 'user')) {
       const t = titleFrom(text);
@@ -493,15 +538,33 @@ export class LiveSessionRegistry implements SessionRegistry {
   async retry(sessionId: string): Promise<SessionSummary> {
     const e = this.#entry(sessionId);
     if (e.childExternalId) fail('unsupported', 'sub-agents are resumed with their parent');
-    if (e.live) {
-      this.#delivery.resend(e);
-      return e.summary;
-    }
-    if (e.starting) {
-      await e.starting;
-      return e.summary;
-    }
+    e.hubStop = undefined;
+    if (e.summary.state === 'paused')
+      this.#update(e, { state: 'idle', usagePause: undefined, statusLine: 'your turn' });
+    if (e.live && e.live.isAlive?.() !== false) this.#delivery.resend(e);
+    else await this.#resume(e);
+    return e.summary;
+  }
+
+  /** Restart once even if multiple messages are waiting on the same CLI. */
+  #resume(e: Entry, signal?: AbortSignal, recycle = false): Promise<void> {
+    if (e.starting) return e.starting;
+    e.starting = this.#restart(e, signal, recycle).finally(() => {
+      e.starting = undefined;
+    });
+    return e.starting;
+  }
+
+  async #restart(e: Entry, signal?: AbortSignal, recycle = false): Promise<void> {
     const info = await this.#catalog.info(e.summary.backend);
+    if (signal?.aborted || e.closing || this.#stopping) return;
+    if (recycle || e.live?.isAlive?.() === false) {
+      const old = e.live;
+      e.live = undefined;
+      await old?.close();
+    }
+    if (signal?.aborted || e.closing || this.#stopping) return;
+    if (e.live) return;
     const canResume = Boolean(e.summary.externalId && info?.capabilities.resume);
     if (e.summary.externalId && !canResume) {
       this.#system(
@@ -510,12 +573,15 @@ export class LiveSessionRegistry implements SessionRegistry {
         'This CLI cannot resume sessions: started a fresh one. Earlier context is not loaded.',
       );
     }
-    await this.#launch(e, canResume ? e.summary.externalId : undefined);
-    return e.summary;
+    await this.#start(e, canResume ? e.summary.externalId : undefined, false, signal);
   }
 
   async cancel(sessionId: string): Promise<void> {
     const e = this.#entry(sessionId);
+    this.#blockHub(e, 'Session was stopped');
+    e.turnLimit = undefined;
+    if (e.summary.state === 'paused')
+      this.#update(e, { state: 'stopped', usagePause: undefined, statusLine: 'stopped' });
     this.#delivery.cancelRetry(e);
     if (e.childExternalId) {
       const parent = e.summary.parentId ? this.#store.get(e.summary.parentId) : undefined;
@@ -525,7 +591,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     }
     if (!e.live) {
       // Nothing to cancel but still shown as working (a turn that never reached the CLI): stop showing it.
-      if (e.summary.state === 'running' || e.summary.state === 'waiting')
+      if (['starting', 'running', 'waiting'].includes(e.summary.state))
         this.#update(e, { state: 'idle', statusLine: 'stopped' });
       return;
     }
@@ -562,6 +628,7 @@ export class LiveSessionRegistry implements SessionRegistry {
 
   async close(sessionId: string): Promise<void> {
     const e = this.#entry(sessionId);
+    this.#blockHub(e, 'Session was closed');
     // Before any await: a start that settles meanwhile closes its own CLI (#start).
     e.closing = true;
     for (const child of this.list({ parentId: sessionId })) await this.close(child.id).catch(() => {});
@@ -585,9 +652,11 @@ export class LiveSessionRegistry implements SessionRegistry {
       if (!e.summary.archived) return e.summary;
       const { archived: _drop, ...rest } = e.summary;
       e.summary = rest;
+      e.hubStop = undefined;
       this.#update(e, { statusLine: e.live ? e.summary.statusLine : 'unarchived' });
       return e.summary;
     }
+    this.#blockHub(e, 'Session is archived');
     for (const child of this.list({ parentId: sessionId }))
       await this.archive(child.id, true).catch(() => {});
     if (e.summary.archived) return e.summary;
@@ -607,7 +676,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       e.closing = false;
     }
     this.#settleTools(e);
-    this.#update(e, { archived: true, state: 'done', statusLine: 'archived' });
+    this.#update(e, { archived: true, state: 'done', usagePause: undefined, statusLine: 'archived' });
     return e.summary;
   }
 
@@ -654,7 +723,7 @@ export class LiveSessionRegistry implements SessionRegistry {
 
   /* ---------------- hub hooks ---------------- */
 
-  async deliverHubMessage(msg: HubDelivery): Promise<void> {
+  async deliverHubMessage(msg: HubDelivery): Promise<HubPromptResult> {
     const to = this.#entry(msg.toSessionId);
     const from = this.#entry(msg.fromSessionId);
     const item: ChatItem = {
@@ -678,9 +747,47 @@ export class LiveSessionRegistry implements SessionRegistry {
       text: msg.text,
       at: item.at,
     });
-    if (msg.deliver === false) return;
+    if (this.#stopping || to.closing)
+      return {
+        delivered: false,
+        started: false,
+        state: to.summary.state,
+        reason: 'Session is shutting down',
+      };
     const wrap = msg.direction === 'task' ? taskEnvelope : hubEnvelope;
-    await this.#delivery.hub(to, wrap(from.summary, msg.text), msg.fromSessionId);
+    return this.#delivery.hub(to, msg, msg.resumeAfterLimit ? msg.text : wrap(from.summary, msg.text));
+  }
+
+  #blockHub(e: Entry, reason: string): void {
+    e.hubStop ??= new AbortController();
+    e.hubStop.abort(new Error(reason));
+  }
+
+  #recordUsage(e: Entry, raw: unknown): void {
+    if (e.summary.origin === 'hub' && ['running', 'waiting'].includes(e.summary.state)) {
+      const hit = readAcpUsage(raw, e.summary.backend)?.limitHit;
+      if (hit && (!e.turnLimit?.resetsAt || hit.resetsAt)) this.#markLimit(e, hit);
+    }
+    this.#usage?.(e.summary, raw);
+  }
+
+  #markLimit(e: Entry, hit: NonNullable<ProviderUsage['limitHit']>): void {
+    const { windowId, resetsAt } = hit;
+    e.turnLimit = { windowId, ...(resetsAt ? { resetsAt } : {}), at: now() };
+  }
+
+  observeUsage(usage: ProviderUsage): void {
+    this.#providerUsage.set(usage.provider, usage);
+    if (!usage.limitHit) return;
+    for (const e of this.#store.all()) {
+      if (
+        e.summary.provider === usage.provider &&
+        e.summary.origin === 'hub' &&
+        (e.summary.state === 'running' || e.summary.state === 'waiting') &&
+        (!e.turnLimit || (!e.turnLimit.resetsAt && usage.limitHit.resetsAt))
+      )
+        this.#markLimit(e, usage.limitHit);
+    }
   }
 
   setHubLauncher(fn: (session: SessionSummary) => HubLaunch | null): void {
@@ -777,6 +884,7 @@ export class LiveSessionRegistry implements SessionRegistry {
 
   async stopAll(): Promise<void> {
     this.#stopping = true;
+    for (const e of this.#store.all()) this.#blockHub(e, 'Daemon is shutting down');
     // Starts under way too: each closes its CLI when it settles (#start), and is awaited here.
     const live = this.#store.all().filter((e) => e.live || e.starting);
     await Promise.all(
@@ -789,7 +897,8 @@ export class LiveSessionRegistry implements SessionRegistry {
         await e.live?.close().catch(() => {});
         e.live = undefined;
         this.#settleTools(e);
-        e.summary = { ...e.summary, state: 'stopped', statusLine: 'app closed', updatedAt: now() };
+        if (e.summary.state !== 'paused')
+          e.summary = { ...e.summary, state: 'stopped', statusLine: 'app closed', updatedAt: now() };
       }),
     );
     for (const e of this.#store.all()) if (e.closing) this.#store.save(e);

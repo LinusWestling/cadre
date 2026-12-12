@@ -7,7 +7,16 @@ import type { HubDeps } from './service.ts';
 import { lastReply } from './transcript.ts';
 
 export const DONE_STATES: SessionState[] = ['done', 'error', 'stopped'];
-const ALL_STATES: SessionState[] = ['starting', 'running', 'waiting', 'idle', 'done', 'error', 'stopped'];
+const ALL_STATES: SessionState[] = [
+  'starting',
+  'running',
+  'waiting',
+  'idle',
+  'done',
+  'error',
+  'stopped',
+  'paused',
+];
 
 /**
  * Owner of hub children's turns and reports: which children finished, turn tracking (automatic last-reply
@@ -28,6 +37,7 @@ export class HubReports {
   /** Children with a final report this turn: the turn's end archives them without a second report. */
   readonly #reportedThisTurn = new Set<string>();
   /** Reports waiting to be picked up by the parent's `wait`, per child. */
+  readonly #resumed = new Map<string, SessionSummary>();
   readonly #reports = new Map<string, string[]>();
   /** Active `wait({session_id})` calls per `${caller}>${target}`. */
   readonly #waiting = new Map<string, number>();
@@ -55,7 +65,8 @@ export class HubReports {
     if (s.origin === 'hub' && s.parentId) this.#trackTurn(s);
     this.#trackSubagents(s);
     this.#changed.emit('session', s.id);
-    if (s.parentId && (DONE_STATES.includes(s.state) || s.archived)) this.#slotsChanged();
+    if (s.parentId && (DONE_STATES.includes(s.state) || s.state === 'paused' || s.archived))
+      this.#slotsChanged();
   }
 
   async report(caller: SessionSummary, input: HubToolInput<'report_to_parent'>) {
@@ -68,8 +79,20 @@ export class HubReports {
     if (!parent) throw new HubToolError('the parent session is gone');
     const done = input.done ?? true;
     if (done) this.#reportedThisTurn.add(caller.id);
-    await this.#sendReport(caller, parent, input.text, done);
-    return { delivered: true as const, parent_id: parent.id };
+    const result = await this.#sendReport(caller, parent, input.text, done);
+    return { ...result, parent_id: parent.id };
+  }
+
+  notice(child: SessionSummary, text: string, resumed = false): void {
+    const parent = child.parentId ? this.#d.sessions.get(child.parentId) : undefined;
+    if (resumed) {
+      this.#resumed.set(child.id, child);
+      this.#changed.emit('session', child.id);
+    }
+    if (!parent) return;
+    void this.#sendReport(child, parent, text, false).catch((error: unknown) =>
+      this.#d.log.warn('hub notice failed', { child: child.id, error: String(error) }),
+    );
   }
 
   /**
@@ -80,14 +103,10 @@ export class HubReports {
   async #sendReport(child: SessionSummary, parent: SessionSummary, text: string, done: boolean) {
     const key = `${parent.id}>${child.id}`;
     const parentIsWaiting = (this.#waiting.get(key) ?? 0) > 0;
-    if (parentIsWaiting) {
-      const q = this.#reports.get(child.id) ?? [];
-      q.push(hubEnvelope(child, text));
-      this.#reports.set(child.id, q);
-    }
+    if (parentIsWaiting) this.#queueReport(child, text);
     if (done) this.#finished.add(child.id);
     this.#changed.emit('session', child.id);
-    await this.#d.sessions.deliverHubMessage({
+    const delivery = this.#d.sessions.deliverHubMessage({
       fromSessionId: child.id,
       toSessionId: parent.id,
       direction: 'report',
@@ -95,6 +114,20 @@ export class HubReports {
       deliver: !parentIsWaiting,
     });
     if (done) this.#slotsChanged(parent.id);
+    const result = await delivery;
+    if (parentIsWaiting)
+      return { delivered: true, started: false, state: parent.state, reason: 'Returned through wait' };
+    if (!result.delivered) {
+      this.#queueReport(child, text);
+      this.#changed.emit('session', child.id);
+    }
+    return result;
+  }
+
+  #queueReport(child: SessionSummary, text: string): void {
+    const queue = this.#reports.get(child.id) ?? [];
+    queue.push(hubEnvelope(child, text));
+    this.#reports.set(child.id, queue);
   }
 
   /**
@@ -108,6 +141,17 @@ export class HubReports {
     this.#lastState.set(s.id, s.state);
     if (s.archived) {
       this.#worked.delete(s.id);
+      return;
+    }
+    if (s.state === 'paused') {
+      this.#finished.delete(s.id);
+      this.#worked.delete(s.id);
+      this.#reportedThisTurn.delete(s.id);
+      if (prev !== 'paused')
+        this.notice(
+          s,
+          `${s.title} is paused on a provider usage limit${s.usagePause?.resetsAt ? ` until ${s.usagePause.resetsAt}` : ''}.`,
+        );
       return;
     }
     if (s.state === 'running' || s.state === 'waiting') {
@@ -196,6 +240,7 @@ export class HubReports {
     const key = `${caller.id}>${target.id}`;
     const isChild = target.parentId === caller.id;
     this.#waiting.set(key, (this.#waiting.get(key) ?? 0) + 1);
+    const previousResume = this.#resumed.get(target.id);
     const startedIdle = target.state === 'idle';
     const deadline = Date.now() + waitS * 1000;
     // A just-spawned child can still read as idle before its TASK turn starts: give it a moment.
@@ -214,14 +259,25 @@ export class HubReports {
           };
         }
         const reports = isChild ? (this.#reports.get(target.id) ?? []) : [];
+        const resumed = this.#resumed.get(target.id) !== previousResume;
         const finished = this.#finished.has(target.id) || !now || DONE_STATES.includes(now.state);
         if (now && now.state !== 'idle') sawActive = true;
         const idleNow = now?.state === 'idle' && (sawActive || Date.now() >= idleGraceUntil);
         const permissions = isChild ? childPermissions(this.#d, caller, target.id) : [];
-        if (reports.length > 0 || finished || idleNow || permissions.length > 0) {
+        if (
+          reports.length > 0 ||
+          finished ||
+          idleNow ||
+          permissions.length > 0 ||
+          now?.state === 'paused' ||
+          resumed
+        ) {
           if (isChild) this.#reports.delete(target.id);
           return {
             ...(permissions.length ? { permissions } : {}),
+            ...(now?.statusLine ? { status: now.statusLine } : {}),
+            ...(now?.usagePause?.resetsAt ? { resets_at: now.usagePause.resetsAt } : {}),
+            ...(resumed ? { resumed: true } : {}),
             session_id: target.id,
             state: now?.state ?? 'stopped',
             reports,
@@ -277,6 +333,7 @@ export class HubReports {
 
   sessionGone(sessionId: string) {
     this.#finished.delete(sessionId);
+    this.#resumed.delete(sessionId);
     this.#subPrev.delete(sessionId);
     this.#reports.delete(sessionId);
     this.#lastState.delete(sessionId);

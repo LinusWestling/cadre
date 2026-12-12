@@ -86,7 +86,7 @@ export class UsageStore {
 
   /**
    * Record one report for a session. `at` defaults to now (status-line files pass their mtime).
-   * `keepLimit`: the report is not agent activity (an account read), so it clears no limit hit.
+   * `keepLimit`: the report is not agent activity (an account read), so it clears a limit only with a fresh reading of that window.
    */
   report(
     s: { sessionId: string; provider: ProviderId; backend: BackendId },
@@ -116,9 +116,20 @@ export class UsageStore {
     if (r.spend) e.spend = { v: r.spend, at };
     this.#entries.set(key, e);
     // An explicit limit is set by a report that carries one and cleared by a later report without.
+    const previous = this.#limits.get(s.provider);
     if (r.limitHit) this.#limits.set(s.provider, { hit: r.limitHit, at });
-    else if (!opts.keepLimit && hasData(r) && (this.#limits.get(s.provider)?.at ?? Infinity) < at)
-      this.#limits.delete(s.provider);
+    else if (previous && at > previous.at) {
+      const room = r.windows?.some(
+        (w) =>
+          w.id === previous.hit.windowId &&
+          w.usedPct !== null &&
+          w.usedPct < 100 &&
+          (!previous.hit.resetsAt ||
+            at >= Date.parse(previous.hit.resetsAt) ||
+            Boolean(w.resetsAt && Date.parse(w.resetsAt) > Date.parse(previous.hit.resetsAt))),
+      );
+      if (opts.keepLimit ? room : hasData(r)) this.#limits.delete(s.provider);
+    }
     this.changed(s.provider);
   }
 
@@ -154,9 +165,8 @@ export class UsageStore {
     const apiKey = login.method === 'api-key';
 
     // Window set = the most recent source that reported windows; expired windows are dropped.
-    const windows = (latest('windows')?.list ?? []).filter(
-      (w) => !w.resetsAt || Date.parse(w.resetsAt) > now,
-    );
+    const reading = latest('windows');
+    const windows = (reading?.list ?? []).filter((w) => !w.resetsAt || Date.parse(w.resetsAt) > now);
 
     const bySession: Record<string, SessionUsage> = {};
     for (const e of live) {
@@ -184,6 +194,7 @@ export class UsageStore {
       available: false,
       login: { ...login },
       windows,
+      ...(reading ? { windowsUpdatedAt: new Date(reading.at).toISOString() } : {}),
       updatedAt: new Date(last?.at ?? this.#since).toISOString(),
     };
     const logins = PROVIDERS[provider].backends.flatMap((b) => {

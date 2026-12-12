@@ -170,6 +170,16 @@ describe('row tone and status', () => {
   });
   it('status text says archived, stopping, needs you (in its own worktree) and cleans status lines', () => {
     const p = mk('p');
+    const reset = '2026-12-12T11:12:00Z';
+    expect(
+      statusText(
+        mk('p', { state: 'paused', usagePause: { at: reset, resetsAt: reset, windowId: 'session' } }),
+        true,
+      ),
+    ).toEqual({
+      text: `Paused · usage limit until ${new Date(reset).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`,
+      cls: 'need',
+    });
     expect(statusText(mk('a', { archived: true }), true)).toEqual({ text: 'Archived', cls: '' });
     expect(statusText(mk('a', { statusLine: 'stopping' }), false).text).toBe('Stopping…');
     expect(statusText(mk('c', { parentId: 'p' }), true, p)).toEqual({ text: 'needs you', cls: 'need' });

@@ -94,7 +94,12 @@ export function runFakeHub({ input, output, env = process.env }: FakeHubOptions)
         return { status: 'pending', request_id, reason: 'Kimi sessions always need your approval.' };
       return { status: 'started', request_id, session_id };
     },
-    send_message: (a) => ({ delivered: true, session_id: String(a.session_id) }),
+    send_message: (a) => ({
+      delivered: true,
+      started: true,
+      state: 'running',
+      session_id: String(a.session_id),
+    }),
     wait: (a) => {
       if (typeof a.request_id === 'string') {
         const session_id = requests.get(a.request_id);
@@ -117,7 +122,9 @@ export function runFakeHub({ input, output, env = process.env }: FakeHubOptions)
       };
     },
     report_to_parent: () =>
-      depth === 0 ? 'This session has no parent.' : { delivered: true, parent_id: 'fake-parent' },
+      depth === 0
+        ? 'This session has no parent.'
+        : { delivered: true, started: true, state: 'running', parent_id: 'fake-parent' },
     archive_session: (a) => ({ archived: true, session_id: String(a.session_id), count: 1 }),
     stop_session: (a) => ({ stopped: true, session_id: String(a.session_id), count: 1 }),
     list_permissions: () => ({ permissions: [] }),

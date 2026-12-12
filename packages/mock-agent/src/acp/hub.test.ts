@@ -96,6 +96,8 @@ describe('hub calls over MCP (fake hub)', () => {
     expect(calls[1]?.rawInput).toMatchObject({ session_id: 'fake-other' });
     expect(done(calls[1]?.toolCallId as string)?.rawOutput).toEqual({
       delivered: true,
+      started: true,
+      state: 'running',
       session_id: 'fake-other',
     });
   });
@@ -108,6 +110,8 @@ describe('hub calls over MCP (fake hub)', () => {
     expect(JSON.stringify(spawn?.content)).toContain('depth limit');
     expect(done(calls.at(-1)?.toolCallId as string)?.rawOutput).toEqual({
       delivered: true,
+      started: true,
+      state: 'running',
       parent_id: 'fake-parent',
     });
   });

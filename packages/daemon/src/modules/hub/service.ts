@@ -19,6 +19,7 @@ import type { Logger } from '../../core/log.ts';
 import type { SessionRegistry } from '../sessions/registry.ts';
 import { HubConnections } from './connections.ts';
 import { HubToolError } from './error.ts';
+import { HubLimitResumes } from './limitResumes.ts';
 import type { HubLimits } from './policy.ts';
 import { childPermissions, listAgents, listSessions, readSession } from './queries.ts';
 import { DONE_STATES, HubReports } from './reports.ts';
@@ -59,9 +60,9 @@ export interface HubDeps {
 }
 
 /** States in which `archive_session` (and the auto-archive of sub-agents) may put a session away. */
-const ARCHIVABLE_STATES: SessionState[] = ['idle', ...DONE_STATES];
+const ARCHIVABLE_STATES: SessionState[] = ['idle', 'paused', ...DONE_STATES];
 /** States in which `stop_session` cancels a session's turn. */
-const STOPPABLE_STATES: SessionState[] = ['starting', 'running', 'waiting'];
+const STOPPABLE_STATES: SessionState[] = ['starting', 'running', 'waiting', 'paused'];
 
 /**
  * The hub: everything agents can do to each other (D23), with the user in control (D24, D25, D33).
@@ -74,6 +75,7 @@ export class HubService {
   readonly #reports: HubReports;
   readonly #spawns: HubSpawns;
   readonly #connections = new HubConnections();
+  readonly #resumes: HubLimitResumes;
   #offBus: () => void;
 
   constructor(deps: HubDeps) {
@@ -81,12 +83,22 @@ export class HubService {
     this.#reports = new HubReports(
       deps,
       (parentId) => this.#spawns.runningChildren(parentId),
-      (parentId) => this.#spawns.slotsChanged(parentId),
+      (parentId) => {
+        this.#spawns.slotsChanged(parentId);
+        this.#resumes.schedule();
+      },
     );
-    this.#spawns = new HubSpawns(deps, this.#reports.finished, this.#connections);
+    this.#spawns = new HubSpawns(deps, this.#reports.finished, this.#connections, (s, text) =>
+      this.#reports.notice(s, text),
+    );
+    this.#resumes = new HubLimitResumes(deps, this.#reports, (parentId) => this.#spawns.hasSlot(parentId));
     this.#offBus = deps.bus.onAny((topic, data) => {
       if (topic === 'session.updated' || topic === 'session.created') {
         this.#reports.sessionChanged(data as SessionSummary);
+        this.#resumes.schedule();
+      } else if (topic === 'usage.updated') {
+        deps.sessions.observeUsage(data as ProviderUsage);
+        this.#resumes.usageChanged(data as ProviderUsage);
       } else if (topic === 'session.removed') {
         this.sessionGone((data as { sessionId: string }).sessionId);
       }
@@ -100,6 +112,7 @@ export class HubService {
 
   dispose(): Promise<void> {
     this.#offBus();
+    this.#resumes.dispose();
     return this.#spawns.dispose();
   }
 
@@ -184,13 +197,13 @@ export class HubService {
   async #sendMessage(caller: SessionSummary, input: HubToolInput<'send_message'>) {
     const t = this.#sameRepo(caller, input.session_id);
     if (t.id === caller.id) throw new HubToolError('cannot send a message to yourself');
-    await this.#d.sessions.deliverHubMessage({
+    const result = await this.#d.sessions.deliverHubMessage({
       fromSessionId: caller.id,
       toSessionId: t.id,
       direction: 'message',
       text: input.text,
     });
-    return { delivered: true as const, session_id: t.id };
+    return { ...result, session_id: t.id };
   }
 
   /**
@@ -302,7 +315,7 @@ export class HubService {
       ).path;
     }
     const lines = [
-      `Continue the work of session "${from.title}" (${PROVIDERS[from.provider].label})${from.state === 'waiting' ? ', which is paused' : ''}.`,
+      `Continue the work of session "${from.title}" (${PROVIDERS[from.provider].label})${from.state === 'paused' || from.state === 'waiting' ? ', which is paused' : ''}.`,
     ];
     if (opts.readChat ?? true) {
       lines.push(
@@ -333,5 +346,6 @@ export class HubService {
     this.#connections.forget(sessionId);
     this.#reports.sessionGone(sessionId);
     this.#spawns.slotsChanged();
+    this.#resumes.schedule();
   }
 }

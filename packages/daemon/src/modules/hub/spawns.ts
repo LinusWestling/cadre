@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import {
   type BackendId,
   HUB_DEFAULT_WAIT_S,
+  type HubPromptResult,
   type HubToolInput,
   PROVIDERS,
   type ProviderId,
@@ -74,13 +75,20 @@ export class HubSpawns {
   #queueTimer: NodeJS.Timeout | null = null;
   readonly #finished: ReadonlySet<string>;
   readonly #connections: HubConnections;
+  readonly #notice: (child: SessionSummary, text: string) => void;
   /** Start tasks waiting for their Claude Code child's hub connection, by child id. */
-  readonly #gated = new Map<string, (prompt?: false) => Promise<void>>();
+  readonly #gated = new Map<string, (prompt?: false) => Promise<HubPromptResult>>();
 
-  constructor(deps: HubDeps, finished: ReadonlySet<string>, connections: HubConnections) {
+  constructor(
+    deps: HubDeps,
+    finished: ReadonlySet<string>,
+    connections: HubConnections,
+    notice: (child: SessionSummary, text: string) => void,
+  ) {
     this.#d = deps;
     this.#finished = finished;
     this.#connections = connections;
+    this.#notice = notice;
   }
 
   /**
@@ -93,7 +101,9 @@ export class HubSpawns {
     if (!deliver || r === 'gone') return;
     const child = this.#d.sessions.get(childId);
     if (!child) return;
-    await deliver(child.archived ? false : undefined);
+    const result = await deliver(child.archived ? false : undefined);
+    if (!result.started && !child.archived && result.state !== 'paused')
+      this.#notice(child, `Task did not start in ${child.title}. ${result.reason}`);
   }
 
   /**
@@ -105,7 +115,7 @@ export class HubSpawns {
     this.#gated.clear();
     this.#connections.stop();
     for (const deliver of gated)
-      await deliver().catch((e: unknown) => this.#d.log.warn('task not kept', { error: String(e) }));
+      await deliver(false).catch((e: unknown) => this.#d.log.warn('task not kept', { error: String(e) }));
     if (this.#queueTimer) clearInterval(this.#queueTimer);
     for (const p of this.#pending.values())
       p.resolve({ status: 'denied', request_id: p.req.id, reason: 'hub stopped' });
@@ -266,6 +276,14 @@ export class HubSpawns {
     }
   }
 
+  hasSlot(parentId: string): boolean {
+    const limits = this.#d.limits();
+    return (
+      this.runningChildren(parentId) < limits.maxRunningChildren &&
+      this.#treeRunning(parentId) < limits.maxRunningTotal
+    );
+  }
+
   runningChildren(parentId: string): number {
     return (
       countRunningChildren(this.#d.sessions.list({ parentId }), this.#finished) +
@@ -361,8 +379,17 @@ export class HubSpawns {
           .catch((e: unknown) =>
             this.#d.log.warn('task not delivered', { child: child.id, error: String(e) }),
           );
-      } else await deliver();
-      const result: SpawnResult = { status: 'started', request_id: p.req.id, session_id: child.id };
+      }
+      const delivery = child.backend === 'claude-native' ? undefined : await deliver();
+      const result: SpawnResult = {
+        status: 'started',
+        request_id: p.req.id,
+        session_id: child.id,
+        started: delivery?.started ?? false,
+        ...(delivery?.started
+          ? {}
+          : { reason: delivery?.reason ?? 'Task is waiting for the native hub connection' }),
+      };
       p.resolve(result);
       this.#d.bus.emit('hub.spawnResolved', {
         requestId: p.req.id,

@@ -133,6 +133,8 @@ export const SESSION_STATE_LABEL: Record<SessionState, string> = {
   starting: 'Starting',
   running: 'Working',
   waiting: 'Needs you',
+  paused: 'Paused · usage limit',
+
   idle: 'Idle',
   done: 'Finished',
   error: 'Error',
