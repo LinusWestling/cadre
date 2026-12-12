@@ -95,7 +95,9 @@ export function runFakeHub({ input, output, env = process.env }: FakeHubOptions)
       return { status: 'started', request_id, session_id };
     },
     send_message: (a) => ({ delivered: true, session_id: String(a.session_id) }),
+    request_limit_raise: () => ({ status: 'pending', request_id: 'fake-limit-raise' }),
     wait: (a) => {
+      if (a.request_id === 'fake-limit-raise') return { applied: false };
       if (typeof a.request_id === 'string') {
         const session_id = requests.get(a.request_id);
         if (!session_id) return `Unknown request ${a.request_id}.`;

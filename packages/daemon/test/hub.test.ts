@@ -6,6 +6,7 @@ import { createInterface } from 'node:readline';
 import {
   type AgentBackendInfo,
   type BackendId,
+  CLOSE,
   type EventTopic,
   envVar,
   HUB_MCP_NAME,
@@ -23,13 +24,15 @@ import { ACP_PROFILES } from '../src/modules/agents/acp/profiles.ts';
 import type { AgentBackend, EffortInfo, HubLaunch } from '../src/modules/agents/backend.ts';
 import { resolveLaunch } from '../src/modules/agents/launch.ts';
 import { HUB_HTTP_PATH } from '../src/modules/hub/http.ts';
-import { type HubRuntime, registerHub } from '../src/modules/hub/index.ts';
+import { HUB_TOKEN_ENV, type HubRuntime, registerHub } from '../src/modules/hub/index.ts';
 import { createWorktreeService, registerWorktrees } from '../src/modules/worktrees/index.ts';
-import { desktop, testConfig, testContext } from './support/context.ts';
+import { desktop, TEST_TOKEN, testConfig, testContext } from './support/context.ts';
 import { eventually } from './support/eventually.ts';
+import { fakeBackend } from './support/fakeBackend.ts';
 import type { FakeSessionRegistry } from './support/fakeSessions.ts';
 import { emptyRepo } from './support/git.ts';
 import { tempDir } from './support/tmp.ts';
+import { connect as connectWs } from './support/ws.ts';
 
 type Repo = Awaited<ReturnType<typeof emptyRepo>>;
 
@@ -139,7 +142,7 @@ const pendingFor = (r: Rig, parentId: string, ms?: number) =>
   );
 
 describe('hub MCP server through the stdio shim', () => {
-  it('speaks MCP: initialize and the eleven tools', async () => {
+  it('speaks MCP: initialize and the twelve tools', async () => {
     const r = await rig();
     const parent = await r.session({});
     const mcp = connect(r.rt.launchFor(parent));
@@ -161,6 +164,7 @@ describe('hub MCP server through the stdio shim', () => {
         'list_sessions',
         'read_session',
         'report_to_parent',
+        'request_limit_raise',
         'send_message',
         'spawn_session',
         'stop_session',
@@ -548,7 +552,12 @@ describe('hub MCP server through the stdio shim', () => {
 
     // No card: the hub queues it and answers at once.
     const third = await spawnOne('C');
-    expect(third.data).toMatchObject({ status: 'queued', reason: 'Limit reached: 2 of 2 children running' });
+    expect(third.data).toMatchObject({
+      status: 'queued',
+      reason: expect.stringMatching(
+        /2 of 2 children running.*request_limit_raise.*archive finished children/,
+      ),
+    });
     const queued = ((await r.call('hub.spawn.list', {})) as SpawnRequest[]).find((q) => q.title === 'C');
     expect(queued).toMatchObject({ state: 'queued', limitReached: true });
 
@@ -1004,6 +1013,65 @@ describe('hub.handoff (D35)', () => {
 });
 
 describe('hub in the real daemon', () => {
+  it('lets a paired device answer the MCP question and refuses the session token on the user API', async () => {
+    const { startDaemon } = await import('../src/daemon.ts');
+    const dataDir = await tempDir();
+    const d = await startDaemon(testConfig(dataDir));
+    cleanups.push(() => d.stop());
+    await d.ctx.settings.patch({ hub: { maxRunningChildren: 4 } });
+    const { backend } = fakeBackend();
+    let capture!: (launch: HubLaunch | null) => void;
+    const launched = new Promise<HubLaunch | null>((resolve) => {
+      capture = resolve;
+    });
+    d.ctx.sessions.registerBackend({
+      ...backend,
+      start: (opts, sink) => {
+        capture(opts.hub);
+        return backend.start(opts, sink);
+      },
+    });
+    const session = await d.ctx.sessions.create({ repoId: 'probe', cwd: dataDir, provider: 'codex' });
+    const launch = (await launched)!;
+    const agent = connect(launch);
+    const denied = await connectWs(d.url, { token: launch.env[HUB_TOKEN_ENV] });
+    expect((await denied.closed).code).toBe(CLOSE.unauthorized);
+
+    const desk = await connectWs(d.url, { token: TEST_TOKEN });
+    await desk.next();
+    const { code } = (await desk.call('pairing.start')).result as { code: string };
+    const phone = await connectWs(d.url, { pairing: { code, deviceName: 'Phone' } });
+    const { pairingId } = await phone.next();
+    expect((await desk.call('pairing.confirm', { pairingId, accept: true })).ok).toBe(true);
+    expect(await phone.next()).toMatchObject({ type: 'welcome', role: 'device' });
+    await phone.call('events.subscribe', { topics: ['permission.requested', 'hub.limitOverride.updated'] });
+
+    const ask = await agent.tool('request_limit_raise', {
+      limit: 'perParent',
+      reason: 'Can run independent tests',
+      suggested: 12,
+    });
+    expect(ask.isError).toBe(false);
+    const requestId = ask.data.request_id;
+    expect((await phone.event('permission.requested')).data).toMatchObject({
+      id: requestId,
+      sessionId: session.id,
+      limitRaise: { limit: 'perParent', current: 4, suggested: 12 },
+    });
+    expect(await phone.call('hub.limitRaise.respond', { requestId, value: 6 })).toMatchObject({
+      ok: true,
+      result: { applied: true, value: 6 },
+    });
+    expect((await phone.event('hub.limitOverride.updated')).data).toEqual({
+      sessionId: session.id,
+      limit: 'perParent',
+      value: 6,
+    });
+    expect((await agent.tool('wait', { request_id: requestId })).data).toEqual({ applied: true, value: 6 });
+    phone.close();
+    desk.close();
+  });
+
   it('mounts the endpoint and launches the shim with the listening port', async () => {
     const { startDaemon } = await import('../src/daemon.ts');
     const d = await startDaemon(testConfig(await tempDir()));

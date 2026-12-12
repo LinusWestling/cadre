@@ -17,6 +17,7 @@ import {
   toggleOther,
   typeOther,
 } from '../questions.ts';
+import { LimitRaiseQuestionCard } from './SessionLimits.tsx';
 import './questions.css';
 
 /**
@@ -57,17 +58,27 @@ export function useQuestionAnswer(req: PermissionRequest): {
  * Claude Code always offers, then Submit or Skip. `keys`: ⌘⏎ submits once every question has an answer.
  * `stack`: the phone's full-width buttons.
  */
-export function QuestionCard({
-  req,
-  provider = 'claude',
-  layout = 'inline',
-  keys = false,
-}: {
+interface QuestionCardProps {
   req: PermissionRequest;
   provider?: ProviderId;
   layout?: 'inline' | 'stack';
   keys?: boolean;
-}) {
+}
+
+export function QuestionCard(props: QuestionCardProps) {
+  const { req, layout } = props;
+  if (req.limitRaise) {
+    return <LimitRaiseQuestionCard requestId={req.id} question={req.limitRaise} stack={layout === 'stack'} />;
+  }
+  return <ChoiceQuestionCard {...props} />;
+}
+
+function ChoiceQuestionCard({
+  req,
+  provider = 'claude',
+  layout = 'inline',
+  keys = false,
+}: QuestionCardProps) {
   const qs = req.questions ?? [];
   const { submit, skip, busy } = useQuestionAnswer(req);
   const [drafts, setDrafts] = useState<QuestionDraft[]>(() => emptyDrafts(qs));

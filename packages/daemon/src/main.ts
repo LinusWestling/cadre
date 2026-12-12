@@ -1,4 +1,4 @@
-import type { KeepAwakeMessage } from '@aieditor/shared';
+import { envVar, type KeepAwakeMessage } from '@aieditor/shared';
 import { configFromEnv, isPackaged } from './core/config.ts';
 import { adoptShellPath } from './core/shellPath.ts';
 import { startDaemon } from './daemon.ts';
@@ -13,10 +13,15 @@ interface ParentPort {
 }
 const parentPort = (process as unknown as { parentPort?: ParentPort }).parentPort;
 
+// The desktop credential is for the UI connection. Keep it out of every child process environment.
+const desktopTokenKey = envVar('DESKTOP_TOKEN');
+const desktopToken = process.env[desktopTokenKey];
+delete process.env[desktopTokenKey];
+
 // An installed app is not started from a shell: take the user's PATH before anything looks for a CLI.
 if (isPackaged()) await adoptShellPath();
 
-const config = configFromEnv(process.argv);
+const config = configFromEnv(process.argv, { ...process.env, [desktopTokenKey]: desktopToken });
 const daemon = await startDaemon(config, {
   keepAwake: (on) => parentPort?.postMessage({ type: 'keepAwake', on } satisfies KeepAwakeMessage),
 });

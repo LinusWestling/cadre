@@ -40,6 +40,23 @@ export class Approvals {
     });
   }
 
+  /** A hub question was answered by a user or withdrawn by the daemon. */
+  resolveHubQuestion(requestId: string, by?: PromptSource, optionId?: string): void {
+    const p = this.#perms.get(requestId);
+    if (!p?.limitRaise || p.source !== 'hub') return;
+    if (by && optionId) {
+      this.answered(p, optionId, by);
+    } else {
+      this.#perms.delete(requestId);
+      this.#bus.emit('permission.resolved', {
+        requestId,
+        sessionId: p.sessionId,
+        outcome: 'cancelled',
+        by: 'daemon',
+      });
+    }
+  }
+
   /** The daemon drops a session's open requests (archive, close). */
   cancel(sessionId: string): void {
     for (const p of this.list(sessionId)) {
@@ -57,6 +74,7 @@ export class Approvals {
   open(requestId: string, optionId: string): PermissionRequest {
     const p = this.#perms.get(requestId);
     if (!p) return fail('not_found', 'this request was already answered');
+    if (p.limitRaise) return fail('forbidden', 'only the user can answer this limit question in the app');
     if (!p.options.some((o) => o.id === optionId)) fail('bad_request', 'unknown option');
     return p;
   }

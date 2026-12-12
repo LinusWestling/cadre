@@ -3,9 +3,11 @@ import {
   HUB_MAX_WAIT_S,
   HUB_MCP_NAME,
   HUB_TOOLS,
+  type HubLimit,
   type HubToolInput,
   type HubToolName,
   type HubToolResultMap,
+  type PermissionResolution,
   PROVIDERS,
   type ProviderId,
   type ProviderUsage,
@@ -19,6 +21,7 @@ import type { Logger } from '../../core/log.ts';
 import type { SessionRegistry } from '../sessions/registry.ts';
 import { HubConnections } from './connections.ts';
 import { HubToolError } from './error.ts';
+import { HubLimitOverrides } from './limitOverrides.ts';
 import type { HubLimits } from './policy.ts';
 import { childPermissions, listAgents, listSessions, readSession } from './queries.ts';
 import { DONE_STATES, HubReports } from './reports.ts';
@@ -74,20 +77,29 @@ export class HubService {
   readonly #d: HubDeps;
   readonly #reports: HubReports;
   readonly #spawns: HubSpawns;
+  readonly limitOverrides: HubLimitOverrides;
   readonly #connections = new HubConnections();
   #offBus: () => void;
 
   constructor(deps: HubDeps) {
     this.#d = deps;
+    this.limitOverrides = new HubLimitOverrides(deps);
     this.#reports = new HubReports(
       deps,
       (parentId) => this.#spawns.runningChildren(parentId),
       (parentId) => this.#spawns.slotsChanged(parentId),
+      (sessionId) => this.limitOverrides.sessionEnded(sessionId),
     );
-    this.#spawns = new HubSpawns(deps, this.#reports.finished, this.#connections);
+    this.#spawns = new HubSpawns(deps, this.#reports.finished, this.#connections, this.limitOverrides);
     this.#offBus = deps.bus.onAny((topic, data) => {
       if (topic === 'session.updated' || topic === 'session.created') {
-        this.#reports.sessionChanged(data as SessionSummary);
+        const session = data as SessionSummary;
+        if (session.archived || DONE_STATES.includes(session.state))
+          this.limitOverrides.sessionEnded(session.id);
+        this.#reports.sessionChanged(session);
+      } else if (topic === 'permission.resolved') {
+        const { sessionId, requestId } = data as PermissionResolution;
+        this.limitOverrides.questionGone(sessionId, requestId);
       } else if (topic === 'settings.changed') {
         this.#spawns.slotsChanged();
       } else if (topic === 'session.removed') {
@@ -103,6 +115,7 @@ export class HubService {
 
   dispose(): Promise<void> {
     this.#offBus();
+    this.limitOverrides.dispose();
     return this.#spawns.dispose();
   }
 
@@ -137,6 +150,10 @@ export class HubService {
       }
       case 'spawn_session':
         return this.#spawns.spawn(caller, input as HubToolInput<'spawn_session'>, signal);
+      case 'request_limit_raise':
+        if (this.#reports.finished.has(caller.id))
+          throw new HubToolError('your session has finished its task');
+        return this.limitOverrides.request(caller, input as HubToolInput<'request_limit_raise'>);
       case 'send_message':
         return this.#sendMessage(caller, input as HubToolInput<'send_message'>);
       case 'wait':
@@ -258,13 +275,27 @@ export class HubService {
   async #wait(caller: SessionSummary, input: HubToolInput<'wait'>, signal?: AbortSignal) {
     const waitS = Math.min(input.timeout_s ?? HUB_DEFAULT_WAIT_S, HUB_MAX_WAIT_S);
     if (input.request_id) {
-      return this.#spawns.waitRequest(caller, input.request_id, waitS, signal);
+      return (
+        this.limitOverrides.wait(caller.id, input.request_id, waitS, signal) ??
+        this.#spawns.waitRequest(caller, input.request_id, waitS, signal)
+      );
     }
     const target = this.#sameRepo(caller, input.session_id as string);
     return this.#reports.waitSession(caller, target, waitS, signal);
   }
 
   /* =================== user side (RPC methods) =================== */
+
+  respondToLimit(requestId: string, value: number | null, by: 'desktop' | 'device') {
+    const result = this.limitOverrides.respond(requestId, value, by);
+    if (result.applied) this.#spawns.slotsChanged();
+    return result;
+  }
+
+  resetLimit(sessionId: string, limit: HubLimit) {
+    this.limitOverrides.reset(sessionId, limit);
+    this.#spawns.slotsChanged();
+  }
 
   listRequests(): SpawnRequest[] {
     return this.#spawns.listRequests();
@@ -333,6 +364,7 @@ export class HubService {
 
   /** A session was closed: withdraw its spawn requests and forget its state. */
   sessionGone(sessionId: string) {
+    this.limitOverrides.sessionEnded(sessionId);
     this.#spawns.sessionGone(sessionId);
     this.#connections.forget(sessionId);
     this.#reports.sessionGone(sessionId);

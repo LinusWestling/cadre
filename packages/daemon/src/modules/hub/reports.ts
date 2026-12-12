@@ -33,16 +33,19 @@ export class HubReports {
   readonly #waiting = new Map<string, number>();
   readonly #changed = new EventEmitter();
   readonly #running: (parentId: string) => number;
+  readonly #sessionFinished: (sessionId: string) => void;
   readonly #slotsChanged: (refreshCardsFor?: string) => void;
 
   constructor(
     deps: HubDeps,
     running: (parentId: string) => number,
     slotsChanged: (refreshCardsFor?: string) => void,
+    sessionFinished: (sessionId: string) => void,
   ) {
     this.#d = deps;
     this.#running = running;
     this.#slotsChanged = slotsChanged;
+    this.#sessionFinished = sessionFinished;
     this.#changed.setMaxListeners(0);
   }
 
@@ -85,7 +88,10 @@ export class HubReports {
       q.push(hubEnvelope(child, text));
       this.#reports.set(child.id, q);
     }
-    if (done) this.#finished.add(child.id);
+    if (done) {
+      this.#finished.add(child.id);
+      this.#sessionFinished(child.id);
+    }
     this.#changed.emit('session', child.id);
     await this.#d.sessions.deliverHubMessage({
       fromSessionId: child.id,
@@ -121,7 +127,7 @@ export class HubReports {
     }
     if (s.state !== 'idle' || !this.#worked.has(s.id)) return;
     // Its own children still run: it will be prompted with their reports, so it is not done yet.
-    if (this.#running(s.id) > 0) return;
+    if (this.#running(s.id) > 0 || this.#d.sessions.permissions(s.id).some((p) => p.limitRaise)) return;
     this.#worked.delete(s.id);
     void this.#turnEnded(s).catch((e) =>
       this.#d.log.warn('finishing a hub child failed', { id: s.id, error: String(e) }),

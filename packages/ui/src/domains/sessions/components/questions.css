@@ -2,3 +2,6 @@
 .qcard-q{font-weight:600;font-size:var(--t-md);line-height:1.45;overflow-wrap:anywhere}
 fieldset.seg.qcard-tabs{align-self:flex-start;flex-wrap:wrap;max-width:100%}
 .qcard-other{margin-left:calc(16px + var(--s2) + var(--s3))}
+
+.session-limit-input{width:5rem}
+.session-limit-overrides{flex:none;padding:var(--s2) var(--s3)}

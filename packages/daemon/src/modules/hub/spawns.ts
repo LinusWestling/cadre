@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import {
   type BackendId,
   HUB_DEFAULT_WAIT_S,
+  HUB_LIMIT_RAISE_HINT,
   type HubToolInput,
   PROVIDERS,
   type ProviderId,
@@ -15,16 +16,19 @@ import { fail } from '../../core/errors.ts';
 import { providerSlotInUse } from '../sessions/registry.ts';
 import type { HubConnections, HubReady } from './connections.ts';
 import { HubToolError } from './error.ts';
+import type { HubLimitOverrides } from './limitOverrides.ts';
 import {
   autoQueueable,
   checkApproval,
   checkSpawn,
   countRunningChildren,
+  type HubLimits,
   isRunningChild,
   type SpawnCheckInput,
 } from './policy.ts';
 import { checkTarget } from './queries.ts';
 import type { HubDeps } from './service.ts';
+import { raceTimeout } from './wait.ts';
 
 interface SpawnInput {
   provider: ProviderId;
@@ -85,7 +89,15 @@ export class HubSpawns {
   /** Start tasks waiting for their Claude Code child's hub connection, by child id. */
   readonly #gated = new Map<string, (prompt?: false) => Promise<void>>();
 
-  constructor(deps: HubDeps, finished: ReadonlySet<string>, connections: HubConnections) {
+  readonly #overrides: HubLimitOverrides;
+
+  constructor(
+    deps: HubDeps,
+    finished: ReadonlySet<string>,
+    connections: HubConnections,
+    overrides: HubLimitOverrides,
+  ) {
+    this.#overrides = overrides;
     this.#d = deps;
     this.#finished = finished;
     this.#connections = connections;
@@ -184,7 +196,7 @@ export class HubSpawns {
       });
       this.#ensureQueueTimer();
       // Nobody has to answer: tell the agent at once, it can `wait` on the request id.
-      return { status: 'queued', request_id: req.id, ...(req.reason ? { reason: req.reason } : {}) };
+      return { status: 'queued', request_id: req.id, reason: this.#agentReason(req) };
     } else {
       this.#d.bus.emit('hub.spawnRequested', req);
       this.#d.log.info('spawn needs approval', {
@@ -218,13 +230,19 @@ export class HubSpawns {
     return p;
   }
 
+  #agentReason(req: SpawnRequest): string {
+    return req.limitReached
+      ? `${req.reason ?? 'Limit reached'}. ${HUB_LIMIT_RAISE_HINT}`
+      : (req.reason ?? '');
+  }
+
   async #awaitDecision(p: PendingSpawn, waitS: number, signal?: AbortSignal): Promise<SpawnResult> {
     const decided = this.#decided.get(p.req.id);
     if (decided) return decided.result;
     const stillPending = (): SpawnResult => ({
       status: p.req.state === 'queued' ? 'queued' : 'pending',
       request_id: p.req.id,
-      ...(p.req.reason ? { reason: p.req.reason } : {}),
+      ...(p.req.reason ? { reason: this.#agentReason(p.req) } : {}),
     });
     const bumped = new Promise<SpawnResult>((resolve) => p.bump.once('bump', () => resolve(stillPending())));
     return raceTimeout(Promise.race([p.decided, bumped]), waitS * 1000, signal, stillPending);
@@ -237,7 +255,7 @@ export class HubSpawns {
   #refreshCards(parentId: string) {
     const parent = this.#d.sessions.get(parentId);
     if (!parent) return;
-    const limits = this.#d.limits();
+    const limits = this.#limits(parentId);
     const running = this.runningChildren(parentId);
     const treeRunning = this.#treeRunning(parentId);
     for (const p of this.#pending.values()) {
@@ -294,15 +312,26 @@ export class HubSpawns {
     return n;
   }
 
+  #limits(parentId: string): HubLimits {
+    const base = this.#d.limits();
+    const maxActive = this.#overrides.value(parentId, 'globalSubagents');
+    return {
+      ...base,
+      maxRunningChildren: this.#overrides.value(parentId, 'perParent') ?? base.maxRunningChildren,
+      maxRunningTotal: this.#overrides.value(parentId, 'tree') ?? base.maxRunningTotal,
+      ...(maxActive !== undefined ? { maxActive } : {}),
+    };
+  }
+
   #check(parent: SessionSummary, provider: ProviderId): SpawnCheckInput {
-    const providerCap = this.#d.providerCap?.(provider);
+    const providerCap = this.#overrides.value(parent.id, `provider:${provider}`);
     const sessions = this.#d.sessions.list({});
     return {
       parent,
       provider,
       runningChildren: this.runningChildren(parent.id),
       treeRunning: this.#treeRunning(parent.id),
-      limits: this.#d.limits(),
+      limits: this.#limits(parent.id),
       active: sessions.filter((s) => s.origin === 'hub' && providerSlotInUse(s)).length + this.#starting.size,
       ...(providerCap !== undefined
         ? {
@@ -571,23 +600,4 @@ export class HubSpawns {
       });
     }
   }
-}
-
-function raceTimeout<T>(
-  p: Promise<T>,
-  ms: number,
-  signal: AbortSignal | undefined,
-  onTimeout: () => T,
-): Promise<T> {
-  return new Promise<T>((resolve) => {
-    const done = (v: T) => {
-      clearTimeout(t);
-      signal?.removeEventListener('abort', abort);
-      resolve(v);
-    };
-    const abort = () => done(onTimeout());
-    const t = setTimeout(abort, ms);
-    signal?.addEventListener('abort', abort, { once: true });
-    p.then(done);
-  });
 }

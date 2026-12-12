@@ -13,11 +13,13 @@ import {
   type SessionSummary,
 } from '@aieditor/shared';
 import { fail } from '../../src/core/errors.ts';
+import type { EventBus } from '../../src/core/events.ts';
 import type { AgentBackend, HubLaunch, RelaunchOpts } from '../../src/modules/agents/backend.ts';
 import {
   type CreateSessionRequest,
   defaultBackend,
   type HubDelivery,
+  type HubLimitFor,
   type PromptImage,
   type PromptSource,
   type SessionRegistry,
@@ -34,6 +36,12 @@ export class FakeSessionRegistry implements SessionRegistry {
   #perms = new Map<string, PermissionRequest>();
   #hub: ((s: SessionSummary) => HubLaunch | null) | null = null;
   #waiters = new Set<() => void>();
+
+  readonly #bus: EventBus | undefined;
+
+  constructor(bus?: EventBus) {
+    this.#bus = bus;
+  }
 
   registerBackend(backend: AgentBackend): void {
     this.#backends.set(backend.id, backend);
@@ -186,6 +194,23 @@ export class FakeSessionRegistry implements SessionRegistry {
     return this.#hub?.(session) ?? null;
   }
   setUsageListener(): void {}
+  setHubLimitReader(_read: HubLimitFor): void {}
+  addHubQuestion(p: PermissionRequest): void {
+    this.addPermission(p);
+    this.#bus?.emit('permission.requested', p);
+  }
+  resolveHubQuestion(requestId: string, by?: PromptSource, optionId?: string): void {
+    const p = this.#perms.get(requestId);
+    if (!p?.limitRaise) return;
+    this.#perms.delete(requestId);
+    this.#bus?.emit('permission.resolved', {
+      requestId,
+      sessionId: p.sessionId,
+      outcome: by ? 'selected' : 'cancelled',
+      by: by ?? 'daemon',
+      ...(optionId ? { optionId } : {}),
+    });
+  }
   permissions(sessionId?: string): PermissionRequest[] {
     return [...this.#perms.values()].filter((p) => (sessionId ? p.sessionId === sessionId : true));
   }

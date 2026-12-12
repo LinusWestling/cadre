@@ -9,6 +9,7 @@ import { ModelControl } from '../../../domains/agents/ModelControl.tsx';
 import { LimitCard } from '../../../domains/sessions/components/LimitCard.tsx';
 import { NativeAsk, useAttention } from '../../../domains/sessions/components/NativeAttention.tsx';
 import { QuestionCard } from '../../../domains/sessions/components/QuestionCard.tsx';
+import { SessionLimits } from '../../../domains/sessions/components/SessionLimits.tsx';
 import { SpawnCards } from '../../../domains/sessions/components/SpawnCard.tsx';
 import { composerButton, sessionControlLock } from '../../../domains/sessions/composer.ts';
 import {
@@ -19,7 +20,7 @@ import {
   useTranscript,
 } from '../../../domains/sessions/data.ts';
 import { statusText } from '../../../domains/sessions/list.ts';
-import { isBusy, MODES } from '../../../domains/sessions/logic.ts';
+import { isBusy, isQuestionRequest, MODES } from '../../../domains/sessions/logic.ts';
 import { orderItems } from '../../../domains/sessions/timeline.ts';
 import { useUsage } from '../../../domains/usage/data.ts';
 import { useApp } from '../../../state/app.tsx';
@@ -123,6 +124,7 @@ export function PhoneChat({
           </div>
         </div>
       </div>
+      <SessionLimits sessionId={s.id} />
       <div className="pbody">
         <div className="pstream scroll" ref={streamRef} onScroll={onScroll} data-testid="ph-chat">
           <div className="ptranscript" ref={contentRef} onClickCapture={onExpand}>
@@ -131,7 +133,7 @@ export function PhoneChat({
             ))}
             {stale && <StaleCard />}
             {mine.map((p) =>
-              p.questions ? (
+              isQuestionRequest(p) ? (
                 <QuestionCard key={p.id} req={p} provider={s.provider} layout="stack" />
               ) : (
                 <AskCard key={p.id} p={p} />

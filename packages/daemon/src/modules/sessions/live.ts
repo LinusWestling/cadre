@@ -6,6 +6,7 @@ import {
   type ChatItem,
   EFFORT_ID_RE,
   type GitOpResult,
+  HUB_LIMIT_RAISE_HINT,
   type ModelOption,
   type PermissionRequest,
   PROVIDERS,
@@ -30,6 +31,7 @@ import { PromptDelivery } from './promptDelivery.ts';
 import {
   type CreateSessionRequest,
   type HubDelivery,
+  type HubLimitFor,
   hubEnvelope,
   type PromptImage,
   type PromptSource,
@@ -80,6 +82,7 @@ export class LiveSessionRegistry implements SessionRegistry {
   #catalog: BackendCatalog;
   #delivery: PromptDelivery;
   #approvals: Approvals;
+  #hubLimitFor?: HubLimitFor;
   #hub: ((s: SessionSummary) => HubLaunch | null) | null = null;
   #usage: ((s: SessionSummary, raw: unknown) => void) | null = null;
   #waiters = new StateWaiters((id) => this.get(id));
@@ -365,29 +368,33 @@ export class LiveSessionRegistry implements SessionRegistry {
 
   /* ---------------- lifecycle ---------------- */
 
-  #assertSlot(provider: ProviderId, hub: boolean): void {
+  #assertSlot(provider: ProviderId, hub: boolean, parentId?: string): void {
     const settings = this.#deps.settings.get();
-    const cap = settings.providerConcurrency[provider];
+    const scope = hub ? parentId : undefined;
+    const cap =
+      (scope ? this.#hubLimitFor?.(scope, `provider:${provider}`) : undefined) ??
+      settings.providerConcurrency[provider];
     if (cap === undefined && !hub) return;
     const active = this.list({}).filter(providerSlotInUse);
     const providerCount = active.filter((s) => s.provider === provider).length;
-    if (cap !== undefined && providerCount >= cap)
-      fail(
-        'conflict',
-        `${PROVIDERS[provider].label} session cap is full (${providerCount}/${cap}). Close a session or archive a finished one to free a slot.`,
-      );
+    if (cap !== undefined && providerCount >= cap) {
+      const hint = hub ? HUB_LIMIT_RAISE_HINT : 'Close a session or archive a finished one to free a slot.';
+      fail('conflict', `${PROVIDERS[provider].label} session cap is full (${providerCount}/${cap}). ${hint}`);
+    }
     const hubCount = active.filter((s) => s.origin === 'hub').length;
-    if (hub && hubCount >= settings.hub.maxActive)
+    const activeCap =
+      (scope ? this.#hubLimitFor?.(scope, 'globalSubagents') : undefined) ?? settings.hub.maxActive;
+    if (hub && hubCount >= activeCap)
       fail(
         'conflict',
-        `Global active sub-agent cap is full (${hubCount}/${settings.hub.maxActive}). Stop a child or archive a finished one to free a slot.`,
+        `Global active sub-agent cap is full (${hubCount}/${activeCap}). ${HUB_LIMIT_RAISE_HINT}`,
       );
   }
 
   async create(req: CreateSessionRequest): Promise<SessionSummary> {
     if (this.#stopping) fail('conflict', 'the app is shutting down');
     const { backendId, mode, effort } = await this.#catalog.select(req, this.#deps.settings.get());
-    this.#assertSlot(req.provider, req.origin === 'hub');
+    this.#assertSlot(req.provider, req.origin === 'hub', req.parentId);
     const parent = req.parentId ? this.#entry(req.parentId) : undefined;
     const t = now();
     const summary: SessionSummary = {
@@ -531,7 +538,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (e.live) return e.summary;
     if (this.#deps.settings.get().backends[e.summary.backend]?.enabled === false)
       fail('unsupported', `${e.summary.backend} is disabled in Settings → Agents`);
-    this.#assertSlot(e.summary.provider, e.summary.origin === 'hub');
+    this.#assertSlot(e.summary.provider, e.summary.origin === 'hub', e.summary.parentId);
     const canResume = Boolean(e.summary.externalId && info?.capabilities.resume);
     if (e.summary.externalId && !canResume) {
       this.#system(
@@ -721,7 +728,21 @@ export class LiveSessionRegistry implements SessionRegistry {
     this.#usage = fn;
   }
 
+  setHubLimitReader(read: HubLimitFor): void {
+    this.#hubLimitFor = read;
+  }
+
   /* ---------------- approvals ---------------- */
+
+  addHubQuestion(request: PermissionRequest): void {
+    const e = this.#entry(request.sessionId);
+    if (e.closing || e.summary.archived) fail('conflict', 'the session is closing');
+    this.#approvals.add(request);
+  }
+
+  resolveHubQuestion(requestId: string, by?: PromptSource, optionId?: string): void {
+    this.#approvals.resolveHubQuestion(requestId, by, optionId);
+  }
 
   permissions(sessionId?: string): PermissionRequest[] {
     return this.#approvals.list(sessionId);

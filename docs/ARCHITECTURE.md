@@ -157,7 +157,7 @@ A method without a handler answers `not_implemented`, so the UI can ship ahead o
 Threats: the remote route is internet- or tailnet-facing (D1, D17). Agent CLIs run arbitrary code. Agents can message each other (D23). A dev server runs untrusted app code. A malicious web page in the user's own browser can try to reach loopback.
 
 ### 4.1 Clients, tokens and device pairing (D2, D17)
-- **Desktop token.** Electron makes 32 random bytes per launch. The token exists only in Electron's memory, the daemon env and the renderer's `sessionStorage`. It reaches the UI in the URL *fragment*, which is never sent over HTTP, and the UI removes it with `history.replaceState`. Role `desktop`.
+- **Desktop token.** Electron makes 32 random bytes per launch. The token exists only in Electron's memory, the daemon's configuration in memory and the renderer's `sessionStorage`. The daemon consumes the environment variable before launching child processes. It reaches the UI in the URL *fragment*, which is never sent over HTTP, and the UI removes it with `history.replaceState`. Role `desktop`.
 - **Device tokens** (W5).
   - On the desktop, `pairing.start` (desktop-only) creates a one-time code: about 8 characters, valid for 5 minutes, single use, with at most 5 failed attempts per code.
   - The QR opens `/install`, which carries **no token**: the iOS Home Screen app has its own storage, so the code is entered or scanned *inside* the installed PWA.

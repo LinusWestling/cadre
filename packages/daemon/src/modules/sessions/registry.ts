@@ -5,6 +5,7 @@ import type {
   ChatImage,
   ChatItem,
   GitOpResult,
+  HubLimit,
   ModelOption,
   PermissionRequest,
   ProviderId,
@@ -24,6 +25,8 @@ import type { AgentBackend, HubLaunch, RelaunchOpts } from '../agents/backend.ts
  * Everything that changes emits on the bus: `session.created|updated|removed|item`,
  * `toolcall.updated`, `permission.requested|resolved`.
  */
+export type HubLimitFor = (parentId: string, limit: HubLimit) => number | undefined;
+
 export interface SessionRegistry {
   /* ---- backends ---- */
   /** Called once per backend at startup (W2 registers the ACP ones, W3 claude-native). */
@@ -83,7 +86,12 @@ export interface SessionRegistry {
   /** W7 sets this once: raw usage reports from backends (§6). */
   setUsageListener(fn: (session: SessionSummary, raw: unknown) => void): void;
 
+  /** Read the effective cap for a hub child, including any user-approved session raise. */
+  setHubLimitReader(read: HubLimitFor): void;
+
   /* ---- approvals ---- */
+  addHubQuestion(request: PermissionRequest): void;
+  resolveHubQuestion(requestId: string, by?: PromptSource, optionId?: string): void;
   permissions(sessionId?: string): PermissionRequest[];
   /** `by: 'agent'`: an orchestrating parent answered through the hub (answer_permission). */
   respondPermission(
