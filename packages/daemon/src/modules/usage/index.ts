@@ -47,7 +47,8 @@ export function registerUsage(
       ),
     async () => {
       await store.refreshLogin();
-      return store.build('minimax').login.status === 'signed-in';
+      const { status } = store.build('minimax').login;
+      return status === 'unknown' ? null : status === 'signed-in';
     },
   );
 

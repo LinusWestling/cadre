@@ -144,7 +144,8 @@ export class AccountUsage {
   readonly launch: LaunchFor;
   readonly cwd: string;
   readonly report: (provider: AccountProvider, r: UsageReport, startedAt: number) => void;
-  readonly miniMaxSignedIn: () => Promise<boolean>;
+  /** null: the sign-in check gave no answer. */
+  readonly miniMaxSignedIn: () => Promise<boolean | null>;
 
   constructor(
     launch: LaunchFor,
@@ -190,8 +191,11 @@ export class AccountUsage {
   }
 
   async #readReport(provider: AccountProvider, launch: ResolvedLaunch): Promise<UsageReport | null> {
-    if (provider === 'minimax' && !(await this.miniMaxSignedIn()))
-      return { source: 'cli-command', windows: [] };
+    if (provider === 'minimax') {
+      const signedIn = await this.miniMaxSignedIn();
+      // Only a definite sign-out clears the windows; without an answer the last reading stays.
+      if (!signedIn) return signedIn === false ? { source: 'cli-command', windows: [] } : null;
+    }
     return readAccountUsage(provider, launch, { cwd: this.cwd, signal: this.#abort.signal });
   }
 
