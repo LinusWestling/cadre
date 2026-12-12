@@ -14,7 +14,7 @@ import { disablePush, enablePush, pushSupported } from './push.ts';
 /** ph-profile: providers (read-only), this device, theme, notifications, unpair. */
 export function ProfilePage({ nav, onUnpaired }: { nav: PhoneNav; onUnpaired: () => void }) {
   const { api, theme, setTheme, toast } = useApp();
-  const { usage } = useUsage();
+  const { usage, settings } = useUsage();
   const remote = useRpc('remote.status', {});
   const pushRpc = useRpc('push.status', {});
   const [push, setPush] = useState(false);
@@ -82,7 +82,7 @@ export function ProfilePage({ nav, onUnpaired }: { nav: PhoneNav; onUnpaired: ()
             </div>
           </div>
           <div className="cap">Providers</div>
-          <ProviderUsageRows usage={usage} />
+          <ProviderUsageRows usage={usage} warnAt={settings?.usageWarnPct ?? 90} />
           <KimiAgentApproval className="row mt-2" testId="ph-kimi-agent-approval" />
           <div className="row mt-2">
             <span className="sm">Theme</span>

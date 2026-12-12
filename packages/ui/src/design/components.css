@@ -254,9 +254,18 @@ html[data-theme=dark]{--us-bg:#0b0e12}html[data-theme=light]{--us-bg:#fff}
 .sb-ico{width:14px;height:14px;flex:none}
 /* ag-usage panel (domains/usage/UsagePanel): opens upward from the strip, opaque over the chat. */
 .pop.us-panel{left:0;right:0;bottom:calc(100% + 8px);padding:var(--s4);gap:var(--s3);overflow-y:auto;background:var(--us-bg)}
-.us-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:var(--s3)}
-.us-active{box-shadow:var(--sel-ring);border-color:var(--ac-line)}
-.us-chip{height:18px}.us-mt{margin-top:2px}.us-act{margin-top:4px}
+.us-list{display:flex;flex-direction:column;min-width:0}
+.us-row{display:flex;flex-direction:column;gap:var(--s2);padding:var(--s3) 0;border-top:1px solid var(--line);min-width:0}
+.us-provider{display:flex;align-items:flex-start;gap:var(--s3);min-width:0}
+.us-provider .chip{height:18px;flex:none}
+.us-windows{display:grid;gap:var(--s1)}
+.us-backends{display:grid;gap:2px;margin-top:2px}
+.us-spend{display:flex;align-items:flex-start;gap:var(--s2)}
+.us-session{padding:var(--s3);border:1px solid var(--line);border-radius:var(--r2);background:var(--sunk);margin-top:var(--s2)}
+.us-add{align-self:flex-start;margin-top:var(--s2)}
+.us-act{margin-top:4px}
+.sb-other[data-tone=warning]{color:var(--warn)!important;box-shadow:inset 0 0 0 1px var(--warn-line)}
+.sb-other[data-tone=limit]{color:var(--bad)!important;box-shadow:inset 0 0 0 1px var(--bad-line)}
 .sb-cache.warm{color:var(--ac)!important}.sb-cache.cold{color:var(--cold)!important}
 /* While working the cache is hidden; its space is kept at the far left of the meters (next to the flexible left group), so nothing jumps and no gap shows right of ctx. */
 .sb-meters[data-slot=warm]{padding-left:calc(56px + var(--s3))}.sb-meters[data-slot=cold]{padding-left:calc(36px + var(--s3))}
@@ -285,7 +294,7 @@ html[data-theme=dark]{--us-bg:#0b0e12}html[data-theme=light]{--us-bg:#fff}
 .sb-plan li.in_progress{color:var(--text)}.sb-plan li.in_progress .mk{color:var(--ac)}
 .sb-plan li.pending{color:var(--text-2)}
 /* The bar's own width decides what it shows (the Agent pane is often narrower than the window). */
-@container sb (max-width:640px){.sb-what,.sb-cut,.sb-el{display:none}.sb-x{display:none}.sb{gap:var(--s3)}}
+@container sb (max-width:640px){.sb-cut,.sb-el{display:none}.sb{gap:var(--s3)}}
 @container sb (max-width:460px){.sb-k{display:none}.sb-meters{gap:var(--s2)}.sb-grp{gap:2px}.sb-m{padding:0 4px!important}}
 @container sb (max-width:360px){.sb-steps{display:none}}
 

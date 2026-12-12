@@ -1,5 +1,6 @@
 import type { ChatItem } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
+import { planProgress } from './logic.ts';
 import {
   cacheInfo,
   deriveActivity,
@@ -9,7 +10,6 @@ import {
   fmtResetLong,
   lastTurnMs,
   meterTone,
-  planProgress,
   rereadWarning,
   showsResetInline,
   windowShort,
@@ -41,17 +41,19 @@ const plan = (...e: [string, 'pending' | 'in_progress' | 'completed', string?][]
 });
 
 describe('meter colouring', () => {
-  it('is grey below 75, amber from 75, red from 90', () => {
-    expect(meterTone(74.4)).toBe('ok');
-    expect(meterTone(75)).toBe('warn');
-    expect(meterTone(89)).toBe('warn');
-    expect(meterTone(90)).toBe('bad');
-    expect(meterTone(100)).toBe('bad');
-    expect(meterTone(null)).toBe('ok');
+  it('uses the configured warning threshold and red only at the limit', () => {
+    expect(meterTone(74.4, 75)).toBe('ok');
+    expect(meterTone(75, 75)).toBe('warn');
+    expect(meterTone(89, 75)).toBe('warn');
+    expect(meterTone(90, 95)).toBe('ok');
+    expect(meterTone(95, 95)).toBe('warn');
+    expect(meterTone(100, 95)).toBe('bad');
+    expect(meterTone(null, 75)).toBe('ok');
   });
-  it('shows the reset inline only when amber or red', () => {
-    expect(showsResetInline(60)).toBe(false);
-    expect(showsResetInline(75)).toBe(true);
+  it('shows the reset inline from the same configured threshold', () => {
+    expect(showsResetInline(60, 75)).toBe(false);
+    expect(showsResetInline(75, 75)).toBe(true);
+    expect(showsResetInline(75, 80)).toBe(false);
   });
   it('shortens window labels', () => {
     expect(windowShort({ id: 'session', label: '5-hour' })).toBe('5h');
@@ -112,39 +114,21 @@ describe('re-read warning', () => {
   });
 });
 
-describe('plan extraction', () => {
-  it('takes the newest plan and its in-progress step (activeForm first)', () => {
-    const p = planProgress([
-      plan(['old', 'completed']),
-      user('2026-12-09T10:00:00Z'),
-      plan(
-        ['Read code', 'completed'],
-        ['Run tests', 'in_progress', 'Running the test suite'],
-        ['Ship', 'pending'],
-      ),
-    ]);
-    expect(p).toMatchObject({ done: 1, total: 3, current: 1, title: 'Running the test suite' });
-  });
-  it('falls back to the first pending step, and to none when all are done', () => {
-    expect(planProgress([plan(['a', 'completed'], ['b', 'pending'])])).toMatchObject({
-      current: 1,
-      title: 'b',
-    });
-    expect(planProgress([plan(['a', 'completed'])])).toMatchObject({ current: null, title: undefined });
-  });
-  it('is undefined without a plan', () => {
-    expect(planProgress([user('2026-12-09T10:00:00Z')])).toBeUndefined();
-    expect(planProgress([plan()])).toBeUndefined();
-  });
-});
-
 describe('activity', () => {
   const base = { items: [] as ChatItem[], filesChanged: 0 };
-  it('prefers the plan step, then the running tool, then the status line', () => {
+  it('adds the plan step while preserving the running activity', () => {
     const p = planProgress([plan(['Run tests', 'in_progress', 'Running the test suite'])]);
-    expect(deriveActivity({ ...base, state: 'running', plan: p })).toEqual({
+    expect(
+      deriveActivity({
+        ...base,
+        state: 'running',
+        plan: p,
+        items: [user('2026-12-09T10:00:00Z'), tool('Bash(npm test)', 'running')],
+      }),
+    ).toEqual({
       kind: 'working',
-      text: 'Running the test suite',
+      text: 'Step 1/1 · Running the test suite',
+      detail: 'Running npm test',
     });
     expect(
       deriveActivity({

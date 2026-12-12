@@ -35,6 +35,11 @@ export class RepoRegistry {
     return [...this.#recent].sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt));
   }
 
+  /** Canonical paths of registered repositories, folders and linked worktrees. */
+  paths(): string[] {
+    return [...this.#recent.map((repo) => repo.path), ...this.#tracked.values()];
+  }
+
   /**
    * Inspect a folder and remember it. Throws not_found if it is not inside a git work tree, unless
    * `allowFolder`: then a plain folder becomes a workspace of kind 'folder'.

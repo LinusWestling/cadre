@@ -8,8 +8,22 @@ import {
   type SessionSummary,
   type ToolCall,
 } from '@aieditor/shared';
+import { bareChatFiles } from './chatFiles.ts';
 
 /** Pure sessions-domain logic shared by the desktop agent tab and the phone. No React, no I/O. */
+
+/** Split message text into ordinary runs and local file references. */
+export function chatFileParts(text: string): { text: string; path?: string }[] {
+  const parts: { text: string; path?: string }[] = [];
+  let end = 0;
+  for (const ref of bareChatFiles(text)) {
+    if (ref.start > end) parts.push({ text: text.slice(end, ref.start) });
+    parts.push({ text: text.slice(ref.start, ref.end), path: ref.path });
+    end = ref.end;
+  }
+  if (end < text.length) parts.push({ text: text.slice(end) });
+  return parts;
+}
 
 /* ---------------- state ---------------- */
 

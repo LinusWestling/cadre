@@ -7,7 +7,7 @@ import { type CacheInfo, fmtCache, fmtTtl, type MeterTone } from './statusbar.ts
 
 const pctStyle = (p: number): CSSProperties => ({ ['--p' as string]: Math.min(100, Math.max(0, p)) });
 
-/** One ring meter: a 16px ring, the number, a short grey label. Grey by default, amber from 75 %, red from 90 %. */
+/** One ring meter: a 16px ring, the number and a short label. Its caller supplies the configured tone. */
 export function RingMeter({
   pct,
   label,
@@ -18,7 +18,7 @@ export function RingMeter({
   testid,
   aria,
 }: {
-  pct: number;
+  pct: number | null;
   label: string;
   tone: MeterTone;
   /** The reset time, inline once the window is amber or red. */
@@ -37,8 +37,8 @@ export function RingMeter({
       data-testid={testid}
       aria-label={aria}
     >
-      <span className="sb-ring" style={pctStyle(pct)} />
-      <span className="sb-v">{text ?? `${roundPct(pct)}%`}</span>
+      <span className="sb-ring" style={pctStyle(pct ?? 0)} />
+      <span className="sb-v">{text ?? (pct === null ? 'unknown' : `${roundPct(pct)}%`)}</span>
       <span className="sb-k">{label}</span>
       {extra && <span className="sb-k sb-x">· {extra}</span>}
     </button>

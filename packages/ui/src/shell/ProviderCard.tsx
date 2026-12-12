@@ -14,6 +14,7 @@ import { fmtMoney, fmtReset, roundPct } from '../domains/usage/format.ts';
 export function ProviderCard({
   provider: p,
   u,
+  warnAt,
   info,
   ok,
   chip,
@@ -23,6 +24,7 @@ export function ProviderCard({
 }: {
   provider: ProviderId;
   u: ProviderUsage | undefined;
+  warnAt: number;
   info: AgentBackendInfo | undefined;
   ok: boolean;
   chip: ReactNode;
@@ -74,6 +76,7 @@ export function ProviderCard({
               pct={x.usedPct}
               resetLabel={x.resetsAt ? fmtReset(x.resetsAt) : undefined}
               provider={p}
+              warnAt={warnAt}
             />
           ))}
           {budget && spend ? (

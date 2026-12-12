@@ -1,7 +1,7 @@
 import {
   type ChatItem,
   type PermissionRequest,
-  PROVIDER_IDS,
+  PROVIDERS,
   type ProviderId,
   type SessionSummary,
 } from '@aieditor/shared';
@@ -10,11 +10,20 @@ import { useAction } from '../../api/action.ts';
 import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { useApp } from '../../state/app.tsx';
+import { useAgents } from '../agents/data.ts';
 import { buildTree, subCounts } from '../sessions/list.ts';
 import { ActivityView } from './ActivityView.tsx';
 import { type UsageSnapshot, useUsage } from './data.ts';
-import { fmtMoney, fmtReset, fmtTokens, highestPct, roundPct, stripWindows } from './format.ts';
+import { fmtMoney, fmtReset, fmtTokens, highestPct, roundPct } from './format.ts';
 import { HandoffConfirm, useHandoff } from './handoff.tsx';
+import {
+  compactWindows,
+  installedUsageRows,
+  otherProviderAlert,
+  planProgress,
+  selectUsageProvider,
+  usageWindowText,
+} from './logic.ts';
 import {
   cacheInfo,
   deriveActivity,
@@ -22,7 +31,6 @@ import {
   fmtIn,
   fmtResetLong,
   meterTone,
-  planProgress,
   rereadWarning,
   showsResetInline,
   turnStart,
@@ -48,11 +56,12 @@ interface Props {
 
 /**
  * The status bar above the composer: what the agent is doing on the
- * left; on the right the 5h and 7d windows, context and (when it is not working) the prompt cache, all as the same
- * ring + number + label. Hover or focus a meter for exact figures; click the bar for the full panel.
+ * left; on the right the provider's two plan windows, context and (when it is not working) the prompt cache.
+ * Hover or focus a meter for exact figures; click the bar for the installed-provider detail list.
  */
 export function UsageStrip({ sessionId, provider, items = [], files = 0, perms = [], onSelect }: Props) {
   const snap = useUsage();
+  const { agents } = useAgents();
   const { api } = useApp();
   const [open, setOpen] = useState(false);
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -68,8 +77,11 @@ export function UsageStrip({ sessionId, provider, items = [], files = 0, perms =
   }, []);
 
   const session: SessionSummary | undefined = snap.sessions.find((s) => s.id === sessionId);
-  const prov = provider ?? session?.provider ?? 'claude';
+  const prov = selectUsageProvider({ sessionId, provider, sessions: snap.sessions, usage: snap.usage });
   const u = snap.usage.find((x) => x.provider === prov);
+  const warnPct = snap.settings?.usageWarnPct ?? 90;
+  const installedRows = installedUsageRows(agents, snap.usage, warnPct);
+  const otherAlert = otherProviderAlert(installedRows, prov);
   const sess = sessionId ? u?.bySession?.[sessionId] : undefined;
   const ctx = sess?.context ?? u?.context;
   const state = session?.state ?? 'idle';
@@ -116,16 +128,17 @@ export function UsageStrip({ sessionId, provider, items = [], files = 0, perms =
 
   if (!snap.loaded) return null;
 
-  const others = PROVIDER_IDS.filter((p) => p !== prov);
-  const handoffTarget = others.find((p) => {
-    const o = snap.usage.find((x) => x.provider === p);
-    return o?.login.status === 'signed-in' && !o.limitHit;
-  });
+  const handoffTarget = installedRows.find(
+    (row) =>
+      row.provider !== prov &&
+      !row.usage?.limitHit &&
+      row.backends.some((backend) => backend.login.status === 'signed-in'),
+  )?.provider;
   const native = session?.backend === 'claude-native';
   const toggle = () => setOpen((o) => !o);
   const planHandoff = () => sessionId && handoffTarget && handoff.request(sessionId, handoffTarget);
 
-  const windows = stripWindows(u);
+  const windows = compactWindows(u);
   const ctxPct = ctx?.limitTokens ? Math.min(100, (ctx.usedTokens / ctx.limitTokens) * 100) : null;
   const spendOnly = windows.length === 0 && u?.spend;
   const showWarn = warn && dismissed !== warnKey && !working;
@@ -187,7 +200,6 @@ export function UsageStrip({ sessionId, provider, items = [], files = 0, perms =
         <div className={`sb${showWarn ? ' attached' : ''}`} data-tone={activity.kind}>
           <ActivityView
             activity={activity}
-            plan={working ? plan : undefined}
             elapsed={elapsed}
             onToggle={toggle}
             subs={
@@ -207,17 +219,18 @@ export function UsageStrip({ sessionId, provider, items = [], files = 0, perms =
             {windows.length > 0 && (
               <div className="sb-grp" data-testid="usage-rate">
                 {windows.map((w) => {
-                  const pct = w.usedPct as number;
+                  const pct = w.usedPct;
+                  const near = showsResetInline(pct, warnPct) || u?.limitHit?.windowId === w.id;
                   return (
                     <RingMeter
                       key={w.id}
                       pct={pct}
-                      tone={meterTone(pct)}
+                      tone={u?.limitHit?.windowId === w.id ? 'bad' : meterTone(pct, warnPct)}
                       label={windowShort(w)}
-                      extra={showsResetInline(pct) && w.resetsAt ? fmtReset(w.resetsAt) : undefined}
+                      extra={near ? (w.resetsAt ? fmtReset(w.resetsAt) : 'Reset unavailable') : undefined}
                       onClick={toggle}
                       testid={`meter-${w.id}`}
-                      aria={`${w.label} limit ${roundPct(pct)}% used`}
+                      aria={`${w.label} limit ${pct === null ? 'unknown' : `${roundPct(pct)}% used`}`}
                     />
                   );
                 })}
@@ -225,7 +238,7 @@ export function UsageStrip({ sessionId, provider, items = [], files = 0, perms =
                   {windows.map((w, i) => (
                     <div key={w.id}>
                       {i > 0 && <hr />}
-                      <Row k={w.label} v={`${roundPct(w.usedPct as number)}%`} strong />
+                      <Row k={w.label} v={usageWindowText(w)} strong />
                       {w.resetsAt ? (
                         <Row
                           k="Resets"
@@ -261,7 +274,7 @@ export function UsageStrip({ sessionId, provider, items = [], files = 0, perms =
                 {ctx && (
                   <RingMeter
                     pct={ctxPct ?? 0}
-                    tone={meterTone(ctxPct)}
+                    tone={meterTone(ctxPct, warnPct)}
                     label="ctx"
                     text={ctxPct === null ? fmtTokens(ctx.usedTokens) : undefined}
                     onClick={toggle}
@@ -285,6 +298,19 @@ export function UsageStrip({ sessionId, provider, items = [], files = 0, perms =
                   {cache && <CacheTip cache={cache} />}
                 </Tip>
               </div>
+            )}
+            {otherAlert && (
+              <button
+                type="button"
+                className="sb-chip sb-other"
+                data-tone={otherAlert.urgency}
+                onClick={toggle}
+                title={`${PROVIDERS[otherAlert.provider].label} is ${otherAlert.urgency === 'limit' ? 'at its limit' : 'over the warning threshold'}`}
+                data-testid="other-provider-alert"
+              >
+                {PROVIDERS[otherAlert.provider].label}{' '}
+                {otherAlert.highestPct >= 0 ? `${roundPct(otherAlert.highestPct)}%` : 'limit'}
+              </button>
             )}
           </div>
           <button

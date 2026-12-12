@@ -38,6 +38,11 @@ export const sessionMethods = {
     z.object({ sessionId, imageId: z.string().regex(/^[\w-]+\.(png|jpe?g|gif|webp)$/) }).strict(),
     'device',
   ),
+  /** Authorize a chat file and mint a short-lived URL for the browser's viewer. */
+  'session.fileUrl': def<{ url: string; desktopPath?: string }>()(
+    z.object({ sessionId, path: z.string().min(1).max(8192) }).strict(),
+    'device',
+  ),
   'session.create': def<SessionSummary>()(
     z
       .object({
