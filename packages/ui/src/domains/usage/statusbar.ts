@@ -5,7 +5,8 @@ import {
   type SessionState,
   type SessionSummary,
 } from '@aieditor/shared';
-import { type PlanProgress, planStepText } from './logic.ts';
+import { roundPct } from './format.ts';
+import { highestWindow, type PlanProgress, planStepText } from './logic.ts';
 
 /** Pure parts of the status bar. Nothing here invents a number. */
 
@@ -29,6 +30,24 @@ export function windowShort(w: { id: string; label: string }): string {
   if (w.id === 'weekly') return '7d';
   const l = w.label.trim();
   return l.length <= 4 ? l : (l.split(/[\s-]/)[0] ?? l).slice(0, 4).toLowerCase();
+}
+
+/** A single quota reading for the session's provider, with an explicit limit notice taking precedence. */
+export function usagePill(
+  usage: Pick<ProviderUsage, 'windows' | 'limitHit'> | undefined,
+  warnAt: number,
+  now: Date,
+): { text: string; tone: MeterTone } {
+  const window = highestWindow(usage);
+  const pct = window?.usedPct;
+  const hit = usage?.limitHit;
+  const tone = hit ? 'bad' : meterTone(pct, warnAt);
+  if (tone === 'bad') {
+    const limited = hit ? usage?.windows.find((w) => w.id === hit.windowId) : window;
+    const reset = fmtResetLong(hit?.resetsAt ?? (limited?.stale ? undefined : limited?.resetsAt), now);
+    return { text: reset ? `Limit · resets ${reset}` : 'Limit', tone };
+  }
+  return { text: window && pct != null ? `${roundPct(pct)}% · ${windowShort(window)}` : 'Usage', tone };
 }
 
 /* ---------------- cache ---------------- */

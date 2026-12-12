@@ -71,9 +71,17 @@ describe('phone logic', () => {
   });
 
   it('fits a keyboard-sized viewport reduction at normal scale', () => {
-    expect(keyboardOccludesPhone(844, 510, 1)).toBe(true);
-    expect(keyboardOccludesPhone(844, 780, 1)).toBe(false);
-    expect(keyboardOccludesPhone(844, 510, 1.65)).toBe(false);
+    expect(keyboardOccludesPhone(844, 510, 1, true, 844)).toBe(true);
+    expect(keyboardOccludesPhone(844, 780, 1, true, 844)).toBe(false);
+    expect(keyboardOccludesPhone(844, 510, 1.65, true, 844)).toBe(false);
+  });
+
+  it('does not pin the composer to a stale visual viewport after the input blurs', () => {
+    expect(keyboardOccludesPhone(844, 694, 1, false, 844)).toBe(false);
+  });
+
+  it('recognises the keyboard when Chrome resizes both viewports', () => {
+    expect(keyboardOccludesPhone(510, 510, 1, true, 844)).toBe(true);
   });
 
   it('describes a provider tile', () => {

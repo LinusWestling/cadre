@@ -8,9 +8,10 @@ html.phone-ui body {
 .phone.app {
   --phone-canvas: color-mix(in srgb, var(--pop-solid) 96%, var(--text));
   --phone-inset-bottom: env(safe-area-inset-bottom, 0px);
-  width: 100%;
-  height: var(--phone-height, 100dvh);
-  top: var(--phone-top, 0px);
+  position: fixed;
+  inset: 0;
+  width: auto;
+  height: auto;
   border-radius: 0;
   box-shadow: none !important;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) var(--phone-inset-bottom) env(safe-area-inset-left);
@@ -26,6 +27,9 @@ html.phone-ui body {
 
 .phone.app[data-keyboard] {
   --phone-inset-bottom: 0px;
+  top: var(--phone-top);
+  bottom: auto;
+  height: var(--phone-height);
 }
 .phone.app button.ag-cmp-agent{font:inherit;color:inherit;text-align:left}
 .phone.app :is(button, select, textarea):focus-visible {
@@ -52,7 +56,7 @@ html.phone-ui body {
 .codein{font:600 22px var(--mono);letter-spacing:.08em;height:52px;justify-content:center;text-align:center}
 .codein input{text-align:center;letter-spacing:.08em}
 .ptoast{position:absolute;left:12px;right:12px;bottom:calc(12px + var(--phone-inset-bottom));width:auto;z-index:25}
-.phone .sheet{background:var(--pop-solid);padding-bottom:max(var(--s4),var(--phone-inset-bottom));max-height:calc(100% - env(safe-area-inset-top));overflow:auto}
+.phone .sheet{background:var(--pop-solid);padding-bottom:max(var(--s4),var(--phone-inset-bottom))}
 .phone .veil{z-index:19}
 .phone.app button.btn:disabled{opacity:.45;cursor:default;filter:saturate(.6)}
 .phone.app .cmd.nop::before{content:none}
@@ -79,7 +83,6 @@ html.phone-ui body {
 .phone.app button.opt.pc.l{padding:var(--s3)}
 .phone.app button.send{border:0}
 .phone.app button.mi.psheet{padding:var(--s3) var(--s2);width:100%;background:none}
-.psheet-hd{padding:0 var(--s1) var(--s2)}
 .psheet-ft{padding:var(--s2) var(--s1) 0}
 .pctx{padding:0 var(--s1)}
 .tc.ask>.bd.pask{border-top:0}
