@@ -98,6 +98,12 @@ export class HubReports {
     );
   }
 
+  /** Send a provider warning once per parent, through an active wait when possible. */
+  noticeForChildren(children: SessionSummary[], text: string): void {
+    const child = children.find((c) => this.#waiting.has(`${c.parentId}>${c.id}`)) ?? children[0];
+    if (child) this.notice(child, text);
+  }
+
   /**
    * A report from a child to its parent. When the parent is in a `wait` on that child, the wait
    * returns it (recorded only, no second prompt); otherwise the parent is prompted with it.

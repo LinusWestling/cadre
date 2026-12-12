@@ -8,6 +8,7 @@ import { FakeSessionRegistry } from './support/fakeSessions.ts';
 interface Rig {
   service: HubService;
   sessions: FakeSessionRegistry;
+  bus: EventBus;
   events: Array<{ topic: EventTopic; data: unknown }>;
   session: (parentId?: string, autoDelegate?: boolean) => Promise<SessionSummary>;
 }
@@ -17,7 +18,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function rig(branchOf?: HubWorktrees['branchOf']): Promise<Rig> {
+async function rig(branchOf?: HubWorktrees['branchOf'], usageWarnPct?: () => number): Promise<Rig> {
   const sessions = new FakeSessionRegistry();
   const bus = new EventBus();
   const events: Rig['events'] = [];
@@ -27,6 +28,7 @@ async function rig(branchOf?: HubWorktrees['branchOf']): Promise<Rig> {
     bus,
     log: createLogger('test', true),
     limits: () => ({ maxDepth: 2, maxRunningChildren: 4, maxRunningTotal: 20 }),
+    ...(usageWarnPct ? { usageWarnPct } : {}),
     worktrees: {
       branchOf: branchOf ?? (async () => null),
       previewBranch: async () => 'wt/child',
@@ -49,7 +51,7 @@ async function rig(branchOf?: HubWorktrees['branchOf']): Promise<Rig> {
       ...(parentId ? { parentId, origin: 'hub' as const } : {}),
       autoDelegate,
     });
-  return { service, sessions, events, session };
+  return { service, sessions, bus, events, session };
 }
 
 async function until<T>(fn: () => T | undefined, ms = 1000): Promise<T> {
@@ -182,4 +184,56 @@ describe('hub spawn resolution events', () => {
       },
     });
   });
+});
+
+function updateUsage(bus: EventBus, usedPct: number) {
+  bus.emit('usage.updated', {
+    provider: 'codex',
+    backend: 'codex-acp',
+    source: 'cli-command',
+    available: true,
+    login: { status: 'signed-in', method: null },
+    updatedAt: new Date().toISOString(),
+    windows: [{ id: 'session', label: '5-hour', usedPct }],
+  });
+}
+
+it('delivers one hub notice to the parent when usage crosses 90%', async () => {
+  const r = await rig();
+  const parent = await r.session();
+  const child = await r.session(parent.id);
+  const sibling = await r.session(parent.id);
+  updateUsage(r.bus, 88);
+  expect(r.sessions.delivered).toEqual([]);
+  updateUsage(r.bus, 92);
+  updateUsage(r.bus, 94);
+  expect(r.sessions.delivered).toEqual([
+    {
+      fromSessionId: child.id,
+      toSessionId: parent.id,
+      direction: 'report',
+      deliver: true,
+      text: `Hub notice: Codex 5-hour usage is at 92%. Your children on Codex: ${child.title}, ${sibling.title}. Consider pausing or moving work to another provider.`,
+    },
+  ]);
+});
+
+it('returns a warning at the configured threshold through an active wait without prompting twice', async () => {
+  const r = await rig(undefined, () => 80);
+  const parent = await r.session();
+  await r.session(parent.id);
+  const child = await r.session(parent.id);
+  r.sessions.setState(child.id, 'running');
+  const wait = r.service.callTool(parent.id, 'wait', { session_id: child.id, timeout_s: 1 });
+  updateUsage(r.bus, 79);
+  updateUsage(r.bus, 80);
+
+  const result = await wait;
+  expect(result).toMatchObject({
+    finished: false,
+    reports: [expect.stringContaining('Codex 5-hour usage is at 80%')],
+  });
+  expect(r.sessions.delivered).toEqual([
+    expect.objectContaining({ fromSessionId: child.id, toSessionId: parent.id, deliver: false }),
+  ]);
 });

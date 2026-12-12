@@ -59,6 +59,7 @@ export function registerHub(
     log,
     providerCap: (provider) => ctx.settings.get().providerConcurrency[provider],
     limits: () => effectiveLimits(ctx.settings.get().hub),
+    usageWarnPct: () => ctx.settings.get().usageWarnPct,
     autoArchive: () => ctx.settings.get().hub.autoArchive !== false,
     kimiAgentApproval: () => ctx.settings.get().hub.kimiAgentApproval === true,
     worktrees,
