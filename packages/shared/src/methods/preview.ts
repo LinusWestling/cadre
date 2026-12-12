@@ -5,11 +5,11 @@ import { def } from './def.ts';
 import { relPath, repoId, repoOnly } from './schemas.ts';
 
 export const previewMethods = {
-  'preview.list': def<PreviewItem[]>()(repoOnly, 'device'),
-  /** Short-lived, path-scoped URL for the file viewer. */
+  'preview.list': def<PreviewItem[]>()(repoOnly, 'desktop'),
+  /** Short-lived, path-scoped URL for the desktop file viewer. */
   'preview.url': def<{ url: string; expiresAt: string }>()(
     z.object({ repoId, path: relPath }).strict(),
-    'device',
+    'desktop',
   ),
   /**
    * Where does a file named by a `preview:` link live? Absolute paths are looked up as given; relative ones are
@@ -18,6 +18,6 @@ export const previewMethods = {
    */
   'preview.locate': def<{ abs: string; repoId: string | null } | null>()(
     z.object({ repoId, path: relPath }).strict(),
-    'device',
+    'desktop',
   ),
 } as const;

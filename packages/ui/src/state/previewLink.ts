@@ -1,20 +1,15 @@
-import { createContext } from 'react';
-
 /**
- * "Open this file in Preview" requests from anywhere (a `preview:` link in agent text).
+ * Desktop "Open this file in Preview" requests from anywhere (a `preview:` link in agent text).
  * The Preview tab may not be mounted yet, so the request waits here until it takes it.
  */
 let pending: string | null = null;
-
-/**
- * Overrides where a `preview:` link opens. Unset (desktop), a link selects the file in the Preview tab; the phone
- * chat provides one that shows the file in a temporary sheet over the chat. Receives `previewPath(href)`.
- */
-export const PreviewOpener = createContext<((path: string) => void) | null>(null);
 const subs = new Set<() => void>();
 
 /** Links written as `[label](preview:docs/x.html)` or `[label](preview:/abs/path/x.html)`. */
 export const PREVIEW_SCHEME = /^preview:/i;
+
+/** Preview links are desktop-only; the phone renders their labels without opening a file. */
+export const canOpenPreview = (role: 'desktop' | 'device' | null | undefined): boolean => role !== 'device';
 
 /** The file path inside a `preview:` href: `preview:docs/x.html`, `preview:///abs/x.html`, `%20` decoded. */
 export function previewPath(href: string): string {
@@ -72,18 +67,15 @@ export type LocateStep =
   | { do: 'missing' }
   | { do: 'here' }
   | { do: 'switch-known'; repoId: string }
-  | { do: 'open-folder'; folder: string }
-  | { do: 'ask-user'; folder: string };
+  | { do: 'open-folder'; folder: string };
 
-/** Pure decision on the daemon's `preview.locate` answer; `desktop` is the only role that may `repo.open`. */
+/** Pure desktop decision on the daemon's `preview.locate` answer. */
 export function locateStep(
   found: { abs: string; repoId: string | null } | null,
   currentRepoId: string | undefined,
-  desktop: boolean,
 ): LocateStep {
   if (!found) return { do: 'missing' };
   if (found.repoId && found.repoId === currentRepoId) return { do: 'here' };
   if (found.repoId) return { do: 'switch-known', repoId: found.repoId };
-  const folder = dirOf(found.abs);
-  return desktop ? { do: 'open-folder', folder } : { do: 'ask-user', folder };
+  return { do: 'open-folder', folder: dirOf(found.abs) };
 }

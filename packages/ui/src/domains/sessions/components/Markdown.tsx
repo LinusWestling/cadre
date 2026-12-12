@@ -1,8 +1,8 @@
 import type { Token, Tokens } from 'marked';
-import { memo, type ReactNode, useContext, useState } from 'react';
+import { memo, type ReactNode, useState } from 'react';
 import { Icon } from '../../../design/Icon.tsx';
 import { useAppOptional } from '../../../state/app.tsx';
-import { PREVIEW_SCHEME, PreviewOpener, previewPath, requestPreview } from '../../../state/previewLink.ts';
+import { canOpenPreview, PREVIEW_SCHEME, requestPreview } from '../../../state/previewLink.ts';
 
 import { chatFilePath, chatMarkdownTokens, decodeChatText as decode } from '../chatFiles.ts';
 import { chatFileParts } from '../logic.ts';
@@ -11,8 +11,7 @@ import { ChatFileLink } from './ChatFileLink.tsx';
 /**
  * Agent text as GitHub-flavoured Markdown, built from marked's token tree straight into React elements.
  * Nothing goes through innerHTML: raw HTML in the text shows as literal text, links are limited to
- * http(s)/mailto and open outside the app, `preview:<path>` links open a repo file in the Preview tab (or where a
- * `PreviewOpener` says: the phone chat's temporary sheet),
+ * http(s)/mailto and open outside the app, desktop `preview:<path>` links open a repo file in the Preview tab,
  * local file links open through the session API, and images show as links (no remote loads from agent text).
  */
 export const Markdown = memo(function Markdown({
@@ -246,17 +245,16 @@ function inl(t: Token, key: number, opts: RenderOptions): ReactNode {
   }
 }
 
-/** A `preview:<path>` link: opens it through the `PreviewOpener` if one is set, else in the Preview tab. */
+/** A desktop `preview:<path>` link opens in the Preview tab; the phone shows only its label. */
 function PreviewLink({ href, children }: { href: string; children: ReactNode }) {
   const app = useAppOptional();
-  const open = useContext(PreviewOpener);
+  if (!canOpenPreview(app?.api.role)) return <span>{children}</span>;
   return (
     <a
       href={href}
       title={`Open ${href.replace(PREVIEW_SCHEME, '')} in Preview`}
       onClick={(e) => {
         e.preventDefault();
-        if (open) return open(previewPath(href));
         requestPreview(href);
         app?.setTab('preview');
       }}

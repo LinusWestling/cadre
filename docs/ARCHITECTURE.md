@@ -134,7 +134,7 @@ A method without a handler answers `not_implemented`, so the UI can ship ahead o
 | approvals | `permission.list/respond` | yes (D7) |
 | hub | `hub.spawn.list/respond`, `hub.autoDelegate.set`, `hub.handoff` | yes |
 | usage | `usage.snapshot/refresh` | yes |
-| preview | `preview.list/url/locate`, `devserver.configs/saveConfigs/state/start/stop/logs` | file list/URL/locate for chat links; all dev-server methods desktop |
+| preview | `preview.list/url/locate`, `devserver.configs/saveConfigs/state/start/stop/logs` | all desktop |
 | terminal | `terminal.list/open/write/resize/close` | **never** (D15) |
 | remote | `remote.status/enable/disable`, `pairing.start`, `devices.list/revoke`, `push.vapidKey/subscribe/unsubscribe` | status + own push only |
 | settings | `settings.get/set`, `skills.list` | read only |

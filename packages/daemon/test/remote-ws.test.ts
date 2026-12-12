@@ -151,6 +151,9 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
       'repo.open',
       'git.stage',
       'fs.write',
+      'preview.list',
+      'preview.url',
+      'preview.locate',
     ]) {
       const r = await phone.call(method, {});
       expect(r, method).toMatchObject({ ok: false, error: { code: 'forbidden' } });
