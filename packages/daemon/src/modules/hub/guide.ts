@@ -1,0 +1,76 @@
+import { APP_NAME } from '@aieditor/shared';
+
+/**
+ * The built-in user guide an agent reads through the `app_guide` hub tool, so it can answer
+ * "what can this app do?" from the shipped version instead of guessing. Keep it in step with the
+ * product: when a feature ships or changes, update the matching section here. Say plainly what
+ * the app does NOT do, so agents don't promise it.
+ */
+export const APP_GUIDE = `# ${APP_NAME}: what it does
+
+${APP_NAME} is a desktop app (macOS, Windows, Linux) for running coding agents on your own repositories,
+side by side, with review, preview and phone access. Everything runs locally; agent CLIs use your own sign-ins.
+
+## Repositories and worktrees
+- Open several repositories; the session list groups sessions under their repository, with active/total counts.
+- Each session runs in the main checkout or in its own git worktree (create, list and remove worktrees).
+- The top bar shows the open session's repository and branch.
+
+## Agent sessions
+- Providers: Claude, Codex, Gemini, Kimi, MiniMax. Most run over ACP (Agent Client Protocol); Claude can also run
+  natively in a terminal (its own TUI, with hooks).
+- Pick model, reasoning effort and permission mode per session. Send prompts (with images), cancel a turn,
+  revert an agent's edit, resume an external session started outside the app, archive and delete sessions.
+- Permission requests (commands, edits, URLs) appear as approval cards you allow or reject.
+
+## Delegation between agents (the hub)
+Every session gets the hub MCP server. Through it an agent can:
+- list_sessions / read_session: see other sessions in the repository and read their chat.
+- list_agents: see installed providers, models, effort levels, sign-in state and plan usage (5-hour, weekly,
+  monthly windows, and whether a limit was hit with its reset time).
+- spawn_session: start a child session on any provider/model/effort, in a new worktree or the parent's.
+  The user approves each spawn, unless auto-delegate is on. Limits: spawn depth, running children per parent and
+  running sessions per tree (adjustable in settings, never above the built-in maximums). The user can raise a
+  parent's sub-agent limit for that one session when it asks.
+- send_message: prompt another session, resuming its CLI if needed.
+- wait: block (up to 50 s per call, call again) until a child reports, pauses on a usage limit, resumes,
+  stops or fails to start.
+- report_to_parent, stop_session, archive_session, list_permissions / answer_permission (answer a child's
+  permission requests).
+- Parents are told when a provider's plan usage reaches 90%.
+- A child session paused on a usage limit is resumed automatically (one at a time) once a new usage reading
+  shows the limit has reset, while the app is open.
+- When a session hits a usage limit, the user can hand its work off to another provider with one click
+  (the new session can read the paused chat). This is never automatic.
+
+## What it does NOT do (yet)
+- No scheduler: there are no cron jobs, timed prompts or reminders. Apart from the limit-reset resume of child
+  sessions above, a stopped or paused session stays as it is until the user (or a parent through send_message)
+  prompts it again.
+- No automatic switch to another provider on a usage limit (handoff is a manual click).
+
+## Review tab
+- Git status and diffs, stage/unstage/discard, commit, fetch, pull, push, branches, checkout, stash, merge with
+  conflict resolution, history. A light file editor.
+
+## Preview tab
+- Run configs for dev servers (start, stop, logs), detected running servers, an isolated preview proxy, and an
+  outputs feed of files agents produced.
+
+## Terminal
+- Built-in terminals (desktop only; never from the phone).
+
+## Usage
+- Per-provider plan usage meters and limit state, refreshed live.
+
+## Phone (remote access)
+- Use the same app from your phone as a web app, through Tailscale or Cloudflare tunnel. Pair a phone with a code,
+  revoke devices, get push notifications (e.g. a session needs approval). The computer stays awake while remote
+  access is on. The phone is for chatting with agents: start sessions, prompt them, answer approvals and watch
+  usage. Review, preview, terminals and file editing are desktop only.
+
+## Knowledge and settings
+- Shared skills, instructions and Claude plugins across agents; a view of each harness's tools and of memories agents
+  saved for a repository (list, share, delete).
+- Settings: theme, auto-delegate and hub limits, agent defaults, and more. The app updates itself.
+`;

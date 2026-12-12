@@ -158,6 +158,7 @@ describe('hub MCP server through the stdio shim', () => {
     expect(list.tools.map((t) => t.name).sort()).toEqual(
       [
         'answer_permission',
+        'app_guide',
         'archive_session',
         'list_agents',
         'list_permissions',
@@ -176,6 +177,8 @@ describe('hub MCP server through the stdio shim', () => {
     expect(ls.data.sessions).toEqual([
       expect.objectContaining({ session_id: parent.id, you: true, worktree: 'main checkout' }),
     ]);
+    const guide = await mcp.tool('app_guide', {});
+    expect(guide.data.guide).toContain('No scheduler');
   });
 
   it('approve → child in its own worktree gets the TASK → report_to_parent ends the parent wait', async () => {
