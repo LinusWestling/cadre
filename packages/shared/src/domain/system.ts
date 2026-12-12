@@ -242,6 +242,8 @@ export interface Settings {
   backends: Partial<Record<BackendId, AgentBackendSettings>>;
   /** Usage warn threshold in percent (NOTES §5 q8). */
   usageWarnPct: number;
+  /** Resume top-level sessions two minutes after their provider usage limit resets. */
+  autoResumeParents: boolean;
   /** Missing providers have no cap. */
   providerConcurrency: Partial<Record<ProviderId, number>>;
   hub: {

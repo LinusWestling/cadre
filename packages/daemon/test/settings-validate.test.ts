@@ -40,6 +40,7 @@ describe('settings.set validation', () => {
         'codex-acp': { enabled: true, command: '/usr/local/bin/codex-acp --x', defaultMode: 'plan' },
       },
       usageWarnPct: 75,
+      autoResumeParents: false,
       providerConcurrency: { codex: 3 },
       hub: {
         maxDepth: 1,

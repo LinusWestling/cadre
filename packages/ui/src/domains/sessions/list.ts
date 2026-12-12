@@ -129,6 +129,16 @@ export function elapsedShort(iso: string, nowMs: number): string {
 export const countTitle = (active: number, total: number, kinds?: string) =>
   `${active} of ${total} active${kinds ? ` · ${kinds}` : ''}`;
 
+/** Local HH:MM for a top-level session with an armed limit-reset resume. */
+export function autoResumeText(s: SessionSummary): string | null {
+  if (s.parentId || s.archived || s.state !== 'paused' || !s.usagePause || !s.autoResumeAt) return null;
+  const at = new Date(s.autoResumeAt);
+  if (Number.isNaN(at.getTime())) return null;
+  const hh = String(at.getHours()).padStart(2, '0');
+  const mm = String(at.getMinutes()).padStart(2, '0');
+  return `Resumes at ${hh}:${mm}`;
+}
+
 /** Does the session, or what it ran lately, match the (lower-cased) filter text? */
 export function matchesFilter(s: SessionSummary, q: string): boolean {
   if (!q) return true;

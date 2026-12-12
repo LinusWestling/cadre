@@ -117,6 +117,8 @@ export class PromptDelivery {
           fail('not_found', 'an image of this message is no longer available'),
         )
       : undefined;
+    if (e.summary.state === 'paused' && !e.summary.parentId)
+      this.#host.update(e, { state: 'idle', usagePause: undefined, statusLine: 'your turn' });
     const queued = busy(e);
     this.#host.item(e, 'replace', {
       ...it,

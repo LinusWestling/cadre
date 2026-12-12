@@ -179,6 +179,8 @@ describe('hub MCP server through the stdio shim', () => {
     ]);
     const guide = await mcp.tool('app_guide', {});
     expect(guide.data.guide).toContain('No scheduler');
+    expect(guide.data.guide).toContain('parent sessions resume automatically two minutes');
+    expect(guide.data.guide).toContain('once a new usage reading shows room');
   });
 
   it('approve → child in its own worktree gets the TASK → report_to_parent ends the parent wait', async () => {
