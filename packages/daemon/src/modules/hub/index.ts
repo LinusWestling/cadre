@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { envVar, type ProviderUsage, type SessionSummary } from '@aieditor/shared';
+import { HUB_TOKEN_ENV, type ProviderUsage, type SessionSummary } from '@aieditor/shared';
 import type { DaemonContext, HttpRoute } from '../../core/context.ts';
 import type { Router } from '../../core/router.ts';
 import type { HubLaunch } from '../agents/backend.ts';
@@ -25,7 +25,7 @@ export interface HubRuntime {
 }
 
 /** Env var that carries a session's hub token to the shim (never argv: `ps` shows argv). */
-export const HUB_TOKEN_ENV = envVar('HUB_TOKEN');
+export { HUB_TOKEN_ENV };
 
 /**
  * Hub MCP server given to every session (D23–D25): list/read sessions in the same repo, spawn

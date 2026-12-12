@@ -28,3 +28,16 @@ export const LEGACY_REPO_CONFIG_DIRS = LEGACY_APP_NAMES.map((n) => `.${n}`);
 export const HUB_MCP_NAME = `${APP_SLUG}-hub`;
 
 export const envVar = (name: string): string => `${APP_ENV_PREFIX}_${name}`;
+
+/** Env var that carries a session's hub token to the shim (never argv: `ps` shows argv). */
+export const HUB_TOKEN_ENV = envVar('HUB_TOKEN');
+/** Env var carrying the per-session hook token into claude (and from there into the relay). */
+export const HOOK_TOKEN_ENV = envVar('HOOK_TOKEN');
+/**
+ * App env vars an agent CLI is meant to receive: the hub token (the session's MCP server reads it
+ * from the environment) and the per-session hook token. Every other `<APP_ENV_PREFIX>_*` var
+ * configures the app itself (the packaged flag, the desktop token, the data dir) and must not
+ * reach an agent or a user terminal: a CLI that inherits `CADRE_PACKAGED=1` refuses to run the
+ * app's mock agents, and one that inherits the desktop token can talk to the daemon as the desktop.
+ */
+export const AGENT_APP_ENV_VARS: readonly string[] = [HUB_TOKEN_ENV, HOOK_TOKEN_ENV];
