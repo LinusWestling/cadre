@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HUB_TOKEN_ENV, type ProviderUsage, type SessionSummary } from '@aieditor/shared';
 import type { DaemonContext, HttpRoute } from '../../core/context.ts';
+import { fail } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
 import type { HubLaunch } from '../agents/backend.ts';
 import { createHubRoute, HUB_HTTP_PATH } from './http.ts';
@@ -97,6 +98,7 @@ export function registerHub(
     };
   };
   ctx.sessions.setHubLauncher(launchFor);
+  ctx.sessions.setHubLimitReader((parentId, limit) => service.limitOverrides.value(parentId, limit));
   ctx.bus.onAny((topic, data) => {
     if (topic === 'session.removed') tokens.revoke((data as { sessionId: string }).sessionId);
   });
@@ -107,6 +109,16 @@ export function registerHub(
   });
   ctx.onStop.push(() => service.dispose());
 
+  router.register('hub.limitRaise.respond', ({ requestId, value }, { role }) => {
+    if (role !== 'desktop' && role !== 'device') return fail('forbidden', 'only the user can raise a limit');
+    return service.respondToLimit(requestId, value, role);
+  });
+  router.register('hub.limitOverride.list', ({ sessionId }) => service.limitOverrides.list(sessionId));
+  router.register('hub.limitOverride.reset', ({ sessionId, limit }, { role }) => {
+    if (role !== 'desktop' && role !== 'device') return fail('forbidden', 'only the user can reset a limit');
+    service.resetLimit(sessionId, limit);
+    return null;
+  });
   router.register('hub.spawn.list', () => service.listRequests());
   router.register('hub.spawn.respond', async ({ requestId, ...answer }, caller) => {
     await service.respond(requestId, answer, caller.role);

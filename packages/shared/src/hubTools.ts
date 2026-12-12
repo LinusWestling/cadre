@@ -3,7 +3,7 @@
  * mock agent (W0) both import this file so they agree on names, inputs and results.
  * Owner: W0 until its drop 2, then W4.
  *
- * Kept to eight tools with one-line descriptions: Antigravity loads client MCP tools eagerly under
+ * Keep tool descriptions short: Antigravity loads client MCP tools eagerly under
  * a small budget and silently drops the largest (research/acp-agents.md).
  *
  * Long waits: some CLIs time out MCP tool calls after 60 s (Codex default). `spawn_session` and
@@ -20,9 +20,20 @@ import {
   type SessionState,
 } from './domain/agents.ts';
 
+import type { HubLimit } from './domain/approvals.ts';
+
+export const hubLimit = z.enum([
+  'perParent',
+  'globalSubagents',
+  'tree',
+  ...PROVIDER_IDS.map((provider): HubLimit => `provider:${provider}`),
+]);
+
 /** Longest a hub tool call blocks before answering `pending` / `timed_out`. */
 export const HUB_MAX_WAIT_S = 50;
 export const HUB_DEFAULT_WAIT_S = 45;
+export const HUB_LIMIT_RAISE_HINT =
+  'Call request_limit_raise to ask the user for a session-only increase, or archive finished children.';
 /** Cap for agent-written text (task, message, report). */
 export const HUB_TEXT_MAX = 20_000;
 
@@ -68,6 +79,17 @@ export const HUB_TOOLS = {
       })
       .strict(),
   },
+  request_limit_raise: {
+    description:
+      'Ask the user to raise one sub-agent limit for this session. The suggestion is advisory. Use wait with the returned request_id for the decision.',
+    input: z
+      .object({
+        limit: hubLimit,
+        reason: z.string().trim().min(1).max(2000),
+        suggested: z.number().optional(),
+      })
+      .strict(),
+  },
   send_message: {
     description:
       'Prompt another session in this repository, resuming its CLI if needed. Returns delivered and started only when the agent accepts the prompt (up to 20 seconds), otherwise state and reason.',
@@ -75,7 +97,7 @@ export const HUB_TOOLS = {
   },
   wait: {
     description:
-      'Wait for a spawn decision (request_id) or for a session to report, pause on a usage limit, resume, stop or fail to start (session_id). Call again on timed_out.',
+      'Wait for a spawn or limit-raise decision (request_id) or for a session to report, pause on a usage limit, resume, stop or fail to start (session_id). Call again on timed_out.',
     input: z
       .object({
         session_id: sessionRef.optional(),
@@ -239,7 +261,9 @@ export interface ChildPermission {
   options: Array<{ id: string; kind: string; label: string }>;
 }
 
-export type WaitResult = SpawnResult | WaitSessionResult;
+export type LimitRaisePending = { status: 'pending'; request_id: string };
+export type LimitRaiseDecision = { applied: false } | { applied: true; value: number };
+export type WaitResult = SpawnResult | WaitSessionResult | LimitRaisePending | LimitRaiseDecision;
 
 export interface HubPromptResult {
   delivered: boolean;
@@ -275,6 +299,7 @@ export interface HubToolResultMap {
   list_agents: ListAgentsResult;
   read_session: ReadSessionResult;
   spawn_session: SpawnResult;
+  request_limit_raise: LimitRaisePending;
   send_message: SendMessageResult;
   wait: WaitResult;
   report_to_parent: ReportResult;

@@ -3,6 +3,7 @@ import type {
   ChatItem,
   MethodParams,
   PermissionRequest,
+  SessionLimitOverride,
   SessionSummary,
   SpawnRequest,
 } from '@aieditor/shared';
@@ -73,6 +74,18 @@ export function usePermissions(sessions?: string | ReadonlySet<string>): Permiss
       ? list.filter((p) => p.sessionId === sessions)
       : list.filter((p) => sessions.has(p.sessionId));
   }, [list, sessions]);
+}
+
+const limitOverrideStores = createLiveStore({
+  method: 'hub.limitOverride.list',
+  params: (sessionId: string) => ({ sessionId }),
+  id: (override: SessionLimitOverride) => override.limit,
+  upsertOn: { 'hub.limitOverride.updated': (e, sessionId) => (e.sessionId === sessionId ? e : null) },
+  removeOn: { 'hub.limitOverride.removed': (e, sessionId) => (e.sessionId === sessionId ? e.limit : null) },
+});
+
+export function useSessionLimitOverrides(sessionId: string): SessionLimitOverride[] {
+  return useLiveList(limitOverrideStores, sessionId).list;
 }
 
 export const spawnStore = createLiveStore({

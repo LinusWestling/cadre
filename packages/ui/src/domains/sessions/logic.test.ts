@@ -16,6 +16,7 @@ import {
   groupFoldsOnSelect,
   groupFoldsOnToggle,
   groupOpen,
+  isQuestionRequest,
   limitCountdown,
   MODE_ORDER,
   MODES,
@@ -28,6 +29,8 @@ import {
   type SendState,
   sendReducer,
   sessionChangedFiles,
+  sessionLimitAnswer,
+  sessionLimitLabel,
   stateDot,
   toolCalls,
   toolMeta,
@@ -537,5 +540,24 @@ describe('restoreDraft', () => {
 
   it('does not repeat a message that is already in the box', () => {
     expect(restoreDraft('hello', 'hello')).toBe('hello');
+  });
+});
+
+describe('session limit questions', () => {
+  it('accepts whole values from the current cap through 20', () => {
+    expect(sessionLimitAnswer('6', 6)).toBe(6);
+    expect(sessionLimitAnswer('20', 6)).toBe(20);
+    for (const draft of ['', ' ', '5', '7.5', '21', 'Infinity']) {
+      expect(sessionLimitAnswer(draft, 6)).toBeUndefined();
+    }
+  });
+
+  it('uses the question UI and names each cap', () => {
+    expect(isQuestionRequest({ limitRaise: { limit: 'perParent' } } as PermissionRequest)).toBe(true);
+    expect(isQuestionRequest({ kind: 'edit' } as PermissionRequest)).toBe(false);
+    expect(sessionLimitLabel('perParent')).toBe('At once');
+    expect(sessionLimitLabel('provider:codex')).toBe('Codex sessions');
+    expect(sessionLimitLabel('globalSubagents')).toBe('Active sub-agents');
+    expect(sessionLimitLabel('tree')).toBe('Session tree');
   });
 });

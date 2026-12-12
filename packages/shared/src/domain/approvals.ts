@@ -42,6 +42,23 @@ export interface AskQuestion {
  */
 export type QuestionAnswers = Record<string, string>;
 
+export type HubLimit = 'perParent' | 'globalSubagents' | 'tree' | `provider:${ProviderId}`;
+export const MAX_SESSION_LIMIT = 20;
+
+export interface SessionLimitOverride {
+  sessionId: string;
+  limit: HubLimit;
+  value: number;
+}
+
+export interface LimitRaiseQuestion {
+  limit: HubLimit;
+  current: number;
+  reason: string;
+  suggested?: number;
+  provider: ProviderId;
+}
+
 export interface PermissionRequest {
   id: string;
   sessionId: string;
@@ -54,6 +71,8 @@ export interface PermissionRequest {
   options: PermissionOption[];
   /** AskUserQuestion (kind `question`): the questions to answer. Submit with `permission.answer`; a reject option skips them. */
   questions?: AskQuestion[];
+  /** A hub question that only the authenticated limit-response RPC can answer. */
+  limitRaise?: LimitRaiseQuestion;
   source: 'acp' | 'claude-hook' | 'hub';
   createdAt: string;
 }

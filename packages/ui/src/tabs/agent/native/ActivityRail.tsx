@@ -9,7 +9,7 @@ import {
   usePermissionAnswer,
 } from '../../../domains/sessions/components/index.ts';
 import { useSessionActions } from '../../../domains/sessions/data.ts';
-import { sessionChangedFiles, stateDot } from '../../../domains/sessions/logic.ts';
+import { isQuestionRequest, sessionChangedFiles, stateDot } from '../../../domains/sessions/logic.ts';
 
 /**
  * The native view's right rail: pending approvals (answering Claude's own prompt through the hook), tool calls
@@ -49,7 +49,7 @@ export function ActivityRail({
       <div className="fill">
         <div className="list gap-1">
           {perms
-            .filter((p) => !p.questions)
+            .filter((p) => !isQuestionRequest(p))
             .map((p) => (
               <ApprovalCard key={p.id} p={p} />
             ))}

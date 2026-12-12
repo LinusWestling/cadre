@@ -17,9 +17,17 @@ import { type DraftPreset, rememberMode } from '../../../domains/agents/picks.ts
 import { NativeAsk, useAttention } from '../../../domains/sessions/components/NativeAttention.tsx';
 import { PendingSends } from '../../../domains/sessions/components/PendingSends.tsx';
 import { QuestionCard } from '../../../domains/sessions/components/QuestionCard.tsx';
+import { SessionLimits } from '../../../domains/sessions/components/SessionLimits.tsx';
 import { sessionControlLock } from '../../../domains/sessions/composer.ts';
 import { usePermissions, useSend, useSessionActions, useTranscript } from '../../../domains/sessions/data.ts';
-import { failedPrompt, isBusy, stateDot, toolCalls, worktreeLabel } from '../../../domains/sessions/logic.ts';
+import {
+  failedPrompt,
+  isBusy,
+  isQuestionRequest,
+  stateDot,
+  toolCalls,
+  worktreeLabel,
+} from '../../../domains/sessions/logic.ts';
 import { XtermView } from '../../../domains/terminal/XtermView.tsx';
 import { UsageStrip } from '../../../domains/usage/UsageStrip.tsx';
 import { useApp } from '../../../state/app.tsx';
@@ -144,13 +152,12 @@ export function NativeSessionView({
           afterChoose={focusTerminal}
         />
         {/* Claude's AskUserQuestion: answered here, delivered through the hook (the terminal dialog stays live too). */}
-        {perms
-          .filter((p) => p.questions)
-          .map((p, i) => (
-            <div key={p.id} className="native-question">
-              <QuestionCard req={p} keys={i === 0} />
-            </div>
-          ))}
+        {perms.filter(isQuestionRequest).map((p, i) => (
+          <div key={p.id} className="native-question">
+            <QuestionCard req={p} keys={i === 0} />
+          </div>
+        ))}
+        <SessionLimits sessionId={s.id} />
         <div className="fill native-term" ref={termHost}>
           {!desktop ? (
             <Empty>

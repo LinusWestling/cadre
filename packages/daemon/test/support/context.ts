@@ -56,7 +56,7 @@ export async function testContext(opts: { dataDir?: string } = {}): Promise<Test
   const repos = new RepoRegistry(dataDir);
   const settings = new SettingsStore(dataDir);
   await Promise.all([repos.load(), settings.load()]);
-  const sessions = new FakeSessionRegistry();
+  const sessions = new FakeSessionRegistry(bus);
   const ctx: DaemonContext = {
     config: testConfig(dataDir),
     bus,
