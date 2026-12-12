@@ -7,6 +7,7 @@ import type {
   HubMessage,
   PermissionRequest,
   PermissionResolution,
+  SessionLimitOverride,
   SpawnRequest,
   SpawnResolution,
 } from './domain/approvals.ts';
@@ -41,6 +42,8 @@ export interface EventMap {
   'hub.spawnRequested': SpawnRequest;
   'hub.spawnResolved': SpawnResolution;
   'hub.message': HubMessage;
+  'hub.limitOverride.updated': SessionLimitOverride;
+  'hub.limitOverride.removed': Pick<SessionLimitOverride, 'sessionId' | 'limit'>;
 
   'usage.updated': ProviderUsage;
 

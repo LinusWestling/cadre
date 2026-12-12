@@ -221,23 +221,37 @@ describe('hub task recovery', () => {
     expect(r.start).toHaveBeenCalledTimes(3);
   });
 
-  it('waits for a provider slot before resuming a usage-paused child', async () => {
-    const r = await setup();
-    r.pause(new Date(Date.now() - 10_000).toISOString());
-    await r.settings.patch({ providerConcurrency: { codex: 1 } });
+  it.each(['settings', 'session override'] as const)(
+    'resumes a usage-paused child when %s frees a provider slot',
+    async (source) => {
+      const r = await setup();
+      r.pause(new Date(Date.now() - 10_000).toISOString());
+      await r.settings.patch({ providerConcurrency: { codex: 1 } });
 
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    r.usage({ windowsUpdatedAt: new Date(Date.now() + 1).toISOString() });
-    await vi.advanceTimersByTimeAsync(1500);
-    expect(r.sessions.get(r.child.id)?.state).toBe('paused');
-    expect(r.start).toHaveBeenCalledTimes(2);
-    vi.useRealTimers();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      r.usage({ windowsUpdatedAt: new Date(Date.now() + 1).toISOString() });
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(r.sessions.get(r.child.id)?.state).toBe('paused');
+      expect(r.start).toHaveBeenCalledTimes(2);
+      vi.useRealTimers();
 
-    const settings = await r.settings.patch({ providerConcurrency: { codex: 2 } });
-    r.bus.emit('settings.changed', settings);
-    await eventually(() => r.notices().find((text) => text.includes('resumed after')));
-    expect(r.start).toHaveBeenCalledTimes(3);
-  });
+      if (source === 'settings') {
+        const settings = await r.settings.patch({ providerConcurrency: { codex: 2 } });
+        r.bus.emit('settings.changed', settings);
+      } else {
+        const request = await r.service.callTool(r.parent.id, 'request_limit_raise', {
+          limit: 'provider:codex',
+          reason: 'Resume the paused child',
+        });
+        expect(r.service.respondToLimit(request.request_id, 2, 'desktop')).toEqual({
+          applied: true,
+          value: 2,
+        });
+      }
+      await eventually(() => r.notices().find((text) => text.includes('resumed after')));
+      expect(r.start).toHaveBeenCalledTimes(3);
+    },
+  );
 
   it.each(['archive', 'cancel'] as const)('does not resume a paused child after %s', async (action) => {
     const r = await setup();

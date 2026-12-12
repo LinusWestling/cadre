@@ -2,9 +2,13 @@ import {
   type ApprovalMode,
   type ChatItem,
   DEFAULT_APPROVAL_MODE,
+  type HubLimit,
+  MAX_SESSION_LIMIT,
   type MethodParams,
   type ModeMapping,
   type PermissionRequest,
+  PROVIDERS,
+  type ProviderId,
   type SessionState,
   type SessionSummary,
   type ToolCall,
@@ -555,4 +559,28 @@ export function sendReducer(state: SendState, action: SendAction): SendState {
 export function restoreDraft(current: string, failed: string): string {
   if (!current.trim()) return failed;
   return current.includes(failed) ? current : `${current}\n${failed}`;
+}
+
+export function isQuestionRequest(req: PermissionRequest): boolean {
+  return Boolean(req.questions || req.limitRaise);
+}
+
+export function sessionLimitLabel(limit: HubLimit): string {
+  switch (limit) {
+    case 'perParent':
+      return 'At once';
+    case 'tree':
+      return 'Session tree';
+    case 'globalSubagents':
+      return 'Active sub-agents';
+    default:
+      return `${PROVIDERS[limit.slice('provider:'.length) as ProviderId].label} sessions`;
+  }
+}
+
+export function sessionLimitAnswer(draft: string, current: number): number | undefined {
+  const value = Number(draft);
+  return draft.trim() && Number.isInteger(value) && value >= current && value <= MAX_SESSION_LIMIT
+    ? value
+    : undefined;
 }

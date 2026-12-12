@@ -19,12 +19,14 @@ import { useModels } from '../../domains/agents/data.ts';
 import { ModelControl } from '../../domains/agents/ModelControl.tsx';
 import { type DraftPreset, rememberMode } from '../../domains/agents/picks.ts';
 import { QuestionCard } from '../../domains/sessions/components/QuestionCard.tsx';
+import { SessionLimits } from '../../domains/sessions/components/SessionLimits.tsx';
 import { SpawnCards } from '../../domains/sessions/components/SpawnCard.tsx';
 import { sessionControlLock } from '../../domains/sessions/composer.ts';
 import { useSend, useSessionActions, useSpawnRequests, useTranscript } from '../../domains/sessions/data.ts';
 import {
   changedFilesTotals,
   isBusy,
+  isQuestionRequest,
   sessionChangedFiles,
   toolCalls,
   worktreeLabel,
@@ -315,7 +317,7 @@ export function Chat({
               }}
             >
               {myPerms.map((p, i) =>
-                p.questions ? (
+                isQuestionRequest(p) ? (
                   <QuestionCard key={p.id} req={p} provider={s.provider} keys={i === 0} />
                 ) : (
                   <PermissionCard
@@ -333,6 +335,7 @@ export function Chat({
           </div>
         </div>
       </div>
+      <SessionLimits sessionId={s.id} />
       {aboveComposer}
       <UsageStrip
         sessionId={s.id}

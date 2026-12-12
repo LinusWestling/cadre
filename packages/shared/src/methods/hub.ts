@@ -1,12 +1,24 @@
 /** Agent hub (D23–D25, D33, D35). */
 import { z } from 'zod';
 import type { SessionSummary } from '../domain/agents.ts';
-import type { SpawnRequest } from '../domain/approvals.ts';
+import { MAX_SESSION_LIMIT, type SessionLimitOverride, type SpawnRequest } from '../domain/approvals.ts';
 import type { Settings } from '../domain/system.ts';
+import { hubLimit, type LimitRaiseDecision } from '../hubTools.ts';
 import { def } from './def.ts';
 import { backendId, effortId, empty, providerId, sessionId } from './schemas.ts';
 
 export const hubMethods = {
+  'hub.limitRaise.respond': def<LimitRaiseDecision>()(
+    z
+      .object({
+        requestId: z.string().max(128),
+        value: z.number().int().min(1).max(MAX_SESSION_LIMIT).nullable(),
+      })
+      .strict(),
+    'device',
+  ),
+  'hub.limitOverride.list': def<SessionLimitOverride[]>()(z.object({ sessionId }).strict(), 'device'),
+  'hub.limitOverride.reset': def<null>()(z.object({ sessionId, limit: hubLimit }).strict(), 'device'),
   'hub.spawn.list': def<SpawnRequest[]>()(empty, 'device'),
   'hub.spawn.respond': def<null>()(
     z

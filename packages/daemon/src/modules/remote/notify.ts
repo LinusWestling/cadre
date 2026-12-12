@@ -39,10 +39,11 @@ const label = (p: SessionSummary['provider'] | undefined) => (p ? PROVIDERS[p].l
 export function approvalNote(req: PermissionRequest, s: SessionSummary | undefined, repo: string): PushNote {
   const where = s ? ` in “${clip(s.title)}”` : '';
   return {
-    title: req.questions ? `Question · ${repo}` : `Approval needed · ${repo}`,
-    body: req.questions
-      ? `${label(s?.provider)} asks${where}: ${clip(req.title, 100)}`
-      : `${label(s?.provider)} wants to ${WHAT[req.kind] ?? WHAT.other}${where}.`,
+    title: req.questions || req.limitRaise ? `Question · ${repo}` : `Approval needed · ${repo}`,
+    body:
+      req.questions || req.limitRaise
+        ? `${label(s?.provider)} asks${where}: ${clip(req.title, 100)}`
+        : `${label(s?.provider)} wants to ${WHAT[req.kind] ?? WHAT.other}${where}.`,
     // `req` lets the phone say "already handled" when it was answered elsewhere (ph-stale).
     path: `/?session=${encodeURIComponent(req.sessionId)}&req=${encodeURIComponent(req.id)}`,
     topic: req.id,
