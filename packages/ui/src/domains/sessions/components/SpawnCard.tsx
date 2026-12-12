@@ -72,14 +72,14 @@ export function SpawnCard({ req, phone }: { req: SpawnRequest; phone?: boolean }
   // The phone stacks caption over control.
   const field = phone ? 'field one' : 'field';
 
-  if (limit && !queued && provider === req.provider && !kimi) {
+  if (limit && !queued && provider === req.provider && (!kimi || req.hardLimit)) {
     // ag-auto: auto-delegate never goes past the limit; the human decides.
     return (
       <div className="tc ask" data-testid="spawn-card" data-variant="limit">
         <div className="h">
           <span className="dot wait" />
           <span className="ttl">
-            Limit reached: {running} of {maxKids} children running
+            {req.reason ?? `Limit reached: ${running} of ${maxKids} children running`}
           </span>
           <span className="sp" />
           <span className="chip mono">hub.spawn_session</span>
@@ -100,11 +100,13 @@ export function SpawnCard({ req, phone }: { req: SpawnRequest; phone?: boolean }
               disabled={busy}
               onClick={() => respond(true, { queue: true })}
             >
-              Queue until one finishes
+              Queue until a slot opens
             </button>
-            <button type="button" className="btn" disabled={busy} onClick={() => respond(true)}>
-              Start anyway, this once
-            </button>
+            {!req.hardLimit && (
+              <button type="button" className="btn" disabled={busy} onClick={() => respond(true)}>
+                Start anyway, this once
+              </button>
+            )}
             <button type="button" className="btn ghost" disabled={busy} onClick={() => respond(false)}>
               Deny
             </button>

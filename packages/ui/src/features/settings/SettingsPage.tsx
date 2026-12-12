@@ -1,40 +1,28 @@
 import { APP_NAME } from '@aieditor/shared';
-import { useEffect } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { PanelHeader } from '../../design/layout.tsx';
+import { SETTINGS_SECTIONS } from '../../domains/settings/sections.ts';
 import { useApp } from '../../state/app.tsx';
 import { desktop } from '../../state/desktop.ts';
-import { overlays, type SettingsPage as Page, useOverlays } from '../../state/overlays.ts';
+import { overlays, useOverlays } from '../../state/overlays.ts';
 import { useUpdate } from '../../state/update.ts';
 import { AgentsSettings } from './AgentsSettings.tsx';
 import { ApprovalsSettings } from './ApprovalsSettings.tsx';
-import { RemoteSettings } from './remoteSlot.tsx';
-import { SkillsSettings } from './SkillsSettings.tsx';
-
-/** [page, icon, label, what the page is for]. */
-const NAV: Array<[Page, string, string, string]> = [
-  [
-    'agents',
-    'agent',
-    'Agents',
-    'The coding agents you can start, how they sign in, and how they hand off work.',
-  ],
-  ['approvals', 'shield', 'Approvals', 'What agents may do without asking you first.'],
-  [
-    'skills',
-    'skill',
-    'Skills & instructions',
-    'Skills and instruction files your agents read, in one place for all of them.',
-  ],
-  ['remote', 'phone', 'Remote access & devices', 'Follow and approve sessions from your phone.'],
-];
+import { KnowledgeSettings } from './KnowledgeSettings.tsx';
+import { LimitsSettings } from './LimitsSettings.tsx';
+import { NotificationsSettings } from './NotificationsSettings.tsx';
 
 /** The settings pages (st-*): a side list and the page body. Replaces the tab body while open. */
-export function SettingsPage() {
+export function SettingsPage({ remote }: { remote: ReactNode }) {
   const { settings } = useOverlays();
   const { api } = useApp();
   const update = useUpdate();
   const open = settings !== null;
+  const scroll = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (settings && scroll.current) scroll.current.scrollTop = 0;
+  }, [settings]);
   // Esc leaves Settings unless something inside it (a field, a menu, a dialog) wants the key first.
   useEffect(() => {
     if (!open) return;
@@ -49,28 +37,21 @@ export function SettingsPage() {
     return () => window.removeEventListener('keydown', on);
   }, [open]);
   if (!settings) return null;
-  const page = NAV.find(([id]) => id === settings);
-  const body =
-    settings === 'agents' ? (
-      <AgentsSettings />
-    ) : settings === 'approvals' ? (
-      <ApprovalsSettings />
-    ) : settings === 'skills' ? (
-      <SkillsSettings />
-    ) : RemoteSettings ? (
-      <RemoteSettings />
-    ) : (
-      <div className="note-k">
-        <Icon name="warn" size="s" />
-        Remote access is set up by its own module, which is not part of this build yet.
-      </div>
-    );
+  const page = SETTINGS_SECTIONS.find(([id]) => id === settings);
+  const body = {
+    agents: <AgentsSettings />,
+    approvals: <ApprovalsSettings />,
+    limits: <LimitsSettings />,
+    notifications: <NotificationsSettings />,
+    knowledge: <KnowledgeSettings />,
+    remote,
+  }[settings];
   return (
     <>
       <aside className="panel side sets" data-testid="settings-nav">
-        <PanelHeader title={<b>Settings</b>} onBack={overlays.closeSettings} />
+        <PanelHeader title={<b>Settings</b>} onBack={overlays.closeSettings} backLabel="Close settings" />
         <div className="list">
-          {NAV.map(([id, icon, label]) => (
+          {SETTINGS_SECTIONS.map(([id, icon, label]) => (
             <button
               type="button"
               key={id}
@@ -98,8 +79,8 @@ export function SettingsPage() {
         </div>
       </aside>
       <section className="panel grow" data-testid="settings-page">
-        <div className="fill settings-scroll" data-testid="settings-scroll">
-          <div className="settings-body">
+        <div ref={scroll} className="fill settings-scroll" data-testid="settings-scroll">
+          <div className="settings-body" key={settings}>
             <header className="settings-hd">
               <h2>{page?.[2]}</h2>
               <span className="t3 xs">{page?.[3]}</span>

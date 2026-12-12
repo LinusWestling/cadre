@@ -5,6 +5,7 @@ import {
   EFFORT_ID_RE,
   HUB_LIMITS,
   PROVIDER_IDS,
+  PROVIDERS,
   type Settings,
 } from '@aieditor/shared';
 import { z } from 'zod';
@@ -22,6 +23,8 @@ const backendEntry = z
       .refine((s) => !s.includes('\0') && !/[\r\n]/.test(s), 'must be one line without NUL')
       .optional(),
     defaultMode: mode.optional(),
+    defaultModel: z.string().min(1).max(200).optional(),
+    defaultEffort: z.string().regex(EFFORT_ID_RE).optional(),
   })
   .strict();
 
@@ -38,7 +41,11 @@ const absoluteOrSibling = z.union([
     ),
 ]);
 
+const providerCap = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+
+const remoteProvider = z.enum(['tailscale', 'cloudflare']);
 const hostname = z.string().min(1).max(253);
+const accessEmail = z.email().max(254);
 
 /** Full value of each key, as stored. */
 const FULL = {
@@ -57,19 +64,26 @@ const FULL = {
     .partial()
     .strict(),
   backends: z.object(shape(BACKEND_IDS, backendEntry)).partial().strict(),
+  providerConcurrency: z.object(shape(PROVIDER_IDS, providerCap)).partial().strict(),
   usageWarnPct: z.number().int().min(50).max(100),
   hub: z
     .object({
       maxDepth: z.number().int().min(1).max(HUB_LIMITS.maxDepth),
       maxRunningChildren: z.number().int().min(1).max(HUB_LIMITS.maxRunningChildren),
       maxRunningTotal: z.number().int().min(1).max(HUB_LIMITS.maxRunningTotal),
+      maxActive: z.number().int().min(1).max(HUB_LIMITS.maxActive),
       autoArchive: z.boolean(),
       kimiAgentApproval: z.boolean(),
     })
     .strict(),
   worktreeRoot: absoluteOrSibling,
   remote: z
-    .object({ provider: z.enum(['tailscale', 'cloudflare']).nullable(), hostname: hostname.optional() })
+    .object({
+      provider: remoteProvider.nullable(),
+      lastProvider: remoteProvider.optional(),
+      hostname: hostname.optional(),
+      accessEmail: accessEmail.optional(),
+    })
     .strict(),
 } satisfies Record<keyof Settings, z.ZodType>;
 
@@ -78,12 +92,13 @@ function shape<K extends string, T extends z.ZodType>(keys: readonly K[], value:
 }
 
 /** Keys of nested records: a patch deep-merges them one level and `null` deletes an entry. */
-const NESTED = ['backends', 'perProviderMode', 'hub', 'remote', 'checklist'] as const;
+const NESTED = ['backends', 'perProviderMode', 'hub', 'remote', 'checklist', 'providerConcurrency'] as const;
 type Nested = (typeof NESTED)[number];
 const isNested = (k: string): k is Nested => (NESTED as readonly string[]).includes(k);
 
 /** Shape of what a client may send for a nested key (entries optional, `null` deletes). */
 const PATCH_NESTED: Record<Nested, z.ZodType> = {
+  providerConcurrency: z.object(shape(PROVIDER_IDS, providerCap.nullable())).partial().strict(),
   perProviderMode: z.object(shape(PROVIDER_IDS, mode.nullable())).partial().strict(),
   backends: z.object(shape(BACKEND_IDS, backendEntry.nullable())).partial().strict(),
   hub: z
@@ -91,13 +106,19 @@ const PATCH_NESTED: Record<Nested, z.ZodType> = {
       maxDepth: FULL.hub.shape.maxDepth,
       maxRunningChildren: FULL.hub.shape.maxRunningChildren,
       maxRunningTotal: FULL.hub.shape.maxRunningTotal,
+      maxActive: FULL.hub.shape.maxActive,
       autoArchive: FULL.hub.shape.autoArchive,
       kimiAgentApproval: FULL.hub.shape.kimiAgentApproval,
     })
     .partial()
     .strict(),
   remote: z
-    .object({ provider: FULL.remote.shape.provider, hostname: hostname.nullable() })
+    .object({
+      provider: FULL.remote.shape.provider,
+      lastProvider: remoteProvider,
+      hostname: hostname.nullable(),
+      accessEmail: accessEmail.nullable(),
+    })
     .partial()
     .strict(),
   checklist: FULL.checklist.partial().strict(),
@@ -127,7 +148,10 @@ export function applyPatch(current: Settings, patch: Record<string, unknown>): S
       const merged: Record<string, unknown> = { ...(next[key] as Record<string, unknown>) };
       for (const [k, v] of Object.entries(parsed.data as Record<string, unknown>)) {
         const deletes =
-          key === 'backends' || key === 'perProviderMode' || (key === 'remote' && k === 'hostname');
+          key === 'backends' ||
+          key === 'perProviderMode' ||
+          key === 'providerConcurrency' ||
+          (key === 'remote' && (k === 'hostname' || k === 'accessEmail'));
         if (v === null && deletes) delete merged[k];
         else merged[k] = v;
       }
@@ -166,5 +190,21 @@ export function normalizeStored(stored: unknown, defaults: Settings): Settings {
     const parsed = FULL[key].safeParse(v);
     if (parsed.success) out[key] = parsed.data;
   }
-  return out as unknown as Settings;
+  const settings = out as unknown as Settings;
+  // Older files stored one preferred model and effort per provider. Keep them on its primary harness.
+  for (const provider of PROVIDER_IDS) {
+    const backend = PROVIDERS[provider].backends[0];
+    const defaultModel = settings.defaultModels[provider];
+    const defaultEffort = settings.defaultEfforts[provider];
+    if (!backend || (!defaultModel && !defaultEffort)) continue;
+    settings.backends[backend] = {
+      enabled: true,
+      ...(defaultModel ? { defaultModel } : {}),
+      ...(defaultEffort ? { defaultEffort } : {}),
+      ...settings.backends[backend],
+    };
+  }
+  settings.defaultModels = {};
+  settings.defaultEfforts = {};
+  return settings;
 }

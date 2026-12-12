@@ -1,13 +1,12 @@
 import { type InstructionFileInfo, MEMORY_TYPES, type MemoryEntry, type MemoryType } from '@aieditor/shared';
-import { useMemo, useState } from 'react';
-import { Segmented } from '../../../design/controls.tsx';
+import { useState } from 'react';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
 import { Disclosure } from '../../../design/layout.tsx';
+import { Modal } from '../../../design/Modal.tsx';
 import { useApp } from '../../../state/app.tsx';
 import { desktop } from '../../../state/desktop.ts';
 import { Markdown } from '../../sessions/components/Markdown.tsx';
 import { formatAgo } from '../../sessions/list.ts';
-import { KnowledgeHeader } from './AgentDetail.tsx';
 import { type MemoryDraft, useInstructions, useMemory } from './data.ts';
 import { MemoryForm } from './MemoryForm.tsx';
 
@@ -21,12 +20,16 @@ const INSTR_STATE: Record<InstructionFileInfo['state'], { text: string; warn?: b
 const EMPTY_DRAFT: MemoryDraft = { type: 'feedback', name: '', description: '', body: '' };
 
 /** AGENTS.md and each CLI's file: whether it shares AGENTS.md, with the fix shown before it is applied. */
-function Instructions({ repo }: { repo: { id: string; name: string; path: string } }) {
-  const { files, fix } = useInstructions(repo.id);
-  const [fixOpen, setFixOpen] = useState('');
+export function InstructionsView() {
+  const { repo } = useApp();
+  const { files, fix, busy, error } = useInstructions(repo?.id);
+  const [preview, setPreview] = useState<InstructionFileInfo | null>(null);
   return (
-    <div className="acct-sec" style={{ gap: 2 }}>
-      <span className="cap">Instructions · {repo.name}</span>
+    <div className="card pad stack gap-2">
+      <b className="sm">Instructions</b>
+      {!repo && <div className="t3 sm">Open a repository to see its instruction files.</div>}
+      {repo && !files && !error && <div className="t3 sm">Loading instruction files…</div>}
+      {error && <div className="note-k">{error.message}</div>}
       {files?.map((f) => {
         const st = INSTR_STATE[f.state];
         const canFix = !!f.fix && f.file !== 'AGENTS.md';
@@ -36,15 +39,11 @@ function Instructions({ repo }: { repo: { id: string; name: string; path: string
               <span className="mono sm">{f.file}</span>
               <span className={`xs grow ${st.warn ? 'warn-t' : 't3'}`}>{st.text}</span>
               {canFix && (
-                <button
-                  type="button"
-                  className="btn sm ghost"
-                  onClick={() => setFixOpen(fixOpen === f.file ? '' : f.file)}
-                >
-                  Fix
+                <button type="button" className="btn sm ghost" onClick={() => setPreview(f)}>
+                  Preview change…
                 </button>
               )}
-              {f.exists && desktop?.openPath && (
+              {f.exists && repo && desktop?.openPath && (
                 <button
                   type="button"
                   className="btn icon sm ghost"
@@ -55,28 +54,35 @@ function Instructions({ repo }: { repo: { id: string; name: string; path: string
                 </button>
               )}
             </div>
-            {fixOpen === f.file && f.fix && (
-              <div className="kn-gb">
-                <pre className="kn-diff mono">{f.fix}</pre>
-                <div className="row gap-1h kn-end">
-                  <button type="button" className="btn sm ghost" onClick={() => setFixOpen('')}>
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    className="btn sm pri"
-                    onClick={async () => {
-                      if (await fix(f)) setFixOpen('');
-                    }}
-                  >
-                    Apply
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
         );
       })}
+      {preview && (
+        <Modal
+          title={`Change ${preview.file}`}
+          onClose={() => setPreview(null)}
+          testId="instr-preview"
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setPreview(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn pri"
+                disabled={busy}
+                onClick={async () => {
+                  if (await fix(preview)) setPreview(null);
+                }}
+              >
+                Apply
+              </button>
+            </>
+          }
+        >
+          <pre className="kn-diff mono">{preview.fix}</pre>
+        </Modal>
+      )}
     </div>
   );
 }
@@ -147,8 +153,8 @@ function MemoryBody({
   );
 }
 
-/** The memory drill-in: the repo's instruction files, then what agents saved, filterable by type. */
-export function MemoryView({ onBack }: { onBack: () => void }) {
+/** Repository memory with type filters and editing. */
+export function MemoryView() {
   const { repo } = useApp();
   const mem = useMemory(repo?.id);
   const memories = mem.list?.memories;
@@ -156,10 +162,6 @@ export function MemoryView({ onBack }: { onBack: () => void }) {
   const [open, setOpen] = useState('');
   const [editing, setEditing] = useState<MemoryDraft | null>(null);
   const [now] = useState(() => Date.now());
-  const types = useMemo(
-    () => MEMORY_TYPES.filter((t) => (memories ?? []).some((m) => m.type === t)),
-    [memories],
-  );
   const shown = (memories ?? []).filter((m) => filter === 'all' || m.type === filter);
   const dir = mem.list?.dir;
   const save = async (d: MemoryDraft) => {
@@ -175,51 +177,49 @@ export function MemoryView({ onBack }: { onBack: () => void }) {
   );
 
   return (
-    <div data-testid="kn-memory">
-      <KnowledgeHeader
-        onBack={onBack}
-        title={<b className="sm">Memory</b>}
-        actions={
-          repo &&
-          !editing && (
-            <button
-              type="button"
-              className="btn sm ghost"
-              onClick={() => setEditing(EMPTY_DRAFT)}
-              data-testid="kn-memory-add"
-            >
-              <Icon name="plus" size="s" />
-              Add
-            </button>
-          )
-        }
-      />
+    <div className="card pad stack gap-2" data-testid="kn-memory">
+      <div className="row">
+        <b className="sm grow">Repository memory</b>
+        {repo && !editing && (
+          <button
+            type="button"
+            className="btn sm"
+            onClick={() => setEditing(EMPTY_DRAFT)}
+            data-testid="kn-memory-add"
+          >
+            <Icon name="plus" size="s" /> Add memory
+          </button>
+        )}
+      </div>
       {!repo ? (
-        <div className="acct-sec t3 sm">Open a repository to see its instructions and memory.</div>
+        <div className="acct-sec t3 sm">Open a repository to see what agents have saved.</div>
       ) : (
         <>
-          <Instructions repo={repo} />
-          <div className="acct-sec gap-2">
-            <div className="row">
-              <span className="cap grow">Saved by agents</span>
-              {types.length > 1 && (
-                <Segmented
-                  className="kn-seg"
-                  ariaLabel="Memory type"
-                  value={filter}
-                  onChange={setFilter}
-                  options={(['all', ...types] as const).map((t) => ({
-                    value: t,
-                    label: t === 'all' ? `All ${memories?.length ?? ''}` : t,
-                  }))}
-                />
-              )}
-            </div>
+          <div className="stack gap-2">
+            <label className="row">
+              <span className="sm grow">Filter memory</span>
+              <select
+                className="in"
+                value={filter}
+                onChange={(e) => setFilter(e.currentTarget.value as MemoryType | 'all')}
+              >
+                <option value="all">All types</option>
+                {MEMORY_TYPES.map((type) => (
+                  <option value={type} key={type}>
+                    {type}
+                  </option>
+                ))}
+              </select>
+            </label>
             {editing && !editing.id && form(editing)}
             {mem.error && <div className="warn-t sm">{mem.error.message}</div>}
             {memories && !memories.length && !editing && (
               <div className="t3 sm">No memories for this repository yet. Agents add them as they learn.</div>
             )}
+            {!memories && !mem.error && <div className="t3 sm">Loading memory…</div>}
+            {memories?.length && !shown.length ? (
+              <div className="t3 sm">No memories of this type.</div>
+            ) : null}
             {shown.map((m) =>
               editing?.id === m.id ? (
                 form(editing)
@@ -259,7 +259,7 @@ export function MemoryView({ onBack }: { onBack: () => void }) {
               ),
             )}
           </div>
-          <div className="acct-sec kn-foot">
+          <div className="row wrap gap-2">
             <span className="t3 xs grow">
               Instructions and memory are kept: they are never part of the 30-day cleanup.
             </span>

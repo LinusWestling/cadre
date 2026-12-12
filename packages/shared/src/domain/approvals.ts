@@ -105,6 +105,7 @@ export interface SpawnRequest {
   maxRunningTotal?: number;
   /** True when the running-children limit stopped auto-delegate (ag-auto limit card). */
   limitReached?: boolean;
+  hardLimit?: boolean;
 }
 
 export interface SpawnResolution {
@@ -129,4 +130,9 @@ export interface HubMessage {
  * Ceilings for the hub; settings may lower them. `maxRunningChildren` is per parent session,
  * `maxRunningTotal` counts every running hub session under one top-level session (all depths).
  */
-export const HUB_LIMITS = { maxDepth: 2, maxRunningChildren: 10, maxRunningTotal: 20 } as const;
+export const HUB_LIMITS = {
+  maxDepth: 2,
+  maxRunningChildren: 10,
+  maxRunningTotal: 20,
+  maxActive: 100,
+} as const;

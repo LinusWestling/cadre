@@ -1,7 +1,6 @@
 import type { GitStatus } from '@aieditor/shared';
 import { usePopover } from '../design/hooks/usePopover.ts';
 import { Icon } from '../design/Icon.tsx';
-import { useHighestUsage } from '../domains/usage/UsageStrip.tsx';
 import { PaletteButton } from '../features/palette/Palette.tsx';
 import { RemotePill } from '../features/remote/RemotePill.tsx';
 import { TerminalButton } from '../features/terminal/Terminal.tsx';
@@ -18,7 +17,6 @@ import { RepoSwitcher } from './RepoSwitcher.tsx';
 export function TopBar({ status }: { status: GitStatus | undefined }) {
   const { repo, restoring, tab, setTab, labelOf } = useApp();
   const { settings } = useOverlays();
-  const { pct, warn } = useHighestUsage();
   const switcher = usePopover();
   const profile = usePopover();
   const head = status?.branch ?? repo?.head;
@@ -106,9 +104,10 @@ export function TopBar({ status }: { status: GitStatus | undefined }) {
         <div ref={profile.ref} className="rel">
           <button
             type="button"
-            className={`me-btn${warn ? ' warn' : ''}`}
-            style={{ ['--v' as string]: `${Math.min(100, Math.round(pct))}%` }}
-            title={pct ? `Profile · highest provider usage ${Math.round(pct)}%` : 'Profile and settings'}
+            className="me-btn"
+            title="Account and settings"
+            aria-label="Account and settings"
+            aria-expanded={profile.open}
             onClick={profile.toggle}
             data-testid="profile-btn"
           >

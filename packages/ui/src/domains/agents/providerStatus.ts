@@ -1,8 +1,14 @@
-import type { AgentBackendInfo, ProviderId } from '@aieditor/shared';
+import type { AgentBackendInfo, ProviderId, Settings } from '@aieditor/shared';
 
 /** Best backend of a provider for a new session, and a one-line status for its card. */
-export function providerStatus(p: ProviderId, agents: AgentBackendInfo[] | null) {
-  const mine = (agents ?? []).filter((a) => a.provider === p);
+export function providerStatus(
+  p: ProviderId,
+  agents: AgentBackendInfo[] | null,
+  settings?: Pick<Settings, 'backends'>,
+) {
+  const mine = (agents ?? []).filter(
+    (a) => a.provider === p && settings?.backends[a.backend]?.enabled !== false,
+  );
   const ready =
     mine.find((a) => a.installed && a.login.status === 'signed-in') ??
     mine.find((a) => a.installed && a.login.status !== 'signed-out');

@@ -81,6 +81,7 @@ describe('remote service with the mock CLIs (MOCK_REMOTE=1)', () => {
     expect(code.installUrl).toBe(`https://${FAKE_TS_HOST}/install`);
 
     expect(await call('remote.disable')).toMatchObject({ result: { state: 'off', provider: null } });
+    expect(d.ctx.settings.get().remote).toEqual({ provider: null, lastProvider: 'tailscale' });
     expect(d.ctx.auth.policy.hostOk(FAKE_TS_HOST)).toBe(false);
     expect(d.ctx.remote.previewOrigin).toBeNull();
     sock.close();

@@ -126,6 +126,14 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
     expect(d.ctx.settings.get().hub.kimiAgentApproval).toBe(false);
   });
 
+  it('does not expose a manual test push', async () => {
+    const { desk } = await pairPhone('Push test phone');
+    expect(await desk.call('push.test', {})).toMatchObject({
+      ok: false,
+      error: { code: 'not_found' },
+    });
+  });
+
   it('refuses desktop-only methods for a device and never sends it terminal or pairing topics', async () => {
     const { desk, phone } = await pairPhone('Topic phone');
     for (const method of [
@@ -136,7 +144,6 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
       'remote.enable',
       'remote.disable',
       'remote.providers',
-      'push.test',
       'terminal.list',
       'terminal.open',
       'terminal.write',

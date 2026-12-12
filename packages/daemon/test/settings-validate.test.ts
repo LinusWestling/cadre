@@ -3,6 +3,7 @@ import path from 'node:path';
 import { HUB_LIMITS } from '@aieditor/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, SettingsStore } from '../src/modules/settings/store.ts';
+import { applyPatch } from '../src/modules/settings/validate.ts';
 import { type Harness, makeHarness } from './skills-harness.ts';
 
 let h: Harness;
@@ -39,10 +40,12 @@ describe('settings.set validation', () => {
         'codex-acp': { enabled: true, command: '/usr/local/bin/codex-acp --x', defaultMode: 'plan' },
       },
       usageWarnPct: 75,
+      providerConcurrency: { codex: 3 },
       hub: {
         maxDepth: 1,
         maxRunningChildren: 2,
         maxRunningTotal: 5,
+        maxActive: 6,
         autoArchive: false,
         kimiAgentApproval: false,
       },
@@ -150,6 +153,7 @@ describe('settings patch semantics', () => {
       maxDepth: 1,
       maxRunningChildren: HUB_LIMITS.maxRunningChildren,
       maxRunningTotal: HUB_LIMITS.maxRunningTotal,
+      maxActive: DEFAULT_SETTINGS.hub.maxActive,
       autoArchive: true,
       kimiAgentApproval: false,
     });
@@ -269,5 +273,48 @@ describe('Let agents approve Kimi (D39)', () => {
     const again = new SettingsStore(dir);
     await again.load();
     expect(again.get().hub.kimiAgentApproval).toBe(false);
+  });
+});
+
+describe('Settings concurrency and harness defaults', () => {
+  it('validates provider caps independently, supports removal, and accepts six children per parent', () => {
+    const before = applyPatch(DEFAULT_SETTINGS, { providerConcurrency: { claude: 2, codex: 3 } });
+    const next = applyPatch(before, {
+      providerConcurrency: { codex: null, gemini: 5 },
+      hub: { maxActive: 6, maxRunningChildren: 6 },
+    });
+    expect(next.providerConcurrency).toEqual({ claude: 2, gemini: 5 });
+    expect(next.hub).toMatchObject({ maxActive: 6, maxRunningChildren: 6 });
+    expect(() => applyPatch(before, { providerConcurrency: { codex: 1.5 } })).toThrow(/codex/);
+    expect(() => applyPatch(before, { providerConcurrency: { other: 2 } })).toThrow(/other/);
+    expect(() => applyPatch(before, { hub: { maxActive: 0 } })).toThrow(/maxActive/);
+  });
+
+  it('persists and validates the Cloudflare Access email', async () => {
+    const remote = {
+      provider: 'cloudflare',
+      hostname: 'cadre.example.org',
+      accessEmail: 'owner@example.org',
+    };
+    await h.ctx.settings.patch({ remote });
+    expect((await new SettingsStore(h.dataDir).load()).remote).toEqual(remote);
+    await expect(h.ctx.settings.patch({ remote: { accessEmail: 'bad email' } })).rejects.toThrow(
+      /accessEmail/,
+    );
+  });
+
+  it('retains explicit harness defaults when loading a legacy provider default', async () => {
+    const { dataDir } = h;
+    await writeFile(
+      path.join(dataDir, 'settings.json'),
+      JSON.stringify({
+        defaultModels: { claude: 'legacy' },
+        defaultEfforts: { claude: 'high' },
+        backends: { 'claude-native': { enabled: false, defaultModel: 'explicit' } },
+      }),
+    );
+    expect((await new SettingsStore(dataDir).load()).backends).toMatchObject({
+      'claude-native': { enabled: false, defaultModel: 'explicit', defaultEffort: 'high' },
+    });
   });
 });

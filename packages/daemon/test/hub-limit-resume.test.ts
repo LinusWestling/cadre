@@ -89,6 +89,8 @@ async function setup() {
   return {
     sessions,
     service,
+    settings,
+    bus,
     parent,
     child,
     live,
@@ -216,6 +218,24 @@ describe('hub task recovery', () => {
     confirm();
     expect(await waiting).toMatchObject({ state: 'running', resumed: true, finished: false });
     expect(r.notices()).toEqual([expect.stringContaining('paused'), expect.stringContaining('resumed')]);
+    expect(r.start).toHaveBeenCalledTimes(3);
+  });
+
+  it('waits for a provider slot before resuming a usage-paused child', async () => {
+    const r = await setup();
+    r.pause(new Date(Date.now() - 10_000).toISOString());
+    await r.settings.patch({ providerConcurrency: { codex: 1 } });
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    r.usage({ windowsUpdatedAt: new Date(Date.now() + 1).toISOString() });
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(r.sessions.get(r.child.id)?.state).toBe('paused');
+    expect(r.start).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+
+    const settings = await r.settings.patch({ providerConcurrency: { codex: 2 } });
+    r.bus.emit('settings.changed', settings);
+    await eventually(() => r.notices().find((text) => text.includes('resumed after')));
     expect(r.start).toHaveBeenCalledTimes(3);
   });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupSkills, othersRead } from './skillGroups.ts';
+import { canManageSkillLink, groupSkills, othersRead } from './skillGroups.ts';
 
 describe('skill groups', () => {
   it('keeps shared and Claude-only skills in order and folds plugin skills per plugin', () => {
@@ -23,4 +23,12 @@ describe('skill groups', () => {
     expect(othersRead({ source: 'claude' })).toBe(false);
     expect(othersRead({ source: 'plugin', plugin: 'p' })).toBe(false);
   });
+});
+
+it('only offers links for shared skill folders with a manageable Claude link', () => {
+  expect(canManageSkillLink({ name: 'review', claude: 'missing' })).toBe(true);
+  expect(canManageSkillLink({ name: 'review', claude: 'linked' })).toBe(true);
+  expect(canManageSkillLink({ name: 'review.MD', claude: 'missing' })).toBe(false);
+  expect(canManageSkillLink({ name: 'review', claude: 'conflict' })).toBe(false);
+  expect(canManageSkillLink({ name: 'review', source: 'plugin', claude: 'linked' })).toBe(false);
 });

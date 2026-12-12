@@ -48,6 +48,7 @@ export interface HubDeps {
   bus: EventBus;
   log: Logger;
   limits: () => HubLimits;
+  providerCap?: (provider: ProviderId) => number | undefined;
   worktrees: HubWorktrees;
   /** Archive a hub child once it has finished its task (settings `hub.autoArchive`). Default true. */
   autoArchive?: () => boolean;
@@ -91,10 +92,15 @@ export class HubService {
     this.#spawns = new HubSpawns(deps, this.#reports.finished, this.#connections, (s, text) =>
       this.#reports.notice(s, text),
     );
-    this.#resumes = new HubLimitResumes(deps, this.#reports, (parentId) => this.#spawns.hasSlot(parentId));
+    this.#resumes = new HubLimitResumes(deps, this.#reports, (parentId, provider) =>
+      this.#spawns.hasSlot(parentId, provider),
+    );
     this.#offBus = deps.bus.onAny((topic, data) => {
       if (topic === 'session.updated' || topic === 'session.created') {
         this.#reports.sessionChanged(data as SessionSummary);
+        this.#resumes.schedule();
+      } else if (topic === 'settings.changed') {
+        this.#spawns.slotsChanged();
         this.#resumes.schedule();
       } else if (topic === 'usage.updated') {
         deps.sessions.observeUsage(data as ProviderUsage);
@@ -226,6 +232,7 @@ export class HubService {
       );
     }
     await this.#d.sessions.archive(t.id, true);
+    this.#spawns.slotsChanged();
     this.#d.log.info('archived by hub tool', { caller: caller.id, target: t.id });
     return { archived: true as const, session_id: t.id, count: tree.filter((s) => !s.archived).length };
   }

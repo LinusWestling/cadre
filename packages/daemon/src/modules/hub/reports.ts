@@ -65,8 +65,7 @@ export class HubReports {
     if (s.origin === 'hub' && s.parentId) this.#trackTurn(s);
     this.#trackSubagents(s);
     this.#changed.emit('session', s.id);
-    if (s.parentId && (DONE_STATES.includes(s.state) || s.state === 'paused' || s.archived))
-      this.#slotsChanged();
+    if (DONE_STATES.includes(s.state) || s.state === 'paused' || s.archived) this.#slotsChanged(s.parentId);
   }
 
   async report(caller: SessionSummary, input: HubToolInput<'report_to_parent'>) {

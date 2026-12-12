@@ -1,10 +1,15 @@
-import type { AgentBackendInfo, BackendId, ModelOption, ProviderId } from '@aieditor/shared';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { ApiClient } from '../../api/client.ts';
-import { createLiveValue, useLiveValue } from '../../api/live.ts';
+import type { AgentBackendInfo, BackendId, ModelOption } from '@aieditor/shared';
+import { useCallback, useEffect, useMemo } from 'react';
+import {
+  createLiveValue,
+  type LiveSnapshot,
+  liveFamily,
+  useLiveStore,
+  useLiveValue,
+} from '../../api/live.ts';
 import { useApp } from '../../state/app.tsx';
+import { useSettings } from '../settings/data.ts';
 import { recheckOnFocus } from './agentsSync.ts';
-import { mergeModelLists } from './logic.ts';
 
 /**
  * `agents.list`, one shared store: a re-check anywhere (Settings, profile menu, sign-in polling, window
@@ -22,17 +27,29 @@ export interface Agents {
   /** Ask again (cached probe results). */
   reload: () => Promise<AgentBackendInfo[]>;
   /** Re-probe the CLIs (`refresh: true`) and return what they now report. */
-  recheck: () => Promise<AgentBackendInfo[]>;
+  recheck: (refreshModels?: boolean) => Promise<AgentBackendInfo[]>;
 }
 
 export function useAgents(): Agents {
   const { api } = useApp();
   const { value, loaded, loading, error, reload, set } = useLiveValue(agentStore);
-  const recheck = useCallback(async () => {
-    const list = await api.call('agents.list', { refresh: true });
-    set(list);
-    return list;
-  }, [api, set]);
+  const recheck = useCallback(
+    async (refreshModels = false) => {
+      let list = await api.call('agents.list', { refresh: true });
+      set(list);
+      if (refreshModels) {
+        await Promise.allSettled(
+          list
+            .filter((a) => a.installed && a.login.status !== 'signed-out')
+            .map((a) => refreshModelStore(api, a.backend)),
+        );
+        list = await api.call('agents.list', {});
+        set(list);
+      }
+      return list;
+    },
+    [api, set],
+  );
   const byBackend = useMemo(() => {
     const m = new Map<BackendId, AgentBackendInfo>();
     for (const a of value ?? []) m.set(a.backend, a);
@@ -52,10 +69,15 @@ export function useAgentList(): {
 } {
   const { conn } = useApp();
   const { agents, byBackend, error, reload, recheck } = useAgents();
+  const { settings } = useSettings();
+  const available = useMemo(
+    () => agents?.filter((a) => settings?.backends[a.backend]?.enabled !== false),
+    [agents, settings?.backends],
+  );
   const load = useCallback((refresh = false) => (refresh ? recheck() : reload()), [recheck, reload]);
   // Signed in from a browser or another terminal: show it when the window comes back.
   useEffect(() => (conn === 'open' ? recheckOnFocus(recheck) : undefined), [conn, recheck]);
-  return { agents: agents ?? (error ? [] : null), byBackend, reload: load };
+  return { agents: available ?? (error ? [] : null), byBackend, reload: load };
 }
 
 /**
@@ -67,7 +89,7 @@ export function useAgentStatus(): {
   agents: AgentBackendInfo[] | undefined;
   pending: boolean;
   reload: () => void;
-  recheck: () => Promise<AgentBackendInfo[]>;
+  recheck: (refreshModels?: boolean) => Promise<AgentBackendInfo[]>;
 } {
   const { agents, loading, loaded, reload, recheck } = useAgents();
   return {
@@ -78,77 +100,59 @@ export function useAgentStatus(): {
   };
 }
 
-/* Model lists per backend: seeded from agents.list, else asked once (agents.models may start the CLI once). */
-const modelCache = new Map<BackendId, ModelOption[]>();
-const modelAsks = new Map<BackendId, Promise<ModelOption[]>>();
-
-function askModels(api: ApiClient, backend: BackendId): Promise<ModelOption[]> {
-  const pending = modelAsks.get(backend);
-  if (pending) return pending;
-  const ask = api
-    .call('agents.models', { backend })
-    .then((models) => {
-      if (models.length) modelCache.set(backend, models);
+/* One discovery result per API connection and harness. The daemon owns the persistent model cache. */
+const modelsFamily = liveFamily<ModelOption[] | null>(
+  (api, backend) => ({
+    initial: null,
+    load: async () => {
+      const models = await api.call('agents.models', { backend: backend as BackendId });
+      const list = agentStore(api).getSnapshot().data;
+      const info = list?.find((a) => a.backend === backend);
+      if (info && !info.models)
+        void agentStore(api)
+          .reload()
+          .catch(() => {});
       return models;
-    })
-    .finally(() => modelAsks.delete(backend));
-  modelAsks.set(backend, ask);
-  return ask;
+    },
+    on: {},
+  }),
+  false,
+);
+const idleModels: LiveSnapshot<ModelOption[] | null> = {
+  data: null,
+  loaded: false,
+  loading: false,
+  error: undefined,
+};
+
+function refreshModelStore(api: Parameters<typeof modelsFamily>[0], backend: BackendId) {
+  return modelsFamily(api, backend).refresh(() => api.call('agents.models', { backend, refresh: true }));
 }
 
-/** The models a backend offers; `null` while unknown. Pass `enabled: false` to wait (e.g. until hovered). */
-export function useModels(info: AgentBackendInfo | undefined, enabled = true): ModelOption[] | null {
+export function useModelDiscovery(info: AgentBackendInfo | undefined, enabled = true) {
   const { api } = useApp();
   const backend = info?.backend;
-  const seeded = info?.models;
-  const [list, setList] = useState<ModelOption[] | null>(() =>
-    backend ? (seeded ?? modelCache.get(backend) ?? null) : null,
-  );
-  useEffect(() => {
-    if (!backend) return setList(null);
-    const known = seeded ?? modelCache.get(backend);
-    if (known) {
-      modelCache.set(backend, known);
-      return setList(known);
+  const store = backend && enabled && info?.installed ? modelsFamily(api, backend) : null;
+  const snap = useLiveStore(store, idleModels);
+  const retry = async () => {
+    if (!backend) return;
+    try {
+      await refreshModelStore(api, backend);
+      await agentStore(api).reload();
+    } catch {
+      // The shared snapshot exposes the discovery error with a retry control.
     }
-    setList(null);
-    if (!enabled || !info?.installed) return;
-    let live = true;
-    askModels(api, backend).then(
-      (m) => live && setList(m),
-      () => live && setList([]),
-    );
-    return () => {
-      live = false;
-    };
-  }, [api, backend, seeded, enabled, info?.installed]);
-  return list;
+  };
+  return {
+    models: snap.data ?? (!snap.loaded ? (info?.models ?? null) : null),
+    loading: snap.loading,
+    error: snap.error,
+    retry,
+  };
 }
 
-/** The union of the models offered by a provider's installed backends. */
-export function useProviderModels(provider: ProviderId): ModelOption[] | null {
-  const { api } = useApp();
-  const { agents, error } = useAgents();
-  const backends = useMemo(
-    () => agents?.filter((info) => info.provider === provider && info.installed),
-    [agents, provider],
-  );
-  const [result, setResult] = useState<{ backends: AgentBackendInfo[]; models: ModelOption[] }>();
-
-  useEffect(() => {
-    if (!backends) return;
-    let live = true;
-    const lists = backends.map(
-      ({ backend, models }) => models ?? modelCache.get(backend) ?? askModels(api, backend).catch(() => []),
-    );
-    void Promise.all(lists).then((lists) => {
-      if (live) setResult({ backends, models: mergeModelLists(lists) });
-    });
-    return () => {
-      live = false;
-    };
-  }, [api, backends]);
-
-  if (result && result.backends === backends) return result.models;
-  return error && !backends ? [] : null;
+/** The models a backend offers; null while unknown. Pass enabled=false to defer discovery. */
+export function useModels(info: AgentBackendInfo | undefined, enabled = true): ModelOption[] | null {
+  const { models, error } = useModelDiscovery(info, enabled);
+  return models ?? (error ? [] : null);
 }

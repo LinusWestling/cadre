@@ -264,7 +264,7 @@ function useCommands(status: GitStatus | undefined): Command[] {
           id: 'settings.skills',
           icon: 'skill',
           title: 'Settings: Shared skills and AGENTS.md',
-          run: () => overlays.openSettings('skills'),
+          run: () => overlays.openSettings('knowledge'),
         },
       );
     out.push({

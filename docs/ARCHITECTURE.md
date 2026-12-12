@@ -358,7 +358,7 @@ The owner cannot sign in to any provider yet, and the definition of done include
 - **Phone commit (NOTES q5).** The API supports both "what's staged" and `all: true`. The UI choice is W5's.
 - **Pull on the phone (q10)** is desktop-only for now (`git.pull` access `desktop`). Flip it to `device` if the owner allows fast-forward pulls.
 - **Worktree location (q12):** sibling `../<repo>.wt/<branch>` (setting `worktreeRoot`).
-- **Spawn limit scope (q14):** per parent session, as the wireframes show.
+- **Spawn limits:** per parent and session tree, plus hard limits for active hub children across trees and concurrent sessions per provider. The provider limit counts idle sessions that hold a CLI until stopped or archived. CLI-managed sub-agents count when reported to Cadre.
 - **`electron-builder.yml`** has `appId`/`productName` as literals. W7 must generate them from `APP_NAME` (D20) in a build script.
 
 ### Known gaps (left open by the 2026-12 refactor)

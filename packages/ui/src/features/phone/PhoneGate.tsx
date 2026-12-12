@@ -182,7 +182,9 @@ export function ConfirmPage({ onDone }: { onDone: () => void }) {
           Paired with {api.app?.hostname ?? host()}
         </span>
       </div>
-      <div className="t2 sm pgap-top">Get told when an agent needs you or finishes.</div>
+      <div className="t2 sm pgap-top">
+        Get notified when a top-level session finishes a turn or any session needs your approval.
+      </div>
       {pushSupported() ? (
         <button type="button" className="btn pri lg" disabled={busy} onClick={allow}>
           <Icon name="bell" size="s" />

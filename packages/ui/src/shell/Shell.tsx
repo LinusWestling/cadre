@@ -6,6 +6,7 @@ import { useSettings } from '../domains/settings/data.ts';
 import { Onboarding } from '../features/onboarding/Onboarding.tsx';
 import { CommandPalette, useGlobalShortcuts } from '../features/palette/Palette.tsx';
 import { RemoteOverlay } from '../features/remote/RemoteOverlay.tsx';
+import { RemoteSettings } from '../features/remote/settings.tsx';
 import { SettingsPage } from '../features/settings/SettingsPage.tsx';
 import { TerminalDrawer } from '../features/terminal/Terminal.tsx';
 import { useApp } from '../state/app.tsx';
@@ -110,7 +111,7 @@ export function Shell() {
         </span>
       )}
       <div className="body">
-        {settingsPage && <SettingsPage />}
+        {settingsPage && <SettingsPage remote={<RemoteSettings />} />}
         {!settingsPage && restoring && <div data-testid="restoring" />}
         {!settingsPage && !restoring && tab === 'agent' && <AgentTab status={status} />}
         {!settingsPage && !restoring && tab === 'review' && repo?.kind === 'folder' && <FolderReview />}

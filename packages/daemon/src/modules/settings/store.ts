@@ -15,10 +15,12 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultEfforts: {},
   backends: {},
   usageWarnPct: 90,
+  providerConcurrency: {},
   hub: {
     maxDepth: HUB_LIMITS.maxDepth,
     maxRunningChildren: HUB_LIMITS.maxRunningChildren,
     maxRunningTotal: HUB_LIMITS.maxRunningTotal,
+    maxActive: 20,
     autoArchive: true,
     kimiAgentApproval: false,
   },

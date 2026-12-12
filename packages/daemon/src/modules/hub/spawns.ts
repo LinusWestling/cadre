@@ -13,9 +13,17 @@ import {
   type SpawnResult,
 } from '@aieditor/shared';
 import { fail } from '../../core/errors.ts';
+import { providerSlotInUse } from '../sessions/registry.ts';
 import type { HubConnections, HubReady } from './connections.ts';
 import { HubToolError } from './error.ts';
-import { autoQueueable, checkApproval, checkSpawn, countRunningChildren, isRunningChild } from './policy.ts';
+import {
+  autoQueueable,
+  checkApproval,
+  checkSpawn,
+  countRunningChildren,
+  isRunningChild,
+  type SpawnCheckInput,
+} from './policy.ts';
 import { checkTarget } from './queries.ts';
 import type { HubDeps } from './service.ts';
 
@@ -71,7 +79,7 @@ export class HubSpawns {
   readonly #pending = new Map<string, PendingSpawn>();
   readonly #decided = new Map<string, { parentId: string; result: SpawnResult }>();
   /** Approved spawns still being created, per parent (count against the limit). */
-  readonly #starting = new Map<string, number>();
+  readonly #starting = new Map<string, { parentId: string; provider: ProviderId }>();
   #queueTimer: NodeJS.Timeout | null = null;
   readonly #finished: ReadonlySet<string>;
   readonly #connections: HubConnections;
@@ -133,23 +141,17 @@ export class HubSpawns {
       ...(input.model ? { model: input.model } : {}),
       ...(input.effort ? { effort: input.effort } : {}),
     };
-    const limits = this.#d.limits();
-    const running = this.runningChildren(caller.id);
-    const treeRunning = this.#treeRunning(caller.id);
-    const check = {
-      parent: caller,
-      provider: input.provider,
-      runningChildren: running,
-      treeRunning,
-      limits,
-      kimiAgentApproval: this.#d.kimiAgentApproval?.() === true,
-    };
+    const baseBranch = await this.#d.worktrees.branchOf(caller.worktreePath).catch(() => null);
+    const worktreeBranch =
+      spawnInput.worktree === 'new'
+        ? await this.#d.worktrees.previewBranch(caller.worktreePath, spawnInput.title).catch(() => undefined)
+        : undefined;
+    const check = this.#check(caller, input.provider);
+    const { limits, runningChildren: running, treeRunning } = check;
     const decision = checkSpawn(check);
     if (!decision.allowed) throw new HubToolError(`refused: ${decision.reason}`);
-    // Auto-delegate on and only a slot is missing: queue it without a card; it starts when one frees up.
     const autoQueue = autoQueueable(check);
 
-    const baseBranch = await this.#d.worktrees.branchOf(caller.worktreePath).catch(() => null);
     const req: SpawnRequest = {
       id: randomUUID(),
       parentSessionId: caller.id,
@@ -167,20 +169,17 @@ export class HubSpawns {
       baseBranch,
       runningChildren: running,
       maxRunningChildren: limits.maxRunningChildren,
-      treeRunning,
+      treeRunning: treeRunning ?? 0,
       maxRunningTotal: limits.maxRunningTotal,
       maxDepth: limits.maxDepth,
       limitReached: decision.limitReached,
+      hardLimit: decision.hardLimit ?? false,
+      ...(worktreeBranch ? { worktreeBranch } : {}),
       ...(input.backend ? { backend: input.backend } : {}),
       ...(input.model ? { model: input.model } : {}),
       ...(input.effort ? { effort: input.effort } : {}),
       ...(decision.reason ? { reason: decision.reason } : {}),
     };
-    if (spawnInput.worktree === 'new') {
-      req.worktreeBranch = await this.#d.worktrees
-        .previewBranch(caller.worktreePath, spawnInput.title)
-        .catch(() => undefined);
-    }
     const pending = this.#track(req, spawnInput);
     if (autoQueue) pending.autoQueued = true;
 
@@ -253,15 +252,16 @@ export class HubSpawns {
     const treeRunning = this.#treeRunning(parentId);
     for (const p of this.#pending.values()) {
       if (p.starting || p.req.parentSessionId !== parentId || p.req.state === 'queued') continue;
-      if (p.req.runningChildren === running && p.req.treeRunning === treeRunning) continue;
-      const d = checkSpawn({
-        parent,
-        provider: p.input.provider,
-        runningChildren: running,
-        treeRunning,
-        limits,
-        kimiAgentApproval: this.#d.kimiAgentApproval?.() === true,
-      });
+
+      const d = checkSpawn(this.#check(parent, p.input.provider));
+      if (
+        p.req.runningChildren === running &&
+        p.req.treeRunning === treeRunning &&
+        p.req.reason === d.reason &&
+        p.req.maxRunningChildren === limits.maxRunningChildren &&
+        p.req.maxRunningTotal === limits.maxRunningTotal
+      )
+        continue;
       const { reason: _old, ...rest } = p.req;
       p.req = {
         ...rest,
@@ -270,24 +270,22 @@ export class HubSpawns {
         treeRunning,
         maxRunningTotal: limits.maxRunningTotal,
         limitReached: d.limitReached,
+        hardLimit: d.hardLimit ?? false,
         ...(d.reason ? { reason: d.reason } : {}),
       };
       this.#d.bus.emit('hub.spawnRequested', p.req);
     }
   }
 
-  hasSlot(parentId: string): boolean {
-    const limits = this.#d.limits();
-    return (
-      this.runningChildren(parentId) < limits.maxRunningChildren &&
-      this.#treeRunning(parentId) < limits.maxRunningTotal
-    );
+  hasSlot(parentId: string, provider: ProviderId): boolean {
+    const parent = this.#d.sessions.get(parentId);
+    return !!parent && !checkSpawn(this.#check(parent, provider)).limitReached;
   }
 
   runningChildren(parentId: string): number {
     return (
       countRunningChildren(this.#d.sessions.list({ parentId }), this.#finished) +
-      (this.#starting.get(parentId) ?? 0)
+      [...this.#starting.values()].filter((s) => s.parentId === parentId).length
     );
   }
 
@@ -307,8 +305,30 @@ export class HubSpawns {
       if (x.id === root || this.#rootOf(x.id) !== root) continue;
       if (isRunningChild(x, this.#finished)) n++;
     }
-    for (const [parentId, k] of this.#starting) if (this.#rootOf(parentId) === root) n += k;
+    for (const { parentId } of this.#starting.values()) if (this.#rootOf(parentId) === root) n++;
     return n;
+  }
+
+  #check(parent: SessionSummary, provider: ProviderId): SpawnCheckInput {
+    const providerCap = this.#d.providerCap?.(provider);
+    const sessions = this.#d.sessions.list({});
+    return {
+      parent,
+      provider,
+      runningChildren: this.runningChildren(parent.id),
+      treeRunning: this.#treeRunning(parent.id),
+      limits: this.#d.limits(),
+      active: sessions.filter((s) => s.origin === 'hub' && providerSlotInUse(s)).length + this.#starting.size,
+      ...(providerCap !== undefined
+        ? {
+            providerCap,
+            providerRunning:
+              sessions.filter((s) => s.provider === provider && providerSlotInUse(s)).length +
+              [...this.#starting.values()].filter((s) => s.provider === provider).length,
+          }
+        : {}),
+      kimiAgentApproval: this.#d.kimiAgentApproval?.() === true,
+    };
   }
 
   /** Create the child session, its worktree and deliver the TASK. */
@@ -327,7 +347,7 @@ export class HubSpawns {
       return r;
     }
     const parentId = parent.id;
-    this.#starting.set(parentId, (this.#starting.get(parentId) ?? 0) + 1);
+    this.#starting.set(p.req.id, { parentId, provider: p.input.provider });
     try {
       let cwd = parent.worktreePath;
       if (p.input.worktree === 'new') {
@@ -356,6 +376,7 @@ export class HubSpawns {
         if ((e as { code?: string }).code !== 'unsupported') throw e;
         return this.#d.sessions.create(req);
       });
+      this.#starting.delete(p.req.id);
       if (p.input.worktree === 'new') {
         await this.#d.worktrees
           .tag(cwd, { sessionId: child.id, sessionTitle: child.title })
@@ -407,9 +428,7 @@ export class HubSpawns {
       this.#d.log.warn('spawn failed', { parent: parentId, error: String(e) });
       throw e;
     } finally {
-      const n = (this.#starting.get(parentId) ?? 1) - 1;
-      if (n > 0) this.#starting.set(parentId, n);
-      else this.#starting.delete(parentId);
+      if (this.#starting.delete(p.req.id)) this.#startAllQueued();
     }
   }
 
@@ -470,7 +489,6 @@ export class HubSpawns {
       });
       return fail('not_found', 'the parent session is gone');
     }
-    const limits = this.#d.limits();
     const running = this.runningChildren(parent.id);
     const treeRunning = this.#treeRunning(parent.id);
     if (answer.queue) {
@@ -481,20 +499,16 @@ export class HubSpawns {
       this.#startQueued(parent.id);
       return;
     }
-    // Re-check after a human approves (§4.4): depth always; the child limit only if the card showed it.
+    // Re-check after approval: new concurrency caps are hard; parent and tree caps retain the one-time override.
     const check = checkApproval({
-      parent,
-      provider: p.input.provider,
-      runningChildren: running,
-      treeRunning,
-      limits,
-      kimiAgentApproval: this.#d.kimiAgentApproval?.() === true,
-      sawLimit: p.req.limitReached === true,
+      ...this.#check(parent, p.input.provider),
+      sawLimit: p.req.limitReached === true && !p.req.hardLimit,
     });
     if (!check.ok) {
       p.req = {
         ...p.req,
         limitReached: check.limitReached,
+        hardLimit: checkSpawn(this.#check(parent, p.input.provider)).hardLimit ?? false,
         reason: check.reason,
         runningChildren: running,
         treeRunning,
@@ -536,10 +550,11 @@ export class HubSpawns {
     const queued = [...this.#pending.values()].filter(
       (p) => p.req.parentSessionId === parentId && p.req.state === 'queued' && !p.starting,
     );
+    const parent = this.#d.sessions.get(parentId);
+    if (!parent || parent.archived) return;
     for (const p of queued) {
-      const limits = this.#d.limits();
-      if (this.runningChildren(parentId) >= limits.maxRunningChildren) return;
-      if (this.#treeRunning(parentId) >= limits.maxRunningTotal) return;
+      const decision = checkSpawn(this.#check(parent, p.input.provider));
+      if (!decision.allowed || decision.limitReached) continue;
       this.#start(p, p.autoQueued ? 'auto-delegate' : 'desktop').catch(() => undefined);
     }
   }
@@ -561,7 +576,9 @@ export class HubSpawns {
    */
   slotsChanged(refreshCardsFor?: string) {
     this.#startAllQueued();
-    if (refreshCardsFor !== undefined) this.#refreshCards(refreshCardsFor);
+    const parents = new Set([...this.#pending.values()].map((p) => p.req.parentSessionId));
+    if (refreshCardsFor !== undefined) parents.add(refreshCardsFor);
+    for (const id of parents) this.#refreshCards(id);
   }
 
   /** Withdraw the spawn requests of a closed parent. */

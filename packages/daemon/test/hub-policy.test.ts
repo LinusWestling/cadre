@@ -110,6 +110,28 @@ describe('hub spawn policy (ARCHITECTURE §4.4)', () => {
     ).toMatchObject({ ok: false });
   });
 
+  it('names hard limits and never overrides them with one-time approval', () => {
+    const input = {
+      parent: root,
+      provider: 'codex' as const,
+      runningChildren: 0,
+      limits: { ...limits, maxActive: 8 },
+      active: 8,
+      providerCap: 4,
+      providerRunning: 4,
+    };
+    expect(checkSpawn(input)).toMatchObject({
+      hardLimit: true,
+      reason: expect.stringMatching(/Codex.*Archive/),
+    });
+    expect(autoQueueable(input)).toBe(true);
+    expect(checkApproval({ ...input, sawLimit: true })).toMatchObject({ ok: false });
+    expect(checkSpawn({ ...input, providerRunning: 3 })).toMatchObject({
+      hardLimit: true,
+      reason: expect.stringMatching(/Global active sub-agent cap/),
+    });
+  });
+
   it('the tree limit counts every running hub session under one top-level session', () => {
     const d = checkSpawn({ parent: root, provider: 'gemini', runningChildren: 1, treeRunning: 20, limits });
     expect(d).toMatchObject({ allowed: true, autoApprovable: false, limitReached: true });

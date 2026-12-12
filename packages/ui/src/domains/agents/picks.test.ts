@@ -1,6 +1,14 @@
-import type { AgentBackendInfo } from '@aieditor/shared';
+import type { AgentBackendInfo, Settings } from '@aieditor/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { lastPick, lastPickFor, newChatPreset, rememberMode, rememberPick } from './picks.ts';
+import {
+  draftDefaults,
+  draftProvider,
+  lastPick,
+  lastPickFor,
+  newChatPreset,
+  rememberMode,
+  rememberPick,
+} from './picks.ts';
 
 const memoryStorage = () => {
   const values = new Map<string, string>();
@@ -26,6 +34,13 @@ describe('rememberMode', () => {
   });
 });
 
+it('remembers an explicit reset to the CLI default', () => {
+  vi.stubGlobal('localStorage', memoryStorage());
+  rememberPick('codex', 'earlier-model', 'high');
+  rememberPick('codex', undefined, 'low');
+  expect(lastPickFor('codex')).toMatchObject({ model: null, effort: 'low' });
+});
+
 describe('newChatPreset', () => {
   it('carries another harness, model and its last supported effort into a draft', () => {
     vi.stubGlobal('localStorage', memoryStorage());
@@ -44,5 +59,34 @@ describe('newChatPreset', () => {
       effort: 'high',
     });
     expect(newChatPreset('codex', 'gpt-small', info).effort).toBe('low');
+  });
+});
+
+describe('fresh draft defaults', () => {
+  it('prefers the chosen agent and its harness settings, except when Last used is selected', () => {
+    vi.stubGlobal('localStorage', memoryStorage());
+    rememberPick('claude', 'remembered', 'low');
+    const info = {
+      provider: 'claude',
+      backend: 'claude-native',
+      installed: true,
+      login: { status: 'signed-in' },
+    } as AgentBackendInfo;
+    const agents = [info, { ...info, provider: 'codex', backend: 'codex-acp' }] as AgentBackendInfo[];
+    const settings = {
+      defaultProvider: 'codex',
+      backends: { 'claude-native': { enabled: true, defaultModel: 'preferred', defaultEffort: 'high' } },
+    } as Settings;
+    expect(draftProvider(agents, 'codex', settings)).toBe('codex');
+    expect(draftDefaults(lastPickFor('claude'), info, settings, new Set())).toEqual({
+      model: 'preferred',
+      effort: 'high',
+    });
+    expect(
+      draftDefaults(lastPickFor('claude'), info, { ...settings, defaultProvider: null }, new Set()),
+    ).toEqual({ model: 'remembered', effort: 'low' });
+    expect(draftDefaults(lastPickFor('claude'), info, settings, new Set(['preferred'])).model).toBe(
+      'remembered',
+    );
   });
 });

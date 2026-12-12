@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { ChatItem, ModelOption } from '@aieditor/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../src/core/events.ts';
+import * as jsonFile from '../src/core/jsonFile.ts';
 import { createLogger, type Logger } from '../src/core/log.ts';
 import type { ErrorClass } from '../src/modules/agents/backend.ts';
 import { BackendCatalog } from '../src/modules/sessions/backendCatalog.ts';
@@ -37,7 +38,7 @@ async function rig(log: Logger = quiet) {
       backend: 'codex-acp',
       ...(prompt ? { prompt } : {}),
     });
-  return { reg, fb, dataDir, create };
+  return { reg, fb, dataDir, create, settings };
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 10));
@@ -49,6 +50,51 @@ afterEach(() => {
 });
 
 describe('session lifecycle: starts racing shutdown, archive and close', () => {
+  it('enforces provider slots across racing user starts and retries until an archive frees a slot', async () => {
+    const { reg, create, settings } = await rig();
+    await settings.patch({ providerConcurrency: { codex: 1 } });
+    const [a, b] = await Promise.allSettled([create(), create()]);
+    expect(a.status).toBe('fulfilled');
+    expect(b).toMatchObject({
+      status: 'rejected',
+      reason: { code: 'conflict', message: expect.stringContaining('Codex session cap') },
+    });
+    if (a.status !== 'fulfilled') throw a.reason;
+    await reg.archive(a.value.id, true);
+    const next = await create();
+    await expect(reg.retry(a.value.id)).rejects.toThrow(/Codex session cap/);
+    await reg.archive(next.id, true);
+    await expect(reg.retry(a.value.id)).resolves.toMatchObject({ id: a.value.id });
+    await reg.stopAll();
+  });
+
+  it('chooses an enabled alternate harness and rejects an explicitly disabled one', async () => {
+    const cat = new BackendCatalog(await tempDir(), quiet);
+    const fb = fakeBackend();
+    for (const id of ['claude-native', 'claude-acp'] as const) {
+      cat.register({
+        ...fb.backend,
+        id,
+        probe: async () => ({ ...(await fb.backend.probe()), backend: id, provider: 'claude' }),
+      });
+    }
+    const settings = new SettingsStore(await tempDir());
+    await settings.patch({
+      backends: {
+        'claude-native': { enabled: false },
+        'claude-acp': { enabled: true, defaultEffort: 'high' },
+      },
+    });
+    const req = { provider: 'claude', repoId: 'r', cwd: '/tmp' } as const;
+    await expect(cat.select(req, settings.get())).resolves.toMatchObject({
+      backendId: 'claude-acp',
+      effort: 'high',
+    });
+    await expect(cat.select({ ...req, backend: 'claude-native' }, settings.get())).rejects.toThrow(
+      /disabled/,
+    );
+  });
+
   it('creates a selected-backend session and records its prompt without waiting for a CLI probe', async () => {
     const { reg, fb, create } = await rig();
     const originalProbe = fb.backend.probe.bind(fb.backend);
@@ -355,18 +401,36 @@ describe('model cache', () => {
     await expect(reg.load()).resolves.toBeUndefined();
   });
 
+  it('refreshes cached models and distinguishes an empty catalog from a probe failure', async () => {
+    const write = vi.spyOn(jsonFile, 'writeJson');
+    const cat = new BackendCatalog(await tempDir(), quiet);
+    const { backend } = fakeBackend();
+    const model = { id: 'm', label: 'M' };
+    const models = vi
+      .fn()
+      .mockResolvedValueOnce([model])
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error('sign-in required'));
+    cat.register({ ...backend, models });
+    await expect(cat.models('codex-acp')).resolves.toEqual([model]);
+    await expect(cat.models('codex-acp')).resolves.toEqual([model]);
+    expect(models).toHaveBeenCalledOnce();
+    await expect(cat.models('codex-acp', true)).resolves.toEqual([]);
+    await expect(cat.models('codex-acp')).resolves.toEqual([]);
+    await expect(cat.models('codex-acp', true)).rejects.toThrow('sign-in required');
+    const finalWrite = await eventually(() => write.mock.results[1]);
+    await finalWrite.value;
+  });
+
   it('writes the model lists in order, ending with the latest', async () => {
+    const write = vi.spyOn(jsonFile, 'writeJson');
     const dataDir = await tempDir();
     const cat = new BackendCatalog(dataDir, quiet);
     const list = (n: number): ModelOption[] => [{ id: `m${n}`, label: `Model ${n}` }];
     for (let n = 0; n < 20; n++) cat.learn('codex-acp', list(n));
     const file = path.join(dataDir, 'agent-models.json');
-    await eventually(async () => {
-      const raw = await readFile(file, 'utf8').catch(() => '');
-      return raw.includes('"m19"');
-    });
-    // Nothing older lands after the latest.
-    await tick();
+    const finalWrite = await eventually(() => write.mock.results[19]);
+    await finalWrite.value;
     expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ 'codex-acp': list(19) });
   });
 

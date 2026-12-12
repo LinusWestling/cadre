@@ -26,3 +26,14 @@ describe('providerStatus', () => {
     expect(providerStatus('claude', [claude('unknown')]).ok).toBe(true);
   });
 });
+
+it('ignores a disabled signed-in harness when choosing a provider', () => {
+  const native = claude('signed-in');
+  const acp = { ...native, backend: 'claude-acp' as const };
+  const settings = { backends: { 'claude-native': { enabled: false } } };
+  expect(providerStatus('claude', [native, acp], settings)).toMatchObject({
+    ok: true,
+    backend: 'claude-acp',
+  });
+  expect(providerStatus('claude', [native], settings).ok).toBe(false);
+});

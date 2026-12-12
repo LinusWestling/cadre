@@ -1,21 +1,23 @@
-import { APP_NAME, type ThemePref } from '@aieditor/shared';
+import { APP_NAME } from '@aieditor/shared';
 import { useEffect, useState } from 'react';
+import { useAction } from '../../api/action.ts';
 import { useRpc } from '../../api/hooks.ts';
-import { Segmented, Toggle } from '../../design/controls.tsx';
+import { Toggle } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
+import { ConfirmModal } from '../../design/Modal.tsx';
+import { useRemoteStatus } from '../../domains/remote/data.ts';
+import { NotificationTriggers } from '../../domains/remote/NotificationTriggers.tsx';
 import { KimiAgentApproval } from '../../domains/settings/KimiAgentApproval.tsx';
-import { useUsage } from '../../domains/usage/data.ts';
-import { ProviderUsageRows } from '../../domains/usage/ProviderUsageRows.tsx';
+import { ThemeControl } from '../../domains/settings/ThemeControl.tsx';
 import { useApp } from '../../state/app.tsx';
 import { BackButton } from './PhoneHeader.tsx';
 import type { PhoneNav } from './PhoneMain.tsx';
 import { disablePush, enablePush, pushSupported } from './push.ts';
 
-/** ph-profile: providers (read-only), this device, theme, notifications, unpair. */
+/** ph-profile: this device, notifications, theme, approvals and unpair. */
 export function ProfilePage({ nav, onUnpaired }: { nav: PhoneNav; onUnpaired: () => void }) {
-  const { api, theme, setTheme, toast } = useApp();
-  const { usage, settings } = useUsage();
-  const remote = useRpc('remote.status', {});
+  const { api, toast } = useApp();
+  const remote = useRemoteStatus();
   const pushRpc = useRpc('push.status', {});
   const [push, setPush] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -23,42 +25,29 @@ export function ProfilePage({ nav, onUnpaired }: { nav: PhoneNav; onUnpaired: ()
     if (pushRpc.data) setPush(pushRpc.data.subscribed);
   }, [pushRpc.data]);
   const provider =
-    remote.data?.provider === 'cloudflare'
+    remote.provider === 'cloudflare'
       ? 'Cloudflare'
-      : remote.data?.provider === 'tailscale'
+      : remote.provider === 'tailscale'
         ? 'Tailscale'
         : 'Local network';
-  const themes: Array<{ value: ThemePref; label: string }> = [
-    { value: 'system', label: 'System' },
-    { value: 'dark', label: 'Dark' },
-    { value: 'light', label: 'Light' },
-  ];
-  const togglePush = async () => {
-    try {
-      if (push) {
-        await disablePush(api);
-        setPush(false);
-      } else {
-        const r = await enablePush(api);
-        setPush(r === 'on');
-        if (r === 'denied') toast('Notifications are blocked in this phone’s settings.', 'error');
-        if (r === 'unsupported') toast('Notifications need the installed app (Add to Home Screen).', 'error');
-      }
-    } catch (e) {
-      toast((e as Error).message, 'error');
+  const [togglePush, toggling] = useAction(async () => {
+    if (push) {
+      await disablePush(api);
+      setPush(false);
+    } else {
+      const r = await enablePush(api);
+      setPush(r === 'on');
+      if (r === 'denied') toast('Notifications are blocked in this phone’s settings.', 'error');
+      if (r === 'unsupported') toast('Notifications need the installed app (Add to Home Screen).', 'error');
     }
-  };
-  const unpair = async () => {
-    try {
-      await disablePush(api).catch(() => {});
-      await api.call('devices.unpairSelf', {});
-    } catch {
-      /* the socket closes as part of unpairing */
-    }
+  });
+  const [unpair, unpairing] = useAction(async () => {
+    if (push) await disablePush(api);
+    await api.call('devices.unpairSelf', {});
     api.forgetDevice();
     localStorage.removeItem('pairedHostname');
     onUnpaired();
-  };
+  });
   return (
     <>
       <div className="phd">
@@ -81,14 +70,6 @@ export function ProfilePage({ nav, onUnpaired }: { nav: PhoneNav; onUnpaired: ()
               </div>
             </div>
           </div>
-          <div className="cap">Providers</div>
-          <ProviderUsageRows usage={usage} warnAt={settings?.usageWarnPct ?? 90} />
-          <KimiAgentApproval className="row mt-2" testId="ph-kimi-agent-approval" />
-          <div className="row mt-2">
-            <span className="sm">Theme</span>
-            <span className="sp" />
-            <Segmented value={theme} options={themes} onChange={setTheme} ariaLabel="Theme" />
-          </div>
           <div className="row">
             <span className="sm">Notifications</span>
             <span className="sp" />
@@ -96,34 +77,29 @@ export function ProfilePage({ nav, onUnpaired }: { nav: PhoneNav; onUnpaired: ()
               on={push}
               onChange={() => void togglePush()}
               label="Notifications"
-              disabled={!pushSupported() && !push}
+              disabled={toggling || (!pushSupported() && !push)}
             />
           </div>
           {!pushSupported() && <div className="t3 xs">Notifications need the installed app.</div>}
+          <NotificationTriggers />
+          <ThemeControl />
+          <KimiAgentApproval className="row mt-2" testId="ph-kimi-agent-approval" />
           <span className="sp pspacer" />
-          {confirm ? (
-            <div className="card pad stack">
-              <div className="sm">
-                Unpair this phone? You’ll need a new code from the computer to pair again.
-              </div>
-              <div className="row">
-                <button type="button" className="btn grow" onClick={() => setConfirm(false)}>
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="btn danger fillb grow"
-                  onClick={unpair}
-                  data-testid="ph-unpair-confirm"
-                >
-                  Unpair
-                </button>
-              </div>
-            </div>
-          ) : (
-            <button type="button" className="btn lg block danger punpair" onClick={() => setConfirm(true)}>
-              Unpair this phone
-            </button>
+          <button type="button" className="btn lg block danger punpair" onClick={() => setConfirm(true)}>
+            Unpair this phone…
+          </button>
+          {confirm && (
+            <ConfirmModal
+              title="Unpair this phone?"
+              glyph="phone"
+              body="You’ll need a new code from the computer to pair again."
+              confirmLabel="Unpair"
+              danger
+              busy={unpairing}
+              onCancel={() => setConfirm(false)}
+              onConfirm={() => void unpair()}
+              confirmTestId="ph-unpair-confirm"
+            />
           )}
         </div>
       </div>

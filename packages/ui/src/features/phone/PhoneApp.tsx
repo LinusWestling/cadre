@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { DEVICE_TOKEN_KEY } from '../../api/client.ts';
+import { useDialogFocus } from '../../design/hooks/useDialogFocus.ts';
 import { useApp } from '../../state/app.tsx';
 import { keyboardOccludesPhone, phoneGate } from './logic.ts';
 import { ConfirmPage, InstallPage, OfflinePage, PairPage, RevokedPage, rememberHost } from './PhoneGate.tsx';
@@ -15,6 +16,7 @@ type Phase = 'install' | 'pair' | 'confirm' | 'main';
  */
 export function PhoneApp() {
   const { api, conn, toastMsg } = useApp();
+  useDialogFocus();
   const paired = () => !!localStorage.getItem(DEVICE_TOKEN_KEY);
   const [phase, setPhase] = useState<Phase>(() =>
     location.pathname === '/install' && !paired() ? 'install' : paired() ? 'main' : 'pair',

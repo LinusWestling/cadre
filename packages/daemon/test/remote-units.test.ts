@@ -170,7 +170,7 @@ describe('push notifier', () => {
   });
   afterEach(async () => rm(dir, { recursive: true, force: true }));
 
-  it('pushes approvals with names only (no command), skips connected devices, drops gone endpoints', async () => {
+  it('pushes only approvals and completed top-level turns to disconnected devices', async () => {
     const bus = new EventBus();
     const live = new Set<string>();
     const devices = new Devices({
@@ -216,6 +216,7 @@ describe('push notifier', () => {
       repoId: 'r1',
       provider: 'claude',
       title: 'Interpolation tests',
+      updatedAt: new Date().toISOString(),
       state: 'running',
     } as SessionSummary;
     bus.emit('session.created', session);
@@ -234,8 +235,7 @@ describe('push notifier', () => {
       body: 'Claude Code wants to run a command in “Interpolation tests”.',
     });
     bus.emit('permission.requested', req);
-    await new Promise((r) => setTimeout(r, 50));
-    expect(bodies).toHaveLength(1);
+    await eventually(() => bodies.length === 1);
     const text = decrypt(bodies[0] as Buffer, priv, auth).toString();
     expect(text).not.toContain('npm');
     expect(JSON.parse(text)).toMatchObject({
@@ -245,49 +245,99 @@ describe('push notifier', () => {
 
     live.add(paired?.deviceId as string);
     bus.emit('permission.requested', { ...req, id: 'req-2' });
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setImmediate(r));
     expect(bodies).toHaveLength(1);
     live.clear();
 
-    bus.emit('session.updated', { ...session, state: 'done' });
-    await new Promise((r) => setTimeout(r, 30));
-    expect(bodies).toHaveLength(2);
-
-    // A turn that ends (running -> idle) pushes; archiving, sub-agents and a user's Stop do not.
-    bus.emit('session.updated', { ...session, state: 'running' });
-    bus.emit('session.updated', { ...session, state: 'idle', statusLine: 'your turn' });
-    await new Promise((r) => setTimeout(r, 30));
-    expect(bodies).toHaveLength(3);
-    bus.emit('session.updated', { ...session, state: 'done', archived: true, statusLine: 'archived' });
-    const subagent = { ...session, id: 's2', parentId: 's1', origin: 'subagent' } as SessionSummary;
+    const child: SessionSummary = { ...session, id: 's2', parentId: session.id, origin: 'hub' };
+    const subagent: SessionSummary = { ...child, id: 's3', origin: 'subagent' };
+    bus.emit('session.created', child);
     bus.emit('session.created', subagent);
-    bus.emit('session.updated', { ...subagent, state: 'done' });
-    bus.emit('session.updated', { ...session, state: 'running' });
-    bus.emit('session.updated', { ...session, state: 'idle', statusLine: 'stopped' });
-    await new Promise((r) => setTimeout(r, 30));
-    expect(bodies).toHaveLength(3);
+    bus.emit('permission.requested', { ...req, id: 'req-child', sessionId: child.id });
+    await eventually(() => bodies.length === 2);
+    expect(JSON.parse(decrypt(bodies[1] as Buffer, priv, auth).toString())).toMatchObject({
+      notification: { navigate: 'https://studio-mac.tail1234.ts.net/?session=s2&req=req-child' },
+    });
 
-    // A spawn card pushes once, however often it is re-emitted; a queued spawn never.
-    const spawn = {
+    const idle = { ...session, state: 'idle', statusLine: 'your turn' } as const;
+    bus.emit('session.updated', idle);
+    bus.emit('session.updated', { ...idle, title: 'Updated title' });
+    bus.emit('session.updated', session);
+    bus.emit('session.updated', idle);
+    await new Promise((r) => setImmediate(r));
+    expect(bodies).toHaveLength(4);
+
+    bus.emit('session.updated', { ...child, state: 'idle' });
+    bus.emit('session.updated', { ...subagent, state: 'idle' });
+    bus.emit('session.updated', session);
+    bus.emit('session.updated', { ...session, state: 'done' });
+    bus.emit('session.updated', session);
+    bus.emit('session.updated', { ...session, state: 'done', archived: true });
+    bus.emit('session.updated', session);
+    bus.emit('session.updated', { ...idle, statusLine: 'stopped' });
+    bus.emit('session.updated', session);
+    bus.emit('session.updated', { ...idle, statusLine: 'interrupted' });
+    bus.emit('session.updated', { ...session, statusLine: 'stopping' });
+    bus.emit('session.updated', idle);
+    bus.emit('session.updated', session);
+    bus.emit('session.updated', { ...idle, statusLine: 'error · your turn' });
+    bus.emit('session.updated', { ...session, state: 'starting' });
+    bus.emit('session.updated', idle);
+    bus.emit('session.updated', session);
+    bus.emit('session.updated', { ...session, state: 'error' });
+    bus.emit('session.item', {
+      sessionId: session.id,
+      op: 'append',
+      item: { kind: 'agent', id: 'output', at: req.createdAt, text: 'Output' },
+    });
+    bus.emit('usage.updated', {
+      provider: 'claude',
+      backend: 'claude-native',
+      source: 'claude-hooks',
+      available: true,
+      login: { status: 'unknown', method: null },
+      windows: [],
+      limitHit: { windowId: 'session' },
+      updatedAt: req.createdAt,
+    });
+    await new Promise((r) => setImmediate(r));
+    expect(bodies).toHaveLength(4);
+
+    const spawn: SpawnRequest = {
       id: 'sp-1',
-      parentSessionId: 's1',
+      parentSessionId: session.id,
       provider: 'codex',
       title: 't',
       task: 'x',
       worktree: 'new',
       depth: 1,
       autoApprovable: false,
-      createdAt: new Date().toISOString(),
-    } as SpawnRequest;
-    bus.emit('hub.spawnRequested', spawn);
-    bus.emit('hub.spawnRequested', { ...spawn, runningChildren: 2 });
-    bus.emit('hub.spawnRequested', { ...spawn, id: 'sp-2', state: 'queued' });
-    await new Promise((r) => setTimeout(r, 30));
+      createdAt: req.createdAt,
+      state: 'pending',
+    };
+    bus.emit('hub.spawnRequested', { ...spawn, state: 'queued' });
+    await new Promise((r) => setImmediate(r));
     expect(bodies).toHaveLength(4);
 
+    bus.emit('hub.spawnRequested', spawn);
+    bus.emit('hub.spawnRequested', { ...spawn, runningChildren: 2 });
+    await new Promise((r) => setImmediate(r));
+    expect(bodies).toHaveLength(5);
+    expect(JSON.parse(decrypt(bodies[4] as Buffer, priv, auth).toString())).toMatchObject({
+      notification: {
+        title: 'Spawn request · tide-table',
+        navigate: 'https://studio-mac.tail1234.ts.net/?session=s1',
+      },
+    });
+
+    bus.emit('hub.spawnResolved', { requestId: spawn.id, approved: false, by: 'desktop' });
+    bus.emit('hub.spawnRequested', spawn);
+    await new Promise((r) => setImmediate(r));
+    expect(bodies).toHaveLength(6);
+
     status = 410;
-    await notifier.send({ title: 't', body: 'b', path: '/', topic: 'x', ttl: 1 });
-    expect(devices.pushTargets()).toHaveLength(0);
+    bus.emit('permission.requested', { ...req, id: 'req-gone' });
+    await eventually(() => devices.pushTargets().length === 0);
     notifier.dispose();
   });
 });

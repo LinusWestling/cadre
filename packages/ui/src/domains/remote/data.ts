@@ -16,14 +16,19 @@ export function useRemoteStatus(): RemoteStatus {
 }
 
 /** Paired devices (desktop only), live via `devices.changed`. */
-export function useDevices(): { list: PairedDevice[]; reload: () => void } {
+export function useDevices(): {
+  list: PairedDevice[];
+  loading: boolean;
+  error: Error | undefined;
+  reload: () => void;
+} {
   const rpc = useRpc('devices.list', {});
   const [list, setList] = useState<PairedDevice[]>([]);
   useEffect(() => {
     if (rpc.data) setList(rpc.data);
   }, [rpc.data]);
   useEvent('devices.changed', setList);
-  return { list, reload: rpc.reload };
+  return { list, loading: rpc.loading, error: rpc.error, reload: rpc.reload };
 }
 
 /** What's installed (ob-remote). Re-detects on demand ("Check again"). */

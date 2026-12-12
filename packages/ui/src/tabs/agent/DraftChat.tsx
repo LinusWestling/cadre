@@ -10,8 +10,10 @@ import { Icon } from '../../design/Icon.tsx';
 import type { useAgentList } from '../../domains/agents/data.ts';
 import { clampEffort } from '../../domains/agents/effort.ts';
 import { AgentPicker } from '../../domains/agents/ModelPicker.tsx';
+import { useHiddenModels } from '../../domains/agents/modelPrefs.ts';
 import {
   type DraftPreset,
+  draftDefaults,
   draftProvider,
   lastPickFor,
   rememberBackend,
@@ -88,18 +90,11 @@ export function DraftChat({
     agents?.find((a) => a.backend === chosen[p] && a.installed) ??
     agents?.find((a) => a.backend === providerStatus(p, agents).backend);
   const info = infoFor(provider);
-  // Defaults: the last manual pick for this provider, else Settings, else the CLI's own effort level.
   const last = useMemo(() => lastPickFor(provider), [provider]);
-  const defaultModel = last.model === null ? undefined : last.model || settings?.defaultModels[provider];
-  const model = pick && pick.provider === provider ? pick.model : defaultModel || undefined;
-  const wanted =
-    pick && pick.provider === provider
-      ? pick.effort
-      : (model ? last.efforts?.[model] : undefined) ||
-        last.effort ||
-        settings?.defaultEfforts?.[provider] ||
-        info?.defaultEffort ||
-        undefined;
+  const { hidden } = useHiddenModels(provider, info?.backend);
+  const defaults = draftDefaults(last, info, settings, hidden);
+  const model = pick?.provider === provider && !hidden.has(pick.model ?? '') ? pick.model : defaults.model;
+  const wanted = pick?.provider === provider ? pick.effort : defaults.effort;
   // What this backend takes; the wish itself is kept, so switching back restores it.
   const effort = clampEffort(wanted, info?.efforts, info?.defaultEffort);
   useEffect(() => onProvider(provider), [provider, onProvider]);
@@ -223,11 +218,13 @@ export function DraftChat({
                 // A pick becomes the default for the next new chat. The model's own last effort wins,
                 // else the effort stays (another harness starts on its own).
                 const prev = lastPickFor(p);
+                const to = infoFor(p);
                 const e =
                   (m ? prev.efforts?.[m] : undefined) ??
-                  (p === provider ? wanted : (prev.effort ?? settings?.defaultEfforts?.[p] ?? wanted));
+                  (p === provider
+                    ? wanted
+                    : (prev.effort ?? (to && settings?.backends[to.backend]?.defaultEffort) ?? wanted));
                 setPick({ provider: p, model: m, effort: e });
-                const to = infoFor(p);
                 rememberPick(p, m, clampEffort(e, to?.efforts, to?.defaultEffort));
               }}
               effort={{

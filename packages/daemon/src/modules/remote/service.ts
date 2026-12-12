@@ -65,7 +65,10 @@ export class RemoteService {
 
   async disable(): Promise<RemoteStatus> {
     this.#gen += 1;
-    await this.#ctx.settings.patch({ remote: { provider: null } });
+    const { provider } = this.#ctx.settings.get().remote;
+    await this.#ctx.settings.patch({
+      remote: { provider: null, ...(provider ? { lastProvider: provider } : {}) },
+    });
     await this.#stopActive();
     this.#set({ provider: null, state: 'off' });
     return this.status();

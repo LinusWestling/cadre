@@ -5,8 +5,7 @@ import { useSettings } from './data.ts';
 
 /**
  * The D39 opt-in: let orchestrating sessions start Kimi and answer its permission requests. Off until the
- * user switches it on. One saved setting (hub.kimiAgentApproval), shown in Settings → Agents, the Kimi
- * knowledge page and the phone profile, kept in sync by `settings.changed`.
+ * user switches it on. One saved setting (hub.kimiAgentApproval), shown in Settings → Approvals and the phone profile, kept in sync by `settings.changed`.
  */
 export function KimiAgentApproval({
   className = 'row',

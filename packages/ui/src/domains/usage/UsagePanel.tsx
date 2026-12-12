@@ -8,13 +8,12 @@ import {
 } from '@aieditor/shared';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { useAction } from '../../api/action.ts';
-import { IconButton, Toggle } from '../../design/controls.tsx';
+import { IconButton } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
 import { Avatar, Icon } from '../../design/Icon.tsx';
 import { Meter } from '../../design/Meter.tsx';
 import { overlays } from '../../state/overlays.ts';
 import { useAgents } from '../agents/data.ts';
-import { useSettings } from '../settings/data.ts';
 import { useUsage } from './data.ts';
 import {
   fmtAgo,
@@ -251,8 +250,6 @@ export function UsagePanel({
   const [reload, busy] = useAction(refresh);
   const warnPct = settings?.usageWarnPct ?? 90;
   const rows = installedUsageRows(agents, usage, warnPct);
-  const { patch } = useSettings();
-  const setWarn = (on: boolean) => void patch({ usageWarnPct: on ? 90 : 100 });
   const newest = usage
     .map((u) => u.updatedAt)
     .sort()
@@ -316,8 +313,7 @@ export function UsagePanel({
         onNavigate={onClose}
         footer={
           <div className="row xs t2">
-            <Toggle size="s" on={warnPct < 100} onChange={setWarn} label="Warn me near a limit" />
-            Warn me at {warnPct}% of any window
+            Warning at {warnPct}% of any window
             <span className="sp" />
             <span className="t3">
               {APP_NAME} reads these numbers from the CLIs; it never sees your tokens.

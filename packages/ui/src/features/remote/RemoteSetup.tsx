@@ -4,6 +4,7 @@ import { useAction } from '../../api/action.ts';
 import { ChoiceRow } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { useProviders, useRemoteStatus } from '../../domains/remote/data.ts';
+import { useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
 import {
   type RemoteChoice,
@@ -62,6 +63,7 @@ export function RemoteSetup({
 }) {
   const { api } = useApp();
   const status = useRemoteStatus();
+  const { settings } = useSettings();
   const providers = useProviders();
   const ts = providers.info.tailscale;
   const cf = providers.info.cloudflare;
@@ -71,6 +73,11 @@ export function RemoteSetup({
   const [cfView, setCfView] = useState(false);
   const [host, setHost] = useState('');
   const [email, setEmail] = useState('');
+  const openCloudflare = () => {
+    setHost(settings?.remote.hostname ?? '');
+    setEmail(settings?.remote.accessEmail ?? '');
+    setCfView(true);
+  };
 
   const [enable, enabling] = useAction(async (provider: RemoteProviderId) => {
     await api.call('remote.enable', {
@@ -249,7 +256,7 @@ export function RemoteSetup({
               </a>
             </div>
           )}
-          {tsCheck !== 'ready' && (
+          {tsCheck !== 'checking' && (
             <div className="row gap-2">
               {(tsCheck === 'install' || tsCheck === 'https') && (
                 <a
@@ -261,7 +268,7 @@ export function RemoteSetup({
                   {tsCheck === 'install' ? 'Download Tailscale' : 'Open Tailscale DNS settings'}
                 </a>
               )}
-              {tsCheck !== 'checking' && (
+              {
                 <button
                   type="button"
                   className="btn sm"
@@ -270,7 +277,7 @@ export function RemoteSetup({
                 >
                   {providers.loading ? 'Checking…' : 'Check again'}
                 </button>
-              )}
+              }
             </div>
           )}
         </div>
@@ -301,7 +308,7 @@ export function RemoteSetup({
             {starting && status.provider === 'tailscale' ? 'Starting…' : 'Turn on Tailscale'}
           </button>
         ) : choice === 'cloudflare' ? (
-          <button type="button" className={bare ? 'btn pri' : 'btn pri lg'} onClick={() => setCfView(true)}>
+          <button type="button" className={bare ? 'btn pri' : 'btn pri lg'} onClick={openCloudflare}>
             Set up Cloudflare…
           </button>
         ) : choice === 'none' && !bare ? (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closesOnPick, filterModelGroup, mergeModelLists, visibleModels } from './logic.ts';
+import { closesOnPick, filterModelGroup, visibleModels } from './logic.ts';
 
 const opus = { id: 'opus-4', label: 'Opus' };
 const sonnet = { id: 'sonnet-4', label: 'Sonnet' };
@@ -13,30 +13,21 @@ describe('model visibility', () => {
     expect(visibleModels(models, hidden)).toEqual([haiku]);
   });
 
-  it('keeps the selected hidden model in its provider group', () => {
-    expect(filterModelGroup('Claude Code', models, hidden, sonnet.id, '')).toEqual([sonnet, haiku]);
-    expect(filterModelGroup('Claude Code', models, hidden, sonnet.id, ' sonNET-4 ')).toEqual([sonnet]);
-    expect(filterModelGroup('Claude Code', models, hidden, undefined, 'sonnet')).toBeNull();
+  it('excludes hidden models from the picker and its search', () => {
+    expect(filterModelGroup('Claude Code', models, hidden, '')).toEqual([haiku]);
+    expect(filterModelGroup('Claude Code', models, hidden, ' sonNET-4 ')).toBeNull();
+    expect(filterModelGroup('Claude Code', models, hidden, 'sonnet')).toBeNull();
   });
 
   it('matches a provider name or a visible model label or ID', () => {
-    expect(filterModelGroup('Claude Code', models, hidden, null, 'claude')).toEqual([haiku]);
-    expect(filterModelGroup('Claude Code', models, hidden, null, 'Haiku')).toEqual([haiku]);
-    expect(filterModelGroup('Claude Code', models, hidden, null, 'haiku-4')).toEqual([haiku]);
-    expect(filterModelGroup('Claude Code', models, hidden, null, 'gpt')).toBeNull();
+    expect(filterModelGroup('Claude Code', models, hidden, 'claude')).toEqual([haiku]);
+    expect(filterModelGroup('Claude Code', models, hidden, 'Haiku')).toEqual([haiku]);
+    expect(filterModelGroup('Claude Code', models, hidden, 'haiku-4')).toEqual([haiku]);
+    expect(filterModelGroup('Claude Code', models, hidden, 'gpt')).toBeNull();
   });
 
   it('keeps an empty provider group when all its models are hidden', () => {
-    expect(filterModelGroup('Claude Code', models, new Set(models.map((m) => m.id)), null, '')).toEqual([]);
-  });
-
-  it('combines backend catalogs and lists a shared model ID only once', () => {
-    expect(
-      mergeModelLists([
-        [opus, sonnet],
-        [{ ...opus, label: 'Opus 4' }, haiku],
-      ]),
-    ).toEqual(models);
+    expect(filterModelGroup('Claude Code', models, new Set(models.map((m) => m.id)), '')).toEqual([]);
   });
 });
 

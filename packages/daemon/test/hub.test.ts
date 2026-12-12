@@ -723,6 +723,62 @@ describe('hub MCP server through the stdio shim', () => {
     expect((await c.tool('archive_session', { session_id: parent.id })).isError).toBe(true);
   });
 
+  it('archiving a finished hub child immediately frees a provider slot for a queued spawn', async () => {
+    const r = await rig();
+    await r.ctx.settings.patch({ providerConcurrency: { gemini: 1 }, hub: { autoArchive: false } });
+    const parent = await r.session({ autoDelegate: true });
+    const otherParent = await r.session({ autoDelegate: true });
+    const child = await r.session({ parentId: parent.id, origin: 'hub', provider: 'gemini' });
+    await r.rt.service.callTool(child.id, 'report_to_parent', { text: 'Finished', done: true });
+    expect(r.sessions.get(child.id)?.archived).toBeFalsy();
+    const queued = await r.rt.service.callTool(otherParent.id, 'spawn_session', {
+      provider: 'gemini',
+      title: 'Next',
+      task: 'Continue the work',
+      worktree: 'parent',
+    });
+    expect(queued).toMatchObject({ status: 'queued', reason: expect.stringMatching(/Gemini.*Archive/) });
+    if (queued.status !== 'queued') throw new Error('expected a queued spawn');
+    await expect(
+      r.call('hub.spawn.respond', { requestId: queued.request_id, approve: true }),
+    ).rejects.toThrow(/Gemini session cap/);
+    await expect(
+      r.rt.service.callTool(parent.id, 'archive_session', { session_id: child.id }),
+    ).resolves.toMatchObject({ archived: true });
+    await expect(
+      r.rt.service.callTool(otherParent.id, 'wait', {
+        request_id: queued.request_id,
+        timeout_s: 1,
+      }),
+    ).resolves.toMatchObject({ status: 'started' });
+  });
+
+  it('counts the global hub cap across parents and starts another provider after an archive', async () => {
+    const r = await rig();
+    await r.ctx.settings.patch({ hub: { maxActive: 1, autoArchive: false } });
+    const parent = await r.session({ autoDelegate: true });
+    const otherParent = await r.session({ autoDelegate: true });
+    const child = await r.session({ parentId: parent.id, origin: 'hub', provider: 'gemini' });
+    const queued = await r.rt.service.callTool(otherParent.id, 'spawn_session', {
+      provider: 'codex',
+      title: 'Next',
+      task: 'Continue the work',
+      worktree: 'parent',
+    });
+    expect(queued).toMatchObject({
+      status: 'queued',
+      reason: expect.stringMatching(/Global active sub-agent/),
+    });
+    if (queued.status !== 'queued') throw new Error('expected a queued spawn');
+    await r.rt.service.callTool(parent.id, 'archive_session', { session_id: child.id });
+    await expect(
+      r.rt.service.callTool(otherParent.id, 'wait', {
+        request_id: queued.request_id,
+        timeout_s: 1,
+      }),
+    ).resolves.toMatchObject({ status: 'started' });
+  });
+
   it('stop_session: stops a working descendant and its working children, so it can be archived', async () => {
     const r = await rig();
     const parent = await r.session({});

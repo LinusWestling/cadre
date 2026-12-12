@@ -3,6 +3,7 @@ import { Icon } from '../../design/Icon.tsx';
 import { ProviderDot } from '../../design/ProviderDot.tsx';
 import { useSessionActions } from '../sessions/data.ts';
 import { agentParts } from '../sessions/list.ts';
+import { useSettings } from '../settings/data.ts';
 import { useAgents, useModels } from './data.ts';
 import { agentChip, clampEffort } from './effort.ts';
 import { EffortControl, ModelPicker } from './ModelPicker.tsx';
@@ -27,6 +28,7 @@ export function ModelControl({
 }) {
   const actions = useSessionActions(s.id);
   const { agents } = useAgents();
+  const { settings } = useSettings();
   const models = useModels(info);
   const parentReason = s.parentId ? "Uses its parent's model and effort" : undefined;
   const unavailable = lockedReason ?? parentReason;
@@ -46,8 +48,13 @@ export function ModelControl({
     if (p === s.provider) return info;
     const remembered = lastPickFor(p).backend;
     return (
-      agents?.find((a) => a.provider === p && a.backend === remembered && a.installed) ??
-      agents?.find((a) => a.provider === p && a.backend === providerStatus(p, agents).backend)
+      agents?.find(
+        (a) =>
+          a.provider === p &&
+          a.backend === remembered &&
+          a.installed &&
+          settings?.backends[a.backend]?.enabled !== false,
+      ) ?? agents?.find((a) => a.provider === p && a.backend === providerStatus(p, agents, settings).backend)
     );
   };
 

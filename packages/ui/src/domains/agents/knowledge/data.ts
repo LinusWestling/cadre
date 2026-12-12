@@ -1,14 +1,15 @@
 import type {
+  BackendId,
   InstructionFileInfo,
   MemoryEntry,
   MemoryType,
   MethodName,
   MethodParams,
   MethodResult,
-  ProviderId,
   SkillInfo,
 } from '@aieditor/shared';
 import { useAction } from '../../../api/action.ts';
+import { useRpc } from '../../../api/hooks.ts';
 import {
   createLiveStore,
   type LiveFamily,
@@ -18,9 +19,6 @@ import {
   useLiveStore,
 } from '../../../api/live.ts';
 import { useApp } from '../../../state/app.tsx';
-
-/** Which drill-in the profile menu shows: an agent's tools, the skills, or memory. */
-export type KnowledgeView = { kind: 'agent'; provider: ProviderId } | { kind: 'skills' } | { kind: 'memory' };
 
 export const skillKey = (s: SkillInfo) => `${s.scope}:${s.source ?? ''}:${s.plugin ?? ''}:${s.name}`;
 /** How Claude Code calls it: `/name`, a plugin's skill as `/plugin:name`. */
@@ -124,4 +122,9 @@ export function useMemory(repoId: string | undefined, active = true) {
     return r;
   });
   return { list: snap.data, error: snap.error, save, forget, share };
+}
+
+/** Repo-aware tools and configuration for a harness. */
+export function useAgentTools(backend: BackendId, repoId: string | undefined) {
+  return useRpc('agents.tools', { backend, ...(repoId ? { repoId } : {}) });
 }

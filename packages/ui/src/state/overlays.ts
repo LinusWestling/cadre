@@ -1,10 +1,11 @@
 import { useSyncExternalStore } from 'react';
 
 /** Which full-window page or overlay the shell shows besides the three tabs. W7 owns it. */
-export type SettingsPage = 'agents' | 'approvals' | 'skills' | 'remote';
+import { type SettingsSection, settingsSection, settingsUrl } from '../domains/settings/sections.ts';
 
 export interface Overlays {
-  settings: SettingsPage | null;
+  settings: SettingsSection | null;
+  pairing: boolean;
   palette: boolean;
   quit: boolean;
   update: boolean;
@@ -12,7 +13,14 @@ export interface Overlays {
   onboarding: boolean;
 }
 
-let state: Overlays = { settings: null, palette: false, quit: false, update: false, onboarding: false };
+let state: Overlays = {
+  settings: typeof window === 'undefined' ? null : settingsSection(window.location.search),
+  pairing: false,
+  palette: false,
+  quit: false,
+  update: false,
+  onboarding: false,
+};
 const subs = new Set<() => void>();
 
 function set(patch: Partial<Overlays>): void {
@@ -20,12 +28,29 @@ function set(patch: Partial<Overlays>): void {
   for (const cb of subs) cb();
 }
 
+function showSettings(section: SettingsSection | null, pairing = false) {
+  const url = settingsUrl(new URL(window.location.href), section);
+  if (url.href !== window.location.href) window.history.pushState(null, '', url);
+  set({ settings: section, pairing, palette: false });
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('popstate', () => {
+    set({ settings: settingsSection(window.location.search), pairing: false });
+  });
+}
+
 export const overlays = {
-  openSettings: (page: SettingsPage = 'agents') => set({ settings: page, palette: false }),
-  closeSettings: () => set({ settings: null }),
+  openSettings: (page: SettingsSection = 'agents') => showSettings(page),
+  openPairing: () => showSettings('remote', true),
+  closePairing: () => set({ pairing: false }),
+  closeSettings: () => showSettings(null),
   setPalette: (open: boolean) => set({ palette: open }),
   setQuit: (open: boolean) => set({ quit: open, palette: false }),
-  openOnboarding: () => set({ onboarding: true, settings: null, palette: false }),
+  openOnboarding: () => {
+    showSettings(null);
+    set({ onboarding: true });
+  },
   closeOnboarding: () => set({ onboarding: false }),
   setUpdate: (open: boolean) => set({ update: open }),
 };

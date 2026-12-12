@@ -281,7 +281,7 @@ export class AcpBackend implements AgentBackend {
 
   /**
    * The models this CLI offers: one session/new in an empty scratch folder (the CLI may keep a record of
-   * that empty session in its own history), then close. Null when it can't start one (e.g. signed out).
+   * that empty session in its own history), then close. Report startup failures to the caller.
    */
   async models(): Promise<ModelOption[] | null> {
     const launch = await this.launch();
@@ -310,7 +310,7 @@ export class AcpBackend implements AgentBackend {
       return readModels(setup).models;
     } catch (e) {
       this.#deps.log.info('models probe failed', { backend: this.id, error: String(e) });
-      return null;
+      throw e;
     } finally {
       await proc.kill();
       await rm(dir, { recursive: true, force: true }).catch(() => {});

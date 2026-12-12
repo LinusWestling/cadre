@@ -221,6 +221,8 @@ export interface AgentBackendSettings {
   /** Override the launch command (else found on PATH). */
   command?: string;
   defaultMode?: ApprovalMode;
+  defaultModel?: string;
+  defaultEffort?: string;
 }
 
 export interface Settings {
@@ -244,12 +246,16 @@ export interface Settings {
   backends: Partial<Record<BackendId, AgentBackendSettings>>;
   /** Usage warn threshold in percent (NOTES §5 q8). */
   usageWarnPct: number;
+  /** Missing providers have no cap. */
+  providerConcurrency: Partial<Record<ProviderId, number>>;
   hub: {
     maxDepth: number;
     /** Running children per parent session. */
     maxRunningChildren: number;
     /** Running hub sessions under one top-level session, all depths. */
     maxRunningTotal: number;
+    /** Active hub children across all session trees. */
+    maxActive: number;
     /** Archive a hub child (stop its CLI, list it under Archived) once it has finished its task. */
     autoArchive: boolean;
     /**
@@ -261,7 +267,13 @@ export interface Settings {
   };
   /** Where new worktrees go: sibling folder `../<repo>.wt/` by default (NOTES §5 q12). */
   worktreeRoot: 'sibling' | string;
-  remote: { provider: RemoteProviderId | null; hostname?: string; accessEmail?: string };
+  remote: {
+    provider: RemoteProviderId | null;
+    /** The configured provider to use when remote access is switched back on. */
+    lastProvider?: RemoteProviderId;
+    hostname?: string;
+    accessEmail?: string;
+  };
 }
 
 /* ---------------- app ---------------- */

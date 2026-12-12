@@ -1,4 +1,10 @@
-import { HUB_LIMITS, type ProviderId, type SessionState, type SessionSummary } from '@aieditor/shared';
+import {
+  HUB_LIMITS,
+  PROVIDERS,
+  type ProviderId,
+  type SessionState,
+  type SessionSummary,
+} from '@aieditor/shared';
 
 /**
  * Hub spawn policy (D24, D33; ARCHITECTURE §4.4). Pure functions, so every rule has a unit test.
@@ -12,6 +18,8 @@ export interface HubLimits {
   maxRunningChildren: number;
   /** Running hub sessions under one top-level session, all depths. */
   maxRunningTotal: number;
+  /** Unarchived live hub sessions across every tree. */
+  maxActive?: number;
 }
 
 /** Settings may lower the limits (ag-auto popover) but never raise them past HUB_LIMITS. */
@@ -20,6 +28,9 @@ export function effectiveLimits(fromSettings: Partial<HubLimits> | undefined): H
   const kids = Math.trunc(fromSettings?.maxRunningChildren ?? HUB_LIMITS.maxRunningChildren);
   const total = Math.trunc(fromSettings?.maxRunningTotal ?? HUB_LIMITS.maxRunningTotal);
   return {
+    ...(fromSettings?.maxActive !== undefined
+      ? { maxActive: clamp(fromSettings.maxActive, 1, HUB_LIMITS.maxActive) }
+      : {}),
     maxDepth: clamp(depth, 1, HUB_LIMITS.maxDepth),
     maxRunningChildren: clamp(kids, 1, HUB_LIMITS.maxRunningChildren),
     maxRunningTotal: clamp(total, 1, HUB_LIMITS.maxRunningTotal),
@@ -59,6 +70,9 @@ export interface SpawnCheckInput {
   /** Running hub sessions in the parent's whole tree, including spawns still starting. Default 0. */
   treeRunning?: number;
   limits: HubLimits;
+  active?: number;
+  providerRunning?: number;
+  providerCap?: number;
   /** Owner override of D33 (settings.hub.kimiAgentApproval): Kimi follows the same rules as the others. */
   kimiAgentApproval?: boolean;
 }
@@ -71,8 +85,19 @@ export interface SpawnDecision {
   /** Why a human is needed, or why it is refused. The first applicable rule wins. */
   reason?: string;
   limitReached: boolean;
+  hardLimit?: boolean;
   /** Depth the child would get. */
   depth: number;
+}
+
+const FREE_SLOT = 'Archive a finished child or stop a session to free a slot.';
+
+function hardLimitReason(i: SpawnCheckInput): string | null {
+  if (i.providerCap !== undefined && (i.providerRunning ?? 0) >= i.providerCap)
+    return `${PROVIDERS[i.provider].label} session cap is full (${i.providerRunning}/${i.providerCap}). ${FREE_SLOT}`;
+  if (i.limits.maxActive !== undefined && (i.active ?? 0) >= i.limits.maxActive)
+    return `Global active sub-agent cap is full (${i.active}/${i.limits.maxActive}). ${FREE_SLOT}`;
+  return null;
 }
 
 function limitReason(i: SpawnCheckInput): string | null {
@@ -98,7 +123,8 @@ export function delegates(parent: SpawnCheckInput['parent']): boolean {
 
 export function checkSpawn(i: SpawnCheckInput): SpawnDecision {
   const depth = i.parent.depth + 1;
-  const limit = limitReason(i);
+  const hard = hardLimitReason(i);
+  const limit = hard ?? limitReason(i);
   const limitReached = limit !== null;
   if (depth > i.limits.maxDepth) {
     return {
@@ -109,6 +135,8 @@ export function checkSpawn(i: SpawnCheckInput): SpawnDecision {
       depth,
     };
   }
+  if (hard)
+    return { allowed: true, autoApprovable: false, reason: hard, limitReached, hardLimit: true, depth };
   // Order matters for the reason shown on the card: Kimi first (D33), then the limit, then the toggle.
   if (i.provider === 'kimi' && !i.kimiAgentApproval)
     return { allowed: true, autoApprovable: false, reason: KIMI_REASON, limitReached, depth };
@@ -144,8 +172,8 @@ export function checkApproval(
 ): { ok: true } | { ok: false; reason: string; limitReached: boolean } {
   const d = checkSpawn(i);
   if (!d.allowed) return { ok: false, reason: d.reason ?? 'refused', limitReached: d.limitReached };
-  if (d.limitReached && !i.sawLimit) {
-    return { ok: false, reason: limitReason(i) ?? 'Limit reached', limitReached: true };
+  if (d.hardLimit || (d.limitReached && !i.sawLimit)) {
+    return { ok: false, reason: hardLimitReason(i) ?? limitReason(i) ?? 'Limit reached', limitReached: true };
   }
   return { ok: true };
 }

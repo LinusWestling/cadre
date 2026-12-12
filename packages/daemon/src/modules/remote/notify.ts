@@ -2,9 +2,9 @@ import {
   APP_NAME,
   type PermissionRequest,
   PROVIDERS,
-  type ProviderUsage,
   type SessionSummary,
   type SpawnRequest,
+  type SpawnResolution,
 } from '@aieditor/shared';
 import type { EventBus } from '../../core/events.ts';
 import type { Logger } from '../../core/log.ts';
@@ -12,7 +12,7 @@ import type { Devices } from './devices.ts';
 import type { DeclarativePush, WebPushSender } from './webpush.ts';
 
 /** What the lock screen may show (§4.7, NOTES q18): repo and session names only. Never commands or code. */
-export interface PushNote {
+interface PushNote {
   title: string;
   body: string;
   /** Path + query inside the app, e.g. `/?session=abc`. */
@@ -35,13 +35,6 @@ const WHAT: Record<PermissionRequest['kind'], string> = {
 
 const clip = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const label = (p: SessionSummary['provider'] | undefined) => (p ? PROVIDERS[p].label : 'An agent');
-const hhmm = (iso?: string) => {
-  if (!iso) return null;
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime())
-    ? null
-    : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-};
 
 export function approvalNote(req: PermissionRequest, s: SessionSummary | undefined, repo: string): PushNote {
   const where = s ? ` in “${clip(s.title)}”` : '';
@@ -57,7 +50,7 @@ export function approvalNote(req: PermissionRequest, s: SessionSummary | undefin
   };
 }
 
-export function spawnNote(req: SpawnRequest, parent: SessionSummary | undefined, repo: string): PushNote {
+function spawnNote(req: SpawnRequest, parent: SessionSummary | undefined, repo: string): PushNote {
   return {
     title: `Spawn request · ${repo}`,
     body: `${label(parent?.provider)} wants to start a ${PROVIDERS[req.provider].label} session.`,
@@ -67,39 +60,29 @@ export function spawnNote(req: SpawnRequest, parent: SessionSummary | undefined,
   };
 }
 
-export function finishedNote(s: SessionSummary, repo: string): PushNote {
-  const reported = s.origin === 'hub' || s.parentId;
+function finishedNote(s: SessionSummary, repo: string): PushNote {
   return {
     title: `Session finished · ${repo}`,
-    body: reported ? `“${clip(s.title)}” reported back.` : `“${clip(s.title)}” is done.`,
+    body: `“${clip(s.title)}” is done.`,
     path: `/?session=${encodeURIComponent(s.id)}`,
     topic: `done${s.id}`,
     ttl: 86_400,
   };
 }
 
-export function limitNote(u: ProviderUsage, s: SessionSummary | undefined, repo: string): PushNote {
-  const until = hhmm(u.limitHit?.resetsAt);
-  return {
-    title: `Limit reached · ${repo}`,
-    body: `${PROVIDERS[u.provider].label} paused${until ? ` until ${until}` : ''}. Continue with another provider?`,
-    path: s ? `/?session=${encodeURIComponent(s.id)}` : '/',
-    topic: `limit${u.provider}`,
-    ttl: 3600,
-  };
-}
-
-const BUSY: ReadonlySet<SessionSummary['state']> = new Set(['starting', 'running', 'waiting']);
-
-/**
- * A top-level session's turn ended: it went from working to idle (or done). Not when the user
- * stopped it, not an archive (state `done` too), not CLI sub-agents or hub children: those report
- * to their parent, which keeps working, and a fan-out would push once per child.
- */
-export function turnFinished(before: SessionSummary, s: SessionSummary): boolean {
-  if (s.archived || s.parentId || s.origin === 'subagent') return false;
-  if (!BUSY.has(before.state)) return false;
-  return s.state === 'done' || (s.state === 'idle' && s.statusLine !== 'stopped');
+/** A top-level session completed an active turn. Repeated idle updates leave the state unchanged. */
+function turnFinished(before: SessionSummary, session: SessionSummary): boolean {
+  return (
+    (before.state === 'running' || before.state === 'waiting') &&
+    before.statusLine !== 'stopping' &&
+    session.state === 'idle' &&
+    !session.archived &&
+    !session.parentId &&
+    session.origin !== 'subagent' &&
+    session.statusLine !== 'stopped' &&
+    session.statusLine !== 'interrupted' &&
+    session.statusLine !== 'error · your turn'
+  );
 }
 
 export interface NotifierDeps {
@@ -114,14 +97,10 @@ export interface NotifierDeps {
   connectedDeviceIds: () => Set<string>;
 }
 
-/**
- * Sends a push on `permission.requested`, `hub.spawnRequested`, a session that finished and a
- * limit hit (D7). Session titles come from the bus (no import of the sessions module).
- */
+/** Sends pushes for approval requests and completed top-level turns (D7). */
 export class PushNotifier {
   #d: NotifierDeps;
   #sessions = new Map<string, SessionSummary>();
-  #limited = new Set<string>();
   #spawnsSent = new Set<string>();
   #off: () => void;
 
@@ -149,7 +128,7 @@ export class PushNotifier {
         const before = this.#sessions.get(s.id);
         this.#sessions.set(s.id, s);
         if (topic === 'session.updated' && before && turnFinished(before, s))
-          void this.send(finishedNote(s, d.repoName(s.repoId)));
+          void this.#send(finishedNote(s, d.repoName(s.repoId)));
         break;
       }
       case 'session.removed':
@@ -158,48 +137,30 @@ export class PushNotifier {
       case 'permission.requested': {
         const r = data as PermissionRequest;
         const s = this.#sessions.get(r.sessionId);
-        void this.send(approvalNote(r, s, s ? d.repoName(s.repoId) : APP_NAME));
+        void this.#send(approvalNote(r, s, s ? d.repoName(s.repoId) : APP_NAME));
         break;
       }
       case 'hub.spawnRequested': {
-        // Re-emitted when a card changes (live child counts, queued, limit re-check): push once, and
-        // never for a queued spawn, which starts by itself when a slot frees up.
         const r = data as SpawnRequest;
+        // Pending cards can be re-emitted as capacity changes. Queued spawns start automatically.
         if (r.state === 'queued' || this.#spawnsSent.has(r.id)) break;
         this.#spawnsSent.add(r.id);
-        const p = this.#sessions.get(r.parentSessionId);
-        void this.send(spawnNote(r, p, p ? d.repoName(p.repoId) : APP_NAME));
+        const parent = this.#sessions.get(r.parentSessionId);
+        void this.#send(spawnNote(r, parent, parent ? d.repoName(parent.repoId) : APP_NAME));
         break;
       }
       case 'hub.spawnResolved':
-        this.#spawnsSent.delete((data as { requestId: string }).requestId);
+        this.#spawnsSent.delete((data as SpawnResolution).requestId);
         break;
-      case 'usage.updated': {
-        const u = data as ProviderUsage;
-        if (!u.limitHit) {
-          this.#limited.delete(u.provider);
-          break;
-        }
-        if (this.#limited.has(u.provider)) break;
-        this.#limited.add(u.provider);
-        const s = [...this.#sessions.values()]
-          .filter((x) => x.provider === u.provider)
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-        void this.send(limitNote(u, s, s ? d.repoName(s.repoId) : APP_NAME));
-        break;
-      }
     }
   }
 
   /** Encrypt and send to every subscribed device that isn't looking at the app right now. */
-  async send(
-    note: PushNote,
-    opts: { includeConnected?: boolean } = {},
-  ): Promise<{ sent: number; failed: number }> {
+  async #send(note: PushNote): Promise<void> {
     const d = this.#d;
-    const live = opts.includeConnected ? new Set<string>() : d.connectedDeviceIds();
+    const live = d.connectedDeviceIds();
     const targets = d.devices.pushTargets().filter((t) => !live.has(t.deviceId));
-    if (!targets.length) return { sent: 0, failed: 0 };
+    if (!targets.length) return;
     const sender = await d.sender();
     const msg: DeclarativePush = {
       web_push: 8030,
@@ -210,24 +171,16 @@ export class PushNotifier {
         tag: note.topic,
       },
     };
-    let sent = 0;
-    let failed = 0;
     await Promise.all(
       targets.map(async (t) => {
         try {
           const r = await sender.send(t.sub, msg, { ttl: note.ttl, topic: note.topic });
           if (r.gone) await d.devices.dropPushEndpoint(t.sub.endpoint);
-          if (r.ok) sent += 1;
-          else {
-            failed += 1;
-            d.log.warn('push refused', { status: r.status, device: t.deviceId });
-          }
+          if (!r.ok) d.log.warn('push refused', { status: r.status, device: t.deviceId });
         } catch (e) {
-          failed += 1;
           d.log.warn('push failed', { device: t.deviceId, error: String(e) });
         }
       }),
     );
-    return { sent, failed };
   }
 }

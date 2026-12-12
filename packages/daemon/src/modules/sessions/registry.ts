@@ -181,3 +181,8 @@ export function defaultBackend(provider: ProviderId): BackendId {
       return 'minimax-acp';
   }
 }
+
+/** A provider slot stays occupied while the session's CLI is available, even between turns. */
+export function providerSlotInUse(s: SessionSummary): boolean {
+  return !s.archived && ['starting', 'running', 'waiting', 'idle'].includes(s.state);
+}

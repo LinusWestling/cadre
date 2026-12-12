@@ -15,14 +15,14 @@ arguments. Those two files are the only places that construct module implementat
 | `git` | git commands, status, diff, refs, history, merge, watcher | `registerGit`; `readHead` | `runner.ts` (`runGit`, `git`, `GitError`) |
 | `fs` | light-editor file reads/writes (confined to the repo) | `registerFs` | — |
 | `worktrees` | worktree create/list/remove, the one `git worktree list` read | `createWorktreeService`, `registerWorktrees`, `listCheckouts`/`Checkout` | — |
-| `sessions` | session registry, chat timeline, approvals queue, prompt delivery, revert, chat file authorization and streaming, deleting archived sessions (`deleteArchived.ts`) | `registerSessions({ newWorktree })` | `registry.ts` (SessionRegistry; single publisher of `session.*` events) |
+| `sessions` | session registry and provider concurrency enforcement, chat timeline, approvals queue, prompt delivery, revert, chat file authorization and streaming, deleting archived sessions (`deleteArchived.ts`) | `registerSessions({ newWorktree })` | `registry.ts` (SessionRegistry; single publisher of `session.*` events) |
 | `agents` | agent backends: `acp/` (generic ACP client + per-CLI profiles, including MiniMax Code), `claude-native/` (PTY + hooks) | `registerAgents({ terminals })` (installs backends, native hook route, `native.attention`); `subagentHistory` (Claude's sub-agent files) | `backend.ts` (AgentBackend), `launch.ts` (`resolveLaunch`, `launcherFor`), `env.ts` (`agentEnv`), `editPatch.ts` |
-| `hub` | hub MCP server + stdio shim, spawn approval, agent-to-agent messages | `registerHub({ worktrees })` → `HubRuntime`; `SHIM_PATH`, `HUB_TOKEN_ENV` | — |
+| `hub` | hub MCP server + stdio shim, spawn approval and concurrency queues, agent-to-agent messages | `registerHub({ worktrees })` → `HubRuntime`; `SHIM_PATH`, `HUB_TOKEN_ENV` | — |
 | `usage` | per-provider usage readers and store, Claude status-line shim | `registerUsage`, `stopUsage`; `UsageStore`, `readAcpUsage`, `claudeStatusLineSetting`, `ensureShim` | — |
 | `preview` | outputs feed, signed file URLs | `registerPreview`, `walkFiles` | — |
 | `devserver` | run configs, dev-server processes, detected servers, isolated preview proxy | `registerDevServer`, `childEnv` | — |
 | `terminal` | node-pty terminals (desktop only) | `registerTerminal` → TerminalService; `spawnPty`, `ptyEnv`, `Pty`, `TerminalHost` | — |
-| `remote` | tailscale/cloudflared tunnel, pairing, device tokens, web push | `registerRemote` | — |
+| `remote` | tailscale/cloudflared tunnel, pairing, device tokens, push on turn completion and approval requests | `registerRemote` | — |
 | `skills` | shared skills, instructions, Claude plugins | `registerSkills`; `claudePlugins`, `pluginMcpServers` | — |
 | `knowledge` | agent knowledge view: skills, instructions, memory | `registerKnowledge` | — |
 | `settings` | `settings.json` (validated, one writer) | `registerSettings`; `SettingsStore` | — |

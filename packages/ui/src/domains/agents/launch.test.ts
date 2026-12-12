@@ -28,6 +28,11 @@ describe('backends', () => {
     expect(pickBackend('claude', agents, 'claude-native')).toBe('claude-native');
     expect(pickBackend('claude', agents, 'kimi-acp')).toBe('claude-acp');
   });
+  it('excludes disabled harnesses even when none are in the agent list', () => {
+    const settings = { backends: { 'claude-native': { enabled: false }, 'claude-acp': { enabled: false } } };
+    expect(backendsFor('claude', [], settings)).toEqual([]);
+    expect(pickBackend('claude', [], 'claude-native', settings)).toBeUndefined();
+  });
 });
 
 describe('model and effort', () => {

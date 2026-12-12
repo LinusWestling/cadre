@@ -47,6 +47,7 @@ export function registerHub(
     sessions: ctx.sessions,
     bus: ctx.bus,
     log,
+    providerCap: (provider) => ctx.settings.get().providerConcurrency[provider],
     limits: () => effectiveLimits(ctx.settings.get().hub),
     autoArchive: () => ctx.settings.get().hub.autoArchive !== false,
     kimiAgentApproval: () => ctx.settings.get().hub.kimiAgentApproval === true,

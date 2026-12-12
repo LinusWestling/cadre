@@ -11,7 +11,7 @@ function cleared(session: SessionSummary, usage?: ProviderUsage): boolean {
   if (!pause || !usage?.available || usage.limitHit) return false;
   const readAt = Date.parse(usage.windowsUpdatedAt ?? usage.updatedAt);
   const reset = pause.resetsAt ? Date.parse(pause.resetsAt) : NaN;
-  // Expiry removes a stale window from the snapshot. Only a new reading of that window verifies room.
+  // Expiry makes a stale window unknown. Only a new reading of that window verifies room.
   return (
     readAt > Date.parse(pause.at) &&
     (!Number.isFinite(reset) || Date.now() < reset || readAt >= reset) &&
@@ -30,9 +30,13 @@ export class HubLimitResumes {
 
   readonly #deps: HubDeps;
   readonly #reports: HubReports;
-  readonly #hasSlot: (parentId: string) => boolean;
+  readonly #hasSlot: (parentId: string, provider: ProviderId) => boolean;
 
-  constructor(deps: HubDeps, reports: HubReports, hasSlot: (parentId: string) => boolean) {
+  constructor(
+    deps: HubDeps,
+    reports: HubReports,
+    hasSlot: (parentId: string, provider: ProviderId) => boolean,
+  ) {
     this.#deps = deps;
     this.#reports = reports;
     this.#hasSlot = hasSlot;
@@ -56,7 +60,7 @@ export class HubLimitResumes {
           s.parentId &&
           this.#deps.sessions.get(s.parentId) &&
           cleared(s, this.#usage.get(s.provider)) &&
-          this.#hasSlot(s.parentId),
+          this.#hasSlot(s.parentId, s.provider),
       );
   }
 

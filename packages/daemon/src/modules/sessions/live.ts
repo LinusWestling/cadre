@@ -37,6 +37,7 @@ import {
   limitStatus,
   type PromptImage,
   type PromptSource,
+  providerSlotInUse,
   type SessionRegistry,
   taskEnvelope,
 } from './registry.ts';
@@ -400,9 +401,29 @@ export class LiveSessionRegistry implements SessionRegistry {
 
   /* ---------------- lifecycle ---------------- */
 
+  #assertSlot(provider: ProviderId, hub: boolean, restartingId?: string): void {
+    const settings = this.#deps.settings.get();
+    const cap = settings.providerConcurrency[provider];
+    if (cap === undefined && !hub) return;
+    const active = this.list({}).filter((s) => s.id !== restartingId && providerSlotInUse(s));
+    const providerCount = active.filter((s) => s.provider === provider).length;
+    if (cap !== undefined && providerCount >= cap)
+      fail(
+        'conflict',
+        `${PROVIDERS[provider].label} session cap is full (${providerCount}/${cap}). Close a session or archive a finished one to free a slot.`,
+      );
+    const hubCount = active.filter((s) => s.origin === 'hub').length;
+    if (hub && hubCount >= settings.hub.maxActive)
+      fail(
+        'conflict',
+        `Global active sub-agent cap is full (${hubCount}/${settings.hub.maxActive}). Stop a child or archive a finished one to free a slot.`,
+      );
+  }
+
   async create(req: CreateSessionRequest): Promise<SessionSummary> {
     if (this.#stopping) fail('conflict', 'the app is shutting down');
     const { backendId, mode, effort } = await this.#catalog.select(req, this.#deps.settings.get());
+    this.#assertSlot(req.provider, req.origin === 'hub');
     const parent = req.parentId ? this.#entry(req.parentId) : undefined;
     const t = now();
     const summary: SessionSummary = {
@@ -542,10 +563,13 @@ export class LiveSessionRegistry implements SessionRegistry {
     const e = this.#entry(sessionId);
     if (e.childExternalId) fail('unsupported', 'sub-agents are resumed with their parent');
     e.hubStop = undefined;
-    if (e.summary.state === 'paused')
-      this.#update(e, { state: 'idle', usagePause: undefined, statusLine: 'your turn' });
-    if (e.live && e.live.isAlive?.() !== false) this.#delivery.resend(e);
-    else await this.#resume(e);
+    if (e.live && e.live.isAlive?.() !== false) {
+      if (e.summary.state === 'paused') {
+        this.#assertSlot(e.summary.provider, e.summary.origin === 'hub', e.summary.id);
+        this.#update(e, { state: 'idle', usagePause: undefined, statusLine: 'your turn' });
+      }
+      this.#delivery.resend(e);
+    } else await this.#resume(e);
     return e.summary;
   }
 
@@ -568,6 +592,9 @@ export class LiveSessionRegistry implements SessionRegistry {
     }
     if (signal?.aborted || e.closing || this.#stopping) return;
     if (e.live) return;
+    if (this.#deps.settings.get().backends[e.summary.backend]?.enabled === false)
+      fail('unsupported', `${e.summary.backend} is disabled in Settings → Agents`);
+    this.#assertSlot(e.summary.provider, e.summary.origin === 'hub', e.summary.id);
     const canResume = Boolean(e.summary.externalId && info?.capabilities.resume);
     if (e.summary.externalId && !canResume) {
       this.#system(

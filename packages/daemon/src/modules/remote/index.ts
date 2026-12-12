@@ -191,18 +191,6 @@ export function registerRemote(
   router.register('push.status', (_p, caller) => ({
     subscribed: !!(caller.deviceId && devices.get(caller.deviceId)?.push),
   }));
-  router.register('push.test', () =>
-    notifier.send(
-      {
-        title: `${APP_NAME} · test`,
-        body: 'Notifications from this computer work.',
-        path: '/',
-        topic: 'test',
-        ttl: 300,
-      },
-      { includeConnected: true },
-    ),
-  );
 
   return () => service.stop();
 }

@@ -42,8 +42,6 @@ export const remoteMethods = {
   'push.unsubscribe': def<null>()(empty, 'device'),
   /** Whether this device has a push subscription on file (ph-profile, ph-confirm). */
   'push.status': def<{ subscribed: boolean }>()(empty, 'device'),
-  /** Desktop: send a test notification to every subscribed device (st-remote). */
-  'push.test': def<{ sent: number; failed: number }>()(empty, 'desktop'),
   /** Phone: remove its own pairing (ph-profile "Unpair this phone"). */
   'devices.unpairSelf': def<null>()(empty, 'device'),
 } as const;

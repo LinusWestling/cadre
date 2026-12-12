@@ -5,6 +5,7 @@ import {
   type BackendId,
   PROVIDERS,
   type ProviderId,
+  type Settings,
 } from '@aieditor/shared';
 import { clampEffort } from './effort.ts';
 import { providerStatus } from './providerStatus.ts';
@@ -88,7 +89,7 @@ export function rememberPick(provider: ProviderId, model: string | undefined, ef
   try {
     const s = readPicks();
     const prev = s.picks[provider] ?? {};
-    const next: Pick = { ...prev, ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+    const next: Pick = { ...prev, model: model ?? null, ...(effort ? { effort } : {}) };
     if (model && effort) next.efforts = { ...prev.efforts, [model]: effort };
     localStorage.setItem(PICK_KEY, JSON.stringify({ provider, picks: { ...s.picks, [provider]: next } }));
   } catch {}
@@ -114,12 +115,38 @@ export function rememberBackend(provider: ProviderId, backend: BackendId | undef
   } catch {}
 }
 
-/** The provider a draft starts with: the last manual pick, else the Settings default, else the first ready harness. */
+/** Resolve the defaults after selecting the harness. Last used gives remembered choices precedence. */
+export function draftDefaults(
+  last: Pick,
+  info: AgentBackendInfo | undefined,
+  settings: Settings | undefined,
+  hidden: ReadonlySet<string>,
+) {
+  const config = info && settings?.backends[info.backend];
+  const lastModel = last.model && !hidden.has(last.model) ? last.model : undefined;
+  const preferred =
+    config?.defaultModel && !hidden.has(config.defaultModel) ? config.defaultModel : undefined;
+  const rememberedFirst = !settings?.defaultProvider;
+  const model =
+    rememberedFirst && last.model !== undefined && (last.model === null || lastModel)
+      ? lastModel
+      : (preferred ?? lastModel);
+  const previousEffort = (model ? last.efforts?.[model] : undefined) ?? last.effort;
+  const effort =
+    (rememberedFirst
+      ? (previousEffort ?? config?.defaultEffort)
+      : (config?.defaultEffort ?? previousEffort)) ?? info?.defaultEffort;
+  return { model, effort };
+}
+
+/** The configured provider if ready, then the last manual pick, then the first ready harness. */
 export function draftProvider(
   agents: Parameters<typeof providerStatus>[1],
   defaultProvider: ProviderId | null | undefined,
+  settings?: Settings,
 ): ProviderId {
   const last = lastPick().provider;
-  const ok = (p: ProviderId | null | undefined): p is ProviderId => !!p && providerStatus(p, agents).ok;
-  return [last, defaultProvider].find(ok) ?? PROVIDER_IDS.find(ok) ?? 'claude';
+  const ok = (p: ProviderId | null | undefined): p is ProviderId =>
+    !!p && providerStatus(p, agents, settings).ok;
+  return [defaultProvider, last].find(ok) ?? PROVIDER_IDS.find(ok) ?? 'claude';
 }

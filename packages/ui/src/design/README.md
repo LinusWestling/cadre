@@ -45,7 +45,7 @@ markup for one of the things below, use the kit; if something is missing, add it
 | `useFocusReturn` | Give focus back when an overlay (palette, terminal drawer) closes | `useFocusReturn(open, insideSelector)` |
 | `useMedia` | Match a media query | `useMedia(query) → boolean` |
 | `useNow` | Tick for countdowns and relative times | `useNow(ms, active = true) → epoch ms` |
-| `usePref` / `readPref` / `writePref` | localStorage values that never throw | `usePref(key, fallback, parse?) → [value, set]` |
+| `usePref` / `readPref` / `writePref` | Subscribed localStorage values shared across consumers, with an in-memory fallback | `usePref(key, fallback, parse?) → [value, set]` |
 | `useDragResize` | Panel resized by dragging a grip; commits once on release | `useDragResize({initial, clamp, onCommit, direction?, measure?}) → {size, setSize, dragging, handleProps}` |
 
 Pure helpers: `position.ts` (`belowAnchor`, `nearAnchor`, `atPoint`) places floating boxes inside the app window; `nearAnchor` flips a menu above its button and caps its height so it scrolls.

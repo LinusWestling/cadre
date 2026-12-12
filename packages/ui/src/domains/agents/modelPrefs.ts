@@ -1,20 +1,25 @@
-import type { ProviderId } from '@aieditor/shared';
-import { usePref } from '../../design/hooks/usePref.ts';
+import type { BackendId, ProviderId } from '@aieditor/shared';
+import { readPref, usePref } from '../../design/hooks/usePref.ts';
 
-export function useHiddenModels(provider: ProviderId) {
-  const [stored, setStored] = usePref(`agent.hiddenModels.${provider}`, '[]');
-  let hidden = new Set<string>();
+function hiddenIds(raw: string): Set<string> {
   try {
-    const ids: unknown = JSON.parse(stored);
-    if (Array.isArray(ids)) hidden = new Set(ids.filter((id): id is string => typeof id === 'string'));
+    const ids: unknown = JSON.parse(raw);
+    if (Array.isArray(ids)) return new Set(ids.filter((id): id is string => typeof id === 'string'));
   } catch {
     // Invalid local preferences fall back to showing every model.
   }
+  return new Set();
+}
+
+export function useHiddenModels(provider: ProviderId, backend: BackendId | undefined) {
+  const legacy = `agent.hiddenModels.${provider}`;
+  const key = backend ? `agent.hiddenModels.${backend}` : legacy;
+  const [stored, setStored] = usePref(key, readPref(legacy, '[]'));
   const setVisible = (id: string, visible: boolean) => {
-    const next = new Set(hidden);
+    const next = hiddenIds(readPref(key, stored));
     if (visible) next.delete(id);
     else next.add(id);
     setStored(JSON.stringify([...next]));
   };
-  return { hidden, setVisible };
+  return { hidden: hiddenIds(stored), setVisible };
 }

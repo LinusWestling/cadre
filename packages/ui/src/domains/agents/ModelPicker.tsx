@@ -16,6 +16,7 @@ import { ProviderDot } from '../../design/ProviderDot.tsx';
 import { Sheet } from '../../design/Sheet.tsx';
 import { useApp } from '../../state/app.tsx';
 import { agentParts } from '../sessions/list.ts';
+import { useSettings } from '../settings/data.ts';
 import { INSTALL } from './AgentConnect.tsx';
 import { useModels } from './data.ts';
 import { agentChip, effortLabel, effortName } from './effort.ts';
@@ -311,14 +312,17 @@ function ProviderGroup({
   const { toast } = useApp();
   const [advanced, setAdvanced] = useState(false);
   const [collapsed, setCollapsed] = usePref(`agent.modelsCollapsed.${p}`, false, (s) => s === 'true');
-  const { hidden } = useHiddenModels(p);
-  const st = providerStatus(p, agents);
-  const off = agents !== null && !st.ok;
+  const { settings } = useSettings();
+  const { hidden } = useHiddenModels(p, info?.backend);
+  const st = providerStatus(p, agents, settings);
+  const off = agents !== null && !st.ok && selected === undefined;
   const models = useModels(off ? undefined : info);
   const { label } = PROVIDERS[p];
-  const shown = filterModelGroup(label, models ?? [], hidden, selected, query);
+  const shown = filterModelGroup(label, models ?? [], hidden, query);
   if (!shown) return null;
-  const backends = (agents ?? []).filter((a) => a.provider === p && a.installed);
+  const backends = (agents ?? []).filter(
+    (a) => a.provider === p && a.installed && settings?.backends[a.backend]?.enabled !== false,
+  );
   const overridden = info && st.backend && info.backend !== st.backend;
   const row = (id: string | undefined, name: string, hint?: string) => {
     const on = selected === (id ?? null);
@@ -361,7 +365,7 @@ function ProviderGroup({
             <span className="cap ell">{label}</span>
           </span>
         }
-        meta={off ? 'Not installed' : st.line}
+        meta={st.line}
         open={!collapsed}
         onToggle={() => setCollapsed(!collapsed)}
         testId={`agent-row-${p}`}

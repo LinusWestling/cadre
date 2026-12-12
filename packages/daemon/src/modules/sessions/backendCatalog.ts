@@ -96,11 +96,17 @@ export class BackendCatalog {
     if (!p) {
       p = probe()
         .then((list) => {
-          if (list?.length) this.#rememberModels(id, list);
+          if (list) this.#rememberModels(id, list);
           const eff = backend.effortInfo?.();
           if (eff) this.#efforts.set(id, eff);
-          return list ?? known ?? [];
+          return list ?? [];
         })
+        .catch((error: unknown) =>
+          fail(
+            'agent_failed',
+            `Could not discover models for ${id}: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        )
         .finally(() => this.#modelProbes.delete(id));
       this.#modelProbes.set(id, p);
     }
@@ -163,16 +169,22 @@ export class BackendCatalog {
   }
 
   /** Pick a backend for a provider: the first registered one that is installed and not signed out. */
-  async #pickBackend(provider: ProviderId): Promise<BackendId> {
+  async #pickBackend(provider: ProviderId, settings: Settings): Promise<BackendId> {
     const infos = await this.probeAll();
-    const mine = infos.filter((i) => i.provider === provider);
+    const mine = infos.filter(
+      (i) => i.provider === provider && settings.backends[i.backend]?.enabled !== false,
+    );
     const ok =
       mine.find((i) => i.installed && i.login.status === 'signed-in') ??
       mine.find((i) => i.installed && i.login.status !== 'signed-out') ??
       mine.find((i) => i.installed);
     if (ok) return ok.backend;
-    const fallback = defaultBackend(provider);
-    if (this.#backends.has(fallback)) return fallback;
+    const fallback = PROVIDERS[provider].backends.find(
+      (id) => this.#backends.has(id) && settings.backends[id]?.enabled !== false,
+    );
+    if (fallback) return fallback;
+    if (settings.backends[defaultBackend(provider)]?.enabled === false)
+      return fail('unsupported', `${PROVIDERS[provider].label} has no enabled harness in Settings → Agents`);
     return fail('unsupported', `${PROVIDERS[provider].label} is not installed`);
   }
 
@@ -181,9 +193,11 @@ export class BackendCatalog {
     req: CreateSessionRequest,
     settings: Settings,
   ): Promise<{ backendId: BackendId; mode: ApprovalMode; effort: string | undefined }> {
-    const backendId = req.backend ?? (await this.#pickBackend(req.provider));
+    const backendId = req.backend ?? (await this.#pickBackend(req.provider, settings));
     if (BACKEND_PROVIDER[backendId] !== req.provider)
       fail('bad_request', 'backend does not belong to provider');
+    const config = settings.backends[backendId];
+    if (config?.enabled === false) fail('unsupported', `${backendId} is disabled in Settings → Agents`);
     const backend = this.#backends.get(backendId);
     if (!backend) return fail('unsupported', `backend ${backendId} is not available yet`);
     const mode = req.mode ?? resolveDefaultMode(settings, backendId);
@@ -193,7 +207,7 @@ export class BackendCatalog {
     const levels = await this.effortLevels(backendId);
     if (req.effort && levels && !levels.includes(req.effort))
       fail('bad_request', `${backendId} takes these effort levels: ${levels.join(', ')}`);
-    const preferred = settings.defaultEfforts?.[req.provider];
+    const preferred = config?.defaultEffort;
     const effort =
       req.effort ?? (preferred && (!levels || levels.includes(preferred)) ? preferred : undefined);
     return { backendId, mode, effort };

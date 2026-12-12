@@ -60,10 +60,13 @@ export class LiveStore<S> {
   getSnapshot = (): LiveSnapshot<S> => this.#snap;
 
   /** Fetch the snapshot again. Rejects with the daemon's error (the store keeps its last data). */
-  reload = (): Promise<S> => {
+  reload = (): Promise<S> => this.refresh(this.#source.load);
+
+  /** Load with alternate params while preserving the same subscribers and stale-result handling. */
+  refresh(load: () => Promise<S>): Promise<S> {
     const gen = ++this.#gen;
     this.#emit({ ...this.#snap, loading: true });
-    return this.#source.load().then(
+    return load().then(
       (data) => {
         if (gen === this.#gen) this.#emit({ data, loaded: true, loading: false, error: undefined });
         return data;
@@ -73,7 +76,7 @@ export class LiveStore<S> {
         throw error;
       },
     );
-  };
+  }
 
   /** Replace the data with a newer answer (e.g. the result of a mutation); a load in flight is dropped. */
   set = (data: S): void => {

@@ -7,7 +7,8 @@ import {
   PROVIDERS,
   type ProviderId,
 } from '@aieditor/shared';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
+import type { ApiClient } from '../../api/client.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { useApp } from '../../state/app.tsx';
 import { runInTerminal } from '../../state/terminalLink.ts';
@@ -79,23 +80,30 @@ export function statusText(info: AgentBackendInfo | undefined): string {
   }
 }
 
+/** Connection work belongs to the API client so changing Settings sections leaves the watcher running. */
+const watches = new WeakMap<ApiClient, { backend: BackendId; timer: ReturnType<typeof setTimeout> }>();
+const watchEvents = new EventTarget();
+
 /** Sign in / install / re-check actions. The CLI's own login runs in the terminal drawer; no token passes through us. */
-export function useConnect(recheck: () => Promise<AgentBackendInfo[]>) {
+export function useConnect(recheck: (refreshModels?: boolean) => Promise<AgentBackendInfo[]>) {
   const { api, repo, toast } = useApp();
   const { refresh } = useUsage();
   const [checking, setChecking] = useState(false);
-  const [waiting, setWaiting] = useState<BackendId | null>(null);
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-  useEffect(() => () => clearInterval(timer.current ?? undefined), []);
-  const stop = useCallback(() => {
-    clearInterval(timer.current ?? undefined);
-    setWaiting(null);
+  const subscribe = useCallback((cb: () => void) => {
+    watchEvents.addEventListener('change', cb);
+    return () => watchEvents.removeEventListener('change', cb);
   }, []);
+  const waiting = useSyncExternalStore(subscribe, () => watches.get(api)?.backend ?? null);
+  const stop = useCallback(() => {
+    clearTimeout(watches.get(api)?.timer);
+    watches.delete(api);
+    watchEvents.dispatchEvent(new Event('change'));
+  }, [api]);
 
   const check = useCallback(async () => {
     setChecking(true);
     try {
-      const list = await recheck();
+      const list = await recheck(true);
       void refresh().catch(() => {});
       return list;
     } catch (e) {
@@ -118,21 +126,25 @@ export function useConnect(recheck: () => Promise<AgentBackendInfo[]>) {
   /** Re-check every 3 s (for up to 5 min) until `done` holds for this backend, then `then`. */
   const watch = useCallback(
     (backend: BackendId, done: (a: AgentBackendInfo) => boolean, then?: (a: AgentBackendInfo) => void) => {
-      setWaiting(backend);
-      clearInterval(timer.current ?? undefined);
+      stop();
       let tries = 0;
-      timer.current = setInterval(async () => {
-        tries += 1;
+      const poll = async () => {
         const list = await recheck().catch(() => []);
+        if (watches.get(api) !== current) return;
         const a = list.find((x) => x.backend === backend);
         if (a && done(a)) {
           stop();
           void refresh().catch(() => {});
+          if (a.login.status === 'signed-in') void recheck(true).catch(() => {});
           then?.(a);
-        } else if (tries > 100) stop();
-      }, 3000);
+        } else if (++tries < 100) current.timer = setTimeout(poll, 3000);
+        else stop();
+      };
+      const current = { backend, timer: setTimeout(poll, 3000) };
+      watches.set(api, current);
+      watchEvents.dispatchEvent(new Event('change'));
     },
-    [recheck, refresh, stop],
+    [api, recheck, refresh, stop],
   );
 
   const signIn = useCallback(
@@ -183,19 +195,16 @@ export function useConnect(recheck: () => Promise<AgentBackendInfo[]>) {
   return { checking, waiting, check, signIn, install, stopWaiting: stop, copy };
 }
 
-/** The buttons for one backend, by state. `compact` is for the profile menu. */
+/** The buttons for one backend, by state. */
 export function ConnectButtons({
   info,
   connect,
   compact,
-  onSignIn,
 }: {
   info: AgentBackendInfo | undefined;
   connect: ReturnType<typeof useConnect>;
-  /** No per-row Re-check (the profile menu has one for every agent). */
+  /** Hide the shared Re-check action when the surrounding view already provides it. */
   compact?: boolean;
-  /** After the sign-in command was sent (the profile menu closes to show the terminal drawer). */
-  onSignIn?: () => void;
 }) {
   const { api } = useApp();
   const state = connectState(info);
@@ -216,7 +225,6 @@ export function ConnectButtons({
             title={`Runs ${INSTALL_BACKEND[info.backend]} in the terminal, then signs you in`}
             onClick={() => {
               connect.install(info);
-              onSignIn?.();
             }}
           >
             <Icon name="download" size="s" />
@@ -227,10 +235,10 @@ export function ConnectButtons({
             type="button"
             className="btn sm"
             title={INSTALL_BACKEND[info.backend]}
-            onClick={() => connect.copy(INSTALL_BACKEND[info.backend], 'Install command')}
+            onClick={() => connect.install(info)}
           >
             <Icon name="copy" size="s" />
-            Copy install command
+            {INSTALL_ARGV[info.backend] ? 'Copy install command' : 'Download'}
           </button>
         ))}
       {(state === 'signed-out' || state === 'expired' || state === 'unknown') &&
@@ -249,7 +257,6 @@ export function ConnectButtons({
             title={loginCommandFor(info)?.join(' ')}
             onClick={() => {
               connect.signIn(info);
-              onSignIn?.();
             }}
           >
             Sign in
@@ -260,12 +267,12 @@ export function ConnectButtons({
           type="button"
           className="btn sm ghost"
           disabled={connect.checking}
-          title="Check this agent again"
-          aria-label="Re-check"
+          title="Check all agents again"
+          aria-label="Re-check all agents"
           onClick={() => void connect.check()}
         >
           <Icon name="refresh" size="s" />
-          Re-check
+          Re-check all
         </button>
       )}
     </span>

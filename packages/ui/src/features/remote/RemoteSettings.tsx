@@ -1,10 +1,12 @@
 import { APP_NAME, type PairedDevice, type RemoteProviderId } from '@aieditor/shared';
 import { useState } from 'react';
 import { useAction } from '../../api/action.ts';
+import { ChoiceRow, Toggle } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
 import { ago, useDevices, useRemoteStatus } from '../../domains/remote/data.ts';
+import { useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
 import './remote.css';
 
@@ -22,24 +24,26 @@ export function RemoteSettings({
   const { api, toast } = useApp();
   const s = useRemoteStatus();
   const devices = useDevices();
+  const { settings } = useSettings();
+  const configured = s.provider ?? settings?.remote.lastProvider;
   const [revoke, setRevoke] = useState<PairedDevice | null>(null);
   const on = s.state === 'on' || s.state === 'starting';
   const keepsAwake = api.app?.platform === 'darwin' || api.app?.platform === 'win32';
 
-  const [toggle] = useAction(async () => {
+  const [toggle, toggling] = useAction(async () => {
     if (on) await api.call('remote.disable', {});
-    else if (s.provider === 'tailscale' && s.state === 'error') onSetup('tailscale');
-    else if (s.provider) await api.call('remote.enable', { provider: s.provider });
+    else if (s.state === 'error') onSetup(configured);
+    else if (configured) await api.call('remote.enable', { provider: configured });
     else onSetup();
   });
   const [runRevoke, revoking] = useAction(async (d: PairedDevice) => {
     await api.call('devices.revoke', { deviceId: d.id });
     toast(`${d.name} revoked`);
+    setRevoke(null);
   });
   const doRevoke = async () => {
     if (!revoke) return;
     await runRevoke(revoke);
-    setRevoke(null);
   };
   const chip =
     s.state === 'on' ? (
@@ -66,16 +70,14 @@ export function RemoteSettings({
       <div className="sh3">
         <b>Remote access</b>
         <span className="sp" />
-        <button
-          type="button"
-          className="row sm t2 btn ghost sm"
-          onClick={() => void toggle()}
-          aria-pressed={on}
-          data-testid="remote-toggle"
-        >
-          <span className={`tog${on ? ' on' : ''}`} />
-          {on ? `On while ${APP_NAME} is open` : 'Off'}
-        </button>
+        <span className="sm t2">{on ? `On while ${APP_NAME} is open` : 'Off'}</span>
+        <Toggle
+          on={on}
+          label="Remote access"
+          disabled={toggling}
+          testId="remote-toggle"
+          onChange={() => void toggle()}
+        />
       </div>
       {on && keepsAwake && (
         <div className="t3 xs">
@@ -83,47 +85,23 @@ export function RemoteSettings({
           the lid or signing out can still cut access.
         </div>
       )}
-      {/* biome-ignore lint/a11y/useSemanticElements: the card holds its own buttons, so it can't be a <button> or <input> */}
-      <div
-        className={`opt${s.provider === 'tailscale' ? ' on' : ''}`}
-        onClick={() => onSetup('tailscale')}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key !== 'Enter' && e.key !== ' ') return;
-          e.preventDefault();
-          onSetup('tailscale');
-        }}
-      >
-        <span className={`radio${s.provider === 'tailscale' ? ' on' : ''}`} />
-        <div className="grow">
-          <b>Tailscale</b>
-          <div className={`xs ell ${s.provider === 'tailscale' && s.appUrl ? 'mono t2' : 't3'}`}>
-            {s.provider === 'tailscale' && s.appUrl ? s.appUrl : 'Private network · no domain needed'}
-          </div>
-        </div>
-        {s.provider === 'tailscale' && chip}
-      </div>
-      {/* biome-ignore lint/a11y/useSemanticElements: the card holds its own buttons, so it can't be a <button> or <input> */}
-      <div
-        className={`opt${s.provider === 'cloudflare' ? ' on' : ''}`}
-        onClick={() => onSetup('cloudflare')}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key !== 'Enter' && e.key !== ' ') return;
-          e.preventDefault();
-          onSetup('cloudflare');
-        }}
-      >
-        <span className={`radio${s.provider === 'cloudflare' ? ' on' : ''}`} />
-        <div className="grow">
-          <b>Cloudflare Tunnel + Access</b>
-          <div className={`xs ell ${s.provider === 'cloudflare' && s.appUrl ? 'mono t2' : 't3'}`}>
-            {s.provider === 'cloudflare' && s.appUrl ? s.appUrl : 'Not set up · needs a domain on Cloudflare'}
-          </div>
-        </div>
-        {s.provider === 'cloudflare' && chip}
+      <div className="stack gap-2" role="radiogroup" aria-label="Remote provider">
+        <ChoiceRow
+          on={configured === 'tailscale'}
+          onClick={() => onSetup('tailscale')}
+          label="Tailscale"
+          description={
+            s.provider === 'tailscale' && s.appUrl ? s.appUrl : 'Private network · no domain needed'
+          }
+          trailing={configured === 'tailscale' ? chip : undefined}
+        />
+        <ChoiceRow
+          on={configured === 'cloudflare'}
+          onClick={() => onSetup('cloudflare')}
+          label="Cloudflare Tunnel + Access"
+          description={s.provider === 'cloudflare' && s.appUrl ? s.appUrl : 'Needs a domain on Cloudflare'}
+          trailing={configured === 'cloudflare' ? chip : undefined}
+        />
       </div>
       {s.state === 'error' && s.error && <div className="chip bad wrap">{s.error}</div>}
       {s.warning && <div className="t3 xs">{s.warning}</div>}
@@ -136,7 +114,7 @@ export function RemoteSettings({
           Pair a device…
         </button>
       </div>
-      <div className="card">
+      <div className="card scroll-x">
         <table className="tbl">
           <thead>
             <tr>

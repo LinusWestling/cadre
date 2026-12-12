@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Cadre settings wireframe</title>
+  <meta name="claude:search" content="A grayscale wireframe of a redesigned settings area for a desktop coding-agent app. It shows a small account popover, settings sections for agents, approvals, limits, knowledge and remote devices, plus a phone-width account screen. Disclosures and buttons are clickable previews.">
+  <style>
+    :root {
+      color-scheme: light dark;
+      --canvas: #ededed; --surface: #fff; --subtle: #f5f5f5;
+      --ink: #171717; --muted: #565656; --line: #bcbcbc; --active: #242424; --inverse: #fff;
+      font: 15px/1.5 system-ui, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --canvas: #161616; --surface: #202020; --subtle: #2a2a2a;
+        --ink: #f1f1f1; --muted: #bcbcbc; --line: #606060; --active: #ededed; --inverse: #191919;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--canvas); color: var(--ink); }
+    main { width: min(1120px, calc(100% - 32px)); margin: 36px auto 64px; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: clamp(1.7rem, 4vw, 2.5rem); letter-spacing: -.04em; }
+    h2 { font-size: 1.5rem; letter-spacing: -.02em; }
+    h3 { font-size: 1.04rem; }
+    p + p { margin-top: 8px; }
+    a { color: inherit; text-underline-offset: .2em; }
+    :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+    .hint, small { color: var(--muted); font-size: .86rem; }
+    .hint { margin-top: 3px; }
+    .intro, .layout, .phone-section { margin-top: 24px; }
+    .frame, .box, .provider, .phone {
+      border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+    }
+    .bar, .row, .actions, .fields { display: flex; align-items: center; gap: 12px; }
+    .bar, .row { justify-content: space-between; }
+    .bar { padding: 12px 18px; border-bottom: 1px solid var(--line); }
+    .row { flex-wrap: wrap; }
+    .actions, .fields { flex-wrap: wrap; align-items: end; }
+    .account-demo { min-height: 342px; }
+    .account { position: relative; }
+    .account > summary { list-style: none; }
+    .account > summary::-webkit-details-marker { display: none; }
+    .popover {
+      position: absolute; z-index: 1; right: 0; top: calc(100% + 8px);
+      width: min(290px, calc(100vw - 72px)); padding: 12px; box-shadow: 0 6px 20px #0002;
+    }
+    .menu-item { display: block; padding: 6px 4px; }
+    button.menu-item { width: 100%; margin-top: 6px; text-align: left; }
+    .popover .field { margin: 10px 0 6px; }
+    .layout { display: grid; grid-template-columns: 196px minmax(0, 1fr); align-items: start; gap: 20px; }
+    .nav { position: sticky; top: 16px; display: grid; gap: 4px; padding: 10px; }
+    .nav a { padding: 8px 10px; border-radius: 5px; text-decoration: none; }
+    .nav a:hover, .nav a:focus-visible { background: var(--subtle); text-decoration: underline; }
+    .stack { display: grid; gap: 12px; }
+    .pages { gap: 24px; }
+    .screen { padding: clamp(14px, 3vw, 24px); scroll-margin-top: 16px; }
+    .screen:target { outline: 2px solid var(--ink); outline-offset: 3px; }
+    .box { padding: 12px; }
+    .provider { background: var(--subtle); padding: 0 12px; }
+    .provider > summary { padding: 12px 0; }
+    .provider > .stack { padding-bottom: 12px; }
+    summary { cursor: pointer; font-weight: 650; }
+    details > summary + * { margin-top: 8px; }
+    .control, select, input:not([type="checkbox"]), textarea {
+      min-height: 36px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink);
+      background: var(--surface); padding: 5px 9px; font: inherit; max-width: 100%;
+    }
+    .control { display: inline-flex; align-items: center; text-decoration: none; }
+    .control:hover { background: var(--subtle); }
+    .primary { background: var(--active); color: var(--inverse); border-color: var(--active); }
+    .primary:hover { background: var(--active); text-decoration: underline; }
+    .field { display: grid; gap: 3px; }
+    input[type="number"] { width: 90px; }
+    .check { display: inline-flex; gap: 7px; align-items: center; }
+    .check input { width: 18px; height: 18px; accent-color: var(--active); }
+    .divider { border-top: 1px solid var(--line); padding-top: 12px; }
+    .notes { padding: 10px 12px; border-left: 2px solid var(--line); background: var(--subtle); }
+    .table { display: grid; gap: 8px; }
+    .table .row + .row { border-top: 1px solid var(--line); padding-top: 8px; }
+    .phone { width: min(100%, 390px); margin-top: 12px; overflow: hidden; }
+    .phone .stack { padding: 14px; }
+    .phone .control, .phone select { min-height: 44px; }
+    [popover] {
+      width: min(440px, calc(100% - 32px)); padding: 18px; border: 1px solid var(--line);
+      border-radius: 10px; color: var(--ink); background: var(--surface);
+    }
+    [popover]:not(:popover-open) { display: none; }
+    [popover]::backdrop { background: #0006; }
+    @media (max-width: 720px) {
+      main { margin-top: 18px; }
+      .layout { grid-template-columns: 1fr; gap: 12px; }
+      .nav { position: static; display: flex; flex-wrap: wrap; }
+    }
+  </style>
+</head>
+<body>
+<main id="top">
+  <header>
+    <h1>Cadre settings</h1>
+    <p class="hint">Review wireframe with sample data. Navigation, fields and disclosures are interactive. Action previews describe what Cadre would do.</p>
+  </header>
+
+  <section class="intro stack" aria-labelledby="account-title">
+    <header>
+      <h2 id="account-title">Account popover</h2>
+      <p class="hint">Usage meters stay in the bottom status strip.</p>
+    </header>
+    <div class="frame account-demo">
+      <div class="bar">
+        <b>Cadre</b>
+        <details class="account" open>
+          <summary class="control" title="Open or close the account popover">Account ▾</summary>
+          <div class="box popover">
+            <b>This computer</b>
+            <a class="menu-item" href="#agents">Settings <small> · Open Agents</small></a>
+            <label class="field">Theme
+              <select><option>System</option><option>Dark</option><option>Light</option></select>
+              <small>Set the appearance on this device.</small>
+            </label>
+            <button class="control menu-item" type="button" popovertarget="update-preview">Check for updates</button>
+            <button class="control menu-item" type="button" popovertarget="quit-preview">Quit Cadre…</button>
+          </div>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <div class="layout">
+    <nav class="frame nav" aria-label="Settings tabs">
+      <a href="#top">← Close settings</a>
+      <a href="#agents">Agents</a>
+      <a href="#approvals">Approvals</a>
+      <a href="#limits">Limits</a>
+      <a href="#knowledge">Knowledge</a>
+      <a href="#remote">Remote &amp; devices</a>
+      <a href="#phone">Phone preview ↓</a>
+    </nav>
+
+    <div class="stack pages">
+      <section id="agents" class="frame screen stack">
+        <header class="row">
+          <div><h2>Agents</h2><p class="hint">Connections and defaults for new sessions.</p></div>
+          <button class="control" type="button" popovertarget="check-preview">Re-check agents</button>
+        </header>
+        <div class="box">
+          <label class="field">Default agent
+            <select><option>Last used</option><option>Claude</option><option>Codex</option><option>Gemini</option><option>Kimi</option></select>
+          </label>
+          <p class="hint">Preselects this agent in a fresh session. Last used remembers the most recent available agent.</p>
+        </div>
+
+        <details class="provider" open>
+          <summary>Claude <small> · Signed in via Claude Code</small></summary>
+          <div class="stack">
+            <div class="box stack">
+              <div class="row">
+                <div><b>Claude Code</b><p class="hint">Native · subscription</p></div>
+                <label class="check"><input type="checkbox" checked> Available for new sessions</label>
+              </div>
+              <div class="fields">
+                <label class="field">Default model
+                  <select><option>CLI default</option><option selected>Sonnet</option><option>Opus</option><option>Haiku</option></select>
+                </label>
+                <label class="field">Default effort
+                  <select><option>CLI default</option><option>Low</option><option>Medium</option><option>High</option></select>
+                </label>
+              </div>
+              <p class="hint">Sets the starting model and effort for new Claude Code sessions. The composer can override either for one session.</p>
+              <details><summary>Models shown in the composer</summary>
+                <div class="actions">
+                  <label class="check"><input type="checkbox" checked> Sonnet</label>
+                  <label class="check"><input type="checkbox" checked> Opus</label>
+                  <label class="check"><input type="checkbox" checked> Haiku</label>
+                </div>
+                <p class="hint">Filter the model list on this device.</p>
+              </details>
+              <details><summary>Launch options and capabilities</summary>
+                <div class="stack">
+                  <label class="field">Launch command <input type="text" placeholder="claude"><small>Save on blur. Clear to use the command on PATH.</small></label>
+                  <details><summary>Built-in tools &amp; MCP servers</summary><p class="hint">Shows reported tools and configured servers with their enabled state.</p></details>
+                  <div class="actions">
+                    <button class="control" type="button" popovertarget="config-preview">Open config</button>
+                    <a class="control" href="#knowledge">Skills this agent loads</a>
+                  </div>
+                </div>
+              </details>
+            </div>
+            <div class="box row">
+              <div><b>Claude ACP</b><p class="hint">API key missing. Configure credentials to load its model list.</p></div>
+              <button class="control" type="button" popovertarget="config-preview">Connection instructions</button>
+            </div>
+          </div>
+        </details>
+
+        <details class="provider">
+          <summary>Codex <small> · Signed in</small></summary>
+          <div class="stack">
+            <div class="box stack">
+              <div class="row"><b>Codex ACP</b><label class="check"><input type="checkbox" checked> Available for new sessions</label></div>
+              <label class="field">Default model
+                <select><option>CLI default</option><option>GPT-5</option></select>
+                <small>Preselects the model for a fresh Codex session.</small>
+              </label>
+              <p class="hint">Effort choices appear when the harness reports supported levels.</p>
+            </div>
+          </div>
+        </details>
+
+        <details class="provider">
+          <summary>Gemini <small> · Sign-in needed</small></summary>
+          <div class="stack">
+            <div class="box row"><div><b>Antigravity</b><p class="hint">Sign in to discover models.</p></div><button class="control" type="button" popovertarget="signin-preview">Sign in</button></div>
+            <div class="box row"><div><b>Gemini CLI</b><p class="hint">Install to discover models.</p></div><button class="control" type="button" popovertarget="install-preview">Install</button></div>
+          </div>
+        </details>
+
+        <details class="provider">
+          <summary>Kimi <small> · Model list unavailable</small></summary>
+          <div class="stack">
+            <div class="box row">
+              <div><b>Kimi ACP</b><p class="hint">The CLI returned no model list. New sessions use the CLI default.</p></div>
+              <button class="control" type="button" popovertarget="models-preview">Retry model discovery</button>
+            </div>
+          </div>
+        </details>
+        <div class="row divider">
+          <div><b>First-run setup</b><p class="hint">Reopen the project and agent setup steps.</p></div>
+          <button class="control" type="button" popovertarget="setup-preview">Run setup again</button>
+        </div>
+      </section>
+
+      <section id="approvals" class="frame screen stack">
+        <h2>Approvals</h2>
+        <div class="box stack">
+          <label class="field">Default for new sessions
+            <select><option>Ask all</option><option selected>Accept edits</option><option>Plan</option><option>Yolo</option></select>
+            <small>Used when a harness inherits the app default. Selecting Yolo opens a confirmation before saving.</small>
+          </label>
+          <details>
+            <summary>What Accept edits allows</summary>
+            <p class="hint">Applies repo edits by default. Review each harness’s mapping for shell, network and file access.</p>
+          </details>
+        </div>
+        <div class="box stack">
+          <h3>Harness overrides</h3>
+          <p class="hint">Sets the approval mode for new sessions on each harness. The list shows modes that harness supports.</p>
+          <div class="table">
+            <label class="row">Claude Code <select><option>App default</option><option>Ask all</option><option>Accept edits</option><option>Plan</option><option>Yolo</option></select></label>
+            <label class="row">Claude ACP <select><option>App default</option><option>Ask all</option><option>Accept edits</option><option>Plan</option><option>Yolo</option></select></label>
+            <label class="row">Codex ACP <select><option>App default</option><option>Ask all</option><option>Accept edits</option><option>Yolo</option></select></label>
+            <label class="row">Antigravity <select><option>App default</option><option>Accept edits</option></select></label>
+            <label class="row">Gemini CLI <select><option>App default</option><option>Ask all</option><option>Accept edits</option><option>Plan</option><option>Yolo</option></select></label>
+            <label class="row">Kimi ACP <select><option>App default</option><option>Accept edits</option><option>Plan</option><option>Yolo</option></select></label>
+          </div>
+        </div>
+        <div class="box">
+          <label class="check"><input type="checkbox"> Let agents approve Kimi</label>
+          <p class="hint">Lets a parent session start Kimi helpers and answer their permission requests under the delegation rules. See the Kimi terms notice before enabling.</p>
+        </div>
+      </section>
+
+      <section id="limits" class="frame screen stack">
+        <header><h2>Limits</h2><p class="hint">Concurrency settings proposed for a later release. The values shown are examples.</p></header>
+        <div class="box stack">
+          <h3>Concurrent sessions by provider</h3>
+          <p class="hint">Each cap counts running sessions across that provider’s harnesses, including sub-agents.</p>
+          <div class="table">
+            <label class="row">Claude maximum <input type="number" min="1" value="4"></label>
+            <label class="row">Codex maximum <input type="number" min="1" value="4"></label>
+            <label class="row">Gemini maximum <input type="number" min="1" value="2"></label>
+            <label class="row">Kimi maximum <input type="number" min="1" value="2"></label>
+          </div>
+        </div>
+        <div class="box stack">
+          <h3>Sub-agents</h3>
+          <label class="row">Active across all sessions <input type="number" min="1" value="8"></label>
+          <p class="hint">Caps simultaneous sub-agents across providers and session trees.</p>
+          <label class="row">Maximum per parent <select><option>1</option><option>2</option><option>3</option><option selected>4</option></select></label>
+          <p class="hint">Caps the direct helpers one parent can run at once.</p>
+          <label class="row">Maximum per session tree <input type="number" min="1" value="6"></label>
+          <p class="hint">Caps the hub helpers under one top-level session across all levels.</p>
+          <label class="row">Maximum nesting <select><option>1</option><option selected>2</option></select></label>
+          <p class="hint">Sets how many levels of helpers may run below a top-level session.</p>
+          <p class="hint">Cadre applies caps when starting work. If a cap is reached, show which slot must free up. Lowering a cap lets active work finish.</p>
+        </div>
+        <div class="box">
+          <label class="row">Usage warning threshold <select><option>70%</option><option>80%</option><option selected>90%</option><option>95%</option><option>At the limit</option></select></label>
+          <p class="hint">Changes when the bottom usage strip warns about a provider limit.</p>
+        </div>
+      </section>
+
+      <section id="knowledge" class="frame screen stack">
+        <h2>Knowledge</h2>
+        <div class="box stack">
+          <h3>Skills</h3>
+          <label class="field">Filter skills <input type="search" placeholder="Name or description"><small>Filters user and repository skills.</small></label>
+          <details>
+            <summary>release-notes <small> · Repository · Claude link missing</small></summary>
+            <p class="hint">Codex, Gemini and Kimi read this skill directly. Link creates Claude’s reference. A linked row offers Unlink.</p>
+            <div class="actions">
+              <button class="control" type="button" popovertarget="link-preview">Link for Claude</button>
+              <button class="control" type="button" popovertarget="file-preview">Open SKILL.md</button>
+              <button class="control" type="button" popovertarget="file-preview">Show folder</button>
+            </div>
+          </details>
+          <details><summary>Claude plugins</summary><p class="hint">Expands skills grouped by installed plugin.</p></details>
+        </div>
+        <div class="box stack">
+          <h3>Instructions</h3>
+          <div><code>AGENTS.md</code> <small> · Canonical</small></div>
+          <div class="row"><div><code>CLAUDE.md</code> <small> · Import available</small></div><button class="control" type="button" popovertarget="instruction-preview">Preview change…</button></div>
+        </div>
+        <div class="box stack">
+          <div class="row"><h3>Repository memory</h3><button class="control" type="button" popovertarget="memory-preview">Add memory</button></div>
+          <label class="field">Filter memory <select><option>All types</option><option>Feedback</option><option>Project</option></select></label>
+          <details>
+            <summary>Release checklist <small> · Project</small></summary>
+            <p class="hint">Show the saved note and its actions.</p>
+            <div class="actions">
+              <button class="control" type="button" popovertarget="memory-preview">Edit</button>
+              <button class="control" type="button" popovertarget="share-preview">Share with all agents</button>
+              <button class="control" type="button" popovertarget="forget-preview">Forget…</button>
+              <button class="control" type="button" popovertarget="file-preview">Show folder</button>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section id="remote" class="frame screen stack">
+        <h2>Remote &amp; devices</h2>
+        <div class="box stack">
+          <label class="check"><input type="checkbox" checked> Remote access while Cadre is open</label>
+          <p class="hint">Starts or stops the configured remote connection.</p>
+          <details><summary>Tailscale <small> · Reachable</small></summary>
+            <div class="actions"><button class="control" type="button" popovertarget="tailscale-preview">Check setup</button></div>
+            <p class="hint">Check the local install, sign-in and HTTPS readiness.</p>
+          </details>
+          <details><summary>Cloudflare Tunnel + Access</summary>
+            <div class="fields">
+              <label class="field">Hostname <input type="text" placeholder="cadre.example.org"></label>
+              <label class="field">Allowed email <input type="email" placeholder="you@example.org"></label>
+              <button class="control" type="button" popovertarget="cloudflare-preview">Set up Cloudflare</button>
+            </div>
+            <p class="hint">Uses the hostname and email to configure the tunnel and check Access.</p>
+          </details>
+        </div>
+        <div class="box stack">
+          <div class="row"><h3>Paired devices</h3><button class="control primary" type="button" popovertarget="pair-preview">Pair a device…</button></div>
+          <div class="row"><div><b>iPhone</b><p class="hint">Installed app · Push on · Last seen today</p></div><button class="control" type="button" popovertarget="revoke-preview">Revoke…</button></div>
+          <p class="hint">Manage push on the paired phone. Alerts cover a top-level session going idle or any session needing permission.</p>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <section id="phone" class="phone-section">
+    <h2>Phone · Account</h2>
+    <div class="phone">
+      <header class="bar"><a class="control" href="#remote" title="Return to the desktop remote settings preview">← Back</a><b>Account</b></header>
+      <div class="stack">
+        <div><b>Paired with this computer</b><p class="hint">Tailscale · Connected</p></div>
+        <div class="divider">
+          <label class="check"><input type="checkbox" checked> Push notifications</label>
+          <p class="hint">Enable alerts on this installed phone app for a top-level session going idle or a session needing permission.</p>
+        </div>
+        <label class="field divider">Theme
+          <select><option>System</option><option>Dark</option><option>Light</option></select>
+          <small>Changes appearance on this phone.</small>
+        </label>
+        <details class="divider">
+          <summary>Approvals</summary>
+          <label class="check"><input type="checkbox"> Let agents approve Kimi</label>
+          <p class="hint">Changes the paired computer’s Kimi delegation setting.</p>
+        </details>
+        <button class="control" type="button" popovertarget="unpair-preview">Unpair this phone…</button>
+      </div>
+    </div>
+  </section>
+
+  <aside id="update-preview" popover class="stack"><h3>Check for updates</h3><p>Asks the desktop updater to check and shows the result or installation action.</p></aside>
+  <aside id="quit-preview" popover class="stack"><h3>Quit Cadre?</h3><p>Shows active work before confirming that Cadre should close.</p></aside>
+  <aside id="check-preview" popover class="stack"><h3>Re-check agents</h3><p>Refreshes CLI detection, sign-in state and capability information.</p></aside>
+  <aside id="config-preview" popover class="stack"><h3>Connection and configuration</h3><p>Opens the detected config file or shows the credentials setup for this harness.</p></aside>
+  <aside id="signin-preview" popover class="stack"><h3>Sign in</h3><p>Runs the harness’s own sign-in command and watches for a connected state.</p></aside>
+  <aside id="install-preview" popover class="stack"><h3>Install harness</h3><p>Runs the installer or opens provider instructions. Re-checks when installation completes.</p></aside>
+  <aside id="models-preview" popover class="stack"><h3>Retry model discovery</h3><p>Fetches a fresh listing and shows loading, available models, an empty result or the error.</p></aside>
+  <aside id="setup-preview" popover class="stack"><h3>First-run setup</h3><p>Opens the setup flow at project selection.</p></aside>
+  <aside id="link-preview" popover class="stack"><h3>Link for Claude</h3><p>Creates the Claude skill link and refreshes the row.</p></aside>
+  <aside id="file-preview" popover class="stack"><h3>Open on this computer</h3><p>Opens the named file in its associated editor or reveals the folder in the file manager.</p></aside>
+  <aside id="instruction-preview" popover class="stack"><h3>Preview change to CLAUDE.md</h3><pre>+ @AGENTS.md</pre><p>Apply writes the previewed change. Cancel leaves the file as it was.</p></aside>
+  <aside id="memory-preview" popover class="stack"><h3>Memory editor</h3><label class="field">Name <input type="text"></label><label class="field">Type <select><option>Feedback</option><option>Project</option></select></label><label class="field">Description <input type="text"></label><label class="field">Memory text <textarea rows="3"></textarea></label><p class="hint">Save writes the memory. Cancel discards the draft.</p></aside>
+  <aside id="share-preview" popover class="stack"><h3>Share memory</h3><p>Copies the note to the project’s AGENTS.md so other agents can read it.</p></aside>
+  <aside id="forget-preview" popover class="stack"><h3>Forget this memory?</h3><p>Shows a confirmation before permanently removing the saved note.</p></aside>
+  <aside id="tailscale-preview" popover class="stack"><h3>Tailscale setup</h3><p>Shows readiness and the relevant action to install, sign in, enable HTTPS or authorize Serve.</p></aside>
+  <aside id="cloudflare-preview" popover class="stack"><h3>Cloudflare setup</h3><p>Shows setup progress and keeps the tunnel closed until the Access check passes.</p></aside>
+  <aside id="pair-preview" popover class="stack"><h3>Pair a device</h3><p>Shows the install QR and a short-lived pairing code. After the phone enters the code, confirm that both devices show the same words.</p></aside>
+  <aside id="revoke-preview" popover class="stack"><h3>Revoke iPhone?</h3><p>Confirm to disconnect the device and end push delivery. Pairing again requires a new code.</p></aside>
+  <aside id="unpair-preview" popover class="stack"><h3>Unpair this phone?</h3><p>Confirm to remove the pairing and its push subscription. Reconnecting requires a new code from the computer.</p></aside>
+</main>
+</body>
+</html>
