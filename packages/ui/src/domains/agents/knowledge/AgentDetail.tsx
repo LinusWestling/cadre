@@ -158,6 +158,7 @@ export function AgentDetail({
   provider,
   info,
   usage,
+  warnAt,
   pill,
   onBack,
   onSkills,
@@ -165,6 +166,7 @@ export function AgentDetail({
   provider: ProviderId;
   info: AgentBackendInfo | undefined;
   usage: ProviderUsage | undefined;
+  warnAt: number;
   pill: ReactNode;
   onBack: () => void;
   onSkills: () => void;
@@ -209,6 +211,7 @@ export function AgentDetail({
               pct={w.usedPct}
               resetLabel={w.resetsAt ? fmtReset(w.resetsAt) : undefined}
               provider={provider}
+              warnAt={warnAt}
             />
           ))}
         </div>

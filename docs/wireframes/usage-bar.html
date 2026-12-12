@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Usage bar redesign</title>
+<style>
+:root{color-scheme:light dark;--page:#eee;--panel:#fff;--ink:#222;--muted:#595959;--line:#aaa;--warn:#923e05;--track:#ddd}
+@media(prefers-color-scheme:dark){:root{--page:#191919;--panel:#232323;--ink:#eee;--muted:#bababa;--line:#666;--warn:#ffad75;--track:#414141}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1220px;margin:auto;padding:clamp(16px,4vw,48px)}
+h1{font-size:clamp(2rem,4vw,3rem);margin:0} h2,h3,p{margin:0}
+header,section,footer{margin-bottom:24px}
+header p,article>p,footer p{color:var(--muted);max-width:78ch;margin-top:8px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+article,.phone{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+h3{font-size:13px;margin:17px 0 5px;color:var(--muted)}
+.mock{border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--page)}
+.session{font-size:13px;padding:2px 3px 6px;color:var(--muted)}
+summary{cursor:pointer;min-height:36px;border:1px solid var(--line);border-radius:6px;padding:6px 9px;background:var(--panel)}
+summary:hover,summary:focus-visible{outline:2px solid currentColor;outline-offset:1px}
+.pills{display:inline-flex;flex-wrap:wrap;gap:4px;vertical-align:middle}
+.pill{border:1px solid var(--line);border-radius:20px;padding:1px 6px;font-size:12px}
+.warn{color:var(--warn);font-weight:700}
+.panel{padding:10px 4px 2px;font-size:13px}
+.panel>p{margin-bottom:8px}
+.provider{padding:6px 0;border-top:1px solid var(--line)}
+.provider>span{color:var(--muted)}
+.window{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 8px;padding:2px 0}
+.compose{margin-top:7px;border-top:1px dashed var(--line);padding:5px 3px 0;color:var(--muted);font-size:12px}
+.phone{max-width:375px}
+.phone summary{min-height:44px}
+a{color:inherit;text-underline-offset:2px}
+li{margin:6px 0} code{overflow-wrap:anywhere}
+@media(max-width:760px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body><main>
+<header>
+<h1>Usage bar redesign</h1>
+<p>Two ways to check plan limits above the composer. Expand any example to inspect account status, all reported windows and reset times. Sample values use a 90% warning threshold.</p>
+</header>
+<section class="grid" aria-label="Desktop alternatives">
+
+<article><h2>Provider pills</h2><p>Compare two providers at a glance. Each pill shows its most pressing window. Keep the active provider and surface the most urgent other provider. The overflow count opens the full list.</p>
+<h3>Normal</h3><div class="mock"><div class="session">Claude active · Context 38%</div>
+<details><summary><span class="pills"><span class="pill ">Claude weekly 62%</span><span class="pill ">Codex weekly 48%</span></span></summary><div class="panel">
+<p><b>Plan usage</b> · Times shown in local time</p>
+<div class="provider"><b>Claude</b> <span>· Max plan</span>
+<div class="window"><span>5h</span><b class="">36% used</b><span>Resets 16:40</span></div>
+<div class="window"><span>Weekly</span><b class="">62% used</b><span>Resets Mon 09:00</span></div>
+</div>
+<div class="provider"><b>Codex</b> <span>· Plus plan</span>
+<div class="window"><span>5h</span><b class="">24% used</b><span>Resets 17:10</span></div>
+<div class="window"><span>Weekly</span><b class="">48% used</b><span>Resets Tue 10:00</span></div>
+</div>
+<div class="provider"><b>This session</b><div>Claude · 76k of 200k context · Cache warm</div></div>
+<div class="provider"><a href="#agents-destination">Add agent…</a></div>
+</div></details><div class="compose">Message Claude…</div></div>
+<h3>Over warning threshold</h3><div class="mock"><div class="session">Claude active · Context 38%</div>
+<details><summary><span class="pills"><span class="pill ">Claude weekly 62%</span><span class="pill warn">Codex weekly 93% · Near limit</span></span></summary><div class="panel">
+<p><b>Plan usage</b> · Times shown in local time</p>
+<div class="provider"><b>Codex</b> <span>· Plus plan</span>
+<div class="window"><span>5h</span><b class="">24% used</b><span>Resets 17:10</span></div>
+<div class="window"><span>Weekly</span><b class="warn">93% used · Near limit</b><span>Resets Tue 10:00</span></div>
+</div>
+<div class="provider"><b>Claude</b> <span>· Max plan</span>
+<div class="window"><span>5h</span><b class="">36% used</b><span>Resets 16:40</span></div>
+<div class="window"><span>Weekly</span><b class="">62% used</b><span>Resets Mon 09:00</span></div>
+</div>
+<div class="provider"><b>This session</b><div>Claude · 76k of 200k context · Cache warm</div></div>
+<div class="provider"><a href="#agents-destination">Add agent…</a></div>
+</div></details><div class="compose">Message Claude…</div></div>
+<h3>At limit</h3><div class="mock"><div class="session">Claude active · Context 38%</div>
+<details open><summary><span class="pills"><span class="pill warn">Claude 5h · Limit hit · Resets 16:40</span><span class="pill ">Codex weekly 48%</span></span></summary><div class="panel">
+<p><b>Plan usage</b> · Times shown in local time</p>
+<div class="provider"><b>Claude</b> <span>· Max plan</span>
+<div class="window"><span>5h</span><b class="warn">100% used · Limit hit</b><span>Resets 16:40</span></div>
+<div class="window"><span>Weekly</span><b class="">62% used</b><span>Resets Mon 09:00</span></div>
+</div>
+<div class="provider"><b>Codex</b> <span>· Plus plan</span>
+<div class="window"><span>5h</span><b class="">24% used</b><span>Resets 17:10</span></div>
+<div class="window"><span>Weekly</span><b class="">48% used</b><span>Resets Tue 10:00</span></div>
+</div>
+<div class="provider"><b>This session</b><div>Claude · 76k of 200k context · Cache warm</div></div>
+<div class="provider"><a href="#agents-destination">Add agent…</a></div>
+</div></details><div class="compose">Message Claude…</div></div>
+<h3>Installed · needs sign-in</h3><div class="mock"><div class="session">Claude active · Context 38%</div>
+<details><summary><span class="pills"><span class="pill ">Claude weekly 62%</span><span class="pill ">Kimi · Needs sign-in</span></span></summary><div class="panel">
+<p><b>Plan usage</b> · Times shown in local time</p>
+<div class="provider"><b>Kimi</b> <span>· Needs sign-in</span>
+</div>
+<div class="provider"><b>Claude</b> <span>· Max plan</span>
+<div class="window"><span>5h</span><b class="">36% used</b><span>Resets 16:40</span></div>
+<div class="window"><span>Weekly</span><b class="">62% used</b><span>Resets Mon 09:00</span></div>
+</div>
+<div class="provider"><b>This session</b><div>Claude · 76k of 200k context · Cache warm</div></div>
+<div class="provider"><a href="#agents-destination">Add agent…</a></div>
+</div></details><div class="compose">Message Claude…</div></div>
+<h3>Overflow · six installed</h3><div class="mock"><div class="session">Claude active · Context 38%</div>
+<details><summary><span class="pills"><span class="pill ">Claude weekly 62%</span><span class="pill warn">MiniMax monthly 94% · Near limit</span><span class="pill ">+4 installed</span></span></summary><div class="panel">
+<p><b>Plan usage</b> · Times shown in local time</p>
+<div class="provider"><b>MiniMax</b> <span>· Signed in</span>
+<div class="window"><span>Monthly</span><b class="warn">94% used · Near limit</b><span>Resets Jan 1, 00:00</span></div>
+</div>
+<div class="provider"><b>Claude</b> <span>· Max plan</span>
+<div class="window"><span>5h</span><b class="">36% used</b><span>Resets 16:40</span></div>
+<div class="window"><span>Weekly</span><b class="">62% used</b><span>Resets Mon 09:00</span></div>
+</div>
+<div class="provider"><b>Codex</b> <span>· Plus plan</span>
+<div class="window"><span>5h</span><b class="">24% used</b><span>Resets 17:10</span></div>
+<div class="window"><span>Weekly</span><b class="">48% used</b><span>Resets Tue 10:00</span></div>
+</div>
+<div class="provider"><b>Gemini</b> <span>· API key</span>
+<div>$0.42 this session · Plan windows unavailable</div>
+</div>
+<div class="provider"><b>Kimi</b> <span>· Signed in</span>
+<div class="window"><span>Monthly</span><b class="">27% used</b><span>Resets Jan 1, 00:00</span></div>
+</div>
+<div class="provider"><b>Local harness</b> <span>· Installed</span>
+<div>Plan usage unavailable</div>
+</div>
+<div class="provider"><b>This session</b><div>Claude · 76k of 200k context · Cache warm</div></div>
+<div class="provider"><a href="#agents-destination">Add agent…</a></div>
+</div></details><div class="compose">Message Claude…</div></div>
+</article>
+<article><h2>Single summary · Recommended</h2><p>Keep the strip short so session activity has room. Show the active provider’s most-used window in normal use and lead with the most urgent account issue when one appears.</p>
+<h3>Normal</h3><div class="mock"><div class="session">Claude active · Context 38%</div>
+<details><summary>Usage · <span class="">Claude weekly 62%</span></summary><div class="panel">
+<p><b>Plan usage</b> · Times shown in local time</p>
+<div class="provider"><b>Claude</b> <span>· Max plan</span>
+<div class="window"><span>5h</span><b class="">36% used</b><span>Resets 16:40</span></div>
+<div class="window"><span>Weekly</span><b class="">62% used</b><span>Resets Mon 09:00</span></div>
+</div>
+<div class="provider"><b>Codex</b> <span>· Plus plan</span>
+<div class="window"><span>5h</span><b class="">24% used</b><span>Resets 17:10</span></div>
+<div class="window"><span>Weekly</span><b class="">48% used</b><span>Resets Tue 10:00</span></div>
+</div>
+<div class="provider"><b>This session</b><div>Claude · 76k of 200k context · Cache warm</div></div>
+<div class="provider"><a href="#agents-destination">Add agent…</a></div>
+</div></details><div class="compose">Message Claude…</div></div>
+<h3>Over warning threshold</h3><div class="mock"><div class="session">Claude active · Context 38%</div>
+<details><summary>Usage · <span class="warn">Codex weekly 93% · Near limit</span></summary><div class="panel">
+<p><b>Plan usage</b> · Times shown in local time</p>
+<div class="provider"><b>Codex</b> <span>· Plus plan</span>
+<div class="window"><span>5h</span><b class="">24% used</b><span>Resets 17:10</span></div>
+<div class="window"><span>Weekly</span><b class="warn">93% used · Near limit</b><span>Resets Tue 10:00</span></div>
+</div>
+<div class="provider"><b>Claude</b> <span>· Max plan</span>
+<div class="window"><span>5h</span><b class="">36% used</b><span>Resets 16:40</span></div>
+<div class="window"><span>Weekly</span><b class="">62% used</b><span>Resets Mon 09:00</span></div>
+</div>
+<div class="provider"><b>This session</b><div>Claude · 76k of 200k context · Cache warm</div></div>
+<div class="provider"><a href="#agents-destination">Add agent…</a></div>
+</div></details><div class="compose">Message Claude…</div></div>
+<h3>At limit</h3><div class="mock"><div class="session">Claude active · Context 38%</div>
+<details open><summary>Usage · <span class="warn">Claude 5h · Limit hit · Resets 16:40</span></summary><div class="panel">
+<p><b>Plan usage</b> · Times shown in local time</p>
+<div class="provider"><b>Claude</b> <span>· Max plan</span>
+<div class="window"><span>5h</span><b class="warn">100% used · Limit hit</b><span>Resets 16:40</span></div>
+<div class="window"><span>Weekly</span><b class="">62% used</b><span>Resets Mon 09:00</span></div>
+</div>
+<div class="provider"><b>Codex</b> <span>· Plus plan</span>
+<div class="window"><span>5h</span><b class="">24% used</b><span>Resets 17:10</span></div>
+<div class="window"><span>Weekly</span><b class="">48% used</b><span>Resets Tue 10:00</span></div>
+</div>
+<div class="provider"><b>This session</b><div>Claude · 76k of 200k context · Cache warm</div></div>
+<div class="provider"><a href="#agents-destination">Add agent…</a></div>
+</div></details><div class="compose">Message Claude…</div></div>
+<h3>Installed · needs sign-in</h3><div class="mock"><div class="session">Claude active · Context 38%</div>
+<details><summary>Usage · <span class="">Kimi · Needs sign-in</span></summary><div class="panel">
+<p><b>Plan usage</b> · Times shown in local time</p>
+<div class="provider"><b>Kimi</b> <span>· Needs sign-in</span>
+</div>
+<div class="provider"><b>Claude</b> <span>· Max plan</span>
+<div class="window"><span>5h</span><b class="">36% used</b><span>Resets 16:40</span></div>
+<div class="window"><span>Weekly</span><b class="">62% used</b><span>Resets Mon 09:00</span></div>
+</div>
+<div class="provider"><b>This session</b><div>Claude · 76k of 200k context · Cache warm</div></div>
+<div class="provider"><a href="#agents-destination">Add agent…</a></div>
+</div></details><div class="compose">Message Claude…</div></div>
+<h3>Overflow · six installed</h3><div class="mock"><div class="session">Claude active · Context 38%</div>
+<details><summary>Usage · <span class="warn">MiniMax monthly 94% · Near limit</span> · 6 installed</summary><div class="panel">
+<p><b>Plan usage</b> · Times shown in local time</p>
+<div class="provider"><b>MiniMax</b> <span>· Signed in</span>
+<div class="window"><span>Monthly</span><b class="warn">94% used · Near limit</b><span>Resets Jan 1, 00:00</span></div>
+</div>
+<div class="provider"><b>Claude</b> <span>· Max plan</span>
+<div class="window"><span>5h</span><b class="">36% used</b><span>Resets 16:40</span></div>
+<div class="window"><span>Weekly</span><b class="">62% used</b><span>Resets Mon 09:00</span></div>
+</div>
+<div class="provider"><b>Codex</b> <span>· Plus plan</span>
+<div class="window"><span>5h</span><b class="">24% used</b><span>Resets 17:10</span></div>
+<div class="window"><span>Weekly</span><b class="">48% used</b><span>Resets Tue 10:00</span></div>
+</div>
+<div class="provider"><b>Gemini</b> <span>· API key</span>
+<div>$0.42 this session · Plan windows unavailable</div>
+</div>
+<div class="provider"><b>Kimi</b> <span>· Signed in</span>
+<div class="window"><span>Monthly</span><b class="">27% used</b><span>Resets Jan 1, 00:00</span></div>
+</div>
+<div class="provider"><b>Local harness</b> <span>· Installed</span>
+<div>Plan usage unavailable</div>
+</div>
+<div class="provider"><b>This session</b><div>Claude · 76k of 200k context · Cache warm</div></div>
+<div class="provider"><a href="#agents-destination">Add agent…</a></div>
+</div></details><div class="compose">Message Claude…</div></div>
+</article>
+</section>
+<section>
+<h2>Phone · Expanded usage</h2>
+<p>At phone width both designs use one full-width tap target. The same account list opens in a bottom sheet in the app.</p>
+<div class="grid">
+<div class="phone"><b>Provider pills</b><h3>Overflow · six installed</h3><div class="mock"><div class="session">Claude active · Context 38%</div>
+<details><summary><span class="pills"><span class="pill ">Claude weekly 62%</span><span class="pill warn">MiniMax monthly 94% · Near limit</span><span class="pill ">+4 installed</span></span></summary><div class="panel">
+<p><b>Plan usage</b> · Times shown in local time</p>
+<div class="provider"><b>MiniMax</b> <span>· Signed in</span>
+<div class="window"><span>Monthly</span><b class="warn">94% used · Near limit</b><span>Resets Jan 1, 00:00</span></div>
+</div>
+<div class="provider"><b>Claude</b> <span>· Max plan</span>
+<div class="window"><span>5h</span><b class="">36% used</b><span>Resets 16:40</span></div>
+<div class="window"><span>Weekly</span><b class="">62% used</b><span>Resets Mon 09:00</span></div>
+</div>
+<div class="provider"><b>Codex</b> <span>· Plus plan</span>
+<div class="window"><span>5h</span><b class="">24% used</b><span>Resets 17:10</span></div>
+<div class="window"><span>Weekly</span><b class="">48% used</b><span>Resets Tue 10:00</span></div>
+</div>
+<div class="provider"><b>Gemini</b> <span>· API key</span>
+<div>$0.42 this session · Plan windows unavailable</div>
+</div>
+<div class="provider"><b>Kimi</b> <span>· Signed in</span>
+<div class="window"><span>Monthly</span><b class="">27% used</b><span>Resets Jan 1, 00:00</span></div>
+</div>
+<div class="provider"><b>Local harness</b> <span>· Installed</span>
+<div>Plan usage unavailable</div>
+</div>
+<div class="provider"><b>This session</b><div>Claude · 76k of 200k context · Cache warm</div></div>
+<div class="provider"><a href="#agents-destination">Add agent…</a></div>
+</div></details><div class="compose">Message Claude…</div></div></div>
+<div class="phone"><b>Single summary</b><h3>Overflow · six installed</h3><div class="mock"><div class="session">Claude active · Context 38%</div>
+<details open><summary>Usage · <span class="warn">MiniMax monthly 94% · Near limit</span> · 6 installed</summary><div class="panel">
+<p><b>Plan usage</b> · Times shown in local time</p>
+<div class="provider"><b>MiniMax</b> <span>· Signed in</span>
+<div class="window"><span>Monthly</span><b class="warn">94% used · Near limit</b><span>Resets Jan 1, 00:00</span></div>
+</div>
+<div class="provider"><b>Claude</b> <span>· Max plan</span>
+<div class="window"><span>5h</span><b class="">36% used</b><span>Resets 16:40</span></div>
+<div class="window"><span>Weekly</span><b class="">62% used</b><span>Resets Mon 09:00</span></div>
+</div>
+<div class="provider"><b>Codex</b> <span>· Plus plan</span>
+<div class="window"><span>5h</span><b class="">24% used</b><span>Resets 17:10</span></div>
+<div class="window"><span>Weekly</span><b class="">48% used</b><span>Resets Tue 10:00</span></div>
+</div>
+<div class="provider"><b>Gemini</b> <span>· API key</span>
+<div>$0.42 this session · Plan windows unavailable</div>
+</div>
+<div class="provider"><b>Kimi</b> <span>· Signed in</span>
+<div class="window"><span>Monthly</span><b class="">27% used</b><span>Resets Jan 1, 00:00</span></div>
+</div>
+<div class="provider"><b>Local harness</b> <span>· Installed</span>
+<div>Plan usage unavailable</div>
+</div>
+<div class="provider"><b>This session</b><div>Claude · 76k of 200k context · Cache warm</div></div>
+<div class="provider"><a href="#agents-destination">Add agent…</a></div>
+</div></details><div class="compose">Message Claude…</div></div></div>
+</div></section>
+<section>
+<h2>Display rules</h2>
+<ul>
+<li>Show installed providers and harnesses only, including installed accounts that need sign-in. Count installed entries hidden from the compact view. For providers with multiple installed harnesses, name each harness in details so its account and limits are clear.</li>
+<li>Prioritize a reported limit hit, then windows at the configured warning threshold, then installed accounts needing sign-in. Within a severity, use highest reported usage, then earliest known reset and stable install order. If several issues compete, keep the full list one tap away.</li>
+<li>Use the reset reported for the affected window or limit event. Show “Reset unavailable” when the provider supplies no time. Keep unavailable usage distinct from zero. Keep context, cache and API spend labeled separately from plan quotas.</li>
+</ul>
+<p id="agents-destination"><b>Add agent…</b> opens Settings → Agents in the app.</p>
+</section>
+<footer>
+<h2>Current bar</h2>
+<ul>
+<li>The desktop strip repeats rings for quota and context, uses compact labels, and hides those labels below 460 px. With a fixed-width meter group, activity text is the part that truncates. <code>UsageStrip.tsx:212–292</code>, <code>components.css:220–250,289</code></li>
+<li>The active provider gets a primary and weekly slot. A monthly window can be missed, and a weekly window can appear twice when it is also the primary. Exact resets generally require hover, focus or opening the upward panel. <code>UsageStrip.tsx:132–135,218–244</code>, <code>format.ts:80–87</code>, <code>components.css:256,267–270</code></li>
+<li>The profile uses the configured warning threshold (90% by default), while strip meters use 75% and 90% after rounding. The expanded desktop grid uses a fixed provider order and can show cards for missing providers. As the list grows, cards require more vertical scanning. <code>UsageStrip.tsx:314–318</code>, <code>statusbar.ts:14–31</code>, <code>UsagePanel.tsx:13–16,173–196,233–239,270–272</code></li>
+<li>Phone opens an all-provider sheet, but the button shows a bare percentage from the session or first window, so a weekly or monthly issue can be missed until the sheet opens. Sheet context comes from the current provider summary. <code>PhoneChat.tsx:188,219,225–239</code>, <code>sheets.tsx:42–57</code></li>
+</ul>
+</footer>
+</main></body></html>

@@ -15,7 +15,7 @@ export { ensureShim, STATUSLINE_SHIM_SOURCE } from './statuslineShim.ts';
 export { type Clock, UsageStore } from './store.ts';
 
 /**
- * Per-provider usage/limits readers (D30, D35). Report only what a CLI reports; unavailable → available:false (n/a).
+ * Per-provider usage/limits readers (D30, D35). Report only what a CLI reports; unavailable → available:false.
  *
  * Owner: W7. Methods: usage.snapshot, usage.refresh. Event: usage.updated. See README.md.
  * Shutdown stops the watchers and waits for active account probes to finish.

@@ -64,7 +64,7 @@ const PILL: Record<ConnectState, { text: string; tone: string }> = {
 /** sh-profile (D31): the account panel. Computer, agents (status + one action), devices, theme, app actions. */
 export function ProfileMenu({ onClose }: { onClose: () => void }) {
   const { api, theme, setTheme, repo } = useApp();
-  const { usage, refresh } = useUsage();
+  const { usage, settings, refresh } = useUsage();
   // The daemon probes logins once at start: opening the menu re-reads them (a CLI installed or signed in since).
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per open
   useEffect(() => {
@@ -124,6 +124,7 @@ export function ProfileMenu({ onClose }: { onClose: () => void }) {
                 provider={view.provider}
                 info={a.info}
                 usage={a.u}
+                warnAt={settings?.usageWarnPct ?? 90}
                 pill={a.chip}
                 onBack={back}
                 onSkills={() => setView({ kind: 'skills' })}
@@ -189,6 +190,7 @@ export function ProfileMenu({ onClose }: { onClose: () => void }) {
               key={p}
               provider={p}
               u={u}
+              warnAt={settings?.usageWarnPct ?? 90}
               info={info}
               ok={state === 'ok'}
               chip={chip}

@@ -32,7 +32,7 @@ const BACKEND: Record<BackendId, { label: string; cmd: string; usage: string }> 
   'antigravity-acp': {
     label: 'Antigravity · Google account',
     cmd: 'agy acp',
-    usage: 'Usage not confirmed yet: shown as n/a',
+    usage: 'Usage not confirmed yet: shown as unknown',
   },
   'gemini-cli-acp': {
     label: 'Gemini CLI · API key / enterprise',

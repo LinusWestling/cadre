@@ -2,26 +2,28 @@ import type { ProviderId } from '@aieditor/shared';
 import { providerVar } from './Icon.tsx';
 
 /**
- * One usage-limit line: label, a bar in the provider's hue (warn from 90 %), the percentage and the
- * reset time. `pct: null` shows "n/a · not reported". `resetLabel` is already formatted ("in 2 h").
+ * One usage-limit line: label, a bar in the provider's hue (warn from the configured threshold), the
+ * percentage and the reset time. `pct: null` shows "unknown · not reported".
  */
 export function Meter({
   label,
   pct,
   resetLabel,
   provider,
+  warnAt,
 }: {
   label: string;
   pct: number | null;
   resetLabel?: string;
   provider: ProviderId;
+  warnAt: number;
 }) {
   if (pct === null)
     return (
       <div className="mline">
         <span>{label}</span>
         <span className="meter na" />
-        <b className="t3">n/a</b>
+        <b className="t3">unknown</b>
         <span className="rs">not reported</span>
       </div>
     );
@@ -29,7 +31,7 @@ export function Meter({
     <div className="mline">
       <span>{label}</span>
       <span
-        className={`meter ${pct >= 90 ? 'warn' : 'p'}`}
+        className={`meter ${pct >= warnAt ? 'warn' : 'p'}`}
         style={{ ['--v' as string]: `${pct}%`, ['--pc' as string]: providerVar(provider) }}
       />
       <b>{Math.max(0, Math.round(pct))}%</b>
