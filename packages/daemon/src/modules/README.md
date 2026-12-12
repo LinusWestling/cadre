@@ -43,3 +43,11 @@ so splitting it would only add a callback host.
 
 Adding a module: create `<name>/index.ts` with `register<Name>`, add its RPC table in shared, call it from
 `modules/index.ts`, stop its children in `ctx.onStop`, and add a row here.
+
+## Env policy for child processes
+
+The daemon's own `CADRE_*` vars configure the app, not the agents it starts: `CADRE_PACKAGED=1` makes the
+app refuse the mock agents, and `CADRE_DESKTOP_TOKEN` lets a holder talk to the daemon as the desktop.
+So no agent or terminal child inherits them. `agents/env.ts` (`agentEnv`) drops every `CADRE_*` var except the
+two an agent needs (`CADRE_HUB_TOKEN`, `CADRE_HOOK_TOKEN`, listed in `AGENT_APP_ENV_VARS` in `@aieditor/shared`);
+`terminal/pty.ts` (`ptyEnv`) drops all of them. Dev-server children have their own `childEnv`, which drops them too.

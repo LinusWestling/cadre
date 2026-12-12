@@ -1,6 +1,6 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { APP_ENV_PREFIX, APP_NAME, HUB_MCP_NAME } from '@aieditor/shared';
+import { APP_NAME, HOOK_TOKEN_ENV, HUB_MCP_NAME } from '@aieditor/shared';
 import { claudeStatusLineSetting } from '../../usage/index.ts';
 import type { HubLaunch } from '../backend.ts';
 
@@ -11,7 +11,7 @@ import type { HubLaunch } from '../backend.ts';
  */
 
 /** Env var carrying the per-session hook token into claude (and from there into the relay). */
-export const HOOK_TOKEN_ENV = `${APP_ENV_PREFIX}_HOOK_TOKEN`;
+export { HOOK_TOKEN_ENV };
 /** Header the hook endpoint checks. */
 export const HOOK_TOKEN_HEADER = `x-${APP_NAME.toLowerCase().replace(/[^a-z0-9]/g, '-')}-hook-token`;
 
