@@ -1,4 +1,5 @@
 import {
+  type ChatItem,
   HUB_DEFAULT_WAIT_S,
   HUB_MAX_WAIT_S,
   HUB_MCP_NAME,
@@ -19,6 +20,7 @@ import type { Logger } from '../../core/log.ts';
 import type { SessionRegistry } from '../sessions/registry.ts';
 import { HubConnections } from './connections.ts';
 import { HubToolError } from './error.ts';
+import { FirstTurnWatch } from './firstTurn.ts';
 import { HubLimitResumes } from './limitResumes.ts';
 import type { HubLimits } from './policy.ts';
 import { childPermissions, listAgents, listSessions, readSession } from './queries.ts';
@@ -56,6 +58,12 @@ export interface HubDeps {
   kimiAgentApproval?: () => boolean;
   /** Tests: how long a Claude Code child's task waits for its hub connection (default 30 s). */
   nativeHubWaitMs?: number;
+  /** Tests: how long a spawned child has to show its first activity (default 30 s). */
+  firstTurnMs?: number;
+  /** Tests: how long a child's CLI may take to come up (default 60 s). */
+  launchMs?: number;
+  /** Tests: how long a working child may be silent before its parent is told (default 10 min). */
+  stallMs?: number;
   /** The usage module's snapshot: plan windows per provider, shown in list_agents. */
   usage?: () => ProviderUsage[];
 }
@@ -75,12 +83,14 @@ export class HubService {
   readonly #d: HubDeps;
   readonly #reports: HubReports;
   readonly #spawns: HubSpawns;
+  readonly #firstTurn: FirstTurnWatch;
   readonly #connections = new HubConnections();
   readonly #resumes: HubLimitResumes;
   #offBus: () => void;
 
   constructor(deps: HubDeps) {
     this.#d = deps;
+    this.#firstTurn = new FirstTurnWatch(deps, (s, text) => this.#reports.notice(s, text));
     this.#reports = new HubReports(
       deps,
       (parentId) => this.#spawns.runningChildren(parentId),
@@ -88,9 +98,15 @@ export class HubService {
         this.#spawns.slotsChanged(parentId);
         this.#resumes.schedule();
       },
+      (sessionId) => this.#firstTurn.isChecking(sessionId),
     );
-    this.#spawns = new HubSpawns(deps, this.#reports.finished, this.#connections, (s, text) =>
-      this.#reports.notice(s, text),
+    this.#spawns = new HubSpawns(
+      deps,
+      this.#reports.finished,
+      this.#connections,
+      (s, text) => this.#reports.notice(s, text),
+      this.#firstTurn,
+      (s) => this.#reports.sessionChanged(s),
     );
     this.#resumes = new HubLimitResumes(deps, this.#reports, (parentId, provider) =>
       this.#spawns.hasSlot(parentId, provider),
@@ -105,6 +121,9 @@ export class HubService {
       } else if (topic === 'usage.updated') {
         deps.sessions.observeUsage(data as ProviderUsage);
         this.#resumes.usageChanged(data as ProviderUsage);
+      } else if (topic === 'session.item') {
+        const { sessionId, item } = data as { sessionId: string; item: ChatItem };
+        this.#firstTurn.activity(sessionId, item);
       } else if (topic === 'session.removed') {
         this.sessionGone((data as { sessionId: string }).sessionId);
       }
@@ -118,6 +137,7 @@ export class HubService {
 
   dispose(): Promise<void> {
     this.#offBus();
+    this.#firstTurn.dispose();
     this.#resumes.dispose();
     return this.#spawns.dispose();
   }

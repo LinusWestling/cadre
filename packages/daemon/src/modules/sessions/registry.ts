@@ -80,6 +80,13 @@ export interface SessionRegistry {
    * and hand the enveloped text to the target's backend (ARCHITECTURE §4.5).
    */
   deliverHubMessage(msg: HubDelivery): Promise<HubPromptResult>;
+  /**
+   * Hub: a spawned child's first turn never started. Stop its CLI cleanly, start a fresh one in the
+   * same worktree and hand it the same task, without recording a second TASK item.
+   */
+  relaunchHubTask(msg: HubDelivery): Promise<HubPromptResult>;
+  /** Hub: a spawned child never started its task. Stop its CLI and show why (state `error`). */
+  markStartFailed(sessionId: string, reason: string): Promise<void>;
   observeUsage(usage: ProviderUsage): void;
   /** W4 sets this once: how each session reaches the hub MCP server. Until then sessions get no hub. */
   setHubLauncher(fn: (session: SessionSummary) => HubLaunch | null): void;
@@ -139,6 +146,8 @@ export interface HubDelivery {
   text: string;
   /** Default true. false: only record the hub item in the transcripts, do not prompt the target (W4 `wait`). */
   deliver?: boolean;
+  /** The sender gave up waiting (spawn verification): the delivery to the backend is cancelled. */
+  signal?: AbortSignal;
   /** Auto-resume the paused task after the hub confirms the account can run again. */
   resumeAfterLimit?: boolean;
 }

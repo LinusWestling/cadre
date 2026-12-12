@@ -44,15 +44,19 @@ export class HubReports {
   readonly #changed = new EventEmitter();
   readonly #running: (parentId: string) => number;
   readonly #slotsChanged: (refreshCardsFor?: string) => void;
+  /** The hub is still checking whether this child's first turn starts: it is not idle yet. */
+  readonly #verifying: (sessionId: string) => boolean;
 
   constructor(
     deps: HubDeps,
     running: (parentId: string) => number,
     slotsChanged: (refreshCardsFor?: string) => void,
+    verifying: (sessionId: string) => boolean = () => false,
   ) {
     this.#d = deps;
     this.#running = running;
     this.#slotsChanged = slotsChanged;
+    this.#verifying = verifying;
     this.#changed.setMaxListeners(0);
   }
 
@@ -62,7 +66,7 @@ export class HubReports {
 
   /** Bus `session.created` / `session.updated`. */
   sessionChanged(s: SessionSummary) {
-    if (s.origin === 'hub' && s.parentId) this.#trackTurn(s);
+    if (s.origin === 'hub' && s.parentId) this.#trackTurn(s, this.#verifying(s.id));
     this.#trackSubagents(s);
     this.#changed.emit('session', s.id);
     if (DONE_STATES.includes(s.state) || s.state === 'paused' || s.archived) this.#slotsChanged(s.parentId);
@@ -135,7 +139,7 @@ export class HubReports {
    * parent hears back and the slot frees up. Then it is archived (settings `hub.autoArchive`).
    * A new turn (a follow-up message) makes it count as running again.
    */
-  #trackTurn(s: SessionSummary) {
+  #trackTurn(s: SessionSummary, verifying = false) {
     const prev = this.#lastState.get(s.id);
     this.#lastState.set(s.id, s.state);
     if (s.archived) {
@@ -162,7 +166,8 @@ export class HubReports {
       this.#worked.add(s.id);
       return;
     }
-    if (s.state !== 'idle' || !this.#worked.has(s.id)) return;
+    // A relaunch under way (the hub is checking the first turn) passes through idle: not a turn that ended.
+    if (s.state !== 'idle' || !this.#worked.has(s.id) || verifying) return;
     // Its own children still run: it will be prompted with their reports, so it is not done yet.
     if (this.#running(s.id) > 0) return;
     this.#worked.delete(s.id);
@@ -261,7 +266,8 @@ export class HubReports {
         const resumed = this.#resumed.get(target.id) !== previousResume;
         const finished = this.#finished.has(target.id) || !now || DONE_STATES.includes(now.state);
         if (now && now.state !== 'idle') sawActive = true;
-        const idleNow = now?.state === 'idle' && (sawActive || Date.now() >= idleGraceUntil);
+        const idleNow =
+          now?.state === 'idle' && !this.#verifying(target.id) && (sawActive || Date.now() >= idleGraceUntil);
         const permissions = isChild ? childPermissions(this.#d, caller, target.id) : [];
         if (
           reports.length > 0 ||

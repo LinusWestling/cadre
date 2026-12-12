@@ -788,6 +788,59 @@ export class LiveSessionRegistry implements SessionRegistry {
     return this.#delivery.hub(to, msg, msg.resumeAfterLimit ? msg.text : wrap(from.summary, msg.text));
   }
 
+  /**
+   * Hub: a spawned child's first turn never started. Stop its CLI cleanly (no crash card), start a
+   * fresh one in the same worktree and hand it the same task: the TASK item is already in the chat.
+   */
+  async relaunchHubTask(msg: HubDelivery): Promise<HubPromptResult> {
+    const to = this.#entry(msg.toSessionId);
+    const from = this.#entry(msg.fromSessionId);
+    const gone = (): HubPromptResult => ({
+      delivered: false,
+      started: false,
+      state: to.summary.state,
+      reason: 'Session is shutting down',
+    });
+    if (this.#stopping || to.closing) return gone();
+    to.hubStop = undefined;
+    this.#delivery.stopRetry(to);
+    await to.starting?.catch(() => {});
+    const old = to.live;
+    to.live = undefined;
+    await old?.close().catch((err) => this.#deps.log.warn('relaunch: close failed', { error: String(err) }));
+    if (this.#stopping || to.closing) return gone();
+    // A fresh CLI-side session: the silent one may have half-received the task.
+    to.starting = this.#start(to).finally(() => {
+      to.starting = undefined;
+    });
+    await to.starting;
+    return this.#delivery.hub(to, msg, taskEnvelope(from.summary, msg.text), { resume: false });
+  }
+
+  /**
+   * Hub: a spawned child never started its task. Say why in the row and in the chat at once (a
+   * parent's `wait` must see the failed state and the report together), then stop its CLI.
+   */
+  async markStartFailed(sessionId: string, reason: string): Promise<void> {
+    const e = this.#entry(sessionId);
+    this.#blockHub(e, 'The task never started');
+    this.#delivery.stopRetry(e);
+    this.#approvals.cancel(sessionId);
+    const live = e.live;
+    e.live = undefined;
+    // `closing` keeps the exit of the CLI being stopped from reading as a crash, and stops a start under way.
+    e.closing = true;
+    this.#settleTools(e);
+    this.#system(e, 'error', `This session never started its task: ${reason}`, 'start-failed');
+    this.#update(e, { state: 'error', statusLine: `never started · ${reason}` });
+    try {
+      await e.starting?.catch(() => {});
+      await live?.close().catch((err) => this.#deps.log.warn('close failed', { error: String(err) }));
+    } finally {
+      e.closing = false;
+    }
+  }
+
   #blockHub(e: Entry, reason: string): void {
     e.hubStop ??= new AbortController();
     e.hubStop.abort(new Error(reason));

@@ -50,7 +50,7 @@ export const HUB_TOOLS = {
     input: z.object({}).strict(),
   },
   spawn_session: {
-    description: `Start a new agent session for a task on any listed provider (${PROVIDER_IDS.join(', ')}), optionally with a model and reasoning effort from list_agents. The user may have to approve it; you get its id or a request id to wait on. The started field tells you whether the child accepted the task when this call returned. Errors list what is installed.`,
+    description: `Start a new agent session for a task on any listed provider (${PROVIDER_IDS.join(', ')}), optionally with a model and reasoning effort from list_agents. The user may have to approve it; you get its id or a request id to wait on. started is true only once the child's first turn is confirmed (up to a minute); false comes with the reason. status pending: call wait with the request id. Errors list what is installed.`,
     input: z
       .object({
         provider: z.enum(PROVIDER_IDS),
@@ -75,7 +75,7 @@ export const HUB_TOOLS = {
   },
   wait: {
     description:
-      'Wait for a spawn decision (request_id) or for a session to report, pause on a usage limit, resume, or stop (session_id). Call again on timed_out.',
+      'Wait for a spawn decision (request_id) or for a session to report, pause on a usage limit, resume, stop or fail to start (session_id). Call again on timed_out.',
     input: z
       .object({
         session_id: sessionRef.optional(),
@@ -208,7 +208,7 @@ export interface SpawnResult {
   request_id: string;
   /** Set when `started`. */
   session_id?: string;
-  /** Whether the child accepted its task by the time the spawn returned. */
+  /** True once the child's first turn is confirmed (the backend took the task and the agent is working). */
   started?: boolean;
   /** Why it waits for the user (e.g. Kimi membership, limit reached), or the user's deny note. */
   reason?: string;

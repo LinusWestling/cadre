@@ -17,7 +17,7 @@ arguments. Those two files are the only places that construct module implementat
 | `worktrees` | worktree create/list/remove, the one `git worktree list` read | `createWorktreeService`, `registerWorktrees`, `listCheckouts`/`Checkout` | — |
 | `sessions` | session registry and provider concurrency enforcement, chat timeline, approvals queue, prompt delivery, revert, chat file authorization and streaming, deleting archived sessions (`deleteArchived.ts`) | `registerSessions({ newWorktree })` | `registry.ts` (SessionRegistry; single publisher of `session.*` events) |
 | `agents` | agent backends: `acp/` (generic ACP client + per-CLI profiles, including MiniMax Code), `claude-native/` (PTY + hooks) | `registerAgents({ terminals })` (installs backends, native hook route, `native.attention`); `subagentHistory` (Claude's sub-agent files) | `backend.ts` (AgentBackend), `launch.ts` (`resolveLaunch`, `launcherFor`), `env.ts` (`agentEnv`), `editPatch.ts` |
-| `hub` | hub MCP server + stdio shim, spawn approval and concurrency queues, agent-to-agent messages | `registerHub({ worktrees })` → `HubRuntime`; `SHIM_PATH`, `HUB_TOKEN_ENV` | — |
+| `hub` | hub MCP server + stdio shim, spawn approval and concurrency queues, agent-to-agent messages, first-turn verification of spawned children (`firstTurn.ts`: one relaunch, failed-to-start marking, stall notices) | `registerHub({ worktrees })` → `HubRuntime`; `SHIM_PATH`, `HUB_TOKEN_ENV` | — |
 | `usage` | per-provider usage readers and store, Claude status-line shim | `registerUsage`, `stopUsage`; `UsageStore`, `readAcpUsage`, `claudeStatusLineSetting`, `ensureShim` | — |
 | `preview` | outputs feed, signed file URLs | `registerPreview`, `walkFiles` | — |
 | `devserver` | run configs, dev-server processes, detected servers, isolated preview proxy | `registerDevServer`, `childEnv` | — |
@@ -37,7 +37,7 @@ No cross-module internal imports are left: expose what another module needs from
 contract file. Example: sessions' sub-agent backfill reads Claude's files through `SubagentHistory`, which
 `agents/index.ts` exports and `daemon.ts` passes into the session registry (`LiveRegistryDeps.subagentHistory`).
 
-`sessions/live.ts` (~780 lines) stays one file: the waiters (`waiters.ts`) were its last piece with its own state.
+`sessions/live.ts` (~990 lines) stays one file: the waiters (`waiters.ts`) were its last piece with its own state.
 The rest (lifecycle, backend sink, sub-agent children, approval routing) shares the entries through `#update`/`#item`,
 so splitting it would only add a callback host.
 
