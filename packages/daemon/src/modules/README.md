@@ -15,9 +15,9 @@ arguments. Those two files are the only places that construct module implementat
 | `git` | git commands, status, diff, refs, history, merge, watcher | `registerGit`; `readHead` | `runner.ts` (`runGit`, `git`, `GitError`) |
 | `fs` | light-editor file reads/writes (confined to the repo) | `registerFs` | — |
 | `worktrees` | worktree create/list/remove, the one `git worktree list` read | `createWorktreeService`, `registerWorktrees`, `listCheckouts`/`Checkout` | — |
-| `sessions` | session registry and provider concurrency enforcement, chat timeline, approvals queue, prompt delivery, revert, chat file authorization and streaming, deleting archived sessions (`deleteArchived.ts`) | `registerSessions({ newWorktree })` | `registry.ts` (SessionRegistry; single publisher of `session.*` events) |
+| `sessions` | session registry and provider concurrency enforcement, chat timeline, approvals queue, prompt delivery, revert, chat file authorization and streaming, deleting archived sessions (`deleteArchived.ts`), timed parent resume after a usage limit (`autoResume.ts`) | `registerSessions({ newWorktree })` | `registry.ts` (SessionRegistry; single publisher of `session.*` events) |
 | `agents` | agent backends: `acp/` (generic ACP client + per-CLI profiles, including MiniMax Code), `claude-native/` (PTY + hooks) | `registerAgents({ terminals })` (installs backends, native hook route, `native.attention`); `subagentHistory` (Claude's sub-agent files) | `backend.ts` (AgentBackend), `launch.ts` (`resolveLaunch`, `launcherFor`), `env.ts` (`agentEnv`), `editPatch.ts` |
-| `hub` | hub MCP server + stdio shim, spawn approval and concurrency queues, session limit questions and overrides, agent-to-agent messages, first-turn verification of spawned children (`firstTurn.ts`: one relaunch, failed-to-start marking, stall notices), the built-in app guide (`guide.ts`, `app_guide` tool) | `registerHub({ worktrees })` → `HubRuntime`; `SHIM_PATH`, `HUB_TOKEN_ENV` | — |
+| `hub` | hub MCP server + stdio shim, spawn approval and concurrency queues, session limit questions and overrides, agent-to-agent messages, child resume after a fresh quota reading (`limitResumes.ts`), first-turn verification of spawned children (`firstTurn.ts`: one relaunch, failed-to-start marking, stall notices), the built-in app guide (`guide.ts`, `app_guide` tool) | `registerHub({ worktrees })` → `HubRuntime`; `SHIM_PATH`, `HUB_TOKEN_ENV` | — |
 | `usage` | per-provider usage readers and store, Claude status-line shim | `registerUsage`, `stopUsage`; `UsageStore`, `readAcpUsage`, `claudeStatusLineSetting`, `ensureShim` | — |
 | `preview` | outputs feed, signed file URLs | `registerPreview`, `walkFiles` | — |
 | `devserver` | run configs, dev-server processes, detected servers, isolated preview proxy | `registerDevServer`, `childEnv` | — |
@@ -32,6 +32,10 @@ Shared infrastructure lives in `../core/`: `config.ts` (`isPackaged`), `paths.ts
 
 Run-time edges that are not imports: hub → `sessions.setHubLauncher` and `sessions.setHubLimitReader`, usage → `sessions.setUsageListener`,
 remote → `auth.devices`.
+
+Sessions persists top-level usage pauses and their resume times in the session store. Parents resume two minutes
+after reset while the app is open (`settings.autoResumeParents`, on by default). The hub resumes its children once
+a new usage reading shows room.
 
 No cross-module internal imports are left: expose what another module needs from the owner's `index.ts` or a
 contract file. Example: sessions' sub-agent backfill reads Claude's files through `SubagentHistory`, which

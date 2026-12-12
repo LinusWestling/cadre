@@ -1,4 +1,5 @@
 import { HUB_LIMITS, PROVIDERS, type ProviderId } from '@aieditor/shared';
+import { Toggle } from '../../design/controls.tsx';
 import { useSettings } from '../../domains/settings/data.ts';
 
 function NumberLimit({
@@ -84,6 +85,17 @@ export function LimitsSettings() {
         <p className="m0 t3 xs">
           Active work can finish after you lower a cap. Archive finished sessions to free slots.
         </p>
+      </div>
+      <div className="card pad row" data-testid="auto-resume-parents">
+        <div className="stack grow">
+          <b className="sm">Resume parent sessions after a limit reset</b>
+          <span className="t3 xs">Continue two minutes after the reset while the app is open.</span>
+        </div>
+        <Toggle
+          on={settings.autoResumeParents}
+          onChange={(on) => void patch({ autoResumeParents: on })}
+          label="Resume parent sessions after a limit reset"
+        />
       </div>
       <label className="card pad row wrap">
         <span className="stack grow">

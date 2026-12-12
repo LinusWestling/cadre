@@ -66,6 +66,8 @@ export interface SessionRegistry {
   setEffort(sessionId: string, effort: string, opts?: RelaunchOpts): Promise<SessionSummary>;
   /** The models a backend offers (agents.models): cached, probed once when unknown. */
   models(backend: BackendId, refresh?: boolean): Promise<ModelOption[]>;
+  /** Send the timed continuation to a top-level session still paused on its usage limit. */
+  resumeParentAfterLimit(id: string): Promise<void>;
   /** Restart a stopped / crashed / signed-out session and resend its pending prompt (session.retry). */
   retry(sessionId: string): Promise<SessionSummary>;
   /** Undo one agent edit from its inline diff card (ag-revert). Conflicts answer `conflict`. */

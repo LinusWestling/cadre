@@ -507,9 +507,14 @@ describe('W2 × W0 mock personas', () => {
   it('quota exhausted (-32003) is a limit, not a crash', async () => {
     const r = await rig();
     const id = await start(r, 'claude-acp', '#scenario:quota');
-    await until(r.reg, id, ['error']);
-    expect(r.reg.get(id)?.statusLine).toBe('limit reached');
+    await until(r.reg, id, ['paused']);
+    expect(r.reg.get(id)).toMatchObject({
+      statusLine: 'Paused · usage limit',
+      usagePause: { windowId: 'session' },
+    });
+    expect(r.reg.get(id)?.autoResumeAt).toBeUndefined();
     expect(systems(r.reg.items(id), 'limit')).toHaveLength(1);
+    expect(systems(r.reg.items(id), 'crashed')).toEqual([]);
   }, 30_000);
 
   it('mock entry exists (dev checkout)', () => {

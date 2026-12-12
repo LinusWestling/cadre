@@ -7,6 +7,7 @@ import type { Router } from '../../core/router.ts';
 import { Signer } from '../../core/signing.ts';
 import { GitError } from '../git/runner.ts';
 import { listCheckouts } from '../worktrees/index.ts';
+import { registerParentAutoResume } from './autoResume.ts';
 import { deleteArchived } from './deleteArchived.ts';
 import { createImagesRoute, signedImageUrl } from './images.ts';
 import { titleFrom } from './live.ts';
@@ -32,6 +33,7 @@ async function worktreePaths(repoPath: string): Promise<string[]> {
  */
 export function registerSessions(router: Router, ctx: DaemonContext, opts: SessionsModuleOptions): void {
   const reg = ctx.sessions;
+  registerParentAutoResume(ctx);
   const signer = new Signer();
   registerSessionFiles(router, ctx, signer);
   ctx.httpRoutes.push(createImagesRoute(signer, ctx.config.dataDir));

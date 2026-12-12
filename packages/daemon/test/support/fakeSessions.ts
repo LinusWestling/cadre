@@ -143,6 +143,7 @@ export class FakeSessionRegistry implements SessionRegistry {
     e.summary = { ...e.summary, autoDelegate: enabled };
     return e.summary;
   }
+  async resumeParentAfterLimit(): Promise<void> {}
   async retry(sessionId: string): Promise<SessionSummary> {
     this.#touch(this.#entry(sessionId).summary, 'idle');
     return this.#entry(sessionId).summary;

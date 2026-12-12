@@ -11,6 +11,8 @@ import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import { attempt } from '../../api/action.ts';
 import { createLiveStore, useLiveList } from '../../api/live.ts';
 import { useApp } from '../../state/app.tsx';
+import { useSettings } from '../settings/data.ts';
+import { autoResumeText } from './list.ts';
 import { noSends, type PromptImage, SEND_TIMEOUT_MS, sendReducer } from './logic.ts';
 
 /**
@@ -37,6 +39,21 @@ export function useSessions(): {
 } {
   const { list, loaded, reload } = useLiveList(sessionStore);
   return { list, loaded, reload };
+}
+
+/** "Resumes at HH:MM" by session id for paused top-level sessions with an armed timer. */
+export function useAutoResumeLabels(sessions: SessionSummary[]): ReadonlyMap<string, string> {
+  const { settings } = useSettings();
+  const enabled = settings?.autoResumeParents ?? true;
+  return useMemo(() => {
+    const labels = new Map<string, string>();
+    if (!enabled) return labels;
+    for (const s of sessions) {
+      const label = autoResumeText(s);
+      if (label) labels.set(s.id, label);
+    }
+    return labels;
+  }, [enabled, sessions]);
 }
 
 /** Chat items of one session (session.get + session.item), one store per open session. */

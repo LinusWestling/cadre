@@ -15,6 +15,7 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultEfforts: {},
   backends: {},
   usageWarnPct: 90,
+  autoResumeParents: true,
   providerConcurrency: {},
   hub: {
     maxDepth: HUB_LIMITS.maxDepth,

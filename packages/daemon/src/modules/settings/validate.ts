@@ -66,6 +66,7 @@ const FULL = {
   backends: z.object(shape(BACKEND_IDS, backendEntry)).partial().strict(),
   providerConcurrency: z.object(shape(PROVIDER_IDS, providerCap)).partial().strict(),
   usageWarnPct: z.number().int().min(50).max(100),
+  autoResumeParents: z.boolean(),
   hub: z
     .object({
       maxDepth: z.number().int().min(1).max(HUB_LIMITS.maxDepth),

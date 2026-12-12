@@ -63,10 +63,12 @@ packages/daemon/src/
     worktrees       WorktreeService (create/list/remove), checkouts.ts (the one `git worktree list` read)
     sessions        LiveSessionRegistry (registry.ts contract; sole publisher of session.*): store, timeline,
                     approvals, prompt delivery, backend catalog, revert edit, subagent backfill, chat file
-                    authorization (agent-reply references only on devices) and signed streaming
+                    authorization (agent-reply references only on devices), signed streaming and persisted parent
+                    limit-reset timers (autoResume.ts)
     agents          backend.ts (AgentBackend contract), launch.ts (resolveLaunch, real vs mock), env.ts (agentEnv),
                     editPatch.ts · acp/ (generic ACP client + per-CLI profiles) · claude-native/ (PTY, hooks, gate)
-    hub             hub MCP server + stdio shim, spawn approval (policy.ts pure), queries, transcript, reports
+    hub             hub MCP server + stdio shim, spawn approval (policy.ts pure), queries, transcript, reports,
+                    child limit recovery after a fresh reading (limitResumes.ts)
     usage           per-provider usage readers + UsageStore, Claude status-line shim
     preview         outputs feed + signed file URLs
     devserver       run configs, processes, detected servers, isolated preview proxy
@@ -99,6 +101,7 @@ apps/desktop/electron-builder.yml   packaging config
 **Boundary rules.**
 - Modules talk through `DaemonContext` (config, bus, log, repos, settings, sessions, auth) and the event bus. A module never imports another module's internals, only its `index.ts` and the declared contract files: `agents/backend.ts`, `agents/launch.ts`, `agents/env.ts`, `agents/editPatch.ts`, `sessions/registry.ts`, `git/runner.ts`. `npm run check:boundaries` enforces this.
 - `daemon.ts` and `modules/index.ts` are the only places that construct module services; cross-module services are passed as arguments, never looked up. Run-time edges that are not imports: hub → `sessions.setHubLauncher`, usage → `sessions.setUsageListener`, remote → `auth.devices`.
+- Top-level sessions resume two minutes after a usage limit resets while the app is open (D55). Sessions stores the deadline with the usage pause. The hub resumes its children after a new usage reading shows room (D50).
 - Every client-visible type lives in `packages/shared`. The UI never imports from the daemon. In the UI: `design` ← `api` ← `domains` ← screens (`tabs/`, `features/`) ← `shell/`.
 
 ## 3. Daemon API contract
