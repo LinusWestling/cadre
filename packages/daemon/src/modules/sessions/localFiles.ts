@@ -3,13 +3,14 @@ import { lstat, open } from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
-import { HTTP, mentionedChatFiles } from '@aieditor/shared';
+import { HTTP } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import { mimeOf } from '../../core/fileMime.ts';
 import { homeDir, isWithin } from '../../core/paths.ts';
 import type { Router } from '../../core/router.ts';
 import type { Signer } from '../../core/signing.ts';
+import { mentionedChatFiles } from './chatFiles.ts';
 
 // The native resolver also canonicalizes casing on case-insensitive filesystems.
 const canonicalPath = promisify(realpath.native);
@@ -70,18 +71,18 @@ export function registerSessionFiles(router: Router, ctx: DaemonContext, signer:
       return fail('forbidden', 'File is unavailable');
     }
     const roots = [session.worktreePath, ...ctx.repos.paths()].filter((root) => isWithin(root, requested));
-    if (!roots.length) {
-      // Only a reference to the actual file can authorize access outside a workspace. User
-      // prompts, hub quotes and tool output do not grant access just by being recorded.
-      const mentioned = ctx.sessions.items(sessionId).some(
-        (item) =>
-          (item.kind === 'agent' || (item.kind === 'system' && item.code === 'claude-side-answer')) &&
-          mentionedChatFiles(item.text).some((ref) => {
-            const candidate = localPath(ref, session.worktreePath);
-            return candidate !== null && macPath(candidate) === macPath(requested);
-          }),
-      );
-      if (!mentioned) return fail('forbidden', 'File is unavailable');
+    // Devices need an agent reference for every file. Desktop only needs one outside a workspace.
+    // User prompts, hub quotes and tool output do not grant access just by being recorded.
+    const mentioned = ctx.sessions.items(sessionId).some(
+      (item) =>
+        (item.kind === 'agent' || (item.kind === 'system' && item.code === 'claude-side-answer')) &&
+        mentionedChatFiles(item.text).some((ref) => {
+          const candidate = localPath(ref, session.worktreePath);
+          return candidate !== null && macPath(candidate) === macPath(requested);
+        }),
+    );
+    if ((caller.role === 'device' || !roots.length) && !mentioned) {
+      return fail('forbidden', 'File is unavailable');
     }
 
     const file = await canonicalPath(requested).catch(() => null);

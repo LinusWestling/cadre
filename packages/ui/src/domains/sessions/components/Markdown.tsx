@@ -1,10 +1,10 @@
-import { chatFilePath, chatMarkdownTokens, decodeChatText as decode } from '@aieditor/shared';
 import type { Token, Tokens } from 'marked';
 import { memo, type ReactNode, useContext, useState } from 'react';
 import { Icon } from '../../../design/Icon.tsx';
 import { useAppOptional } from '../../../state/app.tsx';
 import { PREVIEW_SCHEME, PreviewOpener, previewPath, requestPreview } from '../../../state/previewLink.ts';
 
+import { chatFilePath, chatMarkdownTokens, decodeChatText as decode } from '../chatFiles.ts';
 import { chatFileParts } from '../logic.ts';
 import { ChatFileLink } from './ChatFileLink.tsx';
 

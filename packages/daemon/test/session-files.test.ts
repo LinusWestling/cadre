@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { registerSessions } from '../src/modules/sessions/index.ts';
 import { noDevices } from '../src/server/auth.ts';
 import { createHttpHandler } from '../src/server/http.ts';
-import { device, type TestContext, testContext } from './support/context.ts';
+import { desktop, device, type TestContext, testContext } from './support/context.ts';
 import { tempDir } from './support/tmp.ts';
 
 describe('signed chat files', () => {
@@ -37,6 +37,7 @@ describe('signed chat files', () => {
 
     await mkdir(path.join(workspace, 'docs'));
     await writeFile(path.join(workspace, 'docs', 'report.pdf'), 'abcdefghij');
+    await writeFile(path.join(workspace, 'docs', 'ungranted.pdf'), 'ungranted');
     await writeFile(path.join(workspace, 'empty.mp4'), '');
     await writeFile(path.join(outside, 'local shot.png'), 'snapshot');
     await writeFile(path.join(outside, 'local shot.png.bak'), 'backup');
@@ -73,7 +74,13 @@ describe('signed chat files', () => {
       .push(kind === 'agent' ? { ...item, kind } : { ...item, kind, source: 'device' });
   };
 
-  it('opens a cwd-relative path in a viewer and supports browser byte ranges', async () => {
+  it('opens only a referenced workspace file and supports browser byte ranges', async () => {
+    expect(await mint('./docs/report.pdf')).toMatchObject({ ok: false });
+    expect(await mint('./docs/report.pdf', sessionId, desktop)).toMatchObject({
+      ok: true,
+      result: { desktopPath: path.join(workspace, 'docs', 'report.pdf') },
+    });
+    mention('[report](./docs/report.pdf)');
     const url = await grant('./docs/report.pdf');
     const full = await fetch(url);
     expect(full.status).toBe(200);
@@ -91,6 +98,7 @@ describe('signed chat files', () => {
     const invalid = await fetch(url, { headers: { Range: 'bytes=10-' } });
     expect(invalid.status).toBe(416);
     expect(invalid.headers.get('content-range')).toBe('bytes */10');
+    mention('[empty](empty.mp4)');
     expect((await fetch(await grant('empty.mp4'), { headers: { Range: 'bytes=0-' } })).status).toBe(416);
     expect((await fetch(url, { method: 'HEAD' })).headers.get('content-length')).toBe('10');
     expect(await mint('docs/report.pdf')).not.toMatchObject({ result: { desktopPath: expect.anything() } });
@@ -113,10 +121,32 @@ describe('signed chat files', () => {
     expect(await mint(shot, another.id)).toMatchObject({ ok: false });
   });
 
+  it('does not authorize files referenced only by a user prompt or tool output', async () => {
+    const file = path.join(workspace, 'docs', 'ungranted.pdf');
+    mention(`[ungranted](<${file}>)`, 'user');
+    expect(await mint(file)).toMatchObject({ ok: false });
+    const at = new Date().toISOString();
+    test.sessions.items(sessionId).push({
+      kind: 'tool',
+      id: randomUUID(),
+      at,
+      toolCall: {
+        id: randomUUID(),
+        sessionId,
+        kind: 'read',
+        title: 'Read file',
+        status: 'completed',
+        output: `[ungranted](<${file}>)`,
+        startedAt: at,
+      },
+    });
+    expect(await mint(file)).toMatchObject({ ok: false });
+  });
+
   it('rejects unknown paths, traversal, sensitive names, directories and symlink escapes', async () => {
+    expect(await mint(path.join(outside, 'hidden.pdf'))).toMatchObject({ ok: false });
     mention(`[key](<${path.join(outside, 'id_rsa.backup')}>)`);
     for (const file of [
-      path.join(outside, 'hidden.pdf'),
       '../hidden.pdf',
       `${workspace}/docs/../docs/report.pdf`,
       '.env.local',
@@ -127,17 +157,21 @@ describe('signed chat files', () => {
       'docs',
       'missing.pdf',
     ]) {
+      mention(`[file](<${file}>)`);
       expect(await mint(file), file).toMatchObject({ ok: false });
     }
     if (process.platform !== 'win32') {
       mention(`[escape](<${path.join(workspace, 'escaped.pdf')}>)`);
       expect(await mint('escaped.pdf')).toMatchObject({ ok: false });
+      mention('[secret](secret%20alias.txt)');
       expect(await mint('secret alias.txt')).toMatchObject({ ok: false });
+      mention('[alias](report%20alias.pdf)');
       expect((await fetch(await grant('report alias.pdf'))).status).toBe(200);
     }
   });
 
-  it('rejects unsigned, tampered, expired and revoked links', async () => {
+  it('rejects unsigned, tampered, expired and revoked links and mints a fresh URL on a later tap', async () => {
+    mention('[report](docs/report.pdf)');
     const url = await grant('docs/report.pdf', { ...device, deviceId: 'temporary-device' });
     expect((await fetch(url.split('?')[0] as string)).status).toBe(403);
     expect((await fetch(`${url}tampered`)).status).toBe(403);
@@ -146,6 +180,9 @@ describe('signed chat files', () => {
     try {
       Date.now = () => time() + 11 * 60_000;
       expect((await fetch(url)).status).toBe(403);
+      const refreshed = await grant('docs/report.pdf', { ...device, deviceId: 'temporary-device' });
+      expect(refreshed).not.toBe(url);
+      expect((await fetch(refreshed)).status).toBe(200);
     } finally {
       Date.now = time;
     }
@@ -174,6 +211,7 @@ describe('signed chat files', () => {
   it('serves the originally authorized file identity and rejects a replacement', async () => {
     const file = path.join(workspace, 'switch.png');
     await writeFile(file, 'original');
+    mention(`[switch](<${file}>)`);
     const url = await grant(file);
     await rename(file, path.join(workspace, 'original.png'));
     await writeFile(file, 'replacement');

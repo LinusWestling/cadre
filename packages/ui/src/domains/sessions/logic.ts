@@ -1,6 +1,5 @@
 import {
   type ApprovalMode,
-  bareChatFiles,
   type ChatItem,
   DEFAULT_APPROVAL_MODE,
   type ModeMapping,
@@ -9,6 +8,7 @@ import {
   type SessionSummary,
   type ToolCall,
 } from '@aieditor/shared';
+import { bareChatFiles } from './chatFiles.ts';
 
 /** Pure sessions-domain logic shared by the desktop agent tab and the phone. No React, no I/O. */
 

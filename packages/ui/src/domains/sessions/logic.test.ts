@@ -1,14 +1,14 @@
-import {
-  type ChatItem,
-  type FileChange,
-  type ModeMapping,
-  mentionedChatFiles,
-  type PermissionRequest,
-  type SessionSummary,
-  type ToolCall,
-  type ToolStatus,
+import type {
+  ChatItem,
+  FileChange,
+  ModeMapping,
+  PermissionRequest,
+  SessionSummary,
+  ToolCall,
+  ToolStatus,
 } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
+import { mentionedChatFiles } from './chatFiles.ts';
 import {
   changedFilesTotals,
   chatFileParts,
