@@ -2,6 +2,7 @@ import {
   type ApprovalMode,
   type ChatItem,
   DEFAULT_APPROVAL_MODE,
+  type MethodParams,
   type ModeMapping,
   type PermissionRequest,
   type SessionState,
@@ -433,4 +434,125 @@ export function permissionActions(req: PermissionRequest): {
       denyOnce: true,
     });
   return { plan: false, ...keys, actions };
+}
+
+/* ---------------- optimistic send ---------------- */
+
+/** How long a sent message may stay out of the transcript before it counts as not sent. */
+export const SEND_TIMEOUT_MS = 15_000;
+
+/** One image attached to a message on its way out (session.prompt). */
+export type PromptImage = NonNullable<MethodParams<'session.prompt'>['images']>[number];
+
+/** A message this client sent that is not in the transcript yet: shown at once, confirmed by the item the
+ * daemon appends. */
+export interface PendingSend {
+  /** Local id (pending:1): the daemon's item id is only known once the message lands. */
+  id: string;
+  text: string;
+  at: string;
+  images?: PromptImage[];
+}
+
+/** A send that failed: the chat shows "Message not sent" and the text goes back into the composer. */
+export interface FailedSend extends PendingSend {
+  reason: 'error' | 'timeout' | 'offline';
+}
+
+export interface SendState {
+  pending: PendingSend[];
+  failed: FailedSend[];
+  /** Ids of the transcript items already seen: only an item that arrives later can confirm a send. */
+  seen: string[];
+}
+
+export type SendAction =
+  /** The user pressed send; items is the transcript as it is now. */
+  | { type: 'send'; send: PendingSend; items: ChatItem[] }
+  /** The transcript changed. */
+  | { type: 'items'; items: ChatItem[] }
+  /** The RPC failed, or nothing confirmed the send in time. */
+  | { type: 'failed'; id: string; reason: FailedSend['reason'] }
+  /** The socket dropped: nothing in flight can be confirmed any more. */
+  | { type: 'offline' }
+  /** The user is done with a failed send (Retry sends it again). */
+  | { type: 'dismiss'; id: string }
+  /** Another session's chat took over this state. */
+  | { type: 'reset' };
+
+export const noSends: SendState = { pending: [], failed: [], seen: [] };
+
+/**
+ * Fold the transcript in: an item nobody has seen yet that repeats a pending send's text confirms it (the
+ * oldest such send), so the real item replaces the pending one instead of joining it. An item that matches
+ * a failed send instead landed after all, and takes its error away.
+ */
+function confirm(state: SendState, items: ChatItem[]): SendState {
+  const seen = new Set(state.seen);
+  let pending = state.pending;
+  let failed = state.failed;
+  let changed = false;
+  for (const it of items) {
+    if (seen.has(it.id)) continue;
+    seen.add(it.id);
+    if (it.kind !== 'user') continue;
+    const i = pending.findIndex((p) => p.text === it.text);
+    if (i >= 0) {
+      pending = pending.filter((_, j) => j !== i);
+      changed = true;
+      continue;
+    }
+    const f = failed.findIndex((p) => p.text === it.text);
+    if (f >= 0) {
+      failed = failed.filter((_, j) => j !== f);
+      changed = true;
+    }
+  }
+  const ids = [...seen];
+  if (!changed && ids.length === state.seen.length) return state;
+  return { pending, failed, seen: ids };
+}
+
+/** The pending/confirmed/failed state machine of one chat's sends. */
+export function sendReducer(state: SendState, action: SendAction): SendState {
+  switch (action.type) {
+    case 'send': {
+      const next = confirm(state, action.items);
+      return { ...next, pending: [...next.pending, action.send] };
+    }
+    case 'items':
+      return confirm(state, action.items);
+    case 'failed': {
+      const send = state.pending.find((p) => p.id === action.id);
+      // Already confirmed (the RPC answered late) or already failed: there is nothing left to undo.
+      if (!send) return state;
+      return {
+        ...state,
+        pending: state.pending.filter((p) => p.id !== action.id),
+        failed: [...state.failed, { ...send, reason: action.reason }],
+      };
+    }
+    case 'offline':
+      if (!state.pending.length) return state;
+      return {
+        ...state,
+        pending: [],
+        failed: [...state.failed, ...state.pending.map((p) => ({ ...p, reason: 'offline' as const }))],
+      };
+    case 'dismiss':
+      return state.failed.some((f) => f.id === action.id)
+        ? { ...state, failed: state.failed.filter((f) => f.id !== action.id) }
+        : state;
+    case 'reset':
+      return state.pending.length || state.failed.length ? { ...state, pending: [], failed: [] } : state;
+  }
+}
+
+/**
+ * The composer text after a send failed: what the user typed meanwhile stays, and the message that did not
+ * go out comes back below it (with an empty box it simply comes back).
+ */
+export function restoreDraft(current: string, failed: string): string {
+  if (!current.trim()) return failed;
+  return current.includes(failed) ? current : `${current}\n${failed}`;
 }

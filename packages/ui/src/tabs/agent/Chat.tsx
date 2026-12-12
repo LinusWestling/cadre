@@ -21,7 +21,7 @@ import { type DraftPreset, rememberMode } from '../../domains/agents/picks.ts';
 import { QuestionCard } from '../../domains/sessions/components/QuestionCard.tsx';
 import { SpawnCards } from '../../domains/sessions/components/SpawnCard.tsx';
 import { sessionControlLock } from '../../domains/sessions/composer.ts';
-import { useSessionActions, useSpawnRequests, useTranscript } from '../../domains/sessions/data.ts';
+import { useSend, useSessionActions, useSpawnRequests, useTranscript } from '../../domains/sessions/data.ts';
 import {
   changedFilesTotals,
   isBusy,
@@ -92,6 +92,7 @@ export function Chat({
   const [revert, setRevert] = useState<{ call: ToolCall; change: FileChange } | null>(null);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const actions = useSessionActions(s.id);
+  const sends = useSend(s.id);
   const composer = useRef<ComposerHandle>(null);
   const label = PROVIDERS[s.provider].label;
   const files = useMemo(() => changedFiles(items), [items]);
@@ -120,12 +121,11 @@ export function Chat({
     if (await actions.setMode(m, { confirmYolo })) rememberMode(s.provider, m);
     setModePending(false);
   };
+  // Optimistic: the message is in the chat at once and `send` only resolves false when it did not go out.
   const send = async (text: string, images?: ComposerImage[]) => {
-    const ok = await actions.prompt(text, images);
-    if (ok) {
-      pinned.pin();
-      onSent?.(text);
-    }
+    pinned.pin();
+    const ok = await sends.send(text, images);
+    if (ok) onSent?.(text);
     return ok;
   };
   const stop = () => void actions.cancel();
@@ -300,6 +300,12 @@ export function Chat({
               rel={rel}
               working={working && myPerms.length === 0 && spawnReqs.length === 0}
               renderItem={renderItem}
+              sends={{
+                pending: sends.pending,
+                failed: sends.failed,
+                onRetry: sends.retry,
+                onDismiss: sends.dismiss,
+              }}
               tools={{
                 ranUnasked: (id) => yolo.has(id),
                 inWorktree: inWt,

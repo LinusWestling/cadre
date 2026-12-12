@@ -3,8 +3,10 @@ import { type ReactNode, useMemo, useState } from 'react';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
 import { ChatImages } from '../../../domains/sessions/components/ChatImages.tsx';
 import { Markdown } from '../../../domains/sessions/components/Markdown.tsx';
+import { PendingSends } from '../../../domains/sessions/components/PendingSends.tsx';
 import { UserMessageStatus } from '../../../domains/sessions/components/UserMessageStatus.tsx';
 import { UserMessageText } from '../../../domains/sessions/components/UserMessageText.tsx';
+import type { FailedSend, PendingSend } from '../../../domains/sessions/logic.ts';
 import { skillNames } from '../../../domains/sessions/slash.ts';
 import {
   foldSummary,
@@ -51,6 +53,7 @@ export function Timeline({
   tools = {},
   onUnsent,
   sessionId,
+  sends,
   children,
 }: {
   items: ChatItem[];
@@ -66,6 +69,13 @@ export function Timeline({
   onUnsent?: (itemId: string, action: 'send' | 'discard') => void;
   /** The session the items belong to: needed to show attached images. */
   sessionId?: string;
+  /** Messages this client sent that are not in the transcript yet (pending) or failed to send. */
+  sends?: {
+    pending: PendingSend[];
+    failed: FailedSend[];
+    onRetry: (id: string) => void;
+    onDismiss: (id: string) => void;
+  };
   /** Rendered after the last turn (permission cards, spawn requests). */
   children?: ReactNode;
 }) {
@@ -125,6 +135,7 @@ export function Timeline({
       {pending.map((u) => (
         <UserBubble key={u.id} item={u} sessionId={sessionId} knownSkills={knownSkills} onUnsent={onUnsent} />
       ))}
+      {sends && <PendingSends {...sends} knownSkills={knownSkills} />}
       {children}
     </div>
   );

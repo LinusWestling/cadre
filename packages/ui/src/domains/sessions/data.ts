@@ -6,10 +6,11 @@ import type {
   SessionSummary,
   SpawnRequest,
 } from '@aieditor/shared';
-import { useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import { attempt } from '../../api/action.ts';
 import { createLiveStore, useLiveList } from '../../api/live.ts';
 import { useApp } from '../../state/app.tsx';
+import { noSends, type PromptImage, SEND_TIMEOUT_MS, sendReducer } from './logic.ts';
 
 /**
  * Live session data, one shared store each: every session of every repository, a session's transcript,
@@ -137,3 +138,96 @@ export function useSessionActions(sessionId: string) {
 }
 
 export type SessionActions = ReturnType<typeof useSessionActions>;
+
+/**
+ * Sending in a chat: the message shows at once as pending and is confirmed by the item the daemon appends
+ * to the transcript (which usually arrives before session.prompt answers). It fails on an RPC error, when
+ * nothing confirms it within SEND_TIMEOUT_MS, or when the socket drops: the pending item goes away, the
+ * text comes back to the composer (`send` resolves false) and the chat shows the failed send with Retry.
+ * Desktop and phone both use this; the state machine itself is `sendReducer` in logic.ts.
+ */
+export function useSend(sessionId: string) {
+  const { api } = useApp();
+  const { items } = useTranscript(sessionId);
+  const [state, dispatch] = useReducer(sendReducer, noSends);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  // The transcript is the confirmation, folded in while rendering: a pending item is never drawn in the same
+  // frame as the real one it became.
+  const shown = useMemo(() => sendReducer(state, { type: 'items', items }), [state, items]);
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  /** Who waits for the outcome of which send (the composer puts the text back when it resolves false). */
+  const waiters = useRef(new Map<string, (ok: boolean) => void>());
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const seq = useRef(0);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clear another session's sends when it changes
+  useEffect(() => dispatch({ type: 'reset' }), [sessionId]);
+
+  // Every pending send gets its own deadline; a send that settles earlier takes its timer with it.
+  useEffect(() => {
+    for (const p of shown.pending) {
+      if (timers.current.has(p.id)) continue;
+      timers.current.set(
+        p.id,
+        setTimeout(() => {
+          timers.current.delete(p.id);
+          dispatch({ type: 'failed', id: p.id, reason: 'timeout' });
+        }, SEND_TIMEOUT_MS),
+      );
+    }
+    for (const [id, timer] of timers.current) {
+      if (shown.pending.some((p) => p.id === id)) continue;
+      clearTimeout(timer);
+      timers.current.delete(id);
+    }
+  }, [shown.pending]);
+  useEffect(
+    () => () => {
+      for (const timer of timers.current.values()) clearTimeout(timer);
+    },
+    [],
+  );
+
+  // A dropped socket can neither confirm a send nor answer its RPC.
+  useEffect(() => api.onState(() => api.state !== 'open' && dispatch({ type: 'offline' })), [api]);
+
+  // Settle the waiters of sends that are no longer pending: confirmed, or failed.
+  useEffect(() => {
+    for (const [id, done] of waiters.current) {
+      if (shown.pending.some((p) => p.id === id)) continue;
+      waiters.current.delete(id);
+      done(!shown.failed.some((f) => f.id === id));
+    }
+  }, [shown]);
+
+  const send = useCallback(
+    (text: string, images?: PromptImage[]): Promise<boolean> => {
+      const id = `pending:${++seq.current}`;
+      const settled = new Promise<boolean>((resolve) => waiters.current.set(id, resolve));
+      dispatch({
+        type: 'send',
+        send: { id, text, at: new Date().toISOString(), ...(images?.length ? { images } : {}) },
+        items: itemsRef.current,
+      });
+      void api
+        .call('session.prompt', { sessionId, text, ...(images?.length ? { images } : {}) })
+        .catch(() => dispatch({ type: 'failed', id, reason: 'error' }));
+      return settled;
+    },
+    [api, sessionId],
+  );
+  const retry = useCallback(
+    (id: string) => {
+      const failed = shownRef.current.failed.find((f) => f.id === id);
+      if (!failed) return;
+      dispatch({ type: 'dismiss', id });
+      void send(failed.text, failed.images);
+    },
+    [send],
+  );
+  const dismiss = useCallback((id: string) => dispatch({ type: 'dismiss', id }), []);
+
+  return { pending: shown.pending, failed: shown.failed, send, retry, dismiss };
+}
