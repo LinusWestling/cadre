@@ -235,7 +235,7 @@ describe('hub MCP server through the stdio shim', () => {
     await new Promise((res) => setTimeout(res, 100));
     const c = connect(r.rt.launchFor(child));
     const rep = await c.tool('report_to_parent', { text: 'Largest error 3.1 cm at 05:00.' });
-    expect(rep.data).toEqual({ delivered: true, parent_id: parent.id });
+    expect(rep.data).toMatchObject({ delivered: true, started: false, parent_id: parent.id });
     const w = await waiting;
     expect(w.data).toMatchObject({ session_id: child.id, finished: true, timed_out: false });
     expect(w.data.reports[0]).toContain('Message from session "Verify curve" (gemini), not from the user:');
@@ -379,18 +379,19 @@ describe('hub MCP server through the stdio shim', () => {
   const tasksTo = (r: Rig, id: string) => r.sessions.delivered.filter((d) => d.toSessionId === id);
 
   it('a child archived while its task waits gets the task recorded, not a restart', async () => {
-    const r = await rig({ nativeHubWaitMs: 100 });
+    const r = await rig();
     const childId = await gatedChild(r);
     await r.sessions.archive(childId, true);
+    r.rt.service.connected(childId);
     const task = await eventually(() => tasksTo(r, childId)[0]);
     expect(task).toMatchObject({ direction: 'task', deliver: false });
   });
 
   it('a child closed while its task waits gets nothing', async () => {
-    const r = await rig({ nativeHubWaitMs: 100 });
+    const r = await rig();
     const childId = await gatedChild(r);
     await r.sessions.close(childId);
-    await new Promise((ok) => setTimeout(ok, 200));
+    await r.rt.service.dispose();
     expect(tasksTo(r, childId)).toHaveLength(0);
   });
 
@@ -887,7 +888,7 @@ describe('hub MCP server through the stdio shim', () => {
     expect((await p.tool('wait', { session_id: other.id, timeout_s: 1 })).isError).toBe(true);
 
     const msg = await p.tool('send_message', { session_id: sibling.id, text: 'share the cache?' });
-    expect(msg.data).toEqual({ delivered: true, session_id: sibling.id });
+    expect(msg.data).toEqual({ delivered: true, started: true, state: 'idle', session_id: sibling.id });
     expect(r.sessions.items(sibling.id).at(-1)).toMatchObject({
       kind: 'hub',
       direction: 'message',
@@ -1325,7 +1326,14 @@ describe('hub: delegating to a chosen provider, backend, model and effort', () =
         available: true,
         login: { status: 'signed-in', method: null },
         windows: [
-          { id: 'session', label: '5-hour', usedPct: 82, resetsAt: '2026-12-11T14:00:00Z' },
+          {
+            id: 'session',
+            label: '5-hour',
+            usedPct: null,
+            resetsAt: '2026-12-11T14:00:00Z',
+            asOf: '2026-12-11T10:00:00Z',
+            stale: true,
+          },
           { id: 'weekly', label: 'Weekly', usedPct: null },
         ],
         limitHit: { windowId: 'session', resetsAt: '2026-12-11T14:00:00Z' },
@@ -1335,8 +1343,9 @@ describe('hub: delegating to a chosen provider, backend, model and effort', () =
     const res = await mcp.tool('list_agents', {});
     const row = (p: string) => res.data.providers.find((x: { provider: string }) => x.provider === p);
     expect(row('claude').usage).toEqual({
+      as_of: '2026-12-11T10:00:00Z',
       windows: [
-        { id: 'session', label: '5-hour', used_pct: 82, resets_at: '2026-12-11T14:00:00Z' },
+        { id: 'session', label: '5-hour', used_pct: null, resets_at: '2026-12-11T14:00:00Z', stale: true },
         { id: 'weekly', label: 'Weekly', used_pct: null },
       ],
       limit_hit: { window: 'session', resets_at: '2026-12-11T14:00:00Z' },

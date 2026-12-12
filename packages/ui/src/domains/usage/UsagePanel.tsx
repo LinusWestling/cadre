@@ -1,153 +1,230 @@
-import { APP_NAME, PROVIDER_IDS, PROVIDERS, type ProviderId, type ProviderUsage } from '@aieditor/shared';
+import {
+  type AgentBackendInfo,
+  APP_NAME,
+  type BackendId,
+  PROVIDERS,
+  type ProviderId,
+  type ProviderUsage,
+} from '@aieditor/shared';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { useAction } from '../../api/action.ts';
-import { IconButton, Toggle } from '../../design/controls.tsx';
+import { IconButton } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
-import { Avatar, Icon, providerVar } from '../../design/Icon.tsx';
+import { Avatar, Icon } from '../../design/Icon.tsx';
 import { Meter } from '../../design/Meter.tsx';
-import { useSettings } from '../settings/data.ts';
+import { overlays } from '../../state/overlays.ts';
+import { useAgents } from '../agents/data.ts';
 import { useUsage } from './data.ts';
-import { fmtAgo, fmtMoney, fmtReset, fmtTokens, roundPct } from './format.ts';
-import { type CacheInfo, fmtCache, fmtTtl, type PlanProgress } from './statusbar.ts';
+import {
+  fmtAgo,
+  fmtMoney,
+  fmtResetAt,
+  fmtTokens,
+  orderWindows,
+  quotaReadingLabel,
+  roundPct,
+} from './format.ts';
+import { type InstalledUsageRow, installedUsageRows, type PlanProgress } from './logic.ts';
+import { type CacheInfo, fmtCache, fmtTtl } from './statusbar.ts';
 
-const loginLabel = (u: ProviderUsage | undefined): string => {
-  if (!u) return 'not detected';
-  const { status, method } = u.login;
-  if (status === 'signed-in')
-    return method === 'api-key'
-      ? 'API key'
-      : method === 'subscription' || method === 'native'
-        ? 'signed in'
-        : 'signed in';
-  if (status === 'expired') return 'login expired';
-  if (status === 'signed-out') return 'not signed in';
-  return 'login unknown';
+const BACKEND_NAMES: Partial<Record<BackendId, string>> = {
+  'claude-native': 'Native CLI',
+  'claude-acp': 'ACP adapter',
+  'antigravity-acp': 'Antigravity',
+  'gemini-cli-acp': 'Gemini CLI',
 };
 
-/** "Max plan · signed in"; the method is dropped when the plan label already says it ("Gemini CLI · API key"). */
-function loginLine(u?: ProviderUsage): string {
-  const label = loginLabel(u);
-  const plan = u?.login.plan;
-  if (plan && label && plan.toLowerCase().includes(label.toLowerCase())) return plan;
-  return [plan, label].filter(Boolean).join(' · ');
+function backendName(info: AgentBackendInfo): string {
+  return BACKEND_NAMES[info.backend] ?? info.backend.replace(/-acp$/, '');
 }
 
-function ProviderCard({
-  provider,
-  u,
-  active,
-  sessionId,
-  live,
-}: {
-  provider: ProviderId;
-  u: ProviderUsage | undefined;
-  active: boolean;
-  sessionId?: string;
-  /** This session's live cache countdown and its actions (the active card only). */
-  live?: { cache: CacheInfo | null; actions: ReactNode };
-}) {
-  const sess = sessionId ? u?.bySession?.[sessionId] : undefined;
-  // Other providers show their latest session's context (labelled), so a card is never blank.
-  const ctx = sess?.context ?? u?.context;
-  const ctxLabel = sess?.context || active ? 'context' : 'last session';
-  const cache = sess?.cache ?? (active ? u?.cache : undefined);
-  const windows = u?.windows ?? [];
-  const reported = windows.filter((w) => w.usedPct !== null);
+function loginLine(info: AgentBackendInfo): string {
+  const { status, plan } = info.login;
+  if (status === 'signed-in') return plan ? `Signed in · ${plan}` : 'Signed in';
+  if (status === 'expired') return 'Login expired · Needs sign-in';
+  if (status === 'signed-out') return 'Needs sign-in';
+  return 'Sign-in status unknown';
+}
+
+function Spend({ u }: { u: ProviderUsage | undefined }) {
+  if (!u?.spend) return null;
+  const parts = [
+    u.spend.session !== undefined && `${fmtMoney(u.spend.session, u.spend.currency)} this session`,
+    u.spend.today !== undefined && `${fmtMoney(u.spend.today, u.spend.currency)} today`,
+    u.spend.month !== undefined &&
+      `${fmtMoney(u.spend.month, u.spend.currency)}${u.spend.budget ? ` of ${fmtMoney(u.spend.budget, u.spend.currency)}` : ''} this month`,
+  ].filter(Boolean);
   return (
-    <div
-      className={`card pad stack gap-1h${active ? ' us-active' : ''}`}
-      data-testid={`usage-card-${provider}`}
-    >
-      <div className="row">
-        <Avatar provider={provider} size="l" />
-        <div className="grow">
-          <div className="row">
-            <b className="sm">{PROVIDERS[provider].label}</b>
-            {active && <span className="chip ac us-chip">this session</span>}
-            {u?.limitHit && <span className="chip bad us-chip">limit hit</span>}
-          </div>
-          <div className="t3 xs ell">{loginLine(u)}</div>
-        </div>
-      </div>
-      {reported.map((w) => (
-        <Meter
-          key={w.id}
-          label={w.label}
-          pct={w.usedPct}
-          resetLabel={w.resetsAt ? fmtReset(w.resetsAt) : undefined}
-          provider={provider}
-        />
-      ))}
-      {u?.spend && (
-        <div className="row xs t2 us-mt">
-          <Icon name="key" size="s" />
-          {[
-            u.spend.session !== undefined && `${fmtMoney(u.spend.session, u.spend.currency)} this session`,
-            u.spend.today !== undefined && `${fmtMoney(u.spend.today, u.spend.currency)} today`,
-            u.spend.month !== undefined &&
-              `${fmtMoney(u.spend.month, u.spend.currency)}${u.spend.budget ? ` of ${fmtMoney(u.spend.budget, u.spend.currency)}` : ''} this month`,
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        </div>
-      )}
-      {u?.spend?.month !== undefined && u.spend.budget ? (
-        <div className="mline">
-          <span>month</span>
-          <span
-            className="meter p"
-            style={{
-              ['--v' as string]: `${Math.min(100, (u.spend.month / u.spend.budget) * 100)}%`,
-              ['--pc' as string]: providerVar(provider),
-            }}
-          />
-          <b>{roundPct((u.spend.month / u.spend.budget) * 100)}%</b>
-          <span className="rs">of budget</span>
-        </div>
-      ) : null}
-      {ctx && (
-        <div className="mline">
-          <span>{ctxLabel}</span>
-          <span
-            className="meter"
-            style={{
-              ['--v' as string]: `${ctx.limitTokens ? Math.min(100, (ctx.usedTokens / ctx.limitTokens) * 100) : 0}%`,
-              ['--bc' as string]: '#7aa7ff',
-            }}
-          />
-          <b>{fmtTokens(ctx.usedTokens)}</b>
-          <span className="rs">{ctx.limitTokens ? `of ${fmtTokens(ctx.limitTokens)}` : ''}</span>
-        </div>
-      )}
-      {cache && (
-        <div className="row xs t2 us-mt">
-          <Dot tone={(live?.cache?.state ?? cache) === 'warm' ? 'ok' : 'cold'} />
-          cache {live?.cache?.state ?? cache}
-          {live?.cache?.state === 'warm' && (
-            <span className="t3">
-              {' '}
-              · goes cold in {fmtCache(live.cache.remainingMs)} (TTL {fmtTtl(live.cache.ttlSec)}
-              {live.cache.estimated ? ', estimate' : ''})
-            </span>
-          )}
-          {(live?.cache?.state ?? cache) === 'cold' && (
-            <span className="t3"> · the next turn re-reads the context</span>
-          )}
-        </div>
-      )}
-      {live?.actions}
-      {(!u?.available || !ctx) && reported.length === 0 && !u?.spend && !cache && (
-        <div className="t3 xs us-mt">
-          {u?.unavailableReason ??
-            `${PROVIDERS[provider].label} reports no usage or limits. Shown as n/a rather than estimated.`}
-        </div>
-      )}
-      {u?.limitHit?.message && <div className="out mono xs t2 pre-wrap">{u.limitHit.message}</div>}
+    <div className="us-spend xs t2">
+      <Icon name="key" size="s" />
+      <span>
+        <b>API spend</b> · {parts.join(' · ')}
+      </span>
     </div>
   );
 }
 
-/** ag-usage: every provider's usage as each CLI reports it. The active session's provider leads, outlined. */
+function InstalledProviderRow({ row, warnPct }: { row: InstalledUsageRow; warnPct: number }) {
+  const { provider, usage: u, backends } = row;
+  return (
+    <section className="us-row" data-testid={`usage-card-${provider}`} data-urgency={row.urgency}>
+      <div className="us-provider">
+        <Avatar provider={provider} />
+        <div className="grow min0">
+          <div className="row gap-1h">
+            <b className="sm">{PROVIDERS[provider].label}</b>
+            {row.urgency === 'limit' && <span className="chip bad">Limit hit</span>}
+            {row.urgency === 'warning' && <span className="chip warn">Near limit</span>}
+            {row.urgency === 'sign-in' && <span className="chip warn">Needs sign-in</span>}
+          </div>
+          {backends.length === 1 ? (
+            <div className="t3 xs">{loginLine(backends[0]!)}</div>
+          ) : (
+            <div className="us-backends xs t3">
+              {backends.map((backend) => (
+                <div key={backend.backend}>
+                  {backendName(backend)} · {loginLine(backend)}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="us-windows">
+        {u?.windows.length ? (
+          orderWindows(u.windows).map((w) => (
+            <Meter
+              key={w.id}
+              label={w.label}
+              pct={w.usedPct}
+              title={quotaReadingLabel(w)}
+              resetLabel={
+                (!w.stale && fmtResetAt(w.resetsAt)) ||
+                (w.usedPct !== null && w.usedPct >= warnPct ? 'Reset unavailable' : '')
+              }
+              provider={provider}
+              warnAt={warnPct}
+            />
+          ))
+        ) : (
+          <div className="t3 sm">Plan usage unavailable</div>
+        )}
+      </div>
+      <Spend u={u} />
+      {u?.limitHit?.message && <div className="out mono xs t2 pre-wrap">{u.limitHit.message}</div>}
+    </section>
+  );
+}
+
+function SessionContext({
+  row,
+  sessionId,
+  liveCache,
+  actions,
+}: {
+  row: InstalledUsageRow | undefined;
+  sessionId: string | undefined;
+  liveCache: CacheInfo | null | undefined;
+  actions: ReactNode;
+}) {
+  const u = row?.usage;
+  const session = sessionId ? u?.bySession?.[sessionId] : undefined;
+  const context = session?.context ?? u?.context;
+  const rawCache = session?.cache ?? u?.cache;
+  const cache = liveCache === undefined ? rawCache : liveCache?.state;
+  if (!context && !cache && !actions) return null;
+  return (
+    <section className="us-row us-session" data-testid="usage-session-context">
+      <b className="sm">This session · Context</b>
+      {context && (
+        <div className="t2 sm">
+          {fmtTokens(context.usedTokens)}
+          {context.limitTokens
+            ? ` of ${fmtTokens(context.limitTokens)} · ${roundPct((context.usedTokens / context.limitTokens) * 100)}% used`
+            : ' tokens used'}
+        </div>
+      )}
+      {cache && (
+        <div className="row xs t2">
+          <Dot tone={cache === 'warm' ? 'ok' : 'cold'} />
+          Cache {cache}
+          {liveCache?.state === 'warm' && (
+            <span className="t3">
+              · goes cold in {fmtCache(liveCache.remainingMs)} (TTL {fmtTtl(liveCache.ttlSec)}
+              {liveCache.estimated ? ', estimate' : ''})
+            </span>
+          )}
+          {cache === 'cold' && <span className="t3">· the next turn re-reads the context</span>}
+        </div>
+      )}
+      {actions}
+    </section>
+  );
+}
+
+/** The same installed-provider detail list on desktop and phone. */
+export function UsageDetails({
+  rows,
+  activeProvider,
+  sessionId,
+  warnPct,
+  cache,
+  onCompact,
+  onHandoff,
+  onNavigate,
+  footer,
+  compactPrimary,
+}: {
+  rows: InstalledUsageRow[];
+  activeProvider: ProviderId;
+  sessionId?: string | undefined;
+  warnPct: number;
+  cache?: CacheInfo | null | undefined;
+  onCompact?: (() => void) | undefined;
+  onHandoff?: (() => void) | undefined;
+  onNavigate?: (() => void) | undefined;
+  footer?: ReactNode;
+  compactPrimary?: boolean | undefined;
+}) {
+  const addAgent = () => {
+    onNavigate?.();
+    overlays.openSettings('agents');
+  };
+  const actions = (onCompact || onHandoff) && (
+    <div className="row us-act">
+      {onCompact && (
+        <button type="button" className={`btn sm${compactPrimary ? ' pri' : ''}`} onClick={onCompact}>
+          Compact
+        </button>
+      )}
+      {onHandoff && (
+        <button type="button" className="btn sm ghost" onClick={onHandoff}>
+          Plan a handoff…
+        </button>
+      )}
+    </div>
+  );
+  return (
+    <div className="us-list">
+      {rows.length === 0 && <div className="t3 sm">No installed agents found.</div>}
+      {rows.map((row) => (
+        <InstalledProviderRow key={row.provider} row={row} warnPct={warnPct} />
+      ))}
+      <SessionContext
+        row={rows.find((row) => row.provider === activeProvider)}
+        sessionId={sessionId}
+        liveCache={cache}
+        actions={actions}
+      />
+      {footer}
+      <button type="button" className="btn sm ghost us-add" onClick={addAgent}>
+        Add agent…
+      </button>
+    </div>
+  );
+}
+
+/** Desktop's upward popover; phone renders UsageDetails in its bottom sheet. */
 export function UsagePanel({
   activeProvider,
   sessionId,
@@ -169,15 +246,14 @@ export function UsagePanel({
   onHandoff?: (() => void) | undefined;
 }) {
   const { usage, settings, refresh } = useUsage();
-  const { patch } = useSettings();
+  const { agents } = useAgents();
   const [reload, busy] = useAction(refresh);
-  const warn = settings?.usageWarnPct ?? 90;
+  const warnPct = settings?.usageWarnPct ?? 90;
+  const rows = installedUsageRows(agents, usage, warnPct);
   const newest = usage
     .map((u) => u.updatedAt)
     .sort()
     .pop();
-  const order = [activeProvider, ...PROVIDER_IDS.filter((p) => p !== activeProvider)];
-  const setWarn = (on: boolean) => void patch({ usageWarnPct: on ? 90 : 100 });
   // The panel opens upward from the strip: never taller than the room above it.
   const ref = useRef<HTMLDivElement>(null);
   const [maxH, setMaxH] = useState<number | undefined>();
@@ -193,8 +269,8 @@ export function UsagePanel({
   return (
     <div ref={ref} className="pop us-panel" style={{ maxHeight: maxH }} data-testid="usage-panel">
       <div className="row">
-        <b>Usage across providers</b>
-        <span className="t3 xs">as each CLI reports it{newest ? ` · updated ${fmtAgo(newest)}` : ''}</span>
+        <b>Plan usage</b>
+        <span className="t3 xs">installed agents{newest ? ` · updated ${fmtAgo(newest)}` : ''}</span>
         <span className="sp" />
         <IconButton
           icon="refresh"
@@ -213,64 +289,38 @@ export function UsagePanel({
             {plan.done}/{plan.total} done
           </div>
           <ol>
-            {plan.entries.map((e, i) => (
-              <li
-                // biome-ignore lint/suspicious/noArrayIndexKey: plan steps have no ids and are replaced as a whole
-                key={i}
-                className={e.status}
-              >
+            {plan.entries.map((entry, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: plan steps have no ids and are replaced as a whole
+              <li key={index} className={entry.status}>
                 <span className="mk" aria-hidden="true">
-                  {e.status === 'completed' ? '✓' : e.status === 'in_progress' ? '›' : '·'}
+                  {entry.status === 'completed' ? '✓' : entry.status === 'in_progress' ? '›' : '·'}
                 </span>
-                {e.status === 'in_progress' ? (e.activeForm ?? e.content) : e.content}
+                {entry.status === 'in_progress' ? (entry.activeForm ?? entry.content) : entry.content}
               </li>
             ))}
           </ol>
         </div>
       )}
-      <div className="us-grid">
-        {order.map((p) => (
-          <ProviderCard
-            key={p}
-            provider={p}
-            u={usage.find((x) => x.provider === p)}
-            active={p === activeProvider}
-            sessionId={sessionId}
-            live={
-              p === activeProvider
-                ? {
-                    cache: cache ?? null,
-                    actions:
-                      onCompact || onHandoff ? (
-                        <div className="row us-act">
-                          {onCompact && (
-                            <button
-                              type="button"
-                              className={`btn sm${reread ? ' pri' : ''}`}
-                              onClick={onCompact}
-                            >
-                              Compact
-                            </button>
-                          )}
-                          {onHandoff && (
-                            <button type="button" className="btn sm ghost" onClick={onHandoff}>
-                              Plan a handoff…
-                            </button>
-                          )}
-                        </div>
-                      ) : null,
-                  }
-                : undefined
-            }
-          />
-        ))}
-      </div>
-      <div className="row xs t2">
-        <Toggle size="s" on={warn < 100} onChange={setWarn} label="Warn me near a limit" />
-        Warn me at {warn}% of any window
-        <span className="sp" />
-        <span className="t3">{APP_NAME} reads these numbers from the CLIs; it never sees your tokens.</span>
-      </div>
+      <UsageDetails
+        rows={rows}
+        activeProvider={activeProvider}
+        sessionId={sessionId}
+        warnPct={warnPct}
+        cache={cache}
+        onCompact={onCompact}
+        compactPrimary={!!reread}
+        onHandoff={onHandoff}
+        onNavigate={onClose}
+        footer={
+          <div className="row xs t2">
+            Warning at {warnPct}% of any window
+            <span className="sp" />
+            <span className="t3">
+              {APP_NAME} reads these numbers from the CLIs; it never sees your tokens.
+            </span>
+          </div>
+        }
+      />
     </div>
   );
 }

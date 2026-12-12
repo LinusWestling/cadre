@@ -40,8 +40,3 @@ export function toIso(v: unknown): string | undefined {
   }
   return undefined;
 }
-
-/** True when the report carries at least one datum. */
-export function hasData(r: UsageReport): boolean {
-  return Boolean(r.windows || r.context || r.cache || r.spend || r.limitHit);
-}

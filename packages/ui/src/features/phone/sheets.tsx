@@ -2,6 +2,7 @@ import {
   type AgentBackendInfo,
   type ApprovalMode,
   PROVIDERS,
+  type ProviderId,
   type ProviderUsage,
   type SessionSummary,
 } from '@aieditor/shared';
@@ -10,17 +11,24 @@ import { Icon } from '../../design/Icon.tsx';
 import { Glyph } from '../../design/layout.tsx';
 import { Sheet } from '../../design/Sheet.tsx';
 import { MODE_ORDER, MODES } from '../../domains/sessions/logic.ts';
-import { ProviderUsageRows } from '../../domains/usage/ProviderUsageRows.tsx';
+import { installedUsageRows } from '../../domains/usage/logic.ts';
+import { UsageDetails } from '../../domains/usage/UsagePanel.tsx';
 
 /* Bottom sheets of the phone chat: usage (ph-usage), approval mode (ph-mode), Yolo confirm (ph-yolo-confirm). */
 
 export function UsageSheet({
   usage,
-  current,
+  agents,
+  activeProvider,
+  sessionId,
+  warnPct,
   onClose,
 }: {
   usage: ProviderUsage[];
-  current?: ProviderUsage | undefined;
+  agents: AgentBackendInfo[] | undefined;
+  activeProvider: ProviderId;
+  sessionId: string;
+  warnPct: number;
   onClose: () => void;
 }) {
   const now = useNow(1000);
@@ -29,32 +37,24 @@ export function UsageSheet({
       .map((u) => u.updatedAt)
       .sort()
       .pop() ?? '';
+  const rows = installedUsageRows(agents, usage, warnPct);
   return (
-    <Sheet onClose={onClose} gap="var(--s2)" testId="ph-usage">
+    <Sheet onClose={onClose} gap="var(--s2)" tall testId="ph-usage">
       <div className="row">
-        <b className="lg">Usage</b>
+        <b className="lg">Plan usage</b>
         {upd && (
           <span className="t3 xs">
             updated {Math.max(0, Math.round((now - new Date(upd).getTime()) / 1000))} s ago
           </span>
         )}
       </div>
-      {(current?.context || current?.cache) && (
-        <div className="row xs t2 pctx">
-          {current.cache && <span className={`dot ${current.cache === 'warm' ? 'ok' : 'cold'}`} />}
-          {current.cache && `Cache ${current.cache}`}
-          {current.context && (
-            <span>
-              {current.cache && '· '}
-              <b>{Math.round(current.context.usedTokens / 1000)}k</b>
-              {current.context.limitTokens
-                ? ` of ${Math.round(current.context.limitTokens / 1000)}k context`
-                : ' context'}
-            </span>
-          )}
-        </div>
-      )}
-      <ProviderUsageRows usage={usage} />
+      <UsageDetails
+        rows={rows}
+        activeProvider={activeProvider}
+        sessionId={sessionId}
+        warnPct={warnPct}
+        onNavigate={onClose}
+      />
     </Sheet>
   );
 }

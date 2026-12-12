@@ -29,6 +29,12 @@ export function fmtReset(iso: string | undefined, now = new Date()): string {
   return d.toLocaleDateString('en', { month: 'short', day: 'numeric' });
 }
 
+export function quotaReadingLabel(window: UsageWindow): string | undefined {
+  if (!window.asOf) return undefined;
+  const time = new Date(window.asOf).toLocaleString();
+  return window.stale ? `Stale quota reading from ${time}` : `Quota as of ${time}`;
+}
+
 /** Session window first, then weekly, then whatever else the CLI reports; nothing is invented. */
 export function orderWindows(windows: UsageWindow[]): UsageWindow[] {
   const rank = (w: UsageWindow) => (w.id === 'session' ? 0 : w.id === 'weekly' ? 1 : 2);
@@ -76,7 +82,7 @@ export function fmtAgo(iso: string, now = Date.now()): string {
   return `${Math.round(s / 3600)} h ago`;
 }
 
-/** The window the strip leads with: the shortest-lived one (session, then the first reported). */
+/** The session window when reported with a percentage, else the first reported window. */
 export function primaryWindow(u: ProviderUsage | undefined): UsageWindow | undefined {
   const w = u?.windows.filter((x) => x.usedPct !== null) ?? [];
   return w.find((x) => x.id === 'session') ?? w[0];
@@ -133,6 +139,8 @@ export const SESSION_STATE_LABEL: Record<SessionState, string> = {
   starting: 'Starting',
   running: 'Working',
   waiting: 'Needs you',
+  paused: 'Paused · usage limit',
+
   idle: 'Idle',
   done: 'Finished',
   error: 'Error',

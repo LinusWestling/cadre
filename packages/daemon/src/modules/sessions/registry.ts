@@ -5,9 +5,11 @@ import type {
   ChatImage,
   ChatItem,
   GitOpResult,
+  HubPromptResult,
   ModelOption,
   PermissionRequest,
   ProviderId,
+  ProviderUsage,
   QuestionAnswers,
   SessionOrigin,
   SessionState,
@@ -45,7 +47,7 @@ export interface SessionRegistry {
   close(sessionId: string): Promise<void>;
   /**
    * Archive: stop the CLI but keep the session and its chat (state `done`, `archived: true`), its
-   * children too. Unarchive only clears the flag; a prompt or hub message restarts it (resume).
+   * children too. Unarchive only clears the flag; a user prompt restarts it (resume).
    */
   archive(sessionId: string, archived: boolean): Promise<SessionSummary>;
   /** Switching to yolo throws `forbidden` unless `confirmYolo` (ag-yolo-confirm, D34). */
@@ -77,7 +79,8 @@ export interface SessionRegistry {
    * Record an untrusted hub item in the target's transcript (and the sender's, for reports)
    * and hand the enveloped text to the target's backend (ARCHITECTURE §4.5).
    */
-  deliverHubMessage(msg: HubDelivery): Promise<void>;
+  deliverHubMessage(msg: HubDelivery): Promise<HubPromptResult>;
+  observeUsage(usage: ProviderUsage): void;
   /** W4 sets this once: how each session reaches the hub MCP server. Until then sessions get no hub. */
   setHubLauncher(fn: (session: SessionSummary) => HubLaunch | null): void;
   /** W7 sets this once: raw usage reports from backends (§6). */
@@ -136,6 +139,12 @@ export interface HubDelivery {
   text: string;
   /** Default true. false: only record the hub item in the transcripts, do not prompt the target (W4 `wait`). */
   deliver?: boolean;
+  /** Auto-resume the paused task after the hub confirms the account can run again. */
+  resumeAfterLimit?: boolean;
+}
+
+export function limitStatus(limit: { resetsAt?: string }): string {
+  return `Paused · usage limit${limit.resetsAt ? ` until ${limit.resetsAt}` : ''}`;
 }
 
 /** The fixed envelope for agent-to-agent text (ARCHITECTURE §4.5). */

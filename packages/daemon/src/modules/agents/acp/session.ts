@@ -5,13 +5,12 @@ import type {
   BackendSession,
   BackendSink,
   BackendStartOptions,
-  ErrorClass,
   PromptImage,
   RelaunchOpts,
 } from '../backend.ts';
 import type { AcpBackend } from './backend.ts';
 import { SessionConfig } from './config.ts';
-import { classify } from './errors.ts';
+import { classify, reportHubTurnFailure } from './errors.ts';
 import { sys } from './items.ts';
 import { JsonRpcError } from './jsonrpc.ts';
 import { AcpPermissions } from './permissions.ts';
@@ -27,6 +26,8 @@ import type {
 } from './types.ts';
 
 type Turn = {
+  signal?: AbortSignal;
+  confirm?: () => void;
   text: string;
   images?: PromptImage[];
   resolve: () => void;
@@ -62,6 +63,7 @@ export class AcpSession implements BackendSession {
   #queue: Turn[] = [];
   #busy = false;
   #promptActive = false;
+  #confirmHub?: () => void;
   #steering = false;
   #supportsSteering = false;
   #cancelCount = 0;
@@ -91,6 +93,10 @@ export class AcpSession implements BackendSession {
 
   get externalId(): string {
     return this.#acpId;
+  }
+
+  isAlive(): boolean {
+    return !this.#closing && this.#proc.running && !this.#proc.peer.closed;
   }
 
   /** Advertised native mode ids (modes or mode config option), for the registry's checks. */
@@ -231,6 +237,7 @@ export class AcpSession implements BackendSession {
     if (!turn) return;
     this.#busy = true;
     this.#promptActive = true;
+    this.#confirmHub = turn.confirm;
     turn.onStart?.();
     this.#sink.state('running', 'working');
     try {
@@ -246,12 +253,24 @@ export class AcpSession implements BackendSession {
       } else if (stop === 'max_tokens' || stop === 'max_turn_requests') {
         this.#sink.item('append', sys('warn', `The agent stopped early (${stop.replace(/_/g, ' ')}).`, stop));
       }
+      if (stop === 'cancelled' && turn.confirm)
+        turn.reject(Object.assign(new Error('Turn was cancelled'), { cancelled: true }));
+      else {
+        turn.confirm?.();
+        turn.resolve();
+      }
       this.#sink.state('idle', stop === 'cancelled' ? 'stopped' : 'your turn');
-      turn.resolve();
     } catch (e) {
       this.#root.endTurn();
       this.#permissions.cancelAll();
-      if (this.#proc.running && !this.#closing) {
+      if (e instanceof JsonRpcError && e.code === -32603 && /^internal error$/i.test(e.message.trim())) {
+        this.#retireConnection(e.message);
+        turn.reject(e);
+      } else if (this.#proc.peer.closed) {
+        // stdout can close before the exit event. Prefer the actual exit code and stderr.
+        setTimeout(() => this.#retireConnection(String(e)), 500).unref();
+        turn.reject(e);
+      } else if (this.isAlive()) {
         const c = this.#authLost ? { code: 'auth-expired' as const } : classify(e);
         this.#authLost = false;
         const msg = e instanceof Error ? e.message : String(e);
@@ -260,7 +279,8 @@ export class AcpSession implements BackendSession {
       } else turn.reject(e);
     } finally {
       this.#promptActive = false;
-      if (!this.#queue.length && !this.#steering) await this.#readUsage();
+      this.#confirmHub = undefined;
+      if (this.isAlive() && !this.#queue.length && !this.#steering) await this.#readUsage();
       this.#busy = false;
       if (this.#queue.length) void this.#drain();
     }
@@ -271,6 +291,7 @@ export class AcpSession implements BackendSession {
     const cancelCount = this.#cancelCount;
     this.#steering = true;
     const fallback = () => {
+      if (turn.signal?.aborted) return;
       if (this.#closing || !this.#proc.running) {
         turn.reject(new Error('agent exited'));
       } else if (cancelCount !== this.#cancelCount) {
@@ -292,6 +313,7 @@ export class AcpSession implements BackendSession {
       );
       if (result.outcome === 'injected') {
         turn.onStart?.();
+        turn.confirm?.();
         turn.resolve();
       } else if (result.outcome === 'promptRequired') {
         fallback();
@@ -374,41 +396,41 @@ export class AcpSession implements BackendSession {
     if (!this.#permissions.hasPending) this.#sink.state('running', 'working');
   }
 
-  async deliverHubMessage(text: string): Promise<void> {
-    // Already wrapped in the fixed envelope by the registry (ARCHITECTURE §4.5).
-    void this.prompt(text).catch((e: unknown) => this.#hubTurnFailed(e));
+  deliverHubMessage(text: string, _from: string, signal?: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+      if (!this.isAlive()) return reject(new Error('ACP connection is closed'));
+      const abort = () => {
+        const index = this.#queue.indexOf(turn);
+        if (index >= 0) this.#queue.splice(index, 1);
+        reject(signal?.reason);
+      };
+      const confirm = () => {
+        signal?.removeEventListener('abort', abort);
+        resolve();
+      };
+      const turn: Turn = {
+        text,
+        signal,
+        confirm,
+        resolve: confirm,
+        reject: (error) => {
+          signal?.removeEventListener('abort', abort);
+          if (this.isAlive()) reportHubTurnFailure(this.#sink, error);
+          reject(error);
+        },
+      };
+      if (signal?.aborted) return abort();
+      signal?.addEventListener('abort', abort, { once: true });
+      this.#queue.push(turn);
+      void this.#drain();
+    });
   }
 
-  /**
-   * Nobody awaits a hub message's turn, so its failure ends the turn here (the registry's prompt
-   * delivery does this for user prompts); otherwise the session would stay `running` for good.
-   */
-  #hubTurnFailed(e: unknown): void {
-    const err = e as Error & { failure?: ErrorClass; cancelled?: boolean };
-    if (err.cancelled || this.#closing || !this.#proc.running) return;
-    const msg = err.message ?? String(e);
-    const f = err.failure;
-    if (!f) {
-      // Steering could not hand it over: the running turn goes on.
-      this.#sink.item('append', sys('error', `A hub message could not be delivered: ${msg}`, 'hub-failed'));
-      return;
-    }
-    if (f.code === 'limit') {
-      const when = f.resetsAt
-        ? { resetsAt: f.resetsAt }
-        : f.retryAfterSec
-          ? { retryAfter: f.retryAfterSec }
-          : {};
-      this.#sink.usage({ limitHit: { message: msg, ...when } });
-      this.#sink.item('append', sys('error', msg, 'limit'));
-      this.#sink.state('error', 'limit reached');
-    } else if (f.code === 'auth-expired') {
-      this.#sink.item('append', sys('warn', msg, 'auth-expired'));
-      this.#sink.state('error', 'signed out');
-    } else {
-      this.#sink.item('append', sys('error', msg, 'agent-error'));
-      this.#sink.state('idle', 'error · your turn');
-    }
+  #retireConnection(message: string): void {
+    if (this.#closing || !this.#proc.running) return;
+    this.#sink.item('append', sys('error', message, 'agent-error'));
+    void this.close().catch((err) => this.#log.warn('ACP shutdown failed', { error: String(err) }));
+    this.#sink.exited(null, this.#proc.tail());
   }
 
   /** open() failed: the registry reports the start error, so the kill that follows is not a crash. */
@@ -451,6 +473,17 @@ export class AcpSession implements BackendSession {
   }
 
   #onUpdate(t: Transcript, u: AcpSessionUpdate): void {
+    if (t === this.#root && this.#confirmHub) {
+      const text = (u as { content?: { text?: string } }).content?.text?.trim();
+      if (
+        u.sessionUpdate === 'tool_call' ||
+        u.sessionUpdate === 'agent_thought_chunk' ||
+        (u.sessionUpdate === 'agent_message_chunk' &&
+          text &&
+          !/^(?:You(?:['’]ve| have)\b|(?:API )?Error:|(?:usage limit|quota)\b)/i.test(text))
+      )
+        this.#confirmHub();
+    }
     switch (u.sessionUpdate) {
       case 'subagent_update': {
         const s = u as Extract<AcpSessionUpdate, { sessionUpdate: 'subagent_update'; title?: string | null }>;
@@ -554,6 +587,7 @@ export class AcpSession implements BackendSession {
     if (method === 'session/request_permission') {
       const request = params as AcpPermissionParams;
       const transcript = this.#byAcp.get(request.sessionId);
+      if (transcript === this.#root) this.#confirmHub?.();
       return this.#permissions.request(request, this.#closing ? undefined : transcript, this.#opts.cwd);
     }
     // We declare no fs/terminal client capabilities (research: don't rely on them).

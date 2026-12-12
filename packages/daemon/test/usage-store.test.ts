@@ -7,7 +7,7 @@ import type {
 } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import { readAcpUsage } from '../src/modules/usage/acp.ts';
-import { type Clock, UsageStore } from '../src/modules/usage/store.ts';
+import { type Clock, isWindowStale, UsageStore, WINDOW_MAX_AGE_MS } from '../src/modules/usage/store.ts';
 
 const T0 = Date.parse('2026-12-09T12:00:00Z');
 
@@ -116,7 +116,9 @@ describe('UsageStore', () => {
     const u = byId('codex');
     expect(u.available).toBe(true);
     expect(u.login.plan).toBe('Plus');
-    expect(u.windows).toEqual([{ id: 'session', label: '5-hour', usedPct: 40 }]);
+    expect(u.windows).toEqual([
+      { id: 'session', label: '5-hour', usedPct: 40, asOf: new Date(T0).toISOString() },
+    ]);
     expect(u.bySession?.s1?.context).toEqual({ usedTokens: 10, limitTokens: 100 });
     expect(u.spend).toBeUndefined();
     expect(u.bySession?.s1?.spend).toBeUndefined();
@@ -162,7 +164,7 @@ describe('UsageStore', () => {
     expect(byId('claude').bySession?.later?.context).toEqual({ usedTokens: 3 });
   });
 
-  it('limitHit from a full window is set, then cleared and the window dropped when the reset passes', () => {
+  it('limitHit from a full window is set, then cleared and the window becomes unknown when the reset passes', () => {
     const { store, add, byId, advance, events } = setup();
     add('s', 'codex', 'codex-acp');
     const resetsAt = new Date(T0 + 60_000).toISOString();
@@ -174,10 +176,63 @@ describe('UsageStore', () => {
     advance(61_000);
     const u = byId('codex');
     expect(u.limitHit).toBeUndefined();
-    expect(u.windows).toEqual([]);
+    expect(u.windows).toEqual([
+      {
+        id: 'session',
+        label: '5-hour',
+        usedPct: null,
+        resetsAt,
+        asOf: new Date(T0).toISOString(),
+        stale: true,
+      },
+    ]);
+    expect(events.at(-1)?.windows).toEqual(u.windows);
     // the expiry timer announced the change by itself
     expect(events.at(-1)?.limitHit).toBeUndefined();
     expect(events.filter((e) => e.provider === 'codex' && e.limitHit)).toHaveLength(1);
+  });
+
+  it('a stale reading becomes unknown on its own even while session context updates', () => {
+    const { store, add, byId, advance, events } = setup();
+    add('k', 'kimi', 'kimi-acp');
+    const session = { sessionId: 'k', provider: 'kimi', backend: 'kimi-acp' } as const;
+    const window = { id: 'session', label: '5-hour', usedPct: 0 };
+    store.report(session, { source: 'acp-quota', windows: [window] });
+    advance(WINDOW_MAX_AGE_MS - 1000);
+    store.report(session, { source: 'acp-usage', context: { usedTokens: 10 } });
+    advance(1000);
+    expect(byId('kimi').windows[0]).toMatchObject({
+      usedPct: null,
+      stale: true,
+      asOf: new Date(T0).toISOString(),
+    });
+    expect(events.at(-1)?.windows).toEqual(byId('kimi').windows);
+    store.report(session, { source: 'acp-quota', windows: [window] });
+    expect(byId('kimi').windows[0]).toEqual({
+      ...window,
+      asOf: new Date(T0 + WINDOW_MAX_AGE_MS).toISOString(),
+    });
+  });
+
+  it('a Kimi limit notice overrides earlier quota and survives context-only updates', () => {
+    const { store, add, advance, byId, events } = setup();
+    add('k', 'kimi', 'kimi-acp');
+    const session = { sessionId: 'k', provider: 'kimi', backend: 'kimi-acp' } as const;
+    store.report(session, { source: 'acp-quota', windows: [{ id: 'session', label: '5-hour', usedPct: 0 }] });
+    advance(1000);
+    const message = "You've reached your 5-hour usage limit";
+    store.report(session, readAcpUsage({ message }, 'kimi-acp')!);
+    expect(events.at(-1)?.limitHit).toEqual({ windowId: 'session', message });
+    expect(byId('kimi').windows[0]?.usedPct).toBeNull();
+    advance(1000);
+    store.report(session, { source: 'acp-usage', context: { usedTokens: 10 } });
+    expect(byId('kimi').limitHit?.message).toBe(message);
+    const windows = [{ id: 'session', label: '5-hour', usedPct: 0 }];
+    store.report(session, { source: 'acp-quota', windows }, { at: T0 + 500 });
+    expect(byId('kimi').limitHit?.message).toBe(message);
+    store.report(session, { source: 'acp-quota', windows });
+    expect(byId('kimi').limitHit).toBeUndefined();
+    expect(byId('kimi').windows[0]?.usedPct).toBe(0);
   });
 
   it('explicit limitHit keeps the CLI message and clears on reset', () => {
@@ -186,7 +241,7 @@ describe('UsageStore', () => {
     store.report(
       { sessionId: 's', provider: 'claude', backend: 'claude-acp' },
       readAcpUsage(
-        { error: { code: 429, message: 'Usage limit reached', retryAfter: 30 } },
+        { error: { kind: 'usage_limit', message: 'Usage limit reached', retryAfter: 30 } },
         'claude-acp',
         T0,
       )!,
@@ -210,4 +265,11 @@ describe('UsageStore', () => {
     advance(1000);
     expect(events).toHaveLength(2);
   });
+});
+
+it('a reset or the maximum reading age independently makes a quota window stale', () => {
+  const window = { id: 'session', label: '5-hour', usedPct: 0 };
+  expect(isWindowStale(window, T0, T0 + WINDOW_MAX_AGE_MS - 1)).toBe(false);
+  expect(isWindowStale(window, T0, T0 + WINDOW_MAX_AGE_MS)).toBe(true);
+  expect(isWindowStale({ ...window, resetsAt: new Date(T0 + 1).toISOString() }, T0, T0 + 1)).toBe(true);
 });

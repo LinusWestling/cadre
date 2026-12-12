@@ -46,11 +46,11 @@ export const HUB_TOOLS = {
   },
   list_agents: {
     description:
-      "List the coding agents you can spawn_session: installed providers and backends with sign-in state, models, effort levels and each account's plan usage (5-hour, weekly or monthly windows). Call it before choosing provider, model or effort.",
+      "List the coding agents you can spawn_session: installed providers and backends with sign-in state, models, effort levels and each account's plan usage (5-hour, weekly or monthly windows). A null used_pct means quota is unknown. A limit_hit means the account reported exhaustion. Call it before choosing provider, model or effort.",
     input: z.object({}).strict(),
   },
   spawn_session: {
-    description: `Start a new agent session for a task on any listed provider (${PROVIDER_IDS.join(', ')}), optionally with a model and reasoning effort from list_agents. The user may have to approve it; you get its id or a request id to wait on. Errors list what is installed.`,
+    description: `Start a new agent session for a task on any listed provider (${PROVIDER_IDS.join(', ')}), optionally with a model and reasoning effort from list_agents. The user may have to approve it; you get its id or a request id to wait on. The started field tells you whether the child accepted the task when this call returned. Errors list what is installed.`,
     input: z
       .object({
         provider: z.enum(PROVIDER_IDS),
@@ -69,12 +69,13 @@ export const HUB_TOOLS = {
       .strict(),
   },
   send_message: {
-    description: 'Send a message to another session in this repository.',
+    description:
+      'Prompt another session in this repository, resuming its CLI if needed. Returns delivered and started only when the agent accepts the prompt (up to 20 seconds), otherwise state and reason.',
     input: z.object({ session_id: sessionRef, text: hubText }).strict(),
   },
   wait: {
     description:
-      'Wait for a spawn decision (request_id) or for a session to report or stop (session_id). Call again on timed_out.',
+      'Wait for a spawn decision (request_id) or for a session to report, pause on a usage limit, resume, or stop (session_id). Call again on timed_out.',
     input: z
       .object({
         session_id: sessionRef.optional(),
@@ -143,6 +144,7 @@ export interface HubSessionRow {
   /** Branch of the session's worktree, or "main checkout". */
   worktree: string;
   status?: string;
+  resets_at?: string;
   /** True for the calling session itself. */
   you?: boolean;
 }
@@ -179,9 +181,11 @@ export interface AgentProviderRow {
 }
 
 export interface AgentUsageRow {
-  /** e.g. 5-hour session, weekly, monthly. `used_pct` null: the CLI did not report this one. */
-  windows: Array<{ id: string; label: string; used_pct: number | null; resets_at?: string }>;
-  /** Set while a limit is hit: spawns on this provider stall until `resets_at`. */
+  /** Time of the last quota reading (ISO). */
+  as_of?: string;
+  /** A null percentage is unknown. A stale percentage must be treated as unknown. */
+  windows: Array<{ id: string; label: string; used_pct: number | null; resets_at?: string; stale?: boolean }>;
+  /** A reported exhausted window. The provider may omit its reset time. */
   limit_hit?: { window: string; resets_at?: string };
 }
 
@@ -204,6 +208,8 @@ export interface SpawnResult {
   request_id: string;
   /** Set when `started`. */
   session_id?: string;
+  /** Whether the child accepted its task by the time the spawn returned. */
+  started?: boolean;
   /** Why it waits for the user (e.g. Kimi membership, limit reached), or the user's deny note. */
   reason?: string;
 }
@@ -213,6 +219,9 @@ export interface WaitSessionResult {
   state: SessionState;
   /** Reports received since your last wait on this session, each wrapped in the untrusted envelope. */
   reports: string[];
+  status?: string;
+  resets_at?: string;
+  resumed?: boolean;
   /** True when the child sent a report with `done: true` (or stopped). */
   finished: boolean;
   timed_out: boolean;
@@ -232,13 +241,18 @@ export interface ChildPermission {
 
 export type WaitResult = SpawnResult | WaitSessionResult;
 
-export interface SendMessageResult {
-  delivered: true;
+export interface HubPromptResult {
+  delivered: boolean;
+  started: boolean;
+  state: SessionState;
+  reason?: string;
+}
+
+export interface SendMessageResult extends HubPromptResult {
   session_id: string;
 }
 
-export interface ReportResult {
-  delivered: true;
+export interface ReportResult extends HubPromptResult {
   parent_id: string;
 }
 

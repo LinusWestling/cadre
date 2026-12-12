@@ -34,7 +34,7 @@ markup for one of the things below, use the kit; if something is missing, add it
 | `Disclosure` | layout.tsx | Collapsible group with a count | `label`, `meta?`, `warn?`, `open`, `onToggle` |
 | `Empty` | layout.tsx | Empty / loading / error state filling its parent | `children`, `tone?: t2\|t3`, `icon?`, `iconTone?: warn\|bad`, `title?`, `action?` |
 | `Glyph` | layout.tsx | Icon on a tinted tile (52px, or 36px with `size="l"`) | `icon`, `tone?: warn\|bad`, `size?` |
-| `Meter` | Meter.tsx | Usage-limit bar line | `label`, `pct \| null`, `provider`, `resetLabel?` (pre-formatted) |
+| `Meter` | Meter.tsx | Usage-limit bar line | `label`, `pct \| null`, `provider`, `warnAt`, `resetLabel?` (pre-formatted) |
 
 ## Hooks (`hooks/`)
 | Name | Use it for | Signature |

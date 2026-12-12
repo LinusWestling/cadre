@@ -22,6 +22,8 @@ import { statusText } from '../../../domains/sessions/list.ts';
 import { isBusy, MODES } from '../../../domains/sessions/logic.ts';
 import { orderItems } from '../../../domains/sessions/timeline.ts';
 import { useUsage } from '../../../domains/usage/data.ts';
+import { compactWindows, usageWindowText } from '../../../domains/usage/logic.ts';
+import { windowShort } from '../../../domains/usage/statusbar.ts';
 import { useApp } from '../../../state/app.tsx';
 import { PreviewOpener } from '../../../state/previewLink.ts';
 import { inWorktree, phoneStateDot } from '../logic.ts';
@@ -48,10 +50,10 @@ export function PhoneChat({
   const { items, error } = useTranscript(sessionId);
   const { list: sessions } = useSessions();
   const s = useMemo(() => sessions.find((x) => x.id === sessionId) ?? null, [sessions, sessionId]);
-  const { usage } = useUsage();
+  const { usage, settings } = useUsage();
   const spawns = useSpawnRequests(sessionId);
   const perms = usePermissions();
-  const { byBackend } = useAgents();
+  const { agents, byBackend } = useAgents();
   const actions = useSessionActions(sessionId);
   const attention = useAttention(sessionId);
   // Stored, so an unsent message survives the reload after an update on the computer.
@@ -185,7 +187,12 @@ export function PhoneChat({
             {MODES[s.mode].short}
             <Icon name={controlLock ? 'lock' : 'cd'} size="s" />
           </button>
-          <UsageButton u={u} limited={limited} onOpen={() => setSheet('usage')} />
+          <UsageButton
+            u={u}
+            limited={limited}
+            warnAt={settings?.usageWarnPct ?? 90}
+            onOpen={() => setSheet('usage')}
+          />
           <span className="sp" />
           {composerButton(busy, text, !controlLock) === 'stop' ? (
             <button type="button" className="send" onClick={stop} aria-label="Stop" data-testid="ph-stop">
@@ -216,7 +223,16 @@ export function PhoneChat({
       {sheet === 'yolo' && (
         <YoloSheet s={s} onConfirm={() => setMode('yolo', true)} onCancel={() => setSheet('mode')} />
       )}
-      {sheet === 'usage' && <UsageSheet usage={usage} current={u} onClose={() => setSheet(null)} />}
+      {sheet === 'usage' && (
+        <UsageSheet
+          usage={usage}
+          agents={agents}
+          activeProvider={s.provider}
+          sessionId={s.id}
+          warnPct={settings?.usageWarnPct ?? 90}
+          onClose={() => setSheet(null)}
+        />
+      )}
       {peek && <PreviewSheet path={peek} onClose={() => setPeek(null)} />}
     </PreviewOpener.Provider>
   );
@@ -225,17 +241,29 @@ export function PhoneChat({
 function UsageButton({
   u,
   limited,
+  warnAt,
   onOpen,
 }: {
   u?: ProviderUsage | undefined;
   limited: boolean;
+  warnAt: number;
   onOpen: () => void;
 }) {
-  const pct = (u?.windows.find((w) => w.id === 'session') ?? u?.windows[0])?.usedPct;
+  const windows = compactWindows(u);
+  const text = windows.length
+    ? windows.map((w) => `${windowShort(w)} ${usageWindowText(w)}`).join(' · ')
+    : 'Usage';
+  const near = windows.some((w) => w.usedPct !== null && w.usedPct >= warnAt);
   return (
-    <button type="button" className="pus" onClick={onOpen} data-testid="ph-usage-strip">
+    <button
+      type="button"
+      className="pus"
+      onClick={onOpen}
+      data-testid="ph-usage-strip"
+      aria-label={`Plan usage: ${text}`}
+    >
       <Icon name="bolt" size="s" />
-      <span className={limited ? 'bad-t' : ''}>{pct == null ? 'Usage' : `Usage ${Math.round(pct)}%`}</span>
+      <span className={limited ? 'bad-t' : near ? 'warn-t' : ''}>{text}</span>
     </button>
   );
 }

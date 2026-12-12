@@ -7,7 +7,7 @@ import { ensureShim } from './statuslineShim.ts';
  * Field names are verified against the binary's spec; live values are not. Missing → omitted.
  * `cost.total_cost_usd` is passed through as spend; the store shows it only for api-key logins.
  */
-export function parseClaudeStatusLine(input: unknown, now = Date.now()): UsageReport | null {
+export function parseClaudeStatusLine(input: unknown): UsageReport | null {
   if (!isObj(input)) return null;
   const r: UsageReport = { source: 'claude-statusline' };
 
@@ -18,8 +18,6 @@ export function parseClaudeStatusLine(input: unknown, now = Date.now()): UsageRe
     const add = (w: unknown, id: string, label: string, pctKey: string) => {
       if (!isObj(w)) return;
       const resetsAt = toIso(w.resets_at);
-      // The CLI drops a window once its reset has passed; so do we.
-      if (resetsAt && Date.parse(resetsAt) <= now) return;
       const out: UsageWindow = { id, label, usedPct: num(w[pctKey]) ?? null };
       if (resetsAt) out.resetsAt = resetsAt;
       windows.push(out);

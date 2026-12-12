@@ -10,6 +10,7 @@ import { listCheckouts } from '../worktrees/index.ts';
 import { deleteArchived } from './deleteArchived.ts';
 import { createImagesRoute, signedImageUrl } from './images.ts';
 import { titleFrom } from './live.ts';
+import { registerSessionFiles } from './localFiles.ts';
 
 export interface SessionsModuleOptions {
   /** A fresh worktree off the repo's main checkout, for session.create `worktree: 'new'` (the worktrees module). */
@@ -32,6 +33,7 @@ async function worktreePaths(repoPath: string): Promise<string[]> {
 export function registerSessions(router: Router, ctx: DaemonContext, opts: SessionsModuleOptions): void {
   const reg = ctx.sessions;
   const signer = new Signer();
+  registerSessionFiles(router, ctx, signer);
   ctx.httpRoutes.push(createImagesRoute(signer, ctx.config.dataDir));
   router.register('session.imageUrl', (p) => {
     if (!reg.get(p.sessionId)) fail('not_found', 'no such session');

@@ -1,10 +1,18 @@
 import { PROVIDERS, type ProviderId, type ProviderUsage } from '@aieditor/shared';
 import { Avatar } from '../../design/Icon.tsx';
 import { Meter } from '../../design/Meter.tsx';
-import { fmtResetAt, orderWindows } from './format.ts';
+import { fmtResetAt, orderWindows, quotaReadingLabel } from './format.ts';
 
-/** One provider's limits: each reported window as a Meter (session first), its spend, or "not reported". */
-export function ProviderLimits({ provider, u }: { provider: ProviderId; u: ProviderUsage | undefined }) {
+/** One provider's limits: each reported window as a Meter (session first), its spend, or "unknown". */
+export function ProviderLimits({
+  provider,
+  u,
+  warnAt,
+}: {
+  provider: ProviderId;
+  u: ProviderUsage | undefined;
+  warnAt: number;
+}) {
   if (u?.spend)
     return (
       <div className="mline">
@@ -17,7 +25,7 @@ export function ProviderLimits({ provider, u }: { provider: ProviderId; u: Provi
       </div>
     );
   const ws = u?.available ? orderWindows(u.windows) : [];
-  if (!ws.length) return <Meter label="limits" pct={null} provider={provider} />;
+  if (!ws.length) return <Meter label="limits" pct={null} provider={provider} warnAt={warnAt} />;
   return (
     <>
       {ws.map((w) => (
@@ -25,7 +33,9 @@ export function ProviderLimits({ provider, u }: { provider: ProviderId; u: Provi
           key={w.id}
           label={w.label}
           pct={w.usedPct}
+          title={quotaReadingLabel(w)}
           provider={provider}
+          warnAt={warnAt}
           resetLabel={fmtResetAt(w.resetsAt)}
         />
       ))}
@@ -33,8 +43,8 @@ export function ProviderLimits({ provider, u }: { provider: ProviderId; u: Provi
   );
 }
 
-/** Every provider with its plan and limits (phone profile, chat usage sheet). Read-only. */
-export function ProviderUsageRows({ usage }: { usage: ProviderUsage[] }) {
+/** Every provider with its plan and limits (phone profile and session list). Read-only. */
+export function ProviderUsageRows({ usage, warnAt }: { usage: ProviderUsage[]; warnAt: number }) {
   return (
     <>
       {(Object.keys(PROVIDERS) as ProviderId[]).map((p) => {
@@ -47,7 +57,7 @@ export function ProviderUsageRows({ usage }: { usage: ProviderUsage[] }) {
                 <b className="sm">{PROVIDERS[p].label}</b>
                 <span className="t3 xs ell">{u?.login.plan ?? ''}</span>
               </div>
-              <ProviderLimits provider={p} u={u} />
+              <ProviderLimits provider={p} u={u} warnAt={warnAt} />
             </div>
           </div>
         );

@@ -35,7 +35,7 @@ Phase 2a, 2026-12-08. The code lives in `aieditor/app` (git, branch `main`); sin
 Per-folder detail: [daemon modules](../packages/daemon/src/modules/README.md), [UI domains](../packages/ui/src/domains/README.md), [UI kit](../packages/ui/src/design/README.md). Rules for working in the code: [AGENTS.md](../AGENTS.md).
 
 ```
-packages/shared/src/            (no runtime deps besides zod; imports nothing from the workspace)
+packages/shared/src/            (uses zod; imports nothing from the workspace)
   app.ts            APP_NAME, APP_ID, APP_ENV_PREFIX, REPO_CONFIG_DIR, HUB_MCP_NAME  (D20)
   domain/           git, agents (providers/backends/modes as readonly tuples), approvals, usage, system,
                     knowledge, harnesses, desktop (DesktopBridge, UpdateEvent: preload ↔ UI contract)
@@ -62,7 +62,8 @@ packages/daemon/src/
     fs              light-editor file access (confined)
     worktrees       WorktreeService (create/list/remove), checkouts.ts (the one `git worktree list` read)
     sessions        LiveSessionRegistry (registry.ts contract; sole publisher of session.*): store, timeline,
-                    approvals, prompt delivery, backend catalog, revert edit, subagent backfill
+                    approvals, prompt delivery, backend catalog, revert edit, subagent backfill, chat file
+                    authorization (agent-reply references only on devices) and signed streaming
     agents          backend.ts (AgentBackend contract), launch.ts (resolveLaunch, real vs mock), env.ts (agentEnv),
                     editPatch.ts · acp/ (generic ACP client + per-CLI profiles) · claude-native/ (PTY, hooks, gate)
     hub             hub MCP server + stdio shim, spawn approval (policy.ts pure), queries, transcript, reports
@@ -148,7 +149,7 @@ A method without a handler answers `not_implemented`, so the UI can ship ahead o
 - `terminal.opened/data/exit` (desktop only)
 - `remote.status`, `settings.changed`
 
-**HTTP routes** (`protocol.ts`): `/api/health` (no auth, no data), `/api/files/` (signed, short-lived, path-scoped URLs, W6), `/hooks/claude/` (loopback only plus a per-session token, W3), `/install` (the PWA install page from the QR, W5). Modules add routes through the `routes` hook in `server/http.ts`.
+**HTTP routes** (`protocol.ts`): `/api/health` (no auth, no data), `/api/files/` (signed, short-lived, path-scoped URLs, W6), `/api/session-files/` (ten-minute signed URLs for files referenced by agent replies in the same session, D50), `/hooks/claude/` (loopback only plus a per-session token, W3), `/install` (the PWA install page from the QR, W5). Modules add routes through the `routes` hook in `server/http.ts`.
 
 **Versioning.** `PROTOCOL_VERSION = 1`. A breaking change bumps it, and the daemon refuses a mismatched hello. This matters because an installed phone PWA can be older than the desktop.
 

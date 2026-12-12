@@ -28,8 +28,6 @@ export interface Persisted {
   pendingPrompt?: string;
   /** Notes for the agent, prepended to the next prompt (e.g. "your edit was reverted"). */
   notes?: string[];
-  /** Hub messages that arrived while the backend was starting (not persisted: they also land in notes on failure). */
-  pendingHub?: { text: string; from: string }[];
   /** The user named this session; the CLI's own title (session_info_update) does not replace it. */
   userTitle?: boolean;
 }
@@ -40,6 +38,9 @@ export interface Entry extends Omit<Persisted, 'pendingPrompt'> {
   /** The ACP child id when this is a CLI sub-agent (origin 'subagent'). */
   childExternalId?: string;
   starting?: Promise<void>;
+  hubStop?: AbortController;
+  turnLimit?: NonNullable<SessionSummary['usagePause']>;
+  startError?: string;
   closing?: boolean;
   stopTimer?: NodeJS.Timeout | undefined;
   rate?: { attempt: number; timer: NodeJS.Timeout };

@@ -27,6 +27,15 @@ process.stdin.on('data', (chunk) => {
     else if (m.method === 'session/new')
       result = { sessionId: 'session-1', configOptions: [{ id: 'thought', category: 'thought_level',
         type: 'select', currentValue: 'max', options: [{ value: 'on' }, { value: 'max' }] }] };
+    if (m.method === 'session/prompt' && m.params.prompt?.[0]?.text === 'hit-limit') {
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: {
+        sessionId: 'session-1', update: { sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: "You've hit your usage limit. Try again at 12:12 PM." } }
+      } }) + '\\n');
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id,
+        error: { code: -32603, message: 'Internal error' } }) + '\\n');
+      continue;
+    }
     if ('id' in m) process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }) + '\\n');
   }
 });
@@ -59,6 +68,28 @@ afterEach(() => {
 });
 
 describe('ACP backend regressions', () => {
+  it('rejects a hub delivery when the adapter only emits a limit notice and internal error', async () => {
+    const { sink } = recordingSink();
+    const live = await backend().start(
+      {
+        sessionId: 'cadre-session',
+        cwd: process.cwd(),
+        mode: 'accept-edits',
+        hub: null,
+        env: {},
+      },
+      sink,
+    );
+    try {
+      await expect(
+        live.deliverHubMessage('hit-limit', 'parent', new AbortController().signal),
+      ).rejects.toThrow('Internal error');
+      expect(live.isAlive?.()).toBe(false);
+    } finally {
+      await live.close();
+    }
+  });
+
   it('models() merges the advertised efforts into the known union, keeping EffortInfo’s shape', async () => {
     const b = backend();
     b.noteEfforts({ efforts: ['low', 'high'], default: 'low' });

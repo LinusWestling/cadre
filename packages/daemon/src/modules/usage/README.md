@@ -9,6 +9,7 @@ Usage and limits per provider (D30, D35, ARCHITECTURE §6). A missing value is o
 | `account.ts` | `AccountUsage`: Codex, Kimi and MiniMax plan limits, asked from each CLI (see below) |
 | `claude-watcher.ts` | watches `<dataDir>/usage/claude/<sessionId>.json` drop files |
 | `acp.ts` | `readAcpUsage(raw, backend)`: tolerant readers for `BackendSink.usage(raw)` |
+| `limit.ts` | `parseUsageLimit`: reads plan exhaustion and reset times from CLI notices |
 | `envelope.ts` | `usageEnvelopeSchema` / `UsageEnvelope`: the generic envelope below |
 | `store.ts` | `UsageStore`: aggregation, `limitHit`, expiry, `usage.updated` (changed only, ≤ 4/s per provider) |
 
@@ -23,8 +24,9 @@ Claude's JSON to the drop dir first and then runs the user's own `statusLine` (r
 
 Neither CLI sends plan limits over ACP, so `account.ts` starts one short-lived process per read:
 `codex app-server` (`account/rateLimits/read`) and `kimi web --json --port 0` (loopback server with a
-one-run token, `GET /api/v1/oauth/usage`). No model call; the CLI uses its own login. Reads start with the
-first `usage.snapshot`, repeat every 2 minutes, follow a turn of that provider and the Refresh button.
+one-run token, `GET /api/v1/oauth/usage`). The CLI uses its existing sign-in to read quota without
+a model call. Reads start at daemon startup, repeat every two minutes, and also run after turns that
+report context and on Refresh. Each provider has at most one probe in flight. Daemon shutdown stops and reaps it.
 Commands come from `resolveAccountLaunch` (agents/launch.ts); mock mode has none.
 
 MiniMax Code reports session context through ACP `usage_update`. For account quota, Cadre starts
@@ -40,7 +42,7 @@ the PTY when it has a result, times out or the daemon stops.
 - ACP `usage_update`: `{ sessionUpdate: 'usage_update', used, size, cost?: { amount, currency } }` (also wrapped in `{ update }`)
 - Codex rate limits: `{ rateLimits: { primary, secondary } }` or unwrapped; each `{ usedPercent, windowDurationMins, resetsAt }` (`resetsAt` Unix seconds or ISO)
 - Token counts: `{ usage: { inputTokens | promptTokenCount | totalTokens } }` → context only
-- Limit hit: `{ limitHit: { windowId?, message?, retryAfter? | resetsAt? } }`, or a rate-limit error (`code`/`status` 429, or `type`/`kind` naming a rate/usage limit or quota) with `message` and `retryAfter` (seconds) or `resetsAt`
+- Plan limit hit: `{ limitHit: { windowId?, message?, retryAfter? | resetsAt? } }`, a structured quota or usage-limit error, or a CLI plan-limit notice from session output. Transient rate limits and HTTP 429 responses are ignored by the quota store.
 - The generic envelope (below)
 
 Per backend: `kimi-acp` sessions give context and limit hits only (its windows come from the account read). `gemini-cli-acp` keeps only context and limit hits. Spend is
@@ -63,5 +65,7 @@ or copy it. Every field but `kind` is optional; omit what the persona does not r
 ```
 
 `resetsAt` is ISO or Unix seconds/ms. A window at ≥ 100 % with a future `resetsAt` also sets `limitHit`.
-Windows whose `resetsAt` has passed are dropped; `limitHit` clears when its reset passes or a later report
-without one arrives.
+Windows whose reset has passed or whose reading is four minutes old become unknown (`usedPct: null`,
+`stale: true`, with the original `asOf`). A CLI limit notice takes precedence over earlier quota. A hit
+with a known reset clears when the reset passes. A hit without one clears once newer quota confirms
+capacity in that window. Context-only updates change neither quota freshness nor the limit status.

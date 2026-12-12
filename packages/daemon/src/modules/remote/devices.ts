@@ -227,6 +227,10 @@ export class Devices implements DeviceAuthority {
     }));
   }
 
+  has(deviceId: string): boolean {
+    return this.get(deviceId) !== undefined;
+  }
+
   get(id: string): StoredDevice | undefined {
     return this.#devices.find((d) => d.id === id);
   }

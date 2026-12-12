@@ -109,7 +109,7 @@ export function Item({
     case 'agent':
       return (
         <div className="msg">
-          <Markdown text={it.text} />
+          <Markdown text={it.text} sessionId={sessionId} />
         </div>
       );
     case 'thought':
@@ -179,7 +179,9 @@ export function Item({
               {it.code === 'claude-side-answer' ? 'Side answer' : (it.code ?? it.level)}
             </span>
           </div>
-          <div className="out pre-wrap">{it.text}</div>
+          <div className="out pre-wrap">
+            {it.code === 'claude-side-answer' ? <Markdown text={it.text} sessionId={sessionId} /> : it.text}
+          </div>
         </div>
       );
   }

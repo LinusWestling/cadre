@@ -15,7 +15,6 @@ import { resolveLaunch } from '../src/modules/agents/launch.ts';
 import { isRunningChild } from '../src/modules/hub/policy.ts';
 import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
 import { SettingsStore } from '../src/modules/settings/store.ts';
-import { eventually } from './support/eventually.ts';
 import { tempDir } from './support/tmp.ts';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -88,16 +87,14 @@ describe('ACP hub message whose turn fails', () => {
       reg.deliverHubMessage({ fromSessionId: parent.id, toSessionId: child.id, direction: 'task', text });
 
     await task('#scenario:usage-limit');
-    const s = await until(reg, child.id, ['error']);
-    expect(s.statusLine).toBe('limit reached');
+    const s = await until(reg, child.id, ['paused']);
+    expect(s.statusLine).toContain('Paused · usage limit until');
     expect(isRunningChild(s, new Set())).toBe(false);
     const limitCards = () => reg.items(child.id).filter((i) => i.kind === 'system' && i.code === 'limit');
     expect(limitCards()).toHaveLength(1);
     expect(usage.some((u) => (u as { limitHit?: unknown }).limitHit)).toBe(true);
 
-    // Another hub message hits the limit again: the session goes back to error, not stuck running.
-    await task('#scenario:usage-limit');
-    await eventually(() => limitCards().length === 2, { timeoutMs: 15_000, what: 'second limit card' });
-    expect(reg.get(child.id)).toMatchObject({ state: 'error', statusLine: 'limit reached' });
+    expect(await task('Follow up')).toMatchObject({ delivered: false, started: false, state: 'paused' });
+    expect(limitCards()).toHaveLength(1);
   }, 40_000);
 });

@@ -144,7 +144,7 @@ function NeedsYou({
 }
 
 function UsageRow() {
-  const { usage } = useUsage();
+  const { usage, settings } = useUsage();
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -160,7 +160,7 @@ function UsageRow() {
         <span className="sp" />
         <Icon name={open ? 'cu' : 'cd'} />
       </button>
-      {open && <ProviderUsageRows usage={usage} />}
+      {open && <ProviderUsageRows usage={usage} warnAt={settings?.usageWarnPct ?? 90} />}
     </>
   );
 }

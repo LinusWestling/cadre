@@ -1,0 +1,8 @@
+.chat-file-link {
+  max-width: 100%;
+  color: var(--ac-text);
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}

@@ -1,31 +1,27 @@
 import {
   type ChatItem,
   formatTool,
-  type PlanEntry,
   type ProviderUsage,
   type SessionState,
   type SessionSummary,
 } from '@aieditor/shared';
+import { type PlanProgress, planStepText } from './logic.ts';
 
 /** Pure parts of the status bar. Nothing here invents a number. */
 
 /* ---------------- meters ---------------- */
 
-export const METER_WARN_PCT = 75;
-export const METER_BAD_PCT = 90;
-
 export type MeterTone = 'ok' | 'warn' | 'bad';
 
-/** Grey by default, amber from 75 %, red from 90 %. */
-export function meterTone(
-  pct: number | null | undefined,
-  warn = METER_WARN_PCT,
-  bad = METER_BAD_PCT,
-): MeterTone {
+/** Grey below the configured warning, amber from there, red at the limit. */
+export function meterTone(pct: number | null | undefined, warnPct: number): MeterTone {
   if (pct === null || pct === undefined) return 'ok';
-  const p = Math.round(pct);
-  return p >= bad ? 'bad' : p >= warn ? 'warn' : 'ok';
+  return pct >= 100 ? 'bad' : pct >= warnPct ? 'warn' : 'ok';
 }
+
+/** The reset time is shown inline next to a window only once it reaches the configured warning. */
+export const showsResetInline = (pct: number | null | undefined, warnPct: number): boolean =>
+  meterTone(pct, warnPct) !== 'ok';
 
 /** Short label for a window: the 5-hour and weekly windows read "5h" / "7d", others keep a short form of their own. */
 export function windowShort(w: { id: string; label: string }): string {
@@ -100,43 +96,6 @@ export function rereadWarning(
     ctx.usedTokens >= REREAD_TOKENS ||
     (ctx.limitTokens ? ctx.usedTokens / ctx.limitTokens >= REREAD_FRACTION : false);
   return big ? { tokens: ctx.usedTokens } : null;
-}
-
-/* ---------------- plan ---------------- */
-
-export interface PlanProgress {
-  entries: PlanEntry[];
-  done: number;
-  total: number;
-  /** Index of the step in progress (else the first pending one); null when all are done. */
-  current: number | null;
-  /** Present-tense title of the current step. */
-  title: string | undefined;
-}
-
-/**
- * The agent's own plan: the newest `plan` item (Claude Code's TodoWrite is turned into one by the daemon,
- * ACP backends send them natively). Undefined when there is none or it is empty.
- */
-export function planProgress(items: readonly ChatItem[]): PlanProgress | undefined {
-  for (let i = items.length - 1; i >= 0; i--) {
-    const it = items[i];
-    if (it?.kind !== 'plan') continue;
-    const entries = it.entries;
-    if (entries.length === 0) return undefined;
-    const done = entries.filter((e) => e.status === 'completed').length;
-    let current: number | null = entries.findIndex((e) => e.status === 'in_progress');
-    if (current < 0) current = entries.findIndex((e) => e.status !== 'completed');
-    const cur = current >= 0 ? entries[current] : undefined;
-    return {
-      entries,
-      done,
-      total: entries.length,
-      current: cur ? current : null,
-      title: cur ? (cur.status === 'in_progress' ? (cur.activeForm ?? cur.content) : cur.content) : undefined,
-    };
-  }
-  return undefined;
 }
 
 /* ---------------- activity ---------------- */
@@ -224,7 +183,7 @@ function toolPhrase(kind: string, title: string): string {
 }
 
 export type Activity =
-  | { kind: 'working'; text: string }
+  | { kind: 'working'; text: string; detail?: string }
   | { kind: 'approval'; text: string; detail?: string }
   | { kind: 'paused'; until?: string }
   | { kind: 'done'; text: string }
@@ -249,12 +208,13 @@ export function deriveActivity(o: {
     return { kind: 'approval', text: 'Waiting for your approval', ...(detail ? { detail } : {}) };
   }
   if (state === 'running' || state === 'starting') {
-    const planOpen = o.plan && o.plan.current !== null;
-    const text =
-      (planOpen ? o.plan?.title : undefined) ??
-      actionText({ statusLine: o.statusLine }, o.items) ??
-      'Working';
-    return { kind: 'working', text };
+    const step = planStepText(o.plan);
+    const action = actionText({ statusLine: o.statusLine }, o.items);
+    return {
+      kind: 'working',
+      text: step ?? action ?? 'Working',
+      ...(step && action ? { detail: action } : {}),
+    };
   }
   if (state === 'error') {
     const why = o.statusLine && o.statusLine !== 'stopped with an error' ? `: ${o.statusLine}` : '';

@@ -41,6 +41,9 @@ describe('archive grouping', () => {
       mk('gone', { parentId: 'p', state: 'done', archived: true }),
       mk('busyParent', { parentId: 'p', state: 'done' }),
       mk('busyKid', { parentId: 'busyParent', state: 'waiting' }),
+      mk('paused', { parentId: 'p', state: 'paused' }),
+      mk('pausedParent', { parentId: 'p', state: 'done' }),
+      mk('pausedKid', { parentId: 'pausedParent', state: 'paused' }),
     ];
     expect(finishedChildren(list, 'p').map((s) => s.id)).toEqual(['done', 'idle']);
     expect(finishedChildren(list, 'nobody')).toEqual([]);

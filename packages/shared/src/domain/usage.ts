@@ -4,9 +4,12 @@ import type { BackendId, LoginMethod, LoginStatus, ProviderId } from './agents.t
 export interface UsageWindow {
   id: 'session' | 'weekly' | string;
   label: string;
-  /** null = the CLI did not report it → UI shows "n/a". */
+  /** null = unavailable or stale. */
   usedPct: number | null;
   resetsAt?: string;
+  /** When the quota window was read (ISO). */
+  asOf?: string;
+  stale?: boolean;
 }
 
 export type UsageSource =
@@ -21,7 +24,7 @@ export interface ProviderUsage {
   provider: ProviderId;
   backend: BackendId;
   source: UsageSource;
-  /** false → render "n/a" (ag-usage-na). */
+  /** false → plan windows render "unknown". */
   available: boolean;
   login: { status: LoginStatus; method: LoginMethod | null; plan?: string };
   /**
@@ -31,6 +34,8 @@ export interface ProviderUsage {
    */
   logins?: { backend: BackendId; status: LoginStatus; method: LoginMethod | null; plan?: string }[];
   windows: UsageWindow[];
+  /** When the limits were read, independent of context updates or local expiry. */
+  windowsUpdatedAt?: string;
   context?: { usedTokens: number; limitTokens?: number };
   cache?: 'warm' | 'cold';
   /** When the cache goes cold (ISO), if the CLI reports it; `cacheTtlSec` is the CLI's own TTL. */

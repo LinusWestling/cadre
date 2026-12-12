@@ -497,13 +497,13 @@ describe('ACP sessions against the fixture agent', () => {
       origin: 'hub',
     });
     expect(reg.get(child.id)?.state).toBe('starting');
-    await reg.deliverHubMessage({
+    const delivery = await reg.deliverHubMessage({
       fromSessionId: parent.id,
       toSessionId: child.id,
       direction: 'task',
       text: 'Do X',
     });
-    await reg.waitFor(child.id, ['running'], { timeoutMs: 8000 });
+    expect(delivery).toMatchObject({ delivered: true, started: true });
     await waitIdle(reg, child.id);
     const agentReplies = () => reg.items(child.id).filter((i) => i.kind === 'agent').length;
     expect(agentReplies()).toBeGreaterThan(0);

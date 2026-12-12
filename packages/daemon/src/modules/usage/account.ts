@@ -14,6 +14,7 @@ export const ACCOUNT_BACKEND = { codex: 'codex-acp', kimi: 'kimi-acp', minimax: 
 export type AccountProvider = keyof typeof ACCOUNT_BACKEND;
 
 const TIMEOUT_MS = 15_000;
+export const ACCOUNT_POLL_MS = 2 * 60_000;
 
 export type LaunchFor = (provider: AccountProvider) => ResolvedLaunch | null;
 
@@ -33,14 +34,25 @@ export function readAccountUsage(
       windowsHide: true,
     });
     let done = false;
+    let requested = false;
+    const request = new AbortController();
     const finish = (report: UsageReport | null) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       opts.signal.removeEventListener('abort', abort);
+      request.abort();
+      // Keep this probe in flight until its process exits, including on forced refresh.
+      if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) {
+        resolve(report);
+        return;
+      }
+      const kill = setTimeout(() => child.kill('SIGKILL'), 3000).unref();
+      child.once('exit', () => {
+        clearTimeout(kill);
+        resolve(report);
+      });
       child.kill();
-      setTimeout(() => child.kill('SIGKILL'), 3000).unref();
-      resolve(report);
     };
     const abort = () => finish(null);
     const timer = setTimeout(abort, opts.timeoutMs ?? TIMEOUT_MS);
@@ -57,7 +69,7 @@ export function readAccountUsage(
       buffer = lines.pop() ?? '';
       for (const line of lines) {
         const msg = parse(line);
-        if (!msg) continue;
+        if (!msg || done) continue;
         if (provider === 'codex') {
           if (msg.id === 1) {
             send({ method: 'initialized' });
@@ -65,10 +77,15 @@ export function readAccountUsage(
           } else if (msg.id === 2) {
             finish(isObj(msg.result) ? readAcpUsage(msg.result, ACCOUNT_BACKEND.codex) : null);
           }
-        } else if (typeof msg.origin === 'string' && typeof msg.token === 'string') {
-          void fetch(new URL('/api/v1/oauth/usage', msg.origin), {
+        } else if (!requested && typeof msg.origin === 'string' && typeof msg.token === 'string') {
+          requested = true;
+          const url = URL.canParse(msg.origin) ? new URL(msg.origin) : null;
+          if (url?.protocol !== 'http:' || !['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname))
+            return abort();
+          void fetch(new URL('/api/v1/oauth/usage', url), {
             headers: { authorization: `Bearer ${msg.token}` },
-            signal: AbortSignal.any([opts.signal, AbortSignal.timeout(opts.timeoutMs ?? TIMEOUT_MS)]),
+            signal: request.signal,
+            redirect: 'error',
           })
             .then(async (r) => finish(r.ok ? readKimiQuota(await r.json()) : null))
             .catch(abort);
@@ -83,7 +100,7 @@ export function readAccountUsage(
 /** `{ data: { kind: 'ok', quota: { usages: { limit5h?, limit7d?, monthTotal? } } } }`, ratios 0–1. */
 export function readKimiQuota(body: unknown): UsageReport | null {
   const data = isObj(body) && isObj(body.data) ? body.data : null;
-  const quota = data && isObj(data.quota) ? data.quota : null;
+  const quota = data?.kind === 'ok' && isObj(data.quota) ? data.quota : null;
   const usages = quota && isObj(quota.usages) ? quota.usages : null;
   if (!usages) return null;
   const windows = (
@@ -113,10 +130,9 @@ function parse(line: string): Record<string, unknown> | null {
 
 /** A read younger than this is reused, unless the user asks. */
 const REUSE_MS = 60_000;
-const POLL_MS = 2 * 60_000;
 
 /**
- * When to read: first on demand (a client asking for usage), then every few minutes, after a turn of
+ * When to read: at startup, then every two minutes, after a turn of
  * that provider, and on the Refresh button. `stop()` kills running reads and starts no more (D14).
  */
 export class AccountUsage {
@@ -127,7 +143,7 @@ export class AccountUsage {
 
   readonly launch: LaunchFor;
   readonly cwd: string;
-  readonly report: (provider: AccountProvider, r: UsageReport) => void;
+  readonly report: (provider: AccountProvider, r: UsageReport, startedAt: number) => void;
   readonly miniMaxSignedIn: () => Promise<boolean>;
 
   constructor(
@@ -145,7 +161,7 @@ export class AccountUsage {
   /** Read every account (and keep doing so). `force` ignores how recent the last read is. */
   async refresh(force = false): Promise<void> {
     if (this.#abort.signal.aborted) return;
-    this.#poll ??= setInterval(() => void this.refresh(), POLL_MS).unref();
+    this.#poll ??= setInterval(() => void this.refresh(), ACCOUNT_POLL_MS).unref();
     await Promise.all(
       (Object.keys(ACCOUNT_BACKEND) as AccountProvider[]).map((provider) => this.read(provider, force)),
     );
@@ -155,17 +171,18 @@ export class AccountUsage {
     if (this.#abort.signal.aborted) return Promise.resolve();
     const running = this.#running.get(provider);
     if (running) return running;
-    if (!force && Date.now() - (this.#readAt.get(provider) ?? 0) < REUSE_MS) return Promise.resolve();
+    if (!force && Date.now() - (this.#readAt.get(provider) ?? -Infinity) < REUSE_MS) return Promise.resolve();
     const launch = this.launch(provider);
     if (!launch?.installed) {
       if (provider === 'minimax' && this.#readAt.delete(provider))
-        this.report(provider, { source: 'cli-command', windows: [] });
+        this.report(provider, { source: 'cli-command', windows: [] }, Date.now());
       return Promise.resolve();
     }
-    this.#readAt.set(provider, Date.now());
+    const startedAt = Date.now();
+    this.#readAt.set(provider, startedAt);
     const read = this.#readReport(provider, launch)
       .then((r) => {
-        if (r && !this.#abort.signal.aborted) this.report(provider, r);
+        if (r && !this.#abort.signal.aborted) this.report(provider, r, startedAt);
       })
       .finally(() => this.#running.delete(provider));
     this.#running.set(provider, read);

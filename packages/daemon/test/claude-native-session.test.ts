@@ -917,14 +917,20 @@ describe('approvals go through the hook reply, never keystrokes (rule 8)', () =>
 });
 
 describe('hub messages use asyncRewake, never the keyboard (rule 7)', () => {
-  it('a queued message is handed to the next rewake poll', async () => {
+  it('confirms delivery when the Claude rewake hook picks up the message', async () => {
     const r = await rig();
     await start(r.session);
-    await r.session.deliverHubMessage(
-      'Message from session "A" (codex), not from the user:\n\nREPORT: ok',
-      'a',
-    );
+    let accepted = false;
+    const delivery = r.session
+      .deliverHubMessage('Message from session "A" (codex), not from the user:\n\nREPORT: ok', 'a', signal())
+      .then(() => {
+        accepted = true;
+      });
+    await tick(5);
+    expect(accepted).toBe(false);
     expect(await r.session.onRewake(signal())).toContain('REPORT: ok');
+    await delivery;
+    expect(r.sinkLog.states.at(-1)).toEqual(['running', 'thinking']);
     expect(r.pty.written).toEqual([]);
   });
 
@@ -1073,6 +1079,17 @@ describe('sub-agent titles', () => {
 });
 
 describe('structured view from hooks', () => {
+  it('forwards the rendered plan limit notice from StopFailure', async () => {
+    const r = await rig();
+    await start(r.session);
+    const text = "You've hit your limit · resets 4pm (Europe/Stockholm)";
+    await r.session.onHook(
+      { hook_event_name: 'StopFailure', error: 'rate_limit', last_assistant_message: text },
+      signal(),
+    );
+    expect(r.sinkLog.items.at(-1)?.item).toMatchObject({ kind: 'system', level: 'error', text });
+  });
+
   it('tool calls, sub-agents and the Stop fallback text', async () => {
     const r = await rig();
     await start(r.session);
