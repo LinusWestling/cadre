@@ -279,19 +279,22 @@ export class LiveSessionRegistry implements SessionRegistry {
       item: (op, item) => {
         // Same as `state`: a stopped CLI's late output does not land in an archived or closing session.
         if (e.closing || e.summary.archived) return;
-        this.#item(e, op, item);
-        if (
+        const mayPause =
           e.summary.origin === 'hub' &&
           !e.turnLimit?.resetsAt &&
-          (e.summary.state === 'running' || e.summary.state === 'waiting') &&
-          (item.kind === 'agent' || (item.kind === 'system' && item.level === 'error'))
+          (e.summary.state === 'running' || e.summary.state === 'waiting');
+        // ACP streams cumulative text. Ignore old replies replayed by a starting session.
+        if (
+          (item.kind === 'agent' && (e.live || mayPause)) ||
+          (item.kind === 'system' && item.level === 'error' && (item.code !== 'limit' || mayPause))
         ) {
           const hit = parseUsageLimit(item.text);
-          if (hit && (!e.turnLimit || hit.resetsAt)) {
-            this.#markLimit(e, hit);
+          if (hit) {
+            if (mayPause && (!e.turnLimit || hit.resetsAt)) this.#markLimit(e, hit);
             this.#usage?.(e.summary, { limitHit: hit });
           }
         }
+        this.#item(e, op, item);
       },
       toolCall: (call: ToolCall) =>
         this.#deps.bus.emit('toolcall.updated', { ...call, sessionId: e.summary.id }),

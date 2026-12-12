@@ -1,10 +1,12 @@
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ProviderUsage } from '@aieditor/shared';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ResolvedLaunch } from '../src/modules/agents/launch.ts';
-import { registerUsage, stopUsage } from '../src/modules/usage/index.ts';
+import { ACCOUNT_POLL_MS, type AccountProvider } from '../src/modules/usage/account.ts';
+import { registerUsage } from '../src/modules/usage/index.ts';
 import { testContext } from './support/context.ts';
+import { eventually } from './support/eventually.ts';
 import { tempDir } from './support/tmp.ts';
 
 const resets = Math.floor(Date.now() / 1000) + 3600;
@@ -23,16 +25,16 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
 const KIMI = `
 const server = require('node:http').createServer((req, res) => {
   if (req.url !== '/api/v1/oauth/usage' || req.headers.authorization !== 'Bearer t') return res.writeHead(401).end();
-  res.end(JSON.stringify({ data: { kind: 'ok', quota: { usages: {
+  setTimeout(() => res.end(JSON.stringify({ data: { kind: 'ok', quota: { usages: {
     limit5h: { usedRatio: 0, resetAt: new Date(${resets} * 1000).toISOString() },
     monthTotal: { usedRatio: 0.1243 },
-  } } } }));
+  } } } })), 75);
 });
 server.listen(0, '127.0.0.1', () => console.log(JSON.stringify({ origin: 'http://127.0.0.1:' + server.address().port, token: 't' })));
 `;
 
 describe('account limits for Codex and Kimi', () => {
-  it('usage.refresh shows the windows each CLI reports', async () => {
+  it('polls from startup, reuses an in-flight probe, and stops on daemon shutdown', async () => {
     const dir = await tempDir();
     const script = async (name: string, source: string): Promise<ResolvedLaunch> => {
       const file = path.join(dir, `${name}.cjs`);
@@ -41,8 +43,15 @@ describe('account limits for Codex and Kimi', () => {
     };
     const launches = { codex: await script('codex', CODEX), kimi: await script('kimi', KIMI) };
     const t = await testContext();
-    registerUsage(t.router, t.ctx, { accountLaunch: (p) => (p === 'minimax' ? null : launches[p]) });
+    const launch = vi.fn((p: AccountProvider) => (p === 'minimax' ? null : launches[p]));
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     try {
+      const store = registerUsage(t.router, t.ctx, { accountLaunch: launch });
+      const startup = await eventually(() => store.build('kimi').windows[0]);
+      expect(startup.usedPct).toBe(0);
+      expect(launch.mock.calls.filter(([p]) => p === 'kimi')).toHaveLength(1);
+
+      await vi.advanceTimersByTimeAsync(ACCOUNT_POLL_MS);
       const res = await t.call('usage.refresh');
       expect(res.ok).toBe(true);
       const list = (res as { result: ProviderUsage[] }).result;
@@ -56,8 +65,15 @@ describe('account limits for Codex and Kimi', () => {
         ['5-hour', 0],
         ['monthly', 12.4],
       ]);
+      expect(store.build('kimi').windows[0]?.asOf).not.toBe(startup.asOf);
+      expect(launch.mock.calls.filter(([p]) => p === 'kimi')).toHaveLength(2);
+
+      for (const stop of t.ctx.onStop.splice(0)) await stop();
+      await vi.advanceTimersByTimeAsync(2 * ACCOUNT_POLL_MS);
+      expect(launch.mock.calls.filter(([p]) => p === 'kimi')).toHaveLength(2);
     } finally {
-      await stopUsage();
+      for (const stop of t.ctx.onStop.splice(0)) await stop();
+      vi.useRealTimers();
     }
   });
 });

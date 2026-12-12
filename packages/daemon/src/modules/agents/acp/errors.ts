@@ -1,4 +1,5 @@
 import { RpcFailure } from '../../../core/errors.ts';
+import { parseUsageLimit } from '../../usage/index.ts';
 import type { BackendSink, ErrorClass } from '../backend.ts';
 import { sys } from './items.ts';
 import { JsonRpcError } from './jsonrpc.ts';
@@ -28,33 +29,36 @@ export function classify(e: unknown): ErrorClass {
     )
   )
     return { code: 'agent-error' };
+  const retry = Number(data?.retryAfter ?? data?.retry_after ?? data?.retryAfterSec);
+  if (
+    kind === 'rate_limit' ||
+    code === 429 ||
+    Number(data?.status ?? data?.code) === 429 ||
+    /\b429\b|rate.?limit|RESOURCE_EXHAUSTED|too many requests/i.test(msg)
+  ) {
+    return { code: 'rate-limited', retryAfterSec: retry > 0 ? retry : 15 };
+  }
+  const limit = parseUsageLimit(msg);
+  if (
+    limit ||
+    code === -32003 ||
+    kind === 'quota' ||
+    kind === 'usage_limit' ||
+    /\busage limit\b|\bquota (?:exceeded|reached)\b|\blimit reached\b/i.test(msg)
+  ) {
+    const resetsAt = typeof data?.resetsAt === 'string' ? data.resetsAt : limit?.resetsAt;
+    return {
+      code: 'limit',
+      ...(retry > 0 ? { retryAfterSec: retry } : {}),
+      ...(resetsAt ? { resetsAt } : {}),
+    };
+  }
   if (
     kind === 'auth_required' ||
     code === -32000 ||
     /auth(entication)?[_ ]required|signed out|not logged in|expired|log ?in again|run `?\w+ login/i.test(msg)
   ) {
     return { code: 'auth-expired' };
-  }
-  const retry = Number(data?.retryAfter ?? data?.retry_after ?? data?.retryAfterSec);
-  if (
-    code === -32003 ||
-    kind === 'quota' ||
-    kind === 'usage_limit' ||
-    /usage limit|quota (exceeded|reached)|limit reached/i.test(msg)
-  ) {
-    if (!(kind === 'rate_limit' || code === 429))
-      return {
-        code: 'limit',
-        ...(retry > 0 ? { retryAfterSec: retry } : {}),
-        ...(typeof data?.resetsAt === 'string' ? { resetsAt: data.resetsAt } : {}),
-      };
-  }
-  if (
-    kind === 'rate_limit' ||
-    code === 429 ||
-    /\b429\b|rate.?limit|RESOURCE_EXHAUSTED|too many requests/i.test(msg)
-  ) {
-    return { code: 'rate-limited', retryAfterSec: retry > 0 ? retry : 15 };
   }
   return { code: 'agent-error' };
 }

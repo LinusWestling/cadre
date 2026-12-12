@@ -10,7 +10,16 @@ import {
 } from '@aieditor/shared';
 import type { EventBus } from '../../core/events.ts';
 import type { SessionRegistry } from '../sessions/registry.ts';
-import { hasData, type UsageReport } from './report.ts';
+import { ACCOUNT_POLL_MS } from './account.ts';
+import type { UsageReport } from './report.ts';
+
+export const WINDOW_MAX_AGE_MS = 2 * ACCOUNT_POLL_MS;
+
+export function isWindowStale(window: UsageWindow, asOf: number, now: number): boolean {
+  return (
+    now - asOf >= WINDOW_MAX_AGE_MS || (window.resetsAt !== undefined && Date.parse(window.resetsAt) <= now)
+  );
+}
 
 /** Injectable time source (tests drive it by hand). Timers must not keep the daemon alive. */
 export interface Clock {
@@ -67,6 +76,7 @@ export class UsageStore {
   #pending = new Map<ProviderId, unknown>();
   #expiryTimer: unknown = null;
   #since: number;
+  #disposed = false;
   readonly sessions: Pick<SessionRegistry, 'get' | 'probeAll'>;
   readonly bus: Pick<EventBus, 'emit'> | null;
   readonly clock: Clock;
@@ -86,12 +96,11 @@ export class UsageStore {
 
   /**
    * Record one report for a session. `at` defaults to now (status-line files pass their mtime).
-   * `keepLimit`: the report is not agent activity (an account read), so it clears a limit only with a fresh reading of that window.
    */
   report(
     s: { sessionId: string; provider: ProviderId; backend: BackendId },
     r: UsageReport,
-    opts: { at?: number; needsSession?: boolean; keepLimit?: boolean } = {},
+    opts: { at?: number; needsSession?: boolean } = {},
   ): void {
     const at = opts.at ?? this.clock.now();
     const key = `${r.source}:${s.sessionId}`;
@@ -115,20 +124,33 @@ export class UsageStore {
       };
     if (r.spend) e.spend = { v: r.spend, at };
     this.#entries.set(key, e);
-    // An explicit limit is set by a report that carries one and cleared by a later report without.
     const previous = this.#limits.get(s.provider);
-    if (r.limitHit) this.#limits.set(s.provider, { hit: r.limitHit, at });
-    else if (previous && at > previous.at) {
-      const room = r.windows?.some(
-        (w) =>
-          w.id === previous.hit.windowId &&
-          w.usedPct !== null &&
-          w.usedPct < 100 &&
-          (!previous.hit.resetsAt ||
-            at >= Date.parse(previous.hit.resetsAt) ||
-            Boolean(w.resetsAt && Date.parse(w.resetsAt) > Date.parse(previous.hit.resetsAt))),
-      );
-      if (opts.keepLimit ? room : hasData(r)) this.#limits.delete(s.provider);
+    if (r.limitHit) {
+      const hit = r.limitHit;
+      if (!previous || at >= previous.at) {
+        // Streaming output may report a limit before its reset text arrives.
+        const priorReset = previous?.hit.resetsAt;
+        if (
+          !hit.resetsAt &&
+          priorReset &&
+          Date.parse(priorReset) > at &&
+          previous.hit.windowId === hit.windowId
+        )
+          this.#limits.set(s.provider, { hit: { ...hit, resetsAt: priorReset }, at });
+        else this.#limits.set(s.provider, { hit, at });
+      }
+    } else if (previous && at > previous.at) {
+      // A newer reading must show room in the affected quota window.
+      const w = r.windows?.find((w) => w.id === previous.hit.windowId);
+      const reset = Date.parse(previous.hit.resetsAt ?? '');
+      if (
+        w &&
+        w.usedPct !== null &&
+        w.usedPct < 100 &&
+        !isWindowStale(w, at, this.clock.now()) &&
+        (!Number.isFinite(reset) || at >= reset || Date.parse(w.resetsAt ?? '') > reset)
+      )
+        this.#limits.delete(s.provider);
     }
     this.changed(s.provider);
   }
@@ -152,7 +174,7 @@ export class UsageStore {
     const now = this.clock.now();
     const live = [...this.#entries.values()].filter((e) => {
       if (e.provider !== provider) return false;
-      if (this.sessions.get(e.sessionId)) return true;
+      if (e.sessionId === `account:${provider}` || this.sessions.get(e.sessionId)) return true;
       return !e.needsSession && now - e.at < STALE_MS;
     });
     const latest = <K extends 'windows' | 'context' | 'cache' | 'spend'>(k: K) =>
@@ -164,9 +186,17 @@ export class UsageStore {
     const login = info?.login ?? { status: 'unknown' as const, method: null };
     const apiKey = login.method === 'api-key';
 
-    // Window set = the most recent source that reported windows; expired windows are dropped.
     const reading = latest('windows');
-    const windows = (reading?.list ?? []).filter((w) => !w.resetsAt || Date.parse(w.resetsAt) > now);
+    const explicit = this.#limits.get(provider);
+    const windows =
+      reading?.list.map((w) => {
+        const asOf = new Date(reading.at).toISOString();
+        const contradicted =
+          reading.at <= (explicit?.at ?? -Infinity) && explicit?.hit.windowId === w.id && w.usedPct !== 100;
+        return isWindowStale(w, reading.at, now) || contradicted
+          ? { ...w, usedPct: null, asOf, stale: true }
+          : { ...w, asOf };
+      }) ?? [];
 
     const bySession: Record<string, SessionUsage> = {};
     for (const e of live) {
@@ -230,7 +260,7 @@ export class UsageStore {
     return out;
   }
 
-  /** Explicit report (until its reset passes or a later report clears it), else a window at ≥ 100 % with a future reset. */
+  /** Explicit report (until reset or a new quota reading clears it), else a window at ≥ 100 % with a future reset. */
   #limitHit(provider: ProviderId, windows: UsageWindow[], now: number): ProviderUsage['limitHit'] {
     const explicit = this.#limits.get(provider)?.hit;
     if (explicit && (!explicit.resetsAt || Date.parse(explicit.resetsAt) > now)) return { ...explicit };
@@ -249,6 +279,7 @@ export class UsageStore {
 
   /** Re-evaluate a provider and emit if its snapshot changed (coalesced to ≤ 4/s). Also re-arms the expiry timer. */
   changed(provider: ProviderId): void {
+    if (this.#disposed) return;
     this.#armExpiry();
     if (this.#pending.has(provider)) return;
     const wait = (this.#lastEmitAt.get(provider) ?? -Infinity) + EMIT_GAP_MS - this.clock.now();
@@ -280,24 +311,28 @@ export class UsageStore {
     this.#expiryTimer = null;
     const now = this.clock.now();
     let next = Infinity;
-    const consider = (iso?: string) => {
-      const t = iso ? Date.parse(iso) : Number.NaN;
+    const consider = (t: number) => {
       if (t > now && t < next) next = t;
     };
-    for (const e of this.#entries.values()) for (const w of e.windows?.list ?? []) consider(w.resetsAt);
-    for (const l of this.#limits.values()) consider(l.hit.resetsAt);
+    for (const e of this.#entries.values()) {
+      if (!e.windows?.list.length) continue;
+      consider(e.windows.at + WINDOW_MAX_AGE_MS);
+      for (const w of e.windows.list) if (w.resetsAt) consider(Date.parse(w.resetsAt));
+    }
+    for (const l of this.#limits.values()) if (l.hit.resetsAt) consider(Date.parse(l.hit.resetsAt));
     if (next === Infinity) return;
-    // +1 ms so `resetsAt > now` is false when it fires. Cap to keep within setTimeout's range.
+    // Cap to keep within setTimeout's range.
     this.#expiryTimer = this.clock.setTimeout(
       () => {
         this.#expiryTimer = null;
         for (const p of PROVIDER_IDS) this.changed(p);
       },
-      Math.min(next - now + 1, 2 ** 31 - 1),
+      Math.min(next - now, 2 ** 31 - 1),
     );
   }
 
   dispose(): void {
+    this.#disposed = true;
     if (this.#expiryTimer !== null) this.clock.clearTimeout(this.#expiryTimer);
     for (const h of this.#pending.values()) this.clock.clearTimeout(h);
     this.#pending.clear();

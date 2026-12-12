@@ -586,7 +586,13 @@ export class NativeSession implements BackendSession, HookTarget {
           id: randomUUID(),
           at: now(),
           level: 'error',
-          text: oneLine(str(p.error) ?? 'Claude stopped with an error', 300),
+          text: oneLine(
+            str(p.last_assistant_message) ??
+              str(p.error_details) ??
+              str(p.error) ??
+              'Claude stopped with an error',
+            300,
+          ),
         });
         this.#endTurn();
         this.#setState('error', 'stopped with an error');

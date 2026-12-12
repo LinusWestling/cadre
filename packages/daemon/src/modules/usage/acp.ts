@@ -1,5 +1,6 @@
 import type { BackendId, UsageWindow } from '@aieditor/shared';
 import { usageEnvelopeSchema } from './envelope.ts';
+import { parseUsageLimit } from './limit.ts';
 import { isObj, num, toIso, type UsageReport } from './report.ts';
 
 /**
@@ -29,7 +30,10 @@ function readAny(raw: unknown, now: number): UsageReport | null {
   if (raw.sessionUpdate === 'usage_update') return readUsageUpdate(raw);
   if (isObj(raw.limitHit)) return limitReport(raw.limitHit, now);
   const err = isObj(raw.error) ? raw.error : raw;
-  if (isRateLimitError(err)) return limitReport(err, now);
+  const tag = String(err.type ?? err.kind ?? err.code ?? '').toLowerCase();
+  if (String(err.code) === '429' || String(err.status) === '429' || /rate.?limit/.test(tag)) return null;
+  const hit = typeof err.message === 'string' ? parseUsageLimit(err.message, now) : undefined;
+  if (hit || /^(?:usage.?limit|quota)$/.test(tag)) return limitReport(err, now, hit);
   const codex = readCodex(isObj(raw.rateLimits) ? raw.rateLimits : raw);
   if (codex) return codex;
   return readTokens(isObj(raw.usage) ? raw.usage : raw);
@@ -116,19 +120,18 @@ function readTokens(raw: Record<string, unknown>): UsageReport | null {
   return used === undefined ? null : { source: 'acp-usage', context: { usedTokens: used } };
 }
 
-function isRateLimitError(e: Record<string, unknown>): boolean {
-  const tag = String(e.type ?? e.kind ?? e.code ?? '').toLowerCase();
-  return e.code === 429 || e.status === 429 || /rate.?limit|quota|usage.?limit/.test(tag);
-}
-
 /** `{ message, retryAfter (seconds) | resetsAt, windowId? }` → limitHit with the CLI's own message. */
-function limitReport(e: Record<string, unknown>, now: number): UsageReport {
+function limitReport(
+  e: Record<string, unknown>,
+  now: number,
+  parsed = typeof e.message === 'string' ? parseUsageLimit(e.message, now) : undefined,
+): UsageReport {
   const hit: NonNullable<UsageReport['limitHit']> = {
-    windowId: typeof e.windowId === 'string' ? e.windowId : 'session',
+    windowId: typeof e.windowId === 'string' ? e.windowId : (parsed?.windowId ?? 'session'),
   };
   const retry = num(e.retryAfter ?? e.retry_after);
   const at =
-    retry !== undefined ? new Date(now + retry * 1000).toISOString() : toIso(e.resetsAt ?? e.resets_at);
+    toIso(e.resetsAt ?? e.resets_at) ?? (retry !== undefined ? toIso(now + retry * 1000) : parsed?.resetsAt);
   if (at) hit.resetsAt = at;
   if (typeof e.message === 'string' && e.message) hit.message = e.message;
   return { source: 'acp-usage', limitHit: hit };

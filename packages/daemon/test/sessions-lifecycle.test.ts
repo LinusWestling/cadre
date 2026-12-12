@@ -10,6 +10,7 @@ import { BackendCatalog } from '../src/modules/sessions/backendCatalog.ts';
 import { deleteArchived } from '../src/modules/sessions/deleteArchived.ts';
 import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
 import { SettingsStore } from '../src/modules/settings/store.ts';
+import { readAcpUsage } from '../src/modules/usage/index.ts';
 import { eventually } from './support/eventually.ts';
 import { type FakeLive, fakeBackend } from './support/fakeBackend.ts';
 import { tempDir } from './support/tmp.ts';
@@ -252,6 +253,23 @@ describe('prompt delivery keeps every prompt with its images', () => {
     await reg.retry(s.id);
     await eventually(() => fb.lives[1]?.prompts.length === 1);
     expect(fb.lives[1]?.prompts[0]?.images?.[0]?.data).toBe(PNG);
+  });
+
+  it('forwards a CLI plan limit printed as assistant output', async () => {
+    const { reg, fb, create } = await rig();
+    const s = await create();
+    await reg.waitFor(s.id, ['idle'], { timeoutMs: 2000 });
+    const usage = vi.fn();
+    reg.setUsageListener((session, raw) => usage(readAcpUsage(raw, session.backend)));
+    const message = "You've reached your 5-hour usage limit";
+    fb.lives[0]?.sink.item('append', {
+      kind: 'agent',
+      id: 'notice',
+      at: new Date().toISOString(),
+      text: message,
+    });
+    expect(usage).toHaveBeenCalledWith({ source: 'acp-usage', limitHit: { windowId: 'session', message } });
+    await reg.stopAll();
   });
 
   it('keeps the images of a prompt that hit the usage limit, for Retry', async () => {

@@ -1079,6 +1079,17 @@ describe('sub-agent titles', () => {
 });
 
 describe('structured view from hooks', () => {
+  it('forwards the rendered plan limit notice from StopFailure', async () => {
+    const r = await rig();
+    await start(r.session);
+    const text = "You've hit your limit · resets 4pm (Europe/Stockholm)";
+    await r.session.onHook(
+      { hook_event_name: 'StopFailure', error: 'rate_limit', last_assistant_message: text },
+      signal(),
+    );
+    expect(r.sinkLog.items.at(-1)?.item).toMatchObject({ kind: 'system', level: 'error', text });
+  });
+
   it('tool calls, sub-agents and the Stop fallback text', async () => {
     const r = await rig();
     await start(r.session);

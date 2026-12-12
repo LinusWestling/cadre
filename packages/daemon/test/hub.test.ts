@@ -379,18 +379,19 @@ describe('hub MCP server through the stdio shim', () => {
   const tasksTo = (r: Rig, id: string) => r.sessions.delivered.filter((d) => d.toSessionId === id);
 
   it('a child archived while its task waits gets the task recorded, not a restart', async () => {
-    const r = await rig({ nativeHubWaitMs: 100 });
+    const r = await rig();
     const childId = await gatedChild(r);
     await r.sessions.archive(childId, true);
+    r.rt.service.connected(childId);
     const task = await eventually(() => tasksTo(r, childId)[0]);
     expect(task).toMatchObject({ direction: 'task', deliver: false });
   });
 
   it('a child closed while its task waits gets nothing', async () => {
-    const r = await rig({ nativeHubWaitMs: 100 });
+    const r = await rig();
     const childId = await gatedChild(r);
     await r.sessions.close(childId);
-    await new Promise((ok) => setTimeout(ok, 200));
+    await r.rt.service.dispose();
     expect(tasksTo(r, childId)).toHaveLength(0);
   });
 
@@ -1269,7 +1270,14 @@ describe('hub: delegating to a chosen provider, backend, model and effort', () =
         available: true,
         login: { status: 'signed-in', method: null },
         windows: [
-          { id: 'session', label: '5-hour', usedPct: 82, resetsAt: '2026-12-11T14:00:00Z' },
+          {
+            id: 'session',
+            label: '5-hour',
+            usedPct: null,
+            resetsAt: '2026-12-11T14:00:00Z',
+            asOf: '2026-12-11T10:00:00Z',
+            stale: true,
+          },
           { id: 'weekly', label: 'Weekly', usedPct: null },
         ],
         limitHit: { windowId: 'session', resetsAt: '2026-12-11T14:00:00Z' },
@@ -1279,8 +1287,9 @@ describe('hub: delegating to a chosen provider, backend, model and effort', () =
     const res = await mcp.tool('list_agents', {});
     const row = (p: string) => res.data.providers.find((x: { provider: string }) => x.provider === p);
     expect(row('claude').usage).toEqual({
+      as_of: '2026-12-11T10:00:00Z',
       windows: [
-        { id: 'session', label: '5-hour', used_pct: 82, resets_at: '2026-12-11T14:00:00Z' },
+        { id: 'session', label: '5-hour', used_pct: null, resets_at: '2026-12-11T14:00:00Z', stale: true },
         { id: 'weekly', label: 'Weekly', used_pct: null },
       ],
       limit_hit: { window: 'session', resets_at: '2026-12-11T14:00:00Z' },

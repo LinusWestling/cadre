@@ -4,9 +4,12 @@ import type { BackendId, LoginMethod, LoginStatus, ProviderId } from './agents.t
 export interface UsageWindow {
   id: 'session' | 'weekly' | string;
   label: string;
-  /** null = the CLI did not report it → UI shows "unknown". */
+  /** null = unavailable or stale. */
   usedPct: number | null;
   resetsAt?: string;
+  /** When the quota window was read (ISO). */
+  asOf?: string;
+  stale?: boolean;
 }
 
 export type UsageSource =
