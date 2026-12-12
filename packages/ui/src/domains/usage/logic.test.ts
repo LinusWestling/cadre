@@ -130,6 +130,22 @@ describe('installed provider rows', () => {
     expect(rows[0]?.urgency).toBe('warning');
   });
 
+  it('shows both MiniMax plan windows from a usage snapshot', () => {
+    const snapshot = usage('minimax', {
+      source: 'cli-command',
+      windows: [
+        { id: 'session', label: '5-hour', usedPct: 75, resetsAt: '2026-12-09T15:00:00Z' },
+        { id: 'weekly', label: '7-day', usedPct: 32, resetsAt: '2026-12-16T11:00:00Z' },
+      ],
+    });
+    const [row] = installedUsageRows([agent('minimax')], [snapshot], 90);
+    expect(row?.usage?.windows).toHaveLength(2);
+    expect(compactWindows(row?.usage).map((w) => [w.label, w.usedPct])).toEqual([
+      ['5-hour', 75],
+      ['7-day', 32],
+    ]);
+  });
+
   it('filters missing providers and orders limit, warning, sign-in, then highest usage', () => {
     const rows = installedUsageRows(
       [

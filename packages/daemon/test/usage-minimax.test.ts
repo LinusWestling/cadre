@@ -97,6 +97,9 @@ setInterval(() => {}, 1_000);
     signOut: () => {
       status = 'signed-out';
     },
+    loseSignInAnswer: () => {
+      status = 'unknown';
+    },
   };
 }
 
@@ -159,6 +162,24 @@ describe('MiniMax account refresh through a PTY', () => {
       const usage = (result as { result: ProviderUsage[] }).result.find((u) => u.provider === 'minimax');
       expect(usage).toMatchObject({ available: false, windows: [] });
       expect(usage?.limitHit).toBeUndefined();
+      expect(await t.pids()).toHaveLength(1);
+    } finally {
+      await stopUsage();
+    }
+  });
+
+  it('keeps the last reading when a sign-in check gets no answer', async () => {
+    const t = await setup({ status: 'signed-in' });
+    try {
+      await t.call('usage.refresh');
+      // A probe that times out leaves the status unknown: that is not a sign-out.
+      t.loseSignInAnswer();
+      const result = await t.call('usage.refresh');
+      const usage = (result as { result: ProviderUsage[] }).result.find((u) => u.provider === 'minimax');
+      expect(usage?.windows).toMatchObject([
+        { id: 'session', usedPct: 81 },
+        { id: 'weekly', usedPct: 100 },
+      ]);
       expect(await t.pids()).toHaveLength(1);
     } finally {
       await stopUsage();

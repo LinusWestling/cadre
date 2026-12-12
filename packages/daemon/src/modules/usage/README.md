@@ -36,6 +36,7 @@ refreshes quota using its own login, with no model call. The TUI supplies whole 
 and rounded reset countdowns for its 5-hour and weekly windows. Cadre converts those to used percentages
 and uses the countdown’s upper bound for the reset time. The poller shares in-flight reads and shuts down
 the PTY when it has a result, times out or the daemon stops.
+A sign-out clears the windows; a sign-in check with no answer keeps the last reading until it goes stale.
 
 ## Raw shapes `readAcpUsage` accepts
 
