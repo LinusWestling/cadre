@@ -141,6 +141,11 @@ export const HUB_TOOLS = {
       "Stop a session you started (or one of its descendants) that is still working, like the user's Stop button: its turn and its working descendants' turns are cancelled, and a CLI that does not stop within a few seconds is shut down. Use it on a stuck or no longer needed child, then archive_session it. Not yourself.",
     input: z.object({ session_id: sessionRef }).strict(),
   },
+  app_guide: {
+    description:
+      "Read this app's built-in user guide: every feature, and what it does not do. Call it before answering a question about what the app can do.",
+    input: z.object({}).strict(),
+  },
 } as const;
 
 export type HubToolName = keyof typeof HUB_TOOLS;
@@ -307,6 +312,7 @@ export interface HubToolResultMap {
   stop_session: StopSessionResult;
   list_permissions: { permissions: ChildPermission[] };
   answer_permission: { ok: true };
+  app_guide: { guide: string };
 }
 
 /** JSON Schema for MCP `tools/list` (zod 4 → draft 2020-12, minus `$schema`). */

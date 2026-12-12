@@ -23,6 +23,7 @@ import type { SessionRegistry } from '../sessions/registry.ts';
 import { HubConnections } from './connections.ts';
 import { HubToolError } from './error.ts';
 import { FirstTurnWatch } from './firstTurn.ts';
+import { APP_GUIDE } from './guide.ts';
 import { HubLimitOverrides } from './limitOverrides.ts';
 import { HubLimitResumes } from './limitResumes.ts';
 import type { HubLimits } from './policy.ts';
@@ -244,6 +245,8 @@ export class HubService {
         return { permissions: childPermissions(this.#d, caller) };
       case 'answer_permission':
         return this.#answerPermission(caller, input as HubToolInput<'answer_permission'>);
+      case 'app_guide':
+        return { guide: APP_GUIDE };
     }
   }
 

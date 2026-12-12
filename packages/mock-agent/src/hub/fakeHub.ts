@@ -129,6 +129,7 @@ export function runFakeHub({ input, output, env = process.env }: FakeHubOptions)
         : { delivered: true, started: true, state: 'running', parent_id: 'fake-parent' },
     archive_session: (a) => ({ archived: true, session_id: String(a.session_id), count: 1 }),
     stop_session: (a) => ({ stopped: true, session_id: String(a.session_id), count: 1 }),
+    app_guide: () => ({ guide: 'Mock app guide.' }),
     list_permissions: () => ({ permissions: [] }),
     answer_permission: () => ({ ok: true as const }),
   };
