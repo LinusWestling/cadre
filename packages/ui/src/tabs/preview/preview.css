@@ -4,7 +4,7 @@
 .paper code{overflow-wrap:anywhere}
 .paper table{display:block;max-width:100%;overflow-x:auto}
 /* Run configurations dialog: one grid row per config. */
-.pv-runcfg{display:grid;grid-template-columns:90px 1fr 76px auto auto;gap:var(--s2);align-items:center}
+.pv-runcfg{display:grid;grid-template-columns:90px 1fr 76px auto;gap:var(--s2);align-items:center}
 /* File viewers: scrolling panes, the sheet of paper they sit on, PDF pages. */
 .pv-scroll{overflow:auto}
 .pv-pad{overflow:auto;padding:var(--s6)}

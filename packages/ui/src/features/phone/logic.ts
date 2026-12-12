@@ -1,4 +1,11 @@
-import type { AgentBackendInfo, BackendId, ProviderId, ProviderUsage, SessionState } from '@aieditor/shared';
+import type {
+  AgentBackendInfo,
+  BackendId,
+  GitStatus,
+  ProviderId,
+  ProviderUsage,
+  SessionState,
+} from '@aieditor/shared';
 import { stateDot } from '../../domains/sessions/logic.ts';
 
 /** Pure phone-only presentation rules. Shared ones live in domains/<domain>/logic.ts. */
@@ -9,6 +16,18 @@ export const phoneStateDot = (s: SessionState, waiting: boolean): string =>
 
 /** The last two segments of a path ("app/src"), split on both separators (Windows, D19). */
 export const shortPath = (p: string): string => p.split(/[\\/]/).filter(Boolean).slice(-2).join('/');
+
+export function branchLine(st?: GitStatus): string {
+  if (!st) return '';
+  const b = st.branch;
+  const name = b.branch ?? `detached ${b.oid?.slice(0, 7) ?? ''}`;
+  const sync = b.upstream
+    ? b.ahead || b.behind
+      ? `${b.ahead ? ` ↑${b.ahead}` : ''}${b.behind ? ` ↓${b.behind}` : ''}`
+      : ' · in sync'
+    : '';
+  return `${name}${sync}`;
+}
 
 /** A worktree checkout (the header says "· worktree"), on either separator. */
 export const inWorktree = (p: string): boolean => /[\\/]wt[\\/]|\.worktrees/.test(p);

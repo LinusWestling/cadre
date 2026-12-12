@@ -14,7 +14,7 @@ const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
 
 /** pv-dev, pv-dev-stopped, pv-dev-config: run configs, live iframe on the isolated origin, logs. */
 export function DevServerPane() {
-  const { api, repo, toast } = useApp();
+  const { api, repo } = useApp();
   const repoId = repo?.id ?? '';
   const configs = useRpc('devserver.configs', repo ? { repoId } : null);
   const states = useRpc('devserver.state', repo ? { repoId } : null);
@@ -179,22 +179,6 @@ export function DevServerPane() {
             { value: 'phone', label: null, icon: 'phone', title: 'Phone width' },
           ]}
         />
-        {cfg && (
-          <button
-            type="button"
-            className="btn sm"
-            title={cfg.phone ? undefined : 'Enable “Phone” for this configuration first'}
-            onClick={() =>
-              toast(
-                cfg.phone
-                  ? 'Paired devices open this through the remote preview origin once remote access is on (Settings → Remote).'
-                  : 'Enable “Phone” for this configuration first.',
-              )
-            }
-          >
-            Open on phone
-          </button>
-        )}
         <IconButton
           icon="gear"
           label="Run configurations"

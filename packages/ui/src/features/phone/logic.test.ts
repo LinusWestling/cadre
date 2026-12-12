@@ -1,8 +1,9 @@
-import type { AgentBackendInfo, ProviderUsage } from '@aieditor/shared';
+import type { AgentBackendInfo, GitStatus, ProviderUsage } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import {
   backendLine,
   backendName,
+  branchLine,
   followsTranscriptEnd,
   inWorktree,
   keyboardOccludesPhone,
@@ -36,6 +37,15 @@ describe('phone logic', () => {
     expect(inWorktree('/x/app.wt/wt/feat')).toBe(true);
     expect(inWorktree('C:\\x\\wt\\feat')).toBe(true);
     expect(inWorktree('/x/app')).toBe(false);
+  });
+
+  it('names the repository branch and its sync state', () => {
+    const st = (branch: Partial<GitStatus['branch']>) => ({ branch }) as GitStatus;
+    expect(branchLine(undefined)).toBe('');
+    expect(branchLine(st({ branch: 'main', upstream: 'origin/main', ahead: 2, behind: 0 }))).toBe('main ↑2');
+    expect(branchLine(st({ branch: 'main', upstream: 'origin/main', ahead: 0, behind: 0 }))).toBe(
+      'main · in sync',
+    );
   });
 
   it('names backends and their state', () => {

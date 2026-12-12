@@ -24,12 +24,6 @@ const EXTRA_PATHS: Record<string, string[]> = {
 const HOSTNAME = /^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
-/** Preview gets its own hostname = its own origin (§4.6): code.example.com → code-preview.example.com. */
-export function previewHostname(hostname: string): string {
-  const [first, ...rest] = hostname.split('.');
-  return [`${first}-preview`, ...rest].join('.');
-}
-
 export type ProbeFetch = (url: string) => Promise<{ status: number; location: string | null }>;
 
 const realProbe: ProbeFetch = async (url) => {
@@ -84,9 +78,6 @@ export class CloudflareProvider implements RemoteProvider {
   #child: ChildHandle | null = null;
   #stopping = false;
   #tunnel: { id: string; credentials: string } | null = null;
-  #hostname: string | null = null;
-  #appPort = 0;
-  #previewPort: number | null = null;
   #onFailure: (e: string) => void = () => {};
 
   constructor(run: ProcessRunner, opts: CloudflareOptions) {
@@ -161,38 +152,24 @@ export class CloudflareProvider implements RemoteProvider {
     this.#tunnel = { id, credentials: path.join(this.#cfDir, `${id}.json`) };
 
     opts.onStep('dns');
-    const preview = previewHostname(hostname);
-    for (const h of [hostname, preview]) {
-      const r = await this.#run.exec(bin, ['tunnel', 'route', 'dns', id, h], { timeoutMs: 30_000 });
-      if (r.code !== 0 && !/already (exists|configured)/i.test(r.stderr + r.stdout))
-        throw new ProviderError(`Could not add DNS for ${h}: ${oneLine(r.stderr || r.stdout)}`);
-    }
+    const r = await this.#run.exec(bin, ['tunnel', 'route', 'dns', id, hostname], { timeoutMs: 30_000 });
+    if (r.code !== 0 && !/already (exists|configured)/i.test(r.stderr + r.stdout))
+      throw new ProviderError(`Could not add DNS for ${hostname}: ${oneLine(r.stderr || r.stdout)}`);
 
     // Access test: the tunnel serves only a 418 stub, so nothing of the app is reachable yet.
     opts.onStep('access-test');
-    await this.#writeConfig(hostname, preview, null, null);
+    await this.#writeConfig(hostname, null);
     await this.#launch(bin);
     try {
-      for (const h of [hostname, preview]) await this.#accessTest(h, opts.accessEmail);
+      await this.#accessTest(hostname, opts.accessEmail);
     } catch (e) {
       await this.stop();
       throw e;
     }
 
     opts.onStep('serve');
-    this.#hostname = hostname;
-    this.#appPort = opts.appPort;
-    this.#previewPort = opts.previewPort;
-    await this.#relaunch(bin);
-    return { appUrl: `https://${hostname}`, previewUrl: opts.previewPort ? `https://${preview}` : null };
-  }
-
-  async setPreviewPort(port: number | null): Promise<string | null> {
-    this.#previewPort = port;
-    const bin = await this.#binary();
-    if (!bin || !this.#hostname || !this.#child) return null;
-    await this.#relaunch(bin);
-    return port ? `https://${previewHostname(this.#hostname)}` : null;
+    await this.#relaunch(bin, hostname, opts.appPort);
+    return { appUrl: `https://${hostname}` };
   }
 
   async stop(): Promise<void> {
@@ -202,9 +179,8 @@ export class CloudflareProvider implements RemoteProvider {
     await c?.stop();
   }
 
-  async #relaunch(bin: string): Promise<void> {
-    const host = this.#hostname as string;
-    await this.#writeConfig(host, previewHostname(host), this.#appPort, this.#previewPort);
+  async #relaunch(bin: string, host: string, appPort: number): Promise<void> {
+    await this.#writeConfig(host, appPort);
     const old = this.#child;
     this.#child = null;
     await old?.stop();
@@ -250,11 +226,9 @@ export class CloudflareProvider implements RemoteProvider {
     return id;
   }
 
-  async #writeConfig(host: string, preview: string, appPort: number | null, previewPort: number | null) {
+  async #writeConfig(host: string, appPort: number | null) {
     const t = this.#tunnel as { id: string; credentials: string };
     const svc = (p: number | null) => (p ? `http://127.0.0.1:${p}` : 'http_status:418');
-    // During the Access test both hosts answer 418; afterwards the preview host 404s until a preview runs.
-    const previewSvc = appPort === null ? svc(null) : previewPort ? svc(previewPort) : 'http_status:404';
     const yml = [
       '# Written by the app. Passed with --config; ~/.cloudflared/config.yml is never touched.',
       `tunnel: ${t.id}`,
@@ -263,8 +237,6 @@ export class CloudflareProvider implements RemoteProvider {
       'ingress:',
       `  - hostname: ${host}`,
       `    service: ${svc(appPort)}`,
-      `  - hostname: ${preview}`,
-      `    service: ${previewSvc}`,
       '  - service: http_status:404',
       '',
     ].join('\n');

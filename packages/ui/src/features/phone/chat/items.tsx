@@ -18,7 +18,7 @@ import type { PhoneNav } from '../PhoneMain.tsx';
 
 /* The phone chat's items (ph-chat, ph-report, ph-ask, ph-stale): one card per transcript item. */
 
-function ToolCard({ t, nav }: { t: ToolCall; nav: PhoneNav }) {
+function ToolCard({ t }: { t: ToolCall }) {
   const [open, setOpen] = useState(false);
   const m = toolMeta(t);
   const live = t.status === 'running';
@@ -54,17 +54,12 @@ function ToolCard({ t, nav }: { t: ToolCall; nav: PhoneNav }) {
       {open && t.output && <div className="out pre-wrap pclip">{t.output}</div>}
       {open &&
         t.changes?.map((c) => (
-          <button
-            type="button"
-            key={c.path}
-            className="row sm btn ghost pfile"
-            onClick={() => nav.diffFile(c.path)}
-          >
+          <div key={c.path} className="row sm pfile">
             <Icon name="file" size="s" />
             <span className="mono ell">{c.path}</span>
             <span className="acc">+{c.additions}</span>
             <span className="bad-t">−{c.deletions}</span>
-          </button>
+          </div>
         ))}
     </div>
   );
@@ -115,7 +110,7 @@ export function Item({
     case 'thought':
       return <div className="t3 xs pthought">{it.text.slice(0, 280)}</div>;
     case 'tool':
-      return <ToolCard t={it.toolCall} nav={nav} />;
+      return <ToolCard t={it.toolCall} />;
     case 'plan':
       return (
         <div className="tc">

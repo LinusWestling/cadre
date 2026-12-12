@@ -5,7 +5,7 @@ import { def } from './def.ts';
 import { repoId, repoOnly } from './schemas.ts';
 
 export const devserverMethods = {
-  'devserver.configs': def<DevServerConfig[]>()(repoOnly, 'device'),
+  'devserver.configs': def<DevServerConfig[]>()(repoOnly, 'desktop'),
   'devserver.saveConfigs': def<DevServerConfig[]>()(
     z
       .object({
@@ -20,7 +20,6 @@ export const devserverMethods = {
                 cwd: z.string().max(4096).optional(),
                 port: z.number().int().min(1).max(65535),
                 env: z.record(z.string().max(256), z.string().max(8192)).optional(),
-                phone: z.boolean().optional(),
               })
               .strict(),
           )
@@ -29,11 +28,11 @@ export const devserverMethods = {
       .strict(),
     'desktop',
   ),
-  'devserver.state': def<DevServerState[]>()(repoOnly, 'device'),
-  'devserver.start': def<DevServerState>()(z.object({ repoId, configId: z.string() }).strict(), 'device'),
-  'devserver.stop': def<DevServerState>()(z.object({ repoId, configId: z.string() }).strict(), 'device'),
+  'devserver.state': def<DevServerState[]>()(repoOnly, 'desktop'),
+  'devserver.start': def<DevServerState>()(z.object({ repoId, configId: z.string() }).strict(), 'desktop'),
+  'devserver.stop': def<DevServerState>()(z.object({ repoId, configId: z.string() }).strict(), 'desktop'),
   'devserver.logs': def<string>()(
     z.object({ repoId, configId: z.string(), tail: z.number().int().min(1).max(10_000).optional() }).strict(),
-    'device',
+    'desktop',
   ),
 } as const;

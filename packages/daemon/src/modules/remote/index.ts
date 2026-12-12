@@ -201,7 +201,7 @@ export function manifest() {
     id: '/',
     name: APP_NAME,
     short_name: APP_NAME,
-    description: `${APP_NAME} companion: agents, approvals, review and preview from your phone`,
+    description: `${APP_NAME} companion: agents, approvals and file links from your phone`,
     start_url: '/',
     scope: '/',
     display: 'standalone',

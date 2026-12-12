@@ -13,7 +13,7 @@ html.phone-ui body {
   top: var(--phone-top, 0px);
   border-radius: 0;
   box-shadow: none !important;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) var(--phone-inset-bottom) env(safe-area-inset-left);
   background: var(--pop-solid);
 }
 
@@ -24,57 +24,8 @@ html.phone-ui body {
   display: none;
 }
 
-.phone.app:not(:has(> .pmain:not([hidden]) > .ptabs)) {
-  padding-bottom: var(--phone-inset-bottom);
-}
-
 .phone.app[data-keyboard] {
   --phone-inset-bottom: 0px;
-}
-.phone.app[data-keyboard] .ptabs {
-  display: none;
-}
-
-.phone.app .ptabs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: var(--s1) var(--s3) var(--phone-inset-bottom);
-  background: var(--pop-solid);
-  backdrop-filter: none;
-}
-
-.phone.app .ptabs > button {
-  appearance: none;
-  border: 0;
-  background: none;
-  display: grid;
-  justify-items: center;
-  align-content: center;
-  gap: 2px;
-  min-height: 52px;
-  color: var(--text-2);
-  font-size: var(--t-sm);
-  font-weight: 600;
-  position: relative;
-  cursor: pointer;
-}
-.phone.app .ptabs > button.on {
-  color: var(--ac-text);
-}
-.ptab-icon {
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 26px;
-  border-radius: var(--r2);
-}
-.ptabs > button.on .ptab-icon {
-  background: var(--ac-soft);
-}
-.phone.app .ptabs > button .badge {
-  position: absolute;
-  top: 2px;
-  left: calc(50% + 13px);
 }
 .phone.app button.ag-cmp-agent{font:inherit;color:inherit;text-align:left}
 .phone.app :is(button, select, textarea):focus-visible {
@@ -100,17 +51,11 @@ html.phone-ui body {
 .pscroll.pad{padding:var(--s2) var(--s4) var(--s4);display:flex;flex-direction:column;gap:var(--s3)}
 .codein{font:600 22px var(--mono);letter-spacing:.08em;height:52px;justify-content:center;text-align:center}
 .codein input{text-align:center;letter-spacing:.08em}
-.pdiff .ln>span{white-space:pre-wrap;word-break:break-word}
-.pdiff{font-size:12px}
-.ptoast{position:absolute;left:12px;right:12px;bottom:calc(60px + var(--phone-inset-bottom));width:auto;z-index:25}
+.ptoast{position:absolute;left:12px;right:12px;bottom:calc(12px + var(--phone-inset-bottom));width:auto;z-index:25}
 .phone .sheet{background:var(--pop-solid);padding-bottom:max(var(--s4),var(--phone-inset-bottom));max-height:calc(100% - env(safe-area-inset-top));overflow:auto}
 .phone .veil{z-index:19}
-.pdev{flex:1;min-height:0;border-radius:var(--r3);overflow:hidden;background:#fff;border:1px solid var(--line)}
-.pdev iframe{width:100%;height:100%;border:0;display:block}
-.plog{height:116px;overflow:auto;padding:var(--s2) var(--s3);font:11px/1.5 var(--mono);white-space:pre-wrap;color:var(--text-2)}
 .pviewer{position:absolute;inset:0;overflow:auto;touch-action:pan-x pan-y pinch-zoom;display:flex;flex-direction:column}
 .pviewer>.panel{flex:1;min-height:0;border-radius:0;border:0}
-.pscroll>.panel{flex:1;min-height:0}
 .phone.app button.btn:disabled{opacity:.45;cursor:default;filter:saturate(.6)}
 .phone.app .cmd.nop::before{content:none}
 .phone-ui .stale-banner{top:calc(env(safe-area-inset-top) + 8px)}
@@ -121,8 +66,6 @@ html.phone-ui body {
 .phone.app .in>.bare{width:100%}
 .phone.app .in.ta.ptall{min-height:110px}
 .phone.app .in.ta.ptall>textarea{min-height:100px}
-.phone.app .in.ta.pmid{min-height:90px}
-.phone.app .in.ta.pmid>textarea{min-height:80px}
 .pdeliv{align-self:flex-end;display:inline-flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:6px;font-size:var(--t-xs);color:var(--text-3)}
 .pimgs{align-self:flex-end}
 .msg.me.pending{opacity:.7}
@@ -149,16 +92,6 @@ html.phone-ui body {
 .phone.app button.punpair{margin-bottom:var(--s3)}
 .pspacer{min-height:var(--s6)}
 .pme{padding-bottom:var(--s2)}
-.pscroll.pfiles{padding:0 var(--s1)}
-.prow.pfile-row{grid-template-columns:16px 1fr auto 12px}
-.pfile-name,.prow .tt.pfile-name{font-size:var(--t-sm)}
-.phd .ttl.pmd{font-size:var(--t-md)}
-.pfoot{padding:var(--s3) var(--s4)}
-.pfoot.s{padding:var(--s2) var(--s4)}
-.phone.app button.card.pthumb{overflow:hidden;padding:0}
-.pthumb .thumb{height:80px;display:flex;align-items:center;justify-content:center}
-.pthumb-ft{padding:var(--s2)}
-.pscroll.pcol{display:flex;flex-direction:column}
 .pcenter>.glyph,.pcenter>.chip{align-self:center}
 .psub{margin-top:-8px}
 .pleft{text-align:left}

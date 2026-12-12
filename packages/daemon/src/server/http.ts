@@ -22,9 +22,9 @@ const MIME: Record<string, string> = {
 
 /**
  * CSP for the app origin. Dev-server previews are NOT served from this origin (they get their
- * own port/origin, see ARCHITECTURE "Remote origin isolation"), so 'self' never includes them.
+ * own port/origin, see ARCHITECTURE "Dev preview origin isolation"), so 'self' never includes them.
  */
-const cspFor = (frameExtra: string | null): string =>
+const cspFor = (): string =>
   [
     "default-src 'self'",
     "script-src 'self'",
@@ -35,8 +35,8 @@ const cspFor = (frameExtra: string | null): string =>
     "frame-ancestors 'none'",
     "base-uri 'none'",
     "form-action 'none'",
-    // Dev-server previews live on their own loopback origins (one port each); remote origins come from W5.
-    `frame-src http://127.0.0.1:* http://localhost:*${frameExtra ? ` ${frameExtra}` : ''}`,
+    // Dev-server previews live on their own loopback origins (one port each).
+    'frame-src http://127.0.0.1:* http://localhost:*',
     "worker-src 'self'",
     "manifest-src 'self'",
   ].join('; ');
@@ -48,8 +48,6 @@ export interface HttpDeps {
   policy: OriginPolicy;
   /** Extension point for modules (hooks, files, install page). Return true if handled. */
   routes: Array<(req: IncomingMessage, res: ServerResponse) => Promise<boolean> | boolean>;
-  /** Remote preview origin (W5), allowed as an iframe source for the phone's dev-server view. */
-  previewOrigin?: () => string | null;
 }
 
 export function createHttpHandler(deps: HttpDeps) {
@@ -71,16 +69,11 @@ export function createHttpHandler(deps: HttpDeps) {
       res.writeHead(405).end();
       return;
     }
-    await serveStatic(deps.uiDir, url.pathname, res, deps.previewOrigin?.() ?? null);
+    await serveStatic(deps.uiDir, url.pathname, res);
   };
 }
 
-async function serveStatic(
-  uiDir: string | null,
-  pathname: string,
-  res: ServerResponse,
-  frameExtra: string | null,
-): Promise<void> {
+async function serveStatic(uiDir: string | null, pathname: string, res: ServerResponse): Promise<void> {
   if (!uiDir) {
     res
       .writeHead(404, { 'content-type': 'text/plain' })
@@ -119,7 +112,7 @@ async function serveStatic(
         : 'public, max-age=3600',
   };
   if (ext === '.html') {
-    headers['content-security-policy'] = cspFor(frameExtra);
+    headers['content-security-policy'] = cspFor();
     headers['x-frame-options'] = 'DENY';
   }
   res.writeHead(200, headers);

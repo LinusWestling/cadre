@@ -3,7 +3,6 @@ import type { DaemonConfig } from '../../src/core/config.ts';
 import type { DaemonContext } from '../../src/core/context.ts';
 import { EventBus } from '../../src/core/events.ts';
 import { createLogger } from '../../src/core/log.ts';
-import { RemoteLink } from '../../src/core/remoteLink.ts';
 import { type CallerInfo, Router } from '../../src/core/router.ts';
 import { RepoRegistry } from '../../src/modules/repos/registry.ts';
 import { SettingsStore } from '../../src/modules/settings/store.ts';
@@ -69,7 +68,6 @@ export async function testContext(opts: { dataDir?: string } = {}): Promise<Test
     onStop: [],
     onStart: [],
     auth: new ServerAuth(),
-    remote: new RemoteLink(),
   };
   const events: TestContext['events'] = [];
   bus.onAny((topic, data) => events.push({ topic, data }));

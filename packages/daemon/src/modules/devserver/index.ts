@@ -77,17 +77,14 @@ export function registerDevServer(router: Router, ctx: DaemonContext): void {
   const extraHosts = (process.env[`${APP_ENV_PREFIX}_PREVIEW_HOSTS`] ?? '').split(',').filter(Boolean);
 
   /** `full` carries URLs and a fresh single-use ticket; broadcast events never do. */
-  const snapshot = (r: Run, full: boolean, role: 'desktop' | 'device' = 'desktop'): DevServerState => {
+  const snapshot = (r: Run, full: boolean): DevServerState => {
     const s: DevServerState = { repoId: r.repoId, configId: r.config.id, status: r.status };
     if (r.proc?.pid && r.status !== 'stopped' && r.status !== 'crashed') s.pid = r.proc.pid;
     if (r.exitCode !== undefined) s.exitCode = r.exitCode;
     if (full && r.status === 'running' && r.proxy) {
-      if (role === 'desktop') s.localUrl = `http://localhost:${r.config.port}`;
+      s.localUrl = `http://localhost:${r.config.port}`;
       const { token } = signer.sign({ k: 'preview-ticket', s: r.scope }, TICKET_TTL_MS);
-      // A phone reaches the proxy only through the remote preview origin (W5), when it exposes this one.
-      const remote =
-        role === 'device' && ctx.remote.previewPort === r.proxy.port ? ctx.remote.previewOrigin : null;
-      s.previewUrl = `${remote ?? r.proxy.origin}/?${TICKET_PARAM}=${token}`;
+      s.previewUrl = `${r.proxy.origin}/?${TICKET_PARAM}=${token}`;
     }
     return s;
   };
@@ -97,10 +94,7 @@ export function registerDevServer(router: Router, ctx: DaemonContext): void {
     ctx.bus.emit('devserver.log', { repoId: r.repoId, configId: r.config.id, chunk });
   };
 
-  const allowedHosts = () => {
-    const o = ctx.remote.previewOrigin;
-    return o ? [...extraHosts, new URL(o).host] : extraHosts;
-  };
+  const allowedHosts = () => extraHosts;
 
   /** The repo and its linked worktrees: agents in a worktree run their servers there. */
   async function roots(repoPath: string): Promise<string[]> {
@@ -119,7 +113,6 @@ export function registerDevServer(router: Router, ctx: DaemonContext): void {
         if (r.proxy) ours.ports.add(r.proxy.port);
       }
       for (const f of found.values()) if (f.proxy) ours.ports.add(f.proxy.port);
-      if (ctx.remote.previewPort) ours.ports.add(ctx.remote.previewPort);
       const servers = await detectServers(await roots(repoPath), ours).catch((e: unknown) => {
         if (!detectWarned) {
           detectWarned = true;
@@ -151,7 +144,7 @@ export function registerDevServer(router: Router, ctx: DaemonContext): void {
     return p;
   }
 
-  async function foundSnapshot(f: Found, role: 'desktop' | 'device'): Promise<DevServerState> {
+  async function foundSnapshot(f: Found): Promise<DevServerState> {
     const { server } = f;
     const s: DevServerState = {
       repoId: f.repoId,
@@ -162,13 +155,11 @@ export function registerDevServer(router: Router, ctx: DaemonContext): void {
     };
     // Same isolation as a configured server: the page is only ever shown through its own proxy origin.
     const proxy = await foundProxy(f);
-    if (role === 'desktop') {
-      const h = server.host.includes(':') ? `[${server.host}]` : server.host;
-      s.localUrl = `http://${h === '127.0.0.1' ? 'localhost' : h}:${server.port}`;
-      if (proxy) {
-        const { token } = signer.sign({ k: 'preview-ticket', s: f.scope }, TICKET_TTL_MS);
-        s.previewUrl = `${proxy.origin}/?${TICKET_PARAM}=${token}`;
-      }
+    const h = server.host.includes(':') ? `[${server.host}]` : server.host;
+    s.localUrl = `http://${h === '127.0.0.1' ? 'localhost' : h}:${server.port}`;
+    if (proxy) {
+      const { token } = signer.sign({ k: 'preview-ticket', s: f.scope }, TICKET_TTL_MS);
+      s.previewUrl = `${proxy.origin}/?${TICKET_PARAM}=${token}`;
     }
     return s;
   }
@@ -275,7 +266,6 @@ export function registerDevServer(router: Router, ctx: DaemonContext): void {
       r.exitCode = code ?? undefined;
       r.status = r.stopping || code === 0 ? 'stopped' : 'crashed';
       append(r, `\nProcess exited (${signal ?? `code ${code}`})\n`);
-      if (r.proxy && ctx.remote.previewPort === r.proxy.port) ctx.remote.setPreviewPort(null);
       void r.proxy?.close();
       r.proxy = undefined;
       publish(r);
@@ -307,9 +297,6 @@ export function registerDevServer(router: Router, ctx: DaemonContext): void {
             return;
           }
           r.status = 'running';
-          // The most recently started dev server marked `phone` is the one exposed on the remote
-          // preview origin; others stay desktop-only.
-          if (r.config.phone) ctx.remote.setPreviewPort(r.proxy.port);
           publish(r);
           return;
         }
@@ -357,26 +344,22 @@ export function registerDevServer(router: Router, ctx: DaemonContext): void {
   router.register('devserver.saveConfigs', async ({ repoId, configs }) =>
     writeRunConfigs((await ctx.repos.require(repoId)).path, configs),
   );
-  router.register('devserver.state', async ({ repoId }, caller) => {
+  router.register('devserver.state', async ({ repoId }) => {
     const repo = await ctx.repos.require(repoId);
     const [configs, detected] = await Promise.all([readRunConfigs(repo.path), scan(repoId, repo.path)]);
     const configured = configs.map((c) => {
       const r = runs.get(key(repoId, c.id));
-      return r
-        ? snapshot(r, true, caller.role)
-        : ({ repoId, configId: c.id, status: 'stopped' } satisfies DevServerState);
+      return r ? snapshot(r, true) : ({ repoId, configId: c.id, status: 'stopped' } satisfies DevServerState);
     });
-    // A phone reaches only what is exposed on the remote preview origin: configured `phone` servers.
-    if (caller.role !== 'desktop') return configured;
-    return [...configured, ...(await Promise.all(detected.map((f) => foundSnapshot(f, caller.role))))];
+    return [...configured, ...(await Promise.all(detected.map((f) => foundSnapshot(f))))];
   });
-  router.register('devserver.start', async ({ repoId, configId }, caller) => {
+  router.register('devserver.start', async ({ repoId, configId }) => {
     if (configId.startsWith(DETECTED_PREFIX))
       return fail('bad_request', 'This server was started outside the app: start it where it was started.');
     const r = await start(repoId, configId);
-    return snapshot(r, true, caller.role);
+    return snapshot(r, true);
   });
-  router.register('devserver.stop', async ({ repoId, configId }, caller) => {
+  router.register('devserver.stop', async ({ repoId, configId }) => {
     const f = found.get(key(repoId, configId));
     if (f) {
       // The user pressed Stop on it: end that process (the one listening, not whoever launched it).
@@ -396,7 +379,7 @@ export function registerDevServer(router: Router, ctx: DaemonContext): void {
     const r = runs.get(key(repoId, configId));
     if (!r) return { repoId, configId, status: 'stopped' as const };
     await stop(r);
-    return snapshot(r, true, caller.role);
+    return snapshot(r, true);
   });
   router.register('devserver.logs', async ({ repoId, configId, tail }) => {
     const logs = runs.get(key(repoId, configId))?.logs ?? '';

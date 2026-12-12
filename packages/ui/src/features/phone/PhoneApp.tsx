@@ -12,7 +12,7 @@ type Phase = 'install' | 'pair' | 'confirm' | 'main';
 
 /**
  * The companion PWA (D6): every window without a desktop token. Install page → pair (typed code
- * + word check) → notifications → the three tabs. Revoked and offline states replace the app.
+ * + word check) → notifications → sessions and chat. Revoked and offline states replace the app.
  */
 export function PhoneApp() {
   const { api, conn, toastMsg } = useApp();

@@ -72,8 +72,8 @@ export function registerGit(router: Router, ctx: DaemonContext): void {
   router.register('git.discard', ({ repoId, paths, hunks }) =>
     write(repoId, (r) => ops.discard(r, paths, hunks)),
   );
-  router.register('git.commit', ({ repoId, message, all, amend }) =>
-    write(repoId, (r) => ops.commit(r, message, { all, amend })),
+  router.register('git.commit', ({ repoId, message, amend }) =>
+    write(repoId, (r) => ops.commit(r, message, { amend })),
   );
   router.register('git.fetch', ({ repoId, remote }) => write(repoId, (r) => ops.fetchRemote(r, remote)));
   router.register('git.pull', ({ repoId, ffOnly }) => write(repoId, (r) => ops.pull(r, ffOnly)));

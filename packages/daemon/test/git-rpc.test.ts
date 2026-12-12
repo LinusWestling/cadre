@@ -36,23 +36,33 @@ describe('git over the router', () => {
     expect(r).toMatchObject({ ok: true, result: { clean: true, branch: { branch: 'main' } } });
   });
 
-  it('refuses desktop-only git methods for a paired device but allows read, commit, fetch and push', async () => {
+  it('allows a paired device to read status but refuses every other git method', async () => {
     const { call } = await setup();
+    expect(await call('git.status', {}, device)).toMatchObject({ ok: true });
     for (const m of [
+      'git.diff',
       'git.stage',
       'git.unstage',
       'git.discard',
+      'git.commit',
+      'git.fetch',
       'git.pull',
+      'git.push',
+      'git.branches',
       'git.checkout',
+      'git.log',
+      'git.show',
+      'git.stash.list',
       'git.merge',
       'git.resolve',
     ]) {
-      const r = await call(m, { paths: ['a.txt'], path: 'a.txt', content: '', ref: 'main' }, device);
+      const r = await call(
+        m,
+        { paths: ['a.txt'], path: 'a.txt', content: '', ref: 'main', message: 'x' },
+        device,
+      );
       expect(r, m).toMatchObject({ ok: false, error: { code: 'forbidden' } });
     }
-    expect(await call('git.diff', {}, device)).toMatchObject({ ok: true });
-    expect(await call('git.log', {}, device)).toMatchObject({ ok: true });
-    expect(await call('git.commit', { message: 'x' }, device)).toMatchObject({ ok: true });
   });
 
   it('rejects option-injection refs and unknown params', async () => {

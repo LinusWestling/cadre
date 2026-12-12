@@ -214,7 +214,7 @@ describe('stage, unstage and discard', () => {
 });
 
 describe('commit', () => {
-  it('commits the staged set, shows the result, supports all and amend', async () => {
+  it('commits the staged set, shows the result, and supports amend', async () => {
     const r = await newRepo({ 'a.txt': '1\n', 'b.txt': '1\n' });
     await r.write('a.txt', '2\n');
     await r.write('b.txt', '2\n');
@@ -224,7 +224,8 @@ describe('commit', () => {
     expect(res.stdout).toMatch(/\[main [0-9a-f]+\] Change a/);
     expect(res.status?.counts).toMatchObject({ staged: 0, unstaged: 1 });
 
-    res = await ops.commit(r.ref, 'Everything', { all: true });
+    await ops.stage(r.ref);
+    res = await ops.commit(r.ref, 'Everything', {});
     expect(res.ok).toBe(true);
     expect(res.status?.clean).toBe(true);
 
@@ -244,7 +245,8 @@ describe('remotes: fetch, push, pull', () => {
   it('fetches, pushes ok, rejects a stale push, and pulls (merge and ff-only)', async () => {
     const { a, b } = await withRemote();
     await a.write('a.txt', 'one\ntwo\nthree\nfrom a\n');
-    expect((await ops.commit(a.ref, 'a change', { all: true })).ok).toBe(true);
+    await ops.stage(a.ref);
+    expect((await ops.commit(a.ref, 'a change', {})).ok).toBe(true);
     let res = await ops.push(a.ref, {});
     expect(res.ok).toBe(true);
     expect(res.command).toBe('git push');
@@ -287,10 +289,12 @@ describe('remotes: fetch, push, pull', () => {
   it('a pull that conflicts leaves a merge in progress', async () => {
     const { a, b } = await withRemote();
     await a.write('a.txt', 'one\nA\nthree\n');
-    await ops.commit(a.ref, 'A', { all: true });
+    await ops.stage(a.ref);
+    await ops.commit(a.ref, 'A', {});
     await ops.push(a.ref, {});
     await b.write('a.txt', 'one\nB\nthree\n');
-    await ops.commit(b.ref, 'B', { all: true });
+    await ops.stage(b.ref);
+    await ops.commit(b.ref, 'B', {});
     const res = await ops.pull(b.ref);
     expect(res.ok).toBe(false);
     expect(res.status?.operation?.kind).toBe('merge');

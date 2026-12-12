@@ -21,8 +21,6 @@ const EXTRA_PATHS: Record<string, string[]> = {
 };
 
 export const APP_HTTPS_PORT = 443;
-/** Second serve port = second origin for the dev-server preview (D11, §4.6). */
-export const PREVIEW_HTTPS_PORT = 8443;
 
 export const CT_WARNING =
   'HTTPS certificates publish this machine and tailnet name in public Certificate Transparency logs.';
@@ -72,7 +70,7 @@ export function servePids(psOut: string, httpsPort: number, target: number): num
 
 /**
  * Foreground `tailscale serve` lives only while the daemon does (D14).
- * Port 443 serves the app and 8443 serves the isolated preview proxy.
+ * Port 443 serves the app.
  */
 export class TailscaleProvider implements RemoteProvider {
   readonly id = 'tailscale' as const;
@@ -81,10 +79,8 @@ export class TailscaleProvider implements RemoteProvider {
   #platform: string;
   #bin: string | null = null;
   #app: ChildHandle | null = null;
-  #preview: ChildHandle | null = null;
   #starting = new Set<ChildHandle>();
   #generation = 0;
-  #hostname: string | null = null;
   #stopping = false;
   #onFailure: (e: string) => void = () => {};
   readyTimeoutMs = 15_000;
@@ -147,32 +143,16 @@ export class TailscaleProvider implements RemoteProvider {
     if (!info.ready) throw new ProviderError(info.problem ?? 'Tailscale is not running');
     if (!info.httpsReady) throw new ProviderError(info.problem ?? 'Enable HTTPS in Tailscale DNS settings');
     if (!info.hostname) throw new ProviderError('Tailscale did not report a DNS name. Check MagicDNS.');
-    this.#hostname = info.hostname;
     opts.onStep('serve');
     await this.#serve(info.command, APP_HTTPS_PORT, opts.appPort, opts.onStep, generation);
-    const appUrl = `https://${info.hostname}`;
-    let previewUrl: string | null = null;
-    if (opts.previewPort) previewUrl = await this.setPreviewPort(opts.previewPort);
-    return { appUrl, previewUrl };
-  }
-
-  async setPreviewPort(port: number | null): Promise<string | null> {
-    const generation = this.#generation;
-    const prev = this.#preview;
-    this.#preview = null;
-    await prev?.stop();
-    const bin = await this.#binary();
-    if (generation !== this.#generation || !port || !bin || !this.#hostname || !this.#app) return null;
-    await this.#serve(bin, PREVIEW_HTTPS_PORT, port, () => {}, generation);
-    return `https://${this.#hostname}:${PREVIEW_HTTPS_PORT}`;
+    return { appUrl: `https://${info.hostname}` };
   }
 
   async stop(): Promise<void> {
     this.#generation += 1;
     this.#stopping = true;
-    const kids = new Set([this.#app, this.#preview, ...this.#starting]);
+    const kids = new Set([this.#app, ...this.#starting]);
     this.#app = null;
-    this.#preview = null;
     await Promise.all(Array.from(kids, (child) => child?.stop()));
   }
 
@@ -192,8 +172,7 @@ export class TailscaleProvider implements RemoteProvider {
         const child = await this.#startServe(bin, httpsPort, target, onStep);
         this.#starting.delete(child);
         if (generation === this.#generation) {
-          if (httpsPort === APP_HTTPS_PORT) this.#app = child;
-          else this.#preview = child;
+          this.#app = child;
           return;
         }
         await child.stop();
@@ -292,7 +271,7 @@ export class TailscaleProvider implements RemoteProvider {
           return done(
             new ProviderError(plain(tail.join('\n')) || `tailscale serve exited (${code})`, consentUrl),
           );
-        if (!this.#stopping && (child === this.#app || child === this.#preview))
+        if (!this.#stopping && child === this.#app)
           this.#onFailure(plain(tail.slice(-3).join(' ')) || 'tailscale serve stopped');
       });
     });

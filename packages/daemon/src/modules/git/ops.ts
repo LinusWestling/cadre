@@ -15,10 +15,9 @@ export { branches, checkout, createBranch, deleteBranch } from './refs.ts';
 export async function commit(
   repo: RepoRef,
   message: string,
-  opts: { all?: boolean | undefined; amend?: boolean | undefined },
+  opts: { amend?: boolean | undefined },
 ): Promise<GitOpResult> {
   const args = ['commit'];
-  if (opts.all) args.push('-a');
   if (opts.amend) args.push('--amend');
   args.push('-F', '-');
   return act(repo, args, { input: message, display: `git ${args.slice(0, -2).join(' ')}`.trim() });

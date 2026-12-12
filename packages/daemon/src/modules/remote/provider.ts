@@ -2,8 +2,6 @@ import type { RemoteProviderId, RemoteProviderInfo, RemoteSetupStep } from '@aie
 
 export interface StartOptions {
   appPort: number;
-  /** Isolated dev-server preview proxy (W6). Exposed on its own origin, never the app origin (§4.6). */
-  previewPort: number | null;
   hostname?: string;
   accessEmail?: string;
   /** Setup progress for the onboarding checklist; `actionUrl` = a page the user must open. */
@@ -14,7 +12,6 @@ export interface StartOptions {
 
 export interface Started {
   appUrl: string;
-  previewUrl: string | null;
 }
 
 /** A remote provider proxies public HTTPS → 127.0.0.1. The daemon never binds a public interface. */
@@ -24,8 +21,6 @@ export interface RemoteProvider {
   readonly warning?: string;
   detect(): Promise<RemoteProviderInfo>;
   start(opts: StartOptions): Promise<Started>;
-  /** The preview proxy port changed: re-expose it. Returns the preview origin or null. */
-  setPreviewPort(port: number | null): Promise<string | null>;
   stop(): Promise<void>;
 }
 

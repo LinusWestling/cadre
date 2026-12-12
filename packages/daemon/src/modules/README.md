@@ -31,7 +31,7 @@ Shared infrastructure lives in `../core/`: `config.ts` (`isPackaged`), `paths.ts
 `claudeConfigDir`), `jsonFile.ts` (atomic serialized writes), `signing.ts`, `events.ts` (bus), `router.ts`, `log.ts`, `shellPath.ts` (the user's PATH in an installed app).
 
 Run-time edges that are not imports: hub → `sessions.setHubLauncher`, usage → `sessions.setUsageListener`,
-remote → `auth.devices`, remote and devserver share `ctx.remote` (RemoteLink).
+remote → `auth.devices`.
 
 No cross-module internal imports are left: expose what another module needs from the owner's `index.ts` or a
 contract file. Example: sessions' sub-agent backfill reads Claude's files through `SubagentHistory`, which

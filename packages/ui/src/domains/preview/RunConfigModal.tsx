@@ -1,6 +1,6 @@
 import { type DevServerConfig, REPO_CONFIG_DIR } from '@aieditor/shared';
 import { useState } from 'react';
-import { IconButton, Toggle } from '../../design/controls.tsx';
+import { IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Modal } from '../../design/Modal.tsx';
 import { addRow, patchRow, removeRow, toConfigs, toRows } from './runConfigRows.ts';
@@ -52,7 +52,6 @@ export function RunConfigModal({
         <span>Name</span>
         <span>Command</span>
         <span>Port</span>
-        <span>Phone</span>
         <span />
       </div>
       {rows.map(({ key, cfg: r }) => (
@@ -82,7 +81,6 @@ export function RunConfigModal({
               aria-label="Port"
             />
           </label>
-          <Toggle on={!!r.phone} onChange={(phone) => set(key, { phone })} label="Phone" />
           <IconButton
             icon="trash"
             label="Remove"
@@ -102,10 +100,7 @@ export function RunConfigModal({
           Add configuration
         </button>
       </div>
-      <div className="t3 xs">
-        “Phone” lets paired devices open this port through the proxy. Agents can read this file; starting a
-        server from an agent still asks you.
-      </div>
+      <div className="t3 xs">Agents can read this file; starting a server from an agent still asks you.</div>
     </Modal>
   );
 }
