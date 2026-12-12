@@ -15,9 +15,10 @@ import { Empty } from '../../../design/layout.tsx';
 import { ModelControl } from '../../../domains/agents/ModelControl.tsx';
 import { type DraftPreset, rememberMode } from '../../../domains/agents/picks.ts';
 import { NativeAsk, useAttention } from '../../../domains/sessions/components/NativeAttention.tsx';
+import { PendingSends } from '../../../domains/sessions/components/PendingSends.tsx';
 import { QuestionCard } from '../../../domains/sessions/components/QuestionCard.tsx';
 import { sessionControlLock } from '../../../domains/sessions/composer.ts';
-import { usePermissions, useSessionActions, useTranscript } from '../../../domains/sessions/data.ts';
+import { usePermissions, useSend, useSessionActions, useTranscript } from '../../../domains/sessions/data.ts';
 import { failedPrompt, isBusy, stateDot, toolCalls, worktreeLabel } from '../../../domains/sessions/logic.ts';
 import { XtermView } from '../../../domains/terminal/XtermView.tsx';
 import { UsageStrip } from '../../../domains/usage/UsageStrip.tsx';
@@ -61,6 +62,7 @@ export function NativeSessionView({
   const [hidden, setHidden] = usePref(HIDE_KEY, false, (raw) => raw === '1' || raw === 'true');
   const { items } = useTranscript(s.id);
   const actions = useSessionActions(s.id);
+  const sends = useSend(s.id);
   const controlLock = sessionControlLock(s);
   const attention = useAttention(s.id);
   const composer = useRef<ComposerHandle>(null);
@@ -68,7 +70,9 @@ export function NativeSessionView({
   const termHost = useRef<HTMLDivElement>(null);
   const focusTerminal = () =>
     termHost.current?.querySelector<HTMLTextAreaElement>('.xterm-helper-textarea')?.focus();
-  const send = (text: string, images?: ComposerImage[]) => actions.prompt(text, images);
+  // Optimistic, like the chat view: the message shows at once above the composer and is confirmed by the
+  // item the daemon appends; a send that does not go out comes back into the box and stays here with Retry.
+  const send = (text: string, images?: ComposerImage[]) => sends.send(text, images);
   const stop = () => void actions.cancel();
   const setMode = async (m: ApprovalMode, confirmYolo = false) => {
     if (m === 'yolo' && !confirmYolo) return setYoloAsk(true);
@@ -169,6 +173,14 @@ export function NativeSessionView({
           <UsageStrip sessionId={s.id} provider="claude" items={items} onSelect={onSelect} />
         </div>
         <RelaunchNotice s={s} />
+        <div className="native-sends">
+          <PendingSends
+            pending={sends.pending}
+            failed={sends.failed}
+            onRetry={sends.retry}
+            onDismiss={sends.dismiss}
+          />
+        </div>
         <Composer
           ref={composer}
           draftKey={s.id}
