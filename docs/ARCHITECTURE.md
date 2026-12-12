@@ -35,7 +35,7 @@ Phase 2a, 2026-12-08. The code lives in `aieditor/app` (git, branch `main`); sin
 Per-folder detail: [daemon modules](../packages/daemon/src/modules/README.md), [UI domains](../packages/ui/src/domains/README.md), [UI kit](../packages/ui/src/design/README.md). Rules for working in the code: [AGENTS.md](../AGENTS.md).
 
 ```
-packages/shared/src/            (no runtime deps besides zod; imports nothing from the workspace)
+packages/shared/src/            (uses zod and marked; imports nothing from the workspace)
   app.ts            APP_NAME, APP_ID, APP_ENV_PREFIX, REPO_CONFIG_DIR, HUB_MCP_NAME  (D20)
   domain/           git, agents (providers/backends/modes as readonly tuples), approvals, usage, system,
                     knowledge, harnesses, desktop (DesktopBridge, UpdateEvent: preload ↔ UI contract)

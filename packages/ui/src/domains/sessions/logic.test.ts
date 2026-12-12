@@ -1,15 +1,17 @@
-import type {
-  ChatItem,
-  FileChange,
-  ModeMapping,
-  PermissionRequest,
-  SessionSummary,
-  ToolCall,
-  ToolStatus,
+import {
+  type ChatItem,
+  type FileChange,
+  type ModeMapping,
+  mentionedChatFiles,
+  type PermissionRequest,
+  type SessionSummary,
+  type ToolCall,
+  type ToolStatus,
 } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import {
   changedFilesTotals,
+  chatFileParts,
   failedPrompt,
   groupFoldsOnSelect,
   groupFoldsOnToggle,
@@ -341,5 +343,55 @@ describe('permissionActions', () => {
       'deny:No, keep planning',
     ]);
     expect(actions.at(-1)?.quiet).toBe(true);
+  });
+});
+
+describe('chat file references', () => {
+  it('finds bare absolute, home and file URL references without the surrounding punctuation', () => {
+    expect(
+      chatFileParts('See (/Users/me/screen.png), "~/My Reports/one.pdf", and file:///tmp/a%20b.mov.'),
+    ).toEqual([
+      { text: 'See (' },
+      { path: '/Users/me/screen.png', text: '/Users/me/screen.png' },
+      { text: '), "' },
+      { path: '~/My Reports/one.pdf', text: '~/My Reports/one.pdf' },
+      { text: '", and ' },
+      { path: '/tmp/a b.mov', text: 'file:///tmp/a%20b.mov' },
+      { text: '.' },
+    ]);
+  });
+
+  it('shares Markdown destination parsing with the server, including references and paths with spaces', () => {
+    expect(
+      mentionedChatFiles(
+        [
+          '**Saved** /tmp/screen_shot.png and `/tmp/Another Report.pdf`.',
+          '- [report](./docs/report.pdf), ![screen](<images/new shot.png>), and [details][report].',
+          '',
+          '[report]: file://localhost/tmp/a%23b.pdf',
+        ].join('\n'),
+      ),
+    ).toEqual([
+      '/tmp/screen_shot.png',
+      '/tmp/Another Report.pdf',
+      './docs/report.pdf',
+      'images/new shot.png',
+      '/tmp/a#b.pdf',
+    ]);
+  });
+
+  it('does not interpret URLs, link labels, code blocks or fragment-only links as paths', () => {
+    expect(
+      mentionedChatFiles(
+        [
+          'https://example.com/tmp/a.png [/tmp/b.png](https://example.com) [ref](#intro)',
+          '[remote](file://somewhere/tmp/a.png) [network](//example.com/docs)',
+          '',
+          '```sh',
+          '/tmp/not-a-reference.pdf',
+          '```',
+        ].join('\n'),
+      ),
+    ).toEqual([]);
   });
 });

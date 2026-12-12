@@ -86,7 +86,16 @@ export function Timeline({
   const one = (it: ChatItem): ReactNode => {
     const custom = renderItem?.(it);
     if (custom !== undefined) return custom;
-    return <DefaultItem key={it.id} it={it} rel={rel} tools={tools} knownSkills={knownSkills} />;
+    return (
+      <DefaultItem
+        key={it.id}
+        it={it}
+        rel={rel}
+        tools={tools}
+        knownSkills={knownSkills}
+        sessionId={sessionId}
+      />
+    );
   };
   const part = (p: Part): ReactNode =>
     p.t === 'item' ? (
@@ -200,8 +209,10 @@ function DefaultItem({
   rel,
   tools,
   knownSkills,
+  sessionId,
 }: {
   it: ChatItem;
+  sessionId?: string | undefined;
   rel: (s: string) => string;
   tools: TimelineToolActions;
   knownSkills: ReadonlySet<string>;
@@ -212,7 +223,7 @@ function DefaultItem({
     case 'agent':
       return (
         <div className="ag-bubble ag-agent" data-testid="msg-agent" title={timeLabel(it.at).full}>
-          <Markdown text={it.text} rel={rel} />
+          <Markdown text={it.text} rel={rel} sessionId={sessionId} />
           {it.streaming && <span className="caret" />}
         </div>
       );
@@ -276,7 +287,7 @@ function DefaultItem({
         return (
           <blockquote className="ag-bubble ag-hubq t2 sm">
             <span className="cap">Side answer</span>
-            <div className="ag-wrap">{it.text}</div>
+            <Markdown text={it.text} rel={rel} sessionId={sessionId} />
           </blockquote>
         );
       }

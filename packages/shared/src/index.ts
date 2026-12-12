@@ -1,4 +1,5 @@
 export * from './app.ts';
+export * from './chatFiles.ts';
 export * from './domain/agents.ts';
 export * from './domain/approvals.ts';
 export * from './domain/desktop.ts';
