@@ -14,6 +14,7 @@ import { IconButton } from '../../design/controls.tsx';
 import { usePopover } from '../../design/hooks/usePopover.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { composerButton } from '../../domains/sessions/composer.ts';
+import { restoreDraft } from '../../domains/sessions/logic.ts';
 import {
   applySkill,
   backspaceToken,
@@ -94,8 +95,6 @@ export const Composer = forwardRef<
   }
 >(function Composer(p, ref) {
   const [text, setText] = useState(() => readDraft(p.draftKey));
-  const [sending, setSending] = useState(false);
-  const sendInFlight = useRef(false);
   const onText = p.onText;
   // biome-ignore lint/correctness/useExhaustiveDependencies: report text changes only
   useEffect(() => onText?.(text), [text]);
@@ -227,29 +226,32 @@ export const Composer = forwardRef<
     ro.observe(el);
     return () => ro.disconnect();
   }, [hasTokens]);
-  const send = async () => {
+  // Optimistic send: the box empties at once and the chat shows the message as pending. `onSend` resolves
+  // false when it did not go out (RPC error, timeout, lost socket): the text comes back below anything
+  // typed meanwhile, and the chat keeps the failed send with Retry.
+  const send = () => {
     const t = text.trim();
-    if (!t || p.disabled || p.blocked || p.modePending || sendInFlight.current) return;
-    sendInFlight.current = true;
-    setSending(true);
-    const key = draftKey.current;
-    try {
-      if (await p.onSend(t, imgs.length ? imgs : undefined)) {
-        // Clear the saved draft even when this composer is already gone (a new session opens its own chat),
-        // unless more was typed while it was sending.
-        if (latest.current === text && draftKey.current === key) {
-          if (saveTimer.current) clearTimeout(saveTimer.current);
-          saveTimer.current = null;
-          writeDraft(key, '');
-        }
-        setText((draft) => (draft === text ? '' : draft));
-        setImgs((current) => current.filter((image) => !imgs.includes(image)));
-        setPh(null);
-      }
-    } finally {
-      sendInFlight.current = false;
-      setSending(false);
-    }
+    if (!t || p.disabled || p.blocked || p.modePending) return;
+    const images = imgs.length ? imgs : undefined;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    latest.current = '';
+    writeDraft(draftKey.current, '');
+    setText('');
+    setCaret(0);
+    setImgs((current) => current.filter((image) => !imgs.includes(image)));
+    setPh(null);
+    void Promise.resolve()
+      .then(() => p.onSend(t, images))
+      .then((ok) => {
+        if (ok !== false) return;
+        const next = restoreDraft(latest.current, t);
+        latest.current = next;
+        writeDraft(draftKey.current, next);
+        setText(next);
+        setCaret(next.length);
+        ta.current?.focus();
+      });
   };
   return (
     <div
@@ -351,10 +353,10 @@ export const Composer = forwardRef<
             }
             if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
               e.preventDefault();
-              void send();
+              send();
             } else if (e.key === 'Tab' && e.shiftKey) {
               e.preventDefault();
-              if (!p.controlsLocked && !p.modePending && !sendInFlight.current) {
+              if (!p.controlsLocked && !p.modePending) {
                 p.onMode(nextMode(p.mode, p.info));
               }
             } else if (e.key === 'Escape' && p.working && p.onStop) {
@@ -447,11 +449,6 @@ export const Composer = forwardRef<
             />
           )}
         </span>
-        {sending && (
-          <span className="xs t3" role="status">
-            Sending…
-          </span>
-        )}
         <span className="sp" />
         {p.blocked && (
           <span className="xs t3 ag-send-hint" role="status">
@@ -465,10 +462,10 @@ export const Composer = forwardRef<
         ) : (
           <button
             type="button"
-            className={`send${text.trim() && !p.disabled && !p.blocked && !p.modePending && !sending ? '' : ' off'}`}
-            disabled={p.disabled || !!p.blocked || p.modePending || sending || !text.trim()}
+            className={`send${text.trim() && !p.disabled && !p.blocked && !p.modePending ? '' : ' off'}`}
+            disabled={p.disabled || !!p.blocked || p.modePending || !text.trim()}
             title={p.blocked ?? p.controlsLocked ?? 'Send (⏎)'}
-            onClick={() => void send()}
+            onClick={send}
             data-testid="send"
           >
             <Icon name="send" size="s" />

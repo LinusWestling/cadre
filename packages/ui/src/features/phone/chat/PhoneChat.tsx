@@ -1,5 +1,5 @@
 import type { ApprovalMode, ProviderId, ProviderUsage } from '@aieditor/shared';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useAction } from '../../../api/action.ts';
 import { usePref } from '../../../design/hooks/usePref.ts';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
@@ -8,18 +8,20 @@ import { useAgents } from '../../../domains/agents/data.ts';
 import { ModelControl } from '../../../domains/agents/ModelControl.tsx';
 import { LimitCard } from '../../../domains/sessions/components/LimitCard.tsx';
 import { NativeAsk, useAttention } from '../../../domains/sessions/components/NativeAttention.tsx';
+import { PendingSends } from '../../../domains/sessions/components/PendingSends.tsx';
 import { QuestionCard } from '../../../domains/sessions/components/QuestionCard.tsx';
 import { SpawnCards } from '../../../domains/sessions/components/SpawnCard.tsx';
 import { composerButton, sessionControlLock } from '../../../domains/sessions/composer.ts';
 import {
   usePermissions,
+  useSend,
   useSessionActions,
   useSessions,
   useSpawnRequests,
   useTranscript,
 } from '../../../domains/sessions/data.ts';
 import { statusText } from '../../../domains/sessions/list.ts';
-import { isBusy, MODES } from '../../../domains/sessions/logic.ts';
+import { isBusy, MODES, restoreDraft } from '../../../domains/sessions/logic.ts';
 import { orderItems } from '../../../domains/sessions/timeline.ts';
 import { useUsage } from '../../../domains/usage/data.ts';
 import { compactWindows, usageWindowText } from '../../../domains/usage/logic.ts';
@@ -55,9 +57,13 @@ export function PhoneChat({
   const perms = usePermissions();
   const { agents, byBackend } = useAgents();
   const actions = useSessionActions(sessionId);
+  const sends = useSend(sessionId);
   const attention = useAttention(sessionId);
   // Stored, so an unsent message survives the reload after an update on the computer.
   const [text, setText] = usePref(`phoneDraft.${sessionId}`, '');
+  // The box may have been typed into while a send was on its way out (usePref's setter takes a value).
+  const typed = useRef(text);
+  typed.current = text;
   const [sheet, setSheet] = useState<'mode' | 'yolo' | 'usage' | null>(null);
   // A tapped `preview:` link: the file shows in a sheet over the chat, which stays mounted (and scrolled) below.
   const [peek, setPeek] = useState<string | null>(null);
@@ -99,12 +105,14 @@ export function PhoneChat({
   const controlLock = sessionControlLock(s);
   const stop = () => void actions.cancel();
 
+  // Same optimistic send as the desktop (shared hook): pending at once, and the text comes back when it
+  // did not go out.
   const send = async () => {
     const t = text.trim();
     if (!t) return;
     jumpToLatest();
     setText('');
-    if (!(await actions.prompt(t))) setText(t);
+    if (!(await sends.send(t))) setText(restoreDraft(typed.current, t));
   };
   const setMode = async (mode: ApprovalMode, confirmYolo?: boolean) => {
     if (await actions.setMode(mode, { confirmYolo: !!confirmYolo })) setSheet(null);
@@ -131,6 +139,13 @@ export function PhoneChat({
             {[...main, ...pending].map((it) => (
               <Item key={it.id} it={it} nav={nav} providerOf={providerOf} sessionId={sessionId} />
             ))}
+            <PendingSends
+              phone
+              pending={sends.pending}
+              failed={sends.failed}
+              onRetry={sends.retry}
+              onDismiss={sends.dismiss}
+            />
             {stale && <StaleCard />}
             {mine.map((p) =>
               p.questions ? (

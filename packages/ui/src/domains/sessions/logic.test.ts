@@ -19,8 +19,14 @@ import {
   limitCountdown,
   MODE_ORDER,
   MODES,
+  noSends,
+  type PendingSend,
   permissionActions,
   resolveDraftMode,
+  restoreDraft,
+  type SendAction,
+  type SendState,
+  sendReducer,
   sessionChangedFiles,
   stateDot,
   toolCalls,
@@ -393,5 +399,143 @@ describe('chat file references', () => {
         ].join('\n'),
       ),
     ).toEqual([]);
+  });
+});
+
+describe('sendReducer', () => {
+  const send = (id: string, text: string, at = '2026-01-01T00:00:00Z'): PendingSend => ({ id, text, at });
+  const landed = (id: string, text: string): ChatItem =>
+    ({ kind: 'user', id, at: '2026-01-01T00:00:01Z', text, source: 'desktop' }) as ChatItem;
+  const run = (state: SendState, ...actions: SendAction[]): SendState => actions.reduce(sendReducer, state);
+  const texts = (l: Array<{ text: string }>) => l.map((x) => x.text);
+
+  it('shows a sent message as pending at once', () => {
+    const s = run(noSends, { type: 'send', send: send('pending:1', 'hello'), items: [] });
+    expect(s.pending).toEqual([send('pending:1', 'hello')]);
+    expect(s.failed).toEqual([]);
+  });
+
+  it('replaces the pending item when the transcript confirms it: one message, nothing failed', () => {
+    const s = run(
+      noSends,
+      { type: 'send', send: send('pending:1', 'hello'), items: [] },
+      { type: 'items', items: [landed('u1', 'hello')] },
+    );
+    expect(s.pending).toEqual([]);
+    expect(s.failed).toEqual([]);
+  });
+
+  it('fails on an RPC error: the pending item goes, its text is what comes back', () => {
+    const s = run(
+      noSends,
+      { type: 'send', send: send('pending:1', 'hello'), items: [] },
+      { type: 'failed', id: 'pending:1', reason: 'error' },
+    );
+    expect(s.pending).toEqual([]);
+    expect(s.failed).toEqual([{ ...send('pending:1', 'hello'), reason: 'error' }]);
+  });
+
+  it('fails the same way when nothing confirms the send in time', () => {
+    const s = run(
+      noSends,
+      { type: 'send', send: send('pending:1', 'hello'), items: [] },
+      { type: 'failed', id: 'pending:1', reason: 'timeout' },
+    );
+    expect(s.pending).toEqual([]);
+    expect(s.failed).toEqual([{ ...send('pending:1', 'hello'), reason: 'timeout' }]);
+  });
+
+  it('ignores an RPC error that arrives after the transcript already confirmed the send', () => {
+    const s = run(
+      noSends,
+      { type: 'send', send: send('pending:1', 'hello'), items: [] },
+      { type: 'items', items: [landed('u1', 'hello')] },
+      { type: 'failed', id: 'pending:1', reason: 'error' },
+      { type: 'failed', id: 'pending:1', reason: 'timeout' },
+    );
+    expect(s.pending).toEqual([]);
+    expect(s.failed).toEqual([]);
+  });
+
+  it('confirms two quick sends one by one, the same text included', () => {
+    const both = run(
+      noSends,
+      { type: 'send', send: send('pending:1', 'again'), items: [] },
+      { type: 'send', send: send('pending:2', 'again'), items: [] },
+      { type: 'items', items: [landed('u1', 'again')] },
+    );
+    expect(texts(both.pending)).toEqual(['again']);
+    expect(both.pending[0]?.id).toBe('pending:2');
+    const done = run(both, { type: 'items', items: [landed('u1', 'again'), landed('u2', 'again')] });
+    expect(done.pending).toEqual([]);
+    expect(done.failed).toEqual([]);
+  });
+
+  it('fails everything in flight when the socket drops', () => {
+    const s = run(
+      noSends,
+      { type: 'send', send: send('pending:1', 'one'), items: [] },
+      { type: 'send', send: send('pending:2', 'two'), items: [] },
+      { type: 'offline' },
+    );
+    expect(s.pending).toEqual([]);
+    expect(s.failed.map((f) => `${f.text}:${f.reason}`)).toEqual(['one:offline', 'two:offline']);
+  });
+
+  it('never confirms a send with a message that was already in the transcript', () => {
+    const old = [landed('u0', 'hello')];
+    const s = run(
+      noSends,
+      { type: 'items', items: old },
+      { type: 'send', send: send('pending:1', 'hello'), items: old },
+      { type: 'items', items: old },
+    );
+    expect(texts(s.pending)).toEqual(['hello']);
+  });
+
+  it('takes the error away when a failed send lands after all', () => {
+    const s = run(
+      noSends,
+      { type: 'send', send: send('pending:1', 'hello'), items: [] },
+      { type: 'failed', id: 'pending:1', reason: 'timeout' },
+      { type: 'items', items: [landed('u1', 'hello')] },
+    );
+    expect(s.pending).toEqual([]);
+    expect(s.failed).toEqual([]);
+  });
+
+  it('drops a failed send when it is dismissed or sent again, and forgets everything on reset', () => {
+    const failedOnce = run(
+      noSends,
+      { type: 'send', send: send('pending:1', 'hello'), items: [] },
+      { type: 'failed', id: 'pending:1', reason: 'error' },
+    );
+    expect(run(failedOnce, { type: 'dismiss', id: 'pending:1' }).failed).toEqual([]);
+    expect(run(failedOnce, { type: 'dismiss', id: 'nope' })).toBe(failedOnce);
+    expect(run(failedOnce, { type: 'reset' }).failed).toEqual([]);
+    expect(run(noSends, { type: 'reset' })).toBe(noSends);
+  });
+
+  it('leaves a state with nothing to change alone', () => {
+    const s = run(noSends, { type: 'send', send: send('pending:1', 'hello'), items: [] });
+    expect(run(s, { type: 'items', items: [] })).toBe(s);
+    expect(run(s, { type: 'offline' })).not.toBe(s);
+    expect(run(noSends, { type: 'offline' })).toBe(noSends);
+    expect(run(noSends, { type: 'failed', id: 'pending:9', reason: 'error' })).toBe(noSends);
+  });
+});
+
+describe('restoreDraft', () => {
+  it('puts the message back into an empty box', () => {
+    expect(restoreDraft('', 'hello')).toBe('hello');
+    expect(restoreDraft('   ', 'hello')).toBe('hello');
+  });
+
+  it('keeps what was typed meanwhile and adds the message below it', () => {
+    expect(restoreDraft('mine', 'hello')).toBe('mine\nhello');
+  });
+
+  it('does not repeat a message that is already in the box', () => {
+    expect(restoreDraft('hello', 'hello')).toBe('hello');
   });
 });
