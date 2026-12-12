@@ -26,6 +26,7 @@ import type { HubLimits } from './policy.ts';
 import { childPermissions, listAgents, listSessions, readSession } from './queries.ts';
 import { DONE_STATES, HubReports } from './reports.ts';
 import { HubSpawns, type SpawnAnswer } from './spawns.ts';
+import { usageCrossings, usageRecipients } from './usageNotices.ts';
 
 export { HubToolError } from './error.ts';
 export { lastReply, renderTranscript } from './transcript.ts';
@@ -66,6 +67,8 @@ export interface HubDeps {
   stallMs?: number;
   /** The usage module's snapshot: plan windows per provider, shown in list_agents. */
   usage?: () => ProviderUsage[];
+  /** Plan usage warning threshold. Default 90 percent. */
+  usageWarnPct?: () => number;
 }
 
 /** States in which `archive_session` (and the auto-archive of sub-agents) may put a session away. */
@@ -86,6 +89,7 @@ export class HubService {
   readonly #firstTurn: FirstTurnWatch;
   readonly #connections = new HubConnections();
   readonly #resumes: HubLimitResumes;
+  readonly #usageWarnings = new Map<ProviderId, ReadonlyMap<string, number | null>>();
   #offBus: () => void;
 
   constructor(deps: HubDeps) {
@@ -121,6 +125,7 @@ export class HubService {
       } else if (topic === 'usage.updated') {
         deps.sessions.observeUsage(data as ProviderUsage);
         this.#resumes.usageChanged(data as ProviderUsage);
+        this.#usageUpdated(data as ProviderUsage);
       } else if (topic === 'session.item') {
         const { sessionId, item } = data as { sessionId: string; item: ChatItem };
         this.#firstTurn.activity(sessionId, item);
@@ -128,6 +133,40 @@ export class HubService {
         this.sessionGone((data as { sessionId: string }).sessionId);
       }
     });
+  }
+
+  #usageUpdated({ provider, windows }: ProviderUsage): void {
+    const { state, crossed } = usageCrossings(
+      this.#usageWarnings.get(provider) ?? new Map(),
+      windows,
+      Date.now(),
+      this.#d.usageWarnPct?.() ?? 90,
+    );
+    this.#usageWarnings.set(provider, state);
+    if (!crossed.length) return;
+
+    const label = PROVIDERS[provider].label;
+    const recipients = usageRecipients(provider, this.#d.sessions.list(), this.#reports.finished);
+    for (const window of crossed) {
+      const reset = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
+      const resets = Number.isFinite(reset)
+        ? ` (resets ${new Date(reset).toLocaleString('en-GB', {
+            month: 'short',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            timeZoneName: 'short',
+          })})`
+        : '';
+      for (const children of recipients.values()) {
+        const titles = children.filter((child) => child.provider === provider).map((child) => child.title);
+        const affected = titles.length
+          ? `Your children on ${label}: ${titles.join(', ')}.`
+          : `Your session runs on ${label}.`;
+        const text = `Hub notice: ${label} ${window.label} usage is at ${window.usedPct}%${resets}. ${affected} Consider pausing or moving work to another provider.`;
+        this.#reports.noticeForChildren(children, text);
+      }
+    }
   }
 
   /** A session's MCP client listed the hub tools: its agent can now call them. */
