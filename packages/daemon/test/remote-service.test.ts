@@ -34,7 +34,7 @@ describe('remote service with the mock CLIs (MOCK_REMOTE=1)', () => {
     await rm(dataDir, { recursive: true, force: true });
   });
 
-  it('enables Tailscale: on, origin allowed, preview on its own port; disable removes the origin', async () => {
+  it('enables Tailscale: on and origin allowed; disable removes the origin', async () => {
     const ws = await import('ws');
     const sock = new ws.default(`${d.url.replace('http', 'ws')}/ws`);
     const frames: Array<Record<string, unknown>> = [];
@@ -57,7 +57,6 @@ describe('remote service with the mock CLIs (MOCK_REMOTE=1)', () => {
       ['tailscale', true],
       ['cloudflare', true],
     ]);
-    d.ctx.remote.setPreviewPort(5199);
     expect(await call('remote.enable', { provider: 'tailscale' })).toMatchObject({
       ok: true,
       result: { state: 'starting', provider: 'tailscale' },
@@ -67,14 +66,10 @@ describe('remote service with the mock CLIs (MOCK_REMOTE=1)', () => {
     expect(on).toMatchObject({
       state: 'on',
       appUrl: `https://${FAKE_TS_HOST}`,
-      previewUrl: `https://${FAKE_TS_HOST}:8443`,
     });
     expect(on?.warning).toMatch(/Certificate Transparency/);
     expect(d.ctx.auth.policy.hostOk(FAKE_TS_HOST)).toBe(true);
     expect(d.ctx.auth.policy.originOk(`https://${FAKE_TS_HOST}`)).toBe(true);
-    // The preview origin is never allowed to open the app's WebSocket.
-    expect(d.ctx.auth.policy.originOk(`https://${FAKE_TS_HOST}:8443`)).toBe(false);
-    expect(d.ctx.remote.previewOrigin).toBe(`https://${FAKE_TS_HOST}:8443`);
     expect(d.ctx.settings.get().remote).toEqual({ provider: 'tailscale' });
 
     const code = (await call('pairing.start')).result as { installUrl: string };
@@ -83,7 +78,6 @@ describe('remote service with the mock CLIs (MOCK_REMOTE=1)', () => {
     expect(await call('remote.disable')).toMatchObject({ result: { state: 'off', provider: null } });
     expect(d.ctx.settings.get().remote).toEqual({ provider: null, lastProvider: 'tailscale' });
     expect(d.ctx.auth.policy.hostOk(FAKE_TS_HOST)).toBe(false);
-    expect(d.ctx.remote.previewOrigin).toBeNull();
     sock.close();
   });
 
@@ -101,7 +95,6 @@ describe('remote service with the mock CLIs (MOCK_REMOTE=1)', () => {
     try {
       expect(stopSessions).toHaveBeenCalled();
       expect(d.ctx.auth.policy.originOk(origin)).toBe(false);
-      expect(d.ctx.remote.previewOrigin).toBeNull();
     } finally {
       finishSessions();
       await stopping;

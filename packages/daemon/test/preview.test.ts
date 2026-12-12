@@ -136,7 +136,7 @@ describe('preview files + dev server isolation', () => {
 
   it('round-trips run configs and rejects bad ones', async () => {
     const configs = [
-      { id: 'web', name: 'web', command: 'node server.cjs', port: 0 + 47311, phone: true },
+      { id: 'web', name: 'web', command: 'node server.cjs', port: 0 + 47311 },
       { id: 'crash', name: 'crash', command: 'node crash.cjs', port: 47312 },
     ];
     const saved = await rpc(d.url, 'devserver.saveConfigs', { repoId, configs });

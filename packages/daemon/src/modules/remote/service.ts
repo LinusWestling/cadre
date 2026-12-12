@@ -3,8 +3,8 @@ import type { DaemonContext } from '../../core/context.ts';
 import { ProviderError, type RemoteProvider } from './provider.ts';
 
 /**
- * Owns the one active remote provider: start/stop, status events, allowed origins, the preview
- * origin, and re-enabling on launch when the setting says so ("on while the app is open", D14).
+ * Owns the one active remote provider: start/stop, status events, allowed origins, and re-enabling
+ * on launch when the setting says so ("on while the app is open", D14).
  */
 export class RemoteService {
   #ctx: DaemonContext;
@@ -22,7 +22,6 @@ export class RemoteService {
   constructor(ctx: DaemonContext, providers: Record<RemoteProviderId, RemoteProvider>) {
     this.#ctx = ctx;
     this.#providers = providers;
-    ctx.remote.onPreviewPort((port) => void this.#previewChanged(port));
   }
 
   status(): RemoteStatus {
@@ -104,7 +103,6 @@ export class RemoteService {
       try {
         const res = await provider.start({
           appPort: this.#appPort,
-          previewPort: this.#ctx.remote.previewPort,
           hostname,
           accessEmail,
           onStep: (step, actionUrl) => {
@@ -124,12 +122,10 @@ export class RemoteService {
         }
         this.#appOrigin = new URL(res.appUrl).origin;
         this.#ctx.auth.policy.allowOrigin(this.#appOrigin);
-        this.#ctx.remote.setPreviewOrigin(res.previewUrl);
         this.#set({
           provider: id,
           state: 'on',
           appUrl: res.appUrl,
-          ...(res.previewUrl ? { previewUrl: res.previewUrl } : {}),
           ...(provider.warning ? { warning: provider.warning } : {}),
           ...(accessEmail ? { accessEmail } : {}),
         });
@@ -150,20 +146,6 @@ export class RemoteService {
     })();
   }
 
-  async #previewChanged(port: number | null): Promise<void> {
-    if (!this.#active || this.#status.state !== 'on') return;
-    const gen = this.#gen;
-    try {
-      const url = await this.#active.setPreviewPort(port);
-      if (gen !== this.#gen) return;
-      this.#ctx.remote.setPreviewOrigin(url);
-      const { previewUrl: _old, ...rest } = this.#status;
-      this.#set(url ? { ...rest, previewUrl: url } : rest);
-    } catch (e) {
-      this.#ctx.log.warn('could not expose the preview port', { error: String(e) });
-    }
-  }
-
   async #stopActive(): Promise<void> {
     const a = this.#active;
     this.#active = null;
@@ -179,7 +161,6 @@ export class RemoteService {
   #dropOrigin(): void {
     if (this.#appOrigin) this.#ctx.auth.policy.removeOrigin(this.#appOrigin);
     this.#appOrigin = null;
-    this.#ctx.remote.setPreviewOrigin(null);
   }
 
   #set(s: Omit<RemoteStatus, 'connectedDevices'>): void {

@@ -6,7 +6,7 @@ import { envVar } from '@aieditor/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
-import { CloudflareProvider, judgeProbe, previewHostname } from '../src/modules/remote/cloudflare.ts';
+import { CloudflareProvider, judgeProbe } from '../src/modules/remote/cloudflare.ts';
 import { Devices } from '../src/modules/remote/devices.ts';
 import {
   cloudflareScript,
@@ -408,7 +408,7 @@ describe('tailscale provider (fake CLI)', () => {
     expect(await p.detect()).toMatchObject({ id: 'tailscale', installed: false, ready: false });
   });
 
-  it('runs serve in the foreground on two ports and stops both', async () => {
+  it('runs serve in the foreground and stops it', async () => {
     const run = new FakeRunner(tailscaleScript());
     const p = new TailscaleProvider(run);
     expect(await p.detect()).toMatchObject({
@@ -420,17 +420,13 @@ describe('tailscale provider (fake CLI)', () => {
     const steps: string[] = [];
     const res = await p.start({
       appPort: 4871,
-      previewPort: 5199,
       onStep: (s) => steps.push(s),
       onFailure: noop,
     });
-    expect(res).toEqual({ appUrl: `https://${FAKE_TS_HOST}`, previewUrl: `https://${FAKE_TS_HOST}:8443` });
+    expect(res).toEqual({ appUrl: `https://${FAKE_TS_HOST}` });
     expect(p.warning).toBe(CT_WARNING);
     const serves = run.children.map((c) => c.args.join(' '));
-    expect(serves).toEqual([
-      'serve --https=443 http://127.0.0.1:4871',
-      'serve --https=8443 http://127.0.0.1:5199',
-    ]);
+    expect(serves).toEqual(['serve --https=443 http://127.0.0.1:4871']);
     for (const s of serves) expect(s).not.toMatch(/--bg|funnel/);
     expect(steps).toEqual(['detect', 'serve']);
     await p.stop();
@@ -451,7 +447,6 @@ describe('tailscale provider (fake CLI)', () => {
     let failure = '';
     await p.start({
       appPort: 1,
-      previewPort: null,
       onStep: (_s, u) => urls.push(u),
       onFailure: (e) => {
         failure = e;
@@ -471,9 +466,9 @@ describe('tailscale provider (fake CLI)', () => {
     };
     const runner = new FakeRunner(script);
     const provider = new TailscaleProvider(runner);
-    await expect(
-      provider.start({ appPort: 4871, previewPort: null, onStep: noop, onFailure: noop }),
-    ).rejects.toThrow('Stop the existing Serve session, then try turning on remote access again');
+    await expect(provider.start({ appPort: 4871, onStep: noop, onFailure: noop })).rejects.toThrow(
+      'Stop the existing Serve session, then try turning on remote access again',
+    );
     expect(runner.alive()).toEqual([]);
     expect(
       runner.calls.every(
@@ -485,7 +480,7 @@ describe('tailscale provider (fake CLI)', () => {
   it('reopens the same URL after the previous daemon’s foreground sessions release their ports', async () => {
     const script = tailscaleScript();
     const ready = script.onSpawn;
-    const ports = new Set(['--https=443', '--https=8443']);
+    const ports = new Set(['--https=443']);
     script.onSpawn = (child) => {
       const port = child.args[1] ?? '';
       if (ports.delete(port)) {
@@ -497,13 +492,10 @@ describe('tailscale provider (fake CLI)', () => {
     };
     const runner = new FakeRunner(script);
     const provider = new TailscaleProvider(runner);
-    await expect(
-      provider.start({ appPort: 49152, previewPort: 5199, onStep: noop, onFailure: noop }),
-    ).resolves.toEqual({ appUrl: `https://${FAKE_TS_HOST}`, previewUrl: `https://${FAKE_TS_HOST}:8443` });
-    expect(runner.alive().map((c) => c.args)).toEqual([
-      ['serve', '--https=443', 'http://127.0.0.1:49152'],
-      ['serve', '--https=8443', 'http://127.0.0.1:5199'],
-    ]);
+    await expect(provider.start({ appPort: 49152, onStep: noop, onFailure: noop })).resolves.toEqual({
+      appUrl: `https://${FAKE_TS_HOST}`,
+    });
+    expect(runner.alive().map((c) => c.args)).toEqual([['serve', '--https=443', 'http://127.0.0.1:49152']]);
     await provider.stop();
     expect(runner.alive()).toEqual([]);
   });
@@ -540,9 +532,9 @@ describe('tailscale provider (fake CLI)', () => {
     };
     const runner = new FakeRunner(script);
     const provider = new TailscaleProvider(runner, 'darwin');
-    await expect(
-      provider.start({ appPort: 4871, previewPort: null, onStep: noop, onFailure: noop }),
-    ).resolves.toMatchObject({ appUrl: `https://${FAKE_TS_HOST}` });
+    await expect(provider.start({ appPort: 4871, onStep: noop, onFailure: noop })).resolves.toMatchObject({
+      appUrl: `https://${FAKE_TS_HOST}`,
+    });
     expect(runner.killed).toEqual([101]);
     await provider.stop();
   });
@@ -566,9 +558,9 @@ describe('tailscale provider (fake CLI)', () => {
     };
     const runner = new FakeRunner(script);
     const provider = new TailscaleProvider(runner, 'darwin');
-    await expect(
-      provider.start({ appPort: 4871, previewPort: null, onStep: noop, onFailure: noop }),
-    ).rejects.toThrow('Stop the existing Serve session');
+    await expect(provider.start({ appPort: 4871, onStep: noop, onFailure: noop })).rejects.toThrow(
+      'Stop the existing Serve session',
+    );
     expect(runner.killed).toEqual([]);
   });
 
@@ -597,9 +589,9 @@ describe('tailscale provider (fake CLI)', () => {
     };
     const runner = new FakeRunner(script);
     const provider = new TailscaleProvider(runner);
-    const rejected = expect(
-      provider.start({ appPort: 4871, previewPort: null, onStep: noop, onFailure: noop }),
-    ).rejects.toThrow('Tailscale setup was stopped');
+    const rejected = expect(provider.start({ appPort: 4871, onStep: noop, onFailure: noop })).rejects.toThrow(
+      'Tailscale setup was stopped',
+    );
     await eventually(() => runner.children.length === 1);
     await provider.stop();
     await rejected;
@@ -611,7 +603,7 @@ describe('tailscale provider (fake CLI)', () => {
     script.onSpawn = noop;
     const runner = new FakeRunner(script);
     const provider = new TailscaleProvider(runner);
-    const started = provider.start({ appPort: 4871, previewPort: null, onStep: noop, onFailure: noop });
+    const started = provider.start({ appPort: 4871, onStep: noop, onFailure: noop });
     const rejected = expect(started).rejects.toThrow();
     await eventually(() => runner.alive().length > 0);
     await provider.stop();
@@ -626,9 +618,9 @@ describe('tailscale provider (fake CLI)', () => {
     const run = new FakeRunner(script);
     const p = new TailscaleProvider(run);
     p.readyTimeoutMs = 20;
-    await expect(
-      p.start({ appPort: 4871, previewPort: null, onStep: noop, onFailure: noop }),
-    ).rejects.toMatchObject({ actionUrl: url });
+    await expect(p.start({ appPort: 4871, onStep: noop, onFailure: noop })).rejects.toMatchObject({
+      actionUrl: url,
+    });
     expect(run.alive()).toEqual([]);
   });
 
@@ -646,7 +638,7 @@ describe('tailscale provider (fake CLI)', () => {
     });
     const run = new FakeRunner(script);
     const p = new TailscaleProvider(run);
-    const opts = { appPort: 4871, previewPort: null, onStep: noop, onFailure: noop };
+    const opts = { appPort: 4871, onStep: noop, onFailure: noop };
     expect(await p.detect()).toMatchObject({ ready: true, httpsReady: false });
     await expect(p.start(opts)).rejects.toThrow(/HTTPS certificates in the Tailscale admin console/);
     expect(run.children).toHaveLength(0);
@@ -683,28 +675,20 @@ describe('cloudflare provider (fake CLI)', () => {
     const steps: string[] = [];
     const res = await p.start({
       appPort: 4871,
-      previewPort: 5199,
       hostname: 'code.example.com',
       accessEmail: 'me@example.com',
       onStep: (s) => steps.push(s),
       onFailure: noop,
     });
-    expect(res).toEqual({
-      appUrl: 'https://code.example.com',
-      previewUrl: 'https://code-preview.example.com',
-    });
+    expect(res).toEqual({ appUrl: 'https://code.example.com' });
     expect(steps).toEqual(['detect', 'tunnel', 'dns', 'access-test', 'serve']);
-    expect(probes).toEqual([
-      'https://code.example.com/api/health',
-      'https://code-preview.example.com/api/health',
-    ]);
+    expect(probes).toEqual(['https://code.example.com/api/health']);
     for (const c of configs) {
       expect(c).toContain('http_status:418');
       expect(c).not.toContain('127.0.0.1');
     }
     const live = await readFile(path.join(dir, 'cloudflared.yml'), 'utf8');
     expect(live).toContain('service: http://127.0.0.1:4871');
-    expect(live).toContain('service: http://127.0.0.1:5199');
     expect(live).toContain(`tunnel: ${FAKE_TUNNEL_ID}`);
     const runs = run.calls.filter((c) => c.args.includes('run')).map((c) => c.args.join(' '));
     expect(runs.every((r) => r.includes(`--config ${path.join(dir, 'cloudflared.yml')}`))).toBe(true);
@@ -725,7 +709,6 @@ describe('cloudflare provider (fake CLI)', () => {
     await expect(
       p.start({
         appPort: 4871,
-        previewPort: null,
         hostname: 'code.example.com',
         onStep: noop,
         onFailure: noop,
@@ -736,20 +719,19 @@ describe('cloudflare provider (fake CLI)', () => {
     expect(cfg).not.toContain('127.0.0.1');
   });
 
-  it('judges probes and derives the preview hostname', () => {
+  it('judges Access probes', () => {
     expect(judgeProbe({ status: 302, location: 'https://x.cloudflareaccess.com/login' })).toBe('refused');
     expect(judgeProbe({ status: 302, location: 'https://evil.example/' })).toBe('retry');
     expect(judgeProbe({ status: 403, location: null })).toBe('refused');
     expect(judgeProbe({ status: 418, location: null })).toBe('open');
     expect(judgeProbe({ status: 530, location: null })).toBe('retry');
-    expect(previewHostname('code.example.com')).toBe('code-preview.example.com');
   });
 
   it('rejects a bad hostname and reports "not installed"', async () => {
     const p = new CloudflareProvider(new FakeRunner({ bins: {} }), { dataDir: dir });
     expect(await p.detect()).toMatchObject({ installed: false });
     await expect(
-      p.start({ appPort: 1, previewPort: null, hostname: 'http://x', onStep: noop, onFailure: noop }),
+      p.start({ appPort: 1, hostname: 'http://x', onStep: noop, onFailure: noop }),
     ).rejects.toThrow(/hostname/);
   });
 });

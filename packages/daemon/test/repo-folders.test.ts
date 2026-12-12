@@ -69,7 +69,7 @@ describe('folder workspaces', () => {
     for (const m of ['git.status', 'git.branches', 'git.log', 'git.diff']) {
       expect(await call(m, { repoId: id })).toMatchObject({ ok: false, error: { code: 'not_a_repo' } });
     }
-    expect(await call('git.commit', { repoId: id, message: 'x', all: true })).toMatchObject({
+    expect(await call('git.commit', { repoId: id, message: 'x' })).toMatchObject({
       ok: false,
       error: { code: 'not_a_repo' },
     });

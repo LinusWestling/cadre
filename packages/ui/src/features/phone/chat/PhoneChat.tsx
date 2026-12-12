@@ -27,13 +27,11 @@ import { useUsage } from '../../../domains/usage/data.ts';
 import { compactWindows, usageWindowText } from '../../../domains/usage/logic.ts';
 import { windowShort } from '../../../domains/usage/statusbar.ts';
 import { useApp } from '../../../state/app.tsx';
-import { PreviewOpener } from '../../../state/previewLink.ts';
 import { inWorktree, phoneStateDot } from '../logic.ts';
 import { BackButton } from '../PhoneHeader.tsx';
 import type { PhoneNav } from '../PhoneMain.tsx';
 import { ModeSheet, UsageSheet, YoloSheet } from '../sheets.tsx';
 import { AskCard, Item, StaleCard } from './items.tsx';
-import { PreviewSheet } from './PreviewSheet.tsx';
 import { useTranscriptScroll } from './useTranscriptScroll.ts';
 import './chat.css';
 
@@ -65,8 +63,6 @@ export function PhoneChat({
   const typed = useRef(text);
   typed.current = text;
   const [sheet, setSheet] = useState<'mode' | 'yolo' | 'usage' | null>(null);
-  // A tapped `preview:` link: the file shows in a sheet over the chat, which stays mounted (and scrolled) below.
-  const [peek, setPeek] = useState<string | null>(null);
   const [handoff] = useAction(async (provider: ProviderId) => {
     const n = await api.call('hub.handoff', { sessionId, provider });
     nav.chat(n.id);
@@ -119,7 +115,7 @@ export function PhoneChat({
   };
 
   return (
-    <PreviewOpener.Provider value={setPeek}>
+    <>
       <div className="phd">
         <BackButton onBack={nav.back} />
         <Avatar provider={s.provider} size="l" />
@@ -248,8 +244,7 @@ export function PhoneChat({
           onClose={() => setSheet(null)}
         />
       )}
-      {peek && <PreviewSheet path={peek} onClose={() => setPeek(null)} />}
-    </PreviewOpener.Provider>
+    </>
   );
 }
 

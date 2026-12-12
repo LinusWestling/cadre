@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { detectServers } from '../src/modules/devserver/detect.ts';
 import { registerDevServer } from '../src/modules/devserver/index.ts';
 import { type PreviewProxy, startPreviewProxy } from '../src/modules/devserver/proxy.ts';
-import { type TestContext, testContext } from './support/context.ts';
+import { device, type TestContext, testContext } from './support/context.ts';
 import { eventually } from './support/eventually.ts';
 import { emptyRepo } from './support/git.ts';
 
@@ -56,6 +56,23 @@ const states = async () => {
   if (!res.ok) throw new Error(res.error.message);
   return res.result as DevServerState[];
 };
+
+describe('device access', () => {
+  it('rejects dev-server RPCs from a paired device', async () => {
+    for (const method of [
+      'devserver.configs',
+      'devserver.state',
+      'devserver.start',
+      'devserver.stop',
+      'devserver.logs',
+    ]) {
+      await expect(t.call(method, { repoId, configId: 'web' }, device)).resolves.toMatchObject({
+        ok: false,
+        error: { code: 'forbidden' },
+      });
+    }
+  });
+});
 
 beforeEach(async () => {
   t = await testContext();

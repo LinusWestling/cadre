@@ -32,7 +32,7 @@ export const gitMethods = {
         commit: gitRef.optional(),
       })
       .strict(),
-    'device',
+    'desktop',
   ),
   'git.stage': def<GitOpResult>()(
     z.object({ repoId, paths: z.array(relPath).optional(), hunks: z.array(hunkSel).optional() }).strict(),
@@ -51,20 +51,18 @@ export const gitMethods = {
       .object({
         repoId,
         message: z.string().min(1).max(20_000),
-        /** Phone commit (NOTES §5 q5): commit all tracked changes instead of the staged set. */
-        all: z.boolean().optional(),
         amend: z.boolean().optional(),
       })
       .strict(),
-    'device',
+    'desktop',
   ),
-  'git.fetch': def<GitOpResult>()(z.object({ repoId, remote: gitRef.optional() }).strict(), 'device'),
+  'git.fetch': def<GitOpResult>()(z.object({ repoId, remote: gitRef.optional() }).strict(), 'desktop'),
   'git.pull': def<GitOpResult>()(z.object({ repoId, ffOnly: z.boolean().optional() }).strict(), 'desktop'),
   'git.push': def<GitOpResult>()(
     z.object({ repoId, setUpstream: z.boolean().optional(), remote: gitRef.optional() }).strict(),
-    'device',
+    'desktop',
   ),
-  'git.branches': def<GitBranch[]>()(repoOnly, 'device'),
+  'git.branches': def<GitBranch[]>()(repoOnly, 'desktop'),
   'git.checkout': def<GitOpResult>()(z.object({ repoId, ref: gitRef }).strict(), 'desktop'),
   'git.branch.create': def<GitOpResult>()(
     z.object({ repoId, name: gitRef, from: gitRef.optional(), checkout: z.boolean().optional() }).strict(),
@@ -87,10 +85,10 @@ export const gitMethods = {
         all: z.boolean().optional(),
       })
       .strict(),
-    'device',
+    'desktop',
   ),
-  'git.show': def<FileContent>()(z.object({ repoId, ref: gitRef, path: relPath }).strict(), 'device'),
-  'git.stash.list': def<GitStash[]>()(repoOnly, 'device'),
+  'git.show': def<FileContent>()(z.object({ repoId, ref: gitRef, path: relPath }).strict(), 'desktop'),
+  'git.stash.list': def<GitStash[]>()(repoOnly, 'desktop'),
   'git.stash.push': def<GitOpResult>()(
     z
       .object({ repoId, message: z.string().max(500).optional(), includeUntracked: z.boolean().optional() })

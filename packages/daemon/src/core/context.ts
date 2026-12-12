@@ -6,7 +6,6 @@ import type { ServerAuth } from '../server/auth.ts';
 import type { DaemonConfig } from './config.ts';
 import type { EventBus } from './events.ts';
 import type { Logger } from './log.ts';
-import type { RemoteLink } from './remoteLink.ts';
 
 /**
  * Shared services handed to every module. Keep this small: modules talk to each other
@@ -31,6 +30,4 @@ export interface DaemonContext {
   onStart: Array<(info: { port: number; url: string }) => Promise<void> | void>;
   /** Origin policy, hello limits and the device authority (W5 installs `auth.devices`). */
   auth: ServerAuth;
-  /** Preview proxy port (W6) ↔ remote preview origin (W5). */
-  remote: RemoteLink;
 }

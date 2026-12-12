@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canOpenPreview,
   dirOf,
   locateStep,
   PREVIEW_SCHEME,
@@ -15,6 +16,11 @@ describe('preview: links', () => {
   it('recognises the scheme', () => {
     expect(PREVIEW_SCHEME.test('preview:docs/a.html')).toBe(true);
     expect(PREVIEW_SCHEME.test('https://x/preview:a')).toBe(false);
+  });
+  it('opens only on desktop', () => {
+    expect(canOpenPreview('desktop')).toBe(true);
+    expect(canOpenPreview(null)).toBe(true);
+    expect(canOpenPreview('device')).toBe(false);
   });
   it('extracts relative, absolute and encoded paths', () => {
     expect(previewPath('preview:docs/ui-rework/wireframe.html')).toBe('docs/ui-rework/wireframe.html');
@@ -40,21 +46,17 @@ describe('preview: links', () => {
 describe('locating a file in another repository', () => {
   const found = (repoId: string | null) => ({ abs: '/Users/me/outer/app/docs/a.png', repoId });
   it('misses when nothing has the file', () => {
-    expect(locateStep(null, 'r1', true)).toEqual({ do: 'missing' });
+    expect(locateStep(null, 'r1')).toEqual({ do: 'missing' });
   });
   it('knows when the file is in the open repository after all', () => {
-    expect(locateStep(found('r1'), 'r1', true)).toEqual({ do: 'here' });
+    expect(locateStep(found('r1'), 'r1')).toEqual({ do: 'here' });
   });
-  it('switches to a known repository on any role', () => {
-    expect(locateStep(found('r2'), 'r1', false)).toEqual({ do: 'switch-known', repoId: 'r2' });
+  it('switches to a known repository', () => {
+    expect(locateStep(found('r2'), 'r1')).toEqual({ do: 'switch-known', repoId: 'r2' });
   });
-  it('opens an unknown repository only on desktop; otherwise asks the user', () => {
-    expect(locateStep(found(null), 'r1', true)).toEqual({
+  it('opens an unknown repository on desktop', () => {
+    expect(locateStep(found(null), 'r1')).toEqual({
       do: 'open-folder',
-      folder: '/Users/me/outer/app/docs',
-    });
-    expect(locateStep(found(null), 'r1', false)).toEqual({
-      do: 'ask-user',
       folder: '/Users/me/outer/app/docs',
     });
   });

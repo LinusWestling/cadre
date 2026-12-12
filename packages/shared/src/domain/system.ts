@@ -35,8 +35,6 @@ export interface DevServerConfig {
   cwd?: string;
   port: number;
   env?: Record<string, string>;
-  /** Paired devices may open this port through the isolated preview proxy (pv-dev-config "Phone"). */
-  phone?: boolean;
 }
 
 export interface DevServerState {
@@ -46,7 +44,7 @@ export interface DevServerState {
   pid?: number;
   /** Local URL, desktop only. */
   localUrl?: string;
-  /** Proxied URL on the isolated preview origin (desktop + phone). */
+  /** Proxied URL on the isolated loopback preview origin. */
   previewUrl?: string;
   exitCode?: number;
   /**
@@ -101,8 +99,6 @@ export interface RemoteStatus {
   state: 'off' | 'starting' | 'on' | 'error';
   /** Public app origin, e.g. https://studio-mac.tailnet.ts.net */
   appUrl?: string;
-  /** Separate origin for dev-server preview (origin isolation). */
-  previewUrl?: string;
   error?: string;
   connectedDevices: number;
   /** Provider caveat to keep visible, e.g. the Certificate Transparency note for Tailscale. */

@@ -24,7 +24,7 @@ lives in a screen, move it into its domain.
 | `git` | `useBranches`, `useRepoBranches` (`data.ts`), `useOpenRepository` (`open.ts`), `useWorktrees`, `useWorktreeActions` (`worktrees.ts`) | `logic.ts`: `canOpenFolder`, `baseName`, `dirName`, `checkoutBranch`, `branchRows`; `tree.ts` (file tree rows); `mergeBack.ts` | `DiffView`, `highlight.tsx`, `FileTree` (+`indent`, `onTreeKeys`), `WorktreeBanner` |
 | `usage` | `useUsage` (`data.ts`) | `logic.ts` (provider/window selection, installed rows, urgency, plan progress), `format.ts` (`fmtTokens`, `orderWindows`, `resetLabel` …), `statusbar.ts` (meter/cache/activity text) | `UsageStrip` (+`UsagePanel`/`UsageDetails`, `ActivityView`, `stripParts`), `ProviderUsageRows`, `ProviderLimits`, `handoff.tsx` (`useHandoff`, `HandoffConfirm`) |
 | `remote` | `useRemoteStatus`, `useDevices`, `useProviders`, `usePendingPairings` (`data.ts`) | `ago` | `NotificationTriggers` |
-| `preview` | `useSignedUrl`, `useFetched` (`useSignedUrl.ts`), `useLinkedPreview` (`data.ts`: the item a `preview:` link names) | `runConfigRows.ts`, `linked.ts` (`linkedPreview`) | `DevServerPane` (+`RunConfigModal`), `FileViewer` (+`viewers/`) |
+| `preview` | `useSignedUrl`, `useFetched` (`useSignedUrl.ts`) | `runConfigRows.ts` | `DevServerPane` (+`RunConfigModal`), `FileViewer` (+`viewers/`) |
 | `terminal` | — | — | `XtermView` |
 | `onboarding` | `useChecklist` (`data.ts`: live facts + dismiss) | `logic.ts`: `checklist` (steps done, next), `STARTER_TASKS` | `GettingStarted` (+`onboarding.css`) |
 

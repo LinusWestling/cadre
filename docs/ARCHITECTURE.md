@@ -49,10 +49,10 @@ packages/shared/src/            (uses zod; imports nothing from the workspace)
 packages/daemon/src/
   main.ts           entry (Electron utility process or CLI)
   daemon.ts         composition root: config, bus, SettingsStore, RepoRegistry, LiveSessionRegistry,
-                    ServerAuth, RemoteLink → DaemonContext; router; HTTP + WS
+                    ServerAuth → DaemonContext; router; HTTP + WS
   core/             config (isPackaged), context (DaemonContext), router (access + validation), events (bus),
                     errors, log, paths (resolveInside, homeDir, claudeConfigDir), jsonFile (atomic serialized
-                    writes), signing (Signer, secretEquals), remoteLink
+                    writes), signing (Signer, secretEquals)
   server/           http.ts (static UI + CSP + host check), ws.ts (hello/auth/RPC/fan-out), auth.ts (OriginPolicy, DeviceAuthority)
   modules/index.ts  registers every module once, in order; builds the cross-module instances (one WorktreeService,
                     the TerminalService from registerTerminal) and passes them explicitly
@@ -86,7 +86,7 @@ packages/ui/src/                (imports @aieditor/shared only)
                     components shared by desktop and phone
   tabs/             screens: agent (sidebar, timeline, native, hub), review, preview
   features/         screens and panels: palette, settings, usage, remote, terminal, worktrees, onboarding, agents,
-                    phone/ (the phone app)
+                    phone/ (sessions, chat and approvals; file links open in a chat sheet)
   shell/            Shell, TopBar, RepoSwitcher, ProfileMenu, overlays: mounts the screens
 
 packages/mock-agent/src/  mock ACP agent (acp/), fake Claude TUI (tui/), transport-neutral scenarios (scenario/),
@@ -97,8 +97,8 @@ apps/desktop/electron-builder.yml   packaging config
 ```
 
 **Boundary rules.**
-- Modules talk through `DaemonContext` (config, bus, log, repos, settings, sessions, auth, remote) and the event bus. A module never imports another module's internals, only its `index.ts` and the declared contract files: `agents/backend.ts`, `agents/launch.ts`, `agents/env.ts`, `agents/editPatch.ts`, `sessions/registry.ts`, `git/runner.ts`. `npm run check:boundaries` enforces this.
-- `daemon.ts` and `modules/index.ts` are the only places that construct module services; cross-module services are passed as arguments, never looked up. Run-time edges that are not imports: hub → `sessions.setHubLauncher`, usage → `sessions.setUsageListener`, remote → `auth.devices`, remote and devserver share `ctx.remote`.
+- Modules talk through `DaemonContext` (config, bus, log, repos, settings, sessions, auth) and the event bus. A module never imports another module's internals, only its `index.ts` and the declared contract files: `agents/backend.ts`, `agents/launch.ts`, `agents/env.ts`, `agents/editPatch.ts`, `sessions/registry.ts`, `git/runner.ts`. `npm run check:boundaries` enforces this.
+- `daemon.ts` and `modules/index.ts` are the only places that construct module services; cross-module services are passed as arguments, never looked up. Run-time edges that are not imports: hub → `sessions.setHubLauncher`, usage → `sessions.setUsageListener`, remote → `auth.devices`.
 - Every client-visible type lives in `packages/shared`. The UI never imports from the daemon. In the UI: `design` ← `api` ← `domains` ← screens (`tabs/`, `features/`) ← `shell/`.
 
 ## 3. Daemon API contract
@@ -127,14 +127,14 @@ A method without a handler answers `not_implemented`, so the UI can ship ahead o
 |---|---|---|
 | app | `app.info`, `events.subscribe` | yes |
 | repos | `repo.recent/open/get/forget` | read only (`open`/`forget` desktop) |
-| git | `git.status/diff/log/show/branches/stash.list` · `git.commit/fetch/push` · `git.stage/unstage/discard/pull/checkout/branch.create/stash.*/merge/merge.abort/conflicts/resolve` | read + commit/fetch/push (D6); staging and history-changing ops desktop |
+| git | `git.status/diff/log/show/branches/stash.list` · `git.commit/fetch/push` · `git.stage/unstage/discard/pull/checkout/branch.create/stash.*/merge/merge.abort/conflicts/resolve` | `status` only; all other git methods desktop |
 | worktrees | `worktree.list/create/remove` | list |
 | fs | `fs.list/read/write` | read (no editor on phone, D6) |
 | agents | `agents.list`, `session.list/get/create/prompt/cancel/close/setMode/revertEdit/external.list/resume` | yes except revert/resume |
 | approvals | `permission.list/respond` | yes (D7) |
 | hub | `hub.spawn.list/respond`, `hub.autoDelegate.set`, `hub.handoff` | yes |
 | usage | `usage.snapshot/refresh` | yes |
-| preview | `preview.list/url`, `devserver.configs/saveConfigs/state/start/stop/logs` | yes except `saveConfigs` |
+| preview | `preview.list/url/locate`, `devserver.configs/saveConfigs/state/start/stop/logs` | all desktop |
 | terminal | `terminal.list/open/write/resize/close` | **never** (D15) |
 | remote | `remote.status/enable/disable`, `pairing.start`, `devices.list/revoke`, `push.vapidKey/subscribe/unsubscribe` | status + own push only |
 | settings | `settings.get/set`, `skills.list` | read only |
@@ -214,12 +214,12 @@ From [research/claude-native-mode.md](research/claude-native-mode.md#3-injecting
 - Hub text never resolves permissions, never changes modes, never triggers spawns without §4.4, and never reaches the PTY as keystrokes.
 - Transcript reads through the hub return plain text with secrets left as-is. That is why reads stay within the repo (D25) and are listed in the session's tool log.
 
-### 4.6 Remote origin isolation for dev preview (D11, D16; W6 + W5)
+### 4.6 Dev preview origin isolation (D11, D16; W6)
 - A dev server runs untrusted code. It must **never** be served from the app origin, or its JS could read the app's storage and device token, or open `/ws`.
-- The preview proxy listens on a **separate loopback port**, and remote providers expose it on a **separate origin**: a second `tailscale serve` port such as `https://host.ts.net:8443`, or a second Cloudflare hostname.
-- Preview access uses a short-lived, read-only preview cookie scoped to that origin. It is minted by an authenticated `devserver.start` / `preview.url` call and is not a device token.
-- The app's CSP `frame-src` allows only that preview origin. The iframe gets `sandbox="allow-scripts allow-forms allow-same-origin"`, which is safe because the origin is different.
-- File previews (`/api/files/`) are served with `Content-Disposition` and a restrictive CSP (`sandbox`), and SVG and HTML are never served inline from the app origin.
+- The desktop preview proxy listens on a **separate loopback port**. Dev servers are not exposed through remote providers.
+- Preview access uses a short-lived, read-only preview cookie scoped to that origin. It is minted by authenticated desktop dev-server calls and is not a device token.
+- The app's CSP `frame-src` allows only loopback preview origins. The iframe gets `sandbox="allow-scripts allow-forms allow-same-origin"`, which is safe because the origin is different.
+- File previews (`/api/files/`) are served with `Content-Disposition` and a restrictive CSP (`sandbox`), and SVG and HTML are never served inline from the app origin. Desktop Preview and phone chat file links use these signed URLs.
 
 ### 4.7 Push (D7, D27; W5)
 - One VAPID key pair per install, stored in the data dir.
@@ -355,8 +355,6 @@ The owner cannot sign in to any provider yet, and the definition of done include
 
 - **Package manager.** pnpm is not installed and installing global tools was ruled out, so this uses **npm workspaces**. Node ≥ 24 is required for running TS directly in dev.
 - **Toolchain** (latest on 2026-12-08): TypeScript 7.0, Vite 8, Vitest 5, React 19.3, Electron 45, zod 4, Biome 2.6 (lint + format instead of ESLint, one binary).
-- **Phone commit (NOTES q5).** The API supports both "what's staged" and `all: true`. The UI choice is W5's.
-- **Pull on the phone (q10)** is desktop-only for now (`git.pull` access `desktop`). Flip it to `device` if the owner allows fast-forward pulls.
 - **Worktree location (q12):** sibling `../<repo>.wt/<branch>` (setting `worktreeRoot`).
 - **Spawn limits:** per parent and session tree, plus hard limits for active hub children across trees and concurrent sessions per provider. The provider limit counts idle sessions that hold a CLI until stopped or archived. CLI-managed sub-agents count when reported to Cadre.
 - **`electron-builder.yml`** has `appId`/`productName` as literals. W7 must generate them from `APP_NAME` (D20) in a build script.

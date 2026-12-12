@@ -87,15 +87,13 @@ export function PreviewTab() {
     api
       .call('preview.locate', { repoId: repo.id, path: want })
       .then(async (found) => {
-        const step = locateStep(found, repo.id, api.role === 'desktop');
+        const step = locateStep(found, repo.id);
         if (!found || step.do === 'missing' || step.do === 'here')
           return done(undefined, `Not a previewable file in this repository: ${want}`);
         replacePreview(found.abs);
         setAsked(found.abs);
         located.current = `${found.abs}@${repo.id}`;
         reloaded.current = found.abs;
-        if (step.do === 'ask-user')
-          return done(undefined, `Open ${step.folder} to preview this file (it is in another repository)`);
         const r =
           step.do === 'switch-known'
             ? await api.call('repo.get', { repoId: step.repoId })
