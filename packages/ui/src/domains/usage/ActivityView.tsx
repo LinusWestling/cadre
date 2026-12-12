@@ -1,26 +1,11 @@
 import { Icon } from '../../design/Icon.tsx';
 import { countTitle } from '../sessions/list.ts';
 import { fmtReset } from './format.ts';
-import type { Activity, PlanProgress } from './statusbar.ts';
+import type { Activity } from './statusbar.ts';
 
-/** Step bars: one per plan step (at most 8), done ones dim, the current one lit. */
-function StepBars({ plan }: { plan: PlanProgress }) {
-  const n = Math.min(plan.total, 8);
-  const done = plan.total > n ? Math.round((plan.done / plan.total) * n) : plan.done;
-  return (
-    <span className="sb-steps" aria-hidden="true">
-      {Array.from({ length: n }, (_, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: static positional segments
-        <i key={i} className={i < done ? 'd' : i === done && plan.current !== null ? 'c' : ''} />
-      ))}
-    </span>
-  );
-}
-
-/** The left group: the dot, the step bars and current step, the sub-agents chip. */
+/** The left group: the dot, current activity or plan step, and the sub-agents chip. */
 export function ActivityView({
   activity: a,
-  plan,
   elapsed,
   onToggle,
   subs,
@@ -28,7 +13,6 @@ export function ActivityView({
   now,
 }: {
   activity: Activity;
-  plan: PlanProgress | undefined;
   elapsed: string;
   onToggle: () => void;
   subs: { active: number; total: number; needs: boolean; onClick: (() => void) | undefined } | undefined;
@@ -39,7 +23,6 @@ export function ActivityView({
   const text = paused
     ? `Paused until ${a.until ? fmtReset(a.until, new Date(now)) : 'the limit resets'}`
     : a.text;
-  const showPlan = a.kind === 'working' && plan && plan.current !== null;
   return (
     <div className="sb-act">
       <button
@@ -58,9 +41,9 @@ export function ActivityView({
         ) : (
           <span className={`sb-dot ${a.kind}`} />
         )}
-        {showPlan && plan && <StepBars plan={plan} />}
         <span className={`sb-what${a.kind === 'working' ? ' live' : ''}`}>{text}</span>
         {a.kind === 'approval' && a.detail && <span className="sb-dim sb-mono sb-cut">{a.detail}</span>}
+        {a.kind === 'working' && a.detail && <span className="sb-dim sb-cut">· {a.detail}</span>}
         {a.kind === 'working' && elapsed && <span className="sb-dim sb-el">{elapsed}</span>}
       </button>
       {paused && onSwitch && (

@@ -76,7 +76,7 @@ export function fmtAgo(iso: string, now = Date.now()): string {
   return `${Math.round(s / 3600)} h ago`;
 }
 
-/** The window the strip leads with: the shortest-lived one (session, then the first reported). */
+/** The session window when reported with a percentage, else the first reported window. */
 export function primaryWindow(u: ProviderUsage | undefined): UsageWindow | undefined {
   const w = u?.windows.filter((x) => x.usedPct !== null) ?? [];
   return w.find((x) => x.id === 'session') ?? w[0];

@@ -4,7 +4,7 @@ import type { BackendId, LoginMethod, LoginStatus, ProviderId } from './agents.t
 export interface UsageWindow {
   id: 'session' | 'weekly' | string;
   label: string;
-  /** null = the CLI did not report it → UI shows "n/a". */
+  /** null = the CLI did not report it → UI shows "unknown". */
   usedPct: number | null;
   resetsAt?: string;
 }
@@ -21,7 +21,7 @@ export interface ProviderUsage {
   provider: ProviderId;
   backend: BackendId;
   source: UsageSource;
-  /** false → render "n/a" (ag-usage-na). */
+  /** false → plan windows render "unknown". */
   available: boolean;
   login: { status: LoginStatus; method: LoginMethod | null; plan?: string };
   /**
