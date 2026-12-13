@@ -13,7 +13,7 @@ script what it does. They follow the wireframes' `tide-table` story and run agai
 
 ## Personas
 
-`mock-agent acp --as claude|codex|gemini|kimi [--backend <BackendId>]`. `resolveLaunch` passes the
+`mock-agent acp --as claude|codex|gemini|kimi|minimax [--backend <BackendId>]`. `resolveLaunch` passes the
 backend, so `antigravity-acp` and `gemini-cli-acp` are both Gemini with different quirks.
 
 | Persona (backend) | Mode ids (app mode) | Start mode | Sub-agents | Sessions | Usage channel | Auth methods |
@@ -23,6 +23,7 @@ backend, so `antigravity-acp` and `gemini-cli-acp` are both Gemini with differen
 | gemini (`gemini-cli-acp`) | `default` ask · `autoEdit` · `plan` · `yolo` | `default` | one `invoke_agent` tool call, result only | **load only** (list/resume → -32601) | `usage_update` tokens only, never a price | `oauth-personal`, `gemini-api-key`, `vertex-ai`, `gateway` |
 | gemini (`antigravity-acp`) | `default` · `accept-edits` · `auto`, all marked `_meta.unverified` (†) | `auto` | child calls land unmarked on the parent stream | load, list, resume, close | none (n/a) | `oauth-personal`, `oauth-business`, `gemini-api-key`, `agent-platform`, `terminal-login` |
 | kimi (`kimi-acp`) | `default` (= accept edits; **no stricter mode**) · `plan` · `auto` · `yolo` | `default` | one `Agent` tool call, result only | load, list, resume, close, delete | none (n/a) | `login` (terminal) |
+| minimax (`minimax-acp`) | `default` ask · `plan`; separate process-local permission option | `default` | one `Agent` tool call, result only | load, list, resume, close | `usage_update` context + `cost` USD | Mainland China / Global terminal login |
 
 **Who asks for what** (`personas.ts`, from the research's D9 table):
 
@@ -146,11 +147,11 @@ Deterministic (same commit ids every run) and offline. Under `<dir>`:
 - `tide-table.wt/interpolation-tests` (branch `wt/interpolation-tests`) with uncommitted changes; `tide-table.wt/chart-a11y` (branch `wt/chart-a11y`, 1 commit ahead, **clean**, conflicts with `feat/tide-chart`).
 - `tide-table-merging/` stopped in `git merge origin/wt/chart-a11y`: `UU src/chart/TideChart.tsx` with **2** conflict regions.
 - Preview files: `docs/tide-theory.pdf` (8 pages), `public/chart-mock.png` (1440×900), `docs/img/harbor.jpg`, `public/tide-curve.svg`, `outputs/tide-curve.svg`, `README.md`, `data/stations.csv` (214 rows × 5), `outputs/accuracy-report.csv`, `docs/station-notes.docx`, `docs/tide-tables.xlsx` (2 sheets), `public/demo.mp4` (0:24, 1280×720), `public/high-tide.wav` (0:03, 44.1 kHz mono), `outputs/chime.mp3`. Only MP4, MP3 and JPEG are committed fixtures (`fixtures/qa/`, ~65 KB); the rest is generated.
-- `.aieditor/run.json` (`REPO_CONFIG_DIR`): `web` = `node scripts/serve.mjs` (zero-dependency static server, first free port from 5173) and `api-mock`, which crashes on start.
+- `.cadre/run.json` (`REPO_CONFIG_DIR`): `web` = `node scripts/serve.mjs` (zero-dependency static server, first free port from 5173) and `api-mock`, which crashes on start.
 - `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`), `GEMINI.md` (own text), `.agents/skills/tide-data/SKILL.md` with `allowed-tools`.
 
 `npm run qa:serve [-- --port N --out DIR --keep --no-build --no-open --speed S]` builds what is
-stale, seeds, starts the built daemon with `AIEDITOR_MOCK_AGENTS=1` and a data dir inside the seed,
+stale, seeds, starts the built daemon with `CADRE_MOCK_AGENTS=1` and a data dir inside the seed,
 opens the four checkouts through `repo.open` (`tide-table` last, so it is the most recent) and prints
 the URL (also in `<seed>/qa-url.txt`). `--no-open` leaves the repo list empty (onboarding).
 `npm run qa:desktop` does the same in Electron.
@@ -233,7 +234,7 @@ settings by W7.
 | pv-svg | seed `public/tide-curve.svg` |
 | pv-dev | seed run config `web` |
 | pv-dev-stopped | seed run config `api-mock` (crashes) or `web` before start |
-| pv-dev-config | seed `.aieditor/run.json` |
+| pv-dev-config | seed `.cadre/run.json` |
 | st-agents | base (mock backends, plan `Mock`) |
 | st-approvals | base (per-persona mode tables above) |
 | st-skills | seed `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.agents/skills/tide-data` |

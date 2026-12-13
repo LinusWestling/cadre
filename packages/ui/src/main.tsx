@@ -8,6 +8,7 @@ import { hasDesktopToken } from './api/client.ts';
 import { PhoneApp } from './features/phone/PhoneApp.tsx';
 import { Shell } from './shell/Shell.tsx';
 import { StaleBuild } from './shell/StaleBuild.tsx';
+import { applyAccentHue, getAccentHue } from './state/accentHue.ts';
 import { AppProvider } from './state/app.tsx';
 import { desktop } from './state/desktop.ts';
 import { applyTheme, getThemePref, watchSystemTheme } from './state/theme.ts';
@@ -15,6 +16,7 @@ import { applyTheme, getThemePref, watchSystemTheme } from './state/theme.ts';
 document.title = APP_NAME;
 if (desktop?.platform === 'darwin') document.documentElement.dataset.shell = 'mac';
 applyTheme(getThemePref());
+applyAccentHue(getAccentHue());
 // A window with a desktop token (Electron, `npm run dev`) is the desktop UI; everything else is the
 // companion phone app (W5), which pairs and keeps its own device token.
 const desktopUi = hasDesktopToken();

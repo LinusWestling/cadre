@@ -103,11 +103,11 @@ export function XtermView({
     const raf = requestAnimationFrame(resize);
     if (autoFocus) term.focus();
 
-    // Follow the app theme (data-theme on <html>).
+    // Follow the app theme and accent (data-theme and the hue custom property on <html>).
     const mo = new MutationObserver(() => {
       term.options.theme = xtermTheme(alwaysDark);
     });
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] });
 
     return () => {
       cancelAnimationFrame(raf);
@@ -145,9 +145,9 @@ function xtermTheme(alwaysDark = false) {
     background: '#00000000',
     // Light app + dark terminal: the design system's `.term.dark` text colour.
     foreground: appDark ? cssVar('--text') || '#e6ebf2' : dark ? '#c6cbe4' : cssVar('--text') || '#171a2b',
-    cursor: cssVar('--ac') || '#3cf2d4',
-    cursorAccent: dark ? '#06070a' : '#ffffff',
-    selectionBackground: dark ? '#3cf2d440' : '#2f4bff33',
+    cursor: cssVar('--ac'),
+    cursorAccent: cssVar('--ac-ink'),
+    selectionBackground: cssVar('--ac-selection'),
     // Readable ANSI colours on both glass themes.
     ...(dark
       ? {}

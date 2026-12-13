@@ -1,6 +1,8 @@
-# {{APP_NAME}} architecture
+# Cadre architecture
 
-Phase 2a, 2026-12-08. The code lives in `aieditor/app` (git, branch `main`); since 2026-12-09 these docs live in its `docs/` folder. Decisions D1–D36 are in [DECISIONS.md](DECISIONS.md), research in [research/](research/), and the approved screens in [archive/wireframes/](archive/wireframes/). The parallel build plan is in [archive/WORKSTREAMS.md](archive/WORKSTREAMS.md).
+Decisions are in [DECISIONS.md](DECISIONS.md), background research in [research/](research/), and the approved screens
+in [wireframes/](wireframes/). Use [AGENTS.md](../AGENTS.md) for the task → file lookup and the area READMEs below for
+file-level ownership.
 
 ## 1. Process model
 
@@ -22,17 +24,22 @@ Phase 2a, 2026-12-08. The code lives in `aieditor/app` (git, branch `main`); sin
 └──────────────────────────────────────────────┘
 ```
 
-- **One daemon per app launch.** Electron forks it as a utility process and passes `AIEDITOR_DESKTOP_TOKEN`, `AIEDITOR_DATA_DIR` (Electron `userData`), `AIEDITOR_UI_DIR` and `AIEDITOR_PORT=0`. The env names come from `APP_ENV_PREFIX` (D20). The daemon posts `{type:'ready', port}` and the window loads `http://127.0.0.1:<port>/#token=…`.
+- **One daemon per app launch.** Electron forks it as a utility process and passes `CADRE_DESKTOP_TOKEN`, `CADRE_DATA_DIR` (Electron `userData`), `CADRE_UI_DIR` and `CADRE_PORT=0`. The env names come from `APP_ENV_PREFIX` (D20). The daemon posts `{type:'ready', port}` and the window loads `http://127.0.0.1:<port>/#token=…`.
 - **Lifecycle (D14).** Quitting the app sends `shutdown` to the daemon and kills it. Everything the daemon started (agent CLIs, dev servers, the tunnel, PTYs) is its child process and must be stopped in the module's `stop()`. Nothing runs after quit (verified: one SIGTERM ends Electron and the daemon).
 - **Awake while remote (D47).** The daemon posts `{type:'keepAwake', on}` when remote access starts or stops. Electron main holds one `powerSaveBlocker` on macOS and Windows and releases it when remote access ends or the daemon exits.
 - **Bind address.** The daemon always binds `127.0.0.1`. `tailscale serve` runs in the foreground and proxies to loopback, as does `cloudflared`. Cadre's Serve supervisor stops the CLI it launched when the daemon's pipe closes, including on an abrupt exit. Normal shutdown starts remote teardown alongside session cleanup.
-- **Mock agents (dev/QA only).** With `AIEDITOR_MOCK_AGENTS=1`, every backend launches `packages/mock-agent` instead of the real CLI, through the same code path (§7).
+- **Mock agents (dev/QA only).** With `CADRE_MOCK_AGENTS=1`, every backend launches `packages/mock-agent` instead of the real CLI, through the same code path (§7).
 - **Development.** `npm run dev` runs the daemon from TS source (`node --conditions=development --watch`, Node 24 type stripping, port 4870) and Vite on 5173 with `/ws` and `/api` proxied. Vite injects that run's desktop token as `<meta name="dev-token">` in dev only. `npm run serve` runs the built daemon on 4871 and prints a `#token=` URL.
-- **Builds.** `tsc` emits JS for shared, daemon and desktop (incremental, `.tsbuildinfo`). Vite builds the UI. The packaged app will bundle the daemon in W7, and `node-pty` gets its one native rebuild for Electron's ABI in W3.
+- **Builds.** `tsc` emits JS for shared, daemon and desktop (incremental, `.tsbuildinfo`). Vite builds the UI. Packaging bundles the daemon and UI, and `node-pty` gets its native rebuild for Electron's ABI.
 
 ## 2. Module map
 
-Per-folder detail: [daemon modules](../packages/daemon/src/modules/README.md), [UI domains](../packages/ui/src/domains/README.md), [UI kit](../packages/ui/src/design/README.md). Rules for working in the code: [AGENTS.md](../AGENTS.md).
+Per-folder detail: [shared contracts](../packages/shared/src/README.md), [daemon modules](../packages/daemon/src/modules/README.md),
+[UI API](../packages/ui/src/api/README.md), [UI domains](../packages/ui/src/domains/README.md),
+[UI kit](../packages/ui/src/design/README.md), [tabs](../packages/ui/src/tabs/README.md),
+[features](../packages/ui/src/features/README.md), [shell](../packages/ui/src/shell/README.md),
+[state](../packages/ui/src/state/README.md), [mock agent](../packages/mock-agent/README.md) and
+[desktop shell](../apps/desktop/README.md). Rules for working in the code: [AGENTS.md](../AGENTS.md).
 
 ```
 packages/shared/src/            (uses zod; imports nothing from the workspace)
@@ -82,18 +89,19 @@ packages/ui/src/                (imports @aieditor/shared only)
                     Popover/Menu, Sheet, controls, layout, Meter, Dot; hooks/. Imports nothing from the app
   api/              client.ts (ApiClient: typed call/on, reconnect, tokens), live.ts (live stores: snapshot +
                     events), action.ts (useAction: busy + error toast), hooks.ts (useRpc, useEvent)
-  domains/          sessions, agents (+ knowledge), settings, git, usage: data.ts hooks, logic.ts (pure, tested),
-                    components shared by desktop and phone
+  domains/          sessions, agents (+ knowledge), settings, git, usage, remote, preview, terminal, onboarding:
+                    data.ts hooks, pure helpers, components shared by desktop and phone
   tabs/             screens: agent (sidebar, timeline, native, hub), review, preview
-  features/         screens and panels: palette, settings, usage, remote, terminal, worktrees, onboarding, agents,
-                    phone/ (sessions, chat and approvals; file links open in a chat sheet)
-  shell/            Shell, TopBar, RepoSwitcher, ProfileMenu, overlays: mounts the screens
+  features/         screens and panels: palette, settings, remote, terminal, worktrees, onboarding,
+                    phone/ (pairing, sessions, chat and approvals; file links open in a chat sheet)
+  shell/            Shell, TopBar, RepoSwitcher, ProfileMenu, update/quit prompts: mounts the screens
 
-packages/mock-agent/src/  mock ACP agent (acp/), fake Claude TUI (tui/), transport-neutral scenarios (scenario/),
-                    hub client (hub/), QA fixtures (dev/QA only, §7)
+packages/mock-agent/src/  mock ACP agent (acp/), fake Claude TUI (tui/), transport-neutral steps (scenario/),
+                    canned hub (hub/); ../scenarios/ JSON stories, ../fixtures/qa/ binary QA fixtures (§7)
 apps/desktop/src/   main.ts (thin composition root) · daemon.ts (daemon lifecycle) · window.ts, navigation.ts ·
-                    keepAwake.ts (idle-sleep blocker, D47) · ipc.ts, menu.ts, quit.ts, shutdown.ts, updater.ts, updateReplay.ts · preload.cts (sandboxed bridge)
-apps/desktop/electron-builder.yml   packaging config
+                    keepAwake.ts (idle-sleep blocker, D47) · ipc.ts, menu.ts, quit.ts, shutdown.ts, updater.ts,
+                    install.ts, updateReplay.ts, legacyData.ts · preload.cts (sandboxed bridge)
+apps/desktop/electron-builder.config.mjs   packaging config generated from shared app constants
 ```
 
 **Boundary rules.**
@@ -119,35 +127,36 @@ The whole API is typed in [`packages/shared/src/methods/`](../packages/shared/sr
 
 A method without a handler answers `not_implemented`, so the UI can ship ahead of a module.
 
-**Errors** are `{code, message, data?}` with these codes: `unauthorized`, `forbidden`, `bad_request`, `not_found`, `not_implemented`, `conflict`, `unsupported`, `git_failed`, `agent_failed`, `rate_limited` and `internal`. A handler throws `RpcFailure`. Any other exception becomes `internal`, and its details are only logged.
+**Errors** are `{code, message, data?}` with these codes: `unauthorized`, `forbidden`, `bad_request`, `not_found`, `not_implemented`, `conflict`, `unsupported`, `git_failed`, `not_a_repo`, `agent_failed`, `rate_limited` and `internal`. A handler throws `RpcFailure`. Any other exception becomes `internal`, and its details are only logged.
 
 **Method groups** (each method's access is in `methods/<domain>.ts`):
 
 | Group | Methods | Phone (device) |
 |---|---|---|
 | app | `app.info`, `events.subscribe` | yes |
-| repos | `repo.recent/open/get/forget` | read only (`open`/`forget` desktop) |
-| git | `git.status/diff/log/show/branches/stash.list` · `git.commit/fetch/push` · `git.stage/unstage/discard/pull/checkout/branch.create/stash.*/merge/merge.abort/conflicts/resolve` | `status` only; all other git methods desktop |
+| repos | `repo.recent/open/get/children/forget/discover/init` | recent/get/children |
+| git | Status/diff/history/refs plus staging, discard, commit, sync, branch, stash, merge and conflict writes | `status` only |
 | worktrees | `worktree.list/create/remove` | list |
-| fs | `fs.list/read/write` | read (no editor on phone, D6) |
-| agents | `agents.list`, `session.list/get/create/prompt/cancel/close/setMode/revertEdit/external.list/resume` | yes except revert/resume |
-| approvals | `permission.list/respond` | yes (D7) |
-| hub | `hub.spawn.list/respond`, `hub.autoDelegate.set`, `hub.handoff` | yes |
+| fs | `fs.list/read/write` | list/read (no editor on phone, D6) |
+| agents | `agents.list/models`; session list/get/create/prompt/cancel/close/retry/archive/delete, mode/model/effort, files/images, unsent, revert and external resume | yes except revert and external list/resume |
+| approvals | `permission.list/respond/answer` | yes (D7) |
+| hub | Spawn list/respond, auto-delegate, handoff, limit raises/overrides, `hub.kimiAgentApproval.set` | yes |
 | usage | `usage.snapshot/refresh` | yes |
 | preview | `preview.list/url/locate`, `devserver.configs/saveConfigs/state/start/stop/logs` | all desktop |
-| terminal | `terminal.list/open/write/resize/close` | **never** (D15) |
-| remote | `remote.status/enable/disable`, `pairing.start`, `devices.list/revoke`, `push.vapidKey/subscribe/unsubscribe` | status + own push only |
-| settings | `settings.get/set`, `skills.list` | read only |
+| terminal | `terminal.list/open/write/resize/close/snapshot`; `native.attention` | terminal **never** (D15); native attention yes |
+| remote | Remote status/providers/enable/disable, pairing start/confirm/cancel, device list/revoke/unpairSelf, push key/status/subscribe/unsubscribe | status, unpairSelf + own push |
+| settings | `settings.get/set`, `skills.list/link/unlink/instructions/instructions.fix` | settings get + skills list/instructions |
+| knowledge | `agents.tools`, `memory.list/save/delete/share` | desktop only |
 
 **Events:**
 - `repo.updated`, `git.changed`, `fs.changed`
 - `session.created/updated/removed/item`, `toolcall.updated`
 - `permission.requested/resolved`
-- `hub.spawnRequested/spawnResolved/message`
+- `hub.spawnRequested/spawnResolved/message`, `hub.limitOverride.updated/removed`
 - `usage.updated`
 - `preview.output`, `devserver.state/log`
-- `terminal.opened/data/exit` (desktop only)
-- `remote.status`, `settings.changed`
+- `terminal.opened/data/exit` (desktop only), `native.attention`
+- `remote.status`, `pairing.pending/resolved`, `devices.changed` (pairing/devices desktop only), `settings.changed`
 
 **HTTP routes** (`protocol.ts`): `/api/health` (no auth, no data), `/api/files/` (signed, short-lived, path-scoped URLs, W6), `/api/session-files/` (ten-minute signed URLs for files referenced by agent replies in the same session, D50), `/hooks/claude/` (loopback only plus a per-session token, W3), `/install` (the PWA install page from the QR, W5). Modules add routes through the `routes` hook in `server/http.ts`.
 
@@ -170,7 +179,7 @@ Threats: the remote route is internet- or tailnet-facing (D1, D17). Agent CLIs r
 
 ### 4.2 Loopback hardening (done in the scaffold)
 - **Host header allow-list** on every HTTP request and WS upgrade: `127.0.0.1:<port>`, `localhost:<port>`, `[::1]:<port>` and configured remote origins. This stops DNS rebinding. Anything else gets 421 or 403.
-- **Origin allow-list** on the WS upgrade. A browser page on any other origin cannot open `/ws`, even with a stolen token (test: `daemon.test.ts` "rejects a cross-site Origin"). Dev adds `http://localhost:5173` through `AIEDITOR_ALLOWED_ORIGINS`.
+- **Origin allow-list** on the WS upgrade. A browser page on any other origin cannot open `/ws`, even with a stolen token (test: `packages/daemon/test/daemon.test.ts` "rejects a cross-site Origin"). Dev adds `http://localhost:5173` through `CADRE_ALLOWED_ORIGINS`.
 - **App-origin CSP:**
   - `default-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`
   - Also `nosniff`, `no-referrer` and `X-Frame-Options: DENY`.
@@ -180,7 +189,8 @@ Threats: the remote route is internet- or tailnet-facing (D1, D17). Agent CLIs r
   - ref params validated: no leading `-`, so no option injection.
 - **Electron:**
   - `sandbox`, `contextIsolation`, no `nodeIntegration`
-  - the preload exposes only `platform`, `pickFolder` and `quit`
+  - the preload exposes only the typed `DesktopBridge`: platform/version, folder picker, safe file open/reveal,
+    confirmed quit, and update/menu subscriptions
   - navigation away from the daemon origin is blocked; external links open in the OS browser
   - single-instance lock.
 
@@ -311,7 +321,7 @@ The owner cannot sign in to any provider yet, and the definition of done include
 - It uses the same scenario files as the ACP mock, so a story looks the same in both modes.
 
 ### 7.3 Selecting mocks (dev and QA builds only)
-- Mock mode is on when `AIEDITOR_MOCK_AGENTS=1` (set by the `qa:*` scripts) and the app is not a packaged release build. Packaged builds do not include `packages/mock-agent`, and the daemon refuses the flag when packaged.
+- Mock mode is on when `CADRE_MOCK_AGENTS=1` (set by the `qa:*` scripts) and the app is not a packaged release build. Packaged builds do not include `packages/mock-agent`, and the daemon refuses the flag when packaged.
 - Launch commands are resolved in one place: `modules/agents/launch.ts`, `resolveLaunch(backendId)`, owned by W0. Real mode uses the settings override, else PATH. Mock mode maps every backend to `node <mock-agent> acp --as <provider> --backend <id>`, and `claude-native` to `… claude-tui`.
 - W2 and W3 always launch through `resolveLaunch`, so mock and real share every other line of code.
 - `agents.list` reports mock backends as installed and signed in, with `plan: 'Mock'`. The UI shows a **MOCK** chip next to the provider so screenshots are never mistaken for real.
@@ -336,14 +346,16 @@ The owner cannot sign in to any provider yet, and the definition of done include
   - MP4, MP3, WAV
   
   Tiny valid fixtures (under 2 MB in total) are committed in `packages/mock-agent/fixtures/qa/`, or generated where cheap (PNG, PDF, SVG, CSV, WAV).
-- **`.aieditor/run.json`** (via `REPO_CONFIG_DIR`) with a zero-dependency Node static server as the dev server `web` on a free port, plus a second config that crashes (`pv-dev-stopped`).
+- **`.cadre/run.json`** (via `REPO_CONFIG_DIR`) with a zero-dependency Node static server as the dev server `web` on a free port, plus a second config that crashes (`pv-dev-stopped`).
 - **Shared instructions:** `AGENTS.md`, `.agents/skills/` with one skill that declares `allowed-tools` (`st-skills`).
 - **`npm run qa:serve`** = build if needed, seed, then start the built daemon with mock agents, a temp data dir and the seed repo pre-opened. It prints the URL. **`npm run qa:desktop`** does the same in Electron.
 
 ## 8. Testing strategy
 
-- **Unit and integration (Vitest, one runner):** `npm test`. Daemon modules are tested against **temporary git repos** (`packages/daemon/test/helpers.ts: tempRepo()`, isolated from the user's git config) and a real daemon on port 0 with a real WebSocket client (`daemon.test.ts`). The scaffold has 9 tests: the porcelain v2 parser, status against a real repo, auth, Origin rejection, param validation, `not_implemented`, and path confinement.
-- **Agents without accounts:** the mock agents from §7 are the test agents too. Daemon tests launch `mock-agent` with `MOCK_SPEED=0` and a scenario. Native-mode tests drive `mock-agent claude-tui` in a real PTY and assert the gate-violation log is empty. Real-CLI checks are opt-in (`AIEDITOR_REAL_AGENTS=1`), never run in CI, and are done later once the owner can sign in.
+- **Unit and integration (Vitest, one runner):** `npm test`. Daemon modules use the shared fixtures in
+  `packages/daemon/test/support/`: temporary git repos (`git.ts`), typed contexts (`context.ts`), WebSocket clients
+  (`ws.ts`) and session fakes (`fakeSessions.ts`). Integration tests run a real daemon on port 0 with a real WebSocket.
+- **Agents without accounts:** the mock agents from §7 are the test agents too. Daemon tests launch `mock-agent` with `MOCK_SPEED=0` and a scenario. Native-mode tests drive `mock-agent claude-tui` in a real PTY and assert the gate-violation log is empty. Real-CLI checks are opt-in (`CADRE_REAL_AGENTS=1`), never run in CI, and are done later once the owner can sign in.
 - **Security tests are required for:** the input-gate rules (§4.3, one test per rule), spawn limits and Kimi (§4.4), device token revoke, preview origin separation (§4.6), and `desktop`-only methods refused for the device role.
 - **UI:** component tests with Vitest + jsdom where logic is non-trivial (diff parsing, usage strip states).
 - **QA against wireframes (Phase 3):** Playwright against the **built** UI served by the daemon (`npm run build && npm run serve`) with a seeded temp repo and fake agents. One spec per wireframe id group. Screenshots in both themes and at 1280×800, 1000×760 and 375×812. Playwright is added by the QA workstream and is not part of the scaffold install.
@@ -357,7 +369,8 @@ The owner cannot sign in to any provider yet, and the definition of done include
 - **Toolchain** (latest on 2026-12-08): TypeScript 7.0, Vite 8, Vitest 5, React 19.3, Electron 45, zod 4, Biome 2.6 (lint + format instead of ESLint, one binary).
 - **Worktree location (q12):** sibling `../<repo>.wt/<branch>` (setting `worktreeRoot`).
 - **Spawn limits:** per parent and session tree, plus hard limits for active hub children across trees and concurrent sessions per provider. The provider limit counts idle sessions that hold a CLI until stopped or archived. CLI-managed sub-agents count when reported to Cadre.
-- **`electron-builder.yml`** has `appId`/`productName` as literals. W7 must generate them from `APP_NAME` (D20) in a build script.
+- **`apps/desktop/electron-builder.config.mjs`** generates ids, product names and the update feed from shared app constants and
+  `scripts/package/builder-config.mjs`; release workflows supply the tag and repository.
 
 ### Known gaps (left open by the 2026-12 refactor)
 - Sessions: two in-flight prompts that both hit the usage limit come back in reverse order; a failed hub message isn't kept for Retry; a prompt Claude queued can show "sent" after an interrupt dropped it; pending-prompt images are not kept across a daemon restart.

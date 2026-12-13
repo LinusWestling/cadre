@@ -1,4 +1,5 @@
 export const SETTINGS_SECTIONS = [
+  ['appearance', 'sun', 'Appearance', 'Choose the theme and accent color.'],
   ['agents', 'agent', 'Agents', 'Connections and defaults for new sessions.'],
   ['approvals', 'shield', 'Approvals', 'Choose what agents may do without asking.'],
   ['limits', 'clock', 'Limits', 'Manage concurrent sessions, sub-agents and usage warnings.'],
