@@ -13,6 +13,7 @@ import { desktop } from '../state/desktop.ts';
 import { overlays, useOverlays } from '../state/overlays.ts';
 import { useUpdate } from '../state/update.ts';
 import { updateChip } from '../state/updateChip.ts';
+import { parseUpdateNotes, updateCompareUrl } from '../state/updateNotes.ts';
 
 interface Running {
   sessions: number;
@@ -199,6 +200,9 @@ export function UpdatePrompt() {
   useEscape(close, update);
   if (!update) return null;
   const ready = u.state === 'downloaded';
+  const installed = desktop?.appVersion ?? api.app?.version;
+  const notes = ready ? parseUpdateNotes(u.notes, u.releasesUrl) : [];
+  const compareUrl = ready ? updateCompareUrl(u.releasesUrl, installed, u.version) : undefined;
   return (
     <Popover align="right" width={380} className="upd-pop" testId="update-prompt">
       <div className="row">
@@ -232,12 +236,34 @@ export function UpdatePrompt() {
           </div>
         </div>
       </div>
-      {ready && u.notes && u.notes.length > 0 && (
-        <ul className="t2 sm upd-notes">
-          {u.notes.map((n) => (
-            <li key={n}>{n}</li>
+      {ready && notes.length > 0 && (
+        <div className="upd-notes">
+          {notes.map((release) => (
+            <section className="upd-release" key={release.version}>
+              <h3>v{release.version.replace(/^v/, '')}</h3>
+              <ul className="t2 sm">
+                {release.items.map((item) => (
+                  <li key={`${item.text}:${item.pr?.number ?? ''}`}>
+                    {item.text}
+                    {item.pr && (
+                      <>
+                        {' '}
+                        <a href={item.pr.url} target="_blank" rel="noopener noreferrer">
+                          #{item.pr.number}
+                        </a>
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
+      )}
+      {compareUrl && (
+        <a className="t2 sm upd-changelog" href={compareUrl} target="_blank" rel="noopener noreferrer">
+          Full changelog
+        </a>
       )}
       {ready && u.installError && (
         <div className="card pad t2 xs">Could not install the update: {u.installError}</div>

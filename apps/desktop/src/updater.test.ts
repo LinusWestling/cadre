@@ -56,6 +56,35 @@ describe('createUpdater checks', () => {
     expect(mocks.checkForUpdates).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps every release version and asks electron-updater for the full changelog', async () => {
+    const updater = createUpdater(
+      () => {},
+      async () => {},
+    );
+    await updater.check();
+    const { autoUpdater } = await import('electron-updater');
+    expect(autoUpdater.fullChangelog).toBe(true);
+    autoUpdater.emit('update-downloaded', {
+      version: '0.2.18',
+      downloadedFile: '/tmp/app-update',
+      files: [],
+      path: '/tmp/app-update',
+      sha512: 'sha512',
+      releaseDate: '2026-12-13T00:00:00Z',
+      releaseNotes: [
+        { version: '0.2.18', note: 'Latest change' },
+        { version: '0.2.17', note: 'Earlier change' },
+      ],
+    });
+    expect(updater.state()).toMatchObject({
+      state: 'downloaded',
+      notes: [
+        { version: '0.2.18', note: 'Latest change' },
+        { version: '0.2.17', note: 'Earlier change' },
+      ],
+    });
+  });
+
   it('keeps the periodic timer after a feed access error', async () => {
     vi.useFakeTimers();
     mocks.checkForUpdates.mockImplementation(async () => {

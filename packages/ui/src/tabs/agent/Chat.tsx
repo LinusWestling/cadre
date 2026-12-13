@@ -3,7 +3,6 @@ import {
   type ApprovalMode,
   type ChatItem,
   type FileChange,
-  modelLabel,
   type PermissionRequest,
   PROVIDERS,
   type SessionSummary,
@@ -23,6 +22,7 @@ import { SessionLimits } from '../../domains/sessions/components/SessionLimits.t
 import { SpawnCards } from '../../domains/sessions/components/SpawnCard.tsx';
 import { sessionControlLock } from '../../domains/sessions/composer.ts';
 import { useSend, useSessionActions, useSpawnRequests, useTranscript } from '../../domains/sessions/data.ts';
+import { agentParts } from '../../domains/sessions/list.ts';
 import {
   changedFilesTotals,
   isBusy,
@@ -296,8 +296,11 @@ export function Chat({
               agent={{
                 provider: s.provider,
                 label,
-                model: s.model ? modelLabel(s.model, models ?? undefined) : undefined,
-                modelLabel: (id) => modelLabel(id, models ?? undefined),
+                model: s.model
+                  ? agentParts({ provider: s.provider, model: s.model }, models ?? undefined).model
+                  : undefined,
+                modelLabel: (id) =>
+                  agentParts({ provider: s.provider, model: id }, models ?? undefined).model,
               }}
               rel={rel}
               working={working && myPerms.length === 0 && spawnReqs.length === 0}

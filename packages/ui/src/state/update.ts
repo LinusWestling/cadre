@@ -23,10 +23,12 @@ export function useUpdate(): UpdateEvent {
           state: 'downloaded',
           version: sim,
           notes: [
-            'Usage strip shows reset countdowns',
-            'Faster diff rendering for large files',
-            'Fix: terminal drawer lost focus after ⌃`',
+            {
+              version: sim,
+              note: '- Usage strip shows reset countdowns\n- Faster diff rendering for large files\n- Fix: terminal drawer lost focus after ⌃`',
+            },
           ],
+          releasesUrl: 'https://github.com/example/example/releases',
         }
       : IDLE;
   });

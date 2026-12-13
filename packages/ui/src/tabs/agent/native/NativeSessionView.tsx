@@ -12,6 +12,7 @@ import { Dot } from '../../../design/Dot.tsx';
 import { usePref } from '../../../design/hooks/usePref.ts';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
 import { Empty } from '../../../design/layout.tsx';
+import { useModels } from '../../../domains/agents/data.ts';
 import { ModelControl } from '../../../domains/agents/ModelControl.tsx';
 import { type DraftPreset, rememberMode } from '../../../domains/agents/picks.ts';
 import { NativeAsk, useAttention } from '../../../domains/sessions/components/NativeAttention.tsx';
@@ -20,6 +21,7 @@ import { QuestionCard } from '../../../domains/sessions/components/QuestionCard.
 import { SessionLimits } from '../../../domains/sessions/components/SessionLimits.tsx';
 import { sessionControlLock } from '../../../domains/sessions/composer.ts';
 import { usePermissions, useSend, useSessionActions, useTranscript } from '../../../domains/sessions/data.ts';
+import { agentParts } from '../../../domains/sessions/list.ts';
 import {
   failedPrompt,
   isBusy,
@@ -100,7 +102,11 @@ export function NativeSessionView({
   const [dismissed, setDismissed] = useState<string | null>(null);
 
   const where = s.worktreePath ? worktreeLabel(s.worktreePath) : '';
-  const meta = ['native', s.model ?? 'default model', where].filter(Boolean).join(' · ');
+  const models = useModels(info);
+  const model = s.model
+    ? agentParts({ provider: s.provider, model: s.model }, models ?? undefined).model
+    : 'default model';
+  const meta = ['native', model, where].filter(Boolean).join(' · ');
 
   return (
     <>

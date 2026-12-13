@@ -1,4 +1,10 @@
-import type { PermissionRequest, ProviderId, SessionSummary } from '@aieditor/shared';
+import type {
+  AgentBackendInfo,
+  BackendId,
+  PermissionRequest,
+  ProviderId,
+  SessionSummary,
+} from '@aieditor/shared';
 import { type KeyboardEvent as ReactKeyEvent, useCallback, useMemo, useState } from 'react';
 import { IconButton } from '../../design/controls.tsx';
 import { useDragResize } from '../../design/hooks/useDragResize.ts';
@@ -57,6 +63,7 @@ function listKeys(e: ReactKeyEvent<HTMLDivElement>) {
 /** Session tree (ag-chat left panel): quiet rows, sub-sessions nested on one guide line, resizable. */
 export function SessionTree({
   sessions,
+  byBackend,
   selected,
   perms,
   draft,
@@ -71,6 +78,7 @@ export function SessionTree({
   onDelete,
 }: {
   sessions: SessionSummary[];
+  byBackend: ReadonlyMap<BackendId, AgentBackendInfo>;
   selected: string | null;
   perms: PermissionRequest[];
   /** A new-session draft (no session exists until the user sends). */
@@ -176,6 +184,7 @@ export function SessionTree({
 
   const env: RowEnv = {
     sessions,
+    byBackend,
     selected,
     perms,
     permSet,

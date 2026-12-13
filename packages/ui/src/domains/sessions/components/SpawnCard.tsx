@@ -7,8 +7,9 @@ import { Avatar, Icon } from '../../../design/Icon.tsx';
 import { Popover } from '../../../design/Popover.tsx';
 import { useApp } from '../../../state/app.tsx';
 import './hub.css';
-import { useAgentList } from '../../agents/data.ts';
+import { useAgentList, useModels } from '../../agents/data.ts';
 import { providerStatus } from '../../agents/providerStatus.ts';
+import { agentParts } from '../list.ts';
 
 const PROVIDER_IDS = Object.keys(PROVIDERS) as ProviderId[];
 
@@ -24,7 +25,9 @@ export function SpawnCard({ req, phone }: { req: SpawnRequest; phone?: boolean }
   const [model, setModel] = useState(req.model ?? '');
   const [effort, setEffort] = useState(req.effort ?? '');
   const { agents } = useAgentList();
-  const levels = agents?.find((a) => a.backend === providerStatus(provider, agents).backend)?.efforts ?? [];
+  const info = agents?.find((a) => a.backend === providerStatus(provider, agents).backend);
+  const models = useModels(info);
+  const levels = info?.efforts ?? [];
   const [task, setTask] = useState(req.task);
   const [ownWorktree, setOwnWorktree] = useState(req.worktree === 'new');
   const [autoDelegate, setAutoDelegate] = useState(!!req.parentAutoDelegate);
@@ -184,13 +187,22 @@ export function SpawnCard({ req, phone }: { req: SpawnRequest; phone?: boolean }
                 </Popover>
               )}
             </div>
-            <input
-              className="in mono hub-in hub-model"
-              placeholder="default model"
+            <select
+              className="in hub-in hub-model"
               value={model}
               onChange={(e) => setModel(e.target.value)}
               aria-label="Model"
-            />
+            >
+              <option value="">default model</option>
+              {model && !models?.some((m) => m.id === model) && (
+                <option value={model}>{agentParts({ provider, model }).model}</option>
+              )}
+              {models?.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
             {levels.length > 0 && (
               <select
                 className="in hub-in"

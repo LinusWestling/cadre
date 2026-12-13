@@ -119,10 +119,11 @@ export const CLAUDE_EFFORTS: string[] = ['low', 'medium', 'high', 'xhigh', 'max'
 /** What an effort id may look like (a CLI flag value / ACP config value): never shell-relevant characters. */
 export const EFFORT_ID_RE = /^[A-Za-z0-9._-]{1,32}$/;
 
-/** Short label for a model id ("claude-opus-5-5" → as offered, else the id). */
+/** Short label for a model id ("claude-opus-5-5" → as offered, else a readable id without its provider). */
 export function modelLabel(id: string | undefined, models: ModelOption[] | undefined): string {
   if (!id) return 'CLI default';
-  return models?.find((m) => m.id === id)?.label ?? prettyModel(id);
+  const offered = models?.find((m) => m.id === id)?.label;
+  return offered ?? prettyModel(id.slice(id.lastIndexOf('/') + 1));
 }
 
 /**

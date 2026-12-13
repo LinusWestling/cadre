@@ -1,4 +1,10 @@
-import { formatTool, type PermissionRequest, type SessionSummary } from '@aieditor/shared';
+import {
+  type AgentBackendInfo,
+  type BackendId,
+  formatTool,
+  type PermissionRequest,
+  type SessionSummary,
+} from '@aieditor/shared';
 import { Icon } from '../../../design/Icon.tsx';
 import { ProviderDot } from '../../../design/ProviderDot.tsx';
 import { finishedChildren } from '../../../domains/sessions/archive.ts';
@@ -22,6 +28,7 @@ import { ChildHistory, FinishedFold, InlineAsk, RowCommand } from './RowParts.ts
 /** What every row reads from the sidebar: the data, the user's folds and filter, and what a row can do. */
 export interface RowEnv {
   sessions: SessionSummary[];
+  byBackend: ReadonlyMap<BackendId, AgentBackendInfo>;
   selected: string | null;
   perms: PermissionRequest[];
   permSet: ReadonlySet<string>;
@@ -117,9 +124,10 @@ export function SessionRow({
       : undefined;
   const cmdText = cmdFmt?.text;
   const on = s.id === selected;
-  const tag = agentLabel(s);
-  const parts = agentParts(s);
-  const showTag = !kid || !parent || agentLabel(parent) !== tag;
+  const modelsFor = (session: SessionSummary) => env.byBackend.get(session.backend)?.models;
+  const tag = agentLabel(s, modelsFor(s));
+  const parts = agentParts(s, modelsFor(s));
+  const showTag = !kid || !parent || agentLabel(parent, modelsFor(parent)) !== tag;
   const kind =
     s.agentType && !['general-purpose', 'Sub-agent'].includes(s.agentType) ? s.agentType : undefined;
   const title = [s.title, env.tags.get(s.id), kind].filter(Boolean).join(' · ');

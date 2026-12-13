@@ -4,6 +4,12 @@
  * `KeepAwakeMessage` is the one daemon → main message, which does not pass through the bridge.
  */
 
+/** One GitHub release's Markdown notes, retained separately so the UI can show every upgraded version. */
+export interface UpdateReleaseNotes {
+  version: string;
+  note: string;
+}
+
 /** Sent to the UI through `DesktopBridge.onUpdate`. */
 export interface UpdateEvent {
   /** `off`: this build never checks (development or local build, no feed, Store): `reason` says why. */
@@ -11,7 +17,7 @@ export interface UpdateEvent {
   /** With `off`: why this build does not check for updates. */
   reason?: string;
   version?: string;
-  notes?: string[];
+  notes?: UpdateReleaseNotes[];
   error?: string;
   /** Set on an error: the page to download the latest build from by hand. */
   releasesUrl?: string;
