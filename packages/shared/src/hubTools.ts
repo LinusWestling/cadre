@@ -97,7 +97,7 @@ export const HUB_TOOLS = {
   },
   wait: {
     description:
-      'Wait for a spawn or limit-raise decision (request_id) or for a session to report, pause on a usage limit, resume, stop or fail to start (session_id). Call again on timed_out.',
+      'Wait for a spawn or limit-raise decision (request_id), a session update (session_id), or a permission from any child (neither). Session waits also return permissions from all your children. Call again on timed_out.',
     input: z
       .object({
         session_id: sessionRef.optional(),
@@ -105,8 +105,8 @@ export const HUB_TOOLS = {
         timeout_s: z.number().int().min(1).max(HUB_MAX_WAIT_S).optional(),
       })
       .strict()
-      .refine((v) => (v.session_id === undefined) !== (v.request_id === undefined), {
-        message: 'give exactly one of session_id or request_id',
+      .refine((v) => v.session_id === undefined || v.request_id === undefined, {
+        message: 'give at most one of session_id or request_id',
       }),
   },
   report_to_parent: {
@@ -121,7 +121,7 @@ export const HUB_TOOLS = {
   },
   list_permissions: {
     description:
-      'List permission requests your child sessions are waiting on (a command, an edit, a URL), with the options to answer them. Answer with answer_permission. wait also returns when a child is waiting on one.',
+      'List permission requests your child sessions are waiting on (a command, an edit, a URL), with the options to answer them. Answer with answer_permission. wait returns these too, either for all children or alongside a session wait.',
     input: z.object({}).strict(),
   },
   answer_permission: {
@@ -252,8 +252,13 @@ export interface WaitSessionResult {
   /** True when the child sent a report with `done: true` (or stopped). */
   finished: boolean;
   timed_out: boolean;
-  /** Permission requests the child is waiting on that you may answer (answer_permission). */
+  /** Permission requests any of your children are waiting on that you may answer (answer_permission). */
   permissions?: ChildPermission[];
+}
+
+export interface WaitPermissionsResult {
+  permissions: ChildPermission[];
+  timed_out: boolean;
 }
 
 /** A child's permission request as an orchestrating agent sees it. */
@@ -268,7 +273,12 @@ export interface ChildPermission {
 
 export type LimitRaisePending = { status: 'pending'; request_id: string };
 export type LimitRaiseDecision = { applied: false } | { applied: true; value: number };
-export type WaitResult = SpawnResult | WaitSessionResult | LimitRaisePending | LimitRaiseDecision;
+export type WaitResult =
+  | SpawnResult
+  | WaitSessionResult
+  | WaitPermissionsResult
+  | LimitRaisePending
+  | LimitRaiseDecision;
 
 export interface HubPromptResult {
   delivered: boolean;

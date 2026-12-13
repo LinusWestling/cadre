@@ -8,6 +8,7 @@ import {
   type HubToolInput,
   type HubToolName,
   type HubToolResultMap,
+  type PermissionRequest,
   type PermissionResolution,
   PROVIDERS,
   type ProviderId,
@@ -130,8 +131,12 @@ export class HubService {
           this.limitOverrides.sessionEnded(session.id);
         this.#reports.sessionChanged(session);
         this.#resumes.schedule();
+      } else if (topic === 'permission.requested') {
+        const request = data as PermissionRequest;
+        this.#reports.permissionRequested(request.sessionId, request.id);
       } else if (topic === 'permission.resolved') {
         const { sessionId, requestId } = data as PermissionResolution;
+        this.#reports.permissionResolved(requestId);
         this.limitOverrides.questionGone(sessionId, requestId);
       } else if (topic === 'settings.changed') {
         this.#spawns.slotsChanged();
@@ -359,7 +364,8 @@ export class HubService {
         this.#spawns.waitRequest(caller, input.request_id, waitS, signal)
       );
     }
-    const target = this.#sameRepo(caller, input.session_id as string);
+    if (!input.session_id) return this.#reports.waitPermissions(caller, waitS, signal);
+    const target = this.#sameRepo(caller, input.session_id);
     return this.#reports.waitSession(caller, target, waitS, signal);
   }
 

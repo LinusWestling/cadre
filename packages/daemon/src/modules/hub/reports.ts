@@ -1,5 +1,12 @@
 import { EventEmitter } from 'node:events';
-import type { HubToolInput, SessionState, SessionSummary, WaitSessionResult } from '@aieditor/shared';
+import type {
+  ChildPermission,
+  HubToolInput,
+  SessionState,
+  SessionSummary,
+  WaitPermissionsResult,
+  WaitSessionResult,
+} from '@aieditor/shared';
 import { hubEnvelope } from '../sessions/registry.ts';
 import { HubToolError } from './error.ts';
 import { childPermissions } from './queries.ts';
@@ -17,6 +24,20 @@ const ALL_STATES: SessionState[] = [
   'stopped',
   'paused',
 ];
+
+function permissionNotice(child: SessionSummary, p: ChildPermission): string {
+  return [
+    'Hub notice: a child session needs permission to continue.',
+    `request_id: ${p.request_id}`,
+    `session: ${child.title} (${child.id})`,
+    `title: ${p.title}`,
+    `kind: ${p.kind}`,
+    `detail: ${JSON.stringify(p.detail)}`,
+    'options:',
+    ...p.options.map((o) => `- ${o.id} (${o.kind}): ${o.label}`),
+    `Answer with answer_permission using request_id "${p.request_id}" and one of the option ids above.`,
+  ].join('\n');
+}
 
 /**
  * Owner of hub children's turns and reports: which children finished, turn tracking (automatic last-reply
@@ -39,8 +60,10 @@ export class HubReports {
   /** Reports waiting to be picked up by the parent's `wait`, per child. */
   readonly #resumed = new Map<string, SessionSummary>();
   readonly #reports = new Map<string, string[]>();
-  /** Active `wait({session_id})` calls per `${caller}>${target}`. */
+  /** Active `wait` calls per `${caller}>${target}` (`*` for an all-child permission wait). */
   readonly #waiting = new Map<string, number>();
+  /** Permission requests already offered through a prompt or a wait, to avoid a second prompt. */
+  readonly #permissionNotices = new Map<string, string>();
   readonly #changed = new EventEmitter();
   readonly #running: (parentId: string) => number;
   readonly #sessionFinished: (sessionId: string) => void;
@@ -105,6 +128,30 @@ export class HubReports {
   noticeForChildren(children: SessionSummary[], text: string): void {
     const child = children.find((c) => this.#waiting.has(`${c.parentId}>${c.id}`)) ?? children[0];
     if (child) this.notice(child, text);
+  }
+
+  /** Wake every wait of the parent; prompt it only when it has no active turn or wait to carry the request. */
+  permissionRequested(sessionId: string, requestId: string): void {
+    if (this.#permissionNotices.has(requestId)) return;
+    const child = this.#d.sessions.get(sessionId);
+    const parent = child?.parentId ? this.#d.sessions.get(child.parentId) : undefined;
+    if (!child || !parent) return;
+    const permission = childPermissions(this.#d, parent).find((p) => p.request_id === requestId);
+    if (!permission) return;
+    this.#permissionNotices.set(requestId, sessionId);
+    this.#changed.emit('session', parent.id);
+    if (parent.state !== 'idle' || this.#parentWaiting(parent.id)) return;
+    void this.#sendReport(child, parent, permissionNotice(child, permission), false).catch((error: unknown) =>
+      this.#d.log.warn('hub permission notice failed', { child: child.id, error: String(error) }),
+    );
+  }
+
+  permissionResolved(requestId: string): void {
+    this.#permissionNotices.delete(requestId);
+  }
+
+  #parentWaiting(parentId: string): boolean {
+    return [...this.#waiting.keys()].some((key) => key.startsWith(`${parentId}>`));
   }
 
   /**
@@ -247,6 +294,30 @@ export class HubReports {
     this.#d.log.info('archived finished hub child', { parent: parent.id, child: s.id });
   }
 
+  async waitPermissions(
+    caller: SessionSummary,
+    waitS: number,
+    signal?: AbortSignal,
+  ): Promise<WaitPermissionsResult> {
+    const key = `${caller.id}>*`;
+    this.#waiting.set(key, (this.#waiting.get(key) ?? 0) + 1);
+    const deadline = Date.now() + waitS * 1000;
+    try {
+      for (;;) {
+        if (signal?.aborted) return { permissions: [], timed_out: true };
+        const permissions = childPermissions(this.#d, caller);
+        if (permissions.length) return { permissions, timed_out: false };
+        const left = deadline - Date.now();
+        if (left <= 0) return { permissions: [], timed_out: true };
+        await this.#nextChange(caller.id, left, signal);
+      }
+    } finally {
+      const n = (this.#waiting.get(key) ?? 1) - 1;
+      if (n > 0) this.#waiting.set(key, n);
+      else this.#waiting.delete(key);
+    }
+  }
+
   async waitSession(
     caller: SessionSummary,
     target: SessionSummary,
@@ -280,7 +351,7 @@ export class HubReports {
         if (now && now.state !== 'idle') sawActive = true;
         const idleNow =
           now?.state === 'idle' && !this.#verifying(target.id) && (sawActive || Date.now() >= idleGraceUntil);
-        const permissions = isChild ? childPermissions(this.#d, caller, target.id) : [];
+        const permissions = isChild ? childPermissions(this.#d, caller) : [];
         if (
           reports.length > 0 ||
           finished ||
@@ -312,7 +383,12 @@ export class HubReports {
             timed_out: true,
           };
         }
-        await this.#nextChange(target.id, Math.min(left, startedIdle && !sawActive ? 500 : left), signal);
+        await this.#nextChange(
+          target.id,
+          Math.min(left, startedIdle && !sawActive ? 500 : left),
+          signal,
+          caller.id,
+        );
       }
     } finally {
       const n = (this.#waiting.get(key) ?? 1) - 1;
@@ -321,8 +397,8 @@ export class HubReports {
     }
   }
 
-  /** Resolve on the next change of `sessionId` (bus event, report or registry state change), or after `ms`. */
-  #nextChange(sessionId: string, ms: number, signal?: AbortSignal): Promise<void> {
+  /** Resolve on the next target or caller change (bus event, report or registry state change), or after `ms`. */
+  #nextChange(sessionId: string, ms: number, signal?: AbortSignal, callerId?: string): Promise<void> {
     return new Promise((resolve) => {
       const stop = new AbortController();
       const done = () => {
@@ -332,7 +408,7 @@ export class HubReports {
         stop.abort();
         resolve();
       };
-      const on = (id: string) => id === sessionId && done();
+      const on = (id: string) => (id === sessionId || id === callerId) && done();
       const t = setTimeout(done, Math.max(0, ms));
       this.#changed.on('session', on);
       signal?.addEventListener('abort', done, { once: true });
@@ -356,6 +432,9 @@ export class HubReports {
     this.#lastState.delete(sessionId);
     this.#worked.delete(sessionId);
     this.#reportedThisTurn.delete(sessionId);
+    for (const [requestId, childId] of this.#permissionNotices) {
+      if (childId === sessionId) this.#permissionNotices.delete(requestId);
+    }
     this.#changed.emit('session', sessionId);
   }
 }

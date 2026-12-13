@@ -1,4 +1,4 @@
-import type { EventTopic, SessionSummary } from '@aieditor/shared';
+import type { EventTopic, PermissionRequest, SessionSummary } from '@aieditor/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
@@ -18,9 +18,13 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function rig(branchOf?: HubWorktrees['branchOf'], usageWarnPct?: () => number): Promise<Rig> {
-  const sessions = new FakeSessionRegistry();
+async function rig(
+  branchOf?: HubWorktrees['branchOf'],
+  usageWarnPct?: () => number,
+  kimiAgentApproval = false,
+): Promise<Rig> {
   const bus = new EventBus();
+  const sessions = new FakeSessionRegistry(bus);
   const events: Rig['events'] = [];
   bus.onAny((topic, data) => events.push({ topic, data }));
   const service = new HubService({
@@ -28,6 +32,7 @@ async function rig(branchOf?: HubWorktrees['branchOf'], usageWarnPct?: () => num
     bus,
     log: createLogger('test', true),
     limits: () => ({ maxDepth: 2, maxRunningChildren: 4, maxRunningTotal: 20 }),
+    kimiAgentApproval: () => kimiAgentApproval,
     ...(usageWarnPct ? { usageWarnPct } : {}),
     worktrees: {
       branchOf: branchOf ?? (async () => null),
@@ -62,6 +67,22 @@ async function until<T>(fn: () => T | undefined, ms = 1000): Promise<T> {
     if (Date.now() > end) throw new Error('timed out waiting');
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
+}
+
+function permission(sessionId: string, id = 'perm-1'): PermissionRequest {
+  return {
+    id,
+    sessionId,
+    title: 'Run tests',
+    kind: 'shell',
+    detail: { command: 'npm test', cwd: '/repo' },
+    options: [
+      { id: 'allow', kind: 'allow_once', label: 'Allow once' },
+      { id: 'deny', kind: 'reject_once', label: 'Deny' },
+    ],
+    source: 'acp',
+    createdAt: new Date().toISOString(),
+  };
 }
 
 describe('hub report waits', () => {
@@ -114,6 +135,112 @@ describe('hub report waits', () => {
     if (!('reports' in next)) throw new Error('expected a session wait result');
     expect(next.reports).toHaveLength(1);
     expect(next.reports[0]).toContain('keep this report');
+  });
+});
+
+describe('hub child permission delivery', () => {
+  it('returns every child permission through a wait on a different child without prompting twice', async () => {
+    const r = await rig();
+    const parent = await r.session();
+    const target = await r.session(parent.id);
+    const other = await r.session(parent.id);
+    r.sessions.setState(parent.id, 'running');
+    r.sessions.setState(target.id, 'running');
+    r.sessions.setState(other.id, 'waiting');
+    const waiting = r.service.callTool(parent.id, 'wait', {
+      session_id: target.id,
+      timeout_s: 1,
+    });
+
+    r.sessions.addPermission(permission(other.id, 'perm-other'));
+    const result = await waiting;
+
+    expect(result).toMatchObject({
+      session_id: target.id,
+      timed_out: false,
+      permissions: [{ request_id: 'perm-other', session_id: other.id }],
+    });
+    expect(r.sessions.delivered).toEqual([]);
+  });
+
+  it('waits without a session id for permissions of any child', async () => {
+    const r = await rig();
+    const parent = await r.session();
+    const child = await r.session(parent.id);
+    r.sessions.setState(parent.id, 'running');
+    r.sessions.setState(child.id, 'waiting');
+    r.sessions.addPermission(permission(child.id, 'perm-any'));
+
+    const result = await r.service.callTool(parent.id, 'wait', { timeout_s: 1 });
+
+    expect(result).toMatchObject({
+      timed_out: false,
+      permissions: [{ request_id: 'perm-any', session_id: child.id }],
+    });
+  });
+
+  it('prompts an idle parent once with everything answer_permission needs', async () => {
+    const r = await rig(undefined, undefined, true);
+    const parent = await r.session();
+    const child = await r.sessions.create({
+      repoId: 'repo',
+      cwd: '/repo',
+      provider: 'kimi',
+      title: 'Kimi child',
+      parentId: parent.id,
+      origin: 'hub',
+    });
+    const request = permission(child.id, 'perm-kimi');
+
+    r.sessions.addPermission(request);
+    const delivered = await until(() => r.sessions.delivered[0]);
+
+    expect(delivered).toMatchObject({
+      fromSessionId: child.id,
+      toSessionId: parent.id,
+      direction: 'report',
+      deliver: true,
+    });
+    expect(delivered.text).toContain(`request_id: ${request.id}`);
+    expect(delivered.text).toContain(`session: ${child.title} (${child.id})`);
+    expect(delivered.text).toContain(`title: ${request.title}`);
+    expect(delivered.text).toContain('detail: {"command":"npm test","cwd":"/repo"}');
+    expect(delivered.text).toContain('allow (allow_once): Allow once');
+    expect(delivered.text).toContain('deny (reject_once): Deny');
+    expect(delivered.text).toContain('answer_permission');
+
+    r.sessions.addPermission(request);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(r.sessions.delivered).toHaveLength(1);
+  });
+
+  it('keeps Kimi approvals with the setting off, questions and limit raises user-only', async () => {
+    const r = await rig();
+    const parent = await r.session();
+    const kimi = await r.sessions.create({
+      repoId: 'repo',
+      cwd: '/repo',
+      provider: 'kimi',
+      parentId: parent.id,
+      origin: 'hub',
+    });
+    const child = await r.session(parent.id);
+    r.sessions.addPermission(permission(kimi.id, 'perm-kimi-off'));
+    r.sessions.addPermission({
+      ...permission(child.id, 'perm-question'),
+      kind: 'question',
+      questions: [{ question: 'Continue?', options: [{ label: 'Yes' }], multiSelect: false }],
+    });
+    r.sessions.addPermission({
+      ...permission(child.id, 'perm-limit'),
+      kind: 'question',
+      source: 'hub',
+      limitRaise: { limit: 'perParent', current: 4, reason: 'More workers', provider: 'codex' },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(r.sessions.delivered).toEqual([]);
+    await expect(r.service.callTool(parent.id, 'list_permissions', {})).resolves.toEqual({ permissions: [] });
   });
 });
 

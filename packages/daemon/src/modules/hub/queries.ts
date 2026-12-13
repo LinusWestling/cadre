@@ -22,16 +22,11 @@ import { renderTranscript } from './transcript.ts';
  * Permission requests of the caller's own children that an agent may answer. Kimi children only with
  * the owner override (D33 → D39): otherwise only the user answers Kimi.
  */
-export function childPermissions(
-  deps: HubDeps,
-  caller: SessionSummary,
-  onlySession?: string,
-): ChildPermission[] {
+export function childPermissions(deps: HubDeps, caller: SessionSummary): ChildPermission[] {
   const kimiOk = deps.kimiAgentApproval?.() === true;
   return deps.sessions
     .permissions()
     .filter((p) => {
-      if (onlySession && p.sessionId !== onlySession) return false;
       // Questions (AskUserQuestion) are the user's to answer.
       if (p.questions || p.limitRaise) return false;
       const s = deps.sessions.get(p.sessionId);

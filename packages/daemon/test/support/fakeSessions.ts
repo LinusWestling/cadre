@@ -224,7 +224,6 @@ export class FakeSessionRegistry implements SessionRegistry {
   setHubLimitReader(_read: HubLimitFor): void {}
   addHubQuestion(p: PermissionRequest): void {
     this.addPermission(p);
-    this.#bus?.emit('permission.requested', p);
   }
   resolveHubQuestion(requestId: string, by?: PromptSource, optionId?: string): void {
     const p = this.#perms.get(requestId);
@@ -244,6 +243,7 @@ export class FakeSessionRegistry implements SessionRegistry {
   /** Test helper: raise a permission request as if a backend asked. */
   addPermission(p: PermissionRequest): void {
     this.#perms.set(p.id, p);
+    this.#bus?.emit('permission.requested', p);
   }
   async respondPermission(requestId: string): Promise<void> {
     if (!this.#perms.delete(requestId)) fail('not_found', 'no such permission request');

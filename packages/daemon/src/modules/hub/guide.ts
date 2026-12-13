@@ -34,9 +34,11 @@ Every session gets the hub MCP server. Through it an agent can:
   parent's sub-agent limit for that one session when it asks.
 - send_message: prompt another session, resuming its CLI if needed.
 - wait: block (up to 50 s per call, call again) until a child reports, pauses on a usage limit, resumes,
-  stops or fails to start.
+  stops, fails to start or needs permission. A session wait includes permissions from every child; omit
+  session_id to wait only for permissions from any child.
 - report_to_parent, stop_session, archive_session, list_permissions / answer_permission (answer a child's
-  permission requests).
+  permission requests). Parents are notified when an answerable child permission arrives; Kimi requests
+  require the Kimi agent-approval setting. Questions and limit raises remain user-only.
 - Parents are told when a provider's plan usage reaches 90%.
 - A child session paused on a usage limit is resumed automatically (one at a time) once a new usage reading
   shows the limit has reset, while the app is open.
