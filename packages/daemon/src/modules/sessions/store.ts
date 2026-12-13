@@ -81,8 +81,8 @@ export class SessionStore {
   }
 
   /**
-   * Read every saved session. Nothing runs after quit (D14): live states become `stopped`.
-   * `restore` sees each entry (and whether it was live) before it joins the store.
+   * Read every saved session without starting a CLI: live states become `stopped` and keep an
+   * interruption marker for hub recovery (D56). `restore` sees each entry before it joins the store.
    */
   async load(restore: (e: Entry, wasLive: boolean) => void): Promise<void> {
     await mkdir(this.#dir, { recursive: true, mode: 0o700 });
@@ -97,7 +97,15 @@ export class SessionStore {
           ? { ...p.summary, pendingRelaunch: undefined }
           : p.summary;
         const summary: SessionSummary = wasLive
-          ? { ...saved, state: 'stopped', statusLine: 'app closed' }
+          ? {
+              ...saved,
+              state: 'stopped',
+              statusLine: 'app closed',
+              interruptedAt:
+                saved.statusLine === 'stopping' || saved.statusLine === 'stopped'
+                  ? undefined
+                  : (saved.interruptedAt ?? new Date().toISOString()),
+            }
           : saved;
         const { pendingPrompt: legacy, ...rest } = p;
         const e: Entry = { ...rest, summary, index: indexItems(p.items) };

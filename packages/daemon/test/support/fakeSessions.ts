@@ -214,6 +214,13 @@ export class FakeSessionRegistry implements SessionRegistry {
     e.summary = { ...e.summary, statusLine: `never started · ${reason}` };
     this.#touch(e.summary, 'error');
   }
+  pauseForLimit(sessionId: string): SessionSummary {
+    const e = this.#entry(sessionId);
+    const usagePause = e.summary.usagePause ?? { windowId: 'session', at: new Date().toISOString() };
+    e.summary = { ...e.summary, state: 'paused', usagePause, statusLine: 'Paused · usage limit' };
+    this.#touch(e.summary, 'paused');
+    return e.summary;
+  }
   setHubLauncher(fn: (session: SessionSummary) => HubLaunch | null): void {
     this.#hub = fn;
   }

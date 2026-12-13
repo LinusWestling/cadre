@@ -11,6 +11,7 @@ import { findItem, now, systemItem } from './timeline.ts';
 
 const MAX_RATE_RETRIES = 5;
 const HUB_START_MS = 20_000;
+const HUB_RESUME_START_MS = 120_000;
 
 /** What prompt delivery needs from the registry that owns the entries. */
 export interface DeliveryHost {
@@ -199,7 +200,7 @@ export class PromptDelivery {
     };
     const limit = activeLimit();
     if (limit) return failed(limitStatus(limit));
-    if (msg.resumeAfterLimit && to.summary.state !== 'paused') return failed('Session is no longer paused');
+    if (msg.resumeAfterLimit && !to.summary.usagePause) return failed('Session is no longer usage-paused');
 
     to.hubStop ??= new AbortController();
     const stopped = to.hubStop.signal;
@@ -209,15 +210,15 @@ export class PromptDelivery {
     let timer: NodeJS.Timeout | undefined;
     const deliver = async () => {
       if (to.starting) await to.starting;
-      // The bound covers the turn confirmation only: a slow cold start must not eat it.
+      const resuming =
+        opts.resume !== false && (!to.live || to.live.isAlive?.() === false || msg.resumeAfterLimit);
+      const confirmMs = resuming ? HUB_RESUME_START_MS : HUB_START_MS;
       timer = setTimeout(
-        () => timeout.abort(new Error(`Agent did not confirm a turn within ${HUB_START_MS / 1000} seconds`)),
-        HUB_START_MS,
+        () => timeout.abort(new Error(`Agent did not confirm a turn within ${confirmMs / 1000} seconds`)),
+        confirmMs,
       );
       signal.throwIfAborted();
-      if (opts.resume !== false && (!to.live || to.live.isAlive?.() === false || msg.resumeAfterLimit)) {
-        await this.#host.resume(to, stopped, msg.resumeAfterLimit);
-      }
+      if (resuming) await this.#host.resume(to, stopped, msg.resumeAfterLimit);
       signal.throwIfAborted();
       if (!to.live || to.live.isAlive?.() === false)
         throw new Error(

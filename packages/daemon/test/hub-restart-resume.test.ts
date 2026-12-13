@@ -1,0 +1,188 @@
+import type { ProviderUsage } from '@aieditor/shared';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { registerHub } from '../src/modules/hub/index.ts';
+import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
+import { testContext } from './support/context.ts';
+import { eventually } from './support/eventually.ts';
+import { fakeBackend } from './support/fakeBackend.ts';
+import { tempDir } from './support/tmp.ts';
+
+const cleanups: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0)) await cleanup();
+  vi.restoreAllMocks();
+});
+
+function usage(limitHit?: ProviderUsage['limitHit']): ProviderUsage {
+  const at = new Date(Date.now() + 1000).toISOString();
+  return {
+    provider: 'codex',
+    backend: 'codex-acp',
+    source: 'cli-command',
+    available: true,
+    login: { status: 'signed-in', method: null },
+    windows: [{ id: 'session', label: '5-hour', usedPct: limitHit ? 100 : 0 }],
+    updatedAt: at,
+    windowsUpdatedAt: at,
+    ...(limitHit ? { limitHit } : {}),
+  };
+}
+
+async function boot(dataDir: string, account: ProviderUsage[] = []) {
+  const { ctx, router, bus, settings } = await testContext({ dataDir });
+  const sessions = new LiveSessionRegistry({ dataDir, settings, log: ctx.log, bus });
+  await sessions.load();
+  const { backend, lives } = fakeBackend();
+  const probe = backend.probe;
+  backend.probe = async () => {
+    const info = await probe();
+    return { ...info, capabilities: { ...info.capabilities, resume: true } };
+  };
+  const original = backend.start;
+  const start = vi.spyOn(backend, 'start').mockImplementation(async (opts, sink) => {
+    const live = await original(opts, sink);
+    live.deliverHubMessage = async () => sink.state('running');
+    return live;
+  });
+  sessions.registerBackend(backend);
+  const unsupported = () => Promise.reject(new Error('No worktree expected'));
+  const { service } = registerHub(
+    router,
+    { ...ctx, sessions },
+    {
+      worktrees: {
+        createForSession: unsupported,
+        previewBranch: unsupported,
+        tag: unsupported,
+        branchOf: async () => 'main',
+        mainPathOf: async () => dataDir,
+      },
+      usage: () => account,
+    },
+  );
+  const rig = { ctx, bus, sessions, service, lives, start };
+  cleanups.push(async () => {
+    await service.dispose();
+    await sessions.stopAll();
+  });
+  return rig;
+}
+
+async function daemonStarted(rig: Awaited<ReturnType<typeof boot>>) {
+  for (const hook of rig.ctx.onStart.splice(0)) await hook({ port: 43123, url: 'http://127.0.0.1:43123' });
+}
+
+async function interruptedTree(dataDir: string) {
+  const first = await boot(dataDir);
+  const parent = await first.sessions.create({ repoId: 'repo', cwd: dataDir, provider: 'codex' });
+  await first.sessions.waitFor(parent.id, ['idle']);
+  const child = await first.sessions.create({
+    repoId: 'repo',
+    cwd: dataDir,
+    provider: 'codex',
+    parentId: parent.id,
+    origin: 'hub',
+    title: 'Child',
+  });
+  await first.sessions.waitFor(child.id, ['idle']);
+  first.lives[0]?.sink.externalId('parent-external');
+  first.lives[1]?.sink.externalId('child-external');
+  return { first, parent, child };
+}
+
+const hubTexts = (sessions: LiveSessionRegistry, id: string) =>
+  sessions.items(id).flatMap((item) => (item.kind === 'hub' ? [item.text] : []));
+
+describe('hub recovery after an app restart', () => {
+  it('resumes an interrupted child and its orchestrating parent, and notices the parent', async () => {
+    const dataDir = await tempDir();
+    const { first, parent, child } = await interruptedTree(dataDir);
+    first.lives[0]?.sink.state('running');
+    first.lives[1]?.sink.state('running');
+    await first.sessions.stopAll();
+    await first.service.dispose();
+    expect(first.sessions.get(child.id)?.interruptedAt).toEqual(expect.any(String));
+
+    const second = await boot(dataDir);
+    await daemonStarted(second);
+    await eventually(
+      () =>
+        hubTexts(second.sessions, child.id).some((text) =>
+          text.includes('The app restarted and interrupted'),
+        ),
+      { what: 'the child restart prompt' },
+    );
+    await eventually(
+      () =>
+        hubTexts(second.sessions, parent.id).some((text) => text.includes('resumed after the app restarted')),
+      { what: 'the parent resume notice' },
+    );
+    expect(hubTexts(second.sessions, parent.id).join('\n')).toContain('Child');
+    expect(hubTexts(second.sessions, parent.id).join('\n')).toContain('stopped');
+    expect(second.sessions.get(child.id)).toMatchObject({ state: 'running', interruptedAt: undefined });
+    expect(second.start.mock.calls.at(-1)?.[0].resumeExternalId).toBe('child-external');
+  });
+
+  it('resumes a stopped child with usagePause when a fresh reading shows room', async () => {
+    const dataDir = await tempDir();
+    const { first, child } = await interruptedTree(dataDir);
+    first.lives[1]?.sink.state('running');
+    first.bus.emit('usage.updated', usage({ windowId: 'session', message: 'limit reached' }));
+    await first.sessions.stopAll();
+    await first.service.dispose();
+    expect(first.sessions.get(child.id)).toMatchObject({ state: 'stopped', usagePause: expect.any(Object) });
+
+    const second = await boot(dataDir);
+    await daemonStarted(second);
+    second.bus.emit('usage.updated', usage());
+    await eventually(() => second.sessions.get(child.id)?.state === 'running', {
+      what: 'the usage-paused child to resume',
+    });
+    expect(hubTexts(second.sessions, child.id).join('\n')).toContain('usage limit has reset');
+    expect(second.sessions.get(child.id)?.usagePause).toBeUndefined();
+  });
+
+  it('converts an interrupted child to usagePause when its provider is still limited', async () => {
+    const dataDir = await tempDir();
+    const { first, child } = await interruptedTree(dataDir);
+    first.lives[1]?.sink.state('running');
+    await first.sessions.stopAll();
+    await first.service.dispose();
+
+    const reset = new Date(Date.now() + 60_000).toISOString();
+    const second = await boot(dataDir, [
+      usage({ windowId: 'session', resetsAt: reset, message: 'limit reached' }),
+    ]);
+    await daemonStarted(second);
+    await eventually(() => second.sessions.get(child.id)?.state === 'paused', {
+      what: 'the limited child to pause',
+    });
+    expect(second.sessions.get(child.id)?.usagePause).toMatchObject({ windowId: 'session', resetsAt: reset });
+    expect(second.start.mock.calls.some(([opts]) => opts.sessionId === child.id)).toBe(false);
+  });
+
+  it('clears the interruption marker on a user stop and leaves that child stopped on the next restart', async () => {
+    const dataDir = await tempDir();
+    const { first, child } = await interruptedTree(dataDir);
+    first.lives[1]?.sink.state('running');
+    await first.sessions.stopAll();
+    await first.service.dispose();
+
+    const second = await boot(dataDir);
+    await daemonStarted(second);
+    await eventually(() => second.sessions.get(child.id)?.state === 'running', {
+      what: 'the interrupted child to resume',
+    });
+    await second.sessions.cancel(child.id);
+    expect(second.sessions.get(child.id)).toMatchObject({ statusLine: 'stopping', interruptedAt: undefined });
+    await second.sessions.stopAll();
+    await second.service.dispose();
+    expect(second.sessions.get(child.id)?.interruptedAt).toBeUndefined();
+
+    const third = await boot(dataDir);
+    await daemonStarted(third);
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(third.start.mock.calls.some(([opts]) => opts.sessionId === child.id)).toBe(false);
+    expect(third.sessions.get(child.id)?.interruptedAt).toBeUndefined();
+  });
+});

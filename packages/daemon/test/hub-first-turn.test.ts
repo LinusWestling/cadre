@@ -85,7 +85,7 @@ async function setup(opts: { firstTurnMs?: number; stallMs?: number } = {}) {
     live.deliverHubMessage = reply(sink);
     return live;
   };
-  return { sessions, service, parent, lives, start, spawn, notices, silent, answering, startBackend };
+  return { sessions, service, bus, parent, lives, start, spawn, notices, silent, answering, startBackend };
 }
 
 const tasks = (sessions: LiveSessionRegistry, id: string) =>
@@ -162,6 +162,54 @@ describe('hub: a spawned child must start its first turn', () => {
     expect(res).toMatchObject({ status: 'started', started: false });
     expect(res.reason).toContain('process exited (code 7)');
     expect(r.sessions.get(res.session_id as string)?.state).toBe('error');
+  });
+
+  it('pauses a first turn that hits a usage limit and starts its task at reset', async () => {
+    const r = await setup();
+    const reset = new Date(Date.now() - 1000).toISOString();
+    r.start.mockImplementation(async (o, sink) => {
+      const live = await r.startBackend(o, sink);
+      live.deliverHubMessage = async () => {
+        sink.state('running');
+        sink.item('append', {
+          kind: 'system',
+          id: 'limit',
+          at: new Date().toISOString(),
+          level: 'error',
+          code: 'limit',
+          text: `You've reached your 5-hour usage limit. Try again at ${reset}`,
+        });
+        sink.state('idle');
+      };
+      return live;
+    });
+    const res = await r.spawn();
+    const childId = res.session_id as string;
+    expect(res).toMatchObject({ status: 'started', started: false });
+    expect(res.reason).not.toContain('never started');
+    expect(r.sessions.get(childId)).toMatchObject({
+      state: 'paused',
+      usagePause: { windowId: 'session', resetsAt: reset },
+    });
+    expect(r.start).toHaveBeenCalledTimes(2);
+
+    r.start.mockImplementation(r.answering);
+    const at = new Date(Date.now() + 1000).toISOString();
+    r.bus.emit('usage.updated', {
+      provider: 'codex',
+      backend: 'codex-acp',
+      source: 'cli-command',
+      available: true,
+      login: { status: 'signed-in', method: null },
+      windows: [{ id: 'session', label: '5-hour', usedPct: 0 }],
+      updatedAt: at,
+      windowsUpdatedAt: at,
+    });
+    await eventually(() => r.sessions.get(childId)?.state === 'running', {
+      what: 'the first task to start after its limit reset',
+    });
+    expect(tasks(r.sessions, childId)).toHaveLength(1);
+    expect(r.start).toHaveBeenCalledTimes(3);
   });
 
   it('a child stopped by the user while it is checked is left alone', async () => {

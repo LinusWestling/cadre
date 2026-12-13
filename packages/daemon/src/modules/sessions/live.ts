@@ -115,7 +115,7 @@ export class LiveSessionRegistry implements SessionRegistry {
 
   /* ---------------- persistence ---------------- */
 
-  /** Load persisted sessions. Nothing runs after quit (D14): live states become `stopped`. */
+  /** Load persisted sessions as stopped; the hub may recover interrupted trees after startup (D56). */
   async load(): Promise<void> {
     await this.#catalog.load();
     await this.#store.load((e, wasLive) => {
@@ -512,6 +512,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     this.#update(e, {
       state: 'starting',
       usagePause: undefined,
+      interruptedAt: undefined,
       statusLine: resumeExternalId ? 'resuming' : 'starting',
     });
     try {
@@ -630,6 +631,7 @@ export class LiveSessionRegistry implements SessionRegistry {
 
   async cancel(sessionId: string): Promise<void> {
     const e = this.#entry(sessionId);
+    if (e.summary.interruptedAt) this.#update(e, { interruptedAt: undefined });
     this.#blockHub(e, 'Session was stopped');
     e.turnLimit = undefined;
     if (e.summary.state === 'paused')
@@ -729,7 +731,13 @@ export class LiveSessionRegistry implements SessionRegistry {
       e.closing = false;
     }
     this.#settleTools(e);
-    this.#update(e, { archived: true, state: 'done', usagePause: undefined, statusLine: 'archived' });
+    this.#update(e, {
+      archived: true,
+      state: 'done',
+      usagePause: undefined,
+      interruptedAt: undefined,
+      statusLine: 'archived',
+    });
     return e.summary;
   }
 
@@ -862,6 +870,26 @@ export class LiveSessionRegistry implements SessionRegistry {
     } finally {
       e.closing = false;
     }
+  }
+
+  pauseForLimit(sessionId: string): SessionSummary {
+    const e = this.#entry(sessionId);
+    if (e.summary.usagePause) {
+      if (e.summary.state !== 'paused')
+        this.#update(e, { state: 'paused', statusLine: limitStatus(e.summary.usagePause) });
+      return e.summary;
+    }
+    let reported = this.#providerUsage.get(e.summary.provider)?.limitHit;
+    if (!reported) {
+      for (const item of [...e.items].reverse()) {
+        if (item.kind !== 'system' || item.code !== 'limit') continue;
+        reported = parseUsageLimit(item.text) ?? undefined;
+        if (reported) break;
+      }
+    }
+    this.#markLimit(e, reported ?? { windowId: 'session' });
+    this.#update(e, { state: 'error', statusLine: 'limit reached' });
+    return e.summary;
   }
 
   #blockHub(e: Entry, reason: string): void {
@@ -1043,8 +1071,22 @@ export class LiveSessionRegistry implements SessionRegistry {
         await e.live?.close().catch(() => {});
         e.live = undefined;
         this.#settleTools(e);
-        if (e.summary.state !== 'paused')
-          e.summary = { ...e.summary, state: 'stopped', statusLine: 'app closed', updatedAt: now() };
+        if (e.summary.state !== 'paused') {
+          const interrupted =
+            ['starting', 'running', 'waiting'].includes(e.summary.state) &&
+            e.summary.statusLine !== 'stopping' &&
+            e.summary.statusLine !== 'stopped';
+          const usagePause = e.turnLimit ?? e.summary.usagePause;
+          e.summary = {
+            ...e.summary,
+            state: 'stopped',
+            statusLine: 'app closed',
+            interruptedAt: interrupted ? (e.summary.interruptedAt ?? now()) : undefined,
+            ...(usagePause ? { usagePause } : {}),
+            updatedAt: now(),
+          };
+          e.turnLimit = undefined;
+        }
       }),
     );
     for (const e of this.#store.all()) if (e.closing) this.#store.save(e);

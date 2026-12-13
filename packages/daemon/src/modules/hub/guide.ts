@@ -43,11 +43,16 @@ Every session gets the hub MCP server. Through it an agent can:
 - While the app is open, parent sessions resume automatically two minutes after their usage limit resets.
   The user can turn this off in Settings → Limits.
 - The hub resumes child sessions paused on a usage limit, one at a time, once a new usage reading shows room.
+- After an app restart, hub children and orchestrating parents whose turns were interrupted continue automatically,
+  one at a time within the usual limits. Parents are told their children's states and when a child resumes.
+  Archived or user-stopped sessions, and standalone sessions outside a hub tree, stay stopped.
 - When a session hits a usage limit, the user can hand its work off to another provider with one click
   (the new session can read the paused chat). This is never automatic.
 
 ## What it does NOT do (yet)
-- No scheduler: there are no cron jobs, timed prompts or reminders. Usage-limit recovery follows the rules above.
+- No scheduler: there are no cron jobs, timed prompts or reminders. Apart from the usage-limit and restart
+  recovery above, a stopped or paused session stays as it is until the user (or a parent through send_message)
+  prompts it again.
 - No automatic switch to another provider on a usage limit (handoff is a manual click).
 
 ## Review tab
