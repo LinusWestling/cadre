@@ -213,6 +213,7 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
   ) : (
     <SessionTree
       sessions={all}
+      byBackend={byBackend}
       selected={selected}
       perms={perms}
       onSelect={select}

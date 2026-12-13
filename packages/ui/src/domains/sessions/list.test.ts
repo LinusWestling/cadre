@@ -85,6 +85,12 @@ describe('labels', () => {
     );
     expect(agentLabel({ provider: 'claude', model: 'opus' })).toBe('Opus');
     expect(agentLabel({ provider: 'claude' })).toBe('Claude Code · default');
+    expect(
+      agentLabel({ provider: 'kimi', model: 'kimi-code/kimi-for-coding' }, [
+        { id: 'kimi-code/kimi-for-coding', label: 'K2.8 Preview' },
+      ]),
+    ).toBe('K2.8 Preview');
+    expect(agentLabel({ provider: 'kimi', model: 'kimi-code/kimi-for-coding' })).toBe('kimi-for-coding');
   });
   it('formats ages', () => {
     const now = Date.parse('2026-01-02T12:00:00Z');

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { envVar, type UpdateEvent } from '@aieditor/shared';
+import { envVar, type UpdateEvent, type UpdateReleaseNotes } from '@aieditor/shared';
 import { app, autoUpdater as squirrel } from 'electron';
 import { createInstaller, squirrelStage } from './install.ts';
 
@@ -43,17 +43,16 @@ function releasesUrl(): string | undefined {
 const SIX_HOURS = 6 * 60 * 60 * 1000;
 const ACTIVITY_THROTTLE = 15 * 60 * 1000;
 
-function notesOf(raw: unknown): string[] {
-  const strip = (s: string) => s.replace(/<[^>]+>/g, ' ');
+function notesOf(raw: unknown, version: string): UpdateReleaseNotes[] {
   const parts = Array.isArray(raw)
-    ? raw.map((n) => String((n as { note?: unknown })?.note ?? ''))
+    ? raw.map((n) => ({
+        version: String((n as { version?: unknown })?.version ?? version),
+        note: String((n as { note?: unknown })?.note ?? ''),
+      }))
     : typeof raw === 'string'
-      ? [raw]
+      ? [{ version, note: raw }]
       : [];
-  return parts
-    .flatMap((p) => strip(p).split(/\r?\n/))
-    .map((l) => l.trim())
-    .filter(Boolean);
+  return parts.filter((p) => p.note.trim());
 }
 
 type AppUpdater = import('electron-updater').AppUpdater;
@@ -98,15 +97,26 @@ export function createUpdater(emit: (e: UpdateEvent) => void, beforeInstall: () 
     u.autoDownload = true;
     u.autoInstallOnAppQuit = false; // installing is always an explicit Update action
     u.allowPrerelease = false;
+    u.fullChangelog = true;
     u.logger = null;
     if (support.feedUrl) u.setFeedURL({ provider: 'generic', url: support.feedUrl });
     u.on('checking-for-update', () => set({ state: 'checking' }));
     u.on('update-available', (i) =>
-      set({ state: 'available', version: i.version, notes: notesOf(i.releaseNotes) }),
+      set({
+        state: 'available',
+        version: i.version,
+        notes: notesOf(i.releaseNotes, i.version),
+        releasesUrl: releasesUrl(),
+      }),
     );
     u.on('update-not-available', () => set({ state: 'none' }));
     u.on('update-downloaded', (i) =>
-      set({ state: 'downloaded', version: i.version, notes: notesOf(i.releaseNotes) }),
+      set({
+        state: 'downloaded',
+        version: i.version,
+        notes: notesOf(i.releaseNotes, i.version),
+        releasesUrl: releasesUrl(),
+      }),
     );
     if (process.platform === 'darwin') stage = squirrelStage(squirrel);
     u.on('error', (err) => {

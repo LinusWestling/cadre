@@ -590,7 +590,13 @@ fieldset.seg{margin:0;min-inline-size:0}
 .pop.limited{overflow:auto}
 /* sh-update: the update prompt hangs under the top bar, left of the profile button. */
 .pop.inline.upd-pop{top:48px;right:150px;padding:var(--s4);gap:var(--s3)}
-.upd-notes{padding-left:18px;display:flex;flex-direction:column;gap:3px}
+.upd-notes{max-height:320px;overflow-y:auto;display:flex;flex-direction:column;gap:var(--s3);padding-right:var(--s2)}
+.upd-release h3{margin:0 0 var(--s1);font-size:var(--t-sm);font-weight:600;color:var(--text-1)}
+.upd-release ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:3px}
+.upd-release li{padding-left:2px}
+.upd-release a,.upd-changelog{color:var(--ac);text-decoration:none}
+.upd-release a:hover,.upd-changelog:hover{text-decoration:underline}
+.upd-changelog{align-self:flex-start}
 .upd-chip{height:26px;cursor:pointer}
 .upd-chip:disabled{cursor:progress}
 .pop .it.danger{color:var(--bad)}
