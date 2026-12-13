@@ -73,9 +73,15 @@ export function followsTranscriptEnd(
   return nearEnd || (following && scrollTop >= previousTop);
 }
 
-/** The visual viewport contracts for the keyboard and for pinch zoom. Keep native zoom behavior. */
-export function keyboardOccludesPhone(layoutHeight: number, visibleHeight: number, scale: number): boolean {
-  return Math.abs(scale - 1) < 0.01 && layoutHeight - visibleHeight > 120;
+/** Compare to the unfocused height too: Android can resize both viewports for the keyboard. */
+export function keyboardOccludesPhone(
+  layoutHeight: number,
+  visibleHeight: number,
+  scale: number,
+  editing: boolean,
+  restingHeight: number,
+): boolean {
+  return editing && Math.abs(scale - 1) < 0.01 && Math.max(layoutHeight, restingHeight) - visibleHeight > 120;
 }
 
 /** What the paired phone shows for the connection: the app (`main`), a page over or instead of it, or both. */

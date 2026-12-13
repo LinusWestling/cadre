@@ -15,6 +15,7 @@ import { Menu, type MenuItem } from '../../design/Popover.tsx';
 import { ProviderDot } from '../../design/ProviderDot.tsx';
 import { useChecklist } from '../../domains/onboarding/data.ts';
 import { groupArchived, isLive } from '../../domains/sessions/archive.ts';
+import { useAutoResumeLabels } from '../../domains/sessions/data.ts';
 import { buildTree, keeps, sameTitleTags } from '../../domains/sessions/list.ts';
 import { useApp } from '../../state/app.tsx';
 import { counterText, countsText, groupByRepo, isFolded } from './scope.ts';
@@ -107,6 +108,7 @@ export function SessionTree({
     [sessions],
   );
   const byId = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions]);
+  const autoResumes = useAutoResumeLabels(sessions);
   const permSet = useMemo(() => new Set(perms.map((p) => p.sessionId)), [perms]);
   /* One heading per repository in a fixed order, quiet ones folded (choice kept per repo), so the list always
      says which repository or folder a session works in. */
@@ -189,6 +191,7 @@ export function SessionTree({
     perms,
     permSet,
     byId,
+    autoResumes,
     tags,
     now,
     q,

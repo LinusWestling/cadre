@@ -2,6 +2,7 @@ import type { SessionSummary } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import {
   agentLabel,
+  autoResumeText,
   buildTree,
   childKind,
   cleanLine,
@@ -200,6 +201,14 @@ describe('row tone and status', () => {
     );
     expect(statusText(mk('s', { statusLine: 'own sub-agent' }), false).text).toBe('Idle');
     expect(statusText(mk('d', { state: 'done' }), false).text).toBe('Done');
+  });
+  it('shows the armed resume time only on a paused top-level session', () => {
+    const autoResumeAt = new Date(2026, 0, 1, 14, 5).toISOString();
+    const usagePause = { windowId: 'session', at: autoResumeAt };
+    expect(autoResumeText(mk('p', { state: 'paused', usagePause, autoResumeAt }))).toBe('Resumes at 14:05');
+    expect(autoResumeText(mk('p', { state: 'idle', usagePause, autoResumeAt }))).toBeNull();
+    expect(autoResumeText(mk('p', { state: 'paused', autoResumeAt }))).toBeNull();
+    expect(autoResumeText(mk('c', { parentId: 'p', state: 'paused', usagePause, autoResumeAt }))).toBeNull();
   });
 });
 

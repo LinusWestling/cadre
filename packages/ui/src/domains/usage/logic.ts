@@ -61,7 +61,7 @@ export function compactWindows(u: ProviderUsage | undefined): UsageWindow[] {
   return [...(session ? [session] : []), ...rest.sort((a, b) => rank(a) - rank(b))].slice(0, 2);
 }
 
-function highestWindow(u: ProviderUsage | undefined): UsageWindow | undefined {
+export function highestWindow(u: Pick<ProviderUsage, 'windows'> | undefined): UsageWindow | undefined {
   return u?.windows.filter((w) => w.usedPct !== null).sort((a, b) => (b.usedPct ?? 0) - (a.usedPct ?? 0))[0];
 }
 

@@ -134,7 +134,7 @@ export function ModelPicker({
   modelLockedReason?: string | undefined;
 }) {
   // Outside click closes it; Escape closes it and gives the focus back to the chip.
-  const { open, setOpen, ref } = usePopover<HTMLSpanElement>(presentation !== 'sheet');
+  const { open, setOpen, ref } = usePopover<HTMLDivElement>(presentation !== 'sheet');
   const [query, setQuery] = useState('');
   const trigger = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -166,7 +166,7 @@ export function ModelPicker({
     trigger.current?.focus();
   };
 
-  useEscape(close, open);
+  useEscape(close, open && presentation === 'popover');
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
@@ -230,7 +230,7 @@ export function ModelPicker({
   );
 
   return (
-    <span
+    <div
       ref={ref}
       className={`ag-agentpick${presentation === 'sheet' ? ' sheetpick' : ''}`}
       onBlur={(e) => {
@@ -257,12 +257,8 @@ export function ModelPicker({
       </button>
       {open &&
         (presentation === 'sheet' ? (
-          <Sheet onClose={close} tall testId={menuTestId}>
-            <div className="ag-model-sheet-hd">
-              <b className="lg">Model & effort</b>
-              <span className="t3 xs">this session</span>
-            </div>
-            <div className="ag-model-sheet" role="dialog" aria-label="Choose a model" onKeyDown={onKeyDown}>
+          <Sheet title="Model & effort" onClose={close} tall testId={menuTestId}>
+            <div className="ag-model-sheet" onKeyDown={onKeyDown}>
               {choices}
             </div>
           </Sheet>
@@ -282,7 +278,7 @@ export function ModelPicker({
             {choices}
           </div>
         ))}
-    </span>
+    </div>
   );
 }
 

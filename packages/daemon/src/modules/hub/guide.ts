@@ -40,15 +40,14 @@ Every session gets the hub MCP server. Through it an agent can:
   permission requests). Parents are notified when an answerable child permission arrives; Kimi requests
   require the Kimi agent-approval setting. Questions and limit raises remain user-only.
 - Parents are told when a provider's plan usage reaches 90%.
-- A child session paused on a usage limit is resumed automatically (one at a time) once a new usage reading
-  shows the limit has reset, while the app is open.
+- While the app is open, parent sessions resume automatically two minutes after their usage limit resets.
+  The user can turn this off in Settings → Limits.
+- The hub resumes child sessions paused on a usage limit, one at a time, once a new usage reading shows room.
 - When a session hits a usage limit, the user can hand its work off to another provider with one click
   (the new session can read the paused chat). This is never automatic.
 
 ## What it does NOT do (yet)
-- No scheduler: there are no cron jobs, timed prompts or reminders. Apart from the limit-reset resume of child
-  sessions above, a stopped or paused session stays as it is until the user (or a parent through send_message)
-  prompts it again.
+- No scheduler: there are no cron jobs, timed prompts or reminders. Usage-limit recovery follows the rules above.
 - No automatic switch to another provider on a usage limit (handoff is a manual click).
 
 ## Review tab

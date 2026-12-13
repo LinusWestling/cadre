@@ -25,8 +25,7 @@ import { statusText } from '../../../domains/sessions/list.ts';
 import { isBusy, isQuestionRequest, MODES, restoreDraft } from '../../../domains/sessions/logic.ts';
 import { orderItems } from '../../../domains/sessions/timeline.ts';
 import { useUsage } from '../../../domains/usage/data.ts';
-import { compactWindows, usageWindowText } from '../../../domains/usage/logic.ts';
-import { windowShort } from '../../../domains/usage/statusbar.ts';
+import { usagePill } from '../../../domains/usage/statusbar.ts';
 import { useApp } from '../../../state/app.tsx';
 import { inWorktree, phoneStateDot } from '../logic.ts';
 import { BackButton } from '../PhoneHeader.tsx';
@@ -85,7 +84,7 @@ export function PhoneChat({
   if (error || !s) {
     return (
       <>
-        <div className="phd">
+        <div className="phd pchat-header">
           <BackButton onBack={nav.back} />
           <h1 className="ttl">Session</h1>
         </div>
@@ -117,13 +116,16 @@ export function PhoneChat({
 
   return (
     <>
-      <div className="phd">
+      <div className="phd pchat-header">
         <BackButton onBack={nav.back} />
-        <Avatar provider={s.provider} size="l" />
-        <div className="grow">
+        <Avatar provider={s.provider} />
+        <div className="grow min0">
           <h1 className="ttl">{s.title}</h1>
-          <div className="pchat-state">
-            <span className={`dot ${limited ? 'err' : phoneStateDot(s.state, mine.length > 0)}`} />
+          <div className="pchat-state" role="status">
+            <span
+              className={`dot ${limited ? 'err' : phoneStateDot(s.state, mine.length > 0)}`}
+              aria-hidden
+            />
             <span className="ell">{limited ? 'Paused' : statusText(s, mine.length > 0, parent).text}</span>
             {native && <span className="pchat-native">· Native</span>}
             {inWorktree(s.worktreePath) && <span className="pchat-native">· Worktree</span>}
@@ -165,20 +167,38 @@ export function PhoneChat({
         )}
       </div>
       <div className="pcmp">
-        <textarea
-          rows={2}
-          value={text}
-          disabled={limited || !!controlLock}
-          aria-label="Message"
-          placeholder={controlLock ?? 'Write a message…'}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape' && busy && !controlLock) {
-              e.preventDefault();
-              stop();
-            }
-          }}
-        />
+        <div className="pcmp-field">
+          <textarea
+            rows={2}
+            value={text}
+            disabled={limited || !!controlLock}
+            aria-label="Message"
+            placeholder={controlLock ?? 'Write a message…'}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && busy && !controlLock) {
+                e.preventDefault();
+                stop();
+              }
+            }}
+          />
+          {composerButton(busy, text, !controlLock) === 'stop' ? (
+            <button type="button" className="send" onClick={stop} aria-label="Stop" data-testid="ph-stop">
+              <Icon name="stop" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={`send${text.trim() && !limited && !controlLock ? '' : ' off'}`}
+              disabled={!text.trim() || limited || !!controlLock}
+              title={controlLock}
+              onClick={send}
+              aria-label="Send"
+            >
+              <Icon name="send" />
+            </button>
+          )}
+        </div>
         <div className="pcmp-actions">
           <ModelControl
             s={s}
@@ -200,29 +220,7 @@ export function PhoneChat({
             {MODES[s.mode].short}
             <Icon name={controlLock ? 'lock' : 'cd'} size="s" />
           </button>
-          <UsageButton
-            u={u}
-            limited={limited}
-            warnAt={settings?.usageWarnPct ?? 90}
-            onOpen={() => setSheet('usage')}
-          />
-          <span className="sp" />
-          {composerButton(busy, text, !controlLock) === 'stop' ? (
-            <button type="button" className="send" onClick={stop} aria-label="Stop" data-testid="ph-stop">
-              <Icon name="stop" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              className={`send${text.trim() && !limited && !controlLock ? '' : ' off'}`}
-              disabled={!text.trim() || limited || !!controlLock}
-              title={controlLock}
-              onClick={send}
-              aria-label="Send"
-            >
-              <Icon name="send" />
-            </button>
-          )}
+          <UsageButton u={u} warnAt={settings?.usageWarnPct ?? 90} onOpen={() => setSheet('usage')} />
         </div>
       </div>
       {sheet === 'mode' && (
@@ -252,20 +250,14 @@ export function PhoneChat({
 
 function UsageButton({
   u,
-  limited,
   warnAt,
   onOpen,
 }: {
   u?: ProviderUsage | undefined;
-  limited: boolean;
   warnAt: number;
   onOpen: () => void;
 }) {
-  const windows = compactWindows(u);
-  const text = windows.length
-    ? windows.map((w) => `${windowShort(w)} ${usageWindowText(w)}`).join(' · ')
-    : 'Usage';
-  const near = windows.some((w) => w.usedPct !== null && w.usedPct >= warnAt);
+  const { text, tone } = usagePill(u, warnAt, new Date());
   return (
     <button
       type="button"
@@ -275,7 +267,7 @@ function UsageButton({
       aria-label={`Plan usage: ${text}`}
     >
       <Icon name="bolt" size="s" />
-      <span className={limited ? 'bad-t' : near ? 'warn-t' : ''}>{text}</span>
+      <span className={tone === 'ok' ? undefined : `${tone}-t`}>{text}</span>
     </button>
   );
 }

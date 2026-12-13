@@ -180,8 +180,10 @@ export interface SessionSummary {
   externalId?: string;
   /** One-line live status: "running typecheck", "needs you", … */
   statusLine?: string;
-  /** A hub task interrupted by an account limit, pending a confirmed recovery. */
+  /** A session interrupted by a provider usage limit. */
   usagePause?: { windowId: string; resetsAt?: string; at: string } | undefined;
+  /** Scheduled continuation of a paused top-level session, subject to autoResumeParents. */
+  autoResumeAt?: string | undefined;
   /** The last few tool calls (newest last, at most RECENT_MAX): the sidebar's one-line "what it runs". */
   recent?: RecentCommand[];
   /** How many tool calls the transcript holds (the sidebar's "N more"). */

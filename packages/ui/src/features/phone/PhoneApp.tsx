@@ -33,10 +33,30 @@ export function PhoneApp() {
     const viewport = window.visualViewport;
     const app = appRef.current;
     if (!viewport || !app) return;
-    // On iOS the keyboard resizes and can pan the visual viewport without resizing 100dvh.
+    let restingWidth = window.innerWidth;
+    let restingHeight = window.innerHeight;
+    let frame = 0;
+    // On iOS the keyboard can pan the visual viewport, and its reported height can lag on dismiss.
+    // Only override the fixed shell while an editable is focused and the visible area has shrunk.
     function fitVisibleViewport() {
       if (!viewport || !app) return;
-      const keyboard = keyboardOccludesPhone(window.innerHeight, viewport.height, viewport.scale);
+      const { innerHeight, innerWidth } = window;
+      const active = document.activeElement;
+      const editing =
+        active instanceof HTMLElement &&
+        app.contains(active) &&
+        (active.isContentEditable || active.matches(':is(input, textarea):read-write'));
+      if (!editing || restingWidth !== innerWidth) {
+        restingWidth = innerWidth;
+        restingHeight = innerHeight;
+      }
+      const keyboard = keyboardOccludesPhone(
+        innerHeight,
+        viewport.height,
+        viewport.scale,
+        editing,
+        restingHeight,
+      );
       app.toggleAttribute('data-keyboard', keyboard);
       if (keyboard) {
         app.style.setProperty('--phone-height', `${viewport.height}px`);
@@ -46,12 +66,23 @@ export function PhoneApp() {
         app.style.removeProperty('--phone-top');
       }
     }
+    const fitAfterFocus = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fitVisibleViewport);
+    };
     fitVisibleViewport();
+    window.addEventListener('resize', fitVisibleViewport);
     viewport.addEventListener('resize', fitVisibleViewport);
     viewport.addEventListener('scroll', fitVisibleViewport);
+    app.addEventListener('focusin', fitAfterFocus);
+    app.addEventListener('focusout', fitAfterFocus);
     return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('resize', fitVisibleViewport);
       viewport.removeEventListener('resize', fitVisibleViewport);
       viewport.removeEventListener('scroll', fitVisibleViewport);
+      app.removeEventListener('focusin', fitAfterFocus);
+      app.removeEventListener('focusout', fitAfterFocus);
     };
   }, []);
   // Show "offline" only after a short grace, so a quick reconnect doesn't flash it. Keyed on open/not

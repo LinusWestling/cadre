@@ -9,6 +9,7 @@ import { useMemo, useState } from 'react';
 import { Avatar, Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
 import { groupArchived } from '../../domains/sessions/archive.ts';
+import { useAutoResumeLabels } from '../../domains/sessions/data.ts';
 import { childKind, statusText } from '../../domains/sessions/list.ts';
 import { treeOrder } from '../../domains/sessions/logic.ts';
 import { useUsage } from '../../domains/usage/data.ts';
@@ -31,6 +32,7 @@ export function SessionList({
 }) {
   const asking = spawns.filter((r) => r.state !== 'queued');
   const waiting = new Set([...perms.map((p) => p.sessionId), ...asking.map((r) => r.parentSessionId)]);
+  const autoResumes = useAutoResumeLabels(sessions);
   // Archived sessions (the hub puts finished children and sub-agents away) stay out of the tree.
   const { rows, archRows } = useMemo(() => {
     const { active, archived } = groupArchived(sessions);
@@ -48,6 +50,8 @@ export function SessionList({
         {[...rows, ...(showArch ? archRows : [])].map(({ s, depth }) => {
           const w = waiting.has(s.id);
           const status = statusText(s, w);
+          const resume = autoResumes.get(s.id);
+          const statusCls = resume ? 'need' : status.cls;
           return (
             <button
               type="button"
@@ -62,10 +66,10 @@ export function SessionList({
               <div className="min0">
                 <div className="tt ell">{s.title}</div>
                 <div
-                  className={`st ell${status.cls === 'need' ? ' acc' : status.cls === 'bad' ? ' bad-t' : ''}`}
+                  className={`st ell${statusCls === 'need' ? ' acc' : statusCls === 'bad' ? ' bad-t' : ''}`}
                 >
                   {s.parentId && <span className={`sx-kind ${childKind(s)}`}>{childKind(s)}</span>}
-                  {status.text}
+                  {resume ?? status.text}
                   {s.backend === 'claude-native' ? ' · native' : ''}
                 </div>
               </div>

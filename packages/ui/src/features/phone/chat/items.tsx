@@ -18,7 +18,7 @@ import type { PhoneNav } from '../PhoneMain.tsx';
 
 /* The phone chat's items (ph-chat, ph-report, ph-ask, ph-stale): one card per transcript item. */
 
-function ToolCard({ t }: { t: ToolCall }) {
+function ToolRow({ t }: { t: ToolCall }) {
   const [open, setOpen] = useState(false);
   const m = toolMeta(t);
   const live = t.status === 'running';
@@ -36,21 +36,24 @@ function ToolCard({ t }: { t: ToolCall }) {
       ''
     );
   const canOpen = !!(t.output || t.changes?.length);
+  const summary = (
+    <>
+      {live && <span className="dot run" role="img" aria-label="Running" />}
+      <KindLabel kind={t.kind} />
+      <span className="ttl">{t.title}</span>
+      {meta && <span className="meta">{meta}</span>}
+    </>
+  );
   return (
-    <div className={`tc${live ? ' live' : ''}${t.status === 'failed' ? ' bad' : ''}`}>
-      <button
-        type="button"
-        className="bare h"
-        aria-expanded={canOpen ? open : undefined}
-        style={canOpen ? undefined : { cursor: 'default' }}
-        onClick={() => canOpen && setOpen(!open)}
-      >
-        {live && <span className="dot run" />}
-        <KindLabel kind={t.kind} />
-        <span className="ttl">{t.title}</span>
-        <span className="sp" />
-        <span className="meta">{meta}</span>
-      </button>
+    <div className="tc ptool">
+      {canOpen ? (
+        <button type="button" className="bare h" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {summary}
+          <Icon name={open ? 'cu' : 'cd'} size="s" />
+        </button>
+      ) : (
+        <div className="h">{summary}</div>
+      )}
       {open && t.output && <div className="out pre-wrap pclip">{t.output}</div>}
       {open &&
         t.changes?.map((c) => (
@@ -110,7 +113,7 @@ export function Item({
     case 'thought':
       return <div className="t3 xs pthought">{it.text.slice(0, 280)}</div>;
     case 'tool':
-      return <ToolCard t={it.toolCall} />;
+      return <ToolRow t={it.toolCall} />;
     case 'plan':
       return (
         <div className="tc">

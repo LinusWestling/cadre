@@ -1,0 +1,223 @@
+import type { ProviderUsage } from '@aieditor/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { registerHub } from '../src/modules/hub/index.ts';
+import { AUTO_RESUME_DELAY_MS, AUTO_RESUME_PROMPT } from '../src/modules/sessions/autoResume.ts';
+import { registerSessions } from '../src/modules/sessions/index.ts';
+import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
+import { registerSettings } from '../src/modules/settings/index.ts';
+import { testContext } from './support/context.ts';
+import { type FakeLive, fakeBackend } from './support/fakeBackend.ts';
+
+const NOW = Date.parse('2026-12-12T10:00:00Z');
+const RESET_MS = 60 * 60 * 1000;
+const RESET = new Date(NOW + RESET_MS).toISOString();
+const RESUME_AT = new Date(NOW + RESET_MS + AUTO_RESUME_DELAY_MS).toISOString();
+const cleanups: (() => Promise<void>)[] = [];
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+});
+
+afterEach(async () => {
+  for (const stop of cleanups.splice(0)) await stop();
+  vi.useRealTimers();
+});
+
+async function setup(dataDir?: string) {
+  const t = await testContext(dataDir ? { dataDir } : {});
+  const sessions = new LiveSessionRegistry({
+    dataDir: t.dataDir,
+    settings: t.settings,
+    log: t.ctx.log,
+    bus: t.bus,
+  });
+  await sessions.load();
+  const { backend, lives, hold } = fakeBackend();
+  sessions.registerBackend(backend);
+  const ctx = { ...t.ctx, sessions };
+  registerSessions(t.router, ctx, { newWorktree: async () => t.dataDir });
+  registerSettings(t.router, ctx);
+  const unsupported = () => Promise.reject(new Error('No worktree expected'));
+  registerHub(t.router, ctx, {
+    worktrees: {
+      createForSession: unsupported,
+      previewBranch: unsupported,
+      tag: unsupported,
+      branchOf: async () => 'main',
+      mainPathOf: async () => t.dataDir,
+    },
+  });
+  for (const start of ctx.onStart.splice(0)) await start({ port: 1234, url: 'http://127.0.0.1:1234' });
+
+  let stopped = false;
+  const stop = async () => {
+    if (stopped) return;
+    stopped = true;
+    await sessions.stopAll();
+    for (const hook of ctx.onStop.splice(0)) await hook();
+  };
+  cleanups.push(stop);
+
+  async function create(parentId?: string) {
+    const s = await sessions.create({
+      repoId: 'repo',
+      cwd: t.dataDir,
+      provider: 'codex',
+      ...(parentId ? { parentId, origin: 'hub' } : {}),
+    });
+    await sessions.waitFor(s.id, ['idle']);
+    return { id: s.id, live: lives.at(-1)! };
+  }
+
+  function usage(opts: Partial<ProviderUsage> = {}) {
+    const at = new Date().toISOString();
+    t.bus.emit('usage.updated', {
+      provider: 'codex',
+      backend: 'codex-acp',
+      source: 'cli-command',
+      available: true,
+      login: { status: 'signed-in', method: 'subscription' },
+      windows: [{ id: 'session', label: '5-hour', usedPct: 0 }],
+      updatedAt: at,
+      windowsUpdatedAt: at,
+      ...opts,
+    });
+  }
+
+  return { ...t, sessions, lives, hold, create, stop, usage };
+}
+
+function pause(live: FakeLive, resetsAt?: string) {
+  live.sink.state('running');
+  live.sink.usage({ limitHit: { windowId: 'session', resetsAt } });
+  live.sink.state('error', 'limit reached');
+}
+
+describe('automatic parent resume after a usage limit', () => {
+  it('resumes once at reset + 2 minutes and re-arms for the next limit', async () => {
+    const t = await setup();
+    const { id, live } = await t.create();
+    pause(live, RESET);
+    expect(t.sessions.get(id)).toMatchObject({
+      state: 'paused',
+      usagePause: { windowId: 'session', resetsAt: RESET },
+      autoResumeAt: RESUME_AT,
+    });
+
+    await vi.advanceTimersByTimeAsync(RESET_MS + AUTO_RESUME_DELAY_MS - 1);
+    expect(live.prompts).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(live.prompts.map((p) => p.text)).toEqual([AUTO_RESUME_PROMPT]);
+    expect(t.sessions.get(id)?.autoResumeAt).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(RESET_MS);
+    expect(live.prompts).toHaveLength(1);
+
+    pause(live, new Date(Date.now() + RESET_MS).toISOString());
+    await vi.advanceTimersByTimeAsync(RESET_MS + AUTO_RESUME_DELAY_MS);
+    expect(live.prompts.map((p) => p.text)).toEqual([AUTO_RESUME_PROMPT, AUTO_RESUME_PROMPT]);
+  });
+
+  it('dispatches the timed resume only to the parent and the quota-confirmed resume only to the child', async () => {
+    const t = await setup();
+    const parent = await t.create();
+    const child = await t.create(parent.id);
+    const hubDelivery = vi.spyOn(t.sessions, 'deliverHubMessage');
+    pause(parent.live, RESET);
+    pause(child.live, RESET);
+    expect(t.sessions.get(child.id)).toMatchObject({ state: 'paused', usagePause: { resetsAt: RESET } });
+    expect(t.sessions.get(child.id)?.autoResumeAt).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(RESET_MS);
+    expect(hubDelivery.mock.calls.filter(([msg]) => msg.resumeAfterLimit)).toEqual([]);
+    t.usage();
+    await vi.advanceTimersByTimeAsync(1_000);
+    const resumes = hubDelivery.mock.calls.filter(([msg]) => msg.resumeAfterLimit);
+    expect(resumes.map(([msg]) => msg.toSessionId)).toEqual([child.id]);
+    expect(t.sessions.get(child.id)?.state).toBe('idle');
+    expect(parent.live.prompts).toEqual([]);
+
+    const resumedChild = t.lives.at(-1)!;
+    pause(resumedChild, new Date(Date.now() + 1_000).toISOString());
+    await vi.advanceTimersByTimeAsync(AUTO_RESUME_DELAY_MS + 1_000);
+    expect(parent.live.prompts.map((p) => p.text)).toEqual([AUTO_RESUME_PROMPT]);
+    expect(resumedChild.prompts).toEqual([]);
+    expect(hubDelivery.mock.calls.filter(([msg]) => msg.resumeAfterLimit)).toHaveLength(1);
+  });
+
+  it('suppresses an automatic resume on the same limit after a manual prompt', async () => {
+    const t = await setup();
+    const { id, live } = await t.create();
+    pause(live, RESET);
+    expect(await t.call('session.prompt', { sessionId: id, text: 'I will continue' })).toMatchObject({
+      ok: true,
+    });
+    pause(live, RESET);
+    expect(t.sessions.get(id)?.autoResumeAt).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(RESET_MS + AUTO_RESUME_DELAY_MS);
+    expect(live.prompts.map((p) => p.text)).toEqual(['I will continue']);
+  });
+
+  it('persists the deadline from a matching window and resumes on startup when overdue', async () => {
+    const first = await setup();
+    const { id, live } = await first.create();
+    first.usage({ windows: [{ id: 'session', label: '5-hour', usedPct: 100, resetsAt: RESET }] });
+    pause(live);
+    expect(first.sessions.get(id)).toMatchObject({
+      autoResumeAt: RESUME_AT,
+      usagePause: { resetsAt: RESET },
+    });
+    await first.stop();
+    await vi.advanceTimersByTimeAsync(RESET_MS + AUTO_RESUME_DELAY_MS + 1);
+
+    const second = await setup(first.dataDir);
+    expect(second.sessions.get(id)).toMatchObject({ state: 'paused', autoResumeAt: RESUME_AT });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(second.lives[0]?.prompts.map((p) => p.text)).toEqual([AUTO_RESUME_PROMPT]);
+  });
+
+  it.each(['retry', 'cancel', 'close', 'archive'] as const)('clears a schedule on %s', async (action) => {
+    const t = await setup();
+    const { id, live } = await t.create();
+    pause(live, RESET);
+    const response = await t.call(`session.${action}`, {
+      sessionId: id,
+      ...(action === 'archive' ? { archived: true } : {}),
+    });
+    expect(response).toMatchObject({ ok: true });
+    expect(t.sessions.get(id)?.autoResumeAt).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(RESET_MS + AUTO_RESUME_DELAY_MS);
+    expect(live.prompts).toEqual([]);
+  });
+
+  it('leaves a due schedule intact when the daemon is shutting down', async () => {
+    const t = await setup();
+    const { id, live } = await t.create();
+    pause(live, RESET);
+    const held = t.hold();
+    await t.sessions.create({ repoId: 'repo', cwd: t.dataDir, provider: 'codex' });
+    const stopping = t.stop();
+    try {
+      await vi.advanceTimersByTimeAsync(RESET_MS + AUTO_RESUME_DELAY_MS);
+      expect(live.prompts).toEqual([]);
+      expect(t.sessions.get(id)?.autoResumeAt).toBe(RESUME_AT);
+    } finally {
+      held.release();
+      await stopping;
+    }
+  });
+
+  it('disarms the timer while autoResumeParents is off and re-arms it when turned back on', async () => {
+    const t = await setup();
+    const { live } = await t.create();
+    pause(live, RESET);
+    const set = (autoResumeParents: boolean) => t.call('settings.set', { patch: { autoResumeParents } });
+    expect(await set(false)).toMatchObject({ ok: true });
+    await vi.advanceTimersByTimeAsync(RESET_MS + AUTO_RESUME_DELAY_MS);
+    expect(live.prompts).toEqual([]);
+    expect(await set(true)).toMatchObject({ ok: true });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(live.prompts.map((p) => p.text)).toEqual([AUTO_RESUME_PROMPT]);
+  });
+});

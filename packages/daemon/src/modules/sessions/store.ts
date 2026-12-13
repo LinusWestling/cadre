@@ -39,6 +39,8 @@ export interface Entry extends Omit<Persisted, 'pendingPrompt'> {
   childExternalId?: string;
   starting?: Promise<void>;
   hubStop?: AbortController;
+  /** Suppress another automatic continuation on the same reset after a manual or timed resume. */
+  lastParentResumeAt?: string;
   turnLimit?: NonNullable<SessionSummary['usagePause']>;
   startError?: string;
   closing?: boolean;

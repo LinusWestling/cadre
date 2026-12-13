@@ -33,6 +33,7 @@ export interface RowEnv {
   perms: PermissionRequest[];
   permSet: ReadonlySet<string>;
   byId: ReadonlyMap<string, SessionSummary>;
+  autoResumes: ReadonlyMap<string, string>;
   /** Tags for sessions that share a title (`sameTitleTags`). */
   tags: ReadonlyMap<string, string>;
   now: number;
@@ -144,6 +145,8 @@ export function SessionRow({
   const roomy = !s.archived && (tone === 'run' || tone === 'need' || on);
   const shown = perm ? [] : (s.recent ?? []).slice(-(roomy ? 2 : 1)).reverse();
   const second = (() => {
+    const resume = env.autoResumes.get(s.id);
+    if (resume) return <span className="sx-st need">{resume}</span>;
     if (pa) return <span className={`sx-st ${pa.tone === 'need' ? 'need' : 'run'}`}>{pa.text}</span>;
     if (s.statusLine === 'stopping') return <span className="sx-st">{sub.text}</span>;
     if (perm && cmdText)

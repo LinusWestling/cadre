@@ -27,6 +27,7 @@ import type { SubagentHistory } from '../agents/index.ts';
 import type { SettingsStore } from '../settings/index.ts';
 import { parseUsageLimit, readAcpUsage } from '../usage/index.ts';
 import { Approvals } from './approvals.ts';
+import { AUTO_RESUME_DELAY_MS, AUTO_RESUME_PROMPT } from './autoResume.ts';
 import { BackendCatalog } from './backendCatalog.ts';
 import { removeImages } from './images.ts';
 import { removePastes } from './longPrompt.ts';
@@ -214,9 +215,10 @@ export class LiveSessionRegistry implements SessionRegistry {
   /* ---------------- events ---------------- */
 
   #update(e: Entry, patch: Partial<SessionSummary>): void {
-    if (patch.state && ['idle', 'error', 'done', 'stopped'].includes(patch.state)) {
+    const parentWaitingOnLimit = patch.state === 'waiting' && !e.summary.parentId && e.turnLimit;
+    if (parentWaitingOnLimit || (patch.state && ['idle', 'error', 'done', 'stopped'].includes(patch.state))) {
       if (e.turnLimit && !e.stopTimer && !e.closing && !patch.archived && !e.hubStop?.signal.aborted) {
-        patch = { ...patch, state: 'paused', usagePause: e.turnLimit, statusLine: limitStatus(e.turnLimit) };
+        patch = { ...patch, ...this.#limitPause(e, e.turnLimit) };
         this.#delivery.stopRetry(e);
         this.#blockHub(e, limitStatus(e.turnLimit));
         e.hubStop = undefined;
@@ -234,6 +236,12 @@ export class LiveSessionRegistry implements SessionRegistry {
         clearTimeout(e.stopTimer);
         e.stopTimer = undefined;
       }
+    }
+    const leavingPause = patch.state && patch.state !== 'paused';
+    const clearingResume = 'autoResumeAt' in patch && !patch.autoResumeAt;
+    if (e.summary.autoResumeAt && (leavingPause || clearingResume)) {
+      e.lastParentResumeAt = e.summary.autoResumeAt;
+      patch = { ...patch, autoResumeAt: undefined };
     }
     e.summary = { ...e.summary, ...patch, updatedAt: now() };
     this.#deps.bus.emit('session.updated', e.summary);
@@ -284,7 +292,7 @@ export class LiveSessionRegistry implements SessionRegistry {
         // Same as `state`: a stopped CLI's late output does not land in an archived or closing session.
         if (e.closing || e.summary.archived) return;
         const mayPause =
-          e.summary.origin === 'hub' &&
+          (e.summary.origin === 'hub' || !e.summary.parentId) &&
           !e.turnLimit?.resetsAt &&
           (e.summary.state === 'running' || e.summary.state === 'waiting');
         // ACP streams cumulative text. Ignore old replies replayed by a starting session.
@@ -561,6 +569,12 @@ export class LiveSessionRegistry implements SessionRegistry {
     await this.#delivery.prompt(e, text, from, images);
   }
 
+  async resumeParentAfterLimit(id: string): Promise<void> {
+    const e = this.#store.get(id);
+    if (this.#stopping || !e || e.closing || e.summary.parentId || e.summary.state !== 'paused') return;
+    await this.prompt(id, AUTO_RESUME_PROMPT, 'desktop');
+  }
+
   async unsent(sessionId: string, itemId: string, action: 'send' | 'discard'): Promise<void> {
     await this.#delivery.unsent(this.#entry(sessionId), itemId, action);
   }
@@ -569,6 +583,7 @@ export class LiveSessionRegistry implements SessionRegistry {
   async retry(sessionId: string): Promise<SessionSummary> {
     const e = this.#entry(sessionId);
     if (e.childExternalId) fail('unsupported', 'sub-agents are resumed with their parent');
+    if (e.summary.autoResumeAt) this.#update(e, { autoResumeAt: undefined });
     e.hubStop = undefined;
     if (e.live && e.live.isAlive?.() !== false) {
       if (e.summary.state === 'paused') {
@@ -694,6 +709,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       return e.summary;
     }
     this.#blockHub(e, 'Session is archived');
+    if (e.summary.autoResumeAt) this.#update(e, { autoResumeAt: undefined });
     for (const child of this.list({ parentId: sessionId }))
       await this.archive(child.id, true).catch(() => {});
     if (e.summary.archived) return e.summary;
@@ -854,9 +870,17 @@ export class LiveSessionRegistry implements SessionRegistry {
   }
 
   #recordUsage(e: Entry, raw: unknown): void {
-    if (e.summary.origin === 'hub' && ['running', 'waiting'].includes(e.summary.state)) {
+    if (e.summary.origin === 'hub' || !e.summary.parentId) {
       const hit = readAcpUsage(raw, e.summary.backend)?.limitHit;
-      if (hit && (!e.turnLimit?.resetsAt || hit.resetsAt)) this.#markLimit(e, hit);
+      if (hit && !e.closing && !e.summary.archived) {
+        const { state, usagePause } = e.summary;
+        if (['running', 'waiting'].includes(state) || (!e.summary.parentId && state === 'starting')) {
+          if (!e.turnLimit?.resetsAt || hit.resetsAt) this.#markLimit(e, hit);
+        } else if (!e.summary.parentId && state === 'paused' && !usagePause?.resetsAt && hit.resetsAt) {
+          const { windowId, resetsAt } = hit;
+          this.#update(e, this.#limitPause(e, { windowId, resetsAt, at: usagePause?.at ?? now() }));
+        }
+      }
     }
     this.#usage?.(e.summary, raw);
   }
@@ -864,6 +888,24 @@ export class LiveSessionRegistry implements SessionRegistry {
   #markLimit(e: Entry, hit: NonNullable<ProviderUsage['limitHit']>): void {
     const { windowId, resetsAt } = hit;
     e.turnLimit = { windowId, ...(resetsAt ? { resetsAt } : {}), at: now() };
+  }
+
+  #limitPause(e: Entry, limit: NonNullable<SessionSummary['usagePause']>): Partial<SessionSummary> {
+    if (e.summary.parentId) return { state: 'paused', usagePause: limit, statusLine: limitStatus(limit) };
+    const reported = this.#providerUsage
+      .get(e.summary.provider)
+      ?.windows.find((w) => w.id === limit.windowId)?.resetsAt;
+    const resetsAt = limit.resetsAt ?? reported;
+    const reset = Date.parse(resetsAt ?? '');
+    const usagePause = Number.isFinite(reset) && resetsAt ? { ...limit, resetsAt } : limit;
+    const at =
+      reset > Date.parse(limit.at) ? new Date(reset + AUTO_RESUME_DELAY_MS).toISOString() : undefined;
+    return {
+      state: 'paused',
+      usagePause,
+      statusLine: limitStatus(usagePause),
+      autoResumeAt: e.lastParentResumeAt === at ? undefined : at,
+    };
   }
 
   observeUsage(usage: ProviderUsage): void {
