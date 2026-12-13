@@ -1,0 +1,108 @@
+# Main tabs
+
+The three desktop workspaces mounted by `shell/Shell.tsx`. Tabs are screens: they use domains and state, never import
+another tab or feature. Shared components move to `domains/<domain>/`.
+
+## Public entry points
+
+| Screen | Entry | Domain backend |
+|---|---|---|
+| Agent | `agent/AgentTab.tsx` → `AgentTab` | `domains/sessions/`, `domains/agents/`; daemon `sessions`, `agents`, `hub`. |
+| Code review | `review/ReviewTab.tsx` → `ReviewTab`; `review/FolderReview.tsx` for folder workspaces | `domains/git/`; daemon `git`, `fs`, `worktrees`. |
+| Preview | `preview/PreviewTab.tsx` → `PreviewTab` | `domains/preview/`; daemon `preview`, `devserver`. |
+
+All other exports below are internal to their tab.
+
+## `agent/`
+
+| Path | Purpose |
+|---|---|
+| `AgentTab.tsx` | Session selection/repository switching, drafts, archive/close/resume and native-vs-chat composition. |
+| `Chat.tsx` | Existing-session transcript, approvals, failures, composer and session actions. |
+| `Composer.tsx` | Prompt/images, optimistic send/stop, model/effort/mode controls and draft persistence. |
+| `DraftChat.tsx` | New-session UI before the first prompt creates a session. |
+| `DraftRepoPicker.tsx` | Repository/worktree choice for a draft. |
+| `SessionTree.tsx` | Repository-grouped session sidebar and narrow rail host; re-exports `SessionRail`. |
+| `SessionBranch.tsx` | Worktree/branch label and review link for a session. |
+| `ToolCard.tsx` | Tool-call details, edit diff and revert affordance. |
+| `PermissionCard.tsx` | Permission/question card host and response routing. |
+| `Modes.tsx` | Approval-mode menu, mode capabilities and Yolo confirmation. |
+| `SlashMenu.tsx` | Skill slash-command menu; reuses domain slash helpers. |
+| `Failures.tsx` | Crash, sign-in and rate-limit recovery cards. |
+| `Resume.tsx` | External CLI session discovery/resume dialog. |
+| `RevertModal.tsx` | Edit-revert confirmation and conflict explanation. |
+| `RelaunchNotice.tsx`, `relaunchNotice.ts` | Pending backend relaunch display and pure message text; `relaunchNotice.test.ts` covers it. |
+| `scope.ts` | Pure repository grouping/counts/fold persistence; `scope.test.ts` covers it. |
+| `draftRepo.ts` | Pure draft repository choices/busy ids; `draftRepo.test.ts` covers them. |
+| `composerDraft.ts` | Per-session draft storage/switching; `composerDraft.test.ts` covers it. |
+| `useSessions.ts` | Session-list hook adapter and approval-settings shortcut. |
+| `useStickToBottom.ts` | Transcript scroll pinning. |
+| `agent.css` | Agent tab, chat, composer and sidebar styles. |
+| `timeline/Timeline.tsx` | Ordered/grouped chat item rendering and tool actions; `timeline.test.ts` covers grouping behavior. |
+| `native/NativeSessionView.tsx` | Claude-native chat/terminal composition and native attention. |
+| `native/NativeSwitch.tsx` | Chat/terminal switch and queued-attention indicator. |
+| `native/ActivityRail.tsx` | Compact native activity/tool history rail. |
+| `native/native.css` | Native session and terminal styles. |
+| `hub/index.ts` | Agent-local hub barrel; this is not a cross-tab API. |
+| `hub/useHub.ts` | Hub child/session selectors and spawn-store adapter. |
+| `hub/HubItemCard.tsx` | Untrusted task/message/report rendering; `untrusted.test.ts` covers safety behavior. |
+| `hub/HandoffHost.tsx`, `HandoffDialog.tsx` | Global handoff request host and provider/model confirmation dialog. |
+| `hub/AutoDelegate.tsx` | Auto-delegate control and spawn-limit interactions. |
+| `hub/ChildBreadcrumb.tsx` | Parent/child session navigation. |
+| `sidebar/SessionRail.tsx` | Full session tree/rail composition and row actions. |
+| `sidebar/SessionRow.tsx` | One session card: title, status, children, limits, permission and context actions. |
+| `sidebar/SidebarHead.tsx` | Sidebar title, repository scope and new-session actions. |
+| `sidebar/RowParts.tsx` | Recent command, inline approval, child history and finished-fold rows. |
+| `sidebar/ArchiveActions.tsx` | Archive/unarchive/delete actions for session rows/groups. |
+| `sidebar/useSidebarState.ts` | Derived tree, expanded rows, archiving and deletion selection state. |
+| `sidebar/layout.ts` | Width/collapse parsing and bounds; `layout.test.ts` covers them. |
+
+## `review/`
+
+| Path | Purpose |
+|---|---|
+| `ReviewTab.tsx` | Coordinates changes/base/files views, selection, diffs, editor, history, actions and modals. |
+| `FolderReview.tsx` | Chooses a nested repository when the active workspace is a plain folder. |
+| `ReviewSidebar.tsx` | Changes/base/files navigation and filtering. |
+| `ReviewMain.tsx` | Diff/editor/conflict/history body plus `ReviewNotReady` loading/error states. |
+| `ReviewBar.tsx` | Diff mode/wrap, sync operations and review commands. |
+| `ReviewModals.tsx` | Modal dispatcher for stash, merge, shortcuts, branch creation and discard. |
+| `FileList.tsx` | `ChangesList` and `BaseList`, stage/discard rows and tri-state selection; `FileList.test.ts` covers behavior. |
+| `FileBrowser.tsx` | Repository file tree and file-open selection. |
+| `FilePill.tsx` | Current file/path pill and navigation. |
+| `DirPanel.tsx` | Directory listing for the light file browser. |
+| `EditorPane.tsx` | File loading, draft/save/discard state and editor/conflict selection. |
+| `CodeEditor.tsx` | CodeMirror language loading and editing surface. |
+| `ConflictView.tsx`, `ConflictParts.tsx` | Three-way conflict resolver and conflict snippet/column rendering. |
+| `LogView.tsx` | Commit history and commit-file diff selection. |
+| `CommitBar.tsx` | Commit/amend and commit+push progress/actions; `CommitBar.test.ts` covers it. |
+| `BranchPill.tsx` | Current branch/ahead-behind status and branch picker host. |
+| `BasePicker.tsx` | Base-branch comparison picker and default selection. |
+| `MergeModal.tsx` | Merge preview, merge and abort actions. |
+| `StashModal.tsx` | Stash list/create/apply/pop/drop. |
+| `DiscardModal.tsx` | Typed file/hunk/all discard confirmation. |
+| `PromptModal.tsx` | Small named-input confirmation (for example branch creation). |
+| `ShortcutsModal.tsx` | Review keyboard shortcut reference. |
+| `EmptyState.tsx` | Clean/no-selection/no-repository empty states. |
+| `useGit.ts` | Typed Git RPC facade and operation result handling. |
+| `useReviewFiles.ts` | Derives selected diff/file queries and refreshes after filesystem changes. |
+| `useReviewActions.ts` | Stage/unstage/discard, commit/sync, branch, stash and merge actions. |
+| `useReviewKeys.ts` | Keyboard navigation/actions and command-palette commands. |
+| `useReviewPrefs.ts` | Per-repo/branch view, wrap and base preferences. |
+| `useDiffSet.ts` | Diff request batching/state and narrow/compact media queries. |
+| `selection.ts` | Pure selection/navigation model; `selection.test.ts` covers it. |
+| `changes.ts` | Changed-file filtering/grouping and staged path handling. |
+| `branchPicker.ts` | Pure branch picker rows/validation; `branchPicker.test.ts` covers it. |
+| `conflict.ts` | Conflict parsing/resolution text transforms; `conflict.test.ts` covers them. |
+| `gitignore.ts` | Safe ignore-rule insertion; `gitignore.test.ts` covers it. |
+| `gitToast.tsx` | Global Git operation toast queue and host. |
+| `util.ts` | Review commands/events, time/state formatting and remote-name helper. |
+| `review.css` | Review, diff, history, editor and conflict styles. |
+
+## `preview/`
+
+| Path | Purpose |
+|---|---|
+| `PreviewTab.tsx` | File search/tree, outputs/dev-server views, cross-repo `preview:` link location and viewer composition. |
+| `OutputsFeed.tsx` | Agent-written output feed, signed file opening and review links. |
+| `preview.css` | Preview file tree, outputs, viewer and dev-server styles. |

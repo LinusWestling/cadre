@@ -1,0 +1,17 @@
+# Desktop shell
+
+The app frame that mounts tabs and features. `main.tsx` chooses `Shell` for a desktop-token window and
+`features/phone/PhoneApp.tsx` otherwise. Shell components may compose screens; screens do not import the shell.
+
+| File | Public entry points / owns |
+|---|---|
+| `Shell.tsx` | `Shell`: active tab or settings, first-run onboarding, global shortcuts/dialog focus, terminal, remote, palette, update and quit hosts. |
+| `TopBar.tsx` | `TopBar`: repository/branch, three tabs, update/palette/terminal/remote actions and profile menu. |
+| `RepoSwitcher.tsx` | `RepoSwitcher`: searchable recent workspaces, per-repo status, open-folder action and worktree section. |
+| `ProfileMenu.tsx` | `ProfileMenu`: settings sections, pairing, update check, theme and quit actions. |
+| `Prompts.tsx` | `UpdateChip`, `UpdatePrompt`, `QuitModal`; update installation timing and exact shutdown consequences. |
+| `StaleBuild.tsx` | `StaleBuild`: detects stale hashed chunks/protocol, reloads when safe and otherwise shows a reload banner. |
+
+State and native flow: `state/app.tsx` owns active repo/tab → `Shell` mounts `tabs/agent/AgentTab.tsx`,
+`tabs/review/ReviewTab.tsx` or `tabs/preview/PreviewTab.tsx`. Update UI uses `state/update.ts` →
+`state/desktop.ts` → `apps/desktop/src/preload.cts` → `apps/desktop/src/updater.ts`.
