@@ -214,6 +214,30 @@ describe('hub child permission delivery', () => {
     expect(r.sessions.delivered).toHaveLength(1);
   });
 
+  it('tells a busy parent about a permission once its turn ends without a wait', async () => {
+    const r = await rig(undefined, undefined, true);
+    const parent = await r.session();
+    const child = await r.session(parent.id);
+    r.sessions.setState(parent.id, 'running');
+
+    r.sessions.addPermission(permission(child.id, 'perm-busy'));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(r.sessions.delivered).toHaveLength(0);
+
+    r.sessions.setState(parent.id, 'idle');
+    r.sessions.emitUpdated(parent.id);
+    const delivered = await until(() => r.sessions.delivered[0]);
+    expect(delivered).toMatchObject({ toSessionId: parent.id, direction: 'report' });
+    expect(delivered.text).toContain('request_id: perm-busy');
+
+    r.sessions.setState(parent.id, 'running');
+    r.sessions.emitUpdated(parent.id);
+    r.sessions.setState(parent.id, 'idle');
+    r.sessions.emitUpdated(parent.id);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(r.sessions.delivered).toHaveLength(1);
+  });
+
   it('keeps Kimi approvals with the setting off, questions and limit raises user-only', async () => {
     const r = await rig();
     const parent = await r.session();

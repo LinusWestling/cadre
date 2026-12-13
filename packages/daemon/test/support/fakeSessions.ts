@@ -258,6 +258,10 @@ export class FakeSessionRegistry implements SessionRegistry {
   setState(sessionId: string, state: SessionState): void {
     this.#touch(this.#entry(sessionId).summary, state);
   }
+  /** Publish the session's current summary as the real registry does on a state change. */
+  emitUpdated(sessionId: string): void {
+    this.#bus?.emit('session.updated', this.#entry(sessionId).summary);
+  }
   async stopAll(): Promise<void> {
     this.sessions.clear();
   }

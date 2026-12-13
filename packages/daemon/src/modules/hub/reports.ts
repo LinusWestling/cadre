@@ -96,6 +96,9 @@ export class HubReports {
     this.#trackSubagents(s);
     this.#changed.emit('session', s.id);
     if (DONE_STATES.includes(s.state) || s.state === 'paused' || s.archived) this.#slotsChanged(s.parentId);
+    // A parent that was busy when a child asked: tell it once its turn ends.
+    if (s.state === 'idle' && !s.archived)
+      for (const p of childPermissions(this.#d, s)) this.permissionRequested(p.session_id, p.request_id);
   }
 
   async report(caller: SessionSummary, input: HubToolInput<'report_to_parent'>) {
@@ -138,9 +141,10 @@ export class HubReports {
     if (!child || !parent) return;
     const permission = childPermissions(this.#d, parent).find((p) => p.request_id === requestId);
     if (!permission) return;
-    this.#permissionNotices.set(requestId, sessionId);
     this.#changed.emit('session', parent.id);
+    // Busy or waiting: its wait returns the request, or sessionChanged offers it when the turn ends.
     if (parent.state !== 'idle' || this.#parentWaiting(parent.id)) return;
+    this.#permissionNotices.set(requestId, sessionId);
     void this.#sendReport(child, parent, permissionNotice(child, permission), false).catch((error: unknown) =>
       this.#d.log.warn('hub permission notice failed', { child: child.id, error: String(error) }),
     );
