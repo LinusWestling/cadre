@@ -53,12 +53,13 @@ export class HubLimitResumes {
       .find(
         (s) =>
           s.origin === 'hub' &&
-          s.state === 'paused' &&
+          (s.state === 'paused' || s.state === 'stopped') &&
           !s.archived &&
           s.usagePause &&
           !this.#attempted.has(s.usagePause) &&
           s.parentId &&
           this.#deps.sessions.get(s.parentId) &&
+          !this.#deps.sessions.get(s.parentId)?.archived &&
           cleared(s, this.#usage.get(s.provider)) &&
           this.#hasSlot(s.parentId, s.provider),
       );

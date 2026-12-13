@@ -184,6 +184,8 @@ export interface SessionSummary {
   usagePause?: { windowId: string; resetsAt?: string; at: string } | undefined;
   /** Scheduled continuation of a paused top-level session, subject to autoResumeParents. */
   autoResumeAt?: string | undefined;
+  /** The app stopped while this session was working; hub recovery may continue it after startup. */
+  interruptedAt?: string;
   /** The last few tool calls (newest last, at most RECENT_MAX): the sidebar's one-line "what it runs". */
   recent?: RecentCommand[];
   /** How many tool calls the transcript holds (the sidebar's "N more"). */

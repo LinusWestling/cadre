@@ -30,6 +30,7 @@ import { HubLimitResumes } from './limitResumes.ts';
 import type { HubLimits } from './policy.ts';
 import { childPermissions, listAgents, listSessions, readSession } from './queries.ts';
 import { DONE_STATES, HubReports } from './reports.ts';
+import { HubRestartResumes } from './restartResumes.ts';
 import { HubSpawns, type SpawnAnswer } from './spawns.ts';
 import { usageCrossings, usageRecipients } from './usageNotices.ts';
 
@@ -95,6 +96,7 @@ export class HubService {
   readonly limitOverrides: HubLimitOverrides;
   readonly #connections = new HubConnections();
   readonly #resumes: HubLimitResumes;
+  readonly #restarts: HubRestartResumes;
   readonly #usageWarnings = new Map<ProviderId, ReadonlyMap<string, number | null>>();
   #offBus: () => void;
 
@@ -108,6 +110,7 @@ export class HubService {
       (parentId) => {
         this.#spawns.slotsChanged(parentId);
         this.#resumes.schedule();
+        this.#restarts.schedule();
       },
       (sessionId) => this.limitOverrides.sessionEnded(sessionId),
       (sessionId) => this.#firstTurn.isChecking(sessionId),
@@ -124,6 +127,9 @@ export class HubService {
     this.#resumes = new HubLimitResumes(deps, this.#reports, (parentId, provider) =>
       this.#spawns.hasSlot(parentId, provider),
     );
+    this.#restarts = new HubRestartResumes(deps, this.#reports, (parentId, provider) =>
+      this.#spawns.hasSlot(parentId, provider),
+    );
     this.#offBus = deps.bus.onAny((topic, data) => {
       if (topic === 'session.updated' || topic === 'session.created') {
         const session = data as SessionSummary;
@@ -131,6 +137,7 @@ export class HubService {
           this.limitOverrides.sessionEnded(session.id);
         this.#reports.sessionChanged(session);
         this.#resumes.schedule();
+        this.#restarts.schedule();
       } else if (topic === 'permission.requested') {
         const request = data as PermissionRequest;
         this.#reports.permissionRequested(request.sessionId, request.id);
@@ -141,9 +148,11 @@ export class HubService {
       } else if (topic === 'settings.changed') {
         this.#spawns.slotsChanged();
         this.#resumes.schedule();
+        this.#restarts.schedule();
       } else if (topic === 'usage.updated') {
         deps.sessions.observeUsage(data as ProviderUsage);
         this.#resumes.usageChanged(data as ProviderUsage);
+        this.#restarts.usageChanged(data as ProviderUsage);
         this.#usageUpdated(data as ProviderUsage);
       } else if (topic === 'session.item') {
         const { sessionId, item } = data as { sessionId: string; item: ChatItem };
@@ -188,6 +197,15 @@ export class HubService {
     }
   }
 
+  start(): void {
+    for (const usage of this.#d.usage?.() ?? []) {
+      this.#d.sessions.observeUsage(usage);
+      this.#resumes.usageChanged(usage);
+      this.#restarts.usageChanged(usage);
+    }
+    this.#restarts.start();
+  }
+
   /** A session's MCP client listed the hub tools: its agent can now call them. */
   connected(sessionId: string): void {
     this.#connections.mark(sessionId);
@@ -197,6 +215,7 @@ export class HubService {
     this.#offBus();
     this.#firstTurn.dispose();
     this.#resumes.dispose();
+    this.#restarts.dispose();
     this.limitOverrides.dispose();
     return this.#spawns.dispose();
   }
@@ -459,5 +478,6 @@ export class HubService {
     this.#reports.sessionGone(sessionId);
     this.#spawns.slotsChanged();
     this.#resumes.schedule();
+    this.#restarts.schedule();
   }
 }

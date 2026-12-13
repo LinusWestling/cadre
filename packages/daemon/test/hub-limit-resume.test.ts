@@ -158,6 +158,30 @@ describe('hub task recovery', () => {
     vi.useRealTimers();
   });
 
+  it('does not report a false failure when a cold CLI resume takes over 20 seconds', async () => {
+    const r = await setup();
+    r.live.sink.exited(1);
+    let confirm!: () => void;
+    r.start.mockImplementationOnce(async (opts, sink) => {
+      const live = await r.startBackend(opts, sink);
+      live.deliverHubMessage = () =>
+        new Promise<void>((resolve) => {
+          confirm = () => {
+            sink.state('running');
+            resolve();
+          };
+        });
+      return live;
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const sending = r.message();
+    for (let i = 0; i < 20 && !confirm; i++) await vi.advanceTimersByTimeAsync(0);
+    expect(confirm).toBeDefined();
+    await vi.advanceTimersByTimeAsync(20_000);
+    confirm();
+    expect(await sending).toMatchObject({ delivered: true, started: true, state: 'running' });
+  });
+
   it('returns a pause to wait and list_sessions and notifies the parent only once', async () => {
     const r = await setup();
     const waiting = r.wait();

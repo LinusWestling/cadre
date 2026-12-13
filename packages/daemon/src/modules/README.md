@@ -46,8 +46,9 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Talks to:** **git**, **repos**, `ctx.sessions` titles and `ctx.settings`; the same instance is passed to sessions/hub.
 
 ### `sessions`
-- **Owns:** all live/archived sessions and provider slots, chat timelines, prompt delivery, approvals, model/backend
-  catalog, retries/relaunch, revert, unsent messages, signed chat files/images and archived deletion.
+- **Owns:** all live/archived sessions and provider slots, interruption/limit markers, chat timelines, prompt
+  delivery, approvals, model/backend catalog, retries/relaunch, revert, unsent messages, signed chat files/images
+  and archived deletion.
 - **Entry / public:** `sessions/index.ts` → `registerSessions({ newWorktree })`; contract `registry.ts` →
   `SessionRegistry` (sole publisher of session/tool/permission events), hub envelopes and provider-slot helpers.
 - **Files:** `live.ts` registry lifecycle/backend sink; `store.ts` persisted sessions; `timeline.ts` chat items;
@@ -76,13 +77,13 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 ### `hub`
 - **Owns:** hub MCP HTTP/stdio transports and per-session tokens, same-repo queries, spawn policy/queues, first-turn
   verification, delegation/handoff, reports/waits, child permission notices and all-child permission waits,
-  session-limit raises/overrides and the built-in app guide.
+  session-limit raises/overrides, interrupted-tree recovery after restart and the built-in app guide.
 - **Entry / public:** `hub/index.ts` → `registerHub({ worktrees, usage })` returning `HubRuntime`; `SHIM_PATH`,
   `HUB_TOKEN_ENV`. Tool schemas are public from `packages/shared/src/hubTools.ts`.
 - **Files:** `service.ts` tool dispatch; `mcp.ts` MCP protocol; `http.ts`, `shim.ts`, `connections.ts`, `tokens.ts`
   transports/identity; `queries.ts`, `transcript.ts` reads; `spawns.ts`, `policy.ts`, `firstTurn.ts` lifecycle;
-  `reports.ts`, `wait.ts` coordination; `limitOverrides.ts`, `limitResumes.ts` limits; `usageNotices.ts` account
-  notices; `guide.ts` `app_guide`; `error.ts` tool errors.
+  `reports.ts`, `wait.ts` coordination; `limitOverrides.ts`, `limitResumes.ts` limits; `restartResumes.ts`
+  interrupted hub trees; `usageNotices.ts` account notices; `guide.ts` `app_guide`; `error.ts` tool errors.
 - **RPCs:** `hub.spawn.list/respond`, `hub.autoDelegate.set`, `hub.handoff`, `hub.limitRaise.respond`,
   `hub.limitOverride.list/reset`.
 - **Events:** `hub.spawnRequested/spawnResolved`, `hub.limitOverride.updated/removed`; **sessions** publishes

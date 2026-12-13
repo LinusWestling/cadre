@@ -15,6 +15,7 @@ Read this before writing code. Then read the README of the area you touch. Archi
 | Agent launch / model list | `packages/daemon/src/modules/agents/launch.ts`, `packages/daemon/src/modules/sessions/backendCatalog.ts`, `packages/ui/src/domains/agents/data.ts` |
 | Hub tools (`spawn_session`, `list_agents`) | `packages/shared/src/hubTools.ts`, `packages/daemon/src/modules/hub/service.ts`, `packages/daemon/src/modules/hub/mcp.ts` |
 | Usage limits | `packages/daemon/src/modules/usage/index.ts`, `packages/ui/src/domains/usage/data.ts`, `packages/ui/src/domains/usage/UsageStrip.tsx` |
+| Restart / limit recovery | `packages/daemon/src/modules/hub/restartResumes.ts`, `packages/daemon/src/modules/hub/limitResumes.ts`, `packages/daemon/src/modules/sessions/store.ts` |
 | Git / Code review tab | `packages/ui/src/tabs/review/ReviewTab.tsx`, `packages/ui/src/tabs/review/useGit.ts`, `packages/daemon/src/modules/git/index.ts` |
 | Terminal drawer / PTY | `packages/ui/src/features/terminal/Terminal.tsx`, `packages/ui/src/domains/terminal/XtermView.tsx`, `packages/daemon/src/modules/terminal/index.ts` |
 | Preview / dev server | `packages/ui/src/tabs/preview/PreviewTab.tsx`, `packages/ui/src/domains/preview/DevServerPane.tsx`, `packages/daemon/src/modules/devserver/index.ts` |

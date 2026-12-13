@@ -106,6 +106,7 @@ export function registerHub(
   ctx.httpRoutes.push(route);
   ctx.onStart.push(({ port: p }) => {
     port = p;
+    service.start();
   });
   ctx.onStop.push(() => service.dispose());
 

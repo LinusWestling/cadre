@@ -314,7 +314,11 @@ export class HubSpawns {
 
   hasSlot(parentId: string, provider: ProviderId): boolean {
     const parent = this.#d.sessions.get(parentId);
-    return !!parent && !checkSpawn(this.#check(parent, provider)).limitReached;
+    return (
+      !!parent &&
+      !checkSpawn(this.#check(parent, provider)).limitReached &&
+      (provider !== 'kimi' || this.#d.kimiAgentApproval?.() === true)
+    );
   }
 
   runningChildren(parentId: string): number {
@@ -503,6 +507,18 @@ export class HubSpawns {
           ? ABANDONED
           : neverStarted(title(), r.reason ?? 'the agent did not start');
     const first = await this.#watch.confirm(childId, send);
+    if (first.reason === 'usage limit reached') {
+      const child = this.#d.sessions.pauseForLimit(childId);
+      this.#settled(child);
+      this.#decide(
+        p,
+        by,
+        childId,
+        false,
+        `${child.title} is paused on a provider usage limit and will continue when it resets.`,
+      );
+      return;
+    }
     if (first.started || first.abandoned || !this.#d.sessions.get(childId)) {
       const child = this.#d.sessions.get(childId);
       // Checked: an idle moment under way (a finished turn) is a real one now.

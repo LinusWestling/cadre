@@ -92,6 +92,8 @@ export interface SessionRegistry {
   relaunchHubTask(msg: HubDelivery): Promise<HubPromptResult>;
   /** Hub: a spawned child never started its task. Stop its CLI and show why (state `error`). */
   markStartFailed(sessionId: string, reason: string): Promise<void>;
+  /** Keep a task for automatic recovery after its provider's usage limit clears. */
+  pauseForLimit(sessionId: string): SessionSummary;
   observeUsage(usage: ProviderUsage): void;
   /** W4 sets this once: how each session reaches the hub MCP server. Until then sessions get no hub. */
   setHubLauncher(fn: (session: SessionSummary) => HubLaunch | null): void;
