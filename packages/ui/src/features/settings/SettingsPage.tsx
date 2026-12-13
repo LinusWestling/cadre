@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { PanelHeader } from '../../design/layout.tsx';
 import { SETTINGS_SECTIONS } from '../../domains/settings/sections.ts';
+import { ThemeControl } from '../../domains/settings/ThemeControl.tsx';
 import { useApp } from '../../state/app.tsx';
 import { desktop } from '../../state/desktop.ts';
 import { overlays, useOverlays } from '../../state/overlays.ts';
@@ -39,6 +40,7 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
   if (!settings) return null;
   const page = SETTINGS_SECTIONS.find(([id]) => id === settings);
   const body = {
+    appearance: <ThemeControl />,
     agents: <AgentsSettings />,
     approvals: <ApprovalsSettings />,
     limits: <LimitsSettings />,

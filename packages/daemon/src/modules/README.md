@@ -1,5 +1,184 @@
 # Daemon modules
 
+One folder per domain. `<module>/index.ts` is the entry point: `register<Module>(router, ctx, opts?)` installs RPC
+handlers, event subscriptions and `ctx.onStop` cleanup. Everything else is internal unless named **Public** below.
+
+`daemon.ts` builds `DaemonContext`; `index.ts` here registers every module once and constructs the one
+`WorktreeService` and `TerminalService`. Those are the only composition roots. Cross-module services are passed as
+arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; event payloads live in
+`packages/shared/src/events.ts`.
+
+## Module ownership
+
+### `repos`
+- **Owns:** persisted recent repo/folder registry, repo ids and nested-repository children.
+- **Entry / public:** `repos/index.ts` → `registerRepos`; `RepoRegistry`, `repoIdFor`.
+- **Files:** `registry.ts` persistence/open/require/head; `children.ts` nested repo discovery.
+- **RPCs:** `repo.recent/open/get/children/forget`. First-run `repo.discover/init` belongs to **settings**.
+- **Events:** `repo.updated` on open.
+- **Talks to:** **git** (`readHead`, runner); exposes `ctx.repos` to all modules.
+
+### `git`
+- **Owns:** Git argv execution, status/diff/refs/history/stash/merge/conflicts, serialized index writes and watchers.
+- **Entry / public:** `git/index.ts` → `registerGit`, `readHead`; contract `runner.ts` → `runGit`, `git`, `GitError`.
+- **Files:** `ops.ts` RPC operations; `status.ts` HEAD/status; `diff.ts` diffs; `refs.ts` branches; `history.ts`
+  log/show/stash; `merge.ts` merge/conflicts; `action.ts` operation results; `changes.ts`, `checkoutStatus.ts`
+  status/checkout helpers; `watcher.ts` external and write-triggered changes.
+- **RPCs:** `git.status/diff/stage/unstage/discard/commit/fetch/pull/push/branches/checkout/branch.create/branch.delete/log/show/stash.list/stash.push/stash.pop/stash.apply/stash.drop/merge/merge.preview/merge.abort/conflicts/resolve`.
+- **Events:** `git.changed`, `fs.changed` (watcher).
+- **Talks to:** `ctx.repos`; its runner is used by repos, worktrees, sessions, preview, terminal, skills and settings.
+
+### `fs`
+- **Owns:** confined light-editor file listing, reads and optimistic-concurrency writes; `.git` is inaccessible.
+- **Entry / public:** `fs/index.ts` → `registerFs`; no contract exports.
+- **Files:** `index.ts` contains path checks, size/binary handling and all handlers.
+- **RPCs:** `fs.list/read/write`.
+- **Events:** none; **git** watchers publish `fs.changed`.
+- **Talks to:** `ctx.repos`, `core/paths.ts`.
+
+### `worktrees`
+- **Owns:** the one worktree service and the one `git worktree list` reader; create/list/remove and session checkouts.
+- **Entry / public:** `worktrees/index.ts` → `createWorktreeService`, `registerWorktrees`, `listCheckouts`, `Checkout`,
+  `WorktreeService` type.
+- **Files:** `service.ts` lifecycle and persisted ownership; `checkouts.ts` checkout discovery.
+- **RPCs:** `worktree.list/create/remove`.
+- **Events:** `repo.updated` after remove.
+- **Talks to:** **git**, **repos**, `ctx.sessions` titles and `ctx.settings`; the same instance is passed to sessions/hub.
+
+### `sessions`
+- **Owns:** all live/archived sessions and provider slots, chat timelines, prompt delivery, approvals, model/backend
+  catalog, retries/relaunch, revert, unsent messages, signed chat files/images and archived deletion.
+- **Entry / public:** `sessions/index.ts` → `registerSessions({ newWorktree })`; contract `registry.ts` →
+  `SessionRegistry` (sole publisher of session/tool/permission events), hub envelopes and provider-slot helpers.
+- **Files:** `live.ts` registry lifecycle/backend sink; `store.ts` persisted sessions; `timeline.ts` chat items;
+  `approvals.ts` permission queue; `promptDelivery.ts`, `longPrompt.ts` prompt paths; `backendCatalog.ts` probes/models;
+  `revertEdit.ts` edit reversal; `subagentBackfill.ts` CLI child backfill; `waiters.ts` hub waits;
+  `deleteArchived.ts` deletion; `chatFiles.ts`, `localFiles.ts`, `images.ts` signed file/image access.
+- **RPCs:** `agents.list/models`; `session.imageUrl/fileUrl/list/get/create/prompt/cancel/close/retry/archive/delete/setEffort/setModel/setMode/revertEdit/external.list/resume/unsent`;
+  `permission.list/respond/answer`.
+- **Events:** `session.created/updated/removed/item`, `toolcall.updated`, `permission.requested/resolved`;
+  publishes `hub.message` for hub delivery.
+- **Talks to:** **agents** contracts/env/edit patch/subagent history, **worktrees**, **git**, **settings**, **usage**
+  parsers; **hub** installs launch/limit hooks and **usage** installs its report listener.
+
+### `agents`
+- **Owns:** backend implementations and launch resolution, not session state: generic ACP profiles and Claude native
+  PTY/hooks/input gate.
+- **Entry / public:** `agents/index.ts` → `registerAgents({ terminals })`, `subagentHistory`; contracts
+  `backend.ts` (`AgentBackend`, launch types), `launch.ts` (`resolveLaunch`, `launcherFor`, account launch),
+  `env.ts` (`agentEnv`), `editPatch.ts` (reverse patches).
+- **Files:** `acp/` generic JSON-RPC process/session/permissions/options plus per-CLI profiles;
+  `claude-native/` PTY session, hooks, transcripts, sub-agents, screen gate, relaunch and attention.
+- **RPCs:** `native.attention`; session/model RPCs remain in **sessions**.
+- **Events:** `native.attention`.
+- **Talks to:** **terminal** (`TerminalHost`), `ctx.settings`; registers backends into `ctx.sessions`.
+
+### `hub`
+- **Owns:** hub MCP HTTP/stdio transports and per-session tokens, same-repo queries, spawn policy/queues, first-turn
+  verification, delegation/handoff, reports/waits, child permission notices and all-child permission waits,
+  session-limit raises/overrides and the built-in app guide.
+- **Entry / public:** `hub/index.ts` → `registerHub({ worktrees, usage })` returning `HubRuntime`; `SHIM_PATH`,
+  `HUB_TOKEN_ENV`. Tool schemas are public from `packages/shared/src/hubTools.ts`.
+- **Files:** `service.ts` tool dispatch; `mcp.ts` MCP protocol; `http.ts`, `shim.ts`, `connections.ts`, `tokens.ts`
+  transports/identity; `queries.ts`, `transcript.ts` reads; `spawns.ts`, `policy.ts`, `firstTurn.ts` lifecycle;
+  `reports.ts`, `wait.ts` coordination; `limitOverrides.ts`, `limitResumes.ts` limits; `usageNotices.ts` account
+  notices; `guide.ts` `app_guide`; `error.ts` tool errors.
+- **RPCs:** `hub.spawn.list/respond`, `hub.autoDelegate.set`, `hub.handoff`, `hub.limitRaise.respond`,
+  `hub.limitOverride.list/reset`.
+- **Events:** `hub.spawnRequested/spawnResolved`, `hub.limitOverride.updated/removed`; **sessions** publishes
+  `hub.message`.
+- **Talks to:** **sessions**, **worktrees**, **usage** snapshot, **agents** launch contract, `ctx.settings`.
+
+### `usage`
+- **Owns:** per-provider usage store/readers, Claude status-line watcher/shim and account-limit probes.
+- **Entry / public:** `usage/index.ts` → `registerUsage`, `stopUsage`; `UsageStore`, `readAcpUsage`,
+  `parseUsageLimit`, `parseClaudeStatusLine`, `claudeStatusLineSetting`, `ensureShim`, usage envelope types.
+- **Files:** `store.ts` aggregation/throttling; `acp.ts`, `report.ts`, `envelope.ts` report parsing;
+  `claude-statusline.ts`, `claude-watcher.ts`, `statuslineShim.ts` Claude input; `account.ts` Codex/Kimi/MiniMax
+  account reads; `minimax.ts` private PTY reader; `limit.ts` error-limit parsing.
+- **RPCs:** `usage.snapshot/refresh`.
+- **Events:** `usage.updated`.
+- **Talks to:** **sessions** registry/listener, **agents** account launch, **terminal** for MiniMax PTY.
+
+### `preview`
+- **Owns:** previewable-file catalog, persisted agent-output feed and signed, sandboxed `/api/files/` responses.
+- **Entry / public:** `preview/index.ts` → `registerPreview`, `walkFiles`.
+- **Files:** `files.ts` signed route; `kinds.ts` preview type/safety classification.
+- **RPCs:** `preview.list/locate/url`.
+- **Events:** `preview.output`; consumes `toolcall.updated`.
+- **Talks to:** **git**, `ctx.repos`, `ctx.sessions`.
+
+### `devserver`
+- **Owns:** `.cadre/run.json` configs, explicitly started processes/logs, detected external servers and isolated
+  ticketed preview proxies.
+- **Entry / public:** `devserver/index.ts` → `registerDevServer`, `childEnv`.
+- **Files:** `runconfig.ts` config IO; `detect.ts` external server discovery; `proxy.ts` isolated origin/cookie proxy.
+- **RPCs:** `devserver.configs/saveConfigs/state/start/stop/logs`.
+- **Events:** `devserver.state/log`.
+- **Talks to:** **worktrees** checkout roots, `ctx.repos`.
+
+### `terminal`
+- **Owns:** desktop-only node-pty shell terminals, scrollback snapshots and Claude-native terminal adoption.
+- **Entry / public:** `terminal/index.ts` → `registerTerminal` returning `TerminalService`; `TerminalHost`,
+  `spawnPty`, `ptyEnv`, `Pty`, `AdoptOptions`.
+- **Files:** `service.ts` terminal registry/lifecycle; `pty.ts` sanitized PTY launch.
+- **RPCs:** `terminal.list/open/write/resize/close/snapshot`.
+- **Events:** `terminal.opened/data/exit` (desktop only).
+- **Talks to:** **git** for initial branch/status, `ctx.repos`; **agents** adopts native PTYs; **usage** spawns a
+  private MiniMax PTY.
+
+### `remote`
+- **Owns:** Tailscale/Cloudflare processes, pairing/device tokens, VAPID keys/subscriptions and push notifications.
+- **Entry / public:** `remote/index.ts` → `registerRemote`, `mockRunner`, `manifest`, `isPushEndpoint`.
+- **Files:** `service.ts` remote state; `provider.ts`, `proc.ts` provider/process contracts;
+  `tailscale.ts`, `cloudflare.ts`, `serve-supervisor.ts` tunnels; `devices.ts`, `words.ts` pairing;
+  `notify.ts`, `webpush.ts` push; `fake.ts` dev/QA provider double.
+- **RPCs:** `remote.status/providers/enable/disable`; `pairing.start/confirm/cancel`;
+  `devices.list/revoke/unpairSelf`; `push.vapidKey/subscribe/unsubscribe/status`.
+- **Events:** `remote.status`, `pairing.pending/resolved`, `devices.changed`.
+- **Talks to:** `ctx.auth.devices`, `ctx.repos`, session/permission events for push; installs the PWA manifest route.
+
+### `skills`
+- **Owns:** shared skill discovery/linking, instruction import inspection/fixes and Claude plugin reads.
+- **Entry / public:** `skills/index.ts` → `registerSkills`; `claudePlugins`, `pluginMcpServers`, `ClaudePlugin` type.
+- **Files:** `scan.ts`, `paths.ts` skill roots/discovery; `link.ts` Claude links/git excludes;
+  `instructions.ts`, `frontmatter.ts` instruction/skill parsing; `plugins.ts` installed plugin reads.
+- **RPCs:** `skills.list/link/unlink/instructions/instructions.fix`.
+- **Events:** none.
+- **Talks to:** **git**, `ctx.repos`; **knowledge** reads its plugin exports.
+
+### `knowledge`
+- **Owns:** read-only agent tool/harness capabilities and Claude project memory CRUD/share.
+- **Entry / public:** `knowledge/index.ts` → `registerKnowledge`; no contract exports.
+- **Files:** `tools.ts` built-in/MCP/plugin tools; `memory.ts` memory files and sharing.
+- **RPCs:** `agents.tools`, `memory.list/save/delete/share`.
+- **Events:** none.
+- **Talks to:** **skills** plugins, `ctx.repos`.
+
+### `settings`
+- **Owns:** validated `settings.json` (one writer), first-run repository discovery and git initialization.
+- **Entry / public:** `settings/index.ts` → `registerSettings`, `SettingsStore`.
+- **Files:** `store.ts` atomic settings state; `validate.ts` patch validation; `discover.ts` first-run scan/init.
+- **RPCs:** `settings.get/set`, `hub.kimiAgentApproval.set`, `repo.discover/init`.
+- **Events:** `settings.changed`; `repo.updated` after init.
+- **Talks to:** **git**, `ctx.repos`; every module may read `ctx.settings` but only this module writes it.
+
+## Infrastructure and runtime edges
+
+`../core/`: `config.ts` packaged/env config; `context.ts` `DaemonContext`; `router.ts` access + zod dispatch;
+`events.ts` bus; `errors.ts` typed RPC failures; `log.ts` logging; `paths.ts` confinement/home/Claude paths;
+`jsonFile.ts` atomic serialized writes; `signing.ts` signed URLs/secret comparison; `shellPath.ts` installed-app PATH;
+`fileMime.ts` HTTP content types.
+
+`../server/`: `http.ts` static UI/CSP/host checks/module routes; `ws.ts` hello/auth/RPC/event fan-out and
+`events.subscribe`; `auth.ts` Origin policy, device authority and pairing hello.
+
+Runtime edges without construction imports: hub → `sessions.setHubLauncher` / `setHubLimitReader`; usage →
+`sessions.setUsageListener`; remote → `auth.devices`. Sessions' sub-agent backfill reads Claude files through
+`SubagentHistory`, passed by `daemon.ts` as `LiveRegistryDeps.subagentHistory`.
+
+`live.ts` stays one file because lifecycle, backend sink, sub-agent children and approval routing share entries through
+`#update`/`#item`; splitting along those lines would only add a callback host.
 One folder per domain. `<module>/index.ts` is the entry point: it exports `register<Module>(router, ctx, opts?)`,
 which adds the RPC handlers (tables in `packages/shared/src/methods/<domain>.ts`), subscribes to events and pushes
 cleanup onto `ctx.onStop`. Everything else in the folder is internal unless listed under "Contract files".
@@ -46,12 +225,12 @@ The rest (lifecycle, backend sink, sub-agent children, approval routing) shares 
 so splitting it would only add a callback host.
 
 Adding a module: create `<name>/index.ts` with `register<Name>`, add its RPC table in shared, call it from
-`modules/index.ts`, stop its children in `ctx.onStop`, and add a row here.
+`modules/index.ts`, stop children in `ctx.onStop`, and add a section above.
 
 ## Env policy for child processes
 
-The daemon's own `CADRE_*` vars configure the app, not the agents it starts: `CADRE_PACKAGED=1` makes the
-app refuse the mock agents, and `CADRE_DESKTOP_TOKEN` lets a holder talk to the daemon as the desktop.
-So no agent or terminal child inherits them. `agents/env.ts` (`agentEnv`) drops every `CADRE_*` var except the
-two an agent needs (`CADRE_HUB_TOKEN`, `CADRE_HOOK_TOKEN`, listed in `AGENT_APP_ENV_VARS` in `@aieditor/shared`);
-`terminal/pty.ts` (`ptyEnv`) drops all of them. Dev-server children have their own `childEnv`, which drops them too.
+The daemon's own `CADRE_*` vars configure the app, not the agents it starts: `CADRE_PACKAGED=1` makes the app refuse
+mock agents, and `CADRE_DESKTOP_TOKEN` lets a holder talk to the daemon as the desktop. No agent or terminal child
+inherits them. `agents/env.ts` (`agentEnv`) drops every `CADRE_*` var except `CADRE_HUB_TOKEN` and
+`CADRE_HOOK_TOKEN` (`AGENT_APP_ENV_VARS` in shared); `terminal/pty.ts` (`ptyEnv`) drops all of them. Dev-server
+children use `devserver/index.ts` `childEnv`, which drops them too.

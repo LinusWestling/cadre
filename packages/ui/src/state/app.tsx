@@ -1,6 +1,7 @@
 import { APP_NAME, type RecentRepo, type RepoInfo, type ThemePref } from '@aieditor/shared';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { ApiClient, type ConnState, readToken } from '../api/client.ts';
+import { clampAccentHue, getAccentHue, setAccentHue } from './accentHue.ts';
 import { type Labelled, repoLabel } from './repoLabel.ts';
 import { getThemePref, setThemePref } from './theme.ts';
 
@@ -21,6 +22,8 @@ interface AppState {
   setTab: (t: TabId) => void;
   theme: ThemePref;
   setTheme: (t: ThemePref) => void;
+  accentHue: number;
+  setAccentHue: (hue: number) => void;
   toast: (text: string, level?: 'info' | 'error') => void;
   toastMsg: { text: string; level: 'info' | 'error' } | null;
 }
@@ -37,6 +40,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [tab, setTabState] = useState<TabId>(() => (localStorage.getItem(LAST_TAB) as TabId) || 'agent');
   const [repos, setRepos] = useState<RecentRepo[]>([]);
   const [theme, setThemeState] = useState<ThemePref>(getThemePref);
+  const [accentHue, setAccentHueState] = useState<number>(getAccentHue);
   const [toastMsg, setToast] = useState<AppState['toastMsg']>(null);
 
   useEffect(() => {
@@ -101,6 +105,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setThemePref(t);
     setThemeState(t);
   }, []);
+  const changeAccentHue = useCallback((hue: number) => {
+    const next = clampAccentHue(hue);
+    setAccentHue(next);
+    setAccentHueState(next);
+  }, []);
   const toast = useCallback((text: string, level: 'info' | 'error' = 'info') => {
     setToast({ text, level });
     // Long messages (a git error with advice) need longer than one glance; errors stay a bit longer than news.
@@ -121,6 +130,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setTab,
     theme,
     setTheme,
+    accentHue,
+    setAccentHue: changeAccentHue,
     toast,
     toastMsg,
   };

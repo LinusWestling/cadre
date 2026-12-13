@@ -225,7 +225,6 @@ export class FakeSessionRegistry implements SessionRegistry {
   setHubLimitReader(_read: HubLimitFor): void {}
   addHubQuestion(p: PermissionRequest): void {
     this.addPermission(p);
-    this.#bus?.emit('permission.requested', p);
   }
   resolveHubQuestion(requestId: string, by?: PromptSource, optionId?: string): void {
     const p = this.#perms.get(requestId);
@@ -245,6 +244,7 @@ export class FakeSessionRegistry implements SessionRegistry {
   /** Test helper: raise a permission request as if a backend asked. */
   addPermission(p: PermissionRequest): void {
     this.#perms.set(p.id, p);
+    this.#bus?.emit('permission.requested', p);
   }
   async respondPermission(requestId: string): Promise<void> {
     if (!this.#perms.delete(requestId)) fail('not_found', 'no such permission request');
@@ -258,6 +258,10 @@ export class FakeSessionRegistry implements SessionRegistry {
   /** Test helper: move a session to a state (wakes waitFor). */
   setState(sessionId: string, state: SessionState): void {
     this.#touch(this.#entry(sessionId).summary, state);
+  }
+  /** Publish the session's current summary as the real registry does on a state change. */
+  emitUpdated(sessionId: string): void {
+    this.#bus?.emit('session.updated', this.#entry(sessionId).summary);
   }
   async stopAll(): Promise<void> {
     this.sessions.clear();

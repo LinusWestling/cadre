@@ -1,8 +1,46 @@
 # Working in this repo (agents and humans)
 
-Read this before writing code. Then read the README of the area you touch:
-`packages/daemon/src/modules/README.md`, `packages/ui/src/domains/README.md`, `packages/ui/src/design/README.md`.
-Architecture: `docs/ARCHITECTURE.md` (§2 module map, §9 known gaps). Decisions: `docs/DECISIONS.md`. Background research: `docs/research/`.
+Read this before writing code. Then read the README of the area you touch. Architecture: `docs/ARCHITECTURE.md`
+(§2 module map, §9 known gaps). Decisions: `docs/DECISIONS.md`. Background research: `docs/research/`.
+
+## Find it fast
+
+| Task | Open these paths |
+|---|---|
+| Add an RPC | `packages/shared/src/methods/` → owning module in `packages/daemon/src/modules/`; wiring in `packages/daemon/src/modules/index.ts` |
+| Add an event | `packages/shared/src/events.ts`, `packages/daemon/src/core/events.ts`, `packages/ui/src/api/live.ts` |
+| Session card / sidebar | `packages/ui/src/tabs/agent/sidebar/SessionRow.tsx`, `packages/ui/src/tabs/agent/sidebar/SessionRail.tsx`, `packages/ui/src/domains/sessions/list.ts` |
+| Agent chat / composer | `packages/ui/src/tabs/agent/Chat.tsx`, `packages/ui/src/tabs/agent/Composer.tsx`, `packages/ui/src/domains/sessions/data.ts` |
+| Update chip / popover | `packages/ui/src/shell/Prompts.tsx`, `packages/ui/src/state/updateNotes.ts`, `apps/desktop/src/updater.ts` |
+| Agent launch / model list | `packages/daemon/src/modules/agents/launch.ts`, `packages/daemon/src/modules/sessions/backendCatalog.ts`, `packages/ui/src/domains/agents/data.ts` |
+| Hub tools (`spawn_session`, `list_agents`) | `packages/shared/src/hubTools.ts`, `packages/daemon/src/modules/hub/service.ts`, `packages/daemon/src/modules/hub/mcp.ts` |
+| Usage limits | `packages/daemon/src/modules/usage/index.ts`, `packages/ui/src/domains/usage/data.ts`, `packages/ui/src/domains/usage/UsageStrip.tsx` |
+| Git / Code review tab | `packages/ui/src/tabs/review/ReviewTab.tsx`, `packages/ui/src/tabs/review/useGit.ts`, `packages/daemon/src/modules/git/index.ts` |
+| Terminal drawer / PTY | `packages/ui/src/features/terminal/Terminal.tsx`, `packages/ui/src/domains/terminal/XtermView.tsx`, `packages/daemon/src/modules/terminal/index.ts` |
+| Preview / dev server | `packages/ui/src/tabs/preview/PreviewTab.tsx`, `packages/ui/src/domains/preview/DevServerPane.tsx`, `packages/daemon/src/modules/devserver/index.ts` |
+| Settings | `packages/ui/src/features/settings/SettingsPage.tsx`, `packages/ui/src/domains/settings/data.ts`, `packages/daemon/src/modules/settings/index.ts` |
+| Theme / accent colour | `packages/ui/src/design/tokens.css` (`--accent-h`), `packages/ui/src/state/accentHue.ts`, `packages/ui/src/domains/settings/ThemeControl.tsx` |
+| Phone pairing / sessions / chat | `packages/ui/src/features/phone/PhoneApp.tsx`, `packages/ui/src/features/phone/PhoneMain.tsx`, `packages/ui/src/features/phone/README.md` |
+| Remote access / devices | `packages/ui/src/features/remote/RemoteOverlay.tsx`, `packages/ui/src/domains/remote/data.ts`, `packages/daemon/src/modules/remote/index.ts` |
+| Electron shell / updater | `apps/desktop/src/main.ts`, `apps/desktop/src/daemon.ts`, `apps/desktop/src/updater.ts` |
+| Mock agent / scenarios | `packages/mock-agent/src/cli.ts`, `packages/mock-agent/src/personas.ts`, `packages/mock-agent/scenarios/README.md` |
+| App-wide state / cross-screen requests | `packages/ui/src/state/app.tsx`, `packages/ui/src/state/overlays.ts`, `packages/ui/src/state/README.md` |
+
+**Context rules**
+- Start with the nearest area README: `packages/shared/src/README.md`, `packages/daemon/src/modules/README.md`,
+  `packages/ui/src/api/README.md`, `packages/ui/src/domains/README.md`, `packages/ui/src/design/README.md`,
+  `packages/ui/src/tabs/README.md`, `packages/ui/src/features/README.md`, `packages/ui/src/shell/README.md`,
+  `packages/ui/src/state/README.md`, `apps/desktop/README.md`, or `packages/mock-agent/README.md`.
+- Search for the exact RPC (`session.prompt`), event (`session.item`), component, or CSS class. Follow imports from
+  the entry point instead of scanning the repository.
+- Do not read `node_modules/`, `dist/`, build/release output, coverage, lockfiles, `.tsbuildinfo`, or generated files.
+  Read `docs/research/` only when the task needs historical or protocol evidence.
+- Trace a feature end to end: `packages/shared/src/methods/<domain>.ts` → the owning daemon module's `index.ts` →
+  `packages/ui/src/domains/<domain>/data.ts` → the screen component. For events, use `packages/shared/src/events.ts`
+  and search the topic to find its publisher and live-store reducer.
+- Example: `session.prompt` is defined in `packages/shared/src/methods/sessions.ts`, handled in
+  `packages/daemon/src/modules/sessions/index.ts`, sent by `useSend` in `packages/ui/src/domains/sessions/data.ts`,
+  and invoked from `packages/ui/src/tabs/agent/Composer.tsx`.
 
 ## What's where
 | Package | Role | Imports from the workspace |

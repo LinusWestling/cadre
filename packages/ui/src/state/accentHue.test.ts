@@ -1,0 +1,54 @@
+import { APP_NAME } from '@aieditor/shared';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  applyAccentHue,
+  clampAccentHue,
+  DEFAULT_ACCENT_HUE,
+  getAccentHue,
+  parseAccentHue,
+  setAccentHue,
+} from './accentHue.ts';
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('accent hue', () => {
+  it('clamps and rounds hue values', () => {
+    expect(clampAccentHue(-1)).toBe(0);
+    expect(clampAccentHue(42.6)).toBe(43);
+    expect(clampAccentHue(361)).toBe(360);
+    expect(clampAccentHue(Number.NaN)).toBe(DEFAULT_ACCENT_HUE);
+    expect(clampAccentHue(Number.POSITIVE_INFINITY)).toBe(DEFAULT_ACCENT_HUE);
+  });
+
+  it('parses stored values and falls back for missing or invalid values', () => {
+    expect(parseAccentHue(null)).toBe(DEFAULT_ACCENT_HUE);
+    expect(parseAccentHue('')).toBe(DEFAULT_ACCENT_HUE);
+    expect(parseAccentHue('not a hue')).toBe(DEFAULT_ACCENT_HUE);
+    expect(parseAccentHue('270')).toBe(270);
+    expect(parseAccentHue('400')).toBe(360);
+  });
+
+  it('reads the persisted hue', () => {
+    vi.stubGlobal('localStorage', { getItem: vi.fn(() => '242') });
+    expect(getAccentHue()).toBe(242);
+  });
+
+  it('persists and applies a hue immediately', () => {
+    const setItem = vi.fn();
+    const setProperty = vi.fn();
+    vi.stubGlobal('localStorage', { setItem });
+    vi.stubGlobal('document', { documentElement: { style: { setProperty } } });
+
+    setAccentHue(280.4);
+
+    expect(setItem).toHaveBeenCalledWith(`${APP_NAME}.accentHue`, '280');
+    expect(setProperty).toHaveBeenCalledWith('--accent-h', '280');
+  });
+
+  it('applies a hue to the root element', () => {
+    const setProperty = vi.fn();
+    vi.stubGlobal('document', { documentElement: { style: { setProperty } } });
+    applyAccentHue(DEFAULT_ACCENT_HUE);
+    expect(setProperty).toHaveBeenCalledWith('--accent-h', String(DEFAULT_ACCENT_HUE));
+  });
+});
