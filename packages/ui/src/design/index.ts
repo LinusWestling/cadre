@@ -2,6 +2,7 @@
 
 export { Checkbox, ChoiceRow, IconButton, Segmented, type SegmentOption, Toggle } from './controls.tsx';
 export { Dot, type DotTone } from './Dot.tsx';
+export { HueSlider } from './HueSlider.tsx';
 export { useDialogFocus } from './hooks/useDialogFocus.ts';
 export { useDragResize } from './hooks/useDragResize.ts';
 export { useEscape } from './hooks/useEscape.ts';
