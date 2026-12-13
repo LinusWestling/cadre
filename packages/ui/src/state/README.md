@@ -10,7 +10,9 @@ in `domains/`; component-local state stays with the component. Import directly f
 | `desktop.ts` | `desktop` preload bridge, `isMac`, `hint`; re-exports `DesktopBridge` and `UpdateEvent`. |
 | `update.ts` | `useUpdate`: live Electron update state and loopback-only QA simulation. |
 | `updateChip.ts` | Pure `updateChip` view model; `updateChip.test.ts` covers update states. |
+| `updateNotes.ts` | `parseUpdateNotes`, `updateCompareUrl`: per-version release notes for the update popover; `updateNotes.test.ts`. |
 | `theme.ts` | Theme preference persistence, DOM application and system-theme watching. |
+| `accentHue.ts` | Accent hue (`--accent-h`, default 179) persistence and DOM application; `accentHue.test.ts`. |
 | `unsaved.ts` | `setUnsaved`, `useUnsaved`, `hasUnsavedWork`; stale-build reload and quit safety. |
 | `previewLink.ts` | `requestPreview`, `takePreview`, `peekPreview`, `onPreviewRequest`, path/location helpers for chat → Preview. |
 | `reviewLink.ts` | `openInReview`, `takeReviewOpen`, `REVIEW_OPEN`, `SELECT_SESSION` for chat/worktree → Code review/Agent. |
