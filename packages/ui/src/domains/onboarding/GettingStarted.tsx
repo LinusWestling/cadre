@@ -37,7 +37,7 @@ export function GettingStarted({ onTask }: { onTask: () => void }) {
       <div className="gs-hd">
         <b>Getting started</b>
         <span className="t3 sm" data-testid="gs-progress">
-          {c.done} of {c.required} done
+          {c.done} of {c.required}
         </span>
         <span className="grow" />
         <IconButton
@@ -49,7 +49,6 @@ export function GettingStarted({ onTask }: { onTask: () => void }) {
           data-testid="gs-dismiss"
         />
       </div>
-      <div className="gs-bar" style={{ '--v': `${(c.done / c.required) * 100}%` } as React.CSSProperties} />
       <ol className="gs-list">
         {c.steps.map((s) => (
           <li
@@ -66,10 +65,10 @@ export function GettingStarted({ onTask }: { onTask: () => void }) {
                 {s.title}
                 {s.optional && <span className="t3 xs"> · optional</span>}
               </span>
-              {!s.done && <span className="t3 sm">{s.hint}</span>}
+              {c.next === s.id && <span className="t2">{s.hint}</span>}
             </span>
             {!s.done && (
-              <button type="button" className={`btn sm${c.next === s.id ? ' pri' : ''}`} onClick={go[s.id]}>
+              <button type="button" className="btn sm" onClick={go[s.id]}>
                 {s.action}
               </button>
             )}

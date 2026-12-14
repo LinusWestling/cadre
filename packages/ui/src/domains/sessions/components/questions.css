@@ -1,5 +1,5 @@
 /* QuestionCard (Claude's AskUserQuestion). Imported by the component: the phone mounts it without agent.css. */
-.qcard-q{font-weight:600;font-size:var(--t-md);line-height:1.45;overflow-wrap:anywhere}
+.qcard-q{font-weight:500;font-size:var(--t-md);line-height:1.45;overflow-wrap:anywhere}
 fieldset.seg.qcard-tabs{align-self:flex-start;flex-wrap:wrap;max-width:100%}
 .qcard-other{margin-left:calc(16px + var(--s2) + var(--s3))}
 

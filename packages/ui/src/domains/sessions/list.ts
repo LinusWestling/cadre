@@ -160,6 +160,12 @@ export function toneOf(s: Pick<SessionSummary, 'state'>, waiting: boolean): Tone
   return '';
 }
 
+/** The row's one state lamp (D58): every row has one, and it is the only coloured mark of its state. */
+export type Lamp = 'run' | 'need' | 'bad' | 'done' | 'idle';
+export function lampOf(tone: Tone, archived: boolean): Lamp {
+  return tone || (archived ? 'done' : 'idle');
+}
+
 /** The muted status line under a name. Mode and "sub-agent" are not repeated here: the composer and the nesting say it. */
 export function statusText(
   s: SessionSummary,

@@ -157,7 +157,7 @@ button.opt.ag-off {
 .ag-bubble.me .ag-skill-tok,
 .msg.me .ag-skill-tok {
   color: inherit;
-  font-weight: 600;
+  font-weight: 500;
   background: color-mix(in srgb, currentColor 16%, transparent);
   box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 16%, transparent);
 }
@@ -220,7 +220,7 @@ button.opt.ag-off {
   padding: 8px 16px 10px;
 }
 .ttl.ag-ttl-b {
-  font-weight: 600;
+  font-weight: 500;
 }
 .ag-attach {
   display: flex;
@@ -510,7 +510,7 @@ details.ag-thought > summary::-webkit-details-marker {
 .ag-md h6 {
   margin: 1em 0 0.4em;
   line-height: 1.3;
-  font-weight: 650;
+  font-weight: 500;
 }
 .ag-md h1 {
   font-size: var(--t-xl);
@@ -624,7 +624,7 @@ details.ag-thought > summary::-webkit-details-marker {
 }
 .ag-md th {
   background: var(--hover);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 /* Narrow chat column: drop the turn indent and side padding, let bubbles use the width. */
@@ -896,7 +896,7 @@ a.btn.disabled {
   margin-left: -4px;
   color: var(--text);
   font-size: var(--t-md);
-  font-weight: 600;
+  font-weight: 500;
 }
 .sx-hb {
   width: 26px;
@@ -956,7 +956,7 @@ button.sx:focus-visible {
   background: none;
   border: 0;
   outline: 0;
-  font-size: 12.5px;
+  font-size: var(--t-sm);
   color: var(--text);
 }
 .sx-list {
@@ -985,7 +985,7 @@ button.sx:focus-visible {
 }
 .sx-row.on .sx-t {
   color: var(--text);
-  font-weight: 600;
+  font-weight: 500;
 }
 html[data-theme='light'] .sx-row.on {
   background: var(--sel);
@@ -1019,10 +1019,11 @@ button.sx {
 .sx-l2 {
   display: flex;
   min-width: 0;
-  padding-left: 16px;
+  padding-left: 17px;
 }
-.sx-row.kid .sx-l2 {
-  padding-left: 0;
+/* The lamp column: the dot sits on the title's first line; the lines under it start at the title's edge. */
+.sx-l1 .sx-dot {
+  margin-top: 5px;
 }
 .sx-row.kid button.sx {
   padding: 7px 10px 7px 8px;
@@ -1032,7 +1033,7 @@ button.sx {
 }
 .sx-t {
   font-size: var(--t-md);
-  font-weight: 550;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1048,7 +1049,7 @@ button.sx {
   color: var(--text-2);
 }
 .sx-row.kid .sx-t {
-  font-weight: 450;
+  font-weight:400;
 }
 
 .sx-l1 {
@@ -1057,7 +1058,7 @@ button.sx {
 /* The model tag never truncates: the effort wraps to a clipped second line when short of room, and the whole
    tag goes when even the model does not fit (the title tooltip keeps it). */
 .sx-ag {
-  font-size: 11.5px;
+  font-size: var(--t-xs);
   line-height: 16px;
   color: var(--text-3);
   display: flex;
@@ -1091,7 +1092,7 @@ button.sx {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: var(--t-xs);
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
@@ -1099,16 +1100,19 @@ button.sx {
   color: var(--text-2);
 }
 .sx-dot {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--text-3);
   flex: none;
   display: inline-block;
 }
+.sx-dot.idle {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+}
 .sx-dot.run {
   background: var(--run);
-  box-shadow: 0 0 0 3px var(--run-soft);
 }
 .sx-dot.need {
   background: var(--warn);
@@ -1127,14 +1131,12 @@ button.sx {
   text-overflow: ellipsis;
   min-width: 0;
 }
-.sx-st.need {
-  color: var(--warn);
-}
+.sx-st.need,
 .sx-st.bad {
-  color: var(--bad);
+  color: var(--text-2);
 }
 .sx-cmd {
-  font: 11.5px/1.55 var(--font);
+  font: 12px/1.5 var(--font);
   color: var(--text-3);
   white-space: nowrap;
   overflow: hidden;
@@ -1156,7 +1158,6 @@ button.sx {
   background: var(--run);
   margin-right: 7px;
   vertical-align: 1px;
-  animation: sx-breathe 1.4s ease-in-out infinite;
 }
 @keyframes sx-breathe {
   50% {
@@ -1262,7 +1263,7 @@ button.sx {
 }
 .sx-ask button.go {
   color: var(--warn);
-  font-weight: 600;
+  font-weight: 500;
 }
 .sx-hist {
   display: flex;
@@ -1279,7 +1280,7 @@ button.sx {
   border: 0;
   padding: 0;
   text-align: left;
-  font: 11.5px/1.6 var(--font);
+  font: 11px/1.6 var(--font);
   color: var(--text-3);
   cursor: pointer;
 }
@@ -1420,48 +1421,53 @@ button.sx {
   }
 }
 
-/* New-session draft: an empty chat, the composer centred low. */
-.ag-draft-hero {
+/* New-session draft: the composer is the screen. Heading, composer and starters in one column; the
+   getting-started list sits beside it when there is room, under it when there is not. */
+.ag-draft-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--s4);
+  padding: 12vh var(--s6) var(--s6);
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: center;
+  gap: var(--s8) 48px;
+}
+.ag-draft-col {
+  flex: 999 1 480px;
+  max-width: 720px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  /* safe: a tall checklist scrolls instead of being cut off at the top */
-  justify-content: safe center;
-  gap: 6px;
+  gap: var(--s3);
 }
 .ag-draft-h {
-  font-size: 17px;
-  font-weight: 600;
+  font-size: var(--t-xl);
+  line-height: 28px;
+  font-weight: 500;
+  margin-bottom: var(--s1);
 }
-/* Example first tasks under the heading: a click fills the composer. */
+.ag-draft .cmp {
+  margin: 0;
+}
+/* Example first tasks under the composer: a click fills it. */
 .ag-starters {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--s2);
-  margin-top: var(--s2);
-  max-width: 560px;
+  gap: var(--s1) var(--s4);
+  font-size: var(--t-sm);
 }
-.ag-starters .chip {
+.ag-starter {
+  all: unset;
   cursor: pointer;
+  color: var(--text-2);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
 }
-.ag-starters .chip:hover {
-  border-color: var(--ac);
+.ag-starter:hover {
   color: var(--text);
-}
-.ag-draft-cmp {
-  width: min(760px, 100%);
-  align-self: center;
-  padding-bottom: 8vh;
-  box-sizing: border-box;
-}
-.ag-draft .cmp {
-  margin-left: var(--s4);
-  margin-right: var(--s4);
 }
 button.mode.ag-wt {
   border-color: transparent;
@@ -1500,65 +1506,28 @@ button.sx {
   flex-direction: column;
   gap: 1px;
 }
-.sx-row::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 9px;
-  bottom: 9px;
-  width: 3px;
-  border-radius: 2px;
-  background: transparent;
-}
-.sx-row.t-run::before {
-  background: var(--run);
-  animation: sx-breathe 1.8s ease-in-out infinite;
-}
-.sx-row.t-need::before {
-  background: var(--warn);
-}
-.sx-row.t-bad::before {
-  background: var(--bad);
-}
-/* Active rows keep a faint wash (well under the selection's fill) beside their bar; sub-sessions only the bar. */
-.sx-row.t-run:not(.on) {
-  background: color-mix(in srgb, var(--run) 4%, transparent);
-}
-.sx-row.t-need:not(.on) {
-  background: color-mix(in srgb, var(--warn) 5%, transparent);
-}
-.sx-row.kid.t-run:not(.on),
-.sx-row.kid.t-need:not(.on) {
-  background: none;
-}
+/* State lives in the lamp (.sx-dot) alone: no edge bar, no row tint, no coloured status text. */
 .sx-row.kid:not(.on):hover {
   background: var(--hover);
 }
 .sx-row.t-run .sx-t,
 .sx-row.t-need .sx-t {
   color: var(--text);
-  font-weight: 600;
+  font-weight: 500;
 }
 .sx-row.t-idle:not(.on) .sx-t {
   color: var(--text-3);
-  font-weight: 450;
+  font-weight:400;
 }
 .sx-row.t-idle:not(.on) .sx-ag,
 .sx-row.t-idle:not(.on) .sx-st {
   opacity: 0.75;
 }
 .sx-dot.run {
-  width: 8px;
-  height: 8px;
-  margin-top: 0;
-  animation: sx-breathe 1.4s ease-in-out infinite;
-}
-.sx-dot.need {
-  width: 8px;
-  height: 8px;
+  animation: sx-breathe 1.8s ease-in-out infinite;
 }
 .sx-st.run {
-  color: var(--run-text);
+  color: var(--text-2);
 }
 .sx-cmd {
   display: flex;
@@ -1583,7 +1552,7 @@ button.sx {
 .sx-cmd.bad::before {
   flex: none;
   width: 11px;
-  font-size: 10.5px;
+  font-size:11px;
 }
 .sx-cmd.ok::before {
   content: '✓';
@@ -1693,7 +1662,7 @@ button.sx {
   outline-offset: -2px;
 }
 .sx-rgh .n {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text);
   min-width: 0;
   overflow: hidden;
@@ -1757,4 +1726,8 @@ button.mode.ag-wt.need {
 }
 .ag-send-hint {
   white-space: nowrap;
+}
+/* An open group's rows carry their own lamps; the heading's count takes colour only while folded. */
+.sx-rgh[aria-expanded='true'] .c {
+  color: var(--text-3);
 }

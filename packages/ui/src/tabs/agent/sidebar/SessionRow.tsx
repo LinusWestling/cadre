@@ -6,15 +6,14 @@ import {
   type SessionSummary,
 } from '@aieditor/shared';
 import { Icon } from '../../../design/Icon.tsx';
-import { ProviderDot } from '../../../design/ProviderDot.tsx';
 import { finishedChildren } from '../../../domains/sessions/archive.ts';
 import {
   agentLabel,
   agentParts,
-  childKind,
   countTitle,
   formatAgo,
   keeps,
+  lampOf,
   matchesFilter,
   parentActivity,
   statusText,
@@ -91,8 +90,6 @@ export function SessionRow({
 }) {
   const { selected, perms, permSet, byId, now, q } = env;
   const kid = depth > 0;
-  // A child is a sub-session (its own session, started through the hub) or a sub-agent (inside the parent's CLI).
-  const ck = kid ? childKind(s) : undefined;
   const waiting = permSet.has(s.id);
   const perm = waiting ? perms.find((p) => p.sessionId === s.id) : undefined;
   const parent = s.parentId ? byId.get(s.parentId) : undefined;
@@ -204,7 +201,8 @@ export function SessionRow({
         >
           <span className="sx-l1">
             {picking && <span className={`chk${isPicked ? ' on' : ''}`} aria-hidden="true" />}
-            {(!kid || ck === 'session') && <ProviderDot provider={s.provider} />}
+            {/* The one state lamp: every row has it in the same column, and nothing else on the row is coloured. */}
+            <i className={`sx-dot ${lampOf(tone, !!s.archived)}`} />
             <span className="sx-t" title={title}>
               {s.title}
             </span>
@@ -214,10 +212,7 @@ export function SessionRow({
                 {parts.effort && <span className="e"> · {parts.effort}</span>}
               </span>
             )}
-            <span className="sx-r">
-              {tone && <i className={`sx-dot ${tone}`} />}
-              {formatAgo(s.updatedAt, now)}
-            </span>
+            <span className="sx-r">{formatAgo(s.updatedAt, now)}</span>
           </span>
           {/* Too narrow for the tag beside the title: it gets its own line (CSS picks one), never cut. */}
           {showTag && (

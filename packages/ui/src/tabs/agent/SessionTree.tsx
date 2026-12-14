@@ -12,7 +12,6 @@ import { useNow } from '../../design/hooks/useNow.ts';
 import { readPref, writePref } from '../../design/hooks/usePref.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Menu, type MenuItem } from '../../design/Popover.tsx';
-import { ProviderDot } from '../../design/ProviderDot.tsx';
 import { useChecklist } from '../../domains/onboarding/data.ts';
 import { groupArchived, isLive } from '../../domains/sessions/archive.ts';
 import { useAutoResumeLabels } from '../../domains/sessions/data.ts';
@@ -230,7 +229,7 @@ export function SessionTree({
         data-testid="draft-row"
       >
         <span className="sx-l1">
-          <ProviderDot provider={draft.provider} />
+          <i className="sx-dot idle" />
           <span className="sx-t dim">New session</span>
         </span>
         <span className="sx-l2">
