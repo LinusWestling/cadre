@@ -510,6 +510,12 @@ export class NativeSession implements BackendSession, HookTarget {
     return this.#pty?.pid;
   }
 
+  /** Not while a prompt is being typed or pasted into the terminal: closing would lose it. */
+  async canSleep(): Promise<boolean> {
+    if (this.gate.injecting || this.#tools.openPermissions) return false;
+    return !(await this.#screen.state()).input.draft;
+  }
+
   async deliverHubMessage(text: string, _fromSessionId: string, signal?: AbortSignal): Promise<void> {
     if (!this.isAlive()) throw new Error('Claude is no longer running');
     await this.#rewake.push(text, signal);

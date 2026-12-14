@@ -39,6 +39,8 @@ export interface Entry extends Omit<Persisted, 'pendingPrompt'> {
   childExternalId?: string;
   starting?: Promise<void>;
   hubStop?: AbortController;
+  /** When a prompt or hub message was last handed to this session (the memory guard leaves it alone a while). */
+  inputAt?: number;
   /** Suppress another automatic continuation on the same reset after a manual or timed resume. */
   lastParentResumeAt?: string;
   turnLimit?: NonNullable<SessionSummary['usagePause']>;

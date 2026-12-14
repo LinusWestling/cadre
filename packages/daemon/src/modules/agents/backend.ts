@@ -129,6 +129,8 @@ export interface BackendSession {
   /** The CLI's process id while it runs: the memory guard adds up its process tree. */
   readonly pid?: number;
   isAlive?(): boolean;
+  /** False while closing the CLI would lose something only it holds (text typed in its terminal). */
+  canSleep?(): Promise<boolean>;
   /**
    * Send a prompt. A backend that queues prompts behind a running turn calls `hooks.onStart` when this
    * one actually goes to the CLI (the chat then drops its "Queued" label); otherwise settling counts.

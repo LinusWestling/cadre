@@ -49,8 +49,10 @@ class Actions extends WidgetType {
       b.className = `cf-keep ${cls}`;
       b.textContent = text;
       b.dataset.testid = `keep-${take}`;
-      // mousedown, so the editor does not move its cursor first and scroll.
-      b.addEventListener('mousedown', (e) => {
+      // Keep the editor from moving its cursor (and scrolling) on the press; the click, also from the
+      // keyboard, does the work.
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.addEventListener('click', (e) => {
         e.preventDefault();
         this.onTake(this.block, take);
       });

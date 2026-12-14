@@ -81,6 +81,8 @@ export class HubRestartResumes {
         (s) =>
           s.interruptedAt &&
           !s.archived &&
+          // Being started (the user prompted it) or already up: it needs no recovery prompt on top.
+          !LIVE_STATES.includes(s.state) &&
           !this.#attempted.has(s.id) &&
           (this.#retries.get(s.id)?.at ?? 0) <= Date.now(),
       )
@@ -185,6 +187,10 @@ export class HubRestartResumes {
     const parent = parentId ? this.#deps.sessions.get(parentId) : undefined;
     if (!parent || parent.archived) return false;
     if (LIVE_STATES.includes(parent.state)) return true;
+    // Its own recovery failed and waits for a retry, or ran out of tries: the notice must not start it early.
+    const retry = this.#retries.get(parent.id);
+    const waits = this.#deps.restartRetryMs ?? RESTART_RETRY_MS;
+    if (retry && (retry.at > Date.now() || retry.count >= waits.length)) return false;
     return (
       !!parent.interruptedAt &&
       !parent.usagePause &&

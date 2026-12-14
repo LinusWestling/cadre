@@ -59,7 +59,8 @@ const size = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${m
 
 export interface MemoryGuardDeps {
   processes(): { session: SessionSummary; pid: number }[];
-  sleep(sessionId: string, note: string): Promise<boolean>;
+  /** `minIdleMs`: how long the session must have been idle, checked again at the moment of closing. */
+  sleep(sessionId: string, note: string, minIdleMs?: number): Promise<boolean>;
   warn(sessionId: string, text: string): void;
   limits(): { idleSleepMin: number; memoryLimitMb: number };
   /** `ps -axo pid=,ppid=,rss=` output. Tests script it. */
@@ -120,6 +121,7 @@ export class MemoryGuard {
           await this.#deps.sleep(
             session.id,
             `Idle for ${limits.idleSleepMin} minutes: the agent's process was closed to free ${size(mb)} of memory. Your next message starts it again with the same conversation.`,
+            limits.idleSleepMin * 60_000,
           );
         else if (action === 'warn' && !this.#warned.has(session.id)) {
           this.#warned.add(session.id);

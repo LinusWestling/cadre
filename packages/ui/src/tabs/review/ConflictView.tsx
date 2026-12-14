@@ -9,7 +9,7 @@ import { baseName } from '../../domains/git/logic.ts';
 import { useApp } from '../../state/app.tsx';
 import { CodeEditor } from './CodeEditor.tsx';
 import { Col, Snippet } from './ConflictParts.tsx';
-import { parseConflicts, type Take, takeBlock } from './conflict.ts';
+import { parseConflicts, resolveBlock, type Take } from './conflict.ts';
 import { conflictMarks } from './conflictMarks.ts';
 import { pushToast } from './gitToast.tsx';
 import { useNarrow } from './useDiffSet.ts';
@@ -92,14 +92,12 @@ export function ConflictView({
     setResult(next);
     setRev((r) => r + 1);
   };
-  const take = (t: Take, at_ = idx) => {
-    if (!blocks[at_]) return;
-    const next = takeBlock(result, at_, t);
-    const rest = parseConflicts(next);
-    const at = rest[Math.min(at_, rest.length - 1)];
-    setCur(Math.min(at_, Math.max(0, rest.length - 1)));
-    setJump(at ? at.start + 1 : null);
-    apply(next);
+  const take = (t: Take, at = idx) => {
+    if (!blocks[at]) return;
+    const next = resolveBlock(result, at, t);
+    setCur(next.index);
+    setJump(next.line);
+    apply(next.text);
   };
   takeRef.current = take;
   const go = (d: number) => {
@@ -357,9 +355,11 @@ export function ConflictView({
                   className="cf-grid"
                   style={{
                     gridTemplateColumns: showBase && !stacked ? 'minmax(0, 1fr) minmax(0, 2fr)' : '1fr',
+                    // Narrow windows: the original sits above the result.
+                    gridTemplateRows: showBase && stacked ? 'minmax(100px, 30%) minmax(0, 1fr)' : undefined,
                   }}
                 >
-                  {showBase && !stacked && (
+                  {showBase && (
                     <Col title={<b className="sm">Before either change</b>}>
                       <div className="scroll">
                         <Snippet

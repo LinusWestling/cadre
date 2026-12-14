@@ -30,7 +30,7 @@ html[data-theme=dark]{
   --ac-l:var(--ac-l-d,.9);--ac-c:calc(var(--ac-c-d,.15)*var(--ac-k));
   /* The frame colour: panels, the composer, the tab bar and repository boxes are outlined in the accent. */
   --ac-edge:oklch(calc(.5 + (var(--ac-l) - .5)*var(--ac-k)) var(--ac-c) var(--accent-h)/calc(.3 + .2*var(--ac-k)));
-  --ac:oklch(var(--ac-l) var(--ac-c) var(--accent-h));--ac-ink:oklch(.2416 calc(.0419*var(--ac-k)) var(--accent-h));
+  --ac:oklch(var(--ac-l) var(--ac-c) var(--accent-h));--ac-ink:oklch(.2 calc(.04*var(--ac-k)) var(--accent-h));
   --ac-soft:oklch(var(--ac-l) var(--ac-c) var(--accent-h)/.08);--ac-line:oklch(var(--ac-l) var(--ac-c) var(--accent-h)/.33);
   --ac-text:oklch(var(--ac-l-t,.9) calc(var(--ac-c-t,.11)*var(--ac-k)) var(--accent-h));--ac-selection:oklch(var(--ac-l) var(--ac-c) var(--accent-h)/.25);
   --run:var(--ac);--run-soft:var(--ac-soft);--run-text:var(--ac-text);

@@ -343,6 +343,7 @@ describe('hub task recovery', () => {
     await eventually(() => received.length > 0, { what: 'the recovered prompt', timeoutMs: 5000 });
     expect(received[0]).toContain('Draw the tide legend');
     expect(received[0]).not.toContain('Continue where you stopped');
+    expect(received[0]).toContain('here is your task again');
     const tasks = r.sessions
       .items(r.child.id)
       .filter((item) => item.kind === 'hub' && item.direction === 'task');

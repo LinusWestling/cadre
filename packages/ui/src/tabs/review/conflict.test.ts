@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lineRoles, parseConflicts, takeAll, takeBlock } from './conflict.ts';
+import { lineRoles, parseConflicts, resolveBlock, takeAll, takeBlock } from './conflict.ts';
 
 const TEXT = [
   'a',
@@ -61,6 +61,23 @@ describe('conflict markers', () => {
     expect(roles.get(2)?.block).toBe(0);
     expect(roles.get(12)?.block).toBe(1);
     expect(lineRoles('plain\ntext').size).toBe(0);
+  });
+
+  it('resolves any block by index and moves to the conflict that follows, or the last one left', () => {
+    const three = `${TEXT}\n<<<<<<< HEAD\nours 3\n=======\ntheirs 3\n>>>>>>> feature\nd`;
+    // A middle block that is not the current one: the third block moves up into its place.
+    const middle = resolveBlock(three, 1, 'theirs');
+    expect(parseConflicts(middle.text)).toHaveLength(2);
+    expect(middle.text).toContain('b\ntheirs 2\ntheirs 2b\nc');
+    expect(middle.index).toBe(1);
+    expect(middle.line).toBe((parseConflicts(middle.text)[1]?.start ?? -1) + 1);
+    // The last block: the one before it becomes current.
+    const last = resolveBlock(three, 2, 'ours');
+    expect(last.index).toBe(1);
+    expect(last.line).toBe(8);
+    // The only block left: nothing to jump to.
+    const only = resolveBlock('x\n<<<<<<< HEAD\na\n=======\nb\n>>>>>>> f\ny', 0, 'both');
+    expect(only).toEqual({ text: 'x\na\nb\ny', index: 0, line: null });
   });
 
   it('ignores an unterminated block', () => {

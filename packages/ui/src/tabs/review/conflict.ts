@@ -75,6 +75,22 @@ export function takeBlock(text: string, index: number, take: Take): string {
   return lines.join('\n');
 }
 
+/**
+ * Resolve block `index` and say where the resolver goes next: the block now at that position (the next one),
+ * or the last one left. `line` is the 1-based line to scroll to; null when no conflict is left.
+ */
+export function resolveBlock(
+  text: string,
+  index: number,
+  take: Take,
+): { text: string; index: number; line: number | null } {
+  const next = takeBlock(text, index, take);
+  const rest = parseConflicts(next);
+  const at = Math.min(index, Math.max(0, rest.length - 1));
+  const block = rest[at];
+  return { text: next, index: at, line: block ? block.start + 1 : null };
+}
+
 /** Resolve every remaining block the same way. */
 export function takeAll(text: string, take: Take): string {
   let out = text;

@@ -32,7 +32,9 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       const t = e.target as HTMLElement | null;
       if (t?.closest('input,textarea,select,[contenteditable="true"],.xterm')) return;
-      if (document.querySelector('.veil,.pop,[role=dialog],[role=menu]')) return;
+      // Only what is on screen: a tab kept alive behind Settings may still hold a dialog's markup.
+      const overlays_ = document.querySelectorAll<HTMLElement>('.veil,.pop,[role=dialog],[role=menu]');
+      if ([...overlays_].some((el) => el.getClientRects().length > 0)) return;
       overlays.closeSettings();
     };
     window.addEventListener('keydown', on);

@@ -87,6 +87,9 @@ export function titleFrom(prompt: string | undefined): string {
  * backends in backendCatalog.ts, transcripts in timeline.ts, prompt hand-off in promptDelivery.ts.
  * Backends only translate one CLI (agents/backend.ts).
  */
+/** After a message was handed to a session, the memory guard leaves its CLI alone this long. */
+const INPUT_QUIET_MS = 60_000;
+
 export class LiveSessionRegistry implements SessionRegistry {
   #deps: LiveRegistryDeps;
   #store: SessionStore;
@@ -101,6 +104,7 @@ export class LiveSessionRegistry implements SessionRegistry {
   #waiters = new StateWaiters((id) => this.get(id));
   /** stopAll ran (quit): no CLI starts any more (D14). */
   #stopping = false;
+  readonly #sleeping = new Set<Promise<void>>();
 
   constructor(deps: LiveRegistryDeps) {
     this.#deps = deps;
@@ -568,6 +572,7 @@ export class LiveSessionRegistry implements SessionRegistry {
   async prompt(sessionId: string, text: string, from: PromptSource, images?: PromptImage[]): Promise<void> {
     const e = this.#entry(sessionId);
     if (e.childExternalId) fail('unsupported', 'a sub-agent cannot be prompted; message its parent');
+    e.inputAt = Date.now();
     e.hubStop = undefined;
     if (e.summary.state === 'paused')
       this.#update(e, { state: 'idle', usagePause: undefined, statusLine: 'your turn' });
@@ -702,7 +707,7 @@ export class LiveSessionRegistry implements SessionRegistry {
    * Close an idle session's CLI to free its memory; the chat stays and the next message resumes it.
    * Only when nothing is lost by it: the CLI can resume, and no prompt, question or child is waiting on it.
    */
-  async sleep(sessionId: string, note: string): Promise<boolean> {
+  async sleep(sessionId: string, note: string, minIdleMs = 0): Promise<boolean> {
     const e = this.#store.get(sessionId);
     const idle = () =>
       !!e?.live &&
@@ -713,14 +718,26 @@ export class LiveSessionRegistry implements SessionRegistry {
       !e.summary.archived &&
       !!e.summary.externalId &&
       !e.pendingPrompts?.length &&
+      // A message handed over a moment ago may still be on its way into the CLI.
+      Date.now() - (e.inputAt ?? 0) > INPUT_QUIET_MS &&
+      // Read again here: a turn may have ended since the caller measured the idle time.
+      Date.now() - Date.parse(e.summary.updatedAt) >= minIdleMs &&
       this.permissions(sessionId).length === 0 &&
       !this.list({ parentId: sessionId }).some((c) => ['starting', 'running', 'waiting'].includes(c.state));
     if (!e || !idle()) return false;
     const info = await this.#catalog.info(e.summary.backend);
     if (!info?.capabilities.resume || !idle()) return false;
+    if ((await e.live?.canSleep?.()) === false || !idle()) return false;
     const live = e.live;
     e.live = undefined;
-    await live?.close().catch((err) => this.#deps.log.warn('close failed', { error: String(err) }));
+    const closing = (live?.close() ?? Promise.resolve()).catch((err) =>
+      this.#deps.log.warn('close failed', { error: String(err) }),
+    );
+    // Shutdown waits for this: the entry has no `live` any more, but its process is still going down.
+    this.#sleeping.add(closing);
+    await closing.finally(() => this.#sleeping.delete(closing));
+    // A message that arrived meanwhile has already started the CLI again: that status stands.
+    if (e.live || e.starting || e.closing || this.#stopping) return true;
     this.#system(e, 'info', note, 'asleep');
     this.#update(e, { statusLine: 'asleep' });
     return true;
@@ -838,6 +855,7 @@ export class LiveSessionRegistry implements SessionRegistry {
 
   async deliverHubMessage(msg: HubDelivery): Promise<HubPromptResult> {
     const to = this.#entry(msg.toSessionId);
+    if (msg.deliver !== false) to.inputAt = Date.now();
     const from = this.#entry(msg.fromSessionId);
     const item: ChatItem = {
       kind: 'hub',
@@ -1117,6 +1135,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     for (const e of this.#store.all()) this.#blockHub(e, 'Daemon is shutting down');
     // Starts under way too: each closes its CLI when it settles (#start), and is awaited here.
     const live = this.#store.all().filter((e) => e.live || e.starting);
+    await Promise.all([...this.#sleeping]);
     await Promise.all(
       live.map(async (e) => {
         e.closing = true;

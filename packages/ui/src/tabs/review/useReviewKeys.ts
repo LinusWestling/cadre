@@ -143,6 +143,8 @@ export function useReviewCommands(onCmd: (cmd: ReviewCmd) => void, onOpenRequest
     const open = () => live.current.onOpenRequest();
     window.addEventListener(REVIEW_CMD, cmd);
     window.addEventListener(REVIEW_OPEN, open);
+    // A request made while this tab was hidden (its listener was off) is still waiting: read it now.
+    open();
     return () => {
       window.removeEventListener(REVIEW_CMD, cmd);
       window.removeEventListener(REVIEW_OPEN, open);

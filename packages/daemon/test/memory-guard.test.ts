@@ -112,4 +112,55 @@ describe('putting an agent to sleep', () => {
     expect(await sessions.sleep(id, 'note')).toBe(false);
     expect(lives[0]?.closes).toBe(0);
   });
+
+  it('does not sleep a CLI that holds an unsent draft, or one that was just handed a message', async () => {
+    const { sessions, lives, id } = await setup();
+    Object.assign(lives[0] as object, { canSleep: async () => false });
+    expect(await sessions.sleep(id, 'note')).toBe(false);
+    Object.assign(lives[0] as object, { canSleep: async () => true });
+    // A prompt was handed over a moment ago (it may still be on its way into the CLI).
+    await sessions.prompt(id, 'hello', 'desktop');
+    lives[0]?.sink.state('idle');
+    expect(await sessions.sleep(id, 'note')).toBe(false);
+    expect(lives[0]?.closes).toBe(0);
+  });
+
+  it('checks the idle time again at the moment of closing', async () => {
+    const { sessions, lives, id } = await setup();
+    // The session was active a moment ago: thirty idle minutes have not passed, whatever the caller measured.
+    expect(await sessions.sleep(id, 'note', 30 * 60_000)).toBe(false);
+    expect(lives[0]?.closes).toBe(0);
+    expect(await sessions.sleep(id, 'note', 0)).toBe(true);
+  });
+
+  it('a message during the close wins: no stale "asleep" status, and shutdown waits for the close', async () => {
+    const { sessions, lives, id } = await setup();
+    let finishClose = () => {};
+    let closed = false;
+    Object.assign(lives[0] as object, {
+      close: () =>
+        new Promise<void>((resolve) => {
+          finishClose = () => {
+            closed = true;
+            resolve();
+          };
+        }),
+    });
+    const sleeping = sessions.sleep(id, 'note');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await sessions.prompt(id, 'carry on', 'desktop');
+    const stopping = sessions.stopAll();
+    let stopped = false;
+    void stopping.then(() => {
+      stopped = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(stopped).toBe(false);
+    finishClose();
+    await sleeping;
+    await stopping;
+    expect(closed).toBe(true);
+    expect(sessions.items(id).some((i) => i.kind === 'system' && i.code === 'asleep')).toBe(false);
+    expect(sessions.get(id)?.statusLine).not.toBe('asleep');
+  });
 });

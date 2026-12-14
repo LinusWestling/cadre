@@ -21,6 +21,8 @@ function cleared(session: SessionSummary, usage?: ProviderUsage): boolean {
   );
 }
 
+const RESET_TASK =
+  "Your provider's usage limit has reset. The limit arrived before you could start, so here is your task again:";
 const ACTIVITY: ReadonlySet<ChatItem['kind']> = new Set(['agent', 'thought', 'tool', 'plan']);
 
 /**
@@ -109,24 +111,17 @@ export class HubLimitResumes {
   async #resume(child: SessionSummary): Promise<void> {
     if (!child.usagePause || !child.parentId) return;
     this.#attempted.add(child.usagePause);
-    // A start task the CLI never worked on is handed over again (no second TASK card): "continue" alone
-    // would reach a CLI that has no task in its history.
+    // A start task the CLI never worked on goes with the resume message: "continue" alone would reach a CLI
+    // that has no task in its history. It takes the ordinary resume path (capacity, a disabled backend, the
+    // user's Stop and the delivery deadline all apply) and adds no second TASK card.
     const task = undeliveredTask(child.id, this.#deps.sessions.items(child.id));
-    const result =
-      task !== undefined
-        ? await this.#deps.sessions.relaunchHubTask({
-            fromSessionId: child.parentId,
-            toSessionId: child.id,
-            direction: 'task',
-            text: task,
-          })
-        : await this.#deps.sessions.deliverHubMessage({
-            fromSessionId: child.parentId,
-            toSessionId: child.id,
-            direction: 'message',
-            text: CONTINUE,
-            resumeAfterLimit: true,
-          });
+    const result = await this.#deps.sessions.deliverHubMessage({
+      fromSessionId: child.parentId,
+      toSessionId: child.id,
+      direction: 'message',
+      text: task === undefined ? CONTINUE : `${RESET_TASK}\n\n${task}`,
+      resumeAfterLimit: true,
+    });
     if (this.#disposed) return;
     const current = this.#deps.sessions.get(child.id);
     if (!current || current.archived || (current.state === 'stopped' && !result.started)) return;

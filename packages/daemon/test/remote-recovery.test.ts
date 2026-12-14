@@ -64,6 +64,62 @@ describe('remote access keeps itself up', () => {
     expect(ts.starts()).toBe(2);
   });
 
+  it('shows a page the user must open during a retry, and keeps the error until it works', async () => {
+    let starts = 0;
+    let finish = () => {};
+    const ts: RemoteProvider = {
+      id: 'tailscale',
+      detect: async (): Promise<RemoteProviderInfo> => ({ id: 'tailscale', installed: true, ready: true }),
+      start: async (o) => {
+        starts += 1;
+        if (starts === 1) throw new ProviderError('Tailscale is not running');
+        o.onStep('serve', 'https://login.tailscale.com/consent');
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        return { appUrl: 'https://mac.example.ts.net' };
+      },
+      stop: async () => {},
+    };
+    const { svc } = await service(ts);
+    await svc.started(4321);
+    await eventually(() => svc.status().actionUrl === 'https://login.tailscale.com/consent', {
+      what: 'the consent link of the retry',
+    });
+    expect(svc.status().state).toBe('error');
+    finish();
+    await eventually(() => svc.status().state === 'on');
+  });
+
+  it('a provider that fails while its start is still running is retried once that start has ended', async () => {
+    let starts = 0;
+    let running = 0;
+    let overlapped = false;
+    const ts: RemoteProvider = {
+      id: 'tailscale',
+      detect: async (): Promise<RemoteProviderInfo> => ({ id: 'tailscale', installed: true, ready: true }),
+      start: async (o) => {
+        starts += 1;
+        running += 1;
+        if (running > 1) overlapped = true;
+        if (starts === 1) {
+          o.onFailure('tunnel dropped');
+          await new Promise((resolve) => setTimeout(resolve, 60));
+        }
+        running -= 1;
+        return { appUrl: 'https://mac.example.ts.net' };
+      },
+      stop: async () => {},
+    };
+    const { svc, statuses } = await service(ts);
+    await svc.started(4321);
+    await eventually(() => starts === 2 && svc.status().state === 'on', { what: 'the second start' });
+    expect(overlapped).toBe(false);
+    // The first start returned after its provider had already failed: it never counted as on.
+    const firstOn = statuses.findIndex((s) => s.state === 'on');
+    expect(statuses.slice(0, firstOn).some((s) => s.error === 'tunnel dropped')).toBe(true);
+  });
+
   it('stops trying once remote access is turned off', async () => {
     const ts = provider(99);
     const { svc } = await service(ts.p);
@@ -78,7 +134,7 @@ describe('remote access keeps itself up', () => {
 });
 
 describe('websocket liveness', () => {
-  async function server() {
+  async function server(pingMs = 30) {
     const { ctx, router, bus } = await testContext();
     const ws = new WsServer({
       router,
@@ -87,7 +143,7 @@ describe('websocket liveness', () => {
       auth: ctx.auth,
       desktopToken: 'secret',
       appInfo: () => ({}) as never,
-      pingMs: 30,
+      pingMs,
     });
     const http = createServer();
     http.on('upgrade', (req, socket, head) => ws.handleUpgrade(req, socket, head));
@@ -110,8 +166,29 @@ describe('websocket liveness', () => {
       await new Promise((resolve) => sock.once('message', resolve));
       return sock;
     };
-    return { ws, connect };
+    return { ws, connect, bus };
   }
+
+  it('drops a client that has stopped reading once too much is queued for it', async () => {
+    const { ws, connect, bus } = await server(60_000);
+    const stuck = await connect(true);
+    const reader = await connect(true);
+    for (const sock of [stuck, reader]) {
+      sock.send(
+        JSON.stringify({ type: 'req', id: 1, method: 'events.subscribe', params: { topics: ['*'] } }),
+      );
+      await new Promise((resolve) => sock.once('message', resolve));
+    }
+    // The stuck client's socket no longer takes bytes, like a frozen phone behind a proxy.
+    (stuck as unknown as { _socket: { pause(): void } })._socket.pause();
+    const big = 'x'.repeat(1024 * 1024);
+    for (let i = 0; i < 40 && ws.clientCount === 2; i++) {
+      bus.emit('toast' as never, { text: big } as never);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    await eventually(() => ws.clientCount === 1, { what: 'the stuck client to be dropped' });
+    expect(reader.readyState).toBe(WebSocket.OPEN);
+  });
 
   it('drops a client that stops answering pings and keeps one that answers', async () => {
     const { ws, connect } = await server();

@@ -129,7 +129,8 @@ export function Shell() {
                 ) : (
                   <ReviewTab status={status} error={statusRpc.error} reload={statusRpc.reload} />
                 ))}
-              {t === 'preview' && <PreviewTab />}
+              {/* Keyed: a kept Preview must not show one repository's file with another's actions. */}
+              {t === 'preview' && <PreviewTab key={repo?.id ?? 'none'} />}
             </Activity>
           ))}
       </div>

@@ -123,6 +123,8 @@ export class RemoteService {
         ...(accessEmail ? { accessEmail } : {}),
         ...(provider.warning ? { warning: provider.warning } : {}),
       });
+    let started = false;
+    let failedEarly: string | undefined;
     this.settled = (async () => {
       await this.#stopActive();
       if (gen !== this.#gen) return;
@@ -134,7 +136,8 @@ export class RemoteService {
           hostname,
           accessEmail,
           onStep: (step, actionUrl) => {
-            if (gen !== this.#gen || retry) return;
+            // During a retry too: a sign-in or consent page the user must open has to reach the screen.
+            if (gen !== this.#gen) return;
             this.#set({ ...this.#status, step, ...(actionUrl ? { actionUrl } : { actionUrl: undefined }) });
           },
           onFailure: (error) => {
@@ -142,6 +145,12 @@ export class RemoteService {
             this.#ctx.log.warn('remote provider stopped', { provider: id, error });
             this.#dropOrigin();
             this.#set({ ...this.#status, state: 'error', error, step: undefined, actionUrl: undefined });
+            // A provider that fails while its start is still running is settled by that start (below): a second
+            // attempt must not overlap the first one's cleanup.
+            if (!started) {
+              failedEarly = error;
+              return;
+            }
             this.#retries = 0;
             again();
           },
@@ -150,6 +159,8 @@ export class RemoteService {
           if (this.#active !== provider) await provider.stop();
           return;
         }
+        started = true;
+        if (failedEarly !== undefined) throw new ProviderError(failedEarly);
         this.#appOrigin = new URL(res.appUrl).origin;
         this.#ctx.auth.policy.allowOrigin(this.#appOrigin);
         this.#set({

@@ -12,7 +12,7 @@ export interface AccentTone {
   light: Tone;
   text: Tone;
 }
-interface Tone {
+export interface Tone {
   l: number;
   c: number;
 }
@@ -34,19 +34,40 @@ function oklch(r: number, g: number, b: number): { l: number; c: number; h: numb
   };
 }
 
-/** Is this OKLCH colour inside sRGB? */
-function displayable(l: number, c: number, h: number): boolean {
+/** Linear sRGB of an OKLCH colour (may be outside 0..1). */
+function linearRgb(l: number, c: number, h: number): [number, number, number] {
   const a = c * Math.cos((h * Math.PI) / 180);
   const b = c * Math.sin((h * Math.PI) / 180);
   const l3 = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
   const m3 = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
   const s3 = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  const rgb = [
+  return [
     4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
     -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3,
     -0.0041960863 * l3 - 0.7034186147 * m3 + 1.707614701 * s3,
   ];
-  return rgb.every((v) => v >= -0.0005 && v <= 1.0005);
+}
+
+/** Text on the accent in the dark theme (`--ac-ink` in tokens.css): lightness and chroma. */
+export const DARK_INK = { l: 0.2, c: 0.04 };
+
+/** WCAG contrast ratio of two OKLCH colours of hue `h`. */
+export function contrast(a: Tone, b: Tone, h: number): number {
+  const lum = (t: Tone) => {
+    const [r, g, bl] = linearRgb(t.l, t.c, h).map((v) => Math.min(1, Math.max(0, v))) as [
+      number,
+      number,
+      number,
+    ];
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** Is this OKLCH colour inside sRGB? */
+function displayable(l: number, c: number, h: number): boolean {
+  return linearRgb(l, c, h).every((v) => v >= -0.0005 && v <= 1.0005);
 }
 
 /** The highest chroma sRGB can show at this lightness and hue. */
@@ -79,8 +100,8 @@ export function accentTone(hslHue: number): AccentTone {
   return {
     h: Math.round(h * 10) / 10,
     // Light enough to read on near-black, dark enough to carry white text on a light page.
-    dark: at(clamp(p.l, 0.62, 0.88)),
-    light: at(clamp(p.l, 0.45, 0.58)),
+    dark: at(clamp(p.l, 0.64, 0.88)),
+    light: at(clamp(p.l, 0.45, 0.54)),
     text: at(clamp(p.l, 0.76, 0.9)),
   };
 }
