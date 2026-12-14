@@ -133,7 +133,7 @@ html[data-theme=dark] .tog.on::after{background:var(--ac-ink)}
 /* ---------- top-bar profile ---------- */
 .me-btn{width:32px;height:32px;border-radius:50%;position:relative;flex:none;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .me-btn .ring{position:absolute;inset:0;border-radius:50%;background:conic-gradient(var(--rc,var(--ac)) var(--v,0%),var(--track) 0)}
-.me-btn .face{position:absolute;inset:2.5px;border-radius:50%;background:var(--ac-soft);display:flex;align-items:center;justify-content:center;color:var(--ac-text)}
+.me-btn .face{position:absolute;inset:2.5px;border-radius:50%;background:var(--pop-solid);display:flex;align-items:center;justify-content:center;color:var(--ac-text)}
 .me-btn:hover .face{color:var(--text)}
 .me-btn .face svg{width:15px;height:15px}
 .me-btn.warn{--rc:var(--warn)}
@@ -215,7 +215,7 @@ html[data-theme=light] .ln .kw{color:#7a3bd6}html[data-theme=light] .ln .str{col
 .split>div+div{border-left:1px solid var(--line)}
 
 /* ---------- status bar ---------- */
-html[data-theme=dark]{--us-bg:oklch(.17 calc(.045*var(--ac-k)) var(--accent-h))}html[data-theme=light]{--us-bg:#fff}
+html[data-theme=dark]{--us-bg:#0b0e12}html[data-theme=light]{--us-bg:#fff}
 .sb-wrap{position:relative;flex:none;container:sb/inline-size;min-width:0;margin:0 var(--s4)}
 /* A quiet line over the composer, not a bar of its own: no fill, no border. */
 .sb{display:flex;align-items:center;gap:var(--s5);height:28px;padding:0 var(--s1) 0 var(--s4);border-radius:var(--r1);font-size:var(--t-sm);white-space:nowrap;position:relative;min-width:0}
