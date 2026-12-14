@@ -154,7 +154,18 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Files:** `tools.ts` built-in/MCP/plugin tools; `memory.ts` memory files and sharing.
 - **RPCs:** `agents.tools`, `memory.list/save/delete/share`.
 - **Events:** none.
-- **Talks to:** **skills** plugins, `ctx.repos`.
+- **Talks to:** **skills** plugins, `ctx.repos`; the connector list is passed in from `modules/index.ts`.
+
+### `connectors`
+- **Owns:** `connectors.json` (mode 0600, one writer): the MCP servers the user connected in the app, with their
+  env/header values. Hands the enabled ones to every session at CLI start. Never writes a CLI's own config.
+- **Entry / public:** `connectors/index.ts` → `registerConnectors` → `Connectors` (`list()`, values left out).
+- **Files:** `store.ts` validation, save/merge rules (a value sent as `null` is kept), public and launch shapes.
+- **RPCs:** `connectors.list` (device), `connectors.save/setEnabled/remove` (desktop).
+- **Events:** `connectors.changed` (names only).
+- **Talks to:** `sessions.setMcpServers` (read at each start; backends map `McpServerLaunch` from
+  `agents/backend.ts`: `agents/acp/mcpServers.ts`, `claude-native/settings.ts` `buildMcpConfig`); **knowledge**
+  gets `list` from `modules/index.ts` for the tool list.
 
 ### `settings`
 - **Owns:** validated `settings.json` (one writer), first-run repository discovery and git initialization.
@@ -204,13 +215,14 @@ arguments. Those two files are the only places that construct module implementat
 | `terminal` | node-pty terminals (desktop only) | `registerTerminal` → TerminalService; `spawnPty`, `ptyEnv`, `Pty`, `TerminalHost` | — |
 | `remote` | tailscale/cloudflared tunnel, pairing, device tokens, push on turn completion and approval requests | `registerRemote` | — |
 | `skills` | shared skills, instructions, Claude plugins | `registerSkills`; `claudePlugins`, `pluginMcpServers` | — |
-| `knowledge` | agent knowledge view: skills, instructions, memory | `registerKnowledge` | — |
+| `knowledge` | agent knowledge view: skills, instructions, memory | `registerKnowledge({ connectors })` | — |
+| `connectors` | `connectors.json`: MCP servers the user connected, handed to every session whatever the harness | `registerConnectors` → `Connectors` | — |
 | `settings` | `settings.json` (validated, one writer) | `registerSettings`; `SettingsStore` | — |
 
 Shared infrastructure lives in `../core/`: `config.ts` (`isPackaged`), `paths.ts` (`resolveInside`, `homeDir`,
 `claudeConfigDir`), `jsonFile.ts` (atomic serialized writes), `signing.ts`, `events.ts` (bus), `router.ts`, `log.ts`, `shellPath.ts` (the user's PATH in an installed app).
 
-Run-time edges that are not imports: hub → `sessions.setHubLauncher` and `sessions.setHubLimitReader`, usage → `sessions.setUsageListener`,
+Run-time edges that are not imports: hub → `sessions.setHubLauncher` and `sessions.setHubLimitReader`, usage → `sessions.setUsageListener`, connectors → `sessions.setMcpServers`,
 remote → `auth.devices`.
 
 Sessions persists top-level usage pauses and their resume times in the session store. Parents resume two minutes

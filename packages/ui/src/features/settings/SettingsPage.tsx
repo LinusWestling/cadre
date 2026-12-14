@@ -10,6 +10,7 @@ import { overlays, useOverlays } from '../../state/overlays.ts';
 import { useUpdate } from '../../state/update.ts';
 import { AgentsSettings } from './AgentsSettings.tsx';
 import { ApprovalsSettings } from './ApprovalsSettings.tsx';
+import { ConnectorsSettings } from './ConnectorsSettings.tsx';
 import { KnowledgeSettings } from './KnowledgeSettings.tsx';
 import { LimitsSettings } from './LimitsSettings.tsx';
 import { NotificationsSettings } from './NotificationsSettings.tsx';
@@ -46,6 +47,7 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
     limits: <LimitsSettings />,
     notifications: <NotificationsSettings />,
     knowledge: <KnowledgeSettings />,
+    connectors: <ConnectorsSettings />,
     remote,
   }[settings];
   return (

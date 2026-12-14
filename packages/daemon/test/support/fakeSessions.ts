@@ -15,7 +15,12 @@ import {
 } from '@aieditor/shared';
 import { fail } from '../../src/core/errors.ts';
 import type { EventBus } from '../../src/core/events.ts';
-import type { AgentBackend, HubLaunch, RelaunchOpts } from '../../src/modules/agents/backend.ts';
+import type {
+  AgentBackend,
+  HubLaunch,
+  McpServerLaunch,
+  RelaunchOpts,
+} from '../../src/modules/agents/backend.ts';
 import {
   type CreateSessionRequest,
   defaultBackend,
@@ -228,6 +233,11 @@ export class FakeSessionRegistry implements SessionRegistry {
     return this.#hub?.(session) ?? null;
   }
   setUsageListener(): void {}
+  /** The connectors reader, as the connectors module set it. */
+  mcpServers: (() => Promise<McpServerLaunch[]>) | null = null;
+  setMcpServers(fn: () => Promise<McpServerLaunch[]>): void {
+    this.mcpServers = fn;
+  }
   observeUsage(): void {}
   setHubLimitReader(_read: HubLimitFor): void {}
   addHubQuestion(p: PermissionRequest): void {

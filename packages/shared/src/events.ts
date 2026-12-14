@@ -11,6 +11,7 @@ import type {
   SpawnRequest,
   SpawnResolution,
 } from './domain/approvals.ts';
+import type { Connector } from './domain/connectors.ts';
 import type { GitStatus, RepoInfo } from './domain/git.ts';
 import type {
   DevServerState,
@@ -64,6 +65,8 @@ export interface EventMap {
   /** Desktop only: device list changed (paired, revoked, connected, push on/off). */
   'devices.changed': PairedDevice[];
   'settings.changed': Settings;
+  /** The connector list changed (names only, never the stored values). */
+  'connectors.changed': Connector[];
 }
 
 export type EventTopic = keyof EventMap;

@@ -2,7 +2,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { APP_NAME, HOOK_TOKEN_ENV, HUB_MCP_NAME } from '@aieditor/shared';
 import { claudeStatusLineSetting } from '../../usage/index.ts';
-import type { HubLaunch } from '../backend.ts';
+import type { HubLaunch, McpServerLaunch } from '../backend.ts';
 
 /**
  * Per-session wiring for the real `claude`, passed as `--settings <file>` and `--mcp-config <file>`.
@@ -87,12 +87,27 @@ export function buildSettings(o: SettingsInput): Record<string, unknown> {
   };
 }
 
-export function buildMcpConfig(hub: HubLaunch): Record<string, unknown> {
-  return {
-    mcpServers: {
-      [HUB_MCP_NAME]: { type: 'stdio', command: hub.command, args: hub.args, env: hub.env, alwaysLoad: true },
-    },
-  };
+/** The `--mcp-config` file: the hub and the user's connectors. Null when there is neither. */
+export function buildMcpConfig(
+  hub: HubLaunch | null | undefined,
+  servers: McpServerLaunch[] = [],
+): Record<string, unknown> | null {
+  const mcpServers: Record<string, unknown> = {};
+  for (const s of servers)
+    mcpServers[s.name] =
+      s.transport === 'stdio'
+        ? { type: 'stdio', command: s.command, args: s.args, env: s.env }
+        : { type: s.transport, url: s.url, headers: s.headers };
+  // Last, so a connector can never take the hub's name.
+  if (hub)
+    mcpServers[HUB_MCP_NAME] = {
+      type: 'stdio',
+      command: hub.command,
+      args: hub.args,
+      env: hub.env,
+      alwaysLoad: true,
+    };
+  return Object.keys(mcpServers).length ? { mcpServers } : null;
 }
 
 /** POSIX single-quote quoting. Claude runs command hooks through a POSIX shell (Git Bash on Windows, unverified). */
@@ -138,7 +153,7 @@ export async function writeSessionFiles(
   return { dir, settings: s, mcp: m, remove: () => rm(dir, { recursive: true, force: true }) };
 }
 
-/** One native session's settings (hooks, W7 status line) and hub MCP config, in `<stateDir>/<sessionId>`. */
+/** One native session's settings (hooks, W7 status line) and MCP config (hub and connectors), in `<stateDir>/<sessionId>`. */
 export function prepareSessionFiles(o: {
   hookUrl: string;
   relayScript: string;
@@ -148,6 +163,7 @@ export function prepareSessionFiles(o: {
   /** The daemon's data dir; without it no status line. */
   dataDir?: string;
   hub?: HubLaunch | null;
+  mcpServers?: McpServerLaunch[];
 }): Promise<SessionFiles> {
   const relay = relayRuntime(o.relayScript);
   const settings = buildSettings({
@@ -160,11 +176,7 @@ export function prepareSessionFiles(o: {
       ? { statusLine: statusLineFor(relay, { sessionId: o.sessionId, dataDir: o.dataDir, cwd: o.cwd }) }
       : {}),
   });
-  return writeSessionFiles(
-    path.join(o.stateDir, o.sessionId),
-    settings,
-    o.hub ? buildMcpConfig(o.hub) : null,
-  );
+  return writeSessionFiles(path.join(o.stateDir, o.sessionId), settings, buildMcpConfig(o.hub, o.mcpServers));
 }
 
 /**

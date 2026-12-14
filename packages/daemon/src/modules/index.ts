@@ -1,6 +1,7 @@
 import type { DaemonContext } from '../core/context.ts';
 import type { Router } from '../core/router.ts';
 import { registerAgents } from './agents/index.ts';
+import { registerConnectors } from './connectors/index.ts';
 import { registerDevServer } from './devserver/index.ts';
 import { registerFs } from './fs/index.ts';
 import { registerGit } from './git/index.ts';
@@ -39,7 +40,8 @@ export function registerModules(router: Router, ctx: DaemonContext): { stopRemot
   registerAgents(router, ctx, { terminals });
   const stopRemote = registerRemote(router, ctx);
   registerSkills(router, ctx);
-  registerKnowledge(router, ctx);
+  const connectors = registerConnectors(router, ctx);
+  registerKnowledge(router, ctx, { connectors: connectors.list });
   registerSettings(router, ctx);
   return { stopRemote };
 }

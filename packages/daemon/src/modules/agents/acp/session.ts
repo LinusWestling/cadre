@@ -1,4 +1,4 @@
-import { type ApprovalMode, HARNESSES, HUB_MCP_NAME, type SessionState } from '@aieditor/shared';
+import { type ApprovalMode, HARNESSES, type SessionState } from '@aieditor/shared';
 import { RpcFailure } from '../../../core/errors.ts';
 import type { Logger } from '../../../core/log.ts';
 import type {
@@ -13,6 +13,7 @@ import { SessionConfig } from './config.ts';
 import { classify, reportHubTurnFailure } from './errors.ts';
 import { sys } from './items.ts';
 import { JsonRpcError } from './jsonrpc.ts';
+import { acpMcpServers } from './mcpServers.ts';
 import { AcpPermissions } from './permissions.ts';
 import { type AgentProcess, withTimeout } from './process.ts';
 import { Transcript } from './transcript.ts';
@@ -120,17 +121,21 @@ export class AcpSession implements BackendSession {
     if (this.#init.protocolVersion !== 1)
       this.#log.warn('agent negotiated another ACP version', { v: this.#init.protocolVersion });
 
-    const mcpServers = this.#opts.hub
-      ? [
-          {
-            name: HUB_MCP_NAME,
-            command: this.#opts.hub.command,
-            args: this.#opts.hub.args,
-            env: Object.entries(this.#opts.hub.env).map(([name, value]) => ({ name, value })),
-          },
-        ]
-      : [];
     const caps = this.#init.agentCapabilities;
+    const { servers: mcpServers, skipped } = acpMcpServers(
+      this.#opts.hub,
+      this.#opts.mcpServers,
+      caps?.mcpCapabilities,
+    );
+    if (skipped.length)
+      this.#sink.item(
+        'append',
+        sys(
+          'warn',
+          `This agent cannot use ${skipped.map((x) => `${x.name} (${x.transport})`).join(', ')}: it does not connect to MCP servers of that kind.`,
+          'connector-skipped',
+        ),
+      );
     let setup: AcpSessionSetup;
     const resumeId = this.#opts.resumeExternalId;
     if (resumeId) {

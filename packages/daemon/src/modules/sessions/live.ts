@@ -21,7 +21,13 @@ import {
 import { fail, RpcFailure } from '../../core/errors.ts';
 import type { EventBus } from '../../core/events.ts';
 import type { Logger } from '../../core/log.ts';
-import type { AgentBackend, BackendSink, HubLaunch, RelaunchOpts } from '../agents/backend.ts';
+import type {
+  AgentBackend,
+  BackendSink,
+  HubLaunch,
+  McpServerLaunch,
+  RelaunchOpts,
+} from '../agents/backend.ts';
 import { agentEnv } from '../agents/env.ts';
 import type { SubagentHistory } from '../agents/index.ts';
 import type { SettingsStore } from '../settings/index.ts';
@@ -89,6 +95,7 @@ export class LiveSessionRegistry implements SessionRegistry {
   #approvals: Approvals;
   #hubLimitFor?: HubLimitFor;
   #hub: ((s: SessionSummary) => HubLaunch | null) | null = null;
+  #mcpServers: (() => Promise<McpServerLaunch[]>) | null = null;
   #usage: ((s: SessionSummary, raw: unknown) => void) | null = null;
   readonly #providerUsage = new Map<ProviderId, ProviderUsage>();
   #waiters = new StateWaiters((id) => this.get(id));
@@ -525,6 +532,7 @@ export class LiveSessionRegistry implements SessionRegistry {
           ...(e.summary.effort ? { effort: e.summary.effort } : {}),
           ...(resumeExternalId ? { resumeExternalId, replayHistory } : {}),
           hub: this.#hub?.(e.summary) ?? null,
+          mcpServers: (await this.#mcpServers?.()) ?? [],
           env: (this.#deps.env ?? agentEnv)(),
         },
         this.#sink(e),
@@ -952,6 +960,10 @@ export class LiveSessionRegistry implements SessionRegistry {
 
   setHubLauncher(fn: (session: SessionSummary) => HubLaunch | null): void {
     this.#hub = fn;
+  }
+
+  setMcpServers(fn: () => Promise<McpServerLaunch[]>): void {
+    this.#mcpServers = fn;
   }
 
   setUsageListener(fn: (session: SessionSummary, raw: unknown) => void): void {

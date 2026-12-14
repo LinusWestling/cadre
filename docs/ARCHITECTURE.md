@@ -83,6 +83,7 @@ packages/daemon/src/
     remote          tailscale/cloudflared, pairing, device tokens, web push
     skills          shared skills, instructions, Claude plugins
     knowledge       agent knowledge view: skills, instructions, memory
+    connectors      MCP servers connected once in the app, handed to every harness at session start
     settings        SettingsStore (settings.json, validated, one writer)
 
 packages/ui/src/                (imports @aieditor/shared only)
@@ -150,6 +151,7 @@ A method without a handler answers `not_implemented`, so the UI can ship ahead o
 | remote | Remote status/providers/enable/disable, pairing start/confirm/cancel, device list/revoke/unpairSelf, push key/status/subscribe/unsubscribe | status, unpairSelf + own push |
 | settings | `settings.get/set`, `skills.list/link/unlink/instructions/instructions.fix` | settings get + skills list/instructions |
 | knowledge | `agents.tools`, `memory.list/save/delete/share` | desktop only |
+| connectors | `connectors.list/save/setEnabled/remove` | list only (names, never values) |
 
 **Events:**
 - `repo.updated`, `git.changed`, `fs.changed`

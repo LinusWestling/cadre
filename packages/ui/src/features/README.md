@@ -28,6 +28,7 @@ Shared behavior belongs in a domain, not in a feature.
 | `settings/LimitsSettings.tsx` | Hub/provider concurrency, usage warning and Kimi delegation approval. |
 | `settings/NotificationsSettings.tsx` | Desktop notification guidance and phone push status/actions. |
 | `settings/KnowledgeSettings.tsx` | Shared skills/instructions entry points and onboarding replay. |
+| `settings/ConnectorsSettings.tsx` | Connectors: MCP servers every agent gets (list, on/off, add, edit, remove). |
 | `settings/modeTable.ts` | Static approval-mode labels/mappings used by the settings table. |
 | `remote/RemoteOverlay.tsx` | Modal host for settings, provider setup and pairing; global `openRemote` request. |
 | `remote/RemoteSettings.tsx` | Detailed remote provider, pairing and paired-device management. |

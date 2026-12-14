@@ -34,6 +34,7 @@ workspace code. Domain data and wire contracts live here; product behavior stays
 | `git.ts` | Repositories, branches, status, diffs, history, stashes, conflicts, worktrees and editor file types. |
 | `harnesses.ts` | `HARNESSES` CLI capabilities plus install/login command helpers. |
 | `knowledge.ts` | Agent tools/MCP capabilities and memory entries/types. |
+| `connectors.ts` | Connectors: the MCP servers the app adds to every session (names only, never stored values). |
 | `system.ts` | Preview, dev server, terminal, native attention, remote/pairing, skills and settings contracts. |
 | `usage.ts` | Provider/session usage, rate windows, spend and source metadata. |
 | `summarize.test.ts` | Tests command summarization helpers in `agents.ts`. |
@@ -63,3 +64,4 @@ owning table, then register its handler in the matching daemon module. `methods.
 | `settings.ts` | `settingsMethods`: settings get/set. |
 | `skills.ts` | `skillMethods`: skills, links and instruction fixes. |
 | `knowledge.ts` | `knowledgeMethods`: agent tools and memory CRUD/share. |
+| `connectors.ts` | `connectorMethods`: list, save, enable and remove connectors. |
