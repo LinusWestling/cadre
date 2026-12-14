@@ -5,6 +5,7 @@ import {
   APP_NAME,
   type BackendId,
   type BuiltinTool,
+  type Connector,
   HUB_MCP_NAME,
   type McpServerInfo,
 } from '@aieditor/shared';
@@ -237,8 +238,25 @@ async function geminiServers(repoPath: string | undefined, files: string[]): Pro
   return out;
 }
 
+/** A connector from Settings: the app hands it to every harness. */
+function connectorInfo(c: Connector): McpServerInfo {
+  const d = detailOf({ command: c.command, args: c.args, url: c.url });
+  return {
+    name: c.name,
+    transport: c.transport,
+    source: `connected in ${APP_NAME}`,
+    scope: 'app',
+    ...(d ? { detail: d } : {}),
+    ...(c.enabled ? {} : { disabled: true }),
+  };
+}
+
 /** What one harness can use: built-ins from the table, MCP servers from its own config files. */
-export async function agentTools(backend: BackendId, repoPath: string | undefined): Promise<AgentToolsInfo> {
+export async function agentTools(
+  backend: BackendId,
+  repoPath: string | undefined,
+  connectors: Connector[] = [],
+): Promise<AgentToolsInfo> {
   const files: string[] = [];
   const hub: McpServerInfo = {
     name: HUB_MCP_NAME,
@@ -261,7 +279,11 @@ export async function agentTools(backend: BackendId, repoPath: string | undefine
   return {
     backend,
     builtin: BUILTIN[backend],
-    mcp: [hub, ...[...byName.values()].filter((s) => s.name !== HUB_MCP_NAME)],
+    mcp: [
+      hub,
+      ...connectors.map(connectorInfo),
+      ...[...byName.values()].filter((s) => s.name !== HUB_MCP_NAME),
+    ],
     configFiles: files,
     ...(note ? { note } : {}),
   };

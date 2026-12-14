@@ -14,6 +14,7 @@
 import type { z } from 'zod';
 import { appMethods } from './methods/app.ts';
 import { approvalMethods } from './methods/approvals.ts';
+import { connectorMethods } from './methods/connectors.ts';
 import type { MethodDef } from './methods/def.ts';
 import { devserverMethods } from './methods/devserver.ts';
 import { fsMethods } from './methods/fs.ts';
@@ -48,6 +49,7 @@ export const METHODS = {
   ...remoteMethods,
   ...settingsMethods,
   ...skillMethods,
+  ...connectorMethods,
   ...knowledgeMethods,
 } as const;
 

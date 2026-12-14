@@ -81,6 +81,11 @@ export interface HubLaunch {
   env: Record<string, string>;
 }
 
+/** One MCP server the user connected in the app (the connectors module), with its stored values, for a launch. */
+export type McpServerLaunch =
+  | { name: string; transport: 'stdio'; command: string; args: string[]; env: Record<string, string> }
+  | { name: string; transport: 'http' | 'sse'; url: string; headers: Record<string, string> };
+
 export interface BackendStartOptions {
   /** Our session id (registry-owned, stable across restarts). */
   sessionId: string;
@@ -98,6 +103,8 @@ export interface BackendStartOptions {
    * launcher. Null until W4 lands or when the hub is unavailable for this session.
    */
   hub: HubLaunch | null;
+  /** The user's enabled connectors: every backend hands them to its CLI next to the hub. */
+  mcpServers?: McpServerLaunch[];
   /** Environment for the child; CLAUDE* vars are already stripped (native-mode research). */
   env: Record<string, string>;
 }

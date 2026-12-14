@@ -5,6 +5,7 @@ export const SETTINGS_SECTIONS = [
   ['limits', 'clock', 'Limits', 'Manage concurrent sessions, sub-agents and usage warnings.'],
   ['notifications', 'bell', 'Notifications', 'Push alerts on paired devices.'],
   ['knowledge', 'skill', 'Knowledge', 'Skills, instructions and repository memory.'],
+  ['connectors', 'link', 'Connectors', 'MCP servers every agent can use.'],
   ['remote', 'phone', 'Remote & devices', 'Connect to this computer from another device.'],
 ] as const;
 

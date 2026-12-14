@@ -217,6 +217,7 @@ export class NativeSession implements BackendSession, HookTarget {
       cwd: this.#opts.cwd,
       dataDir: this.#deps.dataDir,
       hub: this.#opts.hub,
+      mcpServers: this.#opts.mcpServers,
     });
     this.#deps.hooks.register(this.#opts.sessionId, this);
     this.#sink.externalId(this.#claudeId);

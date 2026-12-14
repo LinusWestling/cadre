@@ -3,6 +3,7 @@ import type {
   AgentBackend,
   BackendSession,
   BackendSink,
+  BackendStartOptions,
   PromptImage,
 } from '../../src/modules/agents/backend.ts';
 
@@ -37,6 +38,7 @@ export class FakeLive implements BackendSession {
 /** A codex-acp stand-in whose next start waits until the test releases it (`hold`); `reply`: each CLI's default. */
 export function fakeBackend(reply?: Reply) {
   const lives: FakeLive[] = [];
+  const starts: BackendStartOptions[] = [];
   let gate: { release: () => void; fail: (e: Error) => void } | undefined;
   const backend: AgentBackend = {
     id: 'codex-acp',
@@ -49,7 +51,8 @@ export function fakeBackend(reply?: Reply) {
       modes: [],
       capabilities: { nestedSubagents: false, resume: false, list: false, fork: false, hub: false },
     }),
-    start: async (_opts, sink) => {
+    start: async (opts, sink) => {
+      starts.push(opts);
       const live = new FakeLive(sink);
       live.reply = reply;
       if (gate) {
@@ -67,6 +70,8 @@ export function fakeBackend(reply?: Reply) {
   return {
     backend,
     lives,
+    /** The options of every start, in order. */
+    starts,
     /** The next start waits; returns the hand that releases it. */
     hold() {
       const g = { release: () => {}, fail: (_e: Error) => {} };

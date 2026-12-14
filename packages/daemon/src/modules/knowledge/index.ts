@@ -1,3 +1,4 @@
+import type { Connector } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
@@ -8,7 +9,11 @@ import { agentTools } from './tools.ts';
  * The profile menu's knowledge views: tools per harness (read from each CLI's own config, never
  * written) and the memories agents saved for a repository (Claude Code's per-project store).
  */
-export function registerKnowledge(router: Router, ctx: DaemonContext): void {
+export function registerKnowledge(
+  router: Router,
+  ctx: DaemonContext,
+  opts: { connectors: () => Promise<Connector[]> },
+): void {
   const repoPath = async (repoId: string) => (await ctx.repos.require(repoId)).path;
   const notFound = (e: unknown): never => {
     if ((e as { code?: string }).code === 'not_found') fail('not_found', (e as Error).message);
@@ -16,7 +21,7 @@ export function registerKnowledge(router: Router, ctx: DaemonContext): void {
   };
 
   router.register('agents.tools', async ({ backend, repoId }) =>
-    agentTools(backend, repoId ? await repoPath(repoId) : undefined),
+    agentTools(backend, repoId ? await repoPath(repoId) : undefined, await opts.connectors()),
   );
   router.register('memory.list', async ({ repoId }) => listMemories(await repoPath(repoId)));
   router.register('memory.save', async ({ repoId, ...m }) =>
