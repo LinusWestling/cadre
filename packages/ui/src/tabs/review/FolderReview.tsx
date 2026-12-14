@@ -112,7 +112,7 @@ export function FolderReview() {
       clearInterval(t);
       scans.cancel();
     };
-  }, [load, scans]);
+  }, [load, scans, folderId]);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const soon = useCallback(() => {
     clearTimeout(timer.current);
