@@ -6,12 +6,20 @@ import {
   DEFAULT_ACCENT_HUE,
   getAccentHue,
   parseAccentHue,
+  parseAccentOff,
   setAccentHue,
 } from './accentHue.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('accent hue', () => {
+  it('reads the no-accent flag: only a stored 1 turns the accent off', () => {
+    expect(parseAccentOff(null)).toBe(false);
+    expect(parseAccentOff('')).toBe(false);
+    expect(parseAccentOff('0')).toBe(false);
+    expect(parseAccentOff('1')).toBe(true);
+  });
+
   it('clamps and rounds hue values', () => {
     expect(clampAccentHue(-1)).toBe(0);
     expect(clampAccentHue(42.6)).toBe(43);

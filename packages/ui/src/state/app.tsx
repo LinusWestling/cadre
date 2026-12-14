@@ -1,7 +1,7 @@
 import { APP_NAME, type RecentRepo, type RepoInfo, type ThemePref } from '@aieditor/shared';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { ApiClient, type ConnState, readToken } from '../api/client.ts';
-import { clampAccentHue, getAccentHue, setAccentHue } from './accentHue.ts';
+import { clampAccentHue, getAccentHue, getAccentOff, setAccentHue, setAccentOff } from './accentHue.ts';
 import { type Labelled, repoLabel } from './repoLabel.ts';
 import { getThemePref, setThemePref } from './theme.ts';
 
@@ -24,6 +24,9 @@ interface AppState {
   setTheme: (t: ThemePref) => void;
   accentHue: number;
   setAccentHue: (hue: number) => void;
+  /** "No accent colour": the interface stays neutral. */
+  accentOff: boolean;
+  setAccentOff: (off: boolean) => void;
   toast: (text: string, level?: 'info' | 'error') => void;
   toastMsg: { text: string; level: 'info' | 'error' } | null;
 }
@@ -41,6 +44,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [repos, setRepos] = useState<RecentRepo[]>([]);
   const [theme, setThemeState] = useState<ThemePref>(getThemePref);
   const [accentHue, setAccentHueState] = useState<number>(getAccentHue);
+  const [accentOff, setAccentOffState] = useState<boolean>(getAccentOff);
   const [toastMsg, setToast] = useState<AppState['toastMsg']>(null);
 
   useEffect(() => {
@@ -110,6 +114,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setAccentHue(next);
     setAccentHueState(next);
   }, []);
+  const changeAccentOff = useCallback((off: boolean) => {
+    setAccentOff(off);
+    setAccentOffState(off);
+  }, []);
   const toast = useCallback((text: string, level: 'info' | 'error' = 'info') => {
     setToast({ text, level });
     // Long messages (a git error with advice) need longer than one glance; errors stay a bit longer than news.
@@ -132,6 +140,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setTheme,
     accentHue,
     setAccentHue: changeAccentHue,
+    accentOff,
+    setAccentOff: changeAccentOff,
     toast,
     toastMsg,
   };

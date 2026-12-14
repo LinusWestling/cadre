@@ -133,7 +133,7 @@ html[data-theme=dark] .tog.on::after{background:var(--ac-ink)}
 /* ---------- top-bar profile ---------- */
 .me-btn{width:32px;height:32px;border-radius:50%;position:relative;flex:none;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .me-btn .ring{position:absolute;inset:0;border-radius:50%;background:conic-gradient(var(--rc,var(--ac)) var(--v,0%),var(--track) 0)}
-.me-btn .face{position:absolute;inset:2.5px;border-radius:50%;background:var(--pop-solid);display:flex;align-items:center;justify-content:center;color:var(--text-2)}
+.me-btn .face{position:absolute;inset:2.5px;border-radius:50%;background:var(--ac-soft);display:flex;align-items:center;justify-content:center;color:var(--ac-text)}
 .me-btn:hover .face{color:var(--text)}
 .me-btn .face svg{width:15px;height:15px}
 .me-btn.warn{--rc:var(--warn)}
@@ -215,7 +215,7 @@ html[data-theme=light] .ln .kw{color:#7a3bd6}html[data-theme=light] .ln .str{col
 .split>div+div{border-left:1px solid var(--line)}
 
 /* ---------- status bar ---------- */
-html[data-theme=dark]{--us-bg:#0b0e12}html[data-theme=light]{--us-bg:#fff}
+html[data-theme=dark]{--us-bg:oklch(.17 calc(.045*var(--ac-k)) var(--accent-h))}html[data-theme=light]{--us-bg:#fff}
 .sb-wrap{position:relative;flex:none;container:sb/inline-size;min-width:0;margin:0 var(--s4)}
 /* A quiet line over the composer, not a bar of its own: no fill, no border. */
 .sb{display:flex;align-items:center;gap:var(--s5);height:28px;padding:0 var(--s1) 0 var(--s4);border-radius:var(--r1);font-size:var(--t-sm);white-space:nowrap;position:relative;min-width:0}
@@ -252,7 +252,7 @@ html[data-theme=dark]{--us-bg:#0b0e12}html[data-theme=light]{--us-bg:#fff}
 .sb-m:hover,.sb-grp:hover .sb-m:focus-visible{background:var(--hover)!important}
 .sb-v{font-size:var(--t-sm);color:var(--text)}
 .sb-k{font-size:var(--t-xs);color:var(--text-3);letter-spacing:.02em}
-.sb-ring{--p:0;--c:var(--text-2);width:16px;height:16px;border-radius:50%;flex:none;background:conic-gradient(var(--c) calc(var(--p)*1%),var(--track) 0);-webkit-mask:radial-gradient(circle,transparent 4.6px,#000 5px);mask:radial-gradient(circle,transparent 4.6px,#000 5px)}
+.sb-ring{--p:0;--c:var(--ac);width:16px;height:16px;border-radius:50%;flex:none;background:conic-gradient(var(--c) calc(var(--p)*1%),var(--track) 0);-webkit-mask:radial-gradient(circle,transparent 4.6px,#000 5px);mask:radial-gradient(circle,transparent 4.6px,#000 5px)}
 .sb-m[data-tone=warn] .sb-ring{--c:var(--warn)}.sb-m[data-tone=warn] .sb-v{color:var(--warn)}
 .sb-m[data-tone=bad] .sb-ring{--c:var(--bad)}.sb-m[data-tone=bad] .sb-v{color:var(--bad)}
 .sb-ico{width:14px;height:14px;flex:none}
@@ -613,3 +613,8 @@ fieldset.seg{margin:0;min-inline-size:0}
 .settings-limit{width:7.5rem;font:inherit}
 /* Theme and accent stay in view at the foot of the account panel when a short window makes the links scroll. */
 .pop.acct>.acct-sec:last-child{position:sticky;bottom:0;z-index:1;background:var(--us-bg)}
+/* The accent reaches the active item's icon, section headings and links, not only its outline. */
+.snav.on svg,.tabs>button.on svg{color:var(--ac)}
+html[data-theme=light] .tabs>button.on svg{color:inherit}
+.settings-hd h2{color:var(--ac-text)}
+.cmp:focus-within{border-color:var(--ac-line)}
