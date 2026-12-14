@@ -12,13 +12,13 @@ button.it{background:transparent;color:inherit;font:inherit;width:100%}
 button.it:hover{background:var(--hover)}
 button.pill{border:var(--btn-bd)}
 button.pill.ghost{border-color:transparent}
-.tabs>button{all:unset;height:30px;display:flex;align-items:center;gap:7px;padding:0 var(--s4);border-radius:9px;font-weight:600;font-size:var(--t-md);color:var(--text-2);white-space:nowrap;cursor:pointer}
+.tabs>button{all:unset;height:30px;display:flex;align-items:center;gap:7px;padding:0 var(--s4);border-radius:9px;font-weight:500;font-size:var(--t-md);color:var(--text-2);white-space:nowrap;cursor:pointer}
 html[data-theme=light] .tabs>button{border-radius:999px}
 .tabs>button.on{background:var(--tab-on);color:var(--tab-on-tx);box-shadow:var(--tab-on-sh)}
 .tabs>button:focus-visible,.pill:focus-visible,.btn:focus-visible,.it:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
 :where(button,[role=button],[role=tab],[role=treeitem],[role=menuitem],[role=switch],[role=checkbox],[role=option],a[href],summary):focus-visible{outline:2px solid var(--ac);outline-offset:1px}
 .seg>button:focus-visible{outline:2px solid var(--ac);outline-offset:-2px}
-.seg>button{all:unset;height:22px;display:flex;align-items:center;gap:5px;padding:0 10px;border-radius:calc(var(--r1) - 2px);font-size:var(--t-xs);font-weight:550;color:var(--text-2);white-space:nowrap;cursor:pointer}
+.seg>button{all:unset;height:22px;display:flex;align-items:center;gap:5px;padding:0 10px;border-radius:calc(var(--r1) - 2px);font-size:var(--t-xs);font-weight:500;color:var(--text-2);white-space:nowrap;cursor:pointer}
 html[data-theme=light] .seg>button{border-radius:999px}
 .seg>button.on{background:var(--tab-on);color:var(--tab-on-tx);box-shadow:var(--tab-on-sh)}
 .cmp textarea{all:unset;display:block;width:100%;min-height:22px;max-height:200px;color:var(--text);font-size:var(--t-md);white-space:pre-wrap;overflow:auto}
@@ -43,11 +43,17 @@ html[data-theme=light] .seg>button{border-radius:999px}
 }
 /* Settings pages (W7) */
 @media (min-width:701px) and (max-width:900px){.side.sets{width:56px}.side.sets .ph .ttl,.side.sets .nm,.side.sets .sets-ver{display:none}.side.sets .ph{justify-content:center;padding-inline:0}.side.sets .snav{justify-content:center;padding:0}}
-.sh3{margin-top:var(--s5);font-size:var(--t-lg);font-weight:650;display:flex;align-items:center;gap:var(--s2)}
+.sh3{margin-top:var(--s5);font-size:var(--t-lg);font-weight:500;display:flex;align-items:center;gap:var(--s2)}
 .settings-scroll{overflow-y:auto;overscroll-behavior:contain}
-.settings-body{padding:var(--s5) var(--s8) var(--s8);gap:var(--s2);max-width:880px;display:flex;flex-direction:column}
-.settings-hd{display:flex;flex-direction:column;gap:2px;padding-bottom:var(--s3);margin-bottom:var(--s1);border-bottom:1px solid var(--line)}
-.settings-hd h2{margin:0;font-size:var(--t-xl);font-weight:700}
+.settings-body{padding:var(--s8) 48px 48px;gap:var(--s2);max-width:960px;display:flex;flex-direction:column}
+/* Settings are flat lists (D58): a hairline between rows, never a box inside a box. */
+.settings-body .card{background:none;border:0;box-shadow:none;border-radius:0;border-top:1px solid var(--line)}
+.settings-body .card.pad{padding:var(--s3) 0}
+.settings-body .card .card{padding-left:var(--s6)}
+.settings-body .card .card:first-child{border-top:0}
+.settings-hd{display:flex;flex-direction:column;gap:var(--s1);padding-bottom:var(--s4)}
+.settings-hd h2{margin:0;font-size:var(--t-xl);line-height:28px;font-weight:500}
+.settings-hd .t3{font-size:var(--t-md);color:var(--text-2)}
 .settings-hd+.sh3{margin-top:var(--s2)}
 .sk-grp td{padding-block:var(--s1)}.sk-grp button{all:unset;cursor:pointer;display:flex;align-items:center;gap:var(--s2);width:100%}
 .settings-body .tbl th,.settings-body .tbl td{padding-inline:var(--s2)}
@@ -55,3 +61,6 @@ html[data-theme=light] .seg>button{border-radius:999px}
 select.pill{appearance:none;-webkit-appearance:none;padding:0 var(--s3);color:var(--text);font:inherit;font-size:var(--t-xs);cursor:pointer}
 .snav{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:var(--s2);height:30px;padding:0 var(--s3);border-radius:var(--r1);cursor:pointer;color:var(--text)}
 .snav:hover{background:var(--hover)}.snav.on{background:var(--sel);box-shadow:var(--sel-ring)}
+.settings-body .kn-g.open{background:none}
+.settings-body .kn-gh{padding-inline:0}
+.settings-body .kn-gb{padding-inline:0}

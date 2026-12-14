@@ -11,6 +11,7 @@ import {
   formatAgo,
   keeps,
   kindsText,
+  lampOf,
   matchesFilter,
   parentActivity,
   statusText,
@@ -174,6 +175,11 @@ describe('row tone and status', () => {
     expect(toneOf({ state: 'starting' }, false)).toBe('run');
     expect(toneOf({ state: 'error' }, false)).toBe('bad');
     expect(toneOf({ state: 'done' }, false)).toBe('');
+    // Every row has a lamp: a quiet one when nothing is happening, never none.
+    expect(lampOf('need', false)).toBe('need');
+    expect(lampOf('run', true)).toBe('run');
+    expect(lampOf('', false)).toBe('idle');
+    expect(lampOf('', true)).toBe('done');
   });
   it('status text says archived, stopping, needs you (in its own worktree) and cleans status lines', () => {
     const p = mk('p');

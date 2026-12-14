@@ -53,7 +53,7 @@ html.phone-ui body {
 .pcenter{position:absolute;inset:0;padding:var(--s6) var(--s5);display:flex;flex-direction:column;justify-content:center;gap:var(--s4);text-align:center;overflow:auto}
 .pscroll{position:absolute;inset:0;overflow:auto;-webkit-overflow-scrolling:touch}
 .pscroll.pad{padding:var(--s2) var(--s4) var(--s4);display:flex;flex-direction:column;gap:var(--s3)}
-.codein{font:600 22px var(--mono);letter-spacing:.08em;height:52px;justify-content:center;text-align:center}
+.codein{font:500 22px var(--mono);letter-spacing:.08em;height:52px;justify-content:center;text-align:center}
 .codein input{text-align:center;letter-spacing:.08em}
 .ptoast{position:absolute;left:12px;right:12px;bottom:calc(12px + var(--phone-inset-bottom));width:auto;z-index:25}
 .phone .sheet{background:var(--pop-solid);padding-bottom:max(var(--s4),var(--phone-inset-bottom))}
@@ -167,7 +167,7 @@ html.phone-ui body {
   min-height: 44px;
   padding: 0 var(--s3);
   font-size: var(--t-md);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-2);
   background: var(--pop-solid);
   border: 1px solid var(--line);

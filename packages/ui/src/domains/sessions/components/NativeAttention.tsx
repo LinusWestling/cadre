@@ -73,9 +73,7 @@ export function NativeAsk({
       {d && (
         <div className="native-ask" role="alert" data-testid="native-ask">
           <div className="row native-ask-hd">
-            <span className="glyph warn">
-              <Icon name="warn" />
-            </span>
+            <i className="dot wait" aria-hidden="true" />
             <div className="native-ask-txt">
               <div className="b">Claude is asking you something</div>
               <div className="t2 sm ell">{d.title ?? 'See its terminal.'}</div>

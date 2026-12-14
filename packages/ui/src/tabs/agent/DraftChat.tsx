@@ -34,7 +34,7 @@ import { YoloConfirm } from './Modes.tsx';
 const PROVIDER_IDS = Object.keys(PROVIDERS) as ProviderId[];
 
 /**
- * A new session without a popup: an empty chat whose composer carries the same quiet controls as every
+ * A new session without a popup: the composer is the screen. It carries the same quiet controls as every
  * chat (attach, approval mode, workspace, agent · model), preset from the defaults. Nothing exists until
  * the user sends; the session is created by that first message.
  */
@@ -160,25 +160,126 @@ export function DraftChat({
 
   return (
     <section className="panel grow ag-main ag-draft rel" data-testid="agent-tab">
-      <div className="ag-draft-hero">
-        <div className="ag-draft-h">What should we work on?</div>
-        {repos.length === 0 ? (
-          <div className="t3 sm">Open a project first</div>
-        ) : !st.ok ? (
-          <div className="t3 sm">
-            {st.signedOut
-              ? `Sign in to ${PROVIDERS[provider].label} to start, or pick another agent below.`
-              : 'Connect an agent to start: it does the work, you approve it.'}
+      <div className="ag-draft-body">
+        <div className="ag-draft-col">
+          <h1 className="ag-draft-h">{target ? `New session in ${target.name}` : 'New session'}</h1>
+          {repos.length === 0 ? (
+            <div className="t3 sm">Open a project first</div>
+          ) : !st.ok ? (
+            <div className="t3 sm">
+              {st.signedOut
+                ? `Sign in to ${PROVIDERS[provider].label} to start, or pick another agent below`
+                : 'Connect an agent to start: it does the work, you approve it'}
+            </div>
+          ) : null}
+          <div className="ag-draft-cmp">
+            <Composer
+              ref={composer}
+              draftKey={`new:${repoId ?? ''}`}
+              placeholder="Describe the task…"
+              mode={mode}
+              info={info}
+              provider={provider}
+              working={false}
+              disabled={repos.length === 0 || !st.ok}
+              attach
+              picker={
+                <AgentPicker
+                  agents={agents}
+                  provider={provider}
+                  model={model}
+                  infoFor={infoFor}
+                  onBackend={(p, b) => {
+                    if (b === infoFor(p)?.backend) return;
+                    if (p === provider) setPick({ provider, model: undefined, effort: wanted });
+                    const own = b === providerStatus(p, agents).backend ? undefined : b;
+                    setChosen((c) => ({ ...c, [p]: own }));
+                    rememberBackend(p, own);
+                  }}
+                  onPick={(p, m) => {
+                    // A pick becomes the default for the next new chat. The model's own last effort wins,
+                    // else the effort stays (another harness starts on its own).
+                    const prev = lastPickFor(p);
+                    const to = infoFor(p);
+                    const e =
+                      (m ? prev.efforts?.[m] : undefined) ??
+                      (p === provider
+                        ? wanted
+                        : (prev.effort ?? (to && settings?.backends[to.backend]?.defaultEffort) ?? wanted));
+                    setPick({ provider: p, model: m, effort: e });
+                    rememberPick(p, m, clampEffort(e, to?.efforts, to?.defaultEffort));
+                  }}
+                  effort={{
+                    value: effort,
+                    onChange: (e) => {
+                      setPick({ provider, model, effort: e });
+                      rememberPick(provider, model, e);
+                    },
+                  }}
+                />
+              }
+              header={
+                <>
+                  <span className="cap ag-cmp-where">Where</span>
+                  <DraftRepoPicker
+                    repoId={repoId}
+                    onPick={(id) => {
+                      setPickedRepo(id);
+                      setWt(null);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className={`mode ag-wt${ownWt ? ' on' : ''}`}
+                    aria-pressed={ownWt}
+                    disabled={folder || !repoId}
+                    onClick={() => setWt(!ownWt)}
+                    title={
+                      !repoId
+                        ? 'Choose a project first'
+                        : folder
+                          ? 'A folder is not a git repository: the session works in the folder itself'
+                          : ownWt
+                            ? `Works on a separate branch and folder from ${branch}; review and merge the changes back after`
+                            : `Works in the project folder on ${branch}${mainBusy ? ' (another session is busy there)' : ''}`
+                    }
+                    data-testid="worktree-toggle"
+                  >
+                    <Icon name="wt" size="s" />
+                    {folder ? 'In the folder' : ownWt ? 'Separate worktree' : 'Project folder'}
+                  </button>
+                  {mainBusy && !folder && (
+                    <span className="xs warn-t ell ag-cmp-busy">
+                      {ownWt
+                        ? 'Another session is working in the project folder'
+                        : 'Another session is working here'}
+                    </span>
+                  )}
+                </>
+              }
+              blocked={
+                !repoId
+                  ? 'Choose a project first'
+                  : !st.ok
+                    ? st.signedOut
+                      ? `Sign in to ${PROVIDERS[provider].label} to start`
+                      : 'Connect an agent to start'
+                    : undefined
+              }
+              onText={onText}
+              {...(onDiscard ? { onEscapeEmpty: onDiscard } : {})}
+              onMode={(m) => (m === 'yolo' ? setYoloAsk(true) : chooseMode(m))}
+              onSend={send}
+            />
           </div>
-        ) : (
-          <>
-            <div className="t3 sm">Describe a task in plain words, or start from an example.</div>
+          {repos.length > 0 && st.ok && (
             <div className="ag-starters" data-testid="starter-tasks">
+              <span className="t3">Or start from</span>
               {STARTER_TASKS.map((t) => (
                 <button
                   type="button"
                   key={t.label}
-                  className="chip"
+                  className="ag-starter"
                   title={t.text}
                   onClick={() => composer.current?.fill(t.text)}
                 >
@@ -186,109 +287,9 @@ export function DraftChat({
                 </button>
               ))}
             </div>
-          </>
-        )}
+          )}
+        </div>
         <GettingStarted onTask={() => composer.current?.focus()} />
-      </div>
-      <div className="ag-draft-cmp">
-        <Composer
-          ref={composer}
-          draftKey={`new:${repoId ?? ''}`}
-          placeholder="Describe the task…"
-          mode={mode}
-          info={info}
-          provider={provider}
-          working={false}
-          disabled={repos.length === 0 || !st.ok}
-          attach
-          picker={
-            <AgentPicker
-              agents={agents}
-              provider={provider}
-              model={model}
-              infoFor={infoFor}
-              onBackend={(p, b) => {
-                if (b === infoFor(p)?.backend) return;
-                if (p === provider) setPick({ provider, model: undefined, effort: wanted });
-                const own = b === providerStatus(p, agents).backend ? undefined : b;
-                setChosen((c) => ({ ...c, [p]: own }));
-                rememberBackend(p, own);
-              }}
-              onPick={(p, m) => {
-                // A pick becomes the default for the next new chat. The model's own last effort wins,
-                // else the effort stays (another harness starts on its own).
-                const prev = lastPickFor(p);
-                const to = infoFor(p);
-                const e =
-                  (m ? prev.efforts?.[m] : undefined) ??
-                  (p === provider
-                    ? wanted
-                    : (prev.effort ?? (to && settings?.backends[to.backend]?.defaultEffort) ?? wanted));
-                setPick({ provider: p, model: m, effort: e });
-                rememberPick(p, m, clampEffort(e, to?.efforts, to?.defaultEffort));
-              }}
-              effort={{
-                value: effort,
-                onChange: (e) => {
-                  setPick({ provider, model, effort: e });
-                  rememberPick(provider, model, e);
-                },
-              }}
-            />
-          }
-          header={
-            <>
-              <span className="cap ag-cmp-where">Where</span>
-              <DraftRepoPicker
-                repoId={repoId}
-                onPick={(id) => {
-                  setPickedRepo(id);
-                  setWt(null);
-                }}
-              />
-              <button
-                type="button"
-                className={`mode ag-wt${ownWt ? ' on' : ''}`}
-                aria-pressed={ownWt}
-                disabled={folder || !repoId}
-                onClick={() => setWt(!ownWt)}
-                title={
-                  !repoId
-                    ? 'Choose a project first'
-                    : folder
-                      ? 'A folder is not a git repository: the session works in the folder itself'
-                      : ownWt
-                        ? `Works on a separate branch and folder from ${branch}; review and merge the changes back after`
-                        : `Works in the project folder on ${branch}${mainBusy ? ' (another session is busy there)' : ''}`
-                }
-                data-testid="worktree-toggle"
-              >
-                <Icon name="wt" size="s" />
-                {folder ? 'In the folder' : ownWt ? 'Separate worktree' : 'Project folder'}
-              </button>
-              {mainBusy && !folder && (
-                <span className="xs warn-t ell ag-cmp-busy">
-                  {ownWt
-                    ? 'Another session is working in the project folder'
-                    : 'Another session is working here'}
-                </span>
-              )}
-            </>
-          }
-          blocked={
-            !repoId
-              ? 'Choose a project first'
-              : !st.ok
-                ? st.signedOut
-                  ? `Sign in to ${PROVIDERS[provider].label} to start`
-                  : 'Connect an agent to start'
-                : undefined
-          }
-          onText={onText}
-          {...(onDiscard ? { onEscapeEmpty: onDiscard } : {})}
-          onMode={(m) => (m === 'yolo' ? setYoloAsk(true) : chooseMode(m))}
-          onSend={send}
-        />
       </div>
       {yoloAsk && (
         <YoloConfirm

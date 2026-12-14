@@ -213,7 +213,7 @@
   box-shadow: none;
   color: var(--text-2);
   font-size: var(--t-sm);
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
 .phone.app .pcmp-actions .pus {

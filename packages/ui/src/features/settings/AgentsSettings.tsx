@@ -227,16 +227,14 @@ export function AgentsSettings() {
           disabled={connect.checking}
           onClick={() => void connect.check()}
         >
-          <Icon name="refresh" size="s" /> {connect.checking ? 'Checking…' : 'Re-check agents'}
+          <Icon name="refresh" size="s" /> {connect.checking ? 'Checking…' : 'Check sign-ins again'}
         </button>
       </div>
       {error && <div className="note-k">{error.message}</div>}
       <label className="card pad row wrap">
         <span className="stack grow">
           <b className="sm">Default agent</b>
-          <span className="t3 xs">
-            Preselected in fresh sessions. Last used remembers your latest available agent.
-          </span>
+          <span className="t3 xs">Preselected in a new session. Last used follows your latest pick.</span>
         </span>
         <select
           aria-label="Default agent"
