@@ -516,10 +516,10 @@ export class LiveSessionRegistry implements SessionRegistry {
       e.summary = rest;
     }
     e.startError = undefined;
+    // `interruptedAt` stays until the CLI is up: a start the backend rejects can be recovered again (D56).
     this.#update(e, {
       state: 'starting',
       usagePause: undefined,
-      interruptedAt: undefined,
       statusLine: resumeExternalId ? 'resuming' : 'starting',
     });
     try {
@@ -543,6 +543,7 @@ export class LiveSessionRegistry implements SessionRegistry {
         return;
       }
       e.live = live;
+      if (e.summary.interruptedAt) this.#update(e, { interruptedAt: undefined });
       if (!this.#delivery.sendPending(e) && !['waiting', 'running'].includes(e.summary.state))
         this.#update(e, { state: 'idle', statusLine: 'your turn' });
     } catch (err) {
@@ -644,6 +645,8 @@ export class LiveSessionRegistry implements SessionRegistry {
     e.turnLimit = undefined;
     if (e.summary.state === 'paused')
       this.#update(e, { state: 'stopped', usagePause: undefined, statusLine: 'stopped' });
+    // A stopped session restored with a usage pause: a user stop ends its quota recovery as well.
+    else if (e.summary.usagePause) this.#update(e, { usagePause: undefined });
     this.#delivery.cancelRetry(e);
     if (e.childExternalId) {
       const parent = e.summary.parentId ? this.#store.get(e.summary.parentId) : undefined;
@@ -1089,14 +1092,24 @@ export class LiveSessionRegistry implements SessionRegistry {
             e.summary.statusLine !== 'stopping' &&
             e.summary.statusLine !== 'stopped';
           const usagePause = e.turnLimit ?? e.summary.usagePause;
-          e.summary = {
-            ...e.summary,
-            state: 'stopped',
-            statusLine: 'app closed',
-            interruptedAt: interrupted ? (e.summary.interruptedAt ?? now()) : undefined,
-            ...(usagePause ? { usagePause } : {}),
-            updatedAt: now(),
-          };
+          // A top-level session that reported a limit before its turn ended: saved as the pause it would have
+          // become, with its reset deadline, so the timed resume (D55) picks it up after the restart.
+          e.summary =
+            usagePause && !e.summary.parentId
+              ? {
+                  ...e.summary,
+                  ...this.#limitPause(e, usagePause),
+                  interruptedAt: undefined,
+                  updatedAt: now(),
+                }
+              : {
+                  ...e.summary,
+                  state: 'stopped',
+                  statusLine: 'app closed',
+                  interruptedAt: interrupted ? (e.summary.interruptedAt ?? now()) : undefined,
+                  ...(usagePause ? { usagePause } : {}),
+                  updatedAt: now(),
+                };
           e.turnLimit = undefined;
         }
       }),

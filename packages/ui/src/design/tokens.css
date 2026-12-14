@@ -20,7 +20,7 @@ html[data-theme=dark]{
   --page:#050609;
   --bg:#08090d;
   --glass:#0f1218;
-  --glass-bd:1px solid oklch(.8 calc(.12*var(--ac-k)) var(--accent-h)/.16);
+  --glass-bd:1px solid var(--ac-edge);
   --glass-sh:none;
   --pop:#12151bf7;--pop-solid:#12151b;--pop-bd:1px solid #ffffff1f;--pop-sh:0 24px 60px -12px #000c;
   --sunk:#00000040;--sunk-bd:1px solid oklch(.85 calc(.1*var(--ac-k)) var(--accent-h)/.1);--sunk-sh:none;
@@ -28,6 +28,8 @@ html[data-theme=dark]{
   --line:oklch(.85 calc(.1*var(--ac-k)) var(--accent-h)/.1);--line-2:oklch(.85 calc(.12*var(--ac-k)) var(--accent-h)/.18);
   --text:#e6ebf2;--text-2:#a1aaba;--text-3:#7b8498;
   --ac-l:.8661;--ac-c:calc(.1471*var(--ac-k));
+  /* The frame colour: panels, the composer, the tab bar and repository boxes are outlined in the accent. */
+  --ac-edge:oklch(calc(.5 + .2*var(--ac-k)) calc(.13*var(--ac-k)) var(--accent-h)/calc(.3 + .25*var(--ac-k)));
   --ac:oklch(var(--ac-l) var(--ac-c) var(--accent-h));--ac-ink:oklch(.2416 calc(.0419*var(--ac-k)) var(--accent-h));
   --ac-soft:oklch(var(--ac-l) var(--ac-c) var(--accent-h)/.08);--ac-line:oklch(var(--ac-l) var(--ac-c) var(--accent-h)/.33);
   --ac-text:oklch(.9033 calc(.1136*var(--ac-k)) var(--accent-h));--ac-selection:oklch(var(--ac-l) var(--ac-c) var(--accent-h)/.25);
@@ -38,7 +40,7 @@ html[data-theme=dark]{
   --add-bg:oklch(var(--ac-l) var(--ac-c) var(--accent-h)/.07);--add-tx:oklch(.94 calc(.09*var(--ac-k)) var(--accent-h));--add-mk:var(--ac);
   --del-bg:#ff6b8112;--del-tx:#ffc2cc;--del-mk:#ff6b81;
   --btn:#ffffff0d;--btn-bd:1px solid oklch(.9 calc(.08*var(--ac-k)) var(--accent-h)/.11);--btn-sh:none;
-  --tabs:#ffffff0a;--tabs-bd:1px solid oklch(.9 calc(.06*var(--ac-k)) var(--accent-h)/.1);--tab-on:#ffffff17;--tab-on-tx:var(--ac-text);--tab-on-sh:inset 0 -1.5px var(--ac);
+  --tabs:#ffffff0a;--tabs-bd:1px solid var(--ac-edge);--tab-on:#ffffff17;--tab-on-tx:var(--ac-text);--tab-on-sh:inset 0 -1.5px var(--ac);
   --me:#ffffff14;--me-tx:#f2f5f9;
   --veil:#02030580;
   --code-bg:#00000033;
@@ -54,7 +56,7 @@ html[data-theme=light]{
   --page:#d3d5dc;
   --bg:linear-gradient(160deg,#f5f6f8,#e6e8ed);
   --glass:#ffffffd9;
-  --glass-bd:1px solid #ffffff;
+  --glass-bd:1px solid var(--ac-edge);
   --glass-sh:0 2px 6px #1a1f4d0d,0 28px 56px -30px #1a1f4d59;
   --pop:#fffffff2;--pop-solid:#fff;--pop-bd:1px solid #ffffff;--pop-sh:0 2px 6px #1a1f4d14,0 34px 64px -20px #1a1f4d73;
   --sunk:#ffffff;--sunk-bd:1px solid #eceef6;--sunk-sh:0 1px 2px #1a1f4d0f,0 8px 18px -14px #1a1f4d4d;
@@ -62,6 +64,7 @@ html[data-theme=light]{
   --line:oklch(.93 calc(.02*var(--ac-k)) var(--accent-h));--line-2:oklch(.885 calc(.035*var(--ac-k)) var(--accent-h));
   --text:#171a2b;--text-2:#4f5576;--text-3:#656a8a;
   --ac-l:.5265;--ac-c:calc(.2634*var(--ac-k));
+  --ac-edge:oklch(calc(.8 - .18*var(--ac-k)) calc(.2*var(--ac-k)) var(--accent-h)/calc(.9 - .4*var(--ac-k)));
   --ac:oklch(var(--ac-l) var(--ac-c) var(--accent-h));--ac-ink:oklch(.99 calc(.005*var(--ac-k)) var(--accent-h));
   --ac-soft:oklch(var(--ac-l) var(--ac-c) var(--accent-h)/.07);--ac-line:oklch(var(--ac-l) var(--ac-c) var(--accent-h)/.35);
   --ac-text:var(--ac);--ac-selection:oklch(var(--ac-l) var(--ac-c) var(--accent-h)/.2);
@@ -72,7 +75,7 @@ html[data-theme=light]{
   --add-bg:oklch(.95 calc(.035*var(--ac-k)) var(--accent-h));--add-tx:oklch(.32 calc(.12*var(--ac-k)) var(--accent-h));--add-mk:var(--ac);
   --del-bg:#fdecef;--del-tx:#8d1a2e;--del-mk:#dc2f4b;
   --btn:#eef0f4;--btn-bd:1px solid transparent;--btn-sh:none;
-  --tabs:#ffffff;--tabs-bd:1px solid #ffffff;--tab-on:var(--ac);--tab-on-tx:var(--ac-ink);--tab-on-sh:none;
+  --tabs:#ffffff;--tabs-bd:1px solid var(--ac-edge);--tab-on:var(--ac);--tab-on-tx:var(--ac-ink);--tab-on-sh:none;
   --me:#e9ebf1;--me-tx:#171a2b;
   --veil:#c9cde080;
   --code-bg:#f6f7fc;

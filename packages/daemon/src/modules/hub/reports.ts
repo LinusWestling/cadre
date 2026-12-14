@@ -115,14 +115,15 @@ export class HubReports {
     return { ...result, parent_id: parent.id };
   }
 
-  notice(child: SessionSummary, text: string, resumed = false): void {
+  /** `prompt: false` records the notice for the parent (a later `wait` returns it) without starting a turn. */
+  notice(child: SessionSummary, text: string, resumed = false, prompt = true): void {
     const parent = child.parentId ? this.#d.sessions.get(child.parentId) : undefined;
     if (resumed) {
       this.#resumed.set(child.id, child);
       this.#changed.emit('session', child.id);
     }
     if (!parent) return;
-    void this.#sendReport(child, parent, text, false).catch((error: unknown) =>
+    void this.#sendReport(child, parent, text, false, prompt).catch((error: unknown) =>
       this.#d.log.warn('hub notice failed', { child: child.id, error: String(error) }),
     );
   }
@@ -163,7 +164,13 @@ export class HubReports {
    * returns it (recorded only, no second prompt); otherwise the parent is prompted with it.
    * The bookkeeping happens before the first await, so a wait woken by the same state change sees it.
    */
-  async #sendReport(child: SessionSummary, parent: SessionSummary, text: string, done: boolean) {
+  async #sendReport(
+    child: SessionSummary,
+    parent: SessionSummary,
+    text: string,
+    done: boolean,
+    prompt = true,
+  ) {
     const key = `${parent.id}>${child.id}`;
     const parentIsWaiting = (this.#waiting.get(key) ?? 0) > 0;
     if (parentIsWaiting) this.#queueReport(child, text);
@@ -177,7 +184,7 @@ export class HubReports {
       toSessionId: parent.id,
       direction: 'report',
       text,
-      deliver: !parentIsWaiting,
+      deliver: !parentIsWaiting && prompt,
     });
     if (done) this.#slotsChanged(parent.id);
     const result = await delivery;

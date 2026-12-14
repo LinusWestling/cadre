@@ -43,9 +43,11 @@ export function registerHub(
     firstTurnMs,
     launchMs,
     stallMs,
+    restartRetryMs,
   }: {
     worktrees: HubWorktrees;
     usage?: () => ProviderUsage[];
+    restartRetryMs?: number[];
     nativeHubWaitMs?: number;
     firstTurnMs?: number;
     launchMs?: number;
@@ -69,6 +71,7 @@ export function registerHub(
     ...(firstTurnMs ? { firstTurnMs } : {}),
     ...(launchMs ? { launchMs } : {}),
     ...(stallMs ? { stallMs } : {}),
+    ...(restartRetryMs ? { restartRetryMs } : {}),
   });
   const route = createHubRoute({ hub: service, tokens, log });
   let port: number | null = ctx.config.port || null;
