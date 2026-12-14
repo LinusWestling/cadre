@@ -27,3 +27,25 @@ export function filterModelGroup(
 export function closesOnPick(hasEffort: boolean, startsNewChat: boolean): boolean {
   return startsNewChat || !hasEffort;
 }
+
+const MENU_MAX = 480;
+const MENU_GAP = 6;
+const MENU_EDGE = 8;
+
+/**
+ * Where the model menu opens: above the composer when it fits there or there is more room than below the
+ * chip, otherwise below the chip. `maxHeight` is the room on that side, so the menu scrolls instead of being
+ * cut off by the panel. All values are screen y-coordinates.
+ */
+export function menuSide(o: {
+  chipTop: number;
+  chipBottom: number;
+  composerTop: number;
+  clipTop: number;
+  clipBottom: number;
+}): { above: boolean; maxHeight: number } {
+  const above = Math.min(o.chipTop, o.composerTop) - MENU_GAP - o.clipTop - MENU_EDGE;
+  const below = o.clipBottom - o.chipBottom - MENU_GAP - MENU_EDGE;
+  const up = above >= MENU_MAX || above >= below;
+  return { above: up, maxHeight: Math.max(0, Math.min(MENU_MAX, up ? above : below)) };
+}

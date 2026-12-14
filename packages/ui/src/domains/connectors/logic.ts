@@ -1,6 +1,7 @@
 import {
   CONNECTOR_NAME_RE,
   type Connector,
+  type ConnectorCheck,
   type ConnectorTransport,
   type MethodParams,
 } from '@aieditor/shared';
@@ -11,6 +12,11 @@ export interface SecretRow {
   value: string;
   /** The daemon already stores a value under this name; an empty field keeps it. */
   kept: boolean;
+  /** From a known service: what the value is in the user's words ("API key") and where to get it. */
+  label?: string;
+  hint?: string;
+  /** Put in front of the typed value when it is not there yet (`Bearer `). */
+  prefix?: string;
 }
 
 export interface ConnectorDraft {
@@ -83,9 +89,110 @@ export function draftProblem(d: ConnectorDraft, taken: readonly string[] = []): 
   } else if (!/^https?:\/\/\S+$/i.test(d.url.trim())) return 'Enter the server’s address (https://…).';
   const rows = d.secrets.filter((r) => r.key.trim() || r.value);
   if (rows.some((r) => !r.key.trim())) return 'A value has no name.';
-  if (rows.some((r) => !r.kept && !r.value))
-    return `Enter a value for ${rows.find((r) => !r.kept && !r.value)?.key.trim()}.`;
+  const empty = rows.find((r) => !r.kept && !r.value.trim());
+  if (empty)
+    return `Enter ${empty.label ? `the ${empty.label.toLowerCase()}` : `a value for ${empty.key.trim()}`}.`;
   return null;
+}
+
+const NOT_A_SERVER = [
+  'login',
+  'logout',
+  'auth',
+  'init',
+  'install',
+  'setup',
+  'add',
+  '--help',
+  '-h',
+  '--version',
+];
+
+/** Something that will probably not work, said before the test: the draft can still be saved. */
+export function draftWarning(d: ConnectorDraft): string | null {
+  if (d.transport === 'stdio') {
+    const words = splitCommand(d.command);
+    const odd = words.slice(1).find((w) => NOT_A_SERVER.includes(w.toLowerCase()));
+    if (odd && !words.includes('mcp'))
+      return `“${odd}” looks like a one-time setup step, not the command that runs the server. The service’s docs show the server command next to “mcpServers” or “command”.`;
+    return null;
+  }
+  const url = d.url.trim();
+  if (/^http:\/\//i.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/i.test(url))
+    return 'This address is not encrypted (http). Keys sent to it can be read on the way.';
+  return null;
+}
+
+/** A service people often connect, with what it needs filled in. */
+export interface ConnectorPreset {
+  id: string;
+  label: string;
+  about: string;
+  draft: ConnectorDraft;
+}
+
+const preset = (
+  id: string,
+  label: string,
+  about: string,
+  d: Partial<ConnectorDraft>,
+  secrets: Array<Omit<SecretRow, 'value' | 'kept'>> = [],
+): ConnectorPreset => ({
+  id,
+  label,
+  about,
+  draft: {
+    ...EMPTY_DRAFT,
+    name: id,
+    ...d,
+    secrets: secrets.map((r) => ({ ...r, value: '', kept: false })),
+  },
+});
+
+export const PRESETS: readonly ConnectorPreset[] = [
+  preset(
+    '21st',
+    '21st.dev',
+    'UI components and design inspiration',
+    { transport: 'http', url: 'https://21st.dev/api/mcp' },
+    [{ key: 'x-api-key', label: 'API key', hint: 'Create one at 21st.dev/mcp and paste it here.' }],
+  ),
+  preset('context7', 'Context7', 'Up-to-date docs for libraries. No key needed', {
+    transport: 'http',
+    url: 'https://mcp.context7.com/mcp',
+  }),
+  preset(
+    'github',
+    'GitHub',
+    'Issues, pull requests and code on GitHub',
+    { transport: 'http', url: 'https://api.githubcopilot.com/mcp/' },
+    [
+      {
+        key: 'Authorization',
+        label: 'Personal access token',
+        hint: 'Create one under GitHub → Settings → Developer settings → Personal access tokens.',
+        prefix: 'Bearer ',
+      },
+    ],
+  ),
+  preset('playwright', 'Playwright', 'Lets agents drive a browser. No key needed', {
+    transport: 'stdio',
+    command: 'npx -y @playwright/mcp@latest',
+  }),
+];
+
+/** One line for a test result: what the row and the form show. */
+export function checkSummary(c: ConnectorCheck): string {
+  if (!c.ok) return c.message;
+  const who = c.server ? `Connected to ${c.server}` : 'Connected';
+  if (c.tools === null) return `${who}.`;
+  if (!c.tools.length) return `${who}, but it offers no tools yet.`;
+  return `${who}: ${c.tools.length} ${c.tools.length === 1 ? 'tool' : 'tools'}.`;
+}
+
+/** A row's plain description of how the server is reached. */
+export function connectorKind(c: Pick<Connector, 'transport'>): string {
+  return c.transport === 'stdio' ? 'Runs on this computer' : 'On the web';
 }
 
 /** `connectors.save` params: an empty field of a stored value is sent as `null` (keep it). */
@@ -93,7 +200,12 @@ export function toSaveParams(d: ConnectorDraft, replaces?: string): MethodParams
   const values: Record<string, string | null> = {};
   for (const r of d.secrets) {
     const key = r.key.trim();
-    if (key) values[key] = r.kept && !r.value ? null : r.value;
+    if (!key) continue;
+    const value = r.value.trim();
+    if (r.kept && !value) values[key] = null;
+    else
+      values[key] =
+        r.prefix && !value.toLowerCase().startsWith(r.prefix.trim().toLowerCase()) ? r.prefix + value : value;
   }
   const [command = '', ...args] = splitCommand(d.command);
   return {

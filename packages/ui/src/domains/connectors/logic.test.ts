@@ -1,11 +1,14 @@
 import type { Connector } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import {
+  checkSummary,
   connectorDetail,
   draftOf,
   draftProblem,
+  draftWarning,
   EMPTY_DRAFT,
   joinCommand,
+  PRESETS,
   parseSnippet,
   splitCommand,
   toSaveParams,
@@ -168,5 +171,51 @@ describe('connectorDetail', () => {
     expect(
       connectorDetail({ ...stored, transport: 'http', url: 'https://x.dev/mcp?key=1', command: undefined }),
     ).toBe('x.dev');
+  });
+});
+
+describe('guidance', () => {
+  it('warns about a setup command saved as the server (the “21st login” mistake)', () => {
+    expect(draftWarning({ ...EMPTY_DRAFT, name: 'x', command: '21st login' })).toContain('“login”');
+    expect(draftWarning({ ...EMPTY_DRAFT, name: 'x', command: 'npx @21st-dev/cli@latest init' })).toContain(
+      '“init”',
+    );
+    expect(draftWarning({ ...EMPTY_DRAFT, name: 'x', command: 'npx -y @playwright/mcp@latest' })).toBeNull();
+    // A server whose own sub-command is `mcp` is left alone.
+    expect(draftWarning({ ...EMPTY_DRAFT, name: 'x', command: 'gh mcp add' })).toBeNull();
+  });
+
+  it('warns about a key sent over plain http, except to this computer', () => {
+    const web = { ...EMPTY_DRAFT, name: 'x', transport: 'http' as const };
+    expect(draftWarning({ ...web, url: 'http://mcp.example.com/mcp' })).toContain('not encrypted');
+    expect(draftWarning({ ...web, url: 'http://localhost:3000/mcp' })).toBeNull();
+    expect(draftWarning({ ...web, url: 'https://mcp.example.com/mcp' })).toBeNull();
+  });
+
+  it('every known service is a draft that only lacks its key', () => {
+    for (const p of PRESETS) {
+      const filled = { ...p.draft, secrets: p.draft.secrets.map((r) => ({ ...r, value: 'abc' })) };
+      expect(draftProblem(filled), p.id).toBeNull();
+      if (p.draft.secrets.length) expect(draftProblem(p.draft), p.id).toMatch(/^Enter the /);
+    }
+  });
+
+  it('puts “Bearer ” in front of a token once', () => {
+    const github = PRESETS.find((p) => p.id === 'github')?.draft ?? EMPTY_DRAFT;
+    const params = (value: string) =>
+      toSaveParams({ ...github, secrets: github.secrets.map((r) => ({ ...r, value })) }).connector.headers;
+    expect(params(' ghp_123 ')).toEqual({ Authorization: 'Bearer ghp_123' });
+    expect(params('bearer ghp_123')).toEqual({ Authorization: 'bearer ghp_123' });
+  });
+
+  it('sums a test result up in one line', () => {
+    const ok = { ok: true, kind: 'ok' as const, message: 'Connected.' };
+    expect(checkSummary({ ...ok, server: 'Magic', tools: ['a', 'b'] })).toBe('Connected to Magic: 2 tools.');
+    expect(checkSummary({ ...ok, tools: ['a'] })).toBe('Connected: 1 tool.');
+    expect(checkSummary({ ...ok, tools: [] })).toBe('Connected, but it offers no tools yet.');
+    expect(checkSummary({ ...ok, tools: null })).toBe('Connected.');
+    expect(checkSummary({ ok: false, kind: 'not_found', message: 'Not found.', tools: null })).toBe(
+      'Not found.',
+    );
   });
 });

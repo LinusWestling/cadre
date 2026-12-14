@@ -1,0 +1,157 @@
+/* Connectors: the setup form and the list rows. */
+.cn-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.cn-step + .cn-step {
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+}
+.cn-h {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  font-size: var(--t-md);
+  font-weight: 600;
+}
+.cn-n {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--line-2);
+  color: var(--text-2);
+  font-size: var(--t-xs);
+  font-weight: 500;
+  line-height: 16px;
+  text-align: center;
+}
+.cn-help {
+  margin: 0;
+  font-size: var(--t-xs);
+  color: var(--text-3);
+  line-height: 1.5;
+}
+.cn-fld {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  min-width: 0;
+}
+.cn-fld > .cn-lbl {
+  font-size: var(--t-sm);
+  font-weight: 500;
+  color: var(--text-2);
+}
+.cn-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: var(--s2);
+}
+.cn-preset {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r1);
+  border: 1px solid var(--line-2);
+  cursor: pointer;
+  min-width: 0;
+}
+.cn-preset:hover {
+  background: var(--hover);
+}
+.cn-preset:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 1px;
+}
+.cn-preset.on {
+  border-color: var(--ac-line);
+  background: var(--ac-soft);
+}
+.cn-preset b {
+  font-size: var(--t-sm);
+  font-weight: 500;
+}
+.cn-preset span {
+  font-size: var(--t-xs);
+  color: var(--text-3);
+}
+.cn-where {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s2);
+}
+/* A test result: a quiet box with a coloured mark, never a coloured fill. */
+.cn-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r1);
+  border: 1px solid var(--line-2);
+  font-size: var(--t-sm);
+  min-width: 0;
+}
+.cn-check > .dot {
+  margin-top: 6px;
+}
+.cn-check.ok {
+  border-color: color-mix(in oklab, var(--ok) 45%, transparent);
+}
+.cn-check.bad {
+  border-color: var(--warn-line);
+}
+.cn-check-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cn-tools {
+  font-size: var(--t-xs);
+  color: var(--text-3);
+}
+.cn-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s3);
+  padding: var(--s2) 0;
+  min-width: 0;
+}
+.cn-row + .cn-row {
+  border-top: 1px solid var(--line);
+}
+.cn-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.cn-row-main .ell {
+  display: block;
+}
+.cn-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--t-xs);
+  color: var(--text-2);
+}
+.cn-state.bad {
+  color: var(--warn);
+}
+.cn-how {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}

@@ -1090,6 +1090,87 @@ describe('structured view from hooks', () => {
     expect(r.sinkLog.items.at(-1)?.item).toMatchObject({ kind: 'system', level: 'error', text });
   });
 
+  it('a session whose turn ended while a sub-agent runs shows as working until the sub-agent stops', async () => {
+    const r = await rig();
+    await start(r.session);
+    const hook = (p: Record<string, unknown>) => r.session.onHook(p, signal());
+    await hook({ hook_event_name: 'UserPromptSubmit', prompt: 'review in the background' });
+    await hook({ hook_event_name: 'SubagentStart', agent_id: 'bg1', agent_type: 'general-purpose' });
+    await hook({ hook_event_name: 'SubagentStart', agent_id: 'bg2', agent_type: 'general-purpose' });
+    await hook({ hook_event_name: 'Stop', last_assistant_message: 'started two' });
+    expect(r.sinkLog.states.at(-1)).toEqual(['running', 'waiting on 2 sub-agents']);
+    await hook({ hook_event_name: 'SubagentStop', agent_id: 'bg1', last_assistant_message: 'ok' });
+    expect(r.sinkLog.states.at(-1)).toEqual(['running', 'waiting on 1 sub-agent']);
+    // Its own turn is over, so a new message goes in at once instead of waiting for the sub-agent.
+    await r.session.prompt('one more thing', 'desktop');
+    await until(() => r.pty.written.join('').includes('one more thing'));
+    // That message began a turn of its own; when it ends, the sub-agent still counts.
+    await hook({ hook_event_name: 'Stop', last_assistant_message: 'noted' });
+    expect(r.sinkLog.states.at(-1)).toEqual(['running', 'waiting on 1 sub-agent']);
+    await hook({ hook_event_name: 'SubagentStop', agent_id: 'bg2', last_assistant_message: 'ok' });
+    expect(r.sinkLog.states.filter(([s]) => !s.includes(':')).at(-1)?.[0]).toBe('idle');
+  });
+
+  it('a finished sub-agent that its parent continues (SendMessage) runs again in the same child session', async () => {
+    const r = await rig();
+    await start(r.session);
+    const hook = (p: Record<string, unknown>) => r.session.onHook(p, signal());
+    await hook({ hook_event_name: 'SubagentStart', agent_id: 'ag1', agent_type: 'Explore' });
+    await hook({ hook_event_name: 'SubagentStop', agent_id: 'ag1', last_assistant_message: 'first report' });
+    await hook({ hook_event_name: 'Stop', last_assistant_message: 'done' });
+    expect(r.sinkLog.states.at(-1)?.[0]).toBe('idle');
+    const child = () => r.sinkLog.states.filter(([s]) => s.startsWith('child-ag1:')).at(-1)?.[0];
+    expect(child()).toBe('child-ag1:done');
+
+    // Continued with no new Agent call: the first sign is the sub-agent running a tool.
+    await hook({
+      hook_event_name: 'PreToolUse',
+      agent_id: 'ag1',
+      tool_name: 'Grep',
+      tool_input: { pattern: 'x' },
+      tool_use_id: 't9',
+    });
+    expect(child()).toBe('child-ag1:running');
+    // The registry is told again, which is what takes the child out of the archive.
+    expect(r.sinkLog.children).toEqual(['ag1', 'ag1']);
+    expect(r.sinkLog.states.filter(([s]) => !s.includes(':')).at(-1)).toEqual([
+      'running',
+      'waiting on 1 sub-agent',
+    ]);
+    expect(r.sinkLog.tools.at(-1)).toMatchObject({ sessionId: 'child-ag1' });
+
+    await hook({ hook_event_name: 'SubagentStop', agent_id: 'ag1', last_assistant_message: 'second report' });
+    expect(child()).toBe('child-ag1:done');
+    expect(r.sinkLog.states.filter(([s]) => !s.includes(':')).at(-1)?.[0]).toBe('idle');
+
+    // The same through SubagentStart, if Claude sends one for a continuation.
+    await hook({ hook_event_name: 'SubagentStart', agent_id: 'ag1', agent_type: 'Explore' });
+    expect(child()).toBe('child-ag1:running');
+  });
+
+  it('a sub-agent first seen through a tool call (it began before the app restarted) gets its child session', async () => {
+    const r = await rig();
+    await start(r.session);
+    await r.session.onHook(
+      {
+        hook_event_name: 'PreToolUse',
+        agent_id: 'old1',
+        agent_type: 'general-purpose',
+        tool_name: 'Write',
+        tool_input: { file_path: 'docs/DECISIONS.md', content: 'x' },
+        tool_use_id: 't1',
+      },
+      signal(),
+    );
+    expect(r.sinkLog.children).toEqual(['old1']);
+    expect(r.sinkLog.states.some(([s]) => s === 'child-old1:running')).toBe(true);
+    expect(r.sinkLog.tools.at(-1)).toMatchObject({ sessionId: 'child-old1' });
+    expect(r.sinkLog.states.filter(([s]) => !s.includes(':')).at(-1)).toEqual([
+      'running',
+      'waiting on 1 sub-agent',
+    ]);
+  });
+
   it('tool calls, sub-agents and the Stop fallback text', async () => {
     const r = await rig();
     await start(r.session);

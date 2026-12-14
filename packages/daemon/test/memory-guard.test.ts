@@ -163,4 +163,23 @@ describe('putting an agent to sleep', () => {
     expect(sessions.items(id).some((i) => i.kind === 'system' && i.code === 'asleep')).toBe(false);
     expect(sessions.get(id)?.statusLine).not.toBe('asleep');
   });
+
+  it('a sub-agent the CLI reports again leaves the archive and runs again in the same child session', async () => {
+    const { sessions, lives, id } = await setup();
+    const sink = lives[0]?.sink;
+    const childId = sink?.subSession('agent-1', 'Resolve spec gaps') as string;
+    sink?.childSink(childId).state('done');
+    await sessions.archive(childId, true);
+    expect(sessions.get(childId)).toMatchObject({ state: 'done', archived: true, parentId: id });
+
+    // Its parent continued it (SendMessage): the backend names it again.
+    expect(sink?.subSession('agent-1', 'Resolve spec gaps')).toBe(childId);
+    const again = sessions.get(childId);
+    expect(again?.state).toBe('running');
+    expect(again?.archived).toBeUndefined();
+    // And its sink is heard again (an archived session ignores its backend).
+    sink?.childSink(childId).state('done');
+    expect(sessions.get(childId)?.state).toBe('done');
+    expect(sessions.list({ parentId: id })).toHaveLength(1);
+  });
 });

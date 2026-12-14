@@ -1607,7 +1607,7 @@ button.sx {
 .sx-rg {
   margin: 4px 4px 0;
   padding: 0 3px;
-  border: 1px solid var(--ac-edge);
+  border: 1px solid var(--line-2);
   border-radius: 10px;
   background: var(--sunk);
 }
