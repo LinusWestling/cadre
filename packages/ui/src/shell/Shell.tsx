@@ -1,5 +1,5 @@
 import type { GitStatus } from '@aieditor/shared';
-import { useEffect, useState } from 'react';
+import { Activity, useEffect, useState } from 'react';
 import { useEvent, useRpc } from '../api/hooks.ts';
 import { useDialogFocus } from '../design/hooks/useDialogFocus.ts';
 import { useSettings } from '../domains/settings/data.ts';
@@ -58,6 +58,8 @@ function useChecklistVisits(tab: string): void {
   }, [tab, c, patch]);
 }
 
+const TABS = ['agent', 'review', 'preview'] as const;
+
 /** App frame: top bar + the active tab's body (or settings), plus the shell's overlays. */
 export function Shell() {
   const { api, conn, repo, restoring, tab, toastMsg } = useApp();
@@ -66,6 +68,8 @@ export function Shell() {
   const [status, setStatus] = useState<GitStatus | undefined>();
   const firstRun = useFirstRun();
   useChecklistVisits(api.role === 'desktop' ? tab : '');
+  const [visited, setVisited] = useState<ReadonlySet<string>>(() => new Set([tab]));
+  if (!visited.has(tab)) setVisited(new Set([...visited, tab]));
   useEffect(() => setStatus(statusRpc.data), [statusRpc.data]);
   useEvent('git.changed', (s) => s.repoId === repo?.id && setStatus(s));
   useGlobalShortcuts();
@@ -113,12 +117,21 @@ export function Shell() {
       <div className="body">
         {settingsPage && <SettingsPage remote={<RemoteSettings />} />}
         {!settingsPage && restoring && <div data-testid="restoring" />}
-        {!settingsPage && !restoring && tab === 'agent' && <AgentTab status={status} />}
-        {!settingsPage && !restoring && tab === 'review' && repo?.kind === 'folder' && <FolderReview />}
-        {!settingsPage && !restoring && tab === 'review' && repo?.kind !== 'folder' && (
-          <ReviewTab status={status} error={statusRpc.error} reload={statusRpc.reload} />
-        )}
-        {!settingsPage && !restoring && tab === 'preview' && <PreviewTab />}
+        {!restoring &&
+          TABS.filter((t) => visited.has(t)).map((t) => (
+            // A tab that was opened stays mounted while another one shows: its selection, scroll position,
+            // open file and loaded page are there on return. Hidden, its effects (key handlers, timers) are off.
+            <Activity key={t} mode={!settingsPage && tab === t ? 'visible' : 'hidden'}>
+              {t === 'agent' && <AgentTab status={status} />}
+              {t === 'review' &&
+                (repo?.kind === 'folder' ? (
+                  <FolderReview />
+                ) : (
+                  <ReviewTab status={status} error={statusRpc.error} reload={statusRpc.reload} />
+                ))}
+              {t === 'preview' && <PreviewTab />}
+            </Activity>
+          ))}
       </div>
       <TerminalDrawer />
       {api.role === 'desktop' && <RemoteOverlay />}

@@ -82,23 +82,29 @@ export function takeAll(text: string, take: Take): string {
   return out;
 }
 
-/** The `n` lines of ordinary text before and after a block, for the Ours/Theirs side snippets. */
-export function around(
-  text: string,
-  b: ConflictBlock,
-  n = 3,
-): { before: string[]; after: string[]; firstLine: number } {
+export type LineRole = 'open' | 'ours' | 'base-mark' | 'base' | 'mid' | 'theirs' | 'close';
+
+/**
+ * What each line of a conflict block is, by 0-based line index, with the index of its block: the resolver
+ * colours the two sides and puts the Keep buttons above each block. Lines outside a block are absent.
+ */
+export function lineRoles(text: string): Map<number, { role: LineRole; block: number }> {
   const lines = text.split('\n');
-  const isMarker = (l: string) => OPEN.test(l) || BASE.test(l) || MID.test(l) || CLOSE.test(l);
-  const before: string[] = [];
-  for (let k = b.start - 1; k >= 0 && before.length < n; k--) {
-    if (isMarker(lines[k] ?? '')) break;
-    before.unshift(lines[k] as string);
-  }
-  const after: string[] = [];
-  for (let k = b.end + 1; k < lines.length && after.length < n; k++) {
-    if (isMarker(lines[k] ?? '')) break;
-    after.push(lines[k] as string);
-  }
-  return { before, after, firstLine: b.start - before.length + 1 };
+  const roles = new Map<number, { role: LineRole; block: number }>();
+  parseConflicts(text).forEach((b, block) => {
+    let role: LineRole = 'ours';
+    for (let k = b.start; k <= b.end; k++) {
+      const l = lines[k] ?? '';
+      if (k === b.start) roles.set(k, { role: 'open', block });
+      else if (k === b.end) roles.set(k, { role: 'close', block });
+      else if (role !== 'theirs' && BASE.test(l)) {
+        role = 'base';
+        roles.set(k, { role: 'base-mark', block });
+      } else if (role !== 'theirs' && MID.test(l)) {
+        role = 'theirs';
+        roles.set(k, { role: 'mid', block });
+      } else roles.set(k, { role, block });
+    }
+  });
+  return roles;
 }

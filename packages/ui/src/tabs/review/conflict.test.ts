@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { around, parseConflicts, takeAll, takeBlock } from './conflict.ts';
+import { lineRoles, parseConflicts, takeAll, takeBlock } from './conflict.ts';
 
 const TEXT = [
   'a',
@@ -43,11 +43,24 @@ describe('conflict markers', () => {
     expect(takeAll(TEXT, 'ours')).toBe(['a', 'ours 1', 'b', 'ours 2', 'c'].join('\n'));
   });
 
-  it('gives surrounding context lines that stop at markers', () => {
-    const b = parseConflicts(TEXT);
-    const ctx = around(TEXT, b[1] as (typeof b)[number]);
-    expect(ctx.before).toEqual(['b']);
-    expect(ctx.after).toEqual(['c']);
+  it('names every line of a block, so each side can be coloured, and skips ordinary lines', () => {
+    const roles = lineRoles(TEXT);
+    const of = (line: number) => roles.get(line)?.role;
+    expect([0, 6, 15].map(of)).toEqual([undefined, undefined, undefined]);
+    expect([1, 2, 3, 4, 5].map(of)).toEqual(['open', 'ours', 'mid', 'theirs', 'close']);
+    expect([7, 8, 9, 10, 11, 12, 13, 14].map(of)).toEqual([
+      'open',
+      'ours',
+      'base-mark',
+      'base',
+      'mid',
+      'theirs',
+      'theirs',
+      'close',
+    ]);
+    expect(roles.get(2)?.block).toBe(0);
+    expect(roles.get(12)?.block).toBe(1);
+    expect(lineRoles('plain\ntext').size).toBe(0);
   });
 
   it('ignores an unterminated block', () => {

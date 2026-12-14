@@ -242,6 +242,13 @@ export interface Settings {
   backends: Partial<Record<BackendId, AgentBackendSettings>>;
   /** Usage warn threshold in percent (NOTES §5 q8). */
   usageWarnPct: number;
+  /**
+   * Minutes an agent may sit idle before its CLI process is closed to free memory (0: never). The chat stays
+   * and the next message resumes the CLI.
+   */
+  idleSleepMin: number;
+  /** Memory in MB one agent's processes may use before its CLI is restarted when idle (0: no limit). */
+  memoryLimitMb: number;
   /** Resume top-level sessions two minutes after their provider usage limit resets. */
   autoResumeParents: boolean;
   /** Missing providers have no cap. */

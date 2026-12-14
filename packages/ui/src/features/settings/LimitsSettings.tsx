@@ -117,6 +117,54 @@ export function LimitsSettings() {
             ))}
         </select>
       </label>
+      <label className="card pad row wrap">
+        <span className="stack grow">
+          <b className="sm">Close idle agents</b>
+          <span className="t3 xs">
+            An agent that has waited this long has its process closed to free memory. The chat stays, and your
+            next message starts it again with the same conversation.
+          </span>
+        </span>
+        <select
+          className="in"
+          aria-label="Close idle agents"
+          data-testid="idle-sleep"
+          value={settings.idleSleepMin}
+          onChange={(e) => void patch({ idleSleepMin: Number(e.target.value) })}
+        >
+          {[...new Set([0, 10, 30, 60, 120, settings.idleSleepMin])]
+            .sort((a, b) => a - b)
+            .map((min) => (
+              <option key={min} value={min}>
+                {min === 0 ? 'Never' : min < 60 ? `After ${min} minutes` : `After ${min / 60} h`}
+              </option>
+            ))}
+        </select>
+      </label>
+      <label className="card pad row wrap">
+        <span className="stack grow">
+          <b className="sm">Memory limit per agent</b>
+          <span className="t3 xs">
+            An agent process that grows past this is restarted as soon as it is idle. It is never stopped
+            while it works.
+          </span>
+        </span>
+        <select
+          className="in"
+          aria-label="Memory limit per agent"
+          data-testid="memory-limit"
+          value={settings.memoryLimitMb}
+          onChange={(e) => void patch({ memoryLimitMb: Number(e.target.value) })}
+        >
+          {[...new Set([0, 1024, 2048, 4096, 8192, settings.memoryLimitMb])]
+            .sort((a, b) => a - b)
+            .map((mb) => (
+              <option key={mb} value={mb}>
+                {mb === 0 ? 'No limit' : `${mb / 1024} GB`}
+              </option>
+            ))}
+        </select>
+      </label>
     </>
   );
 }

@@ -1,4 +1,5 @@
 import { APP_NAME } from '@aieditor/shared';
+import { accentTone } from './accentTone.ts';
 
 const KEY = `${APP_NAME}.accentHue`;
 export const DEFAULT_ACCENT_HUE = 179;
@@ -19,8 +20,17 @@ export function getAccentHue(): number {
   }
 }
 
+/** Write the accent of a slider hue: its OKLCH hue, and the lightness and chroma each theme uses (tokens.css). */
 export function applyAccentHue(hue: number): void {
-  document.documentElement.style.setProperty('--accent-h', String(clampAccentHue(hue)));
+  const tone = accentTone(clampAccentHue(hue));
+  const style = document.documentElement.style;
+  style.setProperty('--accent-h', String(tone.h));
+  style.setProperty('--ac-l-d', String(tone.dark.l));
+  style.setProperty('--ac-c-d', String(tone.dark.c));
+  style.setProperty('--ac-l-l', String(tone.light.l));
+  style.setProperty('--ac-c-l', String(tone.light.c));
+  style.setProperty('--ac-l-t', String(tone.text.l));
+  style.setProperty('--ac-c-t', String(tone.text.c));
 }
 
 export function setAccentHue(hue: number): void {

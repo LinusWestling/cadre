@@ -168,6 +168,7 @@ export function CodeEditor({
   readOnly,
   marks,
   scrollToLine,
+  extensions,
   onChange,
   onSave,
   onCursor,
@@ -178,6 +179,8 @@ export function CodeEditor({
   readOnly?: boolean;
   marks?: Map<number, 'add' | 'mod'>;
   scrollToLine?: number | null;
+  /** Extra CodeMirror extensions, read when the editor is built (`docKey`). */
+  extensions?: Extension[];
   onChange?: (v: string) => void;
   onSave?: () => void;
   onCursor?: (c: CursorInfo) => void;
@@ -230,6 +233,7 @@ export function CodeEditor({
       EditorView.editable.of(!readOnly),
     ];
     if (lang) exts.push(lang);
+    if (extensions) exts.push(...extensions);
     const v = new EditorView({ doc: value, extensions: exts, parent: host.current });
     view.current = v;
     return () => {

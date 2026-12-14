@@ -12,7 +12,8 @@ in `domains/`; component-local state stays with the component. Import directly f
 | `updateChip.ts` | Pure `updateChip` view model; `updateChip.test.ts` covers update states. |
 | `updateNotes.ts` | `parseUpdateNotes`, `updateCompareUrl`: per-version release notes for the update popover; `updateNotes.test.ts`. |
 | `theme.ts` | Theme preference persistence, DOM application and system-theme watching. |
-| `accentHue.ts` | Accent hue (`--accent-h`, default 179) and the "No accent" flag (`data-accent="none"`): persistence and DOM application; `accentHue.test.ts`. |
+| `accentHue.ts` | Accent hue (the slider's HSL hue, default 179) and the "No accent" flag (`data-accent="none"`): persistence and DOM application; `accentHue.test.ts`. |
+| `accentTone.ts` | Pure: the slider hue as an OKLCH hue plus the strongest lightness/chroma each theme can show (`--accent-h`, `--ac-l-*`, `--ac-c-*`); `accentTone.test.ts`. |
 | `unsaved.ts` | `setUnsaved`, `useUnsaved`, `hasUnsavedWork`; stale-build reload and quit safety. |
 | `previewLink.ts` | `requestPreview`, `takePreview`, `peekPreview`, `onPreviewRequest`, path/location helpers for chat → Preview. |
 | `reviewLink.ts` | `openInReview`, `takeReviewOpen`, `REVIEW_OPEN`, `SELECT_SESSION` for chat/worktree → Code review/Agent. |

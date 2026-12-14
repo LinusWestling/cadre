@@ -126,6 +126,8 @@ export interface RelaunchOpts {
 
 export interface BackendSession {
   readonly externalId?: string;
+  /** The CLI's process id while it runs: the memory guard adds up its process tree. */
+  readonly pid?: number;
   isAlive?(): boolean;
   /**
    * Send a prompt. A backend that queues prompts behind a running turn calls `hooks.onStart` when this

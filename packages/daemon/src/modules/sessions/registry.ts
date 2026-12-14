@@ -48,6 +48,12 @@ export interface SessionRegistry {
   cancel(sessionId: string): Promise<void>;
   /** Stop the CLI and remove the session (its children too). */
   close(sessionId: string): Promise<void>;
+  /** Running CLIs with a known process id (memory guard). */
+  processes(): { session: SessionSummary; pid: number }[];
+  /** Close an idle session's CLI to free memory; the chat stays and the next message resumes it. */
+  sleep(sessionId: string, note: string): Promise<boolean>;
+  /** Note in the chat that a working agent's CLI has grown large. */
+  memoryWarning(sessionId: string, text: string): void;
   /**
    * Archive: stop the CLI but keep the session and its chat (state `done`, `archived: true`), its
    * children too. Unarchive only clears the flag; a user prompt restarts it (resume).

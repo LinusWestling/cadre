@@ -691,6 +691,47 @@ export class LiveSessionRegistry implements SessionRegistry {
     void live.cancel().catch(() => {});
   }
 
+  /** Running CLIs with a known process id, for the memory guard. */
+  processes(): { session: SessionSummary; pid: number }[] {
+    return this.#store
+      .all()
+      .flatMap((e) => (e.live?.pid && !e.childExternalId ? [{ session: e.summary, pid: e.live.pid }] : []));
+  }
+
+  /**
+   * Close an idle session's CLI to free its memory; the chat stays and the next message resumes it.
+   * Only when nothing is lost by it: the CLI can resume, and no prompt, question or child is waiting on it.
+   */
+  async sleep(sessionId: string, note: string): Promise<boolean> {
+    const e = this.#store.get(sessionId);
+    const idle = () =>
+      !!e?.live &&
+      !e.starting &&
+      !e.closing &&
+      !this.#stopping &&
+      e.summary.state === 'idle' &&
+      !e.summary.archived &&
+      !!e.summary.externalId &&
+      !e.pendingPrompts?.length &&
+      this.permissions(sessionId).length === 0 &&
+      !this.list({ parentId: sessionId }).some((c) => ['starting', 'running', 'waiting'].includes(c.state));
+    if (!e || !idle()) return false;
+    const info = await this.#catalog.info(e.summary.backend);
+    if (!info?.capabilities.resume || !idle()) return false;
+    const live = e.live;
+    e.live = undefined;
+    await live?.close().catch((err) => this.#deps.log.warn('close failed', { error: String(err) }));
+    this.#system(e, 'info', note, 'asleep');
+    this.#update(e, { statusLine: 'asleep' });
+    return true;
+  }
+
+  /** Tell the user once that a working agent's CLI has grown large (it is never stopped mid-turn). */
+  memoryWarning(sessionId: string, text: string): void {
+    const e = this.#store.get(sessionId);
+    if (e && !e.closing && !e.summary.archived) this.#system(e, 'warn', text, 'memory');
+  }
+
   async close(sessionId: string): Promise<void> {
     const e = this.#entry(sessionId);
     this.#blockHub(e, 'Session was closed');
