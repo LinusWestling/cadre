@@ -56,7 +56,11 @@ export function PreviewTab() {
   }, [live, list.data]);
   // A `preview:` link from the chat: select that file once the list has it.
   const [asked, setAsked] = useState(peekPreview);
-  useEffect(() => onPreviewRequest(() => setAsked(peekPreview())), []);
+  useEffect(() => {
+    // A link clicked while this tab was hidden (its listener was off) is still waiting: read it now.
+    setAsked((prev) => peekPreview() ?? prev);
+    return onPreviewRequest(() => setAsked(peekPreview()));
+  }, []);
   const reloaded = useRef<string | null>(null);
   const located = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: list.reload is stable; the list itself is read through items.

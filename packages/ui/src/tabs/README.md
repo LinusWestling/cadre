@@ -73,7 +73,8 @@ All other exports below are internal to their tab.
 | `DirPanel.tsx` | Directory listing for the light file browser. |
 | `EditorPane.tsx` | File loading, draft/save/discard state and editor/conflict selection. |
 | `CodeEditor.tsx` | CodeMirror language loading and editing surface. |
-| `ConflictView.tsx`, `ConflictParts.tsx` | Three-way conflict resolver and conflict snippet/column rendering. |
+| `ConflictView.tsx`, `ConflictParts.tsx` | Conflict resolver: one editable result with both sides coloured and Keep buttons per conflict; the original (base) column on demand. |
+| `conflictMarks.ts` | CodeMirror extension for the resolver: line colours per side and the Keep buttons above each conflict. |
 | `LogView.tsx` | Commit history and commit-file diff selection. |
 | `CommitBar.tsx` | Commit/amend and commit+push progress/actions; `CommitBar.test.ts` covers it. |
 | `BranchPill.tsx` | Current branch/ahead-behind status and branch picker host. |

@@ -61,6 +61,17 @@ describe('parseUpdateNotes', () => {
   });
 });
 
+describe('numeric entities', () => {
+  it('decodes valid code points and leaves one above U+10FFFF as written instead of throwing', () => {
+    expect(parseUpdateNotes([{ version: '1.0.0', note: '- Caf&#233; &#x1F600; &#1114111;' }])).toEqual([
+      { version: '1.0.0', items: [{ text: `Caf\u00e9 \u{1F600} ${String.fromCodePoint(0x10ffff)}` }] },
+    ]);
+    expect(parseUpdateNotes([{ version: '1.0.0', note: '- Broken &#1114112; and &#x110000; stay' }])).toEqual(
+      [{ version: '1.0.0', items: [{ text: 'Broken &#1114112; and &#x110000; stay' }] }],
+    );
+  });
+});
+
 describe('updateCompareUrl', () => {
   it('links the installed and updated versions', () => {
     expect(updateCompareUrl(releasesUrl, '0.2.13', '0.2.18')).toBe(

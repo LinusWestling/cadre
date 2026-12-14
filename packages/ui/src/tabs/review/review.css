@@ -221,7 +221,26 @@ button.frow:hover:not(:disabled) {
 .row.cf-foot{padding:var(--s3);border-top:1px solid var(--line)}
 .cf-grid{flex:1;display:grid;min-height:0}
 .cf-col{border-right:1px solid var(--line);display:flex;flex-direction:column;min-width:0;min-height:0}
-.cf-col.mid{background:var(--hover)}
+.cf-result{border-right:0}
+/* Conflict sides have their own two colours, apart from the accent and from the diff's green and red. */
+.cf-bar,.cf-result{--cf-ours:#4aa3ff;--cf-theirs:#b98cff}
+html[data-theme=light] .cf-bar,html[data-theme=light] .cf-result{--cf-ours:#1f6fd6;--cf-theirs:#7a45d6}
+.cf-bar{flex:none;display:flex;align-items:center;gap:var(--s2);padding:var(--s2) var(--s4);border-bottom:1px solid var(--line);min-height:44px;flex-wrap:wrap}
+.cf-key{font-weight:600}.cf-key.ours{color:var(--cf-ours)}.cf-key.theirs{color:var(--cf-theirs)}
+.cf-keep{height:28px;padding:0 var(--s3);border-radius:var(--r1);font:inherit;font-size:var(--t-sm);font-weight:500;cursor:pointer;background:transparent;color:var(--text);border:1px solid var(--line-2);white-space:nowrap}
+.cf-keep.ours{border-color:var(--cf-ours);background:color-mix(in oklab,var(--cf-ours) 16%,transparent)}
+.cf-keep.theirs{border-color:var(--cf-theirs);background:color-mix(in oklab,var(--cf-theirs) 16%,transparent)}
+.cf-keep:hover{filter:brightness(1.15)}.cf-keep:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+.cf-acts{display:flex;align-items:center;gap:var(--s2);padding:6px var(--s3) 6px 12px;font-family:var(--font);border-top:1px solid var(--line)}
+.cf-acts-n{font-size:var(--t-xs);font-weight:600;color:var(--text-2);margin-right:var(--s1)}
+.cf-acts .cf-keep{height:24px;font-size:var(--t-xs);padding:0 var(--s2)}
+.cf-result .cm-line.cf-ours{background:color-mix(in oklab,var(--cf-ours) 22%,transparent);box-shadow:inset 3px 0 var(--cf-ours)}
+.cf-result .cm-line.cf-theirs{background:color-mix(in oklab,var(--cf-theirs) 22%,transparent);box-shadow:inset 3px 0 var(--cf-theirs)}
+.cf-result .cm-line.cf-base{background:var(--hover);color:var(--text-3)}
+.cf-result .cm-line.cf-mark{background:var(--hover);color:var(--text-3);font-size:11px}
+.cf-result .cm-line.cf-mark *{color:inherit!important}
+.cf-result .cm-line.cf-ours-edge{box-shadow:inset 3px 0 var(--cf-ours)}
+.cf-result .cm-line.cf-theirs-edge{box-shadow:inset 3px 0 var(--cf-theirs)}
 .cf-col>.ph{height:40px;padding:0 var(--s3)}
 .chip.cf-chip{height:18px}
 /* light editor */

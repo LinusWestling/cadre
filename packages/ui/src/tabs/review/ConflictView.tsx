@@ -9,7 +9,8 @@ import { baseName } from '../../domains/git/logic.ts';
 import { useApp } from '../../state/app.tsx';
 import { CodeEditor } from './CodeEditor.tsx';
 import { Col, Snippet } from './ConflictParts.tsx';
-import { around, parseConflicts, takeBlock } from './conflict.ts';
+import { parseConflicts, resolveBlock, type Take } from './conflict.ts';
+import { conflictMarks } from './conflictMarks.ts';
 import { pushToast } from './gitToast.tsx';
 import { useNarrow } from './useDiffSet.ts';
 import type { useGit } from './useGit.ts';
@@ -70,6 +71,13 @@ export function ConflictView({
   const idx = Math.min(cur, Math.max(0, blocks.length - 1));
   const block = blocks[idx];
   const theirs = theirsName(status);
+  const ours = status.branch.branch ?? 'HEAD';
+  // The buttons inside the editor call the latest `take` (the editor keeps its extensions until it is rebuilt).
+  const takeRef = useRef<(t: Take, at: number) => void>(() => {});
+  const marks = useMemo(
+    () => [conflictMarks({ ours, theirs }, (at, t) => takeRef.current(t, at))],
+    [ours, theirs],
+  );
   const clean = status.entries.filter(
     (e) =>
       e.index !== 'conflicted' &&
@@ -84,14 +92,14 @@ export function ConflictView({
     setResult(next);
     setRev((r) => r + 1);
   };
-  const take = (t: 'ours' | 'theirs' | 'both') => {
-    if (!block) return;
-    const next = takeBlock(result, idx, t);
-    const rest = parseConflicts(next);
-    const at = rest[Math.min(idx, rest.length - 1)];
-    setJump(at ? at.start + 1 : null);
-    apply(next);
+  const take = (t: Take, at = idx) => {
+    if (!blocks[at]) return;
+    const next = resolveBlock(result, at, t);
+    setCur(next.index);
+    setJump(next.line);
+    apply(next.text);
   };
+  takeRef.current = take;
   const go = (d: number) => {
     if (blocks.length === 0) return;
     const n = (idx + d + blocks.length) % blocks.length;
@@ -109,21 +117,6 @@ export function ConflictView({
     onAskAgent(
       `I'm merging ${theirs} into ${status.branch.branch ?? 'HEAD'} and ${total} file${total === 1 ? ' has' : 's have'} conflicts: ${files?.map((f) => f.path).join(', ')}. Please resolve them carefully and explain each choice.`,
     );
-
-  const snippet = (side: 'ours' | 'theirs') => {
-    if (!block) return null;
-    const ctx = around(result, block);
-    const lines = [
-      ...ctx.before.map((text) => ({ text, hit: false })),
-      ...block[side].map((text) => ({ text, hit: true })),
-      ...ctx.after.map((text) => ({ text, hit: false })),
-    ];
-    return (
-      <div className="scroll">
-        <Snippet lines={lines} first={ctx.firstLine} mark="+" />
-      </div>
-    );
-  };
 
   const nonText = file && file.kind !== 'both-modified' && file.kind !== 'both-added';
   const keepSide = file ? (file.ours !== null ? 'ours' : 'theirs') : 'ours';
@@ -250,7 +243,7 @@ export function ConflictView({
                   onClick={() => setShowBase(!showBase)}
                   data-testid="show-base"
                 >
-                  {showBase ? 'Hide base' : 'Show base'}
+                  {showBase ? 'Hide original' : 'Show original'}
                 </button>
               )}
               <button type="button" className="btn sm ghost" onClick={ask}>
@@ -302,112 +295,96 @@ export function ConflictView({
                 }
               />
             ) : (
-              <div
-                className="cf-grid"
-                style={{
-                  gridTemplateColumns: stacked
-                    ? `repeat(${showBase ? 3 : 2}, minmax(0, 1fr))`
-                    : `${showBase ? '1fr ' : ''}1fr 1.15fr 1fr`,
-                  gridTemplateRows: stacked ? 'minmax(120px, 34%) minmax(0, 1fr)' : undefined,
-                }}
-              >
-                {showBase && (
-                  <Col title={<b className="sm">Base</b>}>
-                    <div className="scroll">
-                      <Snippet
-                        lines={(block?.base ?? (file.base ?? '').split('\n')).map((text) => ({
-                          text,
-                          hit: false,
-                        }))}
-                        first={1}
-                        mark=""
-                      />
-                    </div>
-                  </Col>
-                )}
-                <Col
-                  place={stacked ? { order: 1 } : undefined}
-                  title={
+              <>
+                <div className="cf-bar" data-testid="conflict-bar">
+                  {block ? (
                     <>
-                      <b className="sm">Ours</b>
-                      <span className="mono t3 xs ell">{status.branch.branch ?? 'HEAD'}</span>
-                    </>
-                  }
-                  acts={
-                    <button
-                      type="button"
-                      className="btn sm ghost"
-                      onClick={() => take('ours')}
-                      disabled={!block}
-                      data-testid="take-ours"
-                    >
-                      Take <Icon name="cr" size="s" />
-                    </button>
-                  }
-                >
-                  {snippet('ours')}
-                </Col>
-                <Col
-                  mid
-                  place={
-                    stacked
-                      ? { order: 3, gridColumn: '1 / -1', borderTop: '1px solid var(--line)' }
-                      : undefined
-                  }
-                  title={
-                    <>
-                      <b className="sm">Result</b>
-                      <span className="chip ac cf-chip">editable</span>
-                    </>
-                  }
-                  acts={
-                    <>
+                      <span className="t2 sm">
+                        Each conflict shows <b className="cf-key ours">your version</b> and the{' '}
+                        <b className="cf-key theirs">incoming version</b>. Keep one or both, or edit the text.
+                      </span>
+                      <span className="sp" />
                       <button
                         type="button"
-                        className="btn sm ghost"
-                        onClick={() => take('both')}
-                        disabled={!block}
-                        data-testid="take-both"
+                        className="cf-keep ours"
+                        onClick={() => take('ours')}
+                        data-testid="take-ours"
+                        title={`Use the lines from ${ours} for conflict ${idx + 1}`}
                       >
-                        Both
+                        Keep yours
                       </button>
-                      <button type="button" className="btn sm ghost" onClick={() => apply(file.merged)}>
-                        Reset
+                      <button
+                        type="button"
+                        className="cf-keep theirs"
+                        onClick={() => take('theirs')}
+                        data-testid="take-theirs"
+                        title={`Use the lines from ${theirs} for conflict ${idx + 1}`}
+                      >
+                        Keep incoming
+                      </button>
+                      <button
+                        type="button"
+                        className="cf-keep both"
+                        onClick={() => take('both')}
+                        data-testid="take-both"
+                        title="Use both, yours first"
+                      >
+                        Keep both
                       </button>
                     </>
-                  }
-                >
-                  <CodeEditor
-                    docKey={`${file.path}:${rev}`}
-                    value={result}
-                    path={file.path}
-                    scrollToLine={jump}
-                    onChange={setResult}
-                  />
-                </Col>
-                <Col
-                  place={stacked ? { order: 2 } : undefined}
-                  title={
+                  ) : (
                     <>
-                      <b className="sm">Theirs</b>
-                      <span className="mono t3 xs ell">{theirs}</span>
+                      <Icon name="check" size="s" />
+                      <span className="sm">
+                        Every conflict in this file is settled. Mark it resolved to stage it.
+                      </span>
+                      <span className="sp" />
                     </>
-                  }
-                  acts={
-                    <button
-                      type="button"
-                      className="btn sm ghost"
-                      onClick={() => take('theirs')}
-                      disabled={!block}
-                      data-testid="take-theirs"
-                    >
-                      <Icon name="cl" size="s" /> Take
-                    </button>
-                  }
+                  )}
+                  <button
+                    type="button"
+                    className="btn sm ghost"
+                    onClick={() => apply(file.merged)}
+                    title="Bring back every conflict in this file"
+                    data-testid="reset-conflicts"
+                  >
+                    Start over
+                  </button>
+                </div>
+                <div
+                  className="cf-grid"
+                  style={{
+                    gridTemplateColumns: showBase && !stacked ? 'minmax(0, 1fr) minmax(0, 2fr)' : '1fr',
+                    // Narrow windows: the original sits above the result.
+                    gridTemplateRows: showBase && stacked ? 'minmax(100px, 30%) minmax(0, 1fr)' : undefined,
+                  }}
                 >
-                  {snippet('theirs')}
-                </Col>
-              </div>
+                  {showBase && (
+                    <Col title={<b className="sm">Before either change</b>}>
+                      <div className="scroll">
+                        <Snippet
+                          lines={(block?.base ?? (file.base ?? '').split('\n')).map((text) => ({
+                            text,
+                            hit: false,
+                          }))}
+                          first={1}
+                          mark=""
+                        />
+                      </div>
+                    </Col>
+                  )}
+                  <div className="cf-col cf-result">
+                    <CodeEditor
+                      docKey={`${file.path}:${rev}`}
+                      value={result}
+                      path={file.path}
+                      scrollToLine={jump}
+                      extensions={marks}
+                      onChange={setResult}
+                    />
+                  </div>
+                </div>
+              </>
             )}
           </>
         )}

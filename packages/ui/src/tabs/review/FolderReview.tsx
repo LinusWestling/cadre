@@ -101,15 +101,18 @@ export function FolderReview() {
     [api, folderId, scans],
   );
   // Scan on open, then keep the counts fresh: on changes in the repositories shown and every few seconds.
+  const scanned = useRef<string | undefined>(undefined);
   useEffect(() => {
-    setKids(null);
+    // Only a different folder starts empty: on return to this tab the list (and the open review) stays.
+    if (scanned.current !== folderId) setKids(null);
+    scanned.current = folderId;
     load();
     const t = setInterval(() => load(), 10_000);
     return () => {
       clearInterval(t);
       scans.cancel();
     };
-  }, [load, scans]);
+  }, [load, scans, folderId]);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const soon = useCallback(() => {
     clearTimeout(timer.current);

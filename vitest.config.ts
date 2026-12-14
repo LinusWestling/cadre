@@ -19,5 +19,8 @@ export default defineConfig({
     ],
     environment: 'node',
     testTimeout: 20_000,
+    // A full run starts one ~0.4 GB worker per CPU core. Several agents testing at once filled the memory of
+    // a 24 GB machine (about 300 workers) until macOS restarted it, so a local run uses at most four.
+    ...(process.env.CI ? {} : { maxWorkers: 4 }),
   },
 });

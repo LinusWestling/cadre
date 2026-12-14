@@ -20,6 +20,10 @@ import { secretEquals } from '../core/signing.ts';
 import { type PeerInfo, peerInfo, type ServerAuth } from './auth.ts';
 
 const MAX_FRAME = 4 * 1024 * 1024;
+/** Every client is pinged this often; one that did not answer the previous ping is dropped. */
+export const WS_PING_MS = 25_000;
+/** A client this far behind on events (a frozen phone behind a proxy that still accepts bytes) is dropped. */
+export const MAX_BUFFERED = 8 * 1024 * 1024;
 const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\]):\d+$/;
 
 interface Client {
@@ -28,6 +32,8 @@ interface Client {
   role: ClientRole;
   deviceId?: string;
   topics: Set<string>;
+  /** Answered the last ping. */
+  alive: boolean;
 }
 
 interface Conn {
@@ -46,6 +52,8 @@ export interface WsDeps {
   auth: ServerAuth;
   desktopToken: string;
   appInfo: (role: ClientRole) => AppInfo;
+  /** Tests: the ping interval (default 25 s). */
+  pingMs?: number;
 }
 
 /** The single authenticated WebSocket endpoint, shared by desktop and phone (D8). */
@@ -53,9 +61,14 @@ export class WsServer {
   #wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME });
   #clients = new Set<Client>();
   #deps: WsDeps;
+  #pings: NodeJS.Timeout;
 
   constructor(deps: WsDeps) {
     this.#deps = deps;
+    // A phone that sleeps or changes network sends no close, and a proxy (Tailscale Serve, cloudflared)
+    // keeps its side open: without this the dead client stays, and every event is buffered for it.
+    this.#pings = setInterval(() => this.#pingAll(), deps.pingMs ?? WS_PING_MS);
+    this.#pings.unref();
     deps.bus.onAny((topic, data, seq) => this.#broadcast(topic, data, seq));
     deps.auth.attachSockets({
       dropDevice: (id) => this.dropDevice(id),
@@ -106,6 +119,10 @@ export class WsServer {
         client = await this.#hello(conn, msg);
         if (client && ws.readyState === ws.OPEN) {
           this.#clients.add(client);
+          const joined = client;
+          ws.on('pong', () => {
+            joined.alive = true;
+          });
           if (client.deviceId) this.#deps.auth.devices.connected?.(client.deviceId, true);
         }
         return;
@@ -219,7 +236,7 @@ export class WsServer {
       deviceToken = paired.token;
     }
     if (!role) return refuse(CLOSE.unauthorized, 'unauthorized');
-    const client: Client = { id: randomUUID(), ws, role, deviceId, topics: new Set() };
+    const client: Client = { id: randomUUID(), ws, role, deviceId, topics: new Set(), alive: true };
     this.#send(ws, {
       type: 'welcome',
       protocol: PROTOCOL_VERSION,
@@ -236,7 +253,24 @@ export class WsServer {
     for (const c of this.#clients) {
       if (c.role !== 'desktop' && DESKTOP_ONLY_TOPICS.has(topic)) continue;
       if (!c.topics.has(topic) && !c.topics.has('*')) continue;
+      if (c.ws.bufferedAmount > MAX_BUFFERED) {
+        this.#deps.log.warn('dropped a client that stopped reading', { role: c.role });
+        c.ws.terminate();
+        continue;
+      }
       c.ws.send(frame);
+    }
+  }
+
+  #pingAll(): void {
+    for (const c of this.#clients) {
+      if (!c.alive) {
+        this.#deps.log.info('dropped a client that stopped answering', { role: c.role });
+        c.ws.terminate();
+        continue;
+      }
+      c.alive = false;
+      if (c.ws.readyState === c.ws.OPEN) c.ws.ping();
     }
   }
 
@@ -250,6 +284,7 @@ export class WsServer {
   }
 
   close(): void {
+    clearInterval(this.#pings);
     for (const c of this.#clients) c.ws.close(1001, 'shutting down');
     this.#wss.close();
   }

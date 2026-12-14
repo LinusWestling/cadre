@@ -177,6 +177,26 @@ describe('automatic parent resume after a usage limit', () => {
     expect(second.lives[0]?.prompts.map((p) => p.text)).toEqual([AUTO_RESUME_PROMPT]);
   });
 
+  it('saves a limit reported just before quit as a pause with its deadline, and resumes it after restart', async () => {
+    const first = await setup();
+    const { id, live } = await first.create();
+    // The limit is reported, but the app quits before the turn ends.
+    live.sink.state('running');
+    live.sink.usage({ limitHit: { windowId: 'session', resetsAt: RESET } });
+    await first.stop();
+    expect(first.sessions.get(id)).toMatchObject({
+      state: 'paused',
+      autoResumeAt: RESUME_AT,
+      usagePause: { resetsAt: RESET },
+    });
+    await vi.advanceTimersByTimeAsync(RESET_MS + AUTO_RESUME_DELAY_MS + 1);
+
+    const second = await setup(first.dataDir);
+    expect(second.sessions.get(id)).toMatchObject({ state: 'paused', autoResumeAt: RESUME_AT });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(second.lives[0]?.prompts.map((p) => p.text)).toEqual([AUTO_RESUME_PROMPT]);
+  });
+
   it.each(['retry', 'cancel', 'close', 'archive'] as const)('clears a schedule on %s', async (action) => {
     const t = await setup();
     const { id, live } = await t.create();

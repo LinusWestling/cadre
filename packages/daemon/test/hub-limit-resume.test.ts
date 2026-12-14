@@ -1,6 +1,8 @@
 import type { ProviderUsage } from '@aieditor/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { registerHub } from '../src/modules/hub/index.ts';
+import { undeliveredTask } from '../src/modules/hub/limitResumes.ts';
+import { RecoveryGate } from '../src/modules/hub/recoveryGate.ts';
 import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
 import { testContext } from './support/context.ts';
 import { eventually } from './support/eventually.ts';
@@ -303,5 +305,89 @@ describe('hub task recovery', () => {
     r.usage();
     await eventually(() => r.notices().length === 2);
     expect(r.notices()[1]).toContain('session load failed');
+  });
+
+  it('hands an unstarted first task over again at reset instead of a bare "continue"', async () => {
+    const r = await setup();
+    // The task is in the app transcript, but the limit arrived before the CLI worked on it.
+    await r.sessions.deliverHubMessage({
+      fromSessionId: r.parent.id,
+      toSessionId: r.child.id,
+      direction: 'task',
+      text: 'Draw the tide legend',
+      deliver: false,
+    });
+    r.live.sink.state('running');
+    r.live.sink.item('append', {
+      kind: 'system',
+      id: 'limit',
+      at: new Date().toISOString(),
+      level: 'error',
+      code: 'limit',
+      text: `You've reached your 5-hour usage limit. Try again at ${new Date(Date.now() - 10_000).toISOString()}`,
+    });
+    r.live.sink.exited(null, 'Internal error');
+    expect(r.sessions.get(r.child.id)?.state).toBe('paused');
+
+    const received: string[] = [];
+    r.start.mockImplementationOnce(async (opts, sink) => {
+      const live = await r.startBackend(opts, sink);
+      live.deliverHubMessage = async (text: string) => {
+        received.push(text);
+        sink.state('running');
+      };
+      return live;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    r.usage();
+    await eventually(() => received.length > 0, { what: 'the recovered prompt', timeoutMs: 5000 });
+    expect(received[0]).toContain('Draw the tide legend');
+    expect(received[0]).not.toContain('Continue where you stopped');
+    expect(received[0]).toContain('here is your task again');
+    const tasks = r.sessions
+      .items(r.child.id)
+      .filter((item) => item.kind === 'hub' && item.direction === 'task');
+    expect(tasks).toHaveLength(1);
+  });
+});
+
+describe('undeliveredTask', () => {
+  const at = new Date().toISOString();
+  const task = {
+    kind: 'hub' as const,
+    id: 't',
+    at,
+    direction: 'task' as const,
+    fromSessionId: 'parent',
+    toSessionId: 'child',
+    text: 'Do the thing',
+    untrusted: true as const,
+  };
+  it('returns the task only while the agent has shown no work on it', () => {
+    expect(undeliveredTask('child', [])).toBeUndefined();
+    expect(undeliveredTask('child', [task])).toBe('Do the thing');
+    expect(
+      undeliveredTask('child', [task, { kind: 'system', id: 's', at, level: 'error', text: 'limit' }]),
+    ).toBe('Do the thing');
+    expect(undeliveredTask('child', [task, { kind: 'agent', id: 'a', at, text: 'On it' }])).toBeUndefined();
+    expect(undeliveredTask('other', [task])).toBeUndefined();
+  });
+});
+
+describe('RecoveryGate', () => {
+  it('is busy for the length of one dispatch and tells the others when it is free', async () => {
+    const gate = new RecoveryGate();
+    let released = 0;
+    gate.onRelease(() => released++);
+    let finish!: () => void;
+    const running = gate.run(() => new Promise<void>((resolve) => (finish = resolve)));
+    expect(gate.busy).toBe(true);
+    expect(released).toBe(0);
+    finish();
+    await running;
+    expect(gate.busy).toBe(false);
+    expect(released).toBe(1);
+    await expect(gate.run(() => Promise.reject(new Error('failed')))).rejects.toThrow('failed');
+    expect(gate.busy).toBe(false);
   });
 });

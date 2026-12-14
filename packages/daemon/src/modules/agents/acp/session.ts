@@ -100,6 +100,10 @@ export class AcpSession implements BackendSession {
     return !this.#closing && this.#proc.running && !this.#proc.peer.closed;
   }
 
+  get pid(): number | undefined {
+    return this.#proc.child.pid;
+  }
+
   /** Advertised native mode ids (modes or mode config option), for the registry's checks. */
   get advertisedModes(): string[] {
     return this.#config.modes;

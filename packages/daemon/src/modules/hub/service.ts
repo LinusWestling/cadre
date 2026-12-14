@@ -29,6 +29,7 @@ import { HubLimitOverrides } from './limitOverrides.ts';
 import { HubLimitResumes } from './limitResumes.ts';
 import type { HubLimits } from './policy.ts';
 import { childPermissions, listAgents, listSessions, readSession } from './queries.ts';
+import { RecoveryGate } from './recoveryGate.ts';
 import { DONE_STATES, HubReports } from './reports.ts';
 import { HubRestartResumes } from './restartResumes.ts';
 import { HubSpawns, type SpawnAnswer } from './spawns.ts';
@@ -71,6 +72,8 @@ export interface HubDeps {
   launchMs?: number;
   /** Tests: how long a working child may be silent before its parent is told (default 10 min). */
   stallMs?: number;
+  /** Tests: the waits before a failed restart recovery is tried again (default 5 s to 5 min, four tries). */
+  restartRetryMs?: number[];
   /** The usage module's snapshot: plan windows per provider, shown in list_agents. */
   usage?: () => ProviderUsage[];
   /** Plan usage warning threshold. Default 90 percent. */
@@ -124,12 +127,11 @@ export class HubService {
       this.#firstTurn,
       (s) => this.#reports.sessionChanged(s),
     );
-    this.#resumes = new HubLimitResumes(deps, this.#reports, (parentId, provider) =>
-      this.#spawns.hasSlot(parentId, provider),
-    );
-    this.#restarts = new HubRestartResumes(deps, this.#reports, (parentId, provider) =>
-      this.#spawns.hasSlot(parentId, provider),
-    );
+    // Both coordinators read the same free slots: one dispatch at a time between them.
+    const gate = new RecoveryGate();
+    const hasSlot = (parentId: string, provider: ProviderId) => this.#spawns.hasSlot(parentId, provider);
+    this.#resumes = new HubLimitResumes(deps, this.#reports, hasSlot, gate);
+    this.#restarts = new HubRestartResumes(deps, this.#reports, hasSlot, gate);
     this.#offBus = deps.bus.onAny((topic, data) => {
       if (topic === 'session.updated' || topic === 'session.created') {
         const session = data as SessionSummary;

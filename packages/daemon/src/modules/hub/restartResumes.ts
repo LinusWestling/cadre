@@ -1,8 +1,12 @@
 import type { ProviderId, ProviderUsage, SessionSummary } from '@aieditor/shared';
+import type { RecoveryGate } from './recoveryGate.ts';
 import type { HubReports } from './reports.ts';
 import type { HubDeps } from './service.ts';
 
 const STAGGER_MS = 1_000;
+/** Waits before a recovery that could not start (full cap, backend not up) is tried again; then it is left. */
+export const RESTART_RETRY_MS = [5_000, 30_000, 120_000, 300_000];
+const LIVE_STATES: SessionSummary['state'][] = ['starting', 'running', 'waiting', 'idle'];
 const CONTINUE =
   'The app restarted and interrupted your turn. Continue where you stopped (check your worktree), finish, then call report_to_parent once.';
 
@@ -10,6 +14,10 @@ const CONTINUE =
 export class HubRestartResumes {
   readonly #usage = new Map<ProviderId, ProviderUsage>();
   readonly #attempted = new Set<string>();
+  /** Recoveries that could not start: how often, and when the next try is due. */
+  readonly #retries = new Map<string, { count: number; at: number }>();
+  readonly #retryTimers = new Set<NodeJS.Timeout>();
+  readonly #gate: RecoveryGate;
   readonly #deps: HubDeps;
   readonly #reports: HubReports;
   readonly #hasSlot: (parentId: string, provider: ProviderId) => boolean;
@@ -22,10 +30,13 @@ export class HubRestartResumes {
     deps: HubDeps,
     reports: HubReports,
     hasSlot: (parentId: string, provider: ProviderId) => boolean,
+    gate: RecoveryGate,
   ) {
     this.#deps = deps;
     this.#reports = reports;
     this.#hasSlot = hasSlot;
+    this.#gate = gate;
+    gate.onRelease(() => this.schedule());
   }
 
   start(): void {
@@ -66,7 +77,15 @@ export class HubRestartResumes {
     const sessions = this.#deps.sessions.list();
     this.#syncLimits(sessions);
     return sessions
-      .filter((s) => s.interruptedAt && !s.archived && !this.#attempted.has(s.id))
+      .filter(
+        (s) =>
+          s.interruptedAt &&
+          !s.archived &&
+          // Being started (the user prompted it) or already up: it needs no recovery prompt on top.
+          !LIVE_STATES.includes(s.state) &&
+          !this.#attempted.has(s.id) &&
+          (this.#retries.get(s.id)?.at ?? 0) <= Date.now(),
+      )
       .sort((a, b) => a.depth - b.depth || a.createdAt.localeCompare(b.createdAt))
       .find((session) => {
         if (
@@ -90,13 +109,17 @@ export class HubRestartResumes {
   }
 
   schedule(): void {
-    if (!this.#started || this.#disposed || this.#running || this.#timer || !this.#ready()) return;
+    if (!this.#started || this.#disposed || this.#running || this.#timer || this.#gate.busy || !this.#ready())
+      return;
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
+      // The other coordinator is dispatching: its release schedules this one again.
+      if (this.#gate.busy) return;
       const session = this.#ready();
       if (!session) return;
       this.#running = true;
-      void this.#resume(session)
+      void this.#gate
+        .run(() => this.#resume(session))
         .catch((error: unknown) =>
           this.#deps.log.warn('hub restart resume failed', { session: session.id, error: String(error) }),
         )
@@ -123,10 +146,57 @@ export class HubRestartResumes {
     if (!result || this.#disposed) return;
     const current = this.#deps.sessions.get(session.id);
     if (!current || current.archived) return;
+    if (result.started) this.#retries.delete(session.id);
     if (children.length === 0 && result.started)
-      this.#reports.notice(current, `${current.title} resumed after the app restarted.`, true);
-    else if (!result.started)
+      this.#reports.notice(
+        current,
+        `${current.title} resumed after the app restarted.`,
+        true,
+        this.#mayPrompt(current.parentId),
+      );
+    else if (!result.started) {
       this.#deps.log.warn('hub restart delivery failed', { session: session.id, reason: result.reason });
+      this.#retryLater(session.id);
+    }
+  }
+
+  /**
+   * A recovery that could not start (its provider cap was full, the backend rejected the launch) is tried
+   * again after a growing wait, a few times. It stays eligible only while its `interruptedAt` is kept.
+   */
+  #retryLater(sessionId: string): void {
+    const waits = this.#deps.restartRetryMs ?? RESTART_RETRY_MS;
+    const count = this.#retries.get(sessionId)?.count ?? 0;
+    const wait = waits[count];
+    if (wait === undefined) return;
+    this.#retries.set(sessionId, { count: count + 1, at: Date.now() + wait });
+    this.#attempted.delete(sessionId);
+    const timer = setTimeout(() => {
+      this.#retryTimers.delete(timer);
+      this.schedule();
+    }, wait + 1).unref();
+    this.#retryTimers.add(timer);
+  }
+
+  /**
+   * May a recovery notice prompt this parent? A parent that is up may. One that is stopped only if it is
+   * itself waiting to be recovered here: a notice must not restart a parent the user stopped, a usage-paused
+   * one, or a Kimi parent while `hub.kimiAgentApproval` is off (D56). Otherwise the notice is recorded only.
+   */
+  #mayPrompt(parentId: string | undefined): boolean {
+    const parent = parentId ? this.#deps.sessions.get(parentId) : undefined;
+    if (!parent || parent.archived) return false;
+    if (LIVE_STATES.includes(parent.state)) return true;
+    // Its own recovery failed and waits for a retry, or ran out of tries: the notice must not start it early.
+    const retry = this.#retries.get(parent.id);
+    const waits = this.#deps.restartRetryMs ?? RESTART_RETRY_MS;
+    if (retry && (retry.at > Date.now() || retry.count >= waits.length)) return false;
+    return (
+      !!parent.interruptedAt &&
+      !parent.usagePause &&
+      parent.state !== 'paused' &&
+      (parent.provider !== 'kimi' || this.#deps.kimiAgentApproval?.() === true)
+    );
   }
 
   #resumeParent(parent: SessionSummary, children: SessionSummary[]) {
@@ -147,5 +217,7 @@ export class HubRestartResumes {
   dispose(): void {
     this.#disposed = true;
     clearTimeout(this.#timer);
+    for (const timer of this.#retryTimers) clearTimeout(timer);
+    this.#retryTimers.clear();
   }
 }

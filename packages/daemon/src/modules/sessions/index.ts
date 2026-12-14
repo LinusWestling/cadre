@@ -12,6 +12,7 @@ import { deleteArchived } from './deleteArchived.ts';
 import { createImagesRoute, signedImageUrl } from './images.ts';
 import { titleFrom } from './live.ts';
 import { registerSessionFiles } from './localFiles.ts';
+import { MemoryGuard } from './memoryGuard.ts';
 
 export interface SessionsModuleOptions {
   /** A fresh worktree off the repo's main checkout, for session.create `worktree: 'new'` (the worktrees module). */
@@ -34,6 +35,14 @@ async function worktreePaths(repoPath: string): Promise<string[]> {
 export function registerSessions(router: Router, ctx: DaemonContext, opts: SessionsModuleOptions): void {
   const reg = ctx.sessions;
   registerParentAutoResume(ctx);
+  const memory = new MemoryGuard({
+    processes: () => reg.processes(),
+    sleep: (id, note) => reg.sleep(id, note),
+    warn: (id, text) => reg.memoryWarning(id, text),
+    limits: () => ctx.settings.get(),
+  });
+  ctx.onStart.push(() => memory.start());
+  ctx.onStop.push(() => memory.stop());
   const signer = new Signer();
   registerSessionFiles(router, ctx, signer);
   ctx.httpRoutes.push(createImagesRoute(signer, ctx.config.dataDir));

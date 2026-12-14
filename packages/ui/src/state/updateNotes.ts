@@ -25,7 +25,8 @@ function decodeEntities(text: string): string {
       code.slice(code[1]?.toLowerCase() === 'x' ? 2 : 1),
       code[1]?.toLowerCase() === 'x' ? 16 : 10,
     );
-    return Number.isSafeInteger(value) ? String.fromCodePoint(value) : entity;
+    // Above U+10FFFF String.fromCodePoint throws; an invalid entity stays as written.
+    return Number.isInteger(value) && value >= 0 && value <= 0x10ffff ? String.fromCodePoint(value) : entity;
   });
 }
 

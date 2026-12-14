@@ -28,7 +28,7 @@ function usage(limitHit?: ProviderUsage['limitHit']): ProviderUsage {
   };
 }
 
-async function boot(dataDir: string, account: ProviderUsage[] = []) {
+async function boot(dataDir: string, account: ProviderUsage[] = [], restartRetryMs?: number[]) {
   const { ctx, router, bus, settings } = await testContext({ dataDir });
   const sessions = new LiveSessionRegistry({ dataDir, settings, log: ctx.log, bus });
   await sessions.load();
@@ -58,6 +58,7 @@ async function boot(dataDir: string, account: ProviderUsage[] = []) {
         mainPathOf: async () => dataDir,
       },
       usage: () => account,
+      ...(restartRetryMs ? { restartRetryMs } : {}),
     },
   );
   const rig = { ctx, bus, sessions, service, lives, start };
@@ -184,5 +185,123 @@ describe('hub recovery after an app restart', () => {
     await new Promise((resolve) => setTimeout(resolve, 1200));
     expect(third.start.mock.calls.some(([opts]) => opts.sessionId === child.id)).toBe(false);
     expect(third.sessions.get(child.id)?.interruptedAt).toBeUndefined();
+  });
+
+  it('a user stop ends the quota recovery of a restored stopped child, across the next restart too', async () => {
+    const dataDir = await tempDir();
+    const { first, child } = await interruptedTree(dataDir);
+    first.lives[1]?.sink.state('running');
+    first.bus.emit('usage.updated', usage({ windowId: 'session', message: 'limit reached' }));
+    await first.sessions.stopAll();
+    await first.service.dispose();
+
+    const second = await boot(dataDir);
+    await daemonStarted(second);
+    expect(second.sessions.get(child.id)).toMatchObject({ state: 'stopped', usagePause: expect.any(Object) });
+    await second.sessions.cancel(child.id);
+    expect(second.sessions.get(child.id)?.usagePause).toBeUndefined();
+    await second.sessions.stopAll();
+    await second.service.dispose();
+
+    const third = await boot(dataDir);
+    await daemonStarted(third);
+    third.bus.emit('usage.updated', usage());
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    expect(third.start.mock.calls.some(([opts]) => opts.sessionId === child.id)).toBe(false);
+    expect(third.sessions.get(child.id)?.state).toBe('stopped');
+  });
+
+  it('tries a recovery again after the backend rejected the start, and keeps the marker meanwhile', async () => {
+    const dataDir = await tempDir();
+    const { first, child } = await interruptedTree(dataDir);
+    first.lives[1]?.sink.state('running');
+    await first.sessions.stopAll();
+    await first.service.dispose();
+
+    const second = await boot(dataDir, [], [20]);
+    second.start.mockImplementationOnce(async () => {
+      throw new Error('launch refused');
+    });
+    await daemonStarted(second);
+    await eventually(() => second.sessions.get(child.id)?.state === 'error', { what: 'the failed start' });
+    expect(second.sessions.get(child.id)?.interruptedAt).toEqual(expect.any(String));
+    await eventually(() => second.sessions.get(child.id)?.state === 'running', {
+      what: 'the second recovery attempt',
+      timeoutMs: 5000,
+    });
+    expect(second.sessions.get(child.id)?.interruptedAt).toBeUndefined();
+  });
+
+  it('records the resume notice without restarting a parent that is not being recovered', async () => {
+    const dataDir = await tempDir();
+    const { first, parent, child } = await interruptedTree(dataDir);
+    // Only the child was working: the parent was idle (or stopped by the user) when the app closed.
+    first.lives[1]?.sink.state('running');
+    await first.sessions.stopAll();
+    await first.service.dispose();
+    expect(first.sessions.get(parent.id)?.interruptedAt).toBeUndefined();
+
+    const second = await boot(dataDir);
+    await daemonStarted(second);
+    await eventually(
+      () =>
+        hubTexts(second.sessions, parent.id).some((text) => text.includes('resumed after the app restarted')),
+      { what: 'the recorded resume notice' },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(second.sessions.get(parent.id)?.state).toBe('stopped');
+    expect(second.start.mock.calls.some(([opts]) => opts.sessionId === parent.id)).toBe(false);
+    expect(second.sessions.get(child.id)?.state).toBe('running');
+  });
+
+  it('leaves a session the user is already starting alone: no recovery prompt on top of theirs', async () => {
+    const dataDir = await tempDir();
+    const { first, child } = await interruptedTree(dataDir);
+    first.lives[1]?.sink.state('running');
+    await first.sessions.stopAll();
+    await first.service.dispose();
+
+    const second = await boot(dataDir);
+    const original = second.start.getMockImplementation();
+    second.start.mockImplementationOnce(async (opts, sink) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return (original as NonNullable<typeof original>)(opts, sink);
+    });
+    const prompting = second.sessions.prompt(child.id, 'my own message', 'desktop');
+    await daemonStarted(second);
+    await prompting;
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    expect(hubTexts(second.sessions, child.id).some((text) => text.includes('The app restarted'))).toBe(
+      false,
+    );
+    expect(second.start.mock.calls.filter(([opts]) => opts.sessionId === child.id)).toHaveLength(1);
+  });
+
+  it('a resume notice does not start a parent whose own recovery is waiting for its retry', async () => {
+    const dataDir = await tempDir();
+    const { first, parent, child } = await interruptedTree(dataDir);
+    first.lives[0]?.sink.state('running');
+    first.lives[1]?.sink.state('running');
+    await first.sessions.stopAll();
+    await first.service.dispose();
+
+    const second = await boot(dataDir, [], [60_000]);
+    const original = second.start.getMockImplementation();
+    second.start.mockImplementation(async (opts, sink) => {
+      if (opts.sessionId === parent.id) throw new Error('launch refused');
+      return (original as NonNullable<typeof original>)(opts, sink);
+    });
+    await daemonStarted(second);
+    await eventually(() => second.sessions.get(child.id)?.state === 'running', {
+      what: 'the child to resume',
+      timeoutMs: 8000,
+    });
+    await eventually(
+      () =>
+        hubTexts(second.sessions, parent.id).some((text) => text.includes('resumed after the app restarted')),
+      { what: 'the recorded notice' },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(second.start.mock.calls.filter(([opts]) => opts.sessionId === parent.id)).toHaveLength(1);
   });
 });

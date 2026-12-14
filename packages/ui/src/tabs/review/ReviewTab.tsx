@@ -135,7 +135,7 @@ export function ReviewTab({
       } else if (cmd === 'discard-all')
         setModal({ discard: { kind: 'all', count: status?.entries.length ?? 0 } });
     },
-    () => setWant(takeReviewOpen()),
+    () => setWant((prev) => takeReviewOpen() ?? prev),
   );
 
   const bar = (title: ReactNode, o: { view?: typeof effView; extra?: ReactNode; wrapBar?: boolean } = {}) => (

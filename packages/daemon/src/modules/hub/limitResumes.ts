@@ -1,4 +1,5 @@
-import type { ProviderId, ProviderUsage, SessionSummary } from '@aieditor/shared';
+import type { ChatItem, ProviderId, ProviderUsage, SessionSummary } from '@aieditor/shared';
+import type { RecoveryGate } from './recoveryGate.ts';
 import type { HubReports } from './reports.ts';
 import type { HubDeps } from './service.ts';
 
@@ -20,6 +21,23 @@ function cleared(session: SessionSummary, usage?: ProviderUsage): boolean {
   );
 }
 
+const RESET_TASK =
+  "Your provider's usage limit has reset. The limit arrived before you could start, so here is your task again:";
+const ACTIVITY: ReadonlySet<ChatItem['kind']> = new Set(['agent', 'thought', 'tool', 'plan']);
+
+/**
+ * The child's start task, when its CLI shows no work on it: the limit arrived while the child started, so
+ * the task may never have reached the CLI. Undefined once the agent did anything after the task. Pure.
+ */
+export function undeliveredTask(childId: string, items: readonly ChatItem[]): string | undefined {
+  let task: string | undefined;
+  for (const item of items) {
+    if (item.kind === 'hub' && item.direction === 'task' && item.toSessionId === childId) task = item.text;
+    else if (task !== undefined && ACTIVITY.has(item.kind)) task = undefined;
+  }
+  return task;
+}
+
 /** Resume one task at a time, checking the account and session again just before dispatch. */
 export class HubLimitResumes {
   readonly #usage = new Map<ProviderId, ProviderUsage>();
@@ -31,15 +49,19 @@ export class HubLimitResumes {
   readonly #deps: HubDeps;
   readonly #reports: HubReports;
   readonly #hasSlot: (parentId: string, provider: ProviderId) => boolean;
+  readonly #gate: RecoveryGate;
 
   constructor(
     deps: HubDeps,
     reports: HubReports,
     hasSlot: (parentId: string, provider: ProviderId) => boolean,
+    gate: RecoveryGate,
   ) {
     this.#deps = deps;
     this.#reports = reports;
     this.#hasSlot = hasSlot;
+    this.#gate = gate;
+    gate.onRelease(() => this.schedule());
   }
 
   usageChanged(usage: ProviderUsage): void {
@@ -66,13 +88,16 @@ export class HubLimitResumes {
   }
 
   schedule(): void {
-    if (this.#disposed || this.#running || this.#timer || !this.#ready()) return;
+    if (this.#disposed || this.#running || this.#timer || this.#gate.busy || !this.#ready()) return;
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
+      // The other coordinator is dispatching: its release schedules this one again.
+      if (this.#gate.busy) return;
       const child = this.#ready();
       if (!child) return;
       this.#running = true;
-      void this.#resume(child)
+      void this.#gate
+        .run(() => this.#resume(child))
         .catch((error: unknown) =>
           this.#deps.log.warn('hub limit resume failed', { child: child.id, error: String(error) }),
         )
@@ -86,11 +111,15 @@ export class HubLimitResumes {
   async #resume(child: SessionSummary): Promise<void> {
     if (!child.usagePause || !child.parentId) return;
     this.#attempted.add(child.usagePause);
+    // A start task the CLI never worked on goes with the resume message: "continue" alone would reach a CLI
+    // that has no task in its history. It takes the ordinary resume path (capacity, a disabled backend, the
+    // user's Stop and the delivery deadline all apply) and adds no second TASK card.
+    const task = undeliveredTask(child.id, this.#deps.sessions.items(child.id));
     const result = await this.#deps.sessions.deliverHubMessage({
       fromSessionId: child.parentId,
       toSessionId: child.id,
       direction: 'message',
-      text: CONTINUE,
+      text: task === undefined ? CONTINUE : `${RESET_TASK}\n\n${task}`,
       resumeAfterLimit: true,
     });
     if (this.#disposed) return;

@@ -9,6 +9,7 @@ import {
   parseAccentOff,
   setAccentHue,
 } from './accentHue.ts';
+import { accentTone } from './accentTone.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -50,13 +51,17 @@ describe('accent hue', () => {
     setAccentHue(280.4);
 
     expect(setItem).toHaveBeenCalledWith(`${APP_NAME}.accentHue`, '280');
-    expect(setProperty).toHaveBeenCalledWith('--accent-h', '280');
+    // The slider hue is an HSL hue; the token is its OKLCH hue.
+    expect(setProperty).toHaveBeenCalledWith('--accent-h', String(accentTone(280).h));
   });
 
   it('applies a hue to the root element', () => {
     const setProperty = vi.fn();
     vi.stubGlobal('document', { documentElement: { style: { setProperty } } });
     applyAccentHue(DEFAULT_ACCENT_HUE);
-    expect(setProperty).toHaveBeenCalledWith('--accent-h', String(DEFAULT_ACCENT_HUE));
+    const tone = accentTone(DEFAULT_ACCENT_HUE);
+    expect(setProperty).toHaveBeenCalledWith('--accent-h', String(tone.h));
+    expect(setProperty).toHaveBeenCalledWith('--ac-l-d', String(tone.dark.l));
+    expect(setProperty).toHaveBeenCalledWith('--ac-c-l', String(tone.light.c));
   });
 });
