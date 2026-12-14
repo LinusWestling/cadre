@@ -20,7 +20,7 @@ import { useSettings } from '../settings/data.ts';
 import { INSTALL } from './AgentConnect.tsx';
 import { useModels } from './data.ts';
 import { agentChip, effortLabel, effortName } from './effort.ts';
-import { closesOnPick, filterModelGroup } from './logic.ts';
+import { closesOnPick, filterModelGroup, menuSide } from './logic.ts';
 import { useHiddenModels } from './modelPrefs.ts';
 import { providerStatus } from './providerStatus.ts';
 import './ModelPicker.css';
@@ -139,9 +139,13 @@ export function ModelPicker({
   const trigger = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<{ bottom?: string; left?: number; right?: number; maxHeight?: number }>(
-    {},
-  );
+  const [place, setPlace] = useState<{
+    top?: string;
+    bottom?: string;
+    left?: number;
+    right?: number;
+    maxHeight?: number;
+  }>({});
 
   // Open above the whole composer, not over its text, and stay inside the window.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `ref` is usePopover's stable ref; run on open only
@@ -150,13 +154,24 @@ export function ModelPicker({
     const me = ref.current?.getBoundingClientRect();
     if (!me) return;
     const top = ref.current?.closest('.cmp')?.getBoundingClientRect().top ?? me.top;
+    // The panel clips what leaves it: the room is what is left inside it, not inside the window.
+    const clip = ref.current?.closest('.panel')?.getBoundingClientRect();
+    const side = menuSide({
+      chipTop: me.top,
+      chipBottom: me.bottom,
+      composerTop: top,
+      clipTop: clip?.top ?? 0,
+      clipBottom: clip?.bottom ?? window.innerHeight,
+    });
     setPlace({
-      bottom: `calc(100% + ${Math.max(0, me.top - top) + 6}px)`,
+      ...(side.above
+        ? { bottom: `calc(100% + ${Math.max(0, me.top - top) + 6}px)` }
+        : { top: 'calc(100% + 6px)', bottom: 'auto' }),
       // Opens rightward from the chip when it fits (the draft's chip sits on the left), else leftward.
       ...(me.left + MENU_W + 8 <= window.innerWidth
         ? { left: 0 }
         : { right: Math.min(0, me.right - MENU_W - 8) }),
-      maxHeight: Math.min(480, Math.max(220, top - 16)),
+      maxHeight: side.maxHeight,
     });
     search.current?.focus();
   }, [open]);

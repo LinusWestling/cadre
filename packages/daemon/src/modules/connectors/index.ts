@@ -1,9 +1,11 @@
+import type { ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import type { Connector } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import { readJson, writeJson } from '../../core/jsonFile.ts';
 import type { Router } from '../../core/router.ts';
+import { probeConnector } from './probe.ts';
 import { normalizeStored, type StoredConnector, saveInto, toLaunch, toPublic } from './store.ts';
 
 export interface Connectors {
@@ -64,5 +66,24 @@ export function registerConnectors(router: Router, ctx: DaemonContext): Connecto
       return l.filter((x) => x !== c);
     }),
   );
+  // A test starts the connector's own command: whatever is still running goes down with the daemon.
+  const probing = new Set<ChildProcess>();
+  ctx.onStop.push(() => {
+    for (const child of probing) child.kill('SIGKILL');
+  });
+  router.register('connectors.test', async ({ name, connector, replaces }) => {
+    const stored = await load();
+    // A form's connector goes through the same checks as a save, and gets its kept values the same way.
+    const target = connector
+      ? saveInto(stored, connector, replaces).find((c) => c.name === connector.name)
+      : existing(stored, name as string);
+    if (!target) return fail('not_found', 'No such connector');
+    return probeConnector(target, {
+      onChild: (child) => {
+        probing.add(child);
+        child.once('close', () => probing.delete(child));
+      },
+    });
+  });
   return { list };
 }

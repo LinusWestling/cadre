@@ -1,4 +1,5 @@
-import type { Connector } from '@aieditor/shared';
+import type { Connector, ConnectorCheck } from '@aieditor/shared';
+import { useCallback, useSyncExternalStore } from 'react';
 import { useAction } from '../../api/action.ts';
 import { createLiveValue, useLiveValue } from '../../api/live.ts';
 import { useApp } from '../../state/app.tsx';
@@ -29,4 +30,51 @@ export function useConnectors() {
     keep(await api.call('connectors.remove', { name })),
   );
   return { connectors: value, error, save, saving, setEnabled, remove, removing };
+}
+
+/** A test's state: running, or what it found. Kept for the app's lifetime, per connector name. */
+export type CheckState = 'testing' | ConnectorCheck;
+let checks: Readonly<Record<string, CheckState>> = {};
+const watchers = new Set<() => void>();
+const setCheck = (name: string, state: CheckState | null) => {
+  const { [name]: _old, ...rest } = checks;
+  checks = state ? { ...rest, [name]: state } : rest;
+  for (const w of watchers) w();
+};
+const watch = (w: () => void) => {
+  watchers.add(w);
+  return () => watchers.delete(w);
+};
+const failed = (e: unknown): ConnectorCheck => ({
+  ok: false,
+  kind: 'unreachable',
+  message: 'The test could not run.',
+  hint: e instanceof Error ? e.message : String(e),
+  tools: null,
+});
+
+/**
+ * Connection tests. `test(name)` tests a saved connector and keeps the result for its row; `testDraft` tests
+ * a form before it is saved. Neither throws: a test that cannot run is a failed result.
+ */
+export function useConnectorChecks() {
+  const { api } = useApp();
+  const all = useSyncExternalStore(watch, () => checks);
+  const test = useCallback(
+    async (name: string) => {
+      setCheck(name, 'testing');
+      const result = await api.call('connectors.test', { name }).catch(failed);
+      setCheck(name, result);
+      return result;
+    },
+    [api],
+  );
+  const testDraft = useCallback(
+    (d: ConnectorDraft, replaces?: string) =>
+      api.call('connectors.test', toSaveParams(d, replaces)).catch(failed),
+    [api],
+  );
+  /** A result no longer says anything once the connector changed or is gone. */
+  const forget = useCallback((name: string) => setCheck(name, null), []);
+  return { checks: all, test, testDraft, forget };
 }

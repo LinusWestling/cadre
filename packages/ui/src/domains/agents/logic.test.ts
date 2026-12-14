@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closesOnPick, filterModelGroup, visibleModels } from './logic.ts';
+import { closesOnPick, filterModelGroup, menuSide, visibleModels } from './logic.ts';
 
 const opus = { id: 'opus-4', label: 'Opus' };
 const sonnet = { id: 'sonnet-4', label: 'Sonnet' };
@@ -40,5 +40,22 @@ describe('closesOnPick', () => {
   });
   it('closes when the pick starts a new chat with another harness', () => {
     expect(closesOnPick(true, true)).toBe(true);
+  });
+});
+
+describe('menuSide', () => {
+  it('opens above the composer when the whole menu fits there', () => {
+    expect(
+      menuSide({ chipTop: 700, chipBottom: 724, composerTop: 640, clipTop: 60, clipBottom: 780 }),
+    ).toEqual({ above: true, maxHeight: 480 });
+  });
+  it('opens below the chip when the composer sits near the top (a new session in a short window)', () => {
+    // The screenshot case: 140 px above the composer, the rest of the panel below the chip.
+    const side = menuSide({ chipTop: 287, chipBottom: 311, composerTop: 203, clipTop: 62, clipBottom: 760 });
+    expect(side).toEqual({ above: false, maxHeight: 435 });
+  });
+  it('never asks for more height than the side it picked has', () => {
+    const side = menuSide({ chipTop: 250, chipBottom: 274, composerTop: 200, clipTop: 60, clipBottom: 400 });
+    expect(side).toEqual({ above: true, maxHeight: 126 });
   });
 });

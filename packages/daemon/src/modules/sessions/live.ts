@@ -358,7 +358,17 @@ export class LiveSessionRegistry implements SessionRegistry {
     const existing = this.#store
       .all()
       .find((x) => x.summary.parentId === parent.summary.id && x.childExternalId === childExternalId);
-    if (existing) return existing.summary.id;
+    if (existing) {
+      // Reported again: the CLI continued a sub-agent that had finished (and may be archived by now).
+      const archived = !!existing.summary.archived;
+      if (archived) {
+        const { archived: _drop, ...rest } = existing.summary;
+        existing.summary = rest;
+      }
+      if (archived || existing.summary.state !== 'running')
+        this.#update(existing, { state: 'running', statusLine: 'own sub-agent' });
+      return existing.summary.id;
+    }
     const t = now();
     const summary: SessionSummary = {
       id: randomUUID(),

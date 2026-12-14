@@ -65,6 +65,11 @@ export class SubagentSessions {
     input: Record<string, unknown>,
     transcriptPath: string | null | undefined,
   ): void {
+    const known = this.#children.get(agentId);
+    if (known) {
+      this.#resume(agentId, known, transcriptPath);
+      return;
+    }
     const model = str(input.model);
     const title = subagentTitle({ ...pick(input), agentType });
     const childId = this.#sink.subSession(agentId, title, {
@@ -93,6 +98,33 @@ export class SubagentSessions {
         });
       });
     }
+  }
+
+  /**
+   * A hook says this sub-agent is about to run a tool, so it is working: one we have not seen (the app
+   * restarted since it began) gets its child session back, a finished one that its parent continued
+   * (SendMessage: no new Agent call) runs again. True when that changed anything.
+   */
+  ensure(agentId: string, agentType: string | undefined, transcriptPath: string | null | undefined): boolean {
+    const child = this.#children.get(agentId);
+    if (child?.live) return false;
+    this.start(agentId, agentType, {}, transcriptPath);
+    return true;
+  }
+
+  /** A finished sub-agent works again: same child session, shown as running, its file followed again. */
+  #resume(agentId: string, child: Child, transcriptPath: string | null | undefined): void {
+    if (child.live) return;
+    child.live = true;
+    // The registry takes it out of the archive and marks it running (its sink ignores an archived session).
+    this.#sink.subSession(agentId, child.title);
+    child.sink.state('running');
+    const file =
+      child.tail?.path ?? (transcriptPath ? subagentFile(subagentDirFor(transcriptPath), agentId) : null);
+    if (!file) return;
+    // A stopped tail does not start again: a new one re-reads the file, and items keep their ids.
+    child.tail = new TranscriptTail<SubagentEntry>((e) => this.#onEntry(child, e), 400, parseSubagentLine);
+    child.tail.follow(file);
   }
 
   #onEntry(child: Child, e: SubagentEntry): void {

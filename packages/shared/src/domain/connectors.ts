@@ -6,6 +6,19 @@ export type ConnectorTransport = (typeof CONNECTOR_TRANSPORTS)[number];
 /** Letters, digits, `_` and `-`: the name becomes part of each tool's name in the CLIs (`mcp__<name>__<tool>`). */
 export const CONNECTOR_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
+/** What a test of one connector found. `message` and `hint` are plain sentences for the user. */
+export interface ConnectorCheck {
+  ok: boolean;
+  kind: 'ok' | 'not_found' | 'exited' | 'no_answer' | 'not_mcp' | 'sign_in' | 'refused' | 'unreachable';
+  message: string;
+  /** What to do about it, or what the server itself said. */
+  hint?: string;
+  /** The server's own name, when it gave one. */
+  server?: string;
+  /** The tools the server offers; null when they could not be listed. */
+  tools: string[] | null;
+}
+
 /**
  * One MCP server the user connected in the app, as clients see it. The values of `env` and `headers` can be
  * API keys, so they stay in the daemon: clients get the names only.

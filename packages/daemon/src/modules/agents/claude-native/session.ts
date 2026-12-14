@@ -104,6 +104,7 @@ export class NativeSession implements BackendSession, HookTarget {
   readonly #screen: HeadlessScreen;
   #files: SessionFiles | null = null;
   #state: SessionState = 'starting';
+  #statusLine: string | undefined;
   #closed = false;
   /** The model alias in use: `--model` at launch, then `/model` switches (survives a restart). */
   #model: string | undefined;
@@ -572,8 +573,14 @@ export class NativeSession implements BackendSession, HookTarget {
         return this.#onSessionStart(p);
       case 'UserPromptSubmit':
         return this.#onPrompt(p);
-      case 'PreToolUse':
+      case 'PreToolUse': {
+        // A sub-agent about to run a tool is working, whatever we thought: continued by its parent
+        // (SendMessage) or started before the app restarted.
+        const agentId = str(p.agent_id);
+        if (agentId && this.#subagents.ensure(agentId, str(p.agent_type), this.#transcript.path))
+          this.#report();
         return this.#tools.preTool(p);
+      }
       case 'PermissionRequest':
         // Switched to Yolo mid-turn: the running process still asks; answer for the user until it restarts.
         return this.#tools.permission(p, signal, this.#mode === 'yolo' && this.#relaunch.modeRestart);
@@ -587,7 +594,10 @@ export class NativeSession implements BackendSession, HookTarget {
       case 'SubagentStart':
         return this.#onSubagentStart(p);
       case 'SubagentStop':
-        if (await this.#subagents.stop(p)) this.#scheduleFlush();
+        if (await this.#subagents.stop(p)) {
+          this.#report();
+          this.#scheduleFlush();
+        }
         return {};
       case 'Stop':
         return this.#onStop(p);
@@ -678,10 +688,12 @@ export class NativeSession implements BackendSession, HookTarget {
 
   #onSubagentStart(p: HookPayload): unknown {
     const agentId = str(p.agent_id);
-    if (!agentId || this.#subagents.has(agentId)) return {};
+    if (!agentId) return {};
     const agentType = str(p.agent_type);
-    const input = this.#tools.takeAgentCall(agentType);
+    // Known already: its parent continued it (SendMessage), which is no new Agent call to take the input of.
+    const input = this.#subagents.has(agentId) ? {} : this.#tools.takeAgentCall(agentType);
     this.#subagents.start(agentId, agentType, input, this.#transcript.path);
+    this.#report();
     if (this.#relaunch.pending) this.#publishPending();
     return {};
   }
@@ -702,9 +714,21 @@ export class NativeSession implements BackendSession, HookTarget {
 
   #setState(state: SessionState, statusLine?: string): void {
     this.#state = state;
-    this.#sink.state(state, statusLine);
+    this.#statusLine = statusLine;
+    this.#report();
     // The turn is over: now a mode / model / effort picked mid-turn can become a launch flag.
     if (state === 'idle' && this.#relaunch.pending) queueMicrotask(() => this.#flushPending());
+  }
+
+  /**
+   * Tell the app the state. A turn that ended while sub-agents still run is work in progress: the session
+   * shows as working (and `wait` on it does not return) until the last one stops. Our own state stays idle,
+   * so a new message is delivered at once.
+   */
+  #report(): void {
+    const subs = this.#state === 'idle' ? this.#subagents.live().length : 0;
+    if (subs) this.#sink.state('running', `waiting on ${subs} sub-agent${subs === 1 ? '' : 's'}`);
+    else this.#sink.state(this.#state, this.#statusLine);
   }
 
   #requirePty(): Pty {
