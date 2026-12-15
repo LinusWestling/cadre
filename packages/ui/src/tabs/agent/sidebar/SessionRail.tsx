@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import { IconButton } from '../../../design/controls.tsx';
 import { Dot, type DotTone } from '../../../design/Dot.tsx';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
+import { anchorPermissions, sidebarAnchor } from '../../../domains/sessions/lanes.ts';
 import { stateDot, treeOrder } from '../../../domains/sessions/logic.ts';
 import { useApp } from '../../../state/app.tsx';
 import { groupByRepo } from '../scope.ts';
@@ -10,7 +11,7 @@ import { groupByRepo } from '../scope.ts';
 /** Collapsed icon rail for narrow windows (sh-narrow): dots still show state. */
 export function SessionRail({
   sessions,
-  selected,
+  selected: open,
   perms,
   onSelect,
   onNew,
@@ -22,6 +23,9 @@ export function SessionRail({
   onNew: () => void;
 }) {
   const { repos, labelOf } = useApp();
+  // Like the sidebar: a sub-agent is shown by the session it runs in.
+  const byId = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions]);
+  const selected = open && sidebarAnchor(open, byId);
   // The icons run repository by repository (same order as the sidebar), with a gap and a hairline
   // between runs; the tooltip names the repository.
   const rows = useMemo(() => {
@@ -35,7 +39,10 @@ export function SessionRail({
       })),
     );
   }, [sessions, repos, labelOf]);
-  const waiting = useMemo(() => new Set(perms.map((p) => p.sessionId)), [perms]);
+  const waiting = useMemo(
+    () => new Set(anchorPermissions(perms, byId).map((p) => p.sessionId)),
+    [perms, byId],
+  );
   return (
     <aside className="panel irail" data-testid="session-rail">
       <span className="btn icon ghost" title="Sessions">

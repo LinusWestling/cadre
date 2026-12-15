@@ -1,4 +1,5 @@
 import type { PermissionRequest, SessionSummary } from '@aieditor/shared';
+import { RollingNumber } from '../../../design/RollingNumber.tsx';
 import { isLive } from '../../../domains/sessions/archive.ts';
 import { usePermissionAnswer } from '../../../domains/sessions/components/PermissionButtons.tsx';
 import { elapsedShort, formatAgo } from '../../../domains/sessions/list.ts';
@@ -106,7 +107,9 @@ export function FinishedFold({
   return (
     <div className="sx-fin" data-testid="finished-fold">
       <i className={`sx-dot ${fin.some((c) => c.state === 'error') ? 'bad' : 'done'}`} />
-      <span className="n">{fin.length} finished</span>
+      <span className="n">
+        <RollingNumber value={fin.length} /> finished
+      </span>
       <span className="sp" />
       <button type="button" aria-expanded={open} data-testid="finished-toggle" onClick={onToggle}>
         {open ? 'Hide' : 'Show'}

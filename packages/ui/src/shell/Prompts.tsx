@@ -156,12 +156,13 @@ export function UpdateChip() {
       className={`chip ${chip.tone} upd-chip`}
       disabled={chip.busy || checkingSessions}
       title={chip.title}
+      aria-label={checkingSessions ? 'Checking…' : `${chip.label}: ${chip.title}`}
       aria-live="polite"
       onClick={() => void openOrInstall()}
       data-testid="update-chip"
     >
       <Icon name="download" size="s" />
-      {checkingSessions ? 'Checking…' : chip.label}
+      <span className="upd-t">{checkingSessions ? 'Checking…' : chip.label}</span>
     </button>
   );
 }

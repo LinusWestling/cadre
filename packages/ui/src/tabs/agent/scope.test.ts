@@ -131,3 +131,30 @@ describe('isFolded', () => {
     expect(isFolded(g({ sessions: [s] }), { x: { open: true, revealedFor: s.id } })).toBe(false);
   });
 });
+
+describe('groupByRepo with sub-agents', () => {
+  it('leaves sub-agents out of the list and out of the counter', () => {
+    const parent = mk('a', { state: 'running' });
+    const sub = mk('a', { state: 'running', origin: 'subagent', parentId: parent.id, depth: 1 });
+    const g = groupByRepo([parent, sub], repos)[0];
+    expect(g?.sessions.map((s) => s.id)).toEqual([parent.id]);
+    expect(g?.sessions.some((s) => s.origin === 'subagent')).toBe(false);
+    expect(g && counterText(g)).toBe('1/1');
+  });
+
+  it('counts an idle session with a running sub-agent as active and as running', () => {
+    const parent = mk('a', { state: 'idle' });
+    const sub = mk('a', { state: 'running', origin: 'subagent', parentId: parent.id, depth: 1 });
+    const g = groupByRepo([parent, sub], repos)[0];
+    expect(g).toMatchObject({ running: 1, needs: 0, total: 1, active: 1 });
+    expect(g && counterText(g)).toBe('1/1');
+  });
+
+  it('counts hub children as sessions of their own', () => {
+    const parent = mk('a', { state: 'running' });
+    const hub = mk('a', { state: 'running', origin: 'hub', parentId: parent.id, depth: 1 });
+    const g = groupByRepo([parent, hub], repos)[0];
+    expect(g?.sessions.map((s) => s.id)).toEqual([parent.id, hub.id]);
+    expect(g && counterText(g)).toBe('2/2');
+  });
+});

@@ -15,6 +15,8 @@ export { Avatar, Icon, providerHue, providerVar } from './Icon.tsx';
 export { Disclosure, Empty, Glyph, PanelHeader } from './layout.tsx';
 export { Meter } from './Meter.tsx';
 export { ConfirmModal, type GlyphTone, Modal } from './Modal.tsx';
+export { Orb } from './Orb.tsx';
 export { Menu, type MenuItem, Popover, PortalPopover } from './Popover.tsx';
 export { ProviderDot } from './ProviderDot.tsx';
+export { RollingNumber } from './RollingNumber.tsx';
 export { Sheet } from './Sheet.tsx';

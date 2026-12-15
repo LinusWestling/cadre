@@ -150,6 +150,11 @@ export interface GitCommit {
   refs: string[];
 }
 
+export interface GitActivity {
+  /** Days with commits, oldest first. Dates are the author's local YYYY-MM-DD. */
+  days: { date: string; commits: number }[];
+}
+
 export interface GitStash {
   index: number;
   ref: string;

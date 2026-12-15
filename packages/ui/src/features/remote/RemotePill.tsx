@@ -1,4 +1,5 @@
 import { Icon } from '../../design/Icon.tsx';
+import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { useRemoteStatus } from '../../domains/remote/data.ts';
 import { openRemote } from './RemoteOverlay.tsx';
 
@@ -26,7 +27,11 @@ export function RemotePill() {
     >
       <span className={`dot ${dot}`} />
       <Icon name="phone" size="s" />
-      {s.state === 'on' && s.connectedDevices > 0 && <span className="n">{s.connectedDevices}</span>}
+      {s.state === 'on' && s.connectedDevices > 0 && (
+        <span className="n">
+          <RollingNumber value={s.connectedDevices} />
+        </span>
+      )}
     </button>
   );
 }

@@ -1,6 +1,7 @@
 import type { SessionSummary } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import { deletionSet, descendants, finishedChildren, groupArchived, liveInSubtree } from './archive.ts';
+import { finishedRows } from './lanes.ts';
 
 const mk = (id: string, o: Partial<SessionSummary> = {}): SessionSummary =>
   ({
@@ -47,6 +48,17 @@ describe('archive grouping', () => {
     ];
     expect(finishedChildren(list, 'p').map((s) => s.id)).toEqual(['done', 'idle']);
     expect(finishedChildren(list, 'nobody')).toEqual([]);
+  });
+
+  it('finishedRows: a running sub-agent keeps its session out, and is no row itself', () => {
+    const list = [
+      mk('p', { state: 'running' }),
+      mk('hub', { parentId: 'p', origin: 'hub', state: 'idle' }),
+      mk('agent', { parentId: 'hub', origin: 'subagent', state: 'running' }),
+      mk('other', { parentId: 'p', origin: 'hub', state: 'done' }),
+      mk('own', { parentId: 'p', origin: 'subagent', state: 'done' }),
+    ];
+    expect(finishedRows(list, 'p').map((s) => s.id)).toEqual(['other']);
   });
 
   it('liveInSubtree lists what archiving would stop', () => {

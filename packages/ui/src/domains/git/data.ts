@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useRpc } from '../../api/hooks.ts';
 import { useApp } from '../../state/app.tsx';
 
@@ -13,4 +14,17 @@ export function useRepoBranches(repoId: string | undefined, active = true) {
 export function useBranches(active = true) {
   const { repo } = useApp();
   return useRepoBranches(repo?.id, active);
+}
+
+/** Commit activity for the 52-week bonsai; no id loads nothing. Asked again when `head` (the commit) changes. */
+export function useCommitActivity(repoId: string | undefined, head: string) {
+  const state = useRpc('git.activity', repoId ? { repoId, days: 364 } : null);
+  const { reload } = state;
+  const asked = useRef(head);
+  useEffect(() => {
+    if (asked.current === head) return;
+    asked.current = head;
+    reload();
+  }, [head, reload]);
+  return state;
 }

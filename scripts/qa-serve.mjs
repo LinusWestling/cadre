@@ -15,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_NAME, APP_ENV_PREFIX as PREFIX } from '../packages/shared/src/app.ts';
 import { seed } from './qa-seed.mjs';
+import { qaUiEnv, stageUi } from './qa-ui.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -78,11 +79,14 @@ if (outArg && flag('--keep') && existsSync(path.join(outArg, '.qa-seed.json'))) 
 const dataDir = path.join(s.root, '.data');
 mkdirSync(dataDir, { recursive: true });
 const token = randomBytes(32).toString('base64url');
+const uiDir = path.join(s.root, '.ui');
+if (!desktop) stageUi(path.join(root, 'packages/ui/dist'), uiDir, token);
 const env = {
   ...process.env,
   [`${PREFIX}_MOCK_AGENTS`]: '1',
   [`${PREFIX}_DATA_DIR`]: dataDir,
   [`${PREFIX}_DESKTOP_TOKEN`]: token,
+  ...qaUiEnv(PREFIX, uiDir, desktop),
   [`${PREFIX}_QUIET`]: process.env[`${PREFIX}_QUIET`] ?? '0',
   MOCK_STATE_DIR: path.join(dataDir, 'mock-agents'),
   MOCK_SPEED: opt('--speed', process.env.MOCK_SPEED ?? '1'),

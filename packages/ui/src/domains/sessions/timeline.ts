@@ -1,4 +1,5 @@
 import { type ChatItem, isTodoTool, type ToolCall, type ToolKind } from '@aieditor/shared';
+import type { ChatEntry, LanesItem } from './lanes.ts';
 
 /**
  * The timeline's plain event model is the shared `ChatItem[]` (any backend can feed it: ACP, Claude
@@ -70,6 +71,8 @@ const ECHO_MS = 5000;
 
 export type Part =
   | { t: 'item'; item: ChatItem }
+  /** The sub-agents this turn started (`withLanes`). */
+  | { t: 'lanes'; item: LanesItem }
   /** Finished work, collapsed into "Finished · 6 tool calls (3 read, 2 shell, 1 edit)". */
   | { t: 'fold'; id: string; items: ChatItem[]; calls: ToolCall[] };
 
@@ -84,12 +87,12 @@ export const isFinished = (c: ToolCall) => DONE.has(c.status);
  * @param active the newest turn is still running: its agent text stays visible (no jumpy folds while
  * the user reads it); finished tool calls still fold.
  */
-export function groupTimeline(items: ChatItem[], active = false): Block[] {
+export function groupTimeline(items: ChatEntry[], active = false): Block[] {
   const out: Block[] = [];
-  let turn: ChatItem[] = [];
+  let turn: ChatEntry[] = [];
   const flush = (last: boolean) => {
     if (!turn.length) return;
-    const first = turn[0] as ChatItem;
+    const first = turn[0] as ChatEntry;
     // The model that wrote this turn (agent items may carry it), else the session's current model.
     let model: string | undefined;
     for (const it of turn) if (it.kind === 'agent' && it.model) model = it.model;
@@ -120,13 +123,13 @@ export function groupTimeline(items: ChatItem[], active = false): Block[] {
   return out;
 }
 
-export function foldTurn(items: ChatItem[], active: boolean): Part[] {
+export function foldTurn(items: ChatEntry[], active: boolean): Part[] {
   // Agent text is an in-between note when a tool call follows it in the same turn.
   let lastTool = -1;
   items.forEach((it, i) => {
     if (it.kind === 'tool') lastTool = i;
   });
-  const foldable = (it: ChatItem, i: number) =>
+  const foldable = (it: ChatEntry, i: number): it is ChatItem =>
     (it.kind === 'tool' && isFinished(it.toolCall)) ||
     it.kind === 'thought' ||
     (!active && it.kind === 'agent' && !it.streaming && i < lastTool);
@@ -143,7 +146,7 @@ export function foldTurn(items: ChatItem[], active: boolean): Part[] {
     if (foldable(it, i)) run.push(it);
     else {
       end();
-      parts.push({ t: 'item', item: it });
+      parts.push(it.kind === 'lanes' ? { t: 'lanes', item: it } : { t: 'item', item: it as ChatItem });
     }
   });
   end();

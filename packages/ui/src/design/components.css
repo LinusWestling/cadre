@@ -66,9 +66,9 @@ html[data-theme=light] .chip{background:#fff;box-shadow:0 1px 2px #1a1f4d14,0 3p
 .kbd{font:11px var(--mono);color:var(--text-3);border:1px solid var(--line-2);border-radius:5px;padding:0 5px;line-height:16px}
 .seg{display:inline-flex;background:var(--tabs);border:var(--tabs-bd);border-radius:var(--r1);padding:2px;gap:2px;flex:none}
 html[data-theme=light] .seg{border-radius:999px;box-shadow:0 1px 3px #1a1f4d14}
-.seg span{height:22px;display:flex;align-items:center;gap:5px;padding:0 10px;border-radius:calc(var(--r1) - 2px);font-size:var(--t-xs);font-weight:500;color:var(--text-2);white-space:nowrap;cursor:pointer}
-html[data-theme=light] .seg span{border-radius:999px}
-.seg span.on{background:var(--tab-on);color:var(--tab-on-tx);box-shadow:var(--tab-on-sh)}
+.seg>span{height:22px;display:flex;align-items:center;gap:5px;padding:0 10px;border-radius:calc(var(--r1) - 2px);font-size:var(--t-xs);font-weight:500;color:var(--text-2);white-space:nowrap;cursor:pointer}
+html[data-theme=light] .seg>span{border-radius:999px}
+.seg>span.on{background:var(--tab-on);color:var(--tab-on-tx);box-shadow:var(--tab-on-sh)}
 .tabs{display:flex;background:var(--tabs);border:var(--tabs-bd);border-radius:12px;padding:3px;gap:2px}
 html[data-theme=light] .tabs{border-radius:999px;box-shadow:0 2px 4px #1a1f4d12,0 14px 30px -12px #1a1f4d4d}
 .tabs>span{height:30px;display:flex;align-items:center;gap:7px;padding:0 var(--s4);border-radius:9px;font-weight:500;font-size:var(--t-md);color:var(--text-2);white-space:nowrap;cursor:pointer}
@@ -230,12 +230,11 @@ html[data-theme=dark]{--us-bg:#0b0e12}html[data-theme=light]{--us-bg:#fff}
 .sb-dim{color:var(--text-3);font-variant-numeric:tabular-nums;flex:none}
 .sb-mono{font-family:var(--mono);font-size:var(--t-xs)}
 .sb-cut{overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;min-width:0}
-.sb-ok{color:var(--ac);display:grid;place-items:center;flex:none}
-.sb-dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--text-3)}
-.sb-dot.pulse{background:var(--ac)}
-.sb-dot.approval{background:var(--warn)}
-.sb-dot.paused,.sb-dot.failed{background:var(--bad)}
-@media (prefers-reduced-motion:reduce){.sb-dot.pulse{animation:none}}
+.orb{display:block;width:20px;height:20px;flex:none;fill:currentColor;overflow:visible}
+.sb-orb{color:var(--text-3)}
+.sb-orb.working,.sb-orb.done,.sb-orb.ready{color:var(--ac)}
+.sb-orb.approval{color:var(--warn)}
+.sb-orb.paused,.sb-orb.failed{color:var(--bad)}
 .sb-steps{display:inline-flex;align-items:center;gap:3px;flex:none}
 .sb-steps i{width:10px;height:3px;border-radius:2px;background:var(--track)}
 .sb-steps i.d{background:var(--ac);opacity:.5}.sb-steps i.c{background:var(--ac)}
@@ -619,3 +618,43 @@ fieldset.seg{margin:0;min-inline-size:0}
 html[data-theme=light] .tabs>button.on svg{color:inherit}
 .settings-hd h2{color:var(--ac-text)}
 .cmp:focus-within,html[data-theme=light] .cmp:focus-within{border-color:var(--ac-edge)}
+/* RollingNumber: one column of digits per place, moved to the digit it shows. The columns are generated
+   content, so the only text in the document is the plain value (.vh). */
+.rn{position:relative;display:inline-flex;font-variant-numeric:tabular-nums;white-space:pre}
+.rn-v{display:inline-flex;line-height:1.3}
+.rn-d{display:block;height:1.3em;overflow:hidden}
+.rn-d::before{content:"0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9";display:block;white-space:pre;transform:translateY(calc(var(--d)*-10%));transition:transform .45s cubic-bezier(.2,.9,.3,1)}
+.rn-t::before{content:attr(data-t);white-space:pre}
+@media (prefers-reduced-motion:reduce){.rn-d::before{transition:none}}
+/* In the document for screen readers, not on screen. */
+.vh{position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;}
+/* Top bar: the status island and the update chip share the room between the tabs and the tools. What fits is
+   decided by that room, not by the window: first the quieter of the two shrinks to its icon, then both do. A
+   request or a finished session outranks an update; "agents working" does not. */
+.top-live{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:flex-end;gap:var(--s2);container-type:inline-size}
+.top-live:has(.isl),.top-live:has(.upd-chip){min-width:46px}
+.top-live:has(.isl):has(.upd-chip){min-width:86px}
+.isl{flex:0 1 auto;min-width:0;max-width:230px;height:28px;gap:7px;border-radius:999px}
+.isl-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.isl-n{display:none}
+.isl[data-state=need]{border-color:var(--warn-line)}
+@container (max-width:150px){.isl:only-of-type .isl-t{display:none}.isl:only-of-type .isl-n{display:inline}.upd-chip:only-child .upd-t{display:none}}
+@container (max-width:310px){
+  .isl:is([data-state=need],[data-state=done])~.upd-chip .upd-t{display:none}
+  .isl[data-state=run]:has(~.upd-chip) .isl-t{display:none}
+  .isl[data-state=run]:has(~.upd-chip) .isl-n{display:inline}
+}
+@container (max-width:170px){
+  .isl:has(~.upd-chip) .isl-t{display:none}
+  .isl:has(~.upd-chip) .isl-n{display:inline}
+}
+@container (max-width:125px){.isl~.upd-chip .upd-t{display:none}}
+.upd-chip{flex:none}
+/* The narrowest desktop window: the shortcut hint and the island's count make room for both. */
+@media (max-width:780px){.top-live:has(.isl):has(.upd-chip)~.pill .kbd,.top-live .isl:has(~.upd-chip) .isl-n{display:none}.top-live:has(.isl):has(.upd-chip){min-width:70px}}
+.pop.isl-pop{padding:var(--s3)}
+.isl-box{outline:0}
+.isl-list{max-height:320px;overflow-y:auto}
+.isl-cmd{background:var(--sunk);border:var(--sunk-bd);border-radius:var(--r1);padding:var(--s2) var(--s3);font:12px/18px var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow-y:auto}
+.isl-cmd.sh::before{content:"$ ";color:var(--text-3)}
+.isl-open{align-self:flex-start;margin-left:calc(-1*var(--s2))}

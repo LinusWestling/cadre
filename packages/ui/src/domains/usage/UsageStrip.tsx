@@ -9,8 +9,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
+import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { useApp } from '../../state/app.tsx';
 import { useAgents } from '../agents/data.ts';
+import { subsTarget } from '../sessions/lanes.ts';
 import { buildTree, subCounts } from '../sessions/list.ts';
 import { ActivityView } from './ActivityView.tsx';
 import { useUsage } from './data.ts';
@@ -31,6 +33,7 @@ import {
   fmtIn,
   fmtResetLong,
   meterTone,
+  orbShape,
   rereadWarning,
   showsResetInline,
   turnStart,
@@ -52,6 +55,8 @@ interface Props {
   perms?: readonly PermissionRequest[];
   /** Selects a session in the sidebar (the sub-agents chip). */
   onSelect?: (id: string) => void;
+  /** Brings the lanes of this sub-agent into view in the chat (the sub-agents chip); without it the chip opens its transcript. */
+  onLanes?: (id: string) => void;
 }
 
 /**
@@ -59,7 +64,15 @@ interface Props {
  * left; on the right the provider's two plan windows, context and (when it is not working) the prompt cache.
  * Hover or focus a meter for exact figures; click the bar for the installed-provider detail list.
  */
-export function UsageStrip({ sessionId, provider, items = [], files = 0, perms = [], onSelect }: Props) {
+export function UsageStrip({
+  sessionId,
+  provider,
+  items = [],
+  files = 0,
+  perms = [],
+  onSelect,
+  onLanes,
+}: Props) {
   const snap = useUsage();
   const { agents } = useAgents();
   const { api } = useApp();
@@ -146,12 +159,10 @@ export function UsageStrip({ sessionId, provider, items = [], files = 0, perms =
   const elapsed = startedAt ? fmtElapsed(now - Date.parse(startedAt)) : '';
   const subsOn = subs && subs.total > 0;
 
+  // Sub-agents have their lanes in the chat, sub-sessions their row in the sidebar.
+  const chipTarget = subsTarget(snap.sessions, sessionId, !!onLanes);
   const openSubs = () => {
-    if (!sessionId || !onSelect) return;
-    const kids = snap.sessions.filter((s) => s.parentId === sessionId && !s.archived);
-    const target =
-      kids.find((s) => s.state === 'running' || s.state === 'starting' || s.state === 'waiting') ?? kids[0];
-    if (target) onSelect(target.id);
+    if (chipTarget) (chipTarget.opens === 'lane' ? onLanes : onSelect)?.(chipTarget.id);
   };
 
   return (
@@ -200,6 +211,7 @@ export function UsageStrip({ sessionId, provider, items = [], files = 0, perms =
         <div className={`sb${showWarn ? ' attached' : ''}`} data-tone={activity.kind}>
           <ActivityView
             activity={activity}
+            shape={orbShape(activity, items, working ? session?.statusLine : undefined)}
             elapsed={elapsed}
             onToggle={toggle}
             subs={
@@ -209,6 +221,12 @@ export function UsageStrip({ sessionId, provider, items = [], files = 0, perms =
                     total: subs.total,
                     needs: subs.needs,
                     onClick: onSelect ? openSubs : undefined,
+                    hint:
+                      chipTarget?.opens === 'lane'
+                        ? 'Show them in the chat'
+                        : chipTarget?.opens === 'transcript'
+                          ? 'Open the transcript'
+                          : 'Open the sub-session',
                   }
                 : undefined
             }
@@ -264,7 +282,12 @@ export function UsageStrip({ sessionId, provider, items = [], files = 0, perms =
                 <button type="button" className="sb-m" onClick={toggle}>
                   <Icon name="key" size="s" />
                   <span className="sb-v">
-                    {fmtMoney(u.spend.session ?? u.spend.today ?? u.spend.month ?? 0, u.spend.currency)}
+                    <RollingNumber
+                      value={fmtMoney(
+                        u.spend.session ?? u.spend.today ?? u.spend.month ?? 0,
+                        u.spend.currency,
+                      )}
+                    />
                   </span>
                   <span className="sb-k">
                     {u.spend.session !== undefined
@@ -316,7 +339,9 @@ export function UsageStrip({ sessionId, provider, items = [], files = 0, perms =
                 data-testid="other-provider-alert"
               >
                 {PROVIDERS[otherAlert.provider].label}{' '}
-                {otherAlert.highestPct >= 0 ? `${roundPct(otherAlert.highestPct)}%` : 'limit'}
+                <RollingNumber
+                  value={otherAlert.highestPct >= 0 ? `${roundPct(otherAlert.highestPct)}%` : 'limit'}
+                />
               </button>
             )}
           </div>

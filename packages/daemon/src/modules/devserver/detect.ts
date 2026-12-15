@@ -114,11 +114,31 @@ export function isAgentProcess(name: string, command: string): boolean {
   return /^node(js)?$|^bun$|^deno$/.test(base(first)) && AGENT.test(base(second));
 }
 
+/**
+ * Is `port` this process's debugger port? A browser's or Node's answers HTTP, but there is no page on it to
+ * preview. Only that port: the same process may serve pages on another.
+ */
+export function isDebugPort(command: string, port: number): boolean {
+  const words = command.split(/\s+/);
+  const value = (flag: string): string | undefined => {
+    const i = words.findIndex((w) => w === flag || w.startsWith(`${flag}=`));
+    return i < 0 ? undefined : words[i] === flag ? words[i + 1] : words[i]?.slice(flag.length + 1);
+  };
+  /** `9300`, `127.0.0.1:9300`, `[::1]:9300` */
+  const portOf = (v: string | undefined) => Number(/(?:^|:)(\d+)$/.exec(v ?? '')?.[1] ?? Number.NaN);
+  if (portOf(value('--remote-debugging-port')) === port) return true;
+  const inspect = words.find((w) => /^--inspect(-brk|-wait)?(=|$)/.test(w));
+  if (!inspect) return false;
+  const own = portOf(inspect.split('=')[1]);
+  const set = portOf(value('--inspect-port') ?? value('--debug-port'));
+  return port === (Number.isNaN(own) ? (Number.isNaN(set) ? 9229 : set) : own);
+}
+
 export function inside(dir: string, roots: string[]): boolean {
   return roots.some((r) => dir === r || dir.startsWith(r.endsWith(path.sep) ? r : r + path.sep));
 }
 
-/** Does it answer HTTP at all (any status)? Databases, debug ports and the like don't. */
+/** Does it answer HTTP at all (any status)? Databases and the like don't. */
 export function answersHttp(host: string, port: number, timeoutMs = 1200): Promise<boolean> {
   return new Promise((resolve) => {
     const req = request({ host, port, path: '/', method: 'GET', timeout: timeoutMs }, (res) => {
@@ -149,7 +169,8 @@ export async function detectServers(
   const [dirs, cmds] = await Promise.all([cwds(pids), commands(pids)]);
   const candidates = all.filter((l) => {
     const d = dirs.get(l.pid);
-    return d && inside(d, realRoots) && !isAgentProcess(l.name, cmds.get(l.pid) ?? '');
+    const cmd = cmds.get(l.pid) ?? '';
+    return d && inside(d, realRoots) && !isAgentProcess(l.name, cmd) && !isDebugPort(cmd, l.port);
   });
   const http = await Promise.all(candidates.map((l) => answersHttp(l.host, l.port)));
   return candidates

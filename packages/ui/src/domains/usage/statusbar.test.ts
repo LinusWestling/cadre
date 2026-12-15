@@ -10,6 +10,7 @@ import {
   fmtResetLong,
   lastTurnMs,
   meterTone,
+  orbShape,
   rereadWarning,
   showsResetInline,
   usagePill,
@@ -243,5 +244,42 @@ describe('withChildren', () => {
     const d = { kind: 'done', text: 'd' } as const;
     expect(withChildren(d, { ...subs, active: 0 })).toBe(d);
     expect(withChildren(d, null)).toBe(d);
+  });
+});
+
+describe('orbShape', () => {
+  const at = '2026-12-09T10:00:00Z';
+  const user = { kind: 'user', id: 'u', at, text: 'go' } as ChatItem;
+  const tool = (status: string) => ({ kind: 'tool', id: 't', at, toolCall: { id: 't', status } }) as ChatItem;
+  const reply = (streaming: boolean) => ({ kind: 'agent', id: 'a', at, text: 'x', streaming }) as ChatItem;
+  const working = { kind: 'working', text: 'Working' } as const;
+
+  it('shows what a working agent does right now', () => {
+    expect(orbShape(working, [user])).toBe('think');
+    expect(orbShape(working, [user, tool('running')])).toBe('tool');
+    expect(orbShape(working, [user, tool('running'), reply(true)])).toBe('tool');
+    expect(orbShape(working, [user, tool('completed')])).toBe('think');
+    expect(orbShape(working, [user, reply(true)])).toBe('write');
+    expect(orbShape(working, [user, reply(false)])).toBe('think');
+    expect(orbShape(working, [tool('running'), user])).toBe('think');
+    expect(orbShape(working, [user], 'Read(a.ts)')).toBe('tool');
+    for (const line of ['running', 'working', 'thinking', 'starting claude', 'waiting on 2 sub-agents'])
+      expect(orbShape(working, [user], line)).toBe('think');
+    const queued = { ...user, id: 'q', delivery: 'queued' } as ChatItem;
+    expect(orbShape(working, [user, tool('running'), queued])).toBe('tool');
+    expect(orbShape(working, [user, reply(true), queued])).toBe('write');
+    expect(orbShape(working, [user], 'Grep')).toBe('tool');
+    expect(orbShape(working, [user], 'mcp__docs__find(x)')).toBe('tool');
+    expect(orbShape(working, [user, reply(true)], 'Read(a.ts)')).toBe('write');
+  });
+
+  it('has one shape per outcome, whatever the transcript says', () => {
+    const items = [user, tool('running')];
+    expect(orbShape({ kind: 'approval', text: '' }, items)).toBe('wait');
+    expect(orbShape({ kind: 'done', text: '' }, items)).toBe('done');
+    expect(orbShape({ kind: 'ready', text: '' }, items)).toBe('done');
+    expect(orbShape({ kind: 'failed', text: '' }, items)).toBe('failed');
+    expect(orbShape({ kind: 'stopped', text: '' }, items)).toBe('rest');
+    expect(orbShape({ kind: 'paused' }, items)).toBe('rest');
   });
 });

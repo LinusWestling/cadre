@@ -1,5 +1,6 @@
 import { IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
+import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { useApp } from '../../state/app.tsx';
 import { desktop } from '../../state/desktop.ts';
 import { overlays } from '../../state/overlays.ts';
@@ -37,7 +38,7 @@ export function GettingStarted({ onTask }: { onTask: () => void }) {
       <div className="gs-hd">
         <b>Getting started</b>
         <span className="t3 sm" data-testid="gs-progress">
-          {c.done} of {c.required}
+          <RollingNumber value={c.done} /> of {c.required}
         </span>
         <span className="grow" />
         <IconButton

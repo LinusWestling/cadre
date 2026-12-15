@@ -12,6 +12,7 @@ import { IconButton } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
 import { Avatar, Icon } from '../../design/Icon.tsx';
 import { Meter } from '../../design/Meter.tsx';
+import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { overlays } from '../../state/overlays.ts';
 import { useAgents } from '../agents/data.ts';
 import { useUsage } from './data.ts';
@@ -138,10 +139,15 @@ function SessionContext({
       <b className="sm">This session · Context</b>
       {context && (
         <div className="t2 sm">
-          {fmtTokens(context.usedTokens)}
-          {context.limitTokens
-            ? ` of ${fmtTokens(context.limitTokens)} · ${roundPct((context.usedTokens / context.limitTokens) * 100)}% used`
-            : ' tokens used'}
+          <RollingNumber value={fmtTokens(context.usedTokens)} />
+          {context.limitTokens ? (
+            <>
+              {` of ${fmtTokens(context.limitTokens)} · `}
+              <RollingNumber value={`${roundPct((context.usedTokens / context.limitTokens) * 100)}%`} /> used
+            </>
+          ) : (
+            ' tokens used'
+          )}
         </div>
       )}
       {cache && (
@@ -286,7 +292,9 @@ export function UsagePanel({
         <div className="sb-plan" data-testid="plan-steps">
           <div className="row xs t3">
             <b className="t2">Plan</b>
-            {plan.done}/{plan.total} done
+            <span>
+              <RollingNumber value={`${plan.done}/${plan.total}`} /> done
+            </span>
           </div>
           <ol>
             {plan.entries.map((entry, index) => (

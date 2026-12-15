@@ -1,5 +1,6 @@
 import { APP_NAME, type RecentRepo, type SessionSummary } from '@aieditor/shared';
 import { isLive } from '../../domains/sessions/archive.ts';
+import { sidebarAnchor, sidebarSessions } from '../../domains/sessions/lanes.ts';
 import { buildTree, subCounts } from '../../domains/sessions/list.ts';
 import type { GroupFolds } from '../../domains/sessions/logic.ts';
 import { repoLabel } from '../../state/repoLabel.ts';
@@ -12,7 +13,7 @@ export interface RepoGroup {
   repoId: string;
   name: string;
   folder: boolean;
-  /** Non-archived sessions of this repository (children included, for the tree). */
+  /** Non-archived sessions of this repository, sub-sessions included; sub-agents are not listed (they are lanes in a chat). */
   sessions: SessionSummary[];
   /** Top-level sessions that are working (or whose children are) and not blocked on the user. */
   running: number;
@@ -20,7 +21,7 @@ export interface RepoGroup {
   needs: number;
   /** All top-level sessions. */
   total: number;
-  /** Non-archived sessions and sub-agents that are working or waiting on the user (the counter's first number). */
+  /** Of `sessions`, how many are working or waiting on the user, themselves or through their sub-agents (the counter's first number). */
   active: number;
   /** Latest activity, for ordering. */
   updatedAt: string;
@@ -36,7 +37,7 @@ export function countsText(g: Pick<RepoGroup, 'running' | 'needs' | 'total'>): s
   return `${g.total} session${g.total === 1 ? '' : 's'}`;
 }
 
-/** The heading's counter: active sessions and sub-agents over every non-archived one, "1/4". */
+/** The heading's counter: active sessions over every non-archived one, "1/4". */
 export const counterText = (g: Pick<RepoGroup, 'active' | 'sessions'>) => `${g.active}/${g.sessions.length}`;
 
 /**
@@ -56,7 +57,10 @@ export function groupByRepo(
   const info = new Map(repos.map((r) => [r.id, r]));
   const groups: RepoGroup[] = [];
   for (const [repoId, list] of byRepo) {
+    const shown = sidebarSessions(list);
     const tree = buildTree(list);
+    const byId = new Map(list.map((s) => [s.id, s]));
+    const busy = new Set(list.filter(isLive).map((s) => sidebarAnchor(s.id, byId)));
     let running = 0;
     let needs = 0;
     for (const root of tree.roots) {
@@ -70,11 +74,11 @@ export function groupByRepo(
       repoId,
       name: r ? repoLabel(r, repos) : 'Unknown repository',
       folder: r?.kind === 'folder',
-      sessions: list,
+      sessions: shown,
       running,
       needs,
       total: tree.roots.length,
-      active: list.filter(isLive).length,
+      active: shown.filter((s) => busy.has(s.id)).length,
       updatedAt:
         list
           .map((s) => s.updatedAt)

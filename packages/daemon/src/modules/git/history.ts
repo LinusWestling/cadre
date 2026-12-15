@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { FileContent, GitCommit } from '@aieditor/shared';
+import type { FileContent, GitActivity, GitCommit } from '@aieditor/shared';
 import { fail } from '../../core/errors.ts';
 import { resolveInside } from '../../core/paths.ts';
 import type { RepoRef } from './action.ts';
@@ -62,6 +62,34 @@ export async function log(
     res.push(c);
   }
   return res;
+}
+
+const dayStamp = (date: Date): string => {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};
+
+const shiftDays = (date: Date, days: number): Date => {
+  const shifted = new Date(date);
+  shifted.setDate(shifted.getDate() + days);
+  return shifted;
+};
+
+export async function activity(repo: RepoRef, days: number): Promise<GitActivity> {
+  if (!(await hasHead(repo.path))) return { days: [] };
+  const today = new Date();
+  const first = dayStamp(shiftDays(today, 1 - days));
+  const last = dayStamp(today);
+  // No --since: it compares committer dates and stops at the first old one, which hides newer commits below it.
+  const out = await git(repo.path, ['log', '--format=%ad', '--date=short', 'HEAD']);
+  const counts = new Map<string, number>();
+  for (const date of out.split('\n')) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < first || date > last) continue;
+    counts.set(date, (counts.get(date) ?? 0) + 1);
+  }
+  return {
+    days: [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([date, commits]) => ({ date, commits })),
+  };
 }
 
 const looksBinary = (b: Buffer): boolean => b.subarray(0, 8000).includes(0);

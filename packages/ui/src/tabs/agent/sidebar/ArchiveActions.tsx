@@ -1,3 +1,4 @@
+import { RollingNumber } from '../../../design/RollingNumber.tsx';
 /**
  * The Archived heading's actions: "Select" to tick chats and delete them, or "Delete all". While
  * selecting: All/None, "Delete (N)" and Cancel. Deleting is confirmed by the caller.
@@ -50,7 +51,9 @@ export function ArchiveActions({
         onClick={() => onDelete(ids)}
         data-testid="archived-delete-picked"
       >
-        Delete ({ids.length})
+        <span>
+          Delete (<RollingNumber value={ids.length} />)
+        </span>
       </button>
       <button type="button" onClick={() => onPick(null)} data-testid="archived-select-cancel">
         Cancel

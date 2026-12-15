@@ -1,6 +1,7 @@
 import type { GitStatus } from '@aieditor/shared';
 import { usePopover } from '../design/hooks/usePopover.ts';
 import { Icon } from '../design/Icon.tsx';
+import { RollingNumber } from '../design/RollingNumber.tsx';
 import { PaletteButton } from '../features/palette/Palette.tsx';
 import { RemotePill } from '../features/remote/RemotePill.tsx';
 import { TerminalButton } from '../features/terminal/Terminal.tsx';
@@ -12,6 +13,7 @@ import { GitToasts } from '../tabs/review/gitToast.tsx';
 import { ProfileMenu } from './ProfileMenu.tsx';
 import { UpdateChip } from './Prompts.tsx';
 import { RepoSwitcher } from './RepoSwitcher.tsx';
+import { StatusIsland } from './StatusIsland.tsx';
 
 /** The shell's top bar (sh-* screens): repo + branch, the 3 tabs, palette, terminal, remote, profile. */
 export function TopBar({ status }: { status: GitStatus | undefined }) {
@@ -92,12 +94,20 @@ export function TopBar({ status }: { status: GitStatus | undefined }) {
           >
             <Icon name={icon} size="s" />
             <span className="tl">{label}</span>
-            {badge > 0 && <span className="badge">{badge}</span>}
+            {badge > 0 && (
+              <span className="badge">
+                <RollingNumber key={repo?.id} value={badge} />
+              </span>
+            )}
           </button>
         ))}
       </div>
       <div className="r">
-        <UpdateChip />
+        {/* The island is for the other screens: on the Agent tab the sidebar says the same. */}
+        <div className="top-live">
+          {!onAgent && <StatusIsland />}
+          <UpdateChip />
+        </div>
         <PaletteButton />
         <TerminalButton />
         <RemotePill />

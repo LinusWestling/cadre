@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useState } from 'react';
 import { IconButton, Segmented } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Menu, type MenuItem } from '../../design/Popover.tsx';
+import { RollingNumber } from '../../design/RollingNumber.tsx';
 import type { ReviewCmd } from './util.ts';
 
 export type View = 'split' | 'uni' | 'edit';
@@ -124,8 +125,12 @@ export function ReviewBar({
           }
         >
           <Icon name="down" size="s" />
-          {narrow ? '' : 'Pull'}
-          {behind > 0 ? ` ${behind}` : ''}
+          {(!narrow || behind > 0) && (
+            <span>
+              {narrow ? '' : 'Pull '}
+              {behind > 0 && <RollingNumber key={head?.branch} value={behind} />}
+            </span>
+          )}
         </button>
         <button
           type="button"
@@ -142,8 +147,10 @@ export function ReviewBar({
           }
         >
           <Icon name="up" size="s" />
-          {noUpstream ? 'Publish' : 'Push'}
-          {ahead > 0 ? ` ${ahead}` : ''}
+          <span>
+            {noUpstream ? 'Publish ' : 'Push '}
+            {ahead > 0 && <RollingNumber key={head?.branch} value={ahead} />}
+          </span>
         </button>
         <IconButton
           icon="more"

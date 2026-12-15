@@ -1335,14 +1335,6 @@ button.sx {
 .sx-fin button:hover {
   color: var(--text);
 }
-.vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
 .sx-archived {
   margin-top: 10px;
 }
@@ -1730,4 +1722,10 @@ button.mode.ag-wt.need {
 /* An open group's rows carry their own lamps; the heading's count takes colour only while folded. */
 .sx-rgh[aria-expanded='true'] .c {
   color: var(--text-3);
+}
+/* The way back from a sub-agent's transcript: first in the header, never squeezed out by the title. */
+.ag-back {
+  max-width: 45%;
+  min-width: 0;
+  flex: 0 1 auto;
 }

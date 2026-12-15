@@ -5,6 +5,7 @@ import {
   type SessionState,
   type SessionSummary,
 } from '@aieditor/shared';
+import type { OrbShape } from '../../design/orb.ts';
 import { roundPct } from './format.ts';
 import { highestWindow, type PlanProgress, planStepText } from './logic.ts';
 
@@ -262,6 +263,39 @@ export function withChildren(
         text: `${subs.waiting} sub-agent${subs.waiting === 1 ? '' : 's'} need${subs.waiting === 1 ? 's' : ''} you`,
       }
     : { kind: 'working', text: `Waiting on ${subs.activeKinds}` };
+}
+
+/** A status line that names a tool: `Read(a.ts)`, `Grep`, `mcp__x__y(…)`; not "thinking" or "starting claude". */
+const TOOL_LINE = /^([A-Z]\w*|mcp__\S+?)(\(|$)/;
+
+/**
+ * The orb's shape: for work, what the agent does right now (a tool, writing its reply, or thinking). A CLI that
+ * lists its tools only once they are finished names the current one in `statusLine`.
+ */
+export function orbShape(a: Activity, items: readonly ChatItem[], statusLine?: string): OrbShape {
+  switch (a.kind) {
+    case 'approval':
+      return 'wait';
+    case 'done':
+    case 'ready':
+      return 'done';
+    case 'failed':
+      return 'failed';
+    case 'paused':
+    case 'stopped':
+      return 'rest';
+    case 'working': {
+      // A message still queued belongs to the next turn.
+      const seen = items.filter((it) => it.kind !== 'user' || it.delivery !== 'queued');
+      const turn = seen.slice(seen.findLastIndex((it) => it.kind === 'user') + 1);
+      const uses = (it: ChatItem) =>
+        it.kind === 'tool' && (it.toolCall.status === 'running' || it.toolCall.status === 'pending');
+      if (turn.some(uses)) return 'tool';
+      const last = turn.at(-1);
+      if (last?.kind === 'agent' && last.streaming) return 'write';
+      return TOOL_LINE.test(statusLine ?? '') ? 'tool' : 'think';
+    }
+  }
 }
 
 /* ---------------- tooltip text ---------------- */

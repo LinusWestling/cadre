@@ -88,6 +88,9 @@ export function registerGit(router: Router, ctx: DaemonContext): void {
   router.register('git.branch.delete', ({ repoId, name, force }) =>
     write(repoId, (r) => ops.deleteBranch(r, name, force)),
   );
+  router.register('git.activity', async ({ repoId, days }) =>
+    read(async () => ops.activity(await repoOf(repoId), days)),
+  );
   router.register('git.log', async ({ repoId, ...q }) => read(async () => ops.log(await repoOf(repoId), q)));
   router.register('git.show', async ({ repoId, ref, path }) => ops.showFile(await repoOf(repoId), ref, path));
   router.register('git.stash.list', async ({ repoId }) =>

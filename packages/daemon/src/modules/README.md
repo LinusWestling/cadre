@@ -24,7 +24,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Files:** `ops.ts` RPC operations; `status.ts` HEAD/status; `diff.ts` diffs; `refs.ts` branches; `history.ts`
   log/show/stash; `merge.ts` merge/conflicts; `action.ts` operation results; `changes.ts`, `checkoutStatus.ts`
   status/checkout helpers; `watcher.ts` external and write-triggered changes.
-- **RPCs:** `git.status/diff/stage/unstage/discard/commit/fetch/pull/push/branches/checkout/branch.create/branch.delete/log/show/stash.list/stash.push/stash.pop/stash.apply/stash.drop/merge/merge.preview/merge.abort/conflicts/resolve`.
+- **RPCs:** `git.status/diff/stage/unstage/discard/commit/fetch/pull/push/branches/checkout/branch.create/branch.delete/activity/log/show/stash.list/stash.push/stash.pop/stash.apply/stash.drop/merge/merge.preview/merge.abort/conflicts/resolve`.
 - **Events:** `git.changed`, `fs.changed` (watcher).
 - **Talks to:** `ctx.repos`; its runner is used by repos, worktrees, sessions, preview, terminal, skills and settings.
 

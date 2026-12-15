@@ -18,6 +18,7 @@ markup for one of the things below, use the kit; if something is missing, add it
 | `Avatar` | Icon.tsx | Provider monogram (CC, Cx …) | `provider`, `size?` |
 | `providerHue` / `providerVar` | Icon.tsx | Provider colour class (`cl`) / CSS value (`var(--p-cl)`) | `provider` |
 | `ProviderDot` | ProviderDot.tsx | Tiny hued provider dot (`.pdot`) | `provider` |
+| `Orb` | Orb.tsx (shapes: `orb.ts`) | What the open agent does, as a ball of dots that changes shape: thinking, tool, writing (these move), waiting, done, failed, at rest (these stand still). In place of a running lamp, one per screen; decorative, colour = text colour | `shape`, `className` |
 | `Dot` | Dot.tsx | Status dot; decorative, say the state in text too | `tone: run\|wait\|done\|idle\|err\|warn\|ok\|cold` |
 | `Modal` | Modal.tsx | Any centered dialog; Escape and backdrop close it | `title`, `onClose`, `footer?`, `glyph?`, `glyphTone?`, `lead?` (header content before the title), `danger?`, `size?: s\|m\|l\|xl`, `width?`, `closeButton?`, `bare?` (children fill it, no header), `top?` (near the top, palette), `className?`, `testId?` |
 | `ConfirmModal` | Modal.tsx | Yes/no question (archive, close, quit, revoke …) | `title`, `body`, `confirmLabel`, `onConfirm`, `onCancel`, `danger?`, `busy?`, `glyph?`, `testId?`, `confirmTestId?` |
@@ -35,6 +36,7 @@ markup for one of the things below, use the kit; if something is missing, add it
 | `Disclosure` | layout.tsx | Collapsible group with a count | `label`, `meta?`, `warn?`, `open`, `onToggle` |
 | `Empty` | layout.tsx | Empty / loading / error state filling its parent | `children`, `tone?: t2\|t3`, `icon?`, `iconTone?: warn\|bad`, `title?`, `action?` |
 | `Glyph` | layout.tsx | Icon on a tinted tile (52px, or 36px with `size="l"`) | `icon`, `tone?: warn\|bad`, `size?` |
+| `RollingNumber` | RollingNumber.tsx | Every count that changes now and then while it is on screen (usage, badges, files, sub-agents): its digits roll to the new value. Not for clocks and countdowns, identifiers, or rows of long lists. In a flex parent with a gap (`.btn`, `.chip`) wrap label and number in one `<span>` | `value` (number or formatted string); a `key` when the place can show another thing's count |
 | `Meter` | Meter.tsx | Usage-limit bar line | `label`, `pct \| null`, `provider`, `warnAt`, `resetLabel?` (pre-formatted) |
 
 ## Hooks (`hooks/`)

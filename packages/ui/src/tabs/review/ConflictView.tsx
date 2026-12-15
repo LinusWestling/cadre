@@ -5,6 +5,7 @@ import { useAction } from '../../api/action.ts';
 import { useEvent, useRpc } from '../../api/hooks.ts';
 import { IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
+import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { baseName } from '../../domains/git/logic.ts';
 import { useApp } from '../../state/app.tsx';
 import { CodeEditor } from './CodeEditor.tsx';
@@ -156,7 +157,9 @@ export function ConflictView({
           <div className="scroll">
             <div className="list">
               <div className="grp">
-                <span className="cap">Conflicts · {total}</span>
+                <span className="cap">
+                  Conflicts · <RollingNumber value={total} />
+                </span>
               </div>
               {files?.map((f) => (
                 <div
@@ -183,7 +186,9 @@ export function ConflictView({
                 </div>
               ))}
               <div className="grp">
-                <span className="cap">Merged cleanly · {clean.length}</span>
+                <span className="cap">
+                  Merged cleanly · <RollingNumber value={clean.length} />
+                </span>
               </div>
               {clean.map((e) => (
                 <div key={e.path} className="frow" title={e.path}>

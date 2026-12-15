@@ -33,12 +33,15 @@ export function PermissionCard({
   req,
   provider,
   cwdLabel,
+  subagent,
   keys,
   onDenyWithNote,
 }: {
   req: PermissionRequest;
   provider: ProviderId;
   cwdLabel: string;
+  /** Title of the sub-agent that asks; absent when the session itself does. */
+  subagent?: string | undefined;
   /** This card takes ⌘⏎ / ⌘⌫. */
   keys: boolean;
   /** Deny, then let the user tell the agent why in the composer. */
@@ -97,7 +100,7 @@ export function PermissionCard({
       <div className="h">
         <span className="dot wait" />
         <span className="ttl">
-          {PROVIDERS[provider].label} {HEAD[req.kind]}
+          {subagent ? `Sub-agent “${subagent}”` : PROVIDERS[provider].label} {HEAD[req.kind]}
         </span>
         <span className="sp" />
         {chip && (
