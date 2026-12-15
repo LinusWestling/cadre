@@ -58,7 +58,7 @@ packages/daemon/src/
   daemon.ts         composition root: config, bus, SettingsStore, RepoRegistry, LiveSessionRegistry,
                     ServerAuth → DaemonContext; router; HTTP + WS
   core/             config (isPackaged), context (DaemonContext), router (access + validation), events (bus),
-                    errors, log, paths (resolveInside, homeDir, claudeConfigDir), jsonFile (atomic serialized
+                    errors, log (console + `<dataDir>/logs/daemon.log`), paths (resolveInside, homeDir, claudeConfigDir), jsonFile (atomic serialized
                     writes), signing (Signer, secretEquals)
   server/           http.ts (static UI + CSP + host check), ws.ts (hello/auth/RPC/fan-out), auth.ts (OriginPolicy, DeviceAuthority)
   modules/index.ts  registers every module once, in order; builds the cross-module instances (one WorktreeService,

@@ -513,7 +513,7 @@ export class NativeSession implements BackendSession, HookTarget {
 
   /** Not while a prompt is being typed or pasted into the terminal: closing would lose it. */
   async canSleep(): Promise<boolean> {
-    if (this.gate.injecting || this.#tools.openPermissions) return false;
+    if (this.gate.injecting || this.#tools.openPermissions || this.#delivery.waiting) return false;
     return !(await this.#screen.state()).input.draft;
   }
 

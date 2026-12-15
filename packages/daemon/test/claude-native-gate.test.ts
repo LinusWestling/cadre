@@ -148,6 +148,32 @@ describe('rule 1: never write while a dialog may be open', () => {
     expect(st.dialog).toBeNull();
     expect(st.input).toEqual({ found: true, draft: '' });
   });
+
+  it('screen (recorded, real claude 2.1.347): a numbered list in the input box is a draft, not a dialog', async () => {
+    const st = await screenOf(recorded('list-draft', '2.1.347'));
+    expect(st.dialog).toBeNull();
+    expect(st.input.draft).toMatch(/^1\. Home: A\n\s*2\. Sounds good\n\s*3\. Yes you just got it$/);
+    expect(readyGate().check(st, Date.now(), 'enter')).toBeNull();
+    expect(readyGate().check(st, Date.now())).toBe('draft');
+  });
+
+  it('screen (recorded): sent and queued numbered lists are not a dialog, the queue hint is not a draft', async () => {
+    expect(await screenOf(recorded('list-queued', '2.1.347'))).toEqual(IDLE);
+  });
+
+  it('screen: a real dialog below a sent numbered list is still a dialog', async () => {
+    const above = [
+      '\x1b[48;2;55;55;55m❯ 1. Home: A   \x1b[49m',
+      '\x1b[48;2;55;55;55m  2. Sounds good\x1b[49m',
+    ];
+    const st = await screenOf(tui({ above, dialog: [' ❯ 1. Yes', '   2. No'] }));
+    expect(st.dialog).toBe('options');
+  });
+
+  it('screen: one typed letter under the cursor is still a draft', async () => {
+    const st = await screenOf(tui({ input: '\x1b[7mP\x1b[27m' }));
+    expect(st.input.draft).toBe('P');
+  });
 });
 
 describe('rule 2: strip control characters', () => {
@@ -395,5 +421,15 @@ describe('parseDialog (the “Claude is asking you something” card)', () => {
   it('no options: the plain input box is not a dialog', async () => {
     expect(await read(tui({ input: 'hello' }))).toBeNull();
     expect(await read(tui())).toBeNull();
+  });
+
+  it('the user’s own numbered list is never offered as options (drafted, sent or queued)', async () => {
+    for (const name of ['list-draft', 'list-queued']) {
+      const s = new HeadlessScreen(120, 32);
+      s.write(recorded(name, '2.1.347'));
+      await s.flushed();
+      expect(parseDialog(s.rows()), name).toBeNull();
+      s.dispose();
+    }
   });
 });

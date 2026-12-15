@@ -266,6 +266,20 @@ describe('prompt delivery through the gate', () => {
     await until(() => seen.at(-1)?.queued === null && seen.at(-1)?.dialog === null);
   });
 
+  it('is not put to sleep while a message waits to be typed, though the input box is empty', async () => {
+    const r = await rig();
+    await start(r.session);
+    expect(await r.session.canSleep()).toBe(true);
+    r.pty.emit(tui({ dialog: [' Try the new fullscreen renderer?', '', ' ❯ 1. Yes', '   2. Not now'] }));
+    const sent = r.session.prompt('hello', 'desktop');
+    await new Promise((res) => setTimeout(res, 50));
+    expect(r.pty.written).toEqual([]);
+    expect(await r.session.canSleep()).toBe(false);
+    r.pty.emit(tui());
+    await sent;
+    expect(await r.session.canSleep()).toBe(true);
+  });
+
   it('Stop on a queued message drops it and never sends Esc into the dialog', async () => {
     const r = await rig({ drawn: false });
     r.pty.emit(
@@ -287,6 +301,18 @@ describe('prompt delivery through the gate', () => {
     r.pty.emit(tui());
     await sent;
     expect(r.pty.written).toEqual([`${PASTE_START}fix the test${PASTE_END}`, ENTER]);
+  });
+
+  it('sends a numbered list: in the input box it looks like a dialog’s options', async () => {
+    const r = await rig({ claudeEchoes: false });
+    await start(r.session);
+    const list = '1. Home: A\n2. Sounds good\n3. Yes you just got it';
+    r.pty.onWrite = (d) => {
+      if (d.startsWith(PASTE_START)) r.pty.emit(tui({ input: list.replace(/\n/g, '\r\n  ') }));
+      if (d === ENTER) r.pty.emit(tui());
+    };
+    await r.session.prompt(list, 'desktop');
+    expect(r.pty.written).toEqual([`${PASTE_START}${list}${PASTE_END}`, ENTER]);
   });
 
   it('a leading ! reaches Claude with a space in front (rule 3)', async () => {

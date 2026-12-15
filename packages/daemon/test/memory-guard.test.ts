@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentProcesses } from '../src/modules/sessions/agentProcesses.ts';
 import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
 import {
@@ -11,6 +11,7 @@ import {
 } from '../src/modules/sessions/memoryGuard.ts';
 import { parsePs } from '../src/modules/sessions/processLedger.ts';
 import { testContext } from './support/context.ts';
+import { eventually } from './support/eventually.ts';
 import { fakeBackend } from './support/fakeBackend.ts';
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -137,6 +138,30 @@ describe('putting an agent to sleep', () => {
       });
       return { guard, state, kills, held };
     };
+
+  it.skipIf(process.platform === 'win32')('a check that fails does not end the checking', async () => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    let scans = 0;
+    const { guardFor } = await setup();
+    const { guard } = guardFor(
+      {},
+      {
+        scan: async () => {
+          scans += 1;
+          if (scans === 1) throw new Error('session closed under it');
+          return new Map();
+        },
+      },
+    );
+    cleanups.push(async () => {
+      guard.stop();
+      process.off('unhandledRejection', unhandled);
+    });
+    guard.start(5);
+    await eventually(() => scans >= 3);
+    expect(unhandled).not.toHaveBeenCalled();
+  });
 
   it('closes the idle CLI, keeps the chat, and the next message resumes the same conversation', async () => {
     const { sessions, lives, starts, id, guardFor } = await setup();

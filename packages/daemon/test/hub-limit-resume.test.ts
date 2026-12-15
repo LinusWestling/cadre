@@ -1,7 +1,7 @@
-import type { ProviderUsage } from '@aieditor/shared';
+import type { ProviderUsage, SessionSummary } from '@aieditor/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { registerHub } from '../src/modules/hub/index.ts';
-import { undeliveredTask } from '../src/modules/hub/limitResumes.ts';
+import { limitCleared, RESET_GRACE_MS, undeliveredTask } from '../src/modules/hub/limitResumes.ts';
 import { RecoveryGate } from '../src/modules/hub/recoveryGate.ts';
 import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
 import { testContext } from './support/context.ts';
@@ -278,6 +278,45 @@ describe('hub task recovery', () => {
       expect(r.start).toHaveBeenCalledTimes(3);
     },
   );
+
+  it('resumes on the clock when no usage reading can come (every Claude session paused)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const r = await setup();
+    r.pause(new Date(Date.now() + 60_000).toISOString());
+    await vi.advanceTimersByTimeAsync(10);
+    expect(r.sessions.get(r.child.id)?.state).toBe('paused');
+    // The reset passes: the old reading expires and nothing new arrives.
+    await vi.advanceTimersByTimeAsync(60_000 + RESET_GRACE_MS - 5_000);
+    r.usage({
+      available: false,
+      windows: [],
+      windowsUpdatedAt: new Date(Date.now() - 600_000).toISOString(),
+    });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(r.start).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(r.start).toHaveBeenCalledTimes(3);
+    vi.useRealTimers();
+  });
+
+  it('the clock never overrules a reading that still shows the limit, or a reset time already past', () => {
+    const at = new Date(1_000_000).toISOString();
+    const child = (resetsAt?: string) =>
+      ({ usagePause: { at, windowId: 'session', ...(resetsAt ? { resetsAt } : {}) } }) as SessionSummary;
+    const reset = new Date(1_000_000 + 60_000).toISOString();
+    const late = 1_000_000 + 60_000 + RESET_GRACE_MS;
+    const usage = (over: Partial<ProviderUsage>) =>
+      ({ available: true, windows: [], updatedAt: at, ...over }) as ProviderUsage;
+    expect(limitCleared(child(reset), undefined, late - 1)).toBe(false);
+    expect(limitCleared(child(reset), undefined, late)).toBe(true);
+    expect(limitCleared(child(reset), usage({ available: false }), late)).toBe(true);
+    const full = usage({ windows: [{ id: 'weekly', label: '7-day', usedPct: 100 }] });
+    expect(limitCleared(child(reset), full, late)).toBe(false);
+    expect(limitCleared(child(reset), usage({ limitHit: { windowId: 'session' } }), late)).toBe(false);
+    // No reset time, or one that was already past when the pause began: only a reading clears it.
+    expect(limitCleared(child(), undefined, late * 2)).toBe(false);
+    expect(limitCleared(child(new Date(500_000).toISOString()), undefined, late * 2)).toBe(false);
+  });
 
   it.each(['archive', 'cancel'] as const)('does not resume a paused child after %s', async (action) => {
     const r = await setup();

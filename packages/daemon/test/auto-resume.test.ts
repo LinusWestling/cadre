@@ -152,6 +152,63 @@ describe('automatic parent resume after a usage limit', () => {
     expect(t.lives[1]?.prompts.map((p) => p.text)).toEqual([AUTO_RESUME_PROMPT]);
   });
 
+  it('the Resume button after a limit starts the CLI again too, and sends what was waiting', async () => {
+    const t = await setup(undefined, true);
+    const { id, live } = await t.create();
+    live.sink.externalId('conversation-1');
+    live.sink.state('running');
+    live.sink.item('append', {
+      kind: 'system',
+      id: 'limit-4',
+      at: new Date().toISOString(),
+      level: 'error',
+      text: "You've hit your 5-hour limit · resets 11am (UTC)",
+    });
+    live.sink.state('error', 'stopped with an error');
+    expect(t.sessions.get(id)?.state).toBe('paused');
+
+    const resumed = t.sessions.retry(id);
+    await vi.advanceTimersByTimeAsync(50);
+    await resumed;
+    expect(live.closes).toBe(1);
+    expect(t.lives).toHaveLength(2);
+    expect(t.starts.at(-1)?.resumeExternalId).toBe('conversation-1');
+    expect(t.sessions.get(id)?.usagePause).toBeUndefined();
+  });
+
+  it('a restart that is refused is reported: Resume fails, and an unsent message stays unsent', async () => {
+    for (const action of ['resume', 'send'] as const) {
+      const t = await setup(undefined, true);
+      const { id, live } = await t.create();
+      live.sink.externalId('conversation-1');
+      live.sink.state('running');
+      live.reply = () => Promise.reject(Object.assign(new Error('stopped'), { cancelled: true }));
+      await t.sessions.prompt(id, 'look', 'desktop');
+      await vi.advanceTimersByTimeAsync(10);
+      const unsent = () => t.sessions.items(id).find((i) => i.kind === 'user');
+      expect(unsent()).toMatchObject({ delivery: 'not-sent' });
+      live.sink.item('append', {
+        kind: 'system',
+        id: 'limit-5',
+        at: new Date().toISOString(),
+        level: 'error',
+        text: "You've hit your 5-hour limit · resets 11am (UTC)",
+      });
+      live.sink.state('error', 'stopped with an error');
+      expect(t.sessions.get(id)?.state).toBe('paused');
+      await t.settings.patch({ backends: { 'codex-acp': { enabled: false } } });
+
+      const done =
+        action === 'resume' ? t.sessions.retry(id) : t.sessions.unsent(id, unsent()?.id as string, 'send');
+      await Promise.all([
+        expect(done, action).rejects.toThrow(/disabled in Settings/),
+        vi.advanceTimersByTimeAsync(50),
+      ]);
+      expect(unsent(), action).toMatchObject({ delivery: 'not-sent' });
+      expect(t.lives).toHaveLength(1);
+    }
+  });
+
   it('a message sent while that restart runs stays behind the one that caused it', async () => {
     const t = await setup(undefined, true);
     const { id, live } = await t.create();

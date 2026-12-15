@@ -601,7 +601,10 @@ export class LiveSessionRegistry implements SessionRegistry {
     e.hubStop = undefined;
     if (e.summary.state === 'paused')
       this.#update(e, { state: 'idle', usagePause: undefined, statusLine: 'your turn' });
-    await this.#freshAfterLimit(e);
+    // A failed restart does not stop the message: its delivery keeps it, tries again and reports the error.
+    await this.#freshAfterLimit(e).catch((err) =>
+      this.#deps.log.warn('could not restart the CLI after its usage limit', { error: String(err) }),
+    );
     // A session created without a prompt (the draft sent images separately) is titled by its first message.
     if (!e.userTitle && e.summary.title === 'New session' && !e.items.some((i) => i.kind === 'user')) {
       const t = titleFrom(text);
@@ -614,6 +617,7 @@ export class LiveSessionRegistry implements SessionRegistry {
    * A CLI that reported a usage limit can sit in its limit dialog for hours, and a message cannot be typed
    * into a dialog (the automatic resume was lost that way). Before the next message it is closed and started
    * again with the same conversation. Only for a CLI that can resume, and never in the middle of a turn.
+   * Rejects when the CLI may not start again (its backend is disabled, no free slot).
    */
   #freshAfterLimit(e: Entry): Promise<void> {
     // One restart at a time; a message that arrives meanwhile waits behind the first, so the order holds.
@@ -637,9 +641,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (e.live !== stale || e.starting || inTurn() || !e.summary.externalId || !info?.capabilities.resume)
       return;
     e.limitLive = undefined;
-    await this.#resume(e, undefined, true).catch((err) =>
-      this.#deps.log.warn('could not restart the CLI after its usage limit', { error: String(err) }),
-    );
+    await this.#resume(e, undefined, true);
   }
 
   async resumeParentAfterLimit(id: string): Promise<void> {
@@ -649,7 +651,10 @@ export class LiveSessionRegistry implements SessionRegistry {
   }
 
   async unsent(sessionId: string, itemId: string, action: 'send' | 'discard'): Promise<void> {
-    await this.#delivery.unsent(this.#entry(sessionId), itemId, action);
+    const e = this.#entry(sessionId);
+    // As for any message after a limit: the CLI that reported it may sit in its limit dialog.
+    if (action === 'send') await this.#freshAfterLimit(e);
+    await this.#delivery.unsent(e, itemId, action);
   }
 
   /** session.retry: restart a stopped / crashed / signed-out session and resend the pending prompt. */
@@ -663,7 +668,9 @@ export class LiveSessionRegistry implements SessionRegistry {
         this.#assertSlot(e.summary.provider, e.summary.origin === 'hub', e.summary.parentId, e.summary.id);
         this.#update(e, { state: 'idle', usagePause: undefined, statusLine: 'your turn' });
       }
-      this.#delivery.resend(e);
+      // "Resume" after a limit: the CLI that reported it may sit in its limit dialog, so it is started again.
+      await this.#freshAfterLimit(e);
+      if (e.live) this.#delivery.resend(e);
     } else await this.#resume(e);
     return e.summary;
   }
@@ -966,17 +973,28 @@ export class LiveSessionRegistry implements SessionRegistry {
       text: msg.text,
       untrusted: true,
     };
-    this.#item(to, 'append', item);
-    if (msg.direction === 'report' || msg.direction === 'task')
-      this.#item(from, 'append', { ...item, id: randomUUID() });
-    this.#deps.bus.emit('hub.message', {
-      id: item.id,
-      fromSessionId: msg.fromSessionId,
-      toSessionId: msg.toSessionId,
-      kind: msg.direction,
-      text: msg.text,
-      at: item.at,
-    });
+    // The same message again with nothing in between is a retry of a delivery that did not start (restart
+    // recovery does that): the chat keeps the one card instead of showing the message twice.
+    // Notes about the failed start may sit after it; anything else means the first one did arrive.
+    const last = to.items.findLast((i) => i.kind !== 'system');
+    const retry =
+      last?.kind === 'hub' &&
+      last.direction === msg.direction &&
+      last.fromSessionId === msg.fromSessionId &&
+      last.text === msg.text;
+    if (!retry) {
+      this.#item(to, 'append', item);
+      if (msg.direction === 'report' || msg.direction === 'task')
+        this.#item(from, 'append', { ...item, id: randomUUID() });
+      this.#deps.bus.emit('hub.message', {
+        id: item.id,
+        fromSessionId: msg.fromSessionId,
+        toSessionId: msg.toSessionId,
+        kind: msg.direction,
+        text: msg.text,
+        at: item.at,
+      });
+    }
     if (this.#stopping || to.closing)
       return {
         delivered: false,

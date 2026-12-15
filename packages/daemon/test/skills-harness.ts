@@ -46,7 +46,7 @@ export async function makeHarness(): Promise<Harness> {
   delete process.env[envVar('DISCOVER_ROOTS')];
 
   const { ctx, router, events } = await testContext({ dataDir });
-  registerModules(router, ctx);
+  const { stopRemote } = registerModules(router, ctx);
   const call: Harness['call'] = async (method, params, role = 'desktop') =>
     (await router.dispatch(method, params ?? {}, { role, clientId: 't' })) as never;
   return {
@@ -63,11 +63,22 @@ export async function makeHarness(): Promise<Harness> {
       return r.result;
     },
     cleanup: async () => {
+      // As the daemon's stop(): without this, whatever the modules started outlives the test run. Every
+      // step runs even when one fails; the first failure is reported at the end.
+      const errors: unknown[] = [];
+      for (const stop of [stopRemote, ...ctx.onStop.splice(0)]) {
+        try {
+          await stop();
+        } catch (e) {
+          errors.push(e);
+        }
+      }
       for (const [k, v] of Object.entries(saved)) {
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
       }
       await rm(base, { recursive: true, force: true });
+      if (errors.length) throw errors[0];
     },
   };
 }

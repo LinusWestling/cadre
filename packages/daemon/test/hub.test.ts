@@ -1028,7 +1028,10 @@ describe('hub.handoff (D35)', () => {
 });
 
 describe('hub in the real daemon', () => {
-  it('lets a paired device answer the MCP question and refuses the session token on the user API', async () => {
+  // Starts a whole daemon and pairs a device: slow when the full suite runs beside it.
+  it('lets a paired device answer the MCP question and refuses the session token on the user API', {
+    timeout: 60_000,
+  }, async () => {
     const { startDaemon } = await import('../src/daemon.ts');
     const dataDir = await tempDir();
     const d = await startDaemon(testConfig(dataDir));

@@ -271,6 +271,19 @@ describe('prompt delivery keeps every prompt with its images', () => {
     expect(fb.lives[0]?.prompts.map((p) => p.text)).toEqual(['kept from before']);
   });
 
+  it('a CLI that never answers its probe does not hold up a session of another provider', async () => {
+    const r = await rig();
+    r.reg.registerBackend({
+      ...fakeBackend().backend,
+      id: 'kimi-acp',
+      probe: () => new Promise(() => {}), // hung
+    });
+    // No backend named: the provider's own CLIs are asked, and only those.
+    const s = await r.reg.create({ repoId: 'r', cwd: r.dataDir, provider: 'codex' });
+    expect(s.backend).toBe('codex-acp');
+    await r.reg.waitFor(s.id, ['idle']);
+  });
+
   it('sending an unsent message sends its images again', async () => {
     const { reg, fb, create } = await rig();
     const s = await create();

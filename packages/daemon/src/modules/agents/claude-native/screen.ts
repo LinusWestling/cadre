@@ -37,20 +37,29 @@ export class HeadlessScreen {
       let text = '';
       const dim: boolean[] = [];
       const bg: boolean[] = [];
+      const inverse: boolean[] = [];
       for (let x = 0; x < line.length; x += 1) {
         const c = line.getCell(x, cell);
         if (!c || c.getWidth() === 0) continue;
         const ch = c.getChars() || ' ';
         const d = c.isDim() !== 0;
         const b = !c.isBgDefault();
+        const inv = c.isInverse() !== 0;
         for (let k = 0; k < ch.length; k += 1) {
           dim.push(d);
           bg.push(b);
+          inverse.push(inv);
         }
         text += ch;
       }
       const trimmed = text.replace(/\s+$/, '');
-      out.push({ text: trimmed, dim: dim.slice(0, trimmed.length), bg: bg.slice(0, trimmed.length) });
+      const n = trimmed.length;
+      out.push({
+        text: trimmed,
+        dim: dim.slice(0, n),
+        bg: bg.slice(0, n),
+        inverse: inverse.slice(0, n),
+      });
     }
     return out;
   }

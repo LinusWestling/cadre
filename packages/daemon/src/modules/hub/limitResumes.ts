@@ -7,17 +7,39 @@ const STAGGER_MS = 1_000;
 const CONTINUE =
   "Your provider's usage limit has reset. Continue where you stopped (check your worktree state), finish your task, then call report_to_parent once.";
 
-function cleared(session: SessionSummary, usage?: ProviderUsage): boolean {
+/** How long after the reset time a child waits for a usage reading before it is resumed without one. */
+export const RESET_GRACE_MS = 3 * 60_000;
+
+/** When a paused child may be resumed on the clock alone, or NaN: its reset time lay ahead when it paused. */
+function clockDeadline(session: SessionSummary): number {
   const pause = session.usagePause;
-  if (!pause || !usage?.available || usage.limitHit) return false;
+  const reset = Date.parse(pause?.resetsAt ?? '');
+  return pause && reset > Date.parse(pause.at) ? reset + RESET_GRACE_MS : NaN;
+}
+
+/**
+ * Has the limit that paused this child cleared? A new reading of its window with room says so. Without one,
+ * the clock does once the reset time is well past: Claude's usage is only reported by a running Claude CLI,
+ * so with every Claude session paused no reading ever comes. A reading that still shows a full window or a
+ * limit always wins. Pure.
+ */
+export function limitCleared(
+  session: SessionSummary,
+  usage: ProviderUsage | undefined,
+  now: number,
+): boolean {
+  const pause = session.usagePause;
+  if (!pause || usage?.limitHit) return false;
+  if (usage?.windows.some((w) => w.usedPct !== null && w.usedPct >= 100)) return false;
+  if (now >= clockDeadline(session)) return true;
+  if (!usage?.available) return false;
   const readAt = Date.parse(usage.windowsUpdatedAt ?? usage.updatedAt);
   const reset = pause.resetsAt ? Date.parse(pause.resetsAt) : NaN;
   // Expiry makes a stale window unknown. Only a new reading of that window verifies room.
   return (
     readAt > Date.parse(pause.at) &&
-    (!Number.isFinite(reset) || Date.now() < reset || readAt >= reset) &&
-    usage.windows.some((w) => w.id === pause.windowId && w.usedPct !== null && w.usedPct < 100) &&
-    !usage.windows.some((w) => w.usedPct !== null && w.usedPct >= 100)
+    (!Number.isFinite(reset) || now < reset || readAt >= reset) &&
+    usage.windows.some((w) => w.id === pause.windowId && w.usedPct !== null && w.usedPct < 100)
   );
 }
 
@@ -43,6 +65,8 @@ export class HubLimitResumes {
   readonly #usage = new Map<ProviderId, ProviderUsage>();
   readonly #attempted = new WeakSet<NonNullable<SessionSummary['usagePause']>>();
   #timer?: NodeJS.Timeout;
+  /** Wakes `schedule` when the next paused child may be resumed on the clock alone. */
+  #wake?: NodeJS.Timeout;
   #running = false;
   #disposed = false;
 
@@ -69,10 +93,11 @@ export class HubLimitResumes {
     this.schedule();
   }
 
-  #ready(): SessionSummary | undefined {
+  /** Paused children that still wait for their one resume. */
+  #waiting(): SessionSummary[] {
     return this.#deps.sessions
       .list()
-      .find(
+      .filter(
         (s) =>
           s.origin === 'hub' &&
           (s.state === 'paused' || s.state === 'stopped') &&
@@ -81,14 +106,42 @@ export class HubLimitResumes {
           !this.#attempted.has(s.usagePause) &&
           s.parentId &&
           this.#deps.sessions.get(s.parentId) &&
-          !this.#deps.sessions.get(s.parentId)?.archived &&
-          cleared(s, this.#usage.get(s.provider)) &&
-          this.#hasSlot(s.parentId, s.provider),
+          !this.#deps.sessions.get(s.parentId)?.archived,
       );
   }
 
+  #ready(): SessionSummary | undefined {
+    const now = Date.now();
+    return this.#waiting().find(
+      (s) =>
+        limitCleared(s, this.#usage.get(s.provider), now) && this.#hasSlot(s.parentId as string, s.provider),
+    );
+  }
+
+  /** No reading may ever come (see `limitCleared`): look again when the first child's clock deadline passes. */
+  #armWake(): void {
+    clearTimeout(this.#wake);
+    this.#wake = undefined;
+    const now = Date.now();
+    const next = Math.min(
+      ...this.#waiting()
+        .map(clockDeadline)
+        .filter((at) => at > now),
+    );
+    if (!Number.isFinite(next)) return;
+    this.#wake = setTimeout(
+      () => {
+        this.#wake = undefined;
+        this.schedule();
+      },
+      Math.min(next - now + 50, 2 ** 31 - 1),
+    ).unref();
+  }
+
   schedule(): void {
-    if (this.#disposed || this.#running || this.#timer || this.#gate.busy || !this.#ready()) return;
+    if (this.#disposed) return;
+    this.#armWake();
+    if (this.#running || this.#timer || this.#gate.busy || !this.#ready()) return;
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
       // The other coordinator is dispatching: its release schedules this one again.
@@ -137,5 +190,6 @@ export class HubLimitResumes {
   dispose(): void {
     this.#disposed = true;
     clearTimeout(this.#timer);
+    clearTimeout(this.#wake);
   }
 }
