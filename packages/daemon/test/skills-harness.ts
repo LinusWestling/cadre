@@ -46,7 +46,7 @@ export async function makeHarness(): Promise<Harness> {
   delete process.env[envVar('DISCOVER_ROOTS')];
 
   const { ctx, router, events } = await testContext({ dataDir });
-  registerModules(router, ctx);
+  const { stopRemote } = registerModules(router, ctx);
   const call: Harness['call'] = async (method, params, role = 'desktop') =>
     (await router.dispatch(method, params ?? {}, { role, clientId: 't' })) as never;
   return {
@@ -63,6 +63,9 @@ export async function makeHarness(): Promise<Harness> {
       return r.result;
     },
     cleanup: async () => {
+      // As the daemon's stop(): without this, whatever the modules started outlives the test run.
+      await stopRemote();
+      for (const hook of ctx.onStop.splice(0)) await hook();
       for (const [k, v] of Object.entries(saved)) {
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
