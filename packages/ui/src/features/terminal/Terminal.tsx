@@ -10,6 +10,7 @@ import { Empty } from '../../design/layout.tsx';
 import { Menu } from '../../design/Popover.tsx';
 import { useApp } from '../../state/app.tsx';
 import './terminal.css';
+import { openShell as openPty } from '../../domains/terminal/logic.ts';
 import { measureGrid, XtermView } from '../../domains/terminal/XtermView.tsx';
 
 /**
@@ -134,13 +135,15 @@ export function TerminalDrawer() {
       .catch(() => setCheckouts([main]));
   }, [api, repo, desktop, conn]);
 
-  /**
-   * Start a shell at the size the drawer will show it at, so its first prompt is drawn once and right.
-   * Nothing is ever typed into it to tidy up: a shell that is still starting echoes that back ("^L").
-   */
+  /** Start a shell at the size the drawer will show it at (the open sequence itself: `openShell` in logic.ts). */
   const startShell = useCallback(
     (repoId: string, cwd?: string) =>
-      api.call('terminal.open', { repoId, cwd, ...measureGrid(root.current?.querySelector(SLOT)) }),
+      openPty<TerminalInfo>(
+        (method, params) => api.call(method, params),
+        repoId,
+        cwd,
+        measureGrid(root.current?.querySelector(SLOT)),
+      ),
     [api],
   );
 

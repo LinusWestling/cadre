@@ -32,6 +32,15 @@ describe('atPoint', () => {
     expect(atPoint(1090, 740, host, 240, 100)).toEqual({ left: 752, top: 600 });
     expect(atPoint(0, 0, host, 240, 100)).toEqual({ left: 8, top: 8 });
   });
+  it('moves the box up when the host gets shorter, so it is placed again after a resize', () => {
+    const tall = box(0, 0, 1000, 900);
+    const short = box(0, 0, 1000, 500);
+    expect(atPoint(400, 780, tall, 360, 208)).toEqual({ left: 400, top: 692 });
+    // The same point in the smaller window: the old `top` would put the whole box outside it.
+    const { top } = atPoint(400, 780, short, 360, 208);
+    expect(top).toBe(292);
+    expect(top + 200).toBeLessThanOrEqual(short.height - 8);
+  });
 });
 
 describe('nearAnchor', () => {

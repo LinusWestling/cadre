@@ -85,7 +85,9 @@ export function RemoteSettings({
           the lid or signing out can still cut access.
         </div>
       )}
-      {on && keepsAwake && (
+      {/* By the saved choice, not by whether the tunnel is up: the app opens at login for as long as a
+          provider is saved, so this must be reachable while remote access is failing too. */}
+      {settings?.remote.provider != null && keepsAwake && (
         <div className="row">
           <span className="stack grow">
             <span className="sm">Open {APP_NAME} when I log in</span>

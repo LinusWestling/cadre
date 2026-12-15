@@ -475,6 +475,28 @@ describe('tailscale provider (fake CLI)', () => {
     expect(run.calls.some((c) => c.args[0] === 'up' || c.cmd === 'open')).toBe(false);
   });
 
+  it('a Tailscale that was connected at the first start is not reconnected after the user disconnects it', async () => {
+    const script = tailscaleScript();
+    const running = script.exec;
+    let stopped = false;
+    script.exec = (cmd, args) =>
+      stopped && args[0] === 'status'
+        ? { code: 0, stdout: JSON.stringify({ BackendState: 'Stopped' }), stderr: '' }
+        : running?.(cmd, args);
+    const run = new FakeRunner(script);
+    const p = new TailscaleProvider(run, 'darwin');
+    p.wakePollMs = 1;
+    await p.start({ appPort: 4871, onStep: noop, onFailure: noop });
+    await p.stop();
+    // The user disconnects Tailscale; serving fails and the service retries the start.
+    stopped = true;
+    run.calls.length = 0;
+    await expect(p.start({ appPort: 4871, onStep: noop, onFailure: noop })).rejects.toThrow(
+      'Tailscale is stopped',
+    );
+    expect(run.calls.some((c) => c.args[0] === 'up' || c.cmd === 'open')).toBe(false);
+  });
+
   it('does not try to connect a Tailscale that needs a sign-in', async () => {
     const script = tailscaleScript();
     script.exec = (_cmd, args) =>

@@ -114,13 +114,16 @@ export interface MemoryGuardDeps {
   /**
    * Close a working agent's CLI. `resume`: a `tell` follows that starts it again with its conversation;
    * otherwise the session is left stopped for the user. False when the CLI cannot be closed or resumed.
+   * `'superseded'`: closed, but the user stopped or changed the session meanwhile, so no `tell` follows.
    */
-  halt(sessionId: string, note: string, resume: boolean): Promise<boolean>;
+  halt(sessionId: string, note: string, resume: boolean): Promise<boolean | 'superseded'>;
   /** Stop showing a session as working when its restart could not be started. */
   cancel(sessionId: string): Promise<void>;
   limits(): MemoryLimits;
   /** What each agent holds; closes whatever belonged to a CLI that is no longer listed (agentProcesses.ts). */
   scan(roots: { sessionId: string; pid: number }[]): Promise<Map<string, Holding>>;
+  /** Resolves when the processes a scan asked to exit are gone or killed. */
+  settled(): Promise<void>;
   stopOrphans(sessionId: string): Promise<Proc[]>;
   pressure?: () => Promise<Pressure>;
   now?: () => number;
@@ -286,11 +289,12 @@ export class MemoryGuard {
     const why = cause("This agent's").replace(/^t/, 'T');
     if (recent.length >= RESTARTS_PER_HOUR) {
       this.#restarts.set(id, recent);
-      return this.#deps.halt(
+      const stopped = await this.#deps.halt(
         id,
         `${why} for the third time within an hour. Everything it had started was stopped, and it was not restarted again. Send a message to continue.`,
         false,
       );
+      return stopped !== false;
     }
     const halted = await this.#deps.halt(
       id,
@@ -305,10 +309,14 @@ export class MemoryGuard {
       }
       return false;
     }
-    this.#restarts.set(id, [...recent, now]);
     this.#warned.delete(id);
-    // Before the new CLI starts: the old one's processes must not run beside it.
+    // Before a new CLI starts: the old one's processes must not run beside it, also not for the moment
+    // a process takes to exit.
     await this.#deps.scan(roots());
+    await this.#deps.settled();
+    // The user stopped it (or sent it a message) while it was closing: their choice stands.
+    if (halted === 'superseded') return true;
+    this.#restarts.set(id, [...recent, now]);
     await this.#deps
       .tell(id, restartPrompt(cause('your')))
       .catch(() => this.#deps.cancel(id).catch(() => {}));

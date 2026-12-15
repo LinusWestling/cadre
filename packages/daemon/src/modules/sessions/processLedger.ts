@@ -6,7 +6,9 @@
  * left behind when the CLI itself exits, is handed to launchd (parent 1) and drops out of that tree while
  * it keeps its memory. So the ledger also remembers the process groups it has seen under an agent. A
  * process keeps its group when its parent dies, and the system does not hand a group's id to a new
- * process while the group has members, so a remembered group is safe to follow until it is empty.
+ * process while the group has members. So a remembered group is the same group only while a process seen
+ * in it at the last scan is still in it: a group whose members are all new since then is forgotten (its
+ * id may have been given to somebody else's processes), unless the agent's own tree is in it now.
  */
 
 export interface Proc {
@@ -48,8 +50,12 @@ export interface Known {
   root: number;
   /** The CLI's start time once seen: the same id on another process is not this CLI. */
   started?: string;
-  groups: Set<number>;
+  /** The groups seen under this agent, each with the processes that were in it at the last scan. */
+  groups: Map<number, Set<string>>;
 }
+
+/** One process across scans: a reused pid has another start time. */
+const idOf = (p: Pick<Proc, 'pid' | 'started'>): string => `${p.pid} ${p.started}`;
 
 export interface Holding {
   /** The CLI and everything still reachable from it by parent id. */
@@ -97,28 +103,32 @@ export function holdingOf(procs: readonly Proc[], known: Known, skipGroups: Read
     add(root, tree);
     drain(tree);
   }
+  // A remembered group with nobody left from the last scan is empty, or its id now belongs to others.
+  for (const [pgid, seen] of [...known.groups]) {
+    if (!(byGroup.get(pgid) ?? []).some((p) => seen.has(idOf(p)))) known.groups.delete(pgid);
+  }
   // Groups seen under the CLI now or earlier, and whatever those processes started in turn.
-  for (const p of tree.values()) if (usable(p.pgid)) known.groups.add(p.pgid);
+  const remember = (pgid: number): boolean => {
+    if (!usable(pgid) || known.groups.has(pgid)) return false;
+    known.groups.set(pgid, new Set());
+    return true;
+  };
+  for (const p of tree.values()) remember(p.pgid);
   let grew = true;
   while (grew) {
     grew = false;
-    for (const pgid of [...known.groups]) {
+    for (const pgid of known.groups.keys()) {
       for (const p of byGroup.get(pgid) ?? []) if (!all.has(p.pid)) add(p);
     }
     drain();
-    for (const p of all.values()) {
-      if (usable(p.pgid) && !known.groups.has(p.pgid)) {
-        known.groups.add(p.pgid);
-        grew = true;
-      }
-    }
+    for (const p of all.values()) if (remember(p.pgid)) grew = true;
   }
-  // An empty group's id may be given to a new process: forget it.
-  for (const pgid of [...known.groups]) if (!byGroup.has(pgid)) known.groups.delete(pgid);
+  for (const pgid of known.groups.keys())
+    known.groups.set(pgid, new Set((byGroup.get(pgid) ?? []).map(idOf)));
 
   return { tree: [...tree.values()], orphans: [...all.values()].filter((p) => !tree.has(p.pid)) };
 }
 
 /** The same process as in an earlier scan (a reused pid has another start time). */
 export const sameProc = (a: Pick<Proc, 'pid' | 'started'>, b: Pick<Proc, 'pid' | 'started'>): boolean =>
-  a.pid === b.pid && a.started === b.started;
+  idOf(a) === idOf(b);

@@ -172,7 +172,8 @@ export function LimitsSettings() {
           <span className="t3 xs">
             A working agent whose processes stay above this has all of them stopped and is restarted with the
             same conversation, so it continues its task. The third time within an hour it stays stopped and
-            waits for you.
+            waits for you. When the computer itself runs out of memory, the largest working agent is restarted
+            whatever is chosen here.
           </span>
         </span>
         <select

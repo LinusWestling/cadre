@@ -102,12 +102,15 @@ export async function resolve(
   side?: 'ours' | 'theirs',
 ): Promise<GitOpResult> {
   const abs = await resolveInside(repo.path, rel);
-  if (remove) return act(repo, ['rm', '-q', '--', rel], { display: `git rm ${rel}` });
+  // The path names this one file: without this, a file called `*.png` or `[ab].txt` is also a pattern, and
+  // git would take a side for, stage or delete every other file it matches.
+  const one = '--literal-pathspecs';
+  if (remove) return act(repo, [one, 'rm', '-q', '--', rel], { display: `git rm ${rel}` });
   if (side) {
-    const taken = await act(repo, ['checkout', `--${side}`, '--', rel]);
+    const taken = await act(repo, [one, 'checkout', `--${side}`, '--', rel]);
     if (!taken.ok) return taken;
   } else {
     await writeFile(abs, content, 'utf8');
   }
-  return act(repo, ['add', '--', rel], { display: `git add ${rel}` });
+  return act(repo, [one, 'add', '--', rel], { display: `git add ${rel}` });
 }

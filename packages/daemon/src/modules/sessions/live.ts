@@ -813,7 +813,7 @@ export class LiveSessionRegistry implements SessionRegistry {
    * showing as working meanwhile, so nobody waiting on it takes the gap for the end of its turn. Without,
    * it is left stopped for the user. Only a CLI that can resume.
    */
-  async haltForMemory(sessionId: string, note: string, resume: boolean): Promise<boolean> {
+  async haltForMemory(sessionId: string, note: string, resume: boolean): Promise<boolean | 'superseded'> {
     const e = this.#store.get(sessionId);
     const ok = () =>
       !!e?.live &&
@@ -837,7 +837,10 @@ export class LiveSessionRegistry implements SessionRegistry {
     );
     this.#sleeping.add(closing);
     await closing.finally(() => this.#sleeping.delete(closing));
-    if (e.live || e.starting || e.closing || this.#stopping) return true;
+    // While the CLI was closing somebody else decided: a message started it again, or it was removed,
+    // archived or stopped by the user, or its turn ended. The CLI is closed; there is nothing to continue.
+    if (e.live || e.starting || e.closing || this.#stopping || e.summary.archived) return 'superseded';
+    if (resume && e.summary.state !== 'running' && e.summary.state !== 'waiting') return 'superseded';
     this.#settleTools(e);
     this.#stopSubagents(e);
     this.#system(e, 'warn', note, 'memory');

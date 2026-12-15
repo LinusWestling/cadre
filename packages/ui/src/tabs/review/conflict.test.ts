@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   eolOf,
   isTextConflict,
+  keptLines,
   lineRoles,
   parseConflicts,
   resolveBlock,
@@ -10,6 +11,7 @@ import {
   takeBlock,
   toLf,
   withEol,
+  withFileEols,
 } from './conflict.ts';
 
 const TEXT = [
@@ -121,6 +123,50 @@ describe('conflict markers', () => {
     expect(withEol(takeAll(result, 'ours'), '\n')).toBe('one\nOURS\nthree\n');
     // Text pasted with its own line endings does not end up as \r\r\n.
     expect(withEol('a\r\nb\n', '\r\n')).toBe('a\r\nb\r\n');
+    // The same through the resolver's own call: a file with one kind of line break gets it on every line.
+    expect(withFileEols(takeAll(result, 'ours'), crlf)).toBe('one\r\nOURS\r\nthree\r\n');
+    expect(withFileEols('one\nNEW\nthree\n', crlf)).toBe('one\r\nNEW\r\nthree\r\n');
+    expect(withFileEols('a\nb', 'a\nX\nb')).toBe('a\nb');
+  });
+
+  it('keeps each line break of a file that mixes LF and CRLF', () => {
+    // Starts with LF, has CRLF lines further down and inside the conflict: every line was written back with LF.
+    const mixed =
+      'one\ntwo\r\n<<<<<<< HEAD\nOURS a\r\nOURS b\n=======\nTHEIRS\r\n>>>>>>> theirs\nthree\r\nfour\nfive\r\n';
+    const result = toLf(mixed);
+    expect(withFileEols(takeAll(result, 'ours'), mixed)).toBe(
+      'one\ntwo\r\nOURS a\r\nOURS b\nthree\r\nfour\nfive\r\n',
+    );
+    expect(withFileEols(takeAll(result, 'theirs'), mixed)).toBe(
+      'one\ntwo\r\nTHEIRS\r\nthree\r\nfour\nfive\r\n',
+    );
+    expect(withFileEols(takeAll(result, 'both'), mixed)).toBe(
+      'one\ntwo\r\nOURS a\r\nOURS b\nTHEIRS\r\nthree\r\nfour\nfive\r\n',
+    );
+    // The other way round: CRLF first, LF further down.
+    expect(withFileEols('a\nb\nc\n', 'a\r\nb\nGONE\r\nc\r\n')).toBe('a\r\nb\nc\r\n');
+    // A line typed or changed in the editor ends like the line before it; the lines around it keep theirs.
+    const edited = takeAll(result, 'ours').replace('three', 'three!\nnew');
+    expect(withFileEols(edited, mixed)).toBe('one\ntwo\r\nOURS a\r\nOURS b\nthree!\nnew\nfour\nfive\r\n');
+    // The end of the file is the edit's: no line break is added or taken away.
+    expect(withFileEols('one\ntwo', 'one\r\ntwo\n')).toBe('one\r\ntwo');
+    expect(withFileEols('one\ntwo\nlast\n', 'one\r\nx\ntwo')).toBe('one\r\ntwo\r\nlast\r\n');
+  });
+
+  it('finds the lines of the file that are still in the result', () => {
+    expect(keptLines(['a', 'b', 'c'], ['a', 'b', 'c'])).toEqual([0, 1, 2]);
+    expect(keptLines(['a', 'x', 'b', 'y', 'c'], ['a', 'b', 'c'])).toEqual([0, 2, 4]);
+    expect(keptLines(['a', 'b', 'c'], ['new', 'a', 'B', 'c', 'more'])).toEqual([-1, 0, -1, 2, -1]);
+    expect(keptLines(['m', 'a', 'b', 'n'], ['m', 'b', 'a', 'n']).filter((i) => i >= 0)).toHaveLength(3);
+    expect(keptLines([], ['a'])).toEqual([-1]);
+    expect(keptLines(['a'], [])).toEqual([]);
+    // Nothing in common, and far more changed than is searched: no match, no stall.
+    const big = (tag: string) => Array.from({ length: 3000 }, (_, i) => `${tag}${i}`);
+    expect(keptLines(['top', ...big('p'), 'end'], ['top', ...big('q'), 'end'])).toEqual([
+      0,
+      ...new Array(3000).fill(-1),
+      3001,
+    ]);
   });
 });
 

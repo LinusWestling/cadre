@@ -68,7 +68,11 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
   const [draftKey, setDraftKey] = useState(0);
   const [draftPreset, setDraftPreset] = useState<DraftPreset | undefined>(undefined);
   const [wantRepo, setWantRepo] = useState<{ id: string | null; n: number } | undefined>(undefined);
+  /** A session another screen asked for that is not shown yet (see the SELECT_SESSION effect below). */
+  const [wanted, setWanted] = useState<string | null>(null);
   const startDraft = useCallback((repoId?: string, preset?: DraftPreset) => {
+    // A draft is a choice made by hand: a session still waited for must not take its place later.
+    setWanted(null);
     // Every + is a fresh request: a repository's + names it, the general + clears an earlier pick.
     setWantRepo({ id: repoId ?? null, n: Date.now() });
     setDraftPreset(preset);
@@ -77,6 +81,10 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
       if (!open || preset) setDraftKey((k) => k + 1);
       return true;
     });
+    setDraftActive(true);
+  }, []);
+  const selectDraft = useCallback(() => {
+    setWanted(null);
     setDraftActive(true);
   }, []);
   const openDraft = useCallback(() => startDraft(), [startDraft]);
@@ -89,8 +97,6 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
     setDraftText(false);
   }, []);
 
-  /** A session another screen asked for that is not shown yet (see the SELECT_SESSION effect below). */
-  const [wanted, setWanted] = useState<string | null>(null);
   // Selecting a session of another repository moves the whole window to that repository (top bar, Code review,
   // Preview, branch picker) before the session opens, so nothing shows the new chat under the old repository.
   const select = useCallback(
@@ -121,7 +127,8 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
 
   // Another screen asks for a session (the branch picker opens a worktree's session, "Open chat" on a toast).
   // The request may come while this tab is hidden (the listener is off then) or before the list has the
-  // session, so it is kept (`wanted`) until the session is there. Selecting something by hand drops it.
+  // session, so it is kept (`wanted`) until the session is there. Selecting something by hand (a session, a
+  // new draft, the open draft) drops it.
   useEffect(() => {
     const on = (e: Event) => setWanted(takeSessionSelect() ?? (e as CustomEvent<string>).detail);
     const waiting = takeSessionSelect();
@@ -233,7 +240,7 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
       onNew={openDraft}
       onNewIn={openDraftIn}
       onResume={() => setResume(true)}
-      onSelectDraft={() => setDraftActive(true)}
+      onSelectDraft={selectDraft}
       onArchive={archiveOne}
       onUnarchive={unarchive}
       onArchiveFinished={archiveFinished}

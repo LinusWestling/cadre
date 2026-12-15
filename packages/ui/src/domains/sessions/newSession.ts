@@ -3,7 +3,7 @@ import { useAgentList } from '../agents/data.ts';
 import { clampEffort } from '../agents/effort.ts';
 import { useHiddenModels } from '../agents/modelPrefs.ts';
 import { draftBackend, draftDefaults, draftProvider, lastPickFor } from '../agents/picks.ts';
-import { providerStatus } from '../agents/providerStatus.ts';
+import { backendReady } from '../agents/providerStatus.ts';
 import { useDefaultMode, useSettings } from '../settings/data.ts';
 import { resolveDraftMode } from './logic.ts';
 
@@ -16,9 +16,10 @@ export function useNewSessionDefaults() {
   const { agents } = useAgentList();
   const { settings } = useSettings();
   const provider = draftProvider(agents, settings?.defaultProvider);
-  const status = providerStatus(provider, agents);
   const last = useMemo(() => lastPickFor(provider), [provider]);
   const info = draftBackend(provider, agents, last.backend);
+  // Readiness is the sent backend's own: a signed-in peer of the same provider does not make it ready.
+  const status = backendReady(info);
   const { hidden } = useHiddenModels(provider, info?.backend);
   const defaults = draftDefaults(last, info, settings, hidden);
   const effort = clampEffort(defaults.effort, info?.efforts, info?.defaultEffort);
@@ -29,7 +30,7 @@ export function useNewSessionDefaults() {
     provider,
     /** Undefined while the agents load, or when none is installed. */
     info,
-    /** `ok` is false until the agent can start a session (not installed, signed out, still checking). */
+    /** `ok` is false until `info`, the backend that is sent, can start a session (not installed, signed out, still checking). */
     status,
     model: defaults.model,
     /** Only a level this backend takes. */

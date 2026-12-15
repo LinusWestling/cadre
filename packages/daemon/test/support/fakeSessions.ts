@@ -116,7 +116,7 @@ export class FakeSessionRegistry implements SessionRegistry {
     return false;
   }
   memoryWarning(): void {}
-  async haltForMemory(): Promise<boolean> {
+  async haltForMemory(): Promise<boolean | 'superseded'> {
     return false;
   }
   async close(sessionId: string): Promise<void> {

@@ -4,6 +4,9 @@ import { ApiClient, type ConnState, readToken } from '../api/client.ts';
 import { clampAccentHue, getAccentHue, getAccentOff, setAccentHue, setAccentOff } from './accentHue.ts';
 import { type Labelled, repoLabel } from './repoLabel.ts';
 import { getThemePref, setThemePref } from './theme.ts';
+import { afterExpiry, type Toast, type ToastAction, toastMs } from './toast.ts';
+
+export type { ToastAction } from './toast.ts';
 
 export type TabId = 'agent' | 'review' | 'preview';
 
@@ -29,12 +32,7 @@ interface AppState {
   setAccentOff: (off: boolean) => void;
   /** `action` adds one button to the toast (e.g. "Open chat"); pressing it also closes the toast. */
   toast: (text: string, level?: 'info' | 'error', action?: ToastAction) => void;
-  toastMsg: { text: string; level: 'info' | 'error'; action?: ToastAction } | null;
-}
-
-export interface ToastAction {
-  label: string;
-  run: () => void;
+  toastMsg: Toast | null;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -132,11 +130,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         action.run();
       },
     };
-    setToast({ text, level, ...(act ? { action: act } : {}) });
-    // Long messages (a git error with advice) need longer than one glance; errors, and a toast with something
-    // to press, stay a bit longer than news.
-    const ms = Math.min(15000, Math.max(level === 'error' ? 7000 : action ? 9000 : 4500, text.length * 60));
-    setTimeout(() => setToast((cur) => (cur?.text === text ? null : cur)), ms);
+    const shown: Toast = { text, level, ...(act ? { action: act } : {}) };
+    setToast(shown);
+    setTimeout(() => setToast((cur) => afterExpiry(cur, shown)), toastMs(shown));
   }, []);
 
   const labelOf = useCallback((r: Labelled) => repoLabel(r, repos), [repos]);

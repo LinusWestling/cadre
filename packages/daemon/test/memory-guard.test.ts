@@ -130,6 +130,7 @@ describe('putting an agent to sleep', () => {
         cancel: (sid) => sessions.cancel(sid),
         limits: () => ({ idleSleepMin: 30, memoryLimitMb: 2048, memoryStopMb: 6144, ...limits }),
         scan: (roots) => held.scan(roots),
+        settled: () => held.settled(),
         stopOrphans: (sid) => held.stopOrphans(sid),
         pressure: async () => 'normal',
         ...more,
@@ -215,7 +216,9 @@ describe('putting an agent to sleep', () => {
     expect(lives[0]?.closes).toBe(0);
     await guard.check();
     expect(lives[0]?.closes).toBe(1);
-    expect(kills).toEqual(['SIGTERM 102']);
+    // Asked to exit and, still there after the grace time, killed: all before the new CLI was started.
+    // (The scripted process list never lets 102 go, so a later scan asks again.)
+    expect(kills.slice(0, 2)).toEqual(['SIGTERM 102', 'SIGKILL 102']);
     expect(starts.at(-1)?.resumeExternalId).toBe('saved-id');
     expect(lives[1]?.prompts).toHaveLength(1);
     expect(lives[1]?.prompts[0]?.text).toContain('restarted you with the same conversation');
@@ -224,6 +227,33 @@ describe('putting an agent to sleep', () => {
     expect(notes.some((n) => n.code === 'memory' && n.text.includes('restarted'))).toBe(true);
     expect(notes.some((n) => n.code === 'crashed')).toBe(false);
     expect(['starting', 'running']).toContain(sessions.get(id)?.state);
+  });
+
+  it('a Stop from the user while the agent is being restarted wins: no new CLI, no continue message', async () => {
+    const { sessions, lives, starts, id, guardFor } = await setup();
+    lives[0]?.sink.state('running');
+    const { guard, state, kills } = guardFor({ memoryLimitMb: 100, memoryStopMb: 500 });
+    const started = starts.length;
+    Object.assign(lives[0] as object, {
+      close: async () => {
+        (lives[0] as { closes: number }).closes++;
+        state.ps = [row(102, 1, 101, 51200)];
+        // The CLI takes a moment to close, and the user presses Stop in that moment.
+        await sessions.cancel(id);
+      },
+    });
+    await guard.check();
+    await guard.check();
+    expect(lives[0]?.closes).toBe(1);
+    expect(starts).toHaveLength(started);
+    expect(lives).toHaveLength(1);
+    expect(sessions.get(id)).toMatchObject({ state: 'idle', statusLine: 'stopped' });
+    // What the closed CLI had started is still stopped.
+    expect(kills).toContain('SIGTERM 102');
+    const notes = sessions
+      .items(id)
+      .flatMap((i) => (i.kind === 'system' && i.code === 'memory' ? [i.text] : []));
+    expect(notes.some((n) => n.includes('restarted'))).toBe(false);
   });
 
   it('the third time within an hour the agent stays stopped and waits for the user', async () => {

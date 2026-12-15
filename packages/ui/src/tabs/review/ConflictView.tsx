@@ -10,7 +10,6 @@ import { useApp } from '../../state/app.tsx';
 import { CodeEditor } from './CodeEditor.tsx';
 import { Col, ConflictNote, FileChoice, Snippet } from './ConflictParts.tsx';
 import {
-  eolOf,
   isTextConflict,
   type Loaded,
   parseConflicts,
@@ -18,7 +17,7 @@ import {
   shouldLoad,
   type Take,
   toLf,
-  withEol,
+  withFileEols,
 } from './conflict.ts';
 import { conflictMarks } from './conflictMarks.ts';
 import { pushToast } from './gitToast.tsx';
@@ -73,7 +72,8 @@ export function ConflictView({
   }, [files, selPath]);
   // The result is loaded from the file once. This effect also runs when the list is read again and when the
   // tab is shown again (a kept tab re-runs its effects): `shouldLoad` keeps the choices made so far then.
-  // The result is held in LF, like the editor's text; the file's own line endings come back when it is written.
+  // The result is held in LF, like the editor's text; the file's own line endings come back when it is written
+  // (`withFileEols`: line by line for a file that mixes LF and CRLF).
   const loaded = useRef<Loaded | null>(null);
   const load = (f: Loaded) => {
     loaded.current = { path: f.path, merged: f.merged };
@@ -281,7 +281,7 @@ export function ConflictView({
                   className={`btn sm pri${blocks.length === 0 && !busy ? '' : ' dis'}`}
                   disabled={blocks.length > 0 || busy}
                   title={blocks.length ? 'Resolve every conflict in this file first' : 'Stage the result'}
-                  onClick={() => void resolve({ content: withEol(result, eolOf(file.merged)) })}
+                  onClick={() => void resolve({ content: withFileEols(result, file.merged) })}
                 >
                   <Icon name="check" size="s" />
                   Mark resolved

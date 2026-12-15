@@ -66,13 +66,28 @@ export function PortalPopover({
   const host = appWindow();
   const x = at?.x;
   const y = at?.y;
+  // The window was resized: the place worked out for the old size may now be outside it (a box opened near
+  // the bottom of a tall window), so it is worked out again.
+  const [resized, setResized] = useState(0);
+  useEffect(() => {
+    if (!host || typeof ResizeObserver === 'undefined') return;
+    let seen = false;
+    const ro = new ResizeObserver(() => {
+      // The first report is the size the box was just placed for.
+      if (seen) setResized((n) => n + 1);
+      seen = true;
+    });
+    ro.observe(host);
+    return () => ro.disconnect();
+  }, [host]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `resized` places the box again for the window's new size
   useLayoutEffect(() => {
     if (!host) return;
     const h = host.getBoundingClientRect();
     if (x !== undefined && y !== undefined) setPos(atPoint(x, y, h, width, height + 8));
     else if (anchor) setPos(belowAnchor(anchor.getBoundingClientRect(), h, width, align));
-  }, [anchor, x, y, host, width, align, height]);
+  }, [anchor, x, y, host, width, align, height, resized]);
   useLayoutEffect(() => {
     if (at && pos) setHeight(ref.current?.offsetHeight ?? 0);
   });

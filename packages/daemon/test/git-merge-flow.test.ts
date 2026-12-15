@@ -246,4 +246,35 @@ describe('the conflict resolver, end to end over the router', () => {
     expect(none.ok).toBe(false);
     expect(none.status?.counts.conflicted).toBe(1);
   });
+
+  it('a file whose name is also a pattern is resolved alone: the files it would match stay as they are', async () => {
+    // `[ab].png` as a git pattern also matches a.png; `[ab].txt` also matches a.txt and b.txt.
+    const r = await diverged(
+      { '[ab].png': png(1), 'a.png': png(1), '[ab].txt': 'base\n', 'a.txt': 'base\n', 'b.txt': 'base\n' },
+      { '[ab].png': png(2), 'a.png': png(2), '[ab].txt': 'ours\n', 'a.txt': 'ours\n', 'b.txt': 'ours\n' },
+      { '[ab].png': png(3), 'a.png': png(3), '[ab].txt': 'theirs\n', 'a.txt': 'theirs\n', 'b.txt': null },
+    );
+    const { call } = await rig(r.dir);
+    await call('git.merge', { ref: 'theirs' });
+    const unmerged = () => r.git('diff', '--name-only', '--diff-filter=U').trim().split('\n').sort();
+    expect(unmerged()).toEqual(['[ab].png', '[ab].txt', 'a.png', 'a.txt', 'b.txt']);
+    // What the user has in a.png right now must survive a choice made for the other file.
+    const edited = Buffer.from([1, 2, 3, 0]);
+    await writeFile(path.join(r.dir, 'a.png'), edited);
+
+    const side = await call<GitOpResult>('git.resolve', { path: '[ab].png', content: '', side: 'theirs' });
+    expect(side.ok).toBe(true);
+    expect(await readFile(path.join(r.dir, '[ab].png'))).toEqual(png(3));
+    expect(await readFile(path.join(r.dir, 'a.png'))).toEqual(edited);
+    expect(unmerged()).toEqual(['[ab].txt', 'a.png', 'a.txt', 'b.txt']);
+
+    const text = await call<GitOpResult>('git.resolve', { path: '[ab].txt', content: 'both\n' });
+    expect(text.ok).toBe(true);
+    expect(unmerged()).toEqual(['a.png', 'a.txt', 'b.txt']);
+
+    // Deleting works on the one file too (b.txt was deleted on their side).
+    const gone = await call<GitOpResult>('git.resolve', { path: 'b.txt', content: '', remove: true });
+    expect(gone.ok).toBe(true);
+    expect(unmerged()).toEqual(['a.png', 'a.txt']);
+  });
 });

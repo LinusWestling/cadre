@@ -83,7 +83,10 @@ jobs:
         run: |
           cd apps/desktop/release
           for f in *-Setup-*.exe; do
-            printf '%s  %s\n' "$(sha256sum "$f" | cut -d' ' -f1)" "$f" > "$f.sha256"
+            # On its own line: a failed hash stops the job (inside the printf it would not).
+            hash=$(sha256sum "$f" | cut -d' ' -f1)
+            [[ $hash =~ ^[0-9a-f]{64}$ ]]
+            printf '%s  %s\n' "$hash" "$f" > "$f.sha256"
             cat "$f.sha256"
           done
           cp ../../../scripts/install.ps1 install.ps1

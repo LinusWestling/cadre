@@ -23,17 +23,29 @@ const span = (rows: DiffRow[], old: boolean): LineRange | undefined => {
 
 const MARK = { add: '+', del: '-', context: ' ' } as const;
 
+type Side = NonNullable<DiffRow['side']>;
+
+/**
+ * Split view: the columns the selection itself starts and ends in. A row whose marked part is empty (the
+ * selection ends at the very start of it) is not among the rows, so the rows alone can name the wrong column.
+ */
+export interface SelectionEnds {
+  start?: Side | undefined;
+  end?: Side | undefined;
+}
+
 /**
  * What a selection over diff rows means. Split view: one column, the one the selection starts and ends in
  * (the new file's when it crosses over). Unified view: the lines as shown, numbered in the new file unless
  * only removed lines were marked; removed lines marked together with others are also given as a diff.
  */
-export function diffSelection(rows: DiffRow[]): AskSelection | null {
+export function diffSelection(rows: DiffRow[], ends: SelectionEnds = {}): AskSelection | null {
   if (!rows.length) return null;
   const split = rows.some((r) => r.side);
   if (split) {
-    const first = rows[0]?.side;
-    const side = first === rows.at(-1)?.side && first ? first : 'new';
+    const first = ends.start ?? rows[0]?.side;
+    const last = ends.end ?? rows.at(-1)?.side;
+    const side = first === last && first ? first : 'new';
     const mine = rows.filter((r) => r.side === side);
     if (!mine.length) return null;
     return { text: mine.map((r) => r.text).join('\n'), lines: span(mine, side === 'old') };
@@ -59,6 +71,20 @@ function markedText(range: Range, code: HTMLElement): string | null {
   return part.toString() || null;
 }
 
+/** The split-view column of a row (`.ln` cells alternate old, new inside `.rows`). */
+function sideOf(ln: Element | null | undefined): Side | undefined {
+  const cells = ln?.parentElement?.classList.contains('rows') ? ln.parentElement.children : null;
+  return ln && cells ? (Array.prototype.indexOf.call(cells, ln) % 2 === 0 ? 'old' : 'new') : undefined;
+}
+
+/** The split-view column one end of a selection is in; undefined outside a row (and in the unified view). */
+function sideAt(node: Node, offset: number): Side | undefined {
+  // An end between two rows (the container is `.rows` itself) belongs to the row that follows it.
+  if (node instanceof Element && node.classList.contains('rows'))
+    return sideOf(node.children[Math.min(offset, node.children.length - 1)]);
+  return sideOf((node instanceof Element ? node : node.parentElement)?.closest('.ln'));
+}
+
 /**
  * Read a selection inside a DiffView (`.ln` rows: gutter number in `<i>`, code in `<span>`). Null when it
  * touches no code line (a hunk title), so the caller can fall back to the plain text.
@@ -76,9 +102,11 @@ export function readDiffSelection(range: Range, root: HTMLElement): AskSelection
     const text = line === ' ' ? '' : marked;
     const no = Number(ln.querySelector(':scope > i')?.textContent) || null;
     const kind = ln.classList.contains('add') ? 'add' : ln.classList.contains('del') ? 'del' : 'context';
-    const cells = ln.parentElement?.classList.contains('rows') ? ln.parentElement.children : null;
-    const side = cells ? (Array.prototype.indexOf.call(cells, ln) % 2 === 0 ? 'old' : 'new') : undefined;
+    const side = sideOf(ln);
     rows.push({ no, kind, text, ...(line !== marked ? { line } : {}), ...(side ? { side } : {}) });
   }
-  return diffSelection(rows);
+  return diffSelection(rows, {
+    start: sideAt(range.startContainer, range.startOffset),
+    end: sideAt(range.endContainer, range.endOffset),
+  });
 }

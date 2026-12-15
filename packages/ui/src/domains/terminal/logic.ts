@@ -26,3 +26,23 @@ export function ptyGrid(measured: Partial<Grid> | null | undefined): Grid {
   if (c < COLS[0] || c > COLS[1] || r < ROWS[0] || r > ROWS[1]) return FALLBACK_GRID;
   return { cols: c, rows: r };
 }
+
+/** `terminal.open` and nothing else: the one call a shell is started with. */
+export type OpenTerminal<T> = (
+  method: 'terminal.open',
+  params: { repoId: string; cwd: string | undefined; cols: number; rows: number },
+) => Promise<T>;
+
+/**
+ * Start a shell at the size its view was measured at (`ptyGrid`), so its first prompt is drawn once and right.
+ * That is the whole sequence: nothing is typed into the new shell to tidy up (a shell that is still starting
+ * echoes that back, "^L"), which is why `call` can only open.
+ */
+export function openShell<T>(
+  call: OpenTerminal<T>,
+  repoId: string,
+  cwd: string | undefined,
+  measured: Partial<Grid> | null | undefined,
+): Promise<T> {
+  return call('terminal.open', { repoId, cwd, ...ptyGrid(measured) });
+}

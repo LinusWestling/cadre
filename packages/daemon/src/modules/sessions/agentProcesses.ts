@@ -26,13 +26,14 @@ export interface AgentProcessesDeps {
   graceMs?: number;
 }
 
+// A failed or timed-out `ps` rejects: an empty or cut-off list would read as "nothing is running".
 const ps = (): Promise<string> =>
-  new Promise((resolve) =>
+  new Promise((resolve, reject) =>
     execFile(
       'ps',
       PS_ARGS,
       { timeout: 8000, maxBuffer: 32 * 1024 * 1024, env: { ...process.env, LC_ALL: 'C' } },
-      (_e, out) => resolve(out ?? ''),
+      (e, out) => (e ? reject(e) : resolve(out)),
     ),
   );
 
@@ -44,7 +45,8 @@ const kill = (pid: number, signal: NodeJS.Signals): void => {
   }
 };
 
-type Saved = { procs: Pick<Proc, 'pid' | 'started'>[] };
+type Id = Pick<Proc, 'pid' | 'started'>;
+type Saved = { procs: Id[] };
 
 /**
  * The processes every agent holds (D77): measured for the memory guard, and stopped when nobody uses them
@@ -56,8 +58,10 @@ export class AgentProcesses {
   readonly #known = new Map<string, Known>();
   /** CLIs that are gone: kept until nothing of theirs is left. */
   #released: Known[] = [];
+  /** Processes the last run left (read from the file at start): stopped by the scans until none is alive. */
+  #lastRun: Id[] = [];
   #holdings = new Map<string, Holding>();
-  readonly #stopping = new Set<Promise<void>>();
+  readonly #stopping = new Set<Promise<boolean>>();
   /** Processes that were asked to exit and have not been killed yet. */
   readonly #going = new Set<string>();
   #saved = '';
@@ -79,22 +83,23 @@ export class AgentProcesses {
 
   /**
    * TERM now, KILL after the grace time for the ones that are still the same process. A process already
-   * on its way out is not signalled again by the scans in between.
+   * on its way out is not signalled again by the scans in between. False: the process list could not be
+   * read for the KILL, so some may be alive (the next scan finds them again).
    */
-  #stop(all: readonly Proc[], graceMs = this.#deps.graceMs ?? KILL_GRACE_MS): Promise<void> {
+  #stop(all: readonly Proc[], graceMs = this.#deps.graceMs ?? KILL_GRACE_MS): Promise<boolean> {
     const key = (p: Proc) => `${p.pid} ${p.started}`;
     const procs = all.filter((p) => !this.#going.has(key(p)));
-    if (procs.length === 0) return Promise.resolve();
+    if (procs.length === 0) return Promise.resolve(true);
     const send = this.#deps.kill ?? kill;
     for (const p of procs) {
       this.#going.add(key(p));
       send(p.pid, 'SIGTERM');
     }
-    const done = new Promise<void>((resolve) => {
+    const done = new Promise<boolean>((resolve) => {
       const timer = setTimeout(async () => {
-        const alive = await this.#read().catch(() => [] as Proc[]);
-        for (const p of procs) if (alive.some((a) => sameProc(a, p))) send(p.pid, 'SIGKILL');
-        resolve();
+        const alive = await this.#read().catch(() => null);
+        for (const p of procs) if (alive?.some((a) => sameProc(a, p))) send(p.pid, 'SIGKILL');
+        resolve(alive !== null);
       }, graceMs);
       timer.unref();
     }).finally(() => {
@@ -105,45 +110,57 @@ export class AgentProcesses {
     return done;
   }
 
-  /** Stop what a daemon that was killed (a crash or a forced quit) left running. */
+  /**
+   * Stop what a daemon that was killed (a crash or a forced quit) left running. The file keeps listing
+   * them until a scan has seen them gone, so another kill in between loses nothing.
+   */
   start(): void {
     this.#ready = (async () => {
       const saved = await readJson<Saved>(this.#deps.file, { procs: [] }).catch(() => ({ procs: [] }));
       const listed = Array.isArray(saved?.procs) ? saved.procs : [];
-      if (listed.length === 0) return;
-      const alive = await this.#read();
-      const left = alive.filter((a) => listed.some((s) => sameProc(a, s)));
-      if (left.length) {
-        this.#deps.log.info('stopping processes left by the last run', {
-          count: left.length,
-          mb: Math.round(left.reduce((kb, p) => kb + p.rssKb, 0) / 1024),
-        });
-        void this.#stop(left);
-      }
-      await this.#save([]);
+      this.#lastRun = listed.filter((p) => typeof p?.pid === 'number' && typeof p?.started === 'string');
+      if (this.#lastRun.length) await this.#scan([]);
     })().catch((e) => this.#deps.log.warn('could not clean up after the last run', { error: String(e) }));
   }
 
-  async #save(procs: readonly Proc[]): Promise<void> {
+  async #save(procs: readonly Id[]): Promise<void> {
     const value: Saved = { procs: procs.map(({ pid, started }) => ({ pid, started })) };
     const text = JSON.stringify(value);
     if (text === this.#saved) return;
-    this.#saved = text;
-    await writeJson(this.#deps.file, value).catch((e) =>
-      this.#deps.log.warn('could not save the agent process list', { error: String(e) }),
-    );
+    try {
+      await writeJson(this.#deps.file, value);
+      // Only now: a failed write is tried again at the next scan.
+      this.#saved = text;
+    } catch (e) {
+      this.#deps.log.warn('could not save the agent process list', { error: String(e) });
+    }
   }
 
   /**
    * Measure. `roots`: the CLIs running now. Whatever belonged to a CLI that is no longer listed is
-   * stopped. Returns what each listed session holds.
+   * stopped. Returns what each listed session holds; when the process list cannot be read, what the last
+   * scan found, with nothing changed.
    */
   async scan(
     roots: readonly { sessionId: string; pid: number }[],
     graceMs?: number,
   ): Promise<Map<string, Holding>> {
     await this.#ready;
-    const procs = await this.#read();
+    return (await this.#scan(roots, graceMs)) ?? this.#holdings;
+  }
+
+  /** Null: `ps` failed, so nothing is known about what runs now and nothing was changed or saved. */
+  async #scan(
+    roots: readonly { sessionId: string; pid: number }[],
+    graceMs?: number,
+  ): Promise<Map<string, Holding> | null> {
+    let procs: Proc[];
+    try {
+      procs = await this.#read();
+    } catch (e) {
+      this.#deps.log.warn('could not list the processes', { error: String(e) });
+      return null;
+    }
     const byPid = new Map(procs.map((p) => [p.pid, p]));
     const listed = new Set(roots.map((r) => r.sessionId));
     for (const [id, known] of this.#known) {
@@ -161,7 +178,7 @@ export class AgentProcesses {
         continue;
       }
       if (known) this.#released.push(known);
-      this.#known.set(sessionId, { root: pid, groups: new Set(), ...(now ? { started: now.started } : {}) });
+      this.#known.set(sessionId, { root: pid, groups: new Map(), ...(now ? { started: now.started } : {}) });
     }
     const skip = this.#skip(procs);
     const holdings = new Map<string, Holding>();
@@ -184,9 +201,26 @@ export class AgentProcesses {
       this.#deps.log.info('stopping processes of closed agents', { count: leftovers.length });
       void this.#stop(leftovers, graceMs);
     }
+    // The same process as listed by the last run, and nothing a running CLI holds now.
+    const lastRun = this.#lastRun.length
+      ? procs.filter((a) => !mine.has(a.pid) && this.#lastRun.some((s) => sameProc(a, s)))
+      : [];
+    this.#lastRun = lastRun;
+    if (lastRun.length) {
+      this.#deps.log.info('stopping processes left by the last run', {
+        count: lastRun.length,
+        mb: Math.round(lastRun.reduce((kb, p) => kb + p.rssKb, 0) / 1024),
+      });
+      void this.#stop(lastRun, graceMs);
+    }
     this.#holdings = holdings;
-    await this.#save([...held, ...leftovers]);
+    await this.#save([...held, ...leftovers, ...lastRun]);
     return holdings;
+  }
+
+  /** Resolves when every process that was asked to exit is gone or killed. */
+  async settled(): Promise<void> {
+    await Promise.all([...this.#stopping]);
   }
 
   /** Stop the processes of this session that no longer hang under its CLI. Returns them. */
@@ -201,10 +235,13 @@ export class AgentProcesses {
    * with a short grace: the app gives the daemon five seconds in all (and the list is on disk until then).
    */
   async stop(): Promise<void> {
-    await this.scan([], Math.min(this.#deps.graceMs ?? KILL_GRACE_MS, 1_000)).catch((e) =>
-      this.#deps.log.warn('last process scan failed', { error: String(e) }),
-    );
-    await Promise.all([...this.#stopping]);
-    await this.#save([]);
+    await this.#ready;
+    const scanned = await this.#scan([], Math.min(this.#deps.graceMs ?? KILL_GRACE_MS, 1_000)).catch((e) => {
+      this.#deps.log.warn('last process scan failed', { error: String(e) });
+      return null;
+    });
+    const killed = await Promise.all([...this.#stopping]);
+    // Not certain that all are gone: the list stays for the next start.
+    if (scanned && killed.every(Boolean)) await this.#save([]);
   }
 }

@@ -8,6 +8,7 @@ import type { MenuItem } from '../../design/Popover.tsx';
 import { useAskAi } from '../../domains/sessions/components/AskAi.tsx';
 import { useApp } from '../../state/app.tsx';
 import { CodeEditor, type CursorInfo, type EditorSelection, languageFor } from './CodeEditor.tsx';
+import { cutText } from './editorMenu.ts';
 import { pushToast } from './gitToast.tsx';
 
 /** Unsaved edits survive switching files (kept per repo + path until saved or discarded). */
@@ -120,10 +121,15 @@ export function EditorPane({
           {
             label: 'Cut',
             divider: true,
-            run: () => {
-              void navigator.clipboard?.writeText(s.text);
-              replace('');
-            },
+            // Without a clipboard at all (an insecure page) the call itself throws: that keeps the text too.
+            run: () =>
+              void cutText(
+                s.text,
+                (text) => navigator.clipboard.writeText(text),
+                () => replace(''),
+              ).then(
+                (cut) => cut || toast('Could not write to the clipboard: cut with the keyboard', 'error'),
+              ),
           },
           {
             label: 'Paste',

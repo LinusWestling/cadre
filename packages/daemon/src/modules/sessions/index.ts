@@ -51,6 +51,7 @@ export function registerSessions(router: Router, ctx: DaemonContext, opts: Sessi
       cancel: (id) => reg.cancel(id),
       limits: () => ctx.settings.get(),
       scan: (roots) => held.scan(roots),
+      settled: () => held.settled(),
       stopOrphans: (id) => held.stopOrphans(id),
     });
     ctx.onStart.push(() => {

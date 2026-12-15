@@ -54,8 +54,12 @@ export interface SessionRegistry {
   sleep(sessionId: string, note: string, minIdleMs?: number): Promise<boolean>;
   /** A note in the chat about what the memory guard saw or did. */
   memoryWarning(sessionId: string, text: string): void;
-  /** Close a working session's CLI for memory; with `resume` the caller's next prompt starts it again. */
-  haltForMemory(sessionId: string, note: string, resume: boolean): Promise<boolean>;
+  /**
+   * Close a working session's CLI for memory; with `resume` the caller's next prompt starts it again.
+   * `'superseded'`: the CLI was closed, but meanwhile the session was stopped, archived, removed or
+   * started again, so the caller must not send that prompt. False: nothing was closed.
+   */
+  haltForMemory(sessionId: string, note: string, resume: boolean): Promise<boolean | 'superseded'>;
   /**
    * Archive: stop the CLI but keep the session and its chat (state `done`, `archived: true`), its
    * children too. Unarchive only clears the flag; a user prompt restarts it (resume).

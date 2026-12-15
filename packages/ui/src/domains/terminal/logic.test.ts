@@ -1,6 +1,6 @@
 import { METHODS } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
-import { FALLBACK_GRID, ptyGrid } from './logic.ts';
+import { FALLBACK_GRID, openShell, ptyGrid } from './logic.ts';
 
 describe('ptyGrid (the size a shell is opened at)', () => {
   it('uses the measured view, so the shell draws its first prompt at the size it is shown at', () => {
@@ -36,5 +36,44 @@ describe('ptyGrid (the size a shell is opened at)', () => {
       expect(ok(g)).toBe(false);
       expect(ptyGrid(g)).toEqual(FALLBACK_GRID);
     }
+  });
+});
+
+describe('openShell (what the drawer does to start a shell)', () => {
+  /** Stands in for the API client: records every call the open sequence makes. */
+  const client = () => {
+    const calls: Array<{ method: string; params: unknown }> = [];
+    const call = async (method: string, params: unknown) => {
+      calls.push({ method, params });
+      return { id: 't1' };
+    };
+    return { calls, call };
+  };
+
+  it('opens the PTY at the measured size, in the given folder', async () => {
+    const { calls, call } = client();
+    const measured = { cols: 187, rows: 14 };
+    expect(await openShell(call, 'r1', '/repo/wt', measured)).toEqual({ id: 't1' });
+    expect(calls).toEqual([
+      { method: 'terminal.open', params: { repoId: 'r1', cwd: '/repo/wt', ...ptyGrid(measured) } },
+    ]);
+    expect(METHODS['terminal.open'].params.safeParse(calls[0]?.params).success).toBe(true);
+  });
+
+  it('opens at the fallback size when the view could not be measured, never at a size the daemon refuses', async () => {
+    for (const measured of [null, undefined, {}, { cols: 2, rows: 1 }, { cols: Number.NaN, rows: 12 }]) {
+      const { calls, call } = client();
+      await openShell(call, 'r1', undefined, measured);
+      expect(calls).toEqual([
+        { method: 'terminal.open', params: { repoId: 'r1', cwd: undefined, ...FALLBACK_GRID } },
+      ]);
+    }
+  });
+
+  it('types nothing into the new shell', async () => {
+    // A Ctrl-L sent after opening to tidy the first prompt came back as "^L" from a shell still starting.
+    const { calls, call } = client();
+    await openShell(call, 'r1', undefined, { cols: 120, rows: 30 });
+    expect(calls.map((c) => c.method)).toEqual(['terminal.open']);
   });
 });

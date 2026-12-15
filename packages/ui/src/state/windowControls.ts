@@ -1,5 +1,5 @@
 import type { TitleBarOverlayColors } from '@aieditor/shared';
-import { desktop } from './desktop.ts';
+import { type DesktopBridge, desktop } from './desktop.ts';
 
 /**
  * `data-shell` on <html>: how the desktop window's own buttons sit on the top bar (design/app.css).
@@ -28,27 +28,49 @@ export function overlayColors(background: string, symbol: string): TitleBarOverl
   return { color: `${bg}00`, symbolColor: fg };
 }
 
+/** What `watchWindowControls` works with: the page and the desktop bridge, or stand-ins for them in a test. */
+export interface WindowControlsEnv {
+  bridge: Pick<DesktopBridge, 'platform' | 'setTitleBarOverlay'> | undefined;
+  /** The current theme's `--top-bg` and `--text-2`, as computed now. */
+  tokens: () => { background: string; symbol: string };
+  /** Call `changed` whenever the theme or accent changes; returns how to stop. */
+  observe: (changed: () => void) => () => void;
+}
+
+const pageEnv = (): WindowControlsEnv => ({
+  bridge: desktop,
+  tokens: () => {
+    const css = getComputedStyle(document.documentElement);
+    return { background: css.getPropertyValue('--top-bg'), symbol: css.getPropertyValue('--text-2') };
+  },
+  observe: (changed) => {
+    const mo = new MutationObserver(changed);
+    mo.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'data-accent', 'style'],
+    });
+    return () => mo.disconnect();
+  },
+});
+
 /**
  * Keep the native window buttons in the UI's theme: now, and whenever the theme or accent changes
  * (`data-theme`, `data-accent` and the accent custom properties on <html>). Does nothing without the
  * desktop bridge (browser, phone) and on macOS, whose traffic lights are not ours to colour.
  * Main checks what it is sent (`parseOverlayColors` in apps/desktop/src/chrome.ts).
  */
-export function watchWindowControls(): () => void {
-  const bridge = desktop;
+export function watchWindowControls(env: WindowControlsEnv = pageEnv()): () => void {
+  const { bridge } = env;
   if (!bridge?.setTitleBarOverlay || shellKind(bridge.platform) !== 'overlay') return () => {};
-  const root = document.documentElement;
   let last = '';
   const sync = () => {
-    const css = getComputedStyle(root);
-    const colors = overlayColors(css.getPropertyValue('--top-bg'), css.getPropertyValue('--text-2'));
+    const { background, symbol } = env.tokens();
+    const colors = overlayColors(background, symbol);
     const key = JSON.stringify(colors);
     if (!colors || key === last) return;
     last = key;
     bridge.setTitleBarOverlay(colors);
   };
   sync();
-  const mo = new MutationObserver(sync);
-  mo.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-accent', 'style'] });
-  return () => mo.disconnect();
+  return env.observe(sync);
 }

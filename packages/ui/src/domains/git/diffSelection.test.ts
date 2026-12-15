@@ -71,6 +71,30 @@ describe('diffSelection (split view)', () => {
     });
   });
 
+  it('takes the old column when the selection ends at the very start of the next old row', () => {
+    // Dragged from "old one" down to offset 0 of "old two": nothing of that row is marked, so it is not among
+    // the rows and the last row read is the new cell beside the first. The selection's own ends say "old".
+    const rows = [left(del(4, 'old one')), right(add(4, 'new one'))];
+    expect(diffSelection(rows, { start: 'old', end: 'old' })).toEqual({
+      text: 'old one',
+      lines: { from: 4, to: 4, old: true },
+    });
+    // The same on the other side: it starts at the very end of a new row, whose marked part is empty.
+    expect(
+      diffSelection([left(del(5, 'old two')), right(add(5, 'new two'))], { start: 'new', end: 'new' }),
+    ).toEqual({ text: 'new two', lines: { from: 5, to: 5 } });
+  });
+
+  it('goes by the rows when an end of the selection is outside every row', () => {
+    const rows = [left(del(4, 'old one')), right(add(4, 'new one')), left(del(5, 'old two'))];
+    expect(diffSelection(rows, { start: undefined, end: 'old' })?.lines).toEqual({
+      from: 4,
+      to: 5,
+      old: true,
+    });
+    expect(diffSelection(rows, { start: 'old', end: 'new' })?.text).toBe('new one');
+  });
+
   it('takes the new column when the selection crosses over', () => {
     const rows = [left(ctx(8, 'same')), right(ctx(9, 'same')), left(del(9, 'old')), right(add(10, 'new'))];
     expect(diffSelection(rows)).toEqual({ text: 'same\nnew', lines: { from: 9, to: 10 } });

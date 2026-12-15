@@ -180,9 +180,11 @@ export class TailscaleProvider implements RemoteProvider {
     this.#onFailure = opts.onFailure;
     opts.onStep('detect');
     let info = await this.detect();
-    if (info.installed && info.command && !info.ready && !this.#woke) {
+    if (info.installed && info.command && !this.#woke) {
+      // Used up by the first start also when Tailscale was already connected: one that the user
+      // disconnects later stays disconnected.
       this.#woke = true;
-      info = await this.#wake(info.command, generation);
+      if (!info.ready) info = await this.#wake(info.command, generation);
     }
     if (generation !== this.#generation) throw new ProviderError('Tailscale setup was stopped');
     if (!info.installed || !info.command)

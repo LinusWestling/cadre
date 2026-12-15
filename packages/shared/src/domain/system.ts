@@ -254,7 +254,8 @@ export interface Settings {
   memoryLimitMb: number;
   /**
    * Memory in MB one working agent's processes may use before all of them are stopped and the agent is
-   * restarted with the same conversation (0: a working agent is never stopped).
+   * restarted with the same conversation (0: no such limit). Apart from this limit, when the computer
+   * itself is critically short on memory the largest working agent is restarted.
    */
   memoryStopMb: number;
   /** Resume top-level sessions two minutes after their provider usage limit resets. */

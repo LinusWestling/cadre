@@ -27,6 +27,7 @@ import {
 } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import { useEffect, useRef } from 'react';
+import { editTarget, replaceTarget } from './editorMenu.ts';
 
 export function languageFor(path: string): { name: string; ext: () => LanguageSupport | null } {
   const e = path.slice(path.lastIndexOf('.') + 1).toLowerCase();
@@ -162,7 +163,10 @@ export interface EditorSelection {
   text: string;
   fromLine: number;
   toLine: number;
-  /** Put `text` in place of the marked text (cut, paste). Absent in a read-only editor. */
+  /**
+   * Put `text` in place of the text that was marked when the menu opened (cut, paste), also when the caret has
+   * moved since. Does nothing once the document changed or the editor is gone. Absent in a read-only editor.
+   */
   replace?: (text: string) => void;
 }
 
@@ -208,6 +212,7 @@ export function CodeEditor({
   // biome-ignore lint/correctness/useExhaustiveDependencies: rebuild only when the document identity changes
   useEffect(() => {
     if (!host.current) return;
+    let alive = true;
     const lang = languageFor(path).ext();
     const exts: Extension[] = [
       lineNumbers(),
@@ -251,6 +256,7 @@ export function CodeEditor({
           const range = v.state.selection.main;
           if (!on || range.empty) return false;
           const doc = v.state.doc;
+          const target = editTarget(v.state);
           // A selection that ends at the start of a line stops on the line before.
           const last = doc.lineAt(range.to).from === range.to ? range.to - 1 : range.to;
           on(e, {
@@ -261,7 +267,9 @@ export function CodeEditor({
               ? {}
               : {
                   replace: (text: string) => {
-                    v.dispatch(v.state.replaceSelection(text));
+                    const change = alive ? replaceTarget(v.state, target, text) : null;
+                    if (!change) return;
+                    v.dispatch(change);
                     v.focus();
                   },
                 }),
@@ -276,6 +284,7 @@ export function CodeEditor({
     const v = new EditorView({ doc: value, extensions: exts, parent: host.current });
     view.current = v;
     return () => {
+      alive = false;
       v.destroy();
       view.current = null;
     };
