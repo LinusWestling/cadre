@@ -152,6 +152,30 @@ describe('automatic parent resume after a usage limit', () => {
     expect(t.lives[1]?.prompts.map((p) => p.text)).toEqual([AUTO_RESUME_PROMPT]);
   });
 
+  it('the Resume button after a limit starts the CLI again too, and sends what was waiting', async () => {
+    const t = await setup(undefined, true);
+    const { id, live } = await t.create();
+    live.sink.externalId('conversation-1');
+    live.sink.state('running');
+    live.sink.item('append', {
+      kind: 'system',
+      id: 'limit-4',
+      at: new Date().toISOString(),
+      level: 'error',
+      text: "You've hit your 5-hour limit · resets 11am (UTC)",
+    });
+    live.sink.state('error', 'stopped with an error');
+    expect(t.sessions.get(id)?.state).toBe('paused');
+
+    const resumed = t.sessions.retry(id);
+    await vi.advanceTimersByTimeAsync(50);
+    await resumed;
+    expect(live.closes).toBe(1);
+    expect(t.lives).toHaveLength(2);
+    expect(t.starts.at(-1)?.resumeExternalId).toBe('conversation-1');
+    expect(t.sessions.get(id)?.usagePause).toBeUndefined();
+  });
+
   it('a message sent while that restart runs stays behind the one that caused it', async () => {
     const t = await setup(undefined, true);
     const { id, live } = await t.create();

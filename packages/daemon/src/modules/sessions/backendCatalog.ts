@@ -26,7 +26,8 @@ const PROBE_TTL = 30_000;
  */
 export class BackendCatalog {
   #backends = new Map<BackendId, AgentBackend>();
-  #probe: { at: number; data: Promise<AgentBackendInfo[]> } | null = null;
+  /** One cached probe per backend: a slow or hung CLI delays only its own provider, never the others. */
+  #probes = new Map<BackendId, { at: number; data: Promise<AgentBackendInfo> }>();
   #models = new Map<BackendId, ModelOption[]>();
   #modelProbes = new Map<BackendId, Promise<ModelOption[]>>();
   /** Effort levels learned from ACP agents (probe or live session); Claude native has a static table. */
@@ -58,7 +59,7 @@ export class BackendCatalog {
 
   register(backend: AgentBackend): void {
     this.#backends.set(backend.id, backend);
-    this.#probe = null;
+    this.#probes.delete(backend.id);
   }
 
   get(id: BackendId): AgentBackend | undefined {
@@ -140,40 +141,49 @@ export class BackendCatalog {
     return (await this.#probeAll(force)).map((i) => this.#withModels(i));
   }
 
-  #probeAll(force = false): Promise<AgentBackendInfo[]> {
-    if (!force && this.#probe && Date.now() - this.#probe.at < PROBE_TTL) return this.#probe.data;
-    const order = Object.values(PROVIDERS).flatMap((p) => p.backends);
-    const data = Promise.all(
-      [...this.#backends.values()]
-        .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
-        .map((b) =>
-          b.probe().catch(
-            (e): AgentBackendInfo => ({
-              backend: b.id,
-              provider: BACKEND_PROVIDER[b.id],
-              installed: false,
-              login: { status: 'unknown', method: null },
-              modes: [],
-              capabilities: { nestedSubagents: false, resume: false, list: false, fork: false, hub: false },
-              error: String(e),
-            }),
-          ),
-        ),
+  #probeOne(b: AgentBackend, force = false): Promise<AgentBackendInfo> {
+    const hit = this.#probes.get(b.id);
+    if (!force && hit && Date.now() - hit.at < PROBE_TTL) return hit.data;
+    const data = b.probe().catch(
+      (e): AgentBackendInfo => ({
+        backend: b.id,
+        provider: BACKEND_PROVIDER[b.id],
+        installed: false,
+        login: { status: 'unknown', method: null },
+        modes: [],
+        capabilities: { nestedSubagents: false, resume: false, list: false, fork: false, hub: false },
+        error: String(e),
+      }),
     );
-    this.#probe = { at: Date.now(), data };
+    this.#probes.set(b.id, { at: Date.now(), data });
     return data;
   }
 
+  #probeAll(force = false): Promise<AgentBackendInfo[]> {
+    const order = Object.values(PROVIDERS).flatMap((p) => p.backends);
+    return Promise.all(
+      [...this.#backends.values()]
+        .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
+        .map((b) => this.#probeOne(b, force)),
+    );
+  }
+
+  /** One backend's probe; the other backends are not asked. */
   async info(id: BackendId): Promise<AgentBackendInfo | undefined> {
-    return (await this.probeAll()).find((b) => b.backend === id);
+    const b = this.#backends.get(id);
+    return b ? this.#withModels(await this.#probeOne(b)) : undefined;
   }
 
   /** Pick a backend for a provider: the first registered one that is installed and not signed out. */
   async #pickBackend(provider: ProviderId, settings: Settings): Promise<BackendId> {
-    const infos = await this.probeAll();
-    const mine = infos.filter(
-      (i) => i.provider === provider && settings.backends[i.backend]?.enabled !== false,
+    // Only this provider's CLIs are asked: starting a Claude session never waits for another provider's CLI.
+    const infos = await Promise.all(
+      PROVIDERS[provider].backends.flatMap((id) => {
+        const b = this.#backends.get(id);
+        return b ? [this.#probeOne(b).then((i) => this.#withModels(i))] : [];
+      }),
     );
+    const mine = infos.filter((i) => settings.backends[i.backend]?.enabled !== false);
     const ok =
       mine.find((i) => i.installed && i.login.status === 'signed-in') ??
       mine.find((i) => i.installed && i.login.status !== 'signed-out') ??

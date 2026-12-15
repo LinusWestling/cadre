@@ -649,7 +649,10 @@ export class LiveSessionRegistry implements SessionRegistry {
   }
 
   async unsent(sessionId: string, itemId: string, action: 'send' | 'discard'): Promise<void> {
-    await this.#delivery.unsent(this.#entry(sessionId), itemId, action);
+    const e = this.#entry(sessionId);
+    // As for any message after a limit: the CLI that reported it may sit in its limit dialog.
+    if (action === 'send') await this.#freshAfterLimit(e);
+    await this.#delivery.unsent(e, itemId, action);
   }
 
   /** session.retry: restart a stopped / crashed / signed-out session and resend the pending prompt. */
@@ -663,7 +666,9 @@ export class LiveSessionRegistry implements SessionRegistry {
         this.#assertSlot(e.summary.provider, e.summary.origin === 'hub', e.summary.parentId, e.summary.id);
         this.#update(e, { state: 'idle', usagePause: undefined, statusLine: 'your turn' });
       }
-      this.#delivery.resend(e);
+      // "Resume" after a limit: the CLI that reported it may sit in its limit dialog, so it is started again.
+      await this.#freshAfterLimit(e);
+      if (e.live) this.#delivery.resend(e);
     } else await this.#resume(e);
     return e.summary;
   }
