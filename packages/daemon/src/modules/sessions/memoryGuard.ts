@@ -174,7 +174,7 @@ export class MemoryGuard {
 
   start(everyMs = MEMORY_CHECK_MS): void {
     if (process.platform === 'win32') return; // no `ps`
-    // A check that fails (a session closed under it) is retried a minute later anyway.
+    // A check that fails (a session closed under it) is followed by the next one anyway.
     this.#timer = setInterval(() => void this.check().catch(() => {}), everyMs);
     this.#timer.unref();
   }

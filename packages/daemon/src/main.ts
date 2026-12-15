@@ -31,6 +31,10 @@ process.on('uncaughtException', (error) =>
 const daemon = await startDaemon(config, {
   keepAwake: (on) => parentPort?.postMessage({ type: 'keepAwake', on } satisfies KeepAwakeMessage),
   openAtLogin: (on) => parentPort?.postMessage({ type: 'openAtLogin', on } satisfies OpenAtLoginMessage),
+}).catch((error: unknown) => {
+  // Nothing runs yet, so there is nothing to keep alive: whoever started the daemon must see that it failed.
+  crashLog.error('the daemon could not start', describeError(error));
+  process.exit(1);
 });
 
 if (parentPort) {

@@ -601,7 +601,10 @@ export class LiveSessionRegistry implements SessionRegistry {
     e.hubStop = undefined;
     if (e.summary.state === 'paused')
       this.#update(e, { state: 'idle', usagePause: undefined, statusLine: 'your turn' });
-    await this.#freshAfterLimit(e);
+    // A failed restart does not stop the message: its delivery keeps it, tries again and reports the error.
+    await this.#freshAfterLimit(e).catch((err) =>
+      this.#deps.log.warn('could not restart the CLI after its usage limit', { error: String(err) }),
+    );
     // A session created without a prompt (the draft sent images separately) is titled by its first message.
     if (!e.userTitle && e.summary.title === 'New session' && !e.items.some((i) => i.kind === 'user')) {
       const t = titleFrom(text);
@@ -614,6 +617,7 @@ export class LiveSessionRegistry implements SessionRegistry {
    * A CLI that reported a usage limit can sit in its limit dialog for hours, and a message cannot be typed
    * into a dialog (the automatic resume was lost that way). Before the next message it is closed and started
    * again with the same conversation. Only for a CLI that can resume, and never in the middle of a turn.
+   * Rejects when the CLI may not start again (its backend is disabled, no free slot).
    */
   #freshAfterLimit(e: Entry): Promise<void> {
     // One restart at a time; a message that arrives meanwhile waits behind the first, so the order holds.
@@ -637,9 +641,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (e.live !== stale || e.starting || inTurn() || !e.summary.externalId || !info?.capabilities.resume)
       return;
     e.limitLive = undefined;
-    await this.#resume(e, undefined, true).catch((err) =>
-      this.#deps.log.warn('could not restart the CLI after its usage limit', { error: String(err) }),
-    );
+    await this.#resume(e, undefined, true);
   }
 
   async resumeParentAfterLimit(id: string): Promise<void> {

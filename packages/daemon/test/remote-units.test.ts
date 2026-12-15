@@ -3,7 +3,7 @@ import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { PermissionRequest, SessionSummary, SpawnRequest, WebPushSubscription } from '@aieditor/shared';
 import { envVar } from '@aieditor/shared';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
 import { CloudflareProvider, judgeProbe } from '../src/modules/remote/cloudflare.ts';
@@ -169,6 +169,44 @@ describe('push notifier', () => {
     dir = await tempDir();
   });
   afterEach(async () => rm(dir, { recursive: true, force: true }));
+
+  it.each([
+    ['the keys cannot be read', { sender: () => Promise.reject(new Error('no keys')) }],
+    ['there is no address to link to', { appOrigin: () => '' }],
+  ])('skips a notification with a warning when %s', async (_why, broken) => {
+    const bus = new EventBus();
+    const warnings: string[] = [];
+    const send = vi.fn(async () => ({ ok: true, gone: false, status: 201 }));
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    const sub = uaKeys().sub;
+    new PushNotifier({
+      bus,
+      log: { ...log, warn: (m: string) => void warnings.push(m) },
+      devices: { pushTargets: () => [{ deviceId: 'd1', sub }] } as unknown as Devices,
+      sender: async () => ({ send }) as unknown as WebPushSender,
+      repoName: () => 'tide-table',
+      appOrigin: () => 'https://h',
+      connectedDeviceIds: () => new Set(),
+      ...broken,
+    });
+    bus.emit('permission.requested', {
+      id: 'req-1',
+      sessionId: 's1',
+      title: 'Run npm install',
+      kind: 'shell',
+      detail: {},
+      options: [],
+      source: 'acp',
+      createdAt: new Date().toISOString(),
+    } as PermissionRequest);
+    await eventually(() => warnings.length > 0 || unhandled.mock.calls.length > 0);
+    await new Promise((r) => setImmediate(r));
+    process.off('unhandledRejection', unhandled);
+    expect(warnings).toEqual(['push not sent']);
+    expect(send).not.toHaveBeenCalled();
+    expect(unhandled).not.toHaveBeenCalled();
+  });
 
   it('pushes only approvals and completed top-level turns to disconnected devices', async () => {
     const bus = new EventBus();

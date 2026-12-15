@@ -1,4 +1,5 @@
-import { PROVIDERS, type ProviderId } from '@aieditor/shared';
+import { existsSync } from 'node:fs';
+import { envVar, PROVIDERS, type ProviderId } from '@aieditor/shared';
 import { expect, it } from 'vitest';
 import { resolveAccountLaunch, resolveLaunch } from '../src/modules/agents/launch.ts';
 import { makeHarness } from './skills-harness.ts';
@@ -12,6 +13,22 @@ it('cleanup stops what the modules started, like the daemon does', async () => {
   await h.cleanup();
   expect(stopped).toBe(1);
   expect(h.ctx.onStop).toHaveLength(0);
+});
+
+it('cleanup goes on after a stop hook that fails, and reports it', async () => {
+  const home = process.env[envVar('HOME_OVERRIDE')];
+  const h = await makeHarness();
+  let stopped = false;
+  h.ctx.onStop.push(
+    () => Promise.reject(new Error('hook failed')),
+    () => {
+      stopped = true;
+    },
+  );
+  await expect(h.cleanup()).rejects.toThrow('hook failed');
+  expect(stopped).toBe(true);
+  expect(process.env[envVar('HOME_OVERRIDE')]).toBe(home);
+  expect(existsSync(h.dataDir)).toBe(false);
 });
 
 it('tests never start the agent CLIs installed on this computer', () => {
