@@ -273,4 +273,26 @@ describe('connectors reach every harness', () => {
       ['files', 'app', 'npx some-server', false],
     ]);
   });
+
+  it('a setup line is refused as a command, and one saved by an older build is never run', async () => {
+    const r = await rig();
+    const setup = {
+      ...local,
+      name: 'twentyfirst',
+      command: 'npm',
+      args: ['i', '-g', '@21st-dev/cli', '&&', '21st', 'login'],
+    };
+    const refused = await r.call('connectors.save', { connector: setup });
+    expect(refused).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+
+    await writeFile(r.file, JSON.stringify({ version: 1, connectors: [{ ...setup, env: {} }, local] }));
+    const again = await rig(r.dataDir);
+    // Still listed, so it can be seen and removed; not handed to any session.
+    expect((await again.ok('connectors.list')).map((c) => c.name)).toEqual(['twentyfirst', 'files']);
+    expect((await again.launch()).map((s) => s.name)).toEqual(['files']);
+    // Testing it by name says why, without starting the installer.
+    const check = await again.call('connectors.test', { name: 'twentyfirst' });
+    expect(check).toMatchObject({ ok: true, result: { ok: false, kind: 'not_mcp' } });
+    expect((check as { result: { message: string } }).result.message).toContain('“&&”');
+  });
 });

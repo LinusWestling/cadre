@@ -4,6 +4,7 @@ import {
   type ConnectorCheck,
   type ConnectorTransport,
   type MethodParams,
+  setupCommandProblem,
 } from '@aieditor/shared';
 
 /** One environment variable (stdio) or request header (http / sse) in the form. */
@@ -85,7 +86,10 @@ export function draftProblem(d: ConnectorDraft, taken: readonly string[] = []): 
   if (!CONNECTOR_NAME_RE.test(name)) return 'The name can have letters, digits, - and _.';
   if (taken.some((t) => t.toLowerCase() === name.toLowerCase())) return 'Another connector has that name.';
   if (d.transport === 'stdio') {
-    if (!splitCommand(d.command).length) return 'Enter the command that starts the server.';
+    const words = splitCommand(d.command);
+    if (!words.length) return 'Enter the command that starts the server.';
+    const setup = setupCommandProblem(words);
+    if (setup) return setup;
   } else if (!/^https?:\/\/\S+$/i.test(d.url.trim())) return 'Enter the server’s address (https://…).';
   const rows = d.secrets.filter((r) => r.key.trim() || r.value);
   if (rows.some((r) => !r.key.trim())) return 'A value has no name.';
@@ -297,7 +301,23 @@ export function parseSnippet(text: string): ConnectorDraft | null {
   const cut = words.indexOf('--');
   const cmd = cut >= 0 ? words.slice(cut + 1) : words;
   if (!cmd.length) return null;
+  // `npm i -g some-cli && some-cli login`: a setup line for a terminal, not a server (see `pastedSetup`).
+  if (setupCommandProblem(words) || setupCommandProblem(cmd)) return null;
   return { ...EMPTY_DRAFT, name: nameFromCommand(cmd), command: joinCommand(cmd[0] as string, cmd.slice(1)) };
+}
+
+/**
+ * Pasted text that is a one-time setup line for a terminal (`npm i -g some-cli && some-cli login`), with
+ * what to tell the user; null when it is something else.
+ */
+export function pastedSetup(text: string): string | null {
+  const t = text.trim();
+  if (!t || t.includes('\n') || /^["{[]/.test(t) || /^https?:\/\//i.test(t)) return null;
+  const words = splitCommand(t);
+  const cut = words.indexOf('--');
+  return setupCommandProblem(words) || setupCommandProblem(cut >= 0 ? words.slice(cut + 1) : words)
+    ? 'That is a setup line for a terminal, not a server. Run it once in the terminal (the >_ button in the top bar). If it installs a command-line tool, your agents can use that tool right away and no connector is needed. Add a connector only if the docs also give a server address or an “mcpServers” block.'
+    : null;
 }
 
 /** What a row shows under the name: the command or the host, never a value. */
