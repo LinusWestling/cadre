@@ -116,6 +116,9 @@ export class FakeSessionRegistry implements SessionRegistry {
     return false;
   }
   memoryWarning(): void {}
+  async haltForMemory(): Promise<boolean> {
+    return false;
+  }
   async close(sessionId: string): Promise<void> {
     for (const child of this.list({ parentId: sessionId })) await this.close(child.id);
     const e = this.#entry(sessionId);

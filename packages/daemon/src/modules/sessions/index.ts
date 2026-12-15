@@ -7,6 +7,7 @@ import type { Router } from '../../core/router.ts';
 import { Signer } from '../../core/signing.ts';
 import { GitError } from '../git/runner.ts';
 import { listCheckouts } from '../worktrees/index.ts';
+import { AgentProcesses } from './agentProcesses.ts';
 import { registerParentAutoResume } from './autoResume.ts';
 import { deleteArchived } from './deleteArchived.ts';
 import { createImagesRoute, signedImageUrl } from './images.ts';
@@ -35,14 +36,33 @@ async function worktreePaths(repoPath: string): Promise<string[]> {
 export function registerSessions(router: Router, ctx: DaemonContext, opts: SessionsModuleOptions): void {
   const reg = ctx.sessions;
   registerParentAutoResume(ctx);
-  const memory = new MemoryGuard({
-    processes: () => reg.processes(),
-    sleep: (id, note) => reg.sleep(id, note),
-    warn: (id, text) => reg.memoryWarning(id, text),
-    limits: () => ctx.settings.get(),
-  });
-  ctx.onStart.push(() => memory.start());
-  ctx.onStop.push(() => memory.stop());
+  // Not on Windows: no `ps`.
+  if (process.platform !== 'win32') {
+    const held = new AgentProcesses({
+      file: path.join(ctx.config.dataDir, 'agent-processes.json'),
+      log: ctx.log,
+    });
+    const memory = new MemoryGuard({
+      processes: () => reg.processes(),
+      sleep: (id, note, minIdleMs) => reg.sleep(id, note, minIdleMs),
+      warn: (id, text) => reg.memoryWarning(id, text),
+      tell: (id, text) => reg.prompt(id, text, 'desktop'),
+      halt: (id, note, resume) => reg.haltForMemory(id, note, resume),
+      cancel: (id) => reg.cancel(id),
+      limits: () => ctx.settings.get(),
+      scan: (roots) => held.scan(roots),
+      stopOrphans: (id) => held.stopOrphans(id),
+    });
+    ctx.onStart.push(() => {
+      held.start();
+      memory.start();
+    });
+    // Runs after every CLI is closed (daemon.ts stops the sessions first): what they left goes too (D14).
+    ctx.onStop.push(async () => {
+      memory.stop();
+      await held.stop();
+    });
+  }
   const signer = new Signer();
   registerSessionFiles(router, ctx, signer);
   ctx.httpRoutes.push(createImagesRoute(signer, ctx.config.dataDir));

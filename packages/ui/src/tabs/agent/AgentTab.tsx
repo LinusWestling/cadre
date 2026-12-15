@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { readPref, writePref } from '../../design/hooks/usePref.ts';
 import { ConfirmModal } from '../../design/Modal.tsx';
 import { useApp } from '../../state/app.tsx';
-import { SELECT_SESSION } from '../../state/reviewLink.ts';
+import { SELECT_SESSION, takeSessionSelect } from '../../state/reviewLink.ts';
 import './agent.css';
 import { useAction } from '../../api/action.ts';
 import { useMedia } from '../../design/hooks/useMedia.ts';
@@ -89,10 +89,13 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
     setDraftText(false);
   }, []);
 
+  /** A session another screen asked for that is not shown yet (see the SELECT_SESSION effect below). */
+  const [wanted, setWanted] = useState<string | null>(null);
   // Selecting a session of another repository moves the whole window to that repository (top bar, Code review,
   // Preview, branch picker) before the session opens, so nothing shows the new chat under the old repository.
   const select = useCallback(
     async (id: string | null) => {
+      setWanted(null);
       const target = id ? allRef.current.find((s) => s.id === id) : undefined;
       if (target && repo && target.repoId !== repo.id) {
         try {
@@ -116,12 +119,19 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
     if (loaded && selected !== picked) setSelectedState(selected);
   }, [loaded, selected, picked]);
 
-  // The branch picker opens a worktree by selecting the session that lives in it.
+  // Another screen asks for a session (the branch picker opens a worktree's session, "Open chat" on a toast).
+  // The request may come while this tab is hidden (the listener is off then) or before the list has the
+  // session, so it is kept (`wanted`) until the session is there. Selecting something by hand drops it.
   useEffect(() => {
-    const on = (e: Event) => select((e as CustomEvent<string>).detail);
+    const on = (e: Event) => setWanted(takeSessionSelect() ?? (e as CustomEvent<string>).detail);
+    const waiting = takeSessionSelect();
+    if (waiting) setWanted(waiting);
     window.addEventListener(SELECT_SESSION, on);
     return () => window.removeEventListener(SELECT_SESSION, on);
-  }, [select]);
+  }, []);
+  useEffect(() => {
+    if (wanted && all.some((s) => s.id === wanted)) void select(wanted);
+  }, [wanted, all, select]);
 
   // ⌘N: new session.
   useEffect(() => {

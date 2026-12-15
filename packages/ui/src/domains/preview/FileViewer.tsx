@@ -6,6 +6,7 @@ import { Empty } from '../../design/layout.tsx';
 import { useApp } from '../../state/app.tsx';
 import { desktop } from '../../state/desktop.ts';
 import { baseName } from '../git/logic.ts';
+import { useAskAi } from '../sessions/components/AskAi.tsx';
 import { useSignedUrl } from './useSignedUrl.ts';
 import { CsvViewer } from './viewers/CsvViewer.tsx';
 import { HtmlViewer } from './viewers/HtmlViewer.tsx';
@@ -37,6 +38,9 @@ export function FileViewer({ item }: { item: PreviewItem }) {
   const setTools = useCallback((n: ReactNode) => setToolsState(n), []);
   const abs = repo ? `${repo.path}/${item.path}` : null;
   const Viewer = VIEWERS[item.kind];
+  // Marked text in a viewer that renders in the app (Markdown, source, tables, documents): right-click → Ask AI.
+  // The HTML viewer is a sandboxed frame: its selection is not readable here and keeps the default menu.
+  const ask = useAskAi({ path: item.path });
   return (
     <section className="panel grow rel" data-testid="preview-viewer" data-kind={item.kind}>
       <div className="ph">
@@ -68,7 +72,7 @@ export function FileViewer({ item }: { item: PreviewItem }) {
           />
         )}
       </div>
-      <div className="fill pv-viewer-body">
+      <div className="fill pv-viewer-body" onContextMenu={ask.onContextMenu}>
         {error ? (
           <Empty
             tone="t2"
@@ -90,6 +94,7 @@ export function FileViewer({ item }: { item: PreviewItem }) {
           </Empty>
         )}
       </div>
+      {ask.layer}
     </section>
   );
 }

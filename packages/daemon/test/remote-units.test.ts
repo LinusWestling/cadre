@@ -433,6 +433,63 @@ describe('tailscale provider (fake CLI)', () => {
     expect(run.alive()).toEqual([]);
   });
 
+  it('after a restart of the computer it opens Tailscale, connects it and waits, once per run of the app', async () => {
+    const script = tailscaleScript();
+    const running = script.exec;
+    // Not open yet → open but disconnected → connected.
+    let state: 'closed' | 'Stopped' | 'Running' = 'closed';
+    script.exec = (cmd, args) => {
+      if (cmd === 'open') {
+        state = 'Stopped';
+        return { code: 0, stdout: '', stderr: '' };
+      }
+      if (args[0] === 'up') {
+        state = 'Running';
+        return { code: 0, stdout: '', stderr: '' };
+      }
+      if (args[0] !== 'status') return running?.(cmd, args);
+      if (state === 'closed') return { code: 1, stdout: '', stderr: 'Tailscale is not running' };
+      if (state === 'Stopped')
+        return { code: 0, stdout: JSON.stringify({ BackendState: 'Stopped' }), stderr: '' };
+      return running?.(cmd, args);
+    };
+    const run = new FakeRunner(script);
+    const p = new TailscaleProvider(run, 'darwin');
+    p.wakePollMs = 1;
+    const res = await p.start({ appPort: 4871, onStep: noop, onFailure: noop });
+    expect(res).toEqual({ appUrl: `https://${FAKE_TS_HOST}` });
+    const did = run.calls.map((c) => `${c.cmd} ${c.args.join(' ')}`).filter((c) => !c.includes('status'));
+    expect(did).toEqual([
+      'open -g -a Tailscale',
+      '/fake/tailscale up',
+      '/fake/tailscale serve --https=443 http://127.0.0.1:4871',
+    ]);
+
+    // The user disconnects Tailscale later: the next start says so and leaves Tailscale alone.
+    await p.stop();
+    state = 'Stopped';
+    run.calls.length = 0;
+    await expect(p.start({ appPort: 4871, onStep: noop, onFailure: noop })).rejects.toThrow(
+      'Tailscale is stopped',
+    );
+    expect(run.calls.some((c) => c.args[0] === 'up' || c.cmd === 'open')).toBe(false);
+  });
+
+  it('does not try to connect a Tailscale that needs a sign-in', async () => {
+    const script = tailscaleScript();
+    script.exec = (_cmd, args) =>
+      args[0] === 'status'
+        ? { code: 0, stdout: JSON.stringify({ BackendState: 'NeedsLogin' }), stderr: '' }
+        : { code: 0, stdout: '', stderr: '' };
+    const run = new FakeRunner(script);
+    const p = new TailscaleProvider(run, 'darwin');
+    p.wakePollMs = 1;
+    await expect(p.start({ appPort: 1, onStep: noop, onFailure: noop })).rejects.toThrow(
+      'Sign in to Tailscale',
+    );
+    expect(run.calls.every((c) => c.args[0] === 'status')).toBe(true);
+  });
+
   it('surfaces the consent URL and a crash after start', async () => {
     const script = tailscaleScript();
     script.onSpawn = (c) => {

@@ -801,10 +801,48 @@ export class LiveSessionRegistry implements SessionRegistry {
     return true;
   }
 
-  /** Tell the user once that a working agent's CLI has grown large (it is never stopped mid-turn). */
+  /** A note in the chat about what the memory guard saw or did. */
   memoryWarning(sessionId: string, text: string): void {
     const e = this.#store.get(sessionId);
     if (e && !e.closing && !e.summary.archived) this.#system(e, 'warn', text, 'memory');
+  }
+
+  /**
+   * Close a working session's CLI because its processes use too much memory (D77). With `resume` the
+   * caller sends a message next, which starts the CLI again with the same conversation: the session keeps
+   * showing as working meanwhile, so nobody waiting on it takes the gap for the end of its turn. Without,
+   * it is left stopped for the user. Only a CLI that can resume.
+   */
+  async haltForMemory(sessionId: string, note: string, resume: boolean): Promise<boolean> {
+    const e = this.#store.get(sessionId);
+    const ok = () =>
+      !!e?.live &&
+      !e.starting &&
+      !e.closing &&
+      !this.#stopping &&
+      !e.childExternalId &&
+      !e.summary.archived &&
+      !!e.summary.externalId;
+    if (!e || !ok()) return false;
+    const info = await this.#catalog.info(e.summary.backend);
+    if (!info?.capabilities.resume || !ok()) return false;
+    const live = e.live;
+    e.live = undefined;
+    if (e.stopTimer) clearTimeout(e.stopTimer);
+    e.stopTimer = undefined;
+    // Questions only the closed CLI could take an answer to.
+    for (const p of this.permissions(sessionId)) this.#approvals.gone(p.id, 'cancelled');
+    const closing = (live?.close() ?? Promise.resolve()).catch((err) =>
+      this.#deps.log.warn('close failed', { error: String(err) }),
+    );
+    this.#sleeping.add(closing);
+    await closing.finally(() => this.#sleeping.delete(closing));
+    if (e.live || e.starting || e.closing || this.#stopping) return true;
+    this.#settleTools(e);
+    this.#stopSubagents(e);
+    this.#system(e, 'warn', note, 'memory');
+    this.#update(e, resume ? { statusLine: 'restarting' } : { state: 'idle', statusLine: 'stopped' });
+    return true;
   }
 
   async close(sessionId: string): Promise<void> {

@@ -10,7 +10,7 @@ import { Empty } from '../../design/layout.tsx';
 import { Menu } from '../../design/Popover.tsx';
 import { useApp } from '../../state/app.tsx';
 import './terminal.css';
-import { XtermView } from '../../domains/terminal/XtermView.tsx';
+import { measureGrid, XtermView } from '../../domains/terminal/XtermView.tsx';
 
 /**
  * Terminal drawer (D15, sh-terminal): slides up under any tab, one shell per repo or worktree,
@@ -81,6 +81,7 @@ export function TerminalDrawer() {
   const closePick = useCallback(() => setPicking(null), []);
   /** A run request is opening its own shell: the first-open effect must not add a default one. */
   const running = useRef(false);
+  const root = useRef<HTMLDivElement>(null);
 
   // ⌃` (Ctrl+backquote) toggles the drawer on every platform, like VS Code.
   useEffect(() => {
@@ -133,23 +134,28 @@ export function TerminalDrawer() {
       .catch(() => setCheckouts([main]));
   }, [api, repo, desktop, conn]);
 
+  /**
+   * Start a shell at the size the drawer will show it at, so its first prompt is drawn once and right.
+   * Nothing is ever typed into it to tidy up: a shell that is still starting echoes that back ("^L").
+   */
+  const startShell = useCallback(
+    (repoId: string, cwd?: string) =>
+      api.call('terminal.open', { repoId, cwd, ...measureGrid(root.current?.querySelector(SLOT)) }),
+    [api],
+  );
+
   const openShell = useCallback(
     async (cwd?: string) => {
       if (!repo) return;
       try {
-        const t = await api.call('terminal.open', { repoId: repo.id, cwd, cols: 120, rows: 12 });
+        const t = await startShell(repo.id, cwd);
         setShells((s) => [...s.filter((x) => x.id !== t.id), t]);
         setActive(t.id);
-        // The shell drew its prompt at 120×12, then redraws it at the drawer's real size, which can
-        // leave a blank first line: Ctrl-L once the fit has settled starts it clean.
-        setTimeout(() => {
-          api.call('terminal.write', { terminalId: t.id, data: '\x0c' }).catch(() => {});
-        }, 450);
       } catch (e) {
         toast((e as Error).message, 'error');
       }
     },
-    [api, repo, toast],
+    [repo, startShell, toast],
   );
 
   // W2's ag-login-term (and anyone else): run a CLI's own command in a new drawer tab.
@@ -162,8 +168,9 @@ export function TerminalDrawer() {
       d.accepted = true;
       running.current = true;
       drawer.set(true);
-      api
-        .call('terminal.open', { repoId: repo.id, cwd: d.cwd, cols: 120, rows: 12 })
+      // The drawer may have been closed until now: let it be drawn first, so there is a size to measure.
+      new Promise((drawn) => setTimeout(drawn))
+        .then(() => startShell(repo.id, d.cwd))
         .then(async (t) => {
           setShells((s) => [...s.filter((x) => x.id !== t.id), t]);
           setTitles((m) => ({ ...m, [t.id]: d.title }));
@@ -177,7 +184,7 @@ export function TerminalDrawer() {
     };
     window.addEventListener('app:terminal-run', onRun);
     return () => window.removeEventListener('app:terminal-run', onRun);
-  }, [api, repo, desktop, conn, toast]);
+  }, [api, repo, desktop, conn, toast, startShell]);
 
   // First open: show the existing shells, or start one in the main checkout.
   useEffect(() => {
@@ -219,6 +226,7 @@ export function TerminalDrawer() {
 
   return (
     <div
+      ref={root}
       className="panel drawer term-drawer"
       data-testid="terminal-drawer"
       style={height ? { height } : undefined}
@@ -325,6 +333,8 @@ export function TerminalDrawer() {
 }
 
 const HEIGHT_KEY = 'terminal-drawer-height';
+/** What fills the drawer under its header: the current shell's view, or the placeholder before the first one. */
+const SLOT = ':scope > .xterm-host, :scope > .empty';
 const clampHeight = (px: number) => Math.round(Math.min(Math.max(px, 120), window.innerHeight * 0.7));
 
 function basename(p: string): string {

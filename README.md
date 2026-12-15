@@ -11,11 +11,25 @@ Then: [Before you start](#before-you-start) · [First run](#first-run) · [Updat
 
 ## Install on Windows
 
-1. Open the [Releases page](../../releases/latest) and download **`Cadre-Setup-x.y.z.exe`**.
-2. Run it. The installer is not signed yet, so Windows SmartScreen says "Windows protected your PC": click **More info**, then **Run anyway**.
-3. Pick the folder (the default is fine) and finish. Cadre appears in the Start menu and on the desktop.
+Open **PowerShell** (Start menu, type "PowerShell") and paste this one line:
+
+```powershell
+irm https://github.com/LinusWestling/cadre/releases/latest/download/install.ps1 | iex
+```
+
+It finds the latest release, downloads `Cadre-Setup-x.y.z.exe`, checks it against the SHA-256 checksum published with the release, and opens the setup wizard. Pick the folder (the default is fine) and finish. Cadre appears in the Start menu and on the desktop.
 
 It installs for your user only, so there is no administrator prompt. Your sessions and settings live in `%APPDATA%\Cadre`.
+
+**Why a command and not a download button?** The installer is not signed yet. A browser marks every file it downloads as "from the internet", and Windows then stops an unsigned installer with "Windows protected your PC" or "this file is not trusted". A file fetched by PowerShell has no such mark, so the same installer starts normally. The script is short and you can [read it first](scripts/install.ps1): it changes no Windows setting, never asks for administrator rights, and only runs the installer after the checksum matches.
+
+**Already downloaded the installer in a browser?** Any of these works:
+
+- Run it. When SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**.
+- No **Run anyway** button: right-click the file → **Properties** → tick **Unblock** at the bottom → **OK**, then run it.
+- Or in PowerShell: `Unblock-File "$HOME\Downloads\Cadre-Setup-x.y.z.exe"`, then run it.
+
+**Work computers.** If your administrator only allows signed or approved apps (AppLocker, Windows Defender Application Control), or Smart App Control is on, Windows refuses the installer however it was downloaded. Nothing above changes that, and it is not meant to: these steps do not get around company rules. Some organisations also block downloads or scripts in PowerShell, and then the one-line install stops with an error. Ask your IT department to allow Cadre, or wait for the Microsoft Store version, which Microsoft signs. It is planned but not available yet.
 
 **Uninstall:** Settings → Apps → Installed apps → Cadre → Uninstall. Your settings and sessions in `%APPDATA%\Cadre` are kept; delete that folder too for a clean slate.
 
@@ -108,6 +122,8 @@ Working on Cadre in Cadre: open this folder (the one with `package.json`) as the
 Contributing: `main` is protected. Changes come in through a pull request that needs the owner's approval and a green CI.
 
 Versions and releases: the version is the latest `vX.Y.Z` git tag (between tags a checkout shows e.g. `0.1.1-3-gabc1234`); the `version` fields in package.json are unused placeholders. Every merge to `main` tags the next patch version and builds the installers in GitHub Actions (`.github/workflows/version.yml`, `release.yml`). Put `Version: X.Y.Z` in a PR description to release a different version.
+
+A release's Windows installer comes with its SHA-256 (`Cadre-Setup-x.y.z.exe.sha256`) and the install script (`scripts/install.ps1`), both added by `release.yml`.
 
 Packaging by hand: `npm run package:win` (NSIS installer), `package:mac`, `package:linux`, `package:win:store` (Microsoft Store), `package:dir` (unpacked app, what `npm run app` uses).
 

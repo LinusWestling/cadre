@@ -11,6 +11,8 @@ export interface IpcDeps {
   appVersion: string;
   quit(): void;
   menuSubscribe(delta: number): void;
+  /** The UI's colours for the native window buttons. Untrusted: the receiver checks it. */
+  setOverlayColors(payload: unknown): void;
   updater: Updater;
 }
 
@@ -45,6 +47,7 @@ export function registerIpc(d: IpcDeps): void {
     e.returnValue = d.appVersion;
   });
   ipcMain.on('desktop:menu-subscribe', (_e, delta: number) => d.menuSubscribe(delta));
+  ipcMain.on('desktop:titleBarOverlay', (_e, colors: unknown) => d.setOverlayColors(colors));
   ipcMain.handle('desktop:checkForUpdates', () => d.updater.check());
   ipcMain.handle('desktop:updateState', () => d.updater.state());
   ipcMain.on('desktop:restartForUpdate', () => d.updater.restart());

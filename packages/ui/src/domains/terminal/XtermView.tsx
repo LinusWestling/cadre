@@ -3,6 +3,7 @@ import { Terminal as Xterm } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { useEffect, useRef } from 'react';
 import { useApp } from '../../state/app.tsx';
+import { FALLBACK_GRID, type Grid, ptyGrid } from './logic.ts';
 
 /**
  * One live PTY (drawer shell or a Claude native session) rendered with xterm.js. Desktop only:
@@ -34,12 +35,9 @@ export function XtermView({
     const el = host.current;
     if (!el) return;
     const term = new Xterm({
+      ...metrics(),
       allowTransparency: true,
       cursorBlink: true,
-      fontFamily: cssVar('--mono') || 'monospace',
-      fontSize: 12.5,
-      lineHeight: 1.2,
-      scrollback: 5000,
       theme: xtermTheme(alwaysDark),
     });
     const fit = new FitAddon();
@@ -132,6 +130,47 @@ export function XtermView({
       <div ref={host} className="xterm-fit" />
     </div>
   );
+}
+
+/** Everything that decides how many cells fit in a box: shared by the view and `measureGrid`. */
+const metrics = () => ({
+  fontFamily: cssVar('--mono') || 'monospace',
+  fontSize: 12.5,
+  lineHeight: 1.2,
+  scrollback: 5000,
+});
+
+/**
+ * The grid an `XtermView` will have once it is mounted in `slot`'s place, for opening the PTY at that
+ * size (see `ptyGrid`). Measured with a throwaway terminal in a hidden box of the same size, so the font
+ * and the fit rules are the view's own. `slot`: the element that fills the space now (the current view's
+ * `.xterm-host`, or the placeholder shown before the first shell).
+ */
+export function measureGrid(slot: Element | null | undefined): Grid {
+  if (!slot) return FALLBACK_GRID;
+  const box = getComputedStyle(slot);
+  const host = document.createElement('div');
+  host.className = 'xterm-host xterm-probe';
+  host.style.width = box.width;
+  host.style.height = box.height;
+  const el = document.createElement('div');
+  el.className = 'xterm-fit';
+  host.append(el);
+  document.body.append(host);
+  const term = new Xterm(metrics());
+  try {
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.open(el);
+    // Twice, like the view (on mount, then on the next frame): the cell width is rounded per column count.
+    fit.fit();
+    return ptyGrid(fit.proposeDimensions());
+  } catch {
+    return FALLBACK_GRID;
+  } finally {
+    term.dispose();
+    host.remove();
+  }
 }
 
 function cssVar(name: string): string {

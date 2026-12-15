@@ -15,10 +15,11 @@ import { markQuitting, requestDaemonShutdown, startDaemon, stopDaemon } from './
 import { registerIpc } from './ipc.ts';
 import { createKeepAwake } from './keepAwake.ts';
 import { adoptLegacyData } from './legacyData.ts';
+import { createOpenAtLogin } from './loginItem.ts';
 import { installMenu } from './menu.ts';
 import { confirmQuit, guardWindowClose, isQuitConfirmed, quitNow, requestQuit } from './quit.ts';
 import { createUpdater } from './updater.ts';
-import { createWindow, hasWindow, menuSubscribe, send, showWindow } from './window.ts';
+import { createWindow, hasWindow, menuSubscribe, send, setOverlayColors, showWindow } from './window.ts';
 
 /**
  * Electron shell, composition root. Owns no product logic: it starts the daemon as a utility process
@@ -48,7 +49,7 @@ const updater = createUpdater(
     daemonStopped = true;
   },
 );
-registerIpc({ appVersion, quit: quitNow, menuSubscribe, updater });
+registerIpc({ appVersion, quit: quitNow, menuSubscribe, setOverlayColors, updater });
 
 async function openWindow(): Promise<void> {
   const url = new URL(process.env[envVar('UI_URL')] ?? `http://127.0.0.1:${port}`);
@@ -76,7 +77,8 @@ app.whenReady().then(async () => {
   });
   try {
     const keepAwake = createKeepAwake(powerSaveBlocker, process.platform);
-    port = await startDaemon({ token, version: appVersion, keepAwake });
+    const openAtLogin = createOpenAtLogin(app, { packaged: app.isPackaged, platform: process.platform });
+    port = await startDaemon({ token, version: appVersion, keepAwake, openAtLogin });
   } catch (e) {
     dialog.showErrorBox(APP_NAME, `Could not start: ${(e as Error).message}`);
     app.exit(1);

@@ -157,6 +157,15 @@ export interface CursorInfo {
   col: number;
 }
 
+/** The marked text when the editor is right-clicked, with the lines it covers. */
+export interface EditorSelection {
+  text: string;
+  fromLine: number;
+  toLine: number;
+  /** Put `text` in place of the marked text (cut, paste). Absent in a read-only editor. */
+  replace?: (text: string) => void;
+}
+
 /**
  * Light editor (D6): CodeMirror 6 with syntax colours, find, undo, and gutter marks for lines changed
  * vs HEAD. No language server. The editor is rebuilt when `docKey` changes; `value` is its initial text.
@@ -172,6 +181,7 @@ export function CodeEditor({
   onChange,
   onSave,
   onCursor,
+  onSelectionMenu,
 }: {
   docKey: string;
   value: string;
@@ -184,11 +194,16 @@ export function CodeEditor({
   onChange?: (v: string) => void;
   onSave?: () => void;
   onCursor?: (c: CursorInfo) => void;
+  /**
+   * A right-click with text marked. Call `e.preventDefault()` to show a menu of your own in place of the
+   * default one; without this prop, and without a selection, the default menu stays.
+   */
+  onSelectionMenu?: (e: MouseEvent, sel: EditorSelection) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
-  const cb = useRef({ onChange, onSave, onCursor });
-  cb.current = { onChange, onSave, onCursor };
+  const cb = useRef({ onChange, onSave, onCursor, onSelectionMenu });
+  cb.current = { onChange, onSave, onCursor, onSelectionMenu };
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: rebuild only when the document identity changes
   useEffect(() => {
@@ -229,6 +244,30 @@ export function CodeEditor({
           const line = u.state.doc.lineAt(head);
           cb.current.onCursor?.({ line: line.number, col: head - line.from + 1 });
         }
+      }),
+      EditorView.domEventHandlers({
+        contextmenu(e, v) {
+          const on = cb.current.onSelectionMenu;
+          const range = v.state.selection.main;
+          if (!on || range.empty) return false;
+          const doc = v.state.doc;
+          // A selection that ends at the start of a line stops on the line before.
+          const last = doc.lineAt(range.to).from === range.to ? range.to - 1 : range.to;
+          on(e, {
+            text: v.state.sliceDoc(range.from, range.to),
+            fromLine: doc.lineAt(range.from).number,
+            toLine: doc.lineAt(Math.max(range.from, last)).number,
+            ...(readOnly
+              ? {}
+              : {
+                  replace: (text: string) => {
+                    v.dispatch(v.state.replaceSelection(text));
+                    v.focus();
+                  },
+                }),
+          });
+          return e.defaultPrevented;
+        },
       }),
       EditorView.editable.of(!readOnly),
     ];

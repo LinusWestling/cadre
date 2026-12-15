@@ -145,8 +145,9 @@ export function LimitsSettings() {
         <span className="stack grow">
           <b className="sm">Memory limit per agent</b>
           <span className="t3 xs">
-            An agent process that grows past this is restarted as soon as it is idle. It is never stopped
-            while it works.
+            Counts the agent and every process it started. Past this, an idle agent is restarted. A working
+            agent at twice this is asked to stop what it no longer needs, and processes it left behind are
+            stopped.
           </span>
         </span>
         <select
@@ -161,6 +162,31 @@ export function LimitsSettings() {
             .map((mb) => (
               <option key={mb} value={mb}>
                 {mb === 0 ? 'No limit' : `${mb / 1024} GB`}
+              </option>
+            ))}
+        </select>
+      </label>
+      <label className="card pad row wrap">
+        <span className="stack grow">
+          <b className="sm">Stop a working agent</b>
+          <span className="t3 xs">
+            A working agent whose processes stay above this has all of them stopped and is restarted with the
+            same conversation, so it continues its task. The third time within an hour it stays stopped and
+            waits for you.
+          </span>
+        </span>
+        <select
+          className="in"
+          aria-label="Stop a working agent"
+          data-testid="memory-stop"
+          value={settings.memoryStopMb}
+          onChange={(e) => void patch({ memoryStopMb: Number(e.target.value) })}
+        >
+          {[...new Set([0, 4096, 6144, 8192, 12288, 16384, settings.memoryStopMb])]
+            .sort((a, b) => a - b)
+            .map((mb) => (
+              <option key={mb} value={mb}>
+                {mb === 0 ? 'Never' : `Above ${mb / 1024} GB`}
               </option>
             ))}
         </select>

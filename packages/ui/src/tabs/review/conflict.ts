@@ -10,10 +10,11 @@ export interface ConflictBlock {
   theirsLabel: string;
 }
 
-const OPEN = /^<{7}(?: (.*))?$/;
-const BASE = /^\|{7}(?: .*)?$/;
-const MID = /^={7}$/;
-const CLOSE = /^>{7}(?: (.*))?$/;
+// A marker line of a CRLF file ends with `\r` when the text is split on `\n`: it is still a marker.
+const OPEN = /^<{7}(?: (.*?))?\r?$/;
+const BASE = /^\|{7}(?: .*)?\r?$/;
+const MID = /^={7}\r?$/;
+const CLOSE = /^>{7}(?: (.*?))?\r?$/;
 
 export function parseConflicts(text: string): ConflictBlock[] {
   const lines = text.split('\n');
@@ -124,3 +125,37 @@ export function lineRoles(text: string): Map<number, { role: LineRole; block: nu
   });
   return roles;
 }
+
+/* ------------------------------------------------------------- the result */
+
+export type Eol = '\n' | '\r\n';
+
+/** The line ending of a file: CRLF when its first line break is one. */
+export const eolOf = (text: string): Eol => (/\r?\n/.exec(text)?.[0] === '\r\n' ? '\r\n' : '\n');
+
+/** The text as the editor holds it: every line ends with `\n` alone. */
+export const toLf = (text: string): string => text.replace(/\r\n?/g, '\n');
+
+/** The edited text (LF) with the line endings the file had on disk, ready to be written back. */
+export const withEol = (text: string, eol: Eol): string =>
+  eol === '\n' ? toLf(text) : toLf(text).replace(/\n/g, '\r\n');
+
+/** What the result was loaded from: a file and its text on disk at that moment. */
+export interface Loaded {
+  path: string;
+  merged: string;
+}
+
+/**
+ * Should the result be replaced by the file's text on disk? Yes for another file. For the same file only when
+ * the text on disk changed (an agent or a terminal resolved it) and the result holds no choices of its own.
+ * Showing the same file again (a list reload, or a return to the tab) never throws the choices away.
+ */
+export function shouldLoad(loaded: Loaded | null, file: Loaded, result: string): boolean {
+  if (!loaded || loaded.path !== file.path) return true;
+  return file.merged !== loaded.merged && result === toLf(loaded.merged);
+}
+
+/** Text conflicts are edited; every other kind, and any binary file, is settled by picking a file whole. */
+export const isTextConflict = (f: { kind: string; binary?: boolean | undefined }): boolean =>
+  !f.binary && (f.kind === 'both-modified' || f.kind === 'both-added');

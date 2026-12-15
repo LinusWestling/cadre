@@ -27,8 +27,14 @@ interface AppState {
   /** "No accent colour": the interface stays neutral. */
   accentOff: boolean;
   setAccentOff: (off: boolean) => void;
-  toast: (text: string, level?: 'info' | 'error') => void;
-  toastMsg: { text: string; level: 'info' | 'error' } | null;
+  /** `action` adds one button to the toast (e.g. "Open chat"); pressing it also closes the toast. */
+  toast: (text: string, level?: 'info' | 'error', action?: ToastAction) => void;
+  toastMsg: { text: string; level: 'info' | 'error'; action?: ToastAction } | null;
+}
+
+export interface ToastAction {
+  label: string;
+  run: () => void;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -118,10 +124,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setAccentOff(off);
     setAccentOffState(off);
   }, []);
-  const toast = useCallback((text: string, level: 'info' | 'error' = 'info') => {
-    setToast({ text, level });
-    // Long messages (a git error with advice) need longer than one glance; errors stay a bit longer than news.
-    const ms = Math.min(15000, Math.max(level === 'error' ? 7000 : 4500, text.length * 60));
+  const toast = useCallback((text: string, level: 'info' | 'error' = 'info', action?: ToastAction) => {
+    const act = action && {
+      label: action.label,
+      run: () => {
+        setToast(null);
+        action.run();
+      },
+    };
+    setToast({ text, level, ...(act ? { action: act } : {}) });
+    // Long messages (a git error with advice) need longer than one glance; errors, and a toast with something
+    // to press, stay a bit longer than news.
+    const ms = Math.min(15000, Math.max(level === 'error' ? 7000 : action ? 9000 : 4500, text.length * 60));
     setTimeout(() => setToast((cur) => (cur?.text === text ? null : cur)), ms);
   }, []);
 

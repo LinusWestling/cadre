@@ -1,4 +1,4 @@
-import type { KeepAwakeMessage } from '@aieditor/shared';
+import type { KeepAwakeMessage, OpenAtLoginMessage } from '@aieditor/shared';
 import { configFromEnv, isPackaged } from './core/config.ts';
 import { adoptShellPath } from './core/shellPath.ts';
 import { startDaemon } from './daemon.ts';
@@ -19,6 +19,7 @@ if (isPackaged()) await adoptShellPath();
 const config = configFromEnv(process.argv);
 const daemon = await startDaemon(config, {
   keepAwake: (on) => parentPort?.postMessage({ type: 'keepAwake', on } satisfies KeepAwakeMessage),
+  openAtLogin: (on) => parentPort?.postMessage({ type: 'openAtLogin', on } satisfies OpenAtLoginMessage),
 });
 
 if (parentPort) {

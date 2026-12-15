@@ -27,6 +27,8 @@ export interface RunningDaemon {
 export interface DaemonHost {
   /** Remote access started needing, or stopped needing, an awake computer (D47). */
   keepAwake(on: boolean): void;
+  /** Whether the app should open when the user logs in: remote access is switched on (D78). */
+  openAtLogin?(on: boolean): void;
 }
 
 /** Start the daemon: one loopback HTTP server carrying the UI, the API WebSocket and module routes. */
@@ -46,6 +48,21 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
   const settings = new SettingsStore(config.dataDir);
   const repos = new RepoRegistry(config.dataDir);
   await Promise.all([settings.load(), repos.load()]);
+  // Follows the saved switch, not the tunnel's state: a tunnel that is retrying must still come back
+  // after the computer restarts.
+  let atLogin: boolean | undefined;
+  const syncAtLogin = () => {
+    const { provider, openAtLogin } = settings.get().remote;
+    const on = provider !== null && openAtLogin !== false;
+    if (on === atLogin) return;
+    atLogin = on;
+    host?.openAtLogin?.(on);
+  };
+  syncAtLogin();
+  // Remote access switches its own setting (remote.enable / remote.disable) and then reports its status.
+  bus.onAny((topic) => {
+    if (topic === 'settings.changed' || topic === 'remote.status') syncAtLogin();
+  });
   const sessions = new LiveSessionRegistry({
     dataDir: config.dataDir,
     bus,

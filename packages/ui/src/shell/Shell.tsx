@@ -85,8 +85,16 @@ export function Shell() {
   useDialogFocus();
 
   const toast = toastMsg && (
-    <div className={`toast app ${toastMsg.level}`} role={toastMsg.level === 'error' ? 'alert' : 'status'}>
+    <div
+      className={`toast app ${toastMsg.level}${toastMsg.action ? ' act' : ''}`}
+      role={toastMsg.level === 'error' ? 'alert' : 'status'}
+    >
       {toastMsg.text}
+      {toastMsg.action && (
+        <button type="button" className="btn sm" onClick={toastMsg.action.run} data-testid="toast-action">
+          {toastMsg.action.label}
+        </button>
+      )}
     </div>
   );
   // Onboarding still mounts the terminal drawer and toasts: Install / Sign in run in that terminal.

@@ -4,8 +4,10 @@ import { ApiError } from '../../api/client.ts';
 import { latest } from '../../api/latest.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
+import type { MenuItem } from '../../design/Popover.tsx';
+import { useAskAi } from '../../domains/sessions/components/AskAi.tsx';
 import { useApp } from '../../state/app.tsx';
-import { CodeEditor, type CursorInfo, languageFor } from './CodeEditor.tsx';
+import { CodeEditor, type CursorInfo, type EditorSelection, languageFor } from './CodeEditor.tsx';
 import { pushToast } from './gitToast.tsx';
 
 /** Unsaved edits survive switching files (kept per repo + path until saved or discarded). */
@@ -48,7 +50,7 @@ export function EditorPane({
   onDirty: (dirty: boolean) => void;
   onSaved: () => void;
 }) {
-  const { api, repo } = useApp();
+  const { api, repo, toast } = useApp();
   const repoId = repo?.id ?? '';
   const key = `${repoId}:${path}`;
   const [file, setFile] = useState<FileContent | undefined>();
@@ -109,6 +111,31 @@ export function EditorPane({
   }, [api, repoId, path, load]);
 
   const dirty = file !== undefined && text !== file.content;
+  // Marked text: right-click → Ask AI. The menu takes the place of the default one, so it keeps cut and paste.
+  const ask = useAskAi({ path, version: dirty ? 'with unsaved changes in the editor' : undefined });
+  const selectionMenu = (e: MouseEvent, s: EditorSelection) => {
+    const replace = s.replace;
+    const edit: MenuItem[] = replace
+      ? [
+          {
+            label: 'Cut',
+            divider: true,
+            run: () => {
+              void navigator.clipboard?.writeText(s.text);
+              replace('');
+            },
+          },
+          {
+            label: 'Paste',
+            run: () =>
+              void navigator.clipboard
+                ?.readText()
+                .then(replace, () => toast('Could not read the clipboard: paste with the keyboard', 'error')),
+          },
+        ]
+      : [];
+    ask.open(e, { text: s.text, lines: { from: s.fromLine, to: s.toLine } }, edit);
+  };
   const save = useCallback(
     async (overwrite = false) => {
       const { file: f, text: tx } = current.current;
@@ -192,6 +219,7 @@ export function EditorPane({
           }}
           onSave={() => void save()}
           onCursor={setCursor}
+          onSelectionMenu={selectionMenu}
         />
       </div>
       <div className="row t3 xs editor-status" data-testid="editor-status">
@@ -209,6 +237,7 @@ export function EditorPane({
         )}
         <span>⌘F find</span>
       </div>
+      {ask.layer}
     </>
   );
 }

@@ -12,12 +12,16 @@ import { applyAccentHue, applyAccentOff, getAccentHue, getAccentOff } from './st
 import { AppProvider } from './state/app.tsx';
 import { desktop } from './state/desktop.ts';
 import { applyTheme, getThemePref, watchSystemTheme } from './state/theme.ts';
+import { shellKind, watchWindowControls } from './state/windowControls.ts';
 
 document.title = APP_NAME;
-if (desktop?.platform === 'darwin') document.documentElement.dataset.shell = 'mac';
+const shell = shellKind(desktop?.platform);
+if (shell) document.documentElement.dataset.shell = shell;
 applyTheme(getThemePref());
 applyAccentHue(getAccentHue());
 applyAccentOff(getAccentOff());
+// Windows and Linux: the native window buttons over the top bar follow the theme just applied.
+watchWindowControls();
 // A window with a desktop token (Electron, `npm run dev`) is the desktop UI; everything else is the
 // companion phone app (W5), which pairs and keeps its own device token.
 const desktopUi = hasDesktopToken();

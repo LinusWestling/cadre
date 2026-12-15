@@ -7,7 +7,13 @@ export interface MenuActions {
   quit(): void;
 }
 
-/** Application menu. Every visible name comes from APP_NAME (D20). */
+/**
+ * Application menu. Every visible name comes from APP_NAME (D20).
+ * Windows and Linux: the window has no title bar (chrome.ts), so this menu is never drawn there and Alt
+ * does not bring it up. It is still installed for its accelerators (Settings, Quit, zoom, the edit roles):
+ * Electron registers those with the window whether or not a menu bar exists. Everything in it must also
+ * be reachable in the UI (profile menu: Settings, Check for updates, Quit).
+ */
 export function installMenu(a: MenuActions): void {
   const mac = process.platform === 'darwin';
   const settings: MenuItemConstructorOptions = {

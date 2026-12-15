@@ -4,7 +4,9 @@ import { Segmented } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
 import { DiffView, type HunkHandlers } from '../../domains/git/DiffView.tsx';
+import { readDiffSelection } from '../../domains/git/diffSelection.ts';
 import { WorktreeBanner } from '../../domains/git/WorktreeBanner.tsx';
+import { useAskAi } from '../../domains/sessions/components/AskAi.tsx';
 import type { ChangedFile } from './changes.ts';
 import { DirPanel } from './DirPanel.tsx';
 import type { DiscardTarget } from './DiscardModal.tsx';
@@ -110,6 +112,21 @@ export function ReviewMain({
   const editing = view === 'edit' || sidebar === 'files';
   const editPath = sidebar === 'files' ? browsePath : sel?.path;
   const editable = editPath && !(file?.status === 'deleted' && sidebar !== 'files');
+  // Marked text in the diff: right-click → Ask AI (the editor has its own, in EditorPane).
+  const ask = useAskAi(
+    file
+      ? {
+          path: file.path,
+          version:
+            sidebar === 'base' && baseRef
+              ? `diff against ${baseRef}`
+              : sel?.side === 'staged'
+                ? 'staged changes'
+                : undefined,
+        }
+      : null,
+    readDiffSelection,
+  );
 
   const title = (
     <>
@@ -221,7 +238,7 @@ export function ReviewMain({
       );
     }
     return (
-      <div className="fill review-diff">
+      <div className="fill review-diff" onContextMenu={ask.onContextMenu}>
         <div className="scroll">
           <DiffView
             file={file}
@@ -256,6 +273,7 @@ export function ReviewMain({
       {bar(title, discard)}
       {body}
       {commitBar}
+      {ask.layer}
     </section>
   );
 }

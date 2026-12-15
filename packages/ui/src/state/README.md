@@ -5,7 +5,7 @@ in `domains/`; component-local state stays with the component. Import directly f
 
 | File | Public entry points / owns |
 |---|---|
-| `app.tsx` | `AppProvider`, `useApp`, `useAppOptional`, `RepoOverride`; one `ApiClient`, connection, active repo/tab/theme, workspace labels and toasts. |
+| `app.tsx` | `AppProvider`, `useApp`, `useAppOptional`, `RepoOverride`; one `ApiClient`, connection, active repo/tab/theme, workspace labels and toasts (`toast(text, level?, action?)`: `action` adds one button, e.g. "Open chat"). |
 | `overlays.ts` | `overlays`, `useOverlays`: settings/pairing/palette/quit/update/onboarding visibility and URL history; `runCommand` for app commands. |
 | `desktop.ts` | `desktop` preload bridge, `isMac`, `hint`; re-exports `DesktopBridge` and `UpdateEvent`. |
 | `update.ts` | `useUpdate`: live Electron update state and loopback-only QA simulation. |
@@ -14,9 +14,10 @@ in `domains/`; component-local state stays with the component. Import directly f
 | `theme.ts` | Theme preference persistence, DOM application and system-theme watching. |
 | `accentHue.ts` | Accent hue (the slider's HSL hue, default 179) and the "No accent" flag (`data-accent="none"`): persistence and DOM application; `accentHue.test.ts`. |
 | `accentTone.ts` | Pure: the slider hue as an OKLCH hue plus the strongest lightness/chroma each theme can show (`--accent-h`, `--ac-l-*`, `--ac-c-*`); `accentTone.test.ts`. |
+| `windowControls.ts` | `watchWindowControls`: sends the theme's colours for the native window buttons over the top bar (Windows, Linux) through the desktop bridge; pure `overlayColors`, `windowControls.test.ts`. |
 | `unsaved.ts` | `setUnsaved`, `useUnsaved`, `hasUnsavedWork`; stale-build reload and quit safety. |
 | `previewLink.ts` | `requestPreview`, `takePreview`, `peekPreview`, `onPreviewRequest`, path/location helpers for chat → Preview. |
-| `reviewLink.ts` | `openInReview`, `takeReviewOpen`, `REVIEW_OPEN`, `SELECT_SESSION` for chat/worktree → Code review/Agent. |
+| `reviewLink.ts` | `openInReview`, `takeReviewOpen`, `REVIEW_OPEN` for chat/worktree → Code review; `selectSession`, `takeSessionSelect`, `SELECT_SESSION` for any screen → a session on the Agent tab (kept until the tab reads it, so it works while that tab is hidden). |
 | `terminalLink.ts` | `runInTerminal`: acknowledged request to open a command in the terminal drawer. |
 | `repoLabel.ts` | `repoLabel`: unique workspace display names; `repoLabel.test.ts` covers collisions. |
 | `repoPill.ts` | `repoPill`, `ALL_REPOS`: top-bar repository pill text/lock state; `repoPill.test.ts` covers tab variants. |

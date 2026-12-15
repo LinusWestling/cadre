@@ -52,8 +52,10 @@ export interface SessionRegistry {
   processes(): { session: SessionSummary; pid: number }[];
   /** Close an idle session's CLI to free memory; the chat stays and the next message resumes it. */
   sleep(sessionId: string, note: string, minIdleMs?: number): Promise<boolean>;
-  /** Note in the chat that a working agent's CLI has grown large. */
+  /** A note in the chat about what the memory guard saw or did. */
   memoryWarning(sessionId: string, text: string): void;
+  /** Close a working session's CLI for memory; with `resume` the caller's next prompt starts it again. */
+  haltForMemory(sessionId: string, note: string, resume: boolean): Promise<boolean>;
   /**
    * Archive: stop the CLI but keep the session and its chat (state `done`, `archived: true`), its
    * children too. Unarchive only clears the flag; a user prompt restarts it (resume).

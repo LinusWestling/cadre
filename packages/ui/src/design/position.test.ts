@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { atPoint, type Box, belowAnchor, nearAnchor } from './position.ts';
+import { atPoint, type Box, belowAnchor, menuHeight, nearAnchor } from './position.ts';
 
 const box = (left: number, top: number, width: number, height: number): Box => ({
   left,
@@ -52,5 +52,20 @@ describe('nearAnchor', () => {
   });
   it('stays below, scrolling, when below still has more room than above', () => {
     expect(nearAnchor(box(100, 40, 80, 28), tall, 240, 900)).toMatchObject({ top: 74, maxHeight: 518 });
+  });
+});
+
+describe('menuHeight', () => {
+  it('counts the rows, the gaps between them and the frame', () => {
+    expect(menuHeight(1)).toBe(50);
+    expect(menuHeight(2)).toBe(84);
+  });
+  it('adds room for each rule above an item', () => {
+    expect(menuHeight(4, 1)).toBe(163);
+  });
+  it('keeps a menu opened at the bottom edge inside the window', () => {
+    const h = menuHeight(4, 1);
+    const { top } = atPoint(500, 745, host, 180, h + 8);
+    expect(top + h).toBeLessThanOrEqual(host.height - 8);
   });
 });
