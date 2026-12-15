@@ -7,7 +7,7 @@ import {
   type ToolCall,
   type ToolKind,
 } from '@aieditor/shared';
-import { isLive } from './archive.ts';
+import { finishedChildren, isLive } from './archive.ts';
 import type { Tone } from './list.ts';
 
 /**
@@ -17,6 +17,13 @@ import type { Tone } from './list.ts';
  * while a sub-agent's transcript is open.
  */
 export const isSubagent = (s: Pick<SessionSummary, 'origin'>): boolean => s.origin === 'subagent';
+
+/**
+ * `finishedChildren` as rows of the sidebar, from the full list: sub-agents have no row, but one still working keeps its
+ * session out of "finished".
+ */
+export const finishedRows = (every: SessionSummary[], id: string): SessionSummary[] =>
+  finishedChildren(every, id).filter((s) => !isSubagent(s));
 
 /** What the sidebar lists: everything except sub-agents (one whose parent is gone stays, or it would be lost). */
 export function sidebarSessions(all: SessionSummary[]): SessionSummary[] {
@@ -65,6 +72,17 @@ export function claimPermissions(
   );
 }
 
+/** What the sub-agents chip of a chat opens: a working child first, else the newest one. */
+export function subsTarget(
+  all: readonly SessionSummary[],
+  id: string | undefined,
+  hasLanes: boolean,
+): { id: string; opens: 'lane' | 'transcript' | 'session' } | undefined {
+  const kids = all.filter((s) => s.parentId === id && !s.archived);
+  const s = kids.find(isLive) ?? kids.at(-1);
+  return s && { id: s.id, opens: !isSubagent(s) ? 'session' : hasLanes ? 'lane' : 'transcript' };
+}
+
 export interface LaneSession {
   s: SessionSummary;
   /** 0: started by the session itself; 1: by one of its sub-agents, and so on. */
@@ -105,12 +123,33 @@ export interface LanesItem {
 }
 export type ChatEntry = ChatItem | LanesItem;
 
-/** The `agent` tool call that started a sub-agent says the same as its lane. */
-const startedBy = (c: ToolCall, lanes: LaneSession[]): boolean =>
-  c.kind === 'agent' &&
-  c.status !== 'failed' &&
-  c.status !== 'awaiting-permission' &&
-  lanes.some(({ s }) => (c.childSessionId ? c.childSessionId === s.id : c.title.includes(s.title)));
+/**
+ * The `agent` tool calls that started these sub-agents: each says the same as its lane. Without a child id the
+ * titles must match, and one lane answers for one call, so a call whose sub-agent has not begun stays visible.
+ */
+function startCalls(items: readonly ChatItem[], lanes: readonly LaneSession[]): Set<ToolCall> {
+  const calls = items.flatMap((it) =>
+    it.kind === 'tool' &&
+    it.toolCall.kind === 'agent' &&
+    it.toolCall.status !== 'failed' &&
+    it.toolCall.status !== 'awaiting-permission'
+      ? [it.toolCall]
+      : [],
+  );
+  const free = new Map(lanes.map(({ s }) => [s.id, s]));
+  const out = new Set<ToolCall>();
+  for (const c of calls) if (c.childSessionId && free.delete(c.childSessionId)) out.add(c);
+  for (const c of calls) {
+    if (c.childSessionId) continue;
+    const text = formatTool(c.kind, c.title).text.replace(/^Sub-agent: /, '');
+    const own = [...free.values()].find((s) => s.title === text);
+    if (own && free.delete(own.id)) out.add(c);
+  }
+  return out;
+}
+
+/** When an entry took effect: a queued message counts from its delivery. */
+const timeOf = (it: ChatEntry): string => (it.kind === 'user' && it.sentAt ? it.sentAt : it.at);
 
 /**
  * Put the lanes into a chat's (ordered) items: one entry per turn that started sub-agents, at the time the
@@ -118,11 +157,16 @@ const startedBy = (c: ToolCall, lanes: LaneSession[]): boolean =>
  */
 export function withLanes(items: ChatItem[], lanes: LaneSession[]): ChatEntry[] {
   if (lanes.length === 0) return items;
-  const kept = items.filter((it) => !(it.kind === 'tool' && startedBy(it.toolCall, lanes)));
+  const started = startCalls(items, lanes);
+  const kept = items.filter((it) => !(it.kind === 'tool' && started.has(it.toolCall)));
   // Turns begin at a user message or at a turn Claude Code injects (a background task finished).
   const starts = items
-    .filter((it) => it.kind === 'user' || (it.kind === 'system' && it.code === 'task-notification'))
-    .map((it) => (it.kind === 'user' && it.sentAt ? it.sentAt : it.at))
+    .filter(
+      (it) =>
+        (it.kind === 'user' && it.delivery !== 'queued') ||
+        (it.kind === 'system' && it.code === 'task-notification'),
+    )
+    .map(timeOf)
     .sort();
   const turns = new Map<string, LaneSession[]>();
   let key = '';
@@ -144,11 +188,9 @@ export function withLanes(items: ChatItem[], lanes: LaneSession[]): ChatEntry[] 
       lanes: group,
     };
     const t = Date.parse(at);
-    const started = kept.findIndex((it) => (it.kind === 'user' && it.sentAt ? it.sentAt : it.at) === turnAt);
     // After everything that happened before it, and never above the message that began its turn.
-    let i = out.findIndex(
-      (it, n) => n > (started < 0 ? -1 : out.indexOf(kept[started] as ChatItem)) && Date.parse(it.at) > t,
-    );
+    const opener = out.findIndex((it) => it.kind !== 'lanes' && timeOf(it) === turnAt);
+    let i = out.findIndex((it, n) => n > opener && Date.parse(timeOf(it)) > t);
     if (i < 0) i = out.length;
     out.splice(i, 0, item);
   }

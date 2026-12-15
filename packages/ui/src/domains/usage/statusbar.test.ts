@@ -263,7 +263,13 @@ describe('orbShape', () => {
     expect(orbShape(working, [user, reply(false)])).toBe('think');
     expect(orbShape(working, [tool('running'), user])).toBe('think');
     expect(orbShape(working, [user], 'Read(a.ts)')).toBe('tool');
-    expect(orbShape(working, [user], 'running')).toBe('think');
+    for (const line of ['running', 'working', 'thinking', 'starting claude', 'waiting on 2 sub-agents'])
+      expect(orbShape(working, [user], line)).toBe('think');
+    const queued = { ...user, id: 'q', delivery: 'queued' } as ChatItem;
+    expect(orbShape(working, [user, tool('running'), queued])).toBe('tool');
+    expect(orbShape(working, [user, reply(true), queued])).toBe('write');
+    expect(orbShape(working, [user], 'Grep')).toBe('tool');
+    expect(orbShape(working, [user], 'mcp__docs__find(x)')).toBe('tool');
     expect(orbShape(working, [user, reply(true)], 'Read(a.ts)')).toBe('write');
   });
 

@@ -12,8 +12,7 @@ import { Icon } from '../../design/Icon.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { useApp } from '../../state/app.tsx';
 import { useAgents } from '../agents/data.ts';
-import { isLive } from '../sessions/archive.ts';
-import { isSubagent } from '../sessions/lanes.ts';
+import { subsTarget } from '../sessions/lanes.ts';
 import { buildTree, subCounts } from '../sessions/list.ts';
 import { ActivityView } from './ActivityView.tsx';
 import { useUsage } from './data.ts';
@@ -160,14 +159,10 @@ export function UsageStrip({
   const elapsed = startedAt ? fmtElapsed(now - Date.parse(startedAt)) : '';
   const subsOn = subs && subs.total > 0;
 
-  // Working children first; sub-agents have their lanes in the chat, sub-sessions their row in the sidebar.
-  const kids = snap.sessions.filter((s) => s.parentId === sessionId && !s.archived);
-  const chipTarget = kids.find(isLive) ?? kids.at(-1);
+  // Sub-agents have their lanes in the chat, sub-sessions their row in the sidebar.
+  const chipTarget = subsTarget(snap.sessions, sessionId, !!onLanes);
   const openSubs = () => {
-    if (!sessionId || !onSelect) return;
-    if (!chipTarget) return;
-    if (onLanes && isSubagent(chipTarget)) onLanes(chipTarget.id);
-    else onSelect(chipTarget.id);
+    if (chipTarget) (chipTarget.opens === 'lane' ? onLanes : onSelect)?.(chipTarget.id);
   };
 
   return (
@@ -227,11 +222,11 @@ export function UsageStrip({
                     needs: subs.needs,
                     onClick: onSelect ? openSubs : undefined,
                     hint:
-                      chipTarget && isSubagent(chipTarget)
-                        ? onLanes
-                          ? 'Show them in the chat'
-                          : 'Open the transcript'
-                        : 'Open the sub-session',
+                      chipTarget?.opens === 'lane'
+                        ? 'Show them in the chat'
+                        : chipTarget?.opens === 'transcript'
+                          ? 'Open the transcript'
+                          : 'Open the sub-session',
                   }
                 : undefined
             }

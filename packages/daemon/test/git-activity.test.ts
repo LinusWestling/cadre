@@ -21,7 +21,7 @@ const stamp = (date: Date): string => {
 async function commit(repo: Repo, file: string, date: Date) {
   await repo.write(file, `${file}\n`);
   repo.git('add', file);
-  repo.git('commit', '-qm', file, `--date=${date.toISOString()}`);
+  repo.git('commit', '-qm', file, `--date=${stamp(date)}T12:00:00`);
 }
 
 describe('git.activity', () => {
@@ -44,6 +44,23 @@ describe('git.activity', () => {
       ok: true,
       result: { days: [{ date: stamp(today), commits: 2 }] },
     });
+  });
+
+  it('counts by author date, whatever the committer dates say', async () => {
+    const { repo, call } = await setup();
+    const today = new Date();
+    const old = new Date(today);
+    old.setDate(old.getDate() - 400);
+    await commit(repo, 'below.txt', today);
+    // Authored today, committed long ago (a wrong clock): counted, and it does not hide the one below it.
+    process.env.GIT_COMMITTER_DATE = `${stamp(old)}T12:00:00`;
+    try {
+      await commit(repo, 'top.txt', today);
+    } finally {
+      delete process.env.GIT_COMMITTER_DATE;
+    }
+    expect(repo.git('log', '-1', '--format=%cs')).toContain(stamp(old));
+    expect(await call()).toMatchObject({ ok: true, result: { days: [{ date: stamp(today), commits: 2 }] } });
   });
 
   it('refuses a device caller', async () => {

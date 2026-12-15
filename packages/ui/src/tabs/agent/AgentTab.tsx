@@ -21,6 +21,7 @@ import { NativeSessionView } from './native/NativeSessionView.tsx';
 import { NativeSwitch } from './native/NativeSwitch.tsx';
 import { ResumeDialog } from './Resume.tsx';
 import { SessionRail, SessionTree } from './SessionTree.tsx';
+import { backTarget, follow, stepBack, type Trail } from './trail.ts';
 import { useSessionList } from './useSessions.ts';
 
 const lastKey = (repoId: string) => `${APP_NAME}.session.${repoId}`;
@@ -103,7 +104,7 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
   // Preview, branch picker) before the session opens, so nothing shows the new chat under the old repository.
   // Opening a sub-agent's transcript remembers the session it was opened from, for its Back button; anything
   // else the user selects starts afresh. `reveal`: the lane to show again after Back.
-  const [trail, setTrail] = useState<string[]>([]);
+  const [trail, setTrail] = useState<Trail>([]);
   const [reveal, setReveal] = useState<LaneReveal | undefined>(undefined);
   const go = useCallback(
     async (id: string | null) => {
@@ -140,8 +141,7 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
       const at = from.current;
       if (!(await go(id))) return;
       setReveal(undefined);
-      if (!target || !isSubagent(target)) setTrail([]);
-      else if (at && at !== id) setTrail((t) => [...t, at]);
+      setTrail((t) => follow(t, target, at));
     },
     [go],
   );
@@ -250,16 +250,13 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
 
   const cur = all.find((s) => s.id === selected);
   const parent = cur?.parentId ? all.find((s) => s.id === cur.parentId) : undefined;
-  const backId =
-    cur && isSubagent(cur)
-      ? (trail.findLast((id) => all.some((s) => s.id === id)) ?? cur.parentId)
-      : undefined;
-  const backTo = backId ? all.find((s) => s.id === backId) : undefined;
+  const backTo = backTarget(trail, cur, all);
   const back = cur &&
     backTo && {
+      id: backTo.id,
       title: backTo.title,
       run: () => {
-        setTrail((t) => t.slice(0, Math.max(0, t.lastIndexOf(backTo.id))));
+        setTrail((t) => stepBack(t, backTo.id));
         setReveal({ lane: cur.id, n: Date.now() });
         void go(backTo.id);
       },

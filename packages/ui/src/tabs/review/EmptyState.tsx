@@ -28,7 +28,7 @@ export function EmptyState({
   return (
     <div className="empty t2 sm" data-testid="review-empty">
       {repo?.kind === 'repo' && b.oid ? (
-        <CommitBonsai repoId={status.repoId} name={labelOf(repo)} fallback={fallback} />
+        <CommitBonsai repoId={status.repoId} head={b.oid} name={labelOf(repo)} fallback={fallback} />
       ) : (
         fallback
       )}

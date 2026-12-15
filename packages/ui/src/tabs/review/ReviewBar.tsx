@@ -128,7 +128,7 @@ export function ReviewBar({
           {(!narrow || behind > 0) && (
             <span>
               {narrow ? '' : 'Pull '}
-              {behind > 0 && <RollingNumber value={behind} />}
+              {behind > 0 && <RollingNumber key={head?.branch} value={behind} />}
             </span>
           )}
         </button>
@@ -149,7 +149,7 @@ export function ReviewBar({
           <Icon name="up" size="s" />
           <span>
             {noUpstream ? 'Publish ' : 'Push '}
-            {ahead > 0 && <RollingNumber value={ahead} />}
+            {ahead > 0 && <RollingNumber key={head?.branch} value={ahead} />}
           </span>
         </button>
         <IconButton

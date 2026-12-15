@@ -7,7 +7,7 @@ import {
 } from '@aieditor/shared';
 import { Icon } from '../../../design/Icon.tsx';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
-import { finishedChildren } from '../../../domains/sessions/archive.ts';
+import { finishedRows } from '../../../domains/sessions/lanes.ts';
 import {
   agentLabel,
   agentParts,
@@ -27,8 +27,8 @@ import { ChildHistory, FinishedFold, InlineAsk, RowCommand } from './RowParts.ts
 
 /** What every row reads from the sidebar: the data, the user's folds and filter, and what a row can do. */
 export interface RowEnv {
-  /** The listed sessions (no sub-agents). */
-  sessions: SessionSummary[];
+  /** All sessions, sub-agents included: work below a row counts although it has no row. */
+  every: SessionSummary[];
   /** Every session with its sub-agents: a row whose own turn is over still says what they do. */
   everyTree: Tree;
   byBackend: ReadonlyMap<BackendId, AgentBackendInfo>;
@@ -99,7 +99,7 @@ export function SessionRow({
   const parent = s.parentId ? byId.get(s.parentId) : undefined;
   const all = t.kids.get(s.id) ?? [];
   const counts = inArchive ? NO_COUNTS : subCounts(t, s.id, permSet);
-  const fin = inArchive || s.archived ? [] : finishedChildren(env.sessions, s.id);
+  const fin = inArchive || s.archived ? [] : finishedRows(env.every, s.id);
   const finSet = new Set(fin.map((c) => c.id));
   const finOpen = q !== '' || env.finOpen(s.id);
   const foldedKids = q === '' && !env.kidsOpen(s.id);

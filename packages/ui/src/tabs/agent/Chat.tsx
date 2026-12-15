@@ -97,7 +97,7 @@ export function Chat({
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
   /** A sub-agent's transcript: the way back to where the user opened it. */
-  back?: { title: string; run: () => void } | undefined;
+  back?: { id: string; title: string; run: () => void } | undefined;
   /** Back from a sub-agent's transcript: its lane is brought into view. */
   reveal?: LaneReveal | undefined;
   /** Claude native (W3): the Terminal toggle in the header. */
@@ -283,12 +283,12 @@ export function Chat({
           {s.title}
         </span>
         <span className="t3 sm ell ag-ph-meta" title={meta.join(' · ')}>
-          {parent && !back && (
+          {parent && back?.id !== parent.id && (
             <button type="button" className="ag-link acc" onClick={() => onSelect(parent.id)}>
               ↑ {parent.title}
             </button>
           )}
-          {parent && !back ? ' · ' : ''}
+          {parent && back?.id !== parent.id ? ' · ' : ''}
           {meta.join(' · ')}
         </span>
         {headerExtra}
@@ -425,7 +425,7 @@ export function Chat({
               <button
                 type="button"
                 className="ag-link acc"
-                onClick={() => (back ? back.run() : onSelect(parent.id))}
+                onClick={() => (back?.id === parent.id ? back.run() : onSelect(parent.id))}
               >
                 message its parent ↑
               </button>

@@ -1,7 +1,7 @@
 import type { SessionSummary } from '@aieditor/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePref } from '../../../design/hooks/usePref.ts';
-import { finishedChildren } from '../../../domains/sessions/archive.ts';
+import { finishedRows } from '../../../domains/sessions/lanes.ts';
 import {
   type GroupFolds,
   groupFoldsOnSelect,
@@ -47,7 +47,7 @@ export function useSidebarState(selected: string | null, byId: ReadonlyMap<strin
         parents.add(parentId);
         const parent = byId.get(parentId);
         // "finished" folds only exist under a parent that is not archived itself.
-        if (parent && !parent.archived && finishedChildren(all, parent.id).some((c) => c.id === cur.id))
+        if (parent && !parent.archived && finishedRows(all, parent.id).some((c) => c.id === cur.id))
           finished.add(parent.id);
         a = parent;
       }

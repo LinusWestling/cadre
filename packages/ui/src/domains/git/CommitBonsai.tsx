@@ -34,14 +34,17 @@ function draw(
 
 export function CommitBonsai({
   repoId,
+  head,
   name,
   fallback,
 }: {
   repoId: string;
+  /** The checked-out commit: another one, another tree. */
+  head: string;
   name: string;
   fallback: ReactNode;
 }) {
-  const activity = useCommitActivity(repoId);
+  const activity = useCommitActivity(repoId, head);
   const reducedMotion = useMedia('(prefers-reduced-motion: reduce)');
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const progressRef = useRef(1);
@@ -87,7 +90,7 @@ export function CommitBonsai({
     }
   }, [geometry, hover, season]);
 
-  if (activity.loading || activity.error || !geometry) return <>{fallback}</>;
+  if (!geometry) return <>{fallback}</>;
 
   const move = (event: PointerEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();

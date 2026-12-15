@@ -125,7 +125,7 @@ export function SessionTree({
     [every, repos, permSet],
   );
   const repoName = useMemo(() => new Map(repos.map((r) => [r.id, labelOf(r)])), [repos, labelOf]);
-  const ui = useSidebarState(selected, byId);
+  const ui = useSidebarState(selected, everyById);
   const { q } = ui;
   /* The user's choice alone: a selected archived session reveals the group once (useSidebarState) but
      never keeps it open, so the heading collapses it even while that chat is the selected one. */
@@ -193,7 +193,7 @@ export function SessionTree({
   };
 
   const env: RowEnv = {
-    sessions,
+    every,
     everyTree,
     byBackend,
     selected,

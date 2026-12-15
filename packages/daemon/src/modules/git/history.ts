@@ -80,9 +80,8 @@ export async function activity(repo: RepoRef, days: number): Promise<GitActivity
   const today = new Date();
   const first = dayStamp(shiftDays(today, 1 - days));
   const last = dayStamp(today);
-  // Git's --since compares committer dates; the result below uses author dates instead.
-  const since = dayStamp(shiftDays(today, -(days + 7)));
-  const out = await git(repo.path, ['log', `--since=${since}`, '--format=%ad', '--date=short', 'HEAD']);
+  // No --since: it compares committer dates and stops at the first old one, which hides newer commits below it.
+  const out = await git(repo.path, ['log', '--format=%ad', '--date=short', 'HEAD']);
   const counts = new Map<string, number>();
   for (const date of out.split('\n')) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < first || date > last) continue;

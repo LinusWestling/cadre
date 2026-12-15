@@ -165,7 +165,8 @@ export function BranchPill({ head }: { head: BranchHead | undefined }) {
           <span className="ell bp-head">{head?.branch ?? `detached ${head?.oid?.slice(0, 7) ?? ''}`}</span>
           {head && (head.ahead > 0 || head.behind > 0) && (
             <span className="t3">
-              <RollingNumber value={`↑${head.ahead} ↓${head.behind}`} />
+              ↑<RollingNumber key={`a:${head.branch}`} value={head.ahead} /> ↓
+              <RollingNumber key={`b:${head.branch}`} value={head.behind} />
             </span>
           )}
         </button>

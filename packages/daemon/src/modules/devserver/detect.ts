@@ -114,11 +114,24 @@ export function isAgentProcess(name: string, command: string): boolean {
   return /^node(js)?$|^bun$|^deno$/.test(base(first)) && AGENT.test(base(second));
 }
 
-/** A browser's or Node's debugger port answers HTTP, but there is no page on it to preview. */
+/**
+ * Is `port` this process's debugger port? A browser's or Node's answers HTTP, but there is no page on it to
+ * preview. Only that port: the same process may serve pages on another.
+ */
 export function isDebugPort(command: string, port: number): boolean {
-  if (/\s--remote-debugging-(port|address)\b/.test(command)) return true;
-  const inspect = /\s--inspect(?:-brk|-wait)?(?:=(?:[^\s:]*:)?(\d+)|=\S+)?(?=\s|$)/.exec(command);
-  return !!inspect && port === Number(inspect[1] ?? 9229);
+  const words = command.split(/\s+/);
+  const value = (flag: string): string | undefined => {
+    const i = words.findIndex((w) => w === flag || w.startsWith(`${flag}=`));
+    return i < 0 ? undefined : words[i] === flag ? words[i + 1] : words[i]?.slice(flag.length + 1);
+  };
+  /** `9300`, `127.0.0.1:9300`, `[::1]:9300` */
+  const portOf = (v: string | undefined) => Number(/(?:^|:)(\d+)$/.exec(v ?? '')?.[1] ?? Number.NaN);
+  if (portOf(value('--remote-debugging-port')) === port) return true;
+  const inspect = words.find((w) => /^--inspect(-brk|-wait)?(=|$)/.test(w));
+  if (!inspect) return false;
+  const own = portOf(inspect.split('=')[1]);
+  const set = portOf(value('--inspect-port') ?? value('--debug-port'));
+  return port === (Number.isNaN(own) ? (Number.isNaN(set) ? 9229 : set) : own);
 }
 
 export function inside(dir: string, roots: string[]): boolean {

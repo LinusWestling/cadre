@@ -110,5 +110,10 @@ describe('isDebugPort', () => {
     expect(isDebugPort('node --inspect-brk=127.0.0.1:9300 server.js', 9300)).toBe(true);
     expect(isDebugPort('node --inspect=9300 server.js', 9229)).toBe(false);
     expect(isDebugPort('node vite --port 9229', 9229)).toBe(false);
+    expect(isDebugPort('electron . --remote-debugging-port=9222', 3000)).toBe(false);
+    expect(isDebugPort('chrome --remote-debugging-address=0.0.0.0', 3000)).toBe(false);
+    expect(isDebugPort('node --inspect --inspect-port=9300 server.js', 9300)).toBe(true);
+    expect(isDebugPort('node --inspect --inspect-port=9300 server.js', 9229)).toBe(false);
+    expect(isDebugPort('node --inspect=[::1]:9300 server.js', 9300)).toBe(true);
   });
 });

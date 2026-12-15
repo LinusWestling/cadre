@@ -1,5 +1,5 @@
 import { PROVIDERS, type SessionSummary } from '@aieditor/shared';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Dot } from '../design/Dot.tsx';
 import { Icon } from '../design/Icon.tsx';
 import { PortalPopover } from '../design/Popover.tsx';
@@ -42,6 +42,13 @@ export function StatusIsland() {
   const state = island?.state;
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the state changes
   useEffect(() => setAnchor(null), [state]);
+  // Closed while the focus was in it: back to the pill. A click elsewhere moves the focus itself.
+  useEffect(() => {
+    if (!anchor) return;
+    return () => {
+      if (!document.activeElement || document.activeElement === document.body) anchor.focus();
+    };
+  }, [anchor]);
   if (!island) return null;
   const close = () => {
     setAnchor(null);
@@ -80,10 +87,26 @@ export function StatusIsland() {
           className="isl-pop"
           testId="status-island-panel"
         >
-          <Panel island={island} onClose={close} />
+          <FocusBox of={island.state === 'need' ? (island.asks[0]?.id ?? '') : island.state}>
+            <Panel island={island} onClose={close} />
+          </FocusBox>
         </PortalPopover>
       )}
     </>
+  );
+}
+
+/** Holds the keyboard focus while the panel is open, also when the request that had it was answered. */
+function FocusBox({ of, children }: { of: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another request takes the focus again
+  useEffect(() => {
+    if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
+  }, [of]);
+  return (
+    <div ref={ref} tabIndex={-1} role="dialog" aria-label="Agent status" className="isl-box">
+      {children}
+    </div>
   );
 }
 
@@ -106,8 +129,8 @@ function Panel({ island, onClose }: { island: Island; onClose: () => void }) {
     );
   }
   return (
-    <div className="stack">
-      {island.sessions.slice(0, 8).map((s) => (
+    <div className="stack isl-list">
+      {island.sessions.map((s) => (
         <button
           type="button"
           key={s.id}

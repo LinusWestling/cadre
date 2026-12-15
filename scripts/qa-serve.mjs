@@ -10,20 +10,12 @@
 // in place and printed, so a failed click can be inspected.
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_NAME, APP_ENV_PREFIX as PREFIX } from '../packages/shared/src/app.ts';
 import { seed } from './qa-seed.mjs';
+import { qaUiEnv, stageUi } from './qa-ui.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -87,27 +79,14 @@ if (outArg && flag('--keep') && existsSync(path.join(outArg, '.qa-seed.json'))) 
 const dataDir = path.join(s.root, '.data');
 mkdirSync(dataDir, { recursive: true });
 const token = randomBytes(32).toString('base64url');
-// The page carries the token itself, as under `npm run dev`: the URL also works without `#token=…`, so the app's
-// own Preview tab can show this run. Mock agents and a throwaway data dir only.
-const dist = path.join(root, 'packages/ui/dist');
 const uiDir = path.join(s.root, '.ui');
-rmSync(uiDir, { recursive: true, force: true });
-mkdirSync(uiDir);
-for (const name of readdirSync(dist))
-  if (name !== 'index.html') symlinkSync(path.join(dist, name), path.join(uiDir, name));
-writeFileSync(
-  path.join(uiDir, 'index.html'),
-  readFileSync(path.join(dist, 'index.html'), 'utf8').replace(
-    '<head>',
-    `<head><meta name="dev-token" content="${token}" />`,
-  ),
-);
+if (!desktop) stageUi(path.join(root, 'packages/ui/dist'), uiDir, token);
 const env = {
   ...process.env,
   [`${PREFIX}_MOCK_AGENTS`]: '1',
   [`${PREFIX}_DATA_DIR`]: dataDir,
   [`${PREFIX}_DESKTOP_TOKEN`]: token,
-  ...(desktop ? {} : { [`${PREFIX}_UI_DIR`]: uiDir }),
+  ...qaUiEnv(PREFIX, uiDir, desktop),
   [`${PREFIX}_QUIET`]: process.env[`${PREFIX}_QUIET`] ?? '0',
   MOCK_STATE_DIR: path.join(dataDir, 'mock-agents'),
   MOCK_SPEED: opt('--speed', process.env.MOCK_SPEED ?? '1'),

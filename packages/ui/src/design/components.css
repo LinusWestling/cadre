@@ -653,6 +653,8 @@ html[data-theme=light] .tabs>button.on svg{color:inherit}
 /* The narrowest desktop window: the shortcut hint and the island's count make room for both. */
 @media (max-width:780px){.top-live:has(.isl):has(.upd-chip)~.pill .kbd,.top-live .isl:has(~.upd-chip) .isl-n{display:none}.top-live:has(.isl):has(.upd-chip){min-width:70px}}
 .pop.isl-pop{padding:var(--s3)}
+.isl-box{outline:0}
+.isl-list{max-height:320px;overflow-y:auto}
 .isl-cmd{background:var(--sunk);border:var(--sunk-bd);border-radius:var(--r1);padding:var(--s2) var(--s3);font:12px/18px var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow-y:auto}
 .isl-cmd.sh::before{content:"$ ";color:var(--text-3)}
 .isl-open{align-self:flex-start;margin-left:calc(-1*var(--s2))}

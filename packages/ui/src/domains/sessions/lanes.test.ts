@@ -26,6 +26,7 @@ import {
   sidebarAnchor,
   sidebarSessions,
   subagentsOf,
+  subsTarget,
   withLanes,
 } from './lanes.ts';
 
@@ -101,6 +102,23 @@ describe('isSubagent', () => {
     expect(isSubagent(session('a', { origin: 'subagent' }))).toBe(true);
     expect(isSubagent(session('b', { origin: 'hub' }))).toBe(false);
     expect(isSubagent(session('c', { origin: 'user' }))).toBe(false);
+  });
+});
+
+describe('subsTarget', () => {
+  const sub = (id: string, state: SessionState) => session(id, { parentId: 'p', origin: 'subagent', state });
+  it('prefers a working child, else the newest', () => {
+    const list = [sub('old', 'done'), sub('busy', 'running'), sub('new', 'done')];
+    expect(subsTarget(list, 'p', true)?.id).toBe('busy');
+    expect(subsTarget([sub('old', 'done'), sub('new', 'done')], 'p', true)?.id).toBe('new');
+    expect(subsTarget([{ ...sub('old', 'done'), archived: true }], 'p', true)).toBeUndefined();
+    expect(subsTarget(list, undefined, true)).toBeUndefined();
+  });
+  it('opens the lane of a sub-agent, its transcript without lanes, and a sub-session itself', () => {
+    expect(subsTarget([sub('s', 'running')], 'p', true)?.opens).toBe('lane');
+    expect(subsTarget([sub('s', 'running')], 'p', false)?.opens).toBe('transcript');
+    const hub = session('h', { parentId: 'p', origin: 'hub' });
+    expect(subsTarget([hub], 'p', true)?.opens).toBe('session');
   });
 });
 
@@ -270,16 +288,39 @@ describe('withLanes', () => {
     const items = [
       user('u1', 0),
       tool('t1', 1, 'agent', 'completed', { childSessionId: 'sub', title: 'Sub-agent: Explore' }),
-      tool('t2', 2, 'agent', 'completed', { title: 'Explore the repo' }),
+      tool('t2', 2, 'agent', 'completed', { title: 'Read the docs' }),
       tool('t3', 3, 'other', 'completed', { title: 'Read file.ts' }),
     ];
     const out = withLanes(items, [
       lane(session('sub', { origin: 'subagent', title: 'Explore', createdAt: at(1) })),
+      lane(session('docs', { origin: 'subagent', title: 'Read the docs', createdAt: at(2) })),
     ]);
     const left = ids(out);
     expect(left).not.toContain('t1');
     expect(left).not.toContain('t2');
     expect(left).toContain('t3');
+  });
+
+  it('keeps a running call whose own sub-agent has not begun', () => {
+    const items = [
+      user('u1', 0),
+      tool('t1', 1, 'agent', 'completed', { title: 'Agent(Explore)' }),
+      tool('t2', 5, 'agent', 'running', { title: 'Agent(Explore new API)' }),
+      tool('t3', 6, 'agent', 'running', { title: 'Agent(Explore)' }),
+    ];
+    const out = withLanes(items, [
+      lane(session('sub', { origin: 'subagent', title: 'Explore', createdAt: at(1) })),
+    ]);
+    expect(ids(out)).toEqual(['u1', 'lanes:sub', 't2', 't3']);
+  });
+
+  it('puts a board before a queued message that was delivered after it', () => {
+    const queued = { ...user('u2', 1), sentAt: at(20) } as ChatItem;
+    const out = withLanes(
+      [user('u1', 0), agent('a1', 5), queued, agent('a2', 30)],
+      [lane(session('sub', { origin: 'subagent', createdAt: at(15) }))],
+    );
+    expect(ids(out)).toEqual(['u1', 'a1', 'lanes:sub', 'u2', 'a2']);
   });
 
   it('keeps failed, waiting and unrelated agent rows', () => {

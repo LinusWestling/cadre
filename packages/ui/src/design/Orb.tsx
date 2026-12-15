@@ -44,7 +44,8 @@ export function Orb({ shape, className }: { shape: OrbShape; className?: string 
     let raf = requestAnimationFrame(function tick(now) {
       const ms = Math.max(0, now - start);
       const ended = ms >= MORPH_MS;
-      if (now - last >= FRAME_MS - 2 || ended) {
+      // A shape at rest needs its last frame; a moving one keeps to the frame limit.
+      if (now - last >= FRAME_MS - 2 || (ended && !orbMoves(shape))) {
         last = now;
         const to = orbFrame(shape, ms / 1000);
         draw(ended ? to : orbBetween(from, to, ms / MORPH_MS));
