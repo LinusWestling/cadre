@@ -1,6 +1,7 @@
 import type { GitStatus } from '@aieditor/shared';
 import { type ReactNode, useCallback, useState } from 'react';
 import { IconButton, Segmented } from '../../design/controls.tsx';
+import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { sendTreeCmd } from '../../domains/git/FileTree.tsx';
 import { BasePicker } from './BasePicker.tsx';
 import { FileBrowser } from './FileBrowser.tsx';
@@ -65,7 +66,15 @@ export function ReviewSidebar({
   const changedCount = status.entries.length;
   const { fq } = files;
   const tabs = [
-    { value: 'changes', label: `Changes ${changedCount}`, testid: 'tab-changes' },
+    {
+      value: 'changes',
+      label: (
+        <span>
+          Changes <RollingNumber key={status.repoId} value={changedCount} />
+        </span>
+      ),
+      testid: 'tab-changes',
+    },
     {
       value: 'base',
       label: `vs ${baseRef ?? 'base'}`,

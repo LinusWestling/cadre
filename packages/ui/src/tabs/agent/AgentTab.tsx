@@ -10,7 +10,9 @@ import { useMedia } from '../../design/hooks/useMedia.ts';
 import { useAgentList } from '../../domains/agents/data.ts';
 import type { DraftPreset } from '../../domains/agents/picks.ts';
 import { deletionSet, liveInSubtree } from '../../domains/sessions/archive.ts';
+import type { LaneReveal } from '../../domains/sessions/components/AgentLanes.tsx';
 import { usePermissions } from '../../domains/sessions/data.ts';
+import { isSubagent, sidebarAnchor } from '../../domains/sessions/lanes.ts';
 import { Chat } from './Chat.tsx';
 import { DraftChat } from './DraftChat.tsx';
 import { busyRepoIds } from './draftRepo.ts';
@@ -99,7 +101,11 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
 
   // Selecting a session of another repository moves the whole window to that repository (top bar, Code review,
   // Preview, branch picker) before the session opens, so nothing shows the new chat under the old repository.
-  const select = useCallback(
+  // Opening a sub-agent's transcript remembers the session it was opened from, for its Back button; anything
+  // else the user selects starts afresh. `reveal`: the lane to show again after Back.
+  const [trail, setTrail] = useState<string[]>([]);
+  const [reveal, setReveal] = useState<LaneReveal | undefined>(undefined);
+  const go = useCallback(
     async (id: string | null) => {
       setWanted(null);
       const target = id ? allRef.current.find((s) => s.id === id) : undefined;
@@ -108,16 +114,36 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
           setRepo(await api.call('repo.get', { repoId: target.repoId }));
         } catch (e) {
           toast((e as Error).message, 'error');
-          return;
+          return false;
         }
       }
       setSelectedState(id);
       setDraftActive(false);
       if (!draftText) setDraftOpen(false);
       const repoId = target?.repoId ?? repo?.id;
-      if (repoId && id) writePref(lastKey(repoId), id);
+      // A restart opens the session, not one of its sub-agents.
+      if (repoId && id)
+        writePref(lastKey(repoId), sidebarAnchor(id, new Map(allRef.current.map((s) => [s.id, s]))));
+      return true;
     },
     [api, repo, setRepo, toast, draftText],
+  );
+  // The chat reads it when it opens; switching that chat to the terminal and back must not jump there again.
+  useEffect(() => {
+    if (reveal) setReveal(undefined);
+  }, [reveal]);
+  const from = useRef<string | null>(null);
+  from.current = draftActive ? null : selected;
+  const select = useCallback(
+    async (id: string | null) => {
+      const target = id ? allRef.current.find((s) => s.id === id) : undefined;
+      const at = from.current;
+      if (!(await go(id))) return;
+      setReveal(undefined);
+      if (!target || !isSubagent(target)) setTrail([]);
+      else if (at && at !== id) setTrail((t) => [...t, at]);
+    },
+    [go],
   );
 
   // Keep the stored selection in step with what is shown (see `selected` above).
@@ -204,7 +230,9 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
     if (gone.size === 0)
       return toast('Nothing to delete: these chats still have active sub-sessions', 'info');
     const one = ids.length === 1 ? all.find((s) => s.id === ids[0]) : undefined;
-    setDeleting({ ids, count: gone.size, title: one ? `“${one.title}”` : `${gone.size} archived chats` });
+    // Sub-agents go with their session and are not chats of their own in the list.
+    const count = all.filter((s) => gone.has(s.id) && !isSubagent(s)).length || gone.size;
+    setDeleting({ ids, count, title: one ? `“${one.title}”` : `${count} archived chats` });
   };
   const [runDelete, deleteBusy] = useAction(async (ids: string[]) => {
     const gone = deletionSet(all, ids);
@@ -222,6 +250,20 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
 
   const cur = all.find((s) => s.id === selected);
   const parent = cur?.parentId ? all.find((s) => s.id === cur.parentId) : undefined;
+  const backId =
+    cur && isSubagent(cur)
+      ? (trail.findLast((id) => all.some((s) => s.id === id)) ?? cur.parentId)
+      : undefined;
+  const backTo = backId ? all.find((s) => s.id === backId) : undefined;
+  const back = cur &&
+    backTo && {
+      title: backTo.title,
+      run: () => {
+        setTrail((t) => t.slice(0, Math.max(0, t.lastIndexOf(backTo.id))));
+        setReveal({ lane: cur.id, n: Date.now() });
+        void go(backTo.id);
+      },
+    };
   const showDraft = draftActive || (loaded && !cur);
   const mountDraft = showDraft || (draftOpen && draftText);
   const busyRepos = useMemo(() => busyRepoIds(all), [all]);
@@ -268,6 +310,7 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
               reloadAgents={reload}
               onSelect={select}
               onClose={close}
+              reveal={reveal}
               headerExtra={x.headerExtra}
               aboveComposer={x.aboveComposer}
               onStartNew={openDraftWith}
@@ -297,6 +340,8 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
           reloadAgents={reload}
           onSelect={select}
           onClose={close}
+          back={back}
+          reveal={reveal}
           onStartNew={openDraftWith}
         />
       ) : null}

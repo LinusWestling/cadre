@@ -7,6 +7,7 @@ The app frame that mounts tabs and features. `main.tsx` chooses `Shell` for a de
 |---|---|
 | `Shell.tsx` | `Shell`: the tabs (a visited tab stays mounted in a hidden `Activity`, so it keeps its state) or settings, first-run onboarding, global shortcuts/dialog focus, terminal, remote, palette, update and quit hosts. |
 | `TopBar.tsx` | `TopBar`: repository/branch, three tabs, update/palette/terminal/remote actions and profile menu. |
+| `StatusIsland.tsx` | `StatusIsland`: off the Agent tab, one pill for all repositories: needs you (Allow/Deny in its panel), finished, or working. `island.ts` decides what it says (tested). Shares `.top-live` with `UpdateChip`; which of the two shrinks first is container-query CSS in `design/components.css`. |
 | `RepoSwitcher.tsx` | `RepoSwitcher`: searchable recent workspaces, per-repo status, open-folder action and worktree section. |
 | `ProfileMenu.tsx` | `ProfileMenu`: settings sections, pairing, update check, theme and quit actions. |
 | `Prompts.tsx` | `UpdateChip`, `UpdatePrompt`, `QuitModal`; update installation timing and exact shutdown consequences. |

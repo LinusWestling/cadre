@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Icon } from '../../design/Icon.tsx';
+import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { roundPct } from './format.ts';
 import { type CacheInfo, fmtCache, fmtTtl, type MeterTone } from './statusbar.ts';
 
@@ -38,7 +39,9 @@ export function RingMeter({
       aria-label={aria}
     >
       <span className="sb-ring" style={pctStyle(pct ?? 0)} />
-      <span className="sb-v">{text ?? (pct === null ? 'unknown' : `${roundPct(pct)}%`)}</span>
+      <span className="sb-v">
+        <RollingNumber value={text ?? (pct === null ? 'unknown' : `${roundPct(pct)}%`)} />
+      </span>
       <span className="sb-k">{label}</span>
       {extra && <span className="sb-k sb-x">· {extra}</span>}
     </button>

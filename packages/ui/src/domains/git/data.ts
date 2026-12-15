@@ -14,3 +14,8 @@ export function useBranches(active = true) {
   const { repo } = useApp();
   return useRepoBranches(repo?.id, active);
 }
+
+/** Commit activity for the 52-week bonsai; no id loads nothing. */
+export function useCommitActivity(repoId: string | undefined) {
+  return useRpc('git.activity', repoId ? { repoId, days: 364 } : null);
+}

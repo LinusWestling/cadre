@@ -114,11 +114,18 @@ export function isAgentProcess(name: string, command: string): boolean {
   return /^node(js)?$|^bun$|^deno$/.test(base(first)) && AGENT.test(base(second));
 }
 
+/** A browser's or Node's debugger port answers HTTP, but there is no page on it to preview. */
+export function isDebugPort(command: string, port: number): boolean {
+  if (/\s--remote-debugging-(port|address)\b/.test(command)) return true;
+  const inspect = /\s--inspect(?:-brk|-wait)?(?:=(?:[^\s:]*:)?(\d+)|=\S+)?(?=\s|$)/.exec(command);
+  return !!inspect && port === Number(inspect[1] ?? 9229);
+}
+
 export function inside(dir: string, roots: string[]): boolean {
   return roots.some((r) => dir === r || dir.startsWith(r.endsWith(path.sep) ? r : r + path.sep));
 }
 
-/** Does it answer HTTP at all (any status)? Databases, debug ports and the like don't. */
+/** Does it answer HTTP at all (any status)? Databases and the like don't. */
 export function answersHttp(host: string, port: number, timeoutMs = 1200): Promise<boolean> {
   return new Promise((resolve) => {
     const req = request({ host, port, path: '/', method: 'GET', timeout: timeoutMs }, (res) => {
@@ -149,7 +156,8 @@ export async function detectServers(
   const [dirs, cmds] = await Promise.all([cwds(pids), commands(pids)]);
   const candidates = all.filter((l) => {
     const d = dirs.get(l.pid);
-    return d && inside(d, realRoots) && !isAgentProcess(l.name, cmds.get(l.pid) ?? '');
+    const cmd = cmds.get(l.pid) ?? '';
+    return d && inside(d, realRoots) && !isAgentProcess(l.name, cmd) && !isDebugPort(cmd, l.port);
   });
   const http = await Promise.all(candidates.map((l) => answersHttp(l.host, l.port)));
   return candidates

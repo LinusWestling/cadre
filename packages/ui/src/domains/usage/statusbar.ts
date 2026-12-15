@@ -5,6 +5,7 @@ import {
   type SessionState,
   type SessionSummary,
 } from '@aieditor/shared';
+import type { OrbShape } from '../../design/orb.ts';
 import { roundPct } from './format.ts';
 import { highestWindow, type PlanProgress, planStepText } from './logic.ts';
 
@@ -262,6 +263,36 @@ export function withChildren(
         text: `${subs.waiting} sub-agent${subs.waiting === 1 ? '' : 's'} need${subs.waiting === 1 ? 's' : ''} you`,
       }
     : { kind: 'working', text: `Waiting on ${subs.activeKinds}` };
+}
+
+/**
+ * The orb's shape: for work, what the agent does right now (a tool, writing its reply, or thinking). A CLI that
+ * lists its tools only once they are finished names the current one in `statusLine`.
+ */
+export function orbShape(a: Activity, items: readonly ChatItem[], statusLine?: string): OrbShape {
+  switch (a.kind) {
+    case 'approval':
+      return 'wait';
+    case 'done':
+    case 'ready':
+      return 'done';
+    case 'failed':
+      return 'failed';
+    case 'paused':
+    case 'stopped':
+      return 'rest';
+    case 'working': {
+      for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        if (it?.kind === 'user') break;
+        if (it?.kind === 'tool' && (it.toolCall.status === 'running' || it.toolCall.status === 'pending'))
+          return 'tool';
+      }
+      const last = items.at(-1);
+      if (last?.kind === 'agent' && last.streaming) return 'write';
+      return actionText({ statusLine }, []) ? 'tool' : 'think';
+    }
+  }
 }
 
 /* ---------------- tooltip text ---------------- */

@@ -1,4 +1,11 @@
-import { createServer, type IncomingMessage, request, type Server, type ServerResponse } from 'node:http';
+import {
+  createServer,
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+  request,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
 import net from 'node:net';
 import { APP_NAME } from '@aieditor/shared';
 import type { Signer } from '../../core/signing.ts';
@@ -7,6 +14,35 @@ export const PREVIEW_COOKIE = `${APP_NAME}_preview`;
 export const TICKET_PARAM = '__preview_ticket';
 const SESSION_TTL_MS = 8 * 3600_000;
 export const TICKET_TTL_MS = 60_000;
+
+/**
+ * Response headers for the preview frame. A page that refuses to be framed (`X-Frame-Options`,
+ * `frame-ancestors`) would stay blank in it. Here that refusal guards nothing: this origin answers only a
+ * browser that holds our SameSite cookie, which a page of another site cannot make it send. The rest of the
+ * page's policy stays as it is.
+ */
+export function framable(headers: IncomingHttpHeaders): IncomingHttpHeaders {
+  const out = { ...headers };
+  delete out['x-frame-options'];
+  const csp = out['content-security-policy'];
+  if (csp !== undefined) {
+    // Several policies arrive joined by commas; each is a list of directives.
+    const kept = String(csp)
+      .split(',')
+      .map((policy) =>
+        policy
+          .split(';')
+          .filter((d) => d.trim() && !/^\s*frame-ancestors(\s|$)/i.test(d))
+          .join(';')
+          .trim(),
+      )
+      .filter(Boolean)
+      .join(', ');
+    if (kept) out['content-security-policy'] = kept;
+    else delete out['content-security-policy'];
+  }
+  return out;
+}
 
 export interface PreviewProxy {
   port: number;
@@ -57,7 +93,11 @@ export async function startPreviewProxy(opts: {
       .trim() || undefined;
 
   const headersFor = (req: IncomingMessage, t: { host: string; port: number }) => {
-    const h = { ...req.headers, host: `${t.host.includes(':') ? `[${t.host}]` : t.host}:${t.port}` };
+    const host = `${t.host.includes(':') ? `[${t.host}]` : t.host}:${t.port}`;
+    const h = { ...req.headers, host };
+    // The page's own requests carry this proxy's origin: to the server they are same-origin, and one that
+    // checks (HMR sockets, forms) would refuse them. Any other origin passes through untouched.
+    if (h.origin && hostOk(h.origin.replace(/^https?:\/\//, ''))) h.origin = `http://${host}`;
     const c = cleanCookie(req.headers.cookie);
     if (c) h.cookie = c;
     else delete h.cookie;
@@ -95,7 +135,7 @@ export async function startPreviewProxy(opts: {
     const up = request(
       { host: t.host, port: t.port, method: req.method, path: req.url, headers: headersFor(req, t) },
       (ur) => {
-        const headers = { ...ur.headers };
+        const headers = framable(ur.headers);
         const loc = headers.location;
         if (typeof loc === 'string') {
           headers.location = loc.replace(

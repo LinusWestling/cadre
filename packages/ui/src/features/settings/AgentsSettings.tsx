@@ -12,6 +12,7 @@ import { useState } from 'react';
 import { Checkbox, Toggle } from '../../design/controls.tsx';
 import { Avatar, Icon } from '../../design/Icon.tsx';
 import { Disclosure } from '../../design/layout.tsx';
+import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { ConnectButtons, statusText, useConnect } from '../../domains/agents/AgentConnect.tsx';
 import { useAgents, useModelDiscovery } from '../../domains/agents/data.ts';
 import { effortName } from '../../domains/agents/effort.ts';
@@ -117,7 +118,13 @@ function Harness({
         label="Models shown in the composer"
         open={modelsOpen}
         onToggle={() => setModelsOpen(!modelsOpen)}
-        meta={models ? `${visibleModels(models, hidden).length} of ${models.length}` : undefined}
+        meta={
+          models ? (
+            <>
+              <RollingNumber value={visibleModels(models, hidden).length} /> of {models.length}
+            </>
+          ) : undefined
+        }
       >
         {!info?.installed ? (
           <div className="t3 xs">Install this harness to discover its models.</div>

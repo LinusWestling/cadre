@@ -4,6 +4,7 @@ import { IconButton, Segmented, Toggle } from '../../../design/controls.tsx';
 import { usePopover } from '../../../design/hooks/usePopover.ts';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
 import { Popover } from '../../../design/Popover.tsx';
+import { RollingNumber } from '../../../design/RollingNumber.tsx';
 import { useSettings } from '../../../domains/settings/data.ts';
 import { useApp } from '../../../state/app.tsx';
 import '../../../domains/sessions/components/hub.css';
@@ -48,7 +49,9 @@ export function AutoDelegateControl({
       {session.autoDelegate && (
         <button type="button" className="chip ac" onClick={pop.toggle} data-testid="autodelegate-chip">
           <Icon name="hub" size="s" />
-          Auto-delegate · {running}/{limits.maxRunningChildren}
+          <span>
+            Auto-delegate · <RollingNumber value={`${running}/${limits.maxRunningChildren}`} />
+          </span>
         </button>
       )}
       {menuButton && (
@@ -89,7 +92,7 @@ export function AutoDelegateControl({
               <span className="t2">Running now</span>
               <span className="sp" />
               <b className={atLimit ? 'warn-t' : ''}>
-                {running} of {limits.maxRunningChildren}
+                <RollingNumber value={running} /> of {limits.maxRunningChildren}
               </b>
             </div>
           </div>

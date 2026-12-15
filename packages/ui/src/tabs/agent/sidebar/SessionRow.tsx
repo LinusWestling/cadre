@@ -6,6 +6,7 @@ import {
   type SessionSummary,
 } from '@aieditor/shared';
 import { Icon } from '../../../design/Icon.tsx';
+import { RollingNumber } from '../../../design/RollingNumber.tsx';
 import { finishedChildren } from '../../../domains/sessions/archive.ts';
 import {
   agentLabel,
@@ -26,7 +27,10 @@ import { ChildHistory, FinishedFold, InlineAsk, RowCommand } from './RowParts.ts
 
 /** What every row reads from the sidebar: the data, the user's folds and filter, and what a row can do. */
 export interface RowEnv {
+  /** The listed sessions (no sub-agents). */
   sessions: SessionSummary[];
+  /** Every session with its sub-agents: a row whose own turn is over still says what they do. */
+  everyTree: Tree;
   byBackend: ReadonlyMap<BackendId, AgentBackendInfo>;
   selected: string | null;
   perms: PermissionRequest[];
@@ -107,8 +111,8 @@ export function SessionRow({
         if (!q) return true;
         return selfMatch || matchedAbove || keeps(t, c, q);
       });
-  const pa = inArchive ? null : parentActivity(s, counts);
-  const tone: Tone = pa?.tone ?? toneOf(s, waiting);
+  const pa = inArchive ? null : parentActivity(s, subCounts(env.everyTree, s.id, permSet));
+  const tone: Tone = waiting ? 'need' : (pa?.tone ?? toneOf(s, waiting));
   const sub = statusText(s, waiting, parent);
   // Across repositories an archived session says where it came from (live ones sit under their heading).
   if (s.archived) sub.text = `Archived · ${env.repoName.get(s.repoId) ?? 'unknown repository'}`;
@@ -144,7 +148,7 @@ export function SessionRow({
   const second = (() => {
     const resume = env.autoResumes.get(s.id);
     if (resume) return <span className="sx-st need">{resume}</span>;
-    if (pa) return <span className={`sx-st ${pa.tone === 'need' ? 'need' : 'run'}`}>{pa.text}</span>;
+    if (pa && !perm) return <span className={`sx-st ${pa.tone === 'need' ? 'need' : 'run'}`}>{pa.text}</span>;
     if (s.statusLine === 'stopping') return <span className="sx-st">{sub.text}</span>;
     if (perm && cmdText)
       return (
@@ -275,7 +279,7 @@ export function SessionRow({
           >
             <Icon name="cd" size="s" />
             <span data-testid="subs-count">
-              {counts.active}/{counts.total}
+              <RollingNumber value={`${counts.active}/${counts.total}`} />
             </span>
           </button>
         )}

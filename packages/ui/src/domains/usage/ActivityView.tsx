@@ -1,11 +1,14 @@
-import { Icon } from '../../design/Icon.tsx';
+import { Orb } from '../../design/Orb.tsx';
+import type { OrbShape } from '../../design/orb.ts';
+import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { countTitle } from '../sessions/list.ts';
 import { fmtReset } from './format.ts';
 import type { Activity } from './statusbar.ts';
 
-/** The left group: the dot, current activity or plan step, and the sub-agents chip. */
+/** The left group: the orb, current activity or plan step, and the sub-agents chip. */
 export function ActivityView({
   activity: a,
+  shape,
   elapsed,
   onToggle,
   subs,
@@ -13,9 +16,12 @@ export function ActivityView({
   now,
 }: {
   activity: Activity;
+  shape: OrbShape;
   elapsed: string;
   onToggle: () => void;
-  subs: { active: number; total: number; needs: boolean; onClick: (() => void) | undefined } | undefined;
+  subs:
+    | { active: number; total: number; needs: boolean; onClick: (() => void) | undefined; hint: string }
+    | undefined;
   onSwitch: (() => void) | undefined;
   now: number;
 }) {
@@ -32,15 +38,7 @@ export function ActivityView({
         aria-live="polite"
         data-testid="status-text"
       >
-        {a.kind === 'working' ? (
-          <span className="sb-dot pulse" />
-        ) : a.kind === 'done' || a.kind === 'ready' ? (
-          <span className="sb-ok">
-            <Icon name="check" size="s" />
-          </span>
-        ) : (
-          <span className={`sb-dot ${a.kind}`} />
-        )}
+        <Orb shape={shape} className={`sb-orb ${a.kind}`} />
         <span className={`sb-what${a.kind === 'working' ? ' live' : ''}`}>{text}</span>
         {a.kind === 'approval' && a.detail && <span className="sb-dim sb-mono sb-cut">{a.detail}</span>}
         {a.kind === 'working' && a.detail && <span className="sb-dim sb-cut">· {a.detail}</span>}
@@ -57,8 +55,8 @@ export function ActivityView({
           className="sb-chip"
           onClick={subs.onClick}
           disabled={!subs.onClick}
-          title={countTitle(subs.active, subs.total)}
-          aria-label={`${countTitle(subs.active, subs.total)}. Show them in the sidebar`}
+          title={`${countTitle(subs.active, subs.total)} · ${subs.hint}`}
+          aria-label={`${countTitle(subs.active, subs.total)}. ${subs.hint}`}
           data-testid="subs-chip"
           data-needs={subs.needs ? '1' : undefined}
         >
@@ -68,7 +66,7 @@ export function ActivityView({
               <i key={i} className={i < subs.active ? 'r' : ''} />
             ))}
           </span>
-          {subs.active}/{subs.total}
+          <RollingNumber value={`${subs.active}/${subs.total}`} />
         </button>
       )}
       <button type="button" className="sb-fill" tabIndex={-1} aria-hidden="true" onClick={onToggle} />

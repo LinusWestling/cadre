@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type {
   ConflictFile,
   FileContent,
+  GitActivity,
   GitBranch,
   GitCommit,
   GitDiffFile,
@@ -71,6 +72,10 @@ export const gitMethods = {
   /** Delete a local branch. Without `force` git refuses a branch that is not merged (`git branch -d`). */
   'git.branch.delete': def<GitOpResult>()(
     z.object({ repoId, name: gitRef, force: z.boolean().optional() }).strict(),
+    'desktop',
+  ),
+  'git.activity': def<GitActivity>()(
+    z.object({ repoId, days: z.number().int().min(7).max(371) }).strict(),
     'desktop',
   ),
   'git.log': def<GitCommit[]>()(

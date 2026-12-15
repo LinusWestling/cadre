@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Icon } from '../../design/Icon.tsx';
+import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { hint } from '../../state/desktop.ts';
 
 export type CommitProgress = { push: boolean; phase: 'commit' | 'push' };
@@ -74,7 +75,15 @@ export function CommitBar({
           onClick={() => go(false)}
         >
           <Icon name="commit" size="s" />
-          {progress?.push === false ? progressLabel : stagedCount > 0 ? `Commit ${stagedCount}` : 'Commit'}
+          {progress?.push === false ? (
+            progressLabel
+          ) : stagedCount > 0 ? (
+            <span>
+              Commit <RollingNumber value={stagedCount} />
+            </span>
+          ) : (
+            'Commit'
+          )}
         </button>
       </div>
     </div>

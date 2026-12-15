@@ -14,14 +14,17 @@ import { IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Menu, type MenuItem } from '../../design/Popover.tsx';
 import { ProviderDot } from '../../design/ProviderDot.tsx';
+import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { useModels } from '../../domains/agents/data.ts';
 import { ModelControl } from '../../domains/agents/ModelControl.tsx';
 import { type DraftPreset, rememberMode } from '../../domains/agents/picks.ts';
+import { AgentLanes, type LaneReveal } from '../../domains/sessions/components/AgentLanes.tsx';
 import { QuestionCard } from '../../domains/sessions/components/QuestionCard.tsx';
 import { SessionLimits } from '../../domains/sessions/components/SessionLimits.tsx';
 import { SpawnCards } from '../../domains/sessions/components/SpawnCard.tsx';
 import { sessionControlLock } from '../../domains/sessions/composer.ts';
 import { useSend, useSessionActions, useSpawnRequests, useTranscript } from '../../domains/sessions/data.ts';
+import { claimPermissions, type LaneSession, subagentsOf } from '../../domains/sessions/lanes.ts';
 import { agentParts } from '../../domains/sessions/list.ts';
 import {
   changedFilesTotals,
@@ -53,6 +56,18 @@ const wtLabel = (s: SessionSummary, repoPath: string | undefined) => worktreeLab
 /** Edits a session made, for the header's files pill. */
 const changedFiles = (items: ChatItem[]) => changedFilesTotals(sessionChangedFiles(toolCalls(items)));
 
+const NO_LANES: LaneSession[] = [];
+
+/** The same array while no sub-agent changed: the session list is new on every event of every session. */
+function useStableLanes(next: LaneSession[]): LaneSession[] {
+  const ref = useRef(next);
+  const same =
+    ref.current.length === next.length &&
+    next.every((l, i) => l.s === ref.current[i]?.s && l.depth === ref.current[i]?.depth);
+  if (!same) ref.current = next;
+  return ref.current;
+}
+
 export function Chat({
   s,
   parent,
@@ -64,6 +79,8 @@ export function Chat({
   reloadAgents,
   onSelect,
   onClose,
+  back,
+  reveal,
   headerExtra,
   aboveComposer,
   onSent,
@@ -79,6 +96,10 @@ export function Chat({
   reloadAgents: (refresh: boolean) => Promise<AgentBackendInfo[]>;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
+  /** A sub-agent's transcript: the way back to where the user opened it. */
+  back?: { title: string; run: () => void } | undefined;
+  /** Back from a sub-agent's transcript: its lane is brought into view. */
+  reveal?: LaneReveal | undefined;
   /** Claude native (W3): the Terminal toggle in the header. */
   headerExtra?: ReactNode;
   /** Claude native (W3): "Claude is asking you something" + the queued-message banner. */
@@ -88,7 +109,7 @@ export function Chat({
   onStartNew: (preset: DraftPreset) => void;
 }) {
   const { api, toast, setTab, repo } = useApp();
-  const { items } = useTranscript(s.id);
+  const { items, loaded } = useTranscript(s.id);
   const [yoloAsk, setYoloAsk] = useState(false);
   const [modePending, setModePending] = useState(false);
   const [revert, setRevert] = useState<{ call: ToolCall; change: FileChange } | null>(null);
@@ -104,14 +125,26 @@ export function Chat({
     setTab('review');
   };
   const yolo = useMemo(() => yoloSpans(items), [items]);
-  const myPerms = perms.filter((p) => p.sessionId === s.id);
+  // Sub-agents have no row in the sidebar: their lanes and their requests are in the chat they run in.
+  const subagents = useStableLanes(useMemo(() => subagentsOf(sessions, s.id), [sessions, s.id]));
+  const agentTitle = useMemo(() => new Map(subagents.map((l) => [l.s.id, l.s.title])), [subagents]);
+  const ownPerms = useMemo(
+    () => (s.origin === 'subagent' ? claimPermissions(perms, s.id, items) : perms),
+    [s.origin, s.id, perms, items],
+  );
+  const myPerms = ownPerms.filter((p) => p.sessionId === s.id || agentTitle.has(p.sessionId));
+  const [shown, setShown] = useState<LaneReveal | undefined>(reveal);
+  const showLane = (lane: string) => {
+    pinned.unpin();
+    setShown({ lane, n: Date.now() });
+  };
   const spawnReqs = useSpawnRequests(s.id);
   const reported = useMemo(() => reportedChildren(items, s.id), [items, s.id]);
   const inFolder = repo?.kind === 'folder';
   const inWt = !inFolder && wtLabel(s, repoPath) !== 'main checkout';
 
   // Stick to the bottom while new items stream in, unless the user scrolled up.
-  const pinned = useStickToBottom(s.id, [items, myPerms.length]);
+  const pinned = useStickToBottom(s.id, [items, myPerms.length], !reveal);
 
   const setMode = async (m: ApprovalMode, confirmYolo = false) => {
     if (modePending) return;
@@ -233,17 +266,29 @@ export function Chat({
   return (
     <section className="panel grow ag-main rel" data-testid="chat">
       <div className="ph ag-ph">
+        {back && (
+          <button
+            type="button"
+            className="btn sm ag-back"
+            onClick={back.run}
+            title={`Back to ${back.title}`}
+            data-testid="subagent-back"
+          >
+            <Icon name="cl" size="s" />
+            <span className="ell">Back to {back.title}</span>
+          </button>
+        )}
         <ProviderDot provider={s.provider} />
         <span className="ttl" title={s.title}>
           {s.title}
         </span>
         <span className="t3 sm ell ag-ph-meta" title={meta.join(' · ')}>
-          {parent && (
+          {parent && !back && (
             <button type="button" className="ag-link acc" onClick={() => onSelect(parent.id)}>
               ↑ {parent.title}
             </button>
           )}
-          {parent ? ' · ' : ''}
+          {parent && !back ? ' · ' : ''}
           {meta.join(' · ')}
         </span>
         {headerExtra}
@@ -263,9 +308,15 @@ export function Chat({
               data-testid="files-pill"
             >
               <Icon name="file" size="s" />
-              {narrow ? files.n : `${files.n} file${files.n === 1 ? '' : 's'}`}{' '}
-              <span className="acc">+{files.a}</span>
-              {files.d > 0 && <span className="bad-t">−{files.d}</span>}
+              <RollingNumber value={narrow ? files.n : `${files.n} file${files.n === 1 ? '' : 's'}`} />{' '}
+              <span className="acc">
+                <RollingNumber value={`+${files.a}`} />
+              </span>
+              {files.d > 0 && (
+                <span className="bad-t">
+                  <RollingNumber value={`−${files.d}`} />
+                </span>
+              )}
             </button>
           )}
           <IconButton
@@ -305,6 +356,21 @@ export function Chat({
               rel={rel}
               working={working && myPerms.length === 0 && spawnReqs.length === 0}
               renderItem={renderItem}
+              lanes={{
+                // Not before the chat is there: lanes are placed by turn, and a jump to one needs its place.
+                all: loaded ? subagents : NO_LANES,
+                render: (item, newest) => (
+                  <AgentLanes
+                    item={item}
+                    lead={s.model ? agentParts(s, models ?? undefined).model : label}
+                    leadItems={items}
+                    perms={myPerms}
+                    newest={newest}
+                    reveal={shown}
+                    onOpen={onSelect}
+                  />
+                ),
+              }}
               sends={{
                 pending: sends.pending,
                 failed: sends.failed,
@@ -328,8 +394,9 @@ export function Chat({
                     req={p}
                     provider={s.provider}
                     cwdLabel={wtLabel(s, repoPath)}
+                    subagent={p.sessionId === s.id ? undefined : agentTitle.get(p.sessionId)}
                     keys={i === 0}
-                    onDenyWithNote={() => composer.current?.focus(`Tell ${label} why…`)}
+                    onDenyWithNote={isChild ? undefined : () => composer.current?.focus(`Tell ${label} why…`)}
                   />
                 ),
               )}
@@ -345,8 +412,9 @@ export function Chat({
         provider={s.provider}
         items={items}
         files={files.n}
-        perms={perms}
+        perms={ownPerms}
         onSelect={onSelect}
+        onLanes={showLane}
       />
       {isChild && (
         <div className="t3 sm ag-subnote" data-testid="subagent-note">
@@ -354,7 +422,11 @@ export function Chat({
           {parent ? (
             <>
               {' · '}
-              <button type="button" className="ag-link acc" onClick={() => onSelect(parent.id)}>
+              <button
+                type="button"
+                className="ag-link acc"
+                onClick={() => (back ? back.run() : onSelect(parent.id))}
+              >
                 message its parent ↑
               </button>
             </>

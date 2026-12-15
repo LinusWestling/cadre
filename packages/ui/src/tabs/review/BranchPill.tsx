@@ -5,6 +5,7 @@ import { useRpc } from '../../api/hooks.ts';
 import { usePopover } from '../../design/hooks/usePopover.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Modal } from '../../design/Modal.tsx';
+import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { useBranches } from '../../domains/git/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { SELECT_SESSION } from '../../state/reviewLink.ts';
@@ -164,7 +165,7 @@ export function BranchPill({ head }: { head: BranchHead | undefined }) {
           <span className="ell bp-head">{head?.branch ?? `detached ${head?.oid?.slice(0, 7) ?? ''}`}</span>
           {head && (head.ahead > 0 || head.behind > 0) && (
             <span className="t3">
-              ↑{head.ahead} ↓{head.behind}
+              <RollingNumber value={`↑${head.ahead} ↓${head.behind}`} />
             </span>
           )}
         </button>

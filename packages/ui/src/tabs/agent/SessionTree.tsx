@@ -12,9 +12,11 @@ import { useNow } from '../../design/hooks/useNow.ts';
 import { readPref, writePref } from '../../design/hooks/usePref.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Menu, type MenuItem } from '../../design/Popover.tsx';
+import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { useChecklist } from '../../domains/onboarding/data.ts';
 import { groupArchived, isLive } from '../../domains/sessions/archive.ts';
 import { useAutoResumeLabels } from '../../domains/sessions/data.ts';
+import { anchorPermissions, sidebarAnchor, sidebarSessions } from '../../domains/sessions/lanes.ts';
 import { buildTree, keeps, sameTitleTags } from '../../domains/sessions/list.ts';
 import { useApp } from '../../state/app.tsx';
 import { counterText, countsText, groupByRepo, isFolded } from './scope.ts';
@@ -62,10 +64,10 @@ function listKeys(e: ReactKeyEvent<HTMLDivElement>) {
 
 /** Session tree (ag-chat left panel): quiet rows, sub-sessions nested on one guide line, resizable. */
 export function SessionTree({
-  sessions,
+  sessions: every,
   byBackend,
-  selected,
-  perms,
+  selected: open,
+  perms: requests,
   draft,
   onSelect,
   onNew,
@@ -99,7 +101,14 @@ export function SessionTree({
   onDelete: (ids: string[]) => void;
 }) {
   const { repos, repo, labelOf } = useApp();
-  const now = useNow(sessions.some(isLive) ? 5000 : 30_000);
+  /* Sub-agents are lanes in their session's chat, not rows here: the row they run in carries their state and
+     their requests, and stays the selected one while a sub-agent's transcript is open. */
+  const everyById = useMemo(() => new Map(every.map((s) => [s.id, s])), [every]);
+  const sessions = useMemo(() => sidebarSessions(every), [every]);
+  const selected = open && sidebarAnchor(open, everyById);
+  const perms = useMemo(() => anchorPermissions(requests, everyById), [requests, everyById]);
+  const everyTree = useMemo(() => buildTree(every), [every]);
+  const now = useNow(every.some(isLive) ? 5000 : 30_000);
   const { active, archived } = useMemo(() => groupArchived(sessions), [sessions]);
   const archTree = useMemo(() => buildTree(archived), [archived]);
   const tags = useMemo(
@@ -112,8 +121,8 @@ export function SessionTree({
   /* One heading per repository in a fixed order, quiet ones folded (choice kept per repo), so the list always
      says which repository or folder a session works in. */
   const groups = useMemo(
-    () => groupByRepo(sessions, repos, permSet).map((g) => ({ g, tree: buildTree(g.sessions) })),
-    [sessions, repos, permSet],
+    () => groupByRepo(every, repos, permSet).map((g) => ({ g, tree: buildTree(g.sessions) })),
+    [every, repos, permSet],
   );
   const repoName = useMemo(() => new Map(repos.map((r) => [r.id, labelOf(r)])), [repos, labelOf]);
   const ui = useSidebarState(selected, byId);
@@ -185,6 +194,7 @@ export function SessionTree({
 
   const env: RowEnv = {
     sessions,
+    everyTree,
     byBackend,
     selected,
     perms,
@@ -273,12 +283,12 @@ export function SessionTree({
                         <Icon name={folded ? 'cr' : 'cd'} size="s" />
                         <span className="n">{g.name}</span>
                         <span className="sp" />
-                        {/* Active over all non-archived sessions and sub-agents, folded or open. */}
+                        {/* Active over all non-archived sessions, folded or open. */}
                         <span
                           className={`c${g.needs > 0 ? ' need' : g.active > 0 ? ' run' : ''}`}
                           data-testid="repo-group-count"
                         >
-                          {counterText(g)}
+                          <RollingNumber value={counterText(g)} />
                         </span>
                       </button>
                       <IconButton
@@ -310,7 +320,9 @@ export function SessionTree({
                       }}
                       data-testid="archived-toggle"
                     >
-                      <span>Archived · {archived.length}</span>
+                      <span>
+                        Archived · <RollingNumber value={archived.length} />
+                      </span>
                       <Icon name={archivedShown || q ? 'cd' : 'cr'} size="s" />
                     </button>
                     {(archivedShown || q !== '') && (
@@ -339,7 +351,7 @@ export function SessionTree({
             <Icon name="spark" size="s" />
             <span className="grow">Getting started</span>
             <span className="t3">
-              {checklist.done} of {checklist.required}
+              <RollingNumber value={checklist.done} /> of {checklist.required}
             </span>
           </button>
         )}

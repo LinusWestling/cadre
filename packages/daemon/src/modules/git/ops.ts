@@ -6,7 +6,7 @@ import { git } from './runner.ts';
 export { opResult, type RepoRef } from './action.ts';
 export { type DiffQuery, diffFiles, discard, readDiff, stage, unstage } from './changes.ts';
 export { fullStatus, gitDirs, isDirty } from './checkoutStatus.ts';
-export { log, showFile } from './history.ts';
+export { activity, log, showFile } from './history.ts';
 export { conflicts, merge, mergeAbort, mergePreview, resolve } from './merge.ts';
 export { branches, checkout, createBranch, deleteBranch } from './refs.ts';
 

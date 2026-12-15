@@ -1,5 +1,6 @@
 import type { ProviderId } from '@aieditor/shared';
 import { providerVar } from './Icon.tsx';
+import { RollingNumber } from './RollingNumber.tsx';
 
 /**
  * One usage-limit line: label, a bar in the provider's hue (warn from the configured threshold), the
@@ -35,7 +36,9 @@ export function Meter({
         className={`meter ${pct >= warnAt ? 'warn' : 'p'}`}
         style={{ ['--v' as string]: `${pct}%`, ['--pc' as string]: providerVar(provider) }}
       />
-      <b>{Math.max(0, Math.round(pct))}%</b>
+      <b>
+        <RollingNumber value={`${Math.max(0, Math.round(pct))}%`} />
+      </b>
       <span className="rs">{resetLabel ? `↻ ${resetLabel}` : ''}</span>
     </div>
   );

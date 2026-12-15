@@ -1,6 +1,7 @@
 // biome-ignore-all lint/a11y/useSemanticElements: wireframe rows and checkboxes hold nested controls, so they are not native buttons/inputs
 import type { GitDiffFile, GitStatus } from '@aieditor/shared';
 import { Icon } from '../../design/Icon.tsx';
+import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { FileTree, indent } from '../../domains/git/FileTree.tsx';
 import { baseName, dirName } from '../../domains/git/logic.ts';
 import { type ChangedFile, stagedPaths } from './changes.ts';
@@ -192,7 +193,9 @@ export function ChangesList({
     <>
       {(items.length > 0 || bulk) && (
         <div className="grp stage-actions">
-          <span className="cap">Staged · {counts.staged}</span>
+          <span className="cap">
+            Staged · <RollingNumber value={counts.staged} />
+          </span>
           <span className="sp" />
           <button
             type="button"
@@ -280,7 +283,7 @@ export function BaseList({
     <>
       <div className="grp">
         <span className="cap">
-          Changed since {base} · {sorted.length}
+          Changed since {base} · <RollingNumber value={sorted.length} />
         </span>
       </div>
       {tree ? (

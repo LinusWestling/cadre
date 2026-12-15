@@ -5,6 +5,7 @@ import { useEvent, useRpc } from '../../api/hooks.ts';
 import { Dot } from '../../design/Dot.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
+import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { FileTree, indent, onTreeKeys } from '../../domains/git/FileTree.tsx';
 import { useApp } from '../../state/app.tsx';
 import {
@@ -150,7 +151,11 @@ export function PreviewTab() {
             >
               <Icon name="agent" size="s" />
               <b className="nm">Agent outputs</b>
-              {outputs.length > 0 && <span className="badge ac">{outputs.length}</span>}
+              {outputs.length > 0 && (
+                <span className="badge ac">
+                  <RollingNumber value={outputs.length} />
+                </span>
+              )}
             </div>
             <div
               className={`frow${view.t === 'dev' ? ' on' : ''}`}

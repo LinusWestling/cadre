@@ -1,0 +1,245 @@
+/* Agent lanes: sub-agents on one time line in the chat. State colour stays in the lamp; the blocks use the
+   text greys, the accent for a running command and amber only for "waiting for you". */
+.ln-board {
+  container-type: inline-size;
+  background: var(--pop-solid);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r2);
+  min-width: 0;
+}
+button.ln-h {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--s3);
+  border-radius: var(--r2);
+  font-size: var(--t-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+button.ln-h:hover {
+  background: var(--hover);
+}
+.ln-board :is(button, .ln-axis):focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: -2px;
+}
+.ln-in {
+  --ln-h: 32px;
+  border-top: 1px solid var(--line);
+}
+.ln-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--s3);
+  padding: var(--s2) var(--s3) 0;
+  font-size: var(--t-xs);
+  color: var(--text-2);
+}
+.ln-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.ln-key .ln-s {
+  position: static;
+  width: 12px;
+  height: 8px;
+  border-radius: 2px;
+}
+.ln-rows {
+  padding: var(--s1) var(--s2) 0;
+}
+.ln-row {
+  display: grid;
+  grid-template-columns: minmax(96px, 200px) minmax(0, 1fr) 56px;
+  align-items: center;
+  gap: var(--s2);
+  height: var(--ln-h);
+  padding: 0 var(--s1);
+}
+button.ln-btn {
+  all: unset;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(96px, 200px) minmax(0, 1fr) 56px;
+  align-items: center;
+  gap: var(--s2);
+  width: 100%;
+  height: var(--ln-h);
+  padding: 0 var(--s1);
+  border-radius: var(--r1);
+  cursor: pointer;
+}
+button.ln-btn:hover {
+  background: var(--hover);
+}
+.ln-name {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+.ln-btn:is(:hover, :focus-visible) .ln-name {
+  color: var(--text);
+}
+.ln-name .sx-dot {
+  position: static;
+  flex: none;
+}
+.ln-lead {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--text-3);
+}
+.ln-t {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ln-len {
+  font-size: var(--t-xs);
+  color: var(--text-3);
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.ln-len.need {
+  color: var(--warn);
+}
+.ln-len button {
+  color: var(--ac-text);
+}
+.ln-track {
+  position: relative;
+  height: 100%;
+  min-width: 0;
+}
+.ln-life {
+  position: absolute;
+  top: 50%;
+  height: 1px;
+  background: var(--line-2);
+}
+/* From the lead's row down to this lane, with a rounded turn into it. */
+.ln-stem {
+  position: absolute;
+  bottom: 50%;
+  width: 6px;
+  height: calc(var(--ln-up) * var(--ln-h));
+  margin-left: -6px;
+  border: solid var(--line-2);
+  border-width: 0 0 1px 1px;
+  border-radius: 0 0 0 6px;
+  pointer-events: none;
+}
+.ln-s {
+  position: absolute;
+  top: calc(50% - 7px);
+  height: 14px;
+  min-width: 3px;
+  box-sizing: border-box;
+  border-radius: 3px;
+  box-shadow: inset -1px 0 0 var(--pop-solid);
+  background-color: var(--text-3);
+}
+.ln-s.edit {
+  background-color: var(--text);
+}
+.ln-s.run {
+  background-color: var(--ac);
+}
+.ln-s.wait {
+  background-color: var(--warn);
+}
+.ln-s.other {
+  background-color: var(--line-2);
+}
+.ln-s.read {
+  background-color: var(--pop-solid);
+  background-image: repeating-linear-gradient(135deg, var(--text-3) 0 2px, transparent 2px 5px);
+}
+.ln-s.bad {
+  border-bottom: 3px solid var(--bad);
+}
+.ln-axis {
+  position: relative;
+  height: 100%;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ln-tick {
+  position: absolute;
+  top: 10px;
+  transform: translateX(-50%);
+  font: var(--t-xs) / 16px var(--mono);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.ln-tick:first-child {
+  transform: none;
+}
+.ln-mark {
+  position: absolute;
+  bottom: calc(100% - 6px);
+  width: 1px;
+  height: calc((var(--ln-n) + 1) * var(--ln-h));
+  background: var(--text-2);
+  pointer-events: none;
+}
+.ln-mark::after {
+  content: "";
+  position: absolute;
+  bottom: -4px;
+  left: -4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--text);
+}
+.ln-f {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  min-height: 34px;
+  box-sizing: border-box;
+  padding: var(--s2) var(--s3);
+  border-top: 1px solid var(--line);
+  font-size: var(--t-sm);
+}
+.ln-f > .t3 {
+  flex: none;
+}
+.ln-f > .t3:only-child {
+  flex: 0 1 auto;
+}
+.ln-what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.ln-all {
+  all: unset;
+  margin-left: auto;
+  flex: none;
+  cursor: pointer;
+  color: var(--ac-text);
+}
+/* A narrow chat: shorter names, so the time line keeps its room. */
+@container (max-width: 520px) {
+  .ln-row,
+  button.ln-btn {
+    grid-template-columns: 104px minmax(0, 1fr) 48px;
+  }
+}
