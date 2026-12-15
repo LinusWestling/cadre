@@ -6,9 +6,9 @@ import type { BackendSink } from '../src/modules/agents/backend.ts';
 import type { Pty, PtySpawnOptions } from '../src/modules/terminal/pty.ts';
 import { eventually } from './support/eventually.ts';
 
-/** PTY byte captures from the real `claude` 2.1.318 TUI (throwaway config, fake model server). */
-export function recorded(name: string): string {
-  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures/claude-native/2.1.318');
+/** PTY byte captures from the real `claude` TUI (throwaway config, fake model server). */
+export function recorded(name: string, version = '2.1.318'): string {
+  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures/claude-native', version);
   return readFileSync(path.join(dir, `${name}.raw`), 'utf8');
 }
 

@@ -289,6 +289,18 @@ describe('prompt delivery through the gate', () => {
     expect(r.pty.written).toEqual([`${PASTE_START}fix the test${PASTE_END}`, ENTER]);
   });
 
+  it('sends a numbered list: in the input box it looks like a dialog’s options', async () => {
+    const r = await rig({ claudeEchoes: false });
+    await start(r.session);
+    const list = '1. Home: A\n2. Sounds good\n3. Yes you just got it';
+    r.pty.onWrite = (d) => {
+      if (d.startsWith(PASTE_START)) r.pty.emit(tui({ input: list.replace(/\n/g, '\r\n  ') }));
+      if (d === ENTER) r.pty.emit(tui());
+    };
+    await r.session.prompt(list, 'desktop');
+    expect(r.pty.written).toEqual([`${PASTE_START}${list}${PASTE_END}`, ENTER]);
+  });
+
   it('a leading ! reaches Claude with a space in front (rule 3)', async () => {
     const r = await rig();
     await start(r.session);

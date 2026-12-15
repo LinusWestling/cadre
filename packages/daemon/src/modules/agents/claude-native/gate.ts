@@ -110,12 +110,14 @@ export function planInjection(text: string): InjectionPlan {
 
 /**
  * One visible row of the headless terminal. `dim[i]` is true when text[i] is drawn dim (placeholder),
- * `bg[i]` when it has a non-default background (Claude draws past prompts on a grey band).
+ * `bg[i]` when it has a non-default background (Claude draws past and queued prompts on a grey band),
+ * `inverse[i]` when it is drawn reversed (Claude's own cursor).
  */
 export interface ScreenRow {
   text: string;
   dim: boolean[];
   bg?: boolean[];
+  inverse?: boolean[];
 }
 
 export interface ScreenState {
@@ -127,7 +129,8 @@ export interface ScreenState {
 
 /**
  * Markers of dialogs that a stray Enter would answer. Real Claude Code 2.x wording (research) and
- * W0's fake TUI. Scanned over the whole visible screen: a false positive only refuses (fails closed).
+ * W0's fake TUI. Scanned over the whole visible screen except the user's own words (`isUserText`):
+ * any other false positive only refuses (fails closed).
  */
 export const DIALOG_MARKERS: { name: string; re: RegExp }[] = [
   { name: 'permission', re: /Do you want to (proceed|make this edit|create|allow|run)/i },
@@ -165,24 +168,27 @@ export function readSideQuestion(rows: ScreenRow[], command: string): { answer: 
   return { answer: footer?.startsWith('c to copy') ? answer : null };
 }
 
+/**
+ * What the user wrote, never a dialog: the rows of the input box, and past or queued prompts in the
+ * transcript (`❯ …` on a coloured band). A message like `1. Yes` / `2. No` looks just like options.
+ */
+function isUserText(r: ScreenRow, i: number, input: InputBox): boolean {
+  return (i >= input.row && i < input.end) || Boolean(r.bg?.[r.text.search(/\S/)]);
+}
+
 export function analyzeScreen(rows: ScreenRow[]): ScreenState {
+  const input = findInput(rows);
   let dialog: string | null = null;
-  for (const r of rows) {
+  for (const [i, r] of rows.entries()) {
+    if (isUserText(r, i, input)) continue;
     const m = DIALOG_MARKERS.find((d) => d.re.test(r.text));
     if (m) {
       dialog = m.name;
       break;
     }
   }
-  const input = findInput(rows);
-  if (!dialog) {
-    // Any other `❯ text` row is a selector cursor: only the input box's own row may have one.
-    // Past prompts in the transcript also start with `❯ ` but sit on a coloured band.
-    const sel = rows.findIndex(
-      (r, i) => i !== input.row && SELECTOR.test(r.text) && !r.bg?.[r.text.indexOf('❯')],
-    );
-    if (sel >= 0) dialog = 'selector';
-  }
+  // Any other `❯ text` row is a selector cursor.
+  if (!dialog && rows.some((r, i) => !isUserText(r, i, input) && SELECTOR.test(r.text))) dialog = 'selector';
   return { dialog, input: { found: input.found, draft: input.draft } };
 }
 
@@ -208,7 +214,7 @@ export function parseDialog(rows: ScreenRow[]): NativeDialogInfo | null {
   let first = -1;
   for (let i = text.length - 1; i >= 0; i -= 1) {
     const m = NUMBERED.exec(text[i] as string);
-    if (m && m[2] === '1' && i !== input.row) {
+    if (m && m[2] === '1' && !isUserText(rows[i] as ScreenRow, i, input)) {
       first = i;
       break;
     }
@@ -219,7 +225,7 @@ export function parseDialog(rows: ScreenRow[]): NativeDialogInfo | null {
     let want = 1;
     for (let i = first; i < text.length && i - first < 24; i += 1) {
       const m = NUMBERED.exec(text[i] as string);
-      if (!m || Number(m[2]) !== want) continue;
+      if (!m || Number(m[2]) !== want || isUserText(rows[i] as ScreenRow, i, input)) continue;
       options.push({
         n: want,
         label: clean(m[3] as string),
@@ -229,9 +235,7 @@ export function parseDialog(rows: ScreenRow[]): NativeDialogInfo | null {
     }
   } else {
     // Plain selector: the cursor row plus its neighbours at the same indent, up to a blank row.
-    const c = text.findIndex(
-      (t, i) => i !== input.row && CURSOR_ROW.test(t) && !rows[i]?.bg?.[t.indexOf('❯')],
-    );
+    const c = text.findIndex((t, i) => CURSOR_ROW.test(t) && !isUserText(rows[i] as ScreenRow, i, input));
     if (c < 0) return null;
     const m = CURSOR_ROW.exec(text[c] as string) as RegExpExecArray;
     const col = (m[1] as string).length + 2;
@@ -271,12 +275,20 @@ export interface NativeDialogInfo {
   options: { n: number; label: string; selected: boolean }[];
 }
 
+interface InputBox {
+  found: boolean;
+  draft: string;
+  /** First row of the box, and the row of its closing rule; -1 when there is none. */
+  row: number;
+  end: number;
+}
+
 /**
  * Finds the input box: the lowest prompt row (`> ` or `❯ `) with a horizontal rule just above it,
  * then collects rows until the closing rule. Only non-dim characters count as draft, so the dim
  * placeholder ("Try …") is not a draft. Border characters are ignored.
  */
-function findInput(rows: ScreenRow[]): { found: boolean; draft: string; row: number } {
+function findInput(rows: ScreenRow[]): InputBox {
   for (let i = rows.length - 1; i > 0; i -= 1) {
     const row = rows[i] as ScreenRow;
     const m = PROMPT.exec(row.text);
@@ -290,14 +302,16 @@ function findInput(rows: ScreenRow[]): { found: boolean; draft: string; row: num
       .replace(/[│|]\s*$/gm, '')
       .replace(/\u00a0/g, ' ')
       .trim();
-    return { found: true, draft, row: i };
+    return { found: true, draft, row: i, end };
   }
-  return { found: false, draft: '', row: -1 };
+  return { found: false, draft: '', row: -1, end: -1 };
 }
 
 function visible(row: ScreenRow, from: number): string {
   let s = '';
-  for (let k = from; k < row.text.length; k += 1) s += row.dim[k] ? ' ' : row.text[k];
+  // Claude's cursor sits on the placeholder's first letter, which is then reversed instead of dim.
+  const cursor = row.inverse?.[from] && row.dim[from + 1];
+  for (let k = cursor ? from + 1 : from; k < row.text.length; k += 1) s += row.dim[k] ? ' ' : row.text[k];
   return s;
 }
 
