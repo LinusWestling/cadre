@@ -92,7 +92,7 @@ export const HUB_TOOLS = {
   },
   send_message: {
     description:
-      'Prompt another session in this repository, resuming its CLI if needed. Returns delivered and started only when the agent accepts the prompt (up to 20 seconds), otherwise state and reason.',
+      'Prompt another session in this repository, resuming its CLI if needed. Returns delivered and started only when the agent accepts the prompt (up to 20 seconds), otherwise state and reason. A session paused on a usage limit takes no message until the limit resets; it then continues by itself.',
     input: z.object({ session_id: sessionRef, text: hubText }).strict(),
   },
   wait: {
@@ -138,7 +138,7 @@ export const HUB_TOOLS = {
   },
   stop_session: {
     description:
-      "Stop a session you started (or one of its descendants) that is still working, like the user's Stop button: its turn and its working descendants' turns are cancelled, and a CLI that does not stop within a few seconds is shut down. Use it on a stuck or no longer needed child, then archive_session it. Not yourself.",
+      "Stop a session you started (or one of its descendants) that is still working, like the user's Stop button: its turn and its working descendants' turns are cancelled, and a CLI that does not stop within a few seconds is shut down. Use it on a stuck or no longer needed child, then archive_session it. Not yourself. A child that is paused on a usage limit is not stuck: it continues by itself when the limit resets, so leave it and do not replace it.",
     input: z.object({ session_id: sessionRef }).strict(),
   },
   app_guide: {

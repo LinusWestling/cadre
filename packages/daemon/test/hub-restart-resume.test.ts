@@ -230,6 +230,10 @@ describe('hub recovery after an app restart', () => {
       timeoutMs: 5000,
     });
     expect(second.sessions.get(child.id)?.interruptedAt).toBeUndefined();
+    // Two attempts, one message in the chat.
+    expect(
+      hubTexts(second.sessions, child.id).filter((text) => text.includes('The app restarted')),
+    ).toHaveLength(1);
   });
 
   it('records the resume notice without restarting a parent that is not being recovered', async () => {

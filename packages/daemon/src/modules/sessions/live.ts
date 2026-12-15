@@ -925,17 +925,28 @@ export class LiveSessionRegistry implements SessionRegistry {
       text: msg.text,
       untrusted: true,
     };
-    this.#item(to, 'append', item);
-    if (msg.direction === 'report' || msg.direction === 'task')
-      this.#item(from, 'append', { ...item, id: randomUUID() });
-    this.#deps.bus.emit('hub.message', {
-      id: item.id,
-      fromSessionId: msg.fromSessionId,
-      toSessionId: msg.toSessionId,
-      kind: msg.direction,
-      text: msg.text,
-      at: item.at,
-    });
+    // The same message again with nothing in between is a retry of a delivery that did not start (restart
+    // recovery does that): the chat keeps the one card instead of showing the message twice.
+    // Notes about the failed start may sit after it; anything else means the first one did arrive.
+    const last = to.items.findLast((i) => i.kind !== 'system');
+    const retry =
+      last?.kind === 'hub' &&
+      last.direction === msg.direction &&
+      last.fromSessionId === msg.fromSessionId &&
+      last.text === msg.text;
+    if (!retry) {
+      this.#item(to, 'append', item);
+      if (msg.direction === 'report' || msg.direction === 'task')
+        this.#item(from, 'append', { ...item, id: randomUUID() });
+      this.#deps.bus.emit('hub.message', {
+        id: item.id,
+        fromSessionId: msg.fromSessionId,
+        toSessionId: msg.toSessionId,
+        kind: msg.direction,
+        text: msg.text,
+        at: item.at,
+      });
+    }
     if (this.#stopping || to.closing)
       return {
         delivered: false,
