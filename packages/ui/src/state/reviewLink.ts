@@ -31,3 +31,17 @@ export const takeReviewOpen = (): ReviewOpen | null => {
 
 /** Select a session by id (detail = session id); AgentTab listens. */
 export const SELECT_SESSION = `${APP_NAME}:select-session`;
+let pendingSession: string | null = null;
+/**
+ * Ask the Agent tab to open a session. The tab may be hidden (its listener is off then) or not mounted yet,
+ * so the id is also kept until the tab takes it. The caller switches tab.
+ */
+export const selectSession = (id: string): void => {
+  pendingSession = id;
+  window.dispatchEvent(new CustomEvent(SELECT_SESSION, { detail: id }));
+};
+export const takeSessionSelect = (): string | null => {
+  const id = pendingSession;
+  pendingSession = null;
+  return id;
+};

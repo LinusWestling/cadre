@@ -6,7 +6,9 @@ import { IconButton, Segmented } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
 import { DiffView } from '../../domains/git/DiffView.tsx';
+import { readDiffSelection } from '../../domains/git/diffSelection.ts';
 import { baseName } from '../../domains/git/logic.ts';
+import { useAskAi } from '../../domains/sessions/components/AskAi.tsx';
 import { useApp } from '../../state/app.tsx';
 import { PromptModal } from './PromptModal.tsx';
 import { useNarrow } from './useDiffSet.ts';
@@ -72,6 +74,11 @@ export function LogView({
 
   const commit = commits.find((c) => c.oid === sel);
   const diff = useRpc('git.diff', sel && repo ? { repoId: repo.id, commit: sel } : null);
+  // Marked text in a commit's diff: right-click → Ask AI.
+  const ask = useAskAi(
+    commit && openFile ? { path: openFile, version: `as of commit ${commit.short}` } : null,
+    readDiffSelection,
+  );
   const files = diff.error ? [] : diff.data;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new commit starts with every file folded
   useEffect(() => setOpenFile(null), [sel]);
@@ -201,7 +208,7 @@ export function LogView({
                           </span>
                         </div>
                         {openFile === f.path && (
-                          <div className="log-diff">
+                          <div className="log-diff" onContextMenu={ask.onContextMenu}>
                             <DiffView file={f} layout="uni" mode="none" handlers={{}} />
                           </div>
                         )}
@@ -227,6 +234,7 @@ export function LogView({
           <Empty>Select a commit</Empty>
         )}
       </aside>
+      {ask.layer}
       {branchFrom && (
         <PromptModal
           title="New branch"

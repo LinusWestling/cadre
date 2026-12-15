@@ -115,6 +115,21 @@ export function rememberBackend(provider: ProviderId, backend: BackendId | undef
   } catch {}
 }
 
+/**
+ * The backend a new chat of `provider` starts on: the one chosen by hand under Advanced while it is installed,
+ * else the provider's best one (providerStatus).
+ */
+export function draftBackend(
+  provider: ProviderId,
+  agents: AgentBackendInfo[] | null,
+  chosen: BackendId | undefined,
+): AgentBackendInfo | undefined {
+  return (
+    agents?.find((a) => a.backend === chosen && a.installed) ??
+    agents?.find((a) => a.backend === providerStatus(provider, agents).backend)
+  );
+}
+
 /** Resolve the defaults after selecting the harness. Last used gives remembered choices precedence. */
 export function draftDefaults(
   last: Pick,

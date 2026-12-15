@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { APP_NAME, envVar } from '@aieditor/shared';
 import { app, dialog, utilityProcess } from 'electron';
 import type { KeepAwake } from './keepAwake.ts';
+import type { OpenAtLogin } from './loginItem.ts';
 import { shutdownProcess } from './shutdown.ts';
 
 /**
@@ -28,7 +29,12 @@ function daemonEntry(): string {
 }
 
 /** Forks the daemon and resolves with its loopback port once it reports ready. */
-export function startDaemon(opts: { token: string; version: string; keepAwake: KeepAwake }): Promise<number> {
+export function startDaemon(opts: {
+  token: string;
+  version: string;
+  keepAwake: KeepAwake;
+  openAtLogin: OpenAtLogin;
+}): Promise<number> {
   keepAwake = opts.keepAwake;
   const entry = daemonEntry();
   const uiDir = app.isPackaged
@@ -58,6 +64,7 @@ export function startDaemon(opts: { token: string; version: string; keepAwake: K
     const timer = setTimeout(() => reject(new Error('daemon did not start in 15 s')), 15_000);
     daemon?.on('message', (m: { type?: string; port?: number; on?: boolean }) => {
       if (m?.type === 'keepAwake') opts.keepAwake.set(m.on === true);
+      if (m?.type === 'openAtLogin') opts.openAtLogin.set(m.on === true);
       if (m?.type === 'ready' && m.port) {
         clearTimeout(timer);
         port = m.port;

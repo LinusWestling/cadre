@@ -42,6 +42,7 @@ describe('settings.set validation', () => {
       usageWarnPct: 75,
       idleSleepMin: 60,
       memoryLimitMb: 4096,
+      memoryStopMb: 8192,
       autoResumeParents: false,
       providerConcurrency: { codex: 3 },
       hub: {

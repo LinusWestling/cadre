@@ -13,6 +13,7 @@ import { AgentPicker } from '../../domains/agents/ModelPicker.tsx';
 import { useHiddenModels } from '../../domains/agents/modelPrefs.ts';
 import {
   type DraftPreset,
+  draftBackend,
   draftDefaults,
   draftProvider,
   lastPickFor,
@@ -86,9 +87,7 @@ export function DraftChat({
       PROVIDER_IDS.map((p) => [p, p === preset?.provider ? preset.backend : lastPickFor(p).backend]),
     ),
   );
-  const infoFor = (p: ProviderId) =>
-    agents?.find((a) => a.backend === chosen[p] && a.installed) ??
-    agents?.find((a) => a.backend === providerStatus(p, agents).backend);
+  const infoFor = (p: ProviderId) => draftBackend(p, agents, chosen[p]);
   const info = infoFor(provider);
   const last = useMemo(() => lastPickFor(provider), [provider]);
   const { hidden } = useHiddenModels(provider, info?.backend);

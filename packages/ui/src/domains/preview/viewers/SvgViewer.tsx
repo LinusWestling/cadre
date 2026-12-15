@@ -30,7 +30,11 @@ export function SvgViewer({ item, url, setTools }: ViewerProps) {
   if (mode === 'source')
     return (
       <div className="fill pv-scroll">
-        <pre className="term pv-src" data-testid="pv-svg-source">
+        <pre
+          className="term pv-src"
+          data-testid="pv-svg-source"
+          data-file-text={src.data === undefined ? undefined : true}
+        >
           {src.data ?? src.error ?? 'Loading…'}
         </pre>
       </div>

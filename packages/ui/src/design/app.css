@@ -3,10 +3,19 @@
 html{background:var(--page)}
 body{background:var(--page)}
 .win.app{width:100%;height:100%;border-radius:0;box-shadow:none}
-/* macOS hidden-inset title bar: keep clear of the real traffic lights, and let the bar drag the window. */
+/* The top bar is the window's title bar in the desktop app: it drags the window, its controls do not. */
 .top{-webkit-app-region:drag}
-.top .pill,.top .btn,.top .tabs,.top .me-btn,.top .chip,.top .pop{-webkit-app-region:no-drag}
+.top .pill,.top .btn,.top .tabs,.top .me-btn,.top .chip,.top .pop,.top input,.top textarea,.top select,.top a{-webkit-app-region:no-drag}
+/* macOS hidden-inset title bar: keep clear of the real traffic lights. */
 html[data-shell=mac] .top>.l{padding-left:72px}
+/* Windows and Linux: the native minimize / maximize / close buttons are drawn over one end of the bar
+   (Window Controls Overlay, apps/desktop/src/chrome.ts). `titlebar-area-*` is the part left for the app;
+   keep clear of the rest. Unset in a browser, on a phone and on macOS: both margins are then 0. */
+.top>.l{margin-left:env(titlebar-area-x,0px)}
+.top>.r{margin-right:calc(100vw - env(titlebar-area-x,0px) - env(titlebar-area-width,100vw))}
+/* The buttons take room from the right side only: its column never gets narrower than what it holds,
+   the left side (repository and branch, which shorten with an ellipsis) gives way instead. */
+@media (min-width:701px){html[data-shell=overlay] .top{grid-template-columns:minmax(0,1fr) auto minmax(min-content,1fr)}}
 button.pill,button.btn,button.it,button.me-btn{border:0;text-align:left}
 button.it{background:transparent;color:inherit;font:inherit;width:100%}
 button.it:hover{background:var(--hover)}
@@ -27,6 +36,8 @@ html[data-theme=light] .seg>button{border-radius:999px}
 .conn{position:absolute;left:50%;top:60px;transform:translateX(-50%);z-index:30}
 .toast.app{width:auto;max-width:440px;padding:var(--s3) var(--s4)}
 .toast.app.error{border-color:var(--bad-line)}
+.toast.app.act{display:flex;align-items:center;gap:var(--s4)}
+.toast.app.act>.btn{flex:none}
 .flist .frow{justify-content:flex-start}
 .flist .frow .ell{flex:1}
 /* Phone (≤700 px): companion layout (D6). Tabs move to a bottom bar; side panels collapse. */

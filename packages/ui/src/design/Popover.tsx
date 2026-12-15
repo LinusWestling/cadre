@@ -2,7 +2,7 @@ import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState 
 import { createPortal } from 'react-dom';
 import { useEscape } from './hooks/useEscape.ts';
 import { Icon } from './Icon.tsx';
-import { atPoint, belowAnchor, nearAnchor } from './position.ts';
+import { atPoint, belowAnchor, menuHeight, nearAnchor } from './position.ts';
 
 export { usePopover } from './hooks/usePopover.ts';
 
@@ -36,32 +36,61 @@ export function Popover({
 }
 
 /**
- * A popover anchored to a button but rendered in the app window, so side panels (which clip their
- * content) never cut it off. Closes on outside click and Escape.
+ * A popover rendered in the app window, so side panels (which clip their content) never cut it off: under
+ * an anchor button, or at a point (`at`, e.g. where a context menu was opened), kept inside the window.
+ * Closes on outside click and Escape.
  */
 export function PortalPopover({
   anchor,
+  at,
   width,
   align = 'left',
   onClose,
   children,
+  className,
   testId,
 }: {
-  anchor: HTMLElement | null;
+  anchor?: HTMLElement | null;
+  at?: { x: number; y: number };
   width: number;
   align?: 'left' | 'right';
   onClose: () => void;
   children: ReactNode;
+  className?: string;
   testId?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  // At a point the box is placed first and measured after, so its real height keeps it inside the window.
+  const [height, setHeight] = useState(0);
   const host = appWindow();
+  const x = at?.x;
+  const y = at?.y;
+  // The window was resized: the place worked out for the old size may now be outside it (a box opened near
+  // the bottom of a tall window), so it is worked out again.
+  const [resized, setResized] = useState(0);
+  useEffect(() => {
+    if (!host || typeof ResizeObserver === 'undefined') return;
+    let seen = false;
+    const ro = new ResizeObserver(() => {
+      // The first report is the size the box was just placed for.
+      if (seen) setResized((n) => n + 1);
+      seen = true;
+    });
+    ro.observe(host);
+    return () => ro.disconnect();
+  }, [host]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `resized` places the box again for the window's new size
   useLayoutEffect(() => {
-    if (!anchor || !host) return;
-    setPos(belowAnchor(anchor.getBoundingClientRect(), host.getBoundingClientRect(), width, align));
-  }, [anchor, host, width, align]);
+    if (!host) return;
+    const h = host.getBoundingClientRect();
+    if (x !== undefined && y !== undefined) setPos(atPoint(x, y, h, width, height + 8));
+    else if (anchor) setPos(belowAnchor(anchor.getBoundingClientRect(), h, width, align));
+  }, [anchor, x, y, host, width, align, height, resized]);
+  useLayoutEffect(() => {
+    if (at && pos) setHeight(ref.current?.offsetHeight ?? 0);
+  });
 
   useEscape(onClose);
   useEffect(() => {
@@ -76,7 +105,12 @@ export function PortalPopover({
 
   if (!host || !pos) return null;
   return createPortal(
-    <div ref={ref} className="pop" style={{ left: pos.left, top: pos.top, width }} data-testid={testId}>
+    <div
+      ref={ref}
+      className={className ? `pop ${className}` : 'pop'}
+      style={{ left: pos.left, top: pos.top, width }}
+      data-testid={testId}
+    >
       {children}
     </div>,
     host,
@@ -147,10 +181,10 @@ export function Menu({
   }, [anchor, onClose]);
   if (!host) return null;
   const h = host.getBoundingClientRect();
-  const height = 12 + items.length * 32;
+  const height = menuHeight(items.length, items.filter((it) => it.divider).length);
   const pos = anchor
     ? nearAnchor(anchor.getBoundingClientRect(), h, width, height, align)
-    : { ...atPoint(at?.x ?? 0, at?.y ?? 0, h, width, height), maxHeight: h.height - 16 };
+    : { ...atPoint(at?.x ?? 0, at?.y ?? 0, h, width, height + 8), maxHeight: h.height - 16 };
   return createPortal(
     <div
       ref={ref}

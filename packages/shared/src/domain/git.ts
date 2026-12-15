@@ -190,6 +190,8 @@ export interface ConflictFile {
   theirs: string | null;
   /** Working-tree content with conflict markers. */
   merged: string;
+  /** Not text: the sides and `merged` are empty strings (null still means "absent"); resolve it by side. */
+  binary?: boolean;
 }
 
 export interface WorktreeInfo {

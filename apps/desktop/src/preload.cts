@@ -1,6 +1,6 @@
 // Sandboxed preload (must be CommonJS). Exposes the smallest possible bridge; no Node APIs leak.
 // Types only from @aieditor/shared: the import is erased, so the built preload requires nothing but electron.
-import type { DesktopBridge, MenuEvent, UpdateEvent } from '@aieditor/shared';
+import type { DesktopBridge, MenuEvent, TitleBarOverlayColors, UpdateEvent } from '@aieditor/shared';
 
 const { contextBridge, ipcRenderer } = require('electron') as typeof import('electron');
 
@@ -48,6 +48,9 @@ const bridge = {
       ipcRenderer.send('desktop:menu-subscribe', -1);
     };
   },
+  /** Colours for the native window buttons (Windows, Linux). Main checks them; macOS ignores the call. */
+  setTitleBarOverlay: (colors: TitleBarOverlayColors): void =>
+    ipcRenderer.send('desktop:titleBarOverlay', colors),
 } satisfies DesktopBridge;
 
 contextBridge.exposeInMainWorld('desktopBridge', bridge);

@@ -17,21 +17,27 @@ everything on quit or update. Product behavior belongs in `packages/daemon` and 
 | File | Owns / key exports |
 |---|---|
 | `src/daemon.ts` | The one daemon utility process: `startDaemon`, ready handshake, env, `requestDaemonShutdown`, `stopDaemon`. |
-| `src/window.ts` | The one `BrowserWindow`, navigation/context menus, renderer readiness, `createWindow`, `send`, `showWindow`. |
+| `src/window.ts` | The one `BrowserWindow`, navigation/context menus, renderer readiness, `createWindow`, `send`, `showWindow`, `setOverlayColors`. |
+| `src/chrome.ts` | Pure window chrome per platform: `windowChrome` (macOS hidden-inset title bar; Windows/Linux no title bar, native buttons as an overlay on the UI's top bar), `parseOverlayColors` for the renderer's colours. |
 | `src/navigation.ts` | `isSameOrigin` for the window navigation policy. |
 | `src/ipc.ts` | Main side of every `desktop:*` channel; `registerIpc` connects the preload bridge to native operations. |
-| `src/menu.ts` | Native application menu; `installMenu` sends settings/update/quit actions. |
+| `src/menu.ts` | Native application menu; `installMenu` sends settings/update/quit actions. Not drawn on Windows/Linux (no title bar): installed there for its accelerators only. |
 | `src/quit.ts` | Quit confirmation state and renderer/native fallback prompts; `requestQuit`, `confirmQuit`, `quitNow`. |
 | `src/shutdown.ts` | Bounded child-process shutdown handshake; `shutdownProcess`. |
 | `src/updater.ts` | Update support/feed policy, polling and `electron-updater` events; `createUpdater`. |
 | `src/install.ts` | Ordered update installation/recovery and macOS Squirrel staging; `createInstaller`, `squirrelStage`. |
 | `src/updateReplay.ts` | Prevents a replayed update state from overtaking a live event; `createUpdateReplayGate`. |
 | `src/keepAwake.ts` | The remote-access idle-sleep blocker; `createKeepAwake`. |
+| `src/loginItem.ts` | Opens the installed app at login while remote access is on (D78); `createOpenAtLogin`. |
 | `src/legacyData.ts` | One-time pre-rename user-data directory adoption; `adoptLegacyData`. |
 | `src/preload.cts` | Minimal renderer bridge: app/folder/file actions, update and menu subscriptions, confirmed quit. |
 | `src/main.ts` | Only place that composes the modules above; no feature implementation. |
 
-Tests are colocated as `src/*.test.ts` for the pure lifecycle, navigation, migration and update logic.
+Tests are colocated as `src/*.test.ts` for the pure lifecycle, navigation, migration, update and window-chrome logic.
+
+The UI's top bar is the title bar on every platform (`packages/ui/src/design/app.css`: drag region, room for the
+traffic lights or the overlay buttons). The UI sends the overlay's colours for its theme through
+`desktopBridge.setTitleBarOverlay` (`packages/ui/src/state/windowControls.ts`).
 
 ## Other files
 

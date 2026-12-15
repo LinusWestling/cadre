@@ -107,7 +107,7 @@ export function registerGit(router: Router, ctx: DaemonContext): void {
   router.register('git.conflicts', async ({ repoId }) =>
     read(async () => ops.conflicts(await repoOf(repoId))),
   );
-  router.register('git.resolve', ({ repoId, path, content, remove }) =>
-    write(repoId, (r) => ops.resolve(r, path, content, remove)),
+  router.register('git.resolve', ({ repoId, path, content, remove, side }) =>
+    write(repoId, (r) => ops.resolve(r, path, content, remove, side)),
   );
 }

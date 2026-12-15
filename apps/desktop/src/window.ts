@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_NAME } from '@aieditor/shared';
 import { BrowserWindow, Menu, shell } from 'electron';
+import { hasControlsOverlay, parseOverlayColors, WINDOW_BACKGROUND, windowChrome } from './chrome.ts';
 import { isSameOrigin } from './navigation.ts';
 
 /**
@@ -15,8 +16,10 @@ let uiReady = false;
 let uiUnresponsive = false;
 let menuSubscribers = 0;
 
+// Where the window has no title bar and no top bar of ours either, the page itself moves the window.
+const errorPageDrag = hasControlsOverlay(process.platform) ? ';-webkit-app-region:drag' : '';
 const loadErrorPage = `data:text/html;charset=utf-8,${encodeURIComponent(
-  `<!doctype html><title>${APP_NAME}</title><body style="font:16px system-ui;background:#06070a;color:#eee;display:grid;place-content:center;height:100vh;margin:0"><h1>Could not load ${APP_NAME}</h1><p>The background service did not return the app UI. Restart ${APP_NAME} to try again.</p></body>`,
+  `<!doctype html><title>${APP_NAME}</title><body style="font:16px system-ui;background:${WINDOW_BACKGROUND};color:#eee;display:grid;place-content:center;height:100vh;margin:0${errorPageDrag}"><h1>Could not load ${APP_NAME}</h1><p>The background service did not return the app UI. Restart ${APP_NAME} to try again.</p></body>`,
 )}`;
 
 export interface WindowOptions {
@@ -52,6 +55,20 @@ export function showWindow(): void {
   win.focus();
 }
 
+/**
+ * `desktop:titleBarOverlay`: the UI's theme changed, so the native window buttons over its top bar take
+ * the new colours. Windows and Linux only: macOS has traffic lights and no such call.
+ */
+export function setOverlayColors(payload: unknown): void {
+  const colors = parseOverlayColors(payload);
+  if (!colors || !win || win.isDestroyed() || !hasControlsOverlay(process.platform)) return;
+  try {
+    win.setTitleBarOverlay(colors);
+  } catch (error) {
+    console.error('Could not recolour the window buttons:', error);
+  }
+}
+
 export async function createWindow(opts: WindowOptions): Promise<void> {
   const window = new BrowserWindow({
     width: 1280,
@@ -60,9 +77,8 @@ export async function createWindow(opts: WindowOptions): Promise<void> {
     minHeight: 600,
     title: APP_NAME,
     show: false,
-    backgroundColor: '#06070a',
-    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
-    trafficLightPosition: { x: 16, y: 19 },
+    backgroundColor: WINDOW_BACKGROUND,
+    ...windowChrome(process.platform),
     webPreferences: {
       preload: path.join(here, 'preload.cjs'),
       contextIsolation: true,

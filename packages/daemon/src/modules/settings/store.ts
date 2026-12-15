@@ -17,6 +17,7 @@ export const DEFAULT_SETTINGS: Settings = {
   usageWarnPct: 90,
   idleSleepMin: 30,
   memoryLimitMb: 2048,
+  memoryStopMb: 6144,
   autoResumeParents: true,
   providerConcurrency: {},
   hub: {

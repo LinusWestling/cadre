@@ -247,8 +247,17 @@ export interface Settings {
    * and the next message resumes the CLI.
    */
   idleSleepMin: number;
-  /** Memory in MB one agent's processes may use before its CLI is restarted when idle (0: no limit). */
+  /**
+   * Memory in MB one agent's processes (its CLI and everything it started) may use before the CLI is
+   * restarted when idle; a working agent over twice this is told to stop what it does not need (0: no limit).
+   */
   memoryLimitMb: number;
+  /**
+   * Memory in MB one working agent's processes may use before all of them are stopped and the agent is
+   * restarted with the same conversation (0: no such limit). Apart from this limit, when the computer
+   * itself is critically short on memory the largest working agent is restarted.
+   */
+  memoryStopMb: number;
   /** Resume top-level sessions two minutes after their provider usage limit resets. */
   autoResumeParents: boolean;
   /** Missing providers have no cap. */
@@ -278,6 +287,11 @@ export interface Settings {
     lastProvider?: RemoteProviderId;
     hostname?: string;
     accessEmail?: string;
+    /**
+     * Open the app when the user logs in to the computer, while remote access is on: after a restart the
+     * phone gets its access back without anyone at the desk. Missing: yes.
+     */
+    openAtLogin?: boolean;
   };
 }
 

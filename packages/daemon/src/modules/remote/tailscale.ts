@@ -84,6 +84,10 @@ export class TailscaleProvider implements RemoteProvider {
   #stopping = false;
   #onFailure: (e: string) => void = () => {};
   readyTimeoutMs = 15_000;
+  /** How long a start waits for Tailscale to connect after waking it, and how often it looks. */
+  wakeTimeoutMs = 45_000;
+  wakePollMs = 1_000;
+  #woke = false;
 
   constructor(run: ProcessRunner, platform: string = process.platform) {
     this.#run = run;
@@ -96,20 +100,31 @@ export class TailscaleProvider implements RemoteProvider {
   }
 
   async detect(): Promise<RemoteProviderInfo> {
+    return (await this.#status()).info;
+  }
+
+  /** `state`: Tailscale's own BackendState; null when the CLI got no answer (the app or service is not up). */
+  async #status(): Promise<{ info: RemoteProviderInfo; state: string | null }> {
     const command = await this.#binary();
     if (!command)
-      return { id: 'tailscale', installed: false, ready: false, problem: 'Tailscale is not installed' };
+      return {
+        info: { id: 'tailscale', installed: false, ready: false, problem: 'Tailscale is not installed' },
+        state: null,
+      };
     const r = await this.#run.exec(command, ['status', '--json'], { timeoutMs: 8000 });
     let st: TsStatus = {};
     try {
       st = JSON.parse(r.stdout) as TsStatus;
     } catch {
       return {
-        id: 'tailscale',
-        installed: true,
-        command,
-        ready: false,
-        problem: plain(r.stderr) || 'Tailscale is not running',
+        info: {
+          id: 'tailscale',
+          installed: true,
+          command,
+          ready: false,
+          problem: plain(r.stderr) || 'Tailscale is not running',
+        },
+        state: null,
       };
     }
     const hostname = st.Self?.DNSName?.replace(/\.$/, '') || undefined;
@@ -120,15 +135,43 @@ export class TailscaleProvider implements RemoteProvider {
     else if (!running) problem = `Tailscale is ${(st.BackendState ?? 'stopped').toLowerCase()}`;
     else if (!httpsReady) problem = 'Turn on MagicDNS and HTTPS certificates in the Tailscale admin console';
     return {
-      id: 'tailscale',
-      installed: true,
-      command,
-      ...(st.Version ? { version: st.Version.split('-')[0] } : {}),
-      ready: running,
-      ...(hostname ? { hostname } : {}),
-      httpsReady,
-      ...(problem ? { problem } : {}),
+      info: {
+        id: 'tailscale',
+        installed: true,
+        command,
+        ...(st.Version ? { version: st.Version.split('-')[0] } : {}),
+        ready: running,
+        ...(hostname ? { hostname } : {}),
+        httpsReady,
+        ...(problem ? { problem } : {}),
+      },
+      state: st.BackendState ?? null,
     };
+  }
+
+  /**
+   * Remote access is on but Tailscale is not connected: typical right after the computer restarted, when
+   * this app is up before Tailscale is. Open Tailscale (macOS) and connect it, then wait for it. Once per
+   * run of the app: a user who disconnects Tailscale later is not fought (D78). Never signs in for them.
+   */
+  async #wake(command: string, generation: number): Promise<RemoteProviderInfo> {
+    let { info, state } = await this.#status();
+    let opened = false;
+    let connected = false;
+    const deadline = performance.now() + this.wakeTimeoutMs;
+    while (generation === this.#generation && !info.ready && state !== 'NeedsLogin') {
+      if (state === null && !opened && this.#platform === 'darwin') {
+        opened = true;
+        await this.#run.exec('open', ['-g', '-a', 'Tailscale'], { timeoutMs: 8000 });
+      } else if (state === 'Stopped' && !connected) {
+        connected = true;
+        await this.#run.exec(command, ['up'], { timeoutMs: 20_000 });
+      }
+      if (performance.now() >= deadline) break;
+      await sleep(this.wakePollMs);
+      ({ info, state } = await this.#status());
+    }
+    return info;
   }
 
   async start(opts: StartOptions): Promise<Started> {
@@ -136,7 +179,13 @@ export class TailscaleProvider implements RemoteProvider {
     this.#stopping = false;
     this.#onFailure = opts.onFailure;
     opts.onStep('detect');
-    const info = await this.detect();
+    let info = await this.detect();
+    if (info.installed && info.command && !this.#woke) {
+      // Used up by the first start also when Tailscale was already connected: one that the user
+      // disconnects later stays disconnected.
+      this.#woke = true;
+      if (!info.ready) info = await this.#wake(info.command, generation);
+    }
     if (generation !== this.#generation) throw new ProviderError('Tailscale setup was stopped');
     if (!info.installed || !info.command)
       throw new ProviderError('Tailscale is not installed on this computer');
