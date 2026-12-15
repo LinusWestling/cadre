@@ -68,6 +68,11 @@ export class PromptDelivery {
   }
 
   /** The message waiting for Claude's input box, for the attention card. */
+  /** A message is waiting to be typed (held behind a dialog or a turn): closing the CLI now would lose it. */
+  get waiting(): boolean {
+    return this.#held.size > 0 || this.#queued !== null;
+  }
+
   get queued(): string | null {
     return this.#queued?.text ?? null;
   }

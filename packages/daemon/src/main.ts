@@ -1,5 +1,6 @@
 import type { KeepAwakeMessage } from '@aieditor/shared';
 import { configFromEnv, isPackaged } from './core/config.ts';
+import { createLogger, daemonLogFile, describeError } from './core/log.ts';
 import { adoptShellPath } from './core/shellPath.ts';
 import { startDaemon } from './daemon.ts';
 
@@ -17,6 +18,16 @@ const parentPort = (process as unknown as { parentPort?: ParentPort }).parentPor
 if (isPackaged()) await adoptShellPath();
 
 const config = configFromEnv(process.argv);
+
+// One stray error must not take every agent down with it: Node ends the process on an unhandled rejection
+// or exception, and the daemon is the parent of all agent CLIs. It is written to the log and the daemon goes on.
+const crashLog = createLogger('daemon', config.quiet, daemonLogFile(config.dataDir));
+process.on('unhandledRejection', (reason) =>
+  crashLog.error('unhandled rejection (the daemon keeps running)', describeError(reason)),
+);
+process.on('uncaughtException', (error) =>
+  crashLog.error('uncaught exception (the daemon keeps running)', describeError(error)),
+);
 const daemon = await startDaemon(config, {
   keepAwake: (on) => parentPort?.postMessage({ type: 'keepAwake', on } satisfies KeepAwakeMessage),
 });

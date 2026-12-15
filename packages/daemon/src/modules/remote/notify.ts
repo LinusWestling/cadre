@@ -162,16 +162,24 @@ export class PushNotifier {
     const live = d.connectedDeviceIds();
     const targets = d.devices.pushTargets().filter((t) => !live.has(t.deviceId));
     if (!targets.length) return;
-    const sender = await d.sender();
-    const msg: DeclarativePush = {
-      web_push: 8030,
-      notification: {
-        title: note.title,
-        body: note.body,
-        navigate: new URL(note.path, d.appOrigin()).href,
-        tag: note.topic,
-      },
-    };
+    let sender: Awaited<ReturnType<typeof d.sender>>;
+    let msg: DeclarativePush;
+    try {
+      sender = await d.sender();
+      msg = {
+        web_push: 8030,
+        notification: {
+          title: note.title,
+          body: note.body,
+          navigate: new URL(note.path, d.appOrigin()).href,
+          tag: note.topic,
+        },
+      };
+    } catch (e) {
+      // No keys or no address to link to: a notification that cannot be built is skipped, never thrown.
+      d.log.warn('push not sent', { error: String(e) });
+      return;
+    }
     await Promise.all(
       targets.map(async (t) => {
         try {

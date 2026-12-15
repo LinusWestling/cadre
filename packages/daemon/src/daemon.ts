@@ -5,7 +5,7 @@ import { APP_NAME, type EventMap, PROTOCOL_VERSION } from '@aieditor/shared';
 import type { DaemonConfig } from './core/config.ts';
 import type { DaemonContext } from './core/context.ts';
 import { EventBus } from './core/events.ts';
-import { createLogger } from './core/log.ts';
+import { createLogger, daemonLogFile } from './core/log.ts';
 import { Router } from './core/router.ts';
 import { subagentHistory } from './modules/agents/index.ts';
 import { registerModules } from './modules/index.ts';
@@ -31,7 +31,7 @@ export interface DaemonHost {
 
 /** Start the daemon: one loopback HTTP server carrying the UI, the API WebSocket and module routes. */
 export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Promise<RunningDaemon> {
-  const log = createLogger('daemon', config.quiet);
+  const log = createLogger('daemon', config.quiet, daemonLogFile(config.dataDir));
   const bus = new EventBus();
   // Subscribed before any module starts: a saved provider re-enables while the daemon is starting.
   let awake = false;
