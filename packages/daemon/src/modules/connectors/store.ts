@@ -5,6 +5,7 @@ import {
   type ConnectorTransport,
   HUB_MCP_NAME,
   type ParsedParams,
+  setupCommandProblem,
 } from '@aieditor/shared';
 import { fail } from '../../core/errors.ts';
 import type { McpServerLaunch } from '../agents/backend.ts';
@@ -45,6 +46,8 @@ export function toLaunch(list: StoredConnector[]): McpServerLaunch[] {
   const out: McpServerLaunch[] = [];
   for (const c of list) {
     if (!c.enabled) continue;
+    // Saved by an older build: a setup line is never run at session start.
+    if (c.transport === 'stdio' && c.command && setupCommandProblem([c.command, ...(c.args ?? [])])) continue;
     if (c.transport === 'stdio' && c.command)
       out.push({ name: c.name, transport: 'stdio', command: c.command, args: c.args ?? [], env: c.env });
     else if (c.transport !== 'stdio' && c.url)
@@ -94,6 +97,8 @@ export function saveInto(
   if (input.transport === 'stdio') {
     const command = input.command?.trim();
     if (!command) fail('bad_request', 'Enter the command that starts the server');
+    const setup = setupCommandProblem([command as string, ...(input.args ?? [])]);
+    if (setup) fail('bad_request', setup);
     next = {
       name: input.name,
       enabled: input.enabled,

@@ -44,6 +44,11 @@ export interface Entry extends Omit<Persisted, 'pendingPrompt'> {
   /** Suppress another automatic continuation on the same reset after a manual or timed resume. */
   lastParentResumeAt?: string;
   turnLimit?: NonNullable<SessionSummary['usagePause']>;
+  /**
+   * The CLI that itself reported a usage limit. It may sit in its limit dialog, where no message can be
+   * typed, so the next message starts it again (same conversation) instead of typing into it.
+   */
+  limitLive?: BackendSession;
   startError?: string;
   closing?: boolean;
   stopTimer?: NodeJS.Timeout | undefined;

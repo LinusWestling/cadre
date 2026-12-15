@@ -24,7 +24,7 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-async function setup(dataDir?: string) {
+async function setup(dataDir?: string, resumable = false) {
   const t = await testContext(dataDir ? { dataDir } : {});
   const sessions = new LiveSessionRegistry({
     dataDir: t.dataDir,
@@ -33,7 +33,14 @@ async function setup(dataDir?: string) {
     bus: t.bus,
   });
   await sessions.load();
-  const { backend, lives, hold } = fakeBackend();
+  const { backend, lives, hold, starts } = fakeBackend();
+  if (resumable) {
+    const probe = backend.probe;
+    backend.probe = async () => {
+      const info = await probe();
+      return { ...info, capabilities: { ...info.capabilities, resume: true } };
+    };
+  }
   sessions.registerBackend(backend);
   const ctx = { ...t.ctx, sessions };
   registerSessions(t.router, ctx, { newWorktree: async () => t.dataDir });
@@ -85,7 +92,7 @@ async function setup(dataDir?: string) {
     });
   }
 
-  return { ...t, sessions, lives, hold, create, stop, usage };
+  return { ...t, sessions, lives, starts, hold, create, stop, usage };
 }
 
 function pause(live: FakeLive, resetsAt?: string) {
@@ -117,6 +124,54 @@ describe('automatic parent resume after a usage limit', () => {
     pause(live, new Date(Date.now() + RESET_MS).toISOString());
     await vi.advanceTimersByTimeAsync(RESET_MS + AUTO_RESUME_DELAY_MS);
     expect(live.prompts.map((p) => p.text)).toEqual([AUTO_RESUME_PROMPT, AUTO_RESUME_PROMPT]);
+  });
+
+  it('starts the CLI again for the resume: the one that reported the limit sits in its limit dialog', async () => {
+    const t = await setup(undefined, true);
+    const { id, live } = await t.create();
+    live.sink.externalId('conversation-1');
+    live.sink.state('running');
+    // The CLI says so itself, as Claude does when a turn stops on the limit.
+    live.sink.item('append', {
+      kind: 'system',
+      id: 'limit-1',
+      at: new Date().toISOString(),
+      level: 'error',
+      text: "You've hit your 5-hour limit · resets 11am (UTC)",
+    });
+    live.sink.state('error', 'stopped with an error');
+    expect(t.sessions.get(id)?.state).toBe('paused');
+
+    await vi.advanceTimersByTimeAsync(RESET_MS + AUTO_RESUME_DELAY_MS);
+    await vi.advanceTimersByTimeAsync(10);
+    // Not typed into the old CLI (its dialog would swallow it): closed, started again, same conversation.
+    expect(live.prompts).toEqual([]);
+    expect(live.closes).toBe(1);
+    expect(t.lives).toHaveLength(2);
+    expect(t.starts.at(-1)?.resumeExternalId).toBe('conversation-1');
+    expect(t.lives[1]?.prompts.map((p) => p.text)).toEqual([AUTO_RESUME_PROMPT]);
+  });
+
+  it('a limit that arrives after the turn ended (a background sub-agent hit it) still pauses a hub child', async () => {
+    const t = await setup();
+    const parent = await t.create();
+    const child = await t.create(parent.id);
+    child.live.sink.state('running');
+    child.live.sink.state('idle');
+    child.live.sink.item('append', {
+      kind: 'system',
+      id: 'limit-2',
+      at: new Date().toISOString(),
+      level: 'error',
+      text: "You've hit your 5-hour limit · resets 11am (UTC)",
+    });
+    child.live.sink.state('error', 'stopped with an error');
+    expect(t.sessions.get(child.id)).toMatchObject({
+      state: 'paused',
+      usagePause: { windowId: 'session' },
+    });
+    // The parent is not paused by its child's limit line.
+    expect(t.sessions.get(parent.id)?.state).toBe('idle');
   });
 
   it('dispatches the timed resume only to the parent and the quota-confirmed resume only to the child', async () => {

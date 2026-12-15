@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { APP_SLUG, type ConnectorCheck } from '@aieditor/shared';
+import { APP_SLUG, type ConnectorCheck, setupCommandProblem } from '@aieditor/shared';
 import { agentEnv } from '../agents/env.ts';
 import type { StoredConnector } from './store.ts';
 
@@ -63,6 +63,15 @@ function probeCommand(
   onChild?: (child: ChildProcess) => void,
 ): Promise<ConnectorCheck> {
   const command = c.command ?? '';
+  const setup = setupCommandProblem([command, ...(c.args ?? [])]);
+  if (setup)
+    return Promise.resolve(
+      bad(
+        'not_mcp',
+        setup,
+        'If it installs a command-line tool, agents can use that tool directly: no connector is needed. Remove this one.',
+      ),
+    );
   return new Promise((resolve) => {
     let child: ChildProcess;
     try {

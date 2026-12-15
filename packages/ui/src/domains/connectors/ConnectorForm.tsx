@@ -12,6 +12,7 @@ import {
   draftWarning,
   PRESETS,
   parseSnippet,
+  pastedSetup,
   type SecretRow,
 } from './logic.ts';
 
@@ -86,6 +87,7 @@ export function ConnectorForm({
   const [picked, setPicked] = useState<string | null>(null);
   const [snippet, setSnippet] = useState('');
   const [pasted, setPasted] = useState<'filled' | 'unreadable' | null>(null);
+  const [setupNote, setSetupNote] = useState<string | null>(null);
   const [check, setCheck] = useState<ConnectorCheck | 'testing' | null>(null);
   // Any edit makes the last test result say nothing about what is in the form now.
   const setD = (next: ConnectorDraft) => {
@@ -206,12 +208,22 @@ export function ConnectorForm({
                     setPicked(null);
                   }
                   // Typing by hand is not judged letter by letter; only a paste that cannot be read is.
-                  setPasted(next ? 'filled' : text.length - snippet.length > 8 ? 'unreadable' : null);
+                  const setup = next ? null : pastedSetup(text);
+                  setSetupNote(setup);
+                  setPasted(
+                    next ? 'filled' : setup ? null : text.length - snippet.length > 8 ? 'unreadable' : null,
+                  );
                   setSnippet(next ? '' : text);
                 }}
                 data-testid="connector-paste"
               />
             </Field>
+            {setupNote && (
+              <div className="cn-check bad" role="status" data-testid="connector-setup-note">
+                <Dot tone="warn" />
+                <span className="cn-check-txt">{setupNote}</span>
+              </div>
+            )}
             {pasted && (
               <span className={`xs ${pasted === 'filled' ? 't2' : 'warn-t'}`} role="status">
                 {pasted === 'filled'

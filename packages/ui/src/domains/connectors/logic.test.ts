@@ -10,6 +10,7 @@ import {
   joinCommand,
   PRESETS,
   parseSnippet,
+  pastedSetup,
   splitCommand,
   toSaveParams,
 } from './logic.ts';
@@ -217,5 +218,25 @@ describe('guidance', () => {
     expect(checkSummary({ ok: false, kind: 'not_found', message: 'Not found.', tools: null })).toBe(
       'Not found.',
     );
+  });
+});
+
+describe('setup lines are not servers', () => {
+  const line = 'npm i -g @21st-dev/cli && 21st login';
+  it('a pasted setup line does not fill the form, and says what to do instead', () => {
+    expect(parseSnippet(line)).toBeNull();
+    expect(pastedSetup(line)).toContain('Run it once in the terminal');
+    expect(pastedSetup('brew install some-tool')).not.toBeNull();
+    // Real server commands and addresses are not mistaken for one.
+    for (const ok of ['npx -y @playwright/mcp@latest', 'uvx mcp-server-git', 'https://mcp.example.com/mcp'])
+      expect(pastedSetup(ok), ok).toBeNull();
+    expect(parseSnippet('npx -y @playwright/mcp@latest')?.command).toBe('npx -y @playwright/mcp@latest');
+  });
+
+  it('cannot be saved as a command typed by hand either', () => {
+    const d = { ...EMPTY_DRAFT, name: 'x' };
+    expect(draftProblem({ ...d, command: line })).toContain('“&&”');
+    expect(draftProblem({ ...d, command: 'npm install -g some-cli' })).toContain('“npm install”');
+    expect(draftProblem({ ...d, command: 'node server.js --flag "a && b"' })).toBeNull();
   });
 });

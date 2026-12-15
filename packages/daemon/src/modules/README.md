@@ -163,7 +163,8 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Files:** `store.ts` validation, save/merge rules (a value sent as `null` is kept), public and launch shapes.
 - **RPCs:** `connectors.list` (device), `connectors.save/setEnabled/remove/test` (desktop). `test` connects to one
   server as an agent would (`probe.ts`: MCP handshake and tool list; a command is started, then stopped, and any
-  still running is killed on `ctx.onStop`) and answers with a `ConnectorCheck` in plain words (D69).
+  still running is killed on `ctx.onStop`) and answers with a `ConnectorCheck` in plain words (D69). A setup line
+  (`setupCommandProblem` in shared: chained or installing commands) is refused on save and never launched (D72).
 - **Events:** `connectors.changed` (names only).
 - **Talks to:** `sessions.setMcpServers` (read at each start; backends map `McpServerLaunch` from
   `agents/backend.ts`: `agents/acp/mcpServers.ts`, `claude-native/settings.ts` `buildMcpConfig`); **knowledge**

@@ -302,10 +302,20 @@ export class LiveSessionRegistry implements SessionRegistry {
       item: (op, item) => {
         // Same as `state`: a stopped CLI's late output does not land in an archived or closing session.
         if (e.closing || e.summary.archived) return;
+        const working = e.summary.state === 'running' || e.summary.state === 'waiting';
+        // The CLI's own error line is news whatever the state: a turn that ended while a background
+        // sub-agent still runs reads as idle, and the limit stops it all the same.
+        const ownError =
+          item.kind === 'system' &&
+          item.level === 'error' &&
+          item.code !== 'limit' &&
+          !!e.live &&
+          !e.starting &&
+          e.summary.state !== 'paused';
         const mayPause =
           (e.summary.origin === 'hub' || !e.summary.parentId) &&
           !e.turnLimit?.resetsAt &&
-          (e.summary.state === 'running' || e.summary.state === 'waiting');
+          (working || ownError);
         // ACP streams cumulative text. Ignore old replies replayed by a starting session.
         if (
           (item.kind === 'agent' && (e.live || mayPause)) ||
@@ -313,7 +323,12 @@ export class LiveSessionRegistry implements SessionRegistry {
         ) {
           const hit = parseUsageLimit(item.text);
           if (hit) {
-            if (mayPause && (!e.turnLimit || hit.resetsAt)) this.#markLimit(e, hit);
+            if (e.live) e.limitLive = e.live;
+            if (mayPause && (!e.turnLimit || hit.resetsAt)) {
+              this.#markLimit(e, hit);
+              // No turn is open whose end would apply the pause: apply it now.
+              if (!working) this.#update(e, { state: 'error', statusLine: 'limit reached' });
+            }
             this.#usage?.(e.summary, { limitHit: hit });
           }
         }
@@ -586,12 +601,34 @@ export class LiveSessionRegistry implements SessionRegistry {
     e.hubStop = undefined;
     if (e.summary.state === 'paused')
       this.#update(e, { state: 'idle', usagePause: undefined, statusLine: 'your turn' });
+    await this.#freshAfterLimit(e);
     // A session created without a prompt (the draft sent images separately) is titled by its first message.
     if (!e.userTitle && e.summary.title === 'New session' && !e.items.some((i) => i.kind === 'user')) {
       const t = titleFrom(text);
       if (t !== 'New session') this.#update(e, { title: t });
     }
     await this.#delivery.prompt(e, text, from, images);
+  }
+
+  /**
+   * A CLI that reported a usage limit can sit in its limit dialog for hours, and a message cannot be typed
+   * into a dialog (the automatic resume was lost that way). Before the next message it is closed and started
+   * again with the same conversation. Only for a CLI that can resume, and never in the middle of a turn.
+   */
+  async #freshAfterLimit(e: Entry): Promise<void> {
+    const stale = e.limitLive;
+    if (!stale) return;
+    if (stale !== e.live) {
+      e.limitLive = undefined;
+      return;
+    }
+    if (e.starting || e.summary.state === 'running' || e.summary.state === 'waiting') return;
+    const info = await this.#catalog.info(e.summary.backend);
+    if (e.live !== stale || !e.summary.externalId || !info?.capabilities.resume) return;
+    e.limitLive = undefined;
+    await this.#resume(e, undefined, true).catch((err) =>
+      this.#deps.log.warn('could not restart the CLI after its usage limit', { error: String(err) }),
+    );
   }
 
   async resumeParentAfterLimit(id: string): Promise<void> {

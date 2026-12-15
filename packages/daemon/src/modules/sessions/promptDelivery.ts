@@ -210,15 +210,24 @@ export class PromptDelivery {
     let timer: NodeJS.Timeout | undefined;
     const deliver = async () => {
       if (to.starting) await to.starting;
+      // The CLI that reported a limit may still show its limit dialog: nothing can be typed into that.
+      const stale =
+        !!to.limitLive &&
+        to.limitLive === to.live &&
+        to.summary.state !== 'running' &&
+        to.summary.state !== 'waiting';
       const resuming =
-        opts.resume !== false && (!to.live || to.live.isAlive?.() === false || msg.resumeAfterLimit);
+        opts.resume !== false && (!to.live || to.live.isAlive?.() === false || msg.resumeAfterLimit || stale);
       const confirmMs = resuming ? HUB_RESUME_START_MS : HUB_START_MS;
       timer = setTimeout(
         () => timeout.abort(new Error(`Agent did not confirm a turn within ${confirmMs / 1000} seconds`)),
         confirmMs,
       );
       signal.throwIfAborted();
-      if (resuming) await this.#host.resume(to, stopped, msg.resumeAfterLimit);
+      if (resuming) {
+        to.limitLive = undefined;
+        await this.#host.resume(to, stopped, msg.resumeAfterLimit || stale);
+      }
       signal.throwIfAborted();
       if (!to.live || to.live.isAlive?.() === false)
         throw new Error(
