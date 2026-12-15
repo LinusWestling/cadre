@@ -297,12 +297,12 @@ export function parseSnippet(text: string): ConnectorDraft | null {
   }
   if (t.includes('\n')) return null;
   const words = splitCommand(t);
-  // `npm i -g some-cli && some-cli login`: a setup line for a terminal, not a server (see `pastedSetup`).
-  if (setupCommandProblem(words)) return null;
   // `claude mcp add name -- npx …` and the like: the server's command is what follows `--`.
   const cut = words.indexOf('--');
   const cmd = cut >= 0 ? words.slice(cut + 1) : words;
   if (!cmd.length) return null;
+  // `npm i -g some-cli && some-cli login`: a setup line for a terminal, not a server (see `pastedSetup`).
+  if (setupCommandProblem(words) || setupCommandProblem(cmd)) return null;
   return { ...EMPTY_DRAFT, name: nameFromCommand(cmd), command: joinCommand(cmd[0] as string, cmd.slice(1)) };
 }
 
@@ -315,7 +315,7 @@ export function pastedSetup(text: string): string | null {
   if (!t || t.includes('\n') || /^["{[]/.test(t) || /^https?:\/\//i.test(t)) return null;
   const words = splitCommand(t);
   const cut = words.indexOf('--');
-  return setupCommandProblem(cut >= 0 ? words.slice(cut + 1) : words)
+  return setupCommandProblem(words) || setupCommandProblem(cut >= 0 ? words.slice(cut + 1) : words)
     ? 'That is a setup line for a terminal, not a server. Run it once in the terminal (the >_ button in the top bar). If it installs a command-line tool, your agents can use that tool right away and no connector is needed. Add a connector only if the docs also give a server address or an “mcpServers” block.'
     : null;
 }

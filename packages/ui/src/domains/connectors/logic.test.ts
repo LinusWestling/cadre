@@ -233,6 +233,23 @@ describe('setup lines are not servers', () => {
     expect(parseSnippet('npx -y @playwright/mcp@latest')?.command).toBe('npx -y @playwright/mcp@latest');
   });
 
+  it('sees through paths, options and a `claude mcp add … --` wrapper, and leaves real servers alone', () => {
+    const d = { ...EMPTY_DRAFT, name: 'x' };
+    expect(draftProblem({ ...d, command: '/usr/local/bin/npm --global install some-cli' })).toContain(
+      '“npm install”',
+    );
+    expect(draftProblem({ ...d, command: 'uv tool install some-cli' })).toContain('“uv tool install”');
+    expect(parseSnippet('claude mcp add x -- npm install -g some-cli')).toBeNull();
+    expect(pastedSetup('claude mcp add x -- npm install -g some-cli')).not.toBeNull();
+    expect(parseSnippet('claude mcp add x -- npx -y some-server')?.command).toBe('npx -y some-server');
+    for (const ok of [
+      'uv tool run mcp-server-git',
+      'node server.js --delimiter ;',
+      'npx -y pkg install-mode',
+    ])
+      expect(draftProblem({ ...d, command: ok }), ok).toBeNull();
+  });
+
   it('cannot be saved as a command typed by hand either', () => {
     const d = { ...EMPTY_DRAFT, name: 'x' };
     expect(draftProblem({ ...d, command: line })).toContain('“&&”');

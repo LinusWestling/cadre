@@ -615,16 +615,27 @@ export class LiveSessionRegistry implements SessionRegistry {
    * into a dialog (the automatic resume was lost that way). Before the next message it is closed and started
    * again with the same conversation. Only for a CLI that can resume, and never in the middle of a turn.
    */
-  async #freshAfterLimit(e: Entry): Promise<void> {
+  #freshAfterLimit(e: Entry): Promise<void> {
+    // One restart at a time; a message that arrives meanwhile waits behind the first, so the order holds.
+    e.freshening ??= this.#refresh(e).finally(() => {
+      e.freshening = undefined;
+    });
+    return e.freshening;
+  }
+
+  async #refresh(e: Entry): Promise<void> {
     const stale = e.limitLive;
     if (!stale) return;
     if (stale !== e.live) {
       e.limitLive = undefined;
       return;
     }
-    if (e.starting || e.summary.state === 'running' || e.summary.state === 'waiting') return;
+    const inTurn = () => e.summary.state === 'running' || e.summary.state === 'waiting';
+    if (e.starting || inTurn()) return;
     const info = await this.#catalog.info(e.summary.backend);
-    if (e.live !== stale || !e.summary.externalId || !info?.capabilities.resume) return;
+    // A turn may have begun while we asked: it is never cut off for this.
+    if (e.live !== stale || e.starting || inTurn() || !e.summary.externalId || !info?.capabilities.resume)
+      return;
     e.limitLive = undefined;
     await this.#resume(e, undefined, true).catch((err) =>
       this.#deps.log.warn('could not restart the CLI after its usage limit', { error: String(err) }),

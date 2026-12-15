@@ -49,6 +49,8 @@ export interface Entry extends Omit<Persisted, 'pendingPrompt'> {
    * typed, so the next message starts it again (same conversation) instead of typing into it.
    */
   limitLive?: BackendSession;
+  /** That restart in progress: later messages wait for it too, so they keep their order. */
+  freshening?: Promise<void>;
   startError?: string;
   closing?: boolean;
   stopTimer?: NodeJS.Timeout | undefined;

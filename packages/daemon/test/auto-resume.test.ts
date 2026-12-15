@@ -152,6 +152,30 @@ describe('automatic parent resume after a usage limit', () => {
     expect(t.lives[1]?.prompts.map((p) => p.text)).toEqual([AUTO_RESUME_PROMPT]);
   });
 
+  it('a message sent while that restart runs stays behind the one that caused it', async () => {
+    const t = await setup(undefined, true);
+    const { id, live } = await t.create();
+    live.sink.externalId('conversation-1');
+    live.sink.state('running');
+    live.sink.item('append', {
+      kind: 'system',
+      id: 'limit-3',
+      at: new Date().toISOString(),
+      level: 'error',
+      text: "You've hit your 5-hour limit · resets 11am (UTC)",
+    });
+    live.sink.state('error', 'stopped with an error');
+    const first = t.sessions.prompt(id, 'first', 'desktop');
+    const second = t.sessions.prompt(id, 'second', 'desktop');
+    await vi.advanceTimersByTimeAsync(50);
+    await Promise.all([first, second]);
+    await vi.advanceTimersByTimeAsync(50);
+    const order = t.sessions.items(id).flatMap((i) => (i.kind === 'user' ? [i.text] : []));
+    expect(order).toEqual(['first', 'second']);
+    expect(live.prompts).toEqual([]);
+    expect(t.lives).toHaveLength(2);
+  });
+
   it('a limit that arrives after the turn ended (a background sub-agent hit it) still pauses a hub child', async () => {
     const t = await setup();
     const parent = await t.create();

@@ -6,7 +6,8 @@ export type ConnectorTransport = (typeof CONNECTOR_TRANSPORTS)[number];
 /** Letters, digits, `_` and `-`: the name becomes part of each tool's name in the CLIs (`mcp__<name>__<tool>`). */
 export const CONNECTOR_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
-const SHELL_WORDS = ['&&', '||', '|', ';', '>', '>>', '<'];
+/** Words that only a shell understands. `;` `<` `>` are left out: they can be a server's literal argument. */
+const SHELL_WORDS = ['&&', '||', '|'];
 const INSTALLERS: readonly (readonly string[])[] = [
   ['npm', 'i'],
   ['npm', 'install'],
@@ -20,7 +21,8 @@ const INSTALLERS: readonly (readonly string[])[] = [
   ['pip', 'install'],
   ['pip3', 'install'],
   ['pipx', 'install'],
-  ['uv', 'tool'],
+  ['uv', 'tool', 'install'],
+  ['uv', 'pip', 'install'],
   ['brew', 'install'],
   ['cargo', 'install'],
   ['go', 'install'],
@@ -35,13 +37,18 @@ const INSTALLERS: readonly (readonly string[])[] = [
  * something is a one-time setup step for a terminal.
  */
 export function setupCommandProblem(words: readonly string[]): string | null {
-  const shell = words.find((w) => SHELL_WORDS.includes(w) || /^(&&|\|\||;)|(&&|\|\||;)$/.test(w));
+  const shell = words.find((w) => SHELL_WORDS.includes(w) || /^(&&|\|\|)|(&&|\|\|)$/.test(w));
   if (shell)
-    return `This is a setup line for a terminal (it has “${shell.match(/&&|\|\||;|>>|[|<>]/)?.[0] ?? shell}” in it), not a server’s start command. Run it once in the terminal instead.`;
-  const lower = words.map((w) => w.toLowerCase());
-  const installer = INSTALLERS.find((i) => i.every((w, n) => lower[n] === w));
+    return `This is a setup line for a terminal (it has “${shell.match(/&&|\|\||\|/)?.[0] ?? shell}” in it), not a server’s start command. Run it once in the terminal instead.`;
+  // `/usr/local/bin/npm --global install x` is `npm install`: the program's name, then its first plain words.
+  const program = (words[0] ?? '').split(/[\\/]/).pop()?.toLowerCase() ?? '';
+  const plain = words
+    .slice(1)
+    .filter((w) => !w.startsWith('-'))
+    .map((w) => w.toLowerCase());
+  const installer = INSTALLERS.find((i) => i[0] === program && i.slice(1).every((w, n) => plain[n] === w));
   if (installer)
-    return `“${words.slice(0, Math.max(2, installer.length)).join(' ')}” installs or downloads something; it does not run a server. Run it once in the terminal instead.`;
+    return `“${installer.join(' ')}” installs or downloads something; it does not run a server. Run it once in the terminal instead.`;
   return null;
 }
 
