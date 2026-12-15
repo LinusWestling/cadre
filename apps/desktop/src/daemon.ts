@@ -71,7 +71,10 @@ export function startDaemon(opts: { token: string; version: string; keepAwake: K
       if (quitting) return;
       if (!app.isReady() || port === 0) reject(new Error(`daemon exited with ${code}`));
       else
-        dialog.showErrorBox(APP_NAME, `The background service stopped (code ${code}). Restart ${APP_NAME}.`);
+        dialog.showErrorBox(
+          APP_NAME,
+          `The background service stopped (code ${code}). Restart ${APP_NAME}.\n\nWhat it last did is in ${path.join(app.getPath('userData'), 'logs', 'daemon.log')}`,
+        );
     });
   });
 }
