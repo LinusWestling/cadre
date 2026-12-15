@@ -1,6 +1,7 @@
 import type { AgentBackendInfo } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
-import { providerStatus } from './providerStatus.ts';
+import { draftBackend } from './picks.ts';
+import { backendReady, providerStatus } from './providerStatus.ts';
 
 const claude = (status: string) =>
   ({
@@ -36,4 +37,33 @@ it('ignores a disabled signed-in harness when choosing a provider', () => {
     backend: 'claude-acp',
   });
   expect(providerStatus('claude', [native], settings).ok).toBe(false);
+});
+
+describe('backendReady (the backend a new session is sent to)', () => {
+  it('is not ready while the remembered backend is signed out, even with a signed-in peer', () => {
+    const native = claude('signed-out');
+    const acp = { ...claude('signed-in'), backend: 'claude-acp' as const };
+    // The provider as a whole is ready, through the other backend.
+    expect(providerStatus('claude', [native, acp])).toMatchObject({ ok: true, backend: 'claude-acp' });
+    // The remembered backend is the one sent, so its own sign-in decides.
+    const sent = draftBackend('claude', [native, acp], 'claude-native');
+    expect(sent?.backend).toBe('claude-native');
+    expect(backendReady(sent)).toEqual({ ok: false, signedOut: true });
+    // Nothing remembered: the provider's best backend is sent, and it is ready.
+    expect(backendReady(draftBackend('claude', [native, acp], undefined))).toEqual({
+      ok: true,
+      signedOut: false,
+    });
+  });
+
+  it('follows the rule of providerStatus for one backend', () => {
+    expect(backendReady(claude('signed-in')).ok).toBe(true);
+    expect(backendReady(claude('unknown')).ok).toBe(true);
+    expect(backendReady({ ...claude('signed-in'), installed: false })).toEqual({
+      ok: false,
+      signedOut: false,
+    });
+    // Still loading, or no agent installed.
+    expect(backendReady(undefined)).toEqual({ ok: false, signedOut: false });
+  });
 });

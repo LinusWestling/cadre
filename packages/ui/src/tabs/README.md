@@ -64,7 +64,7 @@ All other exports below are internal to their tab.
 | `ReviewTab.tsx` | Coordinates changes/base/files views, selection, diffs, editor, history, actions and modals. |
 | `FolderReview.tsx` | Chooses a nested repository when the active workspace is a plain folder. |
 | `ReviewSidebar.tsx` | Changes/base/files navigation and filtering. |
-| `ReviewMain.tsx` | Diff/editor/conflict/history body plus `ReviewNotReady` loading/error states. |
+| `ReviewMain.tsx` | Diff/editor/conflict/history body plus `ReviewNotReady` loading/error states; marked text in the diff opens Ask AI (`domains/sessions/components/AskAi.tsx`). |
 | `ReviewBar.tsx` | Diff mode/wrap, sync operations and review commands. |
 | `ReviewModals.tsx` | Modal dispatcher for stash, merge, shortcuts, branch creation and discard. |
 | `FileList.tsx` | `ChangesList` and `BaseList`, stage/discard rows and tri-state selection; `FileList.test.ts` covers behavior. |
@@ -72,8 +72,9 @@ All other exports below are internal to their tab.
 | `FilePill.tsx` | Current file/path pill and navigation. |
 | `DirPanel.tsx` | Directory listing for the light file browser. |
 | `EditorPane.tsx` | File loading, draft/save/discard state and editor/conflict selection. |
-| `CodeEditor.tsx` | CodeMirror language loading and editing surface. |
-| `ConflictView.tsx`, `ConflictParts.tsx` | Conflict resolver: one editable result with both sides coloured and Keep buttons per conflict; the original (base) column on demand. |
+| `CodeEditor.tsx` | CodeMirror language loading and editing surface; `onSelectionMenu` reports a right-click on marked text with its lines. |
+| `editorMenu.ts` | Pure Cut/Paste rules of the editor's context menu: the change goes to the text the menu was opened on (not where the caret is after the clipboard answered), and Cut removes text only once it is copied; `editorMenu.test.ts` covers them. |
+| `ConflictView.tsx`, `ConflictParts.tsx` | Conflict resolver: one editable result with both sides coloured and Keep buttons per conflict; the original (base) column on demand. Conflicts without text (deleted on one side, binary) are settled by keeping one side's file or deleting it; `ConflictView.test.ts` covers the states without an editor. |
 | `conflictMarks.ts` | CodeMirror extension for the resolver: line colours per side and the Keep buttons above each conflict. |
 | `LogView.tsx` | Commit history and commit-file diff selection. |
 | `CommitBar.tsx` | Commit/amend and commit+push progress/actions; `CommitBar.test.ts` covers it. |
@@ -94,7 +95,7 @@ All other exports below are internal to their tab.
 | `selection.ts` | Pure selection/navigation model; `selection.test.ts` covers it. |
 | `changes.ts` | Changed-file filtering/grouping and staged path handling. |
 | `branchPicker.ts` | Pure branch picker rows/validation; `branchPicker.test.ts` covers it. |
-| `conflict.ts` | Conflict parsing/resolution text transforms; `conflict.test.ts` covers them. |
+| `conflict.ts` | Conflict parsing/resolution text transforms, line endings (CRLF files; a file that mixes LF and CRLF keeps each line's own, `withFileEols`) and when the result is loaded from disk; `conflict.test.ts` covers them. |
 | `gitignore.ts` | Safe ignore-rule insertion; `gitignore.test.ts` covers it. |
 | `gitToast.tsx` | Global Git operation toast queue and host. |
 | `util.ts` | Review commands/events, time/state formatting and remote-name helper. |

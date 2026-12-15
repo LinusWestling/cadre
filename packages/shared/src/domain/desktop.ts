@@ -32,6 +32,15 @@ export interface MenuEvent {
   action: 'settings' | 'quit';
 }
 
+/**
+ * Colours of the native window buttons drawn over the top bar on Windows and Linux, as hex
+ * (`#rrggbb` or `#rrggbbaa`): `color` behind them, `symbolColor` for the minimize / maximize / close glyphs.
+ */
+export interface TitleBarOverlayColors {
+  color: string;
+  symbolColor: string;
+}
+
 export interface DesktopBridge {
   /** Node's `process.platform`: 'darwin', 'win32', 'linux', … */
   platform: string;
@@ -52,6 +61,8 @@ export interface DesktopBridge {
    * (otherwise it quits at once), so a subscriber must handle `{action:'quit'}`. Returns the unsubscribe function.
    */
   onMenu(cb: (e: MenuEvent) => void): () => void;
+  /** Recolour the native window buttons to the UI's theme. Does nothing on macOS (traffic lights). */
+  setTitleBarOverlay(colors: TitleBarOverlayColors): void;
 }
 
 /**
@@ -60,5 +71,14 @@ export interface DesktopBridge {
  */
 export interface KeepAwakeMessage {
   type: 'keepAwake';
+  on: boolean;
+}
+
+/**
+ * Daemon → Electron main, the same way: whether the app opens when the user logs in to the computer.
+ * True while remote access is switched on and the user has not turned this off (D78).
+ */
+export interface OpenAtLoginMessage {
+  type: 'openAtLogin';
   on: boolean;
 }

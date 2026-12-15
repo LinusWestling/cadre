@@ -116,9 +116,12 @@ export const gitMethods = {
       .object({
         repoId,
         path: relPath,
+        /** The resolved text (ignored with `remove` or `side`). */
         content: z.string().max(10_000_000),
         /** Resolve a modify/delete conflict by deleting the file (`content` is ignored). */
         remove: z.boolean().optional(),
+        /** Take one side's version whole, byte for byte (binary files, "keep the file"); `content` is ignored. */
+        side: z.enum(['ours', 'theirs']).optional(),
       })
       .strict(),
     'desktop',

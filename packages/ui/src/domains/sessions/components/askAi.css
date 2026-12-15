@@ -1,0 +1,9 @@
+/* The "Ask AI" question box (AskAi.tsx). Imported by the component: Code review and Preview both mount it. */
+.pop.ask-pop{padding:var(--s3);gap:var(--s2)}
+.ask-src{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--s2);min-width:0}
+.ask-src>*{max-width:100%}
+.ask-quote{font-family:var(--mono);padding-left:var(--s2);border-left:2px solid var(--line-2);color:var(--text-2);font-size:var(--t-xs);line-height:1.5;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.in.ta.ask-in{min-height:0;flex:none}
+.ask-in:focus-within{border-color:var(--ac-line)}
+.ask-in textarea{all:unset;display:block;width:100%;height:4.5em;color:var(--text);font-size:var(--t-md);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto}
+.ask-in textarea::placeholder{color:var(--text-3)}

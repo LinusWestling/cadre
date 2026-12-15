@@ -1,15 +1,24 @@
 // biome-ignore-all lint/a11y/useSemanticElements: wireframe rows and checkboxes hold nested controls, so they are not native buttons/inputs
 import type { GitStatus } from '@aieditor/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useRpc } from '../../api/hooks.ts';
+import { useAction } from '../../api/action.ts';
+import { useEvent, useRpc } from '../../api/hooks.ts';
 import { IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
-import { Empty } from '../../design/layout.tsx';
 import { baseName } from '../../domains/git/logic.ts';
 import { useApp } from '../../state/app.tsx';
 import { CodeEditor } from './CodeEditor.tsx';
-import { Col, Snippet } from './ConflictParts.tsx';
-import { parseConflicts, resolveBlock, type Take } from './conflict.ts';
+import { Col, ConflictNote, FileChoice, Snippet } from './ConflictParts.tsx';
+import {
+  isTextConflict,
+  type Loaded,
+  parseConflicts,
+  resolveBlock,
+  shouldLoad,
+  type Take,
+  toLf,
+  withFileEols,
+} from './conflict.ts';
 import { conflictMarks } from './conflictMarks.ts';
 import { pushToast } from './gitToast.tsx';
 import { useNarrow } from './useDiffSet.ts';
@@ -35,7 +44,8 @@ export function ConflictView({
   const [cur, setCur] = useState(0);
   const [showBase, setShowBase] = useState(false);
   const [jump, setJump] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
+  // One git action at a time: a second press while the first runs would only fail ("nothing to commit").
+  const [act, busy] = useAction((fn: () => Promise<unknown>) => fn());
   const stacked = useNarrow(1100);
   const sig = `${status.counts.conflicted}:${status.entries.map((e) => `${e.path}${e.index}${e.worktree}`).join('|')}`;
 
@@ -49,23 +59,37 @@ export function ConflictView({
     loadedSig.current = sig;
     reload();
   }, [sig, reload]);
+  // A conflicted file edited outside the resolver (an agent, a terminal) stays "conflicted": no new status.
+  const paths = files?.map((f) => f.path);
+  useEvent('fs.changed', (e) => {
+    if (e.repoId === repo?.id && paths?.some((p) => e.paths.includes(p))) reload();
+  });
 
   const file = files?.find((f) => f.path === selPath);
   useEffect(() => {
     if (!files) return;
     if (!files.some((f) => f.path === selPath)) setSelPath(files[0]?.path ?? null);
   }, [files, selPath]);
-  // Load the file's merged text once per selected path (edits to the result are kept while it stays selected).
-  const loadedPath = file?.path;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only reset when the selected path changes
-  useEffect(() => {
-    if (!file) return;
-    setResult(file.merged);
+  // The result is loaded from the file once. This effect also runs when the list is read again and when the
+  // tab is shown again (a kept tab re-runs its effects): `shouldLoad` keeps the choices made so far then.
+  // The result is held in LF, like the editor's text; the file's own line endings come back when it is written
+  // (`withFileEols`: line by line for a file that mixes LF and CRLF).
+  const loaded = useRef<Loaded | null>(null);
+  const load = (f: Loaded) => {
+    loaded.current = { path: f.path, merged: f.merged };
+    const text = toLf(f.merged);
+    setResult(text);
     setRev((r) => r + 1);
     setCur(0);
-    const first = parseConflicts(file.merged)[0];
+    const first = parseConflicts(text)[0];
     setJump(first ? first.start + 1 : null);
-  }, [loadedPath]);
+  };
+  const loadedPath = file?.path;
+  const onDisk = file?.merged;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs for another file or another text on disk, not for every edit of the result
+  useEffect(() => {
+    if (file && shouldLoad(loaded.current, file, result)) load(file);
+  }, [loadedPath, onDisk]);
 
   const blocks = useMemo(() => parseConflicts(result), [result]);
   const idx = Math.min(cur, Math.max(0, blocks.length - 1));
@@ -106,20 +130,19 @@ export function ConflictView({
     setCur(n);
     setJump((blocks[n]?.start ?? 0) + 1);
   };
-  const resolve = async (content: string, remove = false) => {
-    if (!file) return;
-    setBusy(true);
-    const r = await run('git.resolve', { path: file.path, content, ...(remove ? { remove: true } : {}) });
-    setBusy(false);
-    if (r?.ok) pushToast({ ok: true, title: `Resolved ${baseName(file.path)}`, output: '' });
-  };
+  /** Stage the file as resolved: with the edited text, with one side's file kept whole, or deleted. */
+  const resolve = (how: { content: string } | { side: 'ours' | 'theirs' } | { remove: true }) =>
+    act(async () => {
+      if (!file) return;
+      const r = await run('git.resolve', { path: file.path, content: '', ...how });
+      if (r?.ok) pushToast({ ok: true, title: `Resolved ${baseName(file.path)}`, output: '' });
+    });
   const ask = () =>
     onAskAgent(
       `I'm merging ${theirs} into ${status.branch.branch ?? 'HEAD'} and ${total} file${total === 1 ? ' has' : 's have'} conflicts: ${files?.map((f) => f.path).join(', ')}. Please resolve them carefully and explain each choice.`,
     );
 
-  const nonText = file && file.kind !== 'both-modified' && file.kind !== 'both-added';
-  const keepSide = file ? (file.ours !== null ? 'ours' : 'theirs') : 'ours';
+  const nonText = file && !isTextConflict(file);
 
   return (
     <>
@@ -149,13 +172,13 @@ export function ConflictView({
                   <span className="dot err" />
                   <span className="nm">{baseName(f.path)}</span>
                   <span className="t3 xs">
-                    {f.path === selPath
-                      ? blocks.length
-                        ? `${idx + 1} of ${blocks.length}`
-                        : '✓'
-                      : f.merged
-                        ? `${parseConflicts(f.merged).length}`
-                        : ''}
+                    {!isTextConflict(f)
+                      ? ''
+                      : f.path === selPath
+                        ? blocks.length
+                          ? `${idx + 1} of ${blocks.length}`
+                          : '✓'
+                        : `${parseConflicts(f.merged).length}`}
                   </span>
                 </div>
               ))}
@@ -176,7 +199,8 @@ export function ConflictView({
             <button
               type="button"
               className="btn sm ghost"
-              onClick={() => void run('git.merge.abort')}
+              disabled={busy}
+              onClick={() => void act(() => run('git.merge.abort'))}
               data-testid="abort-merge"
             >
               Abort merge
@@ -186,8 +210,8 @@ export function ConflictView({
           <button
             type="button"
             data-testid="complete-merge"
-            className={`btn sm pri${total === 0 && isMerge ? '' : ' dis'}`}
-            disabled={!(total === 0 && isMerge)}
+            className={`btn sm pri${total === 0 && isMerge && !busy ? '' : ' dis'}`}
+            disabled={!(total === 0 && isMerge) || busy}
             title={
               isMerge
                 ? total
@@ -196,7 +220,7 @@ export function ConflictView({
                 : 'Finish this in a terminal'
             }
             onClick={() =>
-              void run('git.commit', { message: status.operation?.message ?? `Merge ${theirs}` })
+              void act(() => run('git.commit', { message: status.operation?.message ?? `Merge ${theirs}` }))
             }
           >
             Complete merge
@@ -205,9 +229,9 @@ export function ConflictView({
       </aside>
       <section className="panel grow" data-testid="conflict-view">
         {!file ? (
-          <Empty tone="t2" icon="check" title={files ? 'All conflicts are resolved' : 'Loading…'}>
+          <ConflictNote icon="check" title={files ? 'All conflicts are resolved' : 'Loading…'}>
             {files && 'Complete the merge from the left, or abort it.'}
-          </Empty>
+          </ConflictNote>
         ) : (
           <>
             <div className="ph">
@@ -257,7 +281,7 @@ export function ConflictView({
                   className={`btn sm pri${blocks.length === 0 && !busy ? '' : ' dis'}`}
                   disabled={blocks.length > 0 || busy}
                   title={blocks.length ? 'Resolve every conflict in this file first' : 'Stage the result'}
-                  onClick={() => void resolve(result)}
+                  onClick={() => void resolve({ content: withFileEols(result, file.merged) })}
                 >
                   <Icon name="check" size="s" />
                   Mark resolved
@@ -265,34 +289,11 @@ export function ConflictView({
               )}
             </div>
             {nonText ? (
-              <Empty
-                tone="t2"
-                icon="warn"
-                iconTone="warn"
-                testId="conflict-nontext"
-                title={
-                  file.kind === 'deleted-by-them' || file.kind === 'deleted-by-us'
-                    ? `Modified on one side, deleted on the other`
-                    : file.kind === 'both-deleted'
-                      ? 'Deleted on both sides'
-                      : 'Added on one side only'
-                }
-                action={
-                  <>
-                    {file.kind !== 'both-deleted' && (
-                      <button
-                        type="button"
-                        className="btn pri"
-                        onClick={() => void resolve((keepSide === 'ours' ? file.ours : file.theirs) ?? '')}
-                      >
-                        Keep the file
-                      </button>
-                    )}
-                    <button type="button" className="btn danger" onClick={() => void resolve('', true)}>
-                      Delete the file
-                    </button>
-                  </>
-                }
+              <FileChoice
+                file={file}
+                busy={busy}
+                onKeep={(side) => void resolve({ side })}
+                onDelete={() => void resolve({ remove: true })}
               />
             ) : (
               <>
@@ -344,7 +345,7 @@ export function ConflictView({
                   <button
                     type="button"
                     className="btn sm ghost"
-                    onClick={() => apply(file.merged)}
+                    onClick={() => load(file)}
                     title="Bring back every conflict in this file"
                     data-testid="reset-conflicts"
                   >
@@ -363,7 +364,7 @@ export function ConflictView({
                     <Col title={<b className="sm">Before either change</b>}>
                       <div className="scroll">
                         <Snippet
-                          lines={(block?.base ?? (file.base ?? '').split('\n')).map((text) => ({
+                          lines={(block?.base ?? toLf(file.base ?? '').split('\n')).map((text) => ({
                             text,
                             hit: false,
                           }))}

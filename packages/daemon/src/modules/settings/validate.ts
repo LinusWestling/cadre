@@ -68,6 +68,7 @@ const FULL = {
   usageWarnPct: z.number().int().min(50).max(100),
   idleSleepMin: z.number().int().min(0).max(1440),
   memoryLimitMb: z.number().int().min(0).max(65536),
+  memoryStopMb: z.number().int().min(0).max(262144),
   autoResumeParents: z.boolean(),
   hub: z
     .object({
@@ -86,6 +87,7 @@ const FULL = {
       lastProvider: remoteProvider.optional(),
       hostname: hostname.optional(),
       accessEmail: accessEmail.optional(),
+      openAtLogin: z.boolean().optional(),
     })
     .strict(),
 } satisfies Record<keyof Settings, z.ZodType>;
@@ -121,6 +123,7 @@ const PATCH_NESTED: Record<Nested, z.ZodType> = {
       lastProvider: remoteProvider,
       hostname: hostname.nullable(),
       accessEmail: accessEmail.nullable(),
+      openAtLogin: z.boolean(),
     })
     .partial()
     .strict(),

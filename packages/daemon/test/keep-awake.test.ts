@@ -44,3 +44,36 @@ describe('keep-awake signal to the host (D47)', () => {
     expect(signals).toEqual([true, false]);
   });
 });
+
+describe('open-at-login signal to the host (D78)', () => {
+  it('follows the remote access switch, not the tunnel state, and the user can turn it off', async () => {
+    process.env[envVar('MOCK_REMOTE')] = '1';
+    const dataDir = await tempDir();
+    const settings = new SettingsStore(dataDir);
+    await settings.load();
+    await settings.patch({ remote: { provider: 'tailscale' } });
+    const signals: boolean[] = [];
+    const d = await startDaemon(testConfig(dataDir), {
+      keepAwake: () => {},
+      openAtLogin: (on) => signals.push(on),
+    });
+    const call = (method: string, params: unknown = {}) => rpcOnce(d.url, TEST_TOKEN, method, params);
+    try {
+      // Remote access was on when the app last closed: asked for at once, before any tunnel is up.
+      expect(signals).toEqual([true]);
+      // A tunnel that cannot start is still wanted back after a restart of the computer.
+      await call('remote.enable', { provider: 'cloudflare' });
+      await eventually(async () => (await call('remote.status')).result.state === 'error');
+      expect(signals).toEqual([true]);
+      await call('settings.set', { patch: { remote: { openAtLogin: false } } });
+      expect(signals).toEqual([true, false]);
+      await call('settings.set', { patch: { remote: { openAtLogin: true } } });
+      await call('remote.disable');
+      expect(signals).toEqual([true, false, true, false]);
+    } finally {
+      delete process.env[envVar('MOCK_REMOTE')];
+      await d.stop();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+});

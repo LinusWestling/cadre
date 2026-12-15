@@ -23,6 +23,16 @@ side by side, with review, preview and phone access. Everything runs locally; ag
   revert an agent's edit, resume an external session started outside the app, archive and delete sessions.
 - Permission requests (commands, edits, URLs) appear as approval cards you allow or reject.
 
+## Memory and processes
+- The app adds up the memory of each agent: its CLI and every process that CLI started, including ones whose
+  shell has exited. Start only what the task needs: one test run at a time, never a watch mode, and stop servers
+  and background commands when you are done with them.
+- An idle agent's processes are closed after a while (Settings → Limits); the next message resumes the conversation.
+- A working agent over twice the per-agent memory limit is told so, and processes it left behind are stopped.
+  One that stays above the stop limit has everything it started stopped and is restarted with the same
+  conversation and a note; the third time within an hour it stays stopped until the user sends a message.
+- When a session's CLI closes (sleep, archive, close, quit), everything it had started is stopped too.
+
 ## Delegation between agents (the hub)
 Every session gets the hub MCP server. Through it an agent can:
 - list_sessions / read_session: see other sessions in the repository and read their chat.

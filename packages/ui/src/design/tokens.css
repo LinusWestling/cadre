@@ -19,6 +19,8 @@ html[data-theme=dark]{
   --r1:8px;--r2:12px;--r3:16px;--r4:20px;
   --page:#050609;
   --bg:#08090d;
+  /* The flat colour under the top bar's right end, for the native window buttons (state/windowControls.ts): plain hex. */
+  --top-bg:#08090d;
   --glass:#0f1218;
   --glass-bd:1px solid var(--ac-edge);
   --glass-sh:none;
@@ -55,6 +57,7 @@ html[data-theme=light]{
   --r1:9px;--r2:14px;--r3:22px;--r4:26px;
   --page:#d3d5dc;
   --bg:linear-gradient(160deg,#f5f6f8,#e6e8ed);
+  --top-bg:#f0f1f4;
   --glass:#ffffffd9;
   --glass-bd:1px solid var(--ac-edge);
   --glass-sh:0 2px 6px #1a1f4d0d,0 28px 56px -30px #1a1f4d59;

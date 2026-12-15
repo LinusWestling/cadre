@@ -50,7 +50,10 @@ export function MarkdownViewer({ url, setTools }: ViewerProps) {
   if (mode === 'source')
     return (
       <div className="fill pv-scroll">
-        <pre className="term pv-src">{data}</pre>
+        {/* data-file-text: the text is the file itself, so a selection knows its lines (Ask AI). */}
+        <pre className="term pv-src" data-file-text>
+          {data}
+        </pre>
       </div>
     );
   return (

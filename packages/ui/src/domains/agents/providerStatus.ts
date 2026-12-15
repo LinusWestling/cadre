@@ -35,3 +35,16 @@ export function providerStatus(
   if (!mine.length) return { backend: undefined, line: 'not available yet', ok: false };
   return { backend: undefined, line: 'not installed', ok: false };
 }
+
+/**
+ * Whether one backend can start a session now: the rule `providerStatus` applies to a provider's best
+ * backend, for the backend that is actually sent (a remembered one may be signed out while another backend
+ * of the same provider is signed in).
+ */
+export function backendReady(info: Pick<AgentBackendInfo, 'installed' | 'login'> | undefined): {
+  ok: boolean;
+  signedOut: boolean;
+} {
+  const signedOut = !!info?.installed && info.login.status === 'signed-out';
+  return { ok: !!info?.installed && !signedOut, signedOut };
+}

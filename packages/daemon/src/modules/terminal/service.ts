@@ -116,6 +116,9 @@ export class TerminalService {
   resize(id: string, cols: number, rows: number): void {
     const e = this.#require(id);
     if (!e.info.alive) return;
+    // A view reports its size when it mounts. The drawer opens a shell at that very size, and a resize
+    // to the size it already has must not reach the PTY: ConPTY repaints the screen for it.
+    if (cols === e.info.cols && rows === e.info.rows) return;
     e.pty.resize(cols, rows);
     e.info = { ...e.info, cols, rows };
     e.onResize?.(cols, rows);

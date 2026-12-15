@@ -24,7 +24,7 @@ export function RemoteSettings({
   const { api, toast } = useApp();
   const s = useRemoteStatus();
   const devices = useDevices();
-  const { settings } = useSettings();
+  const { settings, patch } = useSettings();
   const configured = s.provider ?? settings?.remote.lastProvider;
   const [revoke, setRevoke] = useState<PairedDevice | null>(null);
   const on = s.state === 'on' || s.state === 'starting';
@@ -83,6 +83,24 @@ export function RemoteSettings({
         <div className="t3 xs">
           This computer won’t sleep when idle; the screen can still turn off and lock. Choosing Sleep, closing
           the lid or signing out can still cut access.
+        </div>
+      )}
+      {/* By the saved choice, not by whether the tunnel is up: the app opens at login for as long as a
+          provider is saved, so this must be reachable while remote access is failing too. */}
+      {settings?.remote.provider != null && keepsAwake && (
+        <div className="row">
+          <span className="stack grow">
+            <span className="sm">Open {APP_NAME} when I log in</span>
+            <span className="t3 xs">
+              After this computer restarts, remote access comes back by itself once you are logged in.
+            </span>
+          </span>
+          <Toggle
+            on={settings?.remote.openAtLogin !== false}
+            label={`Open ${APP_NAME} when I log in`}
+            testId="remote-open-at-login"
+            onChange={() => void patch({ remote: { openAtLogin: settings?.remote.openAtLogin === false } })}
+          />
         </div>
       )}
       <div className="stack gap-2" role="radiogroup" aria-label="Remote provider">

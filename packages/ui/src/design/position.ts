@@ -44,3 +44,11 @@ export function atPoint(x: number, y: number, host: Box, width: number, height: 
     top: Math.max(MARGIN, Math.min(y - host.top, host.height - height)),
   };
 }
+
+/**
+ * How tall a `Menu` is drawn: `.pop` padding and border, 32px rows 2px apart, and a rule (`hr.d`) above each
+ * item that asks for one. Lets a menu opened near the bottom edge move up by its real height.
+ */
+export function menuHeight(items: number, dividers = 0): number {
+  return 18 + items * 32 + Math.max(0, items - 1) * 2 + dividers * 11;
+}
