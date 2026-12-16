@@ -129,6 +129,13 @@ export class SubagentSessions {
 
   #onEntry(child: Child, e: SubagentEntry): void {
     if (e.kind === 'tool_use' || e.kind === 'tool_result') return;
+    if (e.kind === 'run') {
+      child.sink.info({
+        ...(e.model ? { model: e.model } : {}),
+        ...(e.effort ? { effort: e.effort } : {}),
+      });
+      return;
+    }
     if (e.kind === 'user') {
       child.sink.item('append', { kind: 'user', id: e.id, at: e.at, text: e.text, source: 'desktop' });
       return;

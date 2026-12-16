@@ -317,7 +317,19 @@
 .pagent-line i.wait {
   background: var(--warn);
 }
+.pagent-b {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s3);
+  min-width: 0;
+}
+.pagent-m {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--t-xs);
+}
 .pagent-w {
+  min-width: 0;
   color: var(--text-2);
   font-size: var(--t-xs);
 }

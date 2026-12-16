@@ -2,6 +2,7 @@ import type { ChatItem, PermissionRequest, SessionSummary } from '@aieditor/shar
 import { type CSSProperties, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useNow } from '../../../design/hooks/useNow.ts';
 import { Icon } from '../../../design/Icon.tsx';
+import { useAgents } from '../../agents/data.ts';
 import { isLive } from '../archive.ts';
 import { useTranscript } from '../data.ts';
 import {
@@ -21,7 +22,7 @@ import {
   STEP_LABEL,
   type StepKind,
 } from '../lanes.ts';
-import { lampOf } from '../list.ts';
+import { agentLabel, lampOf } from '../list.ts';
 import './lanes.css';
 
 const MAX_LANES = 8;
@@ -44,6 +45,7 @@ export interface LaneReveal {
 export function AgentLanes({
   board,
   lead,
+  leadEffort,
   leadItems,
   perms,
   reveal,
@@ -52,6 +54,7 @@ export function AgentLanes({
   board: LaneBoard;
   /** Name of the session that started them ("Opus 5.5"). */
   lead: string;
+  leadEffort?: string | undefined;
   leadItems: ChatItem[];
   perms: PermissionRequest[];
   reveal?: LaneReveal | undefined;
@@ -92,6 +95,7 @@ export function AgentLanes({
         <Lanes
           board={board}
           lead={lead}
+          leadEffort={leadEffort}
           leadItems={leadItems}
           perms={perms}
           waiting={waiting}
@@ -112,6 +116,7 @@ interface Hover {
 function Lanes({
   board,
   lead,
+  leadEffort,
   leadItems,
   perms,
   waiting,
@@ -121,6 +126,7 @@ function Lanes({
 }: {
   board: LaneBoard;
   lead: string;
+  leadEffort?: string | undefined;
   leadItems: ChatItem[];
   perms: PermissionRequest[];
   waiting: ReadonlySet<string>;
@@ -129,6 +135,7 @@ function Lanes({
   onOpen: (sessionId: string) => void;
 }) {
   const now = useNow(1000, live);
+  const { byBackend } = useAgents();
   const [all, setAll] = useState(false);
   const [hover, setHover] = useState<Hover | null>(null);
   /** Where the user dragged the marker (epoch ms); null follows the work. */
@@ -184,6 +191,7 @@ function Lanes({
             <i className="ln-lead" aria-hidden="true" />
             <span className="ln-t">{lead}</span>
           </span>
+          <span className="ln-ag">{leadEffort}</span>
           <Track steps={leadIn} who={lead} geo={geo} />
           <span className="ln-len" />
         </div>
@@ -191,6 +199,7 @@ function Lanes({
           <Lane
             key={l.s.id}
             lane={l}
+            agent={agentLabel(l.s, byBackend.get(l.s.backend)?.models)}
             index={i}
             perms={perms}
             waiting={waiting.has(l.s.id)}
@@ -201,6 +210,7 @@ function Lanes({
         ))}
         <div className="ln-row axis">
           <span className="ln-name" />
+          <span className="ln-ag" />
           <div
             className="ln-axis"
             ref={track}
@@ -275,6 +285,7 @@ interface Geometry {
 /** One sub-agent: its name, its steps in time and how long it took. The whole row opens its transcript. */
 function Lane({
   lane: { s, depth },
+  agent,
   index,
   perms,
   waiting,
@@ -283,6 +294,8 @@ function Lane({
   onOpen,
 }: {
   lane: LaneSession;
+  /** The model and effort it runs at: "Opus 5.5 · high". */
+  agent: string;
   index: number;
   perms: PermissionRequest[];
   waiting: boolean;
@@ -319,6 +332,7 @@ function Lane({
           : tone === 'bad'
             ? 'stopped'
             : 'finished';
+  const indent = { '--ln-in': `${Math.min(depth, 3) * 14}px` } as CSSProperties;
   const length = laneTime(Math.max(0, (span.end ?? geo.now) - span.start));
   return (
     <button
@@ -327,14 +341,17 @@ function Lane({
       data-lane={s.id}
       data-testid="agent-lane"
       data-tone={tone || 'done'}
-      aria-label={`${s.title}, ${state}, ${length}. Open its transcript`}
+      aria-label={`${s.title}, ${agent}, ${state}, ${length}. Open its transcript`}
       onClick={() => onOpen(s.id)}
     >
-      <span className="ln-name" style={depth ? { paddingLeft: Math.min(depth, 3) * 14 } : undefined}>
+      <span className="ln-name" style={indent}>
         <i className={`sx-dot ${lampOf(tone, tone === '')}`} />
         <span className="ln-t" title={title(s)}>
           {s.title}
         </span>
+      </span>
+      <span className="ln-ag" style={indent} title={agent} data-testid="lane-agent">
+        {agent}
       </span>
       <Track steps={steps} who={s.title} geo={geo} span={span} stem={index + 1} />
       <span className={`ln-len${tone === 'need' ? ' need' : ''}`}>{length}</span>

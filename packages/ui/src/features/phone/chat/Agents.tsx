@@ -2,6 +2,7 @@ import type { PermissionRequest } from '@aieditor/shared';
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { useNow } from '../../../design/hooks/useNow.ts';
 import { Icon } from '../../../design/Icon.tsx';
+import { useAgents } from '../../../domains/agents/data.ts';
 import { isLive } from '../../../domains/sessions/archive.ts';
 import { useTranscript } from '../../../domains/sessions/data.ts';
 import {
@@ -18,7 +19,7 @@ import {
   type Span,
   unfinishedFirst,
 } from '../../../domains/sessions/lanes.ts';
-import { statusText } from '../../../domains/sessions/list.ts';
+import { agentLabel, statusText } from '../../../domains/sessions/list.ts';
 import { lastWords } from '../logic.ts';
 
 const MAX = 4;
@@ -46,6 +47,7 @@ export function Agents({
   const open = boardOpen(picked, lanes, waiting, tight);
   const [all, setAll] = useState(false);
   const now = useNow(1000, live);
+  const { byBackend } = useAgents();
   const [spans, setSpans] = useState<Readonly<Record<string, Span>>>({});
   const report = (id: string, s: Span) =>
     setSpans((cur) => (cur[id]?.start === s.start && cur[id]?.end === s.end ? cur : { ...cur, [id]: s }));
@@ -65,6 +67,7 @@ export function Agents({
             <Agent
               key={l.s.id}
               lane={l}
+              agent={agentLabel(l.s, byBackend.get(l.s.backend)?.models)}
               perms={perms}
               waiting={waiting.has(l.s.id)}
               axis={axis}
@@ -86,6 +89,7 @@ export function Agents({
 
 function Agent({
   lane: { s, depth },
+  agent,
   perms,
   waiting,
   axis,
@@ -94,6 +98,8 @@ function Agent({
   onOpen,
 }: {
   lane: LaneSession;
+  /** The model and effort it runs at: "Opus 5.5 · high". */
+  agent: string;
   perms: PermissionRequest[];
   waiting: boolean;
   axis: { from: number; to: number };
@@ -156,7 +162,10 @@ function Agent({
           <i key={x.id} className={x.kind} style={bar(x.start, x.end ?? now)} />
         ))}
       </span>
-      <span className={`pagent-w ell${tone === 'need' ? ' need' : ''}`}>{what}</span>
+      <span className="pagent-b">
+        <span className={`pagent-w ell${tone === 'need' ? ' need' : ''}`}>{what}</span>
+        <span className="pagent-m">{agent}</span>
+      </span>
     </button>
   );
 }

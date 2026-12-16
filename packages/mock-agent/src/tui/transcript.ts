@@ -67,6 +67,8 @@ export class Transcript {
       sessionId: this.#sessionId,
       cwd: this.#cwd,
       version: MOCK_CLAUDE_VERSION,
+      // Like the CLI: every reply notes the effort it was written at.
+      ...(rec.type === 'assistant' && this.#agentId ? { effort: 'medium' } : {}),
     };
     appendFileSync(this.path, `${JSON.stringify(full)}\n`);
     this.#last = uuid;

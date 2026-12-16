@@ -6,6 +6,8 @@ import {
   buildSubagentItems,
   locateSubagentFile,
   parseSubagentLine,
+  subagentHistory,
+  subagentRun,
   subagentTitle,
 } from '../src/modules/agents/claude-native/subagent.ts';
 import { SIDECHAIN } from './claude-native-helpers.ts';
@@ -31,6 +33,40 @@ describe('sub-agent transcript', () => {
     // No result in the file: the sub-agent is over, so the call is cancelled, not "running".
     expect(items[4]).toMatchObject({ toolCall: { kind: 'execute', status: 'cancelled' } });
     expect(new Set(items.map((i) => i.id)).size).toBe(items.length);
+  });
+
+  it('reads the model and effort it really runs at; Claude Code’s own stand-in replies say nothing', () => {
+    const rec = (uuid: string, model: string, effort?: string) =>
+      JSON.stringify({
+        type: 'assistant',
+        uuid,
+        isSidechain: true,
+        ...(effort ? { effort } : {}),
+        message: { role: 'assistant', model, content: [{ type: 'text', text: 'x' }] },
+      });
+    expect(parseSubagentLine(rec('r1', 'claude-haiku-5-5', 'low'))).toContainEqual({
+      kind: 'run',
+      id: 'run:r1',
+      model: 'haiku',
+      effort: 'low',
+    });
+    expect(parseSubagentLine(rec('r2', '<synthetic>'))).toEqual([]);
+    const text = [rec('a', 'claude-opus-5-5', 'high'), 'not json', rec('b', 'claude-opus-5-5', 'medium')];
+    expect(subagentRun([...text, rec('c', '<synthetic>')].join('\n'))).toEqual({
+      model: 'opus',
+      effort: 'medium',
+    });
+    expect(subagentRun(rec('d', 'claude-opus-5-5'))).toEqual({ model: 'opus' });
+  });
+
+  it('finds model and effort at the end of a transcript too large to read whole', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'sub-big-'));
+    dirs.push(root);
+    const file = path.join(root, 'agent-big.jsonl');
+    const last = SIDECHAIN.replaceAll('"type":"assistant"', '"type":"assistant","effort":"high"');
+    writeFileSync(file, `${JSON.stringify({ type: 'user', image: 'x'.repeat(9 * 1024 * 1024) })}\n${last}\n`);
+    expect(await subagentHistory().run(file)).toEqual({ model: 'sonnet', effort: 'high' });
+    expect(await subagentHistory().run(path.join(root, 'none.jsonl'))).toBeNull();
   });
 
   it('skips synthetic prompts and meta user records', () => {
@@ -170,7 +206,10 @@ describe('sub-agent titles', () => {
     mkdirSync(sub, { recursive: true });
     mkdirSync(path.join(data, 'sessions'), { recursive: true });
     for (const a of ['ag1', 'ag2']) {
-      writeFileSync(path.join(sub, `agent-${a}.jsonl`), SIDECHAIN);
+      writeFileSync(
+        path.join(sub, `agent-${a}.jsonl`),
+        SIDECHAIN.replaceAll('"type":"assistant"', '"type":"assistant","effort":"high"'),
+      );
       writeFileSync(
         path.join(sub, `agent-${a}.meta.json`),
         JSON.stringify({ agentType: 'general-purpose', description: `Task for ${a}`, finished: true }),
@@ -195,6 +234,13 @@ describe('sub-agent titles', () => {
     const kid = { state: 'done', parentId: 'p', origin: 'subagent', depth: 1 };
     save('c1', { ...kid, title: 'general-purpose', externalId: 'ag1' });
     save('c2', { ...kid, title: 'My name', externalId: 'ag2' }, { userTitle: true });
+    // Complete but for the effort, and saved with its parent's model.
+    const prompt = { kind: 'user', id: 'sub:u0', at: base.createdAt, text: 'x', source: 'desktop' };
+    save(
+      'c3',
+      { ...kid, title: 'Look', agentType: 'Explore', externalId: 'ag2', model: 'opus' },
+      { items: [prompt] },
+    );
     const { LiveSessionRegistry } = await import('../src/modules/sessions/live.ts');
     const { subagentHistory } = await import('../src/modules/agents/index.ts');
     const { EventBus } = await import('../src/core/events.ts');
@@ -211,5 +257,7 @@ describe('sub-agent titles', () => {
     expect(reg.get('c1')?.agentType).toBe('general-purpose');
     await vi.waitFor(() => expect(reg.items('c2').some((i) => i.kind === 'user')).toBe(true));
     expect(reg.get('c2')?.title).toBe('My name');
+    await vi.waitFor(() => expect(reg.get('c3')).toMatchObject({ model: 'sonnet', effort: 'high' }));
+    expect(reg.items('c3')).toHaveLength(1);
   });
 });

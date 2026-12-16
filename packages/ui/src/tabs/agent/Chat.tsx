@@ -396,6 +396,7 @@ export function Chat({
           key={board.id}
           board={board}
           lead={s.model ? agentParts(s, models ?? undefined).model : label}
+          leadEffort={s.effort}
           leadItems={items}
           perms={ownPerms}
           reveal={shown}
