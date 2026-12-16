@@ -28,7 +28,12 @@ describe('trail', () => {
   it('starts afresh at anything that is no sub-agent', () => {
     expect(follow(['a', 'b'], hub, 'c')).toEqual([]);
     expect(follow(['a'], undefined, 'b')).toEqual([]);
-    expect(backTarget(['a'], hub, all)).toBeUndefined();
+    expect(backTarget([], a, all)).toBeUndefined();
+  });
+
+  it('leads from a sub-session to the session that started it', () => {
+    expect(backTarget([], hub, all)?.id).toBe('a');
+    expect(backTarget(['c'], hub, all)?.id).toBe('a');
   });
 
   it('adds no step for the session already shown or none shown', () => {

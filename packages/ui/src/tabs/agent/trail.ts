@@ -13,15 +13,15 @@ export function follow(trail: Trail, target: SessionSummary | undefined, at: str
   return at && at !== target.id ? [...trail, at] : trail;
 }
 
-/** The session Back leads to: the last step that still exists, else the sub-agent's parent. */
+/** The session Back leads to: for a sub-agent the last step that still exists, else whoever started `cur`. */
 export function backTarget(
   trail: Trail,
   cur: SessionSummary | undefined,
   all: readonly SessionSummary[],
 ): SessionSummary | undefined {
-  if (!cur || !isSubagent(cur)) return undefined;
+  if (!cur?.parentId) return undefined;
   const find = (id: string | undefined) => all.find((s) => s.id === id);
-  return find(trail.findLast((id) => find(id))) ?? find(cur.parentId);
+  return (isSubagent(cur) ? find(trail.findLast((id) => find(id))) : undefined) ?? find(cur.parentId);
 }
 
 /** After going back to `id`: its step and everything after it are used up. */

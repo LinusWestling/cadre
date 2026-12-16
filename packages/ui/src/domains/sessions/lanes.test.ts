@@ -17,6 +17,7 @@ import {
   type LaneSession,
   type LanesItem,
   laneAxis,
+  laneSessions,
   laneSpan,
   laneSteps,
   lanesTitle,
@@ -25,7 +26,6 @@ import {
   laneTone,
   sidebarAnchor,
   sidebarSessions,
-  subagentsOf,
   subsTarget,
   withLanes,
 } from './lanes.ts';
@@ -118,7 +118,8 @@ describe('subsTarget', () => {
     expect(subsTarget([sub('s', 'running')], 'p', true)?.opens).toBe('lane');
     expect(subsTarget([sub('s', 'running')], 'p', false)?.opens).toBe('transcript');
     const hub = session('h', { parentId: 'p', origin: 'hub' });
-    expect(subsTarget([hub], 'p', true)?.opens).toBe('session');
+    expect(subsTarget([hub], 'p', true)?.opens).toBe('lane');
+    expect(subsTarget([hub], 'p', false)?.opens).toBe('session');
   });
 });
 
@@ -193,30 +194,36 @@ describe('anchorPermissions', () => {
   });
 });
 
-describe('subagentsOf', () => {
+describe('laneSessions', () => {
   it('lists the sub-agents under a session with their depth', () => {
     const top = session('top');
     const a = session('a', { origin: 'subagent', parentId: 'top', createdAt: at(2) });
     const b = session('b', { origin: 'subagent', parentId: 'top', createdAt: at(1) });
     const deep = session('deep', { origin: 'subagent', parentId: 'a', createdAt: at(3) });
-    expect(subagentsOf([top, a, b, deep], 'top').map((l) => [l.s.id, l.depth])).toEqual([
+    expect(laneSessions([top, a, b, deep], 'top').map((l) => [l.s.id, l.depth])).toEqual([
       ['b', 0],
       ['a', 0],
       ['deep', 1],
     ]);
   });
 
-  it('keeps archived sub-agents and leaves hub children out', () => {
+  it('keeps archived ones and lists sessions started through the hub, not other children', () => {
     const top = session('top');
     const archived = session('archived', { origin: 'subagent', parentId: 'top', archived: true });
     const hub = session('hub', { origin: 'hub', parentId: 'top' });
-    expect(subagentsOf([top, archived, hub], 'top').map((l) => l.s.id)).toEqual(['archived']);
+    const inHub = session('inHub', { origin: 'subagent', parentId: 'hub' });
+    const own = session('own', { origin: 'user', parentId: 'top' });
+    expect(laneSessions([top, archived, hub, inHub, own], 'top').map((l) => [l.s.id, l.depth])).toEqual([
+      ['archived', 0],
+      ['hub', 0],
+      ['inHub', 1],
+    ]);
   });
 
   it('does not loop on a cycle', () => {
     const a = session('a', { origin: 'subagent', parentId: 'b' });
     const b = session('b', { origin: 'subagent', parentId: 'a' });
-    expect(subagentsOf([a, b], 'a').map((l) => l.s.id)).toEqual(['b']);
+    expect(laneSessions([a, b], 'a').map((l) => l.s.id)).toEqual(['b']);
   });
 });
 
@@ -491,6 +498,11 @@ describe('lanesTitle', () => {
   it('counts the sub-agents, in the singular and in the plural', () => {
     expect(lanesTitle([l('a', 'running')], new Set())).toBe('1 sub-agent working');
     expect(lanesTitle([l('a', 'running'), l('b', 'running')], new Set())).toBe('2 sub-agents working');
+  });
+
+  it('calls them agents when one is a session of its own', () => {
+    const hub = lane(session('h', { origin: 'hub', state: 'running' }));
+    expect(lanesTitle([hub, l('a', 'running')], new Set())).toBe('2 agents working');
   });
 
   it('says how many of them work', () => {
