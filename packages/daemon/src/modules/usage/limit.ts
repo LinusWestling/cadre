@@ -17,8 +17,18 @@ export function parseUsageLimit(message: string, now = Date.now()): UsageReport[
   return { windowId, message, ...(resetsAt ? { resetsAt } : {}) };
 }
 
-/** A clock-only retry time refers to its next occurrence, in the CLI's local time unless named. */
-function clockReset(text: string, now: number): string | undefined {
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/**
+ * `7:30pm (Europe/Stockholm)` or `Dec 21 at 8am (Europe/Stockholm)` → ISO, in the CLI's local time unless a zone is
+ * named. Without a date it is the next such time; a date has no year, so it is the coming one.
+ */
+export function clockReset(input: string, now: number): string | undefined {
+  const date = input.match(/^([a-z]{3})[a-z]* (\d{1,2})(?:,? at|,) /i);
+  const month = date ? MONTHS.indexOf(date[1]!.toLowerCase()) : -1;
+  if (date && month < 0) return undefined;
+  const day = Number(date?.[2]);
+  const text = date ? input.slice(date[0].length) : input;
   const match = text.match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b\s*(?:\(([^)]+)\))?/i);
   if (!match || (!match[2] && !match[3])) return undefined;
   const hour = Number(match[1]);
@@ -28,10 +38,14 @@ function clockReset(text: string, now: number): string | undefined {
   const hours = meridiem ? (hour % 12) + (meridiem === 'pm' ? 12 : 0) : hour;
   const zone = match[4];
   if (!zone) {
-    const date = new Date(now);
-    date.setHours(hours, minute, 0, 0);
-    if (date.getTime() <= now) date.setDate(date.getDate() + 1);
-    return date.toISOString();
+    const at = new Date(now);
+    if (date) at.setMonth(month, day);
+    at.setHours(hours, minute, 0, 0);
+    if (at.getTime() <= now) {
+      if (date) at.setFullYear(at.getFullYear() + 1);
+      else at.setDate(at.getDate() + 1);
+    }
+    return soon(at.getTime(), now);
   }
   try {
     const wallClock = new Intl.DateTimeFormat('sv-SE', {
@@ -45,13 +59,22 @@ function clockReset(text: string, now: number): string | undefined {
     });
     const wallTime = (at: number) => Date.parse(`${wallClock.format(at).replace(' ', 'T')}:00Z`);
     const target = new Date(wallTime(now));
+    if (date) target.setUTCMonth(month, day);
     target.setUTCHours(hours, minute, 0, 0);
-    if (target.getTime() <= wallTime(now)) target.setUTCDate(target.getUTCDate() + 1);
+    if (target.getTime() <= wallTime(now)) {
+      if (date) target.setUTCFullYear(target.getUTCFullYear() + 1);
+      else target.setUTCDate(target.getUTCDate() + 1);
+    }
     let at = target.getTime();
     at += target.getTime() - wallTime(at);
     at += target.getTime() - wallTime(at);
-    return wallTime(at) === target.getTime() && at > now ? new Date(at).toISOString() : undefined;
+    return wallTime(at) === target.getTime() && at > now ? soon(at, now) : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** No plan window is longer than a month: a date further away is one that has just passed. */
+function soon(at: number, now: number): string | undefined {
+  return at - now < 60 * 86_400_000 ? new Date(at).toISOString() : undefined;
 }

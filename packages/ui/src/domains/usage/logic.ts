@@ -48,6 +48,15 @@ export function selectUsageProvider({
   return reported?.provider ?? providerIds()[0]!;
 }
 
+/**
+ * A reading that is only old is shown with its last number until the window resets, marked `stale`. The daemon
+ * sends it apart from `usedPct`, because nothing may be decided on it there.
+ */
+export function withLastReading(u: ProviderUsage): ProviderUsage {
+  if (!u.windows.some((w) => w.usedPct === null && w.lastPct !== undefined)) return u;
+  return { ...u, windows: u.windows.map((w) => ({ ...w, usedPct: w.usedPct ?? w.lastPct ?? null })) };
+}
+
 export function usageWindowText(w: UsageWindow): string {
   return w.usedPct === null ? 'unknown' : `${Math.max(0, Math.round(w.usedPct))}%`;
 }

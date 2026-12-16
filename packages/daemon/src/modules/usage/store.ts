@@ -15,10 +15,12 @@ import type { UsageReport } from './report.ts';
 
 export const WINDOW_MAX_AGE_MS = 2 * ACCOUNT_POLL_MS;
 
+/** The reset of this window has passed: what was used before says nothing now. */
+const hasReset = (w: UsageWindow, now: number): boolean =>
+  w.resetsAt !== undefined && Date.parse(w.resetsAt) <= now;
+
 export function isWindowStale(window: UsageWindow, asOf: number, now: number): boolean {
-  return (
-    now - asOf >= WINDOW_MAX_AGE_MS || (window.resetsAt !== undefined && Date.parse(window.resetsAt) <= now)
-  );
+  return now - asOf >= WINDOW_MAX_AGE_MS || hasReset(window, now);
 }
 
 /** Injectable time source (tests drive it by hand). Timers must not keep the daemon alive. */
@@ -166,6 +168,12 @@ export class UsageStore {
     for (const p of PROVIDER_IDS) this.changed(p);
   }
 
+  /** When the newest plan windows of a provider were read (epoch ms). */
+  windowsAt(provider: ProviderId): number | undefined {
+    const at = this.build(provider).windowsUpdatedAt;
+    return at ? Date.parse(at) : undefined;
+  }
+
   snapshot(): ProviderUsage[] {
     return PROVIDER_IDS.map((p) => this.build(p));
   }
@@ -193,9 +201,10 @@ export class UsageStore {
         const asOf = new Date(reading.at).toISOString();
         const contradicted =
           reading.at <= (explicit?.at ?? -Infinity) && explicit?.hit.windowId === w.id && w.usedPct !== 100;
-        return isWindowStale(w, reading.at, now) || contradicted
-          ? { ...w, usedPct: null, asOf, stale: true }
-          : { ...w, asOf };
+        if (!contradicted && !isWindowStale(w, reading.at, now)) return { ...w, asOf };
+        // Only old, not reset: the number still tells the user something, but nothing is decided on it.
+        const lastPct = !contradicted && w.resetsAt && !hasReset(w, now) ? w.usedPct : null;
+        return { ...w, usedPct: null, asOf, stale: true, ...(lastPct === null ? {} : { lastPct }) };
       }) ?? [];
 
     const bySession: Record<string, SessionUsage> = {};

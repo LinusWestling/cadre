@@ -45,7 +45,10 @@ export function usagePill(
   const tone = hit ? 'bad' : meterTone(pct, warnAt);
   if (tone === 'bad') {
     const limited = hit ? usage?.windows.find((w) => w.id === hit.windowId) : window;
-    const reset = fmtResetLong(hit?.resetsAt ?? (limited?.stale ? undefined : limited?.resetsAt), now);
+    const reset = fmtResetLong(
+      hit?.resetsAt ?? (limited?.stale && limited.usedPct === null ? undefined : limited?.resetsAt),
+      now,
+    );
     return { text: reset ? `Limit · resets ${reset}` : 'Limit', tone };
   }
   return { text: window && pct != null ? `${roundPct(pct)}% · ${windowShort(window)}` : 'Usage', tone };

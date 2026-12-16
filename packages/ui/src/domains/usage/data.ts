@@ -5,6 +5,7 @@ import { useApp } from '../../state/app.tsx';
 import { useSessions } from '../sessions/data.ts';
 import { useSettings } from '../settings/data.ts';
 import type { Sample } from './format.ts';
+import { withLastReading } from './logic.ts';
 
 /**
  * One shared view of usage + the few things the strip needs next to it (settings threshold, sessions),
@@ -47,7 +48,7 @@ class UsageStore {
   getSnapshot = (): UsageOnly => this.#snap;
 
   refresh = async (provider?: ProviderUsage['provider']): Promise<void> => {
-    const usage = await this.api.call('usage.refresh', provider ? { provider } : {});
+    const usage = (await this.api.call('usage.refresh', provider ? { provider } : {})).map(withLastReading);
     this.#set({ usage }, usage);
   };
 
@@ -61,7 +62,7 @@ class UsageStore {
     const out = { ...this.#snap.samples };
     for (const u of list) {
       for (const w of u.windows) {
-        if (w.usedPct === null) continue;
+        if (w.usedPct === null || w.stale) continue;
         const key = `${u.provider}:${w.id}`;
         const prev = out[key] ?? [];
         const last = prev[prev.length - 1];
@@ -81,14 +82,18 @@ class UsageStore {
     this.#started = true;
     const load = () => {
       this.api.call('usage.snapshot', {}).then(
-        (usage) => this.#set({ usage, loaded: true }, usage),
+        (list) => {
+          const usage = list.map(withLastReading);
+          this.#set({ usage, loaded: true }, usage);
+        },
         () => this.#set({ loaded: true }),
       );
     };
     if (this.api.state === 'open') load();
     this.#offs.push(
       this.api.onState(() => this.api.state === 'open' && load()),
-      this.api.on('usage.updated', (u) => {
+      this.api.on('usage.updated', (update) => {
+        const u = withLastReading(update);
         const usage = [...this.#snap.usage.filter((x) => x.provider !== u.provider), u];
         this.#set({ usage }, [u]);
       }),

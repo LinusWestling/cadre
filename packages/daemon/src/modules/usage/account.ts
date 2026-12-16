@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import type { ResolvedLaunch } from '../agents/launch.ts';
 import { readAcpUsage } from './acp.ts';
+import { readClaudeUsage } from './claude-command.ts';
 import { readMiniMaxAccount } from './minimax.ts';
 import { isObj, num, toIso, type UsageReport } from './report.ts';
 
@@ -8,9 +9,15 @@ import { isObj, num, toIso, type UsageReport } from './report.ts';
  * Plan limits of the signed-in account, asked from the CLI itself (no model call; the CLI keeps its
  * own token). Codex: `codex app-server`, `account/rateLimits/read`. Kimi: `kimi web --json`, a
  * loopback server with a one-run bearer token, `GET /api/v1/oauth/usage`. MiniMax: `mcode /usage`
- * in a private PTY. Each read starts one short-lived process and stops it.
+ * in a private PTY. Claude: `claude -p /usage`, a local command of the CLI. Each read starts one
+ * short-lived process and stops it.
  */
-export const ACCOUNT_BACKEND = { codex: 'codex-acp', kimi: 'kimi-acp', minimax: 'minimax-acp' } as const;
+export const ACCOUNT_BACKEND = {
+  claude: 'claude-native',
+  codex: 'codex-acp',
+  kimi: 'kimi-acp',
+  minimax: 'minimax-acp',
+} as const;
 export type AccountProvider = keyof typeof ACCOUNT_BACKEND;
 
 const TIMEOUT_MS = 15_000;
@@ -34,6 +41,7 @@ export function readAccountUsage(
       windowsHide: true,
     });
     let done = false;
+    let buffer = '';
     let requested = false;
     const request = new AbortController();
     const finish = (report: UsageReport | null) => {
@@ -58,13 +66,15 @@ export function readAccountUsage(
     const timer = setTimeout(abort, opts.timeoutMs ?? TIMEOUT_MS);
     opts.signal.addEventListener('abort', abort);
     child.on('error', abort);
-    child.on('exit', abort);
+    // Claude prints one answer and exits: read it once its output is complete.
+    if (provider === 'claude') child.on('close', () => finish(readClaudeUsage(buffer)));
+    else child.on('exit', abort);
     child.stdin.on('error', () => {});
 
     const send = (message: unknown) => child.stdin.write(`${JSON.stringify(message)}\n`);
-    let buffer = '';
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
       buffer += chunk;
+      if (provider === 'claude') return;
       const lines = buffer.split('\n');
       buffer = lines.pop() ?? '';
       for (const line of lines) {
@@ -92,6 +102,7 @@ export function readAccountUsage(
         }
       }
     });
+    if (provider === 'claude') child.stdin.end();
     if (provider === 'codex')
       send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'usage', version: '1' } } });
   });
@@ -133,7 +144,8 @@ const REUSE_MS = 60_000;
 
 /**
  * When to read: at startup, then every two minutes, after a turn of
- * that provider, and on the Refresh button. `stop()` kills running reads and starts no more (D14).
+ * that provider, and on the Refresh button. Not while a session's own reports are recent (`reported`).
+ * `stop()` kills running reads and starts no more (D14).
  */
 export class AccountUsage {
   #abort = new AbortController();
@@ -146,17 +158,21 @@ export class AccountUsage {
   readonly report: (provider: AccountProvider, r: UsageReport, startedAt: number) => void;
   /** null: the sign-in check gave no answer. */
   readonly miniMaxSignedIn: () => Promise<boolean | null>;
+  /** When a session last reported this provider's windows by itself (Claude's status line). */
+  readonly reported: (provider: AccountProvider) => number | undefined;
 
   constructor(
     launch: LaunchFor,
     cwd: string,
     report: AccountUsage['report'],
     miniMaxSignedIn: AccountUsage['miniMaxSignedIn'],
+    reported: AccountUsage['reported'] = () => undefined,
   ) {
     this.launch = launch;
     this.cwd = cwd;
     this.report = report;
     this.miniMaxSignedIn = miniMaxSignedIn;
+    this.reported = reported;
   }
 
   /** Read every account (and keep doing so). `force` ignores how recent the last read is. */
@@ -172,7 +188,8 @@ export class AccountUsage {
     if (this.#abort.signal.aborted) return Promise.resolve();
     const running = this.#running.get(provider);
     if (running) return running;
-    if (!force && Date.now() - (this.#readAt.get(provider) ?? -Infinity) < REUSE_MS) return Promise.resolve();
+    const last = Math.max(this.#readAt.get(provider) ?? -Infinity, this.reported(provider) ?? -Infinity);
+    if (!force && Date.now() - last < REUSE_MS) return Promise.resolve();
     const launch = this.launch(provider);
     if (!launch?.installed) {
       if (provider === 'minimax' && this.#readAt.delete(provider))

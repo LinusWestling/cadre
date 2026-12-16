@@ -10,6 +10,8 @@ export interface UsageWindow {
   /** When the quota window was read (ISO). */
   asOf?: string;
   stale?: boolean;
+  /** Stale by age only, the window has not reset yet: the last percentage read, for display. */
+  lastPct?: number;
 }
 
 export type UsageSource =

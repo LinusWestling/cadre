@@ -34,5 +34,6 @@ it('cleanup goes on after a stop hook that fails, and reports it', async () => {
 it('tests never start the agent CLIs installed on this computer', () => {
   for (const p of Object.keys(PROVIDERS) as ProviderId[])
     for (const backend of PROVIDERS[p].backends) expect(resolveLaunch(backend).mock, backend).toBe(true);
-  for (const p of ['codex', 'kimi', 'minimax'] as const) expect(resolveAccountLaunch(p), p).toBeNull();
+  for (const p of ['claude', 'codex', 'kimi', 'minimax'] as const)
+    expect(resolveAccountLaunch(p), p).toBeNull();
 });

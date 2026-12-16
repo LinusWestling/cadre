@@ -247,7 +247,7 @@ export function UsageStrip({
                       label={windowShort(w)}
                       extra={
                         near
-                          ? !w.stale && w.resetsAt
+                          ? w.resetsAt && (pct !== null || !w.stale)
                             ? fmtReset(w.resetsAt)
                             : 'Reset unavailable'
                           : undefined
@@ -264,7 +264,7 @@ export function UsageStrip({
                       {i > 0 && <hr />}
                       <Row k={w.label} v={usageWindowText(w)} strong />
                       {w.asOf && <Row k="Reading" v={quotaReadingLabel(w) ?? ''} />}
-                      {!w.stale && w.resetsAt ? (
+                      {w.resetsAt && (w.usedPct !== null || !w.stale) ? (
                         <Row
                           k="Resets"
                           v={`${fmtResetLong(w.resetsAt)} · in ${fmtIn(Date.parse(w.resetsAt) - now)}`}

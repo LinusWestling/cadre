@@ -78,18 +78,33 @@ export function resolveLaunch(backend: BackendId, opts: ResolveOptions = {}): Re
   );
 }
 
+/** `claude -p /usage`: a local command of the CLI. No model call, no tokens, no saved session, no user hooks. */
+const CLAUDE_USAGE_ARGS = [
+  '-p',
+  '/usage',
+  '--output-format',
+  'json',
+  '--no-session-persistence',
+  '--strict-mcp-config',
+  '--setting-sources=',
+];
+
 /**
  * The command that reports an account's plan limits (usage module). Codex: the `codex` CLI itself,
- * not the ACP adapter. Kimi and MiniMax reuse the session binary and its settings override.
+ * not the ACP adapter. Claude, Kimi and MiniMax reuse the session binary and its settings override.
  * Null in mock mode: the mock has no account.
  */
 export function resolveAccountLaunch(
-  provider: 'codex' | 'kimi' | 'minimax',
+  provider: 'claude' | 'codex' | 'kimi' | 'minimax',
   commandOverride?: string,
   env: NodeJS.ProcessEnv = process.env,
 ): ResolvedLaunch | null {
   if (mockAgentsEnabled(env)) return null;
   const base = agentEnv(env);
+  if (provider === 'claude') {
+    const launch = resolveLaunch('claude-native', { env, ...(commandOverride ? { commandOverride } : {}) });
+    return { ...launch, args: [...launch.args, ...CLAUDE_USAGE_ARGS], env: { ...base, ...launch.env } };
+  }
   if (provider !== 'codex') {
     const backend = provider === 'kimi' ? 'kimi-acp' : 'minimax-acp';
     const launch = resolveLaunch(backend, { env, ...(commandOverride ? { commandOverride } : {}) });

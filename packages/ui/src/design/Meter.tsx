@@ -4,7 +4,7 @@ import { RollingNumber } from './RollingNumber.tsx';
 
 /**
  * One usage-limit line: label, a bar in the provider's hue (warn from the configured threshold), the
- * percentage and the reset time. `pct: null` shows "not reported".
+ * percentage and the reset time. `pct: null` shows "not reported"; `old` dims a reading that is not recent.
  */
 export function Meter({
   label,
@@ -13,6 +13,7 @@ export function Meter({
   title,
   provider,
   warnAt,
+  old = false,
 }: {
   label: string;
   pct: number | null;
@@ -20,6 +21,7 @@ export function Meter({
   title?: string | undefined;
   provider: ProviderId;
   warnAt: number;
+  old?: boolean | undefined;
 }) {
   if (pct === null)
     return (
@@ -30,7 +32,7 @@ export function Meter({
       </div>
     );
   return (
-    <div className="mline" title={title}>
+    <div className={`mline${old ? ' old' : ''}`} title={title}>
       <span>{label}</span>
       <span
         className={`meter ${pct >= warnAt ? 'warn' : 'p'}`}
