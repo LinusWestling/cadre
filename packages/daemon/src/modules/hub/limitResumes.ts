@@ -178,7 +178,7 @@ export class HubLimitResumes {
     if (this.#disposed) return;
     const current = this.#deps.sessions.get(child.id);
     if (!current || current.archived || (current.state === 'stopped' && !result.started)) return;
-    this.#reports.notice(
+    void this.#reports.notice(
       current,
       result.started
         ? `${child.title} resumed after its provider usage limit cleared.`

@@ -25,6 +25,7 @@ import { HubConnections } from './connections.ts';
 import { HubToolError } from './error.ts';
 import { FirstTurnWatch } from './firstTurn.ts';
 import { APP_GUIDE } from './guide.ts';
+import { HubInactivity, type InactivityTiming } from './inactivity.ts';
 import { HubLimitOverrides } from './limitOverrides.ts';
 import { HubLimitResumes } from './limitResumes.ts';
 import { HubLoginResumes, type LoginResumeTiming } from './loginResumes.ts';
@@ -79,6 +80,8 @@ export interface HubDeps {
   restartRetryMs?: number[];
   /** Tests: how fast an expired login is followed up (loginResumes.ts). */
   loginTiming?: LoginResumeTiming;
+  /** Tests: when an inactive child is brought up, and how often the hub looks (inactivity.ts). */
+  inactivityTiming?: InactivityTiming;
   /** The usage module's snapshot: plan windows per provider, shown in list_agents. */
   usage?: () => ProviderUsage[];
   /** Plan usage warning threshold. Default 90 percent. */
@@ -106,6 +109,7 @@ export class HubService {
   readonly #resumes: HubLimitResumes;
   readonly #restarts: HubRestartResumes;
   readonly #logins: HubLoginResumes;
+  readonly #inactivity: HubInactivity;
   readonly #usageWarnings = new Map<ProviderId, ReadonlyMap<string, number | null>>();
   #offBus: () => void;
 
@@ -140,6 +144,7 @@ export class HubService {
     this.#resumes = new HubLimitResumes(deps, this.#reports, hasSlot, gate);
     this.#restarts = new HubRestartResumes(deps, this.#reports, hasSlot, gate);
     this.#logins = new HubLoginResumes(deps, this.#reports, hasSlot, gate);
+    this.#inactivity = new HubInactivity(deps, this.#reports, (id) => this.#firstTurn.isChecking(id));
     this.#offBus = deps.bus.onAny((topic, data) => {
       if (topic === 'session.updated' || topic === 'session.created') {
         const session = data as SessionSummary;
@@ -172,6 +177,7 @@ export class HubService {
         this.#logins.activity(sessionId, item);
       } else if (topic === 'session.removed') {
         this.#logins.sessionGone((data as { sessionId: string }).sessionId);
+        this.#inactivity.sessionGone((data as { sessionId: string }).sessionId);
         this.sessionGone((data as { sessionId: string }).sessionId);
       }
     });
@@ -206,7 +212,7 @@ export class HubService {
           ? `Your children on ${label}: ${titles.join(', ')}.`
           : `Your session runs on ${label}.`;
         const text = `Hub notice: ${label} ${window.label} usage is at ${window.usedPct}%${resets}. ${affected} Consider pausing or moving work to another provider.`;
-        this.#reports.noticeForChildren(children, text);
+        void this.#reports.noticeForChildren(children, text);
       }
     }
   }
@@ -237,6 +243,7 @@ export class HubService {
     this.#resumes.dispose();
     this.#restarts.dispose();
     this.#logins.dispose();
+    this.#inactivity.dispose();
     this.limitOverrides.dispose();
     return this.#spawns.dispose();
   }

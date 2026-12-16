@@ -6,6 +6,7 @@ import { fail } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
 import type { HubLaunch } from '../agents/backend.ts';
 import { createHubRoute, HUB_HTTP_PATH } from './http.ts';
+import type { InactivityTiming } from './inactivity.ts';
 import type { LoginResumeTiming } from './loginResumes.ts';
 import { effectiveLimits } from './policy.ts';
 import { HubService, type HubWorktrees } from './service.ts';
@@ -46,11 +47,13 @@ export function registerHub(
     stallMs,
     restartRetryMs,
     loginTiming,
+    inactivityTiming,
   }: {
     worktrees: HubWorktrees;
     usage?: () => ProviderUsage[];
     restartRetryMs?: number[];
     loginTiming?: LoginResumeTiming;
+    inactivityTiming?: InactivityTiming;
     nativeHubWaitMs?: number;
     firstTurnMs?: number;
     launchMs?: number;
@@ -76,6 +79,7 @@ export function registerHub(
     ...(stallMs ? { stallMs } : {}),
     ...(restartRetryMs ? { restartRetryMs } : {}),
     ...(loginTiming ? { loginTiming } : {}),
+    ...(inactivityTiming ? { inactivityTiming } : {}),
   });
   const route = createHubRoute({ hub: service, tokens, log });
   let port: number | null = ctx.config.port || null;

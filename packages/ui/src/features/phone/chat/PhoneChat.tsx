@@ -123,10 +123,12 @@ function OpenChat({
   );
   const mine = known.filter((p) => p.sessionId === s.id || subagents.has(p.sessionId));
   const ask = mine[0];
+  const now = useNow(60_000, lanes.length > 0);
   // Not before the chat is there: which agents are the newest depends on its turns.
   const board = useMemo(
-    () => (loaded ? laneBoard(items, lanes, new Set(known.map((p) => p.sessionId))) : undefined),
-    [loaded, items, lanes, known],
+    () =>
+      loaded ? laneBoard(items, lanes, new Set(known.map((p) => p.sessionId)), undefined, now) : undefined,
+    [loaded, items, lanes, known, now],
   );
   const stale = !!staleReq && !perms.some((p) => p.id === staleReq);
   const parent = s.parentId ? sessions.find((x) => x.id === s.parentId) : undefined;

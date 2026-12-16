@@ -134,7 +134,7 @@ export const HUB_TOOLS = {
   },
   archive_session: {
     description:
-      'Archive a finished (idle or done) session you started or one of its descendants: stops its CLI, keeps the chat. Not yourself. A session still working must be stopped first (stop_session).',
+      'Archive a finished (idle or done) session you started or one of its descendants: stops its CLI, keeps the chat. The hub asks you about children that have been inactive for 15 minutes: this is how you say yes. Not yourself. A session still working must be stopped first (stop_session).',
     input: z.object({ session_id: sessionRef }).strict(),
   },
   stop_session: {
