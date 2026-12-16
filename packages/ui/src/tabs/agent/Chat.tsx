@@ -30,7 +30,7 @@ import {
   useSpawnRequests,
   useTranscript,
 } from '../../domains/sessions/data.ts';
-import { claimPermissions, type LaneSession, ownSubagents } from '../../domains/sessions/lanes.ts';
+import { claimPermissions, laneBoard, linkAgentCalls, ownSubagents } from '../../domains/sessions/lanes.ts';
 import { agentParts } from '../../domains/sessions/list.ts';
 import {
   changedFilesTotals,
@@ -61,8 +61,6 @@ const wtLabel = (s: SessionSummary, repoPath: string | undefined) => worktreeLab
 
 /** Edits a session made, for the header's files pill. */
 const changedFiles = (items: ChatItem[]) => changedFilesTotals(sessionChangedFiles(toolCalls(items)));
-
-const NO_LANES: LaneSession[] = [];
 
 export function Chat({
   s,
@@ -121,7 +119,7 @@ export function Chat({
     setTab('review');
   };
   const yolo = useMemo(() => yoloSpans(items), [items]);
-  // Sub-agents have no row in the sidebar: their lanes and their requests are in the chat they run in.
+  // Sub-agents have no row in the sidebar: their lanes are under the chat they run in, their requests in it.
   const lanes = useLanes(sessions, s.id);
   // A sub-agent's requests are answered here; a sub-session's in its own chat.
   const agentTitle = useMemo(
@@ -132,19 +130,22 @@ export function Chat({
     () => (s.origin === 'subagent' ? claimPermissions(perms, s.id, items) : perms),
     [s.origin, s.id, perms, items],
   );
-  const myPerms = ownPerms.filter((p) => p.sessionId === s.id || agentTitle.has(p.sessionId));
+  const linked = useMemo(() => linkAgentCalls(items, lanes), [items, lanes]);
   const [shown, setShown] = useState<LaneReveal | undefined>(reveal);
-  const showLane = (lane: string) => {
-    pinned.unpin();
-    setShown({ lane, n: Date.now() });
-  };
+  // Not before the chat is there: which agents are the newest depends on its turns.
+  const board = useMemo(
+    () => (loaded ? laneBoard(items, lanes, new Set(ownPerms.map((p) => p.sessionId)), shown) : undefined),
+    [loaded, items, lanes, ownPerms, shown],
+  );
+  const myPerms = ownPerms.filter((p) => p.sessionId === s.id || agentTitle.has(p.sessionId));
+  const showLane = (lane: string) => setShown({ lane, n: Date.now() });
   const spawnReqs = useSpawnRequests(s.id);
   const reported = useMemo(() => reportedChildren(items, s.id), [items, s.id]);
   const inFolder = repo?.kind === 'folder';
   const inWt = !inFolder && wtLabel(s, repoPath) !== 'main checkout';
 
   // Stick to the bottom while new items stream in, unless the user scrolled up.
-  const pinned = useStickToBottom(s.id, [items, myPerms.length], !reveal);
+  const pinned = useStickToBottom(s.id, [items, myPerms.length]);
 
   const setMode = async (m: ApprovalMode, confirmYolo = false) => {
     if (modePending) return;
@@ -338,7 +339,7 @@ export function Chat({
               <div className="t3 sm ag-center">Starting {label}…</div>
             )}
             <Timeline
-              items={items}
+              items={linked}
               sessionId={s.id}
               onUnsent={(itemId, action) => {
                 if (action === 'send') pinned.pin();
@@ -356,21 +357,6 @@ export function Chat({
               rel={rel}
               working={working && myPerms.length === 0 && spawnReqs.length === 0}
               renderItem={renderItem}
-              lanes={{
-                // Not before the chat is there: lanes are placed by turn, and a jump to one needs its place.
-                all: loaded ? lanes : NO_LANES,
-                render: (item, newest) => (
-                  <AgentLanes
-                    item={item}
-                    lead={s.model ? agentParts(s, models ?? undefined).model : label}
-                    leadItems={items}
-                    perms={ownPerms}
-                    newest={newest}
-                    reveal={shown}
-                    onOpen={onSelect}
-                  />
-                ),
-              }}
               sends={{
                 pending: sends.pending,
                 failed: sends.failed,
@@ -405,6 +391,17 @@ export function Chat({
           </div>
         </div>
       </div>
+      {board && (
+        <AgentLanes
+          key={board.id}
+          board={board}
+          lead={s.model ? agentParts(s, models ?? undefined).model : label}
+          leadItems={items}
+          perms={ownPerms}
+          reveal={shown}
+          onOpen={onSelect}
+        />
+      )}
       <SessionLimits sessionId={s.id} />
       {aboveComposer}
       <UsageStrip

@@ -7,6 +7,8 @@ import { type Holding, mbOf, type Proc } from './processLedger.ts';
 export const MEMORY_CHECK_MS = 20_000;
 /** A working agent is restarted only when it is over the limit on this many checks in a row. */
 export const RESTART_AFTER_CHECKS = 2;
+/** A working agent is told about stopped leftovers at most this often: each note is a message to it. */
+export const REAP_NOTE_MS = 5 * 60_000;
 /** Restarts for memory one session gets per hour; after that it is stopped and waits for the user. */
 export const RESTARTS_PER_HOUR = 2;
 
@@ -78,11 +80,23 @@ export function memoryAction(
 
 export const size = (mb: number): string => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`);
 
+/**
+ * The program in a command line: "node", "git" (`ps` writes "(git)" for one that is exiting), "Google Chrome".
+ * `ps` does not quote paths, so the two usual places with a space on a Mac are told apart here. Only the
+ * program's own path counts: folders without a space, then "Name.app/Contents/".
+ */
+function programOf(command: string): string {
+  const path = command.replaceAll('/Application Support/', '/');
+  const app = /^(?:\/[^/\s]+)*?\/([^/]+)\.app\/Contents\//.exec(path)?.[1];
+  const name = app ?? (path.split(/\s+/)[0] ?? '').split('/').pop() ?? '';
+  return name.replace(/^\((.+)\)$/, '$1') || 'process';
+}
+
 /** "12 × node (4.1 GB), 2 × esbuild (300 MB)": what is using the memory, largest first. Pure. */
 export function largest(procs: readonly Proc[], count = 3): string {
   const groups = new Map<string, { n: number; kb: number }>();
   for (const p of procs) {
-    const name = (p.command.split(/\s+/)[0] ?? '').split('/').pop() || 'process';
+    const name = programOf(p.command);
     const g = groups.get(name) ?? { n: 0, kb: 0 };
     groups.set(name, { n: g.n + 1, kb: g.kb + p.rssKb });
   }
@@ -100,6 +114,10 @@ const RULES =
 export const warnPrompt = (mb: number, h: Holding, stopMb: number): string =>
   `Note from the app, not from the user: the processes you started are using ${size(mb)} of memory (${h.tree.length + h.orphans.length} processes: ${largest([...h.tree, ...h.orphans])}). Stop the ones you no longer need now. ${RULES}${stopMb > 0 ? ` Above ${size(stopMb)} the app stops all of them and restarts you.` : ''} Then continue your task.`;
 
+/** What a working agent reads when its leftovers were stopped: it may have been using them (a server, a browser). */
+export const reapedPrompt = (stopped: readonly Proc[], mb: number): string =>
+  `Note from the app, not from the user: to free ${size(mb)} of memory the app stopped ${stopped.length} background ${stopped.length === 1 ? 'process' : 'processes'} you had started and whose shell had exited (${largest(stopped)}). If you were using one of them, such as a test server or a browser, that is why it is gone: start it again only if you still need it, as a background task of your own tool, not with nohup or &. ${RULES} While memory is short the app may do this again without another note. If you need none of them, carry on.`;
+
 /** What the agent reads after a restart for memory. `why`: "your processes were using …". */
 export const restartPrompt = (why: string): string =>
   `Note from the app, not from the user: ${why}, so the app stopped everything you had started and restarted you with the same conversation. Check where your work stands (files, git status), then continue the task where you stopped. ${RULES}`;
@@ -111,6 +129,8 @@ export interface MemoryGuardDeps {
   warn(sessionId: string, text: string): void;
   /** A message the agent reads (queued behind its running turn). */
   tell(sessionId: string, text: string): Promise<void>;
+  /** The same, only if the agent is still working at that moment: `session` is as old as the check. */
+  tellWorking(sessionId: string, text: string): Promise<boolean>;
   /**
    * Close a working agent's CLI. `resume`: a `tell` follows that starts it again with its conversation;
    * otherwise the session is left stopped for the user. False when the CLI cannot be closed or resumed.
@@ -153,7 +173,7 @@ export async function systemPressure(): Promise<Pressure> {
  * Keeps agents from eating the computer's memory (D64, D77). It measures every agent's CLI together with
  * everything that CLI started, including processes whose parent is gone, and:
  * - closes idle agents (the chat stays; the next message resumes the CLI with its history);
- * - stops leftovers of a working agent that is over its limit, and tells the agent to clean up;
+ * - stops leftovers of a working agent that is over its limit, and tells the agent what is gone;
  * - restarts a working agent that stays over the stop limit, with a note so it continues its task;
  * - when the computer itself runs short: closes idle agents at once, and at the critical level restarts
  *   the largest working one.
@@ -165,6 +185,8 @@ export class MemoryGuard {
   /** Checks in a row a session has been over the stop limit. */
   readonly #over = new Map<string, number>();
   readonly #restarts = new Map<string, number[]>();
+  /** When a session was last told that its leftovers were stopped. */
+  readonly #told = new Map<string, number>();
   #timer: NodeJS.Timeout | undefined;
   #busy = false;
 
@@ -202,6 +224,7 @@ export class MemoryGuard {
     const live = new Set(procs.map((p) => p.session.id));
     for (const id of this.#over.keys()) if (!live.has(id)) this.#over.delete(id);
     for (const id of this.#warned) if (!live.has(id)) this.#warned.delete(id);
+    for (const id of this.#told.keys()) if (!live.has(id)) this.#told.delete(id);
     if (limits.idleSleepMin <= 0 && limits.memoryLimitMb <= 0 && limits.memoryStopMb <= 0) return;
     if (procs.length === 0) return;
 
@@ -228,11 +251,18 @@ export class MemoryGuard {
       const freed = `Your next message starts it again with the same conversation.`;
       const reap = async () => {
         const stopped = await this.#deps.stopOrphans(session.id);
-        if (stopped.length)
-          this.#deps.warn(
-            session.id,
-            `This agent had left ${stopped.length} ${stopped.length === 1 ? 'process' : 'processes'} running that nothing was waiting for (${largest(stopped)}). They were stopped to free ${size(orphanMb)} of memory.`,
-          );
+        if (!stopped.length) return;
+        const one = stopped.length === 1;
+        this.#deps.warn(
+          session.id,
+          `To free ${size(mbOf(stopped))} of memory, ${stopped.length} background ${one ? 'process' : 'processes'} this agent had started and left running ${one ? 'was' : 'were'} stopped (${largest(stopped)}).`,
+        );
+        // Without this it goes on with a server or browser that is gone. An idle agent is not woken for it.
+        if (now - (this.#told.get(session.id) ?? 0) < REAP_NOTE_MS) return;
+        const told = await this.#deps
+          .tellWorking(session.id, reapedPrompt(stopped, mbOf(stopped)))
+          .catch(() => false);
+        if (told) this.#told.set(session.id, now);
       };
       if (action === 'sleep-large' || action === 'sleep-pressure') {
         const slept = await this.#deps.sleep(

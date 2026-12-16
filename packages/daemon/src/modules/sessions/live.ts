@@ -623,6 +623,15 @@ export class LiveSessionRegistry implements SessionRegistry {
     await this.#delivery.prompt(e, text, from, images);
   }
 
+  /** A message for an agent in the middle of a turn; false (and nothing sent) when it is not. Never wakes one. */
+  async tellWorking(sessionId: string, text: string): Promise<boolean> {
+    const e = this.#entry(sessionId);
+    const { state } = e.summary;
+    if (!e.live || e.limitLive || (state !== 'running' && state !== 'waiting')) return false;
+    await this.#delivery.prompt(e, text, 'desktop');
+    return true;
+  }
+
   /**
    * A CLI that reported a usage limit can sit in its limit dialog for hours, and a message cannot be typed
    * into a dialog (the automatic resume was lost that way). Before the next message it is closed and started

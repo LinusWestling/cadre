@@ -196,7 +196,7 @@ export function ToolCard({
       const id = call.childSessionId;
       hov = (
         <button type="button" className="btn sm ghost" onClick={() => onOpenChild(id)}>
-          Open child
+          Open transcript
         </button>
       );
     }

@@ -233,6 +233,8 @@
 
 /* ---------- agents ---------- */
 .pagents {
+  flex: none;
+  margin: 0 var(--s3);
   padding: 2px var(--s4);
   border-radius: 20px;
   background: var(--ph-up);
@@ -248,6 +250,13 @@
   border: 0;
   background: transparent;
   font-size: var(--t-md);
+}
+/* The chat above keeps most of the height, also while the keyboard is up. */
+.pagents-l {
+  max-height: min(30dvh, 250px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
 }
 .pagents-h b {
   font-weight: 600;

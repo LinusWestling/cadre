@@ -5,9 +5,10 @@ import { Icon } from '../../../design/Icon.tsx';
 import { isLive } from '../../../domains/sessions/archive.ts';
 import { useTranscript } from '../../../domains/sessions/data.ts';
 import {
+  boardOpen,
   capLanes,
+  type LaneBoard,
   type LaneSession,
-  type LanesItem,
   laneAxis,
   laneSpan,
   laneSteps,
@@ -15,6 +16,7 @@ import {
   laneTime,
   laneTone,
   type Span,
+  unfinishedFirst,
 } from '../../../domains/sessions/lanes.ts';
 import { statusText } from '../../../domains/sessions/list.ts';
 import { lastWords } from '../logic.ts';
@@ -22,31 +24,32 @@ import { lastWords } from '../logic.ts';
 const MAX = 4;
 
 /**
- * The agents one turn started, one under the other on a shared time line: the desktop's lanes without what needs a
- * pointer. A tap opens an agent's own chat.
+ * The agents at work for this chat, one under the other on a shared time line: the desktop's lanes without what
+ * needs a pointer. Stays over the message box; folded into its heading when all is done, and while a request
+ * needs the room (`tight`). A tap opens an agent's own chat.
  */
 export function Agents({
-  item,
+  board,
   perms,
-  newest,
+  tight,
   onOpen,
 }: {
-  item: LanesItem;
+  board: LaneBoard;
   perms: PermissionRequest[];
-  newest: boolean;
+  tight: boolean;
   onOpen: (sessionId: string) => void;
 }) {
-  const { lanes } = item;
+  const { lanes } = board;
   const live = lanes.some(({ s }) => isLive(s));
   const waiting = useMemo(() => new Set(perms.map((p) => p.sessionId)), [perms]);
   const [picked, setPicked] = useState<boolean | null>(null);
-  const open = picked ?? (live || newest);
+  const open = boardOpen(picked, lanes, waiting, tight);
   const [all, setAll] = useState(false);
   const now = useNow(1000, live);
   const [spans, setSpans] = useState<Readonly<Record<string, Span>>>({});
   const report = (id: string, s: Span) =>
     setSpans((cur) => (cur[id]?.start === s.start && cur[id]?.end === s.end ? cur : { ...cur, [id]: s }));
-  const shown = all ? lanes : capLanes(lanes, MAX);
+  const shown = unfinishedFirst(all ? lanes : capLanes(lanes, MAX, waiting), waiting);
   const starts = shown.map(({ s }) => spans[s.id] ?? { start: Date.parse(s.createdAt) });
   // Without the lead's own row the line starts with the first agent.
   const axis = laneAxis(Math.min(...starts.map((s) => s.start)), starts, now);
@@ -57,7 +60,7 @@ export function Agents({
         <Icon name={open ? 'cu' : 'cd'} size="s" />
       </button>
       {open && (
-        <>
+        <div className="pagents-l">
           {shown.map((l) => (
             <Agent
               key={l.s.id}
@@ -75,7 +78,7 @@ export function Agents({
               Show all {lanes.length}
             </button>
           )}
-        </>
+        </div>
       )}
     </section>
   );

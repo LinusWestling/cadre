@@ -4,7 +4,6 @@ import {
   isTodoTool,
   type PermissionRequest,
   type SessionSummary,
-  type ToolCall,
   type ToolKind,
 } from '@aieditor/shared';
 import { finishedChildren, isLive } from './archive.ts';
@@ -129,89 +128,101 @@ export function ownSubagents(lanes: readonly LaneSession[], id: string): Session
   });
 }
 
-/** The sub-agents one turn started, placed in the chat where the first of them began. */
-export interface LanesItem {
-  kind: 'lanes';
+/** The agents on the board under a chat. */
+export interface LaneBoard {
+  /** Changes when a newer turn starts agents: a board folded by hand opens again for new work. */
   id: string;
-  at: string;
-  /** When the turn began: the lead lane starts here. */
+  /** When the (earliest) turn that started them began: the lead lane starts here. */
   turnAt: string;
   lanes: LaneSession[];
 }
-export type ChatEntry = ChatItem | LanesItem;
+
+const STARTS_AGENT: ReadonlySet<ToolKind> = new Set(['agent', 'other', 'think']);
+
+/** A long title is cut in both places, not at the same letter: is `cut` ("Compare the cha…") the start of it? */
+const cutFrom = (title: string, cut: string): boolean =>
+  cut.length > 40 && cut.endsWith('…') && title.startsWith(cut.slice(0, -1).trimEnd());
 
 /**
- * The `agent` tool calls that started these sub-agents: each says the same as its lane. Without a child id the
- * titles must match, and one lane answers for one call, so a call whose sub-agent has not begun stays visible.
+ * The tool calls with the sub-agent each one started, so that its row can open the transcript. Without a
+ * child id the titles must match, and one sub-agent answers for one call. Unchanged items keep their identity.
  */
-function startCalls(items: readonly ChatItem[], lanes: readonly LaneSession[]): Set<ToolCall> {
-  const calls = items.flatMap((it) =>
-    it.kind === 'tool' &&
-    it.toolCall.kind === 'agent' &&
-    it.toolCall.status !== 'failed' &&
-    it.toolCall.status !== 'awaiting-permission'
-      ? [it.toolCall]
-      : [],
+export function linkAgentCalls(items: ChatItem[], lanes: readonly LaneSession[]): ChatItem[] {
+  if (lanes.length === 0) return items;
+  // Only what this chat's agent started itself: a hub session may have the same title, and a nested sub-agent
+  // was started in another transcript.
+  const free = new Map(
+    lanes.flatMap(({ s, depth }) => (depth === 0 && isSubagent(s) ? [[s.id, s] as const] : [])),
   );
-  const free = new Map(lanes.map(({ s }) => [s.id, s]));
-  const out = new Set<ToolCall>();
-  for (const c of calls) if (c.childSessionId && free.delete(c.childSessionId)) out.add(c);
-  for (const c of calls) {
-    if (c.childSessionId) continue;
-    const text = formatTool(c.kind, c.title).text.replace(/^Sub-agent: /, '');
-    const own = [...free.values()].find((s) => s.title === text);
-    if (own && free.delete(own.id)) out.add(c);
-  }
-  return out;
+  for (const it of items)
+    if (it.kind === 'tool' && it.toolCall.childSessionId) free.delete(it.toolCall.childSessionId);
+  return items.map((it) => {
+    if (it.kind !== 'tool') return it;
+    const c = it.toolCall;
+    // ACP agents report the call as "other" or "think": the title decides.
+    if (!STARTS_AGENT.has(c.kind) || c.childSessionId) return it;
+    if (c.status === 'failed' || c.status === 'awaiting-permission') return it;
+    const text = formatTool(c.kind, c.title).text.replace(/^(Sub-agent|Task): /, '');
+    const all = [...free.values()];
+    const own = all.find((s) => s.title === text) ?? all.find((s) => cutFrom(s.title, text));
+    if (!own) return it;
+    free.delete(own.id);
+    return { ...it, toolCall: { ...c, childSessionId: own.id } };
+  });
 }
 
-/** When an entry took effect: a queued message counts from its delivery. */
-const timeOf = (it: ChatEntry): string => (it.kind === 'user' && it.sentAt ? it.sentAt : it.at);
+/** When a message took effect: a queued one counts from its delivery. */
+const timeOf = (it: ChatItem): string => (it.kind === 'user' && it.sentAt ? it.sentAt : it.at);
+
+/** Still has work to do: it works, waits for the user, or goes on when a plan limit resets. */
+const unfinished = (s: SessionSummary, waiting: ReadonlySet<string>): boolean =>
+  isLive(s) || s.state === 'paused' || waiting.has(s.id);
 
 /**
- * Put the lanes into a chat's (ordered) items: one entry per turn that started sub-agents, at the time the
- * first one started. Tool rows that only say "started this sub-agent" are dropped.
+ * The one board a chat shows: the agents of the newest turn that started any, and every agent of an earlier turn
+ * that is not finished yet.
  */
-export function withLanes(items: ChatItem[], lanes: LaneSession[]): ChatEntry[] {
-  if (lanes.length === 0) return items;
-  const started = startCalls(items, lanes);
-  const kept = items.filter((it) => !(it.kind === 'tool' && started.has(it.toolCall)));
-  // Turns begin at a user message or at a turn Claude Code injects (a background task finished).
+export function laneBoard(
+  items: readonly ChatItem[],
+  lanes: readonly LaneSession[],
+  waiting: ReadonlySet<string>,
+  /** An agent asked for (Back from its transcript): on the board too, until a newer turn starts agents. */
+  wanted?: { lane: string; n: number },
+): LaneBoard | undefined {
+  // Turns begin at a user message the agent received, or at a turn Claude Code injects (a background task finished).
   const starts = items
     .filter(
       (it) =>
-        (it.kind === 'user' && it.delivery !== 'queued') ||
+        (it.kind === 'user' && (!it.delivery || it.delivery === 'sent')) ||
         (it.kind === 'system' && it.code === 'task-notification'),
     )
     .map(timeOf)
     .sort();
-  const turns = new Map<string, LaneSession[]>();
-  let key = '';
+  const turns: { at: string; lanes: LaneSession[] }[] = [];
   for (const lane of lanes) {
+    const last = turns.at(-1);
     // A nested sub-agent stays with the one that started it.
-    if (lane.depth === 0)
-      key = starts.findLast((t) => Date.parse(t) <= Date.parse(lane.s.createdAt)) ?? starts[0] ?? '';
-    turns.set(key, [...(turns.get(key) ?? []), lane]);
+    if (lane.depth > 0 && last) {
+      last.lanes.push(lane);
+      continue;
+    }
+    const { createdAt } = lane.s;
+    const at = starts.findLast((t) => Date.parse(t) <= Date.parse(createdAt)) ?? starts[0] ?? createdAt;
+    if (last?.at === at) last.lanes.push(lane);
+    else turns.push({ at, lanes: [lane] });
   }
-  const out: ChatEntry[] = [...kept];
-  for (const [turnAt, group] of turns) {
-    const first = group[0] as LaneSession;
-    const at = first.s.createdAt;
-    const item: LanesItem = {
-      kind: 'lanes',
-      id: `lanes:${first.s.id}`,
-      at,
-      turnAt: turnAt || at,
-      lanes: group,
-    };
-    const t = Date.parse(at);
-    // After everything that happened before it, and never above the message that began its turn.
-    const opener = out.findIndex((it) => it.kind !== 'lanes' && timeOf(it) === turnAt);
-    let i = out.findIndex((it, n) => n > opener && Date.parse(timeOf(it)) > t);
-    if (i < 0) i = out.length;
-    out.splice(i, 0, item);
-  }
-  return out;
+  const newest = turns.at(-1);
+  if (!newest) return undefined;
+  const keep = wanted && Date.parse(newest.lanes[0]?.s.createdAt ?? '') <= wanted.n ? wanted.lane : undefined;
+  const shown = turns.flatMap((t) => {
+    const kept = t === newest ? t.lanes : t.lanes.filter(({ s }) => s.id === keep || unfinished(s, waiting));
+    return kept.length ? [{ at: t.at, lanes: kept }] : [];
+  });
+  return {
+    id: `lanes:${newest.lanes[0]?.s.id}`,
+    turnAt: (shown[0] ?? newest).at,
+    lanes: shown.flatMap((t) => t.lanes),
+  };
 }
 
 /* ---------------- what one lane draws ---------------- */
@@ -378,11 +389,31 @@ export function lanesTitle(lanes: readonly LaneSession[], waiting: ReadonlySet<s
   return [head, ...tail].join(' · ');
 }
 
-/** The lanes shown before "Show all": every one that works or needs the user, then the first others. */
-export function capLanes(lanes: readonly LaneSession[], max: number): LaneSession[] {
+/**
+ * Is the board open? The user's own choice wins. Otherwise while an agent works or waits for the user, unless the
+ * room is needed (`tight`); it folds when all are done.
+ */
+export const boardOpen = (
+  picked: boolean | null | undefined,
+  lanes: readonly LaneSession[],
+  waiting: ReadonlySet<string>,
+  tight = false,
+): boolean => picked ?? (!tight && lanes.some(({ s }) => isLive(s) || waiting.has(s.id)));
+
+/** For a short list that scrolls: agents that work, wait or are paused come first, each group in its own order. */
+export function unfinishedFirst(lanes: readonly LaneSession[], waiting: ReadonlySet<string>): LaneSession[] {
+  const busy = lanes.filter(({ s }) => unfinished(s, waiting));
+  return [...busy, ...lanes.filter((l) => !busy.includes(l))];
+}
+
+/** The lanes shown before "Show all": every one with work left, then the first others. Keeps the order. */
+export function capLanes(
+  lanes: readonly LaneSession[],
+  max: number,
+  waiting: ReadonlySet<string>,
+): LaneSession[] {
   if (lanes.length <= max) return [...lanes];
-  const live = lanes.filter(({ s }) => isLive(s));
-  const rest = lanes.filter(({ s }) => !isLive(s)).slice(0, Math.max(0, max - live.length));
-  const keep = new Set([...live, ...rest]);
+  const busy = lanes.filter(({ s }) => unfinished(s, waiting)).length;
+  const keep = new Set(unfinishedFirst(lanes, waiting).slice(0, Math.max(max, busy)));
   return lanes.filter((l) => keep.has(l));
 }

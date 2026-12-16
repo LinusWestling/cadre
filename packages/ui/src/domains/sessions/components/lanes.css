@@ -1,4 +1,4 @@
-/* Agent lanes: sub-agents on one time line in the chat. State colour stays in the lamp; the blocks use the
+/* Agent lanes: agents on one time line, between the chat and the message box. State colour stays in the lamp; the blocks use the
    text greys, the accent for a running command and amber only for "waiting for you". */
 .ln-board {
   container-type: inline-size;
@@ -6,6 +6,8 @@
   border: 1px solid var(--line-2);
   border-radius: var(--r2);
   min-width: 0;
+  flex: none;
+  margin: 0 var(--s4) var(--s2);
 }
 button.ln-h {
   all: unset;
@@ -36,7 +38,6 @@ button.ln-h:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 4px var(--s3);
-  padding: var(--s2) var(--s3) 0;
   font-size: var(--t-xs);
   color: var(--text-2);
 }
@@ -52,6 +53,9 @@ button.ln-h:hover {
   border-radius: 2px;
 }
 .ln-rows {
+  /* Many agents scroll in here: the chat above keeps most of the height. */
+  max-height: min(34vh, 300px);
+  overflow-y: auto;
   padding: var(--s1) var(--s2) 0;
 }
 .ln-row {
