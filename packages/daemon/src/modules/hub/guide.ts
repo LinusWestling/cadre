@@ -92,7 +92,8 @@ Every session gets the hub MCP server. Through it an agent can:
 
 ## Phone (remote access)
 - Use the same app from your phone as a web app, through Tailscale or Cloudflare tunnel. Pair a phone with a code,
-  revoke devices, get push notifications (e.g. a session needs approval). The computer stays awake while remote
+  revoke devices, get push notifications: a request only the user can answer (or the parent agent did not answer within two
+  minutes), and a session that is finished with everything it started. The computer stays awake while remote
   access is on. The phone is for chatting with agents: start sessions, prompt them, answer approvals and watch
   usage. Review, preview, terminals and file editing are desktop only.
 

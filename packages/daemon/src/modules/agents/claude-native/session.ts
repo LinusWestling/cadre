@@ -29,7 +29,7 @@ import { logRelaunch } from './relaunchLog.ts';
 import { HubRewake } from './rewake.ts';
 import { HeadlessScreen } from './screen.ts';
 import { HOOK_TOKEN_ENV, prepareSessionFiles, type SessionFiles } from './settings.ts';
-import { endedTasks, SubagentSessions, stoppedTask } from './subagentSessions.ts';
+import { backgroundLeft, endedTasks, SubagentSessions, stoppedTask } from './subagentSessions.ts';
 import { DEFAULT_TIMING, type NativeTiming } from './timing.ts';
 import { ToolHooks } from './toolHooks.ts';
 import { OPT_ALLOW, oneLine } from './tools.ts';
@@ -104,6 +104,8 @@ export class NativeSession implements BackendSession, HookTarget {
   readonly #screen: HeadlessScreen;
   #files: SessionFiles | null = null;
   #state: SessionState = 'starting';
+  /** Background tasks and scheduled prompts after the last turn, as reported. */
+  #background = 0;
   #statusLine: string | undefined;
   #closed = false;
   /** The model alias in use: `--model` at launch, then `/model` switches (survives a restart). */
@@ -643,8 +645,16 @@ export class NativeSession implements BackendSession, HookTarget {
     if (tp) this.#transcript.follow(tp);
     this.gate.clearDialogs();
     this.gate.ready = true;
+    // A compacted conversation goes on in the same process; any other start has nothing in the background.
+    if (p.source !== 'compact') this.#setBackground(0);
     this.#setState('idle', undefined);
     return {};
+  }
+
+  #setBackground(n: number): void {
+    if (n === this.#background) return;
+    this.#background = n;
+    this.#sink.info({ background: n });
   }
 
   #onPrompt(p: HookPayload): unknown {
@@ -722,6 +732,8 @@ export class NativeSession implements BackendSession, HookTarget {
     await this.#transcript.poll();
     this.#transcript.turnEnded(str(p.last_assistant_message), this.#model);
     this.#endTurn();
+    // Before the state: whoever sees the turn end also sees what goes on after it.
+    this.#setBackground(backgroundLeft(p));
     this.#setState('idle', undefined);
     return {};
   }

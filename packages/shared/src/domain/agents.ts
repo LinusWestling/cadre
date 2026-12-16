@@ -196,6 +196,11 @@ export interface SessionSummary {
   /** How many tool calls the transcript holds (the sidebar's "N more"). */
   toolCount?: number;
   autoDelegate: boolean;
+  /**
+   * What its CLI still has going after the turn, as far as it says: background commands, monitors and scheduled
+   * prompts (not sub-agents, they have their own sessions). Any of them can start a new turn.
+   */
+  background?: number | undefined;
   /** Since when it has not worked (idle, done, failed or stopped). Absent while it works or waits; see `inactiveSince`. */
   inactiveAt?: string | undefined;
   /** Put away: its CLI is stopped, the chat is kept and the tree lists it under Archived. */

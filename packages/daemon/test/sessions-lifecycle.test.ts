@@ -207,6 +207,18 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
     expect(next.get(s.id)).toMatchObject({ archived: true, inactiveAt: since });
   });
 
+  it('keeps the number of background tasks until its CLI is gone', async () => {
+    const { reg, fb, create } = await rig();
+    const s = await create();
+    await reg.waitFor(s.id, ['idle'], { timeoutMs: 2000 });
+    fb.lives[0]?.sink.info({ background: 2 });
+    fb.lives[0]?.sink.state('idle');
+    expect(reg.get(s.id)?.background).toBe(2);
+    fb.lives[0]?.sink.exited(0);
+    expect(reg.get(s.id)?.background).toBeUndefined();
+    await reg.stopAll();
+  });
+
   it('puts away sub-agents that an earlier run left under an archived session', async () => {
     const { reg, fb, create, dataDir, settings } = await rig();
     const s = await create();

@@ -1168,6 +1168,35 @@ describe('structured view from hooks', () => {
     expect(r.sinkLog.states.filter(([s]) => !s.includes(':')).at(-1)?.[0]).toBe('idle');
   });
 
+  it('reports what still runs in the background when a turn ends, without sub-agents', async () => {
+    const r = await rig();
+    await start(r.session);
+    const stop = (p: Record<string, unknown>) =>
+      r.session.onHook({ hook_event_name: 'Stop', last_assistant_message: 'ok', ...p }, signal());
+    const starts = (source: string) =>
+      r.session.onHook({ hook_event_name: 'SessionStart', source }, signal());
+    const told = () => r.sinkLog.info.splice(0);
+    const task = (type: string, status = 'running') => ({ id: type, type, status });
+    told();
+    await stop({
+      background_tasks: [task('shell'), task('monitor'), task('subagent'), task('shell', 'completed')],
+      session_crons: [{ id: 'c1' }],
+    });
+    expect(told()).toEqual([{ background: 3 }]);
+    await stop({ background_tasks: [], session_crons: [] });
+    expect(told()).toEqual([{ background: 0 }]);
+    // A version that does not tell: nothing changes.
+    await stop({});
+    expect(told()).toEqual([]);
+    await stop({ background_tasks: [task('shell')] });
+    told();
+    // A compacted conversation keeps its tasks; a restarted CLI has none.
+    await starts('compact');
+    expect(told()).toEqual([]);
+    await starts('resume');
+    expect(told()).toEqual([{ background: 0 }]);
+  });
+
   it('a sub-agent its parent stops (TaskStop) is stopped, though Claude sends no SubagentStop', async () => {
     const r = await rig();
     await start(r.session);

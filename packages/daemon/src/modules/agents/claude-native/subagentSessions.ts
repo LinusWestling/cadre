@@ -236,6 +236,17 @@ export function stoppedTask(p: HookPayload): string | undefined {
   return id(p.tool_response) ?? id(p.tool_input);
 }
 
+/**
+ * What a Stop hook says still goes on after the turn: background commands, monitors and scheduled prompts.
+ * Sub-agents are left out: they are followed as sessions of their own. Older versions report nothing: 0.
+ */
+export function backgroundLeft(p: HookPayload): number {
+  const list = (v: unknown) =>
+    Array.isArray(v) ? (v as ({ type?: unknown; status?: unknown } | null)[]) : [];
+  const tasks = list(p.background_tasks).filter((t) => t?.status === 'running' && t.type !== 'subagent');
+  return tasks.length + list(p.session_crons).length;
+}
+
 const NOTIFICATION =
   /<task-notification>\s*<task-id>([^<]+)<\/task-id>(?:(?!<\/task-notification>)[\s\S])*?<status>(\w+)<\/status>/g;
 

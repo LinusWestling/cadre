@@ -33,12 +33,12 @@ export function registerModules(router: Router, ctx: DaemonContext): { stopRemot
   });
   // Usage first: the hub shows its plan windows in list_agents.
   const usage = registerUsage(router, ctx);
-  registerHub(router, ctx, { worktrees, usage: () => usage.snapshot() });
+  const hub = registerHub(router, ctx, { worktrees, usage: () => usage.snapshot() });
   registerPreview(router, ctx);
   registerDevServer(router, ctx);
   const terminals = registerTerminal(router, ctx);
   registerAgents(router, ctx, { terminals });
-  const stopRemote = registerRemote(router, ctx);
+  const stopRemote = registerRemote(router, ctx, { agentMayAnswer: (r) => hub.service.agentMayAnswer(r) });
   registerSkills(router, ctx);
   const connectors = registerConnectors(router, ctx);
   registerKnowledge(router, ctx, { connectors: connectors.list });
