@@ -14,6 +14,7 @@ import {
   lampOf,
   matchesFilter,
   parentActivity,
+  showsCounter,
   statusText,
   subCounts,
   toneOf,
@@ -87,6 +88,28 @@ describe('subCounts', () => {
     ]);
     expect(subCounts(t, 'hub')).toMatchObject({ total: 2, active: 1, kinds: '2 sub-agents' });
     expect(subCounts(t, 'p')).toMatchObject({ total: 3, active: 1 });
+  });
+});
+
+describe('showsCounter', () => {
+  const agent = (parentId: string, state: SessionSummary['state']) =>
+    mk(`agent-of-${parentId}`, { parentId, origin: 'subagent', state });
+  const counts = (list: SessionSummary[], id: string) => subCounts(buildTree(list), id);
+  it('a main session with only sub-agents has no counter, also while they run', () => {
+    const c = counts([mk('p'), agent('p', 'running')], 'p');
+    expect(c.active).toBe(1);
+    expect(showsCounter(c, { subSession: false, hasSubSessions: false })).toBe(false);
+  });
+  it('a sub-session has one while its sub-agents run, its parent because of the sub-session', () => {
+    const list = [mk('p'), mk('h', { parentId: 'p', origin: 'hub' }), agent('h', 'running')];
+    expect(showsCounter(counts(list, 'h'), { subSession: true, hasSubSessions: false })).toBe(true);
+    expect(showsCounter(counts(list, 'p'), { subSession: false, hasSubSessions: true })).toBe(true);
+  });
+  it('a sub-session without running sub-agents has none, unless one needs the user', () => {
+    const list = [mk('h'), agent('h', 'done')];
+    const row = { subSession: true, hasSubSessions: false };
+    expect(showsCounter(counts(list, 'h'), row)).toBe(false);
+    expect(showsCounter(subCounts(buildTree(list), 'h', new Set(['agent-of-h'])), row)).toBe(true);
   });
 });
 

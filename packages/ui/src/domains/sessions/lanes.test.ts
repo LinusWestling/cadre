@@ -129,10 +129,10 @@ describe('sidebarSessions', () => {
     expect(sidebarSessions([parent, sub, hub, top]).map((s) => s.id)).toEqual(['parent', 'hub', 'top']);
   });
 
-  it('keeps a sub-agent whose parent is gone, or it would be lost', () => {
+  it('leaves out a sub-agent whose parent is gone too', () => {
     const orphan = session('orphan', { origin: 'subagent', parentId: 'gone' });
     const rootless = session('rootless', { origin: 'subagent' });
-    expect(sidebarSessions([orphan, rootless]).map((s) => s.id)).toEqual(['orphan', 'rootless']);
+    expect(sidebarSessions([orphan, rootless])).toEqual([]);
   });
 });
 
