@@ -410,8 +410,8 @@ describe('W2 × W0 mock personas', () => {
   it('expired login: signed out with the prompt queued, terminal login, then it is sent', async () => {
     const r = await rig({ env: { MOCK_AUTH: 'expired' } });
     const id = await start(r, 'claude-acp', '#scenario:chat hello');
-    await until(r.reg, id, ['error']);
-    expect(r.reg.get(id)?.statusLine).toBe('signed out');
+    await until(r.reg, id, ['login-needed']);
+    expect(r.reg.get(id)?.statusLine).toBe('login needed');
     expect(systems(r.reg.items(id), 'auth-expired')).toHaveLength(1);
     const info = (await r.reg.probeAll(true)).find((i) => i.backend === 'claude-acp');
     expect(info?.login.status).not.toBe('signed-in');
@@ -432,8 +432,8 @@ describe('W2 × W0 mock personas', () => {
     const id = await start(r, 'kimi-acp', '#scenario:chat hello');
     await until(r.reg, id, ['idle']);
     await r.reg.prompt(id, '#scenario:login-expired', 'desktop');
-    await until(r.reg, id, ['error']);
-    expect(r.reg.get(id)?.statusLine).toBe('signed out');
+    await until(r.reg, id, ['login-needed']);
+    expect(r.reg.get(id)?.statusLine).toBe('login needed');
     expect(systems(r.reg.items(id), 'auth-expired')).toHaveLength(1);
   }, 30_000);
 
@@ -441,14 +441,14 @@ describe('W2 × W0 mock personas', () => {
     const r = await rig({ speed: '1' });
     // The retried prompt carries the tag again, so the mock expires a second time (a CLI that still rejects).
     const id = await start(r, 'claude-acp', '#scenario:login-expired Draw the curve');
-    await until(r.reg, id, ['error']);
+    await until(r.reg, id, ['login-needed']);
     expect(systems(r.reg.items(id), 'auth-expired')).toHaveLength(1);
     const cmd = (await r.reg.probeAll(true)).find((i) => i.backend === 'claude-acp')?.loginCommand ?? [];
     execFileSync(cmd[0] ?? '', cmd.slice(1), { env: { ...process.env, ...r.env }, stdio: 'ignore' });
     await r.reg.retry(id);
     for (let t = 0; t < 100 && !JSON.stringify(r.reg.items(id)).includes('Still signed out'); t++)
       await new Promise((res) => setTimeout(res, 100));
-    expect(r.reg.get(id)?.statusLine).toBe('signed out');
+    expect(r.reg.get(id)?.statusLine).toBe('login needed');
     const cards = systems(r.reg.items(id), 'auth-expired');
     expect(cards).toHaveLength(1);
     expect(JSON.stringify(cards[0])).toContain('Still signed out after the retry');
@@ -457,8 +457,8 @@ describe('W2 × W0 mock personas', () => {
   it('login expires on the first prompt; after the terminal login the queued message is sent', async () => {
     const r = await rig({ speed: '1' });
     const id = await start(r, 'claude-acp', '#scenario:login-expired-once Draw the curve');
-    await until(r.reg, id, ['error']);
-    expect(r.reg.get(id)?.statusLine).toBe('signed out');
+    await until(r.reg, id, ['login-needed']);
+    expect(r.reg.get(id)?.statusLine).toBe('login needed');
     const cmd = (await r.reg.probeAll(true)).find((i) => i.backend === 'claude-acp')?.loginCommand ?? [];
     execFileSync(cmd[0] ?? '', cmd.slice(1), { env: { ...process.env, ...r.env }, stdio: 'ignore' });
     await r.reg.retry(id);

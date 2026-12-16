@@ -83,9 +83,9 @@ export function registerSessions(router: Router, ctx: DaemonContext, opts: Sessi
   router.register('session.create', async (p) => {
     const repo = await ctx.repos.require(p.repoId);
     let cwd: string;
-    if (p.worktree === 'main') cwd = repo.path;
-    else if (p.worktree === 'new' && repo.kind === 'folder')
-      return fail('not_a_repo', 'A folder has no worktrees: start the session in the folder itself');
+    // A plain folder has no worktrees: its sessions work in the folder itself.
+    const own = typeof p.worktree === 'object' && path.resolve(p.worktree.path) === repo.path;
+    if (p.worktree === 'main' || (repo.kind === 'folder' && (p.worktree === 'new' || own))) cwd = repo.path;
     else if (p.worktree === 'new') cwd = await opts.newWorktree(p.repoId, titleFrom(p.title ?? p.prompt));
     else {
       const want = await realpath(path.resolve(p.worktree.path)).catch(() =>

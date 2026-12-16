@@ -208,6 +208,61 @@ describe('push notifier', () => {
     expect(unhandled).not.toHaveBeenCalled();
   });
 
+  it('sends one login-needed push per provider until every session recovers', async () => {
+    const bus = new EventBus();
+    const send = vi.fn(async (..._args: unknown[]) => ({ ok: true, gone: false, status: 201 }));
+    const notifier = new PushNotifier({
+      bus,
+      log,
+      devices: { pushTargets: () => [{ deviceId: 'd1', sub: uaKeys().sub }] } as unknown as Devices,
+      sender: async () => ({ send }) as unknown as WebPushSender,
+      repoName: () => 'tide-table',
+      appOrigin: () => 'https://h',
+      connectedDeviceIds: () => new Set(),
+    });
+    const session = {
+      id: 's1',
+      repoId: 'r1',
+      provider: 'claude',
+      title: 'Tests',
+      state: 'running',
+    } as SessionSummary;
+
+    bus.emit('session.created', { ...session, id: 'existing', state: 'login-needed' });
+    bus.emit('session.updated', { ...session, id: 'existing', state: 'idle' });
+    bus.emit('session.created', session);
+    bus.emit('session.updated', { ...session, state: 'login-needed' });
+    await eventually(() => send.mock.calls.length === 1);
+    expect(send.mock.calls[0]?.[1]).toMatchObject({
+      notification: {
+        title: 'Login needed · Claude Code',
+        body: 'Log in on your computer. Your sessions are paused until then.',
+        navigate: 'https://h/?session=s1',
+        tag: 'login-claude',
+      },
+    });
+    expect(send.mock.calls[0]?.[2]).toEqual({ ttl: 86_400, topic: 'login-claude' });
+
+    bus.emit('session.created', { ...session, id: 's2' });
+    bus.emit('session.updated', { ...session, id: 's2', state: 'login-needed' });
+    bus.emit('session.updated', { ...session, state: 'login-needed', title: 'Still paused' });
+    bus.emit('session.created', { ...session, id: 'codex', provider: 'codex' });
+    bus.emit('session.updated', { ...session, id: 'codex', provider: 'codex', state: 'login-needed' });
+    await eventually(() => send.mock.calls.length === 2);
+
+    bus.emit('session.updated', { ...session, state: 'idle' });
+    bus.emit('session.updated', { ...session, id: 's2', state: 'idle' });
+    bus.emit('session.created', { ...session, id: 'archived', archived: true });
+    bus.emit('session.updated', { ...session, id: 'archived', archived: true, state: 'login-needed' });
+    bus.emit('session.created', { ...session, id: 'subagent', origin: 'subagent' });
+    bus.emit('session.updated', { ...session, id: 'subagent', origin: 'subagent', state: 'login-needed' });
+    bus.emit('session.created', { ...session, id: 's3' });
+    bus.emit('session.updated', { ...session, id: 's3', state: 'login-needed' });
+    await eventually(() => send.mock.calls.length === 3);
+    expect(send.mock.calls).toHaveLength(3);
+    notifier.dispose();
+  });
+
   it('pushes only approvals and completed top-level turns to disconnected devices', async () => {
     const bus = new EventBus();
     const live = new Set<string>();

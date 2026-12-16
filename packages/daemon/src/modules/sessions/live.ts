@@ -87,6 +87,9 @@ export function titleFrom(prompt: string | undefined): string {
  * backends in backendCatalog.ts, transcripts in timeline.ts, prompt hand-off in promptDelivery.ts.
  * Backends only translate one CLI (agents/backend.ts).
  */
+/** What an agent whose turn was cut off by a sign-out gets once the user has signed in and chose to go on. */
+const SIGNED_IN_PROMPT = 'You are signed in again. Continue where you stopped.';
+
 /** After a message was handed to a session, the memory guard leaves its CLI alone this long. */
 const INPUT_QUIET_MS = 60_000;
 
@@ -260,10 +263,20 @@ export class LiveSessionRegistry implements SessionRegistry {
       e.lastParentResumeAt = e.summary.autoResumeAt;
       patch = { ...patch, autoResumeAt: undefined };
     }
+    const neededLogin = e.summary.state === 'login-needed';
+    if (patch.state === 'login-needed' && !neededLogin) patch = { ...patch, loginNeededAt: now() };
+    else if (patch.state && patch.state !== 'login-needed' && neededLogin)
+      patch = { ...patch, loginNeededAt: undefined };
+    if (patch.state && patch.state !== 'starting') e.loginRetry = false;
     e.summary = { ...e.summary, ...patch, updatedAt: now() };
     this.#deps.bus.emit('session.updated', e.summary);
     this.#store.save(e);
     this.#waiters.notify();
+    // Its turn ended or began without a restart: the CLI was logged in from its own terminal.
+    if (e.heldHub && e.live && !e.starting && !e.freshening && patch.state === 'idle')
+      queueMicrotask(() => {
+        if (e.summary.state === 'idle' && !e.starting && !e.closing) this.#delivery.releaseHeld(e);
+      });
   }
 
   #item(e: Entry, _op: 'append' | 'replace', item: ChatItem): void {
@@ -339,6 +352,14 @@ export class LiveSessionRegistry implements SessionRegistry {
           }
         }
         this.#item(e, op, item);
+        // The user logged in inside the CLI, and it goes on with its turn without starting a new one.
+        if (
+          e.live &&
+          e.summary.state === 'login-needed' &&
+          (item.kind === 'agent' || item.kind === 'thought' || item.kind === 'tool') &&
+          Date.parse(item.at) > Date.parse(e.summary.loginNeededAt ?? '')
+        )
+          this.#update(e, { state: 'running', statusLine: 'working' });
       },
       toolCall: (call: ToolCall) =>
         this.#deps.bus.emit('toolcall.updated', { ...call, sessionId: e.summary.id }),
@@ -428,6 +449,11 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (e.summary.archived) return;
     e.live = undefined;
     if (e.closing) return;
+    // It waited for a login and still does: the next start uses the new one.
+    if (e.summary.state === 'login-needed') {
+      this.#settleTools(e);
+      return;
+    }
     for (const p of this.permissions(e.summary.id)) this.#approvals.gone(p.id, 'cancelled');
     this.#settleTools(e);
     const label = PROVIDERS[e.summary.provider].label;
@@ -612,8 +638,10 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (e.summary.state === 'paused')
       this.#update(e, { state: 'idle', usagePause: undefined, statusLine: 'your turn' });
     // A failed restart does not stop the message: its delivery keeps it, tries again and reports the error.
-    await this.#freshAfterLimit(e).catch((err) =>
-      this.#deps.log.warn('could not restart the CLI after its usage limit', { error: String(err) }),
+    await this.#freshCli(e).catch((err) =>
+      this.#deps.log.warn('could not restart the CLI after a usage limit or sign-out', {
+        error: String(err),
+      }),
     );
     // A session created without a prompt (the draft sent images separately) is titled by its first message.
     if (!e.userTitle && e.summary.title === 'New session' && !e.items.some((i) => i.kind === 'user')) {
@@ -634,20 +662,21 @@ export class LiveSessionRegistry implements SessionRegistry {
 
   /**
    * A CLI that reported a usage limit can sit in its limit dialog for hours, and a message cannot be typed
-   * into a dialog (the automatic resume was lost that way). Before the next message it is closed and started
+   * into a dialog (the automatic resume was lost that way). One that was signed out can sit in its login
+   * screen, or still hold the old sign-in. Before the next message it is closed and started
    * again with the same conversation. Only for a CLI that can resume, and never in the middle of a turn.
    * Rejects when the CLI may not start again (its backend is disabled, no free slot).
    */
-  #freshAfterLimit(e: Entry): Promise<void> {
+  #freshCli(e: Entry, signal?: AbortSignal): Promise<void> {
     // One restart at a time; a message that arrives meanwhile waits behind the first, so the order holds.
-    e.freshening ??= this.#refresh(e).finally(() => {
+    e.freshening ??= this.#refresh(e, signal).finally(() => {
       e.freshening = undefined;
     });
     return e.freshening;
   }
 
-  async #refresh(e: Entry): Promise<void> {
-    const stale = e.limitLive;
+  async #refresh(e: Entry, signal?: AbortSignal): Promise<void> {
+    const stale = e.limitLive ?? (e.summary.state === 'login-needed' ? e.live : undefined);
     if (!stale) return;
     if (stale !== e.live) {
       e.limitLive = undefined;
@@ -660,7 +689,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (e.live !== stale || e.starting || inTurn() || !e.summary.externalId || !info?.capabilities.resume)
       return;
     e.limitLive = undefined;
-    await this.#resume(e, undefined, true);
+    await this.#resume(e, signal, true);
   }
 
   async resumeParentAfterLimit(id: string): Promise<void> {
@@ -671,8 +700,8 @@ export class LiveSessionRegistry implements SessionRegistry {
 
   async unsent(sessionId: string, itemId: string, action: 'send' | 'discard'): Promise<void> {
     const e = this.#entry(sessionId);
-    // As for any message after a limit: the CLI that reported it may sit in its limit dialog.
-    if (action === 'send') await this.#freshAfterLimit(e);
+    // As for any message after a limit or a sign-out: that CLI may sit in a dialog.
+    if (action === 'send') await this.#freshCli(e);
     await this.#delivery.unsent(e, itemId, action);
   }
 
@@ -681,16 +710,33 @@ export class LiveSessionRegistry implements SessionRegistry {
     const e = this.#entry(sessionId);
     if (e.childExternalId) fail('unsupported', 'sub-agents are resumed with their parent');
     if (e.summary.autoResumeAt) this.#update(e, { autoResumeAt: undefined });
-    e.hubStop = undefined;
+    // Stop or Archive calls a start under way off again (#blockHub).
+    const stop = new AbortController();
+    e.hubStop = stop;
+    const neededLogin = e.summary.state === 'login-needed';
+    e.loginRetry = neededLogin;
+    const kept = Boolean(e.pendingPrompts?.length);
     if (e.live && e.live.isAlive?.() !== false) {
       if (e.summary.state === 'paused') {
         this.#assertSlot(e.summary.provider, e.summary.origin === 'hub', e.summary.parentId, e.summary.id);
         this.#update(e, { state: 'idle', usagePause: undefined, statusLine: 'your turn' });
       }
-      // "Resume" after a limit: the CLI that reported it may sit in its limit dialog, so it is started again.
-      await this.#freshAfterLimit(e);
-      if (e.live) this.#delivery.resend(e);
-    } else await this.#resume(e);
+      const failed = e.summary.state === 'error';
+      // "Resume" after a limit or a sign-in: that CLI may sit in a dialog, so it is started again.
+      await this.#freshCli(e, stop.signal);
+      if (e.live && !stop.signal.aborted) this.#delivery.resend(e);
+      if (failed && !kept && e.summary.state === 'error')
+        this.#update(e, { state: 'idle', statusLine: 'your turn' });
+    } else await this.#resume(e, stop.signal);
+    // The turn the expired login cut off is not a kept prompt: the CLI has it, and goes on with it.
+    if (
+      neededLogin &&
+      !kept &&
+      e.live &&
+      !stop.signal.aborted &&
+      ['idle', 'login-needed'].includes(e.summary.state)
+    )
+      await this.#delivery.prompt(e, SIGNED_IN_PROMPT, 'desktop');
     return e.summary;
   }
 
@@ -706,6 +752,8 @@ export class LiveSessionRegistry implements SessionRegistry {
   async #restart(e: Entry, signal?: AbortSignal, recycle = false): Promise<void> {
     const info = await this.#catalog.info(e.summary.backend);
     if (signal?.aborted || e.closing || this.#stopping) return;
+    // It went on by itself meanwhile (the user logged in inside the CLI): never cut that turn off.
+    if (recycle && e.live && ['running', 'waiting'].includes(e.summary.state)) return;
     if (recycle || e.live?.isAlive?.() === false) {
       const old = e.live;
       e.live = undefined;
@@ -732,7 +780,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (e.summary.interruptedAt) this.#update(e, { interruptedAt: undefined });
     this.#blockHub(e, 'Session was stopped');
     e.turnLimit = undefined;
-    if (e.summary.state === 'paused')
+    if (e.summary.state === 'paused' || e.summary.state === 'login-needed')
       this.#update(e, { state: 'stopped', usagePause: undefined, statusLine: 'stopped' });
     // A stopped session restored with a usage pause: a user stop ends its quota recovery as well.
     else if (e.summary.usagePause) this.#update(e, { usagePause: undefined });
@@ -1291,7 +1339,16 @@ export class LiveSessionRegistry implements SessionRegistry {
         await e.live?.close().catch(() => {});
         e.live = undefined;
         this.#settleTools(e);
-        if (e.summary.state !== 'paused') {
+        if (e.summary.state === 'starting' && e.loginRetry) {
+          // Quit while it was being started after a login: it waits for that again after the restart.
+          e.summary = {
+            ...e.summary,
+            state: 'login-needed',
+            statusLine: 'login needed',
+            loginNeededAt: now(),
+            updatedAt: now(),
+          };
+        } else if (e.summary.state !== 'paused' && e.summary.state !== 'login-needed') {
           const interrupted =
             ['starting', 'running', 'waiting'].includes(e.summary.state) &&
             e.summary.statusLine !== 'stopping' &&

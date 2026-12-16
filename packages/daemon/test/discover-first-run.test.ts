@@ -1,11 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, readFile, realpath, symlink, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, realpath, symlink, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { envVar } from '@aieditor/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { discoverRepos, findRepos, rootsFromEnv } from '../src/modules/settings/discover.ts';
 import { type Harness, makeHarness } from './skills-harness.ts';
-import { emptyRepo } from './support/git.ts';
 
 let h: Harness;
 beforeEach(async () => {
@@ -123,54 +122,5 @@ describe('repo.discover', () => {
     await fakeRepo(path.join(h.home, 'code', 'a'));
     const found = await findRepos({ home: h.home, totalMs: -1 });
     expect(found).toEqual([]);
-  });
-});
-
-describe('repo.init', () => {
-  it('runs git init -b main and registers the repo like repo.open', async () => {
-    const dir = path.join(h.home, 'fresh');
-    await mkdir(dir);
-    const info = await h.rpc('repo.init', { path: dir });
-    expect(info).toMatchObject({ path: await realpath(dir), name: 'fresh', isWorktree: false });
-    expect(info.head.branch).toBe('main');
-    expect(await readFile(path.join(dir, '.git', 'HEAD'), 'utf8')).toContain('refs/heads/main');
-    expect((await h.rpc('repo.recent')).map((r) => r.id)).toContain(info.id);
-    expect(h.events.some((e) => e.topic === 'repo.updated')).toBe(true);
-    expect(await h.rpc('repo.get', { repoId: info.id })).toMatchObject({ id: info.id });
-  });
-
-  it('refuses a folder already inside a repo, a file, a missing path, home and the filesystem root', async () => {
-    const r = await emptyRepo();
-    try {
-      await mkdir(path.join(r.dir, 'sub'));
-      expect(await h.call('repo.init', { path: r.dir })).toMatchObject({
-        ok: false,
-        error: { code: 'conflict' },
-      });
-      expect(await h.call('repo.init', { path: path.join(r.dir, 'sub') })).toMatchObject({
-        ok: false,
-        error: { code: 'conflict' },
-      });
-      await writeFile(path.join(h.home, 'file.txt'), 'x');
-      expect(await h.call('repo.init', { path: path.join(h.home, 'file.txt') })).toMatchObject({
-        ok: false,
-        error: { code: 'bad_request' },
-      });
-      expect(await h.call('repo.init', { path: path.join(h.home, 'nope') })).toMatchObject({
-        ok: false,
-        error: { code: 'not_found' },
-      });
-      expect(await h.call('repo.init', { path: h.home })).toMatchObject({
-        ok: false,
-        error: { code: 'bad_request' },
-      });
-      expect(await h.call('repo.init', { path: '/' })).toMatchObject({
-        ok: false,
-        error: { code: 'bad_request' },
-      });
-      expect((await h.call('repo.init', { path: h.home }, 'device')).ok).toBe(false);
-    } finally {
-      await r.cleanup();
-    }
   });
 });

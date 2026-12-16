@@ -8,6 +8,7 @@ import {
   type HubSessionRow,
   type HubToolInput,
   type ListAgentsResult,
+  type LoginNeededRow,
   PROVIDERS,
   type ProviderId,
   type ProviderUsage,
@@ -17,6 +18,12 @@ import type { SessionRegistry } from '../sessions/registry.ts';
 import { HubToolError } from './error.ts';
 import type { HubDeps } from './service.ts';
 import { renderTranscript } from './transcript.ts';
+
+/** For agents: the session waits for the user's login, and since when. */
+export function loginNeeded(s: SessionSummary): { login_needed?: LoginNeededRow } {
+  if (s.state !== 'login-needed') return {};
+  return { login_needed: { provider: s.provider, since: s.loginNeededAt ?? s.updatedAt } };
+}
 
 /**
  * Permission requests of the caller's own children that an agent may answer. Kimi children only with
@@ -58,6 +65,7 @@ export async function listSessions(deps: HubDeps, caller: SessionSummary) {
       worktree: await worktreeLabel(deps, s),
       ...(s.statusLine ? { status: s.statusLine } : {}),
       ...(s.usagePause?.resetsAt ? { resets_at: s.usagePause.resetsAt } : {}),
+      ...loginNeeded(s),
       ...(s.id === caller.id ? { you: true } : {}),
     });
   }
@@ -187,6 +195,10 @@ export async function listAgents(
     });
     const def =
       backends.find((b) => b.available && b.login === 'signed-in') ?? backends.find((b) => b.available);
+    const waiting = sessions
+      .list()
+      .filter((s) => s.provider === provider && s.state === 'login-needed' && !s.archived);
+    const since = waiting.flatMap((s) => s.loginNeededAt ?? []).sort()[0];
     const plan = usageRow(limits.find((u) => u.provider === provider));
     return {
       provider,
@@ -194,6 +206,7 @@ export async function listAgents(
       available: backends.some((b) => b.available),
       ...(def ? { default_backend: def.backend } : {}),
       backends,
+      ...(since ? { login_needed: { since, sessions: waiting.length } } : {}),
       ...(plan ? { usage: plan } : {}),
     };
   });

@@ -13,7 +13,10 @@ side by side, with review, preview and phone access. Everything runs locally; ag
 
 ## Repositories and worktrees
 - Open several repositories; the session list groups sessions under their repository, with active/total counts.
+- A plain folder works too, for example one that holds several repositories: agents run in it, start child
+  sessions in it and can use every repository inside. Code review asks which of them to show.
 - Each session runs in the main checkout or in its own git worktree (create, list and remove worktrees).
+  In a plain folder every session, child sessions included, works in the folder itself.
 - The top bar shows the open session's repository and branch.
 
 ## Agent sessions
@@ -38,13 +41,14 @@ Every session gets the hub MCP server. Through it an agent can:
 - list_sessions / read_session: see other sessions in the repository and read their chat.
 - list_agents: see installed providers, models, effort levels, sign-in state and plan usage (5-hour, weekly,
   monthly windows, and whether a limit was hit with its reset time).
-- spawn_session: start a child session on any provider/model/effort, in a new worktree or the parent's.
+- spawn_session: start a child session on any provider/model/effort, in a new worktree or the parent's
+  (in a plain folder always the parent's).
   The user approves each spawn, unless auto-delegate is on. Limits: spawn depth, running children per parent and
   running sessions per tree (adjustable in settings, never above the built-in maximums). The user can raise a
   parent's sub-agent limit for that one session when it asks.
 - send_message: prompt another session, resuming its CLI if needed.
-- wait: block (up to 50 s per call, call again) until a child reports, pauses on a usage limit, resumes,
-  stops, fails to start or needs permission. A session wait includes permissions from every child; omit
+- wait: block (up to 50 s per call, call again) until a child reports, pauses on a usage limit or an expired login,
+  resumes,   stops, fails to start or needs permission. A session wait includes permissions from every child; omit
   session_id to wait only for permissions from any child.
 - report_to_parent, stop_session, archive_session, list_permissions / answer_permission (answer a child's
   permission requests). Parents are notified when an answerable child permission arrives; Kimi requests
@@ -52,6 +56,10 @@ Every session gets the hub MCP server. Through it an agent can:
 - Parents are told when a provider's plan usage reaches 90%.
 - While the app is open, parent sessions resume automatically two minutes after their usage limit resets.
   The user can turn this off in Settings → Limits.
+- When a provider's login expires, its sessions show the state login-needed (with login_needed: provider and since,
+  in list_sessions, wait, send_message and list_agents). The user gets one notice per provider, and a push on the
+  phone. Once the login works again every waiting session goes on by itself, parents first, one at a time. Messages
+  and reports sent to such a session answer queued: true: they are kept and sent once, so do not send them again.
 - The hub resumes child sessions paused on a usage limit, one at a time, once a new usage reading shows room.
 - After an app restart, hub children and orchestrating parents whose turns were interrupted continue automatically,
   one at a time within the usual limits. Parents are told their children's states and when a child resumes.
@@ -60,8 +68,8 @@ Every session gets the hub MCP server. Through it an agent can:
   (the new session can read the paused chat). This is never automatic.
 
 ## What it does NOT do (yet)
-- No scheduler: there are no cron jobs, timed prompts or reminders. Apart from the usage-limit and restart
-  recovery above, a stopped or paused session stays as it is until the user (or a parent through send_message)
+- No scheduler: there are no cron jobs, timed prompts or reminders. Apart from the usage-limit, login
+  and restart recovery above, a stopped or paused session stays as it is until the user (or a parent through send_message)
   prompts it again.
 - No automatic switch to another provider on a usage limit (handoff is a manual click).
 

@@ -218,6 +218,13 @@ describe('orderItems', () => {
     expect(main.map((i) => i.id)).toEqual(['go', 'a1', 'a2']);
     expect(pending.map((i) => i.id)).toEqual(['q', 'n']);
   });
+  it('leaves an unconfirmed message behind once a later message went through', () => {
+    const items = [u('go', 0), a('a1', 1), u('lost', 2, { delivery: 'unconfirmed' }), a('a2', 3)];
+    expect(orderItems(items).pending.map((i) => i.id)).toEqual(['lost']);
+    const later = orderItems([...items, u('again', 4), a('a3', 5)]);
+    expect(later.main.map((i) => i.id)).toEqual(['go', 'a1', 'a2', 'lost', 'again', 'a3']);
+    expect(later.pending).toEqual([]);
+  });
   it('puts a delivered queued message where the agent received it', () => {
     const { main } = orderItems([
       u('go', 0),

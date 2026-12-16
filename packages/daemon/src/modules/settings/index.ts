@@ -4,7 +4,7 @@ import { registerFirstRun } from './discover.ts';
 
 export { SettingsStore } from './store.ts';
 
-/** settings.get/set, plus the first-run `repo.discover` and `repo.init` (the repos module is scaffold-owned). */
+/** settings.get/set, plus the first-run `repo.discover` (the repos module is scaffold-owned). */
 export function registerSettings(router: Router, ctx: DaemonContext): void {
   router.register('settings.get', () => ctx.settings.get());
   router.register('settings.set', async ({ patch }) => {

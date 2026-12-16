@@ -17,7 +17,7 @@ import { fail } from '../../core/errors.ts';
 import { providerSlotInUse } from '../sessions/registry.ts';
 import type { HubConnections, HubReady } from './connections.ts';
 import { HubToolError } from './error.ts';
-import type { FirstTurnResult, FirstTurnWatch } from './firstTurn.ts';
+import { type FirstTurnResult, type FirstTurnWatch, LOGIN_NEEDED } from './firstTurn.ts';
 import type { HubLimitOverrides } from './limitOverrides.ts';
 import {
   autoQueueable,
@@ -159,11 +159,13 @@ export class HubSpawns {
 
   async spawn(caller: SessionSummary, input: HubToolInput<'spawn_session'>, signal?: AbortSignal) {
     await checkTarget(this.#d.sessions, input);
+    // A plain folder has no worktrees: whatever was asked for, the child works in the folder with its parent.
+    const inFolder = !(await this.#d.worktrees.hasRepository(caller.worktreePath));
     const spawnInput: SpawnInput = {
       provider: input.provider,
       title: input.title.trim(),
       task: input.task,
-      worktree: input.worktree ?? 'new',
+      worktree: inFolder ? 'parent' : (input.worktree ?? 'new'),
       ...(input.backend ? { backend: input.backend } : {}),
       ...(input.model ? { model: input.model } : {}),
       ...(input.effort ? { effort: input.effort } : {}),
@@ -202,6 +204,7 @@ export class HubSpawns {
       limitReached: decision.limitReached,
       hardLimit: decision.hardLimit ?? false,
       ...(worktreeBranch ? { worktreeBranch } : {}),
+      ...(inFolder ? { inFolder } : {}),
       ...(input.backend ? { backend: input.backend } : {}),
       ...(input.model ? { model: input.model } : {}),
       ...(input.effort ? { effort: input.effort } : {}),
@@ -506,6 +509,21 @@ export class HubSpawns {
         : r.abandoned
           ? ABANDONED
           : neverStarted(title(), r.reason ?? 'the agent did not start');
+    /** The child keeps its task and goes on with it after the login (loginResumes.ts). */
+    const waitsForLogin = () => {
+      const child = this.#d.sessions.get(childId);
+      if (!child) return false;
+      this.#settled(child);
+      const cli = PROVIDERS[child.provider].label;
+      this.#decide(
+        p,
+        by,
+        childId,
+        false,
+        `${child.title} waits until the user logs in to ${cli} again. It keeps its task and continues by itself after that.`,
+      );
+      return true;
+    };
     const first = await this.#watch.confirm(childId, send);
     if (first.reason === 'usage limit reached') {
       const child = this.#d.sessions.pauseForLimit(childId);
@@ -519,6 +537,7 @@ export class HubSpawns {
       );
       return;
     }
+    if (first.reason === LOGIN_NEEDED && waitsForLogin()) return;
     if (first.started || first.abandoned || !this.#d.sessions.get(childId)) {
       const child = this.#d.sessions.get(childId);
       // Checked: an idle moment under way (a finished turn) is a real one now.
@@ -529,6 +548,7 @@ export class HubSpawns {
     const again = await this.#watch.confirm(childId, (signal) =>
       this.#d.sessions.relaunchHubTask({ ...msg, signal }),
     );
+    if (again.reason === LOGIN_NEEDED && waitsForLogin()) return;
     if (again.started) {
       const child = this.#d.sessions.get(childId);
       if (child) this.#settled(child);
@@ -606,7 +626,7 @@ export class HubSpawns {
       else delete p.input.model;
     }
     if (answer.task?.trim()) p.input.task = answer.task;
-    if (answer.worktree) p.input.worktree = answer.worktree;
+    if (answer.worktree && !p.req.inFolder) p.input.worktree = answer.worktree;
     p.req = {
       ...p.req,
       provider: p.input.provider,

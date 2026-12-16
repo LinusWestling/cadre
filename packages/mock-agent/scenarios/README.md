@@ -71,6 +71,7 @@ backend, so `antigravity-acp` and `gemini-cli-acp` are both Gemini with differen
 | `crash` | Edit, then the CLI dies mid-command (stderr + exit 1) | ag-crash |
 | `login-expired` | Prompt fails -32000; signed out until login | ag-login, ag-login-term |
 | `login-expired-once` | Like `login-expired`, but only the first prompt fails; the retry after sign-in gets a short reply | ag-login, ag-login-term (sent after sign-in) |
+| `hub-login-expired` | Parent (Claude) starts a Claude child, then the login runs out for both: one notice, one login resumes both | ag-login, ag-spawn, ag-child |
 | `rate-limit` | 429 with a 20 s retry, then continues | ag-rate |
 | `usage-limit` | Session window to 96 %, then the limit error with reset time | ag-limit, ag-handoff, ph-limit |
 | `quota` | API quota exhausted (-32003, no reset) | ag-usage-api, ag-limit |

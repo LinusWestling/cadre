@@ -606,22 +606,7 @@ export class NativeSession implements BackendSession, HookTarget {
       case 'Stop':
         return this.#onStop(p);
       case 'StopFailure':
-        this.#sink.item('append', {
-          kind: 'system',
-          id: randomUUID(),
-          at: now(),
-          level: 'error',
-          text: oneLine(
-            str(p.last_assistant_message) ??
-              str(p.error_details) ??
-              str(p.error) ??
-              'Claude stopped with an error',
-            300,
-          ),
-        });
-        this.#endTurn();
-        this.#setState('error', 'stopped with an error');
-        return {};
+        return this.#onStopFailure(p);
       case 'Elicitation':
         this.gate.elicitations.add(`${str(p.mcp_server_name) ?? ''}:${str(p.message) ?? ''}`);
         this.#setState('waiting', 'needs you in the terminal');
@@ -700,6 +685,28 @@ export class NativeSession implements BackendSession, HookTarget {
     this.#subagents.start(agentId, agentType, input, this.#transcript.path);
     this.#report();
     if (this.#relaunch.pending) this.#publishPending();
+    return {};
+  }
+
+  /** An API error ended the turn. Claude itself still runs: the next message goes in as usual. */
+  #onStopFailure(p: HookPayload): unknown {
+    const said = str(p.last_assistant_message) ?? str(p.error_details);
+    // The same card and state as an ACP agent's expired login (sessions/promptDelivery.ts `signedOut`).
+    const signedOut = p.error === 'authentication_failed' || /\brun \/login\b/i.test(said ?? '');
+    const text = oneLine(
+      said ?? (signedOut ? 'The login has expired.' : (str(p.error) ?? 'Claude stopped with an error')),
+      300,
+    );
+    this.#sink.item('append', {
+      kind: 'system',
+      id: randomUUID(),
+      at: now(),
+      text,
+      ...(signedOut ? { level: 'warn', code: 'auth-expired' } : { level: 'error' }),
+    });
+    this.#endTurn();
+    if (signedOut) this.#setState('login-needed', 'login needed');
+    else this.#setState('error', 'stopped with an error');
     return {};
   }
 

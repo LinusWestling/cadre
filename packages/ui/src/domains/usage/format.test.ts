@@ -8,6 +8,7 @@ import {
   highestPct,
   minutesLeftAtPace,
   primaryWindow,
+  SESSION_STATE_LABEL,
   stripTone,
   stripWindows,
 } from './format.ts';
@@ -24,6 +25,10 @@ const usage = (over: Partial<ProviderUsage>): ProviderUsage => ({
 });
 
 describe('usage format helpers', () => {
+  it('labels login-needed as attention', () => {
+    expect(SESSION_STATE_LABEL['login-needed']).toBe('Login needed');
+  });
+
   it('formats tokens, countdown and minutes', () => {
     expect(fmtTokens(127_000)).toBe('127k');
     expect(fmtTokens(1_250_000)).toBe('1.3M');

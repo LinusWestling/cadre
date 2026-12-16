@@ -32,7 +32,7 @@ export function HandoffDialog({
   onClose: () => void;
   onStarted?: (s: SessionSummary) => void;
 }) {
-  const { api } = useApp();
+  const { api, repo, repos } = useApp();
   const { agents = [] } = useAgents();
   const others = (Object.keys(PROVIDERS) as ProviderId[]).filter((p) => p !== session.provider);
   const [provider, setProvider] = useState<ProviderId>(initialProvider ?? others[0] ?? 'claude');
@@ -41,6 +41,8 @@ export function HandoffDialog({
   const [summary, setSummary] = useState(initialSummary ?? '');
   const info: AgentBackendInfo | undefined = agents.find((a) => a.provider === provider && a.installed);
   const ownLabel = PROVIDERS[session.provider].label;
+  const workspace = repo?.id === session.repoId ? repo : repos.find((r) => r.id === session.repoId);
+  const folder = workspace?.kind === 'folder';
 
   const [start, busy] = useAction(async () => {
     const s = await api.call('hub.handoff', {
@@ -49,7 +51,7 @@ export function HandoffDialog({
       ...(info ? { backend: info.backend } : {}),
       summary,
       readChat,
-      worktree: ownWorktree ? 'new' : 'same',
+      worktree: !folder && ownWorktree ? 'new' : 'same',
     });
     onStarted?.(s);
     onClose();
@@ -111,15 +113,17 @@ export function HandoffDialog({
             <Checkbox on={readChat} onChange={setReadChat} label="Read this chat" />
             Let it read this chat first <span className="t3 xs">(read-only)</span>
           </label>
-          {/* biome-ignore lint/a11y/noLabelWithoutControl: the Checkbox inside is the control (a button) */}
-          <label className="row sm hub-chk-row">
-            <Checkbox on={!ownWorktree} onChange={(same) => setOwnWorktree(!same)} label="Same checkout" />
-            {session.state === 'running' || session.state === 'starting'
-              ? `Same checkout · ${ownLabel} is still working here: stop it or untick for a worktree`
-              : session.state === 'waiting'
-                ? `Same checkout · ${ownLabel} is paused, so no clash`
-                : `Same checkout · ${ownLabel} is idle, so no clash`}
-          </label>
+          {!folder && (
+            // biome-ignore lint/a11y/noLabelWithoutControl: the Checkbox inside is the control (a button)
+            <label className="row sm hub-chk-row">
+              <Checkbox on={!ownWorktree} onChange={(same) => setOwnWorktree(!same)} label="Same checkout" />
+              {session.state === 'running' || session.state === 'starting'
+                ? `Same checkout · ${ownLabel} is still working here: stop it or untick for a worktree`
+                : session.state === 'waiting' || session.state === 'login-needed'
+                  ? `Same checkout · ${ownLabel} is paused, so no clash`
+                  : `Same checkout · ${ownLabel} is idle, so no clash`}
+            </label>
+          )}
         </div>
       </div>
       <div className="field">

@@ -92,6 +92,14 @@ describe('islandOf', () => {
     });
   });
 
+  it('surfaces login-needed as attention, never as working', () => {
+    expect(island({ sessions: [session('a', { state: 'login-needed' })] })).toMatchObject({
+      state: 'need',
+      label: 'Needs you · a',
+      count: 1,
+    });
+  });
+
   it('does not count sub-agents as agents of their own', () => {
     const sessions = [
       session('parent', { state: 'running' }),

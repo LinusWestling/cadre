@@ -43,6 +43,7 @@ async function rig(
         baseBranch: null,
       }),
       tag: async () => undefined,
+      hasRepository: async () => true,
       mainPathOf: async () => '/repo',
     },
   });

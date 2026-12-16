@@ -86,8 +86,8 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Files:** `service.ts` tool dispatch; `mcp.ts` MCP protocol; `http.ts`, `shim.ts`, `connections.ts`, `tokens.ts`
   transports/identity; `queries.ts`, `transcript.ts` reads; `spawns.ts`, `policy.ts`, `firstTurn.ts` lifecycle;
   `reports.ts`, `wait.ts` coordination; `limitOverrides.ts`, `limitResumes.ts` limits; `recoveryGate.ts` (one recovery dispatch at a time); `restartResumes.ts`
-  interrupted hub trees; `usageNotices.ts` account notices; `guide.ts` `app_guide`; `error.ts` tool errors.
-- **RPCs:** `hub.spawn.list/respond`, `hub.autoDelegate.set`, `hub.handoff`, `hub.limitRaise.respond`,
+  interrupted hub trees; `loginResumes.ts` sessions waiting for a login (D101); `usageNotices.ts` account notices; `guide.ts` `app_guide`; `error.ts` tool errors.
+- **RPCs:** `hub.spawn.list/respond`, `hub.loginDone`, `hub.autoDelegate.set`, `hub.handoff`, `hub.limitRaise.respond`,
   `hub.limitOverride.list/reset`.
 - **Events:** `hub.spawnRequested/spawnResolved`, `hub.limitOverride.updated/removed`; **sessions** publishes
   `hub.message`.
@@ -174,7 +174,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   gets `list` from `modules/index.ts` for the tool list.
 
 ### `settings`
-- **Owns:** validated `settings.json` (one writer), first-run repository discovery and git initialization.
+- **Owns:** validated `settings.json` (one writer), first-run repository discovery.
 - **Entry / public:** `settings/index.ts` → `registerSettings`, `SettingsStore`.
 - **Files:** `store.ts` atomic settings state; `validate.ts` patch validation; `discover.ts` first-run scan/init.
 - **RPCs:** `settings.get/set`, `hub.kimiAgentApproval.set`, `repo.discover/init`.

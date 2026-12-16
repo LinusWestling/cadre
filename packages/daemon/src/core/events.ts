@@ -8,6 +8,11 @@ export class EventBus {
   #seq = 0;
   #ee = new EventEmitter();
 
+  constructor() {
+    // Every module listens once, ten so far. Node warns above 10; a real leak still passes 30.
+    this.#ee.setMaxListeners(30);
+  }
+
   emit<T extends EventTopic>(topic: T, data: EventMap[T]): void {
     this.#seq += 1;
     this.#ee.emit('event', topic, data, this.#seq);

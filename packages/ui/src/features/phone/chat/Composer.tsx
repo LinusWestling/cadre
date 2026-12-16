@@ -70,7 +70,14 @@ export function Composer({
           value={text}
           disabled={off}
           aria-label="Message"
-          placeholder={lock ?? (why ? 'Say what it should do instead…' : 'Message')}
+          placeholder={
+            lock ??
+            (s.state === 'login-needed'
+              ? 'Sent once you have logged in…'
+              : why
+                ? 'Say what it should do instead…'
+                : 'Message')
+          }
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape' && busy && !lock) {

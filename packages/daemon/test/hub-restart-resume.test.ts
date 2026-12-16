@@ -55,6 +55,7 @@ async function boot(dataDir: string, account: ProviderUsage[] = [], restartRetry
         previewBranch: unsupported,
         tag: unsupported,
         branchOf: async () => 'main',
+        hasRepository: async () => true,
         mainPathOf: async () => dataDir,
       },
       usage: () => account,

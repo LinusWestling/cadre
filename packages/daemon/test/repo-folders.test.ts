@@ -4,10 +4,12 @@ import type { RepoChild, RepoInfo, SessionSummary } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import { registerFs } from '../src/modules/fs/index.ts';
 import { registerGit } from '../src/modules/git/index.ts';
+import { registerHub } from '../src/modules/hub/index.ts';
 import { registerPreview } from '../src/modules/preview/index.ts';
 import { findRepoDirs } from '../src/modules/repos/children.ts';
 import { registerRepos } from '../src/modules/repos/index.ts';
 import { registerSessions } from '../src/modules/sessions/index.ts';
+import { createWorktreeService } from '../src/modules/worktrees/index.ts';
 import { testContext } from './support/context.ts';
 import { newRepo } from './support/git.ts';
 import { tempDir } from './support/tmp.ts';
@@ -39,7 +41,7 @@ async function setup() {
   registerSessions(router, ctx, {
     newWorktree: () => Promise.reject(new Error('no worktrees here')),
   });
-  return { root, call, repos, sessions };
+  return { root, call, repos, sessions, ctx, router };
 }
 
 describe('folder workspaces', () => {
@@ -125,11 +127,32 @@ describe('folder workspaces', () => {
     const { id } = ((await call('repo.open', { path: root, folder: true })) as { result: RepoInfo }).result;
     const s = await call('session.create', { repoId: id, provider: 'claude', worktree: 'main' });
     expect(s).toMatchObject({ ok: true, result: { repoId: id, worktreePath: root } });
+    // Asking for a worktree is no reason to refuse: there are none, so it works in the folder.
     expect(await call('session.create', { repoId: id, provider: 'claude', worktree: 'new' })).toMatchObject({
-      ok: false,
-      error: { code: 'not_a_repo' },
+      ok: true,
+      result: { worktreePath: root },
     });
-    expect(sessions.list({ repoId: id })).toHaveLength(1);
+    expect(sessions.list({ repoId: id })).toHaveLength(2);
+  });
+
+  it('lets an agent in the folder start child sessions there, and hand its work off', async () => {
+    const { root, call, ctx, router, sessions } = await setup();
+    const { service } = registerHub(router, ctx, { worktrees: createWorktreeService(ctx) });
+    const { id } = ((await call('repo.open', { path: root, folder: true })) as { result: RepoInfo }).result;
+    const parent = await sessions.create({ repoId: id, cwd: root, provider: 'codex', autoDelegate: true });
+    // No `worktree`, and the default is a new one; asked for explicitly it is the same.
+    for (const worktree of [undefined, 'new'])
+      await service.callTool(parent.id, 'spawn_session', {
+        provider: 'codex',
+        title: 'Alpha',
+        task: 'Look at alpha/a.txt',
+        ...(worktree ? { worktree } : {}),
+      });
+    const children = sessions.list({ parentId: parent.id });
+    expect(children.map((s) => s.worktreePath)).toEqual([root, root]);
+    const next = await call('hub.handoff', { sessionId: parent.id, provider: 'claude', worktree: 'new' });
+    expect(next).toMatchObject({ ok: true, result: { worktreePath: root } });
+    await service.dispose();
   });
 });
 

@@ -6,6 +6,7 @@ import { Icon } from '../../../design/Icon.tsx';
 import { Empty } from '../../../design/layout.tsx';
 import { Orb } from '../../../design/Orb.tsx';
 import { useAgents } from '../../../domains/agents/data.ts';
+import { LoginNotices } from '../../../domains/agents/LoginNotices.tsx';
 import { LimitCard } from '../../../domains/sessions/components/LimitCard.tsx';
 import { NativeAsk, useAttention } from '../../../domains/sessions/components/NativeAttention.tsx';
 import { PendingSends } from '../../../domains/sessions/components/PendingSends.tsx';
@@ -203,6 +204,7 @@ function OpenChat({
       {board && (
         <Agents key={board.id} board={board} perms={known} tight={!!ask} onOpen={(id) => nav.chat(id)} />
       )}
+      {s.state === 'login-needed' && <LoginNotices provider={s.provider} />}
       {ask && !why ? (
         <AskPanel
           key={ask.id}

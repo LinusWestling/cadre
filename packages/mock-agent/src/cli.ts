@@ -48,6 +48,10 @@ async function main(argv: string[]): Promise<void> {
     for (const s of loadScenarios().values()) process.stdout.write(`${s.name.padEnd(18)} ${s.summary}\n`);
     return;
   }
+  if (cmd === 'claude-tui' && argv[1] === 'auth') {
+    process.stdout.write('Signed in to Claude Code (mock). You can close this terminal.\n');
+    return;
+  }
   if (cmd === 'claude-tui') {
     const { runClaudeTui } = await import('./tui/claude-tui.ts');
     await runClaudeTui(argv.slice(1));

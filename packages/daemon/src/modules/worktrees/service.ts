@@ -152,6 +152,12 @@ export class WorktreeService {
     return fail('conflict', 'could not find a free branch name');
   }
 
+  /** Can a session get a worktree of its own from `dir`? Not in a plain folder: it works in the folder itself. */
+  async hasRepository(dir: string): Promise<boolean> {
+    const r = await runGit(dir, ['rev-parse', '--is-inside-work-tree']);
+    return r.exitCode === 0 && r.stdout.trim() === 'true';
+  }
+
   /** Branch checked out in a checkout, or null when detached. */
   branchOf(checkout: string): Promise<string | null> {
     return currentBranch(checkout);

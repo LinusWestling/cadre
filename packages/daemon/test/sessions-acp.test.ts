@@ -336,13 +336,13 @@ describe('ACP sessions against the fixture agent', () => {
       backend: 'codex-acp',
       prompt: 'auth',
     });
-    const st = await reg.waitFor(s.id, ['error'], { timeoutMs: 5000 });
-    expect(st.statusLine).toBe('signed out');
+    const st = await reg.waitFor(s.id, ['login-needed'], { timeoutMs: 5000 });
+    expect(st.statusLine).toBe('login needed');
     expect(reg.items(s.id).some((i) => i.kind === 'system' && i.code === 'auth-expired')).toBe(true);
-    // Further messages queue until sign-in.
+    expect(st.loginNeededAt).toBeDefined();
+    // The next message tries again, behind the one that was kept.
     await reg.prompt(s.id, 'add a legend', 'desktop');
-    expect(reg.get(s.id)?.state).toBe('error');
-    await reg.retry(s.id);
+    expect(reg.get(s.id)?.loginNeededAt).toBeUndefined();
     await waitIdle(reg, s.id);
     expect(texts(reg.items(s.id)).at(-1)).toBe('agent:Hello (workspace-write)');
   });

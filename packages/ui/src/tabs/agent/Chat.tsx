@@ -70,7 +70,6 @@ export function Chat({
   perms,
   repoPath,
   narrow,
-  reloadAgents,
   onSelect,
   onClose,
   back,
@@ -87,7 +86,6 @@ export function Chat({
   perms: PermissionRequest[];
   repoPath: string | undefined;
   narrow: boolean;
-  reloadAgents: (refresh: boolean) => Promise<AgentBackendInfo[]>;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
   /** A sub-agent's transcript: the way back to where the user opened it. */
@@ -167,16 +165,16 @@ export function Chat({
   const stop = () => void actions.cancel();
 
   const isChild = s.origin === 'subagent';
-  const signedOut = s.state === 'error' && s.statusLine === 'signed out';
-  const crashed = s.state === 'error' && !signedOut;
+  const loginNeeded = s.state === 'login-needed';
+  const crashed = s.state === 'error';
   const controlLock = sessionControlLock(s);
   const working = isBusy(s.state);
   const placeholder = isChild
     ? `${label}’s own sub-agent: message its parent instead`
-    : signedOut
-      ? 'Message queued · sent after sign-in'
+    : loginNeeded
+      ? 'Sent once you have logged in…'
       : crashed
-        ? 'Resume the session to continue…'
+        ? 'Send a message to continue…'
         : working
           ? s.backend === 'claude-native'
             ? 'Message Claude… /btw for a side question'
@@ -194,7 +192,7 @@ export function Chat({
     return null;
   };
   const activeCrash = crashed ? lastOf('crashed') : null;
-  const activeLogin = signedOut ? lastOf('auth-expired') : null;
+  const activeLogin = loginNeeded ? lastOf('auth-expired') : null;
   const activeRate =
     s.state === 'waiting' && s.statusLine?.startsWith('retrying') ? lastOf('rate-limited') : null;
 
@@ -221,7 +219,6 @@ export function Chat({
           s={s}
           text={it.text}
           info={info}
-          reloadAgents={reloadAgents}
           active={it.id === activeLogin}
         />
       );
@@ -236,7 +233,7 @@ export function Chat({
 
   const menu: MenuItem[] = [
     ...(working && !isChild ? [{ label: 'Stop current step', icon: 'stop', run: stop }] : []),
-    ...(!working && !isChild && s.state !== 'idle'
+    ...(!working && !isChild && s.state !== 'idle' && s.state !== 'login-needed'
       ? [{ label: 'Resume session', icon: 'refresh', run: () => void actions.retry() }]
       : []),
     ...(isChild

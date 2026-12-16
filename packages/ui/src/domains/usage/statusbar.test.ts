@@ -195,6 +195,10 @@ describe('activity', () => {
       text: 'Failed: boom',
     });
     expect(deriveActivity({ ...base, state: 'idle' })).toEqual({ kind: 'ready', text: 'Ready' });
+    expect(deriveActivity({ ...base, state: 'login-needed' })).toEqual({
+      kind: 'approval',
+      text: 'Login needed',
+    });
   });
   it('limit and approval win over the working state', () => {
     expect(

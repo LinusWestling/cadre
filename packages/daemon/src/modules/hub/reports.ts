@@ -1,15 +1,16 @@
 import { EventEmitter } from 'node:events';
-import type {
-  ChildPermission,
-  HubToolInput,
-  SessionState,
-  SessionSummary,
-  WaitPermissionsResult,
-  WaitSessionResult,
+import {
+  type ChildPermission,
+  type HubToolInput,
+  PROVIDERS,
+  type SessionState,
+  type SessionSummary,
+  type WaitPermissionsResult,
+  type WaitSessionResult,
 } from '@aieditor/shared';
 import { hubEnvelope } from '../sessions/registry.ts';
 import { HubToolError } from './error.ts';
-import { childPermissions } from './queries.ts';
+import { childPermissions, loginNeeded } from './queries.ts';
 import type { HubDeps } from './service.ts';
 import { lastReply } from './transcript.ts';
 
@@ -23,6 +24,7 @@ const ALL_STATES: SessionState[] = [
   'error',
   'stopped',
   'paused',
+  'login-needed',
 ];
 
 function permissionNotice(child: SessionSummary, p: ChildPermission): string {
@@ -95,7 +97,8 @@ export class HubReports {
     if (s.origin === 'hub' && s.parentId) this.#trackTurn(s, this.#verifying(s.id));
     this.#trackSubagents(s);
     this.#changed.emit('session', s.id);
-    if (DONE_STATES.includes(s.state) || s.state === 'paused' || s.archived) this.#slotsChanged(s.parentId);
+    if (DONE_STATES.includes(s.state) || s.state === 'paused' || s.state === 'login-needed' || s.archived)
+      this.#slotsChanged(s.parentId);
     // A parent that was busy when a child asked: tell it once its turn ends.
     if (s.state === 'idle' && !s.archived)
       for (const p of childPermissions(this.#d, s)) this.permissionRequested(p.session_id, p.request_id);
@@ -190,7 +193,8 @@ export class HubReports {
     const result = await delivery;
     if (parentIsWaiting)
       return { delivered: true, started: false, state: parent.state, reason: 'Returned through wait' };
-    if (!result.delivered) {
+    // Queued: it is kept with the parent and sent when it goes on, so a `wait` must not return it as well.
+    if (!result.delivered && !result.queued) {
       this.#queueReport(child, text);
       this.#changed.emit('session', child.id);
     }
@@ -214,6 +218,21 @@ export class HubReports {
     this.#lastState.set(s.id, s.state);
     if (s.archived) {
       this.#worked.delete(s.id);
+      return;
+    }
+    if (s.state === 'login-needed') {
+      this.#finished.delete(s.id);
+      this.#worked.delete(s.id);
+      this.#reportedThisTurn.delete(s.id);
+      const parent = s.parentId ? this.#d.sessions.get(s.parentId) : undefined;
+      // A parent on the same CLI would only run into the same login: it hears when its child works again.
+      if (prev !== 'login-needed')
+        this.notice(
+          s,
+          `${s.title} stopped: the user has to log in to ${PROVIDERS[s.provider].label} again. It continues by itself after that; do not start it again.`,
+          false,
+          parent?.backend !== s.backend,
+        );
       return;
     }
     if (s.state === 'paused') {
@@ -369,6 +388,7 @@ export class HubReports {
           idleNow ||
           permissions.length > 0 ||
           now?.state === 'paused' ||
+          now?.state === 'login-needed' ||
           resumed
         ) {
           if (isChild) this.#reports.delete(target.id);
@@ -376,6 +396,7 @@ export class HubReports {
             ...(permissions.length ? { permissions } : {}),
             ...(now?.statusLine ? { status: now.statusLine } : {}),
             ...(now?.usagePause?.resetsAt ? { resets_at: now.usagePause.resetsAt } : {}),
+            ...(now ? loginNeeded(now) : {}),
             ...(resumed ? { resumed: true } : {}),
             session_id: target.id,
             state: now?.state ?? 'stopped',

@@ -227,6 +227,7 @@ export function deriveActivity(o: {
     const detail = o.approval?.command ?? (o.approval ? o.approval.title : undefined);
     return { kind: 'approval', text: 'Waiting for your approval', ...(detail ? { detail } : {}) };
   }
+  if (state === 'login-needed') return { kind: 'approval', text: 'Login needed' };
   if (state === 'running' || state === 'starting') {
     const step = planStepText(o.plan);
     const action = actionText({ statusLine: o.statusLine }, o.items);

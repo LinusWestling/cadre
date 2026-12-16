@@ -51,6 +51,10 @@ export interface Entry extends Omit<Persisted, 'pendingPrompt'> {
   limitLive?: BackendSession;
   /** That restart in progress: later messages wait for it too, so they keep their order. */
   freshening?: Promise<void>;
+  /** Hub messages are among its `notes`, kept while it waited for a login: they are sent as soon as it goes on. */
+  heldHub?: boolean | undefined;
+  /** Being started again after it waited for a login: a quit now leaves it waiting, not stopped. */
+  loginRetry?: boolean;
   startError?: string;
   closing?: boolean;
   stopTimer?: NodeJS.Timeout | undefined;

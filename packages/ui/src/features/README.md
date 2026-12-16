@@ -18,7 +18,7 @@ Shared behavior belongs in a domain, not in a feature.
 
 | Path | Purpose / entry points |
 |---|---|
-| `onboarding/Onboarding.tsx` | Repository discovery/init, agent sign-in, remote/pairing and getting-started composition. |
+| `onboarding/Onboarding.tsx` | Project choice (repository or plain folder), agent sign-in, remote/pairing and getting-started composition. |
 | `palette/Palette.tsx` | Command definitions, fuzzy filtering UI, keyboard shortcuts and palette host. |
 | `palette/fuzzy.ts` | Pure `fuzzy` scorer; `fuzzy.test.ts` covers matching/ranking. |
 | `palette/palette.css` | Palette layout and result styling. |

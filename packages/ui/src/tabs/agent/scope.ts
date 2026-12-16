@@ -68,7 +68,8 @@ export function groupByRepo(
     let needs = 0;
     for (const root of roots) {
       const c = subCounts(tree, root.id, perms);
-      const blocked = root.state === 'waiting' || perms.has(root.id) || c.needs;
+      const blocked =
+        root.state === 'waiting' || root.state === 'login-needed' || perms.has(root.id) || c.needs;
       if (blocked) needs += 1;
       else if (isLive(root) || c.active > 0) running += 1;
     }

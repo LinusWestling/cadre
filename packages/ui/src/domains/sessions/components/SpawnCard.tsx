@@ -235,17 +235,21 @@ export function SpawnCard({ req, phone }: { req: SpawnRequest; phone?: boolean }
         </div>
         <div className={field}>
           <span className="lbl t2 sm hub-lbl at-chk">Workspace</span>
-          {/* biome-ignore lint/a11y/noLabelWithoutControl: the Checkbox inside is the control (a button) */}
-          <label className="row sm hub-chk-row">
-            <Checkbox on={ownWorktree} onChange={setOwnWorktree} label="Separate worktree" />
-            {ownWorktree ? 'Separate worktree' : 'Same folder as the parent'}
-            {ownWorktree && (
-              <span className="mono t3 ell">
-                {req.worktreeBranch ?? 'wt/…'}
-                {req.baseBranch ? ` ← ${req.baseBranch}` : ''}
-              </span>
-            )}
-          </label>
+          {req.inFolder ? (
+            <span className="sm">Same folder as the parent</span>
+          ) : (
+            // biome-ignore lint/a11y/noLabelWithoutControl: the Checkbox inside is the control (a button)
+            <label className="row sm hub-chk-row">
+              <Checkbox on={ownWorktree} onChange={setOwnWorktree} label="Separate worktree" />
+              {ownWorktree ? 'Separate worktree' : 'Same folder as the parent'}
+              {ownWorktree && (
+                <span className="mono t3 ell">
+                  {req.worktreeBranch ?? 'wt/…'}
+                  {req.baseBranch ? ` ← ${req.baseBranch}` : ''}
+                </span>
+              )}
+            </label>
+          )}
         </div>
         {!kimi && !queued && (
           <div className="row hub-auto">

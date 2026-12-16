@@ -348,7 +348,7 @@ describe('prompt delivery keeps every prompt with its images', () => {
     await reg.waitFor(s.id, ['idle'], { timeoutMs: 2000 });
     (fb.lives[0] as FakeLive).reply = () => Promise.reject(failure('signed out', { code: 'auth-expired' }));
     await reg.prompt(s.id, 'look', 'desktop', [IMG]);
-    await reg.waitFor(s.id, ['error'], { timeoutMs: 2000 });
+    await reg.waitFor(s.id, ['login-needed'], { timeoutMs: 2000 });
     await reg.retry(s.id);
     await eventually(() => fb.lives[1]?.prompts.length === 1);
     expect(fb.lives[1]?.prompts[0]?.images?.[0]?.data).toBe(PNG);

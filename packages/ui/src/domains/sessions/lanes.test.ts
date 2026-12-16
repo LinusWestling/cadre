@@ -516,6 +516,7 @@ describe('laneTone', () => {
     expect(laneTone(session('a', { state: 'running' }), false)).toBe('run');
     expect(laneTone(session('b', { state: 'starting' }), false)).toBe('run');
     expect(laneTone(session('c', { state: 'waiting' }), false)).toBe('need');
+    expect(laneTone(session('c', { state: 'login-needed' }), false)).toBe('need');
     expect(laneTone(session('d', { state: 'running' }), true)).toBe('need');
     expect(laneTone(session('e', { state: 'error' }), false)).toBe('bad');
     expect(laneTone(session('f', { state: 'stopped' }), false)).toBe('bad');
@@ -560,6 +561,14 @@ describe('lanesTitle', () => {
     expect(lanesTitle([l('a', 'paused'), l('b', 'done')], new Set())).toBe(
       '1 of 2 sub-agents finished · 1 paused',
     );
+  });
+
+  it('keeps login-needed agents open and does not call them working or finished', () => {
+    expect(lanesTitle([l('a', 'login-needed')], new Set())).toBe('1 sub-agent · 1 needs you');
+    expect(lanesTitle([l('a', 'login-needed'), l('b', 'done')], new Set())).toBe(
+      '1 of 2 sub-agents finished · 1 needs you',
+    );
+    expect(boardOpen(undefined, [l('a', 'login-needed')], new Set())).toBe(true);
   });
 
   it('says when they are finished', () => {

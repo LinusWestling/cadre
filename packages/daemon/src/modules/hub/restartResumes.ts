@@ -67,6 +67,7 @@ export class HubRestartResumes {
         !session.archived &&
         !session.usagePause &&
         session.state !== 'paused' &&
+        session.state !== 'login-needed' &&
         this.#limited(session)
       )
         this.#deps.sessions.pauseForLimit(session.id);
@@ -91,6 +92,7 @@ export class HubRestartResumes {
         if (
           session.usagePause ||
           session.state === 'paused' ||
+          session.state === 'login-needed' ||
           this.#limited(session) ||
           !this.#deps.sessions.backend(session.backend) ||
           (session.provider === 'kimi' && this.#deps.kimiAgentApproval?.() !== true)

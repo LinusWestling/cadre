@@ -20,13 +20,11 @@ export function orderItems(rawItems: ChatItem[]): { main: ChatItem[]; pending: U
   const main: ChatItem[] = [];
   const pending: UserItem[] = [];
   const moved: UserItem[] = [];
+  const unconfirmed: UserItem[] = [];
   for (const it of items) {
     if (it.kind === 'user' && it.delivery === 'discarded') continue;
-    if (
-      it.kind === 'user' &&
-      (it.delivery === 'queued' || it.delivery === 'not-sent' || it.delivery === 'unconfirmed')
-    )
-      pending.push(it);
+    if (it.kind === 'user' && (it.delivery === 'queued' || it.delivery === 'not-sent')) pending.push(it);
+    else if (it.kind === 'user' && it.delivery === 'unconfirmed') unconfirmed.push(it);
     else if (it.kind === 'user' && it.delivery === 'sent' && it.sentAt) moved.push(it);
     else main.push(it);
   }
@@ -35,7 +33,12 @@ export function orderItems(rawItems: ChatItem[]): { main: ChatItem[]; pending: U
     const i = main.findIndex((x) => x.at > t);
     main.splice(i < 0 ? main.length : i, 0, u);
   }
-  return { main, pending };
+  for (const u of unconfirmed) {
+    const i = main.findIndex((x) => x.kind === 'user' && (x.sentAt ?? x.at) > u.at);
+    if (i < 0) pending.push(u);
+    else main.splice(i, 0, u);
+  }
+  return { main, pending: pending.sort((a, b) => a.at.localeCompare(b.at)) };
 }
 
 /**

@@ -1,0 +1,8 @@
+.login-notices{display:flex;flex-direction:column;flex:none}
+.login-notice{height:auto;min-height:44px;padding:var(--s2) var(--s4);flex-wrap:wrap}
+.login-notice-text{flex:1;min-width:min(320px,100%);line-height:1.4}
+.login-notice-actions{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}
+.phone-ui .login-notice{padding:var(--s3) var(--s4)}
+.phone-ui .phome .login-notice{border:0;border-radius:22px}
+.phone-ui .login-notice-text{min-width:180px}
+.phone-ui .login-notice .btn{min-height:44px}
