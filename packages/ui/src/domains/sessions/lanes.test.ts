@@ -10,13 +10,12 @@ import type {
 import { describe, expect, it } from 'vitest';
 import {
   anchorPermissions,
-  type ChatEntry,
   capLanes,
   claimPermissions,
   isSubagent,
   type LaneSession,
-  type LanesItem,
   laneAxis,
+  laneBoard,
   laneSessions,
   laneSpan,
   laneSteps,
@@ -24,11 +23,12 @@ import {
   laneTicks,
   laneTime,
   laneTone,
+  linkAgentCalls,
   ownSubagents,
   sidebarAnchor,
   sidebarSessions,
   subsTarget,
-  withLanes,
+  unfinishedFirst,
 } from './lanes.ts';
 
 const at = (s: number): string => new Date(Date.UTC(2026, 11, 9, 10, 0, 0) + s * 1000).toISOString();
@@ -92,11 +92,6 @@ const perm = (id: string, sessionId: string, o: Partial<PermissionRequest> = {})
 });
 const lane = (s: SessionSummary, depth = 0): LaneSession => ({ s, depth });
 const l = (id: string, state: SessionState): LaneSession => lane(session(id, { state }));
-const board = (entries: ChatEntry[]): LanesItem | undefined =>
-  entries.find((e): e is LanesItem => e.kind === 'lanes');
-const boards = (entries: ChatEntry[]): LanesItem[] =>
-  entries.filter((e): e is LanesItem => e.kind === 'lanes');
-const ids = (entries: ChatEntry[]): string[] => entries.map((e) => e.id);
 
 describe('isSubagent', () => {
   it('knows a sub-agent from a sub-session', () => {
@@ -244,126 +239,96 @@ describe('ownSubagents', () => {
   });
 });
 
-describe('withLanes', () => {
-  it('returns the same array when there are no sub-agents', () => {
-    const items = [user('u1', 0)];
-    expect(withLanes(items, [])).toBe(items);
+describe('laneBoard', () => {
+  const none = new Set<string>();
+  const sub = (id: string, min: number, over: Partial<SessionSummary> = {}) =>
+    lane(session(id, { origin: 'subagent', createdAt: at(min), ...over }));
+  const on = (b: ReturnType<typeof laneBoard>) => b?.lanes.map((l) => l.s.id);
+
+  it('is not there without agents, and is there when the transcript is empty', () => {
+    expect(laneBoard([user('u1', 0)], [], none)).toBeUndefined();
+    expect(laneBoard([], [sub('a', 1)], none)).toMatchObject({ id: 'lanes:a', turnAt: at(1) });
   });
 
-  it('puts one board in the turn that started the sub-agent', () => {
-    const items = [user('u1', 0), agent('a1', 2)];
-    const out = withLanes(items, [lane(session('sub', { origin: 'subagent', createdAt: at(1) }))]);
-    expect(ids(out)).toEqual(['u1', 'lanes:sub', 'a1']);
-    expect(board(out)?.turnAt).toBe(at(0));
-    expect(board(out)?.lanes.map((l) => l.s.id)).toEqual(['sub']);
+  it('shows the agents of the newest turn that started any', () => {
+    const items = [user('u1', 0), agent('a1', 1), user('u2', 10), agent('a2', 12), user('u3', 20)];
+    const b = laneBoard(
+      items,
+      [sub('old', 2, { state: 'done' }), sub('x', 11, { state: 'done' }), sub('y', 12, { state: 'done' })],
+      none,
+    );
+    expect(on(b)).toEqual(['x', 'y']);
+    expect(b).toMatchObject({ id: 'lanes:x', turnAt: at(10) });
   });
 
-  it('gives one board per turn', () => {
-    const items = [user('u1', 0), agent('a1', 1), user('u2', 10), agent('a2', 12)];
-    const out = withLanes(items, [
-      lane(session('sub1', { origin: 'subagent', createdAt: at(2) })),
-      lane(session('sub2', { origin: 'subagent', createdAt: at(11) })),
-    ]);
-    const bs = boards(out);
-    expect(bs).toHaveLength(2);
-    expect(bs[0]?.turnAt).toBe(at(0));
-    expect(bs[1]?.turnAt).toBe(at(10));
-    expect(bs[1]?.lanes.map((l) => l.s.id)).toEqual(['sub2']);
+  it('never leaves out an agent of an earlier turn that still has work', () => {
+    const items = [user('u1', 0), user('u2', 10)];
+    const lanes = [
+      sub('done', 1, { state: 'done' }),
+      sub('runs', 2, { state: 'running' }),
+      sub('paused', 3, { state: 'paused' }),
+      sub('asks', 4, { state: 'done' }),
+      sub('new', 11, { state: 'done' }),
+    ];
+    const b = laneBoard(items, lanes, new Set(['asks']));
+    expect(on(b)).toEqual(['runs', 'paused', 'asks', 'new']);
+    expect(b).toMatchObject({ id: 'lanes:new', turnAt: at(0) });
   });
 
   it('keeps a nested sub-agent with the one that started it', () => {
-    const items = [user('u1', 0), agent('a1', 2)];
-    const out = withLanes(items, [
-      lane(session('sub', { origin: 'subagent', createdAt: at(1) })),
-      lane(session('deep', { origin: 'subagent', createdAt: at(1.5) }), 1),
-    ]);
-    const bs = boards(out);
-    expect(bs).toHaveLength(1);
-    expect(bs[0]?.lanes.map((l) => [l.s.id, l.depth])).toEqual([
-      ['sub', 0],
-      ['deep', 1],
-    ]);
+    const items = [user('u1', 0), user('u2', 10)];
+    const deep = lane(session('deep', { origin: 'subagent', createdAt: at(11), state: 'done' }), 1);
+    const b = laneBoard(items, [sub('a', 1, { state: 'done' }), deep], none);
+    expect(on(b)).toEqual(['a', 'deep']);
+    expect(b?.turnAt).toBe(at(0));
   });
 
-  it('counts a queued message from the moment the agent received it', () => {
+  it('counts a queued message from its delivery, and a task-notification as a turn', () => {
+    const queued = user('q', 2, { delivery: 'sent', sentAt: at(10) });
+    expect(laneBoard([user('u1', 0), queued], [sub('a', 5)], none)?.turnAt).toBe(at(0));
+    expect(laneBoard([user('u1', 0), queued], [sub('a', 12)], none)?.turnAt).toBe(at(10));
+    const items = [user('u1', 0), note('s1', 5, 'task-notification')];
+    expect(laneBoard(items, [sub('a', 7)], none)?.turnAt).toBe(at(5));
+  });
+});
+
+describe('linkAgentCalls', () => {
+  const child = (items: ChatItem[]) =>
+    items.map((it) => (it.kind === 'tool' ? it.toolCall.childSessionId : undefined));
+
+  it('finds the sub-agent a call started by its title, one for one', () => {
     const items = [
-      user('u1', 0),
-      agent('a1', 1),
-      user('q', 2, { delivery: 'sent', sentAt: at(10) }),
-      agent('a2', 11),
-    ];
-    const out = withLanes(items, [lane(session('sub', { origin: 'subagent', createdAt: at(12) }))]);
-    expect(board(out)?.turnAt).toBe(at(10));
-  });
-
-  it('starts a turn at a task-notification', () => {
-    const items = [user('u1', 0), agent('a1', 1), note('s1', 5, 'task-notification'), agent('a2', 6)];
-    const out = withLanes(items, [lane(session('sub', { origin: 'subagent', createdAt: at(7) }))]);
-    expect(board(out)?.turnAt).toBe(at(5));
-  });
-
-  it('never puts the board above the message that began its turn', () => {
-    const items = [user('u1', 0), agent('a1', 5), user('u2', 10), agent('a2', 15)];
-    const out = withLanes(items, [lane(session('sub', { origin: 'subagent', createdAt: at(2) }))]);
-    expect(ids(out)).toEqual(['u1', 'lanes:sub', 'a1', 'u2', 'a2']);
-  });
-
-  it('drops the agent row that says the same as the lane, by id and by title', () => {
-    const items = [
-      user('u1', 0),
-      tool('t1', 1, 'agent', 'completed', { childSessionId: 'sub', title: 'Sub-agent: Explore' }),
-      tool('t2', 2, 'agent', 'completed', { title: 'Read the docs' }),
-      tool('t3', 3, 'other', 'completed', { title: 'Read file.ts' }),
-    ];
-    const out = withLanes(items, [
-      lane(session('sub', { origin: 'subagent', title: 'Explore', createdAt: at(1) })),
-      lane(session('docs', { origin: 'subagent', title: 'Read the docs', createdAt: at(2) })),
-    ]);
-    const left = ids(out);
-    expect(left).not.toContain('t1');
-    expect(left).not.toContain('t2');
-    expect(left).toContain('t3');
-  });
-
-  it('keeps a running call whose own sub-agent has not begun', () => {
-    const items = [
-      user('u1', 0),
       tool('t1', 1, 'agent', 'completed', { title: 'Agent(Explore)' }),
       tool('t2', 5, 'agent', 'running', { title: 'Agent(Explore new API)' }),
       tool('t3', 6, 'agent', 'running', { title: 'Agent(Explore)' }),
+      tool('t4', 7, 'other', 'completed', { title: 'Explore' }),
     ];
-    const out = withLanes(items, [
-      lane(session('sub', { origin: 'subagent', title: 'Explore', createdAt: at(1) })),
-    ]);
-    expect(ids(out)).toEqual(['u1', 'lanes:sub', 't2', 't3']);
+    const out = linkAgentCalls(items, [lane(session('sub', { origin: 'subagent', title: 'Explore' }))]);
+    expect(child(out)).toEqual(['sub', undefined, undefined, undefined]);
+    expect(out[1]).toBe(items[1]);
   });
 
-  it('puts a board before a queued message that was delivered after it', () => {
-    const queued = { ...user('u2', 1), sentAt: at(20) } as ChatItem;
-    const out = withLanes(
-      [user('u1', 0), agent('a1', 5), queued, agent('a2', 30)],
-      [lane(session('sub', { origin: 'subagent', createdAt: at(15) }))],
-    );
-    expect(ids(out)).toEqual(['u1', 'a1', 'lanes:sub', 'u2', 'a2']);
-  });
-
-  it('keeps failed, waiting and unrelated agent rows', () => {
+  it('also links a call that an ACP agent does not call an agent', () => {
     const items = [
-      user('u1', 0),
-      tool('t1', 1, 'agent', 'failed', { childSessionId: 'sub', title: 'Explore' }),
-      tool('t2', 2, 'agent', 'awaiting-permission', { childSessionId: 'sub', title: 'Explore' }),
-      tool('t3', 3, 'agent', 'completed', { childSessionId: 'other', title: 'Explore' }),
+      tool('t1', 1, 'other', 'completed', { title: 'Task: Explore chart libraries' }),
+      tool('t2', 2, 'read', 'completed', { title: 'Explore chart libraries' }),
     ];
-    const out = withLanes(items, [
-      lane(session('sub', { origin: 'subagent', title: 'Explore', createdAt: at(1) })),
-    ]);
-    expect(ids(out).sort()).toEqual(['lanes:sub', 't1', 't2', 't3', 'u1']);
+    const sub = lane(session('sub', { origin: 'subagent', title: 'Explore chart libraries' }));
+    expect(child(linkAgentCalls(items, [sub]))).toEqual(['sub', undefined]);
   });
 
-  it('still shows the board when the transcript is empty', () => {
-    const out = withLanes([], [lane(session('sub', { origin: 'subagent', createdAt: at(1) }))]);
-    expect(out).toHaveLength(1);
-    expect(board(out)?.turnAt).toBe(at(1));
+  it('keeps a child id the agent reported, and gives that sub-agent to no other call', () => {
+    const items = [
+      tool('t1', 1, 'agent', 'completed', { title: 'Explore' }),
+      tool('t2', 2, 'agent', 'completed', { title: 'Explore', childSessionId: 'sub' }),
+      tool('t3', 3, 'agent', 'failed', { title: 'Docs' }),
+    ];
+    const lanes = [
+      lane(session('sub', { origin: 'subagent', title: 'Explore' })),
+      lane(session('docs', { origin: 'subagent', title: 'Docs' })),
+    ];
+    expect(child(linkAgentCalls(items, lanes))).toEqual([undefined, 'sub', undefined]);
+    expect(linkAgentCalls(items, [])).toBe(items);
   });
 });
 
@@ -551,6 +516,13 @@ describe('lanesTitle', () => {
 
   it('says when they are finished', () => {
     expect(lanesTitle([l('a', 'done'), l('b', 'done')], new Set())).toBe('2 sub-agents finished');
+  });
+});
+
+describe('unfinishedFirst', () => {
+  it('puts agents with work left above the finished ones', () => {
+    const lanes = [l('a', 'done'), l('b', 'running'), l('c', 'done'), l('d', 'paused')];
+    expect(unfinishedFirst(lanes, new Set(['c'])).map((x) => x.s.id)).toEqual(['b', 'c', 'd', 'a']);
   });
 });
 

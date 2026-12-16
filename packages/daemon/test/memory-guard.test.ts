@@ -86,6 +86,19 @@ describe('largest', () => {
     );
     expect(largest(procs)).toBe('2 × node (4 MB), 1 × esbuild (1 MB)');
   });
+
+  it('names an app with a space in its path, and a process that is exiting', () => {
+    const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --headless';
+    const procs = parsePs([row(1, 0, 1, 2048, chrome), row(2, 0, 2, 1024, '(git)')].join('\n'));
+    expect(largest(procs)).toBe('1 × Google Chrome (2 MB), 1 × git (1 MB)');
+    const others = parsePs(
+      [
+        row(1, 0, 1, 2048, '/Users/u/Library/Application Support/Tool/bin/server --port 1'),
+        row(2, 0, 2, 1024, '/usr/bin/node /Applications/Some.app/main.js'),
+      ].join('\n'),
+    );
+    expect(largest(others)).toBe('1 × server (2 MB), 1 × node (1 MB)');
+  });
 });
 
 describe('putting an agent to sleep', () => {
@@ -225,7 +238,15 @@ describe('putting an agent to sleep', () => {
     const notes = sessions
       .items(id)
       .flatMap((i) => (i.kind === 'system' && i.code === 'memory' ? [i.text] : []));
-    expect(notes.at(-1)).toContain('left 1 process running');
+    expect(notes.at(-1)).toContain(
+      '1 background process this agent had started and left running was stopped',
+    );
+    // The agent may have been using it: it is told what is gone, but not again at every check.
+    const told = () => (lives[0]?.prompts ?? []).filter((p) => p.text.includes('the app stopped'));
+    expect(told()).toHaveLength(1);
+    expect(told()[0]?.text).toContain('1 × node (50 MB)');
+    await guard.check();
+    expect(told()).toHaveLength(1);
   });
 
   it('a working agent that stays over the stop limit is restarted with its conversation and told why', async () => {

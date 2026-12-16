@@ -23,7 +23,7 @@ Phone-only navigation and adapters around the same domain data/components used o
 | `phone.css` | Phone tokens (`--ph-*`, type sizes), pages, controls, sheets and gate styles. Touch targets are 44 px. |
 | `chat/PhoneChat.tsx` | `PhoneChat`: header, transcript, and the composer or the request it waits for. |
 | `chat/AskPanel.tsx` | The open permission request or question, in the composer's place. |
-| `chat/Agents.tsx` | The agents one turn started, with a short time line each; a tap opens an agent's chat. |
+| `chat/Agents.tsx` | The agents at work for this chat, over the message box, with a short time line each; a tap opens an agent's chat. |
 | `chat/Composer.tsx` | Message box with attach, send/stop, and the model and mode chips. |
 | `chat/items.tsx` | Transcript items: messages, `Steps` (finished work in one line), reports, notes, stale card. |
 | `chat/useTranscriptScroll.ts` | `useTranscriptScroll`: preserves bottom-following behavior. |

@@ -1,5 +1,5 @@
 import type { ChatItem, FileChange, ProviderId, ToolCall } from '@aieditor/shared';
-import { Fragment, type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
 import { ChatImages } from '../../../domains/sessions/components/ChatImages.tsx';
@@ -7,8 +7,6 @@ import { Markdown } from '../../../domains/sessions/components/Markdown.tsx';
 import { PendingSends } from '../../../domains/sessions/components/PendingSends.tsx';
 import { UserMessageStatus } from '../../../domains/sessions/components/UserMessageStatus.tsx';
 import { UserMessageText } from '../../../domains/sessions/components/UserMessageText.tsx';
-import type { LaneSession, LanesItem } from '../../../domains/sessions/lanes.ts';
-import { withLanes } from '../../../domains/sessions/lanes.ts';
 import type { FailedSend, PendingSend } from '../../../domains/sessions/logic.ts';
 import { skillNames } from '../../../domains/sessions/slash.ts';
 import {
@@ -53,7 +51,6 @@ export function Timeline({
   rel = (s) => s,
   working = false,
   renderItem,
-  lanes,
   tools = {},
   onUnsent,
   sessionId,
@@ -68,11 +65,6 @@ export function Timeline({
   working?: boolean;
   /** Return a node to replace the default rendering of an item, or undefined to keep it. */
   renderItem?: (it: ChatItem) => ReactNode | undefined;
-  /** The session's sub-agents, drawn per turn where they started. */
-  lanes?: {
-    all: LaneSession[];
-    render: (item: LanesItem, newest: boolean) => ReactNode;
-  };
   tools?: TimelineToolActions;
   /** Send or drop a message that never reached the agent (shown as "Not sent · Send · Discard"). */
   onUnsent?: (itemId: string, action: 'send' | 'discard') => void;
@@ -91,10 +83,7 @@ export function Timeline({
   const skills = useSkills();
   const knownSkills = useMemo(() => skillNames(skills, agent.provider), [skills, agent.provider]);
   const { main, pending } = useMemo(() => orderItems(items), [items]);
-  const subagents = lanes?.all;
-  const entries = useMemo(() => withLanes(main, subagents ?? []), [main, subagents]);
-  const blocks = useMemo(() => groupTimeline(entries, working), [entries, working]);
-  const newestLanes = entries.findLast((it) => it.kind === 'lanes')?.id;
+  const blocks = useMemo(() => groupTimeline(main, working), [main, working]);
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const toggle = (id: string) =>
     setOpen((s) => {
@@ -122,8 +111,6 @@ export function Timeline({
   const part = (p: Part): ReactNode =>
     p.t === 'item' ? (
       one(p.item)
-    ) : p.t === 'lanes' ? (
-      <Fragment key={p.item.id}>{lanes?.render(p.item, p.item.id === newestLanes)}</Fragment>
     ) : (
       <Fold key={p.id} part={p} open={open.has(p.id)} onToggle={() => toggle(p.id)}>
         {p.items.map(one)}

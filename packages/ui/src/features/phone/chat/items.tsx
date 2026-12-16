@@ -13,7 +13,7 @@ import type { PhoneNav } from '../nav.ts';
 
 /* The phone chat's items (ph-chat, ph-report, ph-stale): one block per transcript item. */
 
-function ToolRow({ t }: { t: ToolCall }) {
+function ToolRow({ t, nav }: { t: ToolCall; nav: PhoneNav }) {
   const [open, setOpen] = useState(false);
   const m = toolMeta(t);
   const f = formatTool(t.kind, t.title);
@@ -57,6 +57,11 @@ function ToolRow({ t }: { t: ToolCall }) {
             </span>
           </div>
         ))}
+      {open && t.childSessionId && (
+        <button type="button" className="btn lg block" onClick={() => nav.chat(t.childSessionId as string)}>
+          Open its chat
+        </button>
+      )}
     </div>
   );
 }
@@ -128,7 +133,7 @@ export function Item({
     case 'thought':
       return <div className="pthought">{it.text.slice(0, 280)}</div>;
     case 'tool':
-      return <ToolRow t={it.toolCall} />;
+      return <ToolRow t={it.toolCall} nav={nav} />;
     case 'plan':
       return (
         <div className="tc">

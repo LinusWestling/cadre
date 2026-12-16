@@ -10,7 +10,6 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Markdown, safeHref } from '../../../domains/sessions/components/Markdown.tsx';
-import { withLanes } from '../../../domains/sessions/lanes.ts';
 import {
   elapsed,
   foldSummary,
@@ -348,68 +347,5 @@ describe('TodoWrite rows', () => {
     const turn = blocks[1];
     expect(turn?.t === 'turn' && turn.parts.some((p) => p.t === 'item' && p.item.id === todo.id)).toBe(false);
     expect(JSON.stringify(blocks)).not.toContain('TodoWrite');
-  });
-});
-
-describe('lanes in the timeline', () => {
-  const t = (s: number) => new Date(Date.UTC(2026, 11, 9, 10, 0, 0) + s * 1000).toISOString();
-  const u = (id: string, s: number): ChatItem => ({
-    kind: 'user',
-    id,
-    at: t(s),
-    text: id,
-    source: 'desktop',
-  });
-  const a = (id: string, s: number): ChatItem => ({ kind: 'agent', id, at: t(s), text: id });
-  const call = (id: string, s: number): ChatItem => ({
-    kind: 'tool',
-    id,
-    at: t(s),
-    toolCall: {
-      id,
-      sessionId: 's',
-      kind: 'read',
-      title: `Read(${id})`,
-      status: 'completed',
-      startedAt: t(s),
-    },
-  });
-  const sub = (createdAt: string): SessionSummary => ({
-    id: 'sub',
-    repoId: 'r',
-    worktreePath: '/r',
-    provider: 'claude',
-    backend: 'claude-native',
-    title: 'Sub-agent',
-    state: 'running',
-    mode: 'ask',
-    origin: 'subagent',
-    depth: 1,
-    autoDelegate: false,
-    createdAt,
-    updatedAt: createdAt,
-  });
-
-  it('keeps the lanes a part of their own, never folded into "Finished"', () => {
-    const items = [u('go', 0), call('r1', 5), call('r2', 10), call('r3', 20), call('r4', 25), a('done', 30)];
-    const entries = withLanes(items, [{ s: sub(t(15)), depth: 0 }]);
-    for (const active of [false, true]) {
-      const blocks = groupTimeline(entries, active);
-      const turn = blocks[1];
-      if (turn?.t !== 'turn') throw new Error('no turn');
-      // The board sits between the finished calls, as its own part.
-      expect(turn.parts.map((p) => (p.t === 'lanes' ? 'lanes' : p.t === 'fold' ? 'fold' : 'item'))).toEqual([
-        'fold',
-        'lanes',
-        'fold',
-        'item',
-      ]);
-      const lanesPart = turn.parts.find((p) => p.t === 'lanes');
-      expect(lanesPart?.t === 'lanes' && lanesPart.item.id).toBe('lanes:sub');
-      // And no fold ever holds it.
-      for (const p of turn.parts) {
-        if (p.t === 'fold') expect(p.items.map((i) => i.id)).not.toContain('lanes:sub');
-      }
-    }
   });
 });

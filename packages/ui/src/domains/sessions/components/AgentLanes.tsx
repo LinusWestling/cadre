@@ -6,9 +6,9 @@ import { isLive } from '../archive.ts';
 import { useTranscript } from '../data.ts';
 import {
   capLanes,
+  type LaneBoard,
   type LaneSession,
   type LaneStep,
-  type LanesItem,
   laneAxis,
   laneSpan,
   laneSteps,
@@ -27,7 +27,7 @@ const MAX_LANES = 8;
 /** What the user opened or closed by hand, kept while the app runs: opening a transcript and coming back remounts the chat. */
 const openByHand = new Map<string, boolean>();
 
-/** Ask the chat to bring lanes into view: the board of one sub-agent (and focus it), or the newest board. */
+/** Ask the board to open and show (focus) one agent's lane. */
 export interface LaneReveal {
   lane: string;
   /** Changes with every request, so the same lane can be asked for twice. */
@@ -35,35 +35,34 @@ export interface LaneReveal {
 }
 
 /**
- * The sub-agents one turn started, side by side on one time line (idea: Agent Lanes by Kokonut UI): who does
- * what, who is slow, who waits for the user. A click on a lane opens that sub-agent's transcript. Open while
- * something runs and for the newest turn; older ones fold into their heading.
+ * The agents at work for a chat, side by side on one time line (idea: Agent Lanes by Kokonut UI): who does what,
+ * who is slow, who waits for the user. It stays between the chat and the message box, so running agents are
+ * always in sight: open while something runs, folded into its heading when all is done. A click on a lane opens
+ * that agent's transcript.
  */
 export function AgentLanes({
-  item,
+  board,
   lead,
   leadItems,
   perms,
-  newest,
   reveal,
   onOpen,
 }: {
-  item: LanesItem;
+  board: LaneBoard;
   /** Name of the session that started them ("Opus 5.5"). */
   lead: string;
   leadItems: ChatItem[];
   perms: PermissionRequest[];
-  newest: boolean;
   reveal?: LaneReveal | undefined;
   onOpen: (sessionId: string) => void;
 }) {
-  const { lanes } = item;
+  const { lanes } = board;
   const waiting = useMemo(() => new Set(perms.map((p) => p.sessionId)), [perms]);
   const live = lanes.some(({ s }) => isLive(s));
-  const [picked, setPicked] = useState(() => openByHand.get(item.id));
-  const open = picked ?? (live || newest);
+  const [picked, setPicked] = useState(() => openByHand.get(board.id));
+  const open = picked ?? (live || lanes.some(({ s }) => waiting.has(s.id)));
   const setOpen = (v: boolean) => {
-    openByHand.set(item.id, v);
+    openByHand.set(board.id, v);
     setPicked(v);
   };
   const root = useRef<HTMLDivElement>(null);
@@ -77,7 +76,6 @@ export function AgentLanes({
     setOpen(true);
     // After the lanes are drawn: a folded board opens in this very update.
     const frame = requestAnimationFrame(() => {
-      root.current?.scrollIntoView({ block: 'center' });
       root.current?.querySelector<HTMLElement>(`[data-lane="${CSS.escape(w.lane)}"]`)?.focus();
     });
     return () => cancelAnimationFrame(frame);
@@ -91,7 +89,7 @@ export function AgentLanes({
       </button>
       {open && (
         <Lanes
-          item={item}
+          board={board}
           lead={lead}
           leadItems={leadItems}
           perms={perms}
@@ -111,7 +109,7 @@ interface Hover {
 }
 
 function Lanes({
-  item,
+  board,
   lead,
   leadItems,
   perms,
@@ -120,7 +118,7 @@ function Lanes({
   keep,
   onOpen,
 }: {
-  item: LanesItem;
+  board: LaneBoard;
   lead: string;
   leadItems: ChatItem[];
   perms: PermissionRequest[];
@@ -138,10 +136,10 @@ function Lanes({
   const [spans, setSpans] = useState<Readonly<Record<string, Span>>>({});
   const report = (id: string, s: Span) =>
     setSpans((cur) => (cur[id]?.start === s.start && cur[id]?.end === s.end ? cur : { ...cur, [id]: s }));
-  const capped = all ? item.lanes : capLanes(item.lanes, MAX_LANES);
-  const shown = item.lanes.filter((l) => capped.includes(l) || l.s.id === keep);
+  const capped = all ? board.lanes : capLanes(board.lanes, MAX_LANES);
+  const shown = board.lanes.filter((l) => capped.includes(l) || l.s.id === keep);
   const axis = laneAxis(
-    Date.parse(item.turnAt),
+    Date.parse(board.turnAt),
     shown.map(({ s }) => spans[s.id] ?? { start: Date.parse(s.createdAt) }),
     now,
   );
@@ -179,14 +177,6 @@ function Lanes({
 
   return (
     <div className="ln-in" style={{ '--ln-n': shown.length } as CSSProperties}>
-      <div className="ln-key" aria-hidden="true">
-        {(['search', 'read', 'edit', 'run', 'wait'] as StepKind[]).map((k) => (
-          <span key={k}>
-            <i className={`ln-s ${k}`} />
-            {STEP_LABEL[k]}
-          </span>
-        ))}
-      </div>
       <div className="ln-rows">
         <div className="ln-row lead">
           <span className="ln-name">
@@ -254,11 +244,18 @@ function Lanes({
             <span className="t3">{laneTime((hover.step.end ?? now) - hover.step.start)}</span>
           </>
         ) : (
-          <span className="t3">Point at a block for details. Click a lane to read its transcript.</span>
+          <div className="ln-key" aria-hidden="true">
+            {(['search', 'read', 'edit', 'run', 'wait'] as StepKind[]).map((k) => (
+              <span key={k}>
+                <i className={`ln-s ${k}`} />
+                {STEP_LABEL[k]}
+              </span>
+            ))}
+          </div>
         )}
-        {item.lanes.length > shown.length && (
+        {board.lanes.length > shown.length && (
           <button type="button" className="ln-all acc" onClick={() => setAll(true)}>
-            Show all {item.lanes.length}
+            Show all {board.lanes.length}
           </button>
         )}
       </div>

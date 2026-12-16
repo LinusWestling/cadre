@@ -4,13 +4,12 @@ import { type UIEvent, useEffect, useLayoutEffect, useRef } from 'react';
  * Keep a chat scrolled to the bottom while new items stream in, unless the user scrolled up. `scroller` goes
  * on the scrolling element, `content` on the element inside it that grows, `onScroll` on the scroller.
  * `pin()` sticks to the bottom again (after the user sends). Re-pins when `resetKey` changes and scrolls
- * whenever one of `deps` changes. `startPinned: false` leaves the first position to the caller, and `unpin()`
- * lets go of the bottom (something further up is shown on request).
+ * whenever one of `deps` changes.
  */
-export function useStickToBottom(resetKey: string, deps: unknown[], startPinned = true) {
+export function useStickToBottom(resetKey: string, deps: unknown[]) {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const stick = useRef(startPinned);
+  const stick = useRef(true);
   const lastTop = useRef(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-run on every transcript change
   useLayoutEffect(() => {
@@ -23,7 +22,8 @@ export function useStickToBottom(resetKey: string, deps: unknown[], startPinned 
     key.current = resetKey;
     stick.current = true;
   }, [resetKey]);
-  // Content also grows without a new item (live output, card actions): keep the bottom pinned.
+  // Content also grows without a new item (live output, card actions), and the chat gets shorter when
+  // something under it opens (the agents, a longer message): keep the bottom pinned.
   useEffect(() => {
     const el = scroller.current;
     const inner = content.current;
@@ -32,6 +32,7 @@ export function useStickToBottom(resetKey: string, deps: unknown[], startPinned 
       if (stick.current) el.scrollTop = el.scrollHeight;
     });
     ro.observe(inner);
+    ro.observe(el);
     return () => ro.disconnect();
   }, []);
   const onScroll = (e: UIEvent<HTMLDivElement>) => {
@@ -45,8 +46,5 @@ export function useStickToBottom(resetKey: string, deps: unknown[], startPinned 
   const pin = () => {
     stick.current = true;
   };
-  const unpin = () => {
-    stick.current = false;
-  };
-  return { scroller, content, onScroll, pin, unpin };
+  return { scroller, content, onScroll, pin };
 }

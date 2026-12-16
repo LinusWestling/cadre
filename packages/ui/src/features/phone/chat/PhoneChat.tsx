@@ -21,7 +21,12 @@ import {
   useSpawnRequests,
   useTranscript,
 } from '../../../domains/sessions/data.ts';
-import { claimPermissions, ownSubagents, withLanes } from '../../../domains/sessions/lanes.ts';
+import {
+  claimPermissions,
+  laneBoard,
+  linkAgentCalls,
+  ownSubagents,
+} from '../../../domains/sessions/lanes.ts';
 import { cleanLine, statusText } from '../../../domains/sessions/list.ts';
 import { isBusy, type PromptImage, worktreeLabel } from '../../../domains/sessions/logic.ts';
 import { groupTimeline, orderItems, type Part } from '../../../domains/sessions/timeline.ts';
@@ -78,7 +83,7 @@ function OpenChat({
   nav: PhoneNav;
 }) {
   const { api, repo } = useApp();
-  const { items } = useTranscript(s.id);
+  const { items, loaded } = useTranscript(s.id);
   const { usage, settings } = useUsage();
   const spawns = useSpawnRequests(s.id);
   const perms = usePermissions();
@@ -100,12 +105,10 @@ function OpenChat({
     usage.find((x) => x.provider === s.provider);
   const limited = !!u?.limitHit;
 
-  // Same turns, folds and lanes as the desktop (domains/sessions); queued messages come after the live turn.
+  // Same turns, folds and agents as the desktop (domains/sessions); queued messages come after the live turn.
   const lanes = useLanes(sessions, s.id);
-  const { main, pending } = useMemo(() => orderItems(items), [items]);
-  const entries = useMemo(() => withLanes(main, lanes), [main, lanes]);
-  const blocks = useMemo(() => groupTimeline(entries, busy), [entries, busy]);
-  const newestLanes = entries.findLast((it) => it.kind === 'lanes')?.id;
+  const { main, pending } = useMemo(() => orderItems(linkAgentCalls(items, lanes)), [items, lanes]);
+  const blocks = useMemo(() => groupTimeline(main, busy), [main, busy]);
   const { streamRef, contentRef, onScroll, onExpand, jumpToLatest, following } = useTranscriptScroll(true);
 
   // A sub-agent's requests are answered here, in the chat it runs in; a sub-session's in its own chat.
@@ -119,6 +122,11 @@ function OpenChat({
   );
   const mine = known.filter((p) => p.sessionId === s.id || subagents.has(p.sessionId));
   const ask = mine[0];
+  // Not before the chat is there: which agents are the newest depends on its turns.
+  const board = useMemo(
+    () => (loaded ? laneBoard(items, lanes, new Set(known.map((p) => p.sessionId))) : undefined),
+    [loaded, items, lanes, known],
+  );
   const stale = !!staleReq && !perms.some((p) => p.id === staleReq);
   const parent = s.parentId ? sessions.find((x) => x.id === s.parentId) : undefined;
   const lock = sessionControlLock(s);
@@ -139,18 +147,10 @@ function OpenChat({
   const part = (p: Part) =>
     p.t === 'item' ? (
       one(p.item)
-    ) : p.t === 'fold' ? (
+    ) : (
       <Steps key={p.id} calls={p.calls}>
         {p.items.map(one)}
       </Steps>
-    ) : (
-      <Agents
-        key={p.item.id}
-        item={p.item}
-        perms={known}
-        newest={p.item.id === newestLanes}
-        onOpen={(id) => nav.chat(id)}
-      />
     );
 
   return (
@@ -200,6 +200,9 @@ function OpenChat({
           </button>
         )}
       </div>
+      {board && (
+        <Agents key={board.id} board={board} perms={known} tight={!!ask} onOpen={(id) => nav.chat(id)} />
+      )}
       {ask && !why ? (
         <AskPanel
           key={ask.id}
