@@ -16,7 +16,8 @@ everything on quit or update. Product behavior belongs in `packages/daemon` and 
 
 | File | Owns / key exports |
 |---|---|
-| `src/daemon.ts` | The one daemon utility process: `startDaemon`, ready handshake, env, `requestDaemonShutdown`, `stopDaemon`. |
+| `src/daemon.ts` | The one daemon utility process: `startDaemon`, env, `requestDaemonShutdown`, `stopDaemon`. |
+| `src/supervisor.ts` | Ready handshake, restart after a crash (same port, at most 3 in 10 minutes) and the exit line in `daemon.log`; `DaemonSupervisor`. |
 | `src/window.ts` | The one `BrowserWindow`, navigation/context menus, renderer readiness, `createWindow`, `send`, `showWindow`, `setOverlayColors`. |
 | `src/chrome.ts` | Pure window chrome per platform: `windowChrome` (macOS hidden-inset title bar; Windows/Linux no title bar, native buttons as an overlay on the UI's top bar), `parseOverlayColors` for the renderer's colours. |
 | `src/navigation.ts` | `isSameOrigin` for the window navigation policy. |
@@ -43,7 +44,7 @@ traffic lights or the overlay buttons). The UI sends the overlay's colours for i
 
 | Path | Purpose |
 |---|---|
-| `resources/icon.png` | Packaged application icon source. |
+| `resources/icon.png` | Packaged application icon. Drawn, with the phone and browser icons, by `npx electron scripts/make-icons.mjs`: change the logo there. |
 | `tsconfig.json` | Main/preload TypeScript build configuration. |
 | `.gitignore` | Excludes local build output. |
 

@@ -1,9 +1,9 @@
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { open, readdir, readFile, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { ChatItem, ToolCall } from '@aieditor/shared';
 import { changesFromResponse, responseText, toolChanges, toolKind, toolPath, toolTitle } from './tools.ts';
-import { isSyntheticPrompt, parseTranscriptLine, type TranscriptEntry } from './transcript.ts';
+import { isSyntheticPrompt, modelAlias, parseTranscriptLine, type TranscriptEntry } from './transcript.ts';
 
 /**
  * A Claude Code sub-agent (Task / Agent tool) writes its own transcript next to the parent's:
@@ -26,9 +26,17 @@ import { isSyntheticPrompt, parseTranscriptLine, type TranscriptEntry } from './
  * Format drift never throws: unknown records and unreadable files just yield nothing.
  */
 
+/** The model (alias) and effort a sub-agent really runs at, whatever its parent asked for. */
+export interface SubagentRun {
+  model?: string;
+  effort?: string;
+}
+
 export type SubagentEntry =
   | TranscriptEntry
   | { kind: 'user'; id: string; at: string; text: string }
+  /** What wrote this record: Claude's own note of the model and effort a sub-agent runs at. */
+  | ({ kind: 'run'; id: string } & SubagentRun)
   | { kind: 'tool_use'; id: string; at: string; toolId: string; name: string; input: Record<string, unknown> }
   | {
       kind: 'tool_result';
@@ -69,7 +77,12 @@ export function parseSubagentLine(line: string): SubagentEntry[] {
   const uuid = typeof r.uuid === 'string' ? r.uuid : null;
   if (r.type === 'assistant') {
     const out: SubagentEntry[] = parseTranscriptLine(line, { sidechain: true });
-    const content = obj(r.message).content;
+    const { content, model } = obj(r.message);
+    const run: SubagentRun = {
+      ...(typeof model === 'string' && model.startsWith('claude-') ? { model: modelAlias(model) } : {}),
+      ...(typeof r.effort === 'string' && r.effort ? { effort: r.effort } : {}),
+    };
+    if (uuid && (run.model || run.effort)) out.push({ kind: 'run', id: `run:${uuid}`, ...run });
     if (Array.isArray(content))
       content.forEach((b) => {
         const x = obj(b);
@@ -114,6 +127,18 @@ export function parseSubagentLine(line: string): SubagentEntry[] {
     )
       out.push({ kind: 'user', id: `sub:${uuid}:${i}`, at, text: x.text });
   });
+  return out;
+}
+
+/** The model and effort of a whole transcript: the last ones noted (a continued sub-agent may have changed). */
+export function subagentRun(text: string): SubagentRun {
+  const out: SubagentRun = {};
+  for (const line of text.split('\n'))
+    for (const e of parseSubagentLine(line))
+      if (e.kind === 'run') {
+        if (e.model) out.model = e.model;
+        if (e.effort) out.effort = e.effort;
+      }
   return out;
 }
 
@@ -235,6 +260,25 @@ export async function readSubagentFile(file: string): Promise<string | null> {
   return readFile(file, 'utf8').catch(() => null);
 }
 
+/** Enough for the last replies, also behind a screenshot or two. */
+const RUN_TAIL = 8 * 1024 * 1024;
+
+/** The last `max` bytes of a file (its first line may be cut: parsers skip that); null when unreadable. */
+async function readEnd(file: string, max: number): Promise<string | null> {
+  const f = await open(file, 'r').catch(() => null);
+  if (!f) return null;
+  try {
+    const { size } = await f.stat();
+    const buf = Buffer.alloc(Math.min(size, max));
+    const { bytesRead } = await f.read(buf, 0, buf.length, size - buf.length);
+    return buf.toString('utf8', 0, bytesRead);
+  } catch {
+    return null;
+  } finally {
+    await f.close();
+  }
+}
+
 /** Agent types that say nothing about the task: the sidebar hides them. */
 export const GENERIC_AGENT_TYPES = new Set(['general-purpose', 'Sub-agent']);
 
@@ -282,6 +326,8 @@ export interface SubagentHistory {
   }): Promise<string | null>;
   /** From the `meta.json` next to `file`: the task description as a sidebar title, and the agent type. */
   meta(file: string, agentId: string): Promise<{ title?: string; agentType?: string } | null>;
+  /** The model and effort the sub-agent ran at; null when the file is missing. Reads only its end. */
+  run(file: string): Promise<SubagentRun | null>;
   /** The transcript as chat items of session `sessionId`; null when missing, empty or too large. */
   items(file: string, sessionId: string, cwd: string): Promise<ChatItem[] | null>;
 }
@@ -297,6 +343,10 @@ export function subagentHistory(root?: string): SubagentHistory {
         ...(m.description ? { title: subagentTitle({ description: m.description }) } : {}),
         ...(m.agentType ? { agentType: m.agentType } : {}),
       };
+    },
+    run: async (file) => {
+      const text = await readEnd(file, RUN_TAIL);
+      return text ? subagentRun(text) : null;
     },
     items: async (file, sessionId, cwd) => {
       const text = await readSubagentFile(file);

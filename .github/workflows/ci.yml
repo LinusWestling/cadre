@@ -27,3 +27,15 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run check:boundaries --if-present
+
+  # Terminals are native code of their own on Windows (ConPTY): a crash there ends the daemon (issue #60).
+  windows-terminals:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run packages/daemon/test/pty.test.ts

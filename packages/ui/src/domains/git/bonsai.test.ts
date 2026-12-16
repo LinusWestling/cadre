@@ -73,7 +73,7 @@ describe('growBonsai', () => {
 
   it('creates one left-to-right pad per week, with bare twigs and full-week blooms', () => {
     const data = weeks();
-    data[0] = { ...data[0]!, activeDays: 7 };
+    data[0] = { ...data[0]!, commits: 7, activeDays: 7 };
     const tree = growBonsai('orchard', data);
     expect(tree.pads).toHaveLength(52);
     expect(tree.pads[0]!.bloom).toBe(true);
@@ -84,6 +84,16 @@ describe('growBonsai', () => {
     for (let i = 16; i < tree.pads.length; i += 1) {
       expect(tree.pads[i]!.x).toBeGreaterThan(tree.pads[i - 16]!.x);
     }
+  });
+
+  it('spreads the weeks of a young repository over the whole crown', () => {
+    const young = weeks().map((week, i) => ({ ...week, commits: i === 49 ? 8 : i === 51 ? 100 : 0 }));
+    const { pads } = growBonsai('orchard', young);
+    expect(pads).toHaveLength(52);
+    expect([pads[0]!.week, pads[26]!.week, pads[51]!.week]).toEqual([49, 50, 51]);
+    // Leaves from the first to the last bough; bare only where a week since the start had no commits.
+    expect(pads.every((leaf) => leaf.commits === young[leaf.week]!.commits)).toBe(true);
+    expect(pads.filter((leaf) => leaf.rx === 0).every((leaf) => leaf.week === 50)).toBe(true);
   });
 
   it.each(['orchard', 'a', 'very/long repository name ✳', 'bonsai-4'])(

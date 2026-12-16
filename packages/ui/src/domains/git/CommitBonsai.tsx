@@ -109,7 +109,7 @@ export function CommitBonsai({
     }
     setHover(found === null ? null : { index: found, x, y });
   };
-  const ago = hover ? 51 - hover.index : 0;
+  const ago = hover ? weeks.length - 1 - (geometry.pads[hover.index]?.week ?? 0) : 0;
   const when = ago === 0 ? 'This week' : ago === 1 ? 'Last week' : `${ago} weeks ago`;
 
   return (

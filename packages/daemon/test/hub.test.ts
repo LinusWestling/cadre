@@ -1001,6 +1001,20 @@ describe('worktree methods', () => {
     expect(res.ok).toBe(true);
     expect(r.repo.git('branch', '--list', 'wt/chart-a11y').trim()).toBe('');
   });
+
+  it('says what to do in a repository without commits, instead of "invalid reference: HEAD" (issue #60)', async () => {
+    const r = await rig();
+    const branch = r.repo.git('symbolic-ref', '--short', 'HEAD').trim();
+    r.repo.git('update-ref', '-d', `refs/heads/${branch}`);
+    const message = expect.stringContaining('has no commits yet');
+    await expect(r.call('worktree.create', { repoId: r.repoId, branch: 'wt/x' })).rejects.toMatchObject({
+      code: 'conflict',
+      message,
+    });
+    await expect(createWorktreeService(r.ctx).createForSession(r.repoPath, 'A task')).rejects.toMatchObject({
+      message,
+    });
+  });
 });
 
 describe('hub.handoff (D35)', () => {

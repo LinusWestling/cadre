@@ -1256,7 +1256,10 @@ describe('structured view from hooks', () => {
     writeFileSync(main, '');
     mkdirSync(path.join(dir, 'sess-1', 'subagents'), { recursive: true });
     const file = path.join(dir, 'sess-1', 'subagents', 'agent-ag1.jsonl');
-    writeFileSync(file, `${SIDECHAIN}\n`);
+    writeFileSync(
+      file,
+      `${SIDECHAIN.replaceAll('"type":"assistant"', '"type":"assistant","effort":"low"')}\n`,
+    );
     const r = await rig();
     await start(r.session);
     await r.session.onHook(
@@ -1281,6 +1284,8 @@ describe('structured view from hooks', () => {
     );
     expect(child().filter((i) => i.item.kind === 'agent')).toHaveLength(2);
     expect(r.sinkLog.states.some(([s]) => s === 'child-ag1:done')).toBe(true);
+    // What it really runs at, from its own file.
+    expect(r.sinkLog.info).toContainEqual({ model: 'sonnet', effort: 'low' });
     rmSync(dir, { recursive: true, force: true });
   });
 

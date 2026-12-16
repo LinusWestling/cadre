@@ -26,6 +26,8 @@ export interface BonsaiPad {
   y: number;
   rx: number;
   ry: number;
+  /** Which of the weeks this leaf stands for. */
+  week: number;
   commits: number;
   bloom: boolean;
 }
@@ -109,7 +111,8 @@ const TRUNK_TOP = 24;
 
 /**
  * The tree of one repository: the name decides its shape (bend, lean, which side hangs lower), the weeks its
- * leaves. Weeks run left to right, seven or eight to a bough.
+ * leaves. Weeks run left to right, seven or eight to a bough. A repository younger than that has its weeks spread
+ * over the whole crown: twigs are bare for weeks without work, not for weeks before there was anything.
  */
 export function growBonsai(name: string, weeks: readonly BonsaiWeek[]): BonsaiGeometry {
   const random = randomFor(name);
@@ -149,7 +152,13 @@ export function growBonsai(name: string, weeks: readonly BonsaiWeek[]): BonsaiGe
   }
 
   const twigs: BonsaiGeometry['branches'] = [];
-  const pads: BonsaiPad[] = weeks.map((week, index) => {
+  const born = Math.max(
+    0,
+    weeks.findIndex((week) => week.commits > 0),
+  );
+  const pads: BonsaiPad[] = weeks.map((_, index) => {
+    const of = born + Math.floor((index * (weeks.length - born)) / weeks.length);
+    const week = weeks[of]!;
     const at = Math.min(boughs.length - 1, Math.floor((index * boughs.length) / Math.max(1, weeks.length)));
     const b = boughs[at]!;
     const first = Math.ceil((at * weeks.length) / boughs.length);
@@ -173,6 +182,7 @@ export function growBonsai(name: string, weeks: readonly BonsaiWeek[]): BonsaiGe
       y,
       rx: week.commits > 0 ? 3 + Math.min(4, Math.floor(mass * 0.8)) : 0,
       ry: week.commits > 0 ? 2 + Math.min(2, Math.floor(mass / 2.2)) : 0,
+      week: of,
       commits: week.commits,
       bloom: week.activeDays === 7,
     };

@@ -60,8 +60,8 @@ jobs:
           node-version: 24
           cache: npm
 
-      # node-pty 1.1 ships N-API prebuilds for macOS and Windows (they load in Electron as they are);
-      # Linux compiles it here with the runner's compiler. Nothing is rebuilt for Electron's ABI.
+      # node-pty ships N-API prebuilds for macOS, Windows and Linux (they load in Electron as they are).
+      # Nothing is rebuilt for Electron's ABI.
       - run: npm ci
 
       # A tag builds that version, whatever apps/desktop/package.json says. Scoped to the build step only.

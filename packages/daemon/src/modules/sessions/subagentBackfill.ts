@@ -14,6 +14,7 @@ export interface BackfillDeps {
  * Finished Claude sub-agents whose chat has no task prompt yet (saved by an older build, or the app
  * was closed mid-run) get their transcript from Claude's own sub-agent file. Items already there
  * (tool cards from hooks, the final report) are kept; the rest are merged by id, the timeline sorts by time.
+ * One without an effort level takes the model and effort it ran at from the same file.
  */
 export async function backfillSubagents(entries: Entry[], deps: BackfillDeps): Promise<void> {
   for (const e of entries) {
@@ -21,7 +22,9 @@ export async function backfillSubagents(entries: Entry[], deps: BackfillDeps): P
     if (s.origin !== 'subagent' || s.backend !== 'claude-native' || !s.externalId || !s.parentId) continue;
     if (['starting', 'running', 'waiting'].includes(s.state)) continue;
     const bare = !e.userTitle && !s.agentType;
-    if (!bare && e.items.some((i) => i.kind === 'user')) continue;
+    // Saved by a build that did not note the effort (nor, for some, the model that really ran).
+    const unnoted = !s.effort;
+    if (!bare && !unnoted && e.items.some((i) => i.kind === 'user')) continue;
     const parentSid = deps.get(s.parentId)?.summary.externalId;
     if (!parentSid) continue;
     const file = await deps.history.locate({
@@ -35,6 +38,10 @@ export async function backfillSubagents(entries: Entry[], deps: BackfillDeps): P
       const meta = await deps.history.meta(file, s.externalId);
       if (meta?.title && (meta.agentType === s.title || s.title === 'Sub-agent'))
         deps.update(e, { title: meta.title, ...(meta.agentType ? { agentType: meta.agentType } : {}) });
+    }
+    if (file && unnoted) {
+      const run = await deps.history.run(file);
+      if (run?.effort) deps.update(e, run);
     }
     if (e.items.some((i) => i.kind === 'user')) continue;
     const items = file ? await deps.history.items(file, s.id, s.worktreePath) : null;
