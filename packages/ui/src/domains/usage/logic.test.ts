@@ -15,6 +15,7 @@ import {
   planStepText,
   selectUsageProvider,
   usageWindowText,
+  withLastReading,
 } from './logic.ts';
 
 const backendFor: Record<ProviderId, BackendId> = {
@@ -222,5 +223,24 @@ describe('plan progress', () => {
     );
     expect(planStepText(planProgress([plan(['Done', 'completed'])]))).toBeUndefined();
     expect(planProgress([plan()])).toBeUndefined();
+  });
+});
+
+describe('withLastReading', () => {
+  const usage = (w: object) =>
+    ({ provider: 'claude', windows: [{ id: 'session', label: '5-hour', ...w }] }) as never;
+
+  it('shows the last number of an old reading, still marked stale', () => {
+    expect(withLastReading(usage({ usedPct: null, stale: true, lastPct: 44 })).windows[0]).toMatchObject({
+      usedPct: 44,
+      stale: true,
+    });
+  });
+
+  it('leaves current and unknown windows alone', () => {
+    for (const w of [{ usedPct: 10 }, { usedPct: null, stale: true }]) {
+      const u = usage(w);
+      expect(withLastReading(u)).toBe(u);
+    }
   });
 });

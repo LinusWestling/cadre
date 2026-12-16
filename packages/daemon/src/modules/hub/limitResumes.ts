@@ -19,8 +19,8 @@ function clockDeadline(session: SessionSummary): number {
 
 /**
  * Has the limit that paused this child cleared? A new reading of its window with room says so. Without one,
- * the clock does once the reset time is well past: Claude's usage is only reported by a running Claude CLI,
- * so with every Claude session paused no reading ever comes. A reading that still shows a full window or a
+ * the clock does once the reset time is well past: a CLI may not answer when it is asked for its usage, and then
+ * no reading ever comes. A reading that still shows a full window or a
  * limit always wins. Pure.
  */
 export function limitCleared(

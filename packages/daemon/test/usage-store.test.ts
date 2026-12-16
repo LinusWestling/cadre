@@ -214,6 +214,21 @@ describe('UsageStore', () => {
     });
   });
 
+  it('keeps the last number of an old reading for display until its window resets', () => {
+    const { store, add, byId, advance } = setup();
+    add('s', 'claude', 'claude-native');
+    const resetsAt = new Date(T0 + 60 * 60_000).toISOString();
+    store.report(
+      { sessionId: 's', provider: 'claude', backend: 'claude-native' },
+      { source: 'claude-statusline', windows: [{ id: 'session', label: '5-hour', usedPct: 44, resetsAt }] },
+    );
+    advance(WINDOW_MAX_AGE_MS + 60_000);
+    expect(byId('claude').windows[0]).toMatchObject({ usedPct: null, stale: true, lastPct: 44, resetsAt });
+    advance(60 * 60_000);
+    expect(byId('claude').windows[0]).toMatchObject({ usedPct: null, stale: true });
+    expect(byId('claude').windows[0]).not.toHaveProperty('lastPct');
+  });
+
   it('a Kimi limit notice overrides earlier quota and survives context-only updates', () => {
     const { store, add, advance, byId, events } = setup();
     add('k', 'kimi', 'kimi-acp');

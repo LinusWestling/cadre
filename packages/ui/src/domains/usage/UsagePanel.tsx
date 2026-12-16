@@ -99,8 +99,9 @@ function InstalledProviderRow({ row, warnPct }: { row: InstalledUsageRow; warnPc
               label={w.label}
               pct={w.usedPct}
               title={quotaReadingLabel(w)}
+              old={w.stale}
               resetLabel={
-                (!w.stale && fmtResetAt(w.resetsAt)) ||
+                (w.usedPct !== null && fmtResetAt(w.resetsAt)) ||
                 (w.usedPct !== null && w.usedPct >= warnPct ? 'Reset unavailable' : '')
               }
               provider={provider}

@@ -3,7 +3,8 @@ import path from 'node:path';
 import type { ProviderUsage } from '@aieditor/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { ResolvedLaunch } from '../src/modules/agents/launch.ts';
-import { ACCOUNT_POLL_MS, type AccountProvider } from '../src/modules/usage/account.ts';
+import { ACCOUNT_POLL_MS, type AccountProvider, AccountUsage } from '../src/modules/usage/account.ts';
+import { readClaudeUsage } from '../src/modules/usage/claude-command.ts';
 import { registerUsage } from '../src/modules/usage/index.ts';
 import { testContext } from './support/context.ts';
 import { eventually } from './support/eventually.ts';
@@ -33,7 +34,13 @@ const server = require('node:http').createServer((req, res) => {
 server.listen(0, '127.0.0.1', () => console.log(JSON.stringify({ origin: 'http://127.0.0.1:' + server.address().port, token: 't' })));
 `;
 
-describe('account limits for Codex and Kimi', () => {
+/** Stand-in for `claude -p /usage --output-format json`, with the text the real CLI printed. */
+const CLAUDE = `
+process.stdin.resume().on('end', () => process.stdout.write(JSON.stringify({ is_error: false, result:
+  'You are currently using your subscription\\n\\nCurrent session: 46% used · 1h of 5h\\nCurrent week (all models): 40% used' })));
+`;
+
+describe('account limits asked from the CLIs', () => {
   it('polls from startup, reuses an in-flight probe, and stops on daemon shutdown', async () => {
     const dir = await tempDir();
     const script = async (name: string, source: string): Promise<ResolvedLaunch> => {
@@ -41,7 +48,11 @@ describe('account limits for Codex and Kimi', () => {
       await writeFile(file, source);
       return { command: process.execPath, args: [file], mock: false, installed: true, source: 'path' };
     };
-    const launches = { codex: await script('codex', CODEX), kimi: await script('kimi', KIMI) };
+    const launches = {
+      claude: await script('claude', CLAUDE),
+      codex: await script('codex', CODEX),
+      kimi: await script('kimi', KIMI),
+    };
     const t = await testContext();
     const launch = vi.fn((p: AccountProvider) => (p === 'minimax' ? null : launches[p]));
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
@@ -61,6 +72,10 @@ describe('account limits for Codex and Kimi', () => {
         ['5-hour', 3],
         ['7-day', 16],
       ]);
+      expect(windows('claude')).toEqual([
+        ['5-hour', 46],
+        ['7-day', 40],
+      ]);
       expect(windows('kimi')).toEqual([
         ['5-hour', 0],
         ['monthly', 12.4],
@@ -75,5 +90,62 @@ describe('account limits for Codex and Kimi', () => {
       for (const stop of t.ctx.onStop.splice(0)) await stop();
       vi.useRealTimers();
     }
+  });
+});
+
+it('does not ask Claude while a session reported by itself a moment ago, except on Refresh', async () => {
+  const launch = vi.fn(() => null);
+  let at = Date.now();
+  const account = new AccountUsage(
+    launch,
+    '/',
+    () => {},
+    async () => null,
+    () => at,
+  );
+  await account.read('claude');
+  expect(launch).not.toHaveBeenCalled();
+  await account.read('claude', true);
+  expect(launch).toHaveBeenCalledTimes(1);
+  at = Date.now() - ACCOUNT_POLL_MS;
+  await account.read('claude');
+  expect(launch).toHaveBeenCalledTimes(2);
+  await account.stop();
+});
+
+describe('readClaudeUsage', () => {
+  const now = Date.parse('2026-12-16T18:25:00Z');
+  const answer = (result: string, over = {}) => JSON.stringify({ is_error: false, result, ...over });
+
+  it('reads both plan windows with their reset times', () => {
+    const text = [
+      'You are currently using your subscription to power your Claude Code usage',
+      '',
+      'Current session: 46% used · 4h 55m of 5h · resets Dec 16 at 7:30pm (Europe/Stockholm)',
+      'Current week (all models): 40% used · day 3 of 7 · resets Dec 21 at 8am (Europe/Stockholm)',
+      'Current week (Fable): 0% used · resets Dec 21 at 8am (Europe/Stockholm)',
+    ].join('\n');
+    expect(readClaudeUsage(answer(text), now)).toEqual({
+      source: 'cli-command',
+      windows: [
+        { id: 'session', label: '5-hour', usedPct: 46, resetsAt: '2026-12-16T18:30:00.000Z' },
+        { id: 'weekly', label: '7-day', usedPct: 40, resetsAt: '2026-12-21T07:00:00.000Z' },
+      ],
+    });
+  });
+
+  it('finds the year of a date, and leaves out one that has passed', () => {
+    const reset = (when: string, at: string) =>
+      readClaudeUsage(answer(`Current session: 1% used · resets ${when}`), Date.parse(at))?.windows?.[0]
+        ?.resetsAt;
+    expect(reset('Jan 2 at 8am (UTC)', '2026-12-30T10:00:00Z')).toBe('2027-01-02T08:00:00.000Z');
+    expect(reset('7:30pm (UTC)', '2026-12-30T10:00:00Z')).toBe('2026-12-30T19:30:00.000Z');
+    expect(reset('Dec 30 at 9am (UTC)', '2026-12-30T10:00:00Z')).toBeUndefined();
+  });
+
+  it('says nothing without plan windows', () => {
+    expect(readClaudeUsage('', now)).toBeNull();
+    expect(readClaudeUsage(answer('You are using an API key'), now)).toBeNull();
+    expect(readClaudeUsage(answer('Current session: 1% used', { is_error: true }), now)).toBeNull();
   });
 });

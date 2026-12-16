@@ -50,6 +50,7 @@ export function registerUsage(
       const { status } = store.build('minimax').login;
       return status === 'unknown' ? null : status === 'signed-in';
     },
+    (provider) => (provider === 'claude' ? store.windowsAt(provider) : undefined),
   );
 
   ctx.sessions.setUsageListener((session, raw) => {

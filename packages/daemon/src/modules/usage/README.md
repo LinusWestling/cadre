@@ -6,7 +6,8 @@ Usage and limits per provider (D30, D35, ARCHITECTURE §6). A missing value is o
 |---|---|
 | `claude-statusline.ts` | `parseClaudeStatusLine(json)` and `claudeStatusLineSetting({ sessionId, dataDir, cwd? })` for W3's `--settings` file |
 | `statuslineShim.ts` | `STATUSLINE_SHIM_SOURCE` (the `usage-statusline.mjs` wrapper, as a string so it survives bundling) and `ensureShim(dataDir)` |
-| `account.ts` | `AccountUsage`: Codex, Kimi and MiniMax plan limits, asked from each CLI (see below) |
+| `account.ts` | `AccountUsage`: Claude, Codex, Kimi and MiniMax plan limits, asked from each CLI (see below) |
+| `claude-command.ts` | `readClaudeUsage(stdout)`: plan windows in the answer of `claude -p /usage` |
 | `claude-watcher.ts` | watches `<dataDir>/usage/claude/<sessionId>.json` drop files |
 | `acp.ts` | `readAcpUsage(raw, backend)`: tolerant readers for `BackendSink.usage(raw)` |
 | `limit.ts` | `parseUsageLimit`: reads plan exhaustion and reset times from CLI notices |
@@ -28,6 +29,11 @@ one-run token, `GET /api/v1/oauth/usage`). The CLI uses its existing sign-in to 
 a model call. Reads start at daemon startup, repeat every two minutes, and also run after turns that
 report context and on Refresh. Each provider has at most one probe in flight. Daemon shutdown stops and reaps it.
 Commands come from `resolveAccountLaunch` (agents/launch.ts); mock mode has none.
+
+Claude Code reports plan limits by itself only while a session redraws its status line: not during a long tool
+call, and not when every session is idle or asleep. So it is asked as well, with `claude -p /usage`, a local
+command (no model call, no tokens, no saved session, no user settings or hooks), unless a status line reported
+within the last minute (D103).
 
 MiniMax Code reports session context through ACP `usage_update`. For account quota, Cadre starts
 `mcode /usage` in a private PTY once it has confirmed the CLI is installed and signed in. The interactive
@@ -67,6 +73,7 @@ or copy it. Every field but `kind` is optional; omit what the persona does not r
 
 `resetsAt` is ISO or Unix seconds/ms. A window at ≥ 100 % with a future `resetsAt` also sets `limitHit`.
 Windows whose reset has passed or whose reading is four minutes old become unknown (`usedPct: null`,
-`stale: true`, with the original `asOf`). A CLI limit notice takes precedence over earlier quota. A hit
+`stale: true`, with the original `asOf`). One that is only old, with its reset still ahead, also carries
+`lastPct`: the UI shows that number dimmed, and nothing in the daemon decides on it. A CLI limit notice takes precedence over earlier quota. A hit
 with a known reset clears when the reset passes. A hit without one clears once newer quota confirms
 capacity in that window. Context-only updates change neither quota freshness nor the limit status.
