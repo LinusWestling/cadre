@@ -196,12 +196,28 @@ export interface SessionSummary {
   /** How many tool calls the transcript holds (the sidebar's "N more"). */
   toolCount?: number;
   autoDelegate: boolean;
+  /** Since when it has not worked (idle, done, failed or stopped). Absent while it works or waits; see `inactiveSince`. */
+  inactiveAt?: string | undefined;
   /** Put away: its CLI is stopped, the chat is kept and the tree lists it under Archived. */
   archived?: boolean;
   /** A model / effort / mode switch that restarts the CLI and waits for its sub-agents (or the turn) to finish. */
   pendingRelaunch?: PendingRelaunch;
   createdAt: string;
   updatedAt: string;
+}
+
+/** States in which a session does nothing and does not go on by itself. */
+export const INACTIVE_STATES: readonly SessionState[] = ['idle', 'done', 'error', 'stopped'];
+
+/** An agent inactive for this long leaves the agent board; its parent is asked to archive it (D102). */
+export const INACTIVE_AFTER_MS = 15 * 60_000;
+
+/** Epoch ms since when a session is inactive; undefined while it works, waits or is paused. */
+export function inactiveSince(
+  s: Pick<SessionSummary, 'state' | 'inactiveAt' | 'updatedAt'>,
+): number | undefined {
+  // Sessions saved by older versions have no `inactiveAt`.
+  return INACTIVE_STATES.includes(s.state) ? Date.parse(s.inactiveAt ?? s.updatedAt) : undefined;
 }
 
 /** One tool call as the sidebar shows it: a command or tool title with its outcome. */

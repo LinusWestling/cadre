@@ -11,6 +11,7 @@ import {
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { attempt } from '../../api/action.ts';
 import { IconButton } from '../../design/controls.tsx';
+import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Menu, type MenuItem } from '../../design/Popover.tsx';
 import { ProviderDot } from '../../design/ProviderDot.tsx';
@@ -130,10 +131,12 @@ export function Chat({
   );
   const linked = useMemo(() => linkAgentCalls(items, lanes), [items, lanes]);
   const [shown, setShown] = useState<LaneReveal | undefined>(reveal);
+  const now = useNow(60_000, lanes.length > 0);
   // Not before the chat is there: which agents are the newest depends on its turns.
   const board = useMemo(
-    () => (loaded ? laneBoard(items, lanes, new Set(ownPerms.map((p) => p.sessionId)), shown) : undefined),
-    [loaded, items, lanes, ownPerms, shown],
+    () =>
+      loaded ? laneBoard(items, lanes, new Set(ownPerms.map((p) => p.sessionId)), shown, now) : undefined,
+    [loaded, items, lanes, ownPerms, shown, now],
   );
   const myPerms = ownPerms.filter((p) => p.sessionId === s.id || agentTitle.has(p.sessionId));
   const showLane = (lane: string) => setShown({ lane, n: Date.now() });

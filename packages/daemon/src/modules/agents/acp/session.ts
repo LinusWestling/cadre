@@ -59,6 +59,8 @@ export class AcpSession implements BackendSession {
   /** ACP session id → transcript (root + children). */
   #byAcp = new Map<string, Transcript>();
   #childCancel = new Set<string>();
+  /** Sub-agents that reported idle and have not worked since. */
+  readonly #childEnded = new Set<string>();
   #permissions = new AcpPermissions();
   #config: SessionConfig;
   #queue: Turn[] = [];
@@ -513,7 +515,13 @@ export class AcpSession implements BackendSession {
             idle: 'done',
           };
           const next = map[st] ?? 'running';
-          if (st === 'idle') child.endTurn();
+          if (st === 'idle') {
+            child.endTurn();
+            this.#childEnded.add(s.sessionId);
+          } else if (this.#childEnded.delete(s.sessionId)) {
+            // Continued after it had finished: it may be archived by now, and this brings it back.
+            t.sink.subSession(s.sessionId, s.title || s.description || 'Sub-agent');
+          }
           const err = s.state.stopReason === 'error';
           child.sink.state(
             err ? 'error' : next,

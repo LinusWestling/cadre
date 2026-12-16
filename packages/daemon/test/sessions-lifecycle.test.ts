@@ -182,6 +182,31 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
       expect(reg.get(id)).toMatchObject({ archived: true, state: 'done' });
   });
 
+  it('remembers when a session stopped working, through archiving and a restart', async () => {
+    const { reg, fb, create, dataDir, settings } = await rig();
+    const s = await create();
+    await reg.waitFor(s.id, ['idle'], { timeoutMs: 2000 });
+    const sink = fb.lives[0]?.sink;
+    if (!sink) throw new Error('not started');
+    sink.state('running');
+    expect(reg.get(s.id)?.inactiveAt).toBeUndefined();
+    sink.state('idle');
+    const since = reg.get(s.id)?.inactiveAt;
+    expect(since).toBeTruthy();
+    await tick();
+    // Later updates do not count as work.
+    sink.state('idle', 'asleep');
+    await reg.setAutoDelegate(s.id, true);
+    const busy = sink.subSession('one', 'One');
+    await reg.stopAll();
+    const next = new LiveSessionRegistry({ dataDir, bus: new EventBus(), log: quiet, settings });
+    await next.load();
+    expect(next.get(s.id)).toMatchObject({ state: 'stopped', inactiveAt: since });
+    expect(Date.parse(next.get(busy)?.inactiveAt ?? '')).toBeGreaterThan(Date.parse(since ?? ''));
+    await next.archive(s.id, true);
+    expect(next.get(s.id)).toMatchObject({ archived: true, inactiveAt: since });
+  });
+
   it('puts away sub-agents that an earlier run left under an archived session', async () => {
     const { reg, fb, create, dataDir, settings } = await rig();
     const s = await create();

@@ -150,7 +150,7 @@ export class HubRestartResumes {
     if (!current || current.archived) return;
     if (result.started) this.#retries.delete(session.id);
     if (children.length === 0 && result.started)
-      this.#reports.notice(
+      void this.#reports.notice(
         current,
         `${current.title} resumed after the app restarted.`,
         true,

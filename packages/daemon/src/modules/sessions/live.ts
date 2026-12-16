@@ -8,6 +8,8 @@ import {
   type GitOpResult,
   HUB_LIMIT_RAISE_HINT,
   type HubPromptResult,
+  INACTIVE_STATES,
+  inactiveSince,
   type ModelOption,
   type PermissionRequest,
   PROVIDERS,
@@ -271,6 +273,13 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (patch.state === 'login-needed' && !neededLogin) patch = { ...patch, loginNeededAt: now() };
     else if (patch.state && patch.state !== 'login-needed' && neededLogin)
       patch = { ...patch, loginNeededAt: undefined };
+    if (patch.state) {
+      const inactive = INACTIVE_STATES.includes(patch.state);
+      if (!inactive) patch = { ...patch, inactiveAt: undefined };
+      else if (!INACTIVE_STATES.includes(e.summary.state)) patch = { ...patch, inactiveAt: now() };
+      // Saved by an older version: keep the time it has, before this update replaces `updatedAt`.
+      else if (!e.summary.inactiveAt) patch = { ...patch, inactiveAt: e.summary.updatedAt };
+    }
     if (patch.state && patch.state !== 'starting') e.loginRetry = false;
     if (patch.state && patch.state !== 'starting' && patch.state !== 'error') e.loginUnfinished = false;
     e.summary = { ...e.summary, ...patch, updatedAt: now() };
@@ -1395,6 +1404,7 @@ export class LiveSessionRegistry implements SessionRegistry {
                   ...e.summary,
                   state: 'stopped',
                   statusLine: 'app closed',
+                  inactiveAt: new Date(inactiveSince(e.summary) ?? Date.now()).toISOString(),
                   interruptedAt: interrupted ? (e.summary.interruptedAt ?? now()) : undefined,
                   ...(usagePause ? { usagePause } : {}),
                   updatedAt: now(),

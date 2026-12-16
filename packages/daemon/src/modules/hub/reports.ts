@@ -118,23 +118,30 @@ export class HubReports {
     return { ...result, parent_id: parent.id };
   }
 
-  /** `prompt: false` records the notice for the parent (a later `wait` returns it) without starting a turn. */
-  notice(child: SessionSummary, text: string, resumed = false, prompt = true): void {
+  /**
+   * `prompt: false` records the notice for the parent (a later `wait` returns it) without starting a turn.
+   * Never rejects; false when the parent did not get it.
+   */
+  notice(child: SessionSummary, text: string, resumed = false, prompt = true): Promise<boolean> {
     const parent = child.parentId ? this.#d.sessions.get(child.parentId) : undefined;
     if (resumed) {
       this.#resumed.set(child.id, child);
       this.#changed.emit('session', child.id);
     }
-    if (!parent) return;
-    void this.#sendReport(child, parent, text, false, prompt).catch((error: unknown) =>
-      this.#d.log.warn('hub notice failed', { child: child.id, error: String(error) }),
+    if (!parent) return Promise.resolve(false);
+    return this.#sendReport(child, parent, text, false, prompt).then(
+      (r) => r.delivered || !!r.queued,
+      (error: unknown) => {
+        this.#d.log.warn('hub notice failed', { child: child.id, error: String(error) });
+        return false;
+      },
     );
   }
 
-  /** Send a provider warning once per parent, through an active wait when possible. */
-  noticeForChildren(children: SessionSummary[], text: string): void {
+  /** One notice about several children of a parent, through an active wait when possible. Result as in `notice`. */
+  noticeForChildren(children: SessionSummary[], text: string): Promise<boolean> {
     const child = children.find((c) => this.#waiting.has(`${c.parentId}>${c.id}`)) ?? children[0];
-    if (child) this.notice(child, text);
+    return child ? this.notice(child, text) : Promise.resolve(false);
   }
 
   /** Wake every wait of the parent; prompt it only when it has no active turn or wait to carry the request. */
@@ -227,7 +234,7 @@ export class HubReports {
       const parent = s.parentId ? this.#d.sessions.get(s.parentId) : undefined;
       // A parent on the same CLI would only run into the same login: it hears when its child works again.
       if (prev !== 'login-needed')
-        this.notice(
+        void this.notice(
           s,
           `${s.title} stopped: the user has to log in to ${PROVIDERS[s.provider].label} again. It continues by itself after that; do not start it again.`,
           false,
@@ -240,7 +247,7 @@ export class HubReports {
       this.#worked.delete(s.id);
       this.#reportedThisTurn.delete(s.id);
       if (prev !== 'paused')
-        this.notice(
+        void this.notice(
           s,
           `${s.title} is paused on a provider usage limit${s.usagePause?.resetsAt ? ` until ${s.usagePause.resetsAt}` : ''}.`,
         );

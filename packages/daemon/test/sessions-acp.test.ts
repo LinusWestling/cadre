@@ -285,6 +285,16 @@ describe('ACP sessions against the fixture agent', () => {
     await waitIdle(reg, s.id);
     await reg.waitFor(child?.id ?? '', ['done'], { timeoutMs: 3000 });
     expect(texts(reg.items(child?.id ?? ''))).toContain('agent:found 3');
+    // Put away, then continued by the same CLI under the same id: it is back, and its request arrives.
+    await reg.archive(child?.id ?? '', true);
+    const again = permission();
+    await reg.prompt(s.id, 'sub', 'desktop');
+    const p2 = await again;
+    expect(p2.sessionId).toBe(child?.id);
+    expect(reg.get(child?.id ?? '')?.archived).toBeUndefined();
+    expect(reg.get(child?.id ?? '')?.state).not.toBe('done');
+    await reg.respondPermission(p2.id, 'allow', 'desktop');
+    await waitIdle(reg, s.id);
     await reg.close(s.id);
     expect(reg.list()).toEqual([]);
   });

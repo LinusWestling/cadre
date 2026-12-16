@@ -106,7 +106,11 @@ export class HubLoginResumes {
       this.#tries.delete(sessionId);
       if (this.#hold?.id === sessionId) this.#hold = undefined;
       if (s.origin === 'hub')
-        this.#reports.notice(s, `${s.title} had stopped because its login expired. It works again.`, true);
+        void this.#reports.notice(
+          s,
+          `${s.title} had stopped because its login expired. It works again.`,
+          true,
+        );
     }
     const at = Date.parse(item.at);
     const proves = this.#sessions().some((w) => w.backend === s.backend && at > this.#since(w));

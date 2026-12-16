@@ -86,7 +86,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Files:** `service.ts` tool dispatch; `mcp.ts` MCP protocol; `http.ts`, `shim.ts`, `connections.ts`, `tokens.ts`
   transports/identity; `queries.ts`, `transcript.ts` reads; `spawns.ts`, `policy.ts`, `firstTurn.ts` lifecycle;
   `reports.ts`, `wait.ts` coordination; `limitOverrides.ts`, `limitResumes.ts` limits; `recoveryGate.ts` (one recovery dispatch at a time); `restartResumes.ts`
-  interrupted hub trees; `loginResumes.ts` sessions waiting for a login (D101); `usageNotices.ts` account notices; `guide.ts` `app_guide`; `error.ts` tool errors.
+  interrupted hub trees; `loginResumes.ts` sessions waiting for a login (D101); `inactivity.ts` children without work for 15 minutes (D102); `usageNotices.ts` account notices; `guide.ts` `app_guide`; `error.ts` tool errors.
 - **RPCs:** `hub.spawn.list/respond`, `hub.loginDone`, `hub.autoDelegate.set`, `hub.handoff`, `hub.limitRaise.respond`,
   `hub.limitOverride.list/reset`.
 - **Events:** `hub.spawnRequested/spawnResolved`, `hub.limitOverride.updated/removed`; **sessions** publishes

@@ -1,6 +1,8 @@
 import {
   type ChatItem,
   formatTool,
+  INACTIVE_AFTER_MS,
+  inactiveSince,
   isTodoTool,
   type PermissionRequest,
   type SessionSummary,
@@ -175,9 +177,24 @@ const timeOf = (it: ChatItem): string => (it.kind === 'user' && it.sentAt ? it.s
 const unfinished = (s: SessionSummary, waiting: ReadonlySet<string>): boolean =>
   isLive(s) || s.state === 'paused' || s.state === 'login-needed' || waiting.has(s.id);
 
+/** Archived and without work for 15 minutes: off the board, also in the newest turn. Its chat is kept. */
+const goneFrom = (s: SessionSummary, now: number): boolean => {
+  const since = s.archived ? inactiveSince(s) : undefined;
+  return since !== undefined && now - since >= INACTIVE_AFTER_MS;
+};
+
+/** Drops the lanes `keep` refuses, but not one that something kept is nested under. */
+function keepLanes(lanes: readonly LaneSession[], keep: (s: SessionSummary) => boolean): LaneSession[] {
+  const needed = new Set<string>();
+  // From the end: a lane comes after the one that started it.
+  for (const { s } of [...lanes].reverse())
+    if (needed.has(s.id) || keep(s)) needed.add(s.id).add(s.parentId ?? s.id);
+  return lanes.filter(({ s }) => needed.has(s.id));
+}
+
 /**
  * The one board a chat shows: the agents of the newest turn that started any, and every agent of an earlier turn
- * that is not finished yet.
+ * that is not finished yet. Archived ones leave it some time after they last worked (`now`).
  */
 export function laneBoard(
   items: readonly ChatItem[],
@@ -185,6 +202,7 @@ export function laneBoard(
   waiting: ReadonlySet<string>,
   /** An agent asked for (Back from its transcript): on the board too, until a newer turn starts agents. */
   wanted?: { lane: string; n: number },
+  now = Date.now(),
 ): LaneBoard | undefined {
   // Turns begin at a user message the agent received, or at a turn Claude Code injects (a background task finished).
   const starts = items
@@ -212,9 +230,16 @@ export function laneBoard(
   if (!newest) return undefined;
   const keep = wanted && Date.parse(newest.lanes[0]?.s.createdAt ?? '') <= wanted.n ? wanted.lane : undefined;
   const shown = turns.flatMap((t) => {
-    const kept = t === newest ? t.lanes : t.lanes.filter(({ s }) => s.id === keep || unfinished(s, waiting));
+    const kept = keepLanes(
+      t.lanes,
+      (s) =>
+        (s.id === keep && (!goneFrom(s, now) || now - (wanted?.n ?? 0) < INACTIVE_AFTER_MS)) ||
+        unfinished(s, waiting) ||
+        (t === newest && !goneFrom(s, now)),
+    );
     return kept.length ? [{ at: t.at, lanes: kept }] : [];
   });
+  if (!shown.length) return undefined;
   return {
     id: `lanes:${newest.lanes[0]?.s.id}`,
     turnAt: (shown[0] ?? newest).at,

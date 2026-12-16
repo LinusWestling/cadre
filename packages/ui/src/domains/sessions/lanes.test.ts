@@ -303,6 +303,56 @@ describe('laneBoard', () => {
   });
 });
 
+describe('laneBoard: inactive agents', () => {
+  const none = new Set<string>();
+  const items = [user('u1', 0)];
+  const put = (id: string, stopped: number, over: Partial<SessionSummary> = {}, depth = 0) =>
+    lane(
+      session(id, {
+        origin: 'hub',
+        createdAt: at(1),
+        state: 'done',
+        archived: true,
+        inactiveAt: at(stopped * 60),
+        ...over,
+      }),
+      depth,
+    );
+  const on = (lanes: LaneSession[], min: number) =>
+    laneBoard(items, lanes, none, undefined, Date.parse(at(min * 60)))?.lanes.map((l) => l.s.id);
+
+  it('lets an archived agent of the newest turn go 15 minutes after it last worked', () => {
+    const lanes = [put('runs', 0, { state: 'running', archived: false }), put('a', 5), put('b', 10)];
+    expect(on(lanes, 19)).toEqual(['runs', 'a', 'b']);
+    expect(on(lanes, 20)).toEqual(['runs', 'b']);
+    expect(on(lanes, 25)).toEqual(['runs']);
+  });
+
+  it('keeps one its parent did not archive, and is gone with the last agent', () => {
+    expect(on([put('kept', 5, { archived: false })], 59)).toEqual(['kept']);
+    expect(on([put('a', 5), put('b', 10)], 25)).toBeUndefined();
+  });
+
+  it('shows one the user came back from again, for 15 minutes', () => {
+    const seen = (min: number) =>
+      laneBoard(
+        items,
+        [put('a', 5)],
+        none,
+        { lane: 'a', n: Date.parse(at(30 * 60)) },
+        Date.parse(at(min * 60)),
+      );
+    expect(seen(44)?.lanes.map((l) => l.s.id)).toEqual(['a']);
+    expect(seen(45)).toBeUndefined();
+  });
+
+  it('keeps an agent as long as one below it', () => {
+    const lanes = [put('a', 2), put('below', 10, { parentId: 'a' }, 1)];
+    expect(on(lanes, 20)).toEqual(['a', 'below']);
+    expect(on(lanes, 25)).toBeUndefined();
+  });
+});
+
 describe('laneBoard: messages and Back', () => {
   const none = new Set<string>();
   const done = (id: string, min: number) =>
