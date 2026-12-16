@@ -15,6 +15,9 @@ interface WorktreeTag {
   createdAt: string;
 }
 
+const NO_COMMITS =
+  'This repository has no commits yet, so it cannot have a worktree. Make a first commit, or work in the main checkout.';
+
 /** `Chart accessibility!` → `chart-accessibility`. */
 export function slugify(title: string): string {
   const s = title
@@ -200,6 +203,9 @@ export class WorktreeService {
   }
 
   async #add(cwd: string, branch: string, startPoint: string, baseBranch: string | null, main?: string) {
+    // A worktree starts from a commit; git only says "invalid reference: HEAD".
+    if (startPoint === 'HEAD' && (await runGit(cwd, ['rev-parse', '--verify', '-q', 'HEAD'])).exitCode !== 0)
+      fail('conflict', NO_COMMITS);
     const mainPath = main ?? (await this.#mainOfCheckout(cwd));
     const dir = this.#dirFor(mainPath, branch);
     try {

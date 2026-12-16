@@ -2,14 +2,18 @@ import { accessSync, chmodSync, constants } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { APP_ENV_PREFIX } from '@aieditor/shared';
+import type { IPty } from 'node-pty';
 
 /**
  * Thin wrapper around node-pty, shared by the terminal drawer and Claude native mode.
- * node-pty 1.1 ships N-API prebuilds (macOS, Windows), so the same binary loads in plain Node
- * (tests, `npm run serve`) and in Electron's utility process. Linux builds it from source.
+ * node-pty ships N-API prebuilds (macOS, Windows, Linux), so the same binary loads in plain Node
+ * (tests, `npm run serve`) and in Electron's utility process. It is pinned to a 1.2 beta: 1.1.0 corrupts the
+ * heap on Windows when one terminal exits while another opens (microsoft/node-pty#921), which ends the daemon
+ * without a word (issue #60).
  * It is loaded lazily so the daemon still starts when the native module is missing.
  */
 export interface Pty {
+  /** 0 until the process runs: on Windows it starts a moment after `spawnPty` returns. */
   readonly pid: number;
   onData(fn: (data: string) => void): void;
   onExit(fn: (e: { exitCode: number | null; signal?: number }) => void): void;
@@ -60,24 +64,50 @@ function fixSpawnHelper(require: NodeJS.Require): void {
 }
 
 export function spawnPty(o: PtySpawnOptions): Pty {
-  const p = nodePty().spawn(o.command, o.args, {
-    name: 'xterm-256color',
-    cols: o.cols,
-    rows: o.rows,
-    cwd: o.cwd,
-    env: o.env,
-    encoding: 'utf8',
+  return guardPty(
+    nodePty().spawn(o.command, o.args, {
+      name: 'xterm-256color',
+      cols: o.cols,
+      rows: o.rows,
+      cwd: o.cwd,
+      env: o.env,
+      encoding: 'utf8',
+    }),
+  );
+}
+
+type RawPty = Pick<IPty, 'pid' | 'onData' | 'onExit' | 'write' | 'resize' | 'kill'>;
+
+/**
+ * Nothing reaches a PTY that is gone. On Windows that is also one that was killed: a second `kill()` closes the
+ * same pseudo-console twice and corrupts the heap of the whole daemon (0xC0000374, microsoft/node-pty#983), and
+ * closing a Claude session kills its PTY from two sides. Elsewhere a second kill is a stronger signal, and after
+ * the exit its pid may belong to another process.
+ */
+export function guardPty(p: RawPty, platform: NodeJS.Platform = process.platform): Pty {
+  const windows = platform === 'win32';
+  let gone = false;
+  p.onExit(() => {
+    gone = true;
   });
   return {
-    pid: p.pid,
+    get pid() {
+      return p.pid;
+    },
     onData: (fn) => void p.onData(fn),
     onExit: (fn) => void p.onExit((e) => fn({ exitCode: e.exitCode ?? null, signal: e.signal })),
-    write: (d) => p.write(d),
-    resize: (c, r) => p.resize(c, r),
+    write: (d) => {
+      if (!gone) p.write(d);
+    },
+    resize: (c, r) => {
+      if (!gone) p.resize(c, r);
+    },
     kill: (sig) => {
+      if (gone) return;
+      if (windows) gone = true;
       try {
         // Windows has no signals; node-pty throws if one is given there.
-        if (process.platform === 'win32') p.kill();
+        if (windows) p.kill();
         else p.kill(sig ?? 'SIGHUP');
       } catch {
         /* already gone */

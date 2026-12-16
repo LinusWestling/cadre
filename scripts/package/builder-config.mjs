@@ -94,8 +94,8 @@ export function buildConfig(app, { env = process.env, version, electronVersion, 
       // The bundled daemon (utilityProcess entry). Mock agents are deliberately NOT shipped.
       { from: 'build/daemon', to: 'daemon' },
       // node-pty is external to the daemon bundle: it must sit next to daemon.mjs as node_modules/node-pty.
-      // N-API prebuilds (macOS, Windows) load in Electron's utility process as they are; Linux has the
-      // build/Release binary compiled at install time. Tests, sources and debug symbols stay out.
+      // N-API prebuilds load in Electron's utility process as they are (build/Release exists only where none
+      // fits and it was compiled at install time). Tests, sources and debug symbols stay out.
       {
         from: '../../node_modules/node-pty',
         to: 'daemon/node_modules/node-pty',

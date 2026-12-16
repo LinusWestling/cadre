@@ -13,7 +13,7 @@
     "@aieditor/shared": "*",
     "@xterm/headless": "^6.0.0",
     "marked": "^18.4.1",
-    "node-pty": "^1.1.0",
+    "node-pty": "1.2.0-beta.19",
     "ws": "^8.23.1",
     "zod": "^4.6.7"
   },
