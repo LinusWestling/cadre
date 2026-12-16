@@ -134,6 +134,12 @@ export class LiveSessionRegistry implements SessionRegistry {
       if (wasLive) this.#settleTools(e, false);
       else this.#syncRecent(e, false);
     });
+    // A sub-agent never outlives its session in the list: put away any an earlier run left behind.
+    for (const { summary: s } of [...this.#store.all()]) {
+      if (s.origin !== 'subagent' || s.archived || !s.parentId) continue;
+      const parent = this.#store.get(s.parentId);
+      if (!parent || parent.summary.archived) await this.archive(s.id, true);
+    }
     // Sub-agents saved before their own transcript was followed: fill their chat in the background.
     const history = this.#deps.subagentHistory;
     if (!history) return;
@@ -373,7 +379,10 @@ export class LiveSessionRegistry implements SessionRegistry {
     const existing = this.#store
       .all()
       .find((x) => x.summary.parentId === parent.summary.id && x.childExternalId === childExternalId);
+    // The session is being put away: what its CLI still reports goes straight to the archive with it.
+    const putAway = parent.closing || !!parent.summary.archived;
     if (existing) {
+      if (putAway) return existing.summary.id;
       // Reported again: the CLI continued a sub-agent that had finished (and may be archived by now).
       const archived = !!existing.summary.archived;
       if (archived) {
@@ -392,7 +401,8 @@ export class LiveSessionRegistry implements SessionRegistry {
       provider: parent.summary.provider,
       backend: parent.summary.backend,
       title,
-      state: 'running',
+      state: putAway ? 'done' : 'running',
+      ...(putAway ? { archived: true } : {}),
       mode: parent.summary.mode,
       ...(extra?.model || parent.summary.model ? { model: extra?.model ?? parent.summary.model } : {}),
       ...(extra?.effort ? { effort: extra.effort } : {}),
@@ -887,8 +897,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     }
     this.#blockHub(e, 'Session is archived');
     if (e.summary.autoResumeAt) this.#update(e, { autoResumeAt: undefined });
-    for (const child of this.list({ parentId: sessionId }))
-      await this.archive(child.id, true).catch(() => {});
+    await this.#archiveChildren(sessionId);
     if (e.summary.archived) return e.summary;
     this.#delivery.stopRetry(e);
     this.#approvals.cancel(sessionId);
@@ -913,7 +922,17 @@ export class LiveSessionRegistry implements SessionRegistry {
       interruptedAt: undefined,
       statusLine: 'archived',
     });
+    // Again: its CLI may have started or resumed one while it was being stopped.
+    await this.#archiveChildren(sessionId);
     return e.summary;
+  }
+
+  async #archiveChildren(parentId: string): Promise<void> {
+    for (const child of this.list({ parentId })) {
+      await this.archive(child.id, true).catch((err) =>
+        this.#deps.log.warn('archive: a child stayed', { id: child.id, error: String(err) }),
+      );
+    }
   }
 
   async setMode(
