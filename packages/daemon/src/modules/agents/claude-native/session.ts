@@ -29,7 +29,7 @@ import { logRelaunch } from './relaunchLog.ts';
 import { HubRewake } from './rewake.ts';
 import { HeadlessScreen } from './screen.ts';
 import { HOOK_TOKEN_ENV, prepareSessionFiles, type SessionFiles } from './settings.ts';
-import { SubagentSessions } from './subagentSessions.ts';
+import { endedTasks, SubagentSessions, stoppedTask } from './subagentSessions.ts';
 import { DEFAULT_TIMING, type NativeTiming } from './timing.ts';
 import { ToolHooks } from './toolHooks.ts';
 import { OPT_ALLOW, oneLine } from './tools.ts';
@@ -584,9 +584,13 @@ export class NativeSession implements BackendSession, HookTarget {
       case 'PermissionRequest':
         // Switched to Yolo mid-turn: the running process still asks; answer for the user until it restarts.
         return this.#tools.permission(p, signal, this.#mode === 'yolo' && this.#relaunch.modeRestart);
-      case 'PostToolUse':
+      case 'PostToolUse': {
+        const task = stoppedTask(p);
+        if (task) this.#subagentEnded(task, 'stopped');
+        return this.#tools.postTool(p, false);
+      }
       case 'PostToolUseFailure':
-        return this.#tools.postTool(p, ev === 'PostToolUseFailure');
+        return this.#tools.postTool(p, true);
       case 'Notification':
         if (p.notification_type === 'permission_prompt' && this.#tools.openPermissions === 0)
           this.#setState('waiting', 'needs you in the terminal');
@@ -667,6 +671,7 @@ export class NativeSession implements BackendSession, HookTarget {
     this.#transcript.turnStarted();
     this.#setState('running', 'thinking');
     if (isSyntheticPrompt(prompt)) {
+      for (const t of endedTasks(prompt)) this.#subagentEnded(t.id, t.how);
       // Not typed by the user: a muted line that also ends the previous turn in the chat, so the
       // reply before it is not folded away as an in-between note of the notification's turn.
       this.#sink.item('append', {
@@ -696,6 +701,14 @@ export class NativeSession implements BackendSession, HookTarget {
     this.#report();
     if (this.#relaunch.pending) this.#publishPending();
     return {};
+  }
+
+  /** A sub-agent was stopped or failed, which no SubagentStop tells. Other tasks (shell commands) are ignored. */
+  #subagentEnded(agentId: string, how: 'stopped' | 'failed'): void {
+    if (!this.#subagents.end(agentId, how)) return;
+    this.#tools.endAgent(agentId);
+    this.#report();
+    this.#scheduleFlush();
   }
 
   async #onStop(p: HookPayload): Promise<unknown> {

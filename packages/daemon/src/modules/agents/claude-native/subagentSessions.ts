@@ -184,6 +184,22 @@ export class SubagentSessions {
     return true;
   }
 
+  /**
+   * Ended without a SubagentStop: Claude Code fires none when a sub-agent is stopped (TaskStop, or by hand
+   * in the terminal). False when it was not running.
+   */
+  end(agentId: string, how: 'stopped' | 'failed'): boolean {
+    const child = this.#children.get(agentId);
+    if (!child?.live) return false;
+    child.live = false;
+    const { tail } = child;
+    // What it wrote last still belongs in its chat.
+    void tail?.poll().finally(() => tail.stop());
+    if (how === 'failed') child.sink.state('error', 'failed');
+    else child.sink.state('stopped', 'stopped');
+    return true;
+  }
+
   /** Sub-agents a restart / exit is about to kill: stopped, not left "running", and the chat says so. */
   interrupt(cause: 'restart' | 'exit' | 'close'): void {
     const kids = [...this.#children.values()].filter((c) => c.live);
@@ -211,6 +227,27 @@ export class SubagentSessions {
   stopTails(): void {
     for (const c of this.#children.values()) c.tail?.stop();
   }
+}
+
+/** The task a finished TaskStop call stopped: a sub-agent's `agent_id`, or a background command's id. */
+export function stoppedTask(p: HookPayload): string | undefined {
+  if (p.tool_name !== 'TaskStop') return undefined;
+  const id = (v: unknown) => str((v as { task_id?: unknown } | null | undefined)?.task_id);
+  return id(p.tool_response) ?? id(p.tool_input);
+}
+
+const NOTIFICATION =
+  /<task-notification>\s*<task-id>([^<]+)<\/task-id>(?:(?!<\/task-notification>)[\s\S])*?<status>(\w+)<\/status>/g;
+
+/** The tasks a `<task-notification>` prompt reports as ended before they were done. */
+export function endedTasks(prompt: string): { id: string; how: 'stopped' | 'failed' }[] {
+  const out: { id: string; how: 'stopped' | 'failed' }[] = [];
+  for (const [, id, status] of prompt.matchAll(NOTIFICATION)) {
+    if (!id) continue;
+    if (status === 'failed') out.push({ id, how: 'failed' });
+    else if (status === 'killed' || status === 'stopped') out.push({ id, how: 'stopped' });
+  }
+  return out;
 }
 
 function pick(input: Record<string, unknown>): { description?: string; prompt?: string } {

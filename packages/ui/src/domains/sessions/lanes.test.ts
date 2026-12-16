@@ -276,6 +276,16 @@ describe('laneBoard', () => {
     expect(b).toMatchObject({ id: 'lanes:new', turnAt: at(0) });
   });
 
+  it('lets a stopped or failed agent of an earlier turn go, like a finished one', () => {
+    const items = [user('u1', 0), user('u2', 10)];
+    const lanes = [
+      sub('stopped', 1, { state: 'stopped' }),
+      sub('failed', 2, { state: 'error' }),
+      sub('new', 11, { state: 'running' }),
+    ];
+    expect(on(laneBoard(items, lanes, none))).toEqual(['new']);
+  });
+
   it('keeps a nested sub-agent with the one that started it', () => {
     const items = [user('u1', 0), user('u2', 10)];
     const deep = lane(session('deep', { origin: 'subagent', createdAt: at(11), state: 'done' }), 1);

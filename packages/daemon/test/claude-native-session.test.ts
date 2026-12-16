@@ -1137,6 +1137,50 @@ describe('structured view from hooks', () => {
     expect(r.sinkLog.states.filter(([s]) => !s.includes(':')).at(-1)?.[0]).toBe('idle');
   });
 
+  it('a sub-agent its parent stops (TaskStop) is stopped, though Claude sends no SubagentStop', async () => {
+    const r = await rig();
+    await start(r.session);
+    const hook = (p: Record<string, unknown>, s = signal()) => r.session.onHook(p, s);
+    const child = (id: string) => r.sinkLog.states.filter(([s]) => s.startsWith(`child-${id}:`)).at(-1)?.[0];
+    await hook({ hook_event_name: 'UserPromptSubmit', prompt: 'two in the background' });
+    await hook({ hook_event_name: 'SubagentStart', agent_id: 'bg1', agent_type: 'general-purpose' });
+    await hook({ hook_event_name: 'SubagentStart', agent_id: 'bg2', agent_type: 'general-purpose' });
+    const call = { agent_id: 'bg1', tool_name: 'Bash', tool_input: { command: 'sleep 45' } };
+    await hook({ ...call, hook_event_name: 'PreToolUse', tool_use_id: 't1' });
+    const asked = hook({ ...call, hook_event_name: 'PermissionRequest' });
+    await hook({
+      hook_event_name: 'PostToolUse',
+      tool_name: 'TaskStop',
+      tool_input: { task_id: 'bg1' },
+      tool_use_id: 't2',
+      tool_response: { message: 'Successfully stopped task: bg1', task_id: 'bg1', task_type: 'local_agent' },
+    });
+    expect(child('bg1')).toBe('child-bg1:stopped');
+    expect(child('bg2')).toBe('child-bg2:running');
+    // Nothing of it is left open: not its command, not its question.
+    expect(r.sinkLog.tools.at(-1)).toMatchObject({ id: 't1', sessionId: 'child-bg1', status: 'cancelled' });
+    expect(r.sinkLog.gone.at(-1)?.[1]).toBe('cancelled');
+    expect(await asked).toEqual({});
+    await hook({ hook_event_name: 'Stop', last_assistant_message: 'stopped it' });
+    expect(r.sinkLog.states.at(-1)).toEqual(['running', 'waiting on 1 sub-agent']);
+
+    // Stopped by hand in Claude's terminal, or failed: only the notification tells.
+    const note = (id: string, status: string) =>
+      `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n<summary>x</summary>\n</task-notification>`;
+    await hook({ hook_event_name: 'UserPromptSubmit', prompt: note('bg2', 'completed') });
+    expect(child('bg2')).toBe('child-bg2:running');
+    await hook({ hook_event_name: 'UserPromptSubmit', prompt: note('bg2', 'killed') });
+    expect(child('bg2')).toBe('child-bg2:stopped');
+    await hook({ hook_event_name: 'Stop', last_assistant_message: 'ok' });
+    expect(r.sinkLog.states.at(-1)?.[0]).toBe('idle');
+
+    // Its parent may still continue it; then it fails.
+    await hook({ ...call, hook_event_name: 'PreToolUse', tool_use_id: 't3' });
+    expect(child('bg1')).toBe('child-bg1:running');
+    await hook({ hook_event_name: 'UserPromptSubmit', prompt: note('bg1', 'failed') });
+    expect(child('bg1')).toBe('child-bg1:error');
+  });
+
   it('a finished sub-agent that its parent continues (SendMessage) runs again in the same child session', async () => {
     const r = await rig();
     await start(r.session);

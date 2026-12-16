@@ -317,6 +317,22 @@ export class ToolHooks {
     this.#callSinks.clear();
   }
 
+  /** A sub-agent ended in the middle of its work: its open calls are cancelled, its approval cards withdrawn. */
+  endAgent(agentId: string): void {
+    const { sink, sessionId } = this.#host.sinkFor(agentId);
+    for (const [id, perm] of [...this.#perms]) {
+      if (perm.sink !== sink) continue;
+      this.#gone(id, 'cancelled');
+      perm.resolve({});
+    }
+    for (const call of [...this.#calls.values()]) {
+      if (call.sessionId !== sessionId) continue;
+      this.#calls.delete(call.id);
+      this.#callSinks.delete(call.id);
+      emitTool(sink, { ...call, status: 'cancelled', endedAt: now() });
+    }
+  }
+
   /** A turn ended: stale approval cards are withdrawn, and no PreToolUse is waiting for its approval. */
   endTurn(): void {
     this.failPending('cancelled');
