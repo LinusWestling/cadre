@@ -100,6 +100,11 @@ describe('AskUserQuestion questions', () => {
     expect(toolTitle('AskUserQuestion', INPUT, '/repo', true)).toBe('AskUserQuestion(Library, Features)');
   });
 
+  it('titles a row with the bare argument, except a file name that starts with the tool’s verb', () => {
+    expect(toolTitle('Read', { file_path: '/repo/src/a.ts' }, '/repo', true)).toBe('src/a.ts');
+    expect(toolTitle('Read', { file_path: '/repo/Read me.md' }, '/repo', true)).toBe('Read(Read me.md)');
+  });
+
   it('keeps only answers to the asked questions', () => {
     const qs = askQuestions(INPUT) ?? [];
     expect(

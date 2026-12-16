@@ -1,69 +1,84 @@
-import type { ChatItem, PermissionRequest, ProviderId, ToolCall } from '@aieditor/shared';
-import { useState } from 'react';
+import { type ChatItem, formatTool, type ProviderId, type ToolCall } from '@aieditor/shared';
+import { type ReactNode, useState } from 'react';
 import { Icon } from '../../../design/Icon.tsx';
 import { ChatImages } from '../../../domains/sessions/components/ChatImages.tsx';
 import { HubReport } from '../../../domains/sessions/components/HubReport.tsx';
-import { KindLabel } from '../../../domains/sessions/components/KindLabel.tsx';
 import { Markdown } from '../../../domains/sessions/components/Markdown.tsx';
-import {
-  PermissionButtons,
-  usePermissionAnswer,
-} from '../../../domains/sessions/components/PermissionButtons.tsx';
 import { UserMessageStatus, useUnsent } from '../../../domains/sessions/components/UserMessageStatus.tsx';
 import { UserMessageText } from '../../../domains/sessions/components/UserMessageText.tsx';
 import { toolMeta } from '../../../domains/sessions/logic.ts';
-import type { UserItem } from '../../../domains/sessions/timeline.ts';
-import { shortPath } from '../logic.ts';
-import type { PhoneNav } from '../PhoneMain.tsx';
+import { foldSummary, type UserItem } from '../../../domains/sessions/timeline.ts';
+import { stepsText } from '../logic.ts';
+import type { PhoneNav } from '../nav.ts';
 
-/* The phone chat's items (ph-chat, ph-report, ph-ask, ph-stale): one card per transcript item. */
+/* The phone chat's items (ph-chat, ph-report, ph-stale): one block per transcript item. */
 
 function ToolRow({ t }: { t: ToolCall }) {
   const [open, setOpen] = useState(false);
   const m = toolMeta(t);
-  const live = t.status === 'running';
-  // An edit waiting for approval is not applied yet: say so instead of showing it as a change.
-  const meta =
-    t.status === 'awaiting-permission' ? (
-      <span className="acc">{m.statusText}</span>
-    ) : t.changes?.length ? (
-      <>
-        <span className="acc">+{m.add}</span> <span className="bad-t">−{m.del}</span>
-      </>
-    ) : m.statusText ? (
-      <span className="bad-t">{m.statusText}</span>
-    ) : (
-      ''
-    );
-  const canOpen = !!(t.output || t.changes?.length);
+  const f = formatTool(t.kind, t.title);
+  const live = t.status === 'running' || t.status === 'pending';
+  // The row shows a short form, cut to one line: open, the step is there in full.
+  const full = t.changes?.some((c) => c.path === t.title) ? '' : t.title;
   const summary = (
     <>
-      {live && <span className="dot run" role="img" aria-label="Running" />}
-      <KindLabel kind={t.kind} />
-      <span className="ttl">{t.title}</span>
-      {meta && <span className="meta">{meta}</span>}
+      {live ? (
+        <span className="dot run" role="img" aria-label="Running" />
+      ) : (
+        <Icon name={m.statusText ? 'warn' : m.icon} size="s" />
+      )}
+      <span className={`pstep-t${f.mono ? ' mono' : ''}`}>{f.text}</span>
+      {/* An edit waiting for approval is not applied yet: say so instead of showing it as a change. */}
+      {t.status === 'awaiting-permission' ? (
+        <span className="pstep-m need">{m.statusText}</span>
+      ) : t.changes?.length ? (
+        <span className="pstep-m">
+          +{m.add} −{m.del}
+        </span>
+      ) : (
+        m.statusText && <span className="pstep-m bad-t">{m.statusText}</span>
+      )}
     </>
   );
   return (
-    <div className="tc ptool">
-      {canOpen ? (
-        <button type="button" className="bare h" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {summary}
-          <Icon name={open ? 'cu' : 'cd'} size="s" />
-        </button>
-      ) : (
-        <div className="h">{summary}</div>
-      )}
-      {open && t.output && <div className="out pre-wrap pclip">{t.output}</div>}
+    <div className="pstep" data-testid="ph-tool">
+      <button type="button" className="pstep-h" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {summary}
+        <Icon name={open ? 'cu' : 'cd'} size="s" />
+      </button>
+      {open && full && <div className="pcode pstep-full">{full}</div>}
+      {open && t.output && <pre className="pcode pclip">{t.output}</pre>}
       {open &&
         t.changes?.map((c) => (
-          <div key={c.path} className="row sm pfile">
-            <Icon name="file" size="s" />
+          <div key={c.path} className="pfile">
             <span className="mono ell">{c.path}</span>
-            <span className="acc">+{c.additions}</span>
-            <span className="bad-t">−{c.deletions}</span>
+            <span className="t3">
+              +{c.additions} −{c.deletions}
+            </span>
           </div>
         ))}
+    </div>
+  );
+}
+
+/** Finished work in one line: "Read 4 files, ran 2 commands". Opens to the steps themselves. */
+export function Steps({ calls, children }: { calls: ToolCall[]; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const { failed, stopped } = foldSummary(calls);
+  return (
+    <div className="psteps" data-testid="ph-steps">
+      <button type="button" className="pstep-h" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className={failed ? 'warn-t' : 'ok-t'}>
+          <Icon name={failed ? 'warn' : 'check'} size="s" />
+        </span>
+        <span className="pstep-t">
+          {stepsText(calls)}
+          {failed > 0 && <span className="bad-t">, {failed} failed</span>}
+          {stopped > 0 && <span className="warn-t">, {stopped} stopped</span>}
+        </span>
+        <Icon name={open ? 'cu' : 'cr'} size="s" />
+      </button>
+      {open && <div className="psteps-b">{children}</div>}
     </div>
   );
 }
@@ -111,7 +126,7 @@ export function Item({
         </div>
       );
     case 'thought':
-      return <div className="t3 xs pthought">{it.text.slice(0, 280)}</div>;
+      return <div className="pthought">{it.text.slice(0, 280)}</div>;
     case 'tool':
       return <ToolRow t={it.toolCall} />;
     case 'plan':
@@ -169,47 +184,30 @@ export function Item({
           </div>
         );
       }
+      if (it.code === 'claude-side-answer')
+        return (
+          <div className="tc">
+            <div className="h">
+              <span className="kind">
+                <Icon name="help" />
+                Side answer
+              </span>
+            </div>
+            <div className="out pre-wrap">
+              <Markdown text={it.text} sessionId={sessionId} />
+            </div>
+          </div>
+        );
+      // A note on what happened ("You denied npm install"): a line in the transcript, not a card.
       return (
-        <div className={`tc ${it.level === 'error' ? 'bad' : it.level === 'warn' ? 'warn' : ''}`}>
-          <div className="h">
-            <span className="kind">
-              <Icon name={it.level === 'info' ? 'help' : 'warn'} />
-              {it.code === 'claude-side-answer' ? 'Side answer' : (it.code ?? it.level)}
-            </span>
-          </div>
-          <div className="out pre-wrap">
-            {it.code === 'claude-side-answer' ? <Markdown text={it.text} sessionId={sessionId} /> : it.text}
-          </div>
+        <div
+          className={`pmode-event ${it.level === 'error' ? 'bad-t' : it.level === 'warn' ? 'warn-t' : ''}`}
+        >
+          {it.level !== 'info' && <Icon name="warn" size="s" />}
+          <span className="pre-wrap">{it.text}</span>
         </div>
       );
   }
-}
-
-/** A pending permission request of this session, answered with the shared buttons (plan approval too). */
-export function AskCard({ p }: { p: PermissionRequest }) {
-  const { answer, busy } = usePermissionAnswer(p);
-  return (
-    <div className="tc ask" data-testid="ph-ask">
-      <div className="h">
-        <span className="dot wait" />
-        <span className="ttl">{p.title}</span>
-        <span className="sp" />
-        {p.kind === 'network' && (
-          <span className="chip warn">
-            <Icon name="globe" size="s" />
-            network
-          </span>
-        )}
-      </div>
-      {p.detail.command && <div className="cmd pask-cmd">{p.detail.command}</div>}
-      {p.detail.url && <div className="cmd nop">{p.detail.url}</div>}
-      {p.detail.paths?.length ? <div className="cmd nop">{p.detail.paths.join('\n')}</div> : null}
-      <div className="bd stack pask">
-        {p.detail.cwd && <div className="t3 xs">in {shortPath(p.detail.cwd)}</div>}
-        <PermissionButtons req={p} answer={answer} busy={busy} layout="stack" />
-      </div>
-    </div>
-  );
 }
 
 /** ph-stale: the push said "approval needed", but it was answered elsewhere already. */

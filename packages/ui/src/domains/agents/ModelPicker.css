@@ -152,3 +152,7 @@ button.ag-picker > span {
 .phone .ag-model-sheet .mi {
   min-height: 44px;
 }
+/* Room for the model's name: on a phone the group's chat note does not fit beside it. */
+.phone .ag-model-sheet .mi > .m {
+  display: none;
+}

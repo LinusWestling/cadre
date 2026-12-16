@@ -23,13 +23,14 @@ import { QuestionCard } from '../../domains/sessions/components/QuestionCard.tsx
 import { SessionLimits } from '../../domains/sessions/components/SessionLimits.tsx';
 import { SpawnCards } from '../../domains/sessions/components/SpawnCard.tsx';
 import { sessionControlLock } from '../../domains/sessions/composer.ts';
-import { useSend, useSessionActions, useSpawnRequests, useTranscript } from '../../domains/sessions/data.ts';
 import {
-  claimPermissions,
-  type LaneSession,
-  laneSessions,
-  ownSubagents,
-} from '../../domains/sessions/lanes.ts';
+  useLanes,
+  useSend,
+  useSessionActions,
+  useSpawnRequests,
+  useTranscript,
+} from '../../domains/sessions/data.ts';
+import { claimPermissions, type LaneSession, ownSubagents } from '../../domains/sessions/lanes.ts';
 import { agentParts } from '../../domains/sessions/list.ts';
 import {
   changedFilesTotals,
@@ -62,16 +63,6 @@ const wtLabel = (s: SessionSummary, repoPath: string | undefined) => worktreeLab
 const changedFiles = (items: ChatItem[]) => changedFilesTotals(sessionChangedFiles(toolCalls(items)));
 
 const NO_LANES: LaneSession[] = [];
-
-/** The same array while no sub-agent changed: the session list is new on every event of every session. */
-function useStableLanes(next: LaneSession[]): LaneSession[] {
-  const ref = useRef(next);
-  const same =
-    ref.current.length === next.length &&
-    next.every((l, i) => l.s === ref.current[i]?.s && l.depth === ref.current[i]?.depth);
-  if (!same) ref.current = next;
-  return ref.current;
-}
 
 export function Chat({
   s,
@@ -131,7 +122,7 @@ export function Chat({
   };
   const yolo = useMemo(() => yoloSpans(items), [items]);
   // Sub-agents have no row in the sidebar: their lanes and their requests are in the chat they run in.
-  const lanes = useStableLanes(useMemo(() => laneSessions(sessions, s.id), [sessions, s.id]));
+  const lanes = useLanes(sessions, s.id);
   // A sub-agent's requests are answered here; a sub-session's in its own chat.
   const agentTitle = useMemo(
     () => new Map(ownSubagents(lanes, s.id).map((x) => [x.id, x.title])),

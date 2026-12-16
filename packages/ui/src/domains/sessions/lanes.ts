@@ -348,7 +348,8 @@ export function laneTime(ms: number): string {
 export function laneTone(s: SessionSummary, waiting: boolean): Tone {
   if (waiting || s.state === 'waiting') return 'need';
   if (isLive(s)) return 'run';
-  return s.state === 'error' || s.state === 'stopped' ? 'bad' : '';
+  // Paused on a plan limit: not at work, but not finished either.
+  return s.state === 'error' || s.state === 'stopped' || s.state === 'paused' ? 'bad' : '';
 }
 
 /** With sessions started through the hub among them, "agents". "3 sub-agents working · 1 needs you", "2 of 3 sub-agents working", "3 sub-agents finished". */
@@ -358,18 +359,22 @@ export function lanesTitle(lanes: readonly LaneSession[], waiting: ReadonlySet<s
   // One that waits for the user is not finished, whatever its state says.
   const live = lanes.filter(({ s }) => isLive(s) || waiting.has(s.id)).length;
   const needs = lanes.filter(({ s }) => laneTone(s, waiting.has(s.id)) === 'need').length;
-  const stopped = lanes.filter(({ s }) => laneTone(s, false) === 'bad').length;
+  const paused = lanes.filter(({ s }) => s.state === 'paused').length;
+  const stopped = lanes.filter(({ s }) => laneTone(s, false) === 'bad').length - paused;
   const tail = [
     ...(needs ? [`${needs} need${needs === 1 ? 's' : ''} you`] : []),
+    ...(paused ? [`${paused} paused`] : []),
     ...(stopped ? [`${stopped} stopped`] : []),
   ];
   const head = live
     ? live === n
       ? `${n} ${noun} working`
       : `${live} of ${n} ${noun} working`
-    : stopped === n
+    : stopped + paused === n
       ? `${n} ${noun}`
-      : `${n} ${noun} finished`;
+      : paused || stopped
+        ? `${n - stopped - paused} of ${n} ${noun} finished`
+        : `${n} ${noun} finished`;
   return [head, ...tail].join(' · ');
 }
 

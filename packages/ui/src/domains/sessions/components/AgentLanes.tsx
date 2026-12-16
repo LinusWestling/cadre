@@ -312,7 +312,15 @@ function Lane({
     waiting || (isLive(s) && steps.some((x) => x.kind === 'wait' && x.end === undefined)),
   );
   const state =
-    tone === 'need' ? 'needs you' : tone === 'run' ? 'working' : tone === 'bad' ? 'stopped' : 'finished';
+    tone === 'need'
+      ? 'needs you'
+      : tone === 'run'
+        ? 'working'
+        : s.state === 'paused'
+          ? 'paused'
+          : tone === 'bad'
+            ? 'stopped'
+            : 'finished';
   const length = laneTime(Math.max(0, (span.end ?? geo.now) - span.start));
   return (
     <button

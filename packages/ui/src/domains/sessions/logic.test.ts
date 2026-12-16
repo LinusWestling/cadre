@@ -23,6 +23,7 @@ import {
   noSends,
   type PendingSend,
   permissionActions,
+  phoneAnswers,
   resolveDraftMode,
   restoreDraft,
   type SendAction,
@@ -301,6 +302,31 @@ describe('limitCountdown', () => {
     expect(limitCountdown('2026-01-01T11:42:10Z', now)).toBe('01:42:10');
     expect(limitCountdown('2026-01-01T09:00:00Z', now)).toBe('00:00');
     expect(limitCountdown(undefined, now)).toBeNull();
+  });
+});
+
+describe('phoneAnswers', () => {
+  const opt = (kind: string, label = kind) => ({ id: kind, kind, label });
+  const split = (options: ReturnType<typeof opt>[], tool?: string) => {
+    const r = phoneAnswers(
+      permissionActions({ options, detail: tool ? { tool } : {} } as unknown as PermissionRequest).actions,
+    );
+    return [r.pair.map((a) => a.optionId), r.rest.map((a) => a.optionId)];
+  };
+
+  it('puts Deny and Allow once side by side, the rest below', () => {
+    expect(split([opt('allow_once'), opt('allow_always'), opt('reject_once')])).toEqual([
+      ['reject_once', 'allow_once'],
+      ['allow_always'],
+    ]);
+  });
+
+  it('keeps one column when one of the two is missing, and for the sentences of a plan', () => {
+    expect(split([opt('allow_always'), opt('reject_once')])).toEqual([[], ['allow_always', 'reject_once']]);
+    expect(split([opt('allow_once'), opt('reject_once')], 'switch_mode')).toEqual([
+      [],
+      ['allow_once', 'reject_once'],
+    ]);
   });
 });
 

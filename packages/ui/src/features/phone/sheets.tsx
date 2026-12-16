@@ -6,15 +6,21 @@ import {
   type ProviderUsage,
   type SessionSummary,
 } from '@aieditor/shared';
+import { type ReactNode, useState } from 'react';
+import { useAction } from '../../api/action.ts';
 import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Glyph } from '../../design/layout.tsx';
 import { Sheet } from '../../design/Sheet.tsx';
+import { liveInSubtree } from '../../domains/sessions/archive.ts';
+import { useSessions } from '../../domains/sessions/data.ts';
+import { agentLabel } from '../../domains/sessions/list.ts';
 import { MODE_ORDER, MODES } from '../../domains/sessions/logic.ts';
 import { installedUsageRows } from '../../domains/usage/logic.ts';
 import { UsageDetails } from '../../domains/usage/UsagePanel.tsx';
+import { useApp } from '../../state/app.tsx';
 
-/* Bottom sheets of the phone chat: usage (ph-usage), approval mode (ph-mode), Yolo confirm (ph-yolo-confirm). */
+/* The phone's bottom sheets: usage, approval mode, Yolo confirm, project, and a chat's "more". */
 
 export function UsageSheet({
   usage,
@@ -26,8 +32,9 @@ export function UsageSheet({
 }: {
   usage: ProviderUsage[];
   agents: AgentBackendInfo[] | undefined;
-  activeProvider: ProviderId;
-  sessionId: string;
+  /** Of the chat it was opened from; the sessions page opens it without. */
+  activeProvider?: ProviderId;
+  sessionId?: string;
   warnPct: number;
   onClose: () => void;
 }) {
@@ -57,8 +64,8 @@ export function UsageSheet({
     >
       <UsageDetails
         rows={rows}
-        activeProvider={activeProvider}
-        sessionId={sessionId}
+        activeProvider={activeProvider ?? rows[0]?.provider ?? 'claude'}
+        {...(sessionId ? { sessionId } : {})}
         warnPct={warnPct}
         onNavigate={onClose}
       />
@@ -67,22 +74,32 @@ export function UsageSheet({
 }
 
 export function ModeSheet({
-  s,
+  mode,
+  provider,
   info,
+  scope,
+  note,
   onPick,
   onClose,
 }: {
-  s: SessionSummary;
+  mode: ApprovalMode;
+  provider: ProviderId;
   info?: AgentBackendInfo | undefined;
+  /** What the mode is for: "This session". */
+  scope: string;
+  note?: string | undefined;
   onPick: (m: ApprovalMode) => void;
   onClose: () => void;
 }) {
-  const label = PROVIDERS[s.provider].label;
+  const label = PROVIDERS[provider].label;
   return (
     <Sheet
       title={
         <>
-          Approval mode<div className="t3 xs">This session · {label}</div>
+          Approval mode
+          <div className="t3 xs">
+            {scope} · {label}
+          </div>
         </>
       }
       onClose={onClose}
@@ -97,8 +114,9 @@ export function ModeSheet({
             type="button"
             key={k}
             disabled={off}
-            className={`mi psheet${k === s.mode ? ' on' : ''}${k === 'yolo' ? ' yolo' : ''}${off ? ' off' : ''}`}
-            onClick={() => k !== s.mode && onPick(k)}
+            aria-pressed={k === mode}
+            className={`mi psheet${k === mode ? ' on' : ''}${k === 'yolo' ? ' yolo' : ''}${off ? ' off' : ''}`}
+            onClick={() => (k === mode ? onClose() : onPick(k))}
           >
             <Icon name={MODES[k].icon} size="s" />
             <div>
@@ -108,7 +126,7 @@ export function ModeSheet({
               </div>
             </div>
             <span className="m">
-              {k === s.mode && (
+              {k === mode && (
                 <span className="acc">
                   <Icon name="check" size="s" />
                 </span>
@@ -117,28 +135,207 @@ export function ModeSheet({
           </button>
         );
       })}
-      {s.backend === 'claude-native' && (
-        <p className="t2 sm psheet-ft">
-          Messages and approvals from this native session go to the desktop terminal.
-        </p>
-      )}
+      {note && <p className="t2 sm psheet-ft">{note}</p>}
       <div className="t3 xs psheet-ft">
-        Default for new sessions is set on your computer, in Settings → Approvals.
+        The default for new sessions is set on your computer, in Settings → Approvals.
       </div>
     </Sheet>
   );
 }
 
-export function YoloSheet({
+/** One choice of a sheet's list: a name, a line about it, and a check mark on the current one. */
+export function SheetRow({
+  icon,
+  title,
+  text,
+  on,
+  danger,
+  disabled,
+  onClick,
+  testId,
+}: {
+  icon: string;
+  title: string;
+  text?: string | undefined;
+  on?: boolean;
+  danger?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+  testId?: string;
+}) {
+  return (
+    <button
+      type="button"
+      className={`mi psheet${on ? ' on' : ''}${danger ? ' yolo' : ''}`}
+      {...(on === undefined ? {} : { 'aria-pressed': on })}
+      disabled={disabled}
+      onClick={onClick}
+      data-testid={testId}
+    >
+      <Icon name={icon} size="s" />
+      <div className="min0">
+        <b className="sm">{title}</b>
+        {text && <div className="t3 xs">{text}</div>}
+      </div>
+      <span className="m">
+        {on && (
+          <span className="acc">
+            <Icon name="check" size="s" />
+          </span>
+        )}
+      </span>
+    </button>
+  );
+}
+
+/** Which project the sessions page shows; on the new-session page also where the session works. */
+export function RepoSheet({ onClose, children }: { onClose: () => void; children?: ReactNode }) {
+  const { api, repo, repos, restoring, setRepo, labelOf } = useApp();
+  const [pick, busy] = useAction(async (repoId: string) => {
+    if (repoId !== repo?.id) setRepo(await api.call('repo.get', { repoId }));
+    if (!children) onClose();
+  });
+  return (
+    <Sheet title="Project" onClose={onClose} gap="2px" testId="ph-repos">
+      {repos.map((r) => (
+        <SheetRow
+          key={r.id}
+          icon="folder"
+          title={labelOf(r)}
+          on={r.id === repo?.id}
+          disabled={busy}
+          onClick={() => void pick(r.id)}
+          testId="ph-repo-row"
+        />
+      ))}
+      {repos.length === 0 && !restoring && (
+        <p className="t2 sm psheet-ft">Open a project on your computer first. It shows up here.</p>
+      )}
+      {children}
+    </Sheet>
+  );
+}
+
+/** The chat's "more": what the session is, its plan usage, and putting it away. */
+export function SessionSheet({
   s,
+  parent,
+  where,
+  onParent,
+  onUsage,
+  onStop,
+  onClose,
+  onArchived,
+}: {
+  s: SessionSummary;
+  parent: SessionSummary | undefined;
+  /** "main checkout" or "wt/<name>". */
+  where: string;
+  onParent: () => void;
+  onUsage: () => void;
+  /** Absent when nothing runs. Also here because a request takes the composer's place, stop button and all. */
+  onStop?: (() => void) | undefined;
+  onClose: () => void;
+  onArchived: () => void;
+}) {
+  const { api } = useApp();
+  const { list } = useSessions();
+  const [ask, setAsk] = useState(false);
+  const working = liveInSubtree(list, s).length;
+  const [archive, busy] = useAction(async (archived: boolean) => {
+    await api.call('session.archive', { sessionId: s.id, archived });
+    if (archived) onArchived();
+    else onClose();
+  });
+  if (ask)
+    return (
+      <Sheet title="Stop and archive?" onClose={() => setAsk(false)} testId="ph-archive-confirm">
+        <div className="t2 sm">
+          {working === 1
+            ? 'It is still working. Archiving stops it; the chat is kept.'
+            : `${working} sessions here are still working. Archiving stops them; the chats are kept.`}
+        </div>
+        <button
+          type="button"
+          className="btn lg block danger fillb"
+          disabled={busy}
+          onClick={() => void archive(true)}
+        >
+          Stop and archive
+        </button>
+        <button type="button" className="btn lg block ghost" onClick={() => setAsk(false)}>
+          Cancel
+        </button>
+      </Sheet>
+    );
+  return (
+    <Sheet
+      title={
+        <>
+          <span className="psheet-t">{s.title}</span>
+          <div className="t3 xs">
+            {agentLabel(s)} · {where}
+            {s.backend === 'claude-native' ? ' · native' : ''}
+          </div>
+        </>
+      }
+      onClose={onClose}
+      gap="2px"
+      testId="ph-session-menu"
+    >
+      {parent && (
+        <SheetRow
+          icon="hub"
+          title="Open the session that started it"
+          text={parent.title}
+          onClick={onParent}
+        />
+      )}
+      <SheetRow icon="bolt" title="Plan usage" text="How much of your limits is left" onClick={onUsage} />
+      {onStop && (
+        <SheetRow
+          icon="stop"
+          title="Stop"
+          text="Ends what it is doing now; you can go on after"
+          onClick={onStop}
+          testId="ph-menu-stop"
+        />
+      )}
+      {s.origin !== 'subagent' &&
+        (s.archived ? (
+          <SheetRow
+            icon="undo"
+            title="Take out of the archive"
+            disabled={busy}
+            onClick={() => void archive(false)}
+          />
+        ) : (
+          <SheetRow
+            icon="archive"
+            title="Archive"
+            text="Puts it and its agents away; the chat is kept"
+            disabled={busy}
+            onClick={() => (working ? setAsk(true) : void archive(true))}
+            testId="ph-archive"
+          />
+        ))}
+    </Sheet>
+  );
+}
+
+export function YoloSheet({
+  provider,
+  title,
   onConfirm,
   onCancel,
 }: {
-  s: SessionSummary;
+  provider: ProviderId;
+  /** The session it is for; a new one has no name yet. */
+  title?: string | undefined;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
-  const label = PROVIDERS[s.provider].label;
+  const label = PROVIDERS[provider].label;
   return (
     <Sheet
       title={
@@ -152,7 +349,7 @@ export function YoloSheet({
     >
       <div className="t2 sm">
         {label} will edit, run commands and use the network <b>without asking</b>. You’ll get no approval
-        requests for “{s.title}”.
+        requests for {title ? `“${title}”` : 'this session'}.
       </div>
       <div className="stack t2 xs gap-1h">
         <div className="row">

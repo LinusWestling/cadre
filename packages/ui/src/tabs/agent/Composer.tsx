@@ -14,7 +14,8 @@ import { IconButton } from '../../design/controls.tsx';
 import { usePopover } from '../../design/hooks/usePopover.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { composerButton } from '../../domains/sessions/composer.ts';
-import { restoreDraft } from '../../domains/sessions/logic.ts';
+import { fitImages, IMAGE_TYPES, pickImages, readImage } from '../../domains/sessions/images.ts';
+import { type PromptImage, restoreDraft } from '../../domains/sessions/logic.ts';
 import {
   applySkill,
   backspaceToken,
@@ -32,24 +33,7 @@ import { DRAFT_SAVE_MS, readDraft, switchDraft, writeDraft } from './composerDra
 import { ModeMenu, ModePill, nextMode } from './Modes.tsx';
 import { SlashMenu, slashOptionId, useSkills } from './SlashMenu.tsx';
 
-export interface ComposerImage {
-  mimeType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp';
-  data: string;
-}
-
-const IMG_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
-const MAX_IMAGES = 5;
-const MAX_BYTES = 10 * 1024 * 1024;
-
-function readImage(f: File): Promise<ComposerImage> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onerror = () => reject(r.error);
-    r.onload = () =>
-      resolve({ mimeType: f.type as ComposerImage['mimeType'], data: String(r.result).split(',')[1] ?? '' });
-    r.readAsDataURL(f);
-  });
-}
+export type ComposerImage = PromptImage;
 
 export interface ComposerHandle {
   focus: (placeholder?: string) => void;
@@ -176,16 +160,23 @@ export const Composer = forwardRef<
   const [ph, setPh] = useState<string | null>(null);
   const fileIn = useRef<HTMLInputElement>(null);
   const [imgs, setImgs] = useState<ComposerImage[]>([]);
+  // The images as of now: two picks may finish reading before the next render.
+  const held = useRef(imgs);
+  held.current = imgs;
   const [imgErr, setImgErr] = useState('');
   const addFiles = async (files: File[]) => {
     if (!p.attach || p.controlsLocked) return;
-    const ok = files.filter((f) => IMG_TYPES.includes(f.type));
-    if (!ok.length) return;
-    if (ok.some((f) => f.size > MAX_BYTES)) setImgErr('Images must be under 10 MB');
-    else setImgErr('');
-    const fit = ok.filter((f) => f.size <= MAX_BYTES);
-    const read = await Promise.all(fit.map(readImage));
-    setImgs((cur) => [...cur, ...read].slice(0, MAX_IMAGES));
+    const images = files.filter((f) => IMAGE_TYPES.includes(f.type));
+    if (!images.length) return;
+    const { take, error } = pickImages(images, imgs.length);
+    setImgErr(error);
+    const done = await Promise.allSettled(take.map(readImage));
+    const read = done.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+    const fit = fitImages(held.current, read);
+    held.current = fit.images;
+    setImgs(fit.images);
+    const left = fit.error || (read.length < done.length ? 'That image could not be read' : '');
+    if (left) setImgErr(left);
   };
   useImperativeHandle(ref, () => ({
     focus: (placeholder) => {
@@ -380,7 +371,7 @@ export const Composer = forwardRef<
             <input
               ref={fileIn}
               type="file"
-              accept={IMG_TYPES.join(',')}
+              accept={IMAGE_TYPES.join(',')}
               multiple
               hidden
               onChange={(e) => {

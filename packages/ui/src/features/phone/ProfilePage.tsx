@@ -10,8 +10,8 @@ import { NotificationTriggers } from '../../domains/remote/NotificationTriggers.
 import { KimiAgentApproval } from '../../domains/settings/KimiAgentApproval.tsx';
 import { ThemeControl } from '../../domains/settings/ThemeControl.tsx';
 import { useApp } from '../../state/app.tsx';
+import type { PhoneNav } from './nav.ts';
 import { BackButton } from './PhoneHeader.tsx';
-import type { PhoneNav } from './PhoneMain.tsx';
 import { disablePush, enablePush, pushSupported } from './push.ts';
 
 /** ph-profile: this device, notifications, theme, approvals and unpair. */

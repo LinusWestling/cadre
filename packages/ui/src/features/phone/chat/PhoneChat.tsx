@@ -1,19 +1,19 @@
-import type { ApprovalMode, ProviderId, ProviderUsage } from '@aieditor/shared';
-import { useMemo, useRef, useState } from 'react';
+import type { ApprovalMode, ChatItem, ProviderId, SessionSummary } from '@aieditor/shared';
+import { useMemo, useState } from 'react';
 import { useAction } from '../../../api/action.ts';
-import { usePref } from '../../../design/hooks/usePref.ts';
-import { Avatar, Icon } from '../../../design/Icon.tsx';
+import { useNow } from '../../../design/hooks/useNow.ts';
+import { Icon } from '../../../design/Icon.tsx';
 import { Empty } from '../../../design/layout.tsx';
+import { Orb } from '../../../design/Orb.tsx';
 import { useAgents } from '../../../domains/agents/data.ts';
-import { ModelControl } from '../../../domains/agents/ModelControl.tsx';
 import { LimitCard } from '../../../domains/sessions/components/LimitCard.tsx';
 import { NativeAsk, useAttention } from '../../../domains/sessions/components/NativeAttention.tsx';
 import { PendingSends } from '../../../domains/sessions/components/PendingSends.tsx';
-import { QuestionCard } from '../../../domains/sessions/components/QuestionCard.tsx';
 import { SessionLimits } from '../../../domains/sessions/components/SessionLimits.tsx';
 import { SpawnCards } from '../../../domains/sessions/components/SpawnCard.tsx';
-import { composerButton, sessionControlLock } from '../../../domains/sessions/composer.ts';
+import { sessionControlLock } from '../../../domains/sessions/composer.ts';
 import {
+  useLanes,
   usePermissions,
   useSend,
   useSessionActions,
@@ -21,22 +21,25 @@ import {
   useSpawnRequests,
   useTranscript,
 } from '../../../domains/sessions/data.ts';
-import { statusText } from '../../../domains/sessions/list.ts';
-import { isBusy, isQuestionRequest, MODES, restoreDraft } from '../../../domains/sessions/logic.ts';
-import { orderItems } from '../../../domains/sessions/timeline.ts';
+import { claimPermissions, ownSubagents, withLanes } from '../../../domains/sessions/lanes.ts';
+import { cleanLine, statusText } from '../../../domains/sessions/list.ts';
+import { isBusy, type PromptImage, worktreeLabel } from '../../../domains/sessions/logic.ts';
+import { groupTimeline, orderItems, type Part } from '../../../domains/sessions/timeline.ts';
 import { useUsage } from '../../../domains/usage/data.ts';
-import { usagePill } from '../../../domains/usage/statusbar.ts';
+import { actionText, orbShape, usagePill } from '../../../domains/usage/statusbar.ts';
 import { useApp } from '../../../state/app.tsx';
-import { inWorktree, phoneStateDot } from '../logic.ts';
+import { phoneStateDot, stateWords, turnStartedAt } from '../logic.ts';
+import type { PhoneNav } from '../nav.ts';
 import { BackButton } from '../PhoneHeader.tsx';
-import type { PhoneNav } from '../PhoneMain.tsx';
-import { ModeSheet, UsageSheet, YoloSheet } from '../sheets.tsx';
-import { AskCard, Item, StaleCard } from './items.tsx';
+import { ModeSheet, SessionSheet, UsageSheet, YoloSheet } from '../sheets.tsx';
+import { Agents } from './Agents.tsx';
+import { AskPanel } from './AskPanel.tsx';
+import { Composer } from './Composer.tsx';
+import { Item, StaleCard, Steps } from './items.tsx';
 import { useTranscriptScroll } from './useTranscriptScroll.ts';
 import './chat.css';
 
-/* One session's chat (ph-chat): header, transcript, prompts, usage strip, composer and its sheets. */
-
+/** ph-chat: one session's transcript, with the composer or the request it waits for below it. */
 export function PhoneChat({
   sessionId,
   staleReq,
@@ -46,99 +49,134 @@ export function PhoneChat({
   staleReq: string | null;
   nav: PhoneNav;
 }) {
-  const { api } = useApp();
-  const { items, error } = useTranscript(sessionId);
+  const { error } = useTranscript(sessionId);
   const { list: sessions } = useSessions();
-  const s = useMemo(() => sessions.find((x) => x.id === sessionId) ?? null, [sessions, sessionId]);
+  const s = sessions.find((x) => x.id === sessionId);
+  if (!error && s) return <OpenChat s={s} sessions={sessions} staleReq={staleReq} nav={nav} />;
+  return (
+    <>
+      <header className="phd">
+        <BackButton onBack={nav.back} />
+        <h1 className="ttl">Session</h1>
+      </header>
+      <div className="pbody">
+        <Empty tone="t2">{error?.message ?? 'Loading…'}</Empty>
+      </div>
+    </>
+  );
+}
+
+function OpenChat({
+  s,
+  sessions,
+  staleReq,
+  nav,
+}: {
+  s: SessionSummary;
+  sessions: SessionSummary[];
+  staleReq: string | null;
+  nav: PhoneNav;
+}) {
+  const { api, repo } = useApp();
+  const { items } = useTranscript(s.id);
   const { usage, settings } = useUsage();
-  const spawns = useSpawnRequests(sessionId);
+  const spawns = useSpawnRequests(s.id);
   const perms = usePermissions();
   const { agents, byBackend } = useAgents();
-  const actions = useSessionActions(sessionId);
-  const sends = useSend(sessionId);
-  const attention = useAttention(sessionId);
-  // Stored, so an unsent message survives the reload after an update on the computer.
-  const [text, setText] = usePref(`phoneDraft.${sessionId}`, '');
-  // The box may have been typed into while a send was on its way out (usePref's setter takes a value).
-  const typed = useRef(text);
-  typed.current = text;
-  const [sheet, setSheet] = useState<'mode' | 'yolo' | 'usage' | null>(null);
+  const actions = useSessionActions(s.id);
+  const sends = useSend(s.id);
+  const attention = useAttention(s.id);
+  const [sheet, setSheet] = useState<'mode' | 'yolo' | 'usage' | 'menu' | null>(null);
+  const [why, setWhy] = useState(false);
   const [handoff] = useAction(async (provider: ProviderId) => {
-    const n = await api.call('hub.handoff', { sessionId, provider });
+    const n = await api.call('hub.handoff', { sessionId: s.id, provider });
     nav.chat(n.id);
   });
-  // Same order as the desktop: queued / not-sent messages after the live turn, discarded hidden.
-  const { main, pending } = useMemo(() => orderItems(items), [items]);
-  const { streamRef, contentRef, onScroll, onExpand, jumpToLatest, following } = useTranscriptScroll(
-    s !== null && !error,
-  );
-  const mine = perms.filter((p) => p.sessionId === sessionId);
-  const stale = !!staleReq && !perms.some((p) => p.id === staleReq);
-  const u = s
-    ? (usage.find((x) => x.provider === s.provider && x.backend === s.backend) ??
-      usage.find((x) => x.provider === s.provider))
-    : undefined;
-  const limited = !!u?.limitHit;
-  const native = s?.backend === 'claude-native';
-
-  if (error || !s) {
-    return (
-      <>
-        <div className="phd pchat-header">
-          <BackButton onBack={nav.back} />
-          <h1 className="ttl">Session</h1>
-        </div>
-        <div className="pbody">
-          <Empty tone="t2">{error?.message ?? 'Loading…'}</Empty>
-        </div>
-      </>
-    );
-  }
-  const providerOf = (id: string) => sessions.find((x) => x.id === id)?.provider ?? s.provider;
-  const parent = s.parentId ? sessions.find((x) => x.id === s.parentId) : undefined;
-  const yolo = s.mode === 'yolo';
   const busy = isBusy(s.state);
-  const controlLock = sessionControlLock(s);
+  const info = byBackend.get(s.backend);
+  const warnPct = settings?.usageWarnPct ?? 90;
+  const u =
+    usage.find((x) => x.provider === s.provider && x.backend === s.backend) ??
+    usage.find((x) => x.provider === s.provider);
+  const limited = !!u?.limitHit;
+
+  // Same turns, folds and lanes as the desktop (domains/sessions); queued messages come after the live turn.
+  const lanes = useLanes(sessions, s.id);
+  const { main, pending } = useMemo(() => orderItems(items), [items]);
+  const entries = useMemo(() => withLanes(main, lanes), [main, lanes]);
+  const blocks = useMemo(() => groupTimeline(entries, busy), [entries, busy]);
+  const newestLanes = entries.findLast((it) => it.kind === 'lanes')?.id;
+  const { streamRef, contentRef, onScroll, onExpand, jumpToLatest, following } = useTranscriptScroll(true);
+
+  // A sub-agent's requests are answered here, in the chat it runs in; a sub-session's in its own chat.
+  const subagents = useMemo(
+    () => new Map(ownSubagents(lanes, s.id).map((x) => [x.id, x.title])),
+    [lanes, s.id],
+  );
+  const known = useMemo(
+    () => (s.origin === 'subagent' ? claimPermissions(perms, s.id, items) : perms),
+    [s.origin, s.id, perms, items],
+  );
+  const mine = known.filter((p) => p.sessionId === s.id || subagents.has(p.sessionId));
+  const ask = mine[0];
+  const stale = !!staleReq && !perms.some((p) => p.id === staleReq);
+  const parent = s.parentId ? sessions.find((x) => x.id === s.parentId) : undefined;
+  const lock = sessionControlLock(s);
+  const providerOf = (id: string) => sessions.find((x) => x.id === id)?.provider ?? s.provider;
   const stop = () => void actions.cancel();
 
-  // Same optimistic send as the desktop (shared hook): pending at once, and the text comes back when it
-  // did not go out.
-  const send = async () => {
-    const t = text.trim();
-    if (!t) return;
+  const send = async (text: string, images: PromptImage[]) => {
+    setWhy(false);
     jumpToLatest();
-    setText('');
-    if (!(await sends.send(t))) setText(restoreDraft(typed.current, t));
+    return sends.send(text, images);
   };
-  const setMode = async (mode: ApprovalMode, confirmYolo?: boolean) => {
-    if (await actions.setMode(mode, { confirmYolo: !!confirmYolo })) setSheet(null);
+  const setMode = async (mode: ApprovalMode, confirmYolo = false) => {
+    if (await actions.setMode(mode, { confirmYolo })) setSheet(null);
   };
+  const one = (it: ChatItem) => (
+    <Item key={it.id} it={it} nav={nav} providerOf={providerOf} sessionId={s.id} />
+  );
+  const part = (p: Part) =>
+    p.t === 'item' ? (
+      one(p.item)
+    ) : p.t === 'fold' ? (
+      <Steps key={p.id} calls={p.calls}>
+        {p.items.map(one)}
+      </Steps>
+    ) : (
+      <Agents
+        key={p.item.id}
+        item={p.item}
+        perms={known}
+        newest={p.item.id === newestLanes}
+        onOpen={(id) => nav.chat(id)}
+      />
+    );
 
   return (
     <>
-      <div className="phd pchat-header">
+      <header className="phd">
         <BackButton onBack={nav.back} />
-        <Avatar provider={s.provider} />
         <div className="grow min0">
           <h1 className="ttl">{s.title}</h1>
-          <div className="pchat-state" role="status">
-            <span
-              className={`dot ${limited ? 'err' : phoneStateDot(s.state, mine.length > 0)}`}
-              aria-hidden
-            />
-            <span className="ell">{limited ? 'Paused' : statusText(s, mine.length > 0, parent).text}</span>
-            {native && <span className="pchat-native">· Native</span>}
-            {inWorktree(s.worktreePath) && <span className="pchat-native">· Worktree</span>}
-          </div>
+          <StateLine s={s} parent={parent} items={items} limited={limited} asks={mine.length > 0} />
         </div>
-      </div>
+        <button
+          type="button"
+          className="pround quiet"
+          onClick={() => setSheet('menu')}
+          aria-label="More"
+          data-testid="ph-more"
+        >
+          <Icon name="more" size="l" />
+        </button>
+      </header>
       <SessionLimits sessionId={s.id} />
       <div className="pbody">
-        <div className="pstream scroll" ref={streamRef} onScroll={onScroll} data-testid="ph-chat">
+        <div className="pstream" ref={streamRef} onScroll={onScroll} data-testid="ph-chat">
           <div className="ptranscript" ref={contentRef} onClickCapture={onExpand}>
-            {[...main, ...pending].map((it) => (
-              <Item key={it.id} it={it} nav={nav} providerOf={providerOf} sessionId={sessionId} />
-            ))}
+            {blocks.map((b) => (b.t === 'user' ? one(b.item) : b.parts.map(part)))}
+            {pending.map(one)}
             <PendingSends
               phone
               pending={sends.pending}
@@ -147,92 +185,100 @@ export function PhoneChat({
               onDismiss={sends.dismiss}
             />
             {stale && <StaleCard />}
-            {mine.map((p) =>
-              isQuestionRequest(p) ? (
-                <QuestionCard key={p.id} req={p} provider={s.provider} layout="stack" />
-              ) : (
-                <AskCard key={p.id} p={p} />
-              ),
-            )}
             {spawns.length > 0 && <SpawnCards requests={spawns} phone />}
-            {native && <NativeAsk attention={attention} onTerminal={() => {}} onCancelQueued={stop} />}
+            {s.backend === 'claude-native' && (
+              <NativeAsk attention={attention} onTerminal={() => {}} onCancelQueued={stop} />
+            )}
             {limited && u && <LimitCard s={s} usage={u} onHandoff={(p) => void handoff(p)} />}
+            {busy && !ask && <Working s={s} items={items} />}
           </div>
         </div>
         {!following && (
-          <button type="button" className="btn pjump" onClick={jumpToLatest}>
+          <button type="button" className="pjump" onClick={jumpToLatest}>
             <Icon name="cd" size="s" />
             Jump to latest
           </button>
         )}
       </div>
-      <div className="pcmp">
-        <div className="pcmp-field">
-          <textarea
-            rows={2}
-            value={text}
-            disabled={limited || !!controlLock}
-            aria-label="Message"
-            placeholder={controlLock ?? 'Write a message…'}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape' && busy && !controlLock) {
-                e.preventDefault();
-                stop();
-              }
-            }}
-          />
-          {composerButton(busy, text, !controlLock) === 'stop' ? (
-            <button type="button" className="send" onClick={stop} aria-label="Stop" data-testid="ph-stop">
-              <Icon name="stop" />
-            </button>
-          ) : (
+      {ask && !why ? (
+        <AskPanel
+          key={ask.id}
+          req={ask}
+          more={mine.length - 1}
+          provider={s.provider}
+          subagent={subagents.get(ask.sessionId)}
+          onDeniedWithNote={() => setWhy(true)}
+        />
+      ) : (
+        <Composer
+          s={s}
+          info={info}
+          lock={lock}
+          limited={limited}
+          why={why}
+          onSend={send}
+          onStop={stop}
+          onMode={() => setSheet('mode')}
+          onStartNew={nav.newSession}
+        >
+          {ask && (
+            // The agent asked its next question before the user could say why they denied the last one.
             <button
               type="button"
-              className={`send${text.trim() && !limited && !controlLock ? '' : ' off'}`}
-              disabled={!text.trim() || limited || !!controlLock}
-              title={controlLock}
-              onClick={send}
-              aria-label="Send"
+              className="pchip warn"
+              onClick={() => setWhy(false)}
+              data-testid="ph-back-to-ask"
             >
-              <Icon name="send" />
+              {mine.length === 1 ? 'Next request' : `${mine.length} more requests`}
             </button>
           )}
-        </div>
-        <div className="pcmp-actions">
-          <ModelControl
-            s={s}
-            info={byBackend.get(s.backend)}
-            presentation="sheet"
-            lockedReason={controlLock}
-            onStartNew={(preset) => nav.newSession(undefined, preset)}
-          />
-          <button
-            type="button"
-            className={`pmode${yolo ? ' yolo' : ''}${controlLock ? ' ag-locked' : ''}`}
-            aria-label={`Approval mode: ${MODES[s.mode].label}`}
-            title={controlLock}
-            disabled={!!controlLock}
-            onClick={() => setSheet('mode')}
-            data-testid="ph-mode-chip"
-          >
-            <Icon name={MODES[s.mode].icon} size="s" />
-            {MODES[s.mode].short}
-            <Icon name={controlLock ? 'lock' : 'cd'} size="s" />
-          </button>
-          <UsageButton u={u} warnAt={settings?.usageWarnPct ?? 90} onOpen={() => setSheet('usage')} />
-        </div>
-      </div>
+          <UsageChip text={usagePill(u, warnPct, new Date())} onOpen={() => setSheet('usage')} />
+        </Composer>
+      )}
+      {sheet === 'menu' && (
+        <SessionSheet
+          s={s}
+          parent={parent}
+          where={worktreeLabel(s.worktreePath, repo?.path)}
+          onParent={() => {
+            setSheet(null);
+            if (parent) nav.chat(parent.id);
+          }}
+          onUsage={() => setSheet('usage')}
+          onStop={
+            busy && !lock
+              ? () => {
+                  setSheet(null);
+                  stop();
+                }
+              : undefined
+          }
+          onClose={() => setSheet(null)}
+          onArchived={nav.back}
+        />
+      )}
       {sheet === 'mode' && (
         <ModeSheet
-          s={s}
-          info={byBackend.get(s.backend)}
-          onPick={(m) => (m === 'yolo' ? setSheet('yolo') : setMode(m))}
+          mode={s.mode}
+          provider={s.provider}
+          info={info}
+          scope="This session"
+          note={
+            s.backend === 'claude-native'
+              ? 'This session runs in Claude’s own terminal on your computer. Some questions can only be answered there.'
+              : undefined
+          }
+          onPick={(m) => (m === 'yolo' ? setSheet('yolo') : void setMode(m))}
           onClose={() => setSheet(null)}
         />
       )}
       {sheet === 'yolo' && (
-        <YoloSheet s={s} onConfirm={() => setMode('yolo', true)} onCancel={() => setSheet('mode')} />
+        <YoloSheet
+          provider={s.provider}
+          title={s.title}
+          onConfirm={() => void setMode('yolo', true)}
+          onCancel={() => setSheet('mode')}
+        />
       )}
       {sheet === 'usage' && (
         <UsageSheet
@@ -240,7 +286,7 @@ export function PhoneChat({
           agents={agents}
           activeProvider={s.provider}
           sessionId={s.id}
-          warnPct={settings?.usageWarnPct ?? 90}
+          warnPct={warnPct}
           onClose={() => setSheet(null)}
         />
       )}
@@ -248,26 +294,86 @@ export function PhoneChat({
   );
 }
 
-function UsageButton({
-  u,
-  warnAt,
+/** Under the title: "Working for 4m", "Waiting for you", or what the sessions page says. */
+function StateLine({
+  s,
+  parent,
+  items,
+  limited,
+  asks,
+}: {
+  s: SessionSummary;
+  parent: SessionSummary | undefined;
+  items: ChatItem[];
+  limited: boolean;
+  asks: boolean;
+}) {
+  const working = (s.state === 'running' || s.state === 'starting') && !asks && !limited;
+  const now = useNow(1000, working);
+  const since = working ? turnStartedAt(items) : undefined;
+  const text = limited
+    ? 'Paused: plan limit reached'
+    : asks || s.state === 'waiting'
+      ? 'Waiting for you'
+      : working && s.statusLine !== 'stopping'
+        ? since === undefined
+          ? 'Working'
+          : `Working for ${shortTime(now - since)}`
+        : stateWords(statusText(s, false, parent).text);
+  return (
+    <div className="pstate" role="status">
+      <span
+        className={`dot ${limited ? 'err' : s.archived ? 'idle' : phoneStateDot(s.state, asks)}`}
+        aria-hidden="true"
+      />
+      <span className="ell">{text}</span>
+    </div>
+  );
+}
+
+const shortTime = (ms: number): string => {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  if (sec < 60) return `${sec}s`;
+  return sec < 3600
+    ? `${Math.floor(sec / 60)}m`
+    : `${Math.floor(sec / 3600)}h ${Math.floor((sec % 3600) / 60)}m`;
+};
+
+/** What the agent does right now, at the end of the transcript; a running step already says it itself. */
+function Working({ s, items }: { s: SessionSummary; items: ChatItem[] }) {
+  const last = items.at(-1);
+  const shown =
+    items.some((it) => it.kind === 'tool' && it.toolCall.status === 'running') ||
+    (last?.kind === 'agent' && last.streaming);
+  if (shown) return null;
+  const line = actionText(s, items);
+  return (
+    <div className="pworking">
+      <Orb shape={orbShape({ kind: 'working', text: '' }, items, s.statusLine)} />
+      <span className="ell">{line ? cleanLine(line) : 'Working…'}</span>
+    </div>
+  );
+}
+
+/** Only once the plan runs low: the number is always in "more". */
+function UsageChip({
+  text: { text, tone },
   onOpen,
 }: {
-  u?: ProviderUsage | undefined;
-  warnAt: number;
+  text: ReturnType<typeof usagePill>;
   onOpen: () => void;
 }) {
-  const { text, tone } = usagePill(u, warnAt, new Date());
+  if (tone === 'ok') return null;
   return (
     <button
       type="button"
-      className="pus"
+      className={`pchip ${tone}`}
       onClick={onOpen}
-      data-testid="ph-usage-strip"
       aria-label={`Plan usage: ${text}`}
+      data-testid="ph-usage-strip"
     >
       <Icon name="bolt" size="s" />
-      <span className={tone === 'ok' ? undefined : `${tone}-t`}>{text}</span>
+      {text}
     </button>
   );
 }

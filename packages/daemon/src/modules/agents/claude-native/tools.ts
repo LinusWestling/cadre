@@ -85,7 +85,10 @@ export function toolTitle(name: string, input: Input, cwd: string, bare = false)
     str(input.query) ??
     '';
   const short = name.startsWith('mcp__') ? name.split('__').slice(2).join('__') || name : name;
-  if (bare && arg && !name.startsWith('mcp__') && toolKind(name) !== 'other') return oneLine(arg, 120);
+  // "Read me.md" alone would read as the verb and "me.md" (formatTool): such a file keeps the Name(arg) form.
+  const verbLike = arg.toLowerCase().startsWith(`${name.toLowerCase()} `);
+  if (bare && arg && !verbLike && !name.startsWith('mcp__') && toolKind(name) !== 'other')
+    return oneLine(arg, 120);
   return arg ? `${short}(${oneLine(arg, 120)})` : short;
 }
 
