@@ -174,4 +174,14 @@ describe('session.list across repositories', () => {
     const one = ((await call('session.list', { repoId: r.id })) as { result: SessionSummary[] }).result;
     expect(one.map((s) => s.title)).toEqual(['in repo']);
   });
+
+  it('a repository git cannot read is an error, not a plain folder', async () => {
+    const { ctx } = await testContext();
+    const worktrees = createWorktreeService(ctx);
+    const repo = await newRepo({ 'a.txt': 'a\n' });
+    expect(await worktrees.hasRepository(repo.dir)).toBe(true);
+    expect(await worktrees.hasRepository(await tempDir())).toBe(false);
+    await writeFile(path.join(repo.dir, '.git', 'config'), '[');
+    await expect(worktrees.hasRepository(repo.dir)).rejects.toThrow('bad config');
+  });
 });

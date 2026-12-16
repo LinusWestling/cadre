@@ -27,8 +27,12 @@ describe('sessionControlLock', () => {
     );
   });
 
-  it('never locks a user session: a failed or login-needed one can still receive a message', () => {
-    expect(sessionControlLock(session)).toBeUndefined();
+  it.each([
+    { ...session, state: 'error', statusLine: 'signed out' },
+    { ...session, state: 'error', statusLine: 'stopped with an error' },
+    { ...session, state: 'login-needed', statusLine: 'login needed' },
+  ])('never locks a user session: $state ($statusLine) can still receive a message', (s) => {
+    expect(sessionControlLock(s)).toBeUndefined();
   });
 
   it('leaves a live session editable', () => {

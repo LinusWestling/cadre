@@ -66,8 +66,9 @@ export function islandOf({
     )
       continue;
     // Waiting only because a sub-session asks: that one is in the list already.
-    if (sessions.some((c) => c.parentId === s.id && (c.state === 'waiting' || c.state === 'login-needed')))
-      continue;
+    const shown = (c: SessionSummary) =>
+      !c.archived && !isSubagent(c) && (c.state === 'waiting' || c.state === 'login-needed');
+    if (sessions.some((c) => c.parentId === s.id && shown(c))) continue;
     if (spawns.some((r) => r.parentSessionId === s.id && r.state === 'queued')) continue;
     asks.push({ id: `wait:${s.id}`, session: s, createdAt: s.updatedAt });
   }

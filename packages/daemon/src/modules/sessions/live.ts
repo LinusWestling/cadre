@@ -119,6 +119,10 @@ export class LiveSessionRegistry implements SessionRegistry {
       log: deps.log,
       item: (e, op, item) => this.#item(e, op, item),
       update: (e, patch) => this.#update(e, patch),
+      closed: (e) => {
+        this.#settleTools(e);
+        this.#stopSubagents(e);
+      },
       save: (e) => this.#store.save(e),
       usage: (e, raw) => this.#recordUsage(e, raw),
       retry: (id) => this.retry(id),
@@ -268,6 +272,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     else if (patch.state && patch.state !== 'login-needed' && neededLogin)
       patch = { ...patch, loginNeededAt: undefined };
     if (patch.state && patch.state !== 'starting') e.loginRetry = false;
+    if (patch.state && patch.state !== 'starting' && patch.state !== 'error') e.loginUnfinished = false;
     e.summary = { ...e.summary, ...patch, updatedAt: now() };
     this.#deps.bus.emit('session.updated', e.summary);
     this.#store.save(e);
@@ -351,8 +356,8 @@ export class LiveSessionRegistry implements SessionRegistry {
             this.#usage?.(e.summary, { limitHit: hit });
           }
         }
-        this.#item(e, op, item);
         // The user logged in inside the CLI, and it goes on with its turn without starting a new one.
+        // Before the item itself: the hub reads that one as proof that the login works.
         if (
           e.live &&
           e.summary.state === 'login-needed' &&
@@ -360,6 +365,7 @@ export class LiveSessionRegistry implements SessionRegistry {
           Date.parse(item.at) > Date.parse(e.summary.loginNeededAt ?? '')
         )
           this.#update(e, { state: 'running', statusLine: 'working' });
+        this.#item(e, op, item);
       },
       toolCall: (call: ToolCall) =>
         this.#deps.bus.emit('toolcall.updated', { ...call, sessionId: e.summary.id }),
@@ -452,6 +458,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     // It waited for a login and still does: the next start uses the new one.
     if (e.summary.state === 'login-needed') {
       this.#settleTools(e);
+      this.#stopSubagents(e);
       return;
     }
     for (const p of this.permissions(e.summary.id)) this.#approvals.gone(p.id, 'cancelled');
@@ -627,6 +634,7 @@ export class LiveSessionRegistry implements SessionRegistry {
         );
         this.#update(e, { state: 'error', statusLine: 'could not start' });
       }
+      this.#delivery.startFailed(e);
     }
   }
 
@@ -709,12 +717,26 @@ export class LiveSessionRegistry implements SessionRegistry {
   async retry(sessionId: string): Promise<SessionSummary> {
     const e = this.#entry(sessionId);
     if (e.childExternalId) fail('unsupported', 'sub-agents are resumed with their parent');
-    if (e.summary.autoResumeAt) this.#update(e, { autoResumeAt: undefined });
+    // One at a time: a second caller gets the first one's result, unless Stop called that one off.
+    while (e.retrying) {
+      if (!e.retrying.stop.signal.aborted) return e.retrying.done;
+      await e.retrying.done.catch(() => {});
+    }
     // Stop or Archive calls a start under way off again (#blockHub).
     const stop = new AbortController();
+    const done = this.#retry(e, stop).finally(() => {
+      e.retrying = undefined;
+    });
+    e.retrying = { done, stop };
+    return done;
+  }
+
+  async #retry(e: Entry, stop: AbortController): Promise<SessionSummary> {
+    if (e.summary.autoResumeAt) this.#update(e, { autoResumeAt: undefined });
     e.hubStop = stop;
-    const neededLogin = e.summary.state === 'login-needed';
+    const neededLogin = e.summary.state === 'login-needed' || Boolean(e.loginUnfinished);
     e.loginRetry = neededLogin;
+    e.loginUnfinished = neededLogin;
     const kept = Boolean(e.pendingPrompts?.length);
     if (e.live && e.live.isAlive?.() !== false) {
       if (e.summary.state === 'paused') {
@@ -780,7 +802,11 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (e.summary.interruptedAt) this.#update(e, { interruptedAt: undefined });
     this.#blockHub(e, 'Session was stopped');
     e.turnLimit = undefined;
-    if (e.summary.state === 'paused' || e.summary.state === 'login-needed')
+    if (
+      e.summary.state === 'paused' ||
+      e.summary.state === 'login-needed' ||
+      (e.summary.state === 'error' && e.loginUnfinished)
+    )
       this.#update(e, { state: 'stopped', usagePause: undefined, statusLine: 'stopped' });
     // A stopped session restored with a usage pause: a user stop ends its quota recovery as well.
     else if (e.summary.usagePause) this.#update(e, { usagePause: undefined });
@@ -1158,6 +1184,7 @@ export class LiveSessionRegistry implements SessionRegistry {
   #blockHub(e: Entry, reason: string): void {
     e.hubStop ??= new AbortController();
     e.hubStop.abort(new Error(reason));
+    e.retrying?.stop.abort(new Error(reason));
   }
 
   #recordUsage(e: Entry, raw: unknown): void {

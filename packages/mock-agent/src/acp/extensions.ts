@@ -23,7 +23,7 @@ export function extensions(agent: MockAcpAgent): NonNullable<RunnerHost['extra']
       return true;
     }
     if (step.type === 'hub') {
-      await hub(agent, turn, step, t);
+      if (!(step.once && t.rec.authFailed)) await hub(agent, turn, step, t);
       return true;
     }
     if (step.type === 'question') {

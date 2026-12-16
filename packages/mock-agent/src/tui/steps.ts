@@ -195,7 +195,7 @@ export class ScenarioSteps {
       case 'subagent':
         return this.#subagent(step, signal);
       case 'hub':
-        await this.#hub(step, signal, agent);
+        if (!(step.once && this.#authFailed)) await this.#hub(step, signal, agent);
         return;
       case 'fail':
         return this.#fail(step, signal);

@@ -2,6 +2,7 @@
 // with everything that was sent to them meanwhile.
 import type { AgentBackendInfo, SessionSummary } from '@aieditor/shared';
 import { afterEach, describe, expect, it } from 'vitest';
+import { RpcFailure } from '../src/core/errors.ts';
 import { registerHub } from '../src/modules/hub/index.ts';
 import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
 import { testContext } from './support/context.ts';
@@ -297,6 +298,98 @@ describe('an expired login', () => {
     await pause(100);
     r.setLogin({ status: 'signed-in', method: 'native' });
     await eventually(() => r.resumed().length === 1);
+  });
+
+  it('confirming another login does not cut short the wait for the session that was just resumed', async () => {
+    const r = await setup();
+    r.expire(r.childCli);
+    r.expire(r.parentCli);
+    await r.call('hub.loginDone', { provider: 'codex' });
+    await eventually(() => r.lives[2]?.prompts.length === 1);
+    await r.call('hub.loginDone', { provider: 'codex' });
+    await pause(150);
+    expect(r.resumed()).toEqual([r.parent.id]);
+  });
+
+  it('a login check that failed when the session stopped is no proof of a new login', async () => {
+    const r = await setup();
+    r.setLogin({ status: 'unknown', method: 'native' });
+    r.expire(r.parentCli);
+    await pause(60);
+    r.setLogin({ status: 'signed-in', method: 'native', expiresAt: 'old' });
+    await pause(150);
+    expect(r.resumed()).toEqual([]);
+    r.renew();
+    await eventually(() => r.resumed().length === 1);
+  });
+
+  it('a CLI that cannot start after the login is tried again later, and then goes on with its turn', async () => {
+    const r = await setup();
+    r.expire(r.parentCli);
+    const start = r.backend.start;
+    r.backend.start = () => Promise.reject(new Error('spawn EAGAIN'));
+    await r.call('hub.loginDone', { provider: 'codex' });
+    await eventually(() => r.state(r.parent) === 'error');
+    r.backend.start = start;
+    await pause(50);
+    // Saying it again skips the wait for the next automatic try.
+    await r.call('hub.loginDone', { provider: 'codex' });
+    const cli = await eventually(() => r.lives[2]);
+    await eventually(() => cli.prompts.length === 1);
+    expect(cli.prompts[0]?.text).toContain('Continue where you stopped');
+  });
+
+  it('a reply inside the waiting CLI is proof for the others at once', async () => {
+    const r = await setup();
+    r.expire(r.childCli);
+    r.expire(r.parentCli);
+    await pause(5);
+    const at = new Date().toISOString();
+    r.parentCli.sink.item('append', { kind: 'agent', id: 'late', at, text: 'Back.' });
+    await eventually(() => r.resumed().length === 1);
+    expect(r.resumed()).toEqual([r.child.id]);
+  });
+
+  it('two retries at once are one, and Stop calls that one off', async () => {
+    const r = await setup();
+    r.expire(r.parentCli);
+    const start = r.hold();
+    const both = [r.sessions.retry(r.parent.id), r.sessions.retry(r.parent.id)];
+    await eventually(() => r.state(r.parent) === 'starting');
+    await r.sessions.cancel(r.parent.id);
+    start.release();
+    await Promise.all(both);
+    await pause(50);
+    expect(r.lives).toHaveLength(3);
+    expect(r.lives[2]?.prompts).toEqual([]);
+  });
+
+  it('a message whose CLI cannot start shows as queued until it is sent', async () => {
+    const r = await setup();
+    r.expire(r.parentCli);
+    const start = r.backend.start;
+    r.backend.start = () =>
+      Promise.reject(new RpcFailure('agent_failed', 'expired', { code: 'auth-expired' }));
+    await r.sessions.prompt(r.parent.id, 'hello?', 'desktop');
+    const item = () => r.sessions.items(r.parent.id).find((i) => i.kind === 'user' && i.text === 'hello?');
+    expect(item()).toMatchObject({ delivery: 'queued' });
+    r.backend.start = start;
+    await r.sessions.retry(r.parent.id);
+    await eventually(() => (item() as { delivery?: string }).delivery === 'sent');
+    expect(r.lives[2]?.prompts).toHaveLength(1);
+  });
+
+  it('an agent whose CLI is closed on the expired login takes its own sub-agents with it', async () => {
+    const r = await setup();
+    const id = r.childCli.sink.subSession('sub-1', 'Reader');
+    expect(r.sessions.get(id)?.state).toBe('running');
+    r.childCli.deliverHubMessage = async () => {
+      r.childCli.sink.state('login-needed', 'login needed');
+      throw Object.assign(new Error('expired'), { failure: { code: 'auth-expired' } });
+    };
+    await r.service.callTool(r.parent.id, 'send_message', { session_id: r.child.id, text: 'Hi' });
+    expect(r.sessions.get(id)?.state).toBe('stopped');
+    expect(r.state(r.child)).toBe('login-needed');
   });
 
   it('a spawned child that meets the expired login keeps its task and is not marked as failed', async () => {

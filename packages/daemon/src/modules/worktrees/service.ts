@@ -154,8 +154,15 @@ export class WorktreeService {
 
   /** Can a session get a worktree of its own from `dir`? Not in a plain folder: it works in the folder itself. */
   async hasRepository(dir: string): Promise<boolean> {
-    const r = await runGit(dir, ['rev-parse', '--is-inside-work-tree']);
-    return r.exitCode === 0 && r.stdout.trim() === 'true';
+    const r = await runGit(dir, ['rev-parse', '--is-inside-work-tree']).catch((e: NodeJS.ErrnoException) => {
+      // No git on this computer: nothing to make a worktree with.
+      if (e.code === 'ENOENT') return null;
+      throw e;
+    });
+    if (!r || /not a git repository \(or any/.test(r.stderr)) return false;
+    // A repository git cannot read is not a plain folder: say so instead of sharing the checkout.
+    if (r.exitCode !== 0) throw new GitError(r);
+    return r.stdout.trim() === 'true';
   }
 
   /** Branch checked out in a checkout, or null when detached. */

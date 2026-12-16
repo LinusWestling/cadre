@@ -7,11 +7,13 @@ import {
 } from '@aieditor/shared';
 import { useState } from 'react';
 import { useAction } from '../../../api/action.ts';
+import { useRpc } from '../../../api/hooks.ts';
 import { Checkbox } from '../../../design/controls.tsx';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
 import { Modal } from '../../../design/Modal.tsx';
 import { useAgents } from '../../../domains/agents/data.ts';
 import { useApp } from '../../../state/app.tsx';
+import { handoffClash } from './handoff.ts';
 import '../../../domains/sessions/components/hub.css';
 
 /**
@@ -41,7 +43,10 @@ export function HandoffDialog({
   const [summary, setSummary] = useState(initialSummary ?? '');
   const info: AgentBackendInfo | undefined = agents.find((a) => a.provider === provider && a.installed);
   const ownLabel = PROVIDERS[session.provider].label;
-  const workspace = repo?.id === session.repoId ? repo : repos.find((r) => r.id === session.repoId);
+  // Asked again here: the user may have run `git init` in the folder since the app opened it.
+  const { data: fresh } = useRpc('repo.get', { repoId: session.repoId });
+  const workspace =
+    fresh ?? (repo?.id === session.repoId ? repo : repos.find((r) => r.id === session.repoId));
   const folder = workspace?.kind === 'folder';
 
   const [start, busy] = useAction(async () => {
@@ -117,13 +122,10 @@ export function HandoffDialog({
             // biome-ignore lint/a11y/noLabelWithoutControl: the Checkbox inside is the control (a button)
             <label className="row sm hub-chk-row">
               <Checkbox on={!ownWorktree} onChange={(same) => setOwnWorktree(!same)} label="Same checkout" />
-              {session.state === 'running' || session.state === 'starting'
-                ? `Same checkout · ${ownLabel} is still working here: stop it or untick for a worktree`
-                : session.state === 'waiting' || session.state === 'login-needed'
-                  ? `Same checkout · ${ownLabel} is paused, so no clash`
-                  : `Same checkout · ${ownLabel} is idle, so no clash`}
+              Same checkout · {handoffClash(session.state, ownLabel, false)}
             </label>
           )}
+          {folder && <div className="t2 sm">Same folder · {handoffClash(session.state, ownLabel, true)}</div>}
         </div>
       </div>
       <div className="field">

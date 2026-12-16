@@ -10,6 +10,7 @@
       "tool": "spawn_session",
       "title": "Spawn: Check the README (Claude)",
       "follow": true,
+      "once": true,
       "save": "child",
       "args": {
         "provider": "claude",

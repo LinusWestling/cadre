@@ -1,5 +1,5 @@
 import type { ProviderId } from '@aieditor/shared';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { IconButton } from '../../design/controls.tsx';
 import { useNow } from '../../design/hooks/useNow.ts';
 import { usePref } from '../../design/hooks/usePref.ts';
@@ -20,9 +20,15 @@ import './login.css';
 /** Provider login interruptions and upcoming expiry, mounted once on desktop and on each phone page that needs it. */
 export function LoginNotices({ provider }: { provider?: ProviderId }) {
   const { list: sessions } = useSessions();
-  const { agents = [] } = useAgents();
+  const { agents = [], reload } = useAgents();
   const now = useNow(60_000);
   const notices = useMemo(() => loginNotices(sessions, agents, now), [sessions, agents, now]);
+  // A login renewed elsewhere (on the computer, while the phone shows this) takes its warning away.
+  const expiring = notices.some((n) => n.kind === 'expiring');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `now` is the minute tick that asks again
+  useEffect(() => {
+    if (expiring) void reload().catch(() => {});
+  }, [expiring, now, reload]);
   const shown = provider ? notices.filter((n) => n.provider === provider) : notices;
   if (shown.length === 0) return null;
   return (
@@ -35,13 +41,17 @@ export function LoginNotices({ provider }: { provider?: ProviderId }) {
 }
 
 function LoginNoticeRow({ notice, now }: { notice: LoginNotice; now: Date }) {
-  const { api } = useApp();
+  const { api, toast } = useApp();
   const { agents = [] } = useAgents();
   const info = agents.find((a) => a.backend === notice.backend);
   const { command, logIn, loginDone, busy } = useLogin(notice.provider, info);
   const [dismissed, setDismissed] = usePref(loginExpiryKey(notice.provider), '');
   if (loginNoticeDismissed(notice, dismissed)) return null;
   const phone = api.role !== 'desktop';
+  const openLogin = () => {
+    // No terminal drawer to run it in (the app is reconnecting).
+    if (command && !logIn()) toast(`Run this in a terminal: ${command.join(' ')}`, 'error');
+  };
   return (
     <div
       className="banner warn login-notice"
@@ -55,7 +65,7 @@ function LoginNoticeRow({ notice, now }: { notice: LoginNotice; now: Date }) {
       </span>
       <div className="login-notice-actions">
         {!phone && command && (
-          <button type="button" className="btn sm pri" onClick={logIn} data-testid="notice-login">
+          <button type="button" className="btn sm pri" onClick={openLogin} data-testid="notice-login">
             <Icon name="term" size="s" />
             Log in
           </button>

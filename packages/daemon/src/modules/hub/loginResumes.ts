@@ -36,6 +36,8 @@ export class HubLoginResumes {
   /** The login each CLI reported when its sessions stopped. Absent after an app start: any login counts. */
   readonly #before = new Map<BackendId, Promise<string | undefined>>();
   readonly #tries = new Map<string, { count: number; at: number }>();
+  /** Sessions whose CLI could not start after the login (no login problem): they get their next tries too. */
+  readonly #unstarted = new Set<string>();
   #hold?: { id: string; until: number } | undefined;
   #timer?: NodeJS.Timeout | undefined;
   #poll?: NodeJS.Timeout | undefined;
@@ -74,7 +76,9 @@ export class HubLoginResumes {
   sessionChanged(s: SessionSummary): void {
     if (!this.#started) return;
     if (!waits(s)) {
+      if (this.#startAgain(s)) return;
       this.#waiting.delete(s.id);
+      this.#unstarted.delete(s.id);
       if (s.archived || s.state === 'stopped' || s.state === 'done') this.sessionGone(s.id);
       return;
     }
@@ -87,6 +91,7 @@ export class HubLoginResumes {
 
   sessionGone(id: string): void {
     this.#waiting.delete(id);
+    this.#unstarted.delete(id);
     this.#stopped.delete(id);
     this.#tries.delete(id);
     if (this.#hold?.id === id) this.#hold = undefined;
@@ -113,7 +118,6 @@ export class HubLoginResumes {
     for (const s of this.#sessions()) {
       if (s.provider !== provider) continue;
       this.#tries.delete(s.id);
-      this.#hold = undefined;
       this.#proof.set(s.backend, Date.now() - this.#settleMs);
     }
     this.schedule();
@@ -129,7 +133,12 @@ export class HubLoginResumes {
     return Date.parse(s.loginNeededAt ?? s.updatedAt);
   }
 
+  #startAgain(s: SessionSummary): boolean {
+    return this.#unstarted.has(s.id) && s.state === 'error' && !s.archived;
+  }
+
   #track(s: SessionSummary): void {
+    this.#unstarted.delete(s.id);
     this.#waiting.set(s.id, this.#since(s));
     this.#stopped.add(s.id);
     if (this.#hold?.id === s.id) this.#hold = undefined;
@@ -141,7 +150,7 @@ export class HubLoginResumes {
   #sessions(): SessionSummary[] {
     return [...this.#waiting.keys()]
       .flatMap((id) => this.#deps.sessions.get(id) ?? [])
-      .filter(waits)
+      .filter((s) => waits(s) || this.#startAgain(s))
       .sort((a, b) => a.depth - b.depth || a.createdAt.localeCompare(b.createdAt));
   }
 
@@ -172,12 +181,15 @@ export class HubLoginResumes {
   async #ask(): Promise<void> {
     for (const backend of new Set(this.#sessions().map((s) => s.backend))) {
       if (this.#proof.has(backend)) continue;
+      const known = this.#before.has(backend);
       const asked = this.#before.get(backend);
       const [before, login] = [await asked, await this.#login(backend)];
       // Another session stopped meanwhile: compare with its login the next time.
       if (this.#disposed || this.#before.get(backend) !== asked) continue;
-      // Seen signed out: the next login counts, also when it looks like the one before.
-      if (login === 'out') this.#before.set(backend, Promise.resolve(login));
+      // Seen signed out: the next login counts, also when it looks like the one before. And a CLI that could
+      // not answer when the session stopped: this answer is the one to compare with.
+      if (login === 'out' || (known && before === undefined && login !== undefined))
+        this.#before.set(backend, Promise.resolve(login));
       else if (login !== undefined && login !== before) this.#proven(backend);
     }
     this.#armPoll();
@@ -217,9 +229,16 @@ export class HubLoginResumes {
     this.#tries.set(s.id, { count: count + 1, at: Date.now() + pause });
     this.#hold = { id: s.id, until: Date.now() + HOLD_MS };
     this.#deps.log.info('resuming after a login', { session: s.id, attempt: count + 1 });
-    await this.#deps.sessions.retry(s.id).catch((error: unknown) => {
+    const after = await this.#deps.sessions.retry(s.id).catch((error: unknown) => {
       this.#hold = undefined;
       this.#deps.log.warn('could not resume after a login', { session: s.id, error: String(error) });
+      return undefined;
     });
+    // Its CLI did not start, for another reason than the login: try again later, a few times.
+    if (after?.state !== 'error' || after.archived || !this.#stopped.has(s.id)) return;
+    this.#hold = undefined;
+    if (count + 1 >= RETRY_MS.length) return;
+    this.#unstarted.add(s.id);
+    this.#waiting.set(s.id, this.#since(s));
   }
 }

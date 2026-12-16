@@ -27,6 +27,8 @@ export interface DeliveryHost {
   log: Logger;
   item(e: Entry, op: 'append' | 'replace', item: ChatItem): void;
   update(e: Entry, patch: Partial<SessionSummary>): void;
+  /** The session's CLI was closed here: its open tool calls and own sub-agents ended with it. */
+  closed(e: Entry): void;
   save(e: Entry): void;
   usage(e: Entry, raw: unknown): void;
   /** session.retry: (re)start the session, which then sends what is pending. */
@@ -104,7 +106,12 @@ export class PromptDelivery {
     if (!e.live) {
       // Not running: keep the message (after any already waiting) and start the CLI, which sends it. Still
       // signed out: it stays kept, and goes after the sign-in or with the next message.
-      this.#keep(e, { text, source: from, ...(saved?.files.length ? { files: saved.files } : {}) });
+      this.#keep(e, {
+        text,
+        source: from,
+        itemId: id,
+        ...(saved?.files.length ? { files: saved.files } : {}),
+      });
       if (e.starting) return;
       await this.#host.retry(e.summary.id);
       return;
@@ -135,7 +142,7 @@ export class PromptDelivery {
       ...(queued ? { delivery: 'queued' as const } : { delivery: 'sent' as const, sentAt: now() }),
     });
     if (!e.live) {
-      this.#keep(e, { text: it.text, source: it.source, ...(files ? { files } : {}) });
+      this.#keep(e, { text: it.text, source: it.source, itemId: it.id, ...(files ? { files } : {}) });
       if (e.starting) return;
       await this.#host.retry(e.summary.id);
       return;
@@ -148,6 +155,15 @@ export class PromptDelivery {
     const list = this.#take(e);
     this.#sendAll(e, list);
     return list.length > 0;
+  }
+
+  /** The CLI could not start: the messages that wait for it say so in the chat until they are sent. */
+  startFailed(e: Entry): void {
+    for (const p of e.pendingPrompts ?? []) {
+      const it = p.itemId ? findItem(e, p.itemId) : undefined;
+      if (it?.kind === 'user' && it.delivery !== 'queued')
+        this.#host.item(e, 'replace', { ...it, delivery: 'queued' });
+    }
   }
 
   /** session.retry on a running session: resend the pending prompts now (a rate-limit retry skips its wait). */
@@ -321,7 +337,10 @@ export class PromptDelivery {
   /** An ACP agent that lost its login: the next start uses the new one, what is still in this CLI waits for it. */
   #closeSignedOut(e: Entry, live: BackendSession): void {
     this.#signedOut.add(live);
-    if (e.live === live) e.live = undefined;
+    if (e.live === live) {
+      e.live = undefined;
+      this.#host.closed(e);
+    }
     void live.close().catch(() => {});
   }
 

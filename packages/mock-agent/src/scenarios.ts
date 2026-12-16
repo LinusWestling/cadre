@@ -60,6 +60,8 @@ export type Step =
       tool: string;
       args: Record<string, unknown>;
       title?: string;
+      /** Skipped when the prompt runs again after an expired login: it was done the first time. */
+      once?: boolean;
       /** Text shown when no hub server was passed in session/new. */
       offline?: string;
       /** Keep the (final) result for `{{name.path}}` placeholders in later hub args. */

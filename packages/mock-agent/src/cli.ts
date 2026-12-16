@@ -49,8 +49,14 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
   if (cmd === 'claude-tui' && argv[1] === 'auth') {
+    // One account for both Claude backends, as with the real CLI.
+    new MockAcpAgent({
+      persona: personaFor('claude'),
+      input: process.stdin,
+      output: process.stdout,
+    }).signIn();
     process.stdout.write('Signed in to Claude Code (mock). You can close this terminal.\n');
-    return;
+    process.exit(0);
   }
   if (cmd === 'claude-tui') {
     const { runClaudeTui } = await import('./tui/claude-tui.ts');
