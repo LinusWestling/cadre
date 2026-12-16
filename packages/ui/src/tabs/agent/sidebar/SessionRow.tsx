@@ -271,7 +271,7 @@ export function SessionRow({
             </button>
           </span>
         )}
-        {showsCounter(counts, { subSession: kid, hasSubSessions: folds }) && (
+        {showsCounter(s, counts, folds) && (
           <button
             type="button"
             className={`sx-count${counts.needs ? ' need' : counts.active > 0 ? ' act' : ''}`}
