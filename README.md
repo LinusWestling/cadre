@@ -90,7 +90,7 @@ You only need the ones you want to use. Each CLI keeps its own sign-in; Cadre do
 
 ## First run
 
-1. Cadre opens a short setup: **choose a repository** (any folder that is a Git repository; it offers `git init` for a plain folder).
+1. Cadre opens a short setup: **choose a project** (a Git repository, or any folder, for example one that holds several repositories).
 2. **Agents** shows which CLIs it found on your PATH and whether you are signed in. Use *Sign in* or *Install* for any that are missing, then *Re-check*.
 3. **Remote access** (optional) lets your phone reach the app while it is open on this computer, through Tailscale or Cloudflare. Choose *Not now* to skip it; it can be turned on later in Settings.
 4. Type a task in **Agent**, pick who does it, and send. Review what changed in **Code review**.

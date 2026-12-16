@@ -18,7 +18,10 @@ export const STALL_MS = 10 * 60_000;
 const ACTIVITY: ReadonlySet<ChatItem['kind']> = new Set(['agent', 'thought', 'tool', 'plan']);
 /** System items of a turn the user (or the parent) stopped. */
 const STOPPED: ReadonlySet<string> = new Set(['stopped', 'stop-forced']);
-const TERMINAL: ReadonlySet<SessionState> = new Set(['error', 'stopped', 'done', 'paused']);
+const TERMINAL: ReadonlySet<SessionState> = new Set(['error', 'stopped', 'done', 'paused', 'login-needed']);
+
+/** The child waits for the user's login and goes on by itself after it: neither started nor failed. */
+export const LOGIN_NEEDED = 'login needed';
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const span = (ms: number) =>
@@ -48,7 +51,8 @@ export function startFailure(
   if (exit) return `process exited (code ${exit[1]})`;
   if (child.state === 'paused' || last('limit') || child.statusLine === 'limit reached')
     return 'usage limit reached';
-  if (last('auth-expired') || child.statusLine === 'signed out') return 'signed out';
+  if (child.state === 'login-needed') return LOGIN_NEEDED;
+  if (last('auth-expired')) return 'signed out';
   if (last('not-installed')) return 'CLI not installed';
   if (last('unavailable')) return 'backend unavailable';
   const now = Date.now();

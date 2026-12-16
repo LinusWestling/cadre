@@ -114,6 +114,8 @@ export interface SpawnRequest {
   parentAutoDelegate?: boolean;
   /** Branch the new worktree would get, and the branch it starts from: `wt/verify-curve ← feat/tide-chart`. */
   worktreeBranch?: string;
+  /** The parent works in a plain folder: there are no worktrees, the child works in that folder too. */
+  inFolder?: boolean;
   baseBranch?: string | null;
   /** Parent's running children at request time, and the limits in force. */
   runningChildren?: number;

@@ -61,7 +61,8 @@ export interface AgentBackendInfo {
   installed: boolean;
   version?: string;
   command?: string;
-  login: { status: LoginStatus; method: LoginMethod | null; plan?: string };
+  /** `expiresAt`: when the login itself runs out and the user has to sign in again (ISO), if the CLI says so. */
+  login: { status: LoginStatus; method: LoginMethod | null; plan?: string; expiresAt?: string };
   modes: ModeMapping[];
   capabilities: {
     nestedSubagents: boolean;
@@ -145,7 +146,9 @@ export type SessionState =
   | 'done'
   | 'error'
   | 'stopped'
-  | 'paused';
+  | 'paused'
+  /** The CLI's own sign-in ran out: the user has to log in; the session then goes on by itself (D101). */
+  | 'login-needed';
 
 export type SessionOrigin = 'user' | 'hub' | 'subagent';
 
@@ -182,6 +185,8 @@ export interface SessionSummary {
   statusLine?: string;
   /** A session interrupted by a provider usage limit. */
   usagePause?: { windowId: string; resetsAt?: string; at: string } | undefined;
+  /** Since when the session waits for a new login. Set exactly while `state` is `login-needed`. */
+  loginNeededAt?: string | undefined;
   /** Scheduled continuation of a paused top-level session, subject to autoResumeParents. */
   autoResumeAt?: string | undefined;
   /** The app stopped while this session was working; hub recovery may continue it after startup. */

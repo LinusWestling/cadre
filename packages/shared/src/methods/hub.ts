@@ -50,6 +50,8 @@ export const hubMethods = {
     z.object({ sessionId, enabled: z.boolean() }).strict(),
     'device',
   ),
+  /** The user says they logged in again: every session that waits for this provider's login goes on (D101). */
+  'hub.loginDone': def<null>()(z.object({ provider: providerId }).strict(), 'device'),
   /** One-click handoff to another provider when a limit is hit (D35). Never automatic. */
   'hub.handoff': def<SessionSummary>()(
     z

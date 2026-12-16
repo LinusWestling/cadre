@@ -46,7 +46,7 @@ All other exports below are internal to their tab.
 | `hub/index.ts` | Agent-local hub barrel; this is not a cross-tab API. |
 | `hub/useHub.ts` | Hub child/session selectors and spawn-store adapter. |
 | `hub/HubItemCard.tsx` | Untrusted task/message/report rendering; `untrusted.test.ts` covers safety behavior. |
-| `hub/HandoffHost.tsx`, `HandoffDialog.tsx` | Global handoff request host and provider/model confirmation dialog. |
+| `hub/HandoffHost.tsx`, `HandoffDialog.tsx`, `handoff.ts` | Global handoff request host and provider/model confirmation dialog. |
 | `hub/AutoDelegate.tsx` | Auto-delegate control and spawn-limit interactions. |
 | `hub/ChildBreadcrumb.tsx` | Parent/child session navigation. |
 | `sidebar/SessionRail.tsx` | Full session tree/rail composition and row actions. |

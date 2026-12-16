@@ -6,6 +6,7 @@ import { fail } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
 import type { HubLaunch } from '../agents/backend.ts';
 import { createHubRoute, HUB_HTTP_PATH } from './http.ts';
+import type { LoginResumeTiming } from './loginResumes.ts';
 import { effectiveLimits } from './policy.ts';
 import { HubService, type HubWorktrees } from './service.ts';
 import { HubTokens } from './tokens.ts';
@@ -44,10 +45,12 @@ export function registerHub(
     launchMs,
     stallMs,
     restartRetryMs,
+    loginTiming,
   }: {
     worktrees: HubWorktrees;
     usage?: () => ProviderUsage[];
     restartRetryMs?: number[];
+    loginTiming?: LoginResumeTiming;
     nativeHubWaitMs?: number;
     firstTurnMs?: number;
     launchMs?: number;
@@ -72,6 +75,7 @@ export function registerHub(
     ...(launchMs ? { launchMs } : {}),
     ...(stallMs ? { stallMs } : {}),
     ...(restartRetryMs ? { restartRetryMs } : {}),
+    ...(loginTiming ? { loginTiming } : {}),
   });
   const route = createHubRoute({ hub: service, tokens, log });
   let port: number | null = ctx.config.port || null;
@@ -126,6 +130,10 @@ export function registerHub(
   router.register('hub.spawn.list', () => service.listRequests());
   router.register('hub.spawn.respond', async ({ requestId, ...answer }, caller) => {
     await service.respond(requestId, answer, caller.role);
+    return null;
+  });
+  router.register('hub.loginDone', ({ provider }) => {
+    service.loginDone(provider);
     return null;
   });
   router.register('hub.autoDelegate.set', ({ sessionId, enabled }) =>

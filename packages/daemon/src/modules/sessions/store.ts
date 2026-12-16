@@ -19,6 +19,8 @@ export interface PendingPrompt {
   itemId?: string;
 }
 
+const recent = (at: string) => Date.now() - Date.parse(at) < 24 * 60 * 60_000;
+
 export interface Persisted {
   summary: SessionSummary;
   items: ChatItem[];
@@ -28,6 +30,8 @@ export interface Persisted {
   pendingPrompt?: string;
   /** Notes for the agent, prepended to the next prompt (e.g. "your edit was reverted"). */
   notes?: string[];
+  /** Hub messages are among its `notes`, kept while it waited for a login: they are sent as soon as it goes on. */
+  heldHub?: boolean | undefined;
   /** The user named this session; the CLI's own title (session_info_update) does not replace it. */
   userTitle?: boolean;
 }
@@ -51,6 +55,12 @@ export interface Entry extends Omit<Persisted, 'pendingPrompt'> {
   limitLive?: BackendSession;
   /** That restart in progress: later messages wait for it too, so they keep their order. */
   freshening?: Promise<void>;
+  /** Being started again after it waited for a login: a quit now leaves it waiting, not stopped. */
+  loginRetry?: boolean;
+  /** Its turn was cut off by an expired login, and the CLI could not start after it: the next retry goes on with it. */
+  loginUnfinished?: boolean;
+  /** `retry` under way: another caller joins it, and Stop calls it off. */
+  retrying?: { done: Promise<SessionSummary>; stop: AbortController } | undefined;
   startError?: string;
   closing?: boolean;
   stopTimer?: NodeJS.Timeout | undefined;
@@ -116,6 +126,14 @@ export class SessionStore {
                   : (saved.interruptedAt ?? new Date().toISOString()),
             }
           : saved;
+        // Older versions saved an expired login as an error. A recent one goes on after a login like any other;
+        // work left days ago does not start by itself.
+        if (summary.state === 'error' && summary.statusLine === 'signed out' && recent(summary.updatedAt))
+          Object.assign(summary, {
+            state: 'login-needed',
+            statusLine: 'login needed',
+            loginNeededAt: summary.updatedAt,
+          });
         const { pendingPrompt: legacy, ...rest } = p;
         const e: Entry = { ...rest, summary, index: indexItems(p.items) };
         if (legacy && !e.pendingPrompts?.length) e.pendingPrompts = [{ text: legacy, source: 'desktop' }];
@@ -157,6 +175,7 @@ export class SessionStore {
           ...(itemId ? { itemId } : {}),
         }));
       if (e.notes?.length) p.notes = e.notes;
+      if (e.heldHub) p.heldHub = true;
       if (e.userTitle) p.userTitle = true;
       await writeJson(path.join(this.#dir, `${id}.json`), p).catch((err) =>
         this.#log.error('saving session failed', { id, error: String(err) }),

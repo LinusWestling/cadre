@@ -323,15 +323,17 @@ function Lane({
     waiting || (isLive(s) && steps.some((x) => x.kind === 'wait' && x.end === undefined)),
   );
   const state =
-    tone === 'need'
-      ? 'needs you'
-      : tone === 'run'
-        ? 'working'
-        : s.state === 'paused'
-          ? 'paused'
-          : tone === 'bad'
-            ? 'stopped'
-            : 'finished';
+    s.state === 'login-needed'
+      ? 'login needed'
+      : tone === 'need'
+        ? 'needs you'
+        : tone === 'run'
+          ? 'working'
+          : s.state === 'paused'
+            ? 'paused'
+            : tone === 'bad'
+              ? 'stopped'
+              : 'finished';
   const indent = { '--ln-in': `${Math.min(depth, 3) * 14}px` } as CSSProperties;
   const length = laneTime(Math.max(0, (span.end ?? geo.now) - span.start));
   return (

@@ -49,7 +49,7 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
   const allRef = useRef(all);
   allRef.current = all;
   const perms = usePermissions();
-  const { agents, byBackend, reload } = useAgentList();
+  const { agents, byBackend } = useAgentList();
   const narrow = useMedia('(max-width: 1100px)');
   const [picked, setSelectedState] = useState<string | null>(null);
   // A selection that belongs to another repository (the user switched repository) is replaced at once, in
@@ -304,7 +304,6 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
               perms={perms}
               repoPath={repo?.path}
               narrow={narrow}
-              reloadAgents={reload}
               onSelect={select}
               onClose={close}
               reveal={reveal}
@@ -334,7 +333,6 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
           perms={perms}
           repoPath={repo?.path}
           narrow={narrow}
-          reloadAgents={reload}
           onSelect={select}
           onClose={close}
           back={back}

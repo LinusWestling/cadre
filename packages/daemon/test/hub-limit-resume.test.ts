@@ -37,6 +37,7 @@ async function setup() {
         previewBranch: unsupported,
         tag: unsupported,
         branchOf: async () => 'main',
+        hasRepository: async () => true,
         mainPathOf: async () => dataDir,
       },
     },

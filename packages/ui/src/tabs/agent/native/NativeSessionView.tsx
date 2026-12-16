@@ -197,7 +197,11 @@ export function NativeSessionView({
         <Composer
           ref={composer}
           draftKey={s.id}
-          placeholder="Message Claude… /btw for a side question"
+          placeholder={
+            s.state === 'login-needed'
+              ? 'Sent once you have logged in…'
+              : 'Message Claude… /btw for a side question'
+          }
           mode={s.mode}
           info={info}
           provider="claude"
@@ -266,6 +270,7 @@ function TermPlaceholder({ s, connected }: { s: SessionSummary; connected: boole
   const actions = useSessionActions(s.id);
   const ended = s.state === 'error' || s.state === 'stopped' || s.state === 'done';
   if (!connected) return <Empty>Reconnecting…</Empty>;
+  if (s.state === 'login-needed') return <Empty>Claude Code needs you to log in.</Empty>;
   if (!ended) return <Empty>Starting Claude Code…</Empty>;
   return (
     <Empty

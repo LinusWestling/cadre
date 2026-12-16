@@ -182,6 +182,14 @@ describe('parent follows its children', () => {
     const c = subCounts(t, 'p', new Set(['a1']));
     expect(parentActivity({ state: 'idle' }, c)).toEqual({ text: '1 needs you', tone: 'need' });
   });
+  it('a login-needed child needs the user without counting as active work', () => {
+    const counts = subCounts(
+      buildTree([mk('p'), mk('login', { parentId: 'p', state: 'login-needed' })]),
+      'p',
+    );
+    expect(counts).toMatchObject({ active: 0, waiting: 1 });
+    expect(parentActivity({ state: 'idle' }, counts)).toEqual({ text: '1 needs you', tone: 'need' });
+  });
   it('shows a stopping child separately from working and permission waits', () => {
     const stopping = mk('c', { parentId: 'p', state: 'running', statusLine: 'stopping' });
     const counts = subCounts(buildTree([mk('p'), stopping]), 'p', new Set(['c']));
@@ -213,6 +221,7 @@ describe('row tone and status', () => {
   it('tones: a pending permission or waiting needs you, running and starting run, error is bad', () => {
     expect(toneOf({ state: 'idle' }, true)).toBe('need');
     expect(toneOf({ state: 'waiting' }, false)).toBe('need');
+    expect(toneOf({ state: 'login-needed' }, false)).toBe('need');
     expect(toneOf({ state: 'starting' }, false)).toBe('run');
     expect(toneOf({ state: 'error' }, false)).toBe('bad');
     expect(toneOf({ state: 'done' }, false)).toBe('');
@@ -238,9 +247,13 @@ describe('row tone and status', () => {
     expect(statusText(mk('a', { statusLine: 'stopping' }), false).text).toBe('Stopping…');
     expect(statusText(mk('c', { parentId: 'p' }), true, p)).toEqual({ text: 'needs you', cls: 'need' });
     expect(statusText(mk('c', { worktreePath: '/r.wt/x' }), true, p).text).toBe('needs you · worktree');
+    expect(statusText(mk('l', { state: 'login-needed' }), false)).toEqual({
+      text: 'Login needed',
+      cls: 'need',
+    });
     expect(statusText(mk('e', { state: 'error', statusLine: 'signed out' }), false)).toEqual({
       text: 'signed out',
-      cls: 'need',
+      cls: 'bad',
     });
     expect(statusText(mk('e', { state: 'error' }), false)).toEqual({ text: 'stopped', cls: 'bad' });
     expect(statusText(mk('r', { state: 'running', statusLine: 'Bash(npm test)' }), false).text).toBe(

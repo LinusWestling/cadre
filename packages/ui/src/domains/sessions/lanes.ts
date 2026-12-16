@@ -173,7 +173,7 @@ const timeOf = (it: ChatItem): string => (it.kind === 'user' && it.sentAt ? it.s
 
 /** Still has work to do: it works, waits for the user, or goes on when a plan limit resets. */
 const unfinished = (s: SessionSummary, waiting: ReadonlySet<string>): boolean =>
-  isLive(s) || s.state === 'paused' || waiting.has(s.id);
+  isLive(s) || s.state === 'paused' || s.state === 'login-needed' || waiting.has(s.id);
 
 /**
  * The one board a chat shows: the agents of the newest turn that started any, and every agent of an earlier turn
@@ -354,7 +354,7 @@ export function laneTime(ms: number): string {
 
 /** A lane's lamp, in the sidebar's words. */
 export function laneTone(s: SessionSummary, waiting: boolean): Tone {
-  if (waiting || s.state === 'waiting') return 'need';
+  if (waiting || s.state === 'waiting' || s.state === 'login-needed') return 'need';
   if (isLive(s)) return 'run';
   // Paused on a plan limit: not at work, but not finished either.
   return s.state === 'error' || s.state === 'stopped' || s.state === 'paused' ? 'bad' : '';
@@ -368,6 +368,7 @@ export function lanesTitle(lanes: readonly LaneSession[], waiting: ReadonlySet<s
   const live = lanes.filter(({ s }) => isLive(s) || waiting.has(s.id)).length;
   const needs = lanes.filter(({ s }) => laneTone(s, waiting.has(s.id)) === 'need').length;
   const paused = lanes.filter(({ s }) => s.state === 'paused').length;
+  const login = lanes.filter(({ s }) => s.state === 'login-needed').length;
   const stopped = lanes.filter(({ s }) => laneTone(s, false) === 'bad').length - paused;
   const tail = [
     ...(needs ? [`${needs} need${needs === 1 ? 's' : ''} you`] : []),
@@ -378,10 +379,10 @@ export function lanesTitle(lanes: readonly LaneSession[], waiting: ReadonlySet<s
     ? live === n
       ? `${n} ${noun} working`
       : `${live} of ${n} ${noun} working`
-    : stopped + paused === n
+    : stopped + paused + login === n
       ? `${n} ${noun}`
-      : paused || stopped
-        ? `${n - stopped - paused} of ${n} ${noun} finished`
+      : paused || stopped || login
+        ? `${n - stopped - paused - login} of ${n} ${noun} finished`
         : `${n} ${noun} finished`;
   return [head, ...tail].join(' · ');
 }
@@ -395,7 +396,8 @@ export const boardOpen = (
   lanes: readonly LaneSession[],
   waiting: ReadonlySet<string>,
   tight = false,
-): boolean => picked ?? (!tight && lanes.some(({ s }) => isLive(s) || waiting.has(s.id)));
+): boolean =>
+  picked ?? (!tight && lanes.some(({ s }) => isLive(s) || s.state === 'login-needed' || waiting.has(s.id)));
 
 /** For a short list that scrolls: agents that work, wait or are paused come first, each group in its own order. */
 export function unfinishedFirst(lanes: readonly LaneSession[], waiting: ReadonlySet<string>): LaneSession[] {

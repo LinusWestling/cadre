@@ -156,6 +156,20 @@ describe('homeSections', () => {
     expect(ids(h.needs)).toEqual(['a']);
   });
 
+  it('lists login-needed under Needs you and keeps its parent out of Finished', () => {
+    const own = homeSections([ses('a', { state: 'login-needed' })], [], []);
+    expect(ids(own.needs)).toEqual(['a']);
+    expect(rowLine(ses('a', { state: 'login-needed' }))).toEqual({ text: 'Login needed', cls: 'need' });
+    const child = homeSections(
+      [ses('p'), ses('kid', { parentId: 'p', origin: 'hub', state: 'login-needed' })],
+      [],
+      [],
+    );
+    expect(ids(child.working)).toEqual(['p']);
+    expect(child.working[0]?.agents.waiting).toBe(1);
+    expect(agentsText(child.working[0]?.agents as HomeRow['agents'])).toBe('1 of 1 agent needs you');
+  });
+
   it('leaves out the row of a session whose spawn request is a card', () => {
     const h = homeSections(
       [ses('a', { state: 'waiting' })],

@@ -66,6 +66,45 @@ describe('claude auth status --json (2.1.318) → login', () => {
     });
     expect(parseAuthStatus(out)).toEqual({ status: 'signed-in', method: 'native', plan: 'Pro' });
   });
+  it('includes the login expiry only for supported subscription CLIs and valid dates', () => {
+    const auth = (loginExpiresAt: unknown, extra = {}) =>
+      JSON.stringify({
+        loggedIn: true,
+        authMethod: 'claude.ai',
+        subscriptionType: 'pro',
+        loginExpiresAt,
+        ...extra,
+      });
+    const expected = {
+      status: 'signed-in',
+      method: 'native',
+      plan: 'Pro',
+      expiresAt: '2026-05-01T12:30:00.000Z',
+    };
+    expect(parseAuthStatus(auth('2026-05-01T12:30:00Z'), '2.1.348')).toEqual(expected);
+    expect(parseAuthStatus(auth('2026-05-01T12:30:00Z'), '2.2.0')).toEqual(expected);
+    expect(parseAuthStatus(auth('2026-05-01T12:30:00Z'), '3.0.0')).toEqual(expected);
+    expect(parseAuthStatus(auth('2026-05-01T12:30:00Z'), '2.1.347')).toEqual({
+      status: 'signed-in',
+      method: 'native',
+      plan: 'Pro',
+    });
+    expect(parseAuthStatus(auth('not a date'), '2.1.348')).toEqual({
+      status: 'signed-in',
+      method: 'native',
+      plan: 'Pro',
+    });
+    expect(parseAuthStatus(auth('2026-05-01T12:30:00Z'), 'garbled')).toEqual({
+      status: 'signed-in',
+      method: 'native',
+      plan: 'Pro',
+    });
+    expect(parseAuthStatus(auth('2026-05-01T12:30:00Z', { authMethod: 'console' }), '2.1.348')).toEqual({
+      status: 'signed-in',
+      method: 'api-key',
+      plan: 'Pro',
+    });
+  });
   it('signed out (exit 1, same JSON), console, and garbage', () => {
     expect(parseAuthStatus('{"loggedIn":false,"authMethod":"none"}')).toEqual({
       status: 'signed-out',

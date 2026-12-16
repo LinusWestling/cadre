@@ -69,11 +69,11 @@ export function homeSections(
     const paused = kids.filter((k) => k.state === 'paused').length;
     const row: HomeRow = { s, agents: { active: c.active, total: c.total, waiting: c.waiting, paused } };
     // An agent paused on a plan limit goes on later: what it was asked for is not finished.
-    const unfinished = paused > 0 || kids.some(isLive);
+    const unfinished = paused > 0 || c.waiting > 0 || kids.some(isLive);
     // A request of its own sub-agent is the session's too, but the session itself still works.
     const own = carded.has(s.id);
     if (own && !unfinished) continue;
-    if (!own && s.state === 'waiting') out.needs.push(row);
+    if (!own && (s.state === 'waiting' || s.state === 'login-needed')) out.needs.push(row);
     else if (isLive(s) || s.state === 'paused' || unfinished) out.working.push(row);
     else out.finished.push(row);
   }
@@ -102,7 +102,10 @@ export const stateWords = (text: string): string =>
 /** "2 of 3 agents working", "1 of 3 agents needs you"; empty when all of them are finished. */
 export function agentsText({ active, total, waiting, paused }: HomeRow['agents']): string {
   const noun = `agent${total === 1 ? '' : 's'}`;
-  if (active === 0) return paused ? `${paused} of ${total} ${noun} paused` : '';
+  if (active === 0) {
+    if (waiting > 0) return `${waiting} of ${total} ${noun} need${waiting === 1 ? 's' : ''} you`;
+    return paused ? `${paused} of ${total} ${noun} paused` : '';
+  }
   return waiting > 0
     ? `${waiting} of ${total} ${noun} need${waiting === 1 ? 's' : ''} you`
     : `${active} of ${total} ${noun} working`;

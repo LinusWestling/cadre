@@ -1,14 +1,11 @@
-import { PROVIDERS, type SessionSummary } from '@aieditor/shared';
+import type { SessionSummary } from '@aieditor/shared';
 
-/** Why a session's message and permission controls cannot be changed. */
-export function sessionControlLock(
-  s: Pick<SessionSummary, 'origin' | 'provider' | 'state' | 'statusLine'>,
-): string | undefined {
-  if (s.origin === 'subagent') return 'This sub-session is run by its parent';
-  if (s.state !== 'error') return undefined;
-  return s.statusLine === 'signed out'
-    ? `Sign in to ${PROVIDERS[s.provider].label} to continue this session`
-    : 'Resume the session to make changes';
+/**
+ * Why a session's message and permission controls cannot be changed. A failed session or one waiting for
+ * login is not locked: the next message starts its CLI again, or waits for the login to finish.
+ */
+export function sessionControlLock(s: Pick<SessionSummary, 'origin'>): string | undefined {
+  return s.origin === 'subagent' ? 'This sub-session is run by its parent' : undefined;
 }
 
 /** Stop occupies the send button only while working with an empty box. */

@@ -71,6 +71,10 @@ describe('groupByRepo', () => {
     const g = groupByRepo([parent, kid, blocked], repos, new Set([blocked.id]))[0];
     expect(g).toMatchObject({ running: 1, needs: 1, total: 2 });
   });
+  it('counts login-needed as needs-you without counting it as running', () => {
+    const g = groupByRepo([mk('a', { state: 'login-needed' })], repos)[0];
+    expect(g).toMatchObject({ needs: 1, running: 0 });
+  });
   it('names an unknown repository instead of dropping it', () => {
     expect(groupByRepo([mk('zzz')], repos)[0]?.name).toBe('Unknown repository');
   });

@@ -92,6 +92,22 @@ describe('islandOf', () => {
     });
   });
 
+  it('surfaces login-needed as attention, never as working', () => {
+    expect(island({ sessions: [session('a', { state: 'login-needed' })] })).toMatchObject({
+      state: 'need',
+      label: 'Needs you · a',
+      count: 1,
+    });
+  });
+
+  it('shows a parent that needs a login although its own CLI sub-agent still waits', () => {
+    const sessions = [
+      session('a', { state: 'login-needed' }),
+      session('sub', { parentId: 'a', origin: 'subagent', state: 'waiting' }),
+    ];
+    expect(island({ sessions })).toMatchObject({ state: 'need', count: 1 });
+  });
+
   it('does not count sub-agents as agents of their own', () => {
     const sessions = [
       session('parent', { state: 'running' }),

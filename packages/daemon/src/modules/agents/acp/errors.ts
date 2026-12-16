@@ -82,7 +82,7 @@ export function reportHubTurnFailure(sink: BackendSink, error: unknown): void {
     sink.state('error', 'limit reached');
   } else if (failure.code === 'auth-expired') {
     sink.item('append', sys('warn', message, 'auth-expired'));
-    sink.state('error', 'signed out');
+    sink.state('login-needed', 'login needed');
   } else {
     sink.item('append', sys('error', message, 'agent-error'));
     sink.state('idle', 'error · your turn');

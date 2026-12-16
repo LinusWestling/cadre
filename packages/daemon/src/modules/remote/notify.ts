@@ -71,6 +71,16 @@ function finishedNote(s: SessionSummary, repo: string): PushNote {
   };
 }
 
+function loginNote(s: SessionSummary): PushNote {
+  return {
+    title: `Login needed · ${PROVIDERS[s.provider].label}`,
+    body: 'Log in on your computer. Your sessions are paused until then.',
+    path: `/?session=${encodeURIComponent(s.id)}`,
+    topic: `login-${s.provider}`,
+    ttl: 86_400,
+  };
+}
+
 /** A top-level session completed an active turn. Repeated idle updates leave the state unchanged. */
 function turnFinished(before: SessionSummary, session: SessionSummary): boolean {
   return (
@@ -130,6 +140,22 @@ export class PushNotifier {
         this.#sessions.set(s.id, s);
         if (topic === 'session.updated' && before && turnFinished(before, s))
           void this.#send(finishedNote(s, d.repoName(s.repoId)));
+        if (
+          before &&
+          before.state !== 'login-needed' &&
+          s.state === 'login-needed' &&
+          !s.archived &&
+          s.origin !== 'subagent' &&
+          ![...this.#sessions.values()].some(
+            (other) =>
+              other.id !== s.id &&
+              other.provider === s.provider &&
+              other.state === 'login-needed' &&
+              !other.archived &&
+              other.origin !== 'subagent',
+          )
+        )
+          void this.#send(loginNote(s));
         break;
       }
       case 'session.removed':

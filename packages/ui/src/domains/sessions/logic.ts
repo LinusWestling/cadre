@@ -36,6 +36,7 @@ const STATE_DOT: Record<SessionState, string> = {
   starting: 'run',
   running: 'run',
   waiting: 'wait',
+  'login-needed': 'wait',
   paused: 'wait',
   idle: 'idle',
   done: 'done',

@@ -1,9 +1,10 @@
+import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RpcError } from '../jsonrpc.ts';
-import { startInProcess, startProcess } from '../testing.ts';
+import { MOCK_AGENT_CLI, startInProcess, startProcess } from '../testing.ts';
 
 let seedRoot: string;
 let seedRepo: string;
@@ -387,6 +388,34 @@ describe('failures', () => {
     const retry = await c.prompt(sessionId, '#scenario:login-expired-once');
     expect(retry.stopReason).toBe('end_turn');
     expect(JSON.stringify(c.of(sessionId, 'agent_message_chunk'))).toContain('Signed in again');
+  });
+
+  it('the login command of Claude itself signs its ACP agent in too', async () => {
+    const c = startInProcess({ as: 'claude' });
+    await c.initialize();
+    const { sessionId } = await c.newSession(checkout());
+    await expect(c.prompt(sessionId, '#scenario:login-expired-once')).rejects.toMatchObject({ code: -32000 });
+    execFileSync(
+      process.execPath,
+      ['--conditions=development', MOCK_AGENT_CLI, 'claude-tui', 'auth', 'login'],
+      {
+        env: c.agent.env,
+      },
+    );
+    expect(c.agent.authenticated()).toBe(true);
+  });
+
+  it('hub-login-expired: the prompt sent again after the login does not start a second child', async () => {
+    const c = startInProcess({ as: 'claude' });
+    await c.initialize();
+    const { sessionId } = await c.newSession(checkout());
+    const calls = () => c.of(sessionId, 'tool_call').length;
+    await expect(c.prompt(sessionId, '#scenario:hub-login-expired')).rejects.toMatchObject({ code: -32000 });
+    const first = calls();
+    expect(first).toBeGreaterThan(0);
+    c.agent.signIn();
+    await c.prompt(sessionId, '#scenario:hub-login-expired');
+    expect(calls()).toBe(first);
   });
 
   it('MOCK_AUTH=expired fails session/new', async () => {

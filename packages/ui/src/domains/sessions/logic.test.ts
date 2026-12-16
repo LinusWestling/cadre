@@ -16,6 +16,7 @@ import {
   groupFoldsOnSelect,
   groupFoldsOnToggle,
   groupOpen,
+  isBusy,
   isQuestionRequest,
   limitCountdown,
   MODE_ORDER,
@@ -74,6 +75,8 @@ describe('stateDot', () => {
     expect(stateDot('starting')).toBe('run');
     expect(stateDot('stopped')).toBe('done');
     expect(stateDot('error')).toBe('err');
+    expect(stateDot('login-needed')).toBe('wait');
+    expect(isBusy('login-needed')).toBe(false);
     expect(stateDot('idle', true)).toBe('wait');
   });
 });

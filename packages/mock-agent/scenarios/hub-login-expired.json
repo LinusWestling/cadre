@@ -1,0 +1,30 @@
+{
+  "name": "hub-login-expired",
+  "title": "Login expires for a team",
+  "summary": "Parent (Claude) starts a Claude child through the hub, then the login runs out for both. One login resumes both.",
+  "screens": ["ag-login", "ag-spawn", "ag-child"],
+  "steps": [
+    { "type": "text", "text": "I'll hand the README check to a second session and go on with the chart." },
+    {
+      "type": "hub",
+      "tool": "spawn_session",
+      "title": "Spawn: Check the README (Claude)",
+      "follow": true,
+      "once": true,
+      "save": "child",
+      "args": {
+        "provider": "claude",
+        "title": "Check the README",
+        "worktree": "parent",
+        "task": "Check the README for outdated commands and report back. #scenario:login-expired-once"
+      }
+    },
+    {
+      "type": "fail",
+      "kind": "auth",
+      "once": true,
+      "message": "Authentication required: your login has expired. Sign in again."
+    },
+    { "type": "text", "text": "Signed in again, thanks. Picking up where we left off." }
+  ]
+}

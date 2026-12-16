@@ -3,10 +3,9 @@ import { readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { type DiscoveredRepo, envVar } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
-import { fail } from '../../core/errors.ts';
 import { homeDir } from '../../core/paths.ts';
 import type { Router } from '../../core/router.ts';
-import { GitError, git, runGit } from '../git/runner.ts';
+import { runGit } from '../git/runner.ts';
 
 const CODE_FOLDERS = [
   'code',
@@ -165,7 +164,7 @@ export function rootsFromEnv(env: NodeJS.ProcessEnv = process.env): string[] | u
   return v.split(':').filter((p) => path.isAbsolute(p));
 }
 
-/** `repo.discover` and `repo.init` (ob-repo). Registered from the settings module because repos is scaffold-owned. */
+/** `repo.discover` (ob-repo). Registered from the settings module because repos is scaffold-owned. */
 export function registerFirstRun(router: Router, ctx: DaemonContext): void {
   router.register('repo.discover', async () => {
     const exclude = new Set<string>();
@@ -175,32 +174,5 @@ export function registerFirstRun(router: Router, ctx: DaemonContext): void {
       if (real) exclude.add(real);
     }
     return discoverRepos({ home: homeDir(), roots: rootsFromEnv(), exclude });
-  });
-
-  router.register('repo.init', async ({ path: input }) => {
-    if (input.includes('\0')) fail('bad_request', 'invalid path');
-    const dir = path.resolve(input);
-    let real: string;
-    try {
-      real = await realpath(dir);
-      if (!(await stat(real)).isDirectory()) fail('bad_request', 'not a folder');
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return fail('not_found', 'folder does not exist');
-      throw e;
-    }
-    if (real === path.parse(real).root || real === (await realpath(homeDir()).catch(() => homeDir()))) {
-      fail('bad_request', 'choose a project folder, not the home folder or a drive root');
-    }
-    const inside = await runGit(real, ['rev-parse', '--show-toplevel']);
-    if (inside.exitCode === 0) fail('conflict', 'this folder is already inside a git repository');
-    try {
-      await git(real, ['init', '-b', 'main']);
-    } catch (e) {
-      if (e instanceof GitError) return fail('git_failed', e.message, { command: e.result.command });
-      throw e;
-    }
-    const info = await ctx.repos.open(real);
-    ctx.bus.emit('repo.updated', info);
-    return info;
   });
 }

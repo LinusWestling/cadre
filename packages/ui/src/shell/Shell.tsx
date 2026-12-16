@@ -2,6 +2,7 @@ import type { GitStatus } from '@aieditor/shared';
 import { Activity, useEffect, useState } from 'react';
 import { useEvent, useRpc } from '../api/hooks.ts';
 import { useDialogFocus } from '../design/hooks/useDialogFocus.ts';
+import { LoginNotices } from '../domains/agents/LoginNotices.tsx';
 import { useSettings } from '../domains/settings/data.ts';
 import { Onboarding } from '../features/onboarding/Onboarding.tsx';
 import { CommandPalette, useGlobalShortcuts } from '../features/palette/Palette.tsx';
@@ -110,6 +111,7 @@ export function Shell() {
   return (
     <div className="win app">
       <TopBar status={status} />
+      <LoginNotices />
       {conn !== 'open' && (
         <span className={`chip ${conn === 'unauthorized' ? 'bad' : 'warn'} conn`} data-testid="conn">
           {conn === 'unauthorized'

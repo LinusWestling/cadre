@@ -57,11 +57,11 @@ export const HUB_TOOLS = {
   },
   list_agents: {
     description:
-      "List the coding agents you can spawn_session: installed providers and backends with sign-in state, models, effort levels and each account's plan usage (5-hour, weekly or monthly windows). A null used_pct means quota is unknown. A limit_hit means the account reported exhaustion. Call it before choosing provider, model or effort.",
+      "List the coding agents you can spawn_session: installed providers and backends with sign-in state, models, effort levels and each account's plan usage (5-hour, weekly or monthly windows). A null used_pct means quota is unknown. A limit_hit means the account reported exhaustion. login_needed means sessions there wait for the user to log in again. Call it before choosing provider, model or effort.",
     input: z.object({}).strict(),
   },
   spawn_session: {
-    description: `Start a new agent session for a task on any listed provider (${PROVIDER_IDS.join(', ')}), optionally with a model and reasoning effort from list_agents. The user may have to approve it; you get its id or a request id to wait on. started is true only once the child's first turn is confirmed (up to a minute); false comes with the reason. status pending: call wait with the request id. Errors list what is installed.`,
+    description: `Start a new agent session for a task on any listed provider (${PROVIDER_IDS.join(', ')}), optionally with a model and reasoning effort from list_agents. The user may have to approve it; you get its id or a request id to wait on. started is true only once the child's first turn is confirmed (up to a minute); false comes with the reason. status pending: call wait with the request id. In a plain folder (not a git repository) the child shares your folder, so give children that run together separate files or repositories. Errors list what is installed.`,
     input: z
       .object({
         provider: z.enum(PROVIDER_IDS),
@@ -74,7 +74,7 @@ export const HUB_TOOLS = {
         /** Short title shown in the session tree. */
         title: z.string().min(1).max(80),
         task: hubText,
-        /** `new` (default): own worktree branched from yours. `parent`: share your checkout. */
+        /** `new` (default): own worktree branched from yours. `parent`: share your checkout (always so in a plain folder). */
         worktree: z.enum(['new', 'parent']).optional(),
       })
       .strict(),
@@ -92,7 +92,7 @@ export const HUB_TOOLS = {
   },
   send_message: {
     description:
-      'Prompt another session in this repository, resuming its CLI if needed. Returns delivered and started only when the agent accepts the prompt (up to 20 seconds), otherwise state and reason. A session paused on a usage limit takes no message until the limit resets; it then continues by itself (a top-level session only if the user has automatic resume on).',
+      'Prompt another session in this repository, resuming its CLI if needed. Returns delivered and started only when the agent accepts the prompt (up to 20 seconds), otherwise state and reason. queued: true means no turn started yet, but the message is kept and sent once by itself (a session with login_needed, while the user logs in again): do not resend it. A session paused on a usage limit takes no message until the limit resets; it then continues by itself (a top-level session only if the user has automatic resume on).',
     input: z.object({ session_id: sessionRef, text: hubText }).strict(),
   },
   wait: {
@@ -110,7 +110,8 @@ export const HUB_TOOLS = {
       }),
   },
   report_to_parent: {
-    description: 'Send your result to the session that started you.',
+    description:
+      'Send your result to the session that started you. queued: true means it is kept and delivered once the parent can work again: do not send it again.',
     input: z
       .object({
         text: hubText,
@@ -156,6 +157,12 @@ export const isHubToolName = (n: string): n is HubToolName => Object.hasOwn(HUB_
 
 /* ---------- results (sent as MCP structuredContent + the same JSON as text) ---------- */
 
+/** The user has to log in to this provider again; the session goes on by itself after that. */
+export interface LoginNeededRow {
+  provider: ProviderId;
+  since: string;
+}
+
 export interface HubSessionRow {
   session_id: string;
   title: string;
@@ -172,6 +179,7 @@ export interface HubSessionRow {
   worktree: string;
   status?: string;
   resets_at?: string;
+  login_needed?: LoginNeededRow;
   /** True for the calling session itself. */
   you?: boolean;
 }
@@ -203,6 +211,8 @@ export interface AgentProviderRow {
   /** Backend a spawn without `backend` uses. */
   default_backend?: BackendId;
   backends: AgentBackendRow[];
+  /** Sessions of this provider wait for the user to log in again: do not start more of them now. */
+  login_needed?: { since: string; sessions: number };
   /** The account's plan limits as the CLI reports them, for spreading work (absent: nothing reported yet). */
   usage?: AgentUsageRow;
 }
@@ -248,6 +258,7 @@ export interface WaitSessionResult {
   reports: string[];
   status?: string;
   resets_at?: string;
+  login_needed?: LoginNeededRow;
   resumed?: boolean;
   /** True when the child sent a report with `done: true` (or stopped). */
   finished: boolean;
@@ -285,6 +296,9 @@ export interface HubPromptResult {
   started: boolean;
   state: SessionState;
   reason?: string;
+  /** No turn started yet: the message is kept and delivered once, when the session goes on. Do not resend it. */
+  queued?: boolean;
+  login_needed?: LoginNeededRow;
 }
 
 export interface SendMessageResult extends HubPromptResult {

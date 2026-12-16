@@ -20,6 +20,4 @@ export const repoMethods = {
   'repo.get': def<RepoInfo>()(repoOnly, 'device'),
   'repo.forget': def<null>()(repoOnly, 'desktop'),
   'repo.discover': def<DiscoveredRepo[]>()(empty, 'desktop'),
-  /** `git init` for a folder that is not a repository yet, after the user confirmed. */
-  'repo.init': def<RepoInfo>()(z.object({ path: z.string().min(1).max(4096) }).strict(), 'desktop'),
 } as const;

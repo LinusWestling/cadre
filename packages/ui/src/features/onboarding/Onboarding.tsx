@@ -6,7 +6,6 @@ import {
   type ProviderId,
 } from '@aieditor/shared';
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from 'react';
-import { ApiError } from '../../api/client.ts';
 import { useRpc } from '../../api/hooks.ts';
 import { Avatar, Icon } from '../../design/Icon.tsx';
 import { ConnectButtons, useConnect } from '../../domains/agents/AgentConnect.tsx';
@@ -89,7 +88,6 @@ function RepoStep({ onNext }: { onNext: () => void }) {
   const found: DiscoveredRepo[] = discovered.data ?? [];
   const [picked, setPicked] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
-  const [needsInit, setNeedsInit] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -99,23 +97,20 @@ function RepoStep({ onNext }: { onNext: () => void }) {
       const p = await desktop.pickFolder();
       if (p) {
         setPicked(p);
-        setNeedsInit(false);
         setError(null);
       }
     }
   };
-  const open = async (init = false) => {
+  const open = async () => {
     if (!path) return;
     setBusy(true);
     setError(null);
     try {
-      const info = await api.call(init ? 'repo.init' : 'repo.open', { path });
+      const info = await api.call('repo.open', { path, folder: true });
       setRepo(info);
       onNext();
     } catch (e) {
-      if (e instanceof ApiError && e.code === 'not_found' && /not a git repository/i.test(e.message))
-        setNeedsInit(true);
-      else setError((e as Error).message);
+      setError((e as Error).message);
     }
     setBusy(false);
   };
@@ -136,10 +131,10 @@ function RepoStep({ onNext }: { onNext: () => void }) {
             type="button"
             className="btn pri lg"
             disabled={!path || busy}
-            onClick={() => open(needsInit)}
+            onClick={() => void open()}
             data-testid="ob-continue"
           >
-            {needsInit ? 'Run git init and continue' : 'Continue'}
+            Continue
           </button>
         </>
       }
@@ -162,7 +157,7 @@ function RepoStep({ onNext }: { onNext: () => void }) {
           <div className="t3 sm">
             {picked && !found.some((f) => f.path === picked)
               ? picked
-              : 'Any project folder, usually a Git repository'}
+              : 'A project, or a folder with several projects in it'}
           </div>
         </div>
         <Icon name="folder" />
@@ -175,10 +170,9 @@ function RepoStep({ onNext }: { onNext: () => void }) {
             onChange={(e) => {
               setTyped(e.target.value);
               setPicked(null);
-              setNeedsInit(false);
             }}
-            placeholder="/path/to/repository"
-            aria-label="Repository path"
+            placeholder="/path/to/project"
+            aria-label="Project path"
             data-testid="ob-path"
           />
         </label>
@@ -193,7 +187,6 @@ function RepoStep({ onNext }: { onNext: () => void }) {
           aria-pressed={picked === r.path}
           onClick={() => {
             setPicked(r.path);
-            setNeedsInit(false);
             setError(null);
           }}
           data-testid="ob-found"
@@ -210,24 +203,9 @@ function RepoStep({ onNext }: { onNext: () => void }) {
           </span>
         </button>
       ))}
-      {needsInit && (
-        <div className="note-k" data-testid="ob-init">
-          <Icon name="warn" size="s" />
-          <span>
-            <b>{path}</b> isn’t a Git repository yet. {APP_NAME} can run{' '}
-            <span className="mono">git init</span> there. Nothing is created until you press the button.
-          </span>
-        </div>
-      )}
       {error && (
         <div className="note-k" style={{ background: 'var(--bad-soft)', borderColor: 'var(--bad-line)' }}>
           {error}
-        </div>
-      )}
-      {!needsInit && (
-        <div className="t3 sm">
-          Not a Git repository yet? {APP_NAME} can set one up after asking, so every change can be reviewed
-          and undone.
         </div>
       )}
     </Frame>

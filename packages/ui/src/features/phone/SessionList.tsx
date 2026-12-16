@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { useAgents } from '../../domains/agents/data.ts';
+import { LoginNotices } from '../../domains/agents/LoginNotices.tsx';
 import { useAutoResumeLabels, usePermissions, useSpawnRequests } from '../../domains/sessions/data.ts';
 import { formatAgo } from '../../domains/sessions/list.ts';
 import { useUsage } from '../../domains/usage/data.ts';
@@ -64,6 +65,7 @@ export function SessionList({ nav }: { nav: PhoneNav }) {
       </header>
       <div className="pbody">
         <div className="pscroll phome" data-testid="ph-sessions">
+          <LoginNotices />
           {needsYou && (
             <section aria-label="Needs you">
               <h2 className="need">Needs you</h2>
@@ -180,11 +182,13 @@ function Row({
 const rowDot = (s: SessionSummary, agents: HomeRow['agents']): string =>
   agents.active > 0 && s.state !== 'error'
     ? 'run'
-    : agents.paused > 0 && s.state !== 'error'
-      ? phoneStateDot('paused', false)
-      : s.archived
-        ? 'idle'
-        : phoneStateDot(s.state, false);
+    : agents.waiting > 0 && s.state !== 'error'
+      ? phoneStateDot('waiting', false)
+      : agents.paused > 0 && s.state !== 'error'
+        ? phoneStateDot('paused', false)
+        : s.archived
+          ? 'idle'
+          : phoneStateDot(s.state, false);
 
 function UsagePill({ onOpen }: { onOpen: () => void }) {
   const { usage, settings } = useUsage();

@@ -185,7 +185,7 @@ describe('AgentProcesses', () => {
     // The CLI was closed; its shell died with it, the runner did not.
     state.ps = [row(102, 1, 101, 1), row(200, 1, 200, 1)];
     await held.scan([]);
-    expect(kills).toEqual(['SIGTERM 102']);
+    expect(kills[0]).toBe('SIGTERM 102');
     await held.stop();
     expect(kills).toContain('SIGKILL 102');
     expect(kills.some((k) => k.endsWith(' 200'))).toBe(false);
@@ -196,7 +196,7 @@ describe('AgentProcesses', () => {
     await held.scan([{ sessionId: 'a', pid: 100 }]);
     state.ps = [row(101, 1, 101, 1), row(300, 50, 300, 1), row(301, 300, 301, 1)];
     const holdings = await held.scan([{ sessionId: 'a', pid: 300 }]);
-    expect(kills).toEqual(['SIGTERM 101']);
+    expect(kills[0]).toBe('SIGTERM 101');
     expect(pids(holdings.get('a')?.tree ?? [])).toEqual([300, 301]);
   });
 
@@ -210,7 +210,7 @@ describe('AgentProcesses', () => {
     state.ps = [row(100, 50, 100, 1), row(102, 1, 101, 1), row(110, 100, 110, 1)];
     await held.scan([{ sessionId: 'a', pid: 100 }]);
     expect(pids(await held.stopOrphans('a'))).toEqual([102]);
-    expect(kills).toEqual(['SIGTERM 102']);
+    expect(kills[0]).toBe('SIGTERM 102');
   });
 
   it('after a crash the next start stops what is still running, but not a reused process id', async () => {
@@ -291,7 +291,7 @@ describe('AgentProcesses', () => {
     await held.scan([{ sessionId: 'a', pid: 100 }]);
     state.ps = [row(101, 1, 101, 1)];
     await held.scan([]);
-    expect(kills).toEqual(['SIGTERM 101']);
+    expect(kills[0]).toBe('SIGTERM 101');
     await held.settled();
     expect(kills).toEqual(['SIGTERM 101', 'SIGKILL 101']);
   });

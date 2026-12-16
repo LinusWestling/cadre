@@ -39,6 +39,7 @@ async function setup(opts: { firstTurnMs?: number; stallMs?: number } = {}) {
         previewBranch: unsupported,
         tag: unsupported,
         branchOf: async () => 'main',
+        hasRepository: async () => true,
         mainPathOf: async () => dataDir,
       },
       firstTurnMs: opts.firstTurnMs ?? 300,
@@ -268,7 +269,7 @@ describe('startFailure', () => {
       [system('crashed', 'Codex stopped unexpectedly (exit 137).')],
       'process exited (code 137)',
     ],
-    ['a sign-out', child({ state: 'error', statusLine: 'signed out' }), [], 'signed out'],
+    ['an expired login', child({ state: 'login-needed' }), [], 'login needed'],
     ['a usage limit', child({ state: 'paused' }), [], 'usage limit reached'],
     [
       'a missing CLI',

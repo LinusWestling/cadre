@@ -39,7 +39,7 @@ export function descendants(sessions: SessionSummary[], id: string): SessionSumm
  * running beneath them: what "Archive finished (N)" puts away. Never touches running work.
  */
 export function finishedChildren(sessions: SessionSummary[], id: string): SessionSummary[] {
-  const hasWork = (s: SessionSummary) => isLive(s) || s.state === 'paused';
+  const hasWork = (s: SessionSummary) => isLive(s) || s.state === 'paused' || s.state === 'login-needed';
   return sessions.filter(
     (c) => c.parentId === id && !c.archived && !hasWork(c) && !descendants(sessions, c.id).some(hasWork),
   );

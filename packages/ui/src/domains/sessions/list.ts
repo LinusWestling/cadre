@@ -84,13 +84,14 @@ export function subCounts(tree: Tree, id: string, perms: ReadonlySet<string> = n
   const stopping = live.filter((c) => c.statusLine === 'stopping');
   const remaining = live.filter((c) => c.statusLine !== 'stopping');
   const waiting = remaining.filter((c) => c.state === 'waiting' || perms.has(c.id)).length;
+  const login = all.filter((c) => c.statusLine !== 'stopping' && c.state === 'login-needed').length;
   return {
     total: all.length,
     active: live.length,
-    waiting,
+    waiting: waiting + login,
     stopping: stopping.length,
     working: remaining.length - waiting,
-    needs: waiting > 0 || all.some((c) => c.statusLine !== 'stopping' && perms.has(c.id)),
+    needs: waiting + login > 0 || all.some((c) => c.statusLine !== 'stopping' && perms.has(c.id)),
     kinds: kindsText(all),
     activeKinds: kindsText(remaining),
     stoppingKinds: kindsText(stopping),
@@ -115,7 +116,14 @@ export function parentActivity(
   own: Pick<SessionSummary, 'state' | 'archived'>,
   c: ReturnType<typeof subCounts>,
 ): { text: string; tone: 'run' | 'need' } | null {
-  if (own.archived || c.active === 0 || own.state === 'error' || isLive(own)) return null;
+  if (
+    own.archived ||
+    (c.active === 0 && c.waiting === 0) ||
+    own.state === 'error' ||
+    own.state === 'login-needed' ||
+    isLive(own)
+  )
+    return null;
   if (c.waiting > 0) return { text: `${c.waiting} needs you`, tone: 'need' };
   return c.working > 0
     ? { text: `${c.activeKinds} working`, tone: 'run' }
@@ -164,7 +172,7 @@ export function keeps(t: Tree, s: SessionSummary, q: string): boolean {
 /** A row's tone: needs you, running, failed, or quiet (''). */
 export type Tone = 'run' | 'need' | 'bad' | '';
 export function toneOf(s: Pick<SessionSummary, 'state'>, waiting: boolean): Tone {
-  if (waiting || s.state === 'waiting') return 'need';
+  if (waiting || s.state === 'waiting' || s.state === 'login-needed') return 'need';
   if (s.state === 'running' || s.state === 'starting') return 'run';
   if (s.state === 'error') return 'bad';
   return '';
@@ -183,6 +191,7 @@ export function statusText(
   parent?: SessionSummary,
 ): { text: string; cls: string } {
   if (s.archived) return { text: 'Archived', cls: '' };
+  if (s.state === 'login-needed') return { text: 'Login needed', cls: 'need' };
   if (s.state === 'paused') {
     const at = s.usagePause?.resetsAt ? new Date(s.usagePause.resetsAt) : undefined;
     const until = at?.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -192,8 +201,7 @@ export function statusText(
   // "worktree": a child working in its own checkout, not its parent's.
   const ownWt = parent !== undefined && s.worktreePath !== parent.worktreePath;
   if (waiting) return { text: ownWt ? 'needs you · worktree' : 'needs you', cls: 'need' };
-  if (s.state === 'error')
-    return { text: s.statusLine ?? 'stopped', cls: s.statusLine === 'signed out' ? 'need' : 'bad' };
+  if (s.state === 'error') return { text: s.statusLine ?? 'stopped', cls: 'bad' };
   const line = s.statusLine && s.statusLine !== 'own sub-agent' ? cleanLine(s.statusLine) : undefined;
   const text = line ?? (s.state === 'idle' ? 'Idle' : s.state === 'done' ? 'Done' : s.state);
   return { text, cls: s.state === 'waiting' ? 'need' : '' };

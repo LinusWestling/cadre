@@ -27,13 +27,12 @@ describe('sessionControlLock', () => {
     );
   });
 
-  it('distinguishes signed-out and crashed sessions', () => {
-    expect(sessionControlLock({ ...session, state: 'error', statusLine: 'signed out' })).toBe(
-      'Sign in to Claude Code to continue this session',
-    );
-    expect(sessionControlLock({ ...session, state: 'error', statusLine: 'crashed' })).toBe(
-      'Resume the session to make changes',
-    );
+  it.each([
+    { ...session, state: 'error', statusLine: 'signed out' },
+    { ...session, state: 'error', statusLine: 'stopped with an error' },
+    { ...session, state: 'login-needed', statusLine: 'login needed' },
+  ])('never locks a user session: $state ($statusLine) can still receive a message', (s) => {
+    expect(sessionControlLock(s)).toBeUndefined();
   });
 
   it('leaves a live session editable', () => {

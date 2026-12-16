@@ -1116,6 +1116,37 @@ describe('structured view from hooks', () => {
     expect(r.sinkLog.items.at(-1)?.item).toMatchObject({ kind: 'system', level: 'error', text });
   });
 
+  it('an expired login is its own state, with the sign-in card; any other API error is not', async () => {
+    const r = await rig();
+    await start(r.session);
+    const fails = (p: object) => r.session.onHook({ hook_event_name: 'StopFailure', ...p }, signal());
+    const text = 'Login reached its time limit · Please run /login';
+    await fails({ error: 'authentication_failed', last_assistant_message: text });
+    expect(r.sinkLog.states.at(-1)).toEqual(['login-needed', 'login needed']);
+    expect(r.sinkLog.items.at(-1)?.item).toMatchObject({ kind: 'system', code: 'auth-expired', text });
+    await fails({ error: 'server_error', last_assistant_message: 'API Error: 500' });
+    expect(r.sinkLog.states.at(-1)).toEqual(['error', 'stopped with an error']);
+    expect(r.session.isAlive()).toBe(true);
+    // Without a message from Claude the card still says what happened, not the error's code.
+    await fails({ error: 'authentication_failed' });
+    expect(r.sinkLog.items.at(-1)?.item).toMatchObject({
+      code: 'auth-expired',
+      text: 'The login has expired.',
+    });
+  });
+
+  it('a sub-agent that ends after the login expired does not make the session look ready', async () => {
+    const r = await rig();
+    await start(r.session);
+    const hook = (p: Record<string, unknown>) => r.session.onHook(p, signal());
+    await hook({ hook_event_name: 'UserPromptSubmit', prompt: 'in the background' });
+    await hook({ hook_event_name: 'SubagentStart', agent_id: 'bg1', agent_type: 'general-purpose' });
+    await hook({ hook_event_name: 'StopFailure', error: 'authentication_failed' });
+    await hook({ hook_event_name: 'SubagentStop', agent_id: 'bg1', last_assistant_message: 'ok' });
+    const own = r.sinkLog.states.filter(([s]) => !s.includes(':'));
+    expect(own.at(-1)?.[0]).toBe('login-needed');
+  });
+
   it('a session whose turn ended while a sub-agent runs shows as working until the sub-agent stops', async () => {
     const r = await rig();
     await start(r.session);

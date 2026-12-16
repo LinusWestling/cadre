@@ -311,6 +311,50 @@ describe('prompt delivery keeps every prompt with its images', () => {
     expect(fb.lives[0]?.prompts.map((p) => p.text)).toEqual(['kept from before']);
   });
 
+  it('loads an expired login saved by an older version as one, unless it is days old, with its hub messages', async () => {
+    const dataDir = await tempDir();
+    await mkdir(path.join(dataDir, 'sessions'), { recursive: true });
+    const saved = (id: string, at: number) =>
+      writeFile(
+        path.join(dataDir, 'sessions', `${id}.json`),
+        JSON.stringify({
+          summary: {
+            id,
+            repoId: 'r',
+            worktreePath: dataDir,
+            provider: 'codex',
+            backend: 'codex-acp',
+            title: 't',
+            state: 'error',
+            mode: 'accept-edits',
+            origin: 'user',
+            depth: 0,
+            statusLine: 'signed out',
+            autoDelegate: false,
+            createdAt: new Date(at).toISOString(),
+            updatedAt: new Date(at).toISOString(),
+          },
+          items: [],
+          notes: ['A report'],
+          heldHub: true,
+        }),
+      );
+    const day = 24 * 60 * 60_000;
+    await saved('new', Date.now() - day / 2);
+    await saved('old', Date.now() - 3 * day);
+    const settings = new SettingsStore(dataDir);
+    await settings.load();
+    const reg = new LiveSessionRegistry({ dataDir, bus: new EventBus(), log: quiet, settings });
+    await reg.load();
+    expect(reg.get('new')).toMatchObject({ state: 'login-needed', loginNeededAt: expect.any(String) });
+    expect(reg.get('old')?.state).toBe('error');
+    // Saved again, the mark that hub messages wait is still there.
+    reg.setAutoDelegate('new', true);
+    await reg.stopAll();
+    const file = await readFile(path.join(dataDir, 'sessions', 'new.json'), 'utf8');
+    expect(JSON.parse(file)).toMatchObject({ heldHub: true, notes: ['A report'] });
+  });
+
   it('a CLI that never answers its probe does not hold up a session of another provider', async () => {
     const r = await rig();
     r.reg.registerBackend({
@@ -348,7 +392,7 @@ describe('prompt delivery keeps every prompt with its images', () => {
     await reg.waitFor(s.id, ['idle'], { timeoutMs: 2000 });
     (fb.lives[0] as FakeLive).reply = () => Promise.reject(failure('signed out', { code: 'auth-expired' }));
     await reg.prompt(s.id, 'look', 'desktop', [IMG]);
-    await reg.waitFor(s.id, ['error'], { timeoutMs: 2000 });
+    await reg.waitFor(s.id, ['login-needed'], { timeoutMs: 2000 });
     await reg.retry(s.id);
     await eventually(() => fb.lives[1]?.prompts.length === 1);
     expect(fb.lives[1]?.prompts[0]?.images?.[0]?.data).toBe(PNG);

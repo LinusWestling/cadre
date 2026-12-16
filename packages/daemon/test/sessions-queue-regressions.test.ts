@@ -61,7 +61,7 @@ describe('prompt queue edge cases', () => {
     expect(userItem(reg.items(s.id), 'second')?.delivery).toBe('queued');
     // The first fails signed out (its CLI is closed); the closed CLI then fails the second.
     first.reject(failure('signed out', { code: 'auth-expired' }));
-    await reg.waitFor(s.id, ['error'], { timeoutMs: 2000 });
+    await reg.waitFor(s.id, ['login-needed'], { timeoutMs: 2000 });
     second.reject(new Error('connection closed'));
     await tick();
     // Sign-in, then Retry: both are sent, in order, and the queued card is marked sent.

@@ -1,11 +1,11 @@
 import { type AgentBackendInfo, PROVIDERS, type SessionSummary } from '@aieditor/shared';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
+import { useLogin } from '../../domains/agents/useLogin.ts';
 import { useSessionActions } from '../../domains/sessions/data.ts';
 import { useApp } from '../../state/app.tsx';
-import { runInTerminal } from '../../state/terminalLink.ts';
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -77,97 +77,81 @@ export function CrashCard({
   );
 }
 
-/**
- * Login expired (ag-login) → CLI sign-in flow (ag-login-term). The app never handles tokens:
- * the CLI's own login runs in the terminal drawer; we watch agents.list until it reports signed in,
- * then session.retry sends the queued message.
- */
+/** Login expired: run the provider's own flow, or confirm one done elsewhere; the daemon resumes the sessions. */
 export function LoginCard({
   s,
   text,
   info,
-  reloadAgents,
   active,
 }: {
   s: SessionSummary;
   text: string;
   info: AgentBackendInfo | undefined;
-  reloadAgents: (refresh: boolean) => Promise<AgentBackendInfo[]>;
   active: boolean;
 }) {
-  const { api, toast } = useApp();
-  const actions = useSessionActions(s.id);
   const label = PROVIDERS[s.provider].label;
-  // waiting: the CLI's sign-in runs in the drawer; manual: no drawer, copy the command; sending: signed in, retrying.
-  const [phase, setPhase] = useState<'idle' | 'waiting' | 'manual' | 'sending'>('idle');
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-  const cmd = info?.loginCommand;
-  useEffect(() => () => clearInterval(timer.current ?? undefined), []);
-  useEffect(() => {
-    if (!active) {
-      clearInterval(timer.current ?? undefined);
-      setPhase('idle');
-    }
-  }, [active]);
-
-  const watch = () => {
-    clearInterval(timer.current ?? undefined);
-    timer.current = setInterval(async () => {
-      const all = await reloadAgents(true).catch(() => []);
-      const me = all.find((a) => a.backend === s.backend);
-      if (me?.login.status === 'signed-in') {
-        clearInterval(timer.current ?? undefined);
-        setPhase('sending');
-        api.call('session.retry', { sessionId: s.id }).catch((e: Error) => {
-          toast(e.message, 'error');
-          setPhase('idle');
-        });
-      }
-    }, 3000);
-  };
-  const signIn = () => {
-    if (!cmd) return;
-    const ok = runInTerminal(cmd, s.worktreePath, `${label} sign-in`);
-    setPhase(ok ? 'waiting' : 'manual');
-    watch();
-  };
-
-  if (active && phase !== 'idle') {
+  const [manual, setManual] = useState(false);
+  const { command, logIn, loginDone, busy } = useLogin(s.provider, info, s.worktreePath);
+  if (!active)
     return (
-      <div className="tc warn" data-testid="login-wait">
+      <div className="tc" data-testid="login-past">
         <div className="h">
-          <span className="dot run" />
-          <span className="ttl plain ag-ttl-b">
-            {phase === 'sending'
-              ? `Signed in. Sending your message to ${label}…`
-              : `Waiting for ${label} to report signed in…`}
-          </span>
-          <span className="sp" />
-          {phase !== 'sending' && (
+          <Icon name="lock" size="s" />
+          <span className="ttl plain t2">Stopped here: the {label} login had expired</span>
+        </div>
+      </div>
+    );
+  return (
+    <div className="tc warn" data-testid="login-card">
+      <div className="h">
+        <Icon name="lock" size="s" />
+        <span className="ttl plain ag-ttl-b">{label} needs you to log in again</span>
+        <span className="sp" />
+        <span className="meta">from {s.backend.replace(/-acp$/, '')}</span>
+      </div>
+      <div className="out ag-wrap">
+        <u>{text}</u>
+      </div>
+      <div className="bd stack gap-3">
+        <div className="t2 sm">
+          {command
+            ? `Log in with ${label} itself, here or in any terminal. Every waiting session then goes on where it stopped.`
+            : s.backend === 'claude-acp'
+              ? `${label} over ACP uses an API key (ANTHROPIC_API_KEY). Set it, then confirm below.`
+              : `Log in with ${label} itself in any terminal, then confirm below.`}
+        </div>
+        <div className="acts">
+          {command && (
             <button
               type="button"
-              className="btn sm ghost"
-              onClick={() => {
-                clearInterval(timer.current ?? undefined);
-                setPhase('idle');
-              }}
+              className="btn pri"
+              onClick={() => setManual(!logIn())}
+              data-testid="sign-in"
             >
-              Cancel
+              <Icon name="term" size="s" />
+              Log in in terminal
             </button>
           )}
+          <button
+            type="button"
+            className={command ? 'btn' : 'btn pri'}
+            disabled={busy}
+            onClick={() => void loginDone()}
+            data-testid="signed-in"
+          >
+            <Icon name="refresh" size="s" />I have logged in
+          </button>
         </div>
-        {phase === 'manual' && cmd && (
+        {manual && command && (
           <>
-            <div className="cmd">{cmd.join(' ')}</div>
-            <div className="bd acts">
-              <span className="t2 sm">
-                Run {label}’s own sign-in in a terminal. Your queued message is sent after.
-              </span>
+            <div className="cmd">{command.join(' ')}</div>
+            <div className="acts">
+              <span className="t2 sm">Run {label}’s own login in a terminal.</span>
               <span className="sp" />
               <button
                 type="button"
                 className="btn sm ghost"
-                onClick={() => navigator.clipboard?.writeText(cmd.join(' '))}
+                onClick={() => navigator.clipboard?.writeText(command.join(' '))}
               >
                 <Icon name="copy" size="s" />
                 Copy
@@ -176,41 +160,6 @@ export function LoginCard({
           </>
         )}
       </div>
-    );
-  }
-  return (
-    <div className="tc warn" data-testid="login-card">
-      <div className="h">
-        <Icon name="lock" size="s" />
-        <span className="ttl plain ag-ttl-b">{label} needs you to sign in again</span>
-        <span className="sp" />
-        <span className="meta">from {s.backend.replace(/-acp$/, '')}</span>
-      </div>
-      <div className="out ag-wrap">
-        <u>{text}</u>
-      </div>
-      {active && (
-        <div className="bd stack gap-3">
-          <div className="t2 sm">
-            {cmd
-              ? `Sign in with ${label} itself. When it reports signed in, your queued message is sent.`
-              : `${label} over ACP uses an API key (ANTHROPIC_API_KEY). Set it, then resume.`}
-          </div>
-          <div className="acts">
-            {cmd ? (
-              <button type="button" className="btn pri" onClick={signIn} data-testid="sign-in">
-                <Icon name="term" size="s" />
-                Sign in in terminal
-              </button>
-            ) : (
-              <button type="button" className="btn pri" onClick={() => void actions.retry()}>
-                <Icon name="refresh" size="s" />
-                Resume
-              </button>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

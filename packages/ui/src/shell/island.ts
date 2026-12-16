@@ -58,9 +58,17 @@ export function islandOf({
   // A CLI's own dialog in its terminal (trust this folder?) is no request we can answer here, but it waits too.
   const asked = new Set(asks.map((a) => a.session.id));
   for (const s of sessions) {
-    if (s.state !== 'waiting' || s.archived || isSubagent(s) || asked.has(s.id)) continue;
+    if (
+      (s.state !== 'waiting' && s.state !== 'login-needed') ||
+      s.archived ||
+      isSubagent(s) ||
+      asked.has(s.id)
+    )
+      continue;
     // Waiting only because a sub-session asks: that one is in the list already.
-    if (sessions.some((c) => c.parentId === s.id && c.state === 'waiting')) continue;
+    const shown = (c: SessionSummary) =>
+      !c.archived && !isSubagent(c) && (c.state === 'waiting' || c.state === 'login-needed');
+    if (sessions.some((c) => c.parentId === s.id && shown(c))) continue;
     if (spawns.some((r) => r.parentSessionId === s.id && r.state === 'queued')) continue;
     asks.push({ id: `wait:${s.id}`, session: s, createdAt: s.updatedAt });
   }

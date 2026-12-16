@@ -109,6 +109,7 @@ export class ClaudeNativeBackend implements AgentBackend {
         version: 'mock',
         command: launch.command,
         login: { status: 'signed-in', method: 'native', plan: 'Mock' },
+        loginCommand: [launch.command, ...launch.args, 'auth', 'login'],
       };
     }
     // Neither command starts a login. `auth status` prints JSON (exit 1 when signed out); only
@@ -133,7 +134,7 @@ export class ClaudeNativeBackend implements AgentBackend {
       installed: true,
       version,
       command: launch.command,
-      login: parseAuthStatus(authOut),
+      login: parseAuthStatus(authOut, version),
       loginCommand: [launch.command, ...launch.args, 'auth', 'login'],
     };
   }
@@ -237,8 +238,19 @@ async function firstPrompt(file: string): Promise<string | null> {
   }
 }
 
-/** `claude auth status --json` (2.1.318) → login state. Anything unexpected stays `unknown`. */
-export function parseAuthStatus(out: string | null): AgentBackendInfo['login'] {
+/**
+ * Is `loginExpiresAt` the login's own end? Seen in 2.1.348: four weeks ahead after a login. In 2.1.318 it was
+ * the access token's, which Claude renews by itself.
+ */
+function saysLoginExpiry(version: string | undefined): boolean {
+  const [major = 0, minor = 0, patch = 0] = /^\d+\.\d+\.\d+$/.test(version ?? '')
+    ? (version as string).split('.').map(Number)
+    : [];
+  return major * 1e8 + minor * 1e4 + patch >= 200_010_348;
+}
+
+/** `claude auth status --json` → login state. Anything unexpected stays `unknown`. */
+export function parseAuthStatus(out: string | null, version?: string): AgentBackendInfo['login'] {
   const unknown: AgentBackendInfo['login'] = { status: 'unknown', method: 'native' };
   if (!out) return unknown;
   let j: Record<string, unknown>;
@@ -250,7 +262,15 @@ export function parseAuthStatus(out: string | null): AgentBackendInfo['login'] {
   if (typeof j.loggedIn !== 'boolean') return unknown;
   const method = j.authMethod === 'console' || j.authMethod === 'api-key' ? 'api-key' : 'native';
   if (!j.loggedIn) return { status: 'signed-out', method };
-  // loginExpiresAt is the access token's expiry; Claude refreshes it, so it says nothing about sign-in.
   const sub = typeof j.subscriptionType === 'string' && j.subscriptionType ? j.subscriptionType : '';
-  return { status: 'signed-in', method, ...(sub ? { plan: sub[0]?.toUpperCase() + sub.slice(1) } : {}) };
+  const expires =
+    method === 'native' && sub && saysLoginExpiry(version) && typeof j.loginExpiresAt === 'string'
+      ? new Date(j.loginExpiresAt)
+      : null;
+  return {
+    status: 'signed-in',
+    method,
+    ...(sub ? { plan: sub[0]?.toUpperCase() + sub.slice(1) } : {}),
+    ...(expires && !Number.isNaN(expires.getTime()) ? { expiresAt: expires.toISOString() } : {}),
+  };
 }

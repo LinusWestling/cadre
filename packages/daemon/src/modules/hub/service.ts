@@ -27,6 +27,7 @@ import { FirstTurnWatch } from './firstTurn.ts';
 import { APP_GUIDE } from './guide.ts';
 import { HubLimitOverrides } from './limitOverrides.ts';
 import { HubLimitResumes } from './limitResumes.ts';
+import { HubLoginResumes, type LoginResumeTiming } from './loginResumes.ts';
 import type { HubLimits } from './policy.ts';
 import { childPermissions, listAgents, listSessions, readSession } from './queries.ts';
 import { RecoveryGate } from './recoveryGate.ts';
@@ -46,6 +47,8 @@ export interface HubWorktrees {
     tag?: { sessionId?: string; sessionTitle?: string },
   ): Promise<{ path: string; branch: string; baseBranch: string | null }>;
   previewBranch(fromCheckout: string, title: string): Promise<string>;
+  /** False in a plain folder (a workspace of several repositories): its sessions all work in the folder. */
+  hasRepository(dir: string): Promise<boolean>;
   tag(path: string, tag: { sessionId?: string; sessionTitle?: string }): Promise<void>;
   /** Branch checked out in a checkout, or null (detached / unknown). */
   branchOf(checkout: string): Promise<string | null>;
@@ -74,6 +77,8 @@ export interface HubDeps {
   stallMs?: number;
   /** Tests: the waits before a failed restart recovery is tried again (default 5 s to 5 min, four tries). */
   restartRetryMs?: number[];
+  /** Tests: how fast an expired login is followed up (loginResumes.ts). */
+  loginTiming?: LoginResumeTiming;
   /** The usage module's snapshot: plan windows per provider, shown in list_agents. */
   usage?: () => ProviderUsage[];
   /** Plan usage warning threshold. Default 90 percent. */
@@ -81,9 +86,9 @@ export interface HubDeps {
 }
 
 /** States in which `archive_session` (and the auto-archive of sub-agents) may put a session away. */
-const ARCHIVABLE_STATES: SessionState[] = ['idle', 'paused', ...DONE_STATES];
+const ARCHIVABLE_STATES: SessionState[] = ['idle', 'paused', 'login-needed', ...DONE_STATES];
 /** States in which `stop_session` cancels a session's turn. */
-const STOPPABLE_STATES: SessionState[] = ['starting', 'running', 'waiting', 'paused'];
+const STOPPABLE_STATES: SessionState[] = ['starting', 'running', 'waiting', 'paused', 'login-needed'];
 
 /**
  * The hub: everything agents can do to each other (D23), with the user in control (D24, D25, D33).
@@ -100,6 +105,7 @@ export class HubService {
   readonly #connections = new HubConnections();
   readonly #resumes: HubLimitResumes;
   readonly #restarts: HubRestartResumes;
+  readonly #logins: HubLoginResumes;
   readonly #usageWarnings = new Map<ProviderId, ReadonlyMap<string, number | null>>();
   #offBus: () => void;
 
@@ -114,6 +120,7 @@ export class HubService {
         this.#spawns.slotsChanged(parentId);
         this.#resumes.schedule();
         this.#restarts.schedule();
+        this.#logins.schedule();
       },
       (sessionId) => this.limitOverrides.sessionEnded(sessionId),
       (sessionId) => this.#firstTurn.isChecking(sessionId),
@@ -127,17 +134,19 @@ export class HubService {
       this.#firstTurn,
       (s) => this.#reports.sessionChanged(s),
     );
-    // Both coordinators read the same free slots: one dispatch at a time between them.
+    // The coordinators read the same free slots: one dispatch at a time between them.
     const gate = new RecoveryGate();
     const hasSlot = (parentId: string, provider: ProviderId) => this.#spawns.hasSlot(parentId, provider);
     this.#resumes = new HubLimitResumes(deps, this.#reports, hasSlot, gate);
     this.#restarts = new HubRestartResumes(deps, this.#reports, hasSlot, gate);
+    this.#logins = new HubLoginResumes(deps, this.#reports, hasSlot, gate);
     this.#offBus = deps.bus.onAny((topic, data) => {
       if (topic === 'session.updated' || topic === 'session.created') {
         const session = data as SessionSummary;
         if (session.archived || DONE_STATES.includes(session.state))
           this.limitOverrides.sessionEnded(session.id);
         this.#reports.sessionChanged(session);
+        this.#logins.sessionChanged(session);
         this.#resumes.schedule();
         this.#restarts.schedule();
       } else if (topic === 'permission.requested') {
@@ -151,6 +160,7 @@ export class HubService {
         this.#spawns.slotsChanged();
         this.#resumes.schedule();
         this.#restarts.schedule();
+        this.#logins.schedule();
       } else if (topic === 'usage.updated') {
         deps.sessions.observeUsage(data as ProviderUsage);
         this.#resumes.usageChanged(data as ProviderUsage);
@@ -159,7 +169,9 @@ export class HubService {
       } else if (topic === 'session.item') {
         const { sessionId, item } = data as { sessionId: string; item: ChatItem };
         this.#firstTurn.activity(sessionId, item);
+        this.#logins.activity(sessionId, item);
       } else if (topic === 'session.removed') {
+        this.#logins.sessionGone((data as { sessionId: string }).sessionId);
         this.sessionGone((data as { sessionId: string }).sessionId);
       }
     });
@@ -206,6 +218,12 @@ export class HubService {
       this.#restarts.usageChanged(usage);
     }
     this.#restarts.start();
+    this.#logins.start();
+  }
+
+  /** `hub.loginDone`: the user logged in again. */
+  loginDone(provider: ProviderId): void {
+    this.#logins.loginDone(provider);
   }
 
   /** A session's MCP client listed the hub tools: its agent can now call them. */
@@ -218,6 +236,7 @@ export class HubService {
     this.#firstTurn.dispose();
     this.#resumes.dispose();
     this.#restarts.dispose();
+    this.#logins.dispose();
     this.limitOverrides.dispose();
     return this.#spawns.dispose();
   }
@@ -441,7 +460,8 @@ export class HubService {
     if (opts.provider === from.provider && !opts.backend)
       fail('bad_request', 'pick another provider to hand off to');
     let cwd = from.worktreePath;
-    if (opts.worktree === 'new') {
+    const ownWorktree = opts.worktree === 'new' && (await this.#d.worktrees.hasRepository(cwd));
+    if (ownWorktree) {
       cwd = (
         await this.#d.worktrees.createForSession(from.worktreePath, from.title, { sessionTitle: from.title })
       ).path;
@@ -466,8 +486,7 @@ export class HubService {
       ...(opts.backend ? { backend: opts.backend } : {}),
       ...(opts.model ? { model: opts.model } : {}),
     });
-    if (opts.worktree === 'new')
-      await this.#d.worktrees.tag(cwd, { sessionId: child.id, sessionTitle: child.title });
+    if (ownWorktree) await this.#d.worktrees.tag(cwd, { sessionId: child.id, sessionTitle: child.title });
     this.#d.log.info('handoff', { from: from.id, to: child.id, provider: child.provider });
     return child;
   }
