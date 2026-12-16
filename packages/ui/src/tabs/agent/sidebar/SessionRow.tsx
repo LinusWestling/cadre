@@ -18,6 +18,7 @@ import {
   lampOf,
   matchesFilter,
   parentActivity,
+  showsCounter,
   statusText,
   subCounts,
   type Tone,
@@ -270,7 +271,7 @@ export function SessionRow({
             </button>
           </span>
         )}
-        {counts.total > 0 && (
+        {showsCounter(s, counts, folds) && (
           <button
             type="button"
             className={`sx-count${counts.needs ? ' need' : counts.active > 0 ? ' act' : ''}`}

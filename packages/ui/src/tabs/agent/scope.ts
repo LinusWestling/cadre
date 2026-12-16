@@ -58,12 +58,15 @@ export function groupByRepo(
   const groups: RepoGroup[] = [];
   for (const [repoId, list] of byRepo) {
     const shown = sidebarSessions(list);
+    if (shown.length === 0) continue;
     const tree = buildTree(list);
+    // A sub-agent whose session is archived or gone is a root here, but has no row and no count.
+    const roots = sidebarSessions(tree.roots);
     const byId = new Map(list.map((s) => [s.id, s]));
     const busy = new Set(list.filter(isLive).map((s) => sidebarAnchor(s.id, byId)));
     let running = 0;
     let needs = 0;
-    for (const root of tree.roots) {
+    for (const root of roots) {
       const c = subCounts(tree, root.id, perms);
       const blocked = root.state === 'waiting' || perms.has(root.id) || c.needs;
       if (blocked) needs += 1;
@@ -77,7 +80,7 @@ export function groupByRepo(
       sessions: shown,
       running,
       needs,
-      total: tree.roots.length,
+      total: roots.length,
       active: shown.filter((s) => busy.has(s.id)).length,
       updatedAt:
         list

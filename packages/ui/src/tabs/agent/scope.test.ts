@@ -150,6 +150,16 @@ describe('groupByRepo with sub-agents', () => {
     expect(g && counterText(g)).toBe('1/1');
   });
 
+  it('never lists a sub-agent whose session is archived, not even as a group of its own', () => {
+    const gone = mk('a', { state: 'done', archived: true });
+    const sub = mk('a', { state: 'running', origin: 'subagent', parentId: gone.id, depth: 1 });
+    expect(groupByRepo([gone, sub], repos)).toEqual([]);
+    const other = mk('a', { state: 'idle' });
+    const g = groupByRepo([gone, sub, other], repos)[0];
+    expect(g?.sessions.map((s) => s.id)).toEqual([other.id]);
+    expect(g).toMatchObject({ running: 0, total: 1, active: 0 });
+  });
+
   it('counts hub children as sessions of their own', () => {
     const parent = mk('a', { state: 'running' });
     const hub = mk('a', { state: 'running', origin: 'hub', parentId: parent.id, depth: 1 });

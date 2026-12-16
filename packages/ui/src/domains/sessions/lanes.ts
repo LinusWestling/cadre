@@ -24,11 +24,8 @@ export const isSubagent = (s: Pick<SessionSummary, 'origin'>): boolean => s.orig
 export const finishedRows = (every: SessionSummary[], id: string): SessionSummary[] =>
   finishedChildren(every, id).filter((s) => !isSubagent(s));
 
-/** What the sidebar lists: everything except sub-agents (one whose parent is gone stays, or it would be lost). */
-export function sidebarSessions(all: SessionSummary[]): SessionSummary[] {
-  const ids = new Set(all.map((s) => s.id));
-  return all.filter((s) => !isSubagent(s) || !s.parentId || !ids.has(s.parentId));
-}
+/** What the sidebar lists: main sessions and sub-sessions. Never a sub-agent, also not one whose parent is archived or gone. */
+export const sidebarSessions = (all: SessionSummary[]): SessionSummary[] => all.filter((s) => !isSubagent(s));
 
 /** The sidebar row that stands for `id`: the session itself, or the one its sub-agent runs in. */
 export function sidebarAnchor(id: string, byId: ReadonlyMap<string, SessionSummary>): string {

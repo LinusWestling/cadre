@@ -98,6 +98,16 @@ export function subCounts(tree: Tree, id: string, perms: ReadonlySet<string> = n
 }
 
 /**
+ * Does a sidebar row carry the counter? With sub-sessions below it, always. Without them only a sub-session does,
+ * while its sub-agents work or need the user; a main session with nothing but sub-agents has none.
+ */
+export const showsCounter = (
+  s: Pick<SessionSummary, 'parentId'>,
+  c: Pick<ReturnType<typeof subCounts>, 'active' | 'needs'>,
+  hasSubSessions: boolean,
+): boolean => hasSubSessions || (!!s.parentId && (c.active > 0 || c.needs));
+
+/**
  * A parent whose own turn is over (idle/done) while children still run is not "Done": Claude's background
  * sub-agents outlive the parent's turn. Returns what its row says, or null when the parent speaks for itself.
  */
