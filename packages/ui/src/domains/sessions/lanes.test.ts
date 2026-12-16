@@ -24,6 +24,7 @@ import {
   laneTicks,
   laneTime,
   laneTone,
+  ownSubagents,
   sidebarAnchor,
   sidebarSessions,
   subsTarget,
@@ -224,6 +225,22 @@ describe('laneSessions', () => {
     const a = session('a', { origin: 'subagent', parentId: 'b' });
     const b = session('b', { origin: 'subagent', parentId: 'a' });
     expect(laneSessions([a, b], 'a').map((l) => l.s.id)).toEqual(['b']);
+  });
+});
+
+describe('ownSubagents', () => {
+  it("leaves out what a hub session among the lanes started: its requests belong to that session's chat", () => {
+    const all = [
+      session('p'),
+      session('a', { parentId: 'p', origin: 'subagent' }),
+      session('b', { parentId: 'a', origin: 'subagent' }),
+      session('h', { parentId: 'p', origin: 'hub' }),
+      session('s', { parentId: 'h', origin: 'subagent' }),
+    ];
+    const ids = (id: string) => ownSubagents(laneSessions(all, id), id).map((s) => s.id);
+    expect(laneSessions(all, 'p').map((l) => l.s.id)).toContain('s');
+    expect(ids('p')).toEqual(['a', 'b']);
+    expect(ids('h')).toEqual(['s']);
   });
 });
 

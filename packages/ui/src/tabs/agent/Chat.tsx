@@ -26,9 +26,9 @@ import { sessionControlLock } from '../../domains/sessions/composer.ts';
 import { useSend, useSessionActions, useSpawnRequests, useTranscript } from '../../domains/sessions/data.ts';
 import {
   claimPermissions,
-  isSubagent,
   type LaneSession,
   laneSessions,
+  ownSubagents,
 } from '../../domains/sessions/lanes.ts';
 import { agentParts } from '../../domains/sessions/list.ts';
 import {
@@ -134,8 +134,8 @@ export function Chat({
   const lanes = useStableLanes(useMemo(() => laneSessions(sessions, s.id), [sessions, s.id]));
   // A sub-agent's requests are answered here; a sub-session's in its own chat.
   const agentTitle = useMemo(
-    () => new Map(lanes.filter((l) => isSubagent(l.s)).map((l) => [l.s.id, l.s.title])),
-    [lanes],
+    () => new Map(ownSubagents(lanes, s.id).map((x) => [x.id, x.title])),
+    [lanes, s.id],
   );
   const ownPerms = useMemo(
     () => (s.origin === 'subagent' ? claimPermissions(perms, s.id, items) : perms),

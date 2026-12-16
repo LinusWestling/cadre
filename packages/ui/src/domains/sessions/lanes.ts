@@ -115,6 +115,20 @@ export function laneSessions(all: SessionSummary[], id: string): LaneSession[] {
   return out;
 }
 
+/**
+ * The sub-agents that run inside session `id` itself, whose requests are answered in its chat. One started by a
+ * hub session among the lanes runs in that session's checkout, so its requests belong to that chat.
+ */
+export function ownSubagents(lanes: readonly LaneSession[], id: string): SessionSummary[] {
+  const inside = new Set([id]);
+  // Lanes list a parent before what it started.
+  return lanes.flatMap(({ s }) => {
+    if (!isSubagent(s) || !s.parentId || !inside.has(s.parentId)) return [];
+    inside.add(s.id);
+    return [s];
+  });
+}
+
 /** The sub-agents one turn started, placed in the chat where the first of them began. */
 export interface LanesItem {
   kind: 'lanes';
