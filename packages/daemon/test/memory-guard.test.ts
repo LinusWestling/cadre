@@ -381,6 +381,15 @@ describe('putting an agent to sleep', () => {
     expect(lives[0]?.closes).toBe(0);
   });
 
+  it('does not sleep a CLI with a monitor or a background command', async () => {
+    const { sessions, lives, id } = await setup();
+    lives[0]?.sink.info({ background: 1 });
+    expect(await sessions.sleep(id, 'note')).toBe(false);
+    expect(lives[0]?.closes).toBe(0);
+    lives[0]?.sink.info({ background: 0 });
+    expect(await sessions.sleep(id, 'note')).toBe(true);
+  });
+
   it('checks the idle time again at the moment of closing', async () => {
     const { sessions, lives, id } = await setup();
     // The session was active a moment ago: thirty idle minutes have not passed, whatever the caller measured.

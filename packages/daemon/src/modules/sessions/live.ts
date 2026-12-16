@@ -282,6 +282,8 @@ export class LiveSessionRegistry implements SessionRegistry {
     }
     if (patch.state && patch.state !== 'starting') e.loginRetry = false;
     if (patch.state && patch.state !== 'starting' && patch.state !== 'error') e.loginUnfinished = false;
+    // Its CLI is gone (asleep, exited, archived): what that had in the background went with it.
+    if (e.summary.background && !e.live) patch = { ...patch, background: undefined };
     e.summary = { ...e.summary, ...patch, updatedAt: now() };
     this.#deps.bus.emit('session.updated', e.summary);
     this.#store.save(e);
@@ -386,7 +388,7 @@ export class LiveSessionRegistry implements SessionRegistry {
         if (e.summary.externalId !== id) this.#update(e, { externalId: id });
       },
       usage: (raw) => this.#recordUsage(e, raw),
-      info: ({ title, mode, model, models, effort, efforts, pendingRelaunch }) => {
+      info: ({ title, mode, model, models, effort, efforts, pendingRelaunch, background }) => {
         if (e.closing) return;
         this.#catalog.learn(e.summary.backend, models, efforts);
         const patch: Partial<SessionSummary> = {};
@@ -400,6 +402,8 @@ export class LiveSessionRegistry implements SessionRegistry {
           if (pendingRelaunch) patch.pendingRelaunch = pendingRelaunch;
           else if (e.summary.pendingRelaunch) patch.pendingRelaunch = undefined;
         }
+        if (background !== undefined && background !== (e.summary.background ?? 0))
+          patch.background = background || undefined;
         if (Object.keys(patch).length) this.#update(e, patch);
       },
       exited: (code, error) => this.#exited(e, code, error),
@@ -467,6 +471,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     // It waited for a login and still does: the next start uses the new one.
     if (e.summary.state === 'login-needed') {
       this.#settleTools(e);
+      if (e.summary.background) this.#update(e, {}); // clears it
       this.#stopSubagents(e);
       return;
     }
@@ -483,6 +488,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     });
     if (e.summary.state !== 'paused')
       this.#update(e, { state: 'error', statusLine: `stopped${code !== null ? ` · exit ${code}` : ''}` });
+    else if (e.summary.background) this.#update(e, {}); // clears it
     this.#stopSubagents(e);
   }
 
@@ -884,6 +890,8 @@ export class LiveSessionRegistry implements SessionRegistry {
       e.summary.state === 'idle' &&
       !e.summary.archived &&
       !!e.summary.externalId &&
+      // A monitor, command or scheduled prompt would end with the CLI.
+      !e.summary.background &&
       !e.pendingPrompts?.length &&
       // A message handed over a moment ago may still be on its way into the CLI.
       Date.now() - (e.inputAt ?? 0) > INPUT_QUIET_MS &&

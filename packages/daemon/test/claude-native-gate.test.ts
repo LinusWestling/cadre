@@ -170,6 +170,32 @@ describe('rule 1: never write while a dialog may be open', () => {
     expect(st.dialog).toBe('options');
   });
 
+  it('screen: command output above the input box is never a dialog, whatever it says', async () => {
+    const above = [
+      '  ⎿  FAIL  test/a.test.ts > does it',
+      '      ❯ test/a.test.ts:336:5',
+      ' ❯ test/a.test.ts (27 tests) 142218ms',
+      ' Do you want to proceed?',
+      ' ❯ 1. Yes',
+      '   2. No',
+      ' Enter to confirm · Esc to cancel',
+    ];
+    const st = await screenOf(tui({ above }));
+    expect(st).toEqual(IDLE);
+    expect(readyGate().check(st, Date.now())).toBeNull();
+    // A draft does not change that; without the input box the same text may be a dialog.
+    expect((await screenOf(tui({ above, input: 'half typed' }))).dialog).toBeNull();
+    expect((await screenOf(tui({ dialog: above }))).dialog).not.toBeNull();
+  });
+
+  it('screen: a dialog whose options stand between two rules, or below the box, is still a dialog', async () => {
+    const rule = '─'.repeat(60);
+    const options = [' Do you want to proceed?', rule, '❯ 1. Yes', '  2. No', rule];
+    expect((await screenOf(tui({ dialog: options }))).dialog).not.toBeNull();
+    const below = [rule, '❯ ', rule, ' Esc to cancel'];
+    expect((await screenOf(tui({ dialog: below }))).dialog).not.toBeNull();
+  });
+
   it('screen: one typed letter under the cursor is still a draft', async () => {
     const st = await screenOf(tui({ input: '\x1b[7mP\x1b[27m' }));
     expect(st.input.draft).toBe('P');

@@ -30,7 +30,7 @@ import { HubLimitOverrides } from './limitOverrides.ts';
 import { HubLimitResumes } from './limitResumes.ts';
 import { HubLoginResumes, type LoginResumeTiming } from './loginResumes.ts';
 import type { HubLimits } from './policy.ts';
-import { childPermissions, listAgents, listSessions, readSession } from './queries.ts';
+import { childPermissions, listAgents, listSessions, parentMayAnswer, readSession } from './queries.ts';
 import { RecoveryGate } from './recoveryGate.ts';
 import { DONE_STATES, HubReports } from './reports.ts';
 import { HubRestartResumes } from './restartResumes.ts';
@@ -230,6 +230,11 @@ export class HubService {
   /** `hub.loginDone`: the user logged in again. */
   loginDone(provider: ProviderId): void {
     this.#logins.loginDone(provider);
+  }
+
+  /** The agent that started this hub child may answer its request, so the user need not be called at once. */
+  agentMayAnswer(request: PermissionRequest): boolean {
+    return this.#d.sessions.get(request.sessionId)?.origin === 'hub' && parentMayAnswer(this.#d, request);
   }
 
   /** A session's MCP client listed the hub tools: its agent can now call them. */

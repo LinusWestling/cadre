@@ -9,6 +9,7 @@ import {
   type HubToolInput,
   type ListAgentsResult,
   type LoginNeededRow,
+  type PermissionRequest,
   PROVIDERS,
   type ProviderId,
   type ProviderUsage,
@@ -26,19 +27,20 @@ export function loginNeeded(s: SessionSummary): { login_needed?: LoginNeededRow 
 }
 
 /**
- * Permission requests of the caller's own children that an agent may answer. Kimi children only with
- * the owner override (D33 → D39): otherwise only the user answers Kimi.
+ * May the parent agent of the session that asks answer this? Never a question or a limit raise: those are the
+ * user's. Kimi only with the owner override (D33 → D39).
  */
+export function parentMayAnswer(deps: HubDeps, p: PermissionRequest): boolean {
+  if (p.questions || p.limitRaise) return false;
+  const s = deps.sessions.get(p.sessionId);
+  return !!s?.parentId && (s.provider !== 'kimi' || deps.kimiAgentApproval?.() === true);
+}
+
+/** Permission requests of the caller's own children that an agent may answer. */
 export function childPermissions(deps: HubDeps, caller: SessionSummary): ChildPermission[] {
-  const kimiOk = deps.kimiAgentApproval?.() === true;
   return deps.sessions
     .permissions()
-    .filter((p) => {
-      // Questions (AskUserQuestion) are the user's to answer.
-      if (p.questions || p.limitRaise) return false;
-      const s = deps.sessions.get(p.sessionId);
-      return !!s && s.parentId === caller.id && (s.provider !== 'kimi' || kimiOk);
-    })
+    .filter((p) => deps.sessions.get(p.sessionId)?.parentId === caller.id && parentMayAnswer(deps, p))
     .map((p) => ({
       request_id: p.id,
       session_id: p.sessionId,

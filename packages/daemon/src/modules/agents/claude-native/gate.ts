@@ -129,7 +129,7 @@ export interface ScreenState {
 
 /**
  * Markers of dialogs that a stray Enter would answer. Real Claude Code 2.x wording (research) and
- * W0's fake TUI. Scanned over the whole visible screen except the user's own words (`isUserText`):
+ * W0's fake TUI. Scanned over the visible screen except what is certainly no dialog (`isConversation`):
  * any other false positive only refuses (fails closed).
  */
 export const DIALOG_MARKERS: { name: string; re: RegExp }[] = [
@@ -169,18 +169,22 @@ export function readSideQuestion(rows: ScreenRow[], command: string): { answer: 
 }
 
 /**
- * What the user wrote, never a dialog: the rows of the input box, and past or queued prompts in the
- * transcript (`❯ …` on a coloured band). A message like `1. Yes` / `2. No` looks just like options.
+ * Never a dialog, whatever it says:
+ *  - the rows of the input box, and past or queued prompts in the transcript (`❯ …` on a coloured band).
+ *    A message like `1. Yes` / `2. No` looks just like options;
+ *  - everything above the input box: Claude draws a dialog in place of the box, so that is the conversation.
+ *    Command output there can look like a selector (vitest prints ` ❯ some.test.ts`). Not when the box starts
+ *    like an option: then it may be a dialog's own list between two rules.
  */
-function isUserText(r: ScreenRow, i: number, input: InputBox): boolean {
-  return (i >= input.row && i < input.end) || Boolean(r.bg?.[r.text.search(/\S/)]);
+function isConversation(r: ScreenRow, i: number, input: InputBox): boolean {
+  return (i < input.end && (i >= input.row || !input.option)) || Boolean(r.bg?.[r.text.search(/\S/)]);
 }
 
 export function analyzeScreen(rows: ScreenRow[]): ScreenState {
   const input = findInput(rows);
   let dialog: string | null = null;
   for (const [i, r] of rows.entries()) {
-    if (isUserText(r, i, input)) continue;
+    if (isConversation(r, i, input)) continue;
     const m = DIALOG_MARKERS.find((d) => d.re.test(r.text));
     if (m) {
       dialog = m.name;
@@ -188,7 +192,8 @@ export function analyzeScreen(rows: ScreenRow[]): ScreenState {
     }
   }
   // Any other `❯ text` row is a selector cursor.
-  if (!dialog && rows.some((r, i) => !isUserText(r, i, input) && SELECTOR.test(r.text))) dialog = 'selector';
+  if (!dialog && rows.some((r, i) => !isConversation(r, i, input) && SELECTOR.test(r.text)))
+    dialog = 'selector';
   return { dialog, input: { found: input.found, draft: input.draft } };
 }
 
@@ -214,7 +219,7 @@ export function parseDialog(rows: ScreenRow[]): NativeDialogInfo | null {
   let first = -1;
   for (let i = text.length - 1; i >= 0; i -= 1) {
     const m = NUMBERED.exec(text[i] as string);
-    if (m && m[2] === '1' && !isUserText(rows[i] as ScreenRow, i, input)) {
+    if (m && m[2] === '1' && !isConversation(rows[i] as ScreenRow, i, input)) {
       first = i;
       break;
     }
@@ -225,7 +230,7 @@ export function parseDialog(rows: ScreenRow[]): NativeDialogInfo | null {
     let want = 1;
     for (let i = first; i < text.length && i - first < 24; i += 1) {
       const m = NUMBERED.exec(text[i] as string);
-      if (!m || Number(m[2]) !== want || isUserText(rows[i] as ScreenRow, i, input)) continue;
+      if (!m || Number(m[2]) !== want || isConversation(rows[i] as ScreenRow, i, input)) continue;
       options.push({
         n: want,
         label: clean(m[3] as string),
@@ -235,7 +240,7 @@ export function parseDialog(rows: ScreenRow[]): NativeDialogInfo | null {
     }
   } else {
     // Plain selector: the cursor row plus its neighbours at the same indent, up to a blank row.
-    const c = text.findIndex((t, i) => CURSOR_ROW.test(t) && !isUserText(rows[i] as ScreenRow, i, input));
+    const c = text.findIndex((t, i) => CURSOR_ROW.test(t) && !isConversation(rows[i] as ScreenRow, i, input));
     if (c < 0) return null;
     const m = CURSOR_ROW.exec(text[c] as string) as RegExpExecArray;
     const col = (m[1] as string).length + 2;
@@ -281,6 +286,8 @@ interface InputBox {
   /** First row of the box, and the row of its closing rule; -1 when there is none. */
   row: number;
   end: number;
+  /** Its first row reads like a dialog's option (`❯ 1. …`): a draft, or no input box at all. */
+  option: boolean;
 }
 
 /**
@@ -302,9 +309,9 @@ function findInput(rows: ScreenRow[]): InputBox {
       .replace(/[│|]\s*$/gm, '')
       .replace(/\u00a0/g, ' ')
       .trim();
-    return { found: true, draft, row: i, end };
+    return { found: true, draft, row: i, end, option: NUMBERED.test(row.text) };
   }
-  return { found: false, draft: '', row: -1, end: -1 };
+  return { found: false, draft: '', row: -1, end: -1, option: false };
 }
 
 function visible(row: ScreenRow, from: number): string {

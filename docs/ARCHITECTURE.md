@@ -201,7 +201,7 @@ Threats: the remote route is internet- or tailnet-facing (D1, D17). Agent CLIs r
 
 ### 4.3 PTY input gate (Claude native mode, D22; W3)
 From [research/claude-native-mode.md](research/claude-native-mode.md#3-injecting-a-prompt). The daemon is the only writer of a phone or UI prompt into the PTY, and it must:
-1. **Never write while a dialog may be open.** That covers a pending `PermissionRequest` or `Elicitation`, `AskUserQuestion`, plan approval, trust or startup dialogs, and slash-command panels. Hooks don't announce all of these, so W3 also keeps a screen-state check from a headless terminal emulator (xterm-headless) and refuses when unsure. Pasted text plus Enter with a dialog open was observed to **approve the pending command**.
+1. **Never write while a dialog may be open.** That covers a pending `PermissionRequest` or `Elicitation`, `AskUserQuestion`, plan approval, trust or startup dialogs, and slash-command panels. Hooks don't announce all of these, so W3 also keeps a screen-state check from a headless terminal emulator (xterm-headless) and refuses when unsure. Claude draws a dialog in place of its input box, so text above a visible input box is conversation and never counts as one. Pasted text plus Enter with a dialog open was observed to **approve the pending command**.
 2. **Strip control characters**, including ESC, which could end the bracketed paste early. Keep `\n` and tab.
 3. **Prefix a space** if the text starts with `!` or `/`. `!` ran as a shell command with no prompt. Exception: the desktop user typing in the terminal drawer itself.
 4. **Stash or refuse** if the input box isn't empty (draft and paste merge).

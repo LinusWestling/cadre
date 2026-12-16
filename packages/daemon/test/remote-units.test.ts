@@ -163,6 +163,17 @@ describe('web push (RFC 8291 / 8292)', () => {
   });
 });
 
+/** The sessions as the registry has them, from the same events. */
+function seen(bus: EventBus): () => SessionSummary[] {
+  const all = new Map<string, SessionSummary>();
+  bus.onAny((topic, data) => {
+    if (topic === 'session.created' || topic === 'session.updated')
+      all.set((data as SessionSummary).id, data as SessionSummary);
+    if (topic === 'session.removed') all.delete((data as { sessionId: string }).sessionId);
+  });
+  return () => [...all.values()];
+}
+
 describe('push notifier', () => {
   let dir: string;
   beforeEach(async () => {
@@ -188,6 +199,7 @@ describe('push notifier', () => {
       repoName: () => 'tide-table',
       appOrigin: () => 'https://h',
       connectedDeviceIds: () => new Set(),
+      sessions: () => [],
       ...broken,
     });
     bus.emit('permission.requested', {
@@ -219,6 +231,8 @@ describe('push notifier', () => {
       repoName: () => 'tide-table',
       appOrigin: () => 'https://h',
       connectedDeviceIds: () => new Set(),
+      sessions: seen(bus),
+      timing: { settleMs: 0, parentMs: 0 },
     });
     const session = {
       id: 's1',
@@ -303,6 +317,8 @@ describe('push notifier', () => {
       repoName: () => 'tide-table',
       appOrigin: () => 'https://studio-mac.tail1234.ts.net',
       connectedDeviceIds: () => live,
+      sessions: seen(bus),
+      timing: { settleMs: 0, parentMs: 0 },
     });
     const session = {
       id: 's1',
@@ -353,15 +369,15 @@ describe('push notifier', () => {
     });
 
     const idle = { ...session, state: 'idle', statusLine: 'your turn' } as const;
-    bus.emit('session.updated', idle);
-    bus.emit('session.updated', { ...idle, title: 'Updated title' });
-    bus.emit('session.updated', session);
-    bus.emit('session.updated', idle);
-    await new Promise((r) => setImmediate(r));
-    expect(bodies).toHaveLength(4);
-
     bus.emit('session.updated', { ...child, state: 'idle' });
     bus.emit('session.updated', { ...subagent, state: 'idle' });
+    bus.emit('session.updated', idle);
+    bus.emit('session.updated', { ...idle, title: 'Updated title' });
+    await eventually(() => bodies.length === 3);
+    bus.emit('session.updated', session);
+    bus.emit('session.updated', idle);
+    await eventually(() => bodies.length === 4);
+
     bus.emit('session.updated', session);
     bus.emit('session.updated', { ...session, state: 'done' });
     bus.emit('session.updated', session);
@@ -393,7 +409,8 @@ describe('push notifier', () => {
       limitHit: { windowId: 'session' },
       updatedAt: req.createdAt,
     });
-    await new Promise((r) => setImmediate(r));
+    // Nothing is sent: longer than the (zero) wait before "finished".
+    await new Promise((r) => setTimeout(r, 20));
     expect(bodies).toHaveLength(4);
 
     const spawn: SpawnRequest = {

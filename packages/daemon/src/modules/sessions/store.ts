@@ -112,9 +112,11 @@ export class SessionStore {
         if (!p?.summary?.id) continue;
         const wasLive = LIVE_STATES.includes(p.summary.state);
         // A queued restart does not survive the app: nothing is running to wait for any more.
-        const saved: SessionSummary = p.summary.pendingRelaunch
-          ? { ...p.summary, pendingRelaunch: undefined }
-          : p.summary;
+        // Nor do background tasks: they ended with the CLI.
+        const saved: SessionSummary =
+          p.summary.pendingRelaunch || p.summary.background
+            ? { ...p.summary, pendingRelaunch: undefined, background: undefined }
+            : p.summary;
         const summary: SessionSummary = wasLive
           ? {
               ...saved,

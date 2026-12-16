@@ -140,7 +140,8 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **RPCs:** `remote.status/providers/enable/disable`; `pairing.start/confirm/cancel`;
   `devices.list/revoke/unpairSelf`; `push.vapidKey/subscribe/unsubscribe/status`.
 - **Events:** `remote.status`, `pairing.pending/resolved`, `devices.changed`.
-- **Talks to:** `ctx.auth.devices`, `ctx.repos`, session/permission events for push; installs the PWA manifest route.
+- **Talks to:** `ctx.auth.devices`, `ctx.repos`, `ctx.sessions` and session/permission/spawn events for push (when it
+  calls the user: D104), **hub** for which requests a parent agent may answer; installs the PWA manifest route.
 
 ### `skills`
 - **Owns:** shared skill discovery/linking, instruction import inspection/fixes and Claude plugin reads.

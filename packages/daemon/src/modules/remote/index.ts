@@ -1,5 +1,5 @@
 import os from 'node:os';
-import { APP_NAME, envVar, HTTP } from '@aieditor/shared';
+import { APP_NAME, envVar, HTTP, type PermissionRequest } from '@aieditor/shared';
 import { isPackaged } from '../../core/config.ts';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
@@ -36,6 +36,8 @@ export interface RemoteModuleOptions {
   runner?: ProcessRunner;
   /** Cloudflare Access probe (tests). */
   probe?: ConstructorParameters<typeof CloudflareProvider>[1]['probe'];
+  /** Can the parent agent answer this request (hub policy)? Then the user is notified only if it does not. */
+  agentMayAnswer?: (request: PermissionRequest) => boolean;
   fetch?: ConstructorParameters<typeof WebPushSender>[0]['fetch'];
 }
 
@@ -112,6 +114,8 @@ export function registerRemote(
     repoName: (id) => ctx.repos.recent().find((r) => r.id === id)?.name ?? APP_NAME,
     appOrigin: () => service.appOrigin ?? loopbackUrl,
     connectedDeviceIds: () => ctx.auth.connectedDeviceIds(),
+    sessions: () => ctx.sessions.list(),
+    ...(opts.agentMayAnswer ? { agentMayAnswer: opts.agentMayAnswer } : {}),
   });
   ctx.bus.onAny((topic) => {
     if (topic === 'devices.changed') service.devicesChanged();

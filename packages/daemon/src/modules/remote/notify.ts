@@ -1,6 +1,7 @@
 import {
   APP_NAME,
   type PermissionRequest,
+  type PermissionResolution,
   PROVIDERS,
   type SessionSummary,
   type SpawnRequest,
@@ -81,17 +82,22 @@ function loginNote(s: SessionSummary): PushNote {
   };
 }
 
+/** The user stopped it. */
+const wasStopped = (s: SessionSummary): boolean =>
+  s.statusLine === 'stopped' || s.statusLine === 'interrupted';
+
+const isWorking = (s: SessionSummary): boolean => s.state === 'running' || s.state === 'waiting';
+
 /** A top-level session completed an active turn. Repeated idle updates leave the state unchanged. */
 function turnFinished(before: SessionSummary, session: SessionSummary): boolean {
   return (
-    (before.state === 'running' || before.state === 'waiting') &&
+    isWorking(before) &&
     before.statusLine !== 'stopping' &&
     session.state === 'idle' &&
     !session.archived &&
     !session.parentId &&
     session.origin !== 'subagent' &&
-    session.statusLine !== 'stopped' &&
-    session.statusLine !== 'interrupted' &&
+    !wasStopped(session) &&
     session.statusLine !== 'error · your turn'
   );
 }
@@ -106,17 +112,52 @@ export interface NotifierDeps {
   appOrigin: () => string;
   /** Devices with a live socket see it in the app; no push to them. */
   connectedDeviceIds: () => Set<string>;
+  sessions: () => SessionSummary[];
+  /** Can the parent agent answer this request? */
+  agentMayAnswer?: (request: PermissionRequest) => boolean;
+  /** Tests shorten both. */
+  timing?: NotifierTiming;
 }
 
-/** Sends pushes for approval requests and completed top-level turns (D7). */
+export interface NotifierTiming {
+  /** How long everything must be quiet before work counts as finished: a report may still wake the parent. */
+  settleMs: number;
+  /** How long a parent agent has to answer its child's request before the user is called. */
+  parentMs: number;
+}
+
+const DEFAULT_TIMING: NotifierTiming = { settleMs: 30_000, parentMs: 2 * 60_000 };
+
+/** States in which a session works, or goes on when something outside it happens. */
+const BUSY: ReadonlySet<SessionSummary['state']> = new Set([
+  'starting',
+  'running',
+  'waiting',
+  'paused',
+  'login-needed',
+]);
+
+/**
+ * Calls the user for two things only (D7, D104): somebody has to answer, or the work of a top-level session is
+ * finished, with everything it started. A turn that ends while something still goes on is neither.
+ */
 export class PushNotifier {
   #d: NotifierDeps;
+  readonly #timing: NotifierTiming;
+  /** Top-level sessions whose last turn ended well and that the user has not heard about yet. */
+  readonly #owed = new Set<string>();
+  readonly #settling = new Map<string, NodeJS.Timeout>();
+  /** Requests a parent agent may still answer. */
+  readonly #withParent = new Map<string, NodeJS.Timeout>();
+  /** Spawn requests without a decision: request id → parent session. */
+  readonly #spawns = new Map<string, string>();
   #sessions = new Map<string, SessionSummary>();
   #spawnsSent = new Set<string>();
   #off: () => void;
 
   constructor(deps: NotifierDeps) {
     this.#d = deps;
+    this.#timing = deps.timing ?? DEFAULT_TIMING;
     this.#off = deps.bus.onAny((topic, data) => {
       try {
         this.#on(topic, data);
@@ -128,6 +169,60 @@ export class PushNotifier {
 
   dispose(): void {
     this.#off();
+    for (const t of [...this.#settling.values(), ...this.#withParent.values()]) clearTimeout(t);
+    this.#settling.clear();
+    this.#withParent.clear();
+  }
+
+  /** Start, keep or call off the wait before "finished", for every session the user has not heard about. */
+  #settle(): void {
+    if (!this.#owed.size) return;
+    const all = this.#d.sessions();
+    for (const id of this.#owed) {
+      if (!this.#quiet(id, all)) {
+        clearTimeout(this.#settling.get(id));
+        this.#settling.delete(id);
+      } else if (!this.#settling.has(id)) {
+        const timer = setTimeout(() => this.#finished(id), this.#timing.settleMs);
+        timer.unref();
+        this.#settling.set(id, timer);
+      }
+    }
+  }
+
+  #finished(id: string): void {
+    this.#settling.delete(id);
+    const all = this.#d.sessions();
+    const s = all.find((x) => x.id === id);
+    if (!s || !this.#quiet(id, all)) return;
+    this.#owed.delete(id);
+    void this.#send(finishedNote(s, this.#d.repoName(s.repoId)));
+  }
+
+  /** The session is idle, and nothing it or anything below it has going can start it again. */
+  #quiet(id: string, all: SessionSummary[]): boolean {
+    const root = all.find((s) => s.id === id);
+    if (root?.state !== 'idle') return false;
+    const tree = new Set([id]);
+    // Until nothing is added: the list is in no particular order. Through archived sessions too: one below
+    // them can be at work again.
+    for (let size = 0; size !== tree.size; ) {
+      size = tree.size;
+      for (const s of all) if (s.parentId && tree.has(s.parentId)) tree.add(s.id);
+    }
+    if ([...this.#spawns.values()].some((parent) => tree.has(parent))) return false;
+    return !all.some((s) => tree.has(s.id) && !s.archived && (BUSY.has(s.state) || !!s.background));
+  }
+
+  #forget(id: string): void {
+    this.#owed.delete(id);
+    clearTimeout(this.#settling.get(id));
+    this.#settling.delete(id);
+  }
+
+  #ask(r: PermissionRequest): void {
+    const s = this.#sessions.get(r.sessionId);
+    void this.#send(approvalNote(r, s, s ? this.#d.repoName(s.repoId) : APP_NAME));
   }
 
   #on(topic: string, data: unknown): void {
@@ -138,8 +233,11 @@ export class PushNotifier {
         const s = data as SessionSummary;
         const before = this.#sessions.get(s.id);
         this.#sessions.set(s.id, s);
-        if (topic === 'session.updated' && before && turnFinished(before, s))
-          void this.#send(finishedNote(s, d.repoName(s.repoId)));
+        if (before && turnFinished(before, s)) this.#owed.add(s.id);
+        // Stopped, failed or put away: the user did that, or sees it in the app.
+        else if (s.archived || wasStopped(s) || (before && isWorking(before) && !isWorking(s)))
+          this.#forget(s.id);
+        this.#settle();
         if (
           before &&
           before.state !== 'login-needed' &&
@@ -158,17 +256,38 @@ export class PushNotifier {
           void this.#send(loginNote(s));
         break;
       }
-      case 'session.removed':
-        this.#sessions.delete((data as { sessionId: string }).sessionId);
+      case 'session.removed': {
+        const { sessionId } = data as { sessionId: string };
+        this.#sessions.delete(sessionId);
+        this.#forget(sessionId);
+        this.#settle();
         break;
+      }
       case 'permission.requested': {
         const r = data as PermissionRequest;
-        const s = this.#sessions.get(r.sessionId);
-        void this.#send(approvalNote(r, s, s ? d.repoName(s.repoId) : APP_NAME));
+        if (!d.agentMayAnswer?.(r)) {
+          this.#ask(r);
+          break;
+        }
+        const timer = setTimeout(() => {
+          this.#withParent.delete(r.id);
+          this.#ask(r);
+        }, this.#timing.parentMs);
+        timer.unref();
+        clearTimeout(this.#withParent.get(r.id));
+        this.#withParent.set(r.id, timer);
+        break;
+      }
+      case 'permission.resolved': {
+        const { requestId } = data as PermissionResolution;
+        clearTimeout(this.#withParent.get(requestId));
+        this.#withParent.delete(requestId);
         break;
       }
       case 'hub.spawnRequested': {
         const r = data as SpawnRequest;
+        this.#spawns.set(r.id, r.parentSessionId);
+        this.#settle();
         // Pending cards can be re-emitted as capacity changes. Queued spawns start automatically.
         if (r.state === 'queued' || this.#spawnsSent.has(r.id)) break;
         this.#spawnsSent.add(r.id);
@@ -178,6 +297,8 @@ export class PushNotifier {
       }
       case 'hub.spawnResolved':
         this.#spawnsSent.delete((data as SpawnResolution).requestId);
+        this.#spawns.delete((data as SpawnResolution).requestId);
+        this.#settle();
         break;
     }
   }

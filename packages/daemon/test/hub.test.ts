@@ -11,6 +11,7 @@ import {
   envVar,
   HUB_MCP_NAME,
   type MethodName,
+  type PermissionRequest,
   type ProviderUsage,
   type SessionSummary,
   type SpawnRequest,
@@ -441,6 +442,25 @@ describe('hub MCP server through the stdio shim', () => {
     await r.call('hub.spawn.respond', { requestId: req.id, approve: true, provider: 'claude' });
     const res = await spawning;
     expect(r.sessions.get(res.data.session_id)?.provider).toBe('claude');
+  });
+
+  it('the phone waits for the parent agent only with a request that agent may answer', async () => {
+    const r = await rig();
+    const parent = await r.session({});
+    const make = (provider: 'claude' | 'kimi', origin: 'hub' | 'subagent') =>
+      r.session({ provider, origin, parentId: parent.id });
+    const may = (s: { id: string }, over: object = {}) =>
+      r.rt.service.agentMayAnswer({ id: 'p', sessionId: s.id, ...over } as PermissionRequest);
+    const child = await make('claude', 'hub');
+    const kimi = await make('kimi', 'hub');
+    expect(may(child)).toBe(true);
+    expect(may(child, { questions: [] })).toBe(false);
+    expect(may(child, { limitRaise: {} })).toBe(false);
+    expect(may(parent)).toBe(false);
+    expect(may(await make('claude', 'subagent'))).toBe(false);
+    expect(may(kimi)).toBe(false);
+    await r.ctx.settings.patch({ hub: { kimiAgentApproval: true } });
+    expect(may(kimi)).toBe(true);
   });
 
   it("D39 override on: Kimi starts like the others, and the parent answers its Kimi child's permission", async () => {
