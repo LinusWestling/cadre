@@ -1,25 +1,26 @@
-import { useRef, useState } from 'react';
+import { useRef, useSyncExternalStore } from 'react';
 import { Icon } from '../../design/Icon.tsx';
-import { IMAGE_TYPES, pickImages, readImage } from '../../domains/sessions/images.ts';
+import { attachmentDrafts } from '../../domains/sessions/attachments.ts';
+import { IMAGE_TYPES, readImage } from '../../domains/sessions/images.ts';
 import type { PromptImage } from '../../domains/sessions/logic.ts';
 import { useApp } from '../../state/app.tsx';
 
-/** The images attached to a message that is being written. */
-export function useAttachments() {
+const drafts = attachmentDrafts(readImage);
+
+/** Puts pictures into a chat's message box from outside (a first message that did not go out). */
+export const keepAttachments = (key: string, images: PromptImage[]) => drafts.set(key, () => images);
+
+/** The images attached to the message being written in `key` (a session, or the new one). */
+export function useAttachments(key: string) {
   const { toast } = useApp();
-  const [images, setImages] = useState<PromptImage[]>([]);
+  const { images, reading } = useSyncExternalStore(drafts.subscribe, () => drafts.get(key));
   const add = async (files: File[]) => {
-    const { take, error } = pickImages(files, images.length);
+    const error = await drafts.add(key, files);
     if (error) toast(error, 'error');
-    try {
-      const read = await Promise.all(take.map(readImage));
-      setImages((cur) => [...cur, ...read]);
-    } catch {
-      toast('That image could not be read', 'error');
-    }
   };
+  const setImages = (next: (cur: PromptImage[]) => PromptImage[]) => drafts.set(key, next);
   const remove = (i: number) => setImages((cur) => cur.filter((_, n) => n !== i));
-  return { images, setImages, add, remove };
+  return { images, reading: reading > 0, setImages, add, remove };
 }
 
 type Attachments = ReturnType<typeof useAttachments>;

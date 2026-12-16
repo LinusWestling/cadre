@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DraftPreset } from '../../domains/agents/picks.ts';
-import { afterPop } from './logic.ts';
+import { goToPage, openPage, type PageStack } from './logic.ts';
 
 export type Route =
   | { v: 'home' }
@@ -35,31 +35,31 @@ function chatLink(search: string): Route | null {
  */
 export function usePages(): { pages: Page[]; leaving: Page | null; nav: PhoneNav } {
   const key = useRef(0);
-  const [pages, setPages] = useState<Page[]>(() => {
+  const [stack, setStack] = useState<PageStack<Page>>(() => {
     const link = chatLink(location.search);
-    const first: Page = { v: 'home', key: 0 };
-    if (!link) return [first];
+    const first: PageStack<Page> = { all: [{ v: 'home', key: 0 }], at: 0 };
+    if (!link) return first;
     key.current = 1;
-    return [first, { ...link, key: 1 }];
+    return openPage(first, { ...link, key: 1 });
   });
   const [leaving, setLeaving] = useState<Page | null>(null);
-  const now = useRef(pages);
+  const now = useRef(stack);
   const slide = useRef(false);
 
-  const set = useCallback((next: Page[]) => {
+  const set = useCallback((next: PageStack<Page>) => {
     now.current = next;
-    setPages(next);
+    setStack(next);
   }, []);
   const open = useCallback(
     (r: Route, replace = false) => {
       const cur = now.current;
-      const top = cur.at(-1);
+      const top = cur.all[cur.at];
       // The same chat again (a notification for the one on screen) is not a second page.
       const same = r.v === 'chat' && top?.v === 'chat' && top.id === r.id;
       const page: Page = { ...r, key: same ? top.key : ++key.current };
-      if (same || (replace && cur.length > 1)) return set([...cur.slice(0, -1), page]);
-      history.pushState({ phone: cur.length }, '');
-      set([...cur, page]);
+      const inPlace = same || (replace && cur.at > 0);
+      if (!inPlace) history.pushState({ phone: cur.at + 1 }, '');
+      set(openPage(cur, page, inPlace));
     },
     [set],
   );
@@ -67,13 +67,13 @@ export function usePages(): { pages: Page[]; leaving: Page | null; nav: PhoneNav
   useEffect(() => {
     // The link has been read: a reload must not open it again.
     history.replaceState({ phone: 0 }, '', '/');
-    for (let i = 1; i < now.current.length; i++) history.pushState({ phone: i }, '');
+    for (let i = 1; i <= now.current.at; i++) history.pushState({ phone: i }, '');
     const onPop = (e: PopStateEvent) => {
       const depth = (e.state as { phone?: number } | null)?.phone ?? 0;
       const cur = now.current;
-      const next = afterPop(cur, depth);
-      if (next === cur) return;
-      if (slide.current) setLeaving(cur.at(-1) ?? null);
+      const next = goToPage(cur, depth);
+      const back = next.at < cur.at;
+      setLeaving(back && slide.current ? (cur.all[cur.at] ?? null) : null);
       slide.current = false;
       set(next);
     };
@@ -104,10 +104,10 @@ export function usePages(): { pages: Page[]; leaving: Page | null; nav: PhoneNav
     newSession: (preset) => open({ v: 'new', ...(preset ? { preset } : {}) }),
     profile: () => open({ v: 'profile' }),
     back: () => {
-      if (now.current.length < 2) return;
+      if (now.current.at === 0) return;
       slide.current = true;
       history.back();
     },
   }));
-  return { pages, leaving, nav };
+  return { pages: stack.all.slice(0, stack.at + 1), leaving, nav };
 }

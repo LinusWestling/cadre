@@ -14,7 +14,7 @@ import { IconButton } from '../../design/controls.tsx';
 import { usePopover } from '../../design/hooks/usePopover.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { composerButton } from '../../domains/sessions/composer.ts';
-import { IMAGE_TYPES, MAX_IMAGES, pickImages, readImage } from '../../domains/sessions/images.ts';
+import { fitImages, IMAGE_TYPES, pickImages, readImage } from '../../domains/sessions/images.ts';
 import { type PromptImage, restoreDraft } from '../../domains/sessions/logic.ts';
 import {
   applySkill,
@@ -160,6 +160,9 @@ export const Composer = forwardRef<
   const [ph, setPh] = useState<string | null>(null);
   const fileIn = useRef<HTMLInputElement>(null);
   const [imgs, setImgs] = useState<ComposerImage[]>([]);
+  // The images as of now: two picks may finish reading before the next render.
+  const held = useRef(imgs);
+  held.current = imgs;
   const [imgErr, setImgErr] = useState('');
   const addFiles = async (files: File[]) => {
     if (!p.attach || p.controlsLocked) return;
@@ -167,8 +170,13 @@ export const Composer = forwardRef<
     if (!images.length) return;
     const { take, error } = pickImages(images, imgs.length);
     setImgErr(error);
-    const read = await Promise.all(take.map(readImage));
-    setImgs((cur) => [...cur, ...read].slice(0, MAX_IMAGES));
+    const done = await Promise.allSettled(take.map(readImage));
+    const read = done.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+    const fit = fitImages(held.current, read);
+    held.current = fit.images;
+    setImgs(fit.images);
+    const left = fit.error || (read.length < done.length ? 'That image could not be read' : '');
+    if (left) setImgErr(left);
   };
   useImperativeHandle(ref, () => ({
     focus: (placeholder) => {

@@ -1,14 +1,17 @@
 import type { ChatItem, PermissionRequest, SessionSummary, SpawnRequest, ToolCall } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import {
-  afterPop,
   agentsText,
   askParts,
   askTitle,
   followsTranscriptEnd,
+  goToPage,
+  type HomeRow,
   homeSections,
   keyboardOccludesPhone,
   lastWords,
+  openPage,
+  type PageStack,
   phoneGate,
   phoneStateDot,
   rowLine,
@@ -124,7 +127,7 @@ describe('homeSections', () => {
       [],
     );
     expect(ids(h.working)).toEqual(['p']);
-    expect(h.working[0]?.agents).toEqual({ active: 1, total: 2, waiting: 0 });
+    expect(h.working[0]?.agents).toEqual({ active: 1, total: 2, waiting: 0, paused: 0 });
     expect(h.finished).toEqual([]);
   });
 
@@ -162,6 +165,16 @@ describe('homeSections', () => {
     expect([...h.needs, ...h.working, ...h.finished]).toEqual([]);
   });
 
+  it('does not call a session finished while what it started is paused on a plan limit', () => {
+    const list = [ses('p'), ses('kid', { parentId: 'p', origin: 'hub', state: 'paused' })];
+    const h = homeSections(list, [], []);
+    expect(ids(h.working)).toEqual(['p']);
+    expect(h.finished).toEqual([]);
+    expect(agentsText(h.working[0]?.agents as HomeRow['agents'])).toBe('1 of 1 agent paused');
+    // With a request of its own it has a card, and keeps the row that shows the paused one.
+    expect(ids(homeSections(list, [perm('p')], []).working)).toEqual(['p']);
+  });
+
   it('lists a session whose parent was archived as its own', () => {
     const h = homeSections(
       [ses('p', { archived: true }), ses('kid', { parentId: 'p', origin: 'hub' })],
@@ -190,10 +203,10 @@ describe('texts', () => {
   });
 
   it('counts the agents at work', () => {
-    expect(agentsText({ active: 0, total: 3, waiting: 0 })).toBe('');
-    expect(agentsText({ active: 1, total: 1, waiting: 0 })).toBe('1 of 1 agent working');
-    expect(agentsText({ active: 2, total: 3, waiting: 0 })).toBe('2 of 3 agents working');
-    expect(agentsText({ active: 2, total: 3, waiting: 1 })).toBe('1 of 3 agents needs you');
+    expect(agentsText({ active: 0, total: 3, waiting: 0, paused: 0 })).toBe('');
+    expect(agentsText({ active: 1, total: 1, waiting: 0, paused: 0 })).toBe('1 of 1 agent working');
+    expect(agentsText({ active: 2, total: 3, waiting: 0, paused: 0 })).toBe('2 of 3 agents working');
+    expect(agentsText({ active: 2, total: 3, waiting: 1, paused: 0 })).toBe('1 of 3 agents needs you');
   });
 
   it('asks a question the buttons answer', () => {
@@ -243,13 +256,27 @@ describe('texts', () => {
   });
 });
 
-describe('afterPop', () => {
-  it('goes back as many pages as the browser did, and never below the sessions page', () => {
-    expect(afterPop(['home', 'a', 'b'], 1)).toEqual(['home', 'a']);
-    expect(afterPop(['home', 'a', 'b'], 0)).toEqual(['home']);
-    const one = ['home'];
-    expect(afterPop(one, 0)).toBe(one);
-    // Forward again, or an entry from before a reload.
-    expect(afterPop(one, 3)).toBe(one);
+describe('pages', () => {
+  const shown = (s: PageStack<string>) => s.all.slice(0, s.at + 1);
+  const start: PageStack<string> = { all: ['home'], at: 0 };
+
+  it('follows the browser back, forward and back again', () => {
+    const deep = openPage(openPage(start, 'chat'), 'account');
+    const back = goToPage(deep, 1);
+    expect(shown(back)).toEqual(['home', 'chat']);
+    const forward = goToPage(back, 2);
+    expect(shown(forward)).toEqual(['home', 'chat', 'account']);
+    expect(shown(goToPage(forward, 1))).toEqual(['home', 'chat']);
+    expect(shown(goToPage(forward, 0))).toEqual(['home']);
+  });
+
+  it('drops the pages ahead when a new one opens, and keeps them when one is replaced', () => {
+    const back = goToPage(openPage(openPage(start, 'a'), 'b'), 1);
+    expect(openPage(back, 'c')).toEqual({ all: ['home', 'a', 'c'], at: 2 });
+    expect(openPage(back, 'c', true)).toEqual({ all: ['home', 'c', 'b'], at: 1 });
+  });
+
+  it('stays put for an entry from before a reload', () => {
+    expect(goToPage(start, 3)).toEqual(start);
   });
 });

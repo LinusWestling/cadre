@@ -40,21 +40,21 @@ export function Composer({
   // The box may have been typed into while a send was on its way out (usePref's setter takes a value).
   const typed = useRef(text);
   typed.current = text;
-  const att = useAttachments();
+  const att = useAttachments(s.id);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (why) box.current?.focus();
   }, [why]);
   const busy = isBusy(s.state);
   const off = limited || !!lock;
-  const ready = !!text.trim() && !off;
+  const ready = !!text.trim() && !off && !att.reading;
 
   const send = async () => {
     const t = text.trim();
-    if (!t) return;
+    if (!t || att.reading) return;
     const images = att.images;
     setText('');
-    att.setImages([]);
+    att.setImages(() => []);
     if (await onSend(t, images)) return;
     setText(restoreDraft(typed.current, t));
     att.setImages((cur) => (cur.length ? cur : images));

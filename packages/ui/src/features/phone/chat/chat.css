@@ -196,6 +196,9 @@
   padding-block: var(--s1);
   color: var(--text-2);
 }
+.pstep-full {
+  margin-bottom: var(--s2);
+}
 .pstep .pclip {
   max-height: 220px;
   margin: 0 0 var(--s2);

@@ -25,7 +25,7 @@ export const shortPath = (p: string): string => p.split(/[\\/]/).filter(Boolean)
 export interface HomeRow {
   s: SessionSummary;
   /** Agents below it (sub-agents and sub-sessions) that are not put away. */
-  agents: { active: number; total: number; waiting: number };
+  agents: { active: number; total: number; waiting: number /** On a plan limit. */; paused: number };
 }
 
 export interface HomeSections {
@@ -66,12 +66,15 @@ export function homeSections(
   for (const s of tree.roots) {
     const kids = below(tree, s.id);
     const c = subCounts(tree, s.id, waits);
-    const row: HomeRow = { s, agents: { active: c.active, total: c.total, waiting: c.waiting } };
+    const paused = kids.filter((k) => k.state === 'paused').length;
+    const row: HomeRow = { s, agents: { active: c.active, total: c.total, waiting: c.waiting, paused } };
+    // An agent paused on a plan limit goes on later: what it was asked for is not finished.
+    const unfinished = paused > 0 || kids.some(isLive);
     // A request of its own sub-agent is the session's too, but the session itself still works.
     const own = carded.has(s.id);
-    if (own && !kids.some(isLive)) continue;
+    if (own && !unfinished) continue;
     if (!own && s.state === 'waiting') out.needs.push(row);
-    else if (isLive(s) || s.state === 'paused' || kids.some(isLive)) out.working.push(row);
+    else if (isLive(s) || s.state === 'paused' || unfinished) out.working.push(row);
     else out.finished.push(row);
   }
   for (const list of [out.needs, out.working, out.finished])
@@ -96,10 +99,10 @@ export const stateWords = (text: string): string =>
       ? text[0]!.toUpperCase() + text.slice(1)
       : text;
 
-/** "2 of 3 agents working", "1 of 3 agents needs you"; empty when none of them is at work. */
-export function agentsText({ active, total, waiting }: HomeRow['agents']): string {
-  if (active === 0) return '';
+/** "2 of 3 agents working", "1 of 3 agents needs you"; empty when all of them are finished. */
+export function agentsText({ active, total, waiting, paused }: HomeRow['agents']): string {
   const noun = `agent${total === 1 ? '' : 's'}`;
+  if (active === 0) return paused ? `${paused} of ${total} ${noun} paused` : '';
   return waiting > 0
     ? `${waiting} of ${total} ${noun} need${waiting === 1 ? 's' : ''} you`
     : `${active} of ${total} ${noun} working`;
@@ -193,10 +196,23 @@ export function lastWords(items: readonly ChatItem[]): string {
 
 /* ---------------- pages ---------------- */
 
-/** The pages left after the browser went back to history entry `depth` (0 = the sessions page). */
-export function afterPop<T>(stack: T[], depth: number): T[] {
-  return depth >= 0 && depth < stack.length - 1 ? stack.slice(0, depth + 1) : stack;
+/** The pages behind the browser's history entries; `at` is the open one. Those after it are for "forward". */
+export interface PageStack<T> {
+  all: T[];
+  at: number;
 }
+
+/** A new page, or one in the open page's place: the browser drops what came after a new entry. */
+export const openPage = <T>({ all, at }: PageStack<T>, page: T, replace = false): PageStack<T> =>
+  replace
+    ? { all: all.map((p, i) => (i === at ? page : p)), at }
+    : { all: [...all.slice(0, at + 1), page], at: at + 1 };
+
+/** The browser went to entry `depth` (0 = the sessions page); one from before a reload is not known here. */
+export const goToPage = <T>(s: PageStack<T>, depth: number): PageStack<T> => ({
+  ...s,
+  at: Math.max(0, Math.min(depth, s.all.length - 1)),
+});
 
 /* ---------------- window ---------------- */
 

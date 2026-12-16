@@ -4,7 +4,7 @@ import {
   usePermissionAnswer,
 } from '../../domains/sessions/components/PermissionButtons.tsx';
 import { formatAgo } from '../../domains/sessions/list.ts';
-import { isQuestionRequest } from '../../domains/sessions/logic.ts';
+import { isQuestionRequest, permissionActions, phoneAnswers } from '../../domains/sessions/logic.ts';
 import { askParts, askTitle, type HomeSections } from './logic.ts';
 import type { PhoneNav } from './nav.ts';
 
@@ -28,16 +28,19 @@ export function NeedsYou({
       {asks.map(({ req, session }) => {
         const s = of(session);
         if (!s) return null;
-        return isQuestionRequest(req) || req.detail.tool === 'switch_mode' ? (
+        // Without a plain deny / allow once there is nothing to answer here: a lasting "always" needs the chat.
+        const here = phoneAnswers(permissionActions(req).actions).pair.length > 0;
+        const plan = req.detail.tool === 'switch_mode';
+        return isQuestionRequest(req) || plan || !here ? (
           <OpenCard
             key={req.id}
             title={s.title}
             at={formatAgo(req.createdAt, now)}
             text={
               req.questions?.[0]?.question ??
-              (req.detail.tool === 'switch_mode' ? 'Has a plan for you to read' : req.title)
+              (plan ? 'Has a plan for you to read' : req.title || askTitle(req))
             }
-            action={req.detail.tool === 'switch_mode' ? 'Read the plan' : 'Answer'}
+            action={plan ? 'Read the plan' : 'Answer'}
             onOpen={() => nav.chat(session)}
           />
         ) : (

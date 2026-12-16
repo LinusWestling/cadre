@@ -372,7 +372,7 @@ export function lanesTitle(lanes: readonly LaneSession[], waiting: ReadonlySet<s
       : `${live} of ${n} ${noun} working`
     : stopped + paused === n
       ? `${n} ${noun}`
-      : paused
+      : paused || stopped
         ? `${n - stopped - paused} of ${n} ${noun} finished`
         : `${n} ${noun} finished`;
   return [head, ...tail].join(' · ');

@@ -766,9 +766,10 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
 .pgap-top {
   margin-top: var(--s4);
 }
+/* At the top: the bottom is where the buttons are. */
 .ptoast {
   position: absolute;
-  inset: auto 12px calc(12px + var(--ph-inset-b));
+  inset: calc(env(safe-area-inset-top) + 12px) 12px auto;
   width: auto;
   z-index: 25;
 }

@@ -105,7 +105,7 @@ export function SessionList({ nav }: { nav: PhoneNav }) {
                 home.archived.map((s) => (
                   <Row
                     key={s.id}
-                    row={{ s, agents: { active: 0, total: 0, waiting: 0 } }}
+                    row={{ s, agents: { active: 0, total: 0, waiting: 0, paused: 0 } }}
                     now={now}
                     nav={nav}
                   />
@@ -158,11 +158,14 @@ function Row({
         </span>
         <span className={`ell pses-l${tone ? ` ${tone}` : ''}`}>{resume ?? line.text}</span>
         {kids && (
-          <span className={`pses-a${agents.waiting ? ' need' : ''}`} data-testid="ph-agents">
+          <span
+            className={`pses-a${agents.waiting || !agents.active ? ' need' : ''}`}
+            data-testid="ph-agents"
+          >
             <span className="pticks" aria-hidden="true">
               {Array.from({ length: Math.min(agents.total, 6) }, (_, i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: marks without identity
-                <i key={i} className={i < agents.active ? 'on' : ''} />
+                <i key={i} className={i < (agents.active || agents.paused) ? 'on' : ''} />
               ))}
             </span>
             {kids}
@@ -175,7 +178,13 @@ function Row({
 
 /** A session whose agents still work is at work itself, whatever its own turn says. */
 const rowDot = (s: SessionSummary, agents: HomeRow['agents']): string =>
-  agents.active > 0 && s.state !== 'error' ? 'run' : s.archived ? 'idle' : phoneStateDot(s.state, false);
+  agents.active > 0 && s.state !== 'error'
+    ? 'run'
+    : agents.paused > 0 && s.state !== 'error'
+      ? phoneStateDot('paused', false)
+      : s.archived
+        ? 'idle'
+        : phoneStateDot(s.state, false);
 
 function UsagePill({ onOpen }: { onOpen: () => void }) {
   const { usage, settings } = useUsage();

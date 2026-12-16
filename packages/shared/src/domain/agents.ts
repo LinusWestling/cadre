@@ -282,9 +282,10 @@ export function formatTool(kind: string, title: string): { text: string; mono: b
   if (/^AskUserQuestion\b/.test(title)) return { text: 'Question for you', mono: false };
   const arg = oneLine(m ? (m[2] ?? '') : title);
   const out = (text: string, mono = false) => ({ text: text.slice(0, 200), mono });
-  // ACP agents may title a step "Edit README.md" themselves: don't say the verb twice.
+  // ACP agents may title a step "Edit README.md" themselves: don't say the verb twice. Name(arg) has only the path.
   const file = (verb: string) => {
-    const path = arg.toLowerCase().startsWith(`${verb.toLowerCase()} `) ? arg.slice(verb.length + 1) : arg;
+    const path =
+      !name && arg.toLowerCase().startsWith(`${verb.toLowerCase()} `) ? arg.slice(verb.length + 1) : arg;
     return out(path ? `${verb} ${baseName(path)}` : verb);
   };
   if (name) {

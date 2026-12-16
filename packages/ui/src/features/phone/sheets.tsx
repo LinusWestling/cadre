@@ -8,7 +8,6 @@ import {
 } from '@aieditor/shared';
 import { type ReactNode, useState } from 'react';
 import { useAction } from '../../api/action.ts';
-import { useRpc } from '../../api/hooks.ts';
 import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Glyph } from '../../design/layout.tsx';
@@ -191,15 +190,14 @@ export function SheetRow({
 
 /** Which project the sessions page shows; on the new-session page also where the session works. */
 export function RepoSheet({ onClose, children }: { onClose: () => void; children?: ReactNode }) {
-  const { api, repo, setRepo, labelOf } = useApp();
-  const recent = useRpc('repo.recent', {});
+  const { api, repo, repos, restoring, setRepo, labelOf } = useApp();
   const [pick, busy] = useAction(async (repoId: string) => {
     if (repoId !== repo?.id) setRepo(await api.call('repo.get', { repoId }));
     if (!children) onClose();
   });
   return (
     <Sheet title="Project" onClose={onClose} gap="2px" testId="ph-repos">
-      {(recent.data ?? []).map((r) => (
+      {repos.map((r) => (
         <SheetRow
           key={r.id}
           icon="folder"
@@ -210,7 +208,7 @@ export function RepoSheet({ onClose, children }: { onClose: () => void; children
           testId="ph-repo-row"
         />
       ))}
-      {recent.data?.length === 0 && (
+      {repos.length === 0 && !restoring && (
         <p className="t2 sm psheet-ft">Open a project on your computer first. It shows up here.</p>
       )}
       {children}

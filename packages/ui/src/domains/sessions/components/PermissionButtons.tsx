@@ -5,22 +5,25 @@ import { permissionActions, phoneAnswers } from '../logic.ts';
 
 /**
  * Answer a permission request (permission.respond). `busy` stays set after a successful answer: the request
- * leaves the list and its card unmounts, so a second click can't send another answer meanwhile.
+ * leaves the list and its card unmounts, so a second click can't send another answer meanwhile. `answer`
+ * resolves true once the daemon took it.
  */
 export function usePermissionAnswer(req: PermissionRequest): {
-  answer: (optionId: string | undefined, note?: boolean) => Promise<void>;
+  answer: (optionId: string | undefined, note?: boolean) => Promise<boolean>;
   busy: boolean;
 } {
   const { api, toast } = useApp();
   const [busy, setBusy] = useState(false);
   const answer = async (optionId: string | undefined, note = false) => {
-    if (!optionId || busy) return;
+    if (!optionId || busy) return false;
     setBusy(true);
     try {
       await api.call('permission.respond', { requestId: req.id, optionId, ...(note ? { note } : {}) });
+      return true;
     } catch (e) {
       toast((e as Error).message, 'error');
       setBusy(false);
+      return false;
     }
   };
   return { answer, busy };
@@ -42,7 +45,7 @@ export function PermissionButtons({
   onDenyWithNote,
 }: {
   req: PermissionRequest;
-  answer: (optionId: string | undefined, note?: boolean) => Promise<void>;
+  answer: (optionId: string | undefined, note?: boolean) => Promise<boolean>;
   busy: boolean;
   layout: 'inline' | 'stack';
   /** Show the ⌘⏎ / ⌘⌫ key hints (inline layout). */
@@ -53,6 +56,10 @@ export function PermissionButtons({
   onDenyWithNote?: (() => void) | undefined;
 }) {
   const { actions } = permissionActions(req);
+  // Only a denial that went through: after an error the request is still open.
+  const denyWithNote = async (optionId: string) => {
+    if (await answer(optionId, true)) onDenyWithNote?.();
+  };
   if (layout === 'stack') {
     const { pair, rest } = phoneAnswers(actions);
     const deny = pair[0];
@@ -83,7 +90,7 @@ export function PermissionButtons({
                 type="button"
                 className="btn lg ghost"
                 disabled={busy}
-                onClick={() => answer(deny.optionId, true).then(onDenyWithNote)}
+                onClick={() => denyWithNote(deny.optionId)}
               >
                 Deny and say why
               </button>
@@ -117,12 +124,12 @@ export function PermissionButtons({
     <div className="acts">
       {actions.filter((a) => a.side === 'allow').map(button)}
       <span className="sp" />
-      {withNote && onDenyWithNote && (
+      {withNote && (
         <button
           type="button"
           className="btn ghost"
           disabled={busy}
-          onClick={() => answer(withNote.optionId, true).then(onDenyWithNote)}
+          onClick={() => denyWithNote(withNote.optionId)}
         >
           Deny with note…
         </button>

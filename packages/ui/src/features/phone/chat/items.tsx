@@ -18,7 +18,8 @@ function ToolRow({ t }: { t: ToolCall }) {
   const m = toolMeta(t);
   const f = formatTool(t.kind, t.title);
   const live = t.status === 'running' || t.status === 'pending';
-  const canOpen = !!(t.output || t.changes?.length);
+  // The row shows a short form, cut to one line: open, the step is there in full.
+  const full = t.changes?.some((c) => c.path === t.title) ? '' : t.title;
   const summary = (
     <>
       {live ? (
@@ -41,14 +42,11 @@ function ToolRow({ t }: { t: ToolCall }) {
   );
   return (
     <div className="pstep" data-testid="ph-tool">
-      {canOpen ? (
-        <button type="button" className="pstep-h" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {summary}
-          <Icon name={open ? 'cu' : 'cd'} size="s" />
-        </button>
-      ) : (
-        <div className="pstep-h">{summary}</div>
-      )}
+      <button type="button" className="pstep-h" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {summary}
+        <Icon name={open ? 'cu' : 'cd'} size="s" />
+      </button>
+      {open && full && <div className="pcode pstep-full">{full}</div>}
       {open && t.output && <pre className="pcode pclip">{t.output}</pre>}
       {open &&
         t.changes?.map((c) => (

@@ -112,6 +112,7 @@ describe('formatTool titles that already name the step', () => {
   it('says the verb once', () => {
     expect(formatTool('edit', 'Edit README.md').text).toBe('Edit README.md');
     expect(formatTool('read', 'Read src/my file.ts').text).toBe('Read my file.ts');
+    expect(formatTool('read', 'Read(Read me.md)').text).toBe('Read Read me.md');
     expect(formatTool('edit', 'editor.ts').text).toBe('Edit editor.ts');
   });
 });

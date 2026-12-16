@@ -20,7 +20,7 @@ import { providerStatus } from '../../domains/agents/providerStatus.ts';
 import { MODES, resolveDraftMode } from '../../domains/sessions/logic.ts';
 import { useDefaultMode, useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
-import { AttachButton, AttachedImages, useAttachments } from './Attachments.tsx';
+import { AttachButton, AttachedImages, keepAttachments, useAttachments } from './Attachments.tsx';
 import type { PhoneNav } from './nav.ts';
 import { ModeSheet, RepoSheet, SheetRow, YoloSheet } from './sheets.tsx';
 
@@ -40,7 +40,7 @@ export function NewSession({ nav, preset }: { nav: PhoneNav; preset?: DraftPrese
   }, []);
   // Stored, so a half-written task survives leaving the page or an update on the computer.
   const [prompt, setPrompt] = usePref('phoneDraft.new', '');
-  const att = useAttachments();
+  const att = useAttachments('new');
   const [sheet, setSheet] = useState<'where' | 'mode' | 'yolo' | null>(null);
 
   const [pick, setPick] = useState<{
@@ -88,7 +88,7 @@ export function NewSession({ nav, preset }: { nav: PhoneNav; preset?: DraftPrese
 
   const [start, busy] = useAction(async () => {
     const task = prompt.trim();
-    if (!repo || !info || !task) return;
+    if (!repo || !info || !task || att.reading) return;
     const base = {
       repoId: repo.id,
       provider,
@@ -106,13 +106,16 @@ export function NewSession({ nav, preset }: { nav: PhoneNav; preset?: DraftPrese
       try {
         await api.call('session.prompt', { sessionId: s.id, text: task, images });
       } catch (e) {
-        // The session exists: keep the text in its own box instead of starting a second one.
+        // The session exists: keep the message in its own box instead of starting a second one.
         writePref(`phoneDraft.${s.id}`, task);
+        keepAttachments(s.id, images);
+        att.setImages(() => []);
         setPrompt('');
         nav.chat(s.id, true);
         throw e;
       }
     }
+    att.setImages(() => []);
     setPrompt('');
     nav.chat(s.id, true);
   });
@@ -190,7 +193,7 @@ export function NewSession({ nav, preset }: { nav: PhoneNav; preset?: DraftPrese
           <button
             type="button"
             className={`btn lg ${yolo ? 'danger fillb' : 'pri'}`}
-            disabled={busy || !info || !!blocked || !prompt.trim()}
+            disabled={busy || !info || !!blocked || !prompt.trim() || att.reading}
             onClick={() => void start()}
             data-testid="ph-start"
           >
