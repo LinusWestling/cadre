@@ -44,7 +44,7 @@ traffic lights or the overlay buttons). The UI sends the overlay's colours for i
 
 | Path | Purpose |
 |---|---|
-| `resources/icon.png` | Packaged application icon source. |
+| `resources/icon.png` | Packaged application icon. Drawn, with the phone and browser icons, by `npx electron scripts/make-icons.mjs`: change the logo there. |
 | `tsconfig.json` | Main/preload TypeScript build configuration. |
 | `.gitignore` | Excludes local build output. |
 
