@@ -1197,6 +1197,19 @@ describe('structured view from hooks', () => {
     expect(told()).toEqual([{ background: 0 }]);
   });
 
+  it('drops the background tasks of a CLI that exits while its last turn is still being read', async () => {
+    const r = await rig();
+    await start(r.session);
+    r.sinkLog.info.splice(0);
+    const stop = r.session.onHook(
+      { hook_event_name: 'Stop', background_tasks: [{ id: 'b', type: 'shell', status: 'running' }] },
+      signal(),
+    );
+    r.pty.exit(1);
+    await stop;
+    expect(r.sinkLog.info).toEqual([]);
+  });
+
   it('a sub-agent its parent stops (TaskStop) is stopped, though Claude sends no SubagentStop', async () => {
     const r = await rig();
     await start(r.session);

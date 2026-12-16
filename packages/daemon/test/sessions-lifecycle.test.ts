@@ -219,6 +219,43 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
     await reg.stopAll();
   });
 
+  it('forgets the background tasks of a CLI that exits while it waits for a login or a limit', async () => {
+    const { reg, fb, create } = await rig();
+    for (const [i, state] of (['login-needed', 'paused'] as const).entries()) {
+      const s = await create();
+      await reg.waitFor(s.id, ['idle'], { timeoutMs: 2000 });
+      // Once it used a tool, its exit has no tool count to update, which would clear the number by itself.
+      fb.lives[i]?.sink.item('append', {
+        kind: 'tool',
+        id: 't1',
+        at: new Date().toISOString(),
+        toolCall: { id: 't1', sessionId: s.id, kind: 'shell', title: 'ls', status: 'completed' } as never,
+      });
+      fb.lives[i]?.sink.info({ background: 1 });
+      fb.lives[i]?.sink.state(state);
+      expect(reg.get(s.id)?.background, state).toBe(1);
+      fb.lives[i]?.sink.exited(1);
+      expect(reg.get(s.id)).toMatchObject({ state });
+      expect(reg.get(s.id)?.background, state).toBeUndefined();
+    }
+    await reg.stopAll();
+  });
+
+  it('does not load background tasks of an earlier run', async () => {
+    const { reg, create, dataDir, settings } = await rig();
+    const s = await create();
+    await reg.waitFor(s.id, ['idle'], { timeoutMs: 2000 });
+    await reg.stopAll();
+    const file = path.join(dataDir, 'sessions', `${s.id}.json`);
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    saved.summary.background = 1;
+    await writeFile(file, JSON.stringify(saved));
+    const next = new LiveSessionRegistry({ dataDir, bus: new EventBus(), log: quiet, settings });
+    await next.load();
+    expect(next.get(s.id)).toBeDefined();
+    expect(next.get(s.id)?.background).toBeUndefined();
+  });
+
   it('puts away sub-agents that an earlier run left under an archived session', async () => {
     const { reg, fb, create, dataDir, settings } = await rig();
     const s = await create();

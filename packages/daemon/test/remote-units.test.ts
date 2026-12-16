@@ -320,7 +320,6 @@ describe('push notifier', () => {
       sessions: seen(bus),
       timing: { settleMs: 0, parentMs: 0 },
     });
-    const settled = () => new Promise((r) => setTimeout(r, 10));
     const session = {
       id: 's1',
       repoId: 'r1',
@@ -374,12 +373,10 @@ describe('push notifier', () => {
     bus.emit('session.updated', { ...subagent, state: 'idle' });
     bus.emit('session.updated', idle);
     bus.emit('session.updated', { ...idle, title: 'Updated title' });
-    await settled();
-    expect(bodies).toHaveLength(3);
+    await eventually(() => bodies.length === 3);
     bus.emit('session.updated', session);
     bus.emit('session.updated', idle);
-    await settled();
-    expect(bodies).toHaveLength(4);
+    await eventually(() => bodies.length === 4);
 
     bus.emit('session.updated', session);
     bus.emit('session.updated', { ...session, state: 'done' });
@@ -412,7 +409,8 @@ describe('push notifier', () => {
       limitHit: { windowId: 'session' },
       updatedAt: req.createdAt,
     });
-    await settled();
+    // Nothing is sent: longer than the (zero) wait before "finished".
+    await new Promise((r) => setTimeout(r, 20));
     expect(bodies).toHaveLength(4);
 
     const spawn: SpawnRequest = {

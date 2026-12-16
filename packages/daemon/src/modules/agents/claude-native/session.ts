@@ -729,11 +729,13 @@ export class NativeSession implements BackendSession, HookTarget {
   }
 
   async #onStop(p: HookPayload): Promise<unknown> {
+    const gen = this.#generation;
     await this.#transcript.poll();
     this.#transcript.turnEnded(str(p.last_assistant_message), this.#model);
     this.#endTurn();
     // Before the state: whoever sees the turn end also sees what goes on after it.
-    this.#setBackground(backgroundLeft(p));
+    // Not from a CLI that exited or was replaced meanwhile: its background tasks are gone.
+    if (gen === this.#generation && !this.gate.exited) this.#setBackground(backgroundLeft(p));
     this.#setState('idle', undefined);
     return {};
   }

@@ -82,6 +82,10 @@ function loginNote(s: SessionSummary): PushNote {
   };
 }
 
+/** The user stopped it. */
+const wasStopped = (s: SessionSummary): boolean =>
+  s.statusLine === 'stopped' || s.statusLine === 'interrupted';
+
 const isWorking = (s: SessionSummary): boolean => s.state === 'running' || s.state === 'waiting';
 
 /** A top-level session completed an active turn. Repeated idle updates leave the state unchanged. */
@@ -93,8 +97,7 @@ function turnFinished(before: SessionSummary, session: SessionSummary): boolean 
     !session.archived &&
     !session.parentId &&
     session.origin !== 'subagent' &&
-    session.statusLine !== 'stopped' &&
-    session.statusLine !== 'interrupted' &&
+    !wasStopped(session) &&
     session.statusLine !== 'error · your turn'
   );
 }
@@ -201,13 +204,14 @@ export class PushNotifier {
     const root = all.find((s) => s.id === id);
     if (root?.state !== 'idle') return false;
     const tree = new Set([id]);
-    // Until nothing is added: the list is in no particular order.
+    // Until nothing is added: the list is in no particular order. Through archived sessions too: one below
+    // them can be at work again.
     for (let size = 0; size !== tree.size; ) {
       size = tree.size;
-      for (const s of all) if (s.parentId && !s.archived && tree.has(s.parentId)) tree.add(s.id);
+      for (const s of all) if (s.parentId && tree.has(s.parentId)) tree.add(s.id);
     }
     if ([...this.#spawns.values()].some((parent) => tree.has(parent))) return false;
-    return !all.some((s) => tree.has(s.id) && (BUSY.has(s.state) || !!s.background));
+    return !all.some((s) => tree.has(s.id) && !s.archived && (BUSY.has(s.state) || !!s.background));
   }
 
   #forget(id: string): void {
@@ -231,7 +235,8 @@ export class PushNotifier {
         this.#sessions.set(s.id, s);
         if (before && turnFinished(before, s)) this.#owed.add(s.id);
         // Stopped, failed or put away: the user did that, or sees it in the app.
-        else if (s.archived || (before && isWorking(before) && !isWorking(s))) this.#forget(s.id);
+        else if (s.archived || wasStopped(s) || (before && isWorking(before) && !isWorking(s)))
+          this.#forget(s.id);
         this.#settle();
         if (
           before &&

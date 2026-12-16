@@ -471,6 +471,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     // It waited for a login and still does: the next start uses the new one.
     if (e.summary.state === 'login-needed') {
       this.#settleTools(e);
+      if (e.summary.background) this.#update(e, {}); // clears it
       this.#stopSubagents(e);
       return;
     }
@@ -487,6 +488,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     });
     if (e.summary.state !== 'paused')
       this.#update(e, { state: 'error', statusLine: `stopped${code !== null ? ` · exit ${code}` : ''}` });
+    else if (e.summary.background) this.#update(e, {}); // clears it
     this.#stopSubagents(e);
   }
 

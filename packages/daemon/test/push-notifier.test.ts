@@ -5,6 +5,7 @@ import { createLogger } from '../src/core/log.ts';
 import type { Devices } from '../src/modules/remote/devices.ts';
 import { PushNotifier } from '../src/modules/remote/notify.ts';
 import type { DeclarativePush, WebPushSender } from '../src/modules/remote/webpush.ts';
+import { FakeSessionRegistry } from './support/fakeSessions.ts';
 
 const SEC = 1000;
 const MIN = 60 * SEC;
@@ -18,7 +19,7 @@ afterEach(() => {
 
 function rig() {
   const bus = new EventBus();
-  const all = new Map<string, SessionSummary>();
+  const registry = new FakeSessionRegistry(bus);
   const pushed: string[] = [];
   const sender = {
     send: async (_sub: unknown, msg: DeclarativePush) => {
@@ -34,12 +35,13 @@ function rig() {
     repoName: () => 'repo',
     appOrigin: () => 'https://h',
     connectedDeviceIds: () => new Set(),
-    sessions: () => [...all.values()],
-    agentMayAnswer: (r) => all.get(r.sessionId)?.origin === 'hub' && !r.questions,
+    sessions: () => registry.list(),
+    // The real policy has its own test (hub.test.ts).
+    agentMayAnswer: (r) => registry.get(r.sessionId)?.origin === 'hub' && !r.questions,
   });
   /** A session is now like this (the rest as it was). */
   const set = (id: string, patch: Partial<SessionSummary>) => {
-    const old = all.get(id);
+    const old = registry.get(id);
     const s = {
       id,
       repoId: 'r',
@@ -49,7 +51,7 @@ function rig() {
       ...old,
       ...patch,
     } as SessionSummary;
-    all.set(id, s);
+    registry.sessions.set(id, { summary: s, items: [] });
     bus.emit(old ? 'session.updated' : 'session.created', s);
   };
   const ask = (id: string, sessionId: string, over: Partial<PermissionRequest> = {}) =>
@@ -141,6 +143,33 @@ describe('phone notification: finished', () => {
       r.set(id, end);
       r.set(`${id}-kid`, { state: 'done' });
     }
+    await r.pass(5 * MIN);
+    expect(r.pushed).toEqual([]);
+  });
+});
+
+describe('phone notification: finished, unusual orders', () => {
+  it('waits for a session at work again under an archived one', async () => {
+    const r = rig();
+    r.set('top', { state: 'running' });
+    r.set('kid', { state: 'done', origin: 'hub', parentId: 'top', archived: true });
+    r.set('low', { state: 'running', origin: 'hub', parentId: 'kid' });
+    r.set('top', { state: 'idle' });
+    await r.pass(5 * MIN);
+    expect(r.pushed).toEqual([]);
+    r.set('low', { state: 'idle' });
+    await r.pass(31 * SEC);
+    expect(r.pushed).toHaveLength(1);
+  });
+
+  it('does not come after a restart that the user stopped', async () => {
+    const r = rig();
+    r.set('top', { state: 'running' });
+    r.set('kid', { state: 'paused', origin: 'hub', parentId: 'top' });
+    r.set('top', { state: 'idle' });
+    r.set('top', { state: 'starting' });
+    r.set('top', { state: 'idle', statusLine: 'stopped' });
+    r.set('kid', { state: 'done', archived: true });
     await r.pass(5 * MIN);
     expect(r.pushed).toEqual([]);
   });
