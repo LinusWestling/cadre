@@ -11,6 +11,7 @@ import { finishedRows } from '../../../domains/sessions/lanes.ts';
 import {
   agentLabel,
   agentParts,
+  below,
   countTitle,
   formatAgo,
   keeps,
@@ -98,7 +99,9 @@ export function SessionRow({
   const perm = waiting ? perms.find((p) => p.sessionId === s.id) : undefined;
   const parent = s.parentId ? byId.get(s.parentId) : undefined;
   const all = t.kids.get(s.id) ?? [];
-  const counts = inArchive ? NO_COUNTS : subCounts(t, s.id, permSet);
+  // Everything at work below the row: its sub-sessions and the sub-agents without a row of their own.
+  const counts = inArchive ? NO_COUNTS : subCounts(env.everyTree, s.id, permSet);
+  const folds = !inArchive && below(t, s.id).length > 0;
   const fin = inArchive || s.archived ? [] : finishedRows(env.every, s.id);
   const finSet = new Set(fin.map((c) => c.id));
   const finOpen = q !== '' || env.finOpen(s.id);
@@ -111,7 +114,7 @@ export function SessionRow({
         if (!q) return true;
         return selfMatch || matchedAbove || keeps(t, c, q);
       });
-  const pa = inArchive ? null : parentActivity(s, subCounts(env.everyTree, s.id, permSet));
+  const pa = inArchive ? null : parentActivity(s, counts);
   const tone: Tone = waiting ? 'need' : (pa?.tone ?? toneOf(s, waiting));
   const sub = statusText(s, waiting, parent);
   // Across repositories an archived session says where it came from (live ones sit under their heading).
@@ -173,7 +176,7 @@ export function SessionRow({
           role="treeitem"
           aria-level={depth + 1}
           aria-selected={picking ? isPicked : on}
-          aria-expanded={counts.total > 0 ? !foldedKids : undefined}
+          aria-expanded={folds ? !foldedKids : undefined}
           className="sx"
           onClick={select}
           onContextMenu={(e) => {
@@ -189,10 +192,10 @@ export function SessionRow({
               e.preventDefault();
               if (picking) env.togglePick(s.id);
               else archiveToggle();
-            } else if (e.key === 'ArrowRight' && counts.total > 0 && foldedKids) {
+            } else if (e.key === 'ArrowRight' && folds && foldedKids) {
               e.preventDefault();
               env.toggleKids(s.id, true);
-            } else if (e.key === 'ArrowLeft' && counts.total > 0 && !foldedKids) {
+            } else if (e.key === 'ArrowLeft' && folds && !foldedKids) {
               e.preventDefault();
               env.toggleKids(s.id, false);
             }
@@ -272,12 +275,12 @@ export function SessionRow({
             type="button"
             className={`sx-count${counts.needs ? ' need' : counts.active > 0 ? ' act' : ''}`}
             title={countTitle(counts.active, counts.total, counts.kinds)}
-            aria-label={`${foldedKids ? 'Expand' : 'Collapse'} children, ${countTitle(counts.active, counts.total, counts.kinds)}`}
-            aria-expanded={!foldedKids}
-            data-testid="subs-toggle"
-            onClick={() => env.toggleKids(s.id)}
+            aria-label={`${folds ? (foldedKids ? 'Expand children' : 'Collapse children') : 'Open the chat'}, ${countTitle(counts.active, counts.total, counts.kinds)}`}
+            aria-expanded={folds ? !foldedKids : undefined}
+            data-testid={folds ? 'subs-toggle' : 'subs-open'}
+            onClick={() => (folds ? env.toggleKids(s.id) : env.onSelect(s.id))}
           >
-            <Icon name="cd" size="s" />
+            <Icon name={folds ? 'cd' : 'agent'} size="s" />
             <span data-testid="subs-count">
               <RollingNumber value={`${counts.active}/${counts.total}`} />
             </span>

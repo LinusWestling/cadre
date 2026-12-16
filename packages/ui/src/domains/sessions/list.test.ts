@@ -77,6 +77,17 @@ describe('subCounts', () => {
     );
     expect(countTitle(0, 1)).toBe('0 of 1 active');
   });
+
+  it('counts the sub-agents a sub-session runs, on its own row and on its parent’s', () => {
+    const t = buildTree([
+      mk('p'),
+      mk('hub', { parentId: 'p', origin: 'hub', state: 'idle' }),
+      mk('a1', { parentId: 'hub', origin: 'subagent', state: 'running' }),
+      mk('a2', { parentId: 'hub', origin: 'subagent', state: 'done' }),
+    ]);
+    expect(subCounts(t, 'hub')).toMatchObject({ total: 2, active: 1, kinds: '2 sub-agents' });
+    expect(subCounts(t, 'p')).toMatchObject({ total: 3, active: 1 });
+  });
 });
 
 describe('labels', () => {

@@ -24,7 +24,12 @@ import { SessionLimits } from '../../domains/sessions/components/SessionLimits.t
 import { SpawnCards } from '../../domains/sessions/components/SpawnCard.tsx';
 import { sessionControlLock } from '../../domains/sessions/composer.ts';
 import { useSend, useSessionActions, useSpawnRequests, useTranscript } from '../../domains/sessions/data.ts';
-import { claimPermissions, type LaneSession, subagentsOf } from '../../domains/sessions/lanes.ts';
+import {
+  claimPermissions,
+  type LaneSession,
+  laneSessions,
+  ownSubagents,
+} from '../../domains/sessions/lanes.ts';
 import { agentParts } from '../../domains/sessions/list.ts';
 import {
   changedFilesTotals,
@@ -126,8 +131,12 @@ export function Chat({
   };
   const yolo = useMemo(() => yoloSpans(items), [items]);
   // Sub-agents have no row in the sidebar: their lanes and their requests are in the chat they run in.
-  const subagents = useStableLanes(useMemo(() => subagentsOf(sessions, s.id), [sessions, s.id]));
-  const agentTitle = useMemo(() => new Map(subagents.map((l) => [l.s.id, l.s.title])), [subagents]);
+  const lanes = useStableLanes(useMemo(() => laneSessions(sessions, s.id), [sessions, s.id]));
+  // A sub-agent's requests are answered here; a sub-session's in its own chat.
+  const agentTitle = useMemo(
+    () => new Map(ownSubagents(lanes, s.id).map((x) => [x.id, x.title])),
+    [lanes, s.id],
+  );
   const ownPerms = useMemo(
     () => (s.origin === 'subagent' ? claimPermissions(perms, s.id, items) : perms),
     [s.origin, s.id, perms, items],
@@ -358,13 +367,13 @@ export function Chat({
               renderItem={renderItem}
               lanes={{
                 // Not before the chat is there: lanes are placed by turn, and a jump to one needs its place.
-                all: loaded ? subagents : NO_LANES,
+                all: loaded ? lanes : NO_LANES,
                 render: (item, newest) => (
                   <AgentLanes
                     item={item}
                     lead={s.model ? agentParts(s, models ?? undefined).model : label}
                     leadItems={items}
-                    perms={myPerms}
+                    perms={ownPerms}
                     newest={newest}
                     reveal={shown}
                     onOpen={onSelect}

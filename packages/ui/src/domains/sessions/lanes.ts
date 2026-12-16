@@ -80,20 +80,23 @@ export function subsTarget(
 ): { id: string; opens: 'lane' | 'transcript' | 'session' } | undefined {
   const kids = all.filter((s) => s.parentId === id && !s.archived);
   const s = kids.find(isLive) ?? kids.at(-1);
-  return s && { id: s.id, opens: !isSubagent(s) ? 'session' : hasLanes ? 'lane' : 'transcript' };
+  return s && { id: s.id, opens: hasLanes ? 'lane' : isSubagent(s) ? 'transcript' : 'session' };
 }
 
 export interface LaneSession {
   s: SessionSummary;
-  /** 0: started by the session itself; 1: by one of its sub-agents, and so on. */
+  /** 0: started by the session itself; 1: by one of those, and so on. */
   depth: number;
 }
 
-/** Every sub-agent below `id` (archived ones too: a finished turn keeps its lanes), each under its parent. */
-export function subagentsOf(all: SessionSummary[], id: string): LaneSession[] {
+/** Work an agent handed off gets a lane: its own sub-agents and the sessions it started through the hub. */
+const hasLane = (s: Pick<SessionSummary, 'origin'>): boolean => isSubagent(s) || s.origin === 'hub';
+
+/** Everything handed off below `id` (archived too: a finished turn keeps its lanes), each under its parent. */
+export function laneSessions(all: SessionSummary[], id: string): LaneSession[] {
   const kids = new Map<string, SessionSummary[]>();
   for (const s of all) {
-    if (!isSubagent(s) || !s.parentId) continue;
+    if (!hasLane(s) || !s.parentId) continue;
     const list = kids.get(s.parentId);
     if (list) list.push(s);
     else kids.set(s.parentId, [s]);
@@ -110,6 +113,20 @@ export function subagentsOf(all: SessionSummary[], id: string): LaneSession[] {
   };
   walk(id, 0);
   return out;
+}
+
+/**
+ * The sub-agents that run inside session `id` itself, whose requests are answered in its chat. One started by a
+ * hub session among the lanes runs in that session's checkout, so its requests belong to that chat.
+ */
+export function ownSubagents(lanes: readonly LaneSession[], id: string): SessionSummary[] {
+  const inside = new Set([id]);
+  // Lanes list a parent before what it started.
+  return lanes.flatMap(({ s }) => {
+    if (!isSubagent(s) || !s.parentId || !inside.has(s.parentId)) return [];
+    inside.add(s.id);
+    return [s];
+  });
 }
 
 /** The sub-agents one turn started, placed in the chat where the first of them began. */
@@ -334,10 +351,10 @@ export function laneTone(s: SessionSummary, waiting: boolean): Tone {
   return s.state === 'error' || s.state === 'stopped' ? 'bad' : '';
 }
 
-/** "3 sub-agents working · 1 needs you", "2 of 3 sub-agents working", "3 sub-agents finished". */
+/** With sessions started through the hub among them, "agents". "3 sub-agents working · 1 needs you", "2 of 3 sub-agents working", "3 sub-agents finished". */
 export function lanesTitle(lanes: readonly LaneSession[], waiting: ReadonlySet<string>): string {
   const n = lanes.length;
-  const noun = `sub-agent${n === 1 ? '' : 's'}`;
+  const noun = `${lanes.some(({ s }) => s.origin === 'hub') ? 'agent' : 'sub-agent'}${n === 1 ? '' : 's'}`;
   // One that waits for the user is not finished, whatever its state says.
   const live = lanes.filter(({ s }) => isLive(s) || waiting.has(s.id)).length;
   const needs = lanes.filter(({ s }) => laneTone(s, waiting.has(s.id)) === 'need').length;

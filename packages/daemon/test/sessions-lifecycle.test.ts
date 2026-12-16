@@ -164,6 +164,46 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
     expect(reg.get(s.id)).toMatchObject({ archived: true, state: 'done' });
   });
 
+  it('archives its sub-agents with it, also those its CLI reports while it is stopped', async () => {
+    const { reg, fb, create } = await rig();
+    const s = await create();
+    await reg.waitFor(s.id, ['idle'], { timeoutMs: 2000 });
+    const live = fb.lives[0];
+    if (!live) throw new Error('not started');
+    const first = live.sink.subSession('one', 'One');
+    const nested = live.sink.childSink(first).subSession('two', 'Two');
+    const archiving = reg.archive(s.id, true);
+    live.sink.subSession('one', 'One');
+    const during = live.sink.subSession('three', 'Three');
+    await archiving;
+    live.sink.subSession('one', 'One');
+    const late = live.sink.subSession('four', 'Four');
+    for (const id of [first, nested, during, late])
+      expect(reg.get(id)).toMatchObject({ archived: true, state: 'done' });
+  });
+
+  it('puts away sub-agents that an earlier run left under an archived session', async () => {
+    const { reg, fb, create, dataDir, settings } = await rig();
+    const s = await create();
+    await reg.waitFor(s.id, ['idle'], { timeoutMs: 2000 });
+    const kid = fb.lives[0]?.sink.subSession('one', 'One') as string;
+    const keep = await create();
+    await reg.waitFor(keep.id, ['idle'], { timeoutMs: 2000 });
+    const kept = fb.lives[1]?.sink.subSession('two', 'Two') as string;
+    await reg.archive(s.id, true);
+    await reg.stopAll();
+    // As 0.2.32 could leave it: the session archived, its sub-agent not.
+    const file = path.join(dataDir, 'sessions', `${kid}.json`);
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    delete saved.summary.archived;
+    await writeFile(file, JSON.stringify(saved));
+    const next = new LiveSessionRegistry({ dataDir, bus: new EventBus(), log: quiet, settings });
+    await next.load();
+    expect(next.get(kid)?.archived).toBe(true);
+    expect(next.get(keep.id)?.archived).toBeUndefined();
+    expect(next.get(kept)?.archived).toBeUndefined();
+  });
+
   it('late items of an archived session’s CLI are dropped', async () => {
     const { reg, fb, create } = await rig();
     const s = await create();
