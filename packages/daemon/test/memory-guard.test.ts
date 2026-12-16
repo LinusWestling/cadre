@@ -182,7 +182,9 @@ describe('putting an agent to sleep', () => {
     expect(notes.at(-1)?.text).toContain('550 MB');
     expect(notes.some((n) => n.code === 'crashed')).toBe(false);
     // What the closed CLI left running is stopped in the same check; nobody else's process is touched.
-    expect(kills).toEqual(['SIGTERM 102']);
+    // (This one never exits, so on a slow computer the SIGKILL after the 5 ms grace may already be in.)
+    expect(kills[0]).toBe('SIGTERM 102');
+    expect(kills.every((k) => k.endsWith(' 102'))).toBe(true);
 
     await sessions.prompt(id, 'carry on', 'desktop');
     expect(starts.at(-1)?.resumeExternalId).toBe('saved-id');
