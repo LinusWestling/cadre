@@ -440,6 +440,21 @@ export function permissionActions(req: PermissionRequest): {
   return { plan: false, ...keys, actions };
 }
 
+/**
+ * The phone's answer buttons: "Deny" and "Allow once" side by side, everything else full width below. A plan's
+ * answers are sentences, so they all get a row of their own.
+ */
+export function phoneAnswers(actions: readonly PermissionAction[]): {
+  /** Deny first, then allow; empty when the request does not offer exactly that choice. */
+  pair: PermissionAction[];
+  rest: PermissionAction[];
+} {
+  const deny = actions.find((a) => a.denyOnce);
+  const allow = actions.find((a) => a.primary && a.side === 'allow');
+  const pair = deny && allow ? [deny, allow] : [];
+  return { pair, rest: actions.filter((a) => !pair.includes(a)) };
+}
+
 /* ---------------- optimistic send ---------------- */
 
 /** How long a sent message may stay out of the transcript before it counts as not sent. */

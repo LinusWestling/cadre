@@ -1,230 +1,787 @@
-/* W5: the companion PWA (D6). The wireframe .phone frame becomes the whole screen. */
-html.phone-ui,html.phone-ui body{height:100%;overscroll-behavior:none}
+/* The companion PWA (D6, D92). The wireframe .phone frame becomes the whole screen. Phone sizes and surfaces are
+   set once, as tokens on the shell: shared pieces (sheets, cards, pickers) follow them. */
+html.phone-ui {
+  --ph-bg: #08090d;
+  --ph-up: #14171e;
+  --ph-up2: #1d212a;
+  --ph-line: #ffffff14;
+  --ph-code: #00000052;
+  --ph-need: #231b10;
+  --ph-need-tx: #e2d3b6;
+  --ph-btn: #ffffff17;
+}
+html.phone-ui[data-theme="light"] {
+  --ph-bg: #f5f6f9;
+  --ph-up: #ffffff;
+  --ph-up2: #e8eaf0;
+  --ph-line: #1a1f4d1a;
+  --ph-code: #1a1f4d0d;
+  --ph-need: #fff1dc;
+  --ph-need-tx: #6b4410;
+  --ph-btn: #1a1f4d12;
+}
 html.phone-ui,
 html.phone-ui body {
-  background: var(--pop-solid);
+  height: 100%;
+  overscroll-behavior: none;
+  background: var(--ph-bg);
 }
 
 .phone.app {
-  --phone-canvas: color-mix(in srgb, var(--pop-solid) 96%, var(--text));
-  --phone-inset-bottom: env(safe-area-inset-bottom, 0px);
+  --t-xs: 13px;
+  --t-sm: 14px;
+  --t-md: 15px;
+  --t-lg: 16px;
+  --t-2xl: 32px;
+  --pop-solid: var(--ph-up);
+  --sunk: var(--ph-up);
+  --line: var(--ph-line);
+  --line-2: var(--ph-line);
+  --ph-inset-b: env(safe-area-inset-bottom, 0px);
   position: fixed;
   inset: 0;
   width: auto;
   height: auto;
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
   border-radius: 0;
   box-shadow: none !important;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) var(--phone-inset-bottom) env(safe-area-inset-left);
-  background: var(--pop-solid);
+  background: var(--ph-bg);
+  font-size: var(--t-lg);
+  line-height: 1.4;
+  -webkit-tap-highlight-color: transparent;
 }
-
+html[data-theme="dark"] .phone.app {
+  --text-3: #8b94a7;
+}
+.phone.app[data-keyboard] {
+  --ph-inset-b: 0px;
+  top: var(--phone-top);
+  bottom: auto;
+  height: var(--phone-height);
+}
 .pmain {
   display: contents;
 }
 .pmain[hidden] {
   display: none;
 }
-
-.phone.app[data-keyboard] {
-  --phone-inset-bottom: 0px;
-  top: var(--phone-top);
-  bottom: auto;
-  height: var(--phone-height);
+.phone.app > .pbody {
+  margin-top: env(safe-area-inset-top);
 }
-.phone.app button.ag-cmp-agent{font:inherit;color:inherit;text-align:left}
-.phone.app :is(button, select, textarea):focus-visible {
+
+/* ---------- pages: the open page lies over the sessions page ---------- */
+.ppage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  background: var(--ph-bg);
+}
+.ppage.over {
+  z-index: 1;
+  animation: ph-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.ppage.out {
+  z-index: 2;
+  transform: translateX(100%);
+  transition: none;
+  animation: ph-out 260ms cubic-bezier(0.3, 0, 0.6, 1);
+}
+@keyframes ph-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes ph-out {
+  from {
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ppage.over,
+  .ppage.out {
+    animation: none;
+  }
+}
+
+/* ---------- controls ---------- */
+.phone.app button {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+/* Text fields show focus on their own frame, or fill the page. */
+.phone.app :is(button, select, input):focus-visible {
   outline: 2px solid var(--ac-text);
   outline-offset: -2px;
 }
-.phone.app button.btn,.phone.app button.opt,.phone.app button.prow,.phone.app button.mi,.phone.app button.pus,.phone.app button.pmode,.phone.app button.card{font:inherit;color:inherit;text-align:left;border:0}
-/* the mode chip is a <button>: without this it keeps the browser's grey button face (4.45:1, looks disabled) */
-.phone.app button.pmode{background:var(--btn);border:var(--btn-bd);color:var(--text-2)}
-.phone.app button.pmode.yolo{color:#fff;background:var(--bad);border-color:var(--bad)}
-.phone.app button.btn{border:var(--btn-bd);color:var(--text)}
-.phone.app button.btn.pri{color:var(--ac-ink);border-color:var(--ac)}
-.phone.app button.btn.ghost{color:var(--text-2)}
-.phone.app button.btn.danger{color:var(--bad)}
-.phone.app button.btn.danger.fillb{color:#fff}
-.phone.app button.btn.ghost{border-color:transparent}
-.phone.app button.opt{border:1px solid var(--line);width:100%}
-.phone.app button.opt.on{border-color:var(--ac-line)}
-.phone.app button.prow,.phone.app button.card{width:100%;background:none}
-.phone.app button.card{background:var(--card,var(--sunk))}
-.pcenter{position:absolute;inset:0;padding:var(--s6) var(--s5);display:flex;flex-direction:column;justify-content:center;gap:var(--s4);text-align:center;overflow:auto}
-.pscroll{position:absolute;inset:0;overflow:auto;-webkit-overflow-scrolling:touch}
-.pscroll.pad{padding:var(--s2) var(--s4) var(--s4);display:flex;flex-direction:column;gap:var(--s3)}
-.codein{font:500 22px var(--mono);letter-spacing:.08em;height:52px;justify-content:center;text-align:center}
-.codein input{text-align:center;letter-spacing:.08em}
-.ptoast{position:absolute;left:12px;right:12px;bottom:calc(12px + var(--phone-inset-bottom));width:auto;z-index:25}
-.phone .sheet{background:var(--pop-solid);padding-bottom:max(var(--s4),var(--phone-inset-bottom))}
-.phone .veil{z-index:19}
-.phone.app button.btn:disabled{opacity:.45;cursor:default;filter:saturate(.6)}
-.phone.app .cmd.nop::before{content:none}
-.phone-ui .stale-banner{top:calc(env(safe-area-inset-top) + 8px)}
-/* kit adoption (UA-phone): classes for what used to be inline styles */
-.phd .pback{margin-left:-8px}
-.phone.app .tc>button.h{width:100%}
-.tc>.out.pclip{max-height:220px;overflow:auto}
-.phone.app .in>.bare{width:100%}
-.phone.app .in.ta.ptall{min-height:110px}
-.phone.app .in.ta.ptall>textarea{min-height:100px}
-.pdeliv{align-self:flex-end;display:inline-flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:6px;font-size:var(--t-xs);color:var(--text-3)}
-.pimgs{align-self:flex-end}
-.msg.me.pending{opacity:.7}
-.pthought{font-style:italic}
-.pcap{padding:var(--s3) var(--s4) var(--s1)}
-.pcap.top{padding:var(--s2) var(--s4)}
-.pgutter{padding:0 var(--s3)}
-.phone.app button.tc{text-align:left;width:100%}
-.phone.app .prow .sx-kind{margin-right:6px}
-.phone.app button.parch{margin:var(--s2) var(--s4)}
-.pgrid2{display:grid;grid-template-columns:1fr 1fr;gap:var(--s2)}
-.phone.app button.opt.pc{align-items:center;padding:var(--s2) var(--s3)}
-.phone.app button.opt.pc.l{padding:var(--s3)}
-.phone.app button.send{border:0}
-.phone.app button.mi.psheet{padding:var(--s3) var(--s2);width:100%;background:none}
-.psheet-ft{padding:var(--s2) var(--s1) 0}
-.pctx{padding:0 var(--s1)}
-.tc.ask>.bd.pask{border-top:0}
-.phone.app button.pfile{margin:0 var(--s2) var(--s2)}
-.pquote{margin:0}
-.me-btn.l{width:40px;height:40px}
-.poverlay{position:absolute;inset:0;opacity:0}
-.phone.app button.punpair{margin-bottom:var(--s3)}
-.pspacer{min-height:var(--s6)}
-.pme{padding-bottom:var(--s2)}
-.pcenter>.glyph,.pcenter>.chip{align-self:center}
-.psub{margin-top:-8px}
-.pleft{text-align:left}
-.pjc{display:flex;justify-content:center}
-.words>.pw{display:contents}
-.pgap-top{margin-top:var(--s4)}
-
-/* Phone page headers */
-.phone.app .phd {
-  padding: var(--s2) var(--s4);
-  border-bottom: 1px solid var(--line);
+#root .phone.app textarea:focus-visible {
+  outline: 0;
 }
-
-.phone.app .phd :is(.btn.icon, .me-btn) {
-  flex: none;
+.phone.app button:disabled {
+  cursor: default;
+}
+.phone.app button.btn {
+  border: 0;
+  border-radius: 14px;
+  background: var(--ph-btn);
+  font-size: var(--t-md);
+  font-weight: 600;
+  text-align: center;
+}
+.phone.app button.btn.lg {
+  min-height: 48px;
+  height: auto;
+  padding-block: 10px;
+  font-size: var(--t-lg);
+  white-space: normal;
+}
+.phone.app button.btn.sm {
+  min-height: 44px;
+}
+.phone.app button.btn.pri {
+  background: var(--ac);
+  color: var(--ac-ink);
+}
+.phone.app button.btn.pri .av {
+  background: var(--ph-bg);
+}
+.phone.app button.btn.ghost {
+  background: transparent;
+  color: var(--text-2);
+  font-weight: 500;
+}
+.phone.app button.btn.danger {
+  color: var(--bad);
+}
+.phone.app button.btn.danger.fillb {
+  background: var(--bad);
+  color: #fff;
+}
+html[data-theme="dark"] .phone.app button.btn.danger.fillb {
+  color: #2a0209;
+}
+.phone.app button.btn:disabled {
+  opacity: 0.45;
+  filter: saturate(0.6);
+}
+.phone.app .modal button.btn {
+  min-height: 44px;
+  padding-inline: 18px;
+}
+.phone.app a {
+  color: var(--ac-text);
+}
+.phone.app button.btn.icon {
   width: 44px;
   height: 44px;
 }
-
-.psessions-header h1 {
-  font-size: var(--t-2xl);
-  line-height: 1.2;
+/* A round 44 px button: the header's and the composer's. */
+.phone.app .pround {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ph-up);
+  color: var(--text-2);
 }
-.prepo {
+.phone.app .pround.quiet {
+  background: transparent;
+  color: var(--text);
+}
+.phone.app .pround.go {
+  background: var(--ac);
+  color: var(--ac-ink);
+}
+.phone.app .pround.stop {
+  background: var(--ph-btn);
+  color: var(--text);
+}
+.phone.app .pround:disabled {
+  color: var(--text-3);
+}
+.pchips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.phone.app :is(.pchip, .ag-cmp-agent) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1h);
+  min-width: 0;
+  max-width: 100%;
+  height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--ph-up);
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: var(--t-sm);
+  font-weight: 400;
+  white-space: nowrap;
+}
+.phone.app .ag-cmp-agent > span {
+  color: inherit;
+  font-size: inherit;
+}
+.phone.app .ag-cmp-agent:not(.ag-locked) > svg {
+  display: none;
+}
+.phone.app .pchip.yolo {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+.phone.app .pchip.warn {
+  color: var(--warn);
+}
+.phone.app .pchip.bad {
+  color: var(--bad);
+}
+.phone.app .dot {
+  box-shadow: none;
+}
+.phone.app .dot.done {
+  background: var(--ok);
+}
+.phone.app .dot.idle {
+  width: 8px;
+  height: 8px;
+  border: 0;
+  background: color-mix(in srgb, var(--text-3) 60%, transparent);
+}
+.pcode {
+  display: block;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ph-code);
+  color: var(--text);
+  font: 13px / 1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 30dvh;
+  overflow: auto;
+}
+.ok-t {
+  color: var(--ok);
+}
+
+/* ---------- page headers ---------- */
+.phone.app .phd {
+  gap: var(--s1);
+  min-height: 60px;
+  padding: var(--s2);
+}
+.phone.app .phd .ttl {
+  font-size: 17px;
+  font-weight: 600;
+}
+.phome-h {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  padding: var(--s3) var(--s5) var(--s1);
+}
+.phome-h h1 {
+  font-size: var(--t-2xl);
+  line-height: 44px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.phone.app button.prepo {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  max-width: 100%;
+  min-height: 44px;
+  margin-top: -8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--t-md);
+}
+.phone.app button.pusage {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--ph-up);
+  color: var(--text-2);
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+}
+.pusage svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke-width: 3;
+  transform: rotate(-90deg);
+}
+.pusage circle {
+  stroke: var(--track);
+}
+.pusage circle + circle {
+  stroke: var(--ac);
+}
+.pusage.warn circle + circle {
+  stroke: var(--warn);
+}
+.pusage.bad circle + circle {
+  stroke: var(--bad);
+}
+
+/* ---------- sessions ---------- */
+.pscroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior-y: contain;
+}
+.pscroll.pad {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s2) var(--s5) calc(var(--s5) + var(--ph-inset-b));
+}
+.phome {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s6);
+  padding: var(--s3) var(--s5) calc(120px + var(--ph-inset-b));
+  scroll-padding-bottom: calc(104px + var(--ph-inset-b));
+}
+.phome h2 {
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--text-3);
+}
+.phome h2.need {
+  margin-bottom: 10px;
+  color: var(--warn);
+}
+.phone.app button.pses {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s3);
+  width: 100%;
+  min-height: 64px;
+  padding: var(--s3) 0;
+  border: 0;
+  background: transparent;
+}
+.phone.app button.pses + button.pses {
+  border-top: 1px solid var(--ph-line);
+}
+.phone.app :is(.pses, .pagent, .pfold-h, .pstep-h, .pneed-h):active {
+  opacity: 0.6;
+}
+.pses > .dot {
+  margin-top: 8px;
+}
+.pses-b {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.pses-t,
+.pneed-t {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+}
+.pses-t b,
+.pneed-t b {
+  flex: 1;
+  font-weight: 500;
+}
+.pses-t > span,
+.pneed-t > span {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--t-xs);
+}
+.pses-l {
+  color: var(--text-2);
+  font-size: var(--t-sm);
+}
+.pses-l.need,
+.pses-a.need {
+  color: var(--warn);
+}
+.pses-l.bad {
+  color: var(--bad);
+}
+.pses-a {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: 3px;
+  color: var(--ac-text);
+  font-size: var(--t-xs);
+}
+.pticks {
+  display: flex;
+  gap: 3px;
+}
+.pticks i {
+  width: 14px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--track);
+}
+.pticks i.on {
+  background: currentColor;
+}
+.phone.app button.pfold-h {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: var(--t-sm);
+  font-weight: 600;
+}
+.pempty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  padding: var(--s8) 0;
+  color: var(--text-2);
+}
+.pempty b {
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+/* What needs you: answered on the spot. */
+.pneeds {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.pneed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s4);
+  border-radius: 20px;
+  background: var(--ph-need);
+}
+.phone.app .pneed-h {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.pneed-t b {
+  font-size: 17px;
+  font-weight: 600;
+}
+.pneed-t > span,
+.pneed-l {
+  color: var(--ph-need-tx);
+}
+.pneed-l {
+  font-size: var(--t-md);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+/* The answers: deny and allow side by side, the rest below. */
+.pa {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pa-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.pa-more {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--s4);
+  margin-bottom: -6px;
+}
+.phone.app .pa-more .btn {
+  min-height: 44px;
+  padding-inline: 0;
+  font-size: var(--t-md);
+}
+
+/* The start bar at the bottom of the sessions page. */
+.pstart {
+  position: absolute;
+  inset: auto 0 0;
+  padding: var(--s8) var(--s4) calc(var(--s4) + var(--ph-inset-b));
+  background: linear-gradient(transparent, var(--ph-bg) 36%);
+  pointer-events: none;
+}
+.phone.app .pstart button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 56px;
+  padding: 0 6px 0 var(--s5);
+  border: 0;
+  border-radius: 28px;
+  background: var(--ph-up2);
+  color: var(--text-2);
+  pointer-events: auto;
+}
+.pstart-plus {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--ac);
+  color: var(--ac-ink);
+}
+.phone.app .pstart button:disabled {
+  opacity: 0.5;
+}
+
+/* ---------- new session ---------- */
+.pnew {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s2) var(--s5) var(--s3);
+  color: var(--text-3);
+  font-size: var(--t-sm);
+}
+.phone.app .pnew textarea {
+  flex: 1;
+  min-height: 60px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 20px;
+  line-height: 1.45;
+}
+.pnew textarea::placeholder {
+  color: var(--text-3);
+}
+.pnew-f {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: var(--s2) var(--s4) calc(var(--s4) + var(--ph-inset-b));
+}
+.phone.app[data-keyboard] .pnew-f {
+  padding-bottom: var(--s3);
+}
+.pnew-go {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.phone.app .pnew-go .btn {
+  flex: 1;
+  min-height: 52px;
+  border-radius: 26px;
+  font-size: 17px;
+}
+.phone.app .pnew-go .pround.quiet {
+  background: var(--ph-up);
+  color: var(--text-2);
+}
+.patts {
+  display: flex;
+  gap: var(--s2);
+  overflow-x: auto;
+}
+.patts > span {
+  position: relative;
+  flex: none;
+}
+.patts img {
+  display: block;
+  width: 72px;
+  height: 72px;
+  border-radius: 14px;
+  object-fit: cover;
+}
+.phone.app .patts button {
+  position: absolute;
+  inset: 0 0 auto auto;
+  display: grid;
+  place-items: start end;
+  width: 44px;
+  height: 44px;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+}
+.phone.app .patts button svg {
+  box-sizing: content-box;
+  width: 14px;
+  height: 14px;
+  padding: 5px;
+  border-radius: 50%;
+  background: #000a;
+  color: #fff;
+}
+
+/* ---------- sheets ---------- */
+.phone .veil {
+  z-index: 19;
+}
+.phone .sheet {
+  border: 0;
+  border-radius: 28px 28px 0 0;
+  background: var(--ph-up);
+  padding-bottom: max(var(--s4), var(--ph-inset-b));
+}
+.phone.app .sheet-header .btn.icon {
+  border-radius: 50%;
+  background: var(--ph-btn);
+}
+.psheet-t {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.phone.app button.mi.psheet {
+  width: 100%;
+  min-height: 52px;
+  padding: var(--s3) var(--s2);
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  align-content: center;
+}
+.phone.app button.mi.psheet.on {
+  background: var(--ph-btn);
+  box-shadow: none;
+}
+.phone.app button.mi.psheet b {
+  font-size: var(--t-lg);
+  font-weight: 500;
+}
+.mi.psheet > svg {
+  margin-top: 4px;
+}
+.psheet-ft {
+  padding: var(--s2) var(--s2) 0;
+}
+.psheet-cap {
+  padding: var(--s4) var(--s2) var(--s1);
+}
+
+/* Larger type: the limit lines need wider label and reset columns. */
+.phone.app .mline {
+  grid-template-columns: 60px minmax(24px, 1fr) 42px minmax(0, 92px);
+  min-height: 28px;
+}
+.phone.app .seg > button.on {
+  color: var(--tab-on-tx);
+}
+.phone.app .pbody .seg > * {
+  height: 40px;
+  padding-inline: 14px;
+}
+.phone.app .ag-model-sheet .seg button {
+  flex: 1;
+  min-height: 44px;
+  padding-inline: var(--s1);
+  text-align: center;
+}
+.phone.app .sheet-body {
+  scrollbar-gutter: auto;
+}
+
+/* ---------- pairing, account ---------- */
+.pcenter {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  min-height: 44px;
+  gap: var(--s4);
+  padding: var(--s6) var(--s5);
+  overflow: auto;
+  text-align: center;
 }
-.psessions-header .prepo .ttl {
-  font-size: var(--t-md);
+.pcenter > .glyph,
+.pcenter > .chip {
+  align-self: center;
 }
-.phone.app button.paccount {
-  background: var(--btn);
-  border: 1px solid var(--line);
-  border-radius: 50%;
+.codein {
+  font: 500 22px var(--mono);
+  letter-spacing: 0.08em;
+  height: 52px;
+  justify-content: center;
+  text-align: center;
 }
-.prepo:focus-within {
-  outline: 2px solid var(--ac-text);
-  border-radius: var(--r1);
+.codein input {
+  text-align: center;
+  letter-spacing: 0.08em;
 }
-.psessions-branch,
-.pchat-state {
-  color: var(--text-2);
-  font-size: var(--t-sm);
+.psub {
+  margin-top: -8px;
 }
-.pchat-state {
+.pleft {
+  text-align: left;
+}
+.pjc {
   display: flex;
-  align-items: center;
-  gap: var(--s1h);
+  justify-content: center;
 }
-.pchat-native {
-  flex: none;
+.words > .pw {
+  display: contents;
 }
-
-/* Sessions and approvals */
-.psessions {
-  background: var(--phone-canvas);
-  padding: var(--s3) var(--s3) var(--s4);
-  overscroll-behavior-y: contain;
-}
-.psessions-empty {
-  position: relative;
-  min-height: 168px;
+.pgap-top {
   margin-top: var(--s4);
 }
-.phone.app button.pusage {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: var(--s2);
-  min-height: 44px;
-  padding: 0 var(--s3);
-  font-size: var(--t-md);
-  font-weight: 500;
-  color: var(--text-2);
-  background: var(--pop-solid);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
-  cursor: pointer;
+.ptoast {
+  position: absolute;
+  inset: auto 12px calc(12px + var(--ph-inset-b));
+  width: auto;
+  z-index: 25;
 }
-.psession-list:not(:empty) {
-  margin-top: var(--s3);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
-  background: var(--pop-solid);
+.phone-ui .stale-banner {
+  top: calc(env(safe-area-inset-top) + 8px);
 }
-.phone.app button.psession-row {
-  grid-template-columns: 8px 32px minmax(0, 1fr) 16px;
-  min-height: 66px;
-  border-radius: 0;
+.me-btn.l {
+  width: 40px;
+  height: 40px;
 }
-.phone.app button.psession-row:first-child {
-  border-radius: var(--r2) var(--r2) 0 0;
+.pme {
+  padding-bottom: var(--s2);
 }
-.phone.app button.psession-row:last-child {
-  border-radius: 0 0 var(--r2) var(--r2);
-}
-.phone.app button.psession-row:only-child {
-  border-radius: var(--r2);
-}
-.phone.app button.psession-row + button {
-  border-top: 1px solid var(--line);
-}
-.phone.app button.psession-row:active,
-.phone.app button.pusage:active {
-  background: var(--hover);
-}
-.psession-row .tt {
-  font-size: var(--t-lg);
-}
-.psession-row .st {
-  font-size: var(--t-sm);
-  color: var(--text-2);
-}
-.psession-row .st.acc {
-  color: var(--ac-text);
-}
-.psession-row .st.bad-t {
-  color: var(--bad);
-}
-.phone.app button.parch {
-  min-height: 44px;
-  margin-inline: 0;
-}
-.pinbox-title {
-  color: var(--text);
-  font-size: var(--t-lg);
-  margin: 0 var(--s1) var(--s2);
-}
-.pinbox {
-  display: grid;
-  gap: var(--s2);
-  margin-bottom: var(--s4);
+.pspacer {
+  min-height: var(--s6);
 }

@@ -45,6 +45,7 @@ export function AgentPicker({
   onBackend,
   onPick,
   effort,
+  presentation,
 }: {
   agents: AgentBackendInfo[] | null;
   provider: ProviderId;
@@ -55,6 +56,8 @@ export function AgentPicker({
   onPick: (provider: ProviderId, model: string | undefined) => void;
   /** Effort lives in the same menu (the chip says "Opus · Medium effort"). */
   effort?: { value: string | undefined; onChange: (effort: string) => void };
+  /** `sheet`: the phone's bottom sheet. */
+  presentation?: 'popover' | 'sheet';
 }) {
   const info = infoFor(provider);
   const models = useModels(info);
@@ -81,6 +84,7 @@ export function AgentPicker({
         ) : undefined
       }
       chipClass="ag-picker"
+      {...(presentation ? { presentation } : {})}
       chipTestId="agent-picker"
       menuTestId="agent-menu"
       ariaLabel={`Agent: ${label}${model ? `, model ${modelLabel(model, models ?? undefined)}` : ''}`}

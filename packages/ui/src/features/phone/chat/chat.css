@@ -1,30 +1,14 @@
-/* Phone presentation for the shared transcript and composer controls. */
-.phone.app .phd.pchat-header {
-  gap: var(--s2);
-  padding-block: var(--s1);
+/* The phone chat: transcript, agents, the request panel and the composer. */
+.pstate {
+  display: flex;
+  align-items: center;
+  gap: var(--s1h);
+  color: var(--text-2);
+  font-size: var(--t-xs);
 }
-.pchat-header .ttl {
-  font-size: var(--t-lg);
-}
-.pchat-header .av {
-  width: var(--s8);
-  height: var(--s8);
-  border-radius: var(--r2);
-}
-.pchat-header .dot {
-  width: var(--s1h);
-  height: var(--s1h);
-  box-shadow: none;
-}
-.pchat-header .dot.run {
-  background: var(--run);
-}
-
-/* Readable transcript with independent horizontal scrolling for code and command output */
-.pstream.scroll {
+.phone.app .pstream {
   display: block;
   padding: 0;
-  background: var(--pop-solid);
   overflow: auto;
   overflow-anchor: none;
   overscroll-behavior-y: contain;
@@ -32,207 +16,441 @@
 .ptranscript {
   display: flex;
   flex-direction: column;
-  gap: var(--s3);
+  gap: 14px;
   width: min(100%, 720px);
-  padding: var(--s4) var(--s5) var(--s5);
+  min-height: 100%;
+  padding: var(--s3) var(--s5) var(--s5);
   margin-inline: auto;
   overflow-wrap: anywhere;
-}
-.pmode-event {
-  display: flex;
-  align-items: baseline;
-  gap: var(--s1h);
-  color: var(--text-2);
-  font-size: var(--t-sm);
-}
-.pmode-event .i {
-  align-self: center;
-}
-.pmode-event.warn-t {
-  color: var(--warn);
 }
 .ptranscript > * {
   min-width: 0;
 }
 .phone.app .ptranscript .msg {
   max-width: 100%;
-  font-size: max(16px, var(--t-lg));
-  line-height: 1.6;
+  font-size: var(--t-lg);
+  line-height: 1.5;
 }
 .phone.app .ptranscript .msg.me {
-  max-width: 86%;
-  margin-block: var(--s2) var(--s1);
-  padding: var(--s2) var(--s3);
-  border-radius: var(--r4);
-  white-space: pre-wrap;
-  background: var(--phone-canvas);
+  align-self: flex-end;
+  max-width: 84%;
+  padding: 11px var(--s4);
+  border-radius: 20px 20px 6px 20px;
+  background: var(--ph-up2);
   color: var(--text);
   box-shadow: none;
+  white-space: pre-wrap;
 }
 .phone.app .ptranscript .msg.me.pending {
-  opacity: 1;
-  border: 1px dashed var(--line-2);
-}
-.phone.app :is(.ptranscript, .pinbox) .tc {
-  box-shadow: none;
-}
-.phone.app .ptool {
+  border: 1px dashed var(--text-3);
   background: transparent;
-  border: 0;
-  border-radius: var(--r1);
-  color: var(--text-2);
 }
-.ptool + .ptool {
-  margin-top: calc(-1 * var(--s2));
+.pdeliv {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  font-size: var(--t-xs);
+  color: var(--text-3);
 }
-.phone.app .ptool > .h {
-  min-height: var(--s8);
-  height: auto;
-  padding-inline: var(--s1);
+.pimgs {
+  align-self: flex-end;
 }
-.ptool > .h[aria-expanded="true"] {
-  background: var(--hover);
-}
-.ptool > .h .ttl {
-  flex: 1;
-  font-family: var(--font);
+.pthought {
+  color: var(--text-3);
   font-size: var(--t-sm);
 }
-.ptool > .h .kind {
+.pmode-event {
+  display: flex;
+  align-items: center;
+  gap: var(--s1h);
   color: var(--text-2);
+  font-size: var(--t-sm);
+}
+.pmode-event.warn-t {
+  color: var(--warn);
+}
+.pmode-event.bad-t {
+  color: var(--bad);
+}
+.pmode-event > svg {
+  align-self: flex-start;
   flex: none;
-}
-.ptool > .h .meta {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ptool .dot.run {
-  box-shadow: none;
-}
-.ptool .out {
-  border: 0;
-  border-radius: var(--r1);
+  margin-top: 4px;
 }
 .ptranscript .msg summary {
   min-height: 44px;
   align-content: center;
   cursor: pointer;
 }
-.phone.app .ptranscript :is(.tc.ask, .native-ask, .native-queued) .btn {
-  min-height: 44px;
-}
-.ptranscript .pfile {
-  max-width: calc(100% - 2 * var(--s2));
-  min-height: 44px;
-}
-.ptranscript :is(.ag-md-code pre, .pclip),
-.phone.app :is(.ptranscript, .pinbox) .cmd {
+.ptranscript .ag-md-code pre {
   overflow: auto;
   white-space: pre;
   overflow-wrap: normal;
-  word-break: normal;
 }
+/* Cards of the shared domain pieces (spawn, limit, report, plan). */
+.phone.app .ptranscript .tc {
+  border: 0;
+  border-radius: 20px;
+  background: var(--ph-up);
+  box-shadow: none;
+}
+.phone.app .ptranscript .tc > .h {
+  height: auto;
+  min-height: 44px;
+  padding-block: var(--s2);
+}
+.phone.app .ptranscript .tc > .h .ttl {
+  font-family: var(--font);
+  white-space: normal;
+}
+.phone.app .ptranscript :is(.tc.ask, .native-ask, .native-queued) .btn {
+  min-height: 44px;
+}
+/* The form of a session an agent wants to start. */
+.phone.app .ptranscript .tc.ask :is(.hub-pill, .hub-in) {
+  height: 44px;
+  border-radius: 12px;
+}
+.phone.app .ptranscript .tc.ask .hub-chk-row {
+  min-height: 44px;
+}
+.phone.app .ptranscript .tc.ask .hub-chk-row .mono {
+  display: none;
+}
+.phone.app .ptranscript .tc.ask .acts > .btn {
+  flex: 1 1 40%;
+}
+.phone.app .ptranscript .tc.ask .acts > .btn.pri {
+  flex-basis: 100%;
+}
+.phone.app .ptranscript .tc.ask .acts > .sp {
+  display: none;
+}
+/* Claude's own terminal asks, or holds a message back. */
+.phone.app .ptranscript :is(.native-ask, .native-queued) {
+  margin: 0;
+  padding: var(--s3) var(--s4);
+  border: 0;
+  border-radius: 20px;
+  background: var(--ph-up);
+}
+.pquote {
+  margin: 0;
+}
+
+/* ---------- steps ---------- */
+.phone.app .pstep-h {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--t-md);
+}
+.pstep-h > svg:last-child:not(:first-child) {
+  color: var(--text-3);
+}
+.pstep-t {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pstep-t.mono {
+  font-size: var(--t-xs);
+}
+.psteps .pstep-t:not(.mono) {
+  white-space: normal;
+}
+.pstep-m {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
+}
+.pstep-m.need {
+  color: var(--warn);
+}
+.pstep + .pstep,
+.psteps + .pstep {
+  margin-top: -14px;
+}
+.psteps-b {
+  display: flex;
+  flex-direction: column;
+  margin-left: 6px;
+  padding-left: var(--s4);
+  border-left: 1px solid var(--ph-line);
+}
+.psteps-b .pstep + .pstep {
+  margin-top: 0;
+}
+.psteps-b .msg {
+  padding-block: var(--s1);
+  color: var(--text-2);
+}
+.pstep .pclip {
+  max-height: 220px;
+  margin: 0 0 var(--s2);
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.pfile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  min-height: 32px;
+  font-size: var(--t-xs);
+}
+.pfile > :last-child {
+  flex: none;
+}
+.pworking {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  color: var(--text-2);
+  font-size: var(--t-md);
+}
+.pworking > svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--ac-text);
+}
+
+/* ---------- agents ---------- */
+.pagents {
+  padding: 2px var(--s4);
+  border-radius: 20px;
+  background: var(--ph-up);
+}
+.phone.app .pagents-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  width: 100%;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: var(--t-md);
+}
+.pagents-h b {
+  font-weight: 600;
+}
+.pagents-h svg {
+  color: var(--text-3);
+}
+.phone.app .pagent {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+  padding: var(--s3) 0;
+  border: 0;
+  border-top: 1px solid var(--ph-line);
+  background: transparent;
+}
+.pagent-t {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.pagent-t b {
+  flex: 1;
+  font-size: var(--t-md);
+  font-weight: 500;
+}
+.pagent-t > span:last-child {
+  color: var(--text-3);
+  font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
+}
+.pagent-line {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--track);
+  overflow: hidden;
+}
+.pagent-line i {
+  position: absolute;
+  inset-block: 0;
+  min-width: 3px;
+  border-right: 1px solid var(--ph-up);
+  border-radius: 3px;
+  background: var(--text-3);
+}
+.pagent-line i.life {
+  border: 0;
+  background: color-mix(in srgb, var(--text-3) 35%, transparent);
+}
+.pagent-line i.edit {
+  background: var(--text);
+}
+.pagent-line i.run {
+  background: var(--ac);
+}
+.pagent-line i.wait {
+  background: var(--warn);
+}
+.pagent-w {
+  color: var(--text-2);
+  font-size: var(--t-xs);
+}
+.pagent-w.need {
+  color: var(--warn);
+}
+.phone.app .pagents-all {
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--ph-line);
+  background: transparent;
+  color: var(--ac-text);
+  font-size: var(--t-sm);
+}
+
+/* ---------- the request the agent waits for ---------- */
+.pask {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(100%, 720px);
+  max-height: 72%;
+  margin-inline: auto;
+  padding: 22px var(--s5) calc(var(--s4) + var(--ph-inset-b));
+  border-radius: 28px 28px 0 0;
+  background: var(--ph-up2);
+  overflow: auto;
+  animation: ph-up 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes ph-up {
+  from {
+    transform: translateY(40%);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pask {
+    animation: none;
+  }
+}
+.pask-h {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.pask-h h2 {
+  font-size: var(--t-xl);
+  font-weight: 600;
+  line-height: 1.25;
+}
+.pask-n {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--t-xs);
+}
+.pask-w {
+  margin-top: -8px;
+  color: var(--text-2);
+  font-size: var(--t-md);
+  overflow-wrap: anywhere;
+}
+.phone.app .pask .pa-pair .btn {
+  min-height: 54px;
+}
+.phone.app .pask .tc {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.phone.app .pask .tc > .h {
+  height: auto;
+  padding: 0 0 var(--s3);
+}
+.phone.app .pask .tc > .bd {
+  padding: 0;
+  border: 0;
+}
+
 .phone.app button.pjump {
   position: absolute;
   z-index: 1;
   inset: auto auto var(--s2) 50%;
-  transform: translateX(-50%);
-  min-height: 44px;
-  background: var(--pop-solid);
-  border: 1px solid var(--line-2);
-  box-shadow: var(--pop-sh);
+  display: flex;
+  align-items: center;
+  gap: var(--s1h);
+  height: 44px;
+  padding: 0 var(--s4);
+  border: 0;
+  border-radius: 22px;
+  background: var(--ph-up2);
+  box-shadow: 0 6px 20px #0006;
+  font-size: var(--t-sm);
   white-space: nowrap;
+  transform: translateX(-50%);
 }
 
-/* Keep the field and the three controls within reach, with one row even on narrow screens. */
+/* ---------- composer ---------- */
 .phone.app .pcmp {
   flex-direction: column;
   align-items: stretch;
-  gap: var(--s1);
+  gap: var(--s2);
   width: min(100%, 720px);
   margin-inline: auto;
-  padding: var(--s2) var(--s3) var(--s1);
+  padding: var(--s2) var(--s3) calc(var(--s3) + var(--ph-inset-b));
 }
 .pcmp-field {
   display: flex;
   align-items: flex-end;
-  gap: var(--s1);
-  padding: var(--s1);
-  background: var(--phone-canvas);
-  border: 1px solid var(--line-2);
-  border-radius: var(--r4);
+  padding: 6px;
+  border-radius: 28px;
+  background: var(--ph-up2);
 }
 .pcmp-field:focus-within {
-  border-color: var(--ac-line);
+  box-shadow: 0 0 0 1px var(--ac-line);
 }
-.pcmp-field textarea {
+.phone.app .pcmp-field .pround.quiet {
+  color: var(--text-2);
+}
+.phone.app .pcmp-field .pround:not(.quiet, .go, .stop) {
+  background: transparent;
+}
+.phone.app .pcmp-field textarea {
   flex: 1;
   min-width: 0;
   min-height: 44px;
-  max-height: min(120px, 24dvh);
-  padding: var(--s2) var(--s3);
+  max-height: min(140px, 24dvh);
+  padding: 11px var(--s1);
   border: 0;
-  border-radius: var(--r3);
+  outline: 0;
   background: transparent;
   color: var(--text);
-  font-size: max(16px, var(--t-lg));
-  line-height: 1.5;
+  font-size: var(--t-lg);
+  line-height: 22px;
   resize: none;
   field-sizing: content;
   overflow: auto;
 }
 .pcmp-field textarea::placeholder {
-  color: var(--text-2);
+  color: var(--text-3);
 }
-.phone.app .pcmp-field .send {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  box-shadow: none;
-}
-.phone.app .pcmp-field .send:disabled {
-  cursor: default;
-}
-.pcmp-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--s1);
-}
-.phone.app .pcmp-actions :is(.pmode, .pus, .ag-cmp-agent) {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  height: auto;
-  min-width: 0;
-  gap: var(--s1);
-  margin: 0;
-  padding: 0 var(--s2);
-  border-radius: var(--r2);
-  background: transparent;
-  border: 1px solid transparent;
-  box-shadow: none;
-  color: var(--text-2);
-  font-size: var(--t-sm);
-  font-weight: 500;
-  white-space: nowrap;
-}
-.phone.app .pcmp-actions .pus {
-  flex: 0 1 auto;
-  margin-inline-start: auto;
-}
-.pcmp-actions :is(.pus, .ag-cmp-agent) > span:last-of-type {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.phone.app .pcmp-actions .pmode {
-  flex: none;
-}
-.phone.app .pcmp-actions button.pmode.yolo {
-  background: var(--bad-soft);
-  border-color: transparent;
-  color: var(--bad);
-}
-.phone.app .pcmp-actions .ag-locked {
-  cursor: not-allowed;
+.phone.app .ag-locked {
+  opacity: 0.7;
 }

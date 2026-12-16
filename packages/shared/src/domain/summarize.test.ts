@@ -101,6 +101,21 @@ describe('formatTool', () => {
   });
 });
 
+describe('formatTool questions', () => {
+  it('calls the question tool what it is', () => {
+    expect(formatTool('other', 'AskUserQuestion').text).toBe('Question for you');
+    expect(formatTool('other', 'AskUserQuestion(Station)').text).toBe('Question for you');
+  });
+});
+
+describe('formatTool titles that already name the step', () => {
+  it('says the verb once', () => {
+    expect(formatTool('edit', 'Edit README.md').text).toBe('Edit README.md');
+    expect(formatTool('read', 'Read src/my file.ts').text).toBe('Read my file.ts');
+    expect(formatTool('edit', 'editor.ts').text).toBe('Edit editor.ts');
+  });
+});
+
 describe('formatTool shell commands', () => {
   it('drops a leading cd into the project folder', () => {
     expect(formatTool('execute', 'Bash(cd /Users/me/proj/app && npm test 2>&1 | tail -5)').text).toBe(

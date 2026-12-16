@@ -12,6 +12,7 @@ import { attempt } from '../../api/action.ts';
 import { createLiveStore, useLiveList } from '../../api/live.ts';
 import { useApp } from '../../state/app.tsx';
 import { useSettings } from '../settings/data.ts';
+import { type LaneSession, laneSessions } from './lanes.ts';
 import { autoResumeText } from './list.ts';
 import { noSends, type PromptImage, SEND_TIMEOUT_MS, sendReducer } from './logic.ts';
 
@@ -260,4 +261,15 @@ export function useSend(sessionId: string) {
   const dismiss = useCallback((id: string) => dispatch({ type: 'dismiss', id }), []);
 
   return { pending: shown.pending, failed: shown.failed, send, retry, dismiss };
+}
+
+/** The same array while no sub-agent changed: the session list is new on every event of every session. */
+export function useLanes(sessions: SessionSummary[], id: string): LaneSession[] {
+  const next = useMemo(() => laneSessions(sessions, id), [sessions, id]);
+  const ref = useRef(next);
+  const same =
+    ref.current.length === next.length &&
+    next.every((l, i) => l.s === ref.current[i]?.s && l.depth === ref.current[i]?.depth);
+  if (!same) ref.current = next;
+  return ref.current;
 }

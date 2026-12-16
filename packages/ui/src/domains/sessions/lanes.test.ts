@@ -535,6 +535,14 @@ describe('lanesTitle', () => {
     expect(lanesTitle([l('a', 'stopped')], new Set())).toBe('1 sub-agent · 1 stopped');
   });
 
+  it('does not call one that is paused on a plan limit finished', () => {
+    expect(laneTone(session('p', { state: 'paused' }), false)).toBe('bad');
+    expect(lanesTitle([l('a', 'paused')], new Set())).toBe('1 sub-agent · 1 paused');
+    expect(lanesTitle([l('a', 'paused'), l('b', 'done')], new Set())).toBe(
+      '1 of 2 sub-agents finished · 1 paused',
+    );
+  });
+
   it('says when they are finished', () => {
     expect(lanesTitle([l('a', 'done'), l('b', 'done')], new Set())).toBe('2 sub-agents finished');
   });

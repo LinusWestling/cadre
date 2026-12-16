@@ -1,247 +1,253 @@
-import {
-  type ApprovalMode,
-  type BackendId,
-  PROVIDERS,
-  type ProviderId,
-  resolveDefaultMode,
-} from '@aieditor/shared';
-import { useState } from 'react';
+import { type ApprovalMode, type BackendId, PROVIDERS, type ProviderId } from '@aieditor/shared';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAction } from '../../api/action.ts';
-import { Checkbox } from '../../design/controls.tsx';
-import { Avatar, Icon } from '../../design/Icon.tsx';
-import { useAgentList, useAgents, useModels } from '../../domains/agents/data.ts';
-import { backendsFor, initialEffort, modelChoices, pickBackend } from '../../domains/agents/launch.ts';
+import { usePref, writePref } from '../../design/hooks/usePref.ts';
+import { Icon } from '../../design/Icon.tsx';
+import { useAgentList } from '../../domains/agents/data.ts';
+import { clampEffort } from '../../domains/agents/effort.ts';
+import { AgentPicker } from '../../domains/agents/ModelPicker.tsx';
 import { useHiddenModels } from '../../domains/agents/modelPrefs.ts';
 import {
   type DraftPreset,
+  draftBackend,
   draftDefaults,
   draftProvider,
   lastPickFor,
   rememberBackend,
   rememberPick,
 } from '../../domains/agents/picks.ts';
-import { MODE_ORDER, MODES } from '../../domains/sessions/logic.ts';
-import { useSettings } from '../../domains/settings/data.ts';
-import { useUsage } from '../../domains/usage/data.ts';
+import { providerStatus } from '../../domains/agents/providerStatus.ts';
+import { MODES, resolveDraftMode } from '../../domains/sessions/logic.ts';
+import { useDefaultMode, useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
-import { backendLine, backendName, providerLine } from './logic.ts';
-import { BackButton } from './PhoneHeader.tsx';
-import type { PhoneNav } from './PhoneMain.tsx';
+import { AttachButton, AttachedImages, useAttachments } from './Attachments.tsx';
+import type { PhoneNav } from './nav.ts';
+import { ModeSheet, RepoSheet, SheetRow, YoloSheet } from './sheets.tsx';
 
-/* ph-new: provider, harness, model, effort, prompt, permissions and worktree for a new session. */
+const PROVIDER_IDS = Object.keys(PROVIDERS) as ProviderId[];
 
-export function NewSession({
-  nav,
-  initialPrompt,
-  preset,
-}: {
-  nav: PhoneNav;
-  initialPrompt?: string | undefined;
-  preset?: DraftPreset | undefined;
-}) {
-  const { api, repo } = useApp();
-  const { byBackend } = useAgents();
+/** ph-new: the message first. Project, agent and approval mode come preset and are one tap away. */
+export function NewSession({ nav, preset }: { nav: PhoneNav; preset?: DraftPreset | undefined }) {
+  const { api, repo, labelOf } = useApp();
   const { agents } = useAgentList();
-  const { usage } = useUsage();
   const { settings } = useSettings();
-  // Every provider stays pickable: the daemon says why a start fails (not installed, signed out).
-  const providers = Object.keys(PROVIDERS) as ProviderId[];
-  const [prov, setProv] = useState<ProviderId | null>(preset?.provider ?? null);
-  const [be, setBe] = useState<BackendId | null>(preset?.backend ?? null);
-  const [mdl, setMdl] = useState<string | null>(preset ? (preset.model ?? '') : null);
-  const [eff, setEff] = useState<string | null>(preset?.effort ?? null);
-  const [md, setMd] = useState<ApprovalMode | null>(null);
-  const [prompt, setPrompt] = useState(initialPrompt ?? '');
-  const [wt, setWt] = useState(true);
-  // Settings → Agents on the computer: default harness, its default model and effort.
-  const pick =
-    prov ??
-    (agents ? draftProvider(agents, settings?.defaultProvider) : (settings?.defaultProvider ?? 'claude'));
-  const last = lastPickFor(pick);
-  const backends = backendsFor(pick, agents, settings);
-  const backend = pickBackend(pick, agents, be ?? last.backend ?? null, settings);
-  const info = backend ? byBackend.get(backend) : undefined;
-  const models = useModels(info);
-  const { hidden } = useHiddenModels(pick, backend);
+  const text = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const box = text.current;
+    box?.focus({ preventScroll: true });
+    // Go on where a kept draft ends.
+    box?.setSelectionRange(box.value.length, box.value.length);
+  }, []);
+  // Stored, so a half-written task survives leaving the page or an update on the computer.
+  const [prompt, setPrompt] = usePref('phoneDraft.new', '');
+  const att = useAttachments();
+  const [sheet, setSheet] = useState<'where' | 'mode' | 'yolo' | null>(null);
+
+  const [pick, setPick] = useState<{
+    provider: ProviderId;
+    model: string | undefined;
+    effort: string | undefined;
+  } | null>(preset ? { provider: preset.provider, model: preset.model, effort: preset.effort } : null);
+  const provider = pick?.provider ?? draftProvider(agents, settings?.defaultProvider);
+  const [chosen, setChosen] = useState<Partial<Record<ProviderId, BackendId | undefined>>>(() =>
+    Object.fromEntries(
+      PROVIDER_IDS.map((p) => [p, p === preset?.provider ? preset.backend : lastPickFor(p).backend]),
+    ),
+  );
+  const infoFor = (p: ProviderId) => draftBackend(p, agents, chosen[p]);
+  const info = infoFor(provider);
+  const last = useMemo(() => lastPickFor(provider), [provider]);
+  const { hidden } = useHiddenModels(provider, info?.backend);
   const defaults = draftDefaults(last, info, settings, hidden);
-  const model = (mdl !== null && !hidden.has(mdl) ? mdl : defaults.model) ?? '';
-  const efforts = info?.efforts?.length ? info.efforts : undefined;
-  const effort = efforts
-    ? eff !== null && efforts.includes(eff)
-      ? eff
-      : initialEffort(efforts, defaults.effort)
-    : '';
-  // Permission mode: the user's pick, else the computer's default for this backend (Settings → Approvals).
-  // A mode the harness does not have (its `native` is null) can't be picked.
-  const modeOff = (m: ApprovalMode) => info?.modes.find((x) => x.mode === m)?.native === null;
-  const defMode: ApprovalMode = settings && backend ? resolveDefaultMode(settings, backend) : 'ask';
-  const mode: ApprovalMode = md && !modeOff(md) ? md : modeOff(defMode) ? 'ask' : defMode;
-  const choose = (p: ProviderId) => {
-    setProv(p);
-    setBe(null);
-    setMdl(null);
-    setEff(null);
-  };
+  const model = pick?.provider === provider && !hidden.has(pick.model ?? '') ? pick.model : defaults.model;
+  const wanted = pick?.provider === provider ? pick.effort : defaults.effort;
+  const effort = clampEffort(wanted, info?.efforts, info?.defaultEffort);
+
+  // The computer's default for this agent (Settings → Approvals), unless picked here.
+  const configured = useDefaultMode(info?.backend);
+  const [picked, setPicked] = useState<{ provider: ProviderId; mode: ApprovalMode } | null>(null);
+  const mode = resolveDraftMode(
+    picked?.provider === provider ? picked.mode : null,
+    undefined,
+    configured,
+    info?.modes,
+  );
+  const yolo = mode === 'yolo';
+
+  const folder = repo?.kind === 'folder';
+  const [ownCopy, setOwnCopy] = useState(true);
+  const own = !folder && ownCopy;
+  const st = providerStatus(provider, agents);
+  const blocked = !repo
+    ? 'Choose a project first'
+    : agents && !st.ok
+      ? st.signedOut
+        ? `Sign in to ${PROVIDERS[provider].label} on your computer`
+        : `${PROVIDERS[provider].label} is not installed on your computer`
+      : undefined;
+
   const [start, busy] = useAction(async () => {
-    if (!repo || !backend) return;
-    const s = await api.call('session.create', {
+    const task = prompt.trim();
+    if (!repo || !info || !task) return;
+    const base = {
       repoId: repo.id,
-      provider: pick,
-      backend,
-      worktree: wt ? 'new' : 'main',
+      provider,
+      backend: info.backend,
       mode,
+      worktree: own ? ('new' as const) : ('main' as const),
       ...(model ? { model } : {}),
-      ...(effort ? { effort } : {}),
-      ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
-    });
-    rememberBackend(pick, backend);
-    rememberPick(pick, model || undefined, effort || undefined);
+      ...(effort && info.efforts?.includes(effort) ? { effort } : {}),
+    };
+    // Pictures ride on the message (session.create takes text only).
+    const images = att.images;
+    const s = await api.call('session.create', images.length ? base : { ...base, prompt: task });
+    rememberPick(provider, model, effort);
+    if (images.length) {
+      try {
+        await api.call('session.prompt', { sessionId: s.id, text: task, images });
+      } catch (e) {
+        // The session exists: keep the text in its own box instead of starting a second one.
+        writePref(`phoneDraft.${s.id}`, task);
+        setPrompt('');
+        nav.chat(s.id, true);
+        throw e;
+      }
+    }
+    setPrompt('');
     nav.chat(s.id, true);
   });
-  const yolo = mode === 'yolo';
+
   return (
     <>
-      <div className="phd">
-        <BackButton onBack={nav.back} />
-        <div className="ttl grow">New session</div>
-      </div>
-      <div className="pbody">
-        <div className="pscroll pad" data-testid="ph-new">
-          <div className="pgrid2">
-            {providers.map((p) => (
-              <button
-                type="button"
-                key={p}
-                disabled={backendsFor(p, agents, settings).length === 0}
-                className={`opt pc l${pick === p ? ' on' : ''}`}
-                onClick={() => choose(p)}
-              >
-                <Avatar provider={p} size="l" />
-                <div className="min0">
-                  <b className="sm">{PROVIDERS[p].label}</b>
-                  <div className="t3 xs ell">{providerLine(p, agents ?? undefined, usage)}</div>
-                </div>
-              </button>
-            ))}
-          </div>
-          {backends.length > 1 && (
-            <div className="stack" data-testid="ph-new-backend">
-              <div className="cap">Harness</div>
-              {backends.map((b) => (
-                <button
-                  type="button"
-                  key={b}
-                  className={`opt pc${backend === b ? ' on' : ''}`}
-                  onClick={() => {
-                    setBe(b);
-                    setMdl(null);
-                    setEff(null);
-                  }}
-                >
-                  <div className="min0">
-                    <b className="sm">{backendName(b)}</b>
-                    <div className="t3 xs ell">{backendLine(byBackend.get(b))}</div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="stack">
-            <div className="cap">Model</div>
-            <label className="in">
-              <select
-                aria-label="Model"
-                data-testid="ph-new-model"
-                className="bare"
-                value={model}
-                onChange={(e) => setMdl(e.target.value)}
-              >
-                {modelChoices(
-                  models?.filter((m) => !hidden.has(m.id)),
-                  model,
-                ).map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-              <Icon name="cd" size="s" />
-            </label>
-          </div>
-          {efforts && (
-            <div className="stack">
-              <div className="cap">Effort{info?.effortsUnverified ? ' (unverified list)' : ''}</div>
-              <label className="in">
-                <select
-                  aria-label="Effort"
-                  data-testid="ph-new-effort"
-                  className="bare"
-                  value={effort}
-                  onChange={(e) => setEff(e.target.value)}
-                >
-                  <option value="">
-                    {info?.defaultEffort ? `Default (${info.defaultEffort})` : 'CLI default'}
-                  </option>
-                  {efforts.map((x) => (
-                    <option key={x} value={x}>
-                      {x}
-                    </option>
-                  ))}
-                </select>
-                <Icon name="cd" size="s" />
-              </label>
-            </div>
-          )}
-          <label className="in ta ptall">
-            <textarea
-              className="bare pre-wrap"
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              placeholder="What should it do?"
-            />
-          </label>
-          <div className="stack" data-testid="ph-new-mode">
-            <div className="cap">Permissions</div>
-            <div className="pgrid2">
-              {MODE_ORDER.map((k) => (
-                <button
-                  type="button"
-                  key={k}
-                  disabled={modeOff(k)}
-                  aria-pressed={mode === k}
-                  className={`opt pc${mode === k ? ' on' : ''}`}
-                  onClick={() => setMd(k)}
-                >
-                  <span className={k === 'yolo' ? 'bad-t' : undefined}>
-                    <Icon name={MODES[k].icon} size="s" />
-                  </span>
-                  <b className="sm">{MODES[k].label}</b>
-                </button>
-              ))}
-            </div>
-            <div className={`xs ${yolo ? 'bad-t' : 't3'}`}>
-              {MODES[mode].desc}
-              {yolo ? '. Commands can’t be undone; sub-sessions it starts run in Yolo too.' : ''}
-              {mode === defMode && !yolo ? ' · your default' : ''}
-            </div>
-          </div>
-          {/* biome-ignore lint/a11y/noLabelWithoutControl: the Checkbox inside is a <button>, a labelable control; tapping the text toggles it */}
-          <label className="row sm">
-            <Checkbox on={wt} onChange={setWt} label="Separate worktree" />
-            Separate worktree
-          </label>
-          <span className="sp" />
+      <header className="phd">
+        <button type="button" className="pround quiet" onClick={nav.back} aria-label="Close">
+          <Icon name="x" size="l" />
+        </button>
+        <h1 className="ttl grow">New session</h1>
+      </header>
+      <label className="pnew" data-testid="ph-new">
+        <span>What should it do?</span>
+        <textarea
+          ref={text}
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          placeholder="Describe the task…"
+        />
+      </label>
+      <div className="pnew-f">
+        <AttachedImages att={att} />
+        <div className="pchips">
           <button
             type="button"
-            className={`btn lg block${yolo ? ' danger fillb' : ' pri'}`}
-            disabled={busy || !repo || !backend}
-            onClick={() => void start()}
+            className="pchip"
+            onClick={() => setSheet('where')}
+            data-testid="ph-new-where"
           >
-            {yolo && <Icon name="bolt" size="s" />}
-            {yolo ? 'Start in Yolo' : 'Start session'}
+            <Icon name={folder ? 'folder' : 'branch'} size="s" />
+            <span className="ell">
+              {repo ? `${labelOf(repo)}${folder ? '' : own ? ', own copy' : ', project folder'}` : 'Project'}
+            </span>
+          </button>
+          <AgentPicker
+            agents={agents}
+            provider={provider}
+            model={model}
+            infoFor={infoFor}
+            presentation="sheet"
+            onBackend={(p, b) => {
+              if (b === infoFor(p)?.backend) return;
+              if (p === provider) setPick({ provider, model: undefined, effort: wanted });
+              const other = b === providerStatus(p, agents).backend ? undefined : b;
+              setChosen((c) => ({ ...c, [p]: other }));
+              rememberBackend(p, other);
+            }}
+            onPick={(p, m) => {
+              const prev = lastPickFor(p);
+              const to = infoFor(p);
+              const e =
+                (m ? prev.efforts?.[m] : undefined) ??
+                (p === provider
+                  ? wanted
+                  : (prev.effort ?? (to && settings?.backends[to.backend]?.defaultEffort) ?? wanted));
+              setPick({ provider: p, model: m, effort: e });
+            }}
+            effort={{ value: effort, onChange: (e) => setPick({ provider, model, effort: e }) }}
+          />
+          <button
+            type="button"
+            className={`pchip${yolo ? ' yolo' : ''}`}
+            onClick={() => setSheet('mode')}
+            aria-label={`Approval mode: ${MODES[mode].label}`}
+            data-testid="ph-new-mode"
+          >
+            <Icon name={MODES[mode].icon} size="s" />
+            {MODES[mode].label}
+          </button>
+        </div>
+        {blocked && <div className="xs warn-t">{blocked}</div>}
+        <div className="pnew-go">
+          <AttachButton att={att} />
+          <button
+            type="button"
+            className={`btn lg ${yolo ? 'danger fillb' : 'pri'}`}
+            disabled={busy || !info || !!blocked || !prompt.trim()}
+            onClick={() => void start()}
+            data-testid="ph-start"
+          >
+            {busy ? 'Starting…' : yolo ? 'Start in Yolo' : 'Start'}
+            {!busy && <Icon name={yolo ? 'bolt' : 'up'} size="s" />}
           </button>
         </div>
       </div>
+      {sheet === 'where' && (
+        <RepoSheet onClose={() => setSheet(null)}>
+          {repo && !folder && (
+            <>
+              <div className="cap psheet-cap">Where it works</div>
+              <SheetRow
+                icon="branch"
+                title="Its own copy"
+                text="A separate branch and folder. You merge the changes on your computer"
+                on={ownCopy}
+                onClick={() => setOwnCopy(true)}
+                testId="ph-own"
+              />
+              <SheetRow
+                icon="folder"
+                title="The project folder"
+                text="Changes your files directly, on the branch that is checked out"
+                on={!ownCopy}
+                onClick={() => setOwnCopy(false)}
+                testId="ph-main"
+              />
+            </>
+          )}
+        </RepoSheet>
+      )}
+      {sheet === 'mode' && (
+        <ModeSheet
+          mode={mode}
+          provider={provider}
+          info={info}
+          scope="New session"
+          onPick={(m) => {
+            if (m === 'yolo') return setSheet('yolo');
+            setPicked({ provider, mode: m });
+            setSheet(null);
+          }}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet === 'yolo' && (
+        <YoloSheet
+          provider={provider}
+          onCancel={() => setSheet('mode')}
+          onConfirm={() => {
+            setPicked({ provider, mode: 'yolo' });
+            setSheet(null);
+          }}
+        />
+      )}
     </>
   );
 }

@@ -1,11 +1,14 @@
 import type {
-  AgentBackendInfo,
-  BackendId,
-  GitStatus,
-  ProviderId,
-  ProviderUsage,
+  ChatItem,
+  PermissionRequest,
   SessionState,
+  SessionSummary,
+  SpawnRequest,
+  ToolCall,
 } from '@aieditor/shared';
+import { groupArchived, isLive } from '../../domains/sessions/archive.ts';
+import { anchorPermissions, isSubagent } from '../../domains/sessions/lanes.ts';
+import { agentLabel, below, buildTree, statusText, subCounts } from '../../domains/sessions/list.ts';
 import { stateDot } from '../../domains/sessions/logic.ts';
 
 /** Pure phone-only presentation rules. Shared ones live in domains/<domain>/logic.ts. */
@@ -17,47 +20,185 @@ export const phoneStateDot = (s: SessionState, waiting: boolean): string =>
 /** The last two segments of a path ("app/src"), split on both separators (Windows, D19). */
 export const shortPath = (p: string): string => p.split(/[\\/]/).filter(Boolean).slice(-2).join('/');
 
-export function branchLine(st?: GitStatus): string {
-  if (!st) return '';
-  const b = st.branch;
-  const name = b.branch ?? `detached ${b.oid?.slice(0, 7) ?? ''}`;
-  const sync = b.upstream
-    ? b.ahead || b.behind
-      ? `${b.ahead ? ` ↑${b.ahead}` : ''}${b.behind ? ` ↓${b.behind}` : ''}`
-      : ' · in sync'
-    : '';
-  return `${name}${sync}`;
+/* ---------------- sessions page ---------------- */
+
+export interface HomeRow {
+  s: SessionSummary;
+  /** Agents below it (sub-agents and sub-sessions) that are not put away. */
+  agents: { active: number; total: number; waiting: number };
 }
 
-/** A worktree checkout (the header says "· worktree"), on either separator. */
-export const inWorktree = (p: string): boolean => /[\\/]wt[\\/]|\.worktrees/.test(p);
-
-/** The harness name on the new-session picker: Native, ACP, or the backend id without "-acp". */
-export const backendName = (b: BackendId): string =>
-  b === 'claude-native' ? 'Native' : b === 'claude-acp' ? 'ACP' : b.replace(/-acp$/, '');
-
-/** The status line under a harness choice: install / sign-in state, else its plan. */
-export function backendLine(a: AgentBackendInfo | undefined): string {
-  if (!a) return 'checking…';
-  if (!a.installed) return 'not installed';
-  if (a.login.status === 'signed-out' || a.login.status === 'expired') return 'not signed in';
-  return a.mock ? 'mock' : (a.login.plan ?? (a.login.method === 'api-key' ? 'API key' : 'signed in'));
+export interface HomeSections {
+  /** Requests to answer on the spot, each with the session whose chat it belongs to. */
+  asks: { req: PermissionRequest; session: string }[];
+  /** Sessions that wait for the user without a request that can be answered here. */
+  needs: HomeRow[];
+  working: HomeRow[];
+  finished: HomeRow[];
+  archived: SessionSummary[];
 }
 
-/** The line under a provider tile: native, its usage, mock, missing, or how it is signed in. */
-export function providerLine(
-  p: ProviderId,
-  agents: AgentBackendInfo[] | undefined,
-  usage: ProviderUsage[],
-): string {
-  const a = agents?.find((x) => x.provider === p && x.installed) ?? agents?.find((x) => x.provider === p);
-  const w = usage.find((x) => x.provider === p)?.windows[0];
-  if (a?.backend === 'claude-native') return 'native';
-  if (w?.usedPct != null) return `${Math.round(w.usedPct)}% used`;
-  if (a?.mock) return 'mock';
-  if (a && !a.installed) return 'not found on this computer';
-  return a?.login.method === 'api-key' ? 'API key' : (a?.login.plan ?? (a ? 'signed in' : ''));
+/**
+ * The sessions page: what needs the user, what works, what is finished; newest first. Sessions another one
+ * started are not listed: their parent's row counts them and its chat shows them. A session whose own request
+ * is shown as a card has no row of its own.
+ */
+export function homeSections(
+  sessions: SessionSummary[],
+  perms: PermissionRequest[],
+  asking: readonly SpawnRequest[],
+): HomeSections {
+  const byId = new Map(sessions.map((s) => [s.id, s]));
+  const asks = anchorPermissions(perms, byId).flatMap((p, i) =>
+    byId.has(p.sessionId) ? [{ req: perms[i] as PermissionRequest, session: p.sessionId }] : [],
+  );
+  const carded = new Set([...asks.map((a) => a.session), ...asking.map((r) => r.parentSessionId)]);
+  const waits = new Set(perms.map((p) => p.sessionId));
+  const { active, archived } = groupArchived(sessions);
+  const tree = buildTree(active);
+  const out: HomeSections = {
+    asks,
+    needs: [],
+    working: [],
+    finished: [],
+    archived: buildTree(archived).roots.filter((s) => !isSubagent(s)),
+  };
+  for (const s of tree.roots) {
+    const kids = below(tree, s.id);
+    const c = subCounts(tree, s.id, waits);
+    const row: HomeRow = { s, agents: { active: c.active, total: c.total, waiting: c.waiting } };
+    // A request of its own sub-agent is the session's too, but the session itself still works.
+    const own = carded.has(s.id);
+    if (own && !kids.some(isLive)) continue;
+    if (!own && s.state === 'waiting') out.needs.push(row);
+    else if (isLive(s) || s.state === 'paused' || kids.some(isLive)) out.working.push(row);
+    else out.finished.push(row);
+  }
+  for (const list of [out.needs, out.working, out.finished])
+    list.sort((a, b) => b.s.updatedAt.localeCompare(a.s.updatedAt));
+  out.archived.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return out;
 }
+
+/** The line under a session's name; a quiet session says which agent it is instead of "Idle". */
+export function rowLine(s: SessionSummary): { text: string; cls: string } {
+  const st = statusText(s, false);
+  return /^(idle|your turn|done|archived|unarchived)$/i.test(st.text)
+    ? { text: agentLabel(s), cls: '' }
+    : { ...st, text: stateWords(st.text) };
+}
+
+/** The computer's own state words as a sentence; anything else (a command, a path) is left as it is. */
+export const stateWords = (text: string): string =>
+  text === 'unarchived'
+    ? 'Your turn'
+    : /^(your turn|needs you|app closed|working|running|stopped)\b/.test(text)
+      ? text[0]!.toUpperCase() + text.slice(1)
+      : text;
+
+/** "2 of 3 agents working", "1 of 3 agents needs you"; empty when none of them is at work. */
+export function agentsText({ active, total, waiting }: HomeRow['agents']): string {
+  if (active === 0) return '';
+  const noun = `agent${total === 1 ? '' : 's'}`;
+  return waiting > 0
+    ? `${waiting} of ${total} ${noun} need${waiting === 1 ? 's' : ''} you`
+    : `${active} of ${total} ${noun} working`;
+}
+
+/* ---------------- requests ---------------- */
+
+/** A request as a question the two buttons answer. */
+export function askTitle(p: Pick<PermissionRequest, 'kind' | 'detail'>): string {
+  if (p.detail.tool === 'switch_mode') return 'Start working on this plan?';
+  switch (p.kind) {
+    case 'shell':
+      return 'Run this command?';
+    case 'network':
+      return 'Use the network?';
+    case 'outside-repo':
+      return 'Work outside the repository?';
+    case 'edit':
+      return (p.detail.paths?.length ?? 1) > 1 ? 'Change these files?' : 'Change this file?';
+    case 'mcp':
+      return 'Use this tool?';
+    case 'spawn':
+      return 'Start a new session?';
+    default:
+      return 'Allow this?';
+  }
+}
+
+/**
+ * What a request is about, each thing said once: the agent's own words (or the question they answer) and the
+ * command, address or files in full unless those words already name them.
+ */
+export function askParts(p: Pick<PermissionRequest, 'kind' | 'detail' | 'title'>): {
+  why: string;
+  what: string;
+} {
+  const what = p.detail.command ?? p.detail.url ?? p.detail.paths?.join('\n') ?? '';
+  if (!p.title || p.title === what) return { why: '', what };
+  return { why: p.title, what: what && !p.detail.command && p.title.includes(what) ? '' : what };
+}
+
+/* ---------------- chat ---------------- */
+
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Finished tool calls in a sentence: "Read 4 files, ran 2 commands". */
+export function stepsText(calls: readonly ToolCall[]): string {
+  const n = (...kinds: ToolCall['kind'][]) => calls.filter((c) => kinds.includes(c.kind)).length;
+  const read = n('read');
+  const edited = n('edit', 'delete', 'move');
+  const ran = n('execute');
+  const searched = n('search');
+  const fetched = n('fetch');
+  const agents = n('agent');
+  const other = calls.length - read - edited - ran - searched - fetched - agents;
+  const text = [
+    read && `read ${count(read, 'file')}`,
+    searched && (searched === 1 ? 'searched once' : `searched ${searched} times`),
+    edited && `made ${count(edited, 'edit')}`,
+    ran && `ran ${count(ran, 'command')}`,
+    fetched && `opened ${count(fetched, 'page')}`,
+    agents && `started ${count(agents, 'agent')}`,
+    other && `used ${count(other, 'other tool')}`,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** When the running turn began (epoch ms): the last message the agent received. */
+export function turnStartedAt(items: readonly ChatItem[]): number | undefined {
+  const u = items.findLast(
+    (it) => it.kind === 'user' && (it.delivery === undefined || it.delivery === 'sent'),
+  );
+  const t = u?.kind === 'user' ? Date.parse(u.sentAt ?? u.at) : Number.NaN;
+  return Number.isNaN(t) ? undefined : t;
+}
+
+/** "Finished: smallest, but no smooth curves": the first line of an agent's last reply, without Markdown marks. */
+export function lastWords(items: readonly ChatItem[]): string {
+  const it = items.findLast((x) => x.kind === 'agent' && x.text.trim() !== '');
+  const line =
+    it?.kind === 'agent'
+      ? (it.text
+          .split('\n')
+          .map((l) => l.replace(/^[#>\-*\s]+/, '').trim())
+          .find(Boolean) ?? '')
+      : '';
+  return line.replace(/[*_`]/g, '');
+}
+
+/* ---------------- pages ---------------- */
+
+/** The pages left after the browser went back to history entry `depth` (0 = the sessions page). */
+export function afterPop<T>(stack: T[], depth: number): T[] {
+  return depth >= 0 && depth < stack.length - 1 ? stack.slice(0, depth + 1) : stack;
+}
+
+/* ---------------- window ---------------- */
 
 /** Preserve follow mode when layout grows and an earlier scroll event arrives at the same offset. */
 export function followsTranscriptEnd(

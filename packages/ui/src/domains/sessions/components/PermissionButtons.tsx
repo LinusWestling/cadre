@@ -1,7 +1,7 @@
 import type { PermissionRequest } from '@aieditor/shared';
 import { useState } from 'react';
 import { useApp } from '../../../state/app.tsx';
-import { permissionActions } from '../logic.ts';
+import { permissionActions, phoneAnswers } from '../logic.ts';
 
 /**
  * Answer a permission request (permission.respond). `busy` stays set after a successful answer: the request
@@ -29,7 +29,8 @@ export function usePermissionAnswer(req: PermissionRequest): {
 /**
  * The answer buttons of a permission request, from `permissionActions` (one wording on desktop and phone,
  * including plan approval). `inline`: the desktop card's row, allow choices left and deny right, with key
- * hints (`hints={false}` where the keys are not bound). `stack`: full-width phone buttons in the same order.
+ * hints (`hints={false}` where the keys are not bound). `stack`: the phone's deny and allow side by side, the
+ * rest full width below.
  */
 export function PermissionButtons({
   req,
@@ -37,6 +38,7 @@ export function PermissionButtons({
   busy,
   layout,
   hints = true,
+  short = false,
   onDenyWithNote,
 }: {
   req: PermissionRequest;
@@ -45,26 +47,53 @@ export function PermissionButtons({
   layout: 'inline' | 'stack';
   /** Show the ⌘⏎ / ⌘⌫ key hints (inline layout). */
   hints?: boolean;
-  /** Deny, then let the user tell the agent why (inline layout only). */
+  /** Only deny and allow once, where the request offers both (stack layout). */
+  short?: boolean;
+  /** Deny, then let the user tell the agent why. */
   onDenyWithNote?: (() => void) | undefined;
 }) {
   const { actions } = permissionActions(req);
-  if (layout === 'stack')
-    return (
-      <>
-        {actions.map((a) => (
-          <button
-            type="button"
-            key={a.optionId}
-            disabled={busy}
-            className={`btn lg block${a.side === 'deny' ? ' ghost' : a.primary ? ' pri' : ''}`}
-            onClick={() => answer(a.optionId)}
-          >
-            {a.label}
-          </button>
-        ))}
-      </>
+  if (layout === 'stack') {
+    const { pair, rest } = phoneAnswers(actions);
+    const deny = pair[0];
+    const big = (a: (typeof actions)[number], cls: string) => (
+      <button
+        type="button"
+        key={a.optionId}
+        disabled={busy}
+        className={`btn lg ${cls}`}
+        onClick={() => answer(a.optionId)}
+      >
+        {a.label}
+      </button>
     );
+    if (!deny)
+      return (
+        <div className="pa">
+          {rest.map((a) => big(a, a.primary ? 'block pri' : a.quiet ? 'block ghost' : 'block'))}
+        </div>
+      );
+    return (
+      <div className="pa">
+        <div className="pa-pair">{pair.map((a) => big(a, a.primary ? 'pri' : ''))}</div>
+        {!short && (
+          <div className="pa-more">
+            {onDenyWithNote && (
+              <button
+                type="button"
+                className="btn lg ghost"
+                disabled={busy}
+                onClick={() => answer(deny.optionId, true).then(onDenyWithNote)}
+              >
+                Deny and say why
+              </button>
+            )}
+            {rest.map((a) => big(a, 'ghost'))}
+          </div>
+        )}
+      </div>
+    );
+  }
   const button = (a: (typeof actions)[number]) => (
     <button
       key={a.optionId}

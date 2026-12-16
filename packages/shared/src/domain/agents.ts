@@ -279,9 +279,14 @@ const hostOf = (u: string) => {
 export function formatTool(kind: string, title: string): { text: string; mono: boolean } {
   const m = /^([A-Za-z_][\w-]*)\(([\s\S]*)\)$/.exec(title.trim());
   const name = m?.[1];
+  if (/^AskUserQuestion\b/.test(title)) return { text: 'Question for you', mono: false };
   const arg = oneLine(m ? (m[2] ?? '') : title);
   const out = (text: string, mono = false) => ({ text: text.slice(0, 200), mono });
-  const file = (verb: string) => out(arg ? `${verb} ${baseName(arg)}` : verb);
+  // ACP agents may title a step "Edit README.md" themselves: don't say the verb twice.
+  const file = (verb: string) => {
+    const path = arg.toLowerCase().startsWith(`${verb.toLowerCase()} `) ? arg.slice(verb.length + 1) : arg;
+    return out(path ? `${verb} ${baseName(path)}` : verb);
+  };
   if (name) {
     if (name.startsWith('mcp__')) return out(name.split('__').slice(2).join('__') || name);
     switch (name) {
