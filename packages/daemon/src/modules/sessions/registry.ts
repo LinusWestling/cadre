@@ -52,6 +52,8 @@ export interface SessionRegistry {
   processes(): { session: SessionSummary; pid: number }[];
   /** Close an idle session's CLI to free memory; the chat stays and the next message resumes it. */
   sleep(sessionId: string, note: string, minIdleMs?: number): Promise<boolean>;
+  /** A message for an agent in the middle of a turn; false (nothing sent) when it is not working. */
+  tellWorking(sessionId: string, text: string): Promise<boolean>;
   /** A note in the chat about what the memory guard saw or did. */
   memoryWarning(sessionId: string, text: string): void;
   /**

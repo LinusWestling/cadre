@@ -5,6 +5,7 @@ import { Icon } from '../../../design/Icon.tsx';
 import { isLive } from '../archive.ts';
 import { useTranscript } from '../data.ts';
 import {
+  boardOpen,
   capLanes,
   type LaneBoard,
   type LaneSession,
@@ -60,7 +61,7 @@ export function AgentLanes({
   const waiting = useMemo(() => new Set(perms.map((p) => p.sessionId)), [perms]);
   const live = lanes.some(({ s }) => isLive(s));
   const [picked, setPicked] = useState(() => openByHand.get(board.id));
-  const open = picked ?? (live || lanes.some(({ s }) => waiting.has(s.id)));
+  const open = boardOpen(picked, lanes, waiting);
   const setOpen = (v: boolean) => {
     openByHand.set(board.id, v);
     setPicked(v);
@@ -136,7 +137,7 @@ function Lanes({
   const [spans, setSpans] = useState<Readonly<Record<string, Span>>>({});
   const report = (id: string, s: Span) =>
     setSpans((cur) => (cur[id]?.start === s.start && cur[id]?.end === s.end ? cur : { ...cur, [id]: s }));
-  const capped = all ? board.lanes : capLanes(board.lanes, MAX_LANES);
+  const capped = all ? board.lanes : capLanes(board.lanes, MAX_LANES, waiting);
   const shown = board.lanes.filter((l) => capped.includes(l) || l.s.id === keep);
   const axis = laneAxis(
     Date.parse(board.turnAt),

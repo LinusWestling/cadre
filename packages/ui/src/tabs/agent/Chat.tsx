@@ -131,13 +131,13 @@ export function Chat({
     [s.origin, s.id, perms, items],
   );
   const linked = useMemo(() => linkAgentCalls(items, lanes), [items, lanes]);
+  const [shown, setShown] = useState<LaneReveal | undefined>(reveal);
   // Not before the chat is there: which agents are the newest depends on its turns.
   const board = useMemo(
-    () => (loaded ? laneBoard(items, lanes, new Set(ownPerms.map((p) => p.sessionId))) : undefined),
-    [loaded, items, lanes, ownPerms],
+    () => (loaded ? laneBoard(items, lanes, new Set(ownPerms.map((p) => p.sessionId)), shown) : undefined),
+    [loaded, items, lanes, ownPerms, shown],
   );
   const myPerms = ownPerms.filter((p) => p.sessionId === s.id || agentTitle.has(p.sessionId));
-  const [shown, setShown] = useState<LaneReveal | undefined>(reveal);
   const showLane = (lane: string) => setShown({ lane, n: Date.now() });
   const spawnReqs = useSpawnRequests(s.id);
   const reported = useMemo(() => reportedChildren(items, s.id), [items, s.id]);

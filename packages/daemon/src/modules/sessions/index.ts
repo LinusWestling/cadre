@@ -47,6 +47,7 @@ export function registerSessions(router: Router, ctx: DaemonContext, opts: Sessi
       sleep: (id, note, minIdleMs) => reg.sleep(id, note, minIdleMs),
       warn: (id, text) => reg.memoryWarning(id, text),
       tell: (id, text) => reg.prompt(id, text, 'desktop'),
+      tellWorking: (id, text) => reg.tellWorking(id, text),
       halt: (id, note, resume) => reg.haltForMemory(id, note, resume),
       cancel: (id) => reg.cancel(id),
       limits: () => ctx.settings.get(),

@@ -5,6 +5,7 @@ import { Icon } from '../../../design/Icon.tsx';
 import { isLive } from '../../../domains/sessions/archive.ts';
 import { useTranscript } from '../../../domains/sessions/data.ts';
 import {
+  boardOpen,
   capLanes,
   type LaneBoard,
   type LaneSession,
@@ -42,13 +43,13 @@ export function Agents({
   const live = lanes.some(({ s }) => isLive(s));
   const waiting = useMemo(() => new Set(perms.map((p) => p.sessionId)), [perms]);
   const [picked, setPicked] = useState<boolean | null>(null);
-  const open = picked ?? (live && !tight);
+  const open = boardOpen(picked, lanes, waiting, tight);
   const [all, setAll] = useState(false);
   const now = useNow(1000, live);
   const [spans, setSpans] = useState<Readonly<Record<string, Span>>>({});
   const report = (id: string, s: Span) =>
     setSpans((cur) => (cur[id]?.start === s.start && cur[id]?.end === s.end ? cur : { ...cur, [id]: s }));
-  const shown = unfinishedFirst(all ? lanes : capLanes(lanes, MAX), waiting);
+  const shown = unfinishedFirst(all ? lanes : capLanes(lanes, MAX, waiting), waiting);
   const starts = shown.map(({ s }) => spans[s.id] ?? { start: Date.parse(s.createdAt) });
   // Without the lead's own row the line starts with the first agent.
   const axis = laneAxis(Math.min(...starts.map((s) => s.start)), starts, now);

@@ -82,12 +82,13 @@ export const size = (mb: number): string => (mb >= 1024 ? `${(mb / 1024).toFixed
 
 /**
  * The program in a command line: "node", "git" (`ps` writes "(git)" for one that is exiting), "Google Chrome".
- * `ps` does not quote paths, so the two usual places with a space on a Mac are told apart here.
+ * `ps` does not quote paths, so the two usual places with a space on a Mac are told apart here. Only the
+ * program's own path counts: folders without a space, then "Name.app/Contents/".
  */
 function programOf(command: string): string {
-  const app = /^\/(?:(?! [-/]).)*?([^/]+)\.app\//.exec(command)?.[1];
-  const first = command.replaceAll('/Application Support/', '/').split(/\s+/)[0] ?? '';
-  const name = app ?? first.split('/').pop() ?? '';
+  const path = command.replaceAll('/Application Support/', '/');
+  const app = /^(?:\/[^/\s]+)*?\/([^/]+)\.app\/Contents\//.exec(path)?.[1];
+  const name = app ?? (path.split(/\s+/)[0] ?? '').split('/').pop() ?? '';
   return name.replace(/^\((.+)\)$/, '$1') || 'process';
 }
 
@@ -128,6 +129,8 @@ export interface MemoryGuardDeps {
   warn(sessionId: string, text: string): void;
   /** A message the agent reads (queued behind its running turn). */
   tell(sessionId: string, text: string): Promise<void>;
+  /** The same, only if the agent is still working at that moment: `session` is as old as the check. */
+  tellWorking(sessionId: string, text: string): Promise<boolean>;
   /**
    * Close a working agent's CLI. `resume`: a `tell` follows that starts it again with its conversation;
    * otherwise the session is left stopped for the user. False when the CLI cannot be closed or resumed.
@@ -255,9 +258,11 @@ export class MemoryGuard {
           `To free ${size(mbOf(stopped))} of memory, ${stopped.length} background ${one ? 'process' : 'processes'} this agent had started and left running ${one ? 'was' : 'were'} stopped (${largest(stopped)}).`,
         );
         // Without this it goes on with a server or browser that is gone. An idle agent is not woken for it.
-        if (!working(session) || now - (this.#told.get(session.id) ?? 0) < REAP_NOTE_MS) return;
-        this.#told.set(session.id, now);
-        await this.#deps.tell(session.id, reapedPrompt(stopped, mbOf(stopped))).catch(() => {});
+        if (now - (this.#told.get(session.id) ?? 0) < REAP_NOTE_MS) return;
+        const told = await this.#deps
+          .tellWorking(session.id, reapedPrompt(stopped, mbOf(stopped)))
+          .catch(() => false);
+        if (told) this.#told.set(session.id, now);
       };
       if (action === 'sleep-large' || action === 'sleep-pressure') {
         const slept = await this.#deps.sleep(

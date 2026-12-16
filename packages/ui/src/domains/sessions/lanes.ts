@@ -139,13 +139,21 @@ export interface LaneBoard {
 
 const STARTS_AGENT: ReadonlySet<ToolKind> = new Set(['agent', 'other', 'think']);
 
+/** A long title is cut in both places, not at the same letter: is `cut` ("Compare the cha…") the start of it? */
+const cutFrom = (title: string, cut: string): boolean =>
+  cut.length > 40 && cut.endsWith('…') && title.startsWith(cut.slice(0, -1).trimEnd());
+
 /**
  * The tool calls with the sub-agent each one started, so that its row can open the transcript. Without a
  * child id the titles must match, and one sub-agent answers for one call. Unchanged items keep their identity.
  */
 export function linkAgentCalls(items: ChatItem[], lanes: readonly LaneSession[]): ChatItem[] {
   if (lanes.length === 0) return items;
-  const free = new Map(lanes.map(({ s }) => [s.id, s]));
+  // Only what this chat's agent started itself: a hub session may have the same title, and a nested sub-agent
+  // was started in another transcript.
+  const free = new Map(
+    lanes.flatMap(({ s, depth }) => (depth === 0 && isSubagent(s) ? [[s.id, s] as const] : [])),
+  );
   for (const it of items)
     if (it.kind === 'tool' && it.toolCall.childSessionId) free.delete(it.toolCall.childSessionId);
   return items.map((it) => {
@@ -155,7 +163,8 @@ export function linkAgentCalls(items: ChatItem[], lanes: readonly LaneSession[])
     if (!STARTS_AGENT.has(c.kind) || c.childSessionId) return it;
     if (c.status === 'failed' || c.status === 'awaiting-permission') return it;
     const text = formatTool(c.kind, c.title).text.replace(/^(Sub-agent|Task): /, '');
-    const own = [...free.values()].find((s) => s.title === text);
+    const all = [...free.values()];
+    const own = all.find((s) => s.title === text) ?? all.find((s) => cutFrom(s.title, text));
     if (!own) return it;
     free.delete(own.id);
     return { ...it, toolCall: { ...c, childSessionId: own.id } };
@@ -177,12 +186,14 @@ export function laneBoard(
   items: readonly ChatItem[],
   lanes: readonly LaneSession[],
   waiting: ReadonlySet<string>,
+  /** An agent asked for (Back from its transcript): on the board too, until a newer turn starts agents. */
+  wanted?: { lane: string; n: number },
 ): LaneBoard | undefined {
-  // Turns begin at a user message or at a turn Claude Code injects (a background task finished).
+  // Turns begin at a user message the agent received, or at a turn Claude Code injects (a background task finished).
   const starts = items
     .filter(
       (it) =>
-        (it.kind === 'user' && it.delivery !== 'queued') ||
+        (it.kind === 'user' && (!it.delivery || it.delivery === 'sent')) ||
         (it.kind === 'system' && it.code === 'task-notification'),
     )
     .map(timeOf)
@@ -202,8 +213,9 @@ export function laneBoard(
   }
   const newest = turns.at(-1);
   if (!newest) return undefined;
+  const keep = wanted && Date.parse(newest.lanes[0]?.s.createdAt ?? '') <= wanted.n ? wanted.lane : undefined;
   const shown = turns.flatMap((t) => {
-    const kept = t === newest ? t.lanes : t.lanes.filter(({ s }) => unfinished(s, waiting));
+    const kept = t === newest ? t.lanes : t.lanes.filter(({ s }) => s.id === keep || unfinished(s, waiting));
     return kept.length ? [{ at: t.at, lanes: kept }] : [];
   });
   return {
@@ -377,17 +389,31 @@ export function lanesTitle(lanes: readonly LaneSession[], waiting: ReadonlySet<s
   return [head, ...tail].join(' · ');
 }
 
+/**
+ * Is the board open? The user's own choice wins. Otherwise while an agent works or waits for the user, unless the
+ * room is needed (`tight`); it folds when all are done.
+ */
+export const boardOpen = (
+  picked: boolean | null | undefined,
+  lanes: readonly LaneSession[],
+  waiting: ReadonlySet<string>,
+  tight = false,
+): boolean => picked ?? (!tight && lanes.some(({ s }) => isLive(s) || waiting.has(s.id)));
+
 /** For a short list that scrolls: agents that work, wait or are paused come first, each group in its own order. */
 export function unfinishedFirst(lanes: readonly LaneSession[], waiting: ReadonlySet<string>): LaneSession[] {
   const busy = lanes.filter(({ s }) => unfinished(s, waiting));
   return [...busy, ...lanes.filter((l) => !busy.includes(l))];
 }
 
-/** The lanes shown before "Show all": every one that works or needs the user, then the first others. */
-export function capLanes(lanes: readonly LaneSession[], max: number): LaneSession[] {
+/** The lanes shown before "Show all": every one with work left, then the first others. Keeps the order. */
+export function capLanes(
+  lanes: readonly LaneSession[],
+  max: number,
+  waiting: ReadonlySet<string>,
+): LaneSession[] {
   if (lanes.length <= max) return [...lanes];
-  const live = lanes.filter(({ s }) => isLive(s));
-  const rest = lanes.filter(({ s }) => !isLive(s)).slice(0, Math.max(0, max - live.length));
-  const keep = new Set([...live, ...rest]);
+  const busy = lanes.filter(({ s }) => unfinished(s, waiting)).length;
+  const keep = new Set(unfinishedFirst(lanes, waiting).slice(0, Math.max(max, busy)));
   return lanes.filter((l) => keep.has(l));
 }

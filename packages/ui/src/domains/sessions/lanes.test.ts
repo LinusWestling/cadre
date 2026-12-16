@@ -10,6 +10,7 @@ import type {
 import { describe, expect, it } from 'vitest';
 import {
   anchorPermissions,
+  boardOpen,
   capLanes,
   claimPermissions,
   isSubagent,
@@ -292,6 +293,27 @@ describe('laneBoard', () => {
   });
 });
 
+describe('laneBoard: messages and Back', () => {
+  const none = new Set<string>();
+  const done = (id: string, min: number) =>
+    lane(session(id, { origin: 'subagent', createdAt: at(min), state: 'done' }));
+
+  it('does not begin a turn at a message the agent never received', () => {
+    for (const delivery of ['queued', 'not-sent', 'unconfirmed', 'discarded'] as const) {
+      const b = laneBoard([user('u1', 0), user('u2', 5, { delivery })], [done('a', 1), done('b', 6)], none);
+      expect(b?.lanes.map((x) => x.s.id)).toEqual(['a', 'b']);
+    }
+  });
+
+  it('keeps an older agent the user came back from, until a newer turn starts agents', () => {
+    const items = [user('u1', 0), user('u2', 10), user('u3', 20)];
+    const on = (lanes: LaneSession[], n: number) =>
+      laneBoard(items, lanes, none, { lane: 'a', n: Date.parse(at(n)) })?.lanes.map((x) => x.s.id);
+    expect(on([done('a', 1), done('b', 2), done('c', 11)], 15)).toEqual(['a', 'c']);
+    expect(on([done('a', 1), done('c', 11), done('d', 21)], 15)).toEqual(['d']);
+  });
+});
+
 describe('linkAgentCalls', () => {
   const child = (items: ChatItem[]) =>
     items.map((it) => (it.kind === 'tool' ? it.toolCall.childSessionId : undefined));
@@ -315,6 +337,22 @@ describe('linkAgentCalls', () => {
     ];
     const sub = lane(session('sub', { origin: 'subagent', title: 'Explore chart libraries' }));
     expect(child(linkAgentCalls(items, [sub]))).toEqual(['sub', undefined]);
+  });
+
+  it('links only a sub-agent this agent started, not a hub session or a nested one with the same title', () => {
+    const items = [tool('t1', 1, 'agent', 'completed', { title: 'Review' })];
+    const hub = lane(session('hub', { origin: 'hub', title: 'Review' }));
+    const nested = lane(session('deep', { origin: 'subagent', title: 'Review' }), 1);
+    const own = lane(session('own', { origin: 'subagent', title: 'Review' }));
+    expect(child(linkAgentCalls(items, [hub, nested]))).toEqual([undefined]);
+    expect(child(linkAgentCalls(items, [hub, nested, own]))).toEqual(['own']);
+  });
+
+  it('links a long title that was cut at another letter', () => {
+    const long = 'x'.repeat(121);
+    const items = [tool('t1', 1, 'agent', 'completed', { title: `${long.slice(0, 119)}…` })];
+    const own = lane(session('own', { origin: 'subagent', title: long.slice(0, 120) }));
+    expect(child(linkAgentCalls(items, [own]))).toEqual(['own']);
   });
 
   it('keeps a child id the agent reported, and gives that sub-agent to no other call', () => {
@@ -519,6 +557,26 @@ describe('lanesTitle', () => {
   });
 });
 
+describe('boardOpen', () => {
+  const none = new Set<string>();
+
+  it('is open while an agent works and folds when all are done', () => {
+    expect(boardOpen(undefined, [l('a', 'running'), l('b', 'done')], none)).toBe(true);
+    expect(boardOpen(undefined, [l('a', 'done'), l('b', 'done')], none)).toBe(false);
+  });
+
+  it('is open for one that waits for the user, unless the request needs the room', () => {
+    expect(boardOpen(undefined, [l('a', 'done')], new Set(['a']))).toBe(true);
+    expect(boardOpen(undefined, [l('a', 'done')], new Set(['b']))).toBe(false);
+    expect(boardOpen(undefined, [l('a', 'running')], new Set(['a']), true)).toBe(false);
+  });
+
+  it('does what the user chose', () => {
+    expect(boardOpen(false, [l('a', 'running')], none)).toBe(false);
+    expect(boardOpen(true, [l('a', 'done')], none, true)).toBe(true);
+  });
+});
+
 describe('unfinishedFirst', () => {
   it('puts agents with work left above the finished ones', () => {
     const lanes = [l('a', 'done'), l('b', 'running'), l('c', 'done'), l('d', 'paused')];
@@ -529,18 +587,24 @@ describe('unfinishedFirst', () => {
 describe('capLanes', () => {
   it('keeps every live lane, even above the cap', () => {
     const lanes = [l('a', 'running'), l('b', 'running'), l('c', 'running')];
-    expect(capLanes(lanes, 2).map((x) => x.s.id)).toEqual(['a', 'b', 'c']);
+    expect(capLanes(lanes, 2, new Set()).map((x) => x.s.id)).toEqual(['a', 'b', 'c']);
   });
 
   it('keeps the order', () => {
     const lanes = [l('a', 'done'), l('b', 'running'), l('c', 'done'), l('d', 'running')];
-    expect(capLanes(lanes, 3).map((x) => x.s.id)).toEqual(['a', 'b', 'd']);
+    expect(capLanes(lanes, 3, new Set()).map((x) => x.s.id)).toEqual(['a', 'b', 'd']);
+  });
+
+  it('keeps paused and waiting ones before any finished one', () => {
+    const lanes = [l('p', 'paused'), l('a', 'done'), l('b', 'done'), l('c', 'done'), l('q', 'paused')];
+    expect(capLanes(lanes, 4, new Set()).map((x) => x.s.id)).toEqual(['p', 'a', 'b', 'q']);
+    expect(capLanes(lanes, 3, new Set(['c'])).map((x) => x.s.id)).toEqual(['p', 'c', 'q']);
   });
 
   it('hands back a copy when there is nothing to cut', () => {
     const lanes = [l('a', 'done')];
-    expect(capLanes(lanes, 5)).toEqual(lanes);
-    expect(capLanes(lanes, 5)).not.toBe(lanes);
+    expect(capLanes(lanes, 5, new Set())).toEqual(lanes);
+    expect(capLanes(lanes, 5, new Set())).not.toBe(lanes);
   });
 });
 
