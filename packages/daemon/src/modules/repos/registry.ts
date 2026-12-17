@@ -60,7 +60,11 @@ export class RepoRegistry {
       lastOpenedAt: new Date().toISOString(),
       ...(info.kind === 'folder' ? { kind: 'folder' as const } : {}),
     };
-    this.#recent = [entry, ...this.#recent.filter((r) => r.id !== info.id)].slice(0, MAX_RECENT);
+    // Hidden ones take no place on the list, and stay known for their chats.
+    let listed = 0;
+    this.#recent = [entry, ...this.#recent.filter((r) => r.id !== info.id)].filter(
+      (r) => r.hidden || ++listed <= MAX_RECENT,
+    );
     await writeJson(this.#file, this.#recent);
     return info;
   }

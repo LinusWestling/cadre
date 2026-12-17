@@ -13,6 +13,15 @@ export function matchRepos(
 }
 
 /**
+ * The row an arrow key moves to in the project menu: -1 is the filter above the rows, which both ends lead
+ * back to.
+ */
+export function moveRow(at: number, count: number, dir: 1 | -1): number {
+  const next = at < 0 && dir < 0 ? count - 1 : at + dir;
+  return next >= 0 && next < count ? next : -1;
+}
+
+/**
  * The repository a new session starts in: the user's pick while it is still known (the + on a repository
  * heading picks that one). Otherwise the general + starts empty so the user chooses, unless there is only one.
  */

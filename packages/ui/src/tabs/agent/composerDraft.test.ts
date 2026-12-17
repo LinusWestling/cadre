@@ -8,6 +8,7 @@ import {
   rememberDraftRepo,
   switchDraft,
   unsentDraftRepo,
+  watchDraftImages,
   writeDraft,
   writeDraftImages,
 } from './composerDraft.ts';
@@ -121,5 +122,20 @@ describe('unsentDraftRepo', () => {
     expect(unsentDraftRepo(s)).toBe('r1');
     writeDraftImages(newDraftKey('r1'), []);
     expect(unsentDraftRepo(s)).toBeNull();
+  });
+});
+
+describe('watchDraftImages', () => {
+  it('tells a composer about images another one stored, until it stops listening', () => {
+    let told = 0;
+    const off = watchDraftImages(() => told++);
+    const img = { mimeType: 'image/png' as const, data: 'x' };
+    writeDraftImages('seen', [img]);
+    expect(told).toBe(1);
+    expect(readDraftImages('seen')).toBe(readDraftImages('seen'));
+    expect(readDraftImages('none')).toBe(readDraftImages('none'));
+    off();
+    writeDraftImages('seen', []);
+    expect(told).toBe(1);
   });
 });

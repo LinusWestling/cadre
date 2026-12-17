@@ -1,6 +1,6 @@
 import type { RecentRepo, SessionSummary } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
-import { busyRepoIds, draftRepoId, matchRepos } from './draftRepo.ts';
+import { busyRepoIds, draftRepoId, matchRepos, moveRow } from './draftRepo.ts';
 
 const r = (id: string, kind?: 'repo' | 'folder'): RecentRepo => ({
   id,
@@ -10,6 +10,23 @@ const r = (id: string, kind?: 'repo' | 'folder'): RecentRepo => ({
   ...(kind ? { kind } : {}),
 });
 const repos = [r('folderA', 'folder'), r('b'), r('a', 'repo')];
+
+describe('moveRow', () => {
+  it('goes from the filter to either end of the list', () => {
+    expect(moveRow(-1, 3, 1)).toBe(0);
+    expect(moveRow(-1, 3, -1)).toBe(2);
+  });
+  it('walks the rows and returns to the filter past the ends', () => {
+    expect(moveRow(0, 3, 1)).toBe(1);
+    expect(moveRow(2, 3, -1)).toBe(1);
+    expect(moveRow(2, 3, 1)).toBe(-1);
+    expect(moveRow(0, 3, -1)).toBe(-1);
+  });
+  it('stays in the filter when nothing is listed', () => {
+    expect(moveRow(-1, 0, 1)).toBe(-1);
+    expect(moveRow(-1, 0, -1)).toBe(-1);
+  });
+});
 
 describe('matchRepos', () => {
   const find = (q: string) => matchRepos(repos, q, (x) => `label-${x.id}`).map((x) => x.id);

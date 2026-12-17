@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
@@ -33,6 +34,7 @@ import {
   readDraft,
   readDraftImages,
   switchDraft,
+  watchDraftImages,
   writeDraft,
   writeDraftImages,
 } from './composerDraft.ts';
@@ -40,12 +42,6 @@ import { ModeMenu, ModePill, nextMode } from './Modes.tsx';
 import { SlashMenu, slashOptionId, useSkills } from './SlashMenu.tsx';
 
 export type ComposerImage = PromptImage;
-
-/** An unsent message: the key it is kept under (`composerDraft.ts`) and its images. */
-interface HeldDraft {
-  key: string | undefined;
-  images: ComposerImage[];
-}
 
 export interface ComposerHandle {
   focus: (placeholder?: string) => void;
@@ -90,8 +86,10 @@ export const Composer = forwardRef<
     onMode: (m: ApprovalMode) => void;
   }
 >(function Composer(p, ref) {
-  const [text, setText] = useState(() => readDraft(p.draftKey));
-  const [imgs, setImgs] = useState<ComposerImage[]>(() => readDraftImages(p.draftKey));
+  const ownKey = useId();
+  const draftKey = p.draftKey ?? ownKey;
+  const [text, setText] = useState(() => readDraft(draftKey));
+  const imgs = useSyncExternalStore(watchDraftImages, () => readDraftImages(draftKey));
   const onUnsent = p.onUnsent;
   const unsent = text.length > 0 || imgs.length > 0;
   // biome-ignore lint/correctness/useExhaustiveDependencies: report changes only
@@ -100,14 +98,9 @@ export const Composer = forwardRef<
   // window closes. `latest` / `draft` let a send that outlives this composer still clear what it sent.
   const latest = useRef(text);
   latest.current = text;
-  // The draft on screen: where it is kept and its images as of now. An image still being read and a send still
-  // under way hold on to the draft they began with, which may have moved or left the screen by then.
-  const draft = useRef<HeldDraft>({ key: p.draftKey, images: imgs });
-  const putImgs = (d: HeldDraft, next: ComposerImage[]) => {
-    d.images = next;
-    writeDraftImages(d.key, next);
-    if (d === draft.current) setImgs(next);
-  };
+  // The draft on screen: the key it is kept under. An image still being read and a send still under way hold on
+  // to the draft they began with, which may have moved or left the screen by then.
+  const draft = useRef({ key: draftKey });
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flush = () => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -129,16 +122,15 @@ export const Composer = forwardRef<
   }, []);
   // The key changed under a mounted composer (the new-session draft picked another repository).
   useLayoutEffect(() => {
-    if (draft.current.key === p.draftKey) return;
+    if (draft.current.key === draftKey) return;
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = null;
-    const next = switchDraft(draft.current.key, p.draftKey, latest.current);
-    if (next.moved) draft.current.key = p.draftKey;
-    else draft.current = { key: p.draftKey, images: next.images };
+    const next = switchDraft(draft.current.key, draftKey, latest.current);
+    if (next.moved) draft.current.key = draftKey;
+    else draft.current = { key: draftKey };
     latest.current = next.text;
     setText(next.text);
-    setImgs(next.images);
-  }, [p.draftKey]);
+  }, [draftKey]);
   // What the floating menus are placed next to: the skills by the whole composer, the modes by their pill.
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [modeBox, setModeBox] = useState<HTMLSpanElement | null>(null);
@@ -192,12 +184,12 @@ export const Composer = forwardRef<
     const images = files.filter((f) => IMAGE_TYPES.includes(f.type));
     if (!images.length) return;
     const d = draft.current;
-    const { take, error } = pickImages(images, d.images.length);
+    const { take, error } = pickImages(images, readDraftImages(d.key).length);
     setImgErr(error);
     const done = await Promise.allSettled(take.map(readImage));
     const read = done.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
-    const fit = fitImages(d.images, read);
-    putImgs(d, fit.images);
+    const fit = fitImages(readDraftImages(d.key), read);
+    writeDraftImages(d.key, fit.images);
     const left = fit.error || (read.length < done.length ? 'That image could not be read' : '');
     if (left) setImgErr(left);
   };
@@ -246,6 +238,10 @@ export const Composer = forwardRef<
   const send = () => {
     const t = text.trim();
     if (!t || p.disabled || p.blocked || p.modePending) return;
+    // A failed send can come back next to newer images: nothing is dropped, the user picks what stays.
+    const over = fitImages([], imgs).error;
+    setImgErr(over);
+    if (over) return;
     const images = imgs.length ? imgs : undefined;
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = null;
@@ -254,9 +250,9 @@ export const Composer = forwardRef<
     writeDraft(d.key, '');
     setText('');
     setCaret(0);
-    putImgs(
-      d,
-      d.images.filter((image) => !imgs.includes(image)),
+    writeDraftImages(
+      d.key,
+      readDraftImages(d.key).filter((image) => !imgs.includes(image)),
     );
     setPh(null);
     void Promise.resolve()
@@ -266,7 +262,7 @@ export const Composer = forwardRef<
         const shown = d === draft.current;
         const next = restoreDraft(shown ? latest.current : readDraft(d.key), t);
         writeDraft(d.key, next);
-        if (images) putImgs(d, fitImages(images, d.images).images);
+        if (images) writeDraftImages(d.key, [...images, ...readDraftImages(d.key)]);
         if (!shown) return;
         latest.current = next;
         setText(next);
@@ -297,8 +293,8 @@ export const Composer = forwardRef<
                 title="Remove"
                 aria-label="Remove image"
                 onClick={() =>
-                  putImgs(
-                    draft.current,
+                  writeDraftImages(
+                    draft.current.key,
                     imgs.filter((_, j) => j !== i),
                   )
                 }

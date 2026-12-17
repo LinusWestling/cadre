@@ -1,5 +1,5 @@
 import type { RecentRepo } from '@aieditor/shared';
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, useCallback, useRef, useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
@@ -7,7 +7,7 @@ import { PortalPopover } from '../../design/Popover.tsx';
 import { useOpenRepository } from '../../domains/git/open.ts';
 import { useApp } from '../../state/app.tsx';
 import { listedRepos } from '../../state/repoLabel.ts';
-import { matchRepos } from './draftRepo.ts';
+import { matchRepos, moveRow } from './draftRepo.ts';
 
 const repoIcon = (r: RecentRepo | undefined) => (r?.kind === 'folder' ? 'folder' : 'branch');
 
@@ -26,6 +26,9 @@ export function DraftRepoPicker({
   const { openFolder, busy, available } = useOpenRepository((repo) => onPick(repo.id));
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const cur = repos.find((r) => r.id === repoId);
+  // Removing takes a moment: a project picked meanwhile stays picked.
+  const picked = useRef(repoId);
+  picked.current = repoId;
   return (
     <>
       <button
@@ -58,6 +61,7 @@ export function DraftRepoPicker({
           repoId={repoId}
           canRemove={available}
           onPick={onPick}
+          onRemoved={(id) => picked.current === id && onPick(null)}
           onClose={() => setAnchor(null)}
         />
       )}
@@ -75,18 +79,25 @@ function RepoMenu({
   repoId,
   canRemove,
   onPick,
+  onRemoved,
   onClose,
 }: {
   anchor: HTMLElement;
   repoId: string | undefined;
   canRemove: boolean;
-  onPick: (repoId: string | null) => void;
+  onPick: (repoId: string) => void;
+  onRemoved: (repoId: string) => void;
   onClose: () => void;
 }) {
   const { api, repos, labelOf, toast } = useApp();
   const [query, setQuery] = useState('');
   const filter = useRef<HTMLInputElement>(null);
-  const list = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement | null>(null);
+  // Opens with the current project in view (the popover draws its content a step after this mounts).
+  const setList = useCallback((el: HTMLDivElement | null) => {
+    list.current = el;
+    el?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, []);
   const all = listedRepos(repos);
   const items = matchRepos(all, query, labelOf);
   const pick = (id: string) => {
@@ -96,17 +107,13 @@ function RepoMenu({
   const [restore] = useAction((r: RecentRepo) => api.call('repo.open', { path: r.path, folder: true }));
   const [remove, removing] = useAction(async (r: RecentRepo) => {
     await api.call('repo.forget', { repoId: r.id });
-    if (r.id === repoId) onPick(null);
+    onRemoved(r.id);
     filter.current?.focus();
     toast(`${labelOf(r)} is off the list. Its files and chats are untouched.`, 'info', {
       label: 'Undo',
       run: () => void restore(r),
     });
   });
-  // Opens with the current project in view.
-  useEffect(() => {
-    list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, []);
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return;
     const inFilter = e.target === filter.current;
@@ -117,12 +124,8 @@ function RepoMenu({
       e.preventDefault();
       const rows = [...(list.current?.querySelectorAll<HTMLElement>('.ag-repo-pick') ?? [])];
       const at = rows.findIndex((r) => r.parentElement?.contains(document.activeElement));
-      const next = inFilter
-        ? e.key === 'ArrowDown'
-          ? rows[0]
-          : rows.at(-1)
-        : rows[at + (e.key === 'ArrowDown' ? 1 : -1)];
-      (next ?? filter.current)?.focus();
+      const next = moveRow(at, rows.length, e.key === 'ArrowDown' ? 1 : -1);
+      (rows[next] ?? filter.current)?.focus();
     }
   };
   return (
@@ -134,7 +137,7 @@ function RepoMenu({
       className="ag-repo-pop"
       testId="draft-repo-menu"
     >
-      <div className="ag-repo-menu" onKeyDown={onKeyDown}>
+      <div className="ag-repo-menu" role="dialog" aria-label="Choose a project" onKeyDown={onKeyDown}>
         <label className="in">
           <Icon name="search" size="s" />
           <input
@@ -149,7 +152,7 @@ function RepoMenu({
             data-testid="draft-repo-filter"
           />
         </label>
-        <div ref={list} className="ag-repo-list">
+        <div ref={setList} className="ag-repo-list">
           {items.length === 0 && (
             <div className="t3 sm ag-repo-none">{all.length ? 'No project matches' : 'No projects yet'}</div>
           )}

@@ -42,15 +42,24 @@ export function writeDraft(key: string | undefined, text: string, s: DraftStorag
  * survive another chat, another screen and a redraw, not a restart of the app.
  */
 const images = new Map<string, PromptImage[]>();
+const NO_IMAGES: PromptImage[] = [];
+const watchers = new Set<() => void>();
+
+/** Be told when a draft's images change (a composer shows what is stored, whoever stored it). */
+export function watchDraftImages(f: () => void): () => void {
+  watchers.add(f);
+  return () => watchers.delete(f);
+}
 
 export function readDraftImages(key: string | undefined): PromptImage[] {
-  return (key && images.get(key)) || [];
+  return (key && images.get(key)) || NO_IMAGES;
 }
 
 export function writeDraftImages(key: string | undefined, list: PromptImage[]): void {
   if (!key) return;
   if (list.length) images.set(key, list);
   else images.delete(key);
+  for (const f of watchers) f();
 }
 
 /**
