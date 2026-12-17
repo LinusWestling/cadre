@@ -30,11 +30,11 @@ export function useFinishBar(
   const wt = changedWorktree(list, session.worktreePath, loading || conn !== 'open');
   const changes = files.n ? { files: files.n, additions: files.a, deletions: files.d } : session.changes;
   const desktop = api.role === 'desktop';
-  const diff = useWorktreeDiff(changes?.files ? undefined : wt);
+  const diff = useWorktreeDiff(wt);
   const previews = usePreviewFiles(desktop ? wt?.repoId : undefined);
   const { busy, merge } = useWorktreeActions(list, reload);
   const bar = finishBar(wt, changes, diff.data, previews.data ?? [], session.id);
-  if (!wt || !bar || (desktop && wt.repoId && !changes?.files && diff.loading)) return null;
+  if (!wt || !bar || (desktop && wt.repoId && !diff.data && diff.loading)) return null;
 
   const previewPath = bar.preview?.path;
   return {
@@ -53,7 +53,7 @@ export function useFinishBar(
         openInReview({ repoId: wt.repoId, branch: wt.branch, base: wt.baseBranch });
         setTab('review');
       } else {
-        review(files.paths.length ? files.paths : (diff.data?.map((file) => file.path) ?? []));
+        review(diff.data?.length ? diff.data.map((file) => file.path) : files.paths);
       }
     },
   };

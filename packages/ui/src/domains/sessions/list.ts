@@ -254,6 +254,10 @@ export function filesChangedText(changes: SessionSummary['changes']): string {
 export function permissionLine(request: PermissionRequest, selected: boolean): string {
   if (selected) return 'Waiting for your approval';
   if (isQuestionRequest(request)) return `Asks: ${request.questions?.[0]?.question ?? request.title}`;
-  if (request.detail.command) return `Wants to run ${request.detail.command}`;
+  const { command, url, paths } = request.detail;
+  if (command) return `Wants to run ${command}`;
+  if (request.kind === 'network' && url) return `Wants to open ${url}`;
+  if (request.kind === 'edit' && paths?.[0]) return `Wants to edit ${paths[0]}`;
+  if (request.kind === 'outside-repo' && paths?.[0]) return `Wants to use ${paths[0]}, outside the project`;
   return request.title;
 }

@@ -38,14 +38,15 @@ export function finishBar(
   sessionId: string,
 ) {
   if (!wt) return null;
-  const totals = changes?.files
-    ? changes
-    : diff
-      ? {
-          files: diff.length,
-          additions: diff.reduce((sum, file) => sum + file.additions, 0),
-          deletions: diff.reduce((sum, file) => sum + file.deletions, 0),
-        }
+  // What a merge would bring. The session's own numbers add up every edit, also two to the same line.
+  const totals = diff?.length
+    ? {
+        files: diff.length,
+        additions: diff.reduce((sum, file) => sum + file.additions, 0),
+        deletions: diff.reduce((sum, file) => sum + file.deletions, 0),
+      }
+    : changes?.files
+      ? changes
       : undefined;
   const preview = previews.reduce<PreviewItem | undefined>(
     (latest, item) =>

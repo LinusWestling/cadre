@@ -49,7 +49,7 @@ describe('finish bar', () => {
     expect(finishBar(undefined, undefined, undefined, [], 'session')).toBeNull();
   });
 
-  it('uses session totals first and offers the newest preview attributed to this session in this worktree', () => {
+  it('shows what a merge would bring, else the session’s own totals, and offers the newest preview attributed to this session in this worktree', () => {
     const previews = [
       image('other.png', 10, { sessionId: 'other' }),
       image('old.png', 2),
@@ -60,14 +60,16 @@ describe('finish bar', () => {
       { path: 'a', status: 'modified', binary: false, additions: 2, deletions: 1, hunks: [] },
     ];
     expect(
-      finishBar(worktree, { files: 3, additions: 12, deletions: 4 }, diff, previews, 'session'),
+      finishBar(worktree, { files: 3, additions: 12, deletions: 4 }, undefined, previews, 'session'),
     ).toMatchObject({
       title: '3 files changed +12 −4',
       context: 'In a separate worktree, not yet in main',
       mergeLabel: 'Merge into main',
       preview: { path: 'new.png' },
     });
-    expect(finishBar(worktree, undefined, diff, previews, 'none')).toMatchObject({
+    expect(
+      finishBar(worktree, { files: 1, additions: 5, deletions: 3 }, diff, previews, 'none'),
+    ).toMatchObject({
       title: '1 file changed +2 −1',
       preview: undefined,
     });

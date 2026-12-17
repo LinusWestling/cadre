@@ -1810,8 +1810,10 @@ button.mode.ag-wt.need {
   align-items: center;
   justify-content: space-between;
   gap: var(--s2) var(--s4);
-  padding: var(--s3);
-  border-top: 1px solid var(--line-2);
+  margin: 0 var(--s4) var(--s1);
+  padding: 10px var(--s4);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r1);
   background: var(--sunk);
 }
 .ag-finish-title,
@@ -1832,7 +1834,5 @@ button.mode.ag-wt.need {
   overflow-wrap: anywhere;
 }
 .ag-finish-actions .btn {
-  white-space: normal;
-  height: auto;
-  min-height: var(--s7);
+  max-width: 100%;
 }
