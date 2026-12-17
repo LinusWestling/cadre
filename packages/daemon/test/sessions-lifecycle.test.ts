@@ -182,6 +182,23 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
       expect(reg.get(id)).toMatchObject({ archived: true, state: 'done' });
   });
 
+  it('keeps the start of a wait through later status updates and clears it when work resumes', async () => {
+    const { reg, fb, create } = await rig();
+    const s = await create();
+    await reg.waitFor(s.id, ['idle'], { timeoutMs: 2000 });
+    const sink = fb.lives[0]?.sink;
+    if (!sink) throw new Error('not started');
+    sink.state('waiting', 'waiting for a response');
+    const since = reg.get(s.id)?.waitingAt;
+    expect(since).toBeTruthy();
+    await tick();
+    sink.state('waiting', 'still waiting');
+    expect(reg.get(s.id)?.waitingAt).toBe(since);
+    sink.state('running');
+    expect(reg.get(s.id)?.waitingAt).toBeUndefined();
+    await reg.stopAll();
+  });
+
   it('remembers when a session stopped working, through archiving and a restart', async () => {
     const { reg, fb, create, dataDir, settings } = await rig();
     const s = await create();

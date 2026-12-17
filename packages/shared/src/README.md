@@ -28,7 +28,7 @@ workspace code. Domain data and wire contracts live here; product behavior stays
 
 | File | Purpose / key exports |
 |---|---|
-| `agents.ts` | Provider/backend ids, approval modes, backend/model metadata, sessions, chat items, tool formatting. |
+| `agents.ts` | Provider/backend ids, approval modes, backend/model metadata, sessions (including wait and completion timestamps), chat items, tool formatting. |
 | `approvals.ts` | Permissions, AskUserQuestion answers, spawn requests, hub messages and session-limit overrides. |
 | `desktop.ts` | `DesktopBridge`, `UpdateEvent`, `MenuEvent`, keep-awake IPC contract between Electron and the UI. |
 | `git.ts` | Repositories, branches, status, diffs, history, stashes, conflicts, worktrees and editor file types. |

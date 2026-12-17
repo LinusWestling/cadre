@@ -122,6 +122,7 @@ export class SessionStore {
               ...saved,
               state: 'stopped',
               statusLine: 'app closed',
+              waitingAt: undefined,
               // When it last worked is not known after a crash: count from now.
               inactiveAt: new Date().toISOString(),
               interruptedAt:

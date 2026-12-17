@@ -1,7 +1,6 @@
 // biome-ignore-all lint/a11y/useSemanticElements: rows hold nested content, they are not native buttons
 import type { PreviewItem } from '@aieditor/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useEvent, useRpc } from '../../api/hooks.ts';
 import { Dot } from '../../design/Dot.tsx';
 import { FileIcon } from '../../design/FileIcon.tsx';
 import { Icon } from '../../design/Icon.tsx';
@@ -20,7 +19,7 @@ import {
 import './preview.css';
 import { baseName } from '../../domains/git/logic.ts';
 import { DevServerPane } from '../../domains/preview/DevServerPane.tsx';
-import { useDevServers } from '../../domains/preview/data.ts';
+import { useDevServers, usePreviewFiles } from '../../domains/preview/data.ts';
 import { FileViewer } from '../../domains/preview/FileViewer.tsx';
 import { useSessions } from '../../domains/sessions/data.ts';
 import { OutputsFeed } from './OutputsFeed.tsx';
@@ -30,15 +29,12 @@ type View = { t: 'outputs' } | { t: 'dev' } | { t: 'file'; item: PreviewItem };
 /** Preview tab: file list + agent outputs feed + viewers + dev server (W6). */
 export function PreviewTab() {
   const { api, repo, showCheckout, toast } = useApp();
-  const list = useRpc('preview.list', repo ? { repoId: repo.id } : null);
+  const list = usePreviewFiles(repo?.id);
   const states = useDevServers(repo?.id);
   const [view, setView] = useState<View>({ t: 'outputs' });
   const [find, setFind] = useState('');
   const { list: sessions } = useSessions();
   const titles = useMemo(() => new Map(sessions.map((s) => [s.id, s.title])), [sessions]);
-  useEvent('preview.changed', ({ repoIds }) => {
-    if (repo && repoIds.includes(repo.id)) list.reload();
-  });
   const items = list.data;
   // A `preview:` link from the chat: select that file once the list has it.
   const [asked, setAsked] = useState(peekPreview);

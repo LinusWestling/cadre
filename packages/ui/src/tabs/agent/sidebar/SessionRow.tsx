@@ -1,23 +1,20 @@
-import {
-  type AgentBackendInfo,
-  type BackendId,
-  formatTool,
-  type PermissionRequest,
-  type SessionSummary,
-} from '@aieditor/shared';
+import type { AgentBackendInfo, BackendId, PermissionRequest, SessionSummary } from '@aieditor/shared';
 import { Icon } from '../../../design/Icon.tsx';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
+import { turnFinished } from '../../../domains/sessions/attention.ts';
 import { finishedRows } from '../../../domains/sessions/lanes.ts';
 import {
   agentLabel,
   agentParts,
   below,
   countTitle,
+  filesChangedText,
   formatAgo,
   keeps,
   lampOf,
   matchesFilter,
   parentActivity,
+  permissionLine,
   showsCounter,
   statusText,
   subCounts,
@@ -33,6 +30,7 @@ export interface RowEnv {
   every: SessionSummary[];
   /** Every session with its sub-agents: a row whose own turn is over still says what they do. */
   everyTree: Tree;
+  ranks: ReadonlyMap<string, { rank: number }>;
   byBackend: ReadonlyMap<BackendId, AgentBackendInfo>;
   selected: string | null;
   perms: PermissionRequest[];
@@ -120,15 +118,8 @@ export function SessionRow({
   const sub = statusText(s, waiting, parent);
   // Across repositories an archived session says where it came from (live ones sit under their heading).
   if (s.archived) sub.text = `Archived · ${env.repoName.get(s.repoId) ?? 'unknown repository'}`;
-  const last = s.recent?.at(-1);
-  const cmdFmt = perm
-    ? perm.detail.command
-      ? { text: perm.detail.command, mono: true }
-      : formatTool('other', perm.title)
-    : last
-      ? { text: last.title, mono: last.mono === true }
-      : undefined;
-  const cmdText = cmdFmt?.text;
+  const rank = env.ranks.get(s.id)?.rank;
+  const lamp = rank === 1 ? 'ok' : rank === 0 && tone !== 'bad' ? 'need' : lampOf(tone, !!s.archived);
   const on = s.id === selected;
   const modelsFor = (session: SessionSummary) => env.byBackend.get(session.backend)?.models;
   const tag = agentLabel(s, modelsFor(s));
@@ -154,14 +145,16 @@ export function SessionRow({
     if (resume) return <span className="sx-st need">{resume}</span>;
     if (pa && !perm) return <span className={`sx-st ${pa.tone === 'need' ? 'need' : 'run'}`}>{pa.text}</span>;
     if (s.statusLine === 'stopping') return <span className="sx-st">{sub.text}</span>;
-    // The open chat shows the request itself.
-    if (perm && on) return <span className="sx-st">Waiting for your approval</span>;
-    if (perm && cmdText)
+    if (perm) {
+      const line = permissionLine(perm, on);
       return (
-        <span className={`sx-cmd${cmdFmt?.mono ? ' mono' : ''}`} title={cmdText}>
-          <span className="tx">{cmdText}</span>
+        <span className="sx-st" title={line}>
+          {line}
         </span>
       );
+    }
+    if (!s.archived && turnFinished(s) && (!s.statusLine || /^(done|idle|your turn)$/i.test(s.statusLine)))
+      return <span className="sx-st">{filesChangedText(s.changes)}</span>;
     if ((kid || tone === 'run') && shown.length > 0 && !s.archived)
       return shown.map((c, i) => <RowCommand key={c.id} s={s} c={c} prev={i > 0} now={now} />);
     return <span className={`sx-st ${sub.cls}`}>{sub.text}</span>;
@@ -171,7 +164,7 @@ export function SessionRow({
   return (
     <div className="sx-node" role="none">
       <div
-        className={`sx-row${kid ? ' kid' : ''}${on ? ' on' : ''}${s.archived ? ' arch' : ''}${tone ? ` t-${tone}` : s.archived ? '' : ' t-idle'}`}
+        className={`sx-row${kid ? ' kid' : ''}${on ? ' on' : ''}${tone ? ` t-${tone}` : s.archived ? '' : ' t-idle'}`}
         role="none"
       >
         <button
@@ -212,7 +205,7 @@ export function SessionRow({
           <span className="sx-l1">
             {picking && <span className={`chk${isPicked ? ' on' : ''}`} aria-hidden="true" />}
             {/* The one state lamp: every row has it in the same column, and nothing else on the row is coloured. */}
-            <i className={`sx-dot ${lampOf(tone, !!s.archived)}`} />
+            <i className={`sx-dot ${lamp}`} />
             <span className="sx-t" title={title}>
               {s.title}
             </span>

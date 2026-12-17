@@ -1,5 +1,13 @@
-import { formatTool, modelLabel, PROVIDERS, type ProviderId, type SessionSummary } from '@aieditor/shared';
+import {
+  formatTool,
+  modelLabel,
+  type PermissionRequest,
+  PROVIDERS,
+  type ProviderId,
+  type SessionSummary,
+} from '@aieditor/shared';
 import { isLive } from './archive.ts';
+import { isQuestionRequest } from './logic.ts';
 
 /** "Opus 5.5 · high"; an unknown model reads "Claude Code · default". Effort is shown only when known. */
 export function agentParts(
@@ -234,4 +242,18 @@ export function sameTitleTags(sessions: SessionSummary[]): Map<string, string> {
     }
   }
   return out;
+}
+
+/** Shared plain-language totals for the sidebar and the finished worktree. */
+export function filesChangedText(changes: SessionSummary['changes']): string {
+  if (!changes?.files) return 'No files changed';
+  const { files, additions, deletions } = changes;
+  return `${files} file${files === 1 ? '' : 's'} changed +${additions} −${deletions}`;
+}
+
+export function permissionLine(request: PermissionRequest, selected: boolean): string {
+  if (selected) return 'Waiting for your approval';
+  if (isQuestionRequest(request)) return `Asks: ${request.questions?.[0]?.question ?? request.title}`;
+  if (request.detail.command) return `Wants to run ${request.detail.command}`;
+  return request.title;
 }

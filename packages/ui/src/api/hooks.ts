@@ -28,7 +28,12 @@ export function useRpc<M extends MethodName>(
   const key = params === null ? null : JSON.stringify(params);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands in for params; tick forces reload.
   useEffect(() => {
-    if (key === null || conn !== 'open') return;
+    if (key === null) {
+      // A caller can disable a query during a turn. On re-enable it must fetch a fresh answer.
+      setState((s) => (s.key === undefined ? s : { loading: true }));
+      return;
+    }
+    if (conn !== 'open') return;
     let live = true;
     setState((s) => ({ ...s, loading: true }));
     api.call(method, JSON.parse(key)).then(
