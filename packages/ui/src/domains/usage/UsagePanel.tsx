@@ -26,7 +26,7 @@ import {
   roundPct,
 } from './format.ts';
 import { type InstalledUsageRow, installedUsageRows, type PlanProgress } from './logic.ts';
-import { type CacheInfo, fmtCache, fmtTtl } from './statusbar.ts';
+import { type CacheInfo, fmtCache, fmtTtl, meterTone } from './statusbar.ts';
 
 const BACKEND_NAMES: Partial<Record<BackendId, string>> = {
   'claude-native': 'Native CLI',
@@ -104,8 +104,7 @@ function InstalledProviderRow({ row, warnPct }: { row: InstalledUsageRow; warnPc
                 (w.usedPct !== null && fmtResetAt(w.resetsAt)) ||
                 (w.usedPct !== null && w.usedPct >= warnPct ? 'Reset unavailable' : '')
               }
-              provider={provider}
-              warnAt={warnPct}
+              tone={meterTone(w.usedPct, warnPct)}
             />
           ))
         ) : (

@@ -333,7 +333,10 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
   stroke: var(--track);
 }
 .pusage circle + circle {
-  stroke: var(--ac);
+  stroke: var(--text-3);
+}
+.pusage.ok circle + circle {
+  stroke: var(--ok);
 }
 .pusage.warn circle + circle {
   stroke: var(--warn);

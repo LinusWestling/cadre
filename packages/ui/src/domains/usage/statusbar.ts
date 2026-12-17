@@ -13,17 +13,24 @@ import { highestWindow, type PlanProgress, planStepText } from './logic.ts';
 
 /* ---------------- meters ---------------- */
 
-export type MeterTone = 'ok' | 'warn' | 'bad';
+export type MeterTone = 'ok' | 'warn' | 'bad' | 'none';
 
-/** Grey below the configured warning, amber from there, red at the limit. */
+/**
+ * How much is left, not which provider it is: green while there is plenty, amber from two thirds of the
+ * configured warning (60 at the default 90), red from the warning itself. A reading that is not reported
+ * stays neutral grey ('none'), never green.
+ */
 export function meterTone(pct: number | null | undefined, warnPct: number): MeterTone {
-  if (pct === null || pct === undefined) return 'ok';
-  return pct >= 100 ? 'bad' : pct >= warnPct ? 'warn' : 'ok';
+  if (pct === null || pct === undefined) return 'none';
+  return pct >= warnPct ? 'bad' : pct >= (warnPct * 2) / 3 ? 'warn' : 'ok';
 }
 
-/** The reset time is shown inline next to a window only once it reaches the configured warning. */
+/**
+ * The reset time is shown inline next to a window only once it reaches the configured warning: the amber
+ * tone starts earlier, but it does not bring the reset time with it.
+ */
 export const showsResetInline = (pct: number | null | undefined, warnPct: number): boolean =>
-  meterTone(pct, warnPct) !== 'ok';
+  pct !== null && pct !== undefined && pct >= warnPct;
 
 /** Short label for a window: the 5-hour and weekly windows read "5h" / "7d", others keep a short form of their own. */
 export function windowShort(w: { id: string; label: string }): string {
@@ -33,7 +40,11 @@ export function windowShort(w: { id: string; label: string }): string {
   return l.length <= 4 ? l : (l.split(/[\s-]/)[0] ?? l).slice(0, 4).toLowerCase();
 }
 
-/** A single quota reading for the session's provider, with an explicit limit notice taking precedence. */
+/**
+ * A single quota reading for the session's provider, with an explicit limit notice taking precedence.
+ * The tone follows how much is left, but "Limit · resets …" is said only for a limit that is really
+ * reached (a reported hit or 100%), never from the warning threshold.
+ */
 export function usagePill(
   usage: Pick<ProviderUsage, 'windows' | 'limitHit'> | undefined,
   warnAt: number,
@@ -42,8 +53,9 @@ export function usagePill(
   const window = highestWindow(usage);
   const pct = window?.usedPct;
   const hit = usage?.limitHit;
-  const tone = hit ? 'bad' : meterTone(pct, warnAt);
-  if (tone === 'bad') {
+  const reached = !!hit || (pct !== null && pct !== undefined && pct >= 100);
+  const tone: MeterTone = reached ? 'bad' : meterTone(pct, warnAt);
+  if (reached) {
     const limited = hit ? usage?.windows.find((w) => w.id === hit.windowId) : window;
     const reset = fmtResetLong(
       hit?.resetsAt ?? (limited?.stale && limited.usedPct === null ? undefined : limited?.resetsAt),

@@ -36,6 +36,8 @@ html[data-theme=light] .win{box-shadow:0 0 0 1px #ffffff,0 30px 80px -30px #1a1f
 .ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .cap{font-size:var(--t-sm);font-weight:500;color:var(--text-3)}
 .acc{color:var(--ac-text)}.warn-t{color:var(--warn)}.bad-t{color:var(--bad)}
+/* Line counts: +N is always green and −N always red, whatever accent the user picked. */
+.add-t{color:var(--add-mk)}.del-t{color:var(--del-mk)}
 .fade-top{-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 48px);mask-image:linear-gradient(180deg,transparent 0,#000 48px)}
 hr.d{border:0;border-top:1px solid var(--line);margin:var(--s1) 0}
 
@@ -155,7 +157,7 @@ html[data-theme=light] .ses.on{transform:translateX(3px)}
 .frow.on{background:var(--sel);box-shadow:var(--sel-ring)}
 .frow .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .frow .n{font:var(--t-xs) var(--mono);color:var(--text-3)}
-.frow .n .a{color:var(--add-mk)}.frow .n .d{color:var(--bad)}
+.frow .n .a{color:var(--add-mk)}.frow .n .d{color:var(--del-mk)}
 .gst{width:16px;font:600 11px var(--mono);text-align:center;flex:none;color:var(--text-3)}
 .gst.M{color:var(--warn)}.gst.A{color:var(--add-mk)}.gst.D{color:var(--del-mk)}
 .dirh{font-size:var(--t-xs);color:var(--text-3);padding:var(--s2) var(--s2) 2px;display:flex;gap:6px;align-items:center}
@@ -253,7 +255,8 @@ html[data-theme=dark]{--us-bg:#0b0e12}html[data-theme=light]{--us-bg:#fff}
 .sb-m:hover,.sb-grp:hover .sb-m:focus-visible{background:var(--hover)!important}
 .sb-v{font-size:var(--t-sm);color:var(--text)}
 .sb-k{font-size:var(--t-xs);color:var(--text-3);letter-spacing:.02em}
-.sb-ring{--p:0;--c:var(--ac);width:16px;height:16px;border-radius:50%;flex:none;background:conic-gradient(var(--c) calc(var(--p)*1%),var(--track) 0);-webkit-mask:radial-gradient(circle,transparent 4.6px,#000 5px);mask:radial-gradient(circle,transparent 4.6px,#000 5px)}
+.sb-ring{--p:0;--c:var(--text-3);width:16px;height:16px;border-radius:50%;flex:none;background:conic-gradient(var(--c) calc(var(--p)*1%),var(--track) 0);-webkit-mask:radial-gradient(circle,transparent 4.6px,#000 5px);mask:radial-gradient(circle,transparent 4.6px,#000 5px)}
+.sb-m[data-tone=ok] .sb-ring{--c:var(--ok)}
 .sb-m[data-tone=warn] .sb-ring{--c:var(--warn)}.sb-m[data-tone=warn] .sb-v{color:var(--warn)}
 .sb-m[data-tone=bad] .sb-ring{--c:var(--bad)}.sb-m[data-tone=bad] .sb-v{color:var(--bad)}
 .sb-ico{width:14px;height:14px;flex:none}
@@ -496,7 +499,7 @@ html[data-theme=light] .note{background:#ffffffa6;color:#171a2b}
 .banner{display:flex;align-items:center;gap:var(--s3);padding:0 var(--s4);height:44px;border-bottom:1px solid var(--line);background:var(--sunk);font-size:var(--t-sm);flex:none}
 .banner.warn{background:var(--warn-soft)}
 .meter{height:6px;border-radius:3px;background:linear-gradient(90deg,var(--bc,var(--ac)) var(--v),var(--track) 0);flex:1;min-width:40px}
-.meter.warn{--bc:var(--warn)}.meter.bad{--bc:var(--bad)}.meter.p{--bc:var(--pc)}
+.meter.ok{--bc:var(--ok)}.meter.warn{--bc:var(--warn)}.meter.bad{--bc:var(--bad)}
 .meter.na{background:repeating-linear-gradient(90deg,var(--track) 0 4px,transparent 4px 7px)}
 .provrow{display:grid;grid-template-columns:28px 1fr;gap:var(--s3);padding:var(--s3);border-radius:var(--r2);min-width:0}
 .provrow:hover{background:var(--hover)}
@@ -626,7 +629,8 @@ html[data-theme=light] .tabs>button.on svg{color:inherit}
 .rn{position:relative;display:inline-flex;font-variant-numeric:tabular-nums;white-space:pre}
 .rn-v{display:inline-flex;line-height:1.3}
 .rn-d{display:block;height:1.3em;overflow:hidden}
-.rn-d::before{content:"0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9";display:block;white-space:pre;transform:translateY(calc(var(--d)*-10%));transition:transform .45s cubic-bezier(.2,.9,.3,1)}
+/* No long ease-out: over several digits it crawls between the last two and looks as if it stopped there. */
+.rn-d::before{content:"0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9";display:block;white-space:pre;transform:translateY(calc(var(--d)*-10%));transition:transform .4s cubic-bezier(.4,.2,.7,1)}
 .rn-t::before{content:attr(data-t);white-space:pre}
 @media (prefers-reduced-motion:reduce){.rn-d::before{transition:none}}
 /* In the document for screen readers, not on screen. */

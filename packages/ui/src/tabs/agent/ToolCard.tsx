@@ -129,7 +129,7 @@ export function ToolCard({
     const reverted = changes.length > 0 && changes.every((c) => c.reverted);
     meta = (
       <>
-        <span className="acc">+{a}</span> {d > 0 && <span className="bad-t">−{d}</span>} ·{' '}
+        <span className="add-t">+{a}</span> {d > 0 && <span className="del-t">−{d}</span>} ·{' '}
         {editState(call.status, reverted, inWorktree)}
       </>
     );

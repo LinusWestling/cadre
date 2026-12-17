@@ -335,9 +335,9 @@ textarea.in.ag-ta {
   display: flex;
   flex-direction: column;
   gap: var(--s5);
+  /* As wide as the panel: a message grows with the window, with more air at the sides the wider it is. */
   width: 100%;
-  max-width: 860px;
-  margin: 0 auto;
+  padding-inline: clamp(0px, 4cqi - 28px, 64px);
   min-width: 0;
 }
 .ag-tl > * {
@@ -355,7 +355,7 @@ textarea.in.ag-ta {
   flex-direction: column;
   align-items: flex-end;
   gap: 3px;
-  max-width: min(72ch, 86%);
+  max-width: 86%;
   min-width: 0;
 }
 .ag-bubble.me {
@@ -403,7 +403,7 @@ textarea.in.ag-ta {
 }
 .ag-bubble.ag-agent {
   align-self: flex-start;
-  max-width: min(72ch, 100%);
+  max-width: 100%;
   background: var(--hover);
   border: 1px solid var(--line);
   border-radius: 5px 16px 16px 16px;
@@ -412,7 +412,7 @@ textarea.in.ag-ta {
 }
 .ag-sys {
   align-self: center;
-  max-width: 72ch;
+  max-width: 86%;
 }
 .ag-hubq {
   margin: 0;

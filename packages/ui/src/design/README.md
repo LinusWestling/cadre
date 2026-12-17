@@ -37,7 +37,7 @@ markup for one of the things below, use the kit; if something is missing, add it
 | `Empty` | layout.tsx | Empty / loading / error state filling its parent | `children`, `tone?: t2\|t3`, `icon?`, `iconTone?: warn\|bad`, `title?`, `action?` |
 | `Glyph` | layout.tsx | Icon on a tinted tile (52px, or 36px with `size="l"`) | `icon`, `tone?: warn\|bad`, `size?` |
 | `RollingNumber` | RollingNumber.tsx | Every count that changes now and then while it is on screen (usage, badges, files, sub-agents): its digits roll to the new value. Not for clocks and countdowns, identifiers, or rows of long lists. In a flex parent with a gap (`.btn`, `.chip`) wrap label and number in one `<span>` | `value` (number or formatted string); a `key` when the place can show another thing's count |
-| `Meter` | Meter.tsx | Usage-limit bar line | `label`, `pct \| null`, `provider`, `warnAt`, `resetLabel?` (pre-formatted) |
+| `Meter` | Meter.tsx | Usage-limit bar line; the bar is coloured by `tone` (how much is left), not by provider | `label`, `pct \| null`, `tone: ok\|warn\|bad\|none`, `resetLabel?` (pre-formatted), `title?`, `old?` |
 
 ## Hooks (`hooks/`)
 | Name | Use it for | Signature |

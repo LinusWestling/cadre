@@ -8,7 +8,7 @@ import { type CacheInfo, fmtCache, fmtTtl, type MeterTone } from './statusbar.ts
 
 const pctStyle = (p: number): CSSProperties => ({ ['--p' as string]: Math.min(100, Math.max(0, p)) });
 
-/** One ring meter: a 16px ring, the number and a short label. Its caller supplies the configured tone. */
+/** One ring meter: a 16px ring, the number and a short label. Its caller supplies the tone (how much is left). */
 export function RingMeter({
   pct,
   label,
@@ -22,7 +22,7 @@ export function RingMeter({
   pct: number | null;
   label: string;
   tone: MeterTone;
-  /** The reset time, inline once the window is amber or red. */
+  /** The reset time, inline once the window reaches the configured warning (not from amber). */
   extra?: string | undefined;
   text?: string | undefined;
   onClick: () => void;
