@@ -74,6 +74,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   `backend.ts` (`AgentBackend`, launch types), `launch.ts` (`resolveLaunch`, `launcherFor`, account launch),
   `env.ts` (`agentEnv`), `editPatch.ts` (reverse patches).
 - **Files:** `acp/` generic JSON-RPC process/session/permissions/options plus per-CLI profiles;
+  `acp/codexHistory.ts` and `claude-native/deleteHistory.ts` erase a deleted chat from the CLI's own history (D112);
   `claude-native/` PTY session, hooks, transcripts, sub-agents, screen gate, relaunch and attention.
 - **RPCs:** `native.attention`; session/model RPCs remain in **sessions**.
 - **Events:** `native.attention`.
