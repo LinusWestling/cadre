@@ -120,23 +120,21 @@ export interface ScreenRow {
   inverse?: boolean[];
 }
 
-/** Claude draws the interrupt hint during active work. An idle input box is not evidence of work. */
-export function hasInterruptHint(rows: ScreenRow[]): boolean {
+/**
+ * Claude at work shows "esc to interrupt" in its footer (other hints may follow it; a narrow terminal cuts it off)
+ * and a spinner line, "✻ Baking… (8s · ↓ 106 tokens)", above the input box. A finished turn reads "✻ Baked for 8s".
+ * An idle input box is not evidence of work.
+ */
+export function showsWork(rows: ScreenRow[]): boolean {
   const input = findInput(rows);
   if (!input.found) return false;
-  const footer = rows.slice(input.end + 1).some((row) => /(?:^| · )\s*esc to interrupt\s*$/i.test(row.text));
-  const spinner = rows
-    .slice(0, input.row - 1)
+  if (rows.slice(input.end + 1).some((row) => /(?:^| · )\s*esc to interrupt\b/i.test(row.text))) return true;
+  // A status line, a tip or the task list may sit between the spinner and the input box.
+  return rows
+    .slice(0, input.row)
     .filter((row) => row.text.trim())
-    .at(-1);
-  return (
-    footer ||
-    Boolean(
-      spinner &&
-        /^\s*[✢✳✶✻✽·] .+\(esc to interrupt\)$/i.test(spinner.text) &&
-        spinner.dim.slice(-18).some(Boolean),
-    )
-  );
+    .slice(-12)
+    .some((row) => /^\s*[✢✳✶✻✽·*] \S[^()]*…(?: \(|\s*$)/.test(row.text));
 }
 
 export interface ScreenState {

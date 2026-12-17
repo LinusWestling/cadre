@@ -217,7 +217,6 @@ export class AcpSession implements BackendSession {
         reject,
         itemId: hooks?.itemId,
         interrupt: hooks?.whileWorking === 'interrupt',
-        waitForTurn: hooks?.whileWorking === 'queue',
         ...(hooks?.onStart ? { onStart: hooks.onStart } : {}),
         ...(hooks?.images?.length ? { images: hooks.images } : {}),
       });
@@ -256,13 +255,14 @@ export class AcpSession implements BackendSession {
       const first = this.#queue[0];
       if (!first || !this.#canInterrupt()) return;
       const urgent = this.#queue.some((turn) => turn.interrupt);
-      if (!first.waitForTurn && this.#supportsSteering) {
-        this.#queue.shift();
-        await this.#steer(first);
-      } else if (urgent) {
+      if (urgent) {
+        // Steering waits for the running command: only a cancel reaches the agent now.
         this.#interrupting = true;
         this.#root.cancelling = true;
         this.#proc.peer.notify('session/cancel', { sessionId: this.#acpId });
+      } else if (!first.waitForTurn && this.#supportsSteering) {
+        this.#queue.shift();
+        await this.#steer(first);
       }
       return;
     }

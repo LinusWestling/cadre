@@ -227,6 +227,19 @@ describe('Claude native sends during work', () => {
     expect(r.pty.written.at(-1)).toBe('\r');
   });
 
+  it('sees the interruption when an older one is still on screen', async () => {
+    const r = await rig();
+    await submit(r, 'long turn');
+    r.pty.emit(tui({ above: [INTERRUPTED, '✻ Baking… (8s · ↓ 106 tokens)'] }));
+    r.pty.onWrite = (data) => {
+      // The earlier line has scrolled away: there is still just one.
+      if (data === '\x1b') r.pty.emit(tui({ above: [INTERRUPTED] }));
+      if (data === '\r') void submit(r, 'second correction');
+    };
+    await r.session.prompt('second correction', 'desktop', { itemId: 'x', whileWorking: 'interrupt' });
+    expect(escapes(r)).toEqual(['\x1b']);
+  });
+
   it('preserves explicit Stop for queued prompts', async () => {
     const r = await rig();
     await submit(r, 'long turn');

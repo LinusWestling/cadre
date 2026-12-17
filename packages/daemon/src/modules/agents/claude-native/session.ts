@@ -19,14 +19,7 @@ import type {
   RelaunchOpts,
 } from '../backend.ts';
 import { AttentionFeed } from './attention.ts';
-import {
-  BLOCK_MESSAGES,
-  GateError,
-  GateState,
-  hasInterruptHint,
-  isSideQuestion,
-  isTerminalReport,
-} from './gate.ts';
+import { BLOCK_MESSAGES, GateError, GateState, isSideQuestion, isTerminalReport, showsWork } from './gate.ts';
 import type { HookPayload, HookRouter, HookTarget } from './hooks.ts';
 import { InterruptWatch } from './interrupt.ts';
 import { MainTranscript } from './mainTranscript.ts';
@@ -362,10 +355,10 @@ export class NativeSession implements BackendSession, HookTarget {
     const block = this.gate.check(screen, Date.now());
     if (block === 'screen-unknown') return false;
     if (block) return;
-    if (!hasInterruptHint(rows)) return false;
+    if (!showsWork(rows)) return false;
     if (!this.#interrupts.takeEsc(true)) return;
     const turn = this.#turnGeneration;
-    void this.#interrupts.watch({ stillCurrent: () => turn === this.#turnGeneration, before: rows });
+    void this.#interrupts.watch(() => turn === this.#turnGeneration);
     this.#requirePty().write('\x1b');
     return true;
   }

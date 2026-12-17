@@ -1,9 +1,11 @@
-import { hasInterruptHint, type ScreenRow } from './gate.ts';
+import { showsWork } from './gate.ts';
 import type { HeadlessScreen } from './screen.ts';
 
 /** After Esc / a withdrawn approval: how long to wait for hooks, and how long to watch the screen. */
 const INTERRUPT_SETTLE_MS = 400;
 const INTERRUPT_WATCH_MS = 3000;
+/** The same for a message that interrupts: it waits for the turn to be over, so look longer. */
+const PROMPT_WATCH_MS = 10_000;
 /** Stop clicks within this window (and no hook in between) send no further Esc. */
 const ESC_REPEAT_MS = 5000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -54,20 +56,17 @@ export class InterruptWatch {
     return true;
   }
 
-  async watch(automatic?: { stillCurrent(): boolean; before: ScreenRow[] }): Promise<void> {
+  async watch(sameTurn?: () => boolean): Promise<void> {
     const host = this.#host;
     if (this.#watching || !host.busy()) return;
     this.#watching = true;
-    const interruptions = (rows: ScreenRow[]) =>
-      rows.filter((row) => /⎿\s+Interrupted\b/.test(row.text)).length;
-    const before = automatic ? interruptions(automatic.before) : 0;
     try {
       const seq = this.#hookSeq;
-      const until = Date.now() + INTERRUPT_WATCH_MS;
+      const until = Date.now() + (sameTurn ? PROMPT_WATCH_MS : INTERRUPT_WATCH_MS);
+      let stopped = 0;
       await sleep(INTERRUPT_SETTLE_MS);
       while (Date.now() < until && !host.closed()) {
-        const stillCurrent = () =>
-          host.busy() && (automatic ? automatic.stillCurrent() : this.#hookSeq === seq);
+        const stillCurrent = () => host.busy() && (sameTurn ? sameTurn() : this.#hookSeq === seq);
         if (!stillCurrent()) return;
         const st = await host.screen.state();
         if (!stillCurrent()) return;
@@ -77,10 +76,10 @@ export class InterruptWatch {
           .filter((t) => t.trim())
           .slice(-12)
           .join('\n');
-        const confirmed = automatic
-          ? !hasInterruptHint(rows) && interruptions(rows) > before
-          : /\bInterrupted\b/.test(tail);
-        if (st.input.found && !st.dialog && confirmed) {
+        // Claude redraws in steps: for a message, believe it when two looks in a row show no more work.
+        const over = /\bInterrupted\b/.test(tail) && !(sameTurn && showsWork(rows));
+        stopped = st.input.found && !st.dialog && over ? stopped + 1 : 0;
+        if (stopped >= (sameTurn ? 2 : 1)) {
           await host.interrupted();
           return;
         }

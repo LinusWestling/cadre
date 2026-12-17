@@ -13,6 +13,7 @@ import {
   promptMatches,
   type ScreenState,
   sanitizePrompt,
+  showsWork,
   TYPING_QUIET_MS,
 } from '../src/modules/agents/claude-native/gate.ts';
 import { HeadlessScreen } from '../src/modules/agents/claude-native/screen.ts';
@@ -457,5 +458,35 @@ describe('parseDialog (the “Claude is asking you something” card)', () => {
       expect(parseDialog(s.rows()), name).toBeNull();
       s.dispose();
     }
+  });
+});
+
+describe('showsWork: may Esc interrupt this?', () => {
+  const rowsOf = async (data: string) => {
+    const screen = new HeadlessScreen(120, 32);
+    screen.write(data);
+    await screen.state();
+    return screen.rows();
+  };
+  const FOOTER = '  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt · ← for agents';
+
+  it('sees a working Claude 2.1.352 by its spinner, with a status line in between', async () => {
+    const line = 'Working   5% · 81% wk  49k / 1M  cache warm';
+    expect(
+      showsWork(
+        await rowsOf(tui({ above: ['⏺ Bash(sleep 90)', '✻ Tomfoolering… (8s · ↓ 106 tokens)', line] })),
+      ),
+    ).toBe(true);
+    expect(showsWork(await rowsOf(tui({ above: ['✽ Ebbing…'] })))).toBe(true);
+  });
+
+  it('sees it by the footer, whatever hint follows', async () => {
+    expect(showsWork(await rowsOf(`${tui()}\r\n${FOOTER}`))).toBe(true);
+  });
+
+  it('does not take a finished turn or an idle prompt for work', async () => {
+    expect(showsWork(await rowsOf(recorded('after-turn')))).toBe(false);
+    expect(showsWork(await rowsOf(tui({ above: ['✻ Cogitated for 8s · done 6:39 AM'] })))).toBe(false);
+    expect(showsWork(await rowsOf(tui()))).toBe(false);
   });
 });
