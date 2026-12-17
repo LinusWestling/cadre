@@ -262,7 +262,12 @@ describe('bundles', () => {
       expect(existsSync(dataDir)).toBe(true); // the data dir came from ZEBRA_TEST_DATA_DIR
       expect(readdirSync(dir).some((f) => containsOld(f))).toBe(false);
     } finally {
-      child.kill('SIGTERM');
+      // It still writes to its data dir while it shuts down: the folder is removed only after that.
+      if (child.exitCode === null && child.signalCode === null) {
+        const gone = new Promise((r) => child.once('exit', r));
+        child.kill('SIGTERM');
+        await gone;
+      }
     }
   });
 });
