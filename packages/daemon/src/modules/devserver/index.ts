@@ -27,6 +27,13 @@ interface Found {
   scope: string;
 }
 
+interface Scan {
+  at?: number;
+  p: Promise<Found[]>;
+  /** The process list could not be read: an empty answer then says nothing about what runs. */
+  failed?: boolean;
+}
+
 interface Run {
   repoId: string;
   config: DevServerConfig;
@@ -78,7 +85,7 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
   const key = (repoId: string, configId: string) => `${repoId}\0${configId}`;
   const found = new Map<string, Found>();
   /** `at`: when it finished. A scan still running is joined, however long it takes. */
-  const scans = new Map<string, { at?: number; p: Promise<Found[]> }>();
+  const scans = new Map<string, Scan>();
   let stopped = false;
   let detectWarned = false;
   const extraHosts = (process.env[`${APP_ENV_PREFIX}_PREVIEW_HOSTS`] ?? '').split(',').filter(Boolean);
@@ -112,7 +119,8 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
   function scan(repoId: string, repoPath: string): Promise<Found[]> {
     const cached = scans.get(repoId);
     if (cached && (cached.at === undefined || Date.now() - cached.at < DETECT_CACHE_MS)) return cached.p;
-    const p = (async () => {
+    const entry: Scan = { p: Promise.resolve([]) };
+    entry.p = (async () => {
       // Our own processes and the dev servers this tab started are listed already.
       const ours = { pids: new Set([process.pid]), ports: new Set<number>() };
       for (const r of runs.values()) {
@@ -122,6 +130,7 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
       for (const f of found.values()) if (f.proxy) ours.ports.add(f.proxy.port);
       const servers = await detectServers(await roots(repoPath), ours, opts.agentProcesses(repoId)).catch(
         (e: unknown) => {
+          entry.failed = true;
           if (!detectWarned) {
             detectWarned = true;
             ctx.log.warn('dev server detection unavailable: servers started outside the app are not listed', {
@@ -151,13 +160,12 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
       }
       return [...found.values()].filter((f) => f.repoId === repoId);
     })();
-    const entry: { at?: number; p: Promise<Found[]> } = { p };
     scans.set(repoId, entry);
     const done = () => {
       entry.at = Date.now();
     };
-    p.then(done, done);
-    return p;
+    entry.p.then(done, done);
+    return entry.p;
   }
 
   async function foundSnapshot(f: Found): Promise<DevServerState> {
@@ -382,6 +390,8 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
       await scans.get(repoId)?.p;
       scans.delete(repoId);
       await scan(repoId, (await ctx.repos.require(repoId)).path);
+      if (scans.get(repoId)?.failed)
+        return fail('internal', 'Could not read which servers run. Nothing was stopped: try again.');
     }
     const f = found.get(key(repoId, configId));
     if (f && pid !== undefined && pid !== f.server.pid)

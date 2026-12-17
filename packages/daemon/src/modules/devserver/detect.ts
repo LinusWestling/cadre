@@ -22,12 +22,12 @@ export interface DetectedServer extends Listener {
 
 /**
  * A non-zero exit still yields its output (lsof exits 1 when nothing listens). A tool that cannot
- * run at all (missing, EPERM in a sandbox) rejects, so the caller can say detection is degraded.
+ * run at all (missing, EPERM in a sandbox) or did not finish in time rejects, so the caller can say detection is degraded.
  */
 const run = (cmd: string, args: string[], env = process.env) =>
   new Promise<string>((resolve, reject) => {
     execFile(cmd, args, { timeout: 4000, maxBuffer: 4 << 20, env }, (e, out) => {
-      if (e && typeof e.code === 'string' && !out) reject(e);
+      if (e && (e.killed || (typeof e.code === 'string' && !out))) reject(e);
       else resolve(String(out ?? ''));
     });
   });

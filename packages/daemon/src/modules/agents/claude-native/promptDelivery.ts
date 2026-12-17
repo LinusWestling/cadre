@@ -16,7 +16,7 @@ import {
   sanitizePrompt,
 } from './gate.ts';
 import type { HeadlessScreen } from './screen.ts';
-import { joinPages, readSideQuestion, sidePanelOpen } from './sideQuestion.ts';
+import { PagedAnswer, readSideQuestion, sidePanelOpen } from './sideQuestion.ts';
 import type { NativeTiming } from './timing.ts';
 
 /** What prompt delivery needs from its session. */
@@ -49,6 +49,8 @@ interface Confirm {
 /** How long Claude may take to answer a side question, and reading a long answer may take. */
 const SIDE_ANSWER_MS = 60_000;
 const SIDE_SCROLL_MS = 15_000;
+const SIDE_INCOMPLETE =
+  '(Part of this long answer may be missing: it could not be read to the end for certain.)';
 const ARROW_DOWN = '\x1b[B';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -351,16 +353,15 @@ export class PromptDelivery {
         onStart?.();
       }
       if (panel?.answer) {
-        const lines = panel.scrolls
-          ? await this.#scrollSideAnswer(command, panel.answer, mayType)
-          : panel.answer;
+        const long = panel.scrolls ? await this.#scrollSideAnswer(command, panel.answer, mayType) : null;
+        const text = (long?.lines ?? panel.answer).join('\n').trim();
         host.sink.item('append', {
           kind: 'system',
           id: randomUUID(),
           at: now(),
           level: 'info',
           code: 'claude-side-answer',
-          text: lines.join('\n').trim(),
+          text: long && !long.complete ? `${text}\n\n${SIDE_INCOMPLETE}` : text,
         });
         close();
         return;
@@ -380,25 +381,28 @@ export class PromptDelivery {
   }
 
   /** The panel shows one page of a long answer: scroll to its end, a few rows per key press. */
-  async #scrollSideAnswer(command: string, first: string[], mayType: () => boolean): Promise<string[]> {
+  async #scrollSideAnswer(command: string, first: string[], mayType: () => boolean): Promise<PagedAnswer> {
     const { screen, pty } = this.#host;
     const end = Date.now() + SIDE_SCROLL_MS;
-    let read = first;
-    let page = first;
+    const answer = new PagedAnswer(first);
+    let page = first.join('\n');
     while (mayType() && Date.now() < end) {
       pty().write(ARROW_DOWN);
-      let next = page;
-      // The same page after a moment: that was the end.
-      for (let i = 0; i < 10 && next.join('\n') === page.join('\n'); i += 1) {
+      let next = first;
+      // The same page after a moment: the end, or rows that repeat.
+      for (let i = 0; i < 10; i += 1) {
         await sleep(30);
         await screen.flushed();
-        next = readSideQuestion(screen.rows(), command)?.answer ?? page;
+        const shown = readSideQuestion(screen.rows(), command)?.answer;
+        // Closed or covered by something else meanwhile.
+        if (!shown) return answer;
+        next = shown;
+        if (next.join('\n') !== page) break;
       }
-      if (next.join('\n') === page.join('\n')) break;
-      read = joinPages(read, next);
-      page = next;
+      page = next.join('\n');
+      if (!answer.add(next)) break;
     }
-    return read;
+    return answer;
   }
 
   /**

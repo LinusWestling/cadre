@@ -205,6 +205,21 @@ describe('devserver process races', () => {
     }
   });
 
+  it('does not call a server stopped when the process list could not be read', async () => {
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    try {
+      vi.mocked(detectServers).mockRejectedValue(new Error('lsof timed out'));
+      const r = await t.call('devserver.stop', { repoId, configId: 'detected:4321', pid: 999_001 });
+      expect(r).toMatchObject({
+        ok: false,
+        error: { message: expect.stringContaining('Nothing was stopped') },
+      });
+      expect(kill).not.toHaveBeenCalled();
+    } finally {
+      kill.mockRestore();
+    }
+  });
+
   it('joins a scan that is still running, and one that ends after shutdown binds nothing', async () => {
     let finish: () => void = () => {};
     vi.mocked(detectServers).mockImplementation(async () => {

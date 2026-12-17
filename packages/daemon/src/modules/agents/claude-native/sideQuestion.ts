@@ -37,9 +37,15 @@ function findHints(rows: ScreenRow[]): { start: number; text: string } | null {
   return end >= 0 && CLOSE_HINT.test(text) ? { start, text } : null;
 }
 
-/** Is a side panel open, whatever it asks? */
-export const sidePanelOpen = (rows: ScreenRow[]): boolean =>
-  findHints(rows) !== null && !analyzeScreen(rows).input.found;
+/** Is a side panel open, whatever it asks? An answer can draw rules and a `❯` too: its rows are no input box. */
+export function sidePanelOpen(rows: ScreenRow[]): boolean {
+  const hints = findHints(rows);
+  if (!hints) return false;
+  const question = rows.findLastIndex((row, i) => i < hints.start && QUESTION.test(row.text));
+  // The panel indents its answer; the real input box starts at the edge.
+  const outside = question < 0 ? rows : rows.filter((row, i) => i <= question || !/^ {4}/.test(row.text));
+  return !analyzeScreen(outside).input.found;
+}
 
 /** The side panel showing `command`, or null. */
 export function readSideQuestion(rows: ScreenRow[], command: string): SidePanel | null {
@@ -61,13 +67,58 @@ export function readSideQuestion(rows: ScreenRow[], command: string): SidePanel 
   return { answer, scrolls: /to scroll/i.test(hints.text) };
 }
 
-/** Add the page now on screen to what was read before it: `page` is the last page moved up some rows. */
-export function joinPages(read: string[], page: string[]): string[] {
-  for (let moved = 0; moved < page.length; moved += 1) {
-    const overlap = page.length - moved;
-    const tail = read.slice(-overlap);
-    if (tail.length === overlap && tail.every((line, i) => line === page[i]))
-      return [...read, ...page.slice(overlap)];
+/** Rows one arrow key scrolls the panel (2.1.351); the last press may move fewer. */
+const ROWS_PER_PRESS = 3;
+
+/**
+ * Puts a scrolled answer together from its pages. The panel shows no position, so how far it moved is read off
+ * the overlap. Repeated rows can fit several distances: then a full press is assumed, which the next movement
+ * proves (only the last press can be shorter). What stays unproven at the end makes the answer `complete: false`.
+ */
+export class PagedAnswer {
+  readonly lines: string[];
+  complete = false;
+  #page: string[];
+  /** Presses since the page last changed. */
+  #presses = 0;
+  /** The last move could have been shorter. */
+  #doubt = false;
+  /** A move could not be told at all. */
+  #lost = false;
+
+  constructor(first: string[]) {
+    this.lines = [...first];
+    this.#page = first;
   }
-  return [...read, ...page];
+
+  /** The page after one more key press. False when the end was reached. */
+  add(page: string[]): boolean {
+    this.#presses += 1;
+    const size = this.#page.length;
+    const fits = (moved: number) => this.#page.slice(moved).every((line, i) => line === page[i]);
+    const most = ROWS_PER_PRESS * this.#presses;
+    if (page.length === size && fits(0)) {
+      // Repeated rows look the same after a move: go on until a move must have shown something else.
+      const couldHaveMoved = [1, 2, 3].some((moved) => moved < size && fits(moved));
+      if (couldHaveMoved && most < size + ROWS_PER_PRESS) return true;
+      this.complete = !couldHaveMoved && !this.#doubt && !this.#lost;
+      return false;
+    }
+    // Every press before this one was a full one.
+    const least = most - ROWS_PER_PRESS + 1;
+    const possible: number[] = [];
+    for (let moved = least; moved <= most && moved < size; moved += 1) if (fits(moved)) possible.push(moved);
+    let moved = possible.includes(most) ? most : possible[0];
+    this.#doubt = possible.length > 1;
+    if (moved === undefined) {
+      // Not the distance we know: take the shortest that fits, and say so at the end.
+      moved = 1;
+      while (moved < size && !fits(moved)) moved += 1;
+      this.#lost = true;
+    }
+    this.lines.push(...page.slice(size - moved));
+    this.#page = page;
+    this.#presses = 0;
+    return true;
+  }
 }

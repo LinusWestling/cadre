@@ -45,7 +45,16 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
   // A reload mints a new ticket URL; the frame keeps the one it opened with until it is reloaded.
   const src = useRef<{ k: string; url: string } | null>(null);
   const srcKey = `${selId}:${state?.pid}:${frameKey}`;
-  if (state?.previewUrl && src.current?.k !== srcKey) src.current = { k: srcKey, url: state.previewUrl };
+  // The ticket in what the tab already had may have run out: the first page opens with a fresh one.
+  const [before] = useState(states.data);
+  const fresh = states.data !== before;
+  const { reload } = states;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the pane opens
+  useEffect(() => {
+    if (before) reload();
+  }, []);
+  if (fresh && state?.previewUrl && src.current?.k !== srcKey)
+    src.current = { k: srcKey, url: state.previewUrl };
   const frameSrc = state?.previewUrl ? src.current?.url : undefined;
 
   useEvent('devserver.log', (l) => {
@@ -232,10 +241,14 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
                   Add configuration
                 </button>
               </>
-            ) : status === 'starting' ? (
+            ) : status === 'starting' || status === 'running' ? (
               <>
-                <b>Starting “{cfg.name}”…</b>
-                <span className="mono t3 xs">waiting for port {cfg.port}</span>
+                <b>
+                  {status === 'running' ? 'Opening' : 'Starting'} “{cfg.name}”…
+                </b>
+                <span className="mono t3 xs">
+                  {status === 'running' ? `port ${cfg.port}` : `waiting for port ${cfg.port}`}
+                </span>
               </>
             ) : (
               <>

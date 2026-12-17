@@ -130,7 +130,8 @@ in the app's Preview tab before anything else:
   (`packages/daemon/src/modules/preview/kinds.ts`). Not in a temp folder. Leave it out of the commit unless it belongs there.
 - Link it in your reply with its absolute path: `[Open the wireframe](preview:/abs/path/wireframe.html)`.
 - HTML files are shown without scripts. A page that needs them goes through a dev server: start it from inside the checkout as
-  a background task that keeps running, and say it is under Preview → Dev server.
+  a background task that keeps running, and say it is under Preview → Dev server. On Windows servers are not detected: add a run configuration to
+  `.cadre/run.json` and ask the user to press Start there.
 - Do not open a browser window or send the user to a `localhost` address when Preview can show it.
 
 ## Commands and workflow
