@@ -1,8 +1,8 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { envVar, type UpdateEvent, type UpdateReleaseNotes } from '@aieditor/shared';
 import { app, autoUpdater as squirrel } from 'electron';
-import { createInstaller, squirrelStage } from './install.ts';
+import { createInstaller, settlesWithin, squirrelStage } from './install.ts';
 
 interface UpdateSupport {
   enabled: boolean;
@@ -44,7 +44,7 @@ const SIX_HOURS = 6 * 60 * 60 * 1000;
 const ACTIVITY_THROTTLE = 15 * 60 * 1000;
 
 function notesOf(raw: unknown, version: string): UpdateReleaseNotes[] {
-  const parts = Array.isArray(raw)
+  return Array.isArray(raw)
     ? raw.map((n) => ({
         version: String((n as { version?: unknown })?.version ?? version),
         note: String((n as { note?: unknown })?.note ?? ''),
@@ -52,10 +52,52 @@ function notesOf(raw: unknown, version: string): UpdateReleaseNotes[] {
     : typeof raw === 'string'
       ? [{ version, note: raw }]
       : [];
-  return parts.filter((p) => p.note.trim());
 }
 
 type AppUpdater = import('electron-updater').AppUpdater;
+type UpdateInfo = NonNullable<Awaited<ReturnType<AppUpdater['checkForUpdates']>>>['updateInfo'];
+type DownloadedUpdate = import('electron-updater').UpdateDownloadedEvent;
+
+const FINAL_CHECK_MS = 5_000;
+const FINAL_DOWNLOAD_MS = 120_000;
+
+function updateEvent(info: UpdateInfo, state: 'available' | 'downloaded'): UpdateEvent & { version: string } {
+  return {
+    state,
+    version: info.version,
+    notes: notesOf(info.releaseNotes, info.version),
+    releasesUrl: releasesUrl(),
+  };
+}
+
+function fileIdentity(file: string): string | undefined {
+  try {
+    const stat = statSync(file);
+    if (stat.isFile()) return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}`;
+  } catch {
+    return undefined;
+  }
+}
+
+// All Cadre release tags are stable X.Y.Z versions. Ignore the optional tag prefix and build metadata.
+function releaseVersion(version: string): string {
+  return version.replace(/^v/, '').split('+')[0] ?? version;
+}
+
+interface ReadyUpdate {
+  event: UpdateEvent & { version: string };
+  file: string;
+  identity: string;
+  packageFile?: string;
+}
+
+interface Refresh {
+  probe: Promise<void>;
+  done: Promise<void>;
+  skipDownload: boolean;
+  cancelDownload?: () => void;
+  gettingVersion?: string;
+}
 
 export type Updater = ReturnType<typeof createUpdater>;
 
@@ -65,20 +107,51 @@ export function createUpdater(emit: (e: UpdateEvent) => void, beforeInstall: () 
   let last: UpdateEvent = { state: 'none' };
   let updater: AppUpdater | null = null;
   let timer: NodeJS.Timeout | null = null;
-  let checking = false;
   let lastCheck = Number.NEGATIVE_INFINITY;
+  let refresh: Refresh | undefined;
+  let ready: ReadyUpdate | undefined;
+  let transfer: { info?: DownloadedUpdate } | undefined;
+  let restarting = false;
+  const stage = process.platform === 'darwin' ? squirrelStage(squirrel) : undefined;
 
   const set = (e: UpdateEvent) => {
     last = e;
     emit(e);
   };
+  const errorState = (error: unknown) =>
+    set({
+      state: 'error',
+      error: error instanceof Error ? error.message : String(error),
+      releasesUrl: releasesUrl(),
+    });
 
-  let stage: (() => Promise<void>) | null = null;
+  function usable(update: ReadyUpdate): boolean {
+    // In electron-updater 6 the cache helper is the installer pointer on Windows/Linux.
+    // Cleanup can clear that pointer even if deleting the old file fails.
+    const cache = (updater as unknown as { downloadedUpdateHelper?: { file: string | null } | null })
+      ?.downloadedUpdateHelper;
+    return (
+      cache?.file === update.file &&
+      fileIdentity(update.file) === update.identity &&
+      (!update.packageFile || !!fileIdentity(update.packageFile))
+    );
+  }
+
   const installer = createInstaller({
-    prepare: async () => stage?.(),
+    prepare: async () => {
+      if (!ready || !usable(ready)) throw new Error('The downloaded update is no longer available');
+      await stage?.prepare(ready);
+    },
     shutdown: beforeInstall,
     quitAndInstall: () => updater?.quitAndInstall(),
-    failed: (installError) => set({ ...last, installing: false, installError }),
+    failed: (installError) => {
+      restarting = false;
+      if (ready && usable(ready)) set({ ...ready.event, installError });
+      else {
+        ready = undefined;
+        errorState(installError);
+      }
+    },
     recover: () => {
       app.relaunch();
       app.exit(0);
@@ -94,79 +167,144 @@ export function createUpdater(emit: (e: UpdateEvent) => void, beforeInstall: () 
     };
     const u = mod.autoUpdater ?? mod.default?.autoUpdater;
     if (!u) return null;
-    u.autoDownload = true;
+    u.autoDownload = false;
     u.autoInstallOnAppQuit = false; // installing is always an explicit Update action
     u.allowPrerelease = false;
     u.fullChangelog = true;
     u.logger = null;
     if (support.feedUrl) u.setFeedURL({ provider: 'generic', url: support.feedUrl });
-    u.on('checking-for-update', () => set({ state: 'checking' }));
-    u.on('update-available', (i) =>
-      set({
-        state: 'available',
-        version: i.version,
-        notes: notesOf(i.releaseNotes, i.version),
-        releasesUrl: releasesUrl(),
-      }),
-    );
-    u.on('update-not-available', () => set({ state: 'none' }));
-    u.on('update-downloaded', (i) =>
-      set({
-        state: 'downloaded',
-        version: i.version,
-        notes: notesOf(i.releaseNotes, i.version),
-        releasesUrl: releasesUrl(),
-      }),
-    );
-    if (process.platform === 'darwin') stage = squirrelStage(squirrel);
-    u.on('error', (err) => {
-      if (installer.error()) return; // the downloaded update stays offered
-      set({ state: 'error', error: String(err?.message ?? err), releasesUrl: releasesUrl() });
+    u.on('update-downloaded', (info) => {
+      if (transfer) transfer.info = info;
     });
+    // Check and download errors are handled by their promises. Native install errors arrive as events.
+    u.on('error', () => installer.error());
     updater = u;
     return u;
   }
 
-  async function check(): Promise<void> {
-    if (last.state === 'downloaded' || last.state === 'available') return emit(last);
-    if (checking) return;
-    checking = true;
+  function publishReady(): void {
+    if (ready) set(restarting ? { ...ready.event, installing: true } : ready.event);
+  }
+
+  function beginRefresh(): Refresh {
+    if (refresh) return refresh;
     lastCheck = Date.now();
-    try {
+    const probe = (async () => {
       const u = await load();
-      // A build without updates must not claim to be up to date: it never asked.
-      if (!u)
-        return set(
+      if (!u) {
+        set(
           support.enabled
             ? { state: 'none' }
             : { state: 'off', reason: support.reason ?? 'updates are off', releasesUrl: releasesUrl() },
         );
-      await u.checkForUpdates();
-    } catch (e) {
-      set({ state: 'error', error: (e as Error).message, releasesUrl: releasesUrl() });
-    } finally {
-      checking = false;
-    }
+        return;
+      }
+      if (!ready) set({ state: 'checking' });
+      return { u, result: await u.checkForUpdates() };
+    })();
+    const round: Refresh = {
+      probe: probe.then(
+        () => {},
+        () => {},
+      ),
+      done: Promise.resolve(),
+      skipDownload: false,
+    };
+    round.done = probe
+      .then(async (checked) => {
+        if (!checked || round.skipDownload) return;
+        const { u, result } = checked;
+        if (ready && !usable(ready)) ready = undefined;
+        if (!result?.isUpdateAvailable || !result.cancellationToken) {
+          if (!ready) set({ state: 'none' });
+          return;
+        }
+        const { updateInfo, cancellationToken } = result;
+        if (
+          ready &&
+          releaseVersion(updateInfo.version).localeCompare(releaseVersion(ready.event.version), 'en', {
+            numeric: true,
+          }) <= 0
+        )
+          return;
+
+        round.cancelDownload = () => cancellationToken.cancel();
+        round.gettingVersion = updateInfo.version;
+        const available = updateEvent(updateInfo, 'available');
+        if (!ready) set(available);
+        else if (restarting) set({ ...ready.event, installing: true, gettingVersion: updateInfo.version });
+
+        const currentTransfer: { info?: DownloadedUpdate } = {};
+        transfer = currentTransfer;
+        try {
+          const files = await u.downloadUpdate(cancellationToken);
+          const { info } = currentTransfer;
+          const identity = info && fileIdentity(info.downloadedFile);
+          if (!info || !identity) throw new Error('The update download did not produce an installer');
+          ready = {
+            event: updateEvent(info, 'downloaded'),
+            file: info.downloadedFile,
+            identity,
+            packageFile: files[1],
+          };
+          if (!usable(ready)) throw new Error('The downloaded update is no longer available');
+          publishReady();
+        } finally {
+          transfer = undefined;
+          round.cancelDownload = undefined;
+          round.gettingVersion = undefined;
+        }
+      })
+      .catch((error: unknown) => {
+        if (round.skipDownload) return;
+        if (ready && !usable(ready)) ready = undefined;
+        if (!ready) errorState(error);
+        else if (last.gettingVersion) publishReady();
+      })
+      .finally(() => {
+        refresh = undefined;
+      });
+    refresh = round;
+    return round;
+  }
+
+  async function check(): Promise<void> {
+    if (!restarting && !stage?.pending()) await beginRefresh().done;
   }
 
   return {
     support,
     state: () => last,
     check,
-    /** Quiet check shortly after launch, then every six hours. */
     start(): void {
       if (!support.enabled || timer) return;
       setTimeout(() => void check(), 10_000).unref();
       timer = setInterval(() => void check(), SIX_HOURS);
       timer.unref();
     },
-    /** Focus and wake checks are cheap no-ops until the last attempt is fifteen minutes old. */
     activity(): void {
       if (support.enabled && Date.now() - lastCheck >= ACTIVITY_THROTTLE) void check();
     },
     async restart(): Promise<void> {
-      if (last.state !== 'downloaded' || !updater || last.installing) return;
-      set({ ...last, installing: true, installError: undefined });
+      if (!ready || restarting) return;
+      restarting = true;
+      set({ ...ready.event, installing: true, gettingVersion: refresh?.gettingVersion });
+      if (!stage?.pending()) {
+        const round = beginRefresh();
+        if (!(await settlesWithin(round.probe, FINAL_CHECK_MS))) round.skipDownload = true;
+        if (round.cancelDownload && !(await settlesWithin(round.done, FINAL_DOWNLOAD_MS))) {
+          round.cancelDownload?.();
+        }
+        // Cancellation must finish before install: it can still clear the pending cache.
+        if (!round.skipDownload) await round.done;
+      }
+      if (!ready || !usable(ready)) {
+        restarting = false;
+        ready = undefined;
+        if (last.state !== 'error')
+          errorState('The downloaded update is no longer available. Check again to retry.');
+        return;
+      }
       await installer.install();
     },
   };

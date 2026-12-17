@@ -53,7 +53,6 @@ export function createInstaller(steps: InstallSteps) {
 
 /** Electron's own `autoUpdater` (Squirrel.Mac), as far as it is used here. */
 export interface SquirrelUpdater {
-  on(event: 'update-downloaded', listener: () => void): unknown;
   once(event: 'update-downloaded', listener: () => void): unknown;
   once(event: 'error', listener: (e: Error) => void): unknown;
   off(event: 'update-downloaded', listener: () => void): unknown;
@@ -61,33 +60,57 @@ export interface SquirrelUpdater {
   checkForUpdates(): void;
 }
 
-/**
- * macOS: electron-updater has only downloaded the zip; Squirrel fetches and verifies it from
- * electron-updater's local proxy when asked. Returns the function that asks and waits for the answer.
- */
-export function squirrelStage(native: SquirrelUpdater, timeoutMs = 120_000): () => Promise<void> {
-  let staged = false;
-  native.on('update-downloaded', () => {
-    staged = true;
-  });
-  return () =>
-    new Promise((resolve, reject) => {
-      if (staged) return resolve();
-      const finish = (error?: Error) => {
-        clearTimeout(timer);
-        native.off('update-downloaded', onDone);
-        native.off('error', finish);
-        if (error) reject(error);
-        else resolve();
-      };
-      const onDone = () => finish();
-      const timer = setTimeout(() => finish(new Error('macOS did not accept the update in time')), timeoutMs);
-      native.once('update-downloaded', onDone);
-      native.once('error', finish);
-      try {
-        native.checkForUpdates();
-      } catch (e) {
-        finish(e as Error);
+/** Resolve false on timeout. A completed operation's rejection still propagates. */
+export async function settlesWithin(operation: Promise<void>, ms: number): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      operation.then(() => true),
+      new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** macOS: Squirrel fetches and verifies the selected zip from electron-updater's local proxy. */
+export function squirrelStage(native: SquirrelUpdater, timeoutMs = 120_000) {
+  let staged: object | undefined;
+  let pending: Promise<void> | undefined;
+  return {
+    pending: () => pending !== undefined,
+    async prepare(update: object): Promise<void> {
+      if (staged === update) return;
+      // Native events have no request ID. Keep the old request pending even after a timeout so its
+      // eventual response cannot be mistaken for the result of staging a newer file.
+      pending ??= Promise.resolve().then(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            const finish = (error?: Error) => {
+              pending = undefined;
+              native.off('update-downloaded', onDone);
+              native.off('error', finish);
+              if (error) reject(error);
+              else {
+                staged = update;
+                resolve();
+              }
+            };
+            const onDone = () => finish();
+            native.once('update-downloaded', onDone);
+            native.once('error', finish);
+            try {
+              native.checkForUpdates();
+            } catch (e) {
+              finish(e as Error);
+            }
+          }),
+      );
+      if (!(await settlesWithin(pending, timeoutMs))) {
+        throw new Error('macOS did not accept the update in time');
       }
-    });
+    },
+  };
 }

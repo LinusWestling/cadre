@@ -10,7 +10,7 @@ The app frame that mounts tabs and features. `main.tsx` chooses `Shell` for a de
 | `StatusIsland.tsx` | `StatusIsland`: off the Agent tab, one pill for all repositories: needs you (Allow/Deny in its panel), finished, or working. `island.ts` decides what it says (tested). Shares `.top-live` with `UpdateChip`; which of the two shrinks first is container-query CSS in `design/components.css`. |
 | `RepoSwitcher.tsx` | `RepoSwitcher`: searchable recent workspaces, per-repo status, open-folder action and worktree section. |
 | `ProfileMenu.tsx` | `ProfileMenu`: settings sections, pairing, update check, theme and quit actions. |
-| `Prompts.tsx` | `UpdateChip`, `UpdatePrompt`, `QuitModal`; update installation timing and exact shutdown consequences. |
+| `Prompts.tsx` | `UpdateChip`, `UpdatePrompt`, `QuitModal`; update installation timing, restart download progress and shutdown consequences. |
 | `StaleBuild.tsx` | `StaleBuild`: detects stale hashed chunks/protocol, reloads when safe and otherwise shows a reload banner. |
 
 State and native flow: `state/app.tsx` owns active repo/tab → `Shell` mounts `tabs/agent/AgentTab.tsx`,
