@@ -40,6 +40,9 @@ export interface Persisted {
 
 /** One session in memory: what is persisted plus its runtime handles. */
 export interface Entry extends Omit<Persisted, 'pendingPrompt' | 'items'>, Timeline {
+  acceptingPrompt?: Promise<void>;
+  /** Bumped on explicit Stop, including while a message's attachments are being saved. */
+  promptStop?: number;
   live?: BackendSession;
   /** The ACP child id when this is a CLI sub-agent (origin 'subagent'). */
   childExternalId?: string;

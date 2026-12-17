@@ -52,6 +52,7 @@ const FULL = {
   onboarded: z.boolean(),
   checklist: z.object({ dismissed: z.boolean(), reviewed: z.boolean(), previewed: z.boolean() }).strict(),
   theme: z.enum(['system', 'dark', 'light']),
+  whileWorking: z.enum(['interrupt', 'queue']),
   defaultMode: mode,
   perProviderMode: z.object(shape(PROVIDER_IDS, mode)).partial().strict(),
   defaultProvider: z.enum(PROVIDER_IDS).nullable(),

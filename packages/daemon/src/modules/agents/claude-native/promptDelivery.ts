@@ -3,7 +3,7 @@ import type { SessionState } from '@aieditor/shared';
 import { RpcFailure } from '../../../core/errors.ts';
 import type { Logger } from '../../../core/log.ts';
 import type { Pty } from '../../terminal/index.ts';
-import type { BackendSink, PromptImage } from '../backend.ts';
+import type { BackendSink, PromptHooks } from '../backend.ts';
 import {
   analyzeScreen,
   BLOCK_MESSAGES,
@@ -30,6 +30,10 @@ export interface DeliveryHost {
   state(): SessionState;
   setState(state: SessionState, statusLine?: string): void;
   closed(): boolean;
+  compacting(): boolean;
+  /** Send a single Esc if the terminal still shows a safe, active turn. */
+  interrupt(shouldSend: () => boolean): Promise<boolean | undefined>;
+  turn(): number;
   /** Bumped on every (re)spawn: a side answer from an older process is not waited for. */
   generation(): number;
   /** The live PTY; throws the gate's `exited` error when there is none. */
@@ -38,12 +42,25 @@ export interface DeliveryHost {
   queuedChanged(): void;
 }
 
+interface Held {
+  dropped: boolean;
+  interrupt?: boolean;
+  delivery?: TrackedPrompt;
+}
+
+interface TrackedPrompt {
+  itemId: string;
+  sent(): void;
+  reject(error: unknown): void;
+}
+
 interface Confirm {
   text: string;
   from: 'desktop' | 'device';
   resolve: () => void;
   /** Typed during a turn: Claude holds it in its own queue and submits it later. */
   queuedInClaude: boolean;
+  delivery?: TrackedPrompt;
 }
 
 /** How long Claude may take to answer a side question, and reading a long answer may take. */
@@ -64,7 +81,10 @@ const now = () => new Date().toISOString();
 export class PromptDelivery {
   readonly #host: DeliveryHost;
   /** Prompts not yet typed into Claude, in order; Stop marks them dropped. */
-  readonly #held = new Set<{ dropped: boolean }>();
+  readonly #held = new Set<Held>();
+  #replay: Confirm[] = [];
+  #sendQueued?: string;
+  #interrupting = false;
   #chain: Promise<void> = Promise.resolve();
   readonly #confirms = new Set<Confirm>();
   /** The message held until Claude's input box is free (a dialog or startup in the way). */
@@ -77,7 +97,12 @@ export class PromptDelivery {
   /** The message waiting for Claude's input box, for the attention card. */
   /** A message is waiting to be typed (held behind a dialog or a turn): closing the CLI now would lose it. */
   get waiting(): boolean {
-    return this.#held.size > 0 || this.#queued !== null;
+    return (
+      this.#held.size > 0 ||
+      this.#queued !== null ||
+      this.#replay.length > 0 ||
+      [...this.#confirms].some((c) => c.queuedInClaude && c.delivery)
+    );
   }
 
   get queued(): string | null {
@@ -89,12 +114,7 @@ export class PromptDelivery {
    * Writes are serialized. Plain follow-ups use Claude's live queue, and /btw opens a side panel.
    * Other slash commands wait for idle. Approvals and unreadable input still block terminal writes.
    */
-  async prompt(
-    text: string,
-    from: 'desktop' | 'device',
-    hooks?: { onStart?: () => void; images?: PromptImage[] },
-  ): Promise<void> {
-    const host = this.#host;
+  async prompt(text: string, from: 'desktop' | 'device', hooks?: PromptHooks): Promise<void> {
     let clean: string;
     try {
       // The TUI reads images from file paths in the prompt.
@@ -106,30 +126,126 @@ export class PromptDelivery {
     } catch (e) {
       throw new RpcFailure('bad_request', (e as Error).message);
     }
-    const held = { dropped: false };
-    const prev = this.#chain;
-    let release = () => {};
-    this.#chain = new Promise<void>((r) => {
-      release = r;
+    let resolve!: () => void;
+    let reject!: (error: unknown) => void;
+    const done = new Promise<void>((res, rej) => {
+      resolve = res;
+      reject = rej;
     });
+    const delivery = hooks?.itemId
+      ? {
+          itemId: hooks.itemId,
+          sent: () => {
+            hooks.onStart?.();
+            resolve();
+          },
+          reject,
+        }
+      : undefined;
+    const held: Held = {
+      dropped: false,
+      delivery,
+      interrupt:
+        hooks?.whileWorking === 'interrupt' &&
+        this.#host.state() === 'running' &&
+        !this.#host.compacting() &&
+        !this.#interrupting &&
+        !isSideQuestion(clean),
+    };
     this.#held.add(held);
-    try {
-      await prev;
-      const waitForIdle = /^[!/]/.test(clean.trimStart()) && !isSideQuestion(clean);
-      while (
-        (host.state() === 'waiting' ||
-          host.gate.dialogTools.size > 0 ||
-          (waitForIdle && host.state() === 'running')) &&
-        !host.closed() &&
-        !held.dropped
-      ) {
-        await sleep(150);
+    void this.#serialize(async () => {
+      try {
+        await this.#prepare(held, /^[!/]/.test(clean.trimStart()) && !isSideQuestion(clean));
+        const queued = await this.#inject(clean, from, held, delivery?.sent ?? hooks?.onStart);
+        if (!queued || !delivery) resolve();
+      } finally {
+        this.#held.delete(held);
       }
-      if (held.dropped) throw notSent();
-      await this.#inject(clean, from, held, hooks?.onStart);
-    } finally {
-      this.#held.delete(held);
-      release();
+    }).catch(reject);
+    return done;
+  }
+
+  #serialize(run: () => Promise<void>): Promise<void> {
+    const next = this.#chain.then(run);
+    this.#chain = next.catch(() => {});
+    return next;
+  }
+
+  sendNow(itemId: string): void {
+    if (this.#interrupting || this.#host.state() !== 'running' || this.#host.compacting()) return;
+    const held = [...this.#held].find((h) => h.delivery?.itemId === itemId);
+    if (held) {
+      held.interrupt = true;
+    } else if (this.#inClaude(itemId)) {
+      this.#sendQueued = itemId;
+      // If the head is already waiting, it sees the flag. Otherwise wake the delivery chain.
+      void this.#serialize(() => this.#prepare({ dropped: false }, false)).catch(() => {});
+    }
+  }
+
+  #inClaude(itemId: string): boolean {
+    return [...this.#confirms].some((c) => c.delivery?.itemId === itemId && c.queuedInClaude);
+  }
+
+  async #prepare(held: Held, waitForTurn: boolean): Promise<void> {
+    const host = this.#host;
+    while (!host.closed() && !held.dropped) {
+      const state = host.state();
+      const target = this.#sendQueued;
+      const requested = () =>
+        (target && this.#inClaude(target)) || [...this.#held].some((h) => h.interrupt && !h.dropped);
+      if (requested() && state === 'running' && !host.compacting()) {
+        this.#sendQueued = undefined;
+        this.#interrupting = true;
+        waitForTurn = true;
+        const turn = host.turn();
+        const shouldSend = () => !held.dropped && host.turn() === turn && Boolean(requested());
+        // A hook can announce work just before the spinner appears. Give the screen a moment.
+        const end = Date.now() + 3000;
+        try {
+          while (shouldSend() && host.state() === 'running' && Date.now() < end) {
+            if ((await host.interrupt(shouldSend)) !== false) break;
+            await sleep(100);
+          }
+          // With or without confirmation, the next paste waits until Claude leaves that turn.
+          while (
+            !held.dropped &&
+            !host.closed() &&
+            (host.state() === 'running' || host.state() === 'waiting')
+          )
+            await sleep(100);
+        } finally {
+          for (const h of this.#held) h.interrupt = false;
+          this.#interrupting = false;
+        }
+        continue;
+      }
+      if (state === 'waiting' || host.compacting() || host.gate.dialogTools.size) {
+        await sleep(100);
+        continue;
+      }
+      // Restore prompts that Claude dropped before advancing past them in the queue.
+      const replay = this.#replay.shift();
+      if (replay?.delivery) {
+        const input: Held = { dropped: false, delivery: replay.delivery };
+        this.#held.add(input);
+        try {
+          await this.#inject(replay.text, replay.from, input, replay.delivery.sent);
+        } catch (error) {
+          replay.delivery.reject(error);
+        } finally {
+          this.#held.delete(input);
+        }
+        continue;
+      }
+      if (!waitForTurn || state !== 'running') break;
+      await sleep(100);
+    }
+    if (held.dropped) throw notSent();
+    if (host.state() !== 'running') {
+      // A natural turn boundary also satisfies the request that was made during that turn.
+      for (const h of this.#held) h.interrupt = false;
+      this.#sendQueued = undefined;
     }
   }
 
@@ -140,6 +256,8 @@ export class PromptDelivery {
    */
   cancel(): boolean {
     for (const h of this.#held) h.dropped = true;
+    this.#sendQueued = undefined;
+    this.dropQueuedInClaude(false);
     if (!this.#queued) return false;
     this.#queued.dropped = true;
     return true;
@@ -147,6 +265,7 @@ export class PromptDelivery {
 
   /** A new or exited process: no earlier paste can be confirmed any more. */
   resetConfirms(): void {
+    this.dropQueuedInClaude(false);
     this.#confirms.clear();
   }
 
@@ -154,8 +273,15 @@ export class PromptDelivery {
    * Claude's turn was interrupted (Esc / Stop) and its own queue went with it: the prompts it held are
    * never submitted, so a later identical prompt typed in the terminal must not be taken for ours.
    */
-  dropQueuedInClaude(): void {
-    for (const c of this.#confirms) if (c.queuedInClaude) this.#confirms.delete(c);
+  dropQueuedInClaude(replay = this.#interrupting): void {
+    for (const c of this.#confirms) {
+      if (!c.queuedInClaude) continue;
+      this.#confirms.delete(c);
+      if (!c.delivery) continue;
+      if (replay) this.#replay.push(c);
+      else c.delivery.reject(notSent());
+    }
+    if (!replay) for (const c of this.#replay.splice(0)) c.delivery?.reject(notSent());
   }
 
   /** UserPromptSubmit of a side question this module sent: it is not a turn. */
@@ -172,6 +298,7 @@ export class PromptDelivery {
     for (const c of this.#confirms) {
       if (promptMatches(c.text, prompt)) {
         c.resolve();
+        c.delivery?.sent();
         this.#confirms.delete(c);
         return true;
       }
@@ -207,9 +334,9 @@ export class PromptDelivery {
   async #inject(
     clean: string,
     from: 'desktop' | 'device',
-    held: { dropped: boolean },
+    held: Held,
     onStart: (() => void) | undefined,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const host = this.#host;
     const block = await this.#waitForInput(clean);
     if (held.dropped) throw notSent();
@@ -220,11 +347,17 @@ export class PromptDelivery {
     const keyboardAt = host.gate.lastKeyboardAt;
     host.gate.injecting = true;
     let confirm: Confirm | null = null;
-    let entered = false;
+    let accepted = false;
     try {
       const plan = planInjection(clean);
       const confirmed = new Promise<void>((resolve) => {
-        confirm = { text: clean, from, resolve, queuedInClaude };
+        confirm = {
+          text: clean,
+          from,
+          resolve,
+          queuedInClaude,
+          delivery: queuedInClaude ? held.delivery : undefined,
+        };
         this.#confirms.add(confirm);
       });
       const pty = host.pty();
@@ -241,12 +374,18 @@ export class PromptDelivery {
       }
       this.#held.delete(held);
       host.pty().write(plan.enter);
-      entered = true;
       if (sideQuestion) {
         await this.#showSideAnswer(clean, generation, keyboardAt, onStart);
       } else {
-        await this.#confirmSent(confirmed, clean, queuedInClaude, onStart);
+        await this.#confirmSent(
+          confirmed,
+          clean,
+          queuedInClaude,
+          queuedInClaude && held.delivery ? undefined : onStart,
+        );
       }
+      accepted = true;
+      return queuedInClaude;
     } catch (e) {
       if (e instanceof RpcFailure) throw e;
       const ge = e as GateError;
@@ -254,7 +393,7 @@ export class PromptDelivery {
       throw new RpcFailure('agent_failed', ge.message, { gate: ge.code });
     } finally {
       // A prompt queued by Claude fires UserPromptSubmit only when Claude picks it up.
-      if (confirm && (!queuedInClaude || !entered)) this.#confirms.delete(confirm);
+      if (confirm && (!queuedInClaude || !accepted)) this.#confirms.delete(confirm);
       host.gate.injecting = false;
     }
   }

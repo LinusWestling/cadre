@@ -239,8 +239,9 @@ describe('ACP sessions against the fixture agent', () => {
     await reg.cancel(s.id);
   });
 
-  it('queues a steer the adapter says requires a normal turn', async () => {
-    const { reg } = await make({ FIXTURE_STEERING: 'fallback' });
+  it('waits for the turn in queue mode, even when Codex supports steering', async () => {
+    const { reg, settings } = await make({ FIXTURE_STEERING: 'inject' });
+    await settings.patch({ whileWorking: 'queue' });
     const s = await reg.create({ repoId: 'r', cwd: repo.dir, provider: 'codex', prompt: 'slow' });
     await reg.waitFor(s.id, ['running'], { timeoutMs: 2000 });
     await reg.prompt(s.id, 'after the turn', 'desktop');
@@ -260,6 +261,70 @@ describe('ACP sessions against the fixture agent', () => {
         .at(-1),
     ).toMatchObject({ delivery: 'sent' });
   }, 8000);
+
+  it.each([undefined, 'fallback'])('cancels then prompts when ACP cannot steer (%s)', async (steering) => {
+    const { reg } = await make(steering ? { FIXTURE_STEERING: steering } : {});
+    const s = await reg.create({ repoId: 'r', cwd: repo.dir, provider: 'codex', prompt: 'slow' });
+    await reg.waitFor(s.id, ['running'], { timeoutMs: 2000 });
+    await Promise.all([
+      reg.prompt(s.id, 'first follow-up', 'device'),
+      reg.prompt(s.id, 'second follow-up', 'desktop'),
+    ]);
+    const users = () => reg.items(s.id).filter((i) => i.kind === 'user');
+    await expect
+      .poll(
+        () =>
+          users()
+            .slice(1)
+            .map((i) => i.delivery),
+        { timeout: 1500 },
+      )
+      .toEqual(['sent', 'sent']);
+    expect(users().map((i) => i.text)).toEqual(['slow', 'first follow-up', 'second follow-up']);
+    expect(reg.items(s.id).some((i) => i.kind === 'system' && i.code === 'stopped')).toBe(false);
+  });
+
+  it('keeps the approval open when a follow-up arrives from the phone', async () => {
+    const { reg, permission } = await make({ FIXTURE_STEERING: 'inject' });
+    const s = await reg.create({ repoId: 'r', cwd: repo.dir, provider: 'codex' });
+    await waitIdle(reg, s.id);
+    const asked = permission();
+    await reg.prompt(s.id, 'shell npm test', 'desktop');
+    const approval = await asked;
+    await reg.prompt(s.id, 'follow-up', 'device');
+    const user = () =>
+      reg
+        .items(s.id)
+        .filter((i) => i.kind === 'user')
+        .at(-1);
+    expect(user()).toMatchObject({ delivery: 'queued' });
+    await reg.unsent(s.id, user()?.id ?? '', 'send');
+    expect(reg.permissions(s.id)).toEqual([approval]);
+    await reg.respondPermission(approval.id, 'allow', 'desktop');
+    await expect.poll(() => user()?.delivery).toBe('sent');
+  });
+
+  it('Send now advances the existing ACP queue in order', async () => {
+    const { reg, settings } = await make();
+    await settings.patch({ whileWorking: 'queue' });
+    const s = await reg.create({ repoId: 'r', cwd: repo.dir, provider: 'codex', prompt: 'slow' });
+    await reg.waitFor(s.id, ['running'], { timeoutMs: 2000 });
+    await reg.prompt(s.id, 'first', 'desktop');
+    await reg.prompt(s.id, 'second', 'device');
+    const users = () => reg.items(s.id).filter((i) => i.kind === 'user');
+    const second = users().at(-1);
+    expect(second).toMatchObject({ text: 'second', delivery: 'queued', queueUntil: 'turn' });
+    await reg.unsent(s.id, second?.id ?? '', 'send');
+    await expect
+      .poll(
+        () =>
+          users()
+            .slice(1)
+            .map((i) => i.delivery),
+        { timeout: 1500 },
+      )
+      .toEqual(['sent', 'sent']);
+  });
 
   it('applies a confirmed mode change requested while Codex is starting', async () => {
     const { reg } = await make({ FIXTURE_SLOW_START: '1' });

@@ -6,7 +6,7 @@ import { useApp } from '../../../state/app.tsx';
 
 type Delivery = Extract<ChatItem, { kind: 'user' }>['delivery'];
 
-/** Send or discard a message that was not sent (session.unsent); an error is toasted. */
+/** Advance a queued message, or send or discard one that Stop dropped. */
 export function useUnsent(sessionId: string): (itemId: string, action: 'send' | 'discard') => void {
   const { api, toast } = useApp();
   return useCallback(
@@ -17,18 +17,20 @@ export function useUnsent(sessionId: string): (itemId: string, action: 'send' | 
 }
 
 /**
- * The delivery line under a user message: queued (sent when the step ends), unconfirmed, or not sent with
- * Send now / Discard. Nothing for a delivered message. `testIds` prefixes the queued / not-sent test ids.
+ * Delivery status and actions for queued, unconfirmed and stopped messages.
+ * `testIds` prefixes the queued and not-sent test ids.
  */
 export function UserMessageStatus({
   itemId,
   delivery,
+  queueUntil,
   onUnsent,
   className = 'ag-deliv',
   testIds = 'msg',
 }: {
   itemId: string;
   delivery: Delivery;
+  queueUntil?: 'step' | 'turn' | undefined;
   onUnsent?: ((itemId: string, action: 'send' | 'discard') => void) | undefined;
   className?: string;
   testIds?: string;
@@ -37,7 +39,12 @@ export function UserMessageStatus({
     return (
       <span className={className} data-testid={`${testIds}-queued`}>
         <Icon name="clock" size="s" />
-        Queued · sent when the step ends
+        {queueUntil ? `Queued · waiting for the current ${queueUntil}` : 'Queued'}
+        {onUnsent && (
+          <button type="button" className="btn sm" onClick={() => onUnsent(itemId, 'send')}>
+            Send now
+          </button>
+        )}
       </span>
     );
   if (delivery === 'unconfirmed') return <span className={`${className} warn-t`}>Delivery unconfirmed</span>;

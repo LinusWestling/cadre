@@ -8,6 +8,7 @@ export const DEFAULT_SETTINGS: Settings = {
   onboarded: false,
   checklist: { dismissed: false, reviewed: false, previewed: false },
   theme: 'system',
+  whileWorking: 'interrupt',
   defaultMode: DEFAULT_APPROVAL_MODE,
   perProviderMode: {},
   defaultProvider: null,

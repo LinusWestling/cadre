@@ -6,6 +6,7 @@ import {
   type ProviderId,
   type ProviderUsage,
   type SessionSummary,
+  type WhileWorking,
 } from '@aieditor/shared';
 import { fail, RpcFailure } from '../../core/errors.ts';
 import type { Logger } from '../../core/log.ts';
@@ -85,15 +86,28 @@ export class PromptDelivery {
   #sendAll(e: Entry, list: PendingPrompt[], retryFirst = false): void {
     for (const [i, p] of list.entries()) {
       const role: RateRole = i > 0 ? 'behind' : retryFirst ? 'retry' : 'new';
-      this.#run(e, p.text, p.source, role, p.itemId, p.files);
+      this.#run(e, p.text, p.source, role, p.itemId, p.files, p.itemId ? 'queue' : undefined);
     }
   }
 
   /** session.prompt, after the registry's checks: record the message, then send, queue or keep it. */
-  async prompt(e: Entry, text: string, from: PromptSource, images?: PromptImage[]): Promise<void> {
-    const queued = busy(e);
+  async prompt(
+    e: Entry,
+    text: string,
+    from: PromptSource,
+    images?: PromptImage[],
+    whileWorking?: WhileWorking,
+    stopped?: () => boolean,
+  ): Promise<void> {
     const id = randomUUID();
     const saved = images?.length ? await saveImages(this.#host.dataDir, e.summary.id, images) : undefined;
+    const cancelled = stopped?.();
+    const queued = (!e.live || busy(e)) && (saved?.files.length || !e.live?.isSideQuestion?.(text.trim()));
+    const delivery = cancelled ? ('not-sent' as const) : queued ? ('queued' as const) : undefined;
+    const queueUntil =
+      queued && e.summary.state === 'running' && whileWorking !== 'interrupt'
+        ? (e.live?.queueUntil?.(text) ?? 'turn')
+        : undefined;
     this.#host.item(e, 'append', {
       kind: 'user',
       id,
@@ -101,8 +115,10 @@ export class PromptDelivery {
       text,
       source: from,
       ...(saved?.refs.length ? { images: saved.refs } : {}),
-      ...(queued ? { delivery: 'queued' as const } : {}),
+      ...(delivery ? { delivery } : {}),
+      ...(queueUntil ? { queueUntil } : {}),
     });
+    if (cancelled) return;
     if (!e.live) {
       // Not running: keep the message (after any already waiting) and start the CLI, which sends it. Still
       // signed out: it stays kept, and goes after the sign-in or with the next message.
@@ -116,12 +132,16 @@ export class PromptDelivery {
       await this.#host.retry(e.summary.id);
       return;
     }
-    this.#run(e, text, from, 'new', queued ? id : undefined, saved?.files);
+    this.#run(e, text, from, 'new', id, saved?.files, whileWorking);
   }
 
-  /** session.unsent: send or drop a message that was never delivered because the user stopped the turn. */
+  /** session.unsent: advance the queue, or send or discard a prompt that Stop dropped. */
   async unsent(e: Entry, itemId: string, action: 'send' | 'discard'): Promise<void> {
     const it = findItem(e, itemId);
+    if (it?.kind === 'user' && it.delivery === 'queued' && action === 'send') {
+      if (e.summary.state === 'running' && !e.stopTimer && !e.limitLive) e.live?.sendNow?.(itemId);
+      return;
+    }
     if (it?.kind !== 'user' || it.delivery !== 'not-sent')
       return fail('not_found', 'this message was already sent or discarded');
     if (action === 'discard') {
@@ -147,7 +167,7 @@ export class PromptDelivery {
       await this.#host.retry(e.summary.id);
       return;
     }
-    this.#run(e, it.text, it.source, 'new', queued ? it.id : undefined, files);
+    this.#run(e, it.text, it.source, 'new', it.id, files, 'queue');
   }
 
   /** The backend just started: send the prompts that waited for it, in order. False when there were none. */
@@ -182,6 +202,21 @@ export class PromptDelivery {
     e.pendingPrompts = rest.length ? rest : undefined;
     this.#host.save(e);
     this.#host.update(e, { state: 'idle', statusLine: 'stopped' });
+  }
+
+  /** Stop also drops user messages waiting for a CLI to start or resume. */
+  cancelPending(e: Entry): void {
+    const waiting = e.pendingPrompts;
+    if (!waiting?.length) return;
+    const rest = waiting.filter((p) => {
+      const it = p.itemId ? findItem(e, p.itemId) : undefined;
+      if (it?.kind !== 'user' || it.delivery !== 'queued') return true;
+      this.#mark(e, it.id, 'not-sent');
+      return false;
+    });
+    if (rest.length === waiting.length) return;
+    e.pendingPrompts = rest.length ? rest : undefined;
+    this.#host.save(e);
   }
 
   /** The session stops (archive, close, quit): no retry fires any more. */
@@ -359,10 +394,12 @@ export class PromptDelivery {
     rate: RateRole,
     queuedId?: string,
     images?: BackendPromptImage[],
+    whileWorking?: WhileWorking,
   ): void {
     const live = e.live;
     if (!live) return;
-    let waiting = queuedId;
+    const item = queuedId ? findItem(e, queuedId) : undefined;
+    let waiting = item?.kind === 'user' && item.delivery === 'queued' ? queuedId : undefined;
     const started = () => {
       if (waiting) this.#mark(e, waiting, 'sent');
       waiting = undefined;
@@ -399,7 +436,13 @@ export class PromptDelivery {
     } catch (err) {
       this.#host.log.warn('could not save a long message to a file', { error: String(err) });
     }
-    live.prompt(notes + body, from, { onStart: started, ...(images?.length ? { images } : {}) }).then(
+    const result = live.prompt(notes + body, from, {
+      onStart: started,
+      images,
+      itemId: whileWorking ? queuedId : undefined,
+      whileWorking,
+    });
+    void result.then(
       () => {
         started();
         // Only the retried prompt ends its retry: another prompt's success leaves the armed retry running.

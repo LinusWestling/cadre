@@ -57,7 +57,7 @@ afterEach(async () => {
   }
 });
 
-async function rig(): Promise<Rig> {
+async function rig(speed = '0'): Promise<Rig> {
   const cwd = await tempDir('w3-mock-repo-');
   await cp(path.join(seed, 'tide-table'), cwd, { recursive: true });
   const dir = await tempDir('w3-mock-data-');
@@ -89,7 +89,7 @@ async function rig(): Promise<Rig> {
           ...l,
           env: {
             ...l.env,
-            MOCK_SPEED: '0',
+            MOCK_SPEED: speed,
             MOCK_TRUST: '1',
             MOCK_LOG: gateLog,
             MOCK_STATE_DIR: path.join(dir, 'state'),
@@ -253,6 +253,38 @@ describe('W3 × W0 claude-tui (real PTY)', () => {
     expect(readFileSync(path.join(userDir, 'settings.json'), 'utf8')).toBe(userSettings);
     expect(violations(r)).toEqual([]);
   }, 40_000);
+
+  it('interrupts a running tool for a slash message and delivers the following phone message', async () => {
+    const r = await rig('1');
+    const id = await start(r, '#scenario:long-output', 'yolo');
+    const users = () => r.reg.items(id).filter((i) => i.kind === 'user');
+    await eventually(() => tools(r.reg.items(id)).some((call) => call.status === 'running'), {
+      timeoutMs: 15_000,
+      what: 'the first tool to start',
+    });
+    const slash = '/delegate then verify #scenario:chat';
+    const followUp = '#scenario:chat check the result';
+    await Promise.all([r.reg.prompt(id, slash, 'desktop'), r.reg.prompt(id, followUp, 'device')]);
+    await eventually(
+      () =>
+        users().slice(1).length === 2 &&
+        users()
+          .slice(1)
+          .every((u) => u.delivery === 'sent'),
+      {
+        timeoutMs: 12_000,
+        what: 'both follow-ups while the original command would still be running',
+      },
+    );
+    expect(
+      users()
+        .slice(1)
+        .map((u) => u.text),
+    ).toEqual([slash, followUp]);
+    expect(tools(r.reg.items(id)).some((call) => call.status === 'cancelled')).toBe(true);
+    expect(r.reg.items(id).some((i) => i.kind === 'system' && i.code === 'stopped')).toBe(false);
+    expect(violations(r)).toEqual([]);
+  }, 50_000);
 
   it('risky prompt text (leading !, leading /, multi-line) is delivered as text, not run', async () => {
     const r = await rig();

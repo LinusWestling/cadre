@@ -49,7 +49,13 @@ export interface SessionRegistry {
   transcript(sessionId: string, since?: string): Transcript;
   /** Start a session. `cwd` is already resolved (main checkout or a worktree of `repoId`). */
   create(req: CreateSessionRequest): Promise<SessionSummary>;
-  prompt(sessionId: string, text: string, from: PromptSource, images?: PromptImage[]): Promise<void>;
+  prompt(
+    sessionId: string,
+    text: string,
+    from: PromptSource,
+    images?: PromptImage[],
+    background?: boolean,
+  ): Promise<void>;
   cancel(sessionId: string): Promise<void>;
   /** Stop the CLI and remove the session (its children too). */
   close(sessionId: string): Promise<void>;

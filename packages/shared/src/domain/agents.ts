@@ -510,6 +510,7 @@ export type ChatItem =
        * `not-sent` when delivery was blocked (Send / Discard), `unconfirmed` when the terminal
        * could not confirm submission, and `discarded` when the user hid an unsent message.
        */
+      queueUntil?: 'step' | 'turn';
       delivery?: 'queued' | 'sent' | 'not-sent' | 'unconfirmed' | 'discarded';
       /** When a queued message was handed to the agent; the chat shows it at that point. */
       sentAt?: string;

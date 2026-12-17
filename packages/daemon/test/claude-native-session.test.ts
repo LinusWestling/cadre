@@ -713,7 +713,7 @@ describe('approvals go through the hook reply, never keystrokes (rule 8)', () =>
       }
       if (data === '\x1b') r.pty.emit(tui());
     };
-    await r.session.prompt(question, 'device');
+    await r.session.prompt(question, 'device', { itemId: 'side', whileWorking: 'interrupt' });
     expect(r.pty.written).toEqual([`${PASTE_START}${question}${PASTE_END}`, ENTER, '\x1b']);
     expect(r.sinkLog.items.at(-1)?.item).toMatchObject({
       kind: 'system',
