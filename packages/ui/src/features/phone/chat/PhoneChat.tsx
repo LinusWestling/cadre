@@ -368,7 +368,7 @@ function Working({ s, items }: { s: SessionSummary; items: ChatItem[] }) {
   );
 }
 
-/** Only once the plan runs low: the number is always in "more". */
+/** Only once the plan runs low (from the configured warning or a hit limit): the number is always in "more". */
 function UsageChip({
   text: { text, tone },
   onOpen,
@@ -376,7 +376,8 @@ function UsageChip({
   text: ReturnType<typeof usagePill>;
   onOpen: () => void;
 }) {
-  if (tone === 'ok') return null;
+  // The chip is for a plan that runs low, not for every amber meter: only the red tone brings it up.
+  if (tone !== 'bad') return null;
   return (
     <button
       type="button"

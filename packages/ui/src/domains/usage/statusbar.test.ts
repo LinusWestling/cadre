@@ -51,10 +51,16 @@ describe('phone quota pill', () => {
   it('shows just the highest reported window, across all windows', () => {
     expect(usagePill({ windows: [session, weekly] }, 90, now)).toEqual({ text: '34% · 7d', tone: 'ok' });
     const monthly = { id: 'monthly', label: '30d', usedPct: 92 };
+    // Past the warning the pill is red, but it still reads as usage: "Limit" is for a reached limit only.
     expect(usagePill({ windows: [monthly, weekly, session] }, 90, now)).toEqual({
       text: '92% · 30d',
+      tone: 'bad',
+    });
+    expect(usagePill({ windows: [{ ...monthly, usedPct: 70 }] }, 90, now)).toEqual({
+      text: '70% · 30d',
       tone: 'warn',
     });
+    expect(usagePill({ windows: [{ ...session, usedPct: 95 }] }, 90, now).text).toBe('95% · 5h');
   });
 
   it('shows the reset from the actual limit, even if another window has higher usage', () => {
@@ -67,25 +73,37 @@ describe('phone quota pill', () => {
   });
 
   it('keeps usage accessible when the provider has no reported percentage', () => {
-    expect(usagePill(undefined, 90, now)).toEqual({ text: 'Usage', tone: 'ok' });
+    expect(usagePill(undefined, 90, now)).toEqual({ text: 'Usage', tone: 'none' });
     expect(usagePill({ windows: [{ ...session, usedPct: null }] }, 90, now).text).toBe('Usage');
   });
 });
 
 describe('meter colouring', () => {
-  it('uses the configured warning threshold and red only at the limit', () => {
-    expect(meterTone(74.4, 75)).toBe('ok');
-    expect(meterTone(75, 75)).toBe('warn');
-    expect(meterTone(89, 75)).toBe('warn');
-    expect(meterTone(90, 95)).toBe('ok');
-    expect(meterTone(95, 95)).toBe('warn');
-    expect(meterTone(100, 95)).toBe('bad');
-    expect(meterTone(null, 75)).toBe('ok');
+  it('colours by how much is left: green, amber from two thirds of the warning, red from the warning', () => {
+    expect(meterTone(59, 90)).toBe('ok');
+    expect(meterTone(60, 90)).toBe('warn');
+    expect(meterTone(89, 90)).toBe('warn');
+    expect(meterTone(90, 90)).toBe('bad');
+    expect(meterTone(100, 90)).toBe('bad');
   });
-  it('shows the reset inline from the same configured threshold', () => {
+  it('follows a lower configured warning', () => {
+    expect(meterTone(49, 75)).toBe('ok');
+    expect(meterTone(50, 75)).toBe('warn');
+    expect(meterTone(74, 75)).toBe('warn');
+    expect(meterTone(75, 75)).toBe('bad');
+  });
+  it('keeps an unknown reading neutral, not green', () => {
+    expect(meterTone(null, 90)).toBe('none');
+    expect(meterTone(undefined, 90)).toBe('none');
+  });
+  it('shows the reset inline from the configured threshold, not from amber', () => {
+    expect(showsResetInline(60, 90)).toBe(false);
+    expect(showsResetInline(89, 90)).toBe(false);
+    expect(showsResetInline(90, 90)).toBe(true);
     expect(showsResetInline(60, 75)).toBe(false);
     expect(showsResetInline(75, 75)).toBe(true);
     expect(showsResetInline(75, 80)).toBe(false);
+    expect(showsResetInline(null, 90)).toBe(false);
   });
   it('shortens window labels', () => {
     expect(windowShort({ id: 'session', label: '5-hour' })).toBe('5h');
