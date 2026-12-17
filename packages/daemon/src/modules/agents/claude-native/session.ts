@@ -29,7 +29,13 @@ import { logRelaunch } from './relaunchLog.ts';
 import { HubRewake } from './rewake.ts';
 import { HeadlessScreen } from './screen.ts';
 import { HOOK_TOKEN_ENV, prepareSessionFiles, type SessionFiles } from './settings.ts';
-import { backgroundLeft, endedTasks, SubagentSessions, stoppedTask } from './subagentSessions.ts';
+import {
+  backgroundLeft,
+  endedTasks,
+  returnedAgent,
+  SubagentSessions,
+  stoppedTask,
+} from './subagentSessions.ts';
 import { DEFAULT_TIMING, type NativeTiming } from './timing.ts';
 import { ToolHooks } from './toolHooks.ts';
 import { OPT_ALLOW, oneLine } from './tools.ts';
@@ -589,6 +595,8 @@ export class NativeSession implements BackendSession, HookTarget {
       case 'PostToolUse': {
         const task = stoppedTask(p);
         if (task) this.#subagentEnded(task, 'stopped');
+        const returned = returnedAgent(p);
+        if (returned) await this.#subagentDone(returned);
         return this.#tools.postTool(p, false);
       }
       case 'PostToolUseFailure':
@@ -657,7 +665,7 @@ export class NativeSession implements BackendSession, HookTarget {
     this.#sink.info({ background: n });
   }
 
-  #onPrompt(p: HookPayload): unknown {
+  async #onPrompt(p: HookPayload): Promise<unknown> {
     const prompt = str(p.prompt) ?? '';
     if (this.#delivery.confirmSide(prompt)) return {};
     this.#prompted = true;
@@ -666,7 +674,10 @@ export class NativeSession implements BackendSession, HookTarget {
     this.#transcript.turnStarted();
     this.#setState('running', 'thinking');
     if (isSyntheticPrompt(prompt)) {
-      for (const t of endedTasks(prompt)) this.#subagentEnded(t.id, t.how);
+      for (const t of endedTasks(prompt)) {
+        if (t.how === 'done') await this.#subagentDone(t.id);
+        else this.#subagentEnded(t.id, t.how);
+      }
       // Not typed by the user: a muted line that also ends the previous turn in the chat, so the
       // reply before it is not folded away as an in-between note of the notification's turn.
       this.#sink.item('append', {
@@ -720,6 +731,13 @@ export class NativeSession implements BackendSession, HookTarget {
     return {};
   }
 
+  /** A sub-agent's report came back. Its SubagentStop said so already, except for helpers that get none. */
+  async #subagentDone(agentId: string): Promise<void> {
+    if (!(await this.#subagents.finish(agentId))) return;
+    this.#report();
+    this.#scheduleFlush();
+  }
+
   /** A sub-agent was stopped or failed, which no SubagentStop tells. Other tasks (shell commands) are ignored. */
   #subagentEnded(agentId: string, how: 'stopped' | 'failed'): void {
     if (!this.#subagents.end(agentId, how)) return;
@@ -732,6 +750,7 @@ export class NativeSession implements BackendSession, HookTarget {
     const gen = this.#generation;
     await this.#transcript.poll();
     this.#transcript.turnEnded(str(p.last_assistant_message), this.#model);
+    await this.#subagents.finishUnlisted(p);
     this.#endTurn();
     // Before the state: whoever sees the turn end also sees what goes on after it.
     // Not from a CLI that exited or was replaced meanwhile: its background tasks are gone.

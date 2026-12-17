@@ -1287,8 +1287,6 @@ describe('structured view from hooks', () => {
     // Stopped by hand in Claude's terminal, or failed: only the notification tells.
     const note = (id: string, status: string) =>
       `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n<summary>x</summary>\n</task-notification>`;
-    await hook({ hook_event_name: 'UserPromptSubmit', prompt: note('bg2', 'completed') });
-    expect(child('bg2')).toBe('child-bg2:running');
     await hook({ hook_event_name: 'UserPromptSubmit', prompt: note('bg2', 'killed') });
     expect(child('bg2')).toBe('child-bg2:stopped');
     await hook({ hook_event_name: 'Stop', last_assistant_message: 'ok' });
@@ -1299,6 +1297,64 @@ describe('structured view from hooks', () => {
     expect(child('bg1')).toBe('child-bg1:running');
     await hook({ hook_event_name: 'UserPromptSubmit', prompt: note('bg1', 'failed') });
     expect(child('bg1')).toBe('child-bg1:error');
+  });
+
+  it('a helper that gets no SubagentStart or SubagentStop (web-fetch) is done when Claude says so elsewhere', async () => {
+    const r = await rig();
+    await start(r.session);
+    const hook = (p: Record<string, unknown>) => r.session.onHook(p, signal());
+    const child = (id: string) => r.sinkLog.states.filter(([s]) => s.startsWith(`child-${id}:`)).at(-1)?.[0];
+    const own = () => r.sinkLog.states.filter(([s]) => !s.includes(':')).at(-1)?.[0];
+    const fetches = (id: string) =>
+      hook({
+        hook_event_name: 'PreToolUse',
+        agent_id: id,
+        agent_type: 'web-fetch',
+        tool_name: 'WebFetch',
+        tool_input: { url: 'https://example.com' },
+        tool_use_id: `t-${id}`,
+      });
+    const result = (id: string, status: string) =>
+      hook({
+        hook_event_name: 'PostToolUse',
+        tool_name: 'Agent',
+        tool_input: { subagent_type: 'web-fetch' },
+        tool_use_id: `a-${id}`,
+        tool_response: { status, agentId: id, content: [{ type: 'text', text: 'Example Domain' }] },
+      });
+    await hook({ hook_event_name: 'UserPromptSubmit', prompt: 'read it' });
+
+    // In the foreground: the Agent call returns with its report.
+    await fetches('wf1');
+    expect(child('wf1')).toBe('child-wf1:running');
+    await result('wf1', 'completed');
+    expect(child('wf1')).toBe('child-wf1:done');
+
+    // In the background: launching it is no end, the notification is.
+    await fetches('wf2');
+    await result('wf2', 'async_launched');
+    expect(child('wf2')).toBe('child-wf2:running');
+    const running = (id: string) => ({ id, type: 'subagent', status: 'running' });
+    await hook({ hook_event_name: 'Stop', background_tasks: [running('wf2')] });
+    expect(child('wf2')).toBe('child-wf2:running');
+    expect(own()).toBe('running');
+    await hook({
+      hook_event_name: 'UserPromptSubmit',
+      prompt: '<task-notification>\n<task-id>wf2</task-id>\n<status>completed</status>\n</task-notification>',
+    });
+    expect(child('wf2')).toBe('child-wf2:done');
+
+    // Nothing told (interrupted, or the notification came in the middle of a turn): the turn's end lists what still runs.
+    await fetches('wf3');
+    await hook({ hook_event_name: 'SubagentStart', agent_id: 'bg1', agent_type: 'general-purpose' });
+    await hook({ hook_event_name: 'Stop', last_assistant_message: 'ok' });
+    expect(child('wf3')).toBe('child-wf3:running');
+    await hook({ hook_event_name: 'Stop', background_tasks: [] });
+    expect(child('wf3')).toBe('child-wf3:done');
+    // One that does get its own SubagentStop waits for it.
+    expect(child('bg1')).toBe('child-bg1:running');
+    await hook({ hook_event_name: 'SubagentStop', agent_id: 'bg1', last_assistant_message: 'ok' });
+    expect(own()).toBe('idle');
   });
 
   it('a finished sub-agent that its parent continues (SendMessage) runs again in the same child session', async () => {
