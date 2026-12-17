@@ -1,4 +1,4 @@
-import type { GitStatus } from '@aieditor/shared';
+import type { GitStatus, RepoInfo } from '@aieditor/shared';
 import { usePopover } from '../design/hooks/usePopover.ts';
 import { Icon } from '../design/Icon.tsx';
 import { RollingNumber } from '../design/RollingNumber.tsx';
@@ -15,20 +15,23 @@ import { UpdateChip } from './Prompts.tsx';
 import { RepoSwitcher } from './RepoSwitcher.tsx';
 import { StatusIsland } from './StatusIsland.tsx';
 
-/** The shell's top bar (sh-* screens): repo + branch, the 3 tabs, palette, terminal, remote, profile. */
-export function TopBar({ status }: { status: GitStatus | undefined }) {
-  const { repo, restoring, tab, setTab, labelOf } = useApp();
+/**
+ * The shell's top bar (sh-* screens): repo + branch, the 3 tabs, palette, terminal, remote, profile. `home` is the
+ * open repository; `useApp().repo` is the checkout Code review shows, which may be a session's own copy of it.
+ */
+export function TopBar({ status, home }: { status: GitStatus | undefined; home: RepoInfo | null }) {
+  const { repo, restoring, tab, setTab, labelOf, chatPath } = useApp();
   const { settings } = useOverlays();
   const switcher = usePopover();
   const profile = usePopover();
   const head = status?.branch ?? repo?.head;
   const changed = status ? status.entries.length : 0;
-  // The Agent tab spans every repository: the pill is locked (it names the open session's repository) and the
-  // branch is shown read-only, since switching it under a working agent is the agent's call.
+  // The Agent tab spans every repository: the pill is locked (it names the open session's repository). An open
+  // chat says its own branch; without one the branch is shown here, read-only.
   const onAgent = !settings && tab === 'agent';
   const pill = repoPill(
     onAgent ? 'agent' : tab,
-    repo && { label: labelOf(repo), path: repo.path },
+    home && { label: labelOf(home), path: (onAgent ? home : (repo ?? home)).path },
     restoring,
   );
   const tabs: Array<[TabId, string, string, number]> = [
@@ -48,7 +51,7 @@ export function TopBar({ status }: { status: GitStatus | undefined }) {
             data-testid="repo-pill"
             title={pill.title}
           >
-            {onAgent && repo?.kind === 'folder' && <Icon name="folder" size="s" />}
+            {onAgent && home?.kind === 'folder' && <Icon name="folder" size="s" />}
             <b className="ell" style={{ maxWidth: 160 }}>
               {pill.text}
             </b>
@@ -59,7 +62,7 @@ export function TopBar({ status }: { status: GitStatus | undefined }) {
         {/* BranchPill hosts the git toasts; on the Agent tab they are mounted on their own. */}
         {onAgent ? (
           <>
-            {repo && repo.kind !== 'folder' && head && (
+            {!chatPath && repo && repo.kind !== 'folder' && head && (
               <span
                 className="pill ghost mono desk"
                 title={`The main checkout is on ${head.branch ?? 'a detached HEAD'}`}

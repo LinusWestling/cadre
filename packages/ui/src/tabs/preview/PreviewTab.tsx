@@ -40,7 +40,7 @@ const KIND_TAG = (p: string) => (p.split('.').pop() ?? '').toUpperCase();
 
 /** Preview tab: file list + agent outputs feed + viewers + dev server (W6). */
 export function PreviewTab() {
-  const { api, repo, setRepo, toast } = useApp();
+  const { api, repo, showCheckout, toast } = useApp();
   const list = useRpc('preview.list', repo ? { repoId: repo.id } : null);
   const states = useDevServers(repo?.id);
   const [view, setView] = useState<View>({ t: 'outputs' });
@@ -104,10 +104,10 @@ export function PreviewTab() {
             ? await api.call('repo.get', { repoId: step.repoId })
             : await api.call('repo.open', { path: step.folder });
         if (r.id === repo.id) return done(undefined, `Not a previewable file in this repository: ${want}`);
-        setRepo(r);
+        showCheckout(r);
       })
       .catch(() => done(undefined, `Not a previewable file in a repository: ${want}`));
-  }, [asked, items, list.data, repo?.path, repo?.id, api, setRepo, toast]);
+  }, [asked, items, list.data, repo?.path, repo?.id, api, showCheckout, toast]);
   const outputs = items.filter((i) => i.origin === 'agent-output').sort((a, b) => b.mtimeMs - a.mtimeMs);
   const files = useMemo(
     () => items.filter((i) => !find || i.path.toLowerCase().includes(find.toLowerCase())),

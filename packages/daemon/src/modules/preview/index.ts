@@ -58,13 +58,18 @@ export function registerPreview(router: Router, ctx: DaemonContext): void {
    * Which repo does an agent-written path belong to? Paths are relative to the session's own checkout,
    * so they resolve against that session's repo; absolute paths go by prefix over the known repos.
    */
-  const repoFor = (p: string, sessionId: string): { id: string; rel: string } | null => {
+  const repoFor = async (p: string, sessionId: string): Promise<{ id: string; rel: string } | null> => {
     const recent = ctx.repos.recent();
     const s = ctx.sessions.get(sessionId);
     const own = s ? recent.find((r) => r.id === s.repoId) : undefined;
     const abs = path.isAbsolute(p) ? p : own && s ? path.resolve(s.worktreePath || own.path, p) : null;
     if (!abs) return null;
     const inside = (root: string) => abs === root || abs.startsWith(root + path.sep);
+    // A session in a worktree of its own: the file is in that checkout, which Preview shows with the session.
+    if (own && s?.worktreePath && s.worktreePath !== own.path && inside(s.worktreePath)) {
+      const wt = await ctx.repos.track(s.worktreePath).catch(() => null);
+      if (wt && wt.path !== own.path) return { id: wt.id, rel: path.relative(wt.path, abs) };
+    }
     // The session's repo first, then the most specific known repo that holds the file.
     const hit = [...(own ? [own] : []), ...[...recent].sort((a, b) => b.path.length - a.path.length)].find(
       (r) => inside(r.path),
@@ -92,7 +97,7 @@ export function registerPreview(router: Router, ctx: DaemonContext): void {
   }
 
   async function recordOutput(p: string, sessionId: string): Promise<void> {
-    const target = repoFor(p, sessionId);
+    const target = await repoFor(p, sessionId);
     if (!target || target.rel.startsWith('..') || !isPreviewable(kindOf(target.rel))) return;
     await loaded;
     const entry: StoredOutput = { repoId: target.id, path: target.rel, sessionId, at: Date.now() };

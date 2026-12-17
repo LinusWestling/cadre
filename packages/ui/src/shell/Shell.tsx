@@ -10,7 +10,7 @@ import { RemoteOverlay } from '../features/remote/RemoteOverlay.tsx';
 import { RemoteSettings } from '../features/remote/settings.tsx';
 import { SettingsPage } from '../features/settings/SettingsPage.tsx';
 import { TerminalDrawer } from '../features/terminal/Terminal.tsx';
-import { useApp } from '../state/app.tsx';
+import { RepoOverride, useApp, useView } from '../state/app.tsx';
 import { desktop } from '../state/desktop.ts';
 import { overlays, useOverlays } from '../state/overlays.ts';
 import { AgentTab } from '../tabs/agent/AgentTab.tsx';
@@ -65,14 +65,17 @@ const TABS = ['agent', 'review', 'preview'] as const;
 export function Shell() {
   const { api, conn, repo, restoring, tab, toastMsg } = useApp();
   const { settings: settingsPage, onboarding } = useOverlays();
-  const statusRpc = useRpc('git.status', repo && repo.kind === 'repo' ? { repoId: repo.id } : null);
-  const [status, setStatus] = useState<GitStatus | undefined>();
+  // Code review, Preview and the commands act on the checkout the open chat works in.
+  const { repo: view, pending } = useView();
+  const statusRpc = useRpc('git.status', view && view.kind === 'repo' ? { repoId: view.id } : null);
+  const [latest, setStatus] = useState<GitStatus | undefined>();
+  const status = !pending && latest?.repoId === view?.id ? latest : undefined;
   const firstRun = useFirstRun();
   useChecklistVisits(api.role === 'desktop' ? tab : '');
   const [visited, setVisited] = useState<ReadonlySet<string>>(() => new Set([tab]));
   if (!visited.has(tab)) setVisited(new Set([...visited, tab]));
   useEffect(() => setStatus(statusRpc.data), [statusRpc.data]);
-  useEvent('git.changed', (s) => s.repoId === repo?.id && setStatus(s));
+  useEvent('git.changed', (s) => s.repoId === view?.id && setStatus(s));
   useGlobalShortcuts();
   useEffect(
     () =>
@@ -85,6 +88,8 @@ export function Shell() {
 
   useDialogFocus();
 
+  // Never the main checkout in the place of the one still being looked up.
+  const finding = pending && !settingsPage && tab !== 'agent';
   const toast = toastMsg && (
     <div
       className={`toast app ${toastMsg.level}${toastMsg.action ? ' act' : ''}`}
@@ -110,7 +115,9 @@ export function Shell() {
 
   return (
     <div className="win app">
-      <TopBar status={status} />
+      <RepoOverride repo={view}>
+        <TopBar status={status} home={repo} />
+      </RepoOverride>
       <LoginNotices />
       {conn !== 'open' && (
         <span className={`chip ${conn === 'unauthorized' ? 'bad' : 'warn'} conn`} data-testid="conn">
@@ -131,22 +138,35 @@ export function Shell() {
           TABS.filter((t) => visited.has(t)).map((t) => (
             // A tab that was opened stays mounted while another one shows: its selection, scroll position,
             // open file and loaded page are there on return. Hidden, its effects (key handlers, timers) are off.
-            <Activity key={t} mode={!settingsPage && tab === t ? 'visible' : 'hidden'}>
+            <Activity
+              key={t}
+              mode={!settingsPage && tab === t && !(finding && t !== 'agent') ? 'visible' : 'hidden'}
+            >
               {t === 'agent' && <AgentTab status={status} />}
-              {t === 'review' &&
-                (repo?.kind === 'folder' ? (
-                  <FolderReview />
-                ) : (
-                  <ReviewTab status={status} error={statusRpc.error} reload={statusRpc.reload} />
-                ))}
+              {t === 'review' && (
+                <RepoOverride repo={view}>
+                  {view?.kind === 'folder' ? (
+                    <FolderReview />
+                  ) : (
+                    <ReviewTab status={status} error={statusRpc.error} reload={statusRpc.reload} />
+                  )}
+                </RepoOverride>
+              )}
               {/* Keyed: a kept Preview must not show one repository's file with another's actions. */}
-              {t === 'preview' && <PreviewTab key={repo?.id ?? 'none'} />}
+              {t === 'preview' && (
+                <RepoOverride repo={view}>
+                  <PreviewTab key={view?.id ?? 'none'} />
+                </RepoOverride>
+              )}
             </Activity>
           ))}
+        {finding && <div className="panel grow" data-testid="finding-checkout" />}
       </div>
       <TerminalDrawer />
       {api.role === 'desktop' && <RemoteOverlay />}
-      <CommandPalette status={status} />
+      <RepoOverride repo={view}>
+        <CommandPalette status={status} />
+      </RepoOverride>
       <UpdatePrompt />
       <QuitModal />
       {toast}

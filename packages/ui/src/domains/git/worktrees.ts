@@ -47,13 +47,14 @@ function compareWithBase(wt: WorktreeInfo | undefined) {
 
 /** Actions on a worktree: open it in Code review, merge it back, discard it. Errors are toasted. */
 export function useWorktreeActions(all: WorktreeInfo[], reload?: () => void) {
-  const { api, setRepo, setTab, toast } = useApp();
+  const { api, showCheckout, setTab, toast } = useApp();
 
   const [openInReview] = useAction(async (repoId: string | undefined) => {
     if (!repoId) return;
-    setRepo(await api.call('repo.get', { repoId }));
+    const wt = all.find((w) => w.repoId === repoId);
+    showCheckout(await api.call('repo.get', { repoId }), wt?.baseBranch ?? undefined);
     setTab('review');
-    compareWithBase(all.find((w) => w.repoId === repoId));
+    compareWithBase(wt);
   });
 
   const [merge, merging] = useAction(async (wt: WorktreeInfo) => {

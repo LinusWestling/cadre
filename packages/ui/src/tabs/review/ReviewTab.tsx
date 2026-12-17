@@ -11,7 +11,7 @@ import { ReviewBar } from './ReviewBar.tsx';
 import { ReviewMain, ReviewNotReady } from './ReviewMain.tsx';
 import { type ReviewModal, ReviewModals } from './ReviewModals.tsx';
 import { ReviewSidebar } from './ReviewSidebar.tsx';
-import { keepSelection, openStep, requested, type Selection, type Sidebar } from './selection.ts';
+import { filesStep, keepSelection, openStep, type Selection, type Sidebar } from './selection.ts';
 import { useNarrow } from './useDiffSet.ts';
 import { useAskAgent, useGit } from './useGit.ts';
 import { useReviewActions } from './useReviewActions.ts';
@@ -38,7 +38,7 @@ export function ReviewTab({
   /** Folder workspace: which repository is reviewed, shown at the top of the file column. */
   picker?: ReactNode;
 }) {
-  const { repo, setTab, labelOf } = useApp();
+  const { repo, setTab, labelOf, checkout } = useApp();
   const run = useGit();
   const askAgent = useAskAgent();
   // phone: the file tree collapses into a pill; compact: split view is replaced by unified (the tree stays).
@@ -73,6 +73,9 @@ export function ReviewTab({
 
   // Open what another tab asked for once the Changes list shows it.
   const setBase = prefs.setBase;
+  const ready = !!status && status.repoId === repoId;
+  const wtBase = checkout?.info?.id === repoId ? checkout?.base : undefined;
+  const baseFiles = files.base.files;
   useEffect(() => {
     if (!want) return;
     setScreen('review');
@@ -86,12 +89,15 @@ export function ReviewTab({
       setWant(null);
       return;
     }
-    if (sidebar !== 'changes') return setSidebar('changes');
-    if (items.length === 0) return; // status not loaded yet
-    const pick = requested(want, changeByPath);
-    if (pick) setSel(pick);
+    const next = filesStep(want, { ready, sidebar, changeByPath, base: wtBase, baseFiles });
+    if (next.do === 'wait') return;
+    if (next.do === 'list') {
+      if (next.sidebar === 'base' && wtBase) setBase(wtBase);
+      return setSidebar(next.sidebar);
+    }
+    if (next.sel) setSel(next.sel);
     setWant(null);
-  }, [want, repoId, branchName, setBase, sidebar, items, changeByPath]);
+  }, [want, repoId, branchName, setBase, sidebar, changeByPath, ready, wtBase, baseFiles]);
 
   const chooseBase = (b: string) => {
     prefs.setBase(b);

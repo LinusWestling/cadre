@@ -44,7 +44,7 @@ function pickFor(repoId: string, all: SessionSummary[]): string | null {
  * new-session dialog, failure states. Native Claude views live in ./native (W3), hub cards in ./hub (W4).
  */
 export function AgentTab(_props: { status: GitStatus | undefined }) {
-  const { api, repo, setRepo, toast } = useApp();
+  const { api, repo, setRepo, followChat, toast } = useApp();
   // The sidebar shows every repository's sessions; the rest of the tab only deals with the window's repository.
   const { list: all, loaded } = useSessionList();
   const repoSessions = useMemo(() => all.filter((s) => s.repoId === repo?.id), [all, repo?.id]);
@@ -155,6 +155,14 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
   useEffect(() => {
     if (loaded && selected !== picked) setSelectedState(selected);
   }, [loaded, selected, picked]);
+
+  // Code review and Preview show where this chat works. Runs again whenever this tab is shown, so a checkout picked
+  // there by hand lasts until the user is back here.
+  const open = draftActive ? undefined : all.find((s) => s.id === selected && s.repoId === repo?.id);
+  const openPath = open?.worktreePath ?? null;
+  useEffect(() => {
+    if (loaded) followChat(openPath);
+  }, [loaded, openPath, followChat]);
 
   // Another screen asks for a session (the branch picker opens a worktree's session, "Open chat" on a toast).
   // The request may come while this tab is hidden (the listener is off then) or before the list has the

@@ -84,6 +84,32 @@ export function requested(
 }
 
 /**
+ * "Open in review" step by step. The files are normally uncommitted changes; when none of them is (the agent has
+ * committed its work) they are shown against `base`, the branch the session's copy was made from.
+ */
+export function filesStep(
+  want: { paths: string[]; side: 'staged' | 'unstaged' },
+  o: {
+    /** The status of the checkout that is shown has been read. */
+    ready: boolean;
+    sidebar: Sidebar;
+    changeByPath: ReadonlyMap<string, ChangedFile>;
+    base: string | undefined;
+    /** Files that differ from the base; undefined until compared. */
+    baseFiles: readonly { path: string }[] | undefined;
+  },
+): { do: 'wait' } | { do: 'list'; sidebar: 'changes' | 'base' } | { do: 'pick'; sel: Selection | null } {
+  if (!o.ready) return { do: 'wait' };
+  const changed = requested(want, o.changeByPath);
+  if (changed || !o.base)
+    return o.sidebar === 'changes' ? { do: 'pick', sel: changed } : { do: 'list', sidebar: 'changes' };
+  if (o.sidebar !== 'base') return { do: 'list', sidebar: 'base' };
+  if (!o.baseFiles) return { do: 'wait' };
+  const path = want.paths.find((p) => o.baseFiles?.some((f) => f.path === p));
+  return { do: 'pick', sel: path ? { path, side: 'base' } : null };
+}
+
+/**
  * What to do with an open request from another tab now: compare with a base once Code review shows the
  * requested repo and branch ("wait" while the repo switch has not landed), or pick requested files.
  */

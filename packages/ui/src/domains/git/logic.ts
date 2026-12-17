@@ -1,4 +1,5 @@
 import type { ClientRole } from '@aieditor/shared';
+import { samePath } from '../../state/checkout.ts';
 
 /** Native folder picking and repo.open are available to the desktop client only. */
 export const canOpenFolder = (role: ClientRole | null): boolean => role === 'desktop';
@@ -18,8 +19,6 @@ export const dirName = (p: string): string => {
   const t = p.endsWith('/') ? p.slice(0, -1) : p;
   return t.includes('/') ? t.slice(0, t.lastIndexOf('/')) : '.';
 };
-
-const samePath = (a: string, b: string) => a.replace(/[\\/]+$/, '') === b.replace(/[\\/]+$/, '');
 
 /**
  * The branch checked out where a session works: the worktree at `worktreePath` (the main checkout included).
