@@ -33,7 +33,6 @@ export interface TimelineAgent {
 
 /** Tool card actions. All optional: a read-only timeline (a transcript viewer, W3's native view) omits them. */
 export interface TimelineToolActions {
-  ranUnasked?: (toolCallId: string) => boolean;
   inWorktree?: boolean;
   onRevert?: (call: ToolCall, change: FileChange) => void;
   onOpenReview?: (call: ToolCall) => void;
@@ -282,7 +281,6 @@ function DefaultItem({
         <ToolCard
           call={it.toolCall}
           rel={rel}
-          ranUnasked={tools.ranUnasked?.(it.toolCall.id) ?? false}
           inWorktree={tools.inWorktree ?? false}
           {...(tools.onRevert ? { onRevert: tools.onRevert } : {})}
           {...(tools.onOpenReview ? { onOpenReview: () => tools.onOpenReview?.(it.toolCall) } : {})}

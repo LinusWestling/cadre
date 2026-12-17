@@ -195,7 +195,7 @@ settings by W7.
 | ag-native-hide | claude-tui, any running scenario |
 | ag-mode | any session: Codex greys out Plan, Kimi has no Ask all, Antigravity modes †; `plan` for plan approval |
 | ag-yolo-confirm | any session, switch to Yolo |
-| ag-yolo | `permissions` in Yolo ("ran without asking") |
+| ag-yolo | `permissions` in Yolo |
 | ag-usage | `usage-normal` on codex + claude + gemini + kimi sessions |
 | ag-near-limit | `near-limit` [codex] |
 | ag-limit | `usage-limit` [codex] |

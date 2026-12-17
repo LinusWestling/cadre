@@ -100,7 +100,6 @@ export function editState(status: ToolCall['status'], reverted: boolean, inWorkt
  */
 export function ToolCard({
   call,
-  ranUnasked,
   inWorktree,
   onRevert,
   onOpenReview,
@@ -110,8 +109,6 @@ export function ToolCard({
   call: ToolCall;
   /** Display rewrite for paths (repo-relative). */
   rel?: (s: string) => string;
-  /** Yolo: shell/network that ran without a prompt (ag-yolo). */
-  ranUnasked: boolean;
   inWorktree: boolean;
   onRevert?: (call: ToolCall, change: FileChange) => void;
   onOpenReview?: () => void;
@@ -134,7 +131,6 @@ export function ToolCard({
       <>
         <span className="acc">+{a}</span> {d > 0 && <span className="bad-t">−{d}</span>} ·{' '}
         {editState(call.status, reverted, inWorktree)}
-        {ranUnasked && <span className="bad-t"> · ran without asking</span>}
       </>
     );
     const first = changes[0] as FileChange;
@@ -158,7 +154,6 @@ export function ToolCard({
   } else if (call.kind === 'execute' || (call.output && live)) {
     meta = failed ?? cancelled ?? (
       <>
-        {ranUnasked && !live && <span className="bad-t">ran without asking · </span>}
         {dur(call, now)}
         {live && expanded ? ' · read-only' : ''}
       </>
@@ -185,13 +180,14 @@ export function ToolCard({
     }
   } else {
     const loc = call.locations?.[0];
-    meta = failed ?? cancelled ?? (
-      <>
-        {ranUnasked && <span className="bad-t">ran without asking</span>}
-        {!ranUnasked && call.status === 'awaiting-permission' && <span className="acc">needs you</span>}
-        {!ranUnasked && call.status !== 'awaiting-permission' && loc?.line ? `line ${loc.line}` : ''}
-      </>
-    );
+    meta =
+      failed ??
+      cancelled ??
+      (call.status === 'awaiting-permission' ? (
+        <span className="acc">needs you</span>
+      ) : loc?.line ? (
+        `line ${loc.line}`
+      ) : null);
     if (call.childSessionId && onOpenChild) {
       const id = call.childSessionId;
       hov = (

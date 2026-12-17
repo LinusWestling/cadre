@@ -40,7 +40,6 @@ import {
   sessionChangedFiles,
   toolCalls,
   worktreeLabel,
-  yoloSpans,
 } from '../../domains/sessions/logic.ts';
 import { makeRel } from '../../domains/sessions/timeline.ts';
 import { UsageStrip } from '../../domains/usage/UsageStrip.tsx';
@@ -117,7 +116,6 @@ export function Chat({
     openInReview({ paths, side: 'unstaged' });
     setTab('review');
   };
-  const yolo = useMemo(() => yoloSpans(items), [items]);
   // Sub-agents have no row in the sidebar: their lanes are under the chat they run in, their requests in it.
   const lanes = useLanes(sessions, s.id);
   // A sub-agent's requests are answered here; a sub-session's in its own chat.
@@ -364,7 +362,6 @@ export function Chat({
                 onDismiss: sends.dismiss,
               }}
               tools={{
-                ranUnasked: (id) => yolo.has(id),
                 inWorktree: inWt,
                 onRevert: (call, change) => setRevert({ call, change }),
                 onOpenReview: (call) => review((call.changes ?? []).map((c) => c.path)),
