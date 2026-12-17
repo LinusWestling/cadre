@@ -243,23 +243,6 @@ export function changedFilesTotals(files: ChangedFile[]): {
   };
 }
 
-/** Tool calls that ran while the session was in Yolo (ag-yolo marks them "ran without asking"). */
-export function yoloSpans(items: ChatItem[]): Set<string> {
-  const out = new Set<string>();
-  let on = false;
-  for (const it of items) {
-    if (it.kind === 'system' && it.code === 'yolo-on') on = true;
-    else if (it.kind === 'system' && it.code === 'yolo-off') on = false;
-    else if (
-      on &&
-      it.kind === 'tool' &&
-      ['execute', 'fetch', 'edit', 'delete', 'move'].includes(it.toolCall.kind)
-    )
-      out.add(it.toolCall.id);
-  }
-  return out;
-}
-
 /**
  * A prompt the gate did not deliver (ARCHITECTURE §4.3): the registry records it as a system error
  * right after its user item. Nothing else shows it in native mode, where the terminal is the chat.

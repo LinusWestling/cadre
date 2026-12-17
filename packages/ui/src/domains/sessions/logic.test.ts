@@ -38,7 +38,6 @@ import {
   toolMeta,
   treeOrder,
   worktreeLabel,
-  yoloSpans,
 } from './logic.ts';
 
 const ses = (id: string, createdAt: string, parentId?: string) =>
@@ -248,20 +247,6 @@ describe('sessionChangedFiles', () => {
   it('reads tool calls out of a transcript', () => {
     const t = tool('1', 'completed', [change('a.ts', 1, 0)]);
     expect(toolCalls([user('u'), item(t)])).toEqual([t]);
-  });
-});
-
-describe('yoloSpans', () => {
-  it('marks risky tools between yolo-on and yolo-off', () => {
-    const items = [
-      item(tool('before', 'completed', [], 'execute')),
-      sys('on', { code: 'yolo-on' }),
-      item(tool('run', 'completed', [], 'execute')),
-      item(tool('read', 'completed', [], 'read')),
-      sys('off', { code: 'yolo-off' }),
-      item(tool('after', 'completed', [], 'fetch')),
-    ];
-    expect([...yoloSpans(items)]).toEqual(['run']);
   });
 });
 

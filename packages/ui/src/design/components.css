@@ -174,6 +174,8 @@ html[data-theme=light] .msg.me{box-shadow:0 10px 20px -12px oklch(var(--ac-l) va
 .tc{background:var(--sunk);border:var(--sunk-bd);box-shadow:var(--sunk-sh);border-radius:var(--r2);overflow:hidden;min-width:0}
 .tc>.h{display:flex;align-items:center;gap:var(--s2);height:34px;padding:0 var(--s3);min-width:0}
 .tc>.h .ttl{font-family:var(--mono);font-size:var(--t-sm);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+/* .row may shrink below its buttons, which then cover .meta: only the title gives way */
+.tc>.h>.hov{flex:none}
 .tc>.h .meta{font-size:var(--t-xs);color:var(--text-3);white-space:nowrap}
 .kind{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:6px;font-size:var(--t-xs);font-weight:500;color:var(--text-2);background:var(--btn);flex:none}
 html[data-theme=light] .kind{background:#eef0fa;color:#565c82}
