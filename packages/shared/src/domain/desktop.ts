@@ -23,6 +23,8 @@ export interface UpdateEvent {
   releasesUrl?: string;
   /** With `downloaded`: installing is under way; the app restarts by itself. */
   installing?: boolean;
+  /** A newer release being downloaded before the requested restart. */
+  gettingVersion?: string;
   /** With `downloaded`: why the last install failed. Nothing was stopped; it can be tried again. */
   installError?: string;
 }

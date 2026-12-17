@@ -56,24 +56,42 @@ describe('createInstaller', () => {
 describe('squirrelStage', () => {
   function fakeSquirrel() {
     const native = Object.assign(new EventEmitter(), { checkForUpdates: vi.fn() });
-    return { native, stage: squirrelStage(native as unknown as SquirrelUpdater, 1000) };
+    const stage = squirrelStage(native as unknown as SquirrelUpdater, 1000);
+    const update = {};
+    return { native, stage, update };
   }
 
   it('waits for Squirrel to take the update and does not ask twice', async () => {
-    const { native, stage } = fakeSquirrel();
-    const first = stage();
+    const { native, stage, update } = fakeSquirrel();
+    const first = stage.prepare(update);
+    await Promise.resolve();
     native.emit('update-downloaded');
     await first;
-    await stage();
+    await stage.prepare(update);
     expect(native.checkForUpdates).toHaveBeenCalledTimes(1);
   });
 
+  it('stages the replacement even when it already staged an earlier release', async () => {
+    const { native, stage, update } = fakeSquirrel();
+    const first = stage.prepare(update);
+    await Promise.resolve();
+    native.emit('update-downloaded');
+    await first;
+    const newest = stage.prepare({});
+    await Promise.resolve();
+    expect(native.checkForUpdates).toHaveBeenCalledTimes(2);
+    native.emit('update-downloaded');
+    await newest;
+  });
+
   it('rejects on a Squirrel error and asks again on retry', async () => {
-    const { native, stage } = fakeSquirrel();
-    const first = stage();
+    const { native, stage, update } = fakeSquirrel();
+    const first = stage.prepare(update);
+    await Promise.resolve();
     native.emit('error', new Error('code signature'));
     await expect(first).rejects.toThrow('code signature');
-    const second = stage();
+    const second = stage.prepare(update);
+    await Promise.resolve();
     native.emit('update-downloaded');
     await second;
     expect(native.checkForUpdates).toHaveBeenCalledTimes(2);
@@ -82,10 +100,16 @@ describe('squirrelStage', () => {
   it('gives up when Squirrel never answers', async () => {
     vi.useFakeTimers();
     try {
-      const { stage } = fakeSquirrel();
-      const result = expect(stage()).rejects.toThrow('in time');
+      const { native, stage, update } = fakeSquirrel();
+      const result = expect(stage.prepare(update)).rejects.toThrow('in time');
       await vi.advanceTimersByTimeAsync(1000);
       await result;
+      expect(stage.pending()).toBe(true);
+      const retry = stage.prepare(update);
+      expect(native.checkForUpdates).toHaveBeenCalledOnce();
+      native.emit('update-downloaded');
+      await retry;
+      expect(stage.pending()).toBe(false);
     } finally {
       vi.useRealTimers();
     }

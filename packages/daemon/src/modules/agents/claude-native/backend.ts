@@ -19,6 +19,7 @@ import type {
   EffortInfo,
   LaunchSpec,
 } from '../backend.ts';
+import { deleteClaudeHistory } from './deleteHistory.ts';
 import type { HookRouter } from './hooks.ts';
 import { NativeSession, type NativeTiming } from './session.ts';
 import { RELAY_SOURCE } from './settings.ts';
@@ -83,6 +84,10 @@ export class ClaudeNativeBackend implements AgentBackend {
   /** A deleted session: its settings files go with its CLI, this takes what a crash left of them. */
   async forget(sessionId: string): Promise<void> {
     await rm(path.join(this.stateDir, sessionId), { recursive: true, force: true }).catch(() => {});
+  }
+
+  deleteExternal(ids: string[], agents: string[]): Promise<string[]> {
+    return deleteClaudeHistory(ids, agents);
   }
 
   session(sessionId: string): NativeSession | undefined {

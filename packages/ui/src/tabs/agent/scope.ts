@@ -5,22 +5,21 @@ import type { RepoGroup } from '../../domains/sessions/repoGroups.ts';
 /* Which repository groups of the sidebar are folded; the groups themselves are in domains/sessions/repoGroups.ts. */
 
 /** Is something going on in this group (so it opens by default)? */
-export const isActiveGroup = (g: Pick<RepoGroup, 'running' | 'needs'>) => g.running > 0 || g.needs > 0;
+export const isActiveGroup = (g: Pick<RepoGroup, 'running' | 'needs'> & { ready?: number }) =>
+  g.running > 0 || g.needs > 0 || (g.ready ?? 0) > 0;
 
 /**
- * Is the group folded? A recorded fold (`folds`: a click, or the reveal for a session selected from
- * elsewhere) wins; otherwise a group folds when nothing in it is active, except the repository the window is
- * in. The selected session never forces a group open: useSidebarState reveals its group once, and a click on
- * the heading collapses it again.
+ * Explicit folds win. Otherwise a group is open if it has activity or belongs to the current
+ * repository. The sidebar can hold the default under the pointer alongside the order.
  */
 export function isFolded(
-  g: RepoGroup,
+  g: RepoGroup & { ready?: number },
   folds: GroupFolds,
-  opts: { current?: string | undefined } = {},
+  opts: { current?: string | undefined; defaultOpen?: boolean } = {},
 ): boolean {
   const f = folds[g.repoId];
   if (f) return !f.open;
-  return !isActiveGroup(g) && g.repoId !== opts.current;
+  return !(opts.defaultOpen ?? isActiveGroup(g)) && g.repoId !== opts.current;
 }
 
 /* Which repository groups the user folded or opened by hand, kept per repository across restarts. */

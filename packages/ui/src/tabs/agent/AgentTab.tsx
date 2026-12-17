@@ -1,4 +1,11 @@
-import { APP_NAME, type GitStatus, type ProviderId, type SessionSummary } from '@aieditor/shared';
+import {
+  APP_NAME,
+  BACKEND_PROVIDER,
+  type GitStatus,
+  PROVIDERS,
+  type ProviderId,
+  type SessionSummary,
+} from '@aieditor/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { readPref, writePref } from '../../design/hooks/usePref.ts';
 import { ConfirmModal } from '../../design/Modal.tsx';
@@ -14,6 +21,7 @@ import { deletionSet, liveInSubtree } from '../../domains/sessions/archive.ts';
 import type { LaneReveal } from '../../domains/sessions/components/AgentLanes.tsx';
 import { usePermissions } from '../../domains/sessions/data.ts';
 import { isSubagent, sidebarAnchor } from '../../domains/sessions/lanes.ts';
+import { useSessionVisits } from '../../domains/sessions/visits.ts';
 import { Chat } from './Chat.tsx';
 import { clearDraft } from './composerDraft.ts';
 import { DraftChat } from './DraftChat.tsx';
@@ -47,6 +55,7 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
   const { api, repo, setRepo, followChat, toast } = useApp();
   // The sidebar shows every repository's sessions; the rest of the tab only deals with the window's repository.
   const { list: all, loaded } = useSessionList();
+  const visits = useSessionVisits(all, loaded);
   const repoSessions = useMemo(() => all.filter((s) => s.repoId === repo?.id), [all, repo?.id]);
   const allRef = useRef(all);
   allRef.current = all;
@@ -247,6 +256,8 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
     const r = await runDelete(d.ids);
     setDeleting(null);
     if (r && r.deleted > 1) toast(`Deleted ${r.deleted} chats`, 'info');
+    const kept = [...new Set(r?.keptBy.map((b) => PROVIDERS[BACKEND_PROVIDER[b]].label))];
+    if (kept.length) toast(`Deleted from this app. ${kept.join(' and ')} still has its own copy.`, 'error');
   };
 
   const cur = all.find((s) => s.id === selected);
@@ -266,12 +277,20 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
   const mountDraft = showDraft || (draftOpen && draftUnsent);
   const busyRepos = useMemo(() => busyRepoIds(all), [all]);
   const tree = narrow ? (
-    <SessionRail sessions={all} selected={selected} perms={perms} onSelect={select} onNew={openDraft} />
+    <SessionRail
+      visits={visits}
+      sessions={all}
+      selected={showDraft ? null : selected}
+      perms={perms}
+      onSelect={select}
+      onNew={openDraft}
+    />
   ) : (
     <SessionTree
       sessions={all}
+      visits={visits}
       byBackend={byBackend}
-      selected={selected}
+      selected={showDraft ? null : selected}
       perms={perms}
       onSelect={select}
       draft={
@@ -388,7 +407,7 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
           title={`Delete ${deleting.title}?`}
           glyph="trash"
           glyphTone="bad"
-          body={`This removes ${deleting.count === 1 ? 'the chat' : `${deleting.count} chats`} for good, with ${deleting.count === 1 ? 'its' : 'their'} transcript, images and sub-agents. Files the agents changed stay. It cannot be undone.`}
+          body={`This removes ${deleting.count === 1 ? 'the chat' : `${deleting.count} chats`} for good, with ${deleting.count === 1 ? 'its' : 'their'} images and sub-agents, from this app and from the agent's own history on this computer. Files the agents changed stay. It cannot be undone.`}
           confirmLabel="Delete permanently"
           danger
           busy={deleteBusy}

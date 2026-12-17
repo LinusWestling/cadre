@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { type ChatItem, type SessionSummary, summarizeTools } from '@aieditor/shared';
+import {
+  type ChatItem,
+  changedFilesTotals,
+  type SessionSummary,
+  sessionChangedFiles,
+  summarizeTools,
+} from '@aieditor/shared';
 
 /** A transcript keeps its newest items only. */
 export const MAX_ITEMS = 5000;
@@ -100,15 +106,24 @@ export function settleItems(t: Timeline, replaced?: (item: ChatItem) => void): v
   });
 }
 
-/** The sidebar's one-line command (`recent` / `toolCount`) for this transcript, or null when unchanged. */
+/** What the sidebar says about this transcript (`recent`, `toolCount`, `changes`), or null when unchanged. */
 export function recentPatch(
   items: ChatItem[],
   summary: SessionSummary,
-): Pick<SessionSummary, 'recent' | 'toolCount'> | null {
+): Pick<SessionSummary, 'recent' | 'toolCount' | 'changes'> | null {
   const { recent, total } = summarizeTools(items);
-  const old = summary.recent;
-  if (summary.toolCount === total && JSON.stringify(old ?? []) === JSON.stringify(recent)) return null;
-  return { recent, toolCount: total };
+  const { n, a, d } = changedFilesTotals(
+    sessionChangedFiles(items.flatMap((it) => (it.kind === 'tool' ? [it.toolCall] : []))),
+  );
+  const changes = n ? { files: n, additions: a, deletions: d } : undefined;
+  const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
+  if (
+    summary.toolCount === total &&
+    same(summary.recent ?? [], recent) &&
+    same(summary.changes ?? null, changes ?? null)
+  )
+    return null;
+  return { recent, toolCount: total, changes };
 }
 
 export function systemItem(level: 'info' | 'warn' | 'error', text: string, code?: string): ChatItem {

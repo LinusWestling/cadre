@@ -23,6 +23,8 @@ interface Child {
   title: string;
   /** Started and not yet stopped: a restart now would kill it. */
   live: boolean;
+  /** Claude announced it (SubagentStart), so a SubagentStop follows. Its web-fetch helper gets neither. */
+  announced: boolean;
 }
 
 const now = () => new Date().toISOString();
@@ -64,9 +66,11 @@ export class SubagentSessions {
     agentType: string | undefined,
     input: Record<string, unknown>,
     transcriptPath: string | null | undefined,
+    announced = true,
   ): void {
     const known = this.#children.get(agentId);
     if (known) {
+      known.announced ||= announced;
       this.#resume(agentId, known, transcriptPath);
       return;
     }
@@ -78,7 +82,15 @@ export class SubagentSessions {
       ...(str(input.effort) ? { effort: str(input.effort) as string } : {}),
     });
     const sink = this.#sink.childSink(childId);
-    const child: Child = { id: childId, sink, fallbacks: new Map(), seen: new Set(), title, live: true };
+    const child: Child = {
+      id: childId,
+      sink,
+      fallbacks: new Map(),
+      seen: new Set(),
+      title,
+      live: true,
+      announced,
+    };
     this.#children.set(agentId, child);
     // The sub-agent's own transcript: its task prompt, replies and thinking (tool cards come from hooks).
     if (transcriptPath) {
@@ -108,7 +120,7 @@ export class SubagentSessions {
   ensure(agentId: string, agentType: string | undefined, transcriptPath: string | null | undefined): boolean {
     const child = this.#children.get(agentId);
     if (child?.live) return false;
-    this.start(agentId, agentType, {}, transcriptPath);
+    this.start(agentId, agentType, {}, transcriptPath, false);
     return true;
   }
 
@@ -184,6 +196,25 @@ export class SubagentSessions {
     return true;
   }
 
+  /** Finished by another sign than its SubagentStop. False when it was not running. */
+  async finish(agentId: string): Promise<boolean> {
+    return this.#children.get(agentId)?.live ? this.stop({ agent_id: agentId }) : false;
+  }
+
+  /**
+   * A turn ended and its Stop hook listed the tasks still running: the unannounced ones not among them are done.
+   * Ask when the hook arrives: one that starts after it is not in that list either.
+   */
+  unlisted(p: HookPayload): string[] {
+    if (!Array.isArray(p.background_tasks)) return [];
+    const running = new Set(
+      (p.background_tasks as ({ id?: unknown; status?: unknown } | null)[])
+        .filter((t) => t?.status === 'running')
+        .map((t) => t?.id),
+    );
+    return [...this.#children].filter(([id, c]) => !c.announced && !running.has(id)).map(([id]) => id);
+  }
+
   /**
    * Ended without a SubagentStop: Claude Code fires none when a sub-agent is stopped (TaskStop, or by hand
    * in the terminal). False when it was not running.
@@ -236,6 +267,13 @@ export function stoppedTask(p: HookPayload): string | undefined {
   return id(p.tool_response) ?? id(p.tool_input);
 }
 
+/** The sub-agent whose report a returned Agent / Task call carries; not one only launched in the background. */
+export function returnedAgent(p: HookPayload): string | undefined {
+  if (p.tool_name !== 'Agent' && p.tool_name !== 'Task') return undefined;
+  const res = p.tool_response as { status?: unknown; agentId?: unknown } | null | undefined;
+  return res?.status === 'completed' ? str(res.agentId) : undefined;
+}
+
 /**
  * What a Stop hook says still goes on after the turn: background commands, monitors and scheduled prompts.
  * Sub-agents are left out: they are followed as sessions of their own. Older versions report nothing: 0.
@@ -250,12 +288,13 @@ export function backgroundLeft(p: HookPayload): number {
 const NOTIFICATION =
   /<task-notification>\s*<task-id>([^<]+)<\/task-id>(?:(?!<\/task-notification>)[\s\S])*?<status>(\w+)<\/status>/g;
 
-/** The tasks a `<task-notification>` prompt reports as ended before they were done. */
-export function endedTasks(prompt: string): { id: string; how: 'stopped' | 'failed' }[] {
-  const out: { id: string; how: 'stopped' | 'failed' }[] = [];
+/** The tasks a `<task-notification>` prompt reports as ended. */
+export function endedTasks(prompt: string): { id: string; how: 'done' | 'stopped' | 'failed' }[] {
+  const out: { id: string; how: 'done' | 'stopped' | 'failed' }[] = [];
   for (const [, id, status] of prompt.matchAll(NOTIFICATION)) {
     if (!id) continue;
-    if (status === 'failed') out.push({ id, how: 'failed' });
+    if (status === 'completed') out.push({ id, how: 'done' });
+    else if (status === 'failed') out.push({ id, how: 'failed' });
     else if (status === 'killed' || status === 'stopped') out.push({ id, how: 'stopped' });
   }
   return out;

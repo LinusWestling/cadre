@@ -52,7 +52,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Entry / public:** `sessions/index.ts` → `registerSessions({ newWorktree })` returning `SessionsRuntime`
   (`agentProcesses`: the processes a workspace's agents hold); contract `registry.ts` →
   `SessionRegistry` (sole publisher of session/tool/permission events), hub envelopes and provider-slot helpers.
-- **Files:** `live.ts` registry lifecycle/backend sink; `store.ts` persisted sessions; `timeline.ts` chat items
+- **Files:** `live.ts` registry lifecycle/backend sink, including when a wait starts; `store.ts` persisted sessions; `timeline.ts` chat items
   and their in-memory revisions (`SessionRegistry.transcript`: `session.get` with `since` answers only what changed);
   `approvals.ts` permission queue; `promptDelivery.ts`, `longPrompt.ts` prompt paths; `backendCatalog.ts` probes/models;
   `revertEdit.ts` edit reversal; `subagentBackfill.ts` CLI child backfill; `waiters.ts` hub waits;
@@ -62,6 +62,11 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   `processLedger.ts` pure attribution of processes to an agent by parent id and process group (D77).
 - **RPCs:** `agents.list/models`; `session.imageUrl/fileUrl/list/get/create/prompt/cancel/close/retry/archive/delete/setEffort/setModel/setMode/revertEdit/external.list/resume/unsent`;
   `permission.list/respond/answer`.
+- **Follow-ups (D113):** Desktop and device prompts use `settings.whileWorking` (defaults to `interrupt`).
+  For ACP that is a cancel that keeps the queue; steering (Codex), which waits for the running command, serves `queue`. Claude checks its hook-derived state
+  and PTY screen before Esc, then waits for the turn to end. In queue mode Claude takes plain text at a step boundary
+  and slash commands at a turn boundary. ACP follow-ups that cannot steer wait for the turn. `session.unsent send` advances the
+  existing queue in order, and explicit Stop drops queued prompts.
 - **Events:** `session.created/updated/removed/item`, `toolcall.updated`, `permission.requested/resolved`;
   publishes `hub.message` for hub delivery.
 - **Talks to:** **agents** contracts/env/edit patch/subagent history, **worktrees**, **git**, **settings**, **usage**
@@ -74,6 +79,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   `backend.ts` (`AgentBackend`, launch types), `launch.ts` (`resolveLaunch`, `launcherFor`, account launch),
   `env.ts` (`agentEnv`), `editPatch.ts` (reverse patches).
 - **Files:** `acp/` generic JSON-RPC process/session/permissions/options plus per-CLI profiles;
+  `acp/codexHistory.ts` and `claude-native/deleteHistory.ts` erase a deleted chat from the CLI's own history (D112);
   `claude-native/` PTY session, hooks, transcripts, sub-agents, screen gate, relaunch and attention.
 - **RPCs:** `native.attention`; session/model RPCs remain in **sessions**.
 - **Events:** `native.attention`.
@@ -111,7 +117,8 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Entry / public:** `preview/index.ts` → `registerPreview`, `walkFiles`.
 - **Files:** `files.ts` signed route; `kinds.ts` preview type/safety classification.
 - **RPCs:** `preview.list/locate/url`.
-- **Events:** `preview.output`; consumes `toolcall.updated`.
+- **Events:** `preview.output` when a file is recorded, `preview.changed` when the list changes; consumes
+  `toolcall.updated`, `session.updated` and `session.removed`. Completed commands use a bounded checkout scan.
 - **Talks to:** **git**, `ctx.repos`, `ctx.sessions`.
 
 ### `devserver`

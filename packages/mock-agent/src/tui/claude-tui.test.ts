@@ -441,6 +441,37 @@ describe('claude-tui', () => {
     expect(eventsFor('s-wake').filter((e) => e === 'UserPromptSubmit')).toHaveLength(1);
   });
 
+  it('Esc drops the prompts queued by hand and keeps a background notification', async () => {
+    const dir = tmp('claude-tui-esc-queue-');
+    const flag = path.join(dir, 'woken');
+    const s = settings(dir);
+    (s.hooks as Record<string, unknown[]>).UserPromptSubmit?.push({
+      hooks: [
+        {
+          type: 'command',
+          async: true,
+          asyncRewake: true,
+          command: `test -f "${flag}" && exit 0; touch "${flag}"; echo 'task finished #scenario:chat' >&2; exit 2`,
+        },
+      ],
+    });
+    const r = await start(['--session-id', 's-esc-queue', '--permission-mode', 'bypassPermissions'], {
+      settings: s,
+      env: { MOCK_SPEED: '1' },
+    });
+    r.send(`${PASTE('#scenario:long-output first')}\r`);
+    await until(() => existsSync(flag));
+    r.send(`${PASTE('#scenario:chat queued by hand')}\r`);
+    await new Promise((done) => setTimeout(done, 200));
+    r.send('\x1b');
+    await until(() => r.screen().includes('Background task feedback:'));
+    await r.tui.idle();
+    const prompts = calls.filter(
+      (c) => c.body.session_id === 's-esc-queue' && c.event === 'UserPromptSubmit',
+    );
+    expect(prompts.map((c) => c.body.prompt)).toEqual(['#scenario:long-output first']);
+  });
+
   it('hub calls remove their turn abort listeners when each call settles', async () => {
     const hub = fakeHubServer({ FAKE_HUB_SLOW: '1' });
     const tools = {

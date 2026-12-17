@@ -34,10 +34,15 @@ export interface Persisted {
   heldHub?: boolean | undefined;
   /** The user named this session; the CLI's own title (session_info_update) does not replace it. */
   userTitle?: boolean;
+  /** The CLI's ids of earlier conversations of this session (`/clear`, a resume that failed): deleted with it. */
+  formerExternalIds?: string[];
 }
 
 /** One session in memory: what is persisted plus its runtime handles. */
 export interface Entry extends Omit<Persisted, 'pendingPrompt' | 'items'>, Timeline {
+  acceptingPrompt?: Promise<void>;
+  /** Bumped on explicit Stop, including while a message's attachments are being saved. */
+  promptStop?: number;
   live?: BackendSession;
   /** The ACP child id when this is a CLI sub-agent (origin 'subagent'). */
   childExternalId?: string;
@@ -120,6 +125,7 @@ export class SessionStore {
               ...saved,
               state: 'stopped',
               statusLine: 'app closed',
+              waitingAt: undefined,
               // When it last worked is not known after a crash: count from now.
               inactiveAt: new Date().toISOString(),
               interruptedAt:
@@ -179,6 +185,7 @@ export class SessionStore {
       if (e.notes?.length) p.notes = e.notes;
       if (e.heldHub) p.heldHub = true;
       if (e.userTitle) p.userTitle = true;
+      if (e.formerExternalIds?.length) p.formerExternalIds = e.formerExternalIds;
       await writeJson(path.join(this.#dir, `${id}.json`), p).catch((err) =>
         this.#log.error('saving session failed', { id, error: String(err) }),
       );

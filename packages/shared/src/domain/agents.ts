@@ -185,6 +185,8 @@ export interface SessionSummary {
   statusLine?: string;
   /** A session interrupted by a provider usage limit. */
   usagePause?: { windowId: string; resetsAt?: string; at: string } | undefined;
+  /** Since when the session entered the waiting state, even as its status line changes. */
+  waitingAt?: string | undefined;
   /** Since when the session waits for a new login. Set exactly while `state` is `login-needed`. */
   loginNeededAt?: string | undefined;
   /** Scheduled continuation of a paused top-level session, subject to autoResumeParents. */
@@ -195,6 +197,8 @@ export interface SessionSummary {
   recent?: RecentCommand[];
   /** How many tool calls the transcript holds (the sidebar's "N more"). */
   toolCount?: number;
+  /** What its own edits changed, as far as they still stand (the sidebar's "3 files changed"). Absent: nothing. */
+  changes?: { files: number; additions: number; deletions: number } | undefined;
   autoDelegate: boolean;
   /**
    * What its CLI still has going after the turn, as far as it says: background commands, monitors and scheduled
@@ -273,6 +277,58 @@ export function summarizeTools(items: readonly ChatItem[]): { recent: RecentComm
         at: it.toolCall.startedAt,
       };
     }),
+  };
+}
+
+export interface ChangedFile {
+  path: string;
+  additions: number;
+  deletions: number;
+  /** Created in this session (its first change came from /dev/null). */
+  added: boolean;
+  /** Every change to it was reverted from its card. */
+  reverted: boolean;
+}
+
+/**
+ * Files a session's edits changed, per path. Only completed calls count: a pending or awaiting call's changes
+ * are a proposal, and a failed or cancelled one was not applied (the card says "not applied"). A reverted
+ * change (`reverted`, set by session.revertEdit) adds no lines; a file whose every change was reverted stays
+ * listed with `reverted: true`. A change of zero lines that was not reverted changed nothing and is skipped.
+ */
+export function sessionChangedFiles(tools: readonly ToolCall[]): ChangedFile[] {
+  const by = new Map<string, ChangedFile>();
+  for (const t of tools) {
+    if (t.status !== 'completed') continue;
+    for (const c of t.changes ?? []) {
+      const reverted = c.reverted === true;
+      if (!reverted && c.additions + c.deletions === 0) continue;
+      const cur = by.get(c.path);
+      by.set(c.path, {
+        path: c.path,
+        additions: (cur?.additions ?? 0) + (reverted ? 0 : c.additions),
+        deletions: (cur?.deletions ?? 0) + (reverted ? 0 : c.deletions),
+        added: cur ? cur.added : /^--- \/dev\/null$/m.test(c.patch ?? ''),
+        reverted: (cur ? cur.reverted : true) && reverted,
+      });
+    }
+  }
+  return [...by.values()];
+}
+
+/** Totals for the header's files pill: files still changed (reverted ones left out) and their lines. */
+export function changedFilesTotals(files: readonly ChangedFile[]): {
+  n: number;
+  a: number;
+  d: number;
+  paths: string[];
+} {
+  const live = files.filter((f) => !f.reverted);
+  return {
+    n: live.length,
+    a: live.reduce((n, f) => n + f.additions, 0),
+    d: live.reduce((n, f) => n + f.deletions, 0),
+    paths: live.map((f) => f.path),
   };
 }
 
@@ -456,6 +512,7 @@ export type ChatItem =
        * `not-sent` when delivery was blocked (Send / Discard), `unconfirmed` when the terminal
        * could not confirm submission, and `discarded` when the user hid an unsent message.
        */
+      queueUntil?: 'step' | 'turn';
       delivery?: 'queued' | 'sent' | 'not-sent' | 'unconfirmed' | 'discarded';
       /** When a queued message was handed to the agent; the chat shows it at that point. */
       sentAt?: string;

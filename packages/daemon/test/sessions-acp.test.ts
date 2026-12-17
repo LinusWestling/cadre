@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -221,8 +221,9 @@ describe('ACP sessions against the fixture agent', () => {
     ).toBe('completed');
   });
 
-  it('steers a running Codex turn when the adapter advertises support', async () => {
-    const { reg } = await make({ FIXTURE_STEERING: 'inject' });
+  it('steers a running Codex turn when the user chose to wait for the current step', async () => {
+    const { reg, settings } = await make({ FIXTURE_STEERING: 'inject' });
+    await settings.patch({ whileWorking: 'queue' });
     const s = await reg.create({ repoId: 'r', cwd: repo.dir, provider: 'codex', prompt: 'slow' });
     await reg.waitFor(s.id, ['running'], { timeoutMs: 2000 });
     await reg.prompt(s.id, 'change course', 'device');
@@ -239,27 +240,89 @@ describe('ACP sessions against the fixture agent', () => {
     await reg.cancel(s.id);
   });
 
-  it('queues a steer the adapter says requires a normal turn', async () => {
-    const { reg } = await make({ FIXTURE_STEERING: 'fallback' });
+  it.each([undefined, 'fallback', 'inject'])(
+    'interrupts: cancels, then prompts, also when Codex could steer (%s)',
+    async (steering) => {
+      const { reg } = await make(steering ? { FIXTURE_STEERING: steering } : {});
+      const s = await reg.create({ repoId: 'r', cwd: repo.dir, provider: 'codex', prompt: 'slow' });
+      await reg.waitFor(s.id, ['running'], { timeoutMs: 2000 });
+      await Promise.all([
+        reg.prompt(s.id, 'first follow-up', 'device'),
+        reg.prompt(s.id, 'second follow-up', 'desktop'),
+      ]);
+      const users = () => reg.items(s.id).filter((i) => i.kind === 'user');
+      await expect
+        .poll(
+          () =>
+            users()
+              .slice(1)
+              .map((i) => i.delivery),
+          { timeout: 1500 },
+        )
+        .toEqual(['sent', 'sent']);
+      expect(users().map((i) => i.text)).toEqual(['slow', 'first follow-up', 'second follow-up']);
+      expect(reg.items(s.id).some((i) => i.kind === 'system' && i.code === 'stopped')).toBe(false);
+    },
+  );
+
+  it('keeps the approval open when a follow-up arrives from the phone', async () => {
+    const { reg, permission } = await make({ FIXTURE_STEERING: 'inject' });
+    const s = await reg.create({ repoId: 'r', cwd: repo.dir, provider: 'codex' });
+    await waitIdle(reg, s.id);
+    const asked = permission();
+    await reg.prompt(s.id, 'shell npm test', 'desktop');
+    const approval = await asked;
+    await reg.prompt(s.id, 'follow-up', 'device');
+    const user = () =>
+      reg
+        .items(s.id)
+        .filter((i) => i.kind === 'user')
+        .at(-1);
+    expect(user()).toMatchObject({ delivery: 'queued' });
+    // Send now can't pass the approval, and says so.
+    await expect(reg.unsent(s.id, user()?.id ?? '', 'send')).rejects.toThrow(/waiting for your answer/);
+    expect(reg.permissions(s.id)).toEqual([approval]);
+    await reg.respondPermission(approval.id, 'allow', 'desktop');
+    await expect.poll(() => user()?.delivery).toBe('sent');
+  });
+
+  it('Send now advances the existing ACP queue in order', async () => {
+    const { reg, settings } = await make();
+    await settings.patch({ whileWorking: 'queue' });
     const s = await reg.create({ repoId: 'r', cwd: repo.dir, provider: 'codex', prompt: 'slow' });
     await reg.waitFor(s.id, ['running'], { timeoutMs: 2000 });
-    await reg.prompt(s.id, 'after the turn', 'desktop');
-    expect(
-      reg
-        .items(s.id)
-        .filter((i) => i.kind === 'user')
-        .at(-1),
-    ).toMatchObject({ delivery: 'queued' });
+    await reg.prompt(s.id, 'first', 'desktop');
+    await reg.prompt(s.id, 'second', 'device');
+    const users = () => reg.items(s.id).filter((i) => i.kind === 'user');
+    const second = users().at(-1);
+    expect(second).toMatchObject({ text: 'second', delivery: 'queued', queueUntil: 'turn' });
+    await reg.unsent(s.id, second?.id ?? '', 'send');
     await expect
-      .poll(() => texts(reg.items(s.id)), { timeout: 6500 })
-      .toContain('agent:Hello (workspace-write)');
-    expect(
+      .poll(
+        () =>
+          users()
+            .slice(1)
+            .map((i) => i.delivery),
+        { timeout: 1500 },
+      )
+      .toEqual(['sent', 'sent']);
+  });
+
+  it('a background message waits its turn, and Send now still finds it', async () => {
+    const { reg } = await make();
+    const s = await reg.create({ repoId: 'r', cwd: repo.dir, provider: 'codex', prompt: 'slow' });
+    await reg.waitFor(s.id, ['running'], { timeoutMs: 2000 });
+    expect(await reg.tellWorking(s.id, 'memory is low')).toBe(true);
+    const note = () =>
       reg
         .items(s.id)
         .filter((i) => i.kind === 'user')
-        .at(-1),
-    ).toMatchObject({ delivery: 'sent' });
-  }, 8000);
+        .at(-1);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(note()).toMatchObject({ text: 'memory is low', delivery: 'queued' });
+    await reg.unsent(s.id, note()?.id ?? '', 'send');
+    await expect.poll(() => note()?.delivery, { timeout: 1500 }).toBe('sent');
+  });
 
   it('applies a confirmed mode change requested while Codex is starting', async () => {
     const { reg } = await make({ FIXTURE_SLOW_START: '1' });
@@ -386,6 +449,49 @@ describe('ACP sessions against the fixture agent', () => {
     });
     await waitIdle(reg, s.id);
     expect(texts(reg.items(s.id))).toEqual(['user:old question', 'agent:old answer']);
+  });
+
+  it('erases past CLI sessions, and says which ones the CLI still has', async () => {
+    const { reg } = await make();
+    const erase = (ids: string[]) => reg.backend('codex-acp')?.deleteExternal?.(ids, ['an-agent']);
+    expect(await erase(['past-1', 'gone'])).toEqual([]);
+    expect(await erase(['past-1', 'locked'])).toEqual(['locked']);
+    // A CLI without session/delete (MiniMax) keeps them all.
+    const { reg: without } = await make({ FIXTURE_NO_DELETE: '1' });
+    expect(await without.backend('minimax-acp')?.deleteExternal?.(['past-1'], [])).toEqual(['past-1']);
+    // Only a sub-agent of a chat that stays.
+    expect(await without.backend('minimax-acp')?.deleteExternal?.([], ['agent-1'])).toEqual(['agent-1']);
+  });
+
+  it('erases with the CLI’s own command when it has one, and checks a failure', async () => {
+    const dir = await tempDir();
+    const script = path.join(dir, 'delete.mjs');
+    const called = path.join(dir, 'called');
+    await writeFile(
+      script,
+      `import { appendFileSync } from 'node:fs';
+         const id = process.argv.at(-1);
+         appendFileSync(${JSON.stringify(called)}, id + '\\n');
+         if (id !== 'ok-1' && id !== 'agent-1') { console.error('Error: failed to delete session'); process.exit(1); }`,
+    );
+    const backend = new AcpBackend(ACP_PROFILES['codex-acp'], {
+      resolveLaunch: () => {
+        throw new Error('the agent itself is not started');
+      },
+      resolveDelete: () => ({ command: process.execPath, args: [script], mock: false }),
+      hasSession: async (id) => id === 'locked',
+      log,
+      appVersion: 'test',
+    });
+    expect(await backend.deleteExternal(['ok-1', 'gone', 'locked', '--all'], ['agent-1'])).toEqual([
+      'locked',
+    ]);
+    expect((await readFile(called, 'utf8')).trim().split('\n')).toEqual([
+      'agent-1',
+      'ok-1',
+      'gone',
+      'locked',
+    ]);
   });
 
   it('persists transcripts; after a restart live sessions show as stopped', async () => {

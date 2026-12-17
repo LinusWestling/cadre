@@ -205,7 +205,12 @@ const handlers = {
     ...(process.env.FIXTURE_STEERING ? { _meta: { steering: { supported: true } } } : {}),
     agentCapabilities: {
       loadSession: true,
-      sessionCapabilities: { list: {}, close: {}, ...(process.env.FIXTURE_LOAD_ONLY ? {} : { resume: {} }) },
+      sessionCapabilities: {
+        list: {},
+        close: {},
+        ...(process.env.FIXTURE_NO_DELETE ? {} : { delete: {} }),
+        ...(process.env.FIXTURE_LOAD_ONLY ? {} : { resume: {} }),
+      },
       auth: { status: {} },
     },
     authMethods: [{ id: 'login', name: 'Log in', type: 'terminal', args: ['--login'] }],
@@ -252,6 +257,11 @@ const handlers = {
   'session/list': () => ({
     sessions: [{ sessionId: 'past-1', cwd, title: 'Earlier work', updatedAt: '2026-12-01T10:00:00Z' }],
   }),
+  'session/delete': (p) => {
+    if (p.sessionId === 'gone') throw { code: -32602, message: 'Session not found: gone' };
+    if (p.sessionId === 'locked') throw { code: -32603, message: 'database is locked' };
+    return {};
+  },
   'session/set_mode': (p) => {
     if (!modes.includes(p.modeId)) throw { code: -32602, message: 'unknown mode' };
     mode = p.modeId;

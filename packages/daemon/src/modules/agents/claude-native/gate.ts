@@ -120,6 +120,23 @@ export interface ScreenRow {
   inverse?: boolean[];
 }
 
+/**
+ * Claude at work shows "esc to interrupt" in its footer (other hints may follow it; a narrow terminal cuts it off)
+ * and a spinner line, "✻ Baking… (8s · ↓ 106 tokens)", above the input box. A finished turn reads "✻ Baked for 8s".
+ * An idle input box is not evidence of work.
+ */
+export function showsWork(rows: ScreenRow[]): boolean {
+  const input = findInput(rows);
+  if (!input.found) return false;
+  if (rows.slice(input.end + 1).some((row) => /(?:^| · )\s*esc to interrupt\b/i.test(row.text))) return true;
+  // A status line, a tip or the task list may sit between the spinner and the input box.
+  return rows
+    .slice(0, input.row)
+    .filter((row) => row.text.trim())
+    .slice(-12)
+    .some((row) => /^\s*[✢✳✶✻✽·*] \S[^()]*…(?: \(|\s*$)/.test(row.text));
+}
+
 export interface ScreenState {
   /** The dialog marker found on screen, or null. */
   dialog: string | null;

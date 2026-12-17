@@ -4,11 +4,7 @@ import { isLive } from './archive.ts';
 import { sidebarAnchor, sidebarSessions } from './lanes.ts';
 import { buildTree, subCounts } from './list.ts';
 
-/**
- * Sessions grouped per repository with an "active/total" counter: the headings of the desktop sidebar, and the
- * phone's project list. The order is fixed (by name), never by which repository the window is in or what is
- * running, so the list does not move under the cursor.
- */
+/** Repository membership and active totals shared by the phone and desktop. The desktop applies attention ordering separately. */
 export interface RepoGroup {
   repoId: string;
   name: string;

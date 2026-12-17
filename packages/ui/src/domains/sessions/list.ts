@@ -1,5 +1,13 @@
-import { formatTool, modelLabel, PROVIDERS, type ProviderId, type SessionSummary } from '@aieditor/shared';
+import {
+  formatTool,
+  modelLabel,
+  type PermissionRequest,
+  PROVIDERS,
+  type ProviderId,
+  type SessionSummary,
+} from '@aieditor/shared';
 import { isLive } from './archive.ts';
+import { isQuestionRequest } from './logic.ts';
 
 /** "Opus 5.5 · high"; an unknown model reads "Claude Code · default". Effort is shown only when known. */
 export function agentParts(
@@ -234,4 +242,20 @@ export function sameTitleTags(sessions: SessionSummary[]): Map<string, string> {
     }
   }
   return out;
+}
+
+/** "3 files changed". No line counts here: a session's own edits add up to more than the diff they leave. */
+export function filesChangedText(files: number | undefined): string {
+  return files ? `${files} file${files === 1 ? '' : 's'} changed` : 'No files changed';
+}
+
+export function permissionLine(request: PermissionRequest, selected: boolean): string {
+  if (selected) return 'Waiting for your approval';
+  if (isQuestionRequest(request)) return `Asks: ${request.questions?.[0]?.question ?? request.title}`;
+  const { command, url, paths } = request.detail;
+  if (command) return `Wants to run ${command}`;
+  if (request.kind === 'network' && url) return `Wants to open ${url}`;
+  if (request.kind === 'edit' && paths?.[0]) return `Wants to edit ${paths[0]}`;
+  if (request.kind === 'outside-repo' && paths?.[0]) return `Wants to use ${paths[0]}, outside the project`;
+  return request.title;
 }

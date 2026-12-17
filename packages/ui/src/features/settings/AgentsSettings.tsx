@@ -258,6 +258,18 @@ export function AgentsSettings() {
           ))}
         </select>
       </label>
+      <label className="card pad row wrap">
+        <b className="sm grow">When you send a message while the agent is working</b>
+        <select
+          className="in"
+          value={settings?.whileWorking ?? 'interrupt'}
+          disabled={!settings}
+          onChange={(e) => void patch({ whileWorking: e.currentTarget.value })}
+        >
+          <option value="interrupt">Interrupt and send now</option>
+          <option value="queue">Wait for the current step</option>
+        </select>
+      </label>
       {PROVIDER_IDS.map((p) => (
         <ProviderCard key={p} provider={p} agents={agents} connect={connect} />
       ))}

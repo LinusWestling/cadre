@@ -1,8 +1,8 @@
 // biome-ignore-all lint/a11y/useSemanticElements: rows hold nested content, they are not native buttons
 import type { PreviewItem } from '@aieditor/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useEvent, useRpc } from '../../api/hooks.ts';
 import { Dot } from '../../design/Dot.tsx';
+import { FileIcon } from '../../design/FileIcon.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
@@ -19,42 +19,23 @@ import {
 import './preview.css';
 import { baseName } from '../../domains/git/logic.ts';
 import { DevServerPane } from '../../domains/preview/DevServerPane.tsx';
-import { useDevServers } from '../../domains/preview/data.ts';
+import { useDevServers, usePreviewFiles } from '../../domains/preview/data.ts';
 import { FileViewer } from '../../domains/preview/FileViewer.tsx';
+import { useSessions } from '../../domains/sessions/data.ts';
 import { OutputsFeed } from './OutputsFeed.tsx';
 
 type View = { t: 'outputs' } | { t: 'dev' } | { t: 'file'; item: PreviewItem };
 
-const KIND_ICON: Record<string, string> = {
-  pdf: 'pdf',
-  image: 'image',
-  svg: 'shape',
-  csv: 'table',
-  video: 'video',
-  audio: 'audio',
-  markdown: 'file',
-  office: 'file',
-  html: 'globe',
-};
-const KIND_TAG = (p: string) => (p.split('.').pop() ?? '').toUpperCase();
-
 /** Preview tab: file list + agent outputs feed + viewers + dev server (W6). */
 export function PreviewTab() {
   const { api, repo, showCheckout, toast } = useApp();
-  const list = useRpc('preview.list', repo ? { repoId: repo.id } : null);
+  const list = usePreviewFiles(repo?.id);
   const states = useDevServers(repo?.id);
   const [view, setView] = useState<View>({ t: 'outputs' });
   const [find, setFind] = useState('');
-  const [live, setLive] = useState<PreviewItem[]>([]);
-  useEvent('preview.output', (i) => {
-    if (i.repoId === repo?.id) setLive((cur) => [i, ...cur.filter((x) => x.id !== i.id)]);
-  });
-
-  const items = useMemo(() => {
-    const byId = new Map<string, PreviewItem>();
-    for (const i of [...live, ...(list.data ?? [])]) if (!byId.has(i.id)) byId.set(i.id, i);
-    return [...byId.values()];
-  }, [live, list.data]);
+  const { list: sessions } = useSessions();
+  const titles = useMemo(() => new Map(sessions.map((s) => [s.id, s.title])), [sessions]);
+  const items = list.data;
   // A `preview:` link from the chat: select that file once the list has it.
   const [asked, setAsked] = useState(peekPreview);
   useEffect(() => {
@@ -64,7 +45,7 @@ export function PreviewTab() {
   }, []);
   const reloaded = useRef<string | null>(null);
   const located = useRef<string | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: list.reload is stable; the list itself is read through items.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: list.reload is stable.
   useEffect(() => {
     if (!asked || !list.data || !repo) return;
     // Still the previous repository's list (just switched): wait for this one's.
@@ -78,7 +59,7 @@ export function PreviewTab() {
       else if (msg) toast(msg, 'error');
     };
     const want = repoRelative(asked, repo.path);
-    const hit = items.find((i) => i.path === want);
+    const hit = list.data.find((i) => i.path === want);
     if (hit) return done(hit);
     // A file the agent just wrote may not be in the (older) list yet: look once more before searching.
     if (reloaded.current !== asked) {
@@ -107,10 +88,12 @@ export function PreviewTab() {
         showCheckout(r);
       })
       .catch(() => done(undefined, `Not a previewable file in a repository: ${want}`));
-  }, [asked, items, list.data, repo?.path, repo?.id, api, showCheckout, toast]);
-  const outputs = items.filter((i) => i.origin === 'agent-output').sort((a, b) => b.mtimeMs - a.mtimeMs);
+  }, [asked, list.data, repo?.path, repo?.id, api, showCheckout, toast]);
+  const outputs = (items ?? [])
+    .filter((i) => i.origin === 'agent-output')
+    .sort((a, b) => b.mtimeMs - a.mtimeMs);
   const files = useMemo(
-    () => items.filter((i) => !find || i.path.toLowerCase().includes(find.toLowerCase())),
+    () => (items ?? []).filter((i) => !find || i.path.toLowerCase().includes(find.toLowerCase())),
     [items, find],
   );
   const running = states.data?.some((s) => s.status === 'running') ?? false;
@@ -195,9 +178,8 @@ export function PreviewTab() {
                   data-tree-id={i.path}
                   data-tree-parent={t.parent ?? undefined}
                 >
-                  <Icon name={KIND_ICON[i.kind] ?? 'file'} size="s" />
+                  <FileIcon kind={i.kind} path={i.path} />
                   <span className="nm">{baseName(i.path)}</span>
-                  <span className="t3 xs">{KIND_TAG(i.path)}</span>
                 </div>
               )}
             />
@@ -212,7 +194,7 @@ export function PreviewTab() {
       {view.t === 'outputs' ? (
         <OutputsFeed
           items={outputs}
-          sessionName={(id) => id.slice(0, 8)}
+          sessionName={(id) => titles.get(id)}
           open={(i) => setView({ t: 'file', item: i })}
         />
       ) : view.t === 'dev' ? (

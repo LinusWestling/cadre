@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,6 +36,10 @@ export { AcpSession } from './session.ts';
 
 export interface AcpDeps {
   resolveLaunch: (backend: AcpProfile['backend']) => LaunchSpec | Promise<LaunchSpec>;
+  /** A command that erases one conversation (its id is appended), when the CLI's `session/delete` does not. */
+  resolveDelete?: () => LaunchSpec | null;
+  /** After that command failed: does the CLI still have the conversation? */
+  hasSession?: (id: string) => Promise<boolean>;
   log: Logger;
   appVersion: string;
   /** ms; tests shorten it. */
@@ -47,6 +51,9 @@ export interface AcpDeps {
   /** Env for probe / list processes (sessions get theirs from the registry). Default: ours minus CLAUDE*. */
   env?: () => Record<string, string>;
 }
+
+/** What CLIs answer when the conversation to delete does not exist (any more). */
+const ALREADY_GONE = /not found|no such|no saved session|unknown session|does not exist/i;
 
 const authToLogin = (s: AcpAuthStatus | null): LoginStatus => {
   if (!s) return 'unknown';
@@ -359,6 +366,70 @@ export class AcpBackend implements AgentBackend {
     } finally {
       await proc.kill();
     }
+  }
+
+  async deleteExternal(ids: string[], agents: string[]): Promise<string[]> {
+    const command = this.#deps.resolveDelete?.();
+    if (command) return this.#deleteByCommand(command, ids, agents);
+    const launch = await this.launch();
+    const proc = this.#spawn(launch, os.tmpdir(), {
+      ...(this.#deps.env?.() ?? agentEnv()),
+      ...(launch.env ?? {}),
+    });
+    // Without its conversation a sub-agent is all there is to delete, so then what is left of it counts.
+    const asked = ids.length ? ids : agents;
+    const kept = new Set(asked);
+    try {
+      const init = await withTimeout(
+        proc.peer.request<AcpInitializeResult>('initialize', this.#initParams()),
+        this.#deps.timeouts?.initialize ?? 15_000,
+        'initialize',
+      );
+      if (!init.agentCapabilities?.sessionCapabilities?.delete) return asked;
+      for (const sessionId of [...agents, ...ids]) {
+        try {
+          await withTimeout(proc.peer.request('session/delete', { sessionId }), 15_000, 'session/delete');
+          kept.delete(sessionId);
+        } catch (e) {
+          // Nothing left to delete is what was asked for.
+          if (ALREADY_GONE.test(String(e))) kept.delete(sessionId);
+          else if (kept.has(sessionId))
+            this.#deps.log.warn('deleting a CLI session failed', { backend: this.id, error: String(e) });
+        }
+      }
+    } catch (e) {
+      this.#deps.log.warn('deleting CLI sessions failed', { backend: this.id, error: String(e) });
+    } finally {
+      await proc.kill();
+    }
+    return [...kept];
+  }
+
+  async #deleteByCommand(command: LaunchSpec, ids: string[], agents: string[]): Promise<string[]> {
+    const env = { ...(this.#deps.env?.() ?? agentEnv()), ...(command.env ?? {}) };
+    const kept: string[] = [];
+    for (const id of [...agents, ...ids]) {
+      // An id is a UUID: never let one read as an option.
+      const error = /^\w[\w-]*$/.test(id)
+        ? await new Promise<string | null>((resolve) => {
+            execFile(
+              command.command,
+              [...command.args, id],
+              { env, cwd: os.tmpdir(), timeout: 15_000, windowsHide: true },
+              (e, _out, stderr) => resolve(e ? stderr || String(e) : null),
+            ).stdin?.end();
+          })
+        : 'not a session id';
+      if (
+        error === null ||
+        (ids.length && !ids.includes(id)) ||
+        (await this.#deps.hasSession?.(id)) === false
+      )
+        continue;
+      this.#deps.log.warn('deleting a CLI session failed', { backend: this.id, error: error.slice(0, 300) });
+      kept.push(id);
+    }
+    return kept;
   }
 
   async start(opts: BackendStartOptions, sink: BackendSink): Promise<BackendSession> {

@@ -15,11 +15,11 @@ import type {
   BackendSink,
   BackendStartOptions,
   LaunchSpec,
-  PromptImage,
+  PromptHooks,
   RelaunchOpts,
 } from '../backend.ts';
 import { AttentionFeed } from './attention.ts';
-import { BLOCK_MESSAGES, GateError, GateState, isSideQuestion, isTerminalReport } from './gate.ts';
+import { BLOCK_MESSAGES, GateError, GateState, isSideQuestion, isTerminalReport, showsWork } from './gate.ts';
 import type { HookPayload, HookRouter, HookTarget } from './hooks.ts';
 import { InterruptWatch } from './interrupt.ts';
 import { MainTranscript } from './mainTranscript.ts';
@@ -29,7 +29,13 @@ import { logRelaunch } from './relaunchLog.ts';
 import { HubRewake } from './rewake.ts';
 import { HeadlessScreen } from './screen.ts';
 import { HOOK_TOKEN_ENV, prepareSessionFiles, type SessionFiles } from './settings.ts';
-import { backgroundLeft, endedTasks, SubagentSessions, stoppedTask } from './subagentSessions.ts';
+import {
+  backgroundLeft,
+  endedTasks,
+  returnedAgent,
+  SubagentSessions,
+  stoppedTask,
+} from './subagentSessions.ts';
 import { DEFAULT_TIMING, type NativeTiming } from './timing.ts';
 import { ToolHooks } from './toolHooks.ts';
 import { OPT_ALLOW, oneLine } from './tools.ts';
@@ -103,6 +109,8 @@ export class NativeSession implements BackendSession, HookTarget {
   #generation = 0;
   readonly #screen: HeadlessScreen;
   #files: SessionFiles | null = null;
+  #compacting = false;
+  #turnGeneration = 0;
   #state: SessionState = 'starting';
   /** Background tasks and scheduled prompts after the last turn, as reported. */
   #background = 0;
@@ -143,7 +151,10 @@ export class NativeSession implements BackendSession, HookTarget {
       timing: this.#timing,
       state,
       setState,
-      closed: () => this.#closed,
+      closed: () => this.#closed || this.gate.exited,
+      compacting: () => this.#compacting,
+      interrupt: (shouldSend) => this.#interruptForPrompt(shouldSend),
+      turn: () => this.#turnGeneration,
       generation: () => this.#generation,
       pty: () => this.#requirePty(),
       queuedChanged: () => this.#attention.emit(),
@@ -319,12 +330,39 @@ export class NativeSession implements BackendSession, HookTarget {
   /* ------------------------------------------------------------------ BackendSession */
 
   /** Through the input gate (§4.3 rules 1–6): see PromptDelivery. */
-  prompt(
-    text: string,
-    from: 'desktop' | 'device',
-    hooks?: { onStart?: () => void; images?: PromptImage[] },
-  ): Promise<void> {
+  prompt(text: string, from: 'desktop' | 'device', hooks?: PromptHooks): Promise<void> {
     return this.#delivery.prompt(text, from, hooks);
+  }
+
+  queueUntil(text: string): 'step' | 'turn' {
+    return /^[!/]/.test(text.trimStart()) ? 'turn' : 'step';
+  }
+
+  sendNow(itemId: string): void {
+    this.#delivery.sendNow(itemId);
+  }
+
+  async #interruptForPrompt(shouldSend: () => boolean): Promise<boolean | undefined> {
+    const screen = await this.#screen.state();
+    const rows = this.#screen.rows();
+    if (
+      !shouldSend() ||
+      this.#state !== 'running' ||
+      this.#compacting ||
+      rows.some((row) => /^\s*[✢✳✶✻✽·]\s+Compacting\b/i.test(row.text))
+    )
+      return;
+    const block = this.gate.check(screen, Date.now());
+    if (block === 'screen-unknown' || block === 'typing') return false;
+    if (block) return;
+    if (!showsWork(rows)) return false;
+    // An earlier watch (of an Esc that no longer counts) ends within moments.
+    if (this.#interrupts.watching) return false;
+    if (!this.#interrupts.takeEsc()) return;
+    const turn = this.#turnGeneration;
+    void this.#interrupts.watch(() => turn === this.#turnGeneration);
+    this.#requirePty().write('\x1b');
+    return true;
   }
 
   /** Current dialog / queued message, for a view that mounts later. */
@@ -531,6 +569,7 @@ export class NativeSession implements BackendSession, HookTarget {
   async close(): Promise<void> {
     if (this.#closed) return;
     this.#closed = true;
+    this.#delivery.resetConfirms();
     this.#subagents.interrupt('close');
     this.#relaunch.cancelTimer();
     this.#attention.stop();
@@ -571,6 +610,12 @@ export class NativeSession implements BackendSession, HookTarget {
     if (tp) this.#transcript.follow(tp);
     const ev = p.hook_event_name;
     switch (ev) {
+      case 'PreCompact':
+        this.#compacting = true;
+        return {};
+      case 'PostCompact':
+        this.#compacting = false;
+        return {};
       case 'SessionStart':
         return this.#onSessionStart(p);
       case 'UserPromptSubmit':
@@ -589,6 +634,8 @@ export class NativeSession implements BackendSession, HookTarget {
       case 'PostToolUse': {
         const task = stoppedTask(p);
         if (task) this.#subagentEnded(task, 'stopped');
+        const returned = returnedAgent(p);
+        if (returned) await this.#subagentDone(returned);
         return this.#tools.postTool(p, false);
       }
       case 'PostToolUseFailure':
@@ -646,7 +693,8 @@ export class NativeSession implements BackendSession, HookTarget {
     this.gate.clearDialogs();
     this.gate.ready = true;
     // A compacted conversation goes on in the same process; any other start has nothing in the background.
-    if (p.source !== 'compact') this.#setBackground(0);
+    if (p.source === 'compact') this.#compacting = false;
+    else this.#setBackground(0);
     this.#setState('idle', undefined);
     return {};
   }
@@ -657,16 +705,20 @@ export class NativeSession implements BackendSession, HookTarget {
     this.#sink.info({ background: n });
   }
 
-  #onPrompt(p: HookPayload): unknown {
+  async #onPrompt(p: HookPayload): Promise<unknown> {
     const prompt = str(p.prompt) ?? '';
     if (this.#delivery.confirmSide(prompt)) return {};
+    this.#turnGeneration += 1;
     this.#prompted = true;
     const tp = str(p.transcript_path);
     if (tp) this.#transcript.follow(tp);
     this.#transcript.turnStarted();
     this.#setState('running', 'thinking');
     if (isSyntheticPrompt(prompt)) {
-      for (const t of endedTasks(prompt)) this.#subagentEnded(t.id, t.how);
+      for (const t of endedTasks(prompt)) {
+        if (t.how === 'done') await this.#subagentDone(t.id);
+        else this.#subagentEnded(t.id, t.how);
+      }
       // Not typed by the user: a muted line that also ends the previous turn in the chat, so the
       // reply before it is not folded away as an in-between note of the notification's turn.
       this.#sink.item('append', {
@@ -720,6 +772,13 @@ export class NativeSession implements BackendSession, HookTarget {
     return {};
   }
 
+  /** A sub-agent's report came back. Its SubagentStop said so already, except for helpers that get none. */
+  async #subagentDone(agentId: string): Promise<void> {
+    if (!(await this.#subagents.finish(agentId))) return;
+    this.#report();
+    this.#scheduleFlush();
+  }
+
   /** A sub-agent was stopped or failed, which no SubagentStop tells. Other tasks (shell commands) are ignored. */
   #subagentEnded(agentId: string, how: 'stopped' | 'failed'): void {
     if (!this.#subagents.end(agentId, how)) return;
@@ -730,8 +789,10 @@ export class NativeSession implements BackendSession, HookTarget {
 
   async #onStop(p: HookPayload): Promise<unknown> {
     const gen = this.#generation;
+    const ended = this.#subagents.unlisted(p);
     await this.#transcript.poll();
     this.#transcript.turnEnded(str(p.last_assistant_message), this.#model);
+    for (const id of ended) await this.#subagents.finish(id);
     this.#endTurn();
     // Before the state: whoever sees the turn end also sees what goes on after it.
     // Not from a CLI that exited or was replaced meanwhile: its background tasks are gone.
@@ -742,6 +803,8 @@ export class NativeSession implements BackendSession, HookTarget {
 
   /** A turn ended: no dialog can still be open, and stale approval cards are withdrawn. */
   #endTurn(): void {
+    this.#turnGeneration += 1;
+    this.#compacting = false;
     this.#tools.endTurn();
     this.gate.clearDialogs();
   }

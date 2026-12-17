@@ -61,7 +61,7 @@ export function registerSessions(
       processes: () => reg.processes(),
       sleep: (id, note, minIdleMs) => reg.sleep(id, note, minIdleMs),
       warn: (id, text) => reg.memoryWarning(id, text),
-      tell: (id, text) => reg.prompt(id, text, 'desktop'),
+      tell: (id, text) => reg.prompt(id, text, 'desktop', undefined, true),
       tellWorking: (id, text) => reg.tellWorking(id, text),
       halt: (id, note, resume) => reg.haltForMemory(id, note, resume),
       cancel: (id) => reg.cancel(id),
@@ -137,7 +137,7 @@ export function registerSessions(
   });
   router.register('session.retry', (p) => reg.retry(p.sessionId));
   router.register('session.archive', (p) => reg.archive(p.sessionId, p.archived));
-  router.register('session.delete', async (p) => ({ deleted: await deleteArchived(reg, p.sessionIds) }));
+  router.register('session.delete', (p) => deleteArchived(reg, p.sessionIds));
   router.register('agents.models', (p) => reg.models(p.backend, p.refresh ?? false));
   // Switches that restart the CLI: `force` stops running sub-agents, `source` goes to the relaunch log.
   const relaunch = (method: string, p: { force?: boolean }, caller: { role: string }) => ({

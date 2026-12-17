@@ -13,7 +13,7 @@ import { desktop } from '../state/desktop.ts';
 import { overlays, useOverlays } from '../state/overlays.ts';
 import { useUpdate } from '../state/update.ts';
 import { updateChip } from '../state/updateChip.ts';
-import { parseUpdateNotes, updateCompareUrl } from '../state/updateNotes.ts';
+import { parseUpdateNotes, updateCompareUrl, updateSummary } from '../state/updateNotes.ts';
 
 interface Running {
   sessions: number;
@@ -143,6 +143,7 @@ export function UpdateChip() {
       overlays.setUpdate(true);
       return;
     }
+    overlays.setUpdate(true);
     desktop.restartForUpdate();
   });
   useEffect(() => {
@@ -191,6 +192,7 @@ export function UpdatePrompt() {
       if (s && !s.some((x) => isBusy(x.state))) {
         clearInterval(t);
         setIdleRestart(false);
+        overlays.setUpdate(true);
         desktop?.restartForUpdate?.();
       }
     }, 3000);
@@ -217,19 +219,17 @@ export function UpdatePrompt() {
                 : u.state === 'available'
                   ? `${APP_NAME} ${u.version} is downloading`
                   : u.state === 'error'
-                    ? u.releasesUrl
-                      ? 'Updates are not checked automatically here'
-                      : 'Could not check for updates'
+                    ? 'Could not get the update'
                     : u.state === 'off'
                       ? 'This build does not update itself'
                       : `${APP_NAME} is up to date`}
           </b>
           <div className="t3 xs">
             {ready
-              ? `Downloaded in the background · you’re on ${desktop?.appVersion ?? api.app?.version}`
+              ? updateSummary(u.notes, installed)
               : u.state === 'error'
                 ? u.releasesUrl
-                  ? `You’re on ${desktop?.appVersion ?? api.app?.version}. Download the latest from GitHub Releases.`
+                  ? `You’re on ${desktop?.appVersion ?? api.app?.version}. ${APP_NAME} tries again by itself, or download the latest from GitHub Releases.`
                   : u.error
                 : u.state === 'off'
                   ? `You’re on ${desktop?.appVersion ?? api.app?.version} (${u.reason}). Rebuild it from the latest checkout, or install ${APP_NAME} from GitHub Releases to get updates.`
@@ -237,6 +237,11 @@ export function UpdatePrompt() {
           </div>
         </div>
       </div>
+      {ready && u.installing && (
+        <div className="t2 sm" role="status">
+          {u.gettingVersion ? `Getting ${u.gettingVersion} first…` : 'Preparing to restart…'}
+        </div>
+      )}
       {ready && notes.length > 0 && (
         <div className="upd-notes">
           {notes.map((release) => (
@@ -295,7 +300,6 @@ export function UpdatePrompt() {
               className="btn"
               disabled={u.installing}
               onClick={() => {
-                close();
                 desktop?.restartForUpdate?.();
               }}
             >

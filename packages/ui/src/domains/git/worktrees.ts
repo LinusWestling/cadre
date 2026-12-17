@@ -31,6 +31,7 @@ export function useWorktrees(repoId: string | undefined) {
   useEvent('repo.updated', () => reload());
   return {
     list: rpc.data ?? [],
+    loading: rpc.loading,
     error: rpc.error && !isNotImplemented(rpc.error) ? rpc.error : undefined,
     reload,
   };
@@ -45,8 +46,11 @@ function compareWithBase(wt: WorktreeInfo | undefined) {
   requestReview({ repoId: wt.repoId, branch: wt.branch, base: wt.baseBranch });
 }
 
-/** Actions on a worktree: open it in Code review, merge it back, discard it. Errors are toasted. */
-export function useWorktreeActions(all: WorktreeInfo[], reload?: () => void) {
+/**
+ * Actions on a worktree: open it in Code review, merge it back, discard it. Errors are toasted. `stay`: a merge
+ * that went through leaves the user where they are; one that stopped always opens Code review, to solve it.
+ */
+export function useWorktreeActions(all: WorktreeInfo[], reload?: () => void, { stay = false } = {}) {
   const { api, showCheckout, setTab, toast } = useApp();
 
   const [openInReview] = useAction(async (repoId: string | undefined) => {
@@ -59,7 +63,7 @@ export function useWorktreeActions(all: WorktreeInfo[], reload?: () => void) {
 
   const [merge, merging] = useAction(async (wt: WorktreeInfo) => {
     const r = await mergeBack(api, wt, all);
-    await openInReview(r.targetRepoId);
+    if (!(stay && r.merge.ok)) await openInReview(r.targetRepoId);
     toast(
       r.merge.ok
         ? `Merged ${wt.branch} into ${wt.baseBranch}${r.committed ? ' (committed its changes first)' : ''}`
@@ -90,4 +94,19 @@ export function worktreeState(w: WorktreeInfo): { dot: 'wait' | 'done' | 'idle';
   if (w.changed) return { dot: 'wait', text: `${w.changed} changed` };
   if (w.ahead) return { dot: 'done', text: 'ready to merge' };
   return { dot: 'idle', text: 'clean' };
+}
+
+/** Summary over the worktree and any commits since its base, used when the session has no edit totals. */
+export function useWorktreeDiff(wt: WorktreeInfo | undefined) {
+  const { api } = useApp();
+  const repoId = wt?.repoId;
+  const diff = useRpc(
+    'git.diff',
+    api.role === 'desktop' && repoId ? { repoId, base: wt.baseBranch ?? 'HEAD', contextLines: 0 } : null,
+  );
+  const { reload } = diff;
+  useEvent('git.changed', (event) => {
+    if (repoId && event.repoId === repoId) reload();
+  });
+  return diff;
 }

@@ -67,6 +67,14 @@ export class FakeSessionRegistry implements SessionRegistry {
   get(sessionId: string): SessionSummary | undefined {
     return this.sessions.get(sessionId)?.summary;
   }
+  erasing() {
+    return () => {};
+  }
+  externalIds(sessionId: string): string[] {
+    const id = this.get(sessionId)?.externalId;
+    return id ? [id] : [];
+  }
+
   items(sessionId: string): ChatItem[] {
     return this.#entry(sessionId).items;
   }

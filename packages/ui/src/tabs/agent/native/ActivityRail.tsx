@@ -1,4 +1,9 @@
-import type { PermissionRequest, SessionSummary, ToolCall } from '@aieditor/shared';
+import {
+  type PermissionRequest,
+  type SessionSummary,
+  sessionChangedFiles,
+  type ToolCall,
+} from '@aieditor/shared';
 import { useState } from 'react';
 import { Dot, type DotTone } from '../../../design/Dot.tsx';
 import { Icon } from '../../../design/Icon.tsx';
@@ -9,7 +14,7 @@ import {
   usePermissionAnswer,
 } from '../../../domains/sessions/components/index.ts';
 import { useSessionActions } from '../../../domains/sessions/data.ts';
-import { isQuestionRequest, sessionChangedFiles, stateDot } from '../../../domains/sessions/logic.ts';
+import { isQuestionRequest, stateDot } from '../../../domains/sessions/logic.ts';
 
 /**
  * The native view's right rail: pending approvals (answering Claude's own prompt through the hook), tool calls

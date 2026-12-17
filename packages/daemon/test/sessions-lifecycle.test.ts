@@ -182,6 +182,23 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
       expect(reg.get(id)).toMatchObject({ archived: true, state: 'done' });
   });
 
+  it('keeps the start of a wait through later status updates and clears it when work resumes', async () => {
+    const { reg, fb, create } = await rig();
+    const s = await create();
+    await reg.waitFor(s.id, ['idle'], { timeoutMs: 2000 });
+    const sink = fb.lives[0]?.sink;
+    if (!sink) throw new Error('not started');
+    sink.state('waiting', 'waiting for a response');
+    const since = reg.get(s.id)?.waitingAt;
+    expect(since).toBeTruthy();
+    await tick();
+    sink.state('waiting', 'still waiting');
+    expect(reg.get(s.id)?.waitingAt).toBe(since);
+    sink.state('running');
+    expect(reg.get(s.id)?.waitingAt).toBeUndefined();
+    await reg.stopAll();
+  });
+
   it('remembers when a session stopped working, through archiving and a restart', async () => {
     const { reg, fb, create, dataDir, settings } = await rig();
     const s = await create();
@@ -324,6 +341,25 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
 });
 
 describe('prompt delivery keeps every prompt with its images', () => {
+  it('Stop drops a message waiting for a CLI and one still being accepted', async () => {
+    const { reg, fb, create } = await rig();
+    const start = fb.hold();
+    const s = await create();
+    await tick();
+    await reg.prompt(s.id, 'waiting for startup', 'device');
+    const withImage = reg.prompt(s.id, 'still being accepted', 'desktop', [IMG]);
+    await reg.cancel(s.id);
+    await withImage;
+    start.release();
+    await reg.waitFor(s.id, ['idle'], { timeoutMs: 2000 });
+    expect(users(reg.items(s.id))).toMatchObject([
+      { text: 'waiting for startup', delivery: 'not-sent' },
+      { text: 'still being accepted', delivery: 'not-sent', images: [{ mimeType: 'image/png' }] },
+    ]);
+    await eventually(() => Boolean(fb.lives[0]));
+    expect(fb.lives[0]?.prompts).toEqual([]);
+  });
+
   it('sends every prompt accepted during the start, in order, each with its own images', async () => {
     const { reg, fb, create } = await rig();
     const start = fb.hold();
@@ -533,7 +569,7 @@ describe('deleteArchived (session.delete)', () => {
     const active = await create();
     await reg.archive(parent.id, true);
     await reg.archive(keep.id, true);
-    const deleted = await deleteArchived(reg, [parent.id, active.id]);
+    const { deleted } = await deleteArchived(reg, [parent.id, active.id]);
     expect(deleted).toBe(2);
     expect(reg.get(parent.id)).toBeUndefined();
     expect(reg.get(child.id)).toBeUndefined();
@@ -555,9 +591,116 @@ describe('deleteArchived (session.delete)', () => {
     });
     await reg.archive(parent.id, true);
     await reg.archive(child.id, false);
-    expect(await deleteArchived(reg, [parent.id])).toBe(0);
+    expect(await deleteArchived(reg, [parent.id])).toEqual({ deleted: 0, keptBy: [] });
     expect(reg.get(parent.id)).toBeDefined();
     expect(reg.get(child.id)).toBeDefined();
+    await reg.stopAll();
+  });
+});
+
+describe('deleteArchived and the CLI’s own history', () => {
+  const started = async (
+    reg: LiveSessionRegistry,
+    fb: ReturnType<typeof fakeBackend>,
+    id: string,
+    ext: string,
+  ) => {
+    await eventually(() => fb.lives.length > 0);
+    fb.lives.at(-1)?.sink.externalId(ext);
+    await eventually(() => reg.externalIds(id).includes(ext));
+  };
+
+  it('erases every conversation the chat had, after a restart of the app too', async () => {
+    const { reg, fb, dataDir, create, settings } = await rig();
+    const s = await create();
+    await started(reg, fb, s.id, 'first');
+    fb.lives[0]?.sink.externalId('second'); // `/clear`
+    await reg.archive(s.id, true);
+    await reg.stopAll();
+    const again = new LiveSessionRegistry({ dataDir, bus: new EventBus(), log: quiet, settings });
+    await again.load();
+    const erase = vi.fn(async () => [] as string[]);
+    again.registerBackend({ ...fb.backend, deleteExternal: erase });
+    expect(await deleteArchived(again, [s.id])).toEqual({ deleted: 1, keptBy: [] });
+    expect(erase).toHaveBeenCalledExactlyOnceWith(['first', 'second'], []);
+  });
+
+  it('leaves a conversation another chat still continues, and says which CLI kept its copy', async () => {
+    const { reg, fb, create } = await rig();
+    const erase = vi.fn(async (ids: string[]) => ids);
+    fb.backend.deleteExternal = erase;
+    const a = await create();
+    await started(reg, fb, a.id, 'shared');
+    const b = await create();
+    await started(reg, fb, b.id, 'shared');
+    await reg.archive(a.id, true);
+    expect(await deleteArchived(reg, [a.id])).toEqual({ deleted: 1, keptBy: [] });
+    expect(erase).not.toHaveBeenCalled();
+    await reg.archive(b.id, true);
+    expect(await deleteArchived(reg, [b.id])).toEqual({ deleted: 1, keptBy: ['codex-acp'] });
+    expect(erase).toHaveBeenCalledWith(['shared'], []);
+    await reg.stopAll();
+  });
+});
+
+describe('deleteArchived, continued', () => {
+  const past = { repoId: 'r', provider: 'codex', backend: 'codex-acp', resumeExternalId: 'past' } as const;
+
+  it('a conversation cannot be resumed while its history goes', async () => {
+    const { reg, fb, dataDir } = await rig();
+    let finish = () => {};
+    const erase = vi.fn(
+      () =>
+        new Promise<string[]>((resolve) => {
+          finish = () => resolve([]);
+        }),
+    );
+    fb.backend.deleteExternal = erase;
+    const s = await reg.create({ ...past, cwd: dataDir });
+    await eventually(() => fb.lives.length === 1);
+    await reg.archive(s.id, true);
+    const deleting = deleteArchived(reg, [s.id]);
+    await eventually(() => erase.mock.calls.length === 1);
+    await expect(reg.create({ ...past, cwd: dataDir })).rejects.toThrow(/being deleted/);
+    finish();
+    expect(await deleting).toEqual({ deleted: 1, keptBy: [] });
+    await expect(reg.create({ ...past, cwd: dataDir })).resolves.toBeDefined();
+    await reg.stopAll();
+  });
+
+  it('says a CLI kept a sub-agent when erasing only that failed', async () => {
+    const { reg, fb, create } = await rig();
+    fb.backend.deleteExternal = async () => {
+      throw new Error('no');
+    };
+    const parent = await create();
+    await eventually(() => fb.lives.length === 1);
+    fb.lives[0]?.sink.subSession('agent-1', 'Helper');
+    const child = reg.list({ parentId: parent.id })[0];
+    await reg.archive(child?.id ?? '', true);
+    expect(await deleteArchived(reg, [child?.id ?? ''])).toEqual({ deleted: 1, keptBy: ['codex-acp'] });
+    await reg.stopAll();
+  });
+});
+
+describe('messages while the CLI starts', () => {
+  it('are in the chat at once, in order, and all sent when it is up', async () => {
+    const { reg, fb, create } = await rig();
+    const s = await create();
+    await eventually(() => fb.lives.length === 1);
+    fb.lives[0]?.sink.exited(1);
+    await eventually(() => reg.get(s.id)?.state === 'error');
+    const start = fb.hold();
+    const sends = [reg.prompt(s.id, 'one', 'desktop'), reg.prompt(s.id, 'two', 'device')];
+    const texts = () => users(reg.items(s.id)).map((i) => i.kind === 'user' && i.text);
+    await eventually(() => texts().length === 2);
+    expect(fb.lives).toHaveLength(1);
+    start.release();
+    await Promise.all(sends);
+    await eventually(() => fb.lives[1]?.prompts.length === 2);
+    expect(texts()).toEqual(['one', 'two']);
+    expect(fb.lives[1]?.prompts.map((p) => p.text)).toEqual(['one', 'two']);
+    expect(fb.lives).toHaveLength(2);
     await reg.stopAll();
   });
 });

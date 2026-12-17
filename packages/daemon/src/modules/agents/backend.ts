@@ -11,6 +11,7 @@ import type {
   QuestionAnswers,
   SessionState,
   ToolCall,
+  WhileWorking,
 } from '@aieditor/shared';
 
 /**
@@ -28,6 +29,12 @@ export interface AgentBackend {
   start(opts: BackendStartOptions, sink: BackendSink): Promise<BackendSession>;
   /** Past sessions of this CLI for the repo, for "Resume a past CLI session". */
   listExternal?(cwd: string): Promise<ExternalSession[]>;
+  /**
+   * Erase this CLI's own record of these conversations for good (session.delete); `agents` are ids of its
+   * sub-agents, erased where the CLI keeps them apart. Returns those it still has, of both (a sub-agent whose
+   * conversation went too is gone with it). Absent: it can't.
+   */
+  deleteExternal?(ids: string[], agents: string[]): Promise<string[]>;
   /**
    * The models this CLI offers (agents.models). May start the CLI once in a scratch folder; null when it
    * can't tell (not installed, signed out). Without it the registry shows no list (Claude native: aliases).
@@ -124,6 +131,14 @@ export interface RelaunchOpts {
   source?: { method: string; role: string };
 }
 
+export interface PromptHooks {
+  onStart?: () => void;
+  images?: PromptImage[];
+  /** A user message, identified so its queued status can offer Send now. */
+  itemId?: string;
+  whileWorking?: WhileWorking;
+}
+
 export interface BackendSession {
   readonly externalId?: string;
   /** The CLI's process id while it runs: the memory guard adds up its process tree. */
@@ -135,11 +150,11 @@ export interface BackendSession {
    * Send a prompt. A backend that queues prompts behind a running turn calls `hooks.onStart` when this
    * one actually goes to the CLI (the chat then drops its "Queued" label); otherwise settling counts.
    */
-  prompt(
-    text: string,
-    from: 'desktop' | 'device',
-    hooks?: { onStart?: () => void; images?: PromptImage[] },
-  ): Promise<void>;
+  prompt(text: string, from: 'desktop' | 'device', hooks?: PromptHooks): Promise<void>;
+  /** Advance the existing queue in order, if the active turn can be safely interrupted. */
+  sendNow?(itemId: string): void;
+  /** How the backend normally queues this message. */
+  queueUntil?(text: string): 'step' | 'turn';
   cancel(): Promise<void>;
   setMode(mode: ApprovalMode, opts?: RelaunchOpts): Promise<void>;
   /** Switch model mid-session (session.setModel). Absent: the model is fixed for the session. */

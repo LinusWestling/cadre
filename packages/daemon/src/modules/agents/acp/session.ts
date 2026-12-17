@@ -5,6 +5,7 @@ import type {
   BackendSession,
   BackendSink,
   BackendStartOptions,
+  PromptHooks,
   PromptImage,
   RelaunchOpts,
 } from '../backend.ts';
@@ -35,6 +36,8 @@ type Turn = {
   reject: (e: unknown) => void;
   onStart?: () => void;
   waitForTurn?: boolean;
+  itemId?: string;
+  interrupt?: boolean;
 };
 
 /** One live ACP session: the parent plus any sub-agent children the CLI starts. */
@@ -70,6 +73,8 @@ export class AcpSession implements BackendSession {
   #steering = false;
   #supportsSteering = false;
   #cancelCount = 0;
+  #interrupting = false;
+  #compacting = false;
   /** Collecting the reply of a quiet usage command (HarnessSpec.usageCommand); null otherwise. */
   #usageReply: string | null = null;
   /** Replaying history: skip a past usage command and its reply. */
@@ -204,21 +209,37 @@ export class AcpSession implements BackendSession {
 
   /* ---------- prompts (serialized; hub messages queue behind the user's turn) ---------- */
 
-  prompt(
-    text: string,
-    _from?: 'desktop' | 'device',
-    hooks?: { onStart?: () => void; images?: PromptImage[] },
-  ): Promise<void> {
+  prompt(text: string, _from?: 'desktop' | 'device', hooks?: PromptHooks): Promise<void> {
     return new Promise((resolve, reject) => {
       this.#queue.push({
         text,
         resolve,
         reject,
+        itemId: hooks?.itemId,
+        interrupt: hooks?.whileWorking === 'interrupt',
         ...(hooks?.onStart ? { onStart: hooks.onStart } : {}),
         ...(hooks?.images?.length ? { images: hooks.images } : {}),
       });
       void this.#drain();
     });
+  }
+
+  sendNow(itemId: string): void {
+    const turn = this.#queue.find((t) => t.itemId === itemId);
+    if (!turn || !this.#canInterrupt()) return;
+    turn.interrupt = true;
+    turn.waitForTurn = false;
+    void this.#drain();
+  }
+
+  #canInterrupt(): boolean {
+    return (
+      this.#promptActive &&
+      !this.#interrupting &&
+      !this.#compacting &&
+      !this.#authLost &&
+      !this.#permissions.hasPending
+    );
   }
 
   #promptBlocks(turn: Turn) {
@@ -232,13 +253,14 @@ export class AcpSession implements BackendSession {
     if (this.#steering || this.#closing) return;
     if (this.#busy) {
       const first = this.#queue[0];
-      if (
-        first &&
-        !first.waitForTurn &&
-        this.#promptActive &&
-        this.#supportsSteering &&
-        !this.#permissions.hasPending
-      ) {
+      if (!first || !this.#canInterrupt()) return;
+      const urgent = this.#queue.some((turn) => turn.interrupt);
+      if (urgent) {
+        // Steering waits for the running command: only a cancel reaches the agent now.
+        this.#interrupting = true;
+        this.#root.cancelling = true;
+        this.#proc.peer.notify('session/cancel', { sessionId: this.#acpId });
+      } else if (!first.waitForTurn && this.#supportsSteering) {
         this.#queue.shift();
         await this.#steer(first);
       }
@@ -248,6 +270,10 @@ export class AcpSession implements BackendSession {
     if (!turn) return;
     this.#busy = true;
     this.#promptActive = true;
+    this.#interrupting = false;
+    this.#compacting = /^\s*\/compact(?:\s|$)/.test(turn.text);
+    // Messages already waiting share the transition out of the previous turn.
+    for (const waiting of this.#queue) waiting.interrupt = false;
     this.#confirmHub = turn.confirm;
     turn.onStart?.();
     this.#sink.state('running', 'working');
@@ -270,7 +296,7 @@ export class AcpSession implements BackendSession {
         turn.confirm?.();
         turn.resolve();
       }
-      this.#sink.state('idle', stop === 'cancelled' ? 'stopped' : 'your turn');
+      this.#sink.state('idle', stop === 'cancelled' && !this.#interrupting ? 'stopped' : 'your turn');
     } catch (e) {
       this.#root.endTurn();
       this.#permissions.cancelAll();
@@ -379,6 +405,7 @@ export class AcpSession implements BackendSession {
     for (const t of this.#queue.splice(0))
       t.reject(Object.assign(new Error('cancelled'), { cancelled: true }));
     if (this.#busy && this.#root) this.#root.cancelling = true;
+    this.#interrupting = false;
     this.#proc.peer.notify('session/cancel', { sessionId: this.#acpId });
     this.#permissions.cancelAll();
   }

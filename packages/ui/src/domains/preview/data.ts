@@ -29,3 +29,13 @@ export function useDevServers(repoId: string | undefined): RpcState<DevServerSta
   useEffect(() => (repoId ? keepLooking(reload, () => loading.current) : undefined), [repoId, reload]);
   return states;
 }
+
+/** Previewable files in one checkout, refreshed when the daemon records a new output. */
+export function usePreviewFiles(repoId: string | undefined) {
+  const list = useRpc('preview.list', repoId ? { repoId } : null);
+  const { reload } = list;
+  useEvent('preview.changed', ({ repoIds }) => {
+    if (repoId && repoIds.includes(repoId)) reload();
+  });
+  return list;
+}

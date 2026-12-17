@@ -110,3 +110,12 @@ export function updateCompareUrl(
   const tag = (version: string) => (version.startsWith('v') ? version : `v${version}`);
   return `${repo}/compare/${tag(installed)}...${tag(updated)}`;
 }
+
+export function updateSummary(
+  notes: UpdateReleaseNotes[] | undefined,
+  installed: string | undefined,
+): string {
+  const count = new Set(notes?.map(({ version }) => version.replace(/^v/, ''))).size;
+  const summary = count > 1 ? `Includes ${count} updates` : 'Downloaded in the background';
+  return installed ? `${summary} · you’re on ${installed}` : summary;
+}

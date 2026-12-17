@@ -26,9 +26,19 @@ describe('settings.set validation', () => {
     expect(await h.rpc('settings.get')).toEqual(DEFAULT_SETTINGS);
   });
 
+  it('defaults to interrupt for existing settings and rejects unknown send modes', async () => {
+    await writeFile(path.join(h.dataDir, 'settings.json'), JSON.stringify({ theme: 'dark' }));
+    expect(await new SettingsStore(h.dataDir).load()).toMatchObject({
+      theme: 'dark',
+      whileWorking: 'interrupt',
+    });
+    await bad({ whileWorking: 'stop' }, 'whileWorking');
+  });
+
   it('accepts valid values for every key and persists them', async () => {
     const patch = {
       theme: 'dark',
+      whileWorking: 'queue',
       onboarded: true,
       checklist: { dismissed: false, reviewed: true, previewed: false },
       defaultMode: 'plan',

@@ -46,6 +46,15 @@ describe('isFolded', () => {
     expect(isFolded(g({ needs: 1 }), {})).toBe(false);
     expect(isFolded(g({ needs: 1 }), { x: { open: false, revealedFor: null } })).toBe(true);
   });
+  it('opens a repository with ready sessions unless the user folded it', () => {
+    const ready = { ...g(), ready: 1 };
+    expect(isFolded(ready, {})).toBe(false);
+    expect(isFolded(ready, { x: { open: false, revealedFor: null } })).toBe(true);
+  });
+  it('can hold a default fold under the pointer without overriding the user', () => {
+    expect(isFolded(g({ needs: 1 }), {}, { defaultOpen: false })).toBe(true);
+    expect(isFolded(g(), { x: { open: false, revealedFor: null } }, { defaultOpen: true })).toBe(true);
+  });
   it("keeps the user's choice even while the selected session sits in the group", () => {
     const s = mk('x');
     expect(isFolded(g({ sessions: [s] }), { x: { open: false, revealedFor: s.id } })).toBe(true);

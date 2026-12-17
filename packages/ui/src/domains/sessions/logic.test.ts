@@ -1,16 +1,17 @@
-import type {
-  ChatItem,
-  FileChange,
-  ModeMapping,
-  PermissionRequest,
-  SessionSummary,
-  ToolCall,
-  ToolStatus,
+import {
+  type ChatItem,
+  changedFilesTotals,
+  type FileChange,
+  type ModeMapping,
+  type PermissionRequest,
+  type SessionSummary,
+  sessionChangedFiles,
+  type ToolCall,
+  type ToolStatus,
 } from '@aieditor/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { mentionedChatFiles } from './chatFiles.ts';
 import {
-  changedFilesTotals,
   chatFileParts,
   failedPrompt,
   groupFoldsOnSelect,
@@ -33,7 +34,6 @@ import {
   SendDeadlines,
   type SendState,
   sendReducer,
-  sessionChangedFiles,
   sessionLimitAnswer,
   sessionLimitLabel,
   stateDot,

@@ -984,9 +984,6 @@ html[data-theme='light'] .sx-row.on {
   background: var(--sel);
   box-shadow: var(--sel-ring);
 }
-.sx-row.arch {
-  opacity: 0.6;
-}
 button.sx {
   display: flex;
   flex-direction: column;
@@ -1118,7 +1115,7 @@ button.sx {
 }
 .sx-st {
   font-size: var(--t-sm);
-  color: var(--text-3);
+  color: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1500,13 +1497,8 @@ button.sx {
   color: var(--text);
   font-weight: 500;
 }
-.sx-row.t-idle:not(.on) .sx-t {
-  color: var(--text-3);
-  font-weight:400;
-}
-.sx-row.t-idle:not(.on) .sx-ag,
-.sx-row.t-idle:not(.on) .sx-st {
-  opacity: 0.75;
+.sx-dot.ok {
+  background: var(--ok);
 }
 .sx-dot.run {
   animation: sx-breathe 1.8s ease-in-out infinite;
@@ -1658,15 +1650,28 @@ button.sx {
   flex: 1;
 }
 .sx-rgh .c {
-  color: var(--text-3);
-  white-space: nowrap;
+  color: var(--text-2);
+  text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.sx-rgh .c.run {
-  color: var(--run-text);
+.sx-rg.need,
+.sx-rail-group.need {
+  border-color: var(--warn-line);
 }
-.sx-rgh .c.need {
+.sx-rg.need .sx-rgh .n,
+.sx-rg.need .sx-rgh .c {
   color: var(--warn);
+}
+.sx-rail-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r1);
+  padding: var(--s1);
+}
+.irail {
+  overflow-y: auto;
 }
 
 /* The new session's repository (DraftRepoPicker), before the checkout toggle. */
@@ -1792,13 +1797,42 @@ button.mode.ag-wt.need {
 .ag-send-hint {
   white-space: nowrap;
 }
-/* An open group's rows carry their own lamps; the heading's count takes colour only while folded. */
-.sx-rgh[aria-expanded='true'] .c {
-  color: var(--text-3);
-}
 /* The way back from a sub-agent's transcript: first in the header, never squeezed out by the title. */
 .ag-back {
   max-width: 45%;
   min-width: 0;
   flex: 0 1 auto;
+}
+
+.ag-finish {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+  margin: 0 var(--s4) var(--s1);
+  padding: 10px var(--s4);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r1);
+  background: var(--sunk);
+}
+.ag-finish-title,
+.ag-finish-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.ag-finish-title {
+  font-size: var(--t-md);
+  font-weight: 500;
+}
+.ag-finish-context {
+  color: var(--text-2);
+  font-size: var(--t-sm);
+  margin-top: var(--s1);
+  overflow-wrap: anywhere;
+}
+.ag-finish-actions .btn {
+  max-width: 100%;
 }

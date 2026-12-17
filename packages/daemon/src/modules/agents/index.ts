@@ -2,11 +2,12 @@ import type { DaemonContext } from '../../core/context.ts';
 import type { Router } from '../../core/router.ts';
 import type { TerminalHost } from '../terminal/index.ts';
 import { AcpBackend } from './acp/backend.ts';
+import { codexHasSession } from './acp/codexHistory.ts';
 import { ACP_PROFILES } from './acp/profiles.ts';
 import type { LaunchSpec } from './backend.ts';
 import { ClaudeNativeBackend } from './claude-native/backend.ts';
 import { HookRouter } from './claude-native/hooks.ts';
-import { launcherFor } from './launch.ts';
+import { launcherFor, resolveDeleteLaunch } from './launch.ts';
 
 export { type SubagentHistory, subagentHistory } from './claude-native/subagent.ts';
 
@@ -28,6 +29,9 @@ export function registerAgents(router: Router, ctx: DaemonContext, opts: AgentsM
     ctx.sessions.registerBackend(
       new AcpBackend(profile, {
         resolveLaunch: resolveAcp,
+        ...(opts.resolveLaunch
+          ? {}
+          : { resolveDelete: () => resolveDeleteLaunch(profile.backend), hasSession: codexHasSession }),
         log: ctx.log.child(profile.backend),
         appVersion: ctx.config.version,
       }),

@@ -221,7 +221,10 @@ export interface AgentBackendSettings {
   defaultEffort?: string;
 }
 
+export type WhileWorking = 'interrupt' | 'queue';
+
 export interface Settings {
+  whileWorking: WhileWorking;
   /** false until the first-run flow (ob-*) has been finished or skipped. */
   onboarded: boolean;
   /**
