@@ -71,7 +71,9 @@ export function Chat({
   repoPath,
   narrow,
   onSelect,
-  onClose,
+  onArchive,
+  onUnarchive,
+  onDelete,
   back,
   reveal,
   headerExtra,
@@ -87,7 +89,10 @@ export function Chat({
   repoPath: string | undefined;
   narrow: boolean;
   onSelect: (id: string) => void;
-  onClose: (id: string) => void;
+  onArchive: (s: SessionSummary) => void;
+  onUnarchive: (s: SessionSummary) => void;
+  /** Delete archived chats for good (asks first). */
+  onDelete: (ids: string[]) => void;
   /** A sub-agent's transcript: the way back to where the user opened it. */
   back?: { id: string; title: string; run: () => void } | undefined;
   /** Back from a sub-agent's transcript: its lane is brought into view. */
@@ -257,7 +262,18 @@ export function Chat({
             run: () => requestHandoff({ sessionId: s.id }),
           },
         ]),
-    { label: 'Close session', icon: 'x', run: () => onClose(s.id) },
+    ...(s.archived
+      ? [
+          { label: 'Unarchive', icon: 'undo', run: () => onUnarchive(s), testid: 'menu-unarchive' },
+          {
+            label: 'Delete permanently',
+            icon: 'trash',
+            danger: true,
+            run: () => onDelete([s.id]),
+            testid: 'menu-delete',
+          },
+        ]
+      : [{ label: 'Archive', icon: 'archive', run: () => onArchive(s), testid: 'menu-archive' }]),
   ];
 
   // The agent and model are shown once, in the composer; the header only says where the session works.

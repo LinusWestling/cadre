@@ -78,6 +78,12 @@ export function switchDraft(
   return { text, images: moving, moved: true };
 }
 
+/** Forget what is unsent under a key (its session was deleted). */
+export function clearDraft(key: string, s: DraftStorage | null = local()): void {
+  writeDraft(key, '', s);
+  writeDraftImages(key, []);
+}
+
 const DRAFT_REPO = 'new-session-repo';
 export const newDraftKey = (repoId: string | undefined): string => `new:${repoId ?? ''}`;
 

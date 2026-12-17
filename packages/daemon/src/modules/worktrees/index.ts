@@ -24,6 +24,12 @@ export function createWorktreeService(ctx: DaemonContext): WorktreeService {
  * (git.stage + git.commit in the worktree, git.merge in the parent checkout).
  */
 export function registerWorktrees(router: Router, ctx: DaemonContext, wt: WorktreeService): void {
+  ctx.bus.onAny((topic, data) => {
+    if (topic !== 'session.removed') return;
+    void wt
+      .untag((data as { sessionId: string }).sessionId)
+      .catch((e) => ctx.log.warn('worktrees: could not forget a deleted session', { error: String(e) }));
+  });
   router.register('worktree.list', ({ repoId }) => wt.list(repoId));
   router.register('worktree.create', ({ repoId, branch, from }) => wt.create(repoId, branch, from));
   router.register('worktree.remove', async ({ repoId, path, force, deleteBranch }) => {

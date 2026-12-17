@@ -65,7 +65,8 @@ export function registerUsage(
   });
 
   // Files of a session that did not exist yet start counting once it does; removed ones stop.
-  const offBus = ctx.bus.onAny((topic) => {
+  const offBus = ctx.bus.onAny((topic, data) => {
+    if (topic === 'session.removed') void watcher.forget((data as { sessionId: string }).sessionId);
     if (topic === 'session.created' || topic === 'session.removed')
       for (const p of PROVIDER_IDS) store.changed(p);
   });

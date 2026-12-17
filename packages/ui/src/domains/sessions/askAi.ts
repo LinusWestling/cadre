@@ -105,6 +105,30 @@ export interface AskTarget {
   prefix: string;
 }
 
+/** Where the checkout is, for a session that works in the folder above it (`prefix`). */
+const inCheckout = (prefix: string) => (prefix ? ` The repository is in \`${prefix}\`.` : '');
+
+/** First message: resolve the conflicts of a merge (or pull) that stopped. Paths as the review shows them. */
+export function conflictPrompt(
+  merge: { theirs: string; into: string; files: readonly string[] },
+  prefix = '',
+): string {
+  const n = merge.files.length;
+  return [
+    `I'm merging ${merge.theirs} into ${merge.into} and ${n} ${n === 1 ? 'file has' : 'files have'} conflicts:`,
+    ...merge.files.map((f) => `- ${prefix}${f}`),
+    '',
+    `Please resolve them carefully and explain each choice. Leave the merge commit to me.${inCheckout(prefix)}`,
+  ].join('\n');
+}
+
+/** First message: a git command that failed, with everything it printed. */
+export function gitFailurePrompt(command: string, output: string, prefix = ''): string {
+  const text = `$ ${command}\n${output}`.trim();
+  const fence = fenceFor(text);
+  return `A git command failed in this repository. Please find out why and propose a fix. Do not force-push.${inCheckout(prefix)}\n\n${fence}\n${text}\n${fence}`;
+}
+
 /** Either separator (Windows, D19), no trailing slash. */
 const slashes = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '');
 const inside = (dir: string, p: string) => slashes(p).startsWith(`${slashes(dir)}/`);

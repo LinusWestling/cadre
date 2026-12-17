@@ -31,7 +31,7 @@ export function useReviewActions(
   head: BranchHead | undefined,
   onFilesChanged: () => void,
 ) {
-  const { api, repo, setTab } = useApp();
+  const { api, repo } = useApp();
   const repoId = repo?.id;
   const [bulk, setBulk] = useState<{ repoId: string; action: 'stage' | 'unstage' } | null>(null);
   const bulkAction = bulk?.repoId === repoId ? bulk?.action : undefined;
@@ -150,11 +150,5 @@ export function useReviewActions(
       onUnstage: (h: DiffHunk) => void run('git.unstage', { hunks: [{ path, hunkIds: [h.id] }] }),
       onDiscard: (h: DiffHunk) => askDiscard(hunkTarget(path, h)),
     }),
-    /** Hand a prompt to a new agent session (clipboard, then the Agent tab). */
-    askAgent: (prompt: string) => {
-      void navigator.clipboard?.writeText(prompt);
-      setTab('agent');
-      pushToast({ ok: true, title: 'Prompt copied: paste it into a new session', output: '' });
-    },
   };
 }

@@ -1,21 +1,16 @@
-import { PROVIDERS } from '@aieditor/shared';
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useState } from 'react';
-import { useAction } from '../../../api/action.ts';
 import { Menu, type MenuItem, PortalPopover } from '../../../design/Popover.tsx';
 import { useApp } from '../../../state/app.tsx';
-import { selectSession } from '../../../state/reviewLink.ts';
 import {
   type AskSelection,
   type AskSource,
-  askTarget,
-  askTitle,
   buildAskPrompt,
   type LineRange,
   lineLabel,
   linesOfRange,
   quotePreview,
 } from '../askAi.ts';
-import { useNewSessionDefaults } from '../newSession.ts';
+import { useStartAsk } from '../startAsk.ts';
 import './askAi.css';
 
 /** Reads the marked text of a view that has its own rows (a diff). Null: take the text as selected. */
@@ -147,48 +142,22 @@ function AskPopup({
   sel: AskSelection;
   onClose: () => void;
 }) {
-  const { api, repo, repos, setTab, toast } = useApp();
-  const pick = useNewSessionDefaults();
+  const { toast } = useApp();
+  const { agent, blocked, busy, start, openChat } = useStartAsk();
   const [question, setQuestion] = useState('');
   // Focus when the box appears (the popover mounts it a render later). It is placed before it is measured,
   // so focusing must not scroll the window to it.
   const focusBox = useCallback((el: HTMLTextAreaElement | null) => el?.focus({ preventScroll: true }), []);
 
-  const agent = PROVIDERS[pick.provider].label;
-  const blocked = !repo
-    ? 'Open a repository first'
-    : pick.status.ok && pick.info
-      ? null
-      : pick.loading
-        ? 'Checking the agents…'
-        : pick.status.signedOut
-          ? `Sign in to ${agent} on the Agent tab first`
-          : 'Connect an agent on the Agent tab first';
-
-  const [send, busy] = useAction(async (text: string) => {
-    if (!repo || !pick.info) return;
-    const target = askTarget(repo, repos);
-    const s = await api.call('session.create', {
-      repoId: target.repoId,
-      provider: pick.provider,
-      backend: pick.info.backend,
-      mode: pick.mode,
-      worktree: target.worktree,
-      title: askTitle(text),
-      ...(pick.model ? { model: pick.model } : {}),
-      ...(pick.effort ? { effort: pick.effort } : {}),
-      prompt: buildAskPrompt({ ...source, path: `${target.prefix}${source.path}` }, sel, text),
-    });
+  const send = async (text: string) => {
+    const id = await start(text, (t) =>
+      buildAskPrompt({ ...source, path: `${t.prefix}${source.path}` }, sel, text),
+    );
+    if (!id) return;
     onClose();
     // The user stays where they are reading; the chat is one press away.
-    toast(`Asked ${agent} in a new chat`, 'info', {
-      label: 'Open chat',
-      run: () => {
-        setTab('agent');
-        selectSession(s.id);
-      },
-    });
-  });
+    toast(`Asked ${agent} in a new chat`, 'info', { label: 'Open chat', run: () => openChat(id) });
+  };
   const can = !blocked && !busy && question.trim().length > 0;
   const go = () => {
     if (can) void send(question);

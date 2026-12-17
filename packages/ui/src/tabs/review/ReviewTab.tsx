@@ -13,7 +13,7 @@ import { type ReviewModal, ReviewModals } from './ReviewModals.tsx';
 import { ReviewSidebar } from './ReviewSidebar.tsx';
 import { keepSelection, openStep, requested, type Selection, type Sidebar } from './selection.ts';
 import { useNarrow } from './useDiffSet.ts';
-import { useGit } from './useGit.ts';
+import { useAskAgent, useGit } from './useGit.ts';
 import { useReviewActions } from './useReviewActions.ts';
 import { useReviewFiles } from './useReviewFiles.ts';
 import { useReviewCommands, useReviewKeys } from './useReviewKeys.ts';
@@ -40,6 +40,7 @@ export function ReviewTab({
 }) {
   const { repo, setTab, labelOf } = useApp();
   const run = useGit();
+  const askAgent = useAskAgent();
   // phone: the file tree collapses into a pill; compact: split view is replaced by unified (the tree stays).
   const narrow = useNarrow(700);
   const compact = useNarrow(1080);
@@ -161,7 +162,7 @@ export function ReviewTab({
 
   /* --- merge in progress: the resolver replaces the diff view --- */
   if (status.operation || status.counts.conflicted > 0) {
-    return <ConflictView status={status} run={run} onAskAgent={actions.askAgent} />;
+    return <ConflictView status={status} run={run} onAskAgent={askAgent} />;
   }
 
   const modals = (

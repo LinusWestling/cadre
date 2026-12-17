@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, open, readdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -78,6 +78,11 @@ export class ClaudeNativeBackend implements AgentBackend {
 
   get stateDir(): string {
     return path.join(this.#o.dataDir, 'claude-native');
+  }
+
+  /** A deleted session: its settings files go with its CLI, this takes what a crash left of them. */
+  async forget(sessionId: string): Promise<void> {
+    await rm(path.join(this.stateDir, sessionId), { recursive: true, force: true }).catch(() => {});
   }
 
   session(sessionId: string): NativeSession | undefined {

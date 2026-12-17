@@ -1,6 +1,8 @@
 import type { GitOpResult, GitStatus, MethodName, MethodParams } from '@aieditor/shared';
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { ApiError } from '../../api/client.ts';
+import { type AskTarget, gitFailurePrompt } from '../../domains/sessions/askAi.ts';
+import { useStartAsk } from '../../domains/sessions/startAsk.ts';
 import { useApp } from '../../state/app.tsx';
 import { pushToast, type ToastAction } from './gitToast.tsx';
 import { remoteOf, sendReviewCmd } from './util.ts';
@@ -115,12 +117,24 @@ export interface RunOpts {
   successActions?: (r: GitOpResult) => ToastAction[];
 }
 
+/** Start a session in this checkout with a first message, and open its chat. */
+export function useAskAgent() {
+  const { start, openChat } = useStartAsk();
+  return async (title: string, prompt: (t: AskTarget) => string): Promise<void> => {
+    const id = await start(title, prompt);
+    if (id) openChat(id);
+  };
+}
+
 /**
  * Runs a git action for the open repo and always shows what happened: success fades, errors stay
  * with git's raw output and a sensible next step (D10). Never offers a force-push.
  */
 export function useGit() {
-  const { api, repo, setTab } = useApp();
+  const { api, repo } = useApp();
+  const ask = useAskAgent();
+  const askRef = useRef(ask);
+  askRef.current = ask;
   const repoId = repo?.id;
 
   const run = useCallback(
@@ -154,14 +168,11 @@ export function useGit() {
         run: () => void navigator.clipboard?.writeText(`$ ${r.command}\n${outputOf(r)}`),
       };
       const askAgent: ToastAction = {
-        label: 'Ask an agent…',
-        run: () => {
-          void navigator.clipboard?.writeText(
-            `A git command failed in this repository. Please look at it and propose a fix, without force-pushing.\n\n$ ${r.command}\n${outputOf(r)}`,
-          );
-          setTab('agent');
-          pushToast({ ok: true, title: 'Prompt copied: paste it into a new session', output: '' });
-        },
+        label: 'Ask an agent',
+        run: () =>
+          void askRef.current(failureTitle(method, r), (t) =>
+            gitFailurePrompt(r.command, outputOf(r), t.prefix),
+          ),
       };
       if (r.ok) {
         const show = opts.toast ?? !QUIET.has(method);
@@ -199,7 +210,7 @@ export function useGit() {
       if (method === 'git.pull' || method === 'git.merge') sendReviewCmd('changes');
       return r;
     },
-    [api, repoId, setTab],
+    [api, repoId],
   );
   return run;
 }

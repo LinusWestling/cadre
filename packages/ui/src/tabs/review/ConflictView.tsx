@@ -7,6 +7,7 @@ import { IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { baseName } from '../../domains/git/logic.ts';
+import { type AskTarget, conflictPrompt } from '../../domains/sessions/askAi.ts';
 import { useApp } from '../../state/app.tsx';
 import { CodeEditor } from './CodeEditor.tsx';
 import { Col, ConflictNote, FileChoice, Snippet } from './ConflictParts.tsx';
@@ -36,7 +37,7 @@ export function ConflictView({
 }: {
   status: GitStatus;
   run: ReturnType<typeof useGit>;
-  onAskAgent: (prompt: string) => void;
+  onAskAgent: (title: string, prompt: (t: AskTarget) => string) => void;
 }) {
   const { repo } = useApp();
   const [selPath, setSelPath] = useState<string | null>(null);
@@ -139,8 +140,11 @@ export function ConflictView({
       if (r?.ok) pushToast({ ok: true, title: `Resolved ${baseName(file.path)}`, output: '' });
     });
   const ask = () =>
-    onAskAgent(
-      `I'm merging ${theirs} into ${status.branch.branch ?? 'HEAD'} and ${total} file${total === 1 ? ' has' : 's have'} conflicts: ${files?.map((f) => f.path).join(', ')}. Please resolve them carefully and explain each choice.`,
+    onAskAgent(`Resolve conflicts with ${theirs}`, (t) =>
+      conflictPrompt(
+        { theirs, into: status.branch.branch ?? 'HEAD', files: files?.map((f) => f.path) ?? [] },
+        t.prefix,
+      ),
     );
 
   const nonText = file && !isTextConflict(file);
@@ -277,7 +281,7 @@ export function ConflictView({
               )}
               <button type="button" className="btn sm ghost" onClick={ask}>
                 <Icon name="agent" size="s" />
-                Ask an agent…
+                Ask an agent
               </button>
               {!nonText && (
                 <button

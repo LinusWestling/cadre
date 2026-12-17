@@ -74,12 +74,22 @@ export function registerPreview(router: Router, ctx: DaemonContext): void {
 
   // Agent outputs: files a session wrote with its edit tools (toolcall.updated.changes), previewable kinds only.
   ctx.bus.onAny((topic, data) => {
+    if (topic === 'session.removed') void forgetSession((data as { sessionId: string }).sessionId);
     if (topic !== 'toolcall.updated') return;
     const tc = data as import('@aieditor/shared').ToolCall;
     if (tc.status !== 'completed') return;
     const paths = [...(tc.changes ?? []).map((c) => c.path)];
     for (const p of paths) void recordOutput(p, tc.sessionId);
   });
+
+  /** A deleted chat leaves nothing in the list; the files it wrote stay. */
+  async function forgetSession(sessionId: string): Promise<void> {
+    await loaded;
+    const left = outputs.filter((o) => o.sessionId !== sessionId);
+    if (left.length === outputs.length) return;
+    outputs = left;
+    await writeJson(store, outputs).catch(() => undefined);
+  }
 
   async function recordOutput(p: string, sessionId: string): Promise<void> {
     const target = repoFor(p, sessionId);

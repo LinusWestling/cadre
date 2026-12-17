@@ -1,0 +1,48 @@
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { registerPreview } from '../src/modules/preview/index.ts';
+import { ClaudeStatusLineWatcher, claudeDropDir } from '../src/modules/usage/claude-watcher.ts';
+import { createWorktreeService, registerWorktrees } from '../src/modules/worktrees/index.ts';
+import { testContext } from './support/context.ts';
+import { eventually } from './support/eventually.ts';
+
+const readJson = async (file: string) => JSON.parse(await readFile(file, 'utf8'));
+const gone = (file: string) =>
+  access(file).then(
+    () => false,
+    () => true,
+  );
+
+describe('a deleted chat leaves nothing behind', () => {
+  it('goes from the preview list and the worktree labels, and leaves those of other chats', async () => {
+    const { ctx, router } = await testContext();
+    const dir = ctx.config.dataDir;
+    const outputs = path.join(dir, 'preview-outputs.json');
+    const worktrees = path.join(dir, 'worktrees.json');
+    const out = (sessionId: string) => ({ repoId: 'r', path: `${sessionId}.html`, sessionId, at: 1 });
+    await writeFile(outputs, JSON.stringify([out('a'), out('b')]));
+    const tag = (sessionId: string) => ({ sessionId, sessionTitle: `title ${sessionId}`, createdAt: 'x' });
+    await writeFile(worktrees, JSON.stringify({ '/wt/a': tag('a'), '/wt/b': tag('b') }));
+    registerPreview(router, ctx);
+    registerWorktrees(router, ctx, createWorktreeService(ctx));
+
+    ctx.bus.emit('session.removed', { sessionId: 'a' });
+
+    await eventually(async () => (await readJson(outputs)).length === 1);
+    expect(await readJson(outputs)).toEqual([out('b')]);
+    await eventually(async () => !(await readJson(worktrees))['/wt/a'].sessionId);
+    expect(await readJson(worktrees)).toEqual({ '/wt/a': { createdAt: 'x' }, '/wt/b': tag('b') });
+  });
+
+  it('takes its usage file along', async () => {
+    const { ctx } = await testContext();
+    const dir = claudeDropDir(ctx.config.dataDir);
+    await mkdir(dir, { recursive: true });
+    for (const id of ['a', 'b']) await writeFile(path.join(dir, `${id}.json`), '{}');
+    const watcher = new ClaudeStatusLineWatcher(ctx.config.dataDir, {} as never, { get: () => undefined });
+    await watcher.forget('a');
+    expect(await gone(path.join(dir, 'a.json'))).toBe(true);
+    expect(await gone(path.join(dir, 'b.json'))).toBe(false);
+  });
+});

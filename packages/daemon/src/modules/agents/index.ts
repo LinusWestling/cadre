@@ -51,6 +51,9 @@ export function registerAgents(router: Router, ctx: DaemonContext, opts: AgentsM
     onAttention: (a) => ctx.bus.emit('native.attention', a),
   });
   ctx.sessions.registerBackend(native);
+  ctx.bus.onAny((topic, data) => {
+    if (topic === 'session.removed') void native.forget((data as { sessionId: string }).sessionId);
+  });
   ctx.onStop.push(() => native.stopAll());
 
   router.register('native.attention', ({ sessionId }) => native.attention(sessionId));

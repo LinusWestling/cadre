@@ -1,4 +1,4 @@
-import { APP_NAME, type GitStatus, PROVIDERS, type ProviderId, type SessionSummary } from '@aieditor/shared';
+import { APP_NAME, type GitStatus, type ProviderId, type SessionSummary } from '@aieditor/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { readPref, writePref } from '../../design/hooks/usePref.ts';
 import { ConfirmModal } from '../../design/Modal.tsx';
@@ -6,6 +6,7 @@ import { useApp } from '../../state/app.tsx';
 import { SELECT_SESSION, takeSessionSelect } from '../../state/reviewLink.ts';
 import './agent.css';
 import { useAction } from '../../api/action.ts';
+import { useEvent } from '../../api/hooks.ts';
 import { useMedia } from '../../design/hooks/useMedia.ts';
 import { useAgentList } from '../../domains/agents/data.ts';
 import type { DraftPreset } from '../../domains/agents/picks.ts';
@@ -14,6 +15,7 @@ import type { LaneReveal } from '../../domains/sessions/components/AgentLanes.ts
 import { usePermissions } from '../../domains/sessions/data.ts';
 import { isSubagent, sidebarAnchor } from '../../domains/sessions/lanes.ts';
 import { Chat } from './Chat.tsx';
+import { clearDraft } from './composerDraft.ts';
 import { DraftChat } from './DraftChat.tsx';
 import { busyRepoIds } from './draftRepo.ts';
 import { HandoffHost } from './hub/index.ts';
@@ -181,21 +183,6 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
     return () => window.removeEventListener('keydown', key);
   }, [openDraft]);
 
-  const [closing, setClosing] = useState<SessionSummary | null>(null);
-  const close = (id: string) => setClosing(all.find((x) => x.id === id) ?? null);
-  const cancelClose = useCallback(() => setClosing(null), []);
-  const confirmClose = async () => {
-    const s = closing;
-    setClosing(null);
-    if (!s) return;
-    try {
-      await api.call('session.close', { sessionId: s.id });
-      if (selected === s.id) select(null);
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    }
-  };
-
   // Archive: stops the CLI but keeps the chat. A running session asks first.
   const [archiving, setArchiving] = useState<{ sessions: SessionSummary[]; title: string } | null>(null);
   const cancelArchive = useCallback(() => setArchiving(null), []);
@@ -224,6 +211,9 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
     setArchiving(null);
     if (a) void doArchive(a.sessions);
   };
+
+  // A deleted chat takes its unsent message along.
+  useEvent('session.removed', (e) => clearDraft(e.sessionId));
 
   // Delete archived chats for good (row, menu, "Select" or "Delete all" in the Archived group); always asks.
   const [deleting, setDeleting] = useState<{ ids: string[]; count: number; title: string } | null>(null);
@@ -308,7 +298,9 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
               repoPath={repo?.path}
               narrow={narrow}
               onSelect={select}
-              onClose={close}
+              onArchive={archiveOne}
+              onUnarchive={unarchive}
+              onDelete={askDelete}
               reveal={reveal}
               headerExtra={x.headerExtra}
               aboveComposer={x.aboveComposer}
@@ -337,7 +329,9 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
           repoPath={repo?.path}
           narrow={narrow}
           onSelect={select}
-          onClose={close}
+          onArchive={archiveOne}
+          onUnarchive={unarchive}
+          onDelete={askDelete}
           back={back}
           reveal={reveal}
           onStartNew={openDraftWith}
@@ -386,7 +380,7 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
           title={`Delete ${deleting.title}?`}
           glyph="trash"
           glyphTone="bad"
-          body={`This removes ${deleting.count === 1 ? 'the chat' : `${deleting.count} chats`} for good, with ${deleting.count === 1 ? 'its' : 'their'} transcript, images and sub-agents. It cannot be undone.`}
+          body={`This removes ${deleting.count === 1 ? 'the chat' : `${deleting.count} chats`} for good, with ${deleting.count === 1 ? 'its' : 'their'} transcript, images and sub-agents. Files the agents changed stay. It cannot be undone.`}
           confirmLabel="Delete permanently"
           danger
           busy={deleteBusy}
@@ -394,21 +388,6 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
           onCancel={cancelDelete}
           testId="delete-modal"
           confirmTestId="confirm-delete"
-        />
-      )}
-      {closing && (
-        <ConfirmModal
-          title={`Close “${closing.title}”?`}
-          glyph="x"
-          body={`${PROVIDERS[closing.provider].label} stops and the session leaves this list${
-            all.some((x) => x.parentId === closing.id) ? ', with its sub-agents' : ''
-          }. Edits it made stay in your files; review or revert them in Code review.`}
-          confirmLabel="Close session"
-          danger
-          onConfirm={confirmClose}
-          onCancel={cancelClose}
-          testId="close-modal"
-          confirmTestId="confirm-close"
         />
       )}
       {resume && repo && (

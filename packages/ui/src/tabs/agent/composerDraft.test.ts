@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clearDraft,
   type DraftStorage,
   newDraftKey,
   readDraft,
@@ -94,6 +95,17 @@ describe('draft images', () => {
     expect(switchDraft('x1', 'x2', 'task', s)).toEqual({ text: '', images: [im('c')], moved: false });
     expect(readDraftImages('x1')).toEqual([im('a'), im('b')]);
     expect(readDraft('x1', s)).toBe('task');
+  });
+});
+
+describe('clearDraft', () => {
+  it('forgets the text and the images of a deleted session', () => {
+    const s = mem();
+    writeDraft('gone', 'hello', s);
+    writeDraftImages('gone', [{ mimeType: 'image/png', data: 'a' }]);
+    clearDraft('gone', s);
+    expect(s.map.size).toBe(0);
+    expect(readDraftImages('gone')).toEqual([]);
   });
 });
 

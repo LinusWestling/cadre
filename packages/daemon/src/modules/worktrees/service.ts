@@ -178,6 +178,15 @@ export class WorktreeService {
     await writeJson(this.#file, this.#tags);
   }
 
+  /** A deleted session: its worktrees stay, without its id and title. */
+  async untag(sessionId: string): Promise<void> {
+    await this.#load();
+    const mine = Object.entries(this.#tags).filter(([, t]) => t.sessionId === sessionId);
+    if (!mine.length) return;
+    for (const [dir, { sessionId: _id, sessionTitle: _title, ...rest }] of mine) this.#tags[dir] = rest;
+    await writeJson(this.#file, this.#tags);
+  }
+
   async remove(repoId: string, wtPath: string, force = false, deleteBranch = false): Promise<GitOpResult> {
     const main = await this.mainPathOf(repoId);
     const list = await this.list(repoId);

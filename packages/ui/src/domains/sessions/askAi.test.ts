@@ -3,6 +3,8 @@ import {
   askTarget,
   askTitle,
   buildAskPrompt,
+  conflictPrompt,
+  gitFailurePrompt,
   lineLabel,
   linesOfRange,
   quotePreview,
@@ -185,5 +187,24 @@ describe('askTarget', () => {
   it('falls back to the repository itself when no open workspace owns it', () => {
     const wt = { id: 'w1', path: '/code/app.wt/fix', isWorktree: true, mainPath: '/code/app' };
     expect(askTarget(wt, [])).toEqual({ repoId: 'w1', worktree: 'main', prefix: '' });
+  });
+});
+
+describe('conflictPrompt', () => {
+  it('names both sides and every conflicted file', () => {
+    const p = conflictPrompt({ theirs: 'feat/a', into: 'main', files: ['src/a.ts', 'b.md'] });
+    expect(p).toContain('merging feat/a into main and 2 files have conflicts:\n- src/a.ts\n- b.md\n');
+    expect(p).not.toContain('The repository is in');
+  });
+  it('gives paths from the folder the session works in', () => {
+    const p = conflictPrompt({ theirs: 'x', into: 'main', files: ['a.ts'] }, 'apps/web/');
+    expect(p).toContain('1 file has conflicts:\n- apps/web/a.ts');
+    expect(p).toContain('The repository is in `apps/web/`.');
+  });
+});
+
+describe('gitFailurePrompt', () => {
+  it('quotes the command and its output in a fence the output cannot close', () => {
+    expect(gitFailurePrompt('git push', 'rejected ```')).toContain('````\n$ git push\nrejected ```\n````');
   });
 });

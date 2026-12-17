@@ -54,7 +54,7 @@ export function Modal({
   const tone = danger ? 'bad' : glyphTone;
   return (
     <div
-      className={top ? 'veil top' : 'veil'}
+      className={top ? 'veil high' : 'veil'}
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
       data-testid={testId}
       role="dialog"

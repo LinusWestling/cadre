@@ -1,5 +1,5 @@
 import { type FSWatcher, watch } from 'node:fs';
-import { chmod, mkdir, readdir, readFile, stat } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { SessionRegistry } from '../sessions/registry.ts';
 import { parseClaudeStatusLine } from './claude-statusline.ts';
@@ -15,7 +15,7 @@ export function claudeDropDir(dataDir: string): string {
 /**
  * Watches `<dataDir>/usage/claude/` where the status-line shim drops one `<sessionId>.json` per
  * session. Malformed files are ignored; files of sessions the registry does not know yet are read
- * but only count once the session exists (the store checks). Files are never deleted.
+ * but only count once the session exists (the store checks). A file goes with its session.
  */
 export class ClaudeStatusLineWatcher {
   #dir: string;
@@ -51,6 +51,12 @@ export class ClaudeStatusLineWatcher {
   async rescan(): Promise<void> {
     const names = await readdir(this.#dir).catch(() => [] as string[]);
     await Promise.all(names.map((n) => this.#read(n)));
+  }
+
+  /** The session was deleted. */
+  async forget(sessionId: string): Promise<void> {
+    const name = `${sessionId}.json`;
+    if (FILE.test(name)) await rm(path.join(this.#dir, name), { force: true }).catch(() => {});
   }
 
   #schedule(name: string): void {
