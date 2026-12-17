@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, realpath } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import type { DevServerState } from '@aieditor/shared';
@@ -9,6 +9,7 @@ import { type PreviewProxy, startPreviewProxy } from '../src/modules/devserver/p
 import { device, type TestContext, testContext } from './support/context.ts';
 import { eventually } from './support/eventually.ts';
 import { emptyRepo } from './support/git.ts';
+import { tempDir } from './support/tmp.ts';
 
 // The seams: no lsof in these tests, and the proxy factory can be slowed down or made to fail.
 vi.mock('../src/modules/devserver/proxy.ts', async (importOriginal) => {
@@ -76,7 +77,7 @@ describe('device access', () => {
 
 beforeEach(async () => {
   t = await testContext();
-  registerDevServer(t.router, t.ctx);
+  registerDevServer(t.router, t.ctx, { agentProcesses: () => new Map([[77, 'then']]) });
   const repo = await emptyRepo();
   repoDir = repo.dir;
   repoId = (await t.repos.open(repo.dir)).id;
@@ -177,6 +178,66 @@ describe('devserver process races', () => {
 
     await stopDaemon();
     expect(proxies[0]?.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('looks in a plain folder too, with what its agents started', async () => {
+    const dir = await realpath(await tempDir());
+    const folder = (await t.repos.open(dir, true)).id;
+    expect((await t.call('devserver.state', { repoId: folder })).ok).toBe(true);
+    expect(detectServers).toHaveBeenCalledWith([dir], expect.anything(), new Map([[77, 'then']]));
+  });
+
+  it('stops only the detected server the user saw, not the one that has its port now', async () => {
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    try {
+      const server = { name: 'node', port: 4321, host: '127.0.0.1', command: 'node dev', cwd: repoDir };
+      vi.mocked(startPreviewProxy).mockImplementation(async () => fakeProxy(50_000));
+      vi.mocked(detectServers).mockResolvedValue([{ ...server, pid: 999_001 }]);
+      const [shown] = await states();
+      vi.mocked(detectServers).mockResolvedValue([{ ...server, pid: 999_002 }]);
+      const stop = { repoId, configId: shown?.configId, pid: shown?.pid };
+      expect(await t.call('devserver.stop', stop)).toMatchObject({ ok: false, error: { code: 'conflict' } });
+      expect(kill).not.toHaveBeenCalled();
+      expect((await t.call('devserver.stop', { ...stop, pid: 999_002 })).ok).toBe(true);
+      expect(kill).toHaveBeenCalledWith(999_002, 'SIGTERM');
+    } finally {
+      kill.mockRestore();
+    }
+  });
+
+  it('does not call a server stopped when the process list could not be read', async () => {
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    try {
+      vi.mocked(detectServers).mockRejectedValue(new Error('lsof timed out'));
+      const r = await t.call('devserver.stop', { repoId, configId: 'detected:4321', pid: 999_001 });
+      expect(r).toMatchObject({
+        ok: false,
+        error: { message: expect.stringContaining('Nothing was stopped') },
+      });
+      expect(kill).not.toHaveBeenCalled();
+    } finally {
+      kill.mockRestore();
+    }
+  });
+
+  it('joins a scan that is still running, and one that ends after shutdown binds nothing', async () => {
+    let finish: () => void = () => {};
+    vi.mocked(detectServers).mockImplementation(async () => {
+      await new Promise<void>((r) => {
+        finish = r;
+      });
+      return [{ pid: 1, name: 'node', port: 4321, host: '127.0.0.1', command: 'node dev', cwd: repoDir }];
+    });
+    const first = states();
+    await eventually(() => vi.mocked(detectServers).mock.calls.length === 1, { what: 'the scan' });
+    await new Promise((r) => setTimeout(r, 1_700)); // past the cache time
+    const second = states();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(detectServers).toHaveBeenCalledTimes(1);
+    await stopDaemon();
+    finish();
+    expect(await Promise.all([first, second])).toEqual([[], []]);
+    expect(startPreviewProxy).not.toHaveBeenCalled();
   });
 
   it('a detected-server proxy that finishes binding after shutdown began is closed', async () => {

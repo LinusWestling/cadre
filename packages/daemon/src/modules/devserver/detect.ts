@@ -16,18 +16,18 @@ export interface Listener {
 export interface DetectedServer extends Listener {
   /** Full command line, for the label. */
   command: string;
-  /** The process's working directory (inside one of the roots). */
+  /** The process's working directory: inside one of the roots, unless an agent of the workspace started it. */
   cwd: string;
 }
 
 /**
  * A non-zero exit still yields its output (lsof exits 1 when nothing listens). A tool that cannot
- * run at all (missing, EPERM in a sandbox) rejects, so the caller can say detection is degraded.
+ * run at all (missing, EPERM in a sandbox) or did not finish in time rejects, so the caller can say detection is degraded.
  */
-const run = (cmd: string, args: string[]) =>
+const run = (cmd: string, args: string[], env = process.env) =>
   new Promise<string>((resolve, reject) => {
-    execFile(cmd, args, { timeout: 4000, maxBuffer: 4 << 20 }, (e, out) => {
-      if (e && typeof e.code === 'string' && !out) reject(e);
+    execFile(cmd, args, { timeout: 4000, maxBuffer: 4 << 20, env }, (e, out) => {
+      if (e && (e.killed || (typeof e.code === 'string' && !out))) reject(e);
       else resolve(String(out ?? ''));
     });
   });
@@ -71,6 +71,15 @@ async function listeners(): Promise<Listener[]> {
   return parseLsofListen(await run('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-Fpcn']));
 }
 
+/**
+ * lsof prints bytes outside ASCII as `\xc3\xa5` when there is no UTF-8 locale, as in an app opened from the
+ * Finder, and a backslash in a name as two.
+ */
+export const unescapeLsof = (s: string): string =>
+  s.replace(/\\\\|(?:\\x[0-9a-f]{2})+/gi, (m) =>
+    m === '\\\\' ? '\\' : Buffer.from(m.replaceAll('\\x', ''), 'hex').toString('utf8'),
+  );
+
 async function cwds(pids: number[]): Promise<Map<number, string>> {
   const out = new Map<number, string>();
   if (!pids.length) return out;
@@ -86,17 +95,27 @@ async function cwds(pids: number[]): Promise<Map<number, string>> {
   let pid = 0;
   for (const line of (await run('lsof', ['-a', '-p', pids.join(','), '-d', 'cwd', '-Fpn'])).split('\n')) {
     if (line[0] === 'p') pid = Number(line.slice(1));
-    else if (line[0] === 'n' && pid) out.set(pid, line.slice(1));
+    else if (line[0] === 'n' && pid) out.set(pid, unescapeLsof(line.slice(1)));
   }
   return out;
 }
 
-async function commands(pids: number[]): Promise<Map<number, string>> {
-  const out = new Map<number, string>();
+interface Proc {
+  command: string;
+  /** As `ps` prints it under LC_ALL=C, with single spaces: the pid and this name one process. */
+  started: string;
+}
+
+async function processes(pids: number[]): Promise<Map<number, Proc>> {
+  const out = new Map<number, Proc>();
   if (!pids.length) return out;
-  for (const line of (await run('ps', ['-o', 'pid=,args=', '-p', pids.join(',')])).split('\n')) {
-    const m = /^\s*(\d+)\s+(.*)$/.exec(line);
-    if (m) out.set(Number(m[1]), m[2] ?? '');
+  const ps = await run('ps', ['-o', 'pid=,lstart=,args=', '-p', pids.join(',')], {
+    ...process.env,
+    LC_ALL: 'C',
+  });
+  for (const line of ps.split('\n')) {
+    const m = /^\s*(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s*(.*)$/.exec(line);
+    if (m) out.set(Number(m[1]), { started: (m[2] ?? '').replace(/\s+/g, ' '), command: m[3] ?? '' });
   }
   return out;
 }
@@ -126,7 +145,9 @@ export function isDebugPort(command: string, port: number): boolean {
   };
   /** `9300`, `127.0.0.1:9300`, `[::1]:9300` */
   const portOf = (v: string | undefined) => Number(/(?:^|:)(\d+)$/.exec(v ?? '')?.[1] ?? Number.NaN);
-  if (portOf(value('--remote-debugging-port')) === port) return true;
+  const remote = portOf(value('--remote-debugging-port'));
+  // 0: the browser picked a free port itself, and it listens on no other.
+  if (remote === port || remote === 0) return true;
   const inspect = words.find((w) => /^--inspect(-brk|-wait)?(=|$)/.test(w));
   if (!inspect) return false;
   const own = portOf(inspect.split('=')[1]);
@@ -135,7 +156,13 @@ export function isDebugPort(command: string, port: number): boolean {
 }
 
 export function inside(dir: string, roots: string[]): boolean {
-  return roots.some((r) => dir === r || dir.startsWith(r.endsWith(path.sep) ? r : r + path.sep));
+  // macOS may spell the same `å` as one character or as two. Elsewhere those are two different folders.
+  const same = (p: string) => (process.platform === 'darwin' ? p.normalize() : p);
+  const d = same(dir);
+  return roots.some((root) => {
+    const r = same(root);
+    return d === r || d.startsWith(r.endsWith(path.sep) ? r : r + path.sep);
+  });
 }
 
 /** Does it answer HTTP at all (any status)? Databases and the like don't. */
@@ -151,30 +178,72 @@ export function answersHttp(host: string, port: number, timeoutMs = 1200): Promi
       resolve(false);
     });
     req.on('error', () => resolve(false));
+    // A long wait for a slow server must not keep the process alive.
+    req.on('socket', (s) => s.unref());
     req.end();
   });
 }
 
+/** How long one scan waits for an answer, and how long a slow server gets to give its first one. */
+const SCAN_WAIT_MS = 1_200;
+const FIRST_ANSWER_MS = 60_000;
+
+/**
+ * Listeners that answered HTTP (`true`) or are still being asked. A dev server may compile its first page for
+ * many seconds: the question stays open past the scan that asked it, and a later scan lists the server.
+ */
+const answers = new Map<string, true | Promise<boolean>>();
+const answerKey = (l: Listener) => `${l.pid} ${l.host} ${l.port}`;
+
+async function isWebServer(l: Listener): Promise<boolean> {
+  const k = answerKey(l);
+  let a = answers.get(k);
+  if (a === true) return true;
+  if (!a) {
+    a = answersHttp(l.host, l.port, FIRST_ANSWER_MS).then((yes) => {
+      // Not (yet) a web server: ask again at the next scan.
+      if (yes) answers.set(k, true);
+      else answers.delete(k);
+      return yes;
+    });
+    answers.set(k, a);
+  }
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), SCAN_WAIT_MS);
+  });
+  return Promise.race([a, late]).finally(() => clearTimeout(timer));
+}
+
 /**
  * Web servers started outside the Dev server tab (an agent's `npm run dev`, a terminal): HTTP
- * listeners whose process runs inside one of `roots`. `skipPids` and `skipPorts` are our own.
+ * listeners whose process runs inside one of `roots`, or is one of `agents` (what the workspace's agents started,
+ * by pid with its start time, wherever it runs: they often serve a page from a temp folder). `skip` is our own.
  */
 export async function detectServers(
   roots: string[],
   skip: { pids: Set<number>; ports: Set<number> },
+  agents: ReadonlyMap<number, string> = new Map(),
 ): Promise<DetectedServer[]> {
   const realRoots = await Promise.all(roots.map((r) => realpath(r).catch(() => r)));
-  const all = (await listeners()).filter((l) => !skip.pids.has(l.pid) && !skip.ports.has(l.port));
+  const listening = await listeners();
+  const open = new Set(listening.map(answerKey));
+  for (const [k, a] of answers) if (a === true && !open.has(k)) answers.delete(k);
+  const all = listening.filter((l) => !skip.pids.has(l.pid) && !skip.ports.has(l.port));
   const pids = [...new Set(all.map((l) => l.pid))];
-  const [dirs, cmds] = await Promise.all([cwds(pids), commands(pids)]);
+  const [dirs, procs] = await Promise.all([cwds(pids), processes(pids)]);
   const candidates = all.filter((l) => {
     const d = dirs.get(l.pid);
-    const cmd = cmds.get(l.pid) ?? '';
-    return d && inside(d, realRoots) && !isAgentProcess(l.name, cmd) && !isDebugPort(cmd, l.port);
+    const proc = procs.get(l.pid);
+    const cmd = proc?.command ?? '';
+    // The same process, not a later one that was given its id.
+    const held = proc !== undefined && agents.get(l.pid) === proc.started;
+    const ours = held || (d !== undefined && inside(d, realRoots));
+    return ours && !isAgentProcess(l.name, cmd) && !isDebugPort(cmd, l.port);
   });
-  const http = await Promise.all(candidates.map((l) => answersHttp(l.host, l.port)));
+  const http = await Promise.all(candidates.map(isWebServer));
   return candidates
     .filter((_, i) => http[i])
-    .map((l) => ({ ...l, command: cmds.get(l.pid) ?? l.name, cwd: dirs.get(l.pid) ?? '' }))
+    .map((l) => ({ ...l, command: procs.get(l.pid)?.command || l.name, cwd: dirs.get(l.pid) ?? '' }))
     .sort((a, b) => a.port - b.port);
 }

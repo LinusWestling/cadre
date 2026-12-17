@@ -19,6 +19,7 @@ import {
 import './preview.css';
 import { baseName } from '../../domains/git/logic.ts';
 import { DevServerPane } from '../../domains/preview/DevServerPane.tsx';
+import { useDevServers } from '../../domains/preview/data.ts';
 import { FileViewer } from '../../domains/preview/FileViewer.tsx';
 import { OutputsFeed } from './OutputsFeed.tsx';
 
@@ -41,14 +42,13 @@ const KIND_TAG = (p: string) => (p.split('.').pop() ?? '').toUpperCase();
 export function PreviewTab() {
   const { api, repo, setRepo, toast } = useApp();
   const list = useRpc('preview.list', repo ? { repoId: repo.id } : null);
-  const states = useRpc('devserver.state', repo ? { repoId: repo.id } : null);
+  const states = useDevServers(repo?.id);
   const [view, setView] = useState<View>({ t: 'outputs' });
   const [find, setFind] = useState('');
   const [live, setLive] = useState<PreviewItem[]>([]);
   useEvent('preview.output', (i) => {
     if (i.repoId === repo?.id) setLive((cur) => [i, ...cur.filter((x) => x.id !== i.id)]);
   });
-  useEvent('devserver.state', () => states.reload());
 
   const items = useMemo(() => {
     const byId = new Map<string, PreviewItem>();
@@ -216,7 +216,7 @@ export function PreviewTab() {
           open={(i) => setView({ t: 'file', item: i })}
         />
       ) : view.t === 'dev' ? (
-        <DevServerPane />
+        <DevServerPane states={states} />
       ) : (
         <FileViewer key={view.item.id} item={view.item} />
       )}

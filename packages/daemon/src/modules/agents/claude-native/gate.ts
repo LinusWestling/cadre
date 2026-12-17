@@ -147,26 +147,6 @@ const RULE = /^[\s]*[╭╰├└┌]?─{8,}/;
 const PROMPT = /^(\s*[│|]?\s*)([>❯])([ \u00a0]|$)/;
 /** A highlighted choice in a selector without numbers, e.g. the trust dialog's `❯ No, exit`. */
 const SELECTOR = /^[\s│|]*❯[ \u00a0]+\S/;
-const SIDE_QUESTION_FOOTER = /^\s*(c to copy · )?Esc to close\s*$/;
-
-/** Read Claude's transient side panel. Its question and footer are drawn without a prompt cursor. */
-export function readSideQuestion(rows: ScreenRow[], command: string): { answer: string | null } | null {
-  const end = rows.findLastIndex((row) => SIDE_QUESTION_FOOTER.test(row.text));
-  if (end < 0) return null;
-  const start = rows.findLastIndex((row, i) => i < end && /^\s+\/btw[ \t]/.test(row.text));
-  if (start < 0) return null;
-  const text = rows.slice(start, end).map((row) => row.text);
-  const separator = text.findIndex((line) => !line.trim());
-  const normalize = (value: string) => value.replace(/\s+/g, ' ').trim();
-  if (separator < 0 || normalize(command) !== normalize(text.slice(0, separator).join(' '))) return null;
-  const footer = rows[end]?.text.trim();
-  const answer = text
-    .slice(separator + 1)
-    .map((line) => line.replace(/^ {1,4}/, ''))
-    .join('\n')
-    .trim();
-  return { answer: footer?.startsWith('c to copy') ? answer : null };
-}
 
 /**
  * Never a dialog, whatever it says:

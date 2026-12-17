@@ -13,10 +13,10 @@ import {
   isSideQuestion,
   planInjection,
   promptMatches,
-  readSideQuestion,
   sanitizePrompt,
 } from './gate.ts';
 import type { HeadlessScreen } from './screen.ts';
+import { PagedAnswer, readSideQuestion, sidePanelOpen } from './sideQuestion.ts';
 import type { NativeTiming } from './timing.ts';
 
 /** What prompt delivery needs from its session. */
@@ -45,6 +45,13 @@ interface Confirm {
   /** Typed during a turn: Claude holds it in its own queue and submits it later. */
   queuedInClaude: boolean;
 }
+
+/** How long Claude may take to answer a side question, and reading a long answer may take. */
+const SIDE_ANSWER_MS = 60_000;
+const SIDE_SCROLL_MS = 15_000;
+const SIDE_INCOMPLETE =
+  '(Part of this long answer may be missing: it could not be read to the end for certain.)';
+const ARROW_DOWN = '\x1b[B';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const now = () => new Date().toISOString();
@@ -312,6 +319,10 @@ export class PromptDelivery {
     );
   }
 
+  /**
+   * Wait for the side answer, put it in the chat and close the panel. The panel covers the input box, so it
+   * is closed on every way out, also when it could not be read: left open it would block every later message.
+   */
   async #showSideAnswer(
     command: string,
     generation: number,
@@ -320,9 +331,21 @@ export class PromptDelivery {
   ): Promise<void> {
     const host = this.#host;
     const gate = host.gate;
+    const alive = () => !host.closed() && !gate.exited && generation === host.generation();
+    // Leave the terminal to anyone who has typed since the send, and to anything that asks the user.
+    const mayType = () =>
+      alive() &&
+      gate.lastKeyboardAt === keyboardAt &&
+      !gate.permissions.size &&
+      !gate.elicitations.size &&
+      !gate.dialogTools.size;
+    const close = () => {
+      // Never without a panel on screen: Esc would stop Claude's turn.
+      if (mayType() && sidePanelOpen(host.screen.rows())) host.pty().write('\x1b');
+    };
     let opened = false;
     const started = Date.now();
-    while (!host.closed() && !gate.exited && generation === host.generation()) {
+    while (alive()) {
       await host.screen.flushed();
       const panel = readSideQuestion(host.screen.rows(), command);
       if (panel && !opened) {
@@ -330,38 +353,56 @@ export class PromptDelivery {
         onStart?.();
       }
       if (panel?.answer) {
+        const long = panel.scrolls ? await this.#scrollSideAnswer(command, panel.answer, mayType) : null;
+        const text = (long?.lines ?? panel.answer).join('\n').trim();
         host.sink.item('append', {
           kind: 'system',
           id: randomUUID(),
           at: now(),
           level: 'info',
           code: 'claude-side-answer',
-          text: panel.answer,
+          text: long && !long.complete ? `${text}\n\n${SIDE_INCOMPLETE}` : text,
         });
-        // The footer labels Esc as Close. Leave terminal control with anyone who has typed since send.
-        if (
-          !host.closed() &&
-          gate.lastKeyboardAt === keyboardAt &&
-          generation === host.generation() &&
-          !gate.exited &&
-          !gate.permissions.size &&
-          !gate.elicitations.size &&
-          !gate.dialogTools.size
-        ) {
-          host.pty().write('\x1b');
-        }
+        close();
         return;
       }
       if (opened && !panel && analyzeScreen(host.screen.rows()).input.found) return;
-      if (Date.now() - started >= (opened ? 60_000 : host.timing.confirmMs)) break;
+      if (Date.now() - started >= (opened ? SIDE_ANSWER_MS : host.timing.confirmMs)) break;
       await sleep(100);
     }
+    await host.screen.flushed();
+    close();
     throw new GateError(
       'not-confirmed',
       opened
-        ? 'Claude’s side answer is still in the terminal.'
+        ? 'Claude did not answer the side question in time.'
         : 'Could not verify that Claude opened the side question.',
     );
+  }
+
+  /** The panel shows one page of a long answer: scroll to its end, a few rows per key press. */
+  async #scrollSideAnswer(command: string, first: string[], mayType: () => boolean): Promise<PagedAnswer> {
+    const { screen, pty } = this.#host;
+    const end = Date.now() + SIDE_SCROLL_MS;
+    const answer = new PagedAnswer(first);
+    let page = first.join('\n');
+    while (mayType() && Date.now() < end) {
+      pty().write(ARROW_DOWN);
+      let next = first;
+      // The same page after a moment: the end, or rows that repeat.
+      for (let i = 0; i < 10; i += 1) {
+        await sleep(30);
+        await screen.flushed();
+        const shown = readSideQuestion(screen.rows(), command)?.answer;
+        // Closed or covered by something else meanwhile.
+        if (!shown) return answer;
+        next = shown;
+        if (next.join('\n') !== page) break;
+      }
+      page = next.join('\n');
+      if (!answer.add(next)) break;
+    }
+    return answer;
   }
 
   /**

@@ -49,7 +49,8 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Owns:** all live/archived sessions and provider slots, interruption/limit markers, chat timelines, prompt
   delivery, approvals, model/backend catalog, retries/relaunch, revert, unsent messages, signed chat files/images
   and archived deletion.
-- **Entry / public:** `sessions/index.ts` → `registerSessions({ newWorktree })`; contract `registry.ts` →
+- **Entry / public:** `sessions/index.ts` → `registerSessions({ newWorktree })` returning `SessionsRuntime`
+  (`agentProcesses`: the processes a workspace's agents hold); contract `registry.ts` →
   `SessionRegistry` (sole publisher of session/tool/permission events), hub envelopes and provider-slot helpers.
 - **Files:** `live.ts` registry lifecycle/backend sink; `store.ts` persisted sessions; `timeline.ts` chat items
   and their in-memory revisions (`SessionRegistry.transcript`: `session.get` with `since` answers only what changed);
@@ -116,11 +117,12 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 ### `devserver`
 - **Owns:** `.cadre/run.json` configs, explicitly started processes/logs, detected external servers and isolated
   ticketed preview proxies.
-- **Entry / public:** `devserver/index.ts` → `registerDevServer`, `childEnv`.
+- **Entry / public:** `devserver/index.ts` → `registerDevServer({ agentProcesses })`, `childEnv`.
 - **Files:** `runconfig.ts` config IO; `detect.ts` external server discovery; `proxy.ts` isolated origin/cookie proxy.
 - **RPCs:** `devserver.configs/saveConfigs/state/start/stop/logs`.
 - **Events:** `devserver.state/log`.
-- **Talks to:** **worktrees** checkout roots, `ctx.repos`.
+- **Talks to:** **worktrees** checkout roots, **sessions** `agentProcesses` (a server an agent started outside the workspace
+  is listed too), `ctx.repos`.
 
 ### `terminal`
 - **Owns:** desktop-only node-pty shell terminals, scrollback snapshots and Claude-native terminal adoption.
@@ -220,7 +222,7 @@ arguments. Those two files are the only places that construct module implementat
 | `hub` | hub MCP server + stdio shim, spawn approval and concurrency queues, session limit questions and overrides, agent-to-agent messages, child resume after a fresh quota reading, or 3 minutes past the reset time when none can come (`limitResumes.ts`), first-turn verification of spawned children (`firstTurn.ts`: one relaunch, failed-to-start marking, stall notices), the built-in app guide (`guide.ts`, `app_guide` tool) | `registerHub({ worktrees })` → `HubRuntime`; `SHIM_PATH`, `HUB_TOKEN_ENV` | — |
 | `usage` | per-provider usage readers and store, Claude status-line shim | `registerUsage`, `stopUsage`; `UsageStore`, `readAcpUsage`, `claudeStatusLineSetting`, `ensureShim` | — |
 | `preview` | outputs feed, signed file URLs | `registerPreview`, `walkFiles` | — |
-| `devserver` | run configs, dev-server processes, detected servers, isolated preview proxy | `registerDevServer`, `childEnv` | — |
+| `devserver` | run configs, dev-server processes, detected servers, isolated preview proxy | `registerDevServer({ agentProcesses })`, `childEnv` | — |
 | `terminal` | node-pty terminals (desktop only) | `registerTerminal` → TerminalService; `spawnPty`, `ptyEnv`, `Pty`, `TerminalHost` | — |
 | `remote` | tailscale/cloudflared tunnel (started again with backoff when it fails or stops; Tailscale is opened and connected once per run when it is not up, D78), pairing, device tokens, push on turn completion and approval requests | `registerRemote` | — |
 | `skills` | shared skills, instructions, Claude plugins | `registerSkills`; `claudePlugins`, `pluginMcpServers` | — |

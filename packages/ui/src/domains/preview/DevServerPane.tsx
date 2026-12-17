@@ -1,7 +1,7 @@
 import type { DevServerConfig, DevServerState } from '@aieditor/shared';
 import { useEffect, useRef, useState } from 'react';
 import { useAction } from '../../api/action.ts';
-import { useEvent, useRpc } from '../../api/hooks.ts';
+import { type RpcState, useEvent, useRpc } from '../../api/hooks.ts';
 import { IconButton, Segmented } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
 import { Icon } from '../../design/Icon.tsx';
@@ -13,11 +13,10 @@ import { RunConfigModal } from './RunConfigModal.tsx';
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
 
 /** pv-dev, pv-dev-stopped, pv-dev-config: run configs, live iframe on the isolated origin, logs. */
-export function DevServerPane() {
+export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }) {
   const { api, repo } = useApp();
   const repoId = repo?.id ?? '';
   const configs = useRpc('devserver.configs', repo ? { repoId } : null);
-  const states = useRpc('devserver.state', repo ? { repoId } : null);
   const [sel, setSel] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [phone, setPhone] = useState(false);
@@ -43,24 +42,21 @@ export function DevServerPane() {
   const status = state?.status ?? 'stopped';
   const selId = state?.configId ?? cfg?.id;
 
-  // Nothing announces a server started outside the app: look again every few seconds while shown.
-  useEffect(() => {
-    if (!repo) return;
-    const t = setInterval(() => {
-      if (document.visibilityState === 'visible') states.reload();
-    }, 4000);
-    return () => clearInterval(t);
-  }, [repo, states.reload]);
   // A reload mints a new ticket URL; the frame keeps the one it opened with until it is reloaded.
   const src = useRef<{ k: string; url: string } | null>(null);
   const srcKey = `${selId}:${state?.pid}:${frameKey}`;
-  if (state?.previewUrl && src.current?.k !== srcKey) src.current = { k: srcKey, url: state.previewUrl };
+  // The ticket in what the tab already had may have run out: the first page opens with a fresh one.
+  const [before] = useState(states.data);
+  const fresh = states.data !== before;
+  const { reload } = states;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the pane opens
+  useEffect(() => {
+    if (before) reload();
+  }, []);
+  if (fresh && state?.previewUrl && src.current?.k !== srcKey)
+    src.current = { k: srcKey, url: state.previewUrl };
   const frameSrc = state?.previewUrl ? src.current?.url : undefined;
 
-  // Events carry status only (no URLs/tickets); a transition reloads the state for fresh URLs.
-  useEvent('devserver.state', (s) => {
-    if (s.repoId === repoId) states.reload();
-  });
   useEvent('devserver.log', (l) => {
     if (l.repoId === repoId && l.configId === cfg?.id) setLogs((cur) => (cur + l.chunk).slice(-60_000));
   });
@@ -84,7 +80,8 @@ export function DevServerPane() {
   }, [logs]);
 
   const [runAct] = useAction(async (kind: 'start' | 'stop' | 'restart', configId: string) => {
-    if (kind !== 'start') await api.call('devserver.stop', { repoId, configId });
+    if (kind !== 'start')
+      await api.call('devserver.stop', { repoId, configId, ...(det ? { pid: det.pid } : {}) });
     if (kind !== 'stop') await api.call('devserver.start', { repoId, configId });
   });
   const act = (kind: 'start' | 'stop' | 'restart') => {
@@ -244,10 +241,14 @@ export function DevServerPane() {
                   Add configuration
                 </button>
               </>
-            ) : status === 'starting' ? (
+            ) : status === 'starting' || status === 'running' ? (
               <>
-                <b>Starting “{cfg.name}”…</b>
-                <span className="mono t3 xs">waiting for port {cfg.port}</span>
+                <b>
+                  {status === 'running' ? 'Opening' : 'Starting'} “{cfg.name}”…
+                </b>
+                <span className="mono t3 xs">
+                  {status === 'running' ? `port ${cfg.port}` : `waiting for port ${cfg.port}`}
+                </span>
               </>
             ) : (
               <>

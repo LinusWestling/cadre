@@ -81,8 +81,12 @@ Every session gets the hub MCP server. Through it an agent can:
   conflict resolution, history. A light file editor.
 
 ## Preview tab
-- Run configs for dev servers (start, stop, logs), detected running servers, an isolated preview proxy, and an
-  outputs feed of files agents produced.
+- Run configs for dev servers (start, stop, logs), an isolated preview proxy, and an outputs feed of files agents
+  produced.
+- A web server an agent or a terminal started is listed by itself, in a git repository and in a plain folder alike:
+  any HTTP server that runs inside the folder, or that one of its sessions started and still holds. One outside the
+  folder takes about 20 seconds longer, and is missed if it was detached from the agent at once. Not on Windows.
+- A link written as [label](preview:/absolute/path/file.html) in a reply opens that file in the Preview tab.
 
 ## Terminal
 - Built-in terminals (desktop only; never from the phone).
