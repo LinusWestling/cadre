@@ -1,7 +1,7 @@
 import type { BackendId } from '@aieditor/shared';
 import type { SessionRegistry } from './registry.ts';
 
-type Reg = Pick<SessionRegistry, 'list' | 'get' | 'close' | 'backend' | 'externalIds'>;
+type Reg = Pick<SessionRegistry, 'list' | 'get' | 'close' | 'backend' | 'externalIds' | 'erasing'>;
 
 /**
  * Delete archived sessions for good (session.delete): chat, images and pastes, with their children, and then
@@ -40,10 +40,17 @@ export async function deleteArchived(
     [...byBackend].map(async ([id, { own, agents }]) => {
       if (!own.size && !agents.size) return;
       const erase = reg.backend(id)?.deleteExternal;
-      const kept = erase
-        ? await erase.call(reg.backend(id), [...own], [...agents]).catch(() => [...own])
-        : [...own];
-      if (kept.length) keptBy.push(id);
+      const asked = [...own, ...agents];
+      // Nobody may resume one of these while its files go.
+      const release = reg.erasing(id, asked);
+      try {
+        const kept = erase
+          ? await erase.call(reg.backend(id), [...own], [...agents]).catch(() => asked)
+          : asked;
+        if (kept.length) keptBy.push(id);
+      } finally {
+        release();
+      }
     }),
   );
   return { deleted: removed.length, keptBy };

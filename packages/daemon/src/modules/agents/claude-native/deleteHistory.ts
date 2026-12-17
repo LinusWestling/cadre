@@ -1,6 +1,6 @@
 import { lstat, mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { claudeDir } from './subagent.ts';
+import { claudeDir, subagentFile } from './subagent.ts';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** Folders of Claude's own directory that keep things per conversation, named after its id. */
@@ -14,32 +14,62 @@ interface HistoryLine {
 /**
  * Erase Claude Code's own record of these conversations (it has no command for a single one): transcript and
  * sub-agents, file history, and their prompts in the shared `history.jsonl`. Only names that are exactly a
- * conversation's id are touched. Returns the ids of which something is left.
+ * conversation's id are touched. `agents` are sub-agents, which Claude keeps in the folder of the conversation they
+ * worked for: one whose conversation stays is taken out of there. Returns the ids of which something is, or may be, left.
  */
-export async function deleteClaudeHistory(ids: readonly string[], root = claudeDir()): Promise<string[]> {
+export async function deleteClaudeHistory(
+  ids: readonly string[],
+  agents: readonly string[] = [],
+  root = claudeDir(),
+): Promise<string[]> {
   const valid = new Set(ids.filter((id) => UUID.test(id)));
-  if (!valid.size) return [];
-  const projects = path.join(root, 'projects');
-  const dirs = [
-    ...(await readdir(projects).catch(() => [] as string[])).map((slug) => path.join(projects, slug)),
-    ...PER_SESSION.map((name) => path.join(root, name)),
-  ];
+  const validAgents = agents.filter((id) => /^\w[\w-]*$/.test(id));
+  if (!valid.size && !validAgents.length) return [];
   const failed = new Set<string>();
-  for (const dir of dirs) {
-    for (const name of await readdir(dir).catch(() => [] as string[])) {
+  // A folder that is not there holds nothing. One that can't be read may still hold it.
+  const list = (dir: string, about: Iterable<string>) =>
+    readdir(dir).catch((e) => {
+      if (!isAbsent(e)) for (const id of about) failed.add(id);
+      return [] as string[];
+    });
+  const projects = path.join(root, 'projects');
+  const slugs = await list(projects, [...valid, ...validAgents]);
+  for (const dir of [
+    ...slugs.map((slug) => path.join(projects, slug)),
+    ...PER_SESSION.map((name) => path.join(root, name)),
+  ]) {
+    for (const name of await list(dir, valid)) {
       const id = name.replace(/\.(?:jsonl|json|txt)$/, '');
       if (!valid.has(id)) continue;
       await rm(path.join(dir, name), { recursive: true, force: true }).catch(() => failed.add(id));
     }
   }
-  if (!(await forgetPrompts(root, valid).catch(() => false))) for (const id of valid) failed.add(id);
+  if (validAgents.length)
+    for (const slug of slugs)
+      for (const parent of await list(path.join(projects, slug), validAgents)) {
+        if (!UUID.test(parent)) continue;
+        const dir = path.join(projects, slug, parent, 'subagents');
+        const names = new Set(await list(dir, validAgents));
+        for (const id of validAgents) {
+          const file = subagentFile(dir, id);
+          for (const own of [file, file.replace(/\.jsonl$/, '.meta.json')])
+            if (names.has(path.basename(own))) await rm(own, { force: true }).catch(() => failed.add(id));
+        }
+      }
+  if (valid.size && !(await forgetPrompts(root, valid).catch(() => false)))
+    for (const id of valid) failed.add(id);
   return [...failed];
 }
+
+const isAbsent = (e: unknown) => ['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '');
 
 /** Take these conversations' lines out of `history.jsonl`, under the lock Claude Code itself uses for it. */
 async function forgetPrompts(root: string, ids: ReadonlySet<string>): Promise<boolean> {
   const file = path.join(root, 'history.jsonl');
-  const info = await lstat(file).catch(() => null);
+  const info = await lstat(file).catch((e) => {
+    if (isAbsent(e)) return null;
+    throw e;
+  });
   if (!info) return true;
   // A link or something else the user set up: not ours to replace.
   if (!info.isFile()) return false;

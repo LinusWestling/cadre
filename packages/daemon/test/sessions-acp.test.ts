@@ -279,7 +279,8 @@ describe('ACP sessions against the fixture agent', () => {
         .filter((i) => i.kind === 'user')
         .at(-1);
     expect(user()).toMatchObject({ delivery: 'queued' });
-    await reg.unsent(s.id, user()?.id ?? '', 'send');
+    // Send now can't pass the approval, and says so.
+    await expect(reg.unsent(s.id, user()?.id ?? '', 'send')).rejects.toThrow(/waiting for your answer/);
     expect(reg.permissions(s.id)).toEqual([approval]);
     await reg.respondPermission(approval.id, 'allow', 'desktop');
     await expect.poll(() => user()?.delivery).toBe('sent');
@@ -305,6 +306,22 @@ describe('ACP sessions against the fixture agent', () => {
         { timeout: 1500 },
       )
       .toEqual(['sent', 'sent']);
+  });
+
+  it('a background message waits its turn, and Send now still finds it', async () => {
+    const { reg } = await make();
+    const s = await reg.create({ repoId: 'r', cwd: repo.dir, provider: 'codex', prompt: 'slow' });
+    await reg.waitFor(s.id, ['running'], { timeoutMs: 2000 });
+    expect(await reg.tellWorking(s.id, 'memory is low')).toBe(true);
+    const note = () =>
+      reg
+        .items(s.id)
+        .filter((i) => i.kind === 'user')
+        .at(-1);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(note()).toMatchObject({ text: 'memory is low', delivery: 'queued' });
+    await reg.unsent(s.id, note()?.id ?? '', 'send');
+    await expect.poll(() => note()?.delivery, { timeout: 1500 }).toBe('sent');
   });
 
   it('applies a confirmed mode change requested while Codex is starting', async () => {
@@ -442,6 +459,8 @@ describe('ACP sessions against the fixture agent', () => {
     // A CLI without session/delete (MiniMax) keeps them all.
     const { reg: without } = await make({ FIXTURE_NO_DELETE: '1' });
     expect(await without.backend('minimax-acp')?.deleteExternal?.(['past-1'], [])).toEqual(['past-1']);
+    // Only a sub-agent of a chat that stays.
+    expect(await without.backend('minimax-acp')?.deleteExternal?.([], ['agent-1'])).toEqual(['agent-1']);
   });
 
   it('erases with the CLI’s own command when it has one, and checks a failure', async () => {

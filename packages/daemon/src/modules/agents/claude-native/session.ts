@@ -353,10 +353,12 @@ export class NativeSession implements BackendSession, HookTarget {
     )
       return;
     const block = this.gate.check(screen, Date.now());
-    if (block === 'screen-unknown') return false;
+    if (block === 'screen-unknown' || block === 'typing') return false;
     if (block) return;
     if (!showsWork(rows)) return false;
-    if (!this.#interrupts.takeEsc(true)) return;
+    // An earlier watch (of an Esc that no longer counts) ends within moments.
+    if (this.#interrupts.watching) return false;
+    if (!this.#interrupts.takeEsc()) return;
     const turn = this.#turnGeneration;
     void this.#interrupts.watch(() => turn === this.#turnGeneration);
     this.#requirePty().write('\x1b');
@@ -787,9 +789,10 @@ export class NativeSession implements BackendSession, HookTarget {
 
   async #onStop(p: HookPayload): Promise<unknown> {
     const gen = this.#generation;
+    const ended = this.#subagents.unlisted(p);
     await this.#transcript.poll();
     this.#transcript.turnEnded(str(p.last_assistant_message), this.#model);
-    await this.#subagents.finishUnlisted(p);
+    for (const id of ended) await this.#subagents.finish(id);
     this.#endTurn();
     // Before the state: whoever sees the turn end also sees what goes on after it.
     // Not from a CLI that exited or was replaced meanwhile: its background tasks are gone.

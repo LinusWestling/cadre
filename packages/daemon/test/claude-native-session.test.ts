@@ -1351,6 +1351,13 @@ describe('structured view from hooks', () => {
     expect(child('wf3')).toBe('child-wf3:running');
     await hook({ hook_event_name: 'Stop', background_tasks: [] });
     expect(child('wf3')).toBe('child-wf3:done');
+    // One that starts while that list is worked through is not in it, and is not done either.
+    await fetches('wf4');
+    const stopping = hook({ hook_event_name: 'Stop', background_tasks: [] });
+    await Promise.all([stopping, fetches('wf5')]);
+    expect(child('wf4')).toBe('child-wf4:done');
+    expect(child('wf5')).toBe('child-wf5:running');
+    await result('wf5', 'completed');
     // One that does get its own SubagentStop waits for it.
     expect(child('bg1')).toBe('child-bg1:running');
     await hook({ hook_event_name: 'SubagentStop', agent_id: 'bg1', last_assistant_message: 'ok' });

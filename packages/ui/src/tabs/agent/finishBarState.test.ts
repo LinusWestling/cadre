@@ -73,5 +73,11 @@ describe('finish bar', () => {
       title: '1 file changed +2 −1',
       preview: undefined,
     });
+    // Committed, then undone by hand: nothing is left, whatever the session's own edits add up to.
+    expect(finishBar(worktree, { files: 1, additions: 2, deletions: 2 }, [], previews, 'none')).toMatchObject(
+      {
+        title: 'No files changed',
+      },
+    );
   });
 });

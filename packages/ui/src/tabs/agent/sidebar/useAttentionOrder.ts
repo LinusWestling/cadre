@@ -20,16 +20,9 @@ export function useAttentionOrder(
   }, [sessions, repos, perms, spawns, visits]);
   const [locked, setLocked] = useState(false);
   const committed = useRef(natural);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const unlock = () => {
-    clearTimeout(timer.current);
-    setLocked(false);
-  };
-  const hold = () => {
-    clearTimeout(timer.current);
-    setLocked(true);
-    timer.current = setTimeout(unlock, 5000);
-  };
+  // Held for as long as the pointer is over the list, also when it rests there: a row must not move under a click.
+  const hold = () => setLocked(true);
+  const unlock = () => setLocked(false);
   const groups = useMemo(() => {
     if (!locked) return natural;
     const previous = committed.current;
@@ -54,9 +47,7 @@ export function useAttentionOrder(
   useLayoutEffect(() => {
     committed.current = groups;
   }, [groups]);
-  useLayoutEffect(() => {
-    setLocked(false);
-    return () => clearTimeout(timer.current);
-  }, []);
+  // Shown again after another tab: the pointer may have left meanwhile.
+  useLayoutEffect(() => setLocked(false), []);
   return { groups, ranks, pointer: { onPointerEnter: hold, onPointerMove: hold, onPointerLeave: unlock } };
 }

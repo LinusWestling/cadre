@@ -213,6 +213,65 @@ describe('Claude native sends during work', () => {
     expect(userTexts(r)).toEqual(['long turn']);
   });
 
+  it('also replays a queued message that nothing tracks', async () => {
+    const r = await rig();
+    await submit(r, 'long turn');
+    r.pty.emit(working());
+    let entered = 0;
+    r.pty.onWrite = (data) => {
+      if (data === '\x1b') r.pty.emit(tui({ above: [INTERRUPTED] }));
+      if (data === '\r') {
+        entered += 1;
+        if (entered === 2) void submit(r, 'untracked note');
+        if (entered === 3) void submit(r, 'now this');
+      }
+    };
+    await r.session.prompt('untracked note', 'desktop');
+    const next = r.session.prompt('now this', 'desktop', { itemId: 'x', whileWorking: 'interrupt' });
+    await next;
+    expect(r.pty.written.filter((w) => w.includes('untracked note'))).toHaveLength(2);
+    expect(userTexts(r)).toEqual(['long turn']);
+  });
+
+  it('interrupts once the user has stopped typing in the terminal', async () => {
+    const r = await rig();
+    await submit(r, 'long turn');
+    r.pty.emit(working());
+    r.pty.onWrite = (data) => {
+      if (data === '\x1b') r.pty.emit(tui({ above: [INTERRUPTED] }));
+      if (data === '\r') void submit(r, 'correction');
+    };
+    r.session.gate.lastKeyboardAt = Date.now();
+    const sent = r.session.prompt('correction', 'desktop', { itemId: 'x', whileWorking: 'interrupt' });
+    await tick(700);
+    expect(escapes(r)).toEqual([]);
+    await sent;
+    expect(escapes(r)).toEqual(['\x1b']);
+  });
+
+  it('interrupts after an older look for an interrupted turn has ended', async () => {
+    const r = await rig();
+    await submit(r, 'long turn');
+    r.pty.emit(working());
+    // Esc in the terminal that Claude did not act on: the app looks for its effect for a while.
+    r.terminals.write(r.session.terminalId, '\x1b');
+    r.session.gate.lastKeyboardAt = 0;
+    r.pty.written.length = 0;
+    r.pty.onWrite = (data) => {
+      if (data === '\x1b') r.pty.emit(tui({ above: [INTERRUPTED] }));
+      if (data === '\r') void submit(r, 'correction');
+    };
+    const sent = r.session.prompt('correction', 'desktop', { itemId: 'x', whileWorking: 'interrupt' });
+    await tick(150);
+    expect(escapes(r)).toEqual([]);
+    await r.session.onHook(
+      { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: {}, tool_use_id: 't' },
+      signal(),
+    );
+    await sent;
+    expect(escapes(r)).toEqual(['\x1b']);
+  });
+
   it('holds a prompt after an unconfirmed interrupt and sends it at natural turn end', async () => {
     const r = await rig();
     await submit(r, 'long turn');

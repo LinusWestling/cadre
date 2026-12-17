@@ -24,9 +24,16 @@ interface Command {
   call: ToolCall;
   start: number;
   end?: number;
+  /** Still running, it was given a file another command may have made: look again if it does not complete. */
+  claimed?: boolean;
 }
 
-async function* walkOutputFiles(root: string, signal: AbortSignal): AsyncGenerator<string> {
+/** `nested` collects the folders that are repositories of their own (submodules, clones). */
+async function* walkOutputFiles(
+  root: string,
+  nested: Set<string>,
+  signal: AbortSignal,
+): AsyncGenerator<string> {
   let entries = 0;
   let files = 0;
   // Check the root and shallow folders first, even if a large subtree exhausts the budget.
@@ -37,6 +44,7 @@ async function* walkOutputFiles(root: string, signal: AbortSignal): AsyncGenerat
     if (!handle) continue;
     for await (const entry of handle) {
       if (++entries > MAX_ENTRIES || files >= MAX_FILES || signal.aborted) return;
+      if (entry.name === '.git' && dir) nested.add(dir);
       if (entry.name.startsWith('.')) continue;
       const rel = path.posix.join(dir, entry.name);
       const name = entry.name.toLowerCase();
@@ -73,7 +81,8 @@ function mentionsFile(title: string, rel: string): boolean {
 
 // Plain Git housekeeping can restore dirty files too (for example, stash pop).
 // A pipeline or compound command may produce its own files and still gets scanned.
-const GIT_HOUSEKEEPING = /^(?:[a-z_]+\()?git\s+(?:checkout|switch|pull|stash)\b[^;|&<>\n]*$/i;
+const GIT_HOUSEKEEPING =
+  /^(?:[a-z_]+\()?git(?:\s+(?:-c\s+(?:"[^"\n]*"|'[^'\n]*'|[^\s;|&<>"']+)|--[a-z-]+(?:=[^\s;|&<>]+)?|-p))*\s+(?:checkout|switch|pull|stash)\b[^;|&<>\n]*$/i;
 
 async function changedFiles(
   root: string,
@@ -102,6 +111,36 @@ async function changedFiles(
   return changed;
 }
 
+/** The same for a checkout with other repositories in it: each file is asked of the one it belongs to. */
+async function changedInOwnRepo(
+  root: string,
+  paths: string[],
+  nested: ReadonlySet<string>,
+  folder: boolean,
+  signal: AbortSignal,
+): Promise<Set<string>> {
+  const byRepo = new Map<string, string[]>();
+  for (const rel of paths) {
+    let owner = path.posix.dirname(rel);
+    while (owner !== '.' && !nested.has(owner)) owner = path.posix.dirname(owner);
+    byRepo.set(owner, [...(byRepo.get(owner) ?? []), rel]);
+  }
+  const changed = new Set<string>();
+  for (const [owner, files] of byRepo) {
+    if (owner === '.') {
+      for (const rel of await changedFiles(root, files, folder, signal)) changed.add(rel);
+      continue;
+    }
+    const inside = files.map((rel) => path.posix.relative(owner, rel));
+    // A broken repository in there does not keep the rest from showing.
+    const own = await changedFiles(path.join(root, owner), inside, false, signal).catch(
+      () => new Set<string>(),
+    );
+    for (const rel of own) changed.add(path.posix.join(owner, rel));
+  }
+  return changed;
+}
+
 interface CommandOutput {
   path: string;
   sessionId: string;
@@ -109,6 +148,7 @@ interface CommandOutput {
 }
 
 interface Checkout {
+  folder: boolean;
   commands: Map<string, Command>;
   pending: Set<Command>;
   scan?: Promise<void>;
@@ -122,19 +162,26 @@ export function commandOutputs(
   const checkouts = new Map<string, Checkout>();
   const stop = new AbortController();
 
-  async function scan(root: string, folder: boolean, checkout: Checkout): Promise<void> {
+  async function scan(root: string, checkout: Checkout): Promise<void> {
     while (checkout.pending.size && !stop.signal.aborted) {
       const completed = [...checkout.pending];
       checkout.pending.clear();
       try {
         const candidates = new Map<string, number>();
-        for await (const rel of walkOutputFiles(root, stop.signal)) {
+        const nested = new Set<string>();
+        for await (const rel of walkOutputFiles(root, nested, stop.signal)) {
           const file = await stat(path.join(root, rel)).catch(() => null);
           if (file?.isFile() && completed.some((command) => includesTime(command, file.mtimeMs))) {
             candidates.set(rel, file.mtimeMs);
           }
         }
-        const changed = await changedFiles(root, [...candidates.keys()], folder, stop.signal);
+        const changed = await changedInOwnRepo(
+          root,
+          [...candidates.keys()],
+          nested,
+          checkout.folder,
+          stop.signal,
+        );
         const outputs: CommandOutput[] = [];
         for (const [rel, at] of candidates) {
           if (stop.signal.aborted) return;
@@ -147,7 +194,7 @@ export function commandOutputs(
           ).sort((a, b) => (b.end ?? Infinity) - (a.end ?? Infinity))[0];
           if (winner?.end !== undefined) {
             outputs.push({ path: path.join(root, rel), sessionId: winner.call.sessionId, at });
-          }
+          } else if (winner) winner.claimed = true;
         }
         if (outputs.length && !stop.signal.aborted) await record(outputs);
       } catch (error) {
@@ -156,13 +203,26 @@ export function commandOutputs(
     }
   }
 
-  function schedule(root: string, folder: boolean, checkout: Checkout): void {
+  /** A command ended without a result, or its chat went: a file it was given goes to the others of that time. */
+  function remove(root: string, checkout: Checkout, id: string): void {
+    const gone = checkout.commands.get(id);
+    if (!gone) return;
+    checkout.commands.delete(id);
+    checkout.pending.delete(gone);
+    if (!gone.claimed) return;
+    for (const other of checkout.commands.values())
+      if (other.end !== undefined && other.end + CLOCK_TOLERANCE_MS >= gone.start)
+        checkout.pending.add(other);
+    schedule(root, checkout);
+  }
+
+  function schedule(root: string, checkout: Checkout): void {
     if (checkout.scan || !checkout.pending.size || stop.signal.aborted) return;
     checkout.scan = Promise.resolve()
-      .then(() => scan(root, folder, checkout))
+      .then(() => scan(root, checkout))
       .finally(() => {
         checkout.scan = undefined;
-        schedule(root, folder, checkout);
+        schedule(root, checkout);
       });
   }
 
@@ -172,7 +232,7 @@ export function commandOutputs(
       if (!Number.isFinite(start) || stop.signal.aborted || GIT_HOUSEKEEPING.test(call.title.trim())) return;
       const now = Date.now();
       const id = `${call.sessionId}:${call.id}`;
-      const checkout = checkouts.get(root) ?? { commands: new Map(), pending: new Set() };
+      const checkout = checkouts.get(root) ?? { folder, commands: new Map(), pending: new Set() };
       checkouts.set(root, checkout);
       // Keep short-lived history for overlapping calls, including consecutive completions during a scan.
       for (const [dir, state] of checkouts) {
@@ -191,8 +251,8 @@ export function commandOutputs(
       if (checkout.commands.get(id)?.end !== undefined) return;
       if (call.status !== 'completed') {
         if (call.status === 'pending' || call.status === 'running' || call.status === 'awaiting-permission')
-          checkout.commands.set(id, { call, start });
-        else checkout.commands.delete(id);
+          checkout.commands.set(id, { ...checkout.commands.get(id), call, start });
+        else remove(root, checkout, id);
         return;
       }
       const end = Date.parse(call.endedAt ?? new Date(now).toISOString());
@@ -200,16 +260,12 @@ export function commandOutputs(
       const command = { call, start, end };
       checkout.commands.set(id, command);
       checkout.pending.add(command);
-      schedule(root, folder, checkout);
+      schedule(root, checkout);
     },
     forget(sessionId: string): void {
-      for (const checkout of checkouts.values()) {
-        for (const [id, command] of checkout.commands) {
-          if (command.call.sessionId !== sessionId) continue;
-          checkout.commands.delete(id);
-          checkout.pending.delete(command);
-        }
-      }
+      for (const [root, checkout] of checkouts)
+        for (const [id, command] of [...checkout.commands])
+          if (command.call.sessionId === sessionId) remove(root, checkout, id);
     },
     async stop(): Promise<void> {
       stop.abort();

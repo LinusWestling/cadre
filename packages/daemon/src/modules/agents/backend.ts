@@ -31,7 +31,8 @@ export interface AgentBackend {
   listExternal?(cwd: string): Promise<ExternalSession[]>;
   /**
    * Erase this CLI's own record of these conversations for good (session.delete); `agents` are ids of its
-   * sub-agents, erased where the CLI keeps them apart. Returns the `ids` it still has. Absent: it can't.
+   * sub-agents, erased where the CLI keeps them apart. Returns those it still has, of both (a sub-agent whose
+   * conversation went too is gone with it). Absent: it can't.
    */
   deleteExternal?(ids: string[], agents: string[]): Promise<string[]>;
   /**

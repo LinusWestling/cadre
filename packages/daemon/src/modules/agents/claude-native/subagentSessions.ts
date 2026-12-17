@@ -201,16 +201,18 @@ export class SubagentSessions {
     return this.#children.get(agentId)?.live ? this.stop({ agent_id: agentId }) : false;
   }
 
-  /** A turn ended and its Stop hook listed the tasks still running: unannounced ones not among them are done. */
-  async finishUnlisted(p: HookPayload): Promise<void> {
-    if (!Array.isArray(p.background_tasks)) return;
+  /**
+   * A turn ended and its Stop hook listed the tasks still running: the unannounced ones not among them are done.
+   * Ask when the hook arrives: one that starts after it is not in that list either.
+   */
+  unlisted(p: HookPayload): string[] {
+    if (!Array.isArray(p.background_tasks)) return [];
     const running = new Set(
       (p.background_tasks as ({ id?: unknown; status?: unknown } | null)[])
         .filter((t) => t?.status === 'running')
         .map((t) => t?.id),
     );
-    for (const [agentId, child] of this.#children)
-      if (!child.announced && !running.has(agentId)) await this.finish(agentId);
+    return [...this.#children].filter(([id, c]) => !c.announced && !running.has(id)).map(([id]) => id);
   }
 
   /**

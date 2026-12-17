@@ -73,11 +73,12 @@ it('records command output under its linked worktree id and skips clean, restore
   repo.git('-C', dir, 'stash', 'pop', '-q');
   const stashAt = new Date(Date.now() - 2_000);
   await utimes(path.join(dir, 'restored.md'), stashAt, stashAt);
-  bus.emit('toolcall.updated', {
-    ...command('s1', 'Bash(git stash pop)', stashAt),
-    id: 'stash',
-    endedAt: stashAt.toISOString(),
-  });
+  for (const git of ['git', 'git -C .', 'git -c core.pager=cat --no-pager'])
+    bus.emit('toolcall.updated', {
+      ...command('s1', `Bash(${git} stash pop)`, stashAt),
+      id: git,
+      endedAt: stashAt.toISOString(),
+    });
   const old = new Date(Date.now() - 60_000);
   await writeFile(path.join(dir, 'old.pdf'), 'old');
   await utimes(path.join(dir, 'old.pdf'), old, old);
@@ -141,6 +142,69 @@ it('credits a named file to the right overlapping command in a plain folder and 
     () => events.slice(beforeArchive).filter((e) => e.topic === 'preview.changed').length === 2,
   );
   expect((await listed()).map((i) => i.origin)).toEqual(['file', 'file', 'file']);
+  await Promise.all(ctx.onStop.map((stop) => stop()));
+});
+
+it('asks the repository a file belongs to, also inside a clone', async () => {
+  const { ctx, router, bus, sessions, repos, events, call } = await testContext();
+  registerPreview(router, ctx);
+  const outer = await newRepo({ 'README.md': 'outer\n' });
+  const repo = await repos.open(outer.dir, true);
+  const s = { id: 's1', repoId: repo.id, worktreePath: repo.path } as SessionSummary;
+  sessions.sessions.set(s.id, { summary: s, items: [] });
+  const start = new Date();
+  const run = async (id: string, title: string) => {
+    bus.emit('toolcall.updated', { ...command(s.id, title, start), id });
+    await writeFile(path.join(repo.path, `${id}.csv`), 'a,b');
+    bus.emit('toolcall.updated', {
+      ...command(s.id, `Bash(make ${id}.csv)`, start),
+      id: `${id}-marker`,
+      endedAt: new Date().toISOString(),
+    });
+    await eventually(() =>
+      events.some((e) => e.topic === 'preview.output' && (e.data as PreviewItem).path === `${id}.csv`),
+    );
+  };
+  // A clone inside the checkout: its own files are no work of the agent, a new one in it is.
+  const inner = path.join(repo.path, 'deps', 'docs');
+  await mkdir(inner, { recursive: true });
+  outer.git('-C', inner, 'init', '-q');
+  await writeFile(path.join(inner, 'guide.md'), 'guide');
+  outer.git('-C', inner, 'add', '.');
+  outer.git('-C', inner, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'x');
+  await writeFile(path.join(inner, 'made.md'), 'made');
+  await run('one', 'Bash(git clone x deps/docs)');
+  const found = (await listPreview(call, repo.id)).filter((i) => i.origin === 'agent-output');
+  expect(found.map((i) => i.path)).toContain('deps/docs/made.md');
+  expect(found.map((i) => i.path)).not.toContain('deps/docs/guide.md');
+  await Promise.all(ctx.onStop.map((stop) => stop()));
+});
+
+it('shows a file that waited for a command which then failed', async () => {
+  const { ctx, router, bus, sessions, repos, events } = await testContext();
+  registerPreview(router, ctx);
+  const repo = await repos.open(await tempDir(), true);
+  for (const id of ['a', 'b'])
+    sessions.sessions.set(id, {
+      summary: { id, repoId: repo.id, worktreePath: repo.path } as SessionSummary,
+      items: [],
+    });
+  const start = new Date();
+  const b = {
+    ...command('b', 'Bash(sign report.pdf)', start),
+    status: 'running' as const,
+    endedAt: undefined,
+  };
+  bus.emit('toolcall.updated', b);
+  await writeFile(path.join(repo.path, 'report.pdf'), 'pdf');
+  await writeFile(path.join(repo.path, 'extra.csv'), 'a,b');
+  bus.emit('toolcall.updated', command('a', 'Bash(make all)', start));
+  const shown = (name: string) =>
+    events.some((e) => e.topic === 'preview.output' && (e.data as PreviewItem).path === name);
+  await eventually(() => shown('extra.csv'));
+  expect(shown('report.pdf')).toBe(false);
+  bus.emit('toolcall.updated', { ...b, status: 'failed' });
+  await eventually(() => shown('report.pdf'));
   await Promise.all(ctx.onStop.map((stop) => stop()));
 });
 

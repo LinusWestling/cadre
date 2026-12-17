@@ -643,6 +643,68 @@ describe('deleteArchived and the CLI’s own history', () => {
   });
 });
 
+describe('deleteArchived, continued', () => {
+  const past = { repoId: 'r', provider: 'codex', backend: 'codex-acp', resumeExternalId: 'past' } as const;
+
+  it('a conversation cannot be resumed while its history goes', async () => {
+    const { reg, fb, dataDir } = await rig();
+    let finish = () => {};
+    const erase = vi.fn(
+      () =>
+        new Promise<string[]>((resolve) => {
+          finish = () => resolve([]);
+        }),
+    );
+    fb.backend.deleteExternal = erase;
+    const s = await reg.create({ ...past, cwd: dataDir });
+    await eventually(() => fb.lives.length === 1);
+    await reg.archive(s.id, true);
+    const deleting = deleteArchived(reg, [s.id]);
+    await eventually(() => erase.mock.calls.length === 1);
+    await expect(reg.create({ ...past, cwd: dataDir })).rejects.toThrow(/being deleted/);
+    finish();
+    expect(await deleting).toEqual({ deleted: 1, keptBy: [] });
+    await expect(reg.create({ ...past, cwd: dataDir })).resolves.toBeDefined();
+    await reg.stopAll();
+  });
+
+  it('says a CLI kept a sub-agent when erasing only that failed', async () => {
+    const { reg, fb, create } = await rig();
+    fb.backend.deleteExternal = async () => {
+      throw new Error('no');
+    };
+    const parent = await create();
+    await eventually(() => fb.lives.length === 1);
+    fb.lives[0]?.sink.subSession('agent-1', 'Helper');
+    const child = reg.list({ parentId: parent.id })[0];
+    await reg.archive(child?.id ?? '', true);
+    expect(await deleteArchived(reg, [child?.id ?? ''])).toEqual({ deleted: 1, keptBy: ['codex-acp'] });
+    await reg.stopAll();
+  });
+});
+
+describe('messages while the CLI starts', () => {
+  it('are in the chat at once, in order, and all sent when it is up', async () => {
+    const { reg, fb, create } = await rig();
+    const s = await create();
+    await eventually(() => fb.lives.length === 1);
+    fb.lives[0]?.sink.exited(1);
+    await eventually(() => reg.get(s.id)?.state === 'error');
+    const start = fb.hold();
+    const sends = [reg.prompt(s.id, 'one', 'desktop'), reg.prompt(s.id, 'two', 'device')];
+    const texts = () => users(reg.items(s.id)).map((i) => i.kind === 'user' && i.text);
+    await eventually(() => texts().length === 2);
+    expect(fb.lives).toHaveLength(1);
+    start.release();
+    await Promise.all(sends);
+    await eventually(() => fb.lives[1]?.prompts.length === 2);
+    expect(texts()).toEqual(['one', 'two']);
+    expect(fb.lives[1]?.prompts.map((p) => p.text)).toEqual(['one', 'two']);
+    expect(fb.lives).toHaveLength(2);
+    await reg.stopAll();
+  });
+});
+
 describe('model cache', () => {
   it('a corrupt agent-models.json is a cache miss, not a failed load', async () => {
     const dataDir = await tempDir();

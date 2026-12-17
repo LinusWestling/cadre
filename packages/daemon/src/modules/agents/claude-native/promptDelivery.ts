@@ -197,7 +197,6 @@ export class PromptDelivery {
       if (requested() && state === 'running' && !host.compacting()) {
         this.#sendQueued = undefined;
         this.#interrupting = true;
-        waitForTurn = true;
         const turn = host.turn();
         const shouldSend = () => !held.dropped && host.turn() === turn && Boolean(requested());
         // A hook can announce work just before the spinner appears. Give the screen a moment.
@@ -226,13 +225,13 @@ export class PromptDelivery {
       }
       // Restore prompts that Claude dropped before advancing past them in the queue.
       const replay = this.#replay.shift();
-      if (replay?.delivery) {
-        const input: Held = { dropped: false, delivery: replay.delivery };
+      if (replay) {
+        const input: Held = { dropped: false, ...(replay.delivery ? { delivery: replay.delivery } : {}) };
         this.#held.add(input);
         try {
-          await this.#inject(replay.text, replay.from, input, replay.delivery.sent);
+          await this.#inject(replay.text, replay.from, input, replay.delivery?.sent);
         } catch (error) {
-          replay.delivery.reject(error);
+          replay.delivery?.reject(error);
         } finally {
           this.#held.delete(input);
         }
@@ -277,9 +276,8 @@ export class PromptDelivery {
     for (const c of this.#confirms) {
       if (!c.queuedInClaude) continue;
       this.#confirms.delete(c);
-      if (!c.delivery) continue;
       if (replay) this.#replay.push(c);
-      else c.delivery.reject(notSent());
+      else c.delivery?.reject(notSent());
     }
     if (!replay) for (const c of this.#replay.splice(0)) c.delivery?.reject(notSent());
   }

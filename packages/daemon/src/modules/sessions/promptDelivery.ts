@@ -98,6 +98,7 @@ export class PromptDelivery {
     images?: PromptImage[],
     whileWorking?: WhileWorking,
     stopped?: () => boolean,
+    recorded?: () => void,
   ): Promise<void> {
     const id = randomUUID();
     const saved = images?.length ? await saveImages(this.#host.dataDir, e.summary.id, images) : undefined;
@@ -129,7 +130,9 @@ export class PromptDelivery {
         ...(saved?.files.length ? { files: saved.files } : {}),
       });
       if (e.starting) return;
-      await this.#host.retry(e.summary.id);
+      const started = this.#host.retry(e.summary.id);
+      recorded?.();
+      await started;
       return;
     }
     this.#run(e, text, from, 'new', id, saved?.files, whileWorking);
@@ -139,6 +142,11 @@ export class PromptDelivery {
   async unsent(e: Entry, itemId: string, action: 'send' | 'discard'): Promise<void> {
     const it = findItem(e, itemId);
     if (it?.kind === 'user' && it.delivery === 'queued' && action === 'send') {
+      if (e.summary.state === 'waiting')
+        fail(
+          'conflict',
+          'The agent is waiting for your answer. Answer its request first, then this is sent.',
+        );
       if (e.summary.state === 'running' && !e.stopTimer && !e.limitLive) e.live?.sendNow?.(itemId);
       return;
     }
@@ -439,7 +447,7 @@ export class PromptDelivery {
     const result = live.prompt(notes + body, from, {
       onStart: started,
       images,
-      itemId: whileWorking ? queuedId : undefined,
+      itemId: queuedId,
       whileWorking,
     });
     void result.then(

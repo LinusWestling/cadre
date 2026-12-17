@@ -86,8 +86,8 @@ export class ClaudeNativeBackend implements AgentBackend {
     await rm(path.join(this.stateDir, sessionId), { recursive: true, force: true }).catch(() => {});
   }
 
-  deleteExternal(ids: string[]): Promise<string[]> {
-    return deleteClaudeHistory(ids);
+  deleteExternal(ids: string[], agents: string[]): Promise<string[]> {
+    return deleteClaudeHistory(ids, agents);
   }
 
   session(sessionId: string): NativeSession | undefined {

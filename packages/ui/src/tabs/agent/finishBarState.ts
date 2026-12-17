@@ -39,7 +39,8 @@ export function finishBar(
 ) {
   if (!wt) return null;
   // What a merge would bring. The session's own numbers add up every edit, also two to the same line.
-  const totals = diff?.length
+  // An empty one counts too: the work was undone again.
+  const totals = diff
     ? {
         files: diff.length,
         additions: diff.reduce((sum, file) => sum + file.additions, 0),
@@ -60,7 +61,9 @@ export function finishBar(
     ? `${wt.changed} file${wt.changed === 1 ? '' : 's'} changed`
     : `${wt.ahead} commit${wt.ahead === 1 ? '' : 's'} ahead`;
   return {
-    title: totals ? `${filesChangedText(totals.files)} +${totals.additions} −${totals.deletions}` : fallback,
+    title: totals
+      ? filesChangedText(totals.files) + (totals.files ? ` +${totals.additions} −${totals.deletions}` : '')
+      : fallback,
     context: `In a separate worktree, not yet in ${base}`,
     mergeLabel: wt.baseBranch ? `Merge into ${wt.baseBranch}` : undefined,
     preview,

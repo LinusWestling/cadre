@@ -43,6 +43,8 @@ export interface SessionRegistry {
   get(sessionId: string): SessionSummary | undefined;
   /** The CLI's own ids of this session's conversations: the current one and those it replaced (`/clear`). */
   externalIds(sessionId: string): string[];
+  /** The CLI's record of these conversations is being erased: none can be resumed until the returned function is called. */
+  erasing(backend: BackendId, ids: readonly string[]): () => void;
   /** Chat transcript. Hub `read_session` uses this (W4 checks the same-repo rule, D25). */
   items(sessionId: string): ChatItem[];
   /** The transcript with a cursor; with the cursor of an earlier answer only what changed after it (session.get). */

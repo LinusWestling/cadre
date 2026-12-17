@@ -119,6 +119,8 @@ export class LiveSessionRegistry implements SessionRegistry {
   #waiters = new StateWaiters((id) => this.get(id));
   /** stopAll ran (quit): no CLI starts any more (D14). */
   #stopping = false;
+  /** Conversations whose CLI record is being erased (`backend:id`). */
+  #erasing = new Set<string>();
   readonly #sleeping = new Set<Promise<void>>();
 
   constructor(deps: LiveRegistryDeps) {
@@ -554,6 +556,8 @@ export class LiveSessionRegistry implements SessionRegistry {
     const { backendId, mode, effort } = await this.#catalog.select(req, this.#deps.settings.get());
     this.#assertSlot(req.provider, req.origin === 'hub', req.parentId);
     const parent = req.parentId ? this.#entry(req.parentId) : undefined;
+    if (req.resumeExternalId && this.#erasing.has(`${backendId}:${req.resumeExternalId}`))
+      fail('conflict', 'This conversation is being deleted');
     const t = now();
     const summary: SessionSummary = {
       id: randomUUID(),
@@ -685,10 +689,15 @@ export class LiveSessionRegistry implements SessionRegistry {
     const stop = e.promptStop;
     const stopped = () => e.promptStop !== stop;
     const previous = e.acceptingPrompt;
+    let recorded!: () => void;
+    const inChat = new Promise<void>((resolve) => {
+      recorded = resolve;
+    });
     const next = Promise.resolve(previous).then(() =>
-      this.#acceptPrompt(e, text, from, images, whileWorking, stopped),
+      this.#acceptPrompt(e, text, from, images, whileWorking, stopped, recorded),
     );
-    e.acceptingPrompt = next.catch(() => {});
+    // The next message waits until this one has its place in the chat, not for a CLI that has to start first.
+    e.acceptingPrompt = Promise.race([inChat, next.catch(() => {})]);
     const accepting = e.acceptingPrompt;
     try {
       await next;
@@ -715,6 +724,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     images: PromptImage[] | undefined,
     whileWorking: WhileWorking | undefined,
     stopped: () => boolean,
+    recorded: () => void,
   ): Promise<void> {
     if (e.childExternalId) fail('unsupported', 'a sub-agent cannot be prompted; message its parent');
     if (!stopped()) {
@@ -741,6 +751,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       images,
       this.#canInterrupt(e) ? whileWorking : whileWorking && 'queue',
       stopped,
+      recorded,
     );
   }
 
@@ -1043,6 +1054,14 @@ export class LiveSessionRegistry implements SessionRegistry {
     return [
       ...new Set([...(e.formerExternalIds ?? []), ...(e.summary.externalId ? [e.summary.externalId] : [])]),
     ];
+  }
+
+  erasing(backend: BackendId, ids: readonly string[]): () => void {
+    const keys = ids.map((id) => `${backend}:${id}`);
+    for (const key of keys) this.#erasing.add(key);
+    return () => {
+      for (const key of keys) this.#erasing.delete(key);
+    };
   }
 
   async close(sessionId: string): Promise<void> {

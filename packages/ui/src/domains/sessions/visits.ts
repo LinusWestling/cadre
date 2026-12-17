@@ -28,7 +28,7 @@ export function useSessionVisits(sessions: SessionSummary[], loaded: boolean): S
   return visits;
 }
 
-/** Chat effects only run while the Agent tab is shown by Activity. */
+/** For the view that shows a session, chat or terminal. Its effects only run while Activity shows the Agent tab. */
 export function useMarkSessionOpened(id: string, inactiveAt: string | undefined) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: a turn ending while the chat is visible counts as seen.
   useEffect(() => {

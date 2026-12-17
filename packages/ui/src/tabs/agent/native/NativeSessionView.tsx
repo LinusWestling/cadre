@@ -30,6 +30,7 @@ import {
   toolCalls,
   worktreeLabel,
 } from '../../../domains/sessions/logic.ts';
+import { useMarkSessionOpened } from '../../../domains/sessions/visits.ts';
 import { XtermView } from '../../../domains/terminal/XtermView.tsx';
 import { UsageStrip } from '../../../domains/usage/UsageStrip.tsx';
 import { useApp } from '../../../state/app.tsx';
@@ -71,6 +72,7 @@ export function NativeSessionView({
   const desktop = api.role === 'desktop';
   const [hidden, setHidden] = usePref(HIDE_KEY, false, (raw) => raw === '1' || raw === 'true');
   const { items } = useTranscript(s.id);
+  useMarkSessionOpened(s.id, s.inactiveAt);
   const actions = useSessionActions(s.id);
   const sends = useSend(s.id);
   const controlLock = sessionControlLock(s);

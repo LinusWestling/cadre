@@ -36,6 +36,11 @@ export class InterruptWatch {
     this.#host = host;
   }
 
+  /** Still looking whether an earlier Esc ended the turn. */
+  get watching(): boolean {
+    return this.#watching;
+  }
+
   /** Claude reported something. */
   hook(): void {
     this.#hookSeq += 1;
@@ -47,8 +52,7 @@ export class InterruptWatch {
    * Another Esc goes out only once Claude did something since (a hook) or a while passed.
    * True: send it (recorded as sent).
    */
-  takeEsc(automatic = false): boolean {
-    if (automatic && this.#watching) return false;
+  takeEsc(): boolean {
     const now = Date.now();
     if (this.#lastEsc && this.#lastEsc.hookSeq === this.#hookSeq && now - this.#lastEsc.at < ESC_REPEAT_MS)
       return false;

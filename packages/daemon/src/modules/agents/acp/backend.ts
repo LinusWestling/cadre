@@ -376,14 +376,16 @@ export class AcpBackend implements AgentBackend {
       ...(this.#deps.env?.() ?? agentEnv()),
       ...(launch.env ?? {}),
     });
-    const kept = new Set(ids);
+    // Without its conversation a sub-agent is all there is to delete, so then what is left of it counts.
+    const asked = ids.length ? ids : agents;
+    const kept = new Set(asked);
     try {
       const init = await withTimeout(
         proc.peer.request<AcpInitializeResult>('initialize', this.#initParams()),
         this.#deps.timeouts?.initialize ?? 15_000,
         'initialize',
       );
-      if (!init.agentCapabilities?.sessionCapabilities?.delete) return ids;
+      if (!init.agentCapabilities?.sessionCapabilities?.delete) return asked;
       for (const sessionId of [...agents, ...ids]) {
         try {
           await withTimeout(proc.peer.request('session/delete', { sessionId }), 15_000, 'session/delete');
@@ -418,7 +420,12 @@ export class AcpBackend implements AgentBackend {
             ).stdin?.end();
           })
         : 'not a session id';
-      if (error === null || !ids.includes(id) || (await this.#deps.hasSession?.(id)) === false) continue;
+      if (
+        error === null ||
+        (ids.length && !ids.includes(id)) ||
+        (await this.#deps.hasSession?.(id)) === false
+      )
+        continue;
       this.#deps.log.warn('deleting a CLI session failed', { backend: this.id, error: error.slice(0, 300) });
       kept.push(id);
     }
