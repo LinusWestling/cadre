@@ -1,5 +1,4 @@
 import type { PermissionRequest, SessionSummary } from '@aieditor/shared';
-import { RollingNumber } from '../../../design/RollingNumber.tsx';
 import { isLive } from '../../../domains/sessions/archive.ts';
 import { usePermissionAnswer } from '../../../domains/sessions/components/PermissionButtons.tsx';
 import { elapsedShort, formatAgo } from '../../../domains/sessions/list.ts';
@@ -88,35 +87,6 @@ export function ChildHistory({
           <span className="c">{more} more · Open chat</span>
         </button>
       )}
-    </div>
-  );
-}
-
-/** "3 finished · Show · Archive" under a parent whose finished children are tucked away. */
-export function FinishedFold({
-  fin,
-  open,
-  onToggle,
-  onArchive,
-}: {
-  fin: SessionSummary[];
-  open: boolean;
-  onToggle: () => void;
-  onArchive: () => void;
-}) {
-  return (
-    <div className="sx-fin" data-testid="finished-fold">
-      <i className={`sx-dot ${fin.some((c) => c.state === 'error') ? 'bad' : 'done'}`} />
-      <span className="n">
-        <RollingNumber value={fin.length} /> finished
-      </span>
-      <span className="sp" />
-      <button type="button" aria-expanded={open} data-testid="finished-toggle" onClick={onToggle}>
-        {open ? 'Hide' : 'Show'}
-      </button>
-      <button type="button" data-testid="archive-finished" onClick={onArchive}>
-        Archive<span className="vh"> finished ({fin.length})</span>
-      </button>
     </div>
   );
 }

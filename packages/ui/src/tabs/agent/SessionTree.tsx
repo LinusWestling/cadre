@@ -15,16 +15,17 @@ import { Menu, type MenuItem } from '../../design/Popover.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { useChecklist } from '../../domains/onboarding/data.ts';
 import { groupArchived, isLive } from '../../domains/sessions/archive.ts';
+import { attentionCounts, type SessionVisits } from '../../domains/sessions/attention.ts';
 import { useAutoResumeLabels } from '../../domains/sessions/data.ts';
 import { anchorPermissions, sidebarAnchor, sidebarSessions } from '../../domains/sessions/lanes.ts';
 import { buildTree, keeps, sameTitleTags } from '../../domains/sessions/list.ts';
-import { counterText, counterTone, countsText, groupByRepo } from '../../domains/sessions/repoGroups.ts';
 import { useApp } from '../../state/app.tsx';
 import { isFolded } from './scope.ts';
 import { ArchiveActions } from './sidebar/ArchiveActions.tsx';
 import { clampSide, parseSideWidth, SIDE_DEFAULT, SIDE_MAX, SIDE_MIN, WIDTH_KEY } from './sidebar/layout.ts';
 import { type RowEnv, SessionRow } from './sidebar/SessionRow.tsx';
 import { SidebarHead } from './sidebar/SidebarHead.tsx';
+import { useAttentionOrder } from './sidebar/useAttentionOrder.ts';
 import { useSidebarState } from './sidebar/useSidebarState.ts';
 
 // Kept importable from here: AgentTab, Chat and the timeline tests use these names from this file.
@@ -66,6 +67,7 @@ function listKeys(e: ReactKeyEvent<HTMLDivElement>) {
 /** Session tree (ag-chat left panel): quiet rows, sub-sessions nested on one guide line, resizable. */
 export function SessionTree({
   sessions: every,
+  visits,
   byBackend,
   selected: open,
   perms: requests,
@@ -81,6 +83,7 @@ export function SessionTree({
   onDelete,
 }: {
   sessions: SessionSummary[];
+  visits: SessionVisits;
   byBackend: ReadonlyMap<BackendId, AgentBackendInfo>;
   selected: string | null;
   perms: PermissionRequest[];
@@ -119,12 +122,7 @@ export function SessionTree({
   const byId = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions]);
   const autoResumes = useAutoResumeLabels(sessions);
   const permSet = useMemo(() => new Set(perms.map((p) => p.sessionId)), [perms]);
-  /* One heading per repository in a fixed order, quiet ones folded (choice kept per repo), so the list always
-     says which repository or folder a session works in. */
-  const groups = useMemo(
-    () => groupByRepo(every, repos, permSet).map((g) => ({ g, tree: buildTree(g.sessions) })),
-    [every, repos, permSet],
-  );
+  const { groups, ranks, pointer } = useAttentionOrder(every, requests, visits);
   const repoName = useMemo(() => new Map(repos.map((r) => [r.id, labelOf(r)])), [repos, labelOf]);
   const ui = useSidebarState(selected, everyById);
   const { q } = ui;
@@ -196,6 +194,7 @@ export function SessionTree({
   const env: RowEnv = {
     every,
     everyTree,
+    ranks,
     byBackend,
     selected,
     perms,
@@ -207,13 +206,10 @@ export function SessionTree({
     q,
     repoName,
     kidsOpen: ui.kidsOpen,
-    finOpen: ui.finOpen,
     toggleKids: ui.toggleKids,
-    toggleFinished: ui.toggleFinished,
     onSelect,
     onArchive,
     onUnarchive,
-    onArchiveFinished,
     onDelete,
     picked: ui.picked,
     togglePick: ui.togglePick,
@@ -255,7 +251,7 @@ export function SessionTree({
     <div className={`sx-wrap${side.dragging ? ' drag' : ''}`} style={{ width: side.size }}>
       <aside className="panel side sx" data-testid="session-tree">
         <SidebarHead filter={ui.filter} onNew={onNew} onPlusMenu={plusMenu} />
-        <div className="sx-list" role="tree" aria-label="Sessions" onKeyDown={listKeys}>
+        <div className="sx-list" role="tree" aria-label="Sessions" onKeyDown={listKeys} {...pointer}>
           {draft && !draftGroup && draftRow}
           {none ? (
             <div className="sx-none">No sessions yet</div>
@@ -265,28 +261,32 @@ export function SessionTree({
               {q &&
                 groups.every(({ tree: t }) => !t.roots.some((r) => keeps(t, r, q))) &&
                 archRoots.length === 0 && <div className="sx-none">Nothing matches</div>}
-              {groups.map(({ g, tree: t }) => {
+              {groups.map(({ g, tree: t, foldRank }) => {
                 const shown = t.roots.filter((r) => !q || keeps(t, r, q));
                 if (q && shown.length === 0) return null;
-                const folded = q === '' && isFolded(g, ui.repoFolds, { current: repo?.id });
-                const sum = countsText(g);
+                const folded =
+                  q === '' && isFolded(g, ui.repoFolds, { current: repo?.id, defaultOpen: foldRank < 3 });
+                const sum = attentionCounts(g);
                 return (
-                  <div className="sx-rg" key={g.repoId} data-testid="repo-group">
+                  <div
+                    className={`sx-rg${g.needs > 0 ? ' need' : ''}`}
+                    key={g.repoId}
+                    data-testid="repo-group"
+                  >
                     <div className="sx-rgr">
                       <button
                         type="button"
                         className="sx-rgh"
                         aria-expanded={!folded}
-                        title={`${g.name}: ${g.active} active of ${g.sessions.length} · ${sum}`}
+                        title={`${g.name} · ${sum}`}
                         data-testid="repo-group-toggle"
                         onClick={() => ui.toggleGroup(g.repoId, !folded)}
                       >
                         <Icon name={folded ? 'cr' : 'cd'} size="s" />
                         <span className="n">{g.name}</span>
                         <span className="sp" />
-                        {/* Active over all non-archived sessions, folded or open. */}
-                        <span className={`c ${counterTone(g) ?? ''}`} data-testid="repo-group-count">
-                          <RollingNumber value={counterText(g)} />
+                        <span className="c" data-testid="repo-group-count">
+                          {sum}
                         </span>
                       </button>
                       <IconButton

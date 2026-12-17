@@ -31,6 +31,7 @@ export function useWorktrees(repoId: string | undefined) {
   useEvent('repo.updated', () => reload());
   return {
     list: rpc.data ?? [],
+    loading: rpc.loading,
     error: rpc.error && !isNotImplemented(rpc.error) ? rpc.error : undefined,
     reload,
   };
@@ -90,4 +91,19 @@ export function worktreeState(w: WorktreeInfo): { dot: 'wait' | 'done' | 'idle';
   if (w.changed) return { dot: 'wait', text: `${w.changed} changed` };
   if (w.ahead) return { dot: 'done', text: 'ready to merge' };
   return { dot: 'idle', text: 'clean' };
+}
+
+/** Summary over the worktree and any commits since its base, used when the session has no edit totals. */
+export function useWorktreeDiff(wt: WorktreeInfo | undefined) {
+  const { api } = useApp();
+  const repoId = wt?.repoId;
+  const diff = useRpc(
+    'git.diff',
+    api.role === 'desktop' && repoId ? { repoId, base: wt.baseBranch ?? 'HEAD', contextLines: 0 } : null,
+  );
+  const { reload } = diff;
+  useEvent('git.changed', (event) => {
+    if (repoId && event.repoId === repoId) reload();
+  });
+  return diff;
 }

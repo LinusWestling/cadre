@@ -286,8 +286,11 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (patch.state === 'login-needed' && !neededLogin) patch = { ...patch, loginNeededAt: now() };
     else if (patch.state && patch.state !== 'login-needed' && neededLogin)
       patch = { ...patch, loginNeededAt: undefined };
-    if (patch.state) {
-      const inactive = INACTIVE_STATES.includes(patch.state);
+    const state = patch.state;
+    if (state) {
+      if (state === 'waiting' && e.summary.state !== 'waiting') patch = { ...patch, waitingAt: now() };
+      else if (state !== 'waiting' && e.summary.waitingAt) patch = { ...patch, waitingAt: undefined };
+      const inactive = INACTIVE_STATES.includes(state);
       if (!inactive) patch = { ...patch, inactiveAt: undefined };
       else if (!INACTIVE_STATES.includes(e.summary.state)) patch = { ...patch, inactiveAt: now() };
       // Saved by an older version: keep the time it has, before this update replaces `updatedAt`.
@@ -1428,6 +1431,7 @@ export class LiveSessionRegistry implements SessionRegistry {
               ? {
                   ...e.summary,
                   ...this.#limitPause(e, usagePause),
+                  waitingAt: undefined,
                   interruptedAt: undefined,
                   updatedAt: now(),
                 }
@@ -1435,6 +1439,7 @@ export class LiveSessionRegistry implements SessionRegistry {
                   ...e.summary,
                   state: 'stopped',
                   statusLine: 'app closed',
+                  waitingAt: undefined,
                   inactiveAt: new Date(inactiveSince(e.summary) ?? Date.now()).toISOString(),
                   interruptedAt: interrupted ? (e.summary.interruptedAt ?? now()) : undefined,
                   ...(usagePause ? { usagePause } : {}),

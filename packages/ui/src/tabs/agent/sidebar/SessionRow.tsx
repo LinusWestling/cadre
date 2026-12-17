@@ -1,23 +1,20 @@
-import {
-  type AgentBackendInfo,
-  type BackendId,
-  formatTool,
-  type PermissionRequest,
-  type SessionSummary,
-} from '@aieditor/shared';
+import type { AgentBackendInfo, BackendId, PermissionRequest, SessionSummary } from '@aieditor/shared';
 import { Icon } from '../../../design/Icon.tsx';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
+import { turnFinished } from '../../../domains/sessions/attention.ts';
 import { finishedRows } from '../../../domains/sessions/lanes.ts';
 import {
   agentLabel,
   agentParts,
   below,
   countTitle,
+  filesChangedText,
   formatAgo,
   keeps,
   lampOf,
   matchesFilter,
   parentActivity,
+  permissionLine,
   showsCounter,
   statusText,
   subCounts,
@@ -25,7 +22,7 @@ import {
   type Tree,
   toneOf,
 } from '../../../domains/sessions/list.ts';
-import { ChildHistory, FinishedFold, InlineAsk, RowCommand } from './RowParts.tsx';
+import { ChildHistory, InlineAsk, RowCommand } from './RowParts.tsx';
 
 /** What every row reads from the sidebar: the data, the user's folds and filter, and what a row can do. */
 export interface RowEnv {
@@ -33,6 +30,7 @@ export interface RowEnv {
   every: SessionSummary[];
   /** Every session with its sub-agents: a row whose own turn is over still says what they do. */
   everyTree: Tree;
+  ranks: ReadonlyMap<string, { rank: number }>;
   byBackend: ReadonlyMap<BackendId, AgentBackendInfo>;
   selected: string | null;
   perms: PermissionRequest[];
@@ -47,11 +45,8 @@ export interface RowEnv {
   repoName: ReadonlyMap<string, string>;
   /** Does this parent's row show its children? (The user's fold; the selection never forces it.) */
   kidsOpen: (id: string) => boolean;
-  /** Does this parent's "finished" fold show its sessions? */
-  finOpen: (id: string) => boolean;
   /** Fold or unfold a parent's children; no `open` flips it. */
   toggleKids: (id: string, open?: boolean) => void;
-  toggleFinished: (id: string) => void;
   onSelect: (id: string) => void;
   onArchive: (s: SessionSummary) => void;
   onUnarchive: (s: SessionSummary) => void;
@@ -60,7 +55,6 @@ export interface RowEnv {
   /** Archived sessions ticked for deletion; null when not selecting. */
   picked: ReadonlySet<string> | null;
   togglePick: (id: string) => void;
-  onArchiveFinished: (parent: SessionSummary, children: SessionSummary[]) => void;
   /** Open the row menu for `s` at a screen point. */
   openMenu: (s: SessionSummary, finished: SessionSummary[], x: number, y: number) => void;
 }
@@ -104,31 +98,16 @@ export function SessionRow({
   const counts = inArchive ? NO_COUNTS : subCounts(env.everyTree, s.id, permSet);
   const folds = !inArchive && below(t, s.id).length > 0;
   const fin = inArchive || s.archived ? [] : finishedRows(env.every, s.id);
-  const finSet = new Set(fin.map((c) => c.id));
-  const finOpen = q !== '' || env.finOpen(s.id);
   const foldedKids = q === '' && !env.kidsOpen(s.id);
   const selfMatch = matchesFilter(s, q);
-  const shownKids = foldedKids
-    ? []
-    : all.filter((c) => {
-        if (!inArchive && finSet.has(c.id) && !finOpen) return false;
-        if (!q) return true;
-        return selfMatch || matchedAbove || keeps(t, c, q);
-      });
+  const shownKids = foldedKids ? [] : all.filter((c) => !q || selfMatch || matchedAbove || keeps(t, c, q));
   const pa = inArchive ? null : parentActivity(s, counts);
   const tone: Tone = waiting ? 'need' : (pa?.tone ?? toneOf(s, waiting));
   const sub = statusText(s, waiting, parent);
   // Across repositories an archived session says where it came from (live ones sit under their heading).
   if (s.archived) sub.text = `Archived · ${env.repoName.get(s.repoId) ?? 'unknown repository'}`;
-  const last = s.recent?.at(-1);
-  const cmdFmt = perm
-    ? perm.detail.command
-      ? { text: perm.detail.command, mono: true }
-      : formatTool('other', perm.title)
-    : last
-      ? { text: last.title, mono: last.mono === true }
-      : undefined;
-  const cmdText = cmdFmt?.text;
+  const rank = env.ranks.get(s.id)?.rank;
+  const lamp = rank === 1 ? 'ok' : rank === 0 && tone !== 'bad' ? 'need' : lampOf(tone, !!s.archived);
   const on = s.id === selected;
   const modelsFor = (session: SessionSummary) => env.byBackend.get(session.backend)?.models;
   const tag = agentLabel(s, modelsFor(s));
@@ -154,24 +133,25 @@ export function SessionRow({
     if (resume) return <span className="sx-st need">{resume}</span>;
     if (pa && !perm) return <span className={`sx-st ${pa.tone === 'need' ? 'need' : 'run'}`}>{pa.text}</span>;
     if (s.statusLine === 'stopping') return <span className="sx-st">{sub.text}</span>;
-    // The open chat shows the request itself.
-    if (perm && on) return <span className="sx-st">Waiting for your approval</span>;
-    if (perm && cmdText)
+    if (perm) {
+      const line = permissionLine(perm, on);
       return (
-        <span className={`sx-cmd${cmdFmt?.mono ? ' mono' : ''}`} title={cmdText}>
-          <span className="tx">{cmdText}</span>
+        <span className="sx-st" title={line}>
+          {line}
         </span>
       );
+    }
+    if (!s.archived && turnFinished(s) && (!s.statusLine || /^(done|idle|your turn)$/i.test(s.statusLine)))
+      return <span className="sx-st">{filesChangedText(s.changes)}</span>;
     if ((kid || tone === 'run') && shown.length > 0 && !s.archived)
       return shown.map((c, i) => <RowCommand key={c.id} s={s} c={c} prev={i > 0} now={now} />);
     return <span className={`sx-st ${sub.cls}`}>{sub.text}</span>;
   })();
-  const showFold = fin.length > 0 && !foldedKids && q === '';
 
   return (
     <div className="sx-node" role="none">
       <div
-        className={`sx-row${kid ? ' kid' : ''}${on ? ' on' : ''}${s.archived ? ' arch' : ''}${tone ? ` t-${tone}` : s.archived ? '' : ' t-idle'}`}
+        className={`sx-row${kid ? ' kid' : ''}${on ? ' on' : ''}${tone ? ` t-${tone}` : s.archived ? '' : ' t-idle'}`}
         role="none"
       >
         <button
@@ -212,7 +192,7 @@ export function SessionRow({
           <span className="sx-l1">
             {picking && <span className={`chk${isPicked ? ' on' : ''}`} aria-hidden="true" />}
             {/* The one state lamp: every row has it in the same column, and nothing else on the row is coloured. */}
-            <i className={`sx-dot ${lampOf(tone, !!s.archived)}`} />
+            <i className={`sx-dot ${lamp}`} />
             <span className="sx-t" title={title}>
               {s.title}
             </span>
@@ -292,7 +272,7 @@ export function SessionRow({
         {ask && <InlineAsk ask={ask} onOpen={select} />}
         {hist.length > 0 && <ChildHistory hist={hist} more={more} now={now} onOpen={select} />}
       </div>
-      {(shownKids.length > 0 || showFold) && (
+      {shownKids.length > 0 && (
         // biome-ignore lint/a11y/useSemanticElements: tree group, not a form fieldset
         <div className="sx-kids" role="group">
           {shownKids.map((c) => (
@@ -306,14 +286,6 @@ export function SessionRow({
               matchedAbove={selfMatch || matchedAbove}
             />
           ))}
-          {showFold && (
-            <FinishedFold
-              fin={fin}
-              open={finOpen}
-              onToggle={() => env.toggleFinished(s.id)}
-              onArchive={() => env.onArchiveFinished(s, fin)}
-            />
-          )}
         </div>
       )}
     </div>

@@ -37,11 +37,13 @@ import { claimPermissions, laneBoard, linkAgentCalls, ownSubagents } from '../..
 import { agentParts } from '../../domains/sessions/list.ts';
 import { isBusy, isQuestionRequest, toolCalls, worktreeLabel } from '../../domains/sessions/logic.ts';
 import { makeRel, withoutAsked } from '../../domains/sessions/timeline.ts';
+import { useMarkSessionOpened } from '../../domains/sessions/visits.ts';
 import { UsageStrip } from '../../domains/usage/UsageStrip.tsx';
 import { useApp } from '../../state/app.tsx';
 import { openInReview } from '../../state/reviewLink.ts';
 import { Composer, type ComposerHandle, type ComposerImage } from './Composer.tsx';
 import { CrashCard, LoginCard, RateCard } from './Failures.tsx';
+import { FinishBar, useFinishBar } from './FinishBar.tsx';
 import { AutoDelegateControl, HubItemCard, reportedChildren, requestHandoff } from './hub/index.ts';
 import { YoloConfirm } from './Modes.tsx';
 import { PermissionCard } from './PermissionCard.tsx';
@@ -102,6 +104,7 @@ export function Chat({
 }) {
   const { api, toast, setTab, repo } = useApp();
   const { items, loaded } = useTranscript(s.id);
+  useMarkSessionOpened(s.id, s.inactiveAt);
   const [yoloAsk, setYoloAsk] = useState(false);
   const [modePending, setModePending] = useState(false);
   const [revert, setRevert] = useState<{ call: ToolCall; change: FileChange } | null>(null);
@@ -140,6 +143,7 @@ export function Chat({
   const rows = useMemo(() => withoutAsked(linked, myPerms), [linked, myPerms]);
   const showLane = (lane: string) => setShown({ lane, n: Date.now() });
   const spawnReqs = useSpawnRequests(s.id);
+  const finish = useFinishBar(s, ownPerms, files, review);
   const reported = useMemo(() => reportedChildren(items, s.id), [items, s.id]);
   const inFolder = repo?.kind === 'folder';
   const inWt = !inFolder && wtLabel(s, repoPath) !== 'main checkout';
@@ -312,7 +316,7 @@ export function Chat({
         <div className="ag-ph-act">
           {!isChild && <AutoDelegateControl session={s} sessions={sessions} reported={reported} />}
           {!inFolder && <SessionBranch s={s} />}
-          {files.n > 0 && (
+          {!finish && files.n > 0 && (
             <button
               type="button"
               className="chip ag-chipbtn"
@@ -415,11 +419,12 @@ export function Chat({
       )}
       <SessionLimits sessionId={s.id} />
       {aboveComposer}
+      {finish && <FinishBar bar={finish} />}
       <UsageStrip
         sessionId={s.id}
         provider={s.provider}
         items={items}
-        files={files.n}
+        files={finish ? 0 : files.n}
         perms={ownPerms}
         onSelect={onSelect}
         onLanes={showLane}

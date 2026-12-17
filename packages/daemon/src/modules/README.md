@@ -52,7 +52,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Entry / public:** `sessions/index.ts` → `registerSessions({ newWorktree })` returning `SessionsRuntime`
   (`agentProcesses`: the processes a workspace's agents hold); contract `registry.ts` →
   `SessionRegistry` (sole publisher of session/tool/permission events), hub envelopes and provider-slot helpers.
-- **Files:** `live.ts` registry lifecycle/backend sink; `store.ts` persisted sessions; `timeline.ts` chat items
+- **Files:** `live.ts` registry lifecycle/backend sink, including when a wait starts; `store.ts` persisted sessions; `timeline.ts` chat items
   and their in-memory revisions (`SessionRegistry.transcript`: `session.get` with `since` answers only what changed);
   `approvals.ts` permission queue; `promptDelivery.ts`, `longPrompt.ts` prompt paths; `backendCatalog.ts` probes/models;
   `revertEdit.ts` edit reversal; `subagentBackfill.ts` CLI child backfill; `waiters.ts` hub waits;

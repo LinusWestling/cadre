@@ -185,6 +185,8 @@ export interface SessionSummary {
   statusLine?: string;
   /** A session interrupted by a provider usage limit. */
   usagePause?: { windowId: string; resetsAt?: string; at: string } | undefined;
+  /** Since when the session entered the waiting state, even as its status line changes. */
+  waitingAt?: string | undefined;
   /** Since when the session waits for a new login. Set exactly while `state` is `login-needed`. */
   loginNeededAt?: string | undefined;
   /** Scheduled continuation of a paused top-level session, subject to autoResumeParents. */

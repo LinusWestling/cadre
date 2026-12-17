@@ -21,6 +21,7 @@ import { deletionSet, liveInSubtree } from '../../domains/sessions/archive.ts';
 import type { LaneReveal } from '../../domains/sessions/components/AgentLanes.tsx';
 import { usePermissions } from '../../domains/sessions/data.ts';
 import { isSubagent, sidebarAnchor } from '../../domains/sessions/lanes.ts';
+import { useSessionVisits } from '../../domains/sessions/visits.ts';
 import { Chat } from './Chat.tsx';
 import { clearDraft } from './composerDraft.ts';
 import { DraftChat } from './DraftChat.tsx';
@@ -54,6 +55,7 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
   const { api, repo, setRepo, followChat, toast } = useApp();
   // The sidebar shows every repository's sessions; the rest of the tab only deals with the window's repository.
   const { list: all, loaded } = useSessionList();
+  const visits = useSessionVisits(all, loaded);
   const repoSessions = useMemo(() => all.filter((s) => s.repoId === repo?.id), [all, repo?.id]);
   const allRef = useRef(all);
   allRef.current = all;
@@ -275,12 +277,20 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
   const mountDraft = showDraft || (draftOpen && draftUnsent);
   const busyRepos = useMemo(() => busyRepoIds(all), [all]);
   const tree = narrow ? (
-    <SessionRail sessions={all} selected={selected} perms={perms} onSelect={select} onNew={openDraft} />
+    <SessionRail
+      visits={visits}
+      sessions={all}
+      selected={showDraft ? null : selected}
+      perms={perms}
+      onSelect={select}
+      onNew={openDraft}
+    />
   ) : (
     <SessionTree
       sessions={all}
+      visits={visits}
       byBackend={byBackend}
-      selected={selected}
+      selected={showDraft ? null : selected}
       perms={perms}
       onSelect={select}
       draft={

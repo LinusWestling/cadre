@@ -3,62 +3,74 @@ import { useMemo } from 'react';
 import { IconButton } from '../../../design/controls.tsx';
 import { Dot, type DotTone } from '../../../design/Dot.tsx';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
-import { anchorPermissions, sidebarAnchor } from '../../../domains/sessions/lanes.ts';
-import { stateDot, treeOrder } from '../../../domains/sessions/logic.ts';
-import { groupByRepo } from '../../../domains/sessions/repoGroups.ts';
-import { useApp } from '../../../state/app.tsx';
+import type { SessionVisits } from '../../../domains/sessions/attention.ts';
+import { sidebarAnchor } from '../../../domains/sessions/lanes.ts';
+import type { Tree } from '../../../domains/sessions/list.ts';
+import { stateDot } from '../../../domains/sessions/logic.ts';
+import { useAttentionOrder } from './useAttentionOrder.ts';
+
+function* rowsOf(tree: Tree, sessions = tree.roots): Generator<SessionSummary> {
+  for (const s of sessions) {
+    yield s;
+    yield* rowsOf(tree, tree.kids.get(s.id) ?? []);
+  }
+}
 
 /** Collapsed icon rail for narrow windows (sh-narrow): dots still show state. */
 export function SessionRail({
   sessions,
+  visits,
   selected: open,
   perms,
   onSelect,
   onNew,
 }: {
   sessions: SessionSummary[];
+  visits: SessionVisits;
   selected: string | null;
   perms: PermissionRequest[];
   onSelect: (id: string) => void;
   onNew: () => void;
 }) {
-  const { repos, labelOf } = useApp();
   // Like the sidebar: a sub-agent is shown by the session it runs in.
   const byId = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions]);
   const selected = open && sidebarAnchor(open, byId);
-  // The icons run repository by repository (same order as the sidebar), with a gap and a hairline
-  // between runs; the tooltip names the repository.
-  const rows = useMemo(() => {
-    const live = sessions.filter((s) => !s.archived);
-    const label = new Map(repos.map((r) => [r.id, labelOf(r)]));
-    return groupByRepo(live, repos).flatMap((g, i) =>
-      treeOrder(g.sessions).map(({ s }, j) => ({
-        s,
-        first: i > 0 && j === 0,
-        label: label.get(s.repoId) ?? '',
-      })),
-    );
-  }, [sessions, repos, labelOf]);
-  const waiting = useMemo(
-    () => new Set(anchorPermissions(perms, byId).map((p) => p.sessionId)),
-    [perms, byId],
-  );
+  const { groups, ranks, pointer } = useAttentionOrder(sessions, perms, visits);
   return (
-    <aside className="panel irail" data-testid="session-rail">
+    <aside className="panel irail" data-testid="session-rail" {...pointer}>
       <span className="btn icon ghost" title="Sessions">
         <Icon name="side" />
       </span>
-      {rows.map(({ s, first, label }) => (
-        <button
-          type="button"
-          key={s.id}
-          className={`ib${s.id === selected ? ' on' : ''}${first ? ' rs' : ''}`}
-          title={label ? `${label} · ${s.title}` : s.title}
-          onClick={() => onSelect(s.id)}
-        >
-          <Avatar provider={s.provider} />
-          <Dot tone={stateDot(s.state, waiting.has(s.id)) as DotTone} />
-        </button>
+      {groups.map(({ g, tree }) => (
+        <div key={g.repoId} className={`sx-rail-group${g.needs > 0 ? ' need' : ''}`}>
+          {[...rowsOf(tree)].map((s) => {
+            const rank = ranks.get(s.id)?.rank;
+            const status =
+              rank === 0 ? ' · Needs you' : rank === 1 ? ' · Ready' : rank === 2 ? ' · Working' : '';
+            const tone =
+              rank === 1
+                ? 'ok'
+                : s.state === 'error'
+                  ? 'err'
+                  : rank === 0
+                    ? 'wait'
+                    : rank === 2
+                      ? 'run'
+                      : (stateDot(s.state) as DotTone);
+            return (
+              <button
+                type="button"
+                key={s.id}
+                className={`ib${s.id === selected ? ' on' : ''}`}
+                title={`${g.name} · ${s.title}${status}`}
+                onClick={() => onSelect(s.id)}
+              >
+                <Avatar provider={s.provider} />
+                <Dot tone={tone} />
+              </button>
+            );
+          })}
+        </div>
       ))}
       <span className="sp" />
       <IconButton icon="plus" label="New session" ghost onClick={onNew} />

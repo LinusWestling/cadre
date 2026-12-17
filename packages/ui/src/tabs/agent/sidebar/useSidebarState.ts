@@ -1,7 +1,6 @@
 import type { SessionSummary } from '@aieditor/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePref } from '../../../design/hooks/usePref.ts';
-import { finishedRows } from '../../../domains/sessions/lanes.ts';
 import {
   type GroupFolds,
   groupFoldsOnSelect,
@@ -22,46 +21,32 @@ const repoFoldsOf = (stored: Readonly<Record<string, boolean>>): GroupFolds =>
 
 /**
  * What the user opened and closed in the sessions sidebar: folded repository groups and folded parents
- * (both kept across restarts), unfolded "finished" groups, the archived section and the filter. Every group
- * follows one rule: a click decides, a session selected from elsewhere reveals its groups once and never
- * locks them open.
+ * (both kept across restarts), the archived section and the filter. A click decides each repository
+ * fold. Navigating to a session reveals its parent rows and the Archived section once.
  */
 export function useSidebarState(selected: string | null, byId: ReadonlyMap<string, SessionSummary>) {
-  /* Which groups hold the selected session: its repository heading, the parents above it, the "finished"
-     folds it sits in, the Archived group. A new selection reveals them once; a click still collapses them. */
+  /* A new selection reveals the parents and Archived group once. An explicit repository fold wins. */
   const holding = useMemo(() => {
-    const repo = new Set<string>();
     const parents = new Set<string>();
-    const finished = new Set<string>();
     const archived = new Set<string>();
     const s = selected ? byId.get(selected) : undefined;
     if (s) {
       if (s.archived) archived.add(ARCHIVED);
-      else repo.add(s.repoId);
-      const all = [...byId.values()];
       let a: SessionSummary | undefined = s;
       while (a) {
-        const cur = a;
-        const parentId = cur.parentId;
+        const parentId: string | undefined = a.parentId;
         if (!parentId) break;
         parents.add(parentId);
-        const parent = byId.get(parentId);
-        // "finished" folds only exist under a parent that is not archived itself.
-        if (parent && !parent.archived && finishedRows(all, parent.id).some((c) => c.id === cur.id))
-          finished.add(parent.id);
-        a = parent;
+        a = byId.get(parentId);
       }
     }
-    return { repo, parents, finished, archived };
+    return { parents, archived };
   }, [selected, byId]);
 
-  /* repository groups (choice kept per repo across restarts; reveals are not stored) */
+  /* Repository folds are kept across restarts. */
   const [repoFolds, setRepoFolds] = useState<GroupFolds>(() => repoFoldsOf(readRepoFolds()));
-  useEffect(() => {
-    setRepoFolds((cur) => groupFoldsOnSelect(cur, holding.repo, selected));
-  }, [holding, selected]);
   const toggleGroup = (id: string, shown: boolean) => {
-    setRepoFolds((cur) => groupFoldsOnToggle(cur, id, shown, holding.repo, selected));
+    setRepoFolds((cur) => ({ ...cur, [id]: { open: !shown, revealedFor: null } }));
     writeRepoFolds({ ...readRepoFolds(), [id]: shown });
   };
 
@@ -86,15 +71,6 @@ export function useSidebarState(selected: string | null, byId: ReadonlyMap<strin
     else next.add(id);
     setRawCollapsed(JSON.stringify([...next]));
   };
-
-  /* unfolded "finished" groups, per parent */
-  const [finFolds, setFinFolds] = useState<GroupFolds>({});
-  useEffect(() => {
-    setFinFolds((cur) => groupFoldsOnSelect(cur, holding.finished, selected));
-  }, [holding, selected]);
-  const finOpen = (id: string) => groupOpen(finFolds, id, false);
-  const toggleFinished = (id: string) =>
-    setFinFolds((cur) => groupFoldsOnToggle(cur, id, groupOpen(cur, id, false), holding.finished, selected));
 
   /* archived section */
   const [archFolds, setArchFolds] = useState<GroupFolds>({});
@@ -132,9 +108,6 @@ export function useSidebarState(selected: string | null, byId: ReadonlyMap<strin
     /** Does this parent's row show its children? */
     kidsOpen,
     toggleKids,
-    /** Does this parent's "finished" fold show its sessions? */
-    finOpen,
-    toggleFinished,
     /** The Archived group shows its rows; the heading toggles it whatever is selected. */
     archivedOpen: groupOpen(archFolds, ARCHIVED, false),
     toggleArchived,
