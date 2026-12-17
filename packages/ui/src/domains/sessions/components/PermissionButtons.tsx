@@ -1,5 +1,6 @@
 import type { PermissionRequest } from '@aieditor/shared';
 import { useState } from 'react';
+import { toastError } from '../../../api/action.ts';
 import { useApp } from '../../../state/app.tsx';
 import { permissionActions, phoneAnswers } from '../logic.ts';
 
@@ -21,7 +22,7 @@ export function usePermissionAnswer(req: PermissionRequest): {
       await api.call('permission.respond', { requestId: req.id, optionId, ...(note ? { note } : {}) });
       return true;
     } catch (e) {
-      toast((e as Error).message, 'error');
+      toastError(e, toast);
       setBusy(false);
       return false;
     }

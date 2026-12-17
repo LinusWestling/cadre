@@ -18,6 +18,7 @@ import type { Logger } from '../core/log.ts';
 import type { Router } from '../core/router.ts';
 import { secretEquals } from '../core/signing.ts';
 import { type PeerInfo, peerInfo, type ServerAuth } from './auth.ts';
+import { EventQueue, eventJson, type OutEvent } from './eventQueue.ts';
 
 const MAX_FRAME = 4 * 1024 * 1024;
 /** Every client is pinged this often; one that did not answer the previous ping is dropped. */
@@ -32,8 +33,22 @@ interface Client {
   role: ClientRole;
   deviceId?: string;
   topics: Set<string>;
+  /** Send `session.item` and `toolcall.updated` of these sessions only; null: of every session. */
+  sessions: Set<string> | null;
+  /** Phones only: holds back streaming updates. Flushed before anything else is sent. */
+  queue?: EventQueue;
   /** Answered the last ping. */
   alive: boolean;
+}
+
+/** The session an event of a filtered topic belongs to; null for the topics every client gets in full. */
+function filteredSession(e: OutEvent): string | null {
+  return e.topic === 'session.item' || e.topic === 'toolcall.updated' ? e.data.sessionId : null;
+}
+
+/** At most 64 strings from a client's list. */
+function strings(list: unknown[]): string[] {
+  return list.slice(0, 64).filter((v): v is string => typeof v === 'string');
 }
 
 interface Conn {
@@ -69,7 +84,7 @@ export class WsServer {
     // keeps its side open: without this the dead client stays, and every event is buffered for it.
     this.#pings = setInterval(() => this.#pingAll(), deps.pingMs ?? WS_PING_MS);
     this.#pings.unref();
-    deps.bus.onAny((topic, data, seq) => this.#broadcast(topic, data, seq));
+    deps.bus.onAny((topic, data, seq) => this.#broadcast({ topic, data, seq } as OutEvent));
     deps.auth.attachSockets({
       dropDevice: (id) => this.dropDevice(id),
       connectedDeviceIds: () => new Set([...this.#clients].flatMap((c) => (c.deviceId ? [c.deviceId] : []))),
@@ -129,31 +144,34 @@ export class WsServer {
       }
       if (msg.type !== 'req' || typeof msg.id !== 'number' || typeof msg.method !== 'string') return;
       if (msg.method === 'events.subscribe') {
-        const topics = (msg.params as { topics?: unknown })?.topics;
+        const { topics, sessions } = (msg.params ?? {}) as { topics?: unknown; sessions?: unknown };
         if (Array.isArray(topics)) {
           const role = client.role;
           client.topics = new Set(
-            topics
-              .slice(0, 64)
-              .filter(
-                (t): t is string =>
-                  typeof t === 'string' && (role === 'desktop' || !DESKTOP_ONLY_TOPICS.has(t as EventTopic)),
-              ),
+            strings(topics).filter((t) => role === 'desktop' || !DESKTOP_ONLY_TOPICS.has(t as EventTopic)),
           );
+          client.sessions = Array.isArray(sessions) ? new Set(strings(sessions)) : null;
         }
-        return this.#send(ws, { type: 'res', id: msg.id, ok: true, result: { topics: [...client.topics] } });
+        return this.#respond(client, {
+          type: 'res',
+          id: msg.id,
+          ok: true,
+          result: { topics: [...client.topics] },
+        });
       }
       const out = await this.#deps.router.dispatch(msg.method, msg.params, {
         role: client.role,
         clientId: client.id,
         deviceId: client.deviceId,
       });
-      if (ws.readyState === ws.OPEN) this.#send(ws, { type: 'res', id: msg.id, ...out } as ServerFrame);
+      if (ws.readyState === ws.OPEN)
+        this.#respond(client, { type: 'res', id: msg.id, ...out } as ServerFrame);
     });
     ws.on('close', () => {
       clearTimeout(timer);
       conn.abandon?.();
       if (!client) return;
+      client.queue?.stop();
       this.#clients.delete(client);
       const id = client.deviceId;
       if (id && ![...this.#clients].some((c) => c.deviceId === id))
@@ -236,7 +254,16 @@ export class WsServer {
       deviceToken = paired.token;
     }
     if (!role) return refuse(CLOSE.unauthorized, 'unauthorized');
-    const client: Client = { id: randomUUID(), ws, role, deviceId, topics: new Set(), alive: true };
+    const client: Client = {
+      id: randomUUID(),
+      ws,
+      role,
+      deviceId,
+      topics: new Set(),
+      sessions: null,
+      alive: true,
+    };
+    if (role === 'device') client.queue = new EventQueue((e) => this.#sendEvent(client, e));
     this.#send(ws, {
       type: 'welcome',
       protocol: PROTOCOL_VERSION,
@@ -248,18 +275,32 @@ export class WsServer {
     return client;
   }
 
-  #broadcast(topic: EventTopic, data: unknown, seq: number): void {
-    const frame = JSON.stringify({ type: 'event', topic, data, seq });
+  #broadcast(e: OutEvent): void {
+    const { topic } = e;
+    const sessionId = filteredSession(e);
     for (const c of this.#clients) {
       if (c.role !== 'desktop' && DESKTOP_ONLY_TOPICS.has(topic)) continue;
       if (!c.topics.has(topic) && !c.topics.has('*')) continue;
-      if (c.ws.bufferedAmount > MAX_BUFFERED) {
-        this.#deps.log.warn('dropped a client that stopped reading', { role: c.role });
-        c.ws.terminate();
-        continue;
-      }
-      c.ws.send(frame);
+      if (sessionId !== null && c.sessions && !c.sessions.has(sessionId)) continue;
+      if (c.queue) c.queue.push(e);
+      else this.#sendEvent(c, e);
     }
+  }
+
+  #sendEvent(c: Client, e: OutEvent): void {
+    if (c.ws.readyState !== c.ws.OPEN) return;
+    if (c.ws.bufferedAmount > MAX_BUFFERED) {
+      this.#deps.log.warn('dropped a client that stopped reading', { role: c.role });
+      c.ws.terminate();
+      return;
+    }
+    c.ws.send(eventJson(e));
+  }
+
+  /** Answer a request, after the events that came before the answer. */
+  #respond(c: Client, frame: ServerFrame): void {
+    c.queue?.flush();
+    this.#send(c.ws, frame);
   }
 
   #pingAll(): void {
@@ -285,7 +326,10 @@ export class WsServer {
 
   close(): void {
     clearInterval(this.#pings);
-    for (const c of this.#clients) c.ws.close(1001, 'shutting down');
+    for (const c of this.#clients) {
+      c.queue?.stop();
+      c.ws.close(1001, 'shutting down');
+    }
     this.#wss.close();
   }
 }

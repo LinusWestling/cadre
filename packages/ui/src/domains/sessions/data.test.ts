@@ -1,7 +1,15 @@
 import type { ChatItem, PermissionRequest, SessionSummary, SpawnRequest } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import { FakeApi, flush } from '../../../test/support/fakeApi.ts';
-import { permissionStore, sessionStore, spawnStore, transcriptStores } from './data.ts';
+import { ApiError } from '../../api/client.ts';
+import {
+  KEPT_CHATS,
+  permissionStore,
+  sessionStore,
+  spawnStore,
+  transcriptError,
+  transcriptStores,
+} from './data.ts';
 
 const ses = (id: string, createdAt: string, o: Partial<SessionSummary> = {}) =>
   ({ id, repoId: 'r', createdAt, title: id, state: 'idle', ...o }) as SessionSummary;
@@ -45,6 +53,8 @@ describe('transcript store', () => {
     const api = open().answer('session.get', ({ sessionId }) => ({
       summary: ses(sessionId, '1'),
       items: [item('1', 'hello')],
+      cursor: 'c',
+      partial: false,
     }));
     const store = transcriptStores(api, 's1');
     store.subscribe(() => {});
@@ -56,6 +66,288 @@ describe('transcript store', () => {
       'hello',
       'streamed',
     ]);
+  });
+});
+
+/** A daemon with one growing transcript per session; the cursor is the number of changes so far. */
+function daemon() {
+  const api = open();
+  const logs = new Map<string, ChatItem[]>();
+  /** Answers wait here while `hold` is set. */
+  const d = { hold: false, held: [] as Array<() => void>, partial: true };
+  const log = (s: string) => logs.get(s) ?? logs.set(s, []).get(s) ?? [];
+  api.answer('session.get', ({ sessionId, since }) => {
+    const answer = () => {
+      const all = log(sessionId);
+      const partial = since !== undefined && d.partial;
+      const changed = new Set(all.slice(partial ? Number(since) : 0).map((i) => i.id));
+      const latest = new Map(all.map((i) => [i.id, i]));
+      return {
+        summary: ses(sessionId, '1'),
+        // Over the wire every item is a new object.
+        items: structuredClone([...latest.values()].filter((i) => changed.has(i.id))),
+        cursor: String(all.length),
+        partial,
+      };
+    };
+    return d.hold ? new Promise((r) => d.held.push(() => r(answer()))) : answer();
+  });
+  return Object.assign(d, {
+    api,
+    /** The agent adds or changes an item; `live`: the client hears of it. */
+    put(sessionId: string, it: ChatItem, live = true) {
+      log(sessionId).push(it);
+      if (live) api.emit('session.item', { sessionId, op: 'append', item: it });
+    },
+    release: async () => {
+      for (const answer of d.held.splice(0)) answer();
+      await flush();
+    },
+    gets: () => api.calls.filter((c) => c.method === 'session.get').map((c) => c.params),
+  });
+}
+const texts = (store: { getSnapshot(): { data: ChatItem[] } }) =>
+  store.getSnapshot().data.map((i) => (i as unknown as { text: string }).text);
+/** Read a chat and leave it again. */
+const visit = async (d: ReturnType<typeof daemon>, id: string) => {
+  const off = transcriptStores(d.api, id).subscribe(() => {});
+  await flush();
+  off();
+};
+
+describe('kept transcripts', () => {
+  it('shows a chat that was left at once, then folds in what it missed', async () => {
+    const d = daemon();
+    d.put('s1', item('1', 'one'));
+    d.put('s1', item('2', 'two'));
+    const off = transcriptStores(d.api, 's1').subscribe(() => {});
+    await flush();
+    d.put('s1', item('3', 'three'));
+    off();
+    expect(d.api.followed).toEqual([]);
+    expect(d.api.listeners('session.item')).toBe(0);
+    d.put('s1', item('2', 'two, edited'));
+    d.put('s1', item('4', 'four'));
+
+    const store = transcriptStores(d.api, 's1');
+    const before = store.getSnapshot();
+    expect(before.loaded).toBe(true);
+    expect(texts(store)).toEqual(['one', 'two', 'three']);
+    store.subscribe(() => {});
+    expect(d.api.followed).toEqual(['s1']);
+    await flush();
+    expect(d.gets()).toEqual([{ sessionId: 's1' }, { sessionId: 's1', since: '2' }]);
+    expect(texts(store)).toEqual(['one', 'two, edited', 'three', 'four']);
+    expect(store.getSnapshot().data[0]).toBe(before.data[0]);
+    expect(store.getSnapshot().data[2]).toBe(before.data[2]);
+  });
+
+  it('does not render again when nothing is new', async () => {
+    const d = daemon();
+    d.put('s1', item('1', 'one'));
+    const off = transcriptStores(d.api, 's1').subscribe(() => {});
+    await flush();
+    d.put('s1', item('2', 'two'));
+    off();
+    const store = transcriptStores(d.api, 's1');
+    const before = store.getSnapshot();
+    let renders = 0;
+    store.subscribe(() => renders++);
+    await flush();
+    expect(d.gets()).toHaveLength(2);
+    expect(renders).toBe(0);
+    expect(store.getSnapshot()).toBe(before);
+  });
+
+  it('keeps the order when an event overtakes the missed items', async () => {
+    const d = daemon();
+    d.put('s1', item('1', 'one'));
+    await visit(d, 's1');
+    d.put('s1', item('2', 'missed'));
+    d.hold = true;
+    const store = transcriptStores(d.api, 's1');
+    store.subscribe(() => {});
+    d.put('s1', item('3', 'early'));
+    expect(texts(store)).toEqual(['one', 'early']);
+    await d.release();
+    expect(texts(store)).toEqual(['one', 'missed', 'early']);
+    d.put('s1', item('4', 'after'));
+    expect(texts(store)).toEqual(['one', 'missed', 'early', 'after']);
+  });
+
+  it('an event newer than the answer that it overtook wins, in every kind of load', async () => {
+    for (const kept of [false, true]) {
+      const d = daemon();
+      d.put('s1', item('1', 'one'));
+      if (kept) await visit(d, 's1');
+      // What the daemon read before the two events below.
+      const answer = {
+        summary: ses('s1', '1'),
+        items: [...(kept ? [] : [item('1', 'one')]), item('2', 'missed'), item('3', 'half')],
+        cursor: '3',
+        partial: kept,
+      };
+      let send = () => {};
+      d.api.answer('session.get', () => new Promise((r) => (send = () => r(answer))));
+      const store = transcriptStores(d.api, 's1');
+      store.subscribe(() => {});
+      for (const it of [item('3', 'whole'), item('4', 'next')])
+        d.api.emit('session.item', { sessionId: 's1', op: 'replace', item: it });
+      send();
+      await flush();
+      expect(texts(store)).toEqual(['one', 'missed', 'whole', 'next']);
+    }
+  });
+
+  it('never builds on that wrong order: not when the chat is left, nor when the connection drops', async () => {
+    const d = daemon();
+    d.put('s1', item('1', 'one'));
+    await visit(d, 's1');
+    d.put('s1', item('2', 'missed'));
+    d.hold = true;
+    const off = transcriptStores(d.api, 's1').subscribe(() => {});
+    d.put('s1', item('3', 'early'));
+    off();
+    const store = transcriptStores(d.api, 's1');
+    expect(texts(store)).toEqual(['one']);
+    store.subscribe(() => {});
+    d.put('s1', item('4', 'early too'));
+    d.api.setState('offline');
+    d.hold = false;
+    d.api.setState('open');
+    await flush();
+    expect(d.gets().slice(1)).toEqual(Array(3).fill({ sessionId: 's1', since: '1' }));
+    expect(texts(store)).toEqual(['one', 'missed', 'early', 'early too']);
+    await d.release();
+    expect(texts(store)).toEqual(['one', 'missed', 'early', 'early too']);
+  });
+
+  it('replaces everything when the daemon cannot tell what changed', async () => {
+    const d = daemon();
+    d.put('s1', item('old', 'old'));
+    await visit(d, 's1');
+    d.partial = false;
+    d.api.answer('session.get', () => ({
+      summary: ses('s1', '1'),
+      items: [item('new', 'new')],
+      cursor: 'other',
+      partial: false,
+    }));
+    const store = transcriptStores(d.api, 's1');
+    store.subscribe(() => {});
+    await flush();
+    expect(texts(store)).toEqual(['new']);
+  });
+
+  it('a reconnect loads only what was missed and keeps the chat on screen', async () => {
+    const d = daemon();
+    d.put('s1', item('1', 'one'));
+    const store = transcriptStores(d.api, 's1');
+    store.subscribe(() => {});
+    await flush();
+    const seen: string[][] = [];
+    store.subscribe(() => seen.push(texts(store)));
+    d.put('s1', item('2', 'two'));
+    d.api.setState('paused');
+    d.put('s1', item('3', 'three'), false);
+    d.api.setState('connecting');
+    d.api.setState('open');
+    await flush();
+    expect(d.gets().at(-1)).toEqual({ sessionId: 's1', since: '1' });
+    expect(seen).toEqual([
+      ['one', 'two'],
+      ['one', 'two', 'three'],
+    ]);
+  });
+
+  it('drops the chat left longest ago, never one that is open', async () => {
+    const d = daemon();
+    d.put('open', item('1', 'one'));
+    transcriptStores(d.api, 'open').subscribe(() => {});
+    await flush();
+    for (let i = 0; i <= KEPT_CHATS; i++) {
+      d.put(`s${i}`, item('1', 'one'));
+      await visit(d, `s${i}`);
+      // Read again in between: not the oldest any more.
+      if (i === 5) await visit(d, 's0');
+    }
+    const kept = (id: string) => transcriptStores(d.api, id).getSnapshot().loaded;
+    expect(kept('s1')).toBe(false);
+    expect(['open', 's0', 's2', `s${KEPT_CHATS}`].map(kept)).toEqual([true, true, true, true]);
+  });
+
+  it('forgets a removed session, also one that is open while it goes', async () => {
+    const d = daemon();
+    for (const id of ['a', 'b']) d.put(id, item('1', 'one'));
+    await visit(d, 'a');
+    const off = transcriptStores(d.api, 'b').subscribe(() => {});
+    await flush();
+    d.api.emit('session.removed', { sessionId: 'a' });
+    d.api.emit('session.removed', { sessionId: 'b' });
+    expect(transcriptStores(d.api, 'a').getSnapshot().loaded).toBe(false);
+    expect(texts(transcriptStores(d.api, 'b'))).toEqual(['one']);
+    off();
+    expect(transcriptStores(d.api, 'b').getSnapshot().loaded).toBe(false);
+  });
+
+  it('forgets everything when the device is unpaired', async () => {
+    const d = daemon();
+    for (const id of ['a', 'b']) d.put(id, item('1', 'one'));
+    await visit(d, 'a');
+    const off = transcriptStores(d.api, 'b').subscribe(() => {});
+    await flush();
+    d.api.setState('unauthorized');
+    off();
+    for (const id of ['a', 'b']) expect(transcriptStores(d.api, id).getSnapshot().data).toEqual([]);
+  });
+
+  it('a failed refresh keeps the chat; only a session that is gone shows the error', async () => {
+    const d = daemon();
+    d.put('s1', item('1', 'one'));
+    await visit(d, 's1');
+    d.api.answer('session.get', () => Promise.reject(new Error('internal')));
+    const store = transcriptStores(d.api, 's1');
+    store.subscribe(() => {});
+    await flush();
+    const { data, error } = store.getSnapshot();
+    expect(error?.message).toBe('internal');
+    expect(transcriptError(data, error)).toBeNull();
+    expect(transcriptError([], error)).toBe(error);
+    const gone = new ApiError({ code: 'not_found', message: 'no such session' });
+    expect(transcriptError(data, gone)).toBe(gone);
+  });
+
+  it('tells a sender when the chat is up to date', async () => {
+    const d = daemon();
+    d.put('s1', item('1', 'one'));
+    await visit(d, 's1');
+    d.hold = true;
+    const store = transcriptStores(d.api, 's1');
+    expect(store.whenCurrent()).toBeUndefined();
+    const off = store.subscribe(() => {});
+    const log: string[] = [];
+    void store.whenCurrent()?.then(() => log.push('loaded'));
+    await flush();
+    expect(log).toEqual([]);
+    await d.release();
+    expect(log).toEqual(['loaded']);
+    expect(store.whenCurrent()).toBeUndefined();
+
+    // Away and back: still waiting, until the load of the new connection is in.
+    d.api.setState('paused');
+    void store.whenCurrent()?.then(() => log.push('back'));
+    d.api.setState('connecting');
+    d.api.setState('open');
+    await flush();
+    expect(log).toEqual(['loaded']);
+    await d.release();
+    expect(log).toEqual(['loaded', 'back']);
+
+    void store.reload();
+    void store.whenCurrent()?.then(() => log.push('left'));
+    off();
+    await flush();
+    expect(log).toEqual(['loaded', 'back', 'left']);
   });
 });
 

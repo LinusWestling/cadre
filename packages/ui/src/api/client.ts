@@ -12,7 +12,8 @@ import {
   WS_PATH,
 } from '@aieditor/shared';
 
-export type ConnState = 'connecting' | 'open' | 'unauthorized' | 'offline';
+/** `paused`: a phone closed its connection because the app is not on screen. Not an outage. */
+export type ConnState = 'connecting' | 'open' | 'unauthorized' | 'offline' | 'paused';
 
 /** Where a paired phone keeps its device token (its own storage: the installed iOS app is separate). */
 export const DEVICE_TOKEN_KEY = 'deviceToken';
@@ -32,6 +33,13 @@ export class ApiError extends Error {
   }
 }
 
+/** The app left the screen before the answer came. Nobody did anything wrong: do not show it as an error. */
+export class PausedError extends Error {
+  constructor() {
+    super('paused while the app was not open');
+  }
+}
+
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
 type Listener = (data: never) => void;
 
@@ -42,6 +50,10 @@ export const PING_EVERY_MS = 20_000;
 export const PING_TIMEOUT_MS = 12_000;
 /** The same check when the app returns to the foreground: someone is waiting. */
 export const WAKE_PING_TIMEOUT_MS = 4000;
+/** A phone that leaves the screen waits at most this long for answers before it closes the socket. */
+export const PAUSE_GRACE_MS = 5000;
+/** `events.subscribe` takes at most this many sessions. */
+const MAX_FOLLOWED = 64;
 /** The daemon must refuse a device token this many times in a row before we call it unpaired. */
 const MAX_REFUSALS = 3;
 
@@ -49,7 +61,8 @@ const MAX_REFUSALS = 3;
  * Typed client for the daemon WebSocket. Same code on desktop and phone (D8).
  * Reconnects with backoff, re-subscribes topics, and rejects in-flight calls on disconnect.
  * A phone's socket can die without a close event (app suspended, network switched), so it has a
- * handshake timeout, a heartbeat, and `wake()` for the return to the foreground.
+ * handshake timeout, a heartbeat, and `wake()` for the return to the foreground. While its app is not on screen
+ * it has no connection at all (`pause()`).
  */
 export class ApiClient {
   state: ConnState = 'connecting';
@@ -71,6 +84,19 @@ export class ApiClient {
   #handshake: ReturnType<typeof setTimeout> | undefined;
   #heartbeat: ReturnType<typeof setInterval> | undefined;
   #probeTimer: ReturnType<typeof setTimeout> | undefined;
+  #paused = false;
+  #pausedAt = 0;
+  #pauseTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Connecting again after a pause: calls wait for the connection instead of failing. */
+  #resuming = false;
+  /** Readers per session whose transcript is on screen. */
+  #followed = new Map<string, number>();
+  /** The subscription may have changed; sent once at the end of the tick, before the calls made in it. */
+  #resubscribe = false;
+  /** The subscription this socket has, as JSON. */
+  #subscribed = '';
+  /** Requests that wait for the subscription or the connection. */
+  #outbox: string[] = [];
   /** Close code + reason of the last disconnect (4401 unauthorized, 4410 revoked, 4429 rate limited). */
   lastClose: { code: number; reason: string } | null = null;
   /** Last time a welcome arrived (ph-offline "Last seen"). */
@@ -82,6 +108,11 @@ export class ApiClient {
 
   get hasToken(): boolean {
     return !!this.#token;
+  }
+
+  /** The app is not on screen: this is true from `pause()` to `wake()`, also while the socket is still closing. */
+  get paused(): boolean {
+    return this.#paused;
   }
 
   connect(): void {
@@ -103,13 +134,54 @@ export class ApiClient {
   /** The app is back in the foreground or the network returned: reconnect now, or prove the socket works. */
   wake(): void {
     if (this.#closed || this.#pairing || this.state === 'unauthorized') return;
-    if (this.state === 'open') this.#probe(WAKE_PING_TIMEOUT_MS);
+    if (this.#paused) this.#resume();
+    else if (this.state === 'open') this.#probe(WAKE_PING_TIMEOUT_MS);
     // An attempt that just started may still succeed; an older one was likely frozen with the app.
     else if (this.state === 'offline' || Date.now() - this.#startedAt > 3000) this.#restart();
   }
 
+  /**
+   * The app left the screen. A phone closes its socket: at once, since the system may freeze the page right after
+   * this, or when the calls in flight are answered. Nothing happens on the desktop, while pairing (the user looks up
+   * the code elsewhere) or without a pairing.
+   */
+  pause(): void {
+    if (this.#paused || this.#closed || this.#pairing || this.state === 'unauthorized') return;
+    if (!this.#hasDeviceToken()) return;
+    this.#paused = true;
+    this.#pausedAt = Date.now();
+    clearTimeout(this.#retryTimer);
+    clearTimeout(this.#probeTimer);
+    clearInterval(this.#heartbeat);
+    if (this.#pending.size) this.#pauseTimer = setTimeout(() => this.#suspend(), PAUSE_GRACE_MS);
+    else this.#suspend();
+  }
+
+  #suspend(): void {
+    clearTimeout(this.#pauseTimer);
+    if (this.#ws) this.#abandon(false);
+    else if (this.state !== 'paused') this.#setState('paused');
+  }
+
+  #resume(): void {
+    // Timers stand still in a frozen page: the socket may be long dead although the grace never ran out here.
+    const usable = this.#ws && Date.now() - this.#pausedAt < PAUSE_GRACE_MS;
+    if (!usable) this.#suspend();
+    clearTimeout(this.#pauseTimer);
+    this.#paused = false;
+    if (usable) {
+      this.#startHeartbeat();
+      this.#probe(WAKE_PING_TIMEOUT_MS);
+    } else {
+      this.#resuming = true;
+      this.#restart();
+    }
+  }
+
   close(): void {
     this.#closed = true;
+    this.#paused = false;
+    clearTimeout(this.#pauseTimer);
     clearTimeout(this.#retryTimer);
     // A pairing socket keeps its handlers, so that `pair()` still settles.
     if (this.#pairing) this.#ws?.close();
@@ -172,6 +244,10 @@ export class ApiClient {
     this.#token = null;
   }
 
+  #hasDeviceToken(): boolean {
+    return !!this.#token && this.#token === localStorage.getItem(DEVICE_TOKEN_KEY);
+  }
+
   #open(): WebSocket {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${proto}//${location.host}${WS_PATH}`);
@@ -199,6 +275,8 @@ export class ApiClient {
   #restart(): void {
     if (this.#pairing) return;
     clearTimeout(this.#retryTimer);
+    clearTimeout(this.#pauseTimer);
+    this.#paused = false;
     this.#retry = 0;
     this.#abandon(false);
     this.connect();
@@ -208,23 +286,33 @@ export class ApiClient {
     if (this.#ws !== ws) return;
     this.#ws = null;
     this.#stopTimers();
+    clearTimeout(this.#pauseTimer);
     this.lastClose = { code, reason };
-    for (const p of this.#pending.values()) p.reject(new Error('disconnected'));
+    this.#resuming = false;
+    this.#outbox = [];
+    for (const p of this.#pending.values())
+      p.reject(this.#paused ? new PausedError() : new Error('disconnected'));
     this.#pending.clear();
 
     // "hello timeout" shares 4401 with a refused token, but only says our hello was late.
     const refused = (code === 4401 && reason !== 'hello timeout') || code === 4429;
-    const device = !!this.#token && this.#token === localStorage.getItem(DEVICE_TOKEN_KEY);
+    const device = this.#hasDeviceToken();
     if (code === 4410) {
       // Revoked on the computer: the token is useless, forget it.
       if (device) this.forgetDevice();
+      this.#paused = false;
       this.#setState('unauthorized');
       return;
     }
     // A refused device token is asked again (a daemon still starting up can refuse a good one) and is
     // never deleted here: only a revoke, unpairing or pairing again replaces it.
     if (refused && (!device || ++this.#refusals >= MAX_REFUSALS)) {
+      this.#paused = false;
       this.#setState('unauthorized');
+      return;
+    }
+    if (this.#paused) {
+      this.#setState('paused');
       return;
     }
     this.#setState('offline');
@@ -245,6 +333,15 @@ export class ApiClient {
     this.#ws.send(JSON.stringify({ type: 'req', id: this.#nextId++, method: 'app.info', params: {} }));
   }
 
+  /** The desktop talks over loopback, which does not drop silently: no heartbeat there. */
+  #startHeartbeat(): void {
+    clearInterval(this.#heartbeat);
+    if (this.role !== 'device' || this.#paused) return;
+    this.#heartbeat = setInterval(() => {
+      if (globalThis.document?.visibilityState !== 'hidden') this.#probe(PING_TIMEOUT_MS);
+    }, PING_EVERY_MS);
+  }
+
   #stopTimers(): void {
     clearTimeout(this.#handshake);
     clearTimeout(this.#probeTimer);
@@ -252,12 +349,13 @@ export class ApiClient {
   }
 
   call<M extends MethodName>(method: M, params: MethodParams<M>): Promise<MethodResult<M>> {
-    const ws = this.#ws;
-    if (!ws || this.state !== 'open') return Promise.reject(new Error('not connected'));
+    if (this.state !== 'open' && !this.#resuming)
+      return Promise.reject(this.#paused ? new PausedError() : new Error('not connected'));
     const id = this.#nextId++;
     return new Promise((resolve, reject) => {
       this.#pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
-      ws.send(JSON.stringify({ type: 'req', id, method, params }));
+      this.#outbox.push(JSON.stringify({ type: 'req', id, method, params }));
+      if (!this.#resubscribe) this.#flush();
     });
   }
 
@@ -266,12 +364,24 @@ export class ApiClient {
     if (!set) {
       set = new Set();
       this.#listeners.set(topic, set);
-      this.#syncTopics();
+      this.#subscriptionChanged();
     }
     set.add(cb as Listener);
     return () => {
       set.delete(cb as Listener);
     };
+  }
+
+  /** A reader shows this session's transcript: a phone gets `session.item` of the followed sessions only. */
+  follow(sessionId: string): () => void {
+    const change = (by: number) => {
+      const readers = (this.#followed.get(sessionId) ?? 0) + by;
+      if (readers) this.#followed.set(sessionId, readers);
+      else this.#followed.delete(sessionId);
+      this.#subscriptionChanged();
+    };
+    change(1);
+    return () => change(-1);
   }
 
   onState(cb: () => void): () => void {
@@ -284,39 +394,54 @@ export class ApiClient {
     if (f.type === 'welcome') {
       this.#stopTimers();
       this.#refusals = 0;
-      // The desktop talks over loopback, which does not drop silently.
-      if (f.role === 'device')
-        this.#heartbeat = setInterval(() => {
-          if (globalThis.document?.visibilityState !== 'hidden') this.#probe(PING_TIMEOUT_MS);
-        }, PING_EVERY_MS);
       this.role = f.role;
+      this.#startHeartbeat();
       this.app = f.app;
       this.#retry = 0;
       this.lastOpenAt = Date.now();
+      this.#resuming = false;
+      this.#subscribed = '';
+      // Before anyone hears of the connection: what they load must not be sent before the subscription.
+      this.#subscriptionChanged();
       this.#setState('open');
-      this.#syncTopics();
     } else if (f.type === 'res') {
       const p = this.#pending.get(f.id);
       if (!p) return;
       this.#pending.delete(f.id);
       if (f.ok) p.resolve(f.result);
       else p.reject(new ApiError(f.error));
+      // Not at once: an answer can lead to the next call (start a session, then send its message).
+      if (this.#paused) setTimeout(() => this.#paused && !this.#pending.size && this.#suspend(), 0);
     } else if (f.type === 'event') {
       for (const cb of this.#listeners.get(f.topic) ?? []) (cb as (d: unknown) => void)(f.data);
     }
   }
 
-  #syncTopics(): void {
-    if (this.state !== 'open' || !this.#ws) return;
-    const id = this.#nextId++;
-    this.#ws.send(
-      JSON.stringify({
-        type: 'req',
-        id,
-        method: 'events.subscribe',
-        params: { topics: [...this.#listeners.keys()] },
-      }),
-    );
+  #subscriptionChanged(): void {
+    if (this.#resubscribe) return;
+    this.#resubscribe = true;
+    queueMicrotask(() => {
+      this.#resubscribe = false;
+      this.#flush();
+    });
+  }
+
+  /** Send what waits: the subscription when it changed, then the calls. */
+  #flush(): void {
+    const ws = this.#ws;
+    if (this.state !== 'open' || !ws) return;
+    const followed = [...this.#followed.keys()];
+    const params: MethodParams<'events.subscribe'> = {
+      topics: [...this.#listeners.keys()],
+      // More than the daemon takes: every session's items rather than silently missing some.
+      ...(this.role === 'device' && followed.length <= MAX_FOLLOWED ? { sessions: followed } : {}),
+    };
+    const subscription = JSON.stringify(params);
+    if (subscription !== this.#subscribed) {
+      this.#subscribed = subscription;
+      ws.send(JSON.stringify({ type: 'req', id: this.#nextId++, method: 'events.subscribe', params }));
+    }
+    for (const frame of this.#outbox.splice(0)) ws.send(frame);
   }
 
   #setState(s: ConnState): void {

@@ -1,7 +1,7 @@
 import type { EventMap, EventTopic, MethodName, MethodParams, MethodResult } from '@aieditor/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../state/app.tsx';
-import { ApiError } from './client.ts';
+import { ApiError, PausedError } from './client.ts';
 
 export interface RpcState<T> {
   data: T | undefined;
@@ -33,7 +33,8 @@ export function useRpc<M extends MethodName>(
     setState((s) => ({ ...s, loading: true }));
     api.call(method, JSON.parse(key)).then(
       (data) => live && setState({ data, loading: false, key }),
-      (error: Error) => live && setState({ error, loading: false, key }),
+      // Asked again when the connection is back.
+      (error: Error) => live && !(error instanceof PausedError) && setState({ error, loading: false, key }),
     );
     return () => {
       live = false;

@@ -1,5 +1,6 @@
 import { type PermissionRequest, PROVIDERS, type ProviderId, type QuestionAnswers } from '@aieditor/shared';
 import { useEffect, useState } from 'react';
+import { toastError } from '../../../api/action.ts';
 import { ChoiceRow, Segmented } from '../../../design/controls.tsx';
 import { Dot } from '../../../design/Dot.tsx';
 import { useApp } from '../../../state/app.tsx';
@@ -37,7 +38,7 @@ export function useQuestionAnswer(req: PermissionRequest): {
     try {
       await call();
     } catch (e) {
-      toast((e as Error).message, 'error');
+      toastError(e, toast);
       setBusy(false);
     }
   };

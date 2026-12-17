@@ -83,6 +83,9 @@ describe('phoneGate', () => {
     expect(phoneGate({ ...base, conn: 'offline' })).toEqual({ main: true, page: null });
     expect(phoneGate({ ...base, conn: 'connecting', slow: true })).toEqual({ main: true, page: 'offline' });
   });
+  it('keeps the app on screen when it was put away', () => {
+    expect(phoneGate({ ...base, conn: 'paused' })).toEqual({ main: true, page: null });
+  });
   it('shows no app before the first connection', () => {
     expect(phoneGate({ ...base, conn: 'connecting', seenOpen: false })).toEqual({
       main: false,

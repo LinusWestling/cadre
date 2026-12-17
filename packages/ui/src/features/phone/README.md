@@ -29,6 +29,9 @@ Phone-only navigation and adapters around the same domain data/components used o
 | `chat/useTranscriptScroll.ts` | `useTranscriptScroll`: preserves bottom-following behavior. |
 | `chat/chat.css` | Phone transcript, request panel and composer styles. |
 
+While the app is not on screen it has no connection (`conn === 'paused'`, `api/README.md`): the pages stay mounted with
+what they show, and the grace before the offline page starts on return. `Item` is memoised: give it stable props.
+
 Trace phone chat data through `domains/sessions/data.ts`, provider choices through `domains/agents/data.ts`, usage through
 `domains/usage/data.ts`, and pairing/push through `domains/remote/data.ts` → `features/remote/` where a desktop
 confirmation is required.

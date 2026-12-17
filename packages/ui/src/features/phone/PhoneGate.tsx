@@ -1,5 +1,6 @@
 import { APP_NAME } from '@aieditor/shared';
 import { useState } from 'react';
+import { toastError } from '../../api/action.ts';
 import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Glyph } from '../../design/layout.tsx';
@@ -166,7 +167,7 @@ export function ConfirmPage({ onDone }: { onDone: () => void }) {
       if (r === 'unsupported')
         toast('This browser can’t show notifications. Use the installed app.', 'error');
     } catch (e) {
-      toast((e as Error).message, 'error');
+      toastError(e, toast);
     }
     setBusy(false);
     onDone();
@@ -183,7 +184,7 @@ export function ConfirmPage({ onDone }: { onDone: () => void }) {
         </span>
       </div>
       <div className="t2 sm pgap-top">
-        Get notified when a top-level session finishes a turn or any session needs your approval.
+        Get notified when a top-level session and everything it started are done, or when you need to answer.
       </div>
       {pushSupported() ? (
         <button type="button" className="btn pri lg" disabled={busy} onClick={allow}>

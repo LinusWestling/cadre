@@ -77,7 +77,7 @@ export function registerSessions(router: Router, ctx: DaemonContext, opts: Sessi
   router.register('session.list', (p) => reg.list(p.repoId ? { repoId: p.repoId } : {}));
   router.register('session.get', (p) => {
     const summary = reg.get(p.sessionId) ?? fail('not_found', 'no such session');
-    return { summary, items: reg.items(p.sessionId) };
+    return { summary, ...reg.transcript(p.sessionId, p.since) };
   });
 
   router.register('session.create', async (p) => {

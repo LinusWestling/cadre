@@ -510,6 +510,24 @@ describe('sendReducer', () => {
     expect(texts(s.pending)).toEqual(['hello']);
   });
 
+  it('does not take a missed message with the same text for a send that has not gone out', () => {
+    const held = { ...send('pending:1', 'continue'), held: true };
+    const missed = [landed('u1', 'continue')];
+    const waiting = run(noSends, { type: 'send', send: held, items: [] }, { type: 'items', items: missed });
+    expect(texts(waiting.pending)).toEqual(['continue']);
+    const failed = run(waiting, { type: 'offline' }, { type: 'items', items: [landed('u2', 'continue')] });
+    expect(texts(failed.failed)).toEqual(['continue']);
+
+    const out = run(
+      noSends,
+      { type: 'send', send: held, items: [] },
+      { type: 'release', id: 'pending:1', items: missed },
+      { type: 'items', items: missed },
+    );
+    expect(texts(out.pending)).toEqual(['continue']);
+    expect(run(out, { type: 'items', items: [...missed, landed('u2', 'continue')] }).pending).toEqual([]);
+  });
+
   it('takes the error away when a failed send lands after all', () => {
     const s = run(
       noSends,

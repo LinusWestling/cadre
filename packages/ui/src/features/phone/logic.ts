@@ -6,6 +6,7 @@ import type {
   SpawnRequest,
   ToolCall,
 } from '@aieditor/shared';
+import type { ConnState } from '../../api/client.ts';
 import { groupArchived, isLive } from '../../domains/sessions/archive.ts';
 import { anchorPermissions, isSubagent } from '../../domains/sessions/lanes.ts';
 import { agentLabel, below, buildTree, statusText, subCounts } from '../../domains/sessions/list.ts';
@@ -246,13 +247,13 @@ export function keyboardOccludesPhone(
 
 /** What the paired phone shows for the connection: the app (`main`), a page over or instead of it, or both. */
 export function phoneGate(c: {
-  conn: 'connecting' | 'open' | 'unauthorized' | 'offline';
+  conn: ConnState;
   closeCode: number | undefined;
   hadToken: boolean;
   paired: boolean;
   /** Connected at least once since launch. */
   seenOpen: boolean;
-  /** Not connected for longer than a quick reconnect takes. */
+  /** Not connected for longer than a quick reconnect takes, while on screen. */
   slow: boolean;
 }): { main: boolean; page: 'revoked' | 'unknown' | 'offline' | 'connecting' | null } {
   if (c.conn === 'unauthorized') {

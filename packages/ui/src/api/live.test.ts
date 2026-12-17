@@ -1,7 +1,15 @@
 import type { ChatItem, SessionSummary } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import { FakeApi, flush } from '../../test/support/fakeApi.ts';
-import { createLiveStore, createLiveValue, LiveStore, listSource, liveFamily, upsertById } from './live.ts';
+import {
+  createLiveStore,
+  createLiveValue,
+  LiveStore,
+  listSource,
+  liveFamily,
+  mergeById,
+  upsertById,
+} from './live.ts';
 
 const ses = (id: string, createdAt: string, o: Partial<SessionSummary> = {}) =>
   ({ id, repoId: 'r', createdAt, title: id, state: 'idle', ...o }) as SessionSummary;
@@ -27,6 +35,33 @@ describe('upsertById', () => {
       { id: 'b', v: 1 },
     ]);
     expect(upsertById(l, { id: 'c', v: 1 }, (x) => x.id).map((x) => x.id)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('mergeById', () => {
+  const id = (x: { id: string }) => x.id;
+  it('puts changed items in place and new ones at the end, and keeps the identity of the rest', () => {
+    const l = [
+      { id: 'a', v: 1 },
+      { id: 'b', v: 1 },
+      { id: 'c', v: 1 },
+    ];
+    const items = [
+      { id: 'a', v: 1 },
+      { id: 'b', v: 2 },
+      { id: 'd', v: 1 },
+      { id: 'e', v: 1 },
+    ];
+    const next = mergeById(l, items, id);
+    expect(next.map((x) => `${x.id}${x.v}`)).toEqual(['a1', 'b2', 'c1', 'd1', 'e1']);
+    expect(next[0]).toBe(l[0]);
+    expect(next[2]).toBe(l[2]);
+  });
+
+  it('is the same list when nothing really changed', () => {
+    const l = [{ id: 'a', v: 1 }];
+    expect(mergeById(l, [], id)).toBe(l);
+    expect(mergeById(l, [{ id: 'a', v: 1 }], id)).toBe(l);
   });
 });
 
@@ -81,6 +116,18 @@ describe('LiveStore (list)', () => {
     expect(store.getSnapshot().data).toHaveLength(2);
   });
 
+  it('takes a load cut off by the connection for no answer at all', async () => {
+    let fail: (e: Error) => void = () => {};
+    const api = new FakeApi().answer('session.list', () => new Promise((_, r) => (fail = r)));
+    api.state = 'open';
+    const store = make(api);
+    store.subscribe(() => {});
+    api.state = 'paused';
+    fail(new Error('disconnected'));
+    await flush();
+    expect(store.getSnapshot()).toMatchObject({ loaded: false, error: undefined });
+  });
+
   it('drops an answer that a newer load or set overtook', async () => {
     const pending: Array<(l: SessionSummary[]) => void> = [];
     const api = new FakeApi().answer('session.list', () => new Promise((r) => pending.push(r)));
@@ -116,6 +163,8 @@ describe('liveFamily', () => {
     const api = new FakeApi().answer('session.get', ({ sessionId }) => ({
       summary: ses(sessionId, '1'),
       items: [text(`${sessionId}-1`, 'hi')],
+      cursor: 'c',
+      partial: false,
     }));
     api.state = 'open';
     const family = liveFamily((a, key) => listSource(transcript, a, key), true);
@@ -138,7 +187,12 @@ describe('liveFamily', () => {
   });
 
   it('a keyed store leaves the family when its last reader leaves, and comes back on resubscribe', async () => {
-    const api = new FakeApi().answer('session.get', () => ({ summary: ses('s', '1'), items: [] }));
+    const api = new FakeApi().answer('session.get', () => ({
+      summary: ses('s', '1'),
+      items: [],
+      cursor: 'c',
+      partial: false,
+    }));
     api.state = 'open';
     const family = liveFamily((a, key) => listSource(transcript, a, key), true);
     const a = family(api, 's1');

@@ -455,6 +455,8 @@ export interface PendingSend {
   text: string;
   at: string;
   images?: PromptImage[];
+  /** Not given to the daemon yet (the transcript is still catching up), so no item can confirm it. */
+  held?: boolean;
 }
 
 /** A send that failed: the chat shows "Message not sent" and the text goes back into the composer. */
@@ -472,6 +474,8 @@ export interface SendState {
 export type SendAction =
   /** The user pressed send; items is the transcript as it is now. */
   | { type: 'send'; send: PendingSend; items: ChatItem[] }
+  /** A held send goes out now; items is the transcript as it is now. */
+  | { type: 'release'; id: string; items: ChatItem[] }
   /** The transcript changed. */
   | { type: 'items'; items: ChatItem[] }
   /** The RPC failed, or nothing confirmed the send in time. */
@@ -499,13 +503,13 @@ function confirm(state: SendState, items: ChatItem[]): SendState {
     if (seen.has(it.id)) continue;
     seen.add(it.id);
     if (it.kind !== 'user') continue;
-    const i = pending.findIndex((p) => p.text === it.text);
+    const i = pending.findIndex((p) => !p.held && p.text === it.text);
     if (i >= 0) {
       pending = pending.filter((_, j) => j !== i);
       changed = true;
       continue;
     }
-    const f = failed.findIndex((p) => p.text === it.text);
+    const f = failed.findIndex((p) => !p.held && p.text === it.text);
     if (f >= 0) {
       failed = failed.filter((_, j) => j !== f);
       changed = true;
@@ -522,6 +526,13 @@ export function sendReducer(state: SendState, action: SendAction): SendState {
     case 'send': {
       const next = confirm(state, action.items);
       return { ...next, pending: [...next.pending, action.send] };
+    }
+    case 'release': {
+      const next = confirm(state, action.items);
+      return {
+        ...next,
+        pending: next.pending.map((p) => (p.id === action.id ? { ...p, held: false } : p)),
+      };
     }
     case 'items':
       return confirm(state, action.items);

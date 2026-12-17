@@ -145,7 +145,13 @@ function OpenChat({
     if (await actions.setMode(mode, { confirmYolo })) setSheet(null);
   };
   const one = (it: ChatItem) => (
-    <Item key={it.id} it={it} nav={nav} providerOf={providerOf} sessionId={s.id} />
+    <Item
+      key={it.id}
+      it={it}
+      nav={nav}
+      from={it.kind === 'hub' ? providerOf(it.fromSessionId) : undefined}
+      sessionId={s.id}
+    />
   );
   const part = (p: Part) =>
     p.t === 'item' ? (
