@@ -228,7 +228,9 @@ export function UpdatePrompt() {
             {ready
               ? updateSummary(u.notes, installed)
               : u.state === 'error'
-                ? u.error
+                ? u.releasesUrl
+                  ? `You’re on ${desktop?.appVersion ?? api.app?.version}. ${APP_NAME} tries again by itself, or download the latest from GitHub Releases.`
+                  : u.error
                 : u.state === 'off'
                   ? `You’re on ${desktop?.appVersion ?? api.app?.version} (${u.reason}). Rebuild it from the latest checkout, or install ${APP_NAME} from GitHub Releases to get updates.`
                   : `You’re on ${desktop?.appVersion ?? api.app?.version}`}
