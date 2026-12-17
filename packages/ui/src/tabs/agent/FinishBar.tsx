@@ -32,7 +32,7 @@ export function useFinishBar(
   const desktop = api.role === 'desktop';
   const diff = useWorktreeDiff(wt);
   const previews = usePreviewFiles(desktop ? wt?.repoId : undefined);
-  const { busy, merge } = useWorktreeActions(list, reload);
+  const { busy, merge } = useWorktreeActions(list, reload, { stay: true });
   const bar = finishBar(wt, changes, diff.data, previews.data ?? [], session.id);
   if (!wt || !bar || (desktop && wt.repoId && !diff.data && diff.loading)) return null;
 

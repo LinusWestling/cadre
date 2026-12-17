@@ -46,8 +46,11 @@ function compareWithBase(wt: WorktreeInfo | undefined) {
   requestReview({ repoId: wt.repoId, branch: wt.branch, base: wt.baseBranch });
 }
 
-/** Actions on a worktree: open it in Code review, merge it back, discard it. Errors are toasted. */
-export function useWorktreeActions(all: WorktreeInfo[], reload?: () => void) {
+/**
+ * Actions on a worktree: open it in Code review, merge it back, discard it. Errors are toasted. `stay`: a merge
+ * that went through leaves the user where they are; one that stopped always opens Code review, to solve it.
+ */
+export function useWorktreeActions(all: WorktreeInfo[], reload?: () => void, { stay = false } = {}) {
   const { api, showCheckout, setTab, toast } = useApp();
 
   const [openInReview] = useAction(async (repoId: string | undefined) => {
@@ -60,7 +63,7 @@ export function useWorktreeActions(all: WorktreeInfo[], reload?: () => void) {
 
   const [merge, merging] = useAction(async (wt: WorktreeInfo) => {
     const r = await mergeBack(api, wt, all);
-    await openInReview(r.targetRepoId);
+    if (!(stay && r.merge.ok)) await openInReview(r.targetRepoId);
     toast(
       r.merge.ok
         ? `Merged ${wt.branch} into ${wt.baseBranch}${r.committed ? ' (committed its changes first)' : ''}`

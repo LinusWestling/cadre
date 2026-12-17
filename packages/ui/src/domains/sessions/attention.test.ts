@@ -133,7 +133,8 @@ describe('attention ordering', () => {
 
   it('describes changes, commands and questions in the row', () => {
     expect(filesChangedText(undefined)).toBe('No files changed');
-    expect(filesChangedText({ files: 3, additions: 12, deletions: 4 })).toBe('3 files changed +12 −4');
+    expect(filesChangedText(3)).toBe('3 files changed');
+    expect(filesChangedText(1)).toBe('1 file changed');
     expect(permissionLine(perm, false)).toBe('Wants to run npm prune');
     expect(permissionLine({ ...perm, kind: 'network', detail: { url: 'https://a.se' } }, false)).toBe(
       'Wants to open https://a.se',

@@ -60,7 +60,7 @@ export function finishBar(
     ? `${wt.changed} file${wt.changed === 1 ? '' : 's'} changed`
     : `${wt.ahead} commit${wt.ahead === 1 ? '' : 's'} ahead`;
   return {
-    title: totals ? filesChangedText(totals) : fallback,
+    title: totals ? `${filesChangedText(totals.files)} +${totals.additions} −${totals.deletions}` : fallback,
     context: `In a separate worktree, not yet in ${base}`,
     mergeLabel: wt.baseBranch ? `Merge into ${wt.baseBranch}` : undefined,
     preview,

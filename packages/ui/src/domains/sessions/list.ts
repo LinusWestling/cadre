@@ -244,11 +244,9 @@ export function sameTitleTags(sessions: SessionSummary[]): Map<string, string> {
   return out;
 }
 
-/** Shared plain-language totals for the sidebar and the finished worktree. */
-export function filesChangedText(changes: SessionSummary['changes']): string {
-  if (!changes?.files) return 'No files changed';
-  const { files, additions, deletions } = changes;
-  return `${files} file${files === 1 ? '' : 's'} changed +${additions} −${deletions}`;
+/** "3 files changed". No line counts here: a session's own edits add up to more than the diff they leave. */
+export function filesChangedText(files: number | undefined): string {
+  return files ? `${files} file${files === 1 ? '' : 's'} changed` : 'No files changed';
 }
 
 export function permissionLine(request: PermissionRequest, selected: boolean): string {

@@ -154,7 +154,7 @@ export function SessionRow({
       );
     }
     if (!s.archived && turnFinished(s) && (!s.statusLine || /^(done|idle|your turn)$/i.test(s.statusLine)))
-      return <span className="sx-st">{filesChangedText(s.changes)}</span>;
+      return <span className="sx-st">{filesChangedText(s.changes?.files)}</span>;
     if ((kid || tone === 'run') && shown.length > 0 && !s.archived)
       return shown.map((c, i) => <RowCommand key={c.id} s={s} c={c} prev={i > 0} now={now} />);
     return <span className={`sx-st ${sub.cls}`}>{sub.text}</span>;
