@@ -15,7 +15,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Entry / public:** `repos/index.ts` → `registerRepos`; `RepoRegistry`, `repoIdFor`.
 - **Files:** `registry.ts` persistence/open/require/head; `children.ts` nested repo discovery.
 - **RPCs:** `repo.recent/open/get/children/forget`. First-run `repo.discover/init` belongs to **settings**.
-- **Events:** `repo.updated` on open.
+- **Events:** `repo.updated` on open; `repo.forgotten` when a project is taken off the lists (kept as `hidden`).
 - **Talks to:** **git** (`readHead`, runner); exposes `ctx.repos` to all modules.
 
 ### `git`

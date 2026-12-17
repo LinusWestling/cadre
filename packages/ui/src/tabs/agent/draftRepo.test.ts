@@ -1,6 +1,6 @@
 import type { RecentRepo, SessionSummary } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
-import { busyRepoIds, draftRepoId, draftRepoItems } from './draftRepo.ts';
+import { busyRepoIds, draftRepoId, matchRepos } from './draftRepo.ts';
 
 const r = (id: string, kind?: 'repo' | 'folder'): RecentRepo => ({
   id,
@@ -11,9 +11,19 @@ const r = (id: string, kind?: 'repo' | 'folder'): RecentRepo => ({
 });
 const repos = [r('folderA', 'folder'), r('b'), r('a', 'repo')];
 
-describe('draftRepoItems', () => {
-  it('lists repositories in recency order, folders last', () => {
-    expect(draftRepoItems(repos).map((x) => x.id)).toEqual(['b', 'a', 'folderA']);
+describe('matchRepos', () => {
+  const find = (q: string) => matchRepos(repos, q, (x) => `label-${x.id}`).map((x) => x.id);
+  it('finds every word in the name or the path, in any case', () => {
+    expect(find('FOLDER')).toEqual(['folderA']);
+    expect(find('dev label-b')).toEqual(['b']);
+    expect(find('nothing')).toEqual([]);
+  });
+  it('puts a match in the name before one in the path only', () => {
+    const all = [{ ...r('chart'), path: '/dev/tide/chart' }, r('tide')];
+    expect(matchRepos(all, 'tide', (x) => x.name).map((x) => x.id)).toEqual(['tide', 'chart']);
+  });
+  it('keeps all of them, in order, without a query', () => {
+    expect(find('  ')).toEqual(['folderA', 'b', 'a']);
   });
 });
 
@@ -28,6 +38,7 @@ describe('draftRepoId', () => {
   });
   it('with only one repository, starts in it', () => {
     expect(draftRepoId(null, [r('only')])).toBe('only');
+    expect(draftRepoId(null, [r('only'), { ...r('removed'), hidden: true }])).toBe('only');
   });
 });
 

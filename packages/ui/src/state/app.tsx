@@ -18,7 +18,7 @@ interface AppState {
   /** True until the last repository has been looked up, so screens do not flash "No repository open". */
   restoring: boolean;
   setRepo: (r: RepoInfo | null) => void;
-  /** Every workspace the daemon knows (most recent first), kept current. */
+  /** Every workspace the daemon knows (most recent first), kept current. To pick from, use `listedRepos`. */
   repos: RecentRepo[];
   /** The one display name of a workspace (see repoLabel), disambiguated against the known workspaces. */
   labelOf: (r: Labelled) => string;
@@ -73,10 +73,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         () => {},
       );
     void load();
-    const off = api.on('repo.updated', () => void load());
+    const offs = [api.on('repo.updated', () => void load()), api.on('repo.forgotten', () => void load())];
     return () => {
       live = false;
-      off();
+      for (const off of offs) off();
     };
   }, [api, conn]);
 
@@ -87,7 +87,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const last = localStorage.getItem(LAST_REPO);
     api
       .call('repo.recent', {})
-      .then((recent) => {
+      .then((known) => {
+        const recent = known.filter((r) => !r.hidden);
         const pick = recent.find((r) => r.id === last) ?? recent[0];
         return pick ? api.call('repo.get', { repoId: pick.id }) : null;
       })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { repoLabel } from './repoLabel.ts';
+import { listedRepos, repoLabel } from './repoLabel.ts';
 
 const r = (path: string, name?: string) => ({ path, name: name ?? path.split('/').pop() });
 
@@ -20,5 +20,20 @@ describe('repoLabel', () => {
   it('falls back to the bare name when there is no parent, and tolerates a missing name', () => {
     expect(repoLabel(r('/app'), [])).toBe('app');
     expect(repoLabel({ path: '/dev/thing/' }, [])).toBe('thing');
+  });
+});
+
+describe('listedRepos', () => {
+  it('sorts by the name shown, whatever the case, folders and repositories together', () => {
+    const all = [r('/dev/website'), r('/dev/proj/app'), r('/dev/GymApp'), r('/dev/aieditor')];
+    expect(listedRepos(all).map((x) => repoLabel(x, all))).toEqual([
+      'aieditor',
+      'GymApp',
+      'proj/app',
+      'website',
+    ]);
+  });
+  it('leaves out the removed ones', () => {
+    expect(listedRepos([{ ...r('/dev/a'), hidden: true }, r('/dev/b')]).map((x) => x.name)).toEqual(['b']);
   });
 });

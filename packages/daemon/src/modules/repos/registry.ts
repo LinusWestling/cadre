@@ -65,8 +65,9 @@ export class RepoRegistry {
     return info;
   }
 
+  /** Take it off the project lists. The entry stays, so the id keeps working for the chats that use it. */
   async forget(repoId: string): Promise<void> {
-    this.#recent = this.#recent.filter((r) => r.id !== repoId);
+    this.#recent = this.#recent.map((r) => (r.id === repoId ? { ...r, hidden: true } : r));
     await writeJson(this.#file, this.#recent);
   }
 

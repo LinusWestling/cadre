@@ -6,6 +6,7 @@ import { def } from './def.ts';
 import { empty, repoId, repoOnly } from './schemas.ts';
 
 export const repoMethods = {
+  /** Every known project, also the ones removed from the lists (`hidden`): their chats still need the name. */
   'repo.recent': def<RecentRepo[]>()(empty, 'device'),
   /** `folder: true` also accepts a plain folder (a workspace of several repositories); otherwise it must be a repository. */
   'repo.open': def<RepoInfo>()(
@@ -18,6 +19,7 @@ export const repoMethods = {
     'device',
   ),
   'repo.get': def<RepoInfo>()(repoOnly, 'device'),
+  /** Take a project off the lists (`hidden`). Nothing on disk changes, its chats stay; `repo.open` lists it again. */
   'repo.forget': def<null>()(repoOnly, 'desktop'),
   'repo.discover': def<DiscoveredRepo[]>()(empty, 'desktop'),
 } as const;

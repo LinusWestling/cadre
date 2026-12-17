@@ -26,3 +26,13 @@ export function repoLabel(repo: Labelled, all: readonly Labelled[] = []): string
   if (parent && (clash || GENERIC.has(base.toLowerCase()))) return `${parent}/${base}`;
   return base;
 }
+
+/** The projects to choose from, A to Z by the name shown; the ones removed from the list are left out. */
+export function listedRepos<R extends Labelled & { hidden?: boolean }>(repos: readonly R[]): R[] {
+  const name = new Map(repos.map((r) => [r, repoLabel(r, repos)]));
+  return repos
+    .filter((r) => !r.hidden)
+    .sort((a, b) =>
+      (name.get(a) ?? '').localeCompare(name.get(b) ?? '', undefined, { sensitivity: 'base', numeric: true }),
+    );
+}

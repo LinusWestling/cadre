@@ -6,6 +6,7 @@ import { Popover } from '../design/Popover.tsx';
 import { useOpenRepository } from '../domains/git/open.ts';
 import { WorktreeSection } from '../features/worktrees/WorktreeSection.tsx';
 import { useApp } from '../state/app.tsx';
+import { listedRepos } from '../state/repoLabel.ts';
 
 /** "feat/tide-chart ↑2 ↓1 · 4 changed", "dev · clean": that repository's own Git status; the path while it cannot be read. */
 function RepoStatus({ repoId, path, folder }: { repoId: string; path: string; folder: boolean }) {
@@ -44,11 +45,9 @@ export function RepoSwitcher({ onClose }: { onClose: () => void }) {
   });
 
   const needle = q.trim().toLowerCase();
-  // Repositories by recency (the daemon's order), folders after them.
-  const items = [
-    ...repos.filter((r) => r.kind !== 'folder'),
-    ...repos.filter((r) => r.kind === 'folder'),
-  ].filter((r) => labelOf(r).toLowerCase().includes(needle) || r.name.toLowerCase().includes(needle));
+  const items = listedRepos(repos).filter(
+    (r) => labelOf(r).toLowerCase().includes(needle) || r.name.toLowerCase().includes(needle),
+  );
   return (
     <Popover width={400} testId="repo-switcher">
       <div className="in" style={{ margin: '2px 2px var(--s1)' }}>

@@ -1,6 +1,7 @@
 import type { ProviderId, SkillInfo } from '@aieditor/shared';
 import { useEffect, useRef } from 'react';
 import { useRpc } from '../../api/hooks.ts';
+import { PortalPopover } from '../../design/Popover.tsx';
 import { skillInsert } from '../../domains/sessions/slash.ts';
 import { useApp } from '../../state/app.tsx';
 
@@ -16,21 +17,29 @@ export function slashOptionId(listId: string, index: number): string {
   return `${listId}-option-${index}`;
 }
 
-/** Pop-up over the composer while a `/word` is typed (at the start or after a space): ↑↓ move, ⏎/⇥ insert, esc closes. */
+/** Its header and the full list (agent.css .ag-slash-list). */
+const SLASH_MENU_H = 330;
+
+/** Pop-up next to the composer while a `/word` is typed (at the start or after a space): ↑↓ move, ⏎/⇥ insert, esc closes. */
 export function SlashMenu({
+  anchor,
   id,
   items,
   provider,
   active,
   onPick,
   onHover,
+  onClose,
 }: {
+  /** The composer. */
+  anchor: HTMLElement;
   id: string;
   items: SkillInfo[];
   provider: ProviderId;
   active: number;
   onPick: (s: SkillInfo) => void;
   onHover: (i: number) => void;
+  onClose: () => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when the highlighted row changes
@@ -38,12 +47,27 @@ export function SlashMenu({
     list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [active]);
   return (
-    <div id={id} className="pop ag-slash-pop" role="listbox" aria-label="Skills" data-testid="slash-menu">
-      <div className="row ag-slash-hd">
+    <PortalPopover
+      anchor={anchor}
+      width={Math.min(560, anchor.offsetWidth)}
+      fit={SLASH_MENU_H}
+      onClose={onClose}
+      className="ag-slash-pop"
+      testId="slash-menu"
+    >
+      <div className="row ag-slash-hd" onMouseDown={(e) => e.preventDefault()}>
         <span className="cap grow">Skills</span>
         <span className="t3 xs">↑↓ · ⏎ or ⇥ insert · esc close</span>
       </div>
-      <div ref={list} className="ag-slash-list">
+      <div
+        ref={list}
+        id={id}
+        className="ag-slash-list"
+        role="listbox"
+        aria-label="Skills"
+        // The scrollbar too: the menu is there only while the text box has the focus.
+        onMouseDown={(e) => e.preventDefault()}
+      >
         {items.length === 0 && (
           <div className="t3 sm ag-slash-none">
             No skill matches. Skills live in .agents/skills (every agent) or .claude/skills (Claude only).
@@ -59,7 +83,6 @@ export function SlashMenu({
             key={`${s.scope}:${s.source ?? ''}:${s.plugin ?? ''}:${s.name}`}
             className={`it ag-slash-it${i === active ? ' on' : ''}`}
             onMouseEnter={() => onHover(i)}
-            onMouseDown={(e) => e.preventDefault()}
             onClick={() => onPick(s)}
             data-testid="slash-item"
           >
@@ -73,6 +96,6 @@ export function SlashMenu({
           </button>
         ))}
       </div>
-    </div>
+    </PortalPopover>
   );
 }

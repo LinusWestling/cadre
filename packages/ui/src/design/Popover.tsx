@@ -1,4 +1,12 @@
-import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { useEscape } from './hooks/useEscape.ts';
 import { Icon } from './Icon.tsx';
@@ -44,6 +52,7 @@ export function PortalPopover({
   anchor,
   at,
   width,
+  fit,
   align = 'left',
   onClose,
   children,
@@ -53,6 +62,11 @@ export function PortalPopover({
   anchor?: HTMLElement | null;
   at?: { x: number; y: number };
   width: number;
+  /**
+   * The height it needs. Under an anchor it then opens above when that does not fit below, and scrolls instead
+   * of leaving the window.
+   */
+  fit?: number;
   align?: 'left' | 'right';
   onClose: () => void;
   children: ReactNode;
@@ -60,14 +74,15 @@ export function PortalPopover({
   testId?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const [pos, setPos] = useState<CSSProperties | null>(null);
   // At a point the box is placed first and measured after, so its real height keeps it inside the window.
   const [height, setHeight] = useState(0);
   const host = appWindow();
   const x = at?.x;
   const y = at?.y;
   // The window was resized: the place worked out for the old size may now be outside it (a box opened near
-  // the bottom of a tall window), so it is worked out again.
+  // the bottom of a tall window), so it is worked out again. The same when the anchor grows (a composer being
+  // typed in) or is scrolled away from under it.
   const [resized, setResized] = useState(0);
   useEffect(() => {
     if (!host || typeof ResizeObserver === 'undefined') return;
@@ -78,16 +93,29 @@ export function PortalPopover({
       seen = true;
     });
     ro.observe(host);
-    return () => ro.disconnect();
-  }, [host]);
+    if (anchor) ro.observe(anchor);
+    const onScroll = (e: Event) => {
+      if (anchor && (e.target as Node).contains(anchor)) setResized((n) => n + 1);
+    };
+    document.addEventListener('scroll', onScroll, true);
+    return () => {
+      ro.disconnect();
+      document.removeEventListener('scroll', onScroll, true);
+    };
+  }, [host, anchor]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `resized` places the box again for the window's new size
   useLayoutEffect(() => {
     if (!host) return;
     const h = host.getBoundingClientRect();
     if (x !== undefined && y !== undefined) setPos(atPoint(x, y, h, width, height + 8));
-    else if (anchor) setPos(belowAnchor(anchor.getBoundingClientRect(), h, width, align));
-  }, [anchor, x, y, host, width, align, height, resized]);
+    else if (anchor) {
+      const a = anchor.getBoundingClientRect();
+      setPos(
+        fit ? { ...nearAnchor(a, h, width, fit, align), overflowY: 'auto' } : belowAnchor(a, h, width, align),
+      );
+    }
+  }, [anchor, x, y, host, width, fit, align, height, resized]);
   useLayoutEffect(() => {
     if (at && pos) setHeight(ref.current?.offsetHeight ?? 0);
   });
@@ -108,7 +136,7 @@ export function PortalPopover({
     <div
       ref={ref}
       className={className ? `pop ${className}` : 'pop'}
-      style={{ left: pos.left, top: pos.top, width }}
+      style={{ ...pos, width }}
       data-testid={testId}
     >
       {children}

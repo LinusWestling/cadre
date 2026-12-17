@@ -19,6 +19,7 @@ import { MODE_ORDER, MODES } from '../../domains/sessions/logic.ts';
 import { installedUsageRows } from '../../domains/usage/logic.ts';
 import { UsageDetails } from '../../domains/usage/UsagePanel.tsx';
 import { useApp } from '../../state/app.tsx';
+import { listedRepos } from '../../state/repoLabel.ts';
 
 /* The phone's bottom sheets: usage, approval mode, Yolo confirm, project, and a chat's "more". */
 
@@ -191,13 +192,14 @@ export function SheetRow({
 /** Which project the sessions page shows; on the new-session page also where the session works. */
 export function RepoSheet({ onClose, children }: { onClose: () => void; children?: ReactNode }) {
   const { api, repo, repos, restoring, setRepo, labelOf } = useApp();
+  const listed = listedRepos(repos);
   const [pick, busy] = useAction(async (repoId: string) => {
     if (repoId !== repo?.id) setRepo(await api.call('repo.get', { repoId }));
     if (!children) onClose();
   });
   return (
     <Sheet title="Project" onClose={onClose} gap="2px" testId="ph-repos">
-      {repos.map((r) => (
+      {listed.map((r) => (
         <SheetRow
           key={r.id}
           icon="folder"
@@ -208,7 +210,7 @@ export function RepoSheet({ onClose, children }: { onClose: () => void; children
           testId="ph-repo-row"
         />
       ))}
-      {repos.length === 0 && !restoring && (
+      {listed.length === 0 && !restoring && (
         <p className="t2 sm psheet-ft">Open a project on your computer first. It shows up here.</p>
       )}
       {children}

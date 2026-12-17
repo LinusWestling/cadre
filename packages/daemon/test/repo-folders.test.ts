@@ -65,6 +65,22 @@ describe('folder workspaces', () => {
     });
   });
 
+  it('takes a project off the list but keeps it known for its chats, until it is opened again', async () => {
+    const { root, call, ctx } = await setup();
+    const { id } = ((await call('repo.open', { path: root, folder: true })) as { result: RepoInfo }).result;
+    const told: string[] = [];
+    ctx.bus.onAny((topic, data) => {
+      if (topic === 'repo.forgotten') told.push((data as { repoId: string }).repoId);
+    });
+    expect(await call('repo.forget', { repoId: id })).toMatchObject({ ok: true });
+    expect(told).toEqual([id]);
+    expect(await call('repo.recent')).toMatchObject({ result: [{ id, hidden: true }] });
+    expect(await call('repo.get', { repoId: id })).toMatchObject({ ok: true, result: { path: root } });
+    await call('repo.open', { path: root, folder: true });
+    const again = (await call('repo.recent')) as { result: Array<{ hidden?: boolean }> };
+    expect(again.result.map((x) => x.hidden)).toEqual([undefined]);
+  });
+
   it('answers not_a_repo from git methods on a folder, while fs works', async () => {
     const { root, call } = await setup();
     const { id } = ((await call('repo.open', { path: root, folder: true })) as { result: RepoInfo }).result;

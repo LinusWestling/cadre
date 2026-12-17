@@ -122,10 +122,6 @@ button.opt.ag-off {
 
 /* The / menu: skills this agent can use, above the composer. */
 .ag-slash-pop {
-  left: 8px;
-  right: 8px;
-  bottom: calc(100% + 6px);
-  max-width: 560px;
   padding: var(--s2);
 }
 .ag-slash-list {
@@ -185,13 +181,13 @@ button.opt.ag-off {
   white-space: pre-wrap;
   overflow-wrap: break-word;
 }
-/* ag-mode menu sits above the composer's mode pill. */
+/* ag-mode menu, next to the composer's mode pill. */
 .ag-mode-pop {
-  left: 64px;
-  bottom: calc(100% + 6px);
-  width: 410px;
-  max-width: calc(100vw - 32px);
-  padding: var(--s2);
+  max-width: calc(100vw - 16px);
+}
+.ag-mode-menu {
+  display: flex;
+  flex-direction: column;
   gap: 2px;
 }
 .ag-mode-pop .ag-mode-hd {
@@ -302,9 +298,6 @@ textarea.in.ag-ta {
 @media (max-width: 700px) {
   .ag-prov {
     grid-template-columns: repeat(2, 1fr);
-  }
-  .ag-mode-pop {
-    left: 0;
   }
 }
 
@@ -1680,6 +1673,81 @@ button.sx {
 .ag-draft-repo {
   max-width: 180px;
 }
+/* Its project menu: a filter over two-line rows, each with a small × at the right edge. */
+.ag-repo-menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-height: 0;
+}
+.ag-repo-menu .in {
+  flex: none;
+}
+.ag-repo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+}
+.ag-repo-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s1);
+  height: 44px;
+  padding-right: var(--s2);
+  border-radius: var(--r1);
+}
+.ag-repo-row:hover {
+  background: var(--hover);
+}
+.ag-repo-row.on {
+  background: var(--sel);
+}
+.ag-repo-pick {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s3);
+  min-width: 0;
+  height: 100%;
+  padding-left: var(--s3);
+  border-radius: var(--r1);
+  cursor: pointer;
+}
+.ag-repo-pick:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: -2px;
+}
+.ag-repo-txt {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  font-size: var(--t-md);
+  line-height: 18px;
+}
+.ag-repo-path {
+  color: var(--text-3);
+  font-size: var(--t-xs);
+  line-height: 16px;
+  direction: rtl;
+  text-align: left;
+}
+.ag-repo-x {
+  flex: none;
+  color: var(--text-3);
+}
+.ag-repo-x:hover,
+.ag-repo-x:focus-visible {
+  color: var(--text);
+}
+.ag-repo-none {
+  padding: var(--s3);
+}
 
 /* The session's branch in its chat header (SessionBranch) and its read-only branch list. */
 .ag-branch {
@@ -1703,6 +1771,11 @@ button.sx {
   border-bottom: 1px solid var(--line);
   border-radius: var(--r3) var(--r3) 0 0;
   background: var(--hover);
+}
+/* Under attached images the strip no longer reaches the composer's top edge: it must not cover them. */
+.cmp.ag-cmp .ag-attach + .ag-cmp-hd {
+  margin-top: 0;
+  border-radius: 0;
 }
 .ag-cmp-where {
   color: var(--text-3);

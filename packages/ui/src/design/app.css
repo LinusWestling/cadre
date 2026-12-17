@@ -5,7 +5,7 @@ body{background:var(--page)}
 .win.app{width:100%;height:100%;border-radius:0;box-shadow:none}
 /* The top bar is the window's title bar in the desktop app: it drags the window, its controls do not. */
 .top{-webkit-app-region:drag}
-.top .pill,.top .btn,.top .tabs,.top .me-btn,.top .chip,.top .pop,.top input,.top textarea,.top select,.top a{-webkit-app-region:no-drag}
+.top .pill,.top .btn,.top .tabs,.top .me-btn,.top .chip,.pop,.top input,.top textarea,.top select,.top a{-webkit-app-region:no-drag}
 /* macOS hidden-inset title bar: keep clear of the real traffic lights. */
 html[data-shell=mac] .top>.l{padding-left:72px}
 /* Windows and Linux: the native minimize / maximize / close buttons are drawn over one end of the bar

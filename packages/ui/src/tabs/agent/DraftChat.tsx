@@ -28,6 +28,7 @@ import { resolveDraftMode } from '../../domains/sessions/logic.ts';
 import { useDefaultMode, useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { Composer, type ComposerHandle, type ComposerImage } from './Composer.tsx';
+import { newDraftKey, rememberDraftRepo, unsentDraftRepo } from './composerDraft.ts';
 import { DraftRepoPicker } from './DraftRepoPicker.tsx';
 import { draftRepoId } from './draftRepo.ts';
 import { YoloConfirm } from './Modes.tsx';
@@ -45,7 +46,7 @@ export function DraftChat({
   onRepo,
   onCreated,
   onProvider,
-  onText,
+  onUnsent,
   onDiscard,
   wantRepo,
   preset,
@@ -58,7 +59,7 @@ export function DraftChat({
   onRepo?: ((repoId: string | undefined) => void) | undefined;
   onCreated: (s: SessionSummary) => void;
   onProvider: (p: ProviderId) => void;
-  onText: (text: string) => void;
+  onUnsent: (unsent: boolean) => void;
   /** Esc in the empty box. */
   onDiscard?: (() => void) | undefined;
   /** Start in this repository (the sidebar's + on a repository heading); `n` makes a repeat pick count. */
@@ -112,14 +113,27 @@ export function DraftChat({
   const modeRow = (m: ApprovalMode) => info?.modes.find((r) => r.mode === m);
   const [yoloAsk, setYoloAsk] = useState(false);
   // The repository it starts in: the window's unless picked here (the Agent tab spans every repository).
-  const [pickedRepo, setPickedRepo] = useState<string | null>(wantRepo?.id ?? null);
+  // An unsent draft comes back with the project it was written for.
+  const [pickedRepo, setPickedRepo] = useState<string | null>(() => wantRepo?.id ?? unsentDraftRepo());
   const [wt, setWt] = useState<boolean | null>(null);
+  const pickRepo = (id: string | null) => {
+    setPickedRepo(id);
+    setWt(null);
+  };
+  // Each request once: effects run again when this screen is shown after another one (Settings, Code review),
+  // and that must not undo what was picked since.
+  const asked = useRef(wantRepo?.n);
   useEffect(() => {
-    if (!wantRepo) return;
+    if (!wantRepo || asked.current === wantRepo.n) return;
+    asked.current = wantRepo.n;
     setPickedRepo(wantRepo.id);
     setWt(null);
   }, [wantRepo]);
   const repoId = draftRepoId(pickedRepo, repos);
+  const reposKnown = repos.length > 0;
+  useEffect(() => {
+    if (reposKnown) rememberDraftRepo(repoId ?? null);
+  }, [repoId, reposKnown]);
   useEffect(() => onRepo?.(repoId), [repoId, onRepo]);
   const target = repos.find((r) => r.id === repoId);
   const inWindow = !!repo && repo.id === repoId;
@@ -174,7 +188,7 @@ export function DraftChat({
           <div className="ag-draft-cmp">
             <Composer
               ref={composer}
-              draftKey={`new:${repoId ?? ''}`}
+              draftKey={newDraftKey(repoId)}
               placeholder="Describe the task…"
               mode={mode}
               info={info}
@@ -220,13 +234,7 @@ export function DraftChat({
               header={
                 <>
                   <span className="cap ag-cmp-where">Where</span>
-                  <DraftRepoPicker
-                    repoId={repoId}
-                    onPick={(id) => {
-                      setPickedRepo(id);
-                      setWt(null);
-                    }}
-                  />
+                  <DraftRepoPicker repoId={repoId} onPick={pickRepo} />
                   <button
                     type="button"
                     className={`mode ag-wt${ownWt ? ' on' : ''}`}
@@ -265,7 +273,7 @@ export function DraftChat({
                       : 'Connect an agent to start'
                     : undefined
               }
-              onText={onText}
+              onUnsent={onUnsent}
               {...(onDiscard ? { onEscapeEmpty: onDiscard } : {})}
               onMode={(m) => (m === 'yolo' ? setYoloAsk(true) : chooseMode(m))}
               onSend={send}

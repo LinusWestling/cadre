@@ -34,6 +34,8 @@ export interface RecentRepo {
   lastOpenedAt: string;
   /** Absent in older stored lists: a repository. */
   kind?: RepoKind;
+  /** Removed from the project lists (repo.forget). Still known, so its chats keep their name and keep working. */
+  hidden?: boolean;
 }
 
 /** A git repository found inside a folder workspace (repo.children). `id` works with every repo method. */

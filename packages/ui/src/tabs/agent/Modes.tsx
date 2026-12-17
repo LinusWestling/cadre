@@ -2,6 +2,7 @@ import { type AgentBackendInfo, type ApprovalMode, PROVIDERS, type ProviderId } 
 import { useEffect, useRef } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { Modal } from '../../design/Modal.tsx';
+import { PortalPopover } from '../../design/Popover.tsx';
 import { MODE_ORDER, MODES } from '../../domains/sessions/logic.ts';
 import { useDefaultMode } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
@@ -47,18 +48,23 @@ export function nextMode(cur: ApprovalMode, info: AgentBackendInfo | undefined):
   return ok[(i + 1) % ok.length] ?? cur;
 }
 
+/** About how tall the mode menu is; with less room it scrolls. */
+const MODE_MENU_H = 460;
+
 /**
  * Approval-mode selector (ag-mode). Each mode maps to the CLI's own mode, shown on the right;
- * a mode the CLI lacks is greyed out with the reason. Yolo asks once before it switches. The opener owns
- * open state (usePopover: outside click and Escape close it).
+ * a mode the CLI lacks is greyed out with the reason. Yolo asks once before it switches. Drawn in the app
+ * window, so the panel the composer sits in never cuts it off.
  */
 export function ModeMenu({
+  anchor,
   cur,
   info,
   provider,
   onPick,
   onClose,
 }: {
+  anchor: HTMLElement;
   cur: ApprovalMode;
   info: AgentBackendInfo | undefined;
   provider: ProviderId;
@@ -92,81 +98,83 @@ export function ModeMenu({
     items.at(to % items.length)?.focus();
   };
   return (
-    <div
-      ref={root}
-      className="pop ag-mode-pop"
-      role="menu"
-      aria-label="Approval mode"
-      tabIndex={-1}
-      onKeyDown={onKey}
-      data-testid="mode-menu"
-    >
-      <div className="row ag-mode-hd">
-        <span className="cap">Approval mode · this session</span>
-        <span className="sp" />
-        <span className="kbd">⇧⇥</span>
-      </div>
-      {MODE_ORDER.map((m) => {
-        const row = info?.modes.find((r) => r.mode === m);
-        const off = row?.native === null;
-        return (
-          <button
-            type="button"
-            key={m}
-            className={`mi${m === cur ? ' on' : ''}${off ? ' off' : ''}`}
-            role="menuitemradio"
-            aria-checked={m === cur}
-            disabled={off}
-            title={row?.note}
-            onClick={() => !off && onPick(m)}
-          >
-            <Icon name={MODES[m].icon} size="s" />
-            <div>
-              <b className="sm">{MODES[m].label}</b>
-              {m === def && <span className="t3 xs"> default</span>}
-              <div className="t3 xs">
-                {off ? (row?.note ?? `${label} has no such mode`) : MODES[m].desc}
-                {!off && row?.note ? ` · ${row.note}` : ''}
-                {row?.unverified ? ' · unverified over ACP' : ''}
-              </div>
-            </div>
-            <span className="m">
-              {off ? '—' : (row?.native ?? '')}
-              {m === cur && (
-                <div className="acc ag-mode-on">
-                  <Icon name="check" size="s" />
-                </div>
-              )}
-            </span>
-          </button>
-        );
-      })}
-      <hr className="d" />
-      <div className="t3 xs ag-mode-note">
-        {curNative ? (
-          <>
-            {label} runs with <span className="mono">{curNative}</span>.{' '}
-          </>
-        ) : null}
-        A change applies from the next step. Your {label} config is never edited.
-      </div>
-      <button
-        type="button"
-        className="mi ag-mode-def"
-        role="menuitem"
-        onClick={() => {
-          onClose();
-          if (!openSettings('approvals')) toast('Change the default in Settings → Approvals.');
-        }}
+    <PortalPopover anchor={anchor} width={410} fit={MODE_MENU_H} onClose={onClose} className="ag-mode-pop">
+      <div
+        ref={root}
+        className="ag-mode-menu"
+        role="menu"
+        aria-label="Approval mode"
+        tabIndex={-1}
+        onKeyDown={onKey}
+        data-testid="mode-menu"
       >
-        <Icon name="gear" size="s" />
-        <span className="sm">Default for new sessions</span>
-        <span className="m row">
-          {MODES[def].label}
-          <Icon name="cd" size="s" />
-        </span>
-      </button>
-    </div>
+        <div className="row ag-mode-hd">
+          <span className="cap">Approval mode · this session</span>
+          <span className="sp" />
+          <span className="kbd">⇧⇥</span>
+        </div>
+        {MODE_ORDER.map((m) => {
+          const row = info?.modes.find((r) => r.mode === m);
+          const off = row?.native === null;
+          return (
+            <button
+              type="button"
+              key={m}
+              className={`mi${m === cur ? ' on' : ''}${off ? ' off' : ''}`}
+              role="menuitemradio"
+              aria-checked={m === cur}
+              disabled={off}
+              title={row?.note}
+              onClick={() => !off && onPick(m)}
+            >
+              <Icon name={MODES[m].icon} size="s" />
+              <div>
+                <b className="sm">{MODES[m].label}</b>
+                {m === def && <span className="t3 xs"> default</span>}
+                <div className="t3 xs">
+                  {off ? (row?.note ?? `${label} has no such mode`) : MODES[m].desc}
+                  {!off && row?.note ? ` · ${row.note}` : ''}
+                  {row?.unverified ? ' · unverified over ACP' : ''}
+                </div>
+              </div>
+              <span className="m">
+                {off ? '—' : (row?.native ?? '')}
+                {m === cur && (
+                  <div className="acc ag-mode-on">
+                    <Icon name="check" size="s" />
+                  </div>
+                )}
+              </span>
+            </button>
+          );
+        })}
+        <hr className="d" />
+        <div className="t3 xs ag-mode-note">
+          {curNative ? (
+            <>
+              {label} runs with <span className="mono">{curNative}</span>.{' '}
+            </>
+          ) : null}
+          A change applies from the next step. Your {label} config is never edited.
+        </div>
+        <button
+          type="button"
+          className="mi ag-mode-def"
+          role="menuitem"
+          onClick={() => {
+            onClose();
+            if (!openSettings('approvals')) toast('Change the default in Settings → Approvals.');
+          }}
+        >
+          <Icon name="gear" size="s" />
+          <span className="sm">Default for new sessions</span>
+          <span className="m row">
+            {MODES[def].label}
+            <Icon name="cd" size="s" />
+          </span>
+        </button>
+      </div>
+    </PortalPopover>
   );
 }
 

@@ -62,10 +62,10 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
   const [resume, setResume] = useState(false);
 
   // New session = a draft: an empty chat, created only when the user sends. An empty draft is dropped when
-  // the user looks elsewhere; one with text stays in the list until sent or discarded.
+  // the user looks elsewhere; one with text or images stays in the list until sent or discarded.
   const [draftOpen, setDraftOpen] = useState(false);
   const [draftActive, setDraftActive] = useState(false);
-  const [draftText, setDraftText] = useState(false);
+  const [draftUnsent, setDraftUnsent] = useState(false);
   const [draftProv, setDraftProv] = useState<ProviderId>('claude');
   const [draftRepo, setDraftRepo] = useState<string | undefined>(undefined);
   const [draftKey, setDraftKey] = useState(0);
@@ -73,19 +73,22 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
   const [wantRepo, setWantRepo] = useState<{ id: string | null; n: number } | undefined>(undefined);
   /** A session another screen asked for that is not shown yet (see the SELECT_SESSION effect below). */
   const [wanted, setWanted] = useState<string | null>(null);
-  const startDraft = useCallback((repoId?: string, preset?: DraftPreset) => {
-    // A draft is a choice made by hand: a session still waited for must not take its place later.
-    setWanted(null);
-    // Every + is a fresh request: a repository's + names it, the general + clears an earlier pick.
-    setWantRepo({ id: repoId ?? null, n: Date.now() });
-    setDraftPreset(preset);
-    if (preset) setDraftText(false);
-    setDraftOpen((open) => {
-      if (!open || preset) setDraftKey((k) => k + 1);
-      return true;
-    });
-    setDraftActive(true);
-  }, []);
+  const startDraft = useCallback(
+    (repoId?: string, preset?: DraftPreset) => {
+      // A draft is a choice made by hand: a session still waited for must not take its place later.
+      setWanted(null);
+      // A repository's + names it; the general + clears an earlier pick, unless it leads back to an unsent draft.
+      if (repoId || preset || !draftUnsent) setWantRepo({ id: repoId ?? null, n: Date.now() });
+      setDraftPreset(preset);
+      if (preset) setDraftUnsent(false);
+      setDraftOpen((open) => {
+        if (!open || preset) setDraftKey((k) => k + 1);
+        return true;
+      });
+      setDraftActive(true);
+    },
+    [draftUnsent],
+  );
   const selectDraft = useCallback(() => {
     setWanted(null);
     setDraftActive(true);
@@ -97,7 +100,7 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
   const dropDraft = useCallback(() => {
     setDraftOpen(false);
     setDraftActive(false);
-    setDraftText(false);
+    setDraftUnsent(false);
   }, []);
 
   // Selecting a session of another repository moves the whole window to that repository (top bar, Code review,
@@ -120,14 +123,14 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
       }
       setSelectedState(id);
       setDraftActive(false);
-      if (!draftText) setDraftOpen(false);
+      if (!draftUnsent) setDraftOpen(false);
       const repoId = target?.repoId ?? repo?.id;
       // A restart opens the session, not one of its sub-agents.
       if (repoId && id)
         writePref(lastKey(repoId), sidebarAnchor(id, new Map(allRef.current.map((s) => [s.id, s]))));
       return true;
     },
-    [api, repo, setRepo, toast, draftText],
+    [api, repo, setRepo, toast, draftUnsent],
   );
   // The chat reads it when it opens; switching that chat to the terminal and back must not jump there again.
   useEffect(() => {
@@ -262,7 +265,7 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
       },
     };
   const showDraft = draftActive || (loaded && !cur);
-  const mountDraft = showDraft || (draftOpen && draftText);
+  const mountDraft = showDraft || (draftOpen && draftUnsent);
   const busyRepos = useMemo(() => busyRepoIds(all), [all]);
   const tree = narrow ? (
     <SessionRail sessions={all} selected={selected} perms={perms} onSelect={select} onNew={openDraft} />
@@ -351,7 +354,11 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
             preset={draftPreset}
             autoFocus={showDraft}
             onProvider={setDraftProv}
-            onText={(t) => setDraftText(t.length > 0)}
+            onUnsent={(unsent) => {
+              setDraftUnsent(unsent);
+              // Also the draft that shows by itself when there is no session: it is kept like any other.
+              if (unsent) setDraftOpen(true);
+            }}
             onDiscard={draftActive ? dropDraft : undefined}
             onCreated={(n) => {
               dropDraft();

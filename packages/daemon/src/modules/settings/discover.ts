@@ -169,6 +169,7 @@ export function registerFirstRun(router: Router, ctx: DaemonContext): void {
   router.register('repo.discover', async () => {
     const exclude = new Set<string>();
     for (const r of ctx.repos.recent()) {
+      if (r.hidden) continue;
       exclude.add(r.path);
       const real = await realpath(r.path).catch(() => null);
       if (real) exclude.add(real);

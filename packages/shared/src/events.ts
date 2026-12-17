@@ -27,6 +27,8 @@ import type { ProviderUsage } from './domain/usage.ts';
 
 export interface EventMap {
   'repo.updated': RepoInfo;
+  /** Taken off the project lists. */
+  'repo.forgotten': { repoId: string };
   'git.changed': GitStatus;
   'fs.changed': { repoId: string; paths: string[] };
 

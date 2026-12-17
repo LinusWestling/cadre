@@ -1,11 +1,15 @@
 import type { RecentRepo } from '@aieditor/shared';
-import { useState } from 'react';
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { useAction } from '../../api/action.ts';
 import { IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
-import { Menu } from '../../design/Popover.tsx';
+import { PortalPopover } from '../../design/Popover.tsx';
 import { useOpenRepository } from '../../domains/git/open.ts';
 import { useApp } from '../../state/app.tsx';
-import { draftRepoItems } from './draftRepo.ts';
+import { listedRepos } from '../../state/repoLabel.ts';
+import { matchRepos } from './draftRepo.ts';
+
+const repoIcon = (r: RecentRepo | undefined) => (r?.kind === 'folder' ? 'folder' : 'branch');
 
 /**
  * The new session's repository, in its composer: the Agent tab spans every repository, so a new chat says
@@ -16,25 +20,24 @@ export function DraftRepoPicker({
   onPick,
 }: {
   repoId: string | undefined;
-  onPick: (repoId: string) => void;
+  onPick: (repoId: string | null) => void;
 }) {
   const { repos, labelOf } = useApp();
   const { openFolder, busy, available } = useOpenRepository((repo) => onPick(repo.id));
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const cur = repos.find((r) => r.id === repoId);
-  const icon = (r: RecentRepo | undefined) => (r?.kind === 'folder' ? 'folder' : 'branch');
   return (
     <>
       <button
         type="button"
         className={`mode ag-wt${cur ? '' : ' need'}`}
-        aria-haspopup="menu"
+        aria-haspopup="dialog"
         aria-expanded={!!anchor}
         title={cur ? `New session in ${cur.path}` : 'Choose the project this session works in'}
         onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
         data-testid="draft-repo"
       >
-        <Icon name={icon(cur)} size="s" />
+        <Icon name={repoIcon(cur)} size="s" />
         <span className="ell ag-draft-repo">{cur ? labelOf(cur) : 'Choose a project'}</span>
         <Icon name="cd" size="s" />
       </button>
@@ -50,20 +53,140 @@ export function DraftRepoPicker({
         />
       )}
       {anchor && (
-        <Menu
+        <RepoMenu
           anchor={anchor}
-          width={260}
-          testId="draft-repo-menu"
+          repoId={repoId}
+          canRemove={available}
+          onPick={onPick}
           onClose={() => setAnchor(null)}
-          items={draftRepoItems(repos).map((r) => ({
-            label: labelOf(r),
-            hint: r.path,
-            icon: r.id === repoId ? 'check' : icon(r),
-            run: () => onPick(r.id),
-            testid: `draft-repo-${r.id}`,
-          }))}
         />
       )}
     </>
+  );
+}
+
+/** The height of a row and of the filter with the frame (agent.css .ag-repo-*). */
+const ROW_H = 46;
+const FRAME_H = 62;
+
+/** The projects A to Z: type to filter, arrow keys move, and × takes one off the list. */
+function RepoMenu({
+  anchor,
+  repoId,
+  canRemove,
+  onPick,
+  onClose,
+}: {
+  anchor: HTMLElement;
+  repoId: string | undefined;
+  canRemove: boolean;
+  onPick: (repoId: string | null) => void;
+  onClose: () => void;
+}) {
+  const { api, repos, labelOf, toast } = useApp();
+  const [query, setQuery] = useState('');
+  const filter = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const all = listedRepos(repos);
+  const items = matchRepos(all, query, labelOf);
+  const pick = (id: string) => {
+    onClose();
+    onPick(id);
+  };
+  const [restore] = useAction((r: RecentRepo) => api.call('repo.open', { path: r.path, folder: true }));
+  const [remove, removing] = useAction(async (r: RecentRepo) => {
+    await api.call('repo.forget', { repoId: r.id });
+    if (r.id === repoId) onPick(null);
+    filter.current?.focus();
+    toast(`${labelOf(r)} is off the list. Its files and chats are untouched.`, 'info', {
+      label: 'Undo',
+      run: () => void restore(r),
+    });
+  });
+  // Opens with the current project in view.
+  useEffect(() => {
+    list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, []);
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.nativeEvent.isComposing) return;
+    const inFilter = e.target === filter.current;
+    if (e.key === 'Enter' && inFilter) {
+      e.preventDefault();
+      if (items[0]) pick(items[0].id);
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const rows = [...(list.current?.querySelectorAll<HTMLElement>('.ag-repo-pick') ?? [])];
+      const at = rows.findIndex((r) => r.parentElement?.contains(document.activeElement));
+      const next = inFilter
+        ? e.key === 'ArrowDown'
+          ? rows[0]
+          : rows.at(-1)
+        : rows[at + (e.key === 'ArrowDown' ? 1 : -1)];
+      (next ?? filter.current)?.focus();
+    }
+  };
+  return (
+    <PortalPopover
+      anchor={anchor}
+      width={380}
+      fit={FRAME_H + Math.max(1, all.length) * ROW_H}
+      onClose={onClose}
+      className="ag-repo-pop"
+      testId="draft-repo-menu"
+    >
+      <div className="ag-repo-menu" onKeyDown={onKeyDown}>
+        <label className="in">
+          <Icon name="search" size="s" />
+          <input
+            ref={filter}
+            // biome-ignore lint/a11y/noAutofocus: popover opened by an explicit click
+            autoFocus
+            placeholder="Find a project…"
+            aria-label="Find a project"
+            spellCheck={false}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            data-testid="draft-repo-filter"
+          />
+        </label>
+        <div ref={list} className="ag-repo-list">
+          {items.length === 0 && (
+            <div className="t3 sm ag-repo-none">{all.length ? 'No project matches' : 'No projects yet'}</div>
+          )}
+          {items.map((r) => (
+            <div key={r.id} className={`ag-repo-row${r.id === repoId ? ' on' : ''}`}>
+              <button
+                type="button"
+                className="ag-repo-pick"
+                aria-current={r.id === repoId}
+                title={r.path}
+                onClick={() => pick(r.id)}
+                data-testid={`draft-repo-${r.id}`}
+              >
+                <Icon name={r.id === repoId ? 'check' : repoIcon(r)} size="s" />
+                <span className="ag-repo-txt">
+                  <span className="ell">{labelOf(r)}</span>
+                  {/* The end of a long path says more than its start. */}
+                  <span className="ag-repo-path ell">{`\u200e${r.path}\u200e`}</span>
+                </span>
+              </button>
+              {canRemove && (
+                <IconButton
+                  icon="x"
+                  label={`Remove ${labelOf(r)} from the list`}
+                  title="Remove from the list (files and chats stay)"
+                  size="s"
+                  ghost
+                  className="ag-repo-x"
+                  disabled={removing}
+                  onClick={() => void remove(r)}
+                  data-testid={`draft-repo-remove-${r.id}`}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    </PortalPopover>
   );
 }

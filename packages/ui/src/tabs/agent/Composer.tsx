@@ -11,7 +11,6 @@ import {
   useState,
 } from 'react';
 import { IconButton } from '../../design/controls.tsx';
-import { usePopover } from '../../design/hooks/usePopover.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { composerButton } from '../../domains/sessions/composer.ts';
 import { fitImages, IMAGE_TYPES, pickImages, readImage } from '../../domains/sessions/images.ts';
@@ -29,7 +28,15 @@ import {
   splitTokens,
   type TextEdit,
 } from '../../domains/sessions/slash.ts';
-import { DRAFT_SAVE_MS, readDraft, switchDraft, writeDraft } from './composerDraft.ts';
+import {
+  DRAFT_SAVE_MS,
+  readDraft,
+  readDraftImages,
+  switchDraft,
+  switchDraftImages,
+  writeDraft,
+  writeDraftImages,
+} from './composerDraft.ts';
 import { ModeMenu, ModePill, nextMode } from './Modes.tsx';
 import { SlashMenu, slashOptionId, useSkills } from './SlashMenu.tsx';
 
@@ -63,12 +70,12 @@ export const Composer = forwardRef<
     /** Why sending is not possible yet (e.g. no project chosen); typing still works. */
     blocked?: string | undefined;
     /**
-     * Keeps unsent text under this key (a session id, or "new:<repoId>" for the draft chat) so it survives
-     * the composer being redrawn, another chat being opened, or the app reloading. Cleared on send.
+     * Keeps unsent text and images under this key (a session id, or "new:<repoId>" for the draft chat) so they
+     * survive the composer being redrawn or another chat being opened (the text also a reload). Cleared on send.
      */
     draftKey?: string;
-    /** Called as the text changes (a draft with text is kept when the user looks elsewhere). */
-    onText?: (text: string) => void;
+    /** Whether there is anything unsent, text or images (such a draft is kept when the user looks elsewhere). */
+    onUnsent?: (unsent: boolean) => void;
     /** Escape in an empty box (the draft chat discards itself). */
     onEscapeEmpty?: () => void;
     /** Set to let the user attach images (button, paste, drop); onSend then gets them as 2nd argument. */
@@ -79,14 +86,23 @@ export const Composer = forwardRef<
   }
 >(function Composer(p, ref) {
   const [text, setText] = useState(() => readDraft(p.draftKey));
-  const onText = p.onText;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: report text changes only
-  useEffect(() => onText?.(text), [text]);
+  const [imgs, setImgs] = useState<ComposerImage[]>(() => readDraftImages(p.draftKey));
+  const onUnsent = p.onUnsent;
+  const unsent = text.length > 0 || imgs.length > 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: report changes only
+  useEffect(() => onUnsent?.(unsent), [unsent]);
   // Unsent text is saved per conversation once typing pauses, and right away when the composer goes or the
   // window closes. `latest` / `draftKey` let a send that outlives this composer still clear what it sent.
   const latest = useRef(text);
   latest.current = text;
   const draftKey = useRef(p.draftKey);
+  // The images as of now: two picks may finish reading before the next render, or after the composer is gone.
+  const held = useRef(imgs);
+  const putImgs = (next: ComposerImage[]) => {
+    held.current = next;
+    writeDraftImages(draftKey.current, next);
+    setImgs(next);
+  };
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flush = () => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -111,13 +127,18 @@ export const Composer = forwardRef<
     if (draftKey.current === p.draftKey) return;
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = null;
+    const moved = switchDraftImages(draftKey.current, p.draftKey);
     const next = switchDraft(draftKey.current, p.draftKey, latest.current);
     draftKey.current = p.draftKey;
     latest.current = next;
+    held.current = moved;
     setText(next);
+    setImgs(moved);
   }, [p.draftKey]);
-  // Mode menu: outside click and Escape close it; the pill and the menu share the wrapper.
-  const modeMenu = usePopover<HTMLSpanElement>();
+  // What the floating menus are placed next to: the skills by the whole composer, the modes by their pill.
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const [modeBox, setModeBox] = useState<HTMLSpanElement | null>(null);
+  const [modeOpen, setModeOpen] = useState(false);
   // A `/word` at the caret (start of the box or after a space) lists the skills this agent can use
   // (esc hides it until the text changes). Picked skills show as chips drawn behind the textarea.
   const skills = useSkills();
@@ -125,7 +146,9 @@ export const Composer = forwardRef<
   const trig = slashTrigger(text, caret);
   const [slashOff, setSlashOff] = useState<string | null>(null);
   const [slashAt, setSlashAt] = useState(0);
-  const matches = trig && slashOff !== text ? slashMatches(skills, p.provider, trig.query) : null;
+  // Only while typing here: the menu floats in the app window, over whatever else is shown.
+  const [typing, setTyping] = useState(false);
+  const matches = typing && trig && slashOff !== text ? slashMatches(skills, p.provider, trig.query) : null;
   // Mid-sentence, a slash that matches nothing (a path, "x /y") gets no "no skill matches" pop-up.
   const slashItems = matches && (matches.length || trig?.start === 0 || trig?.query === '') ? matches : null;
   const slashListId = useId();
@@ -159,22 +182,17 @@ export const Composer = forwardRef<
   };
   const [ph, setPh] = useState<string | null>(null);
   const fileIn = useRef<HTMLInputElement>(null);
-  const [imgs, setImgs] = useState<ComposerImage[]>([]);
-  // The images as of now: two picks may finish reading before the next render.
-  const held = useRef(imgs);
-  held.current = imgs;
   const [imgErr, setImgErr] = useState('');
   const addFiles = async (files: File[]) => {
     if (!p.attach || p.controlsLocked) return;
     const images = files.filter((f) => IMAGE_TYPES.includes(f.type));
     if (!images.length) return;
-    const { take, error } = pickImages(images, imgs.length);
+    const { take, error } = pickImages(images, held.current.length);
     setImgErr(error);
     const done = await Promise.allSettled(take.map(readImage));
     const read = done.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
     const fit = fitImages(held.current, read);
-    held.current = fit.images;
-    setImgs(fit.images);
+    putImgs(fit.images);
     const left = fit.error || (read.length < done.length ? 'That image could not be read' : '');
     if (left) setImgErr(left);
   };
@@ -218,7 +236,7 @@ export const Composer = forwardRef<
     return () => ro.disconnect();
   }, [hasTokens]);
   // Optimistic send: the box empties at once and the chat shows the message as pending. `onSend` resolves
-  // false when it did not go out (RPC error, timeout, lost socket): the text comes back below anything
+  // false when it did not go out (RPC error, timeout, lost socket): the text and images come back below anything
   // typed meanwhile, and the chat keeps the failed send with Retry.
   const send = () => {
     const t = text.trim();
@@ -230,7 +248,7 @@ export const Composer = forwardRef<
     writeDraft(draftKey.current, '');
     setText('');
     setCaret(0);
-    setImgs((current) => current.filter((image) => !imgs.includes(image)));
+    putImgs(held.current.filter((image) => !imgs.includes(image)));
     setPh(null);
     void Promise.resolve()
       .then(() => p.onSend(t, images))
@@ -240,12 +258,14 @@ export const Composer = forwardRef<
         latest.current = next;
         writeDraft(draftKey.current, next);
         setText(next);
+        if (images) putImgs(fitImages(images, held.current).images);
         setCaret(next.length);
         ta.current?.focus();
       });
   };
   return (
     <div
+      ref={setBox}
       className="cmp ag-cmp rel"
       data-testid="composer"
       onDragOver={(e) => p.attach && e.dataTransfer.types.includes('Files') && e.preventDefault()}
@@ -265,7 +285,7 @@ export const Composer = forwardRef<
                 type="button"
                 title="Remove"
                 aria-label="Remove image"
-                onClick={() => setImgs((c) => c.filter((_, j) => j !== i))}
+                onClick={() => putImgs(imgs.filter((_, j) => j !== i))}
               >
                 ×
               </button>
@@ -275,14 +295,16 @@ export const Composer = forwardRef<
       )}
       {p.header && <div className="ag-cmp-hd">{p.header}</div>}
       {imgErr && <div className="xs t2 ag-attach-err">{imgErr}</div>}
-      {slashItems && (
+      {slashItems && box && (
         <SlashMenu
+          anchor={box}
           id={slashListId}
           items={slashItems}
           provider={p.provider}
           active={activeSlash}
           onPick={pickSkill}
           onHover={setSlashAt}
+          onClose={() => setSlashOff(text)}
         />
       )}
       <div className={`ag-cmp-field${hasTokens ? ' has-tok' : ''}`}>
@@ -304,6 +326,8 @@ export const Composer = forwardRef<
             setCaret(e.target.selectionEnd);
           }}
           onSelect={readCaret}
+          onFocus={() => setTyping(true)}
+          onBlur={() => setTyping(false)}
           onScroll={syncMirror}
           onPaste={(e) => {
             const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'));
@@ -327,11 +351,6 @@ export const Composer = forwardRef<
                 return;
               }
             }
-            if (slashItems && e.key === 'Escape') {
-              e.preventDefault();
-              setSlashOff(text);
-              return;
-            }
             if (e.key === 'Backspace' && !e.altKey && !e.metaKey && !e.ctrlKey) {
               const el = e.currentTarget;
               const cut =
@@ -353,12 +372,7 @@ export const Composer = forwardRef<
             } else if (e.key === 'Escape' && p.working && p.onStop) {
               e.preventDefault();
               p.onStop();
-            } else if (
-              e.key === 'Escape' &&
-              !text &&
-              p.onEscapeEmpty &&
-              !document.querySelector('.cmp .pop')
-            ) {
+            } else if (e.key === 'Escape' && !unsent && p.onEscapeEmpty) {
               e.preventDefault();
               p.onEscapeEmpty();
             }
@@ -419,24 +433,25 @@ export const Composer = forwardRef<
           }}
         />
         {p.picker}
-        <span ref={modeMenu.ref} className="row">
+        <span ref={setModeBox} className="row">
           <ModePill
             mode={p.mode}
             pending={p.modePending}
             lockedReason={p.controlsLocked}
-            open={modeMenu.open}
-            onClick={modeMenu.toggle}
+            open={modeOpen}
+            onClick={() => setModeOpen((o) => !o)}
           />
-          {modeMenu.open && !p.controlsLocked && (
+          {modeOpen && modeBox && !p.controlsLocked && (
             <ModeMenu
+              anchor={modeBox}
               cur={p.mode}
               info={p.info}
               provider={p.provider}
               onPick={(m) => {
-                modeMenu.setOpen(false);
+                setModeOpen(false);
                 p.onMode(m);
               }}
-              onClose={() => modeMenu.setOpen(false)}
+              onClose={() => setModeOpen(false)}
             />
           )}
         </span>

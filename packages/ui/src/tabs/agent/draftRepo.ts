@@ -1,8 +1,15 @@
 import type { RecentRepo, SessionSummary } from '@aieditor/shared';
 
-/** The repositories a new session can start in: repositories by recency (the daemon's order), folders after. */
-export function draftRepoItems(repos: readonly RecentRepo[]): RecentRepo[] {
-  return [...repos.filter((r) => r.kind !== 'folder'), ...repos.filter((r) => r.kind === 'folder')];
+/** The projects whose name or path holds every word typed in the project menu's filter, name matches first. */
+export function matchRepos(
+  repos: readonly RecentRepo[],
+  query: string,
+  labelOf: (r: RecentRepo) => string,
+): RecentRepo[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const has = (text: string) => words.every((w) => text.toLowerCase().includes(w));
+  const named = repos.filter((r) => has(labelOf(r)));
+  return [...named, ...repos.filter((r) => !named.includes(r) && has(`${labelOf(r)} ${r.path}`))];
 }
 
 /**
@@ -11,7 +18,7 @@ export function draftRepoItems(repos: readonly RecentRepo[]): RecentRepo[] {
  */
 export function draftRepoId(picked: string | null, repos: readonly RecentRepo[]): string | undefined {
   if (picked && repos.some((r) => r.id === picked)) return picked;
-  const items = draftRepoItems(repos);
+  const items = repos.filter((r) => !r.hidden);
   return items.length === 1 ? items[0]?.id : undefined;
 }
 

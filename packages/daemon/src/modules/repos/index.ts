@@ -17,6 +17,7 @@ export function registerRepos(router: Router, ctx: DaemonContext): void {
   router.register('repo.children', ({ repoId, refresh }) => children.list(repoId, refresh ?? false));
   router.register('repo.forget', async ({ repoId }) => {
     await ctx.repos.forget(repoId);
+    ctx.bus.emit('repo.forgotten', { repoId });
     return null;
   });
 }
