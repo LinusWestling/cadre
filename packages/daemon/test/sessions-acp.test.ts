@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -396,6 +396,37 @@ describe('ACP sessions against the fixture agent', () => {
     // A CLI without session/delete (MiniMax) keeps them all.
     const { reg: without } = await make({ FIXTURE_NO_DELETE: '1' });
     expect(await without.backend('minimax-acp')?.deleteExternal?.(['past-1'], [])).toEqual(['past-1']);
+  });
+
+  it('erases with the CLI’s own command when it has one, and checks a failure', async () => {
+    const dir = await tempDir();
+    const script = path.join(dir, 'delete.mjs');
+    const called = path.join(dir, 'called');
+    await writeFile(
+      script,
+      `import { appendFileSync } from 'node:fs';
+         const id = process.argv.at(-1);
+         appendFileSync(${JSON.stringify(called)}, id + '\\n');
+         if (id !== 'ok-1' && id !== 'agent-1') { console.error('Error: failed to delete session'); process.exit(1); }`,
+    );
+    const backend = new AcpBackend(ACP_PROFILES['codex-acp'], {
+      resolveLaunch: () => {
+        throw new Error('the agent itself is not started');
+      },
+      resolveDelete: () => ({ command: process.execPath, args: [script], mock: false }),
+      hasSession: async (id) => id === 'locked',
+      log,
+      appVersion: 'test',
+    });
+    expect(await backend.deleteExternal(['ok-1', 'gone', 'locked', '--all'], ['agent-1'])).toEqual([
+      'locked',
+    ]);
+    expect((await readFile(called, 'utf8')).trim().split('\n')).toEqual([
+      'agent-1',
+      'ok-1',
+      'gone',
+      'locked',
+    ]);
   });
 
   it('persists transcripts; after a restart live sessions show as stopped', async () => {

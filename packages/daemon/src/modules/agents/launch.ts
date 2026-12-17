@@ -128,6 +128,21 @@ export function resolveAccountLaunch(
   );
 }
 
+/**
+ * The command that erases one conversation, its id appended, for a CLI whose ACP `session/delete` does not:
+ * codex-acp only archives it (2.14.0). Null in mock mode (the mock's own `session/delete` will do) and for the others.
+ */
+export function resolveDeleteLaunch(
+  backend: BackendId,
+  env: NodeJS.ProcessEnv = process.env,
+): ResolvedLaunch | null {
+  if (backend !== 'codex-acp' || mockAgentsEnabled(env)) return null;
+  const launch = resolveAccountLaunch('codex', undefined, env);
+  return (
+    launch && { ...launch, args: [...launch.args.filter((a) => a !== 'app-server'), 'delete', '--force'] }
+  );
+}
+
 /** The binary in a folder its installer uses that may not be on PATH (Antigravity: ~/.local/bin). */
 function findInBinDirs(backend: BackendId, env: NodeJS.ProcessEnv): string | null {
   const home = env.HOME ?? env.USERPROFILE;
