@@ -1,4 +1,3 @@
-import { fitImages } from '../../domains/sessions/images.ts';
 import type { PromptImage } from '../../domains/sessions/logic.ts';
 
 /**
@@ -39,27 +38,6 @@ export function writeDraft(key: string | undefined, text: string, s: DraftStorag
 }
 
 /**
- * The composer's key changed under it (the new-session draft moved to another repository). The new key's
- * own draft wins and the old text stays under the old key; with none there, the text moves along.
- * Returns the text to show.
- */
-export function switchDraft(
-  from: string | undefined,
-  to: string | undefined,
-  text: string,
-  s: DraftStorage | null = local(),
-): string {
-  const own = readDraft(to, s);
-  if (own) {
-    writeDraft(from, text, s);
-    return own;
-  }
-  writeDraft(from, '', s);
-  writeDraft(to, text, s);
-  return text;
-}
-
-/**
  * Unsent images, by the same key as the text. Kept in memory only (they are too big for localStorage): they
  * survive another chat, another screen and a redraw, not a restart of the app.
  */
@@ -76,20 +54,28 @@ export function writeDraftImages(key: string | undefined, list: PromptImage[]): 
 }
 
 /**
- * The images that go with `switchDraft`; call it first. They stay with their text: when the new key has a text
- * of its own they wait under the old key, else they move along. Returns the images to show.
+ * The composer's key changed under it (the new-session draft moved to another project). A draft waiting under
+ * the new key, text or images, is shown and the old one stays whole under its own key; with none there, the
+ * old one moves along (`moved`). `text` is what the composer holds now, its images are stored already.
  */
-export function switchDraftImages(
+export function switchDraft(
   from: string | undefined,
   to: string | undefined,
+  text: string,
   s: DraftStorage | null = local(),
-): PromptImage[] {
-  const there = readDraftImages(to);
-  if (readDraft(to, s)) return there;
-  const moved = fitImages(there, readDraftImages(from)).images;
+): { text: string; images: PromptImage[]; moved: boolean } {
+  const own = readDraft(to, s);
+  const ownImages = readDraftImages(to);
+  if (own || ownImages.length) {
+    writeDraft(from, text, s);
+    return { text: own, images: ownImages, moved: false };
+  }
+  const moving = readDraftImages(from);
+  writeDraft(from, '', s);
   writeDraftImages(from, []);
-  writeDraftImages(to, moved);
-  return moved;
+  writeDraft(to, text, s);
+  writeDraftImages(to, moving);
+  return { text, images: moving, moved: true };
 }
 
 const DRAFT_REPO = 'new-session-repo';

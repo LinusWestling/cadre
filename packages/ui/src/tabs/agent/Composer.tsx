@@ -33,7 +33,6 @@ import {
   readDraft,
   readDraftImages,
   switchDraft,
-  switchDraftImages,
   writeDraft,
   writeDraftImages,
 } from './composerDraft.ts';
@@ -41,6 +40,12 @@ import { ModeMenu, ModePill, nextMode } from './Modes.tsx';
 import { SlashMenu, slashOptionId, useSkills } from './SlashMenu.tsx';
 
 export type ComposerImage = PromptImage;
+
+/** An unsent message: the key it is kept under (`composerDraft.ts`) and its images. */
+interface HeldDraft {
+  key: string | undefined;
+  images: ComposerImage[];
+}
 
 export interface ComposerHandle {
   focus: (placeholder?: string) => void;
@@ -92,22 +97,22 @@ export const Composer = forwardRef<
   // biome-ignore lint/correctness/useExhaustiveDependencies: report changes only
   useEffect(() => onUnsent?.(unsent), [unsent]);
   // Unsent text is saved per conversation once typing pauses, and right away when the composer goes or the
-  // window closes. `latest` / `draftKey` let a send that outlives this composer still clear what it sent.
+  // window closes. `latest` / `draft` let a send that outlives this composer still clear what it sent.
   const latest = useRef(text);
   latest.current = text;
-  const draftKey = useRef(p.draftKey);
-  // The images as of now: two picks may finish reading before the next render, or after the composer is gone.
-  const held = useRef(imgs);
-  const putImgs = (next: ComposerImage[]) => {
-    held.current = next;
-    writeDraftImages(draftKey.current, next);
-    setImgs(next);
+  // The draft on screen: where it is kept and its images as of now. An image still being read and a send still
+  // under way hold on to the draft they began with, which may have moved or left the screen by then.
+  const draft = useRef<HeldDraft>({ key: p.draftKey, images: imgs });
+  const putImgs = (d: HeldDraft, next: ComposerImage[]) => {
+    d.images = next;
+    writeDraftImages(d.key, next);
+    if (d === draft.current) setImgs(next);
   };
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flush = () => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = null;
-    writeDraft(draftKey.current, latest.current);
+    writeDraft(draft.current.key, latest.current);
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: save on text changes only
   useEffect(() => {
@@ -124,16 +129,15 @@ export const Composer = forwardRef<
   }, []);
   // The key changed under a mounted composer (the new-session draft picked another repository).
   useLayoutEffect(() => {
-    if (draftKey.current === p.draftKey) return;
+    if (draft.current.key === p.draftKey) return;
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = null;
-    const moved = switchDraftImages(draftKey.current, p.draftKey);
-    const next = switchDraft(draftKey.current, p.draftKey, latest.current);
-    draftKey.current = p.draftKey;
-    latest.current = next;
-    held.current = moved;
-    setText(next);
-    setImgs(moved);
+    const next = switchDraft(draft.current.key, p.draftKey, latest.current);
+    if (next.moved) draft.current.key = p.draftKey;
+    else draft.current = { key: p.draftKey, images: next.images };
+    latest.current = next.text;
+    setText(next.text);
+    setImgs(next.images);
   }, [p.draftKey]);
   // What the floating menus are placed next to: the skills by the whole composer, the modes by their pill.
   const [box, setBox] = useState<HTMLDivElement | null>(null);
@@ -187,12 +191,13 @@ export const Composer = forwardRef<
     if (!p.attach || p.controlsLocked) return;
     const images = files.filter((f) => IMAGE_TYPES.includes(f.type));
     if (!images.length) return;
-    const { take, error } = pickImages(images, held.current.length);
+    const d = draft.current;
+    const { take, error } = pickImages(images, d.images.length);
     setImgErr(error);
     const done = await Promise.allSettled(take.map(readImage));
     const read = done.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
-    const fit = fitImages(held.current, read);
-    putImgs(fit.images);
+    const fit = fitImages(d.images, read);
+    putImgs(d, fit.images);
     const left = fit.error || (read.length < done.length ? 'That image could not be read' : '');
     if (left) setImgErr(left);
   };
@@ -244,21 +249,27 @@ export const Composer = forwardRef<
     const images = imgs.length ? imgs : undefined;
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = null;
+    const d = draft.current;
     latest.current = '';
-    writeDraft(draftKey.current, '');
+    writeDraft(d.key, '');
     setText('');
     setCaret(0);
-    putImgs(held.current.filter((image) => !imgs.includes(image)));
+    putImgs(
+      d,
+      d.images.filter((image) => !imgs.includes(image)),
+    );
     setPh(null);
     void Promise.resolve()
       .then(() => p.onSend(t, images))
       .then((ok) => {
         if (ok !== false) return;
-        const next = restoreDraft(latest.current, t);
+        const shown = d === draft.current;
+        const next = restoreDraft(shown ? latest.current : readDraft(d.key), t);
+        writeDraft(d.key, next);
+        if (images) putImgs(d, fitImages(images, d.images).images);
+        if (!shown) return;
         latest.current = next;
-        writeDraft(draftKey.current, next);
         setText(next);
-        if (images) putImgs(fitImages(images, held.current).images);
         setCaret(next.length);
         ta.current?.focus();
       });
@@ -285,7 +296,12 @@ export const Composer = forwardRef<
                 type="button"
                 title="Remove"
                 aria-label="Remove image"
-                onClick={() => putImgs(imgs.filter((_, j) => j !== i))}
+                onClick={() =>
+                  putImgs(
+                    draft.current,
+                    imgs.filter((_, j) => j !== i),
+                  )
+                }
               >
                 ×
               </button>

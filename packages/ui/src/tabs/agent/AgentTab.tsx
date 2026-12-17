@@ -113,7 +113,7 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
     async (id: string | null) => {
       setWanted(null);
       const target = id ? allRef.current.find((s) => s.id === id) : undefined;
-      if (target && repo && target.repoId !== repo.id) {
+      if (target && target.repoId !== repo?.id) {
         try {
           setRepo(await api.call('repo.get', { repoId: target.repoId }));
         } catch (e) {
@@ -343,7 +343,7 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
           onStartNew={openDraftWith}
         />
       ) : null}
-      {mountDraft && repo && (
+      {mountDraft && (
         <div style={{ display: showDraft ? 'contents' : 'none' }}>
           <DraftChat
             key={draftKey}

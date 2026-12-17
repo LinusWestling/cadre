@@ -6,7 +6,6 @@ import {
   readDraftImages,
   rememberDraftRepo,
   switchDraft,
-  switchDraftImages,
   unsentDraftRepo,
   writeDraft,
   writeDraftImages,
@@ -44,7 +43,7 @@ describe('composer drafts', () => {
   it('moves the text to a new key that has no draft of its own', () => {
     const s = mem();
     writeDraft('new:r1', 'task', s);
-    expect(switchDraft('new:r1', 'new:r2', 'task', s)).toBe('task');
+    expect(switchDraft('new:r1', 'new:r2', 'task', s)).toMatchObject({ text: 'task', moved: true });
     expect(readDraft('new:r1', s)).toBe('');
     expect(readDraft('new:r2', s)).toBe('task');
   });
@@ -52,7 +51,10 @@ describe('composer drafts', () => {
   it("shows the new key's own draft and keeps the old text under the old key", () => {
     const s = mem();
     writeDraft('new:r2', 'saved for r2', s);
-    expect(switchDraft('new:r1', 'new:r2', 'typed in r1', s)).toBe('saved for r2');
+    expect(switchDraft('new:r1', 'new:r2', 'typed in r1', s)).toMatchObject({
+      text: 'saved for r2',
+      moved: false,
+    });
     expect(readDraft('new:r1', s)).toBe('typed in r1');
   });
 });
@@ -71,7 +73,7 @@ describe('draft images', () => {
   it('move along with the text to another project', () => {
     const s = mem();
     writeDraftImages('m1', [im('a')]);
-    expect(switchDraftImages('m1', 'm2', s)).toEqual([im('a')]);
+    expect(switchDraft('m1', 'm2', 'task', s)).toEqual({ text: 'task', images: [im('a')], moved: true });
     expect(readDraftImages('m1')).toEqual([]);
     expect(readDraftImages('m2')).toEqual([im('a')]);
   });
@@ -81,8 +83,17 @@ describe('draft images', () => {
     writeDraft('s2', 'own', s);
     writeDraftImages('s1', [im('a')]);
     writeDraftImages('s2', [im('b')]);
-    expect(switchDraftImages('s1', 's2', s)).toEqual([im('b')]);
+    expect(switchDraft('s1', 's2', 'task', s)).toEqual({ text: 'own', images: [im('b')], moved: false });
     expect(readDraftImages('s1')).toEqual([im('a')]);
+  });
+
+  it('are never mixed with a draft that is images only', () => {
+    const s = mem();
+    writeDraftImages('x1', [im('a'), im('b')]);
+    writeDraftImages('x2', [im('c')]);
+    expect(switchDraft('x1', 'x2', 'task', s)).toEqual({ text: '', images: [im('c')], moved: false });
+    expect(readDraftImages('x1')).toEqual([im('a'), im('b')]);
+    expect(readDraft('x1', s)).toBe('task');
   });
 });
 
