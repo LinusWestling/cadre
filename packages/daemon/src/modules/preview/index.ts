@@ -1,13 +1,14 @@
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { type PreviewItem, REPO_CONFIG_DIR } from '@aieditor/shared';
+import { type PreviewItem, REPO_CONFIG_DIR, type SessionSummary, type ToolCall } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import { readJson, writeJson } from '../../core/jsonFile.ts';
-import { resolveInside } from '../../core/paths.ts';
+import { isSkippedDir, resolveInside } from '../../core/paths.ts';
 import type { Router } from '../../core/router.ts';
 import { Signer } from '../../core/signing.ts';
 import { git } from '../git/runner.ts';
+import { commandOutputs } from './commandOutputs.ts';
 import { createFilesRoute, signedFileUrl } from './files.ts';
 import { isPreviewable, kindOf } from './kinds.ts';
 
@@ -32,7 +33,9 @@ export function registerPreview(router: Router, ctx: DaemonContext): void {
   let outputs: StoredOutput[] = [];
   const loaded = readJson<StoredOutput[]>(store, []).then(
     (o) => {
-      outputs = Array.isArray(o) ? o : [];
+      outputs = Array.isArray(o) ? o.filter((entry) => !ctx.sessions.get(entry.sessionId)?.archived) : [];
+      if (Array.isArray(o) && outputs.length !== o.length)
+        return writeJson(store, outputs).catch(() => undefined);
     },
     () => undefined,
   );
@@ -58,7 +61,11 @@ export function registerPreview(router: Router, ctx: DaemonContext): void {
    * Which repo does an agent-written path belong to? Paths are relative to the session's own checkout,
    * so they resolve against that session's repo; absolute paths go by prefix over the known repos.
    */
-  const repoFor = async (p: string, sessionId: string): Promise<{ id: string; rel: string } | null> => {
+  const worktrees = new Map<string, ReturnType<typeof ctx.repos.track>>();
+  const repoFor = async (
+    p: string,
+    sessionId: string,
+  ): Promise<{ id: string; rel: string; root: string } | null> => {
     const recent = ctx.repos.recent();
     const s = ctx.sessions.get(sessionId);
     const own = s ? recent.find((r) => r.id === s.repoId) : undefined;
@@ -67,48 +74,123 @@ export function registerPreview(router: Router, ctx: DaemonContext): void {
     const inside = (root: string) => abs === root || abs.startsWith(root + path.sep);
     // A session in a worktree of its own: the file is in that checkout, which Preview shows with the session.
     if (own && s?.worktreePath && s.worktreePath !== own.path && inside(s.worktreePath)) {
-      const wt = await ctx.repos.track(s.worktreePath).catch(() => null);
-      if (wt && wt.path !== own.path) return { id: wt.id, rel: path.relative(wt.path, abs) };
+      const pending = worktrees.get(s.worktreePath) ?? ctx.repos.track(s.worktreePath);
+      worktrees.set(s.worktreePath, pending);
+      const wt = await pending.catch(() => {
+        worktrees.delete(s.worktreePath);
+        return null;
+      });
+      if (wt?.path === s.worktreePath) return { id: wt.id, rel: path.relative(wt.path, abs), root: wt.path };
     }
     // The session's repo first, then the most specific known repo that holds the file.
     const hit = [...(own ? [own] : []), ...[...recent].sort((a, b) => b.path.length - a.path.length)].find(
       (r) => inside(r.path),
     );
-    return hit ? { id: hit.id, rel: path.relative(hit.path, abs) } : null;
+    return hit ? { id: hit.id, rel: path.relative(hit.path, abs), root: hit.path } : null;
   };
 
-  // Agent outputs: files a session wrote with its edit tools (toolcall.updated.changes), previewable kinds only.
-  ctx.bus.onAny((topic, data) => {
-    if (topic === 'session.removed') void forgetSession((data as { sessionId: string }).sessionId);
+  const revisions = new Map<string, number>();
+  const writes = new Set<Promise<void>>();
+  const run = (work: Promise<void>) => {
+    writes.add(work);
+    void work.then(
+      () => writes.delete(work),
+      (error) => {
+        writes.delete(work);
+        ctx.log.warn('preview: output update failed', { error: String(error) });
+      },
+    );
+  };
+  const scanner = commandOutputs(recordOutputs, (error) =>
+    ctx.log.warn('preview: command scan failed', { error: String(error) }),
+  );
+  const off = ctx.bus.onAny((topic, data) => {
+    const archived = topic === 'session.updated' && (data as SessionSummary).archived;
+    if (archived || topic === 'session.removed') {
+      const sessionId = archived ? (data as SessionSummary).id : (data as { sessionId: string }).sessionId;
+      revisions.set(sessionId, (revisions.get(sessionId) ?? 0) + 1);
+      scanner.forget(sessionId);
+      run(forgetSession(sessionId));
+    }
     if (topic !== 'toolcall.updated') return;
-    const tc = data as import('@aieditor/shared').ToolCall;
-    if (tc.status !== 'completed') return;
-    const paths = [...(tc.changes ?? []).map((c) => c.path)];
-    for (const p of paths) void recordOutput(p, tc.sessionId);
+    const tc = data as ToolCall;
+    const session = ctx.sessions.get(tc.sessionId);
+    if (!session || session.archived) return;
+    if (tc.status === 'completed' && tc.changes?.length) {
+      const endedAt = Date.parse(tc.endedAt ?? '');
+      const at = Number.isFinite(endedAt) ? endedAt : Date.now();
+      run(recordOutputs(tc.changes.map((change) => ({ path: change.path, sessionId: tc.sessionId, at }))));
+    }
+    if (tc.kind === 'execute' && session.worktreePath) {
+      const repo = ctx.repos.recent().find((r) => r.id === session.repoId);
+      if (repo) scanner.observe(path.resolve(session.worktreePath), repo.kind === 'folder', tc);
+    }
+  });
+  ctx.onStop.push(async () => {
+    off();
+    await scanner.stop();
+    await Promise.allSettled(writes);
+    await loaded;
   });
 
-  /** A deleted chat leaves nothing in the list; the files it wrote stay. */
   async function forgetSession(sessionId: string): Promise<void> {
     await loaded;
-    const left = outputs.filter((o) => o.sessionId !== sessionId);
-    if (left.length === outputs.length) return;
-    outputs = left;
+    const affected = new Set(outputs.filter((o) => o.sessionId === sessionId).map((o) => o.repoId));
+    if (!affected.size) return;
+    outputs = outputs.filter((o) => o.sessionId !== sessionId);
+    ctx.bus.emit('preview.changed', { repoIds: [...affected] });
     await writeJson(store, outputs).catch(() => undefined);
   }
 
-  async function recordOutput(p: string, sessionId: string): Promise<void> {
-    const target = await repoFor(p, sessionId);
-    if (!target || target.rel.startsWith('..') || !isPreviewable(kindOf(target.rel))) return;
+  async function recordOutputs(files: Array<{ path: string; sessionId: string; at: number }>): Promise<void> {
+    const pending = new Map<string, { entry: StoredOutput; item: PreviewItem }>();
+    const versions = new Map(files.map((file) => [file.sessionId, revisions.get(file.sessionId)]));
+    for (const file of files) {
+      const target = await repoFor(file.path, file.sessionId);
+      if (!target || target.rel.startsWith('..') || !isPreviewable(kindOf(target.rel))) continue;
+      const entry: StoredOutput = {
+        repoId: target.id,
+        path: target.rel.split(path.sep).join('/'),
+        sessionId: file.sessionId,
+        at: file.at,
+      };
+      const it = await item(target.root, entry);
+      if (it) pending.set(it.id, { entry, item: it });
+    }
     await loaded;
-    const entry: StoredOutput = { repoId: target.id, path: target.rel, sessionId, at: Date.now() };
-    outputs = [entry, ...outputs.filter((o) => !(o.repoId === entry.repoId && o.path === entry.path))].slice(
-      0,
-      MAX_OUTPUTS,
-    );
+    const byId = new Map(outputs.map((entry) => [`${entry.repoId}:${entry.path}`, entry]));
+    const previousIds = new Set(byId.keys());
+    for (const [id, { entry }] of pending) {
+      const session = ctx.sessions.get(entry.sessionId);
+      const previous = byId.get(id);
+      if (
+        !session ||
+        session.archived ||
+        revisions.get(entry.sessionId) !== versions.get(entry.sessionId) ||
+        (previous &&
+          (previous.at > entry.at || (previous.at === entry.at && previous.sessionId === entry.sessionId)))
+      ) {
+        pending.delete(id);
+        continue;
+      }
+      byId.set(id, entry);
+    }
+    if (!pending.size) return;
+    const next = [...byId.values()].sort((a, b) => b.at - a.at);
+    outputs = next.slice(0, MAX_OUTPUTS);
+    const changed = new Set<string>();
+    for (const entry of outputs) {
+      const updated = pending.get(`${entry.repoId}:${entry.path}`);
+      if (!updated) continue;
+      changed.add(entry.repoId);
+      ctx.bus.emit('preview.output', updated.item);
+    }
+    for (const entry of next.slice(MAX_OUTPUTS)) {
+      if (previousIds.has(`${entry.repoId}:${entry.path}`)) changed.add(entry.repoId);
+    }
+    if (!changed.size) return;
+    ctx.bus.emit('preview.changed', { repoIds: [...changed] });
     await writeJson(store, outputs).catch(() => undefined);
-    const repo = await ctx.repos.require(entry.repoId).catch(() => null);
-    const it = repo ? await item(repo.path, entry) : null;
-    if (it) ctx.bus.emit('preview.output', it);
   }
 
   router.register('preview.list', async ({ repoId }) => {
@@ -203,7 +285,7 @@ export async function walkFiles(root: string): Promise<string[]> {
     const entries = await readdir(path.join(root, rel), { withFileTypes: true }).catch(() => []);
     for (const d of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       if (out.length >= MAX_FILES) return;
-      if (d.name.startsWith('.') || d.name === 'node_modules') continue;
+      if (isSkippedDir(d.name)) continue;
       const p = rel ? path.posix.join(rel, d.name) : d.name;
       if (d.isDirectory()) await walk(p);
       else if (d.isFile()) out.push(p);

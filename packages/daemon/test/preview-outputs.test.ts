@@ -1,11 +1,13 @@
-import { realpath, writeFile } from 'node:fs/promises';
+import { mkdir, realpath, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { PreviewItem, SessionSummary, ToolCall } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import { registerPreview } from '../src/modules/preview/index.ts';
 import { registerRepos } from '../src/modules/repos/index.ts';
 import { testContext } from './support/context.ts';
+import { eventually } from './support/eventually.ts';
 import { newRepo } from './support/git.ts';
+import { tempDir } from './support/tmp.ts';
 
 describe('agent outputs', () => {
   it("credits a relative path to the writing session's repo, not the most recently opened one", async () => {
@@ -48,3 +50,117 @@ describe('agent outputs', () => {
     expect(listB.result.some((i) => i.origin === 'agent-output')).toBe(false);
   });
 });
+
+it('records command output under its linked worktree id and skips clean, restored, old and build files', async () => {
+  const repo = await newRepo({
+    'clean.md': 'same\n',
+    'edited.md': 'old\n',
+    'restored.md': 'original\n',
+    '.gitignore': 'exports/\n',
+  });
+  const dir = await realpath(await tempDir());
+  repo.git('worktree', 'add', '-qb', 'agent-output-test', dir);
+  const { ctx, router, bus, sessions, repos, events, call } = await testContext();
+  registerPreview(router, ctx);
+  const root = await repos.open(repo.dir);
+  const checkout = await repos.track(dir);
+  sessions.sessions.set('s1', {
+    summary: { id: 's1', repoId: root.id, worktreePath: dir } as SessionSummary,
+    items: [],
+  });
+  await writeFile(path.join(dir, 'restored.md'), 'preexisting changes\n');
+  repo.git('-C', dir, 'stash', 'push', '-q');
+  repo.git('-C', dir, 'stash', 'pop', '-q');
+  const stashAt = new Date(Date.now() - 2_000);
+  await utimes(path.join(dir, 'restored.md'), stashAt, stashAt);
+  bus.emit('toolcall.updated', {
+    ...command('s1', 'Bash(git stash pop)', stashAt),
+    id: 'stash',
+    endedAt: stashAt.toISOString(),
+  });
+  const old = new Date(Date.now() - 60_000);
+  await writeFile(path.join(dir, 'old.pdf'), 'old');
+  await utimes(path.join(dir, 'old.pdf'), old, old);
+  const start = new Date();
+  for (const folder of ['exports', 'node_modules', 'dist', 'build', '.hidden']) {
+    await mkdir(path.join(dir, folder));
+    await writeFile(path.join(dir, folder, 'shot.png'), 'png');
+  }
+  await utimes(path.join(dir, 'clean.md'), start, start);
+  await writeFile(path.join(dir, 'edited.md'), 'new\n');
+  bus.emit('toolcall.updated', command('s1', 'Bash(generate exports/shot.png)', start));
+  await eventually(() => events.filter((e) => e.topic === 'preview.output').length >= 2);
+  const list = await listPreview(call, checkout.id);
+  expect(
+    list
+      .filter((i) => i.origin === 'agent-output')
+      .map((i) => i.path)
+      .sort(),
+  ).toEqual(['edited.md', 'exports/shot.png']);
+  const main = await listPreview(call, root.id);
+  expect(main.every((i) => i.origin === 'file')).toBe(true);
+  await Promise.all(ctx.onStop.map((stop) => stop()));
+});
+
+it('credits a named file to the right overlapping command in a plain folder and clears archived chats', async () => {
+  const { ctx, router, bus, sessions, repos, events, call } = await testContext();
+  registerPreview(router, ctx);
+  const repo = await repos.open(await tempDir(), true);
+  const parent = { id: 'parent', repoId: repo.id, worktreePath: repo.path } as SessionSummary;
+  const child = { ...parent, id: 'child', parentId: parent.id, origin: 'subagent' } as SessionSummary;
+  for (const summary of [parent, child]) sessions.sessions.set(summary.id, { summary, items: [] });
+  const start = new Date();
+  const named = command(child.id, 'Bash(make "chart draft.svg")', start);
+  const other = command(parent.id, 'Bash(run-report report.pdf)', start);
+  bus.emit('toolcall.updated', { ...named, status: 'running', endedAt: undefined });
+  await writeFile(path.join(repo.path, 'chart draft.svg'), 'svg');
+  await writeFile(path.join(repo.path, 'report.pdf'), 'pdf');
+  await writeFile(path.join(repo.path, 'extra.csv'), 'a,b');
+  bus.emit('toolcall.updated', { ...other, endedAt: new Date().toISOString() });
+  await eventually(() =>
+    events.some((e) => e.topic === 'preview.output' && (e.data as PreviewItem).path === 'extra.csv'),
+  );
+  bus.emit('toolcall.updated', { ...named, endedAt: new Date().toISOString() });
+  await eventually(() =>
+    events.some((e) => e.topic === 'preview.output' && (e.data as PreviewItem).path === 'chart draft.svg'),
+  );
+  const listed = () => listPreview(call, repo.id);
+  const initial = await listed();
+  expect(initial).toHaveLength(3);
+  expect(initial.find((i) => i.path === 'chart draft.svg')).toMatchObject({
+    origin: 'agent-output',
+    sessionId: child.id,
+  });
+  const beforeArchive = events.length;
+  for (const summary of [child, parent]) {
+    const archived = { ...summary, archived: true };
+    sessions.sessions.set(summary.id, { summary: archived, items: [] });
+    bus.emit('session.updated', archived);
+  }
+  await eventually(
+    () => events.slice(beforeArchive).filter((e) => e.topic === 'preview.changed').length === 2,
+  );
+  expect((await listed()).map((i) => i.origin)).toEqual(['file', 'file', 'file']);
+  await Promise.all(ctx.onStop.map((stop) => stop()));
+});
+
+function command(sessionId: string, title: string, start: Date): ToolCall {
+  return {
+    id: 'command',
+    sessionId,
+    kind: 'execute',
+    title,
+    status: 'completed',
+    startedAt: start.toISOString(),
+    endedAt: new Date().toISOString(),
+  };
+}
+
+async function listPreview(
+  call: Awaited<ReturnType<typeof testContext>>['call'],
+  repoId: string,
+): Promise<PreviewItem[]> {
+  const response = await call('preview.list', { repoId });
+  if (!response.ok) throw new Error(response.error.message);
+  return response.result as PreviewItem[];
+}

@@ -36,6 +36,9 @@ export function isWithin(root: string, target: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
+/** Common exclusions for checkout discovery and preview walks. */
+export const isSkippedDir = (name: string): boolean => name.startsWith('.') || name === 'node_modules';
+
 /** The user's home. `<APP>_HOME_OVERRIDE` redirects it for tests and QA so nothing touches the real home. */
 export function homeDir(env: NodeJS.ProcessEnv = process.env): string {
   return env[envVar('HOME_OVERRIDE')] || os.homedir();

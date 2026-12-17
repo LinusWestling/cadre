@@ -1,6 +1,7 @@
 import { readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { RepoChild } from '@aieditor/shared';
+import { isSkippedDir } from '../../core/paths.ts';
 import { runGit } from '../git/runner.ts';
 import type { RepoRegistry } from './registry.ts';
 
@@ -8,9 +9,6 @@ export const MAX_DEPTH = 3;
 export const MAX_CHILDREN = 60;
 const MAX_DIRS = 4000;
 const SCAN_TTL_MS = 60_000;
-
-/** Folders never worth descending into when looking for repositories. */
-export const isSkippedDir = (name: string): boolean => name.startsWith('.') || name === 'node_modules';
 
 /**
  * Directories below `root` (depth <= `depth`) that hold a `.git` entry, as paths relative to `root`.
