@@ -1,7 +1,15 @@
 import type { GitFileState, GitStatusEntry } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import { changedFiles } from './changes.ts';
-import { keepSelection, openStep, type ReviewItem, requested, stageStep, step } from './selection.ts';
+import {
+  filesStep,
+  keepSelection,
+  openStep,
+  type ReviewItem,
+  requested,
+  stageStep,
+  step,
+} from './selection.ts';
 
 const entry = (path: string, index: GitFileState, worktree: GitFileState): GitStatusEntry =>
   ({ path, index, worktree }) as GitStatusEntry;
@@ -102,5 +110,36 @@ describe('openStep', () => {
   });
   it('treats a files request as files, whatever repo is shown', () => {
     expect(openStep({ paths: ['a.ts'], side: 'unstaged' }, undefined, null)).toBe('files');
+  });
+});
+
+describe('filesStep', () => {
+  const want = { paths: ['x.ts', 'b.ts'], side: 'unstaged' as const };
+  const gone = { paths: ['done.ts'], side: 'unstaged' as const };
+  const o = {
+    ready: true,
+    sidebar: 'changes' as const,
+    changeByPath: byPath,
+    base: 'main',
+    baseFiles: undefined,
+  };
+  it('waits until the checkout on screen is the one that was asked for', () => {
+    expect(filesStep(want, { ...o, ready: false })).toEqual({ do: 'wait' });
+  });
+  it('picks an uncommitted change, from any list', () => {
+    expect(filesStep(want, o)).toEqual({ do: 'pick', sel: { path: 'b.ts', side: 'unstaged' } });
+    expect(filesStep(want, { ...o, sidebar: 'files' })).toEqual({ do: 'list', sidebar: 'changes' });
+  });
+  it('shows work that was committed against the branch the copy was made from', () => {
+    expect(filesStep(gone, o)).toEqual({ do: 'list', sidebar: 'base' });
+    expect(filesStep(gone, { ...o, sidebar: 'base' })).toEqual({ do: 'wait' });
+    expect(filesStep(gone, { ...o, sidebar: 'base', baseFiles: [{ path: 'done.ts' }] })).toEqual({
+      do: 'pick',
+      sel: { path: 'done.ts', side: 'base' },
+    });
+  });
+  it('gives up quietly when the file is nowhere to be found', () => {
+    expect(filesStep(gone, { ...o, base: undefined })).toEqual({ do: 'pick', sel: null });
+    expect(filesStep(gone, { ...o, sidebar: 'base', baseFiles: [] })).toEqual({ do: 'pick', sel: null });
   });
 });

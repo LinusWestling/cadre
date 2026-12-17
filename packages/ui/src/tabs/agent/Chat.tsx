@@ -41,7 +41,7 @@ import {
   toolCalls,
   worktreeLabel,
 } from '../../domains/sessions/logic.ts';
-import { makeRel } from '../../domains/sessions/timeline.ts';
+import { makeRel, withoutAsked } from '../../domains/sessions/timeline.ts';
 import { UsageStrip } from '../../domains/usage/UsageStrip.tsx';
 import { useApp } from '../../state/app.tsx';
 import { openInReview } from '../../state/reviewLink.ts';
@@ -142,6 +142,7 @@ export function Chat({
     [loaded, items, lanes, ownPerms, shown, now],
   );
   const myPerms = ownPerms.filter((p) => p.sessionId === s.id || agentTitle.has(p.sessionId));
+  const rows = useMemo(() => withoutAsked(linked, myPerms), [linked, myPerms]);
   const showLane = (lane: string) => setShown({ lane, n: Date.now() });
   const spawnReqs = useSpawnRequests(s.id);
   const reported = useMemo(() => reportedChildren(items, s.id), [items, s.id]);
@@ -277,7 +278,8 @@ export function Chat({
   ];
 
   // The agent and model are shown once, in the composer; the header only says where the session works.
-  const meta = [inFolder ? 'folder' : wtLabel(s, repoPath)];
+  // A worktree is named after its branch, which the branch button next to it says.
+  const meta = [inFolder ? 'folder' : inWt ? 'separate worktree' : 'main checkout'];
   return (
     <section className="panel grow ag-main rel" data-testid="chat">
       <div className="ph ag-ph">
@@ -353,7 +355,7 @@ export function Chat({
               <div className="t3 sm ag-center">Starting {label}…</div>
             )}
             <Timeline
-              items={linked}
+              items={rows}
               sessionId={s.id}
               onUnsent={(itemId, action) => {
                 if (action === 'send') pinned.pin();

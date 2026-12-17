@@ -154,6 +154,8 @@ export function SessionRow({
     if (resume) return <span className="sx-st need">{resume}</span>;
     if (pa && !perm) return <span className={`sx-st ${pa.tone === 'need' ? 'need' : 'run'}`}>{pa.text}</span>;
     if (s.statusLine === 'stopping') return <span className="sx-st">{sub.text}</span>;
+    // The open chat shows the request itself.
+    if (perm && on) return <span className="sx-st">Waiting for your approval</span>;
     if (perm && cmdText)
       return (
         <span className={`sx-cmd${cmdFmt?.mono ? ' mono' : ''}`} title={cmdText}>

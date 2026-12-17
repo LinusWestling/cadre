@@ -36,12 +36,15 @@ export function NativeAsk({
   onTerminal,
   onCancelQueued,
   afterChoose,
+  inChat = false,
 }: {
   attention: NativeAttention | null;
   /** "Answer in the terminal": focus it, or switch the chat view to it. */
   onTerminal: () => void;
   onCancelQueued: () => void;
   afterChoose?: () => void;
+  /** The queued message is in the chat above: say what happens to it, not what it says. */
+  inChat?: boolean;
 }) {
   const { api, toast } = useApp();
   const desktop = api.role === 'desktop';
@@ -108,8 +111,14 @@ export function NativeAsk({
         <div className="banner native-queued" data-testid="native-queued">
           <Icon name="history" size="s" />
           <span className="ell grow">
-            Queued: <span className="b">{attention.queued}</span>
-            <span className="t3"> · sends when Claude’s input box is free</span>
+            {inChat ? (
+              'Your message goes out when Claude’s input box is free'
+            ) : (
+              <>
+                Queued: <span className="b">{attention.queued}</span>
+                <span className="t3"> · sends when Claude’s input box is free</span>
+              </>
+            )}
           </span>
           <button type="button" className="btn sm ghost" onClick={onCancelQueued}>
             Cancel

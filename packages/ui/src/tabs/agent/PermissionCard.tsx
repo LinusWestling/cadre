@@ -5,7 +5,7 @@ import {
   PermissionButtons,
   usePermissionAnswer,
 } from '../../domains/sessions/components/PermissionButtons.tsx';
-import { permissionActions } from '../../domains/sessions/logic.ts';
+import { permissionActions, requestReason } from '../../domains/sessions/logic.ts';
 
 const HEAD: Record<PermissionRequest['kind'], string> = {
   shell: 'wants to run a command',
@@ -18,11 +18,10 @@ const HEAD: Record<PermissionRequest['kind'], string> = {
   other: 'needs your permission',
 };
 
-const CHIP: Partial<Record<PermissionRequest['kind'], { icon: string; label: string; cls: string }>> = {
-  network: { icon: 'globe', label: 'network', cls: 'warn' },
-  'outside-repo': { icon: 'folder', label: 'outside repo', cls: 'warn' },
-  shell: { icon: 'term', label: 'shell', cls: '' },
-  edit: { icon: 'edit', label: 'edit', cls: '' },
+/** Only what calls for a second look: the heading already says "a command" or "files". */
+const CHIP: Partial<Record<PermissionRequest['kind'], { icon: string; label: string }>> = {
+  network: { icon: 'globe', label: 'network' },
+  'outside-repo': { icon: 'folder', label: 'outside repo' },
 };
 
 /**
@@ -104,7 +103,7 @@ export function PermissionCard({
         </span>
         <span className="sp" />
         {chip && (
-          <span className={`chip ${chip.cls}`}>
+          <span className="chip warn">
             <Icon name={chip.icon} size="s" />
             {chip.label}
           </span>
@@ -115,7 +114,7 @@ export function PermissionCard({
         <div className="t2 sm">
           {!command && <span className="mono">{req.title}</span>}
           {!command && what ? ' · ' : ''}
-          {command && req.title !== command ? `“${req.title}” ` : ''}
+          {command && requestReason(req) ? `“${requestReason(req)}” ` : ''}
           {what}
         </div>
         <PermissionButtons

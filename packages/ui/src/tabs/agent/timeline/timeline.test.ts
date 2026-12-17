@@ -17,6 +17,7 @@ import {
   makeRel,
   orderItems,
   repairItems,
+  withoutAsked,
 } from '../../../domains/sessions/timeline.ts';
 import { sameTitleTags } from '../SessionTree.tsx';
 import { editState } from '../ToolCard.tsx';
@@ -354,5 +355,21 @@ describe('TodoWrite rows', () => {
     const turn = blocks[1];
     expect(turn?.t === 'turn' && turn.parts.some((p) => p.t === 'item' && p.item.id === todo.id)).toBe(false);
     expect(JSON.stringify(blocks)).not.toContain('TodoWrite');
+  });
+});
+
+describe('withoutAsked', () => {
+  const asks = (it: ChatItem, command?: string) => ({
+    toolCallId: it.kind === 'tool' ? it.toolCall.id : '',
+    detail: command ? { command } : { paths: ['a.ts'] },
+  });
+  it('leaves out the command its request shows, and nothing else', () => {
+    const items = [tool('read'), tool('execute', 'awaiting-permission')];
+    expect(withoutAsked(items, [asks(items[1] as ChatItem, 'npm test')])).toEqual([items[0]]);
+    expect(withoutAsked(items, [])).toBe(items);
+  });
+  it('keeps an edit that waits: its diff is in the row', () => {
+    const items = [tool('edit', 'awaiting-permission')];
+    expect(withoutAsked(items, [asks(items[0] as ChatItem)])).toBe(items);
   });
 });

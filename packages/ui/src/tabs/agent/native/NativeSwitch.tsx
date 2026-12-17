@@ -61,7 +61,7 @@ export function NativeSwitch({
       {chat({
         headerExtra: toggle,
         aboveComposer: (
-          <NativeAsk attention={attention} onTerminal={() => pick('terminal')} onCancelQueued={stop} />
+          <NativeAsk inChat attention={attention} onTerminal={() => pick('terminal')} onCancelQueued={stop} />
         ),
         // Sending never switches views. A message that starts with `/` (a skill such as /delegate) is
         // delivered as text (the gate prefixes a space, ARCHITECTURE §4.3 rule 3; only /btw runs as a

@@ -7,6 +7,7 @@ import { DiffView, type HunkHandlers } from '../../domains/git/DiffView.tsx';
 import { readDiffSelection } from '../../domains/git/diffSelection.ts';
 import { WorktreeBanner } from '../../domains/git/WorktreeBanner.tsx';
 import { useAskAi } from '../../domains/sessions/components/AskAi.tsx';
+import { useApp } from '../../state/app.tsx';
 import type { ChangedFile } from './changes.ts';
 import { DirPanel } from './DirPanel.tsx';
 import type { DiscardTarget } from './DiscardModal.tsx';
@@ -108,6 +109,7 @@ export function ReviewMain({
   bar: (title: ReactNode, extra: ReactNode) => ReactNode;
   commitBar: ReactNode;
 }) {
+  const { checkout } = useApp();
   const branch = status.branch.branch;
   const editing = view === 'edit' || sidebar === 'files';
   const editPath = sidebar === 'files' ? browsePath : sel?.path;
@@ -257,6 +259,12 @@ export function ReviewMain({
   return (
     <section className="panel grow rel" data-testid="review-tab">
       {repo.isWorktree && <WorktreeBanner repo={repo} />}
+      {checkout?.gone && (
+        <div className="banner" role="status" data-testid="checkout-gone">
+          <Icon name="warn" />
+          <span>This chat’s worktree is gone, so this is the main checkout.</span>
+        </div>
+      )}
       {branch === null && (
         <div className="banner warn" data-testid="detached-banner">
           <Icon name="warn" size="s" />

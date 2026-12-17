@@ -40,7 +40,6 @@ export function ActivityView({
       >
         <Orb shape={shape} className={`sb-orb ${a.kind}`} />
         <span className={`sb-what${a.kind === 'working' ? ' live' : ''}`}>{text}</span>
-        {a.kind === 'approval' && a.detail && <span className="sb-dim sb-mono sb-cut">{a.detail}</span>}
         {a.kind === 'working' && a.detail && <span className="sb-dim sb-cut">· {a.detail}</span>}
         {a.kind === 'working' && elapsed && <span className="sb-dim sb-el">{elapsed}</span>}
       </button>

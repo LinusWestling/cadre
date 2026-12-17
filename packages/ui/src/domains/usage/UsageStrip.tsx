@@ -51,7 +51,7 @@ interface Props {
   items?: readonly ChatItem[];
   /** Files the agent changed, for "Done in 12m · 9 files changed". */
   files?: number;
-  /** Pending approvals (any session): the one for this session names the command; sub-agents needing you count. */
+  /** Pending approvals (any session): this session's, and sub-agents needing you count. */
   perms?: readonly PermissionRequest[];
   /** Selects a session in the sidebar (the sub-agents chip). */
   onSelect?: (id: string) => void;
@@ -114,7 +114,6 @@ export function UsageStrip({
   const cache = useMemo(() => cacheInfo(cacheRaw, now), [cacheRaw, now]);
 
   const plan = useMemo(() => planProgress(items), [items]);
-  const myPerm = perms.find((p) => p.sessionId === sessionId);
   const tree = useMemo(() => buildTree(snap.sessions), [snap.sessions]);
   const subs = useMemo(
     () => (sessionId ? subCounts(tree, sessionId, new Set(perms.map((p) => p.sessionId))) : null),
@@ -125,7 +124,7 @@ export function UsageStrip({
     items,
     statusLine: session?.statusLine,
     plan,
-    approval: myPerm ? { title: myPerm.title, command: myPerm.detail.command } : undefined,
+    approval: perms.some((p) => p.sessionId === sessionId),
     limitHit: u?.limitHit,
     filesChanged: files,
   });

@@ -1,4 +1,10 @@
-import { type ChatItem, isTodoTool, type ToolCall, type ToolKind } from '@aieditor/shared';
+import {
+  type ChatItem,
+  isTodoTool,
+  type PermissionRequest,
+  type ToolCall,
+  type ToolKind,
+} from '@aieditor/shared';
 
 /**
  * The timeline's plain event model is the shared `ChatItem[]` (any backend can feed it: ACP, Claude
@@ -70,6 +76,18 @@ export function repairItems(items: ChatItem[]): ChatItem[] {
 }
 
 const ECHO_MS = 5000;
+
+/**
+ * The chat without the calls a request on screen already shows in full: its card has the command, so the call's
+ * own row would say it again. An edit that waits keeps its row: that is where its diff is.
+ */
+export function withoutAsked(
+  items: ChatItem[],
+  perms: readonly Pick<PermissionRequest, 'toolCallId' | 'detail'>[],
+): ChatItem[] {
+  const asked = new Set(perms.filter((p) => p.detail.command).map((p) => p.toolCallId));
+  return asked.size ? items.filter((it) => it.kind !== 'tool' || !asked.has(it.toolCall.id)) : items;
+}
 
 export type Part =
   | { t: 'item'; item: ChatItem }

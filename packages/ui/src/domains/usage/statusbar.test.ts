@@ -222,12 +222,9 @@ describe('activity', () => {
     expect(
       deriveActivity({ ...base, state: 'running', limitHit: { windowId: 'session', resetsAt: 'x' } }),
     ).toEqual({ kind: 'paused', until: 'x' });
-    expect(
-      deriveActivity({ ...base, state: 'waiting', approval: { title: 'Bash', command: 'rm -rf dist/' } }),
-    ).toEqual({
+    expect(deriveActivity({ ...base, state: 'waiting', approval: true })).toEqual({
       kind: 'approval',
       text: 'Waiting for your approval',
-      detail: 'rm -rf dist/',
     });
   });
   it('formats durations', () => {

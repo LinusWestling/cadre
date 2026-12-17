@@ -219,7 +219,7 @@ function toolPhrase(kind: string, title: string): string {
 
 export type Activity =
   | { kind: 'working'; text: string; detail?: string }
-  | { kind: 'approval'; text: string; detail?: string }
+  | { kind: 'approval'; text: string }
   | { kind: 'paused'; until?: string }
   | { kind: 'done'; text: string }
   | { kind: 'stopped'; text: string }
@@ -232,15 +232,15 @@ export function deriveActivity(o: {
   items: readonly ChatItem[];
   statusLine?: string | undefined;
   plan?: PlanProgress | undefined;
-  approval?: { title: string; command?: string | undefined } | undefined;
+  approval?: boolean | undefined;
   limitHit?: ProviderUsage['limitHit'] | undefined;
   filesChanged: number;
 }): Activity {
   const { state } = o;
   if (o.limitHit) return { kind: 'paused', ...(o.limitHit.resetsAt ? { until: o.limitHit.resetsAt } : {}) };
   if (o.approval || state === 'waiting') {
-    const detail = o.approval?.command ?? (o.approval ? o.approval.title : undefined);
-    return { kind: 'approval', text: 'Waiting for your approval', ...(detail ? { detail } : {}) };
+    // What it asks is on the request's own card, right above.
+    return { kind: 'approval', text: 'Waiting for your approval' };
   }
   if (state === 'login-needed') return { kind: 'approval', text: 'Login needed' };
   if (state === 'running' || state === 'starting') {

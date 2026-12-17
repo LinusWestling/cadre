@@ -25,6 +25,7 @@ import {
   type PendingSend,
   permissionActions,
   phoneAnswers,
+  requestReason,
   resolveDraftMode,
   restoreDraft,
   SEND_TIMEOUT_MS,
@@ -625,5 +626,16 @@ describe('session limit questions', () => {
     expect(sessionLimitLabel('provider:codex')).toBe('Codex sessions');
     expect(sessionLimitLabel('globalSubagents')).toBe('Active sub-agents');
     expect(sessionLimitLabel('tree')).toBe('Session tree');
+  });
+});
+
+describe('requestReason', () => {
+  const ask = (title: string) => requestReason({ title, detail: { command: 'npm test' } });
+  it('keeps what the agent says about the command', () => {
+    expect(ask('Run the unit tests')).toBe('Run the unit tests');
+  });
+  it('drops a title that only repeats the command or the question', () => {
+    expect(ask('npm test')).toBe('');
+    expect(ask('Allow this command?')).toBe('');
   });
 });

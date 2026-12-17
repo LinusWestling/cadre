@@ -636,3 +636,9 @@ export function sessionLimitAnswer(draft: string, current: number): number | und
     ? value
     : undefined;
 }
+
+/** The agent's own words about a command it asks for; '' when they only repeat the command or the question. */
+export function requestReason(req: Pick<PermissionRequest, 'title' | 'detail'>): string {
+  const t = req.title.trim();
+  return t === req.detail.command || /^(allow|run|approve)\b[^.]*\?$/i.test(t) ? '' : t;
+}
