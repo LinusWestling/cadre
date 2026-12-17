@@ -1,5 +1,5 @@
-import { type ChildProcess, spawn } from 'node:child_process';
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -7,9 +7,12 @@ import {
   detectServers,
   inside,
   isAgentProcess,
+  isDebugPort,
   parseAddress,
   parseLsofListen,
+  unescapeLsof,
 } from '../src/modules/devserver/detect.ts';
+import { eventually } from './support/eventually.ts';
 
 describe('dev servers started outside the app', () => {
   it('reads lsof listeners: one per pid and port, IPv4 loopback preferred', () => {
@@ -48,6 +51,18 @@ describe('dev servers started outside the app', () => {
     expect(inside('/a/repo/web', ['/a/repo'])).toBe(true);
     expect(inside('/a/repo', ['/a/repo'])).toBe(true);
     expect(inside('/a/repo-other', ['/a/repo'])).toBe(false);
+    expect(inside('/a/ma\u030al/web', ['/a/m\u00e5l'])).toBe(process.platform === 'darwin');
+  });
+
+  it('never takes a browser’s debugger for a dev server, also on a port it picked itself', () => {
+    expect(isDebugPort('/x/Chromium --remote-debugging-port=0 --headless', 51234)).toBe(true);
+    expect(isDebugPort('node server.js', 51234)).toBe(false);
+  });
+
+  it('reads paths lsof escaped', () => {
+    expect(unescapeLsof('/a/m\\xc3\\xa5lning/x')).toBe('/a/målning/x');
+    expect(unescapeLsof('/a/plain')).toBe('/a/plain');
+    expect(unescapeLsof('/a/raw\\\\x61')).toBe('/a/raw\\x61');
   });
 
   const kids: ChildProcess[] = [];
@@ -55,10 +70,10 @@ describe('dev servers started outside the app', () => {
     for (const k of kids.splice(0)) k.kill();
   });
 
-  const serve = (cwd: string, http: boolean) =>
+  const serve = (cwd: string, http: boolean, delayMs = 0) =>
     new Promise<number>((resolve, reject) => {
       const code = http
-        ? "const s=require('http').createServer((q,r)=>r.end('hi'));s.listen(0,'127.0.0.1',()=>console.log(s.address().port))"
+        ? `const s=require('http').createServer((q,r)=>setTimeout(()=>r.end('hi'),${delayMs}));s.listen(0,'127.0.0.1',()=>console.log(s.address().port))`
         : "const s=require('net').createServer(c=>c.destroy());s.listen(0,'127.0.0.1',()=>console.log(s.address().port))";
       const k = spawn(process.execPath, ['-e', code], { cwd, stdio: ['ignore', 'pipe', 'inherit'] });
       kids.push(k);
@@ -89,4 +104,43 @@ describe('dev servers started outside the app', () => {
     },
     20_000,
   );
+
+  describe.skipIf(process.platform === 'win32')('servers that used to be missed', () => {
+    const none = { pids: new Set<number>(), ports: new Set<number>() };
+    const portsIn = async (root: string, agents?: Map<number, string>) =>
+      (await detectServers([root], none, agents)).map((f) => f.port);
+
+    it('a folder with letters outside ASCII', async () => {
+      const dir = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), 'det-'))), 'målning');
+      mkdirSync(dir);
+      const port = await serve(dir, true);
+      expect(await portsIn(dir)).toContain(port);
+    }, 20_000);
+
+    it('a server an agent started outside the folder', async () => {
+      const repo = realpathSync(mkdtempSync(path.join(tmpdir(), 'det-repo-')));
+      const other = realpathSync(mkdtempSync(path.join(tmpdir(), 'det-other-')));
+      const port = await serve(other, true);
+      expect(await portsIn(repo)).not.toContain(port);
+      const pid = kids.at(-1)?.pid ?? 0;
+      const started = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+        env: { ...process.env, LC_ALL: 'C' },
+        encoding: 'utf8',
+      });
+      const at = started.trim().replace(/\s+/g, ' ');
+      expect(await portsIn(repo, new Map([[pid, at]]))).toContain(port);
+      // Another process that was given the id of one the agent held.
+      expect(await portsIn(repo, new Map([[pid, 'Mon Jan 1 00:00:00 2024']]))).not.toContain(port);
+    }, 20_000);
+
+    it('a server whose first answer takes longer than a scan', async () => {
+      const repo = realpathSync(mkdtempSync(path.join(tmpdir(), 'det-repo-')));
+      const port = await serve(repo, true, 2_500);
+      expect(await portsIn(repo)).not.toContain(port);
+      await eventually(async () => (await portsIn(repo)).includes(port), {
+        timeoutMs: 10_000,
+        what: 'the slow server to be listed',
+      });
+    }, 20_000);
+  });
 });

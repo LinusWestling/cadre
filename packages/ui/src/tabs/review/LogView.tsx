@@ -185,7 +185,7 @@ export function LogView({
                   <div className="t3 xs">
                     {commit.author} · {relTime(commit.date)} ago ·{' '}
                     {files ? `${files.length} file${files.length === 1 ? '' : 's'}` : '…'} ·{' '}
-                    <span className="acc">+{adds}</span> <span className="bad-t">−{dels}</span>
+                    <span className="add-t">+{adds}</span> <span className="del-t">−{dels}</span>
                   </div>
                   <div className="stack log-files">
                     {files?.map((f) => (

@@ -172,6 +172,8 @@ describe('AgentProcesses', () => {
     const holdings = await held.scan([{ sessionId: 'a', pid: 100 }]);
     expect(mbOf(holdings.get('a')?.tree ?? [])).toBe(3);
     expect(kills).toEqual([]);
+    expect(held.held('a').map(([pid]) => pid)).toEqual([100, 101]);
+    expect(held.held('other')).toEqual([]);
   });
 
   it('stops what a closed CLI left behind: first asked, then killed if it stays', async () => {

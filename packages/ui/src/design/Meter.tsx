@@ -1,26 +1,26 @@
-import type { ProviderId } from '@aieditor/shared';
-import { providerVar } from './Icon.tsx';
 import { RollingNumber } from './RollingNumber.tsx';
 
+/** How much is left, as the caller worked it out: green, amber, red; `none` when nothing is reported. */
+export type MeterTone = 'ok' | 'warn' | 'bad' | 'none';
+
 /**
- * One usage-limit line: label, a bar in the provider's hue (warn from the configured threshold), the
- * percentage and the reset time. `pct: null` shows "not reported"; `old` dims a reading that is not recent.
+ * One usage-limit line: label, a bar coloured by how much is left (the caller's tone, never the provider's
+ * hue), the percentage and the reset time. `pct: null` shows "not reported"; `old` dims a reading that is
+ * not recent.
  */
 export function Meter({
   label,
   pct,
   resetLabel,
   title,
-  provider,
-  warnAt,
+  tone,
   old = false,
 }: {
   label: string;
   pct: number | null;
   resetLabel?: string;
   title?: string | undefined;
-  provider: ProviderId;
-  warnAt: number;
+  tone: MeterTone;
   old?: boolean | undefined;
 }) {
   if (pct === null)
@@ -34,10 +34,7 @@ export function Meter({
   return (
     <div className={`mline${old ? ' old' : ''}`} title={title}>
       <span>{label}</span>
-      <span
-        className={`meter ${pct >= warnAt ? 'warn' : 'p'}`}
-        style={{ ['--v' as string]: `${pct}%`, ['--pc' as string]: providerVar(provider) }}
-      />
+      <span className={`meter ${tone}`} style={{ ['--v' as string]: `${pct}%` }} />
       <b>
         <RollingNumber value={`${Math.max(0, Math.round(pct))}%`} />
       </b>

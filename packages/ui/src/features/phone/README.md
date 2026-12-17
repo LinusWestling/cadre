@@ -16,7 +16,7 @@ Phone-only navigation and adapters around the same domain data/components used o
 | `Attachments.tsx` | `useAttachments`, `AttachButton`, `AttachedImages`: images for a message (rules in `domains/sessions/images.ts`). |
 | `ProfilePage.tsx` | Settings allowed on device, notifications and unpair action. |
 | `PhoneHeader.tsx` | Shared phone `BackButton`. |
-| `sheets.tsx` | `UsageSheet`, `ModeSheet`, `YoloSheet`, `RepoSheet`, `SessionSheet` (a chat's menu) on the design `Sheet`. |
+| `sheets.tsx` | `UsageSheet`, `ModeSheet`, `YoloSheet`, `RepoSheet` (projects with active/total agents), `SessionSheet` (a chat's menu) on the design `Sheet`. |
 | `data.ts` | `useRepoSessions`: phone-specific selection over the sessions domain store. |
 | `logic.ts` | Pure rules: page sections, row and request texts, gate decisions, keyboard; `logic.test.ts` covers them. |
 | `push.ts` | Service-worker registration and push resynchronization (`registerSw`, `resyncPush`). |

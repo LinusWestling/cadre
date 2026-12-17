@@ -723,6 +723,53 @@ describe('approvals go through the hook reply, never keystrokes (rule 8)', () =>
     expect(r.sinkLog.states.at(-1)?.[0]).toBe('running');
   });
 
+  // As Claude Code 2.1.351 draws it: other key hints, earlier questions above, a long question cut short.
+  const sidePanel = (question: string, answer: string[], hints: string) =>
+    `\x1b[2J\x1b[H❯ ${question}\r\n\r\n  /btw Earlier?\r\n  ${question.length > 90 ? `${question.slice(0, 90)}…` : question}\r\n\r\n${answer.map((l) => (l ? `    ${l}` : '')).join('\r\n')}\r\n\r\n  ${hints}`;
+  const HINTS = 'tab to browse · c to copy · f to fork · x to clear history · esc to close';
+
+  it('reads a long /btw answer to its end from the panel of newer Claude versions', async () => {
+    const r = await rig({ claudeEchoes: false });
+    await start(r.session);
+    const question = `/btw List them, ${'and keep every single one of them short, '.repeat(3)}please`;
+    const all = [...Array.from({ length: 12 }, (_, i) => `- item ${i + 1}`), '', 'Done'];
+    let top = 0;
+    const draw = () => r.pty.emit(sidePanel(question, all.slice(top, top + 6), `↑/↓ to scroll · ${HINTS}`));
+    r.pty.onWrite = (data) => {
+      if (data === ENTER) draw();
+      if (data === '\x1b[B') {
+        top = Math.min(top + 3, all.length - 6);
+        draw();
+      }
+      if (data === '\x1b') r.pty.emit(tui());
+    };
+    await r.session.prompt(question, 'device');
+    expect(r.sinkLog.items.at(-1)?.item).toMatchObject({ code: 'claude-side-answer', text: all.join('\n') });
+    expect(r.pty.written.at(-1)).toBe('\x1b');
+  });
+
+  it('closes a side panel it cannot read, so the next message still goes through', async () => {
+    const r = await rig({ claudeEchoes: false });
+    await start(r.session);
+    r.pty.onWrite = (data) => {
+      if (data === ENTER) r.pty.emit('\x1b[2J\x1b[H  Something new\r\n\r\n    Four.\r\n\r\n  esc to close');
+      if (data === '\x1b') r.pty.emit(tui());
+    };
+    await expect(r.session.prompt('/btw What is 2 + 2?', 'device')).rejects.toThrow('Could not verify');
+    expect(r.pty.written.at(-1)).toBe('\x1b');
+    r.pty.onWrite = () => {};
+    await r.session.prompt('next', 'device');
+    expect(r.pty.written.at(-1)).toBe(ENTER);
+  });
+
+  it('never presses Esc when /btw opened no panel: it would stop the turn', async () => {
+    const r = await rig({ claudeEchoes: false });
+    await start(r.session);
+    await r.session.onHook({ hook_event_name: 'UserPromptSubmit', prompt: 'main request' }, signal());
+    await expect(r.session.prompt('/btw What is 2 + 2?', 'device')).rejects.toThrow('Could not verify');
+    expect(r.pty.written.at(-1)).toBe(ENTER);
+  });
+
   it('each transcript reply carries its model; a Stop fallback is updated with it', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'cn-model-'));
     const file = path.join(dir, 't.jsonl');

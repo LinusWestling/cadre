@@ -308,11 +308,11 @@ export function Chat({
             >
               <Icon name="file" size="s" />
               <RollingNumber value={narrow ? files.n : `${files.n} file${files.n === 1 ? '' : 's'}`} />{' '}
-              <span className="acc">
+              <span className="add-t">
                 <RollingNumber value={`+${files.a}`} />
               </span>
               {files.d > 0 && (
-                <span className="bad-t">
+                <span className="del-t">
                   <RollingNumber value={`−${files.d}`} />
                 </span>
               )}

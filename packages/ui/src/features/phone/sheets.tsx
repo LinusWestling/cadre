@@ -6,16 +6,19 @@ import {
   type ProviderUsage,
   type SessionSummary,
 } from '@aieditor/shared';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Glyph } from '../../design/layout.tsx';
+import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { Sheet } from '../../design/Sheet.tsx';
 import { liveInSubtree } from '../../domains/sessions/archive.ts';
-import { useSessions } from '../../domains/sessions/data.ts';
-import { agentLabel } from '../../domains/sessions/list.ts';
+import { usePermissions, useSessions } from '../../domains/sessions/data.ts';
+import { anchorPermissions } from '../../domains/sessions/lanes.ts';
+import { agentLabel, countTitle } from '../../domains/sessions/list.ts';
 import { MODE_ORDER, MODES } from '../../domains/sessions/logic.ts';
+import { counterText, counterTone, groupByRepo, type RepoGroup } from '../../domains/sessions/repoGroups.ts';
 import { installedUsageRows } from '../../domains/usage/logic.ts';
 import { UsageDetails } from '../../domains/usage/UsagePanel.tsx';
 import { useApp } from '../../state/app.tsx';
@@ -153,6 +156,7 @@ export function SheetRow({
   danger,
   disabled,
   onClick,
+  end,
   testId,
 }: {
   icon: string;
@@ -162,6 +166,8 @@ export function SheetRow({
   danger?: boolean;
   disabled?: boolean;
   onClick: () => void;
+  /** Shown last, at the right edge. */
+  end?: ReactNode;
   testId?: string;
 }) {
   return (
@@ -184,8 +190,22 @@ export function SheetRow({
             <Icon name="check" size="s" />
           </span>
         )}
+        {end}
       </span>
     </button>
+  );
+}
+
+/** Active agents over all of a project's, as in the desktop sidebar; "0/0" for a project without any. */
+function AgentCount({ group }: { group: RepoGroup | undefined }) {
+  const g = group ?? { active: 0, sessions: [] };
+  return (
+    <span className={`psheet-n ${counterTone(group) ?? ''}`} data-testid="ph-repo-count">
+      <span aria-hidden="true">
+        <RollingNumber value={counterText(g)} />
+      </span>
+      <span className="vh">{countTitle(g.active, g.sessions.length)}</span>
+    </span>
   );
 }
 
@@ -193,6 +213,13 @@ export function SheetRow({
 export function RepoSheet({ onClose, children }: { onClose: () => void; children?: ReactNode }) {
   const { api, repo, repos, restoring, setRepo, labelOf } = useApp();
   const listed = listedRepos(repos);
+  const { list, loaded } = useSessions();
+  const requests = usePermissions();
+  const groups = useMemo(() => {
+    const anchored = anchorPermissions(requests, new Map(list.map((s) => [s.id, s])));
+    const asking = new Set(anchored.map((p) => p.sessionId));
+    return new Map(groupByRepo(list, repos, asking).map((g) => [g.repoId, g]));
+  }, [list, repos, requests]);
   const [pick, busy] = useAction(async (repoId: string) => {
     if (repoId !== repo?.id) setRepo(await api.call('repo.get', { repoId }));
     if (!children) onClose();
@@ -207,6 +234,7 @@ export function RepoSheet({ onClose, children }: { onClose: () => void; children
           on={r.id === repo?.id}
           disabled={busy}
           onClick={() => void pick(r.id)}
+          end={loaded && <AgentCount group={groups.get(r.id)} />}
           testId="ph-repo-row"
         />
       ))}

@@ -218,6 +218,12 @@ export class AgentProcesses {
     return holdings;
   }
 
+  /** What this session's CLI and everything it started were at the last scan: pid and start time. */
+  held(sessionId: string): [number, string][] {
+    const h = this.#holdings.get(sessionId);
+    return h ? [...h.tree, ...h.orphans].map((p) => [p.pid, p.started]) : [];
+  }
+
   /** Resolves when every process that was asked to exit is gone or killed. */
   async settled(): Promise<void> {
     await Promise.all([...this.#stopping]);

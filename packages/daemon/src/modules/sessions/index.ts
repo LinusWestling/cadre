@@ -20,6 +20,14 @@ export interface SessionsModuleOptions {
   newWorktree: (repoId: string, branchHint: string) => Promise<string>;
 }
 
+export interface SessionsRuntime {
+  /**
+   * Every process the agents of this workspace hold (pid → start time), as of the last process scan (every `MEMORY_CHECK_MS`).
+   * Empty on Windows.
+   */
+  agentProcesses: (repoId: string) => ReadonlyMap<number, string>;
+}
+
 /** Checkouts of the repo at `repoPath` (main + linked worktrees), as real paths. */
 async function worktreePaths(repoPath: string): Promise<string[]> {
   const checkouts = await listCheckouts(repoPath).catch((e) => {
@@ -33,8 +41,13 @@ async function worktreePaths(repoPath: string): Promise<string[]> {
  * Sessions module (W2): agents.list, session.*, permission.* on top of
  * `ctx.sessions` (the live registry, modules/sessions/live.ts).
  */
-export function registerSessions(router: Router, ctx: DaemonContext, opts: SessionsModuleOptions): void {
+export function registerSessions(
+  router: Router,
+  ctx: DaemonContext,
+  opts: SessionsModuleOptions,
+): SessionsRuntime {
   const reg = ctx.sessions;
+  let agentProcesses: SessionsRuntime['agentProcesses'] = () => new Map();
   registerParentAutoResume(ctx);
   // Not on Windows: no `ps`.
   if (process.platform !== 'win32') {
@@ -42,6 +55,8 @@ export function registerSessions(router: Router, ctx: DaemonContext, opts: Sessi
       file: path.join(ctx.config.dataDir, 'agent-processes.json'),
       log: ctx.log,
     });
+    agentProcesses = (repoId) =>
+      new Map(reg.processes().flatMap((p) => (p.session.repoId === repoId ? held.held(p.session.id) : [])));
     const memory = new MemoryGuard({
       processes: () => reg.processes(),
       sleep: (id, note, minIdleMs) => reg.sleep(id, note, minIdleMs),
@@ -177,4 +192,5 @@ export function registerSessions(router: Router, ctx: DaemonContext, opts: Sessi
     await reg.unsent(p.sessionId, p.itemId, p.action);
     return null;
   });
+  return { agentProcesses };
 }
