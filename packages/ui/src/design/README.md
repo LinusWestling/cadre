@@ -47,7 +47,7 @@ markup for one of the things below, use the kit; if something is missing, add it
 | `useDialogFocus` | Mounted once by the shell: focus into every `.veil`, Tab trap, focus return | `useDialogFocus()` |
 | `useFocusReturn` | Give focus back when an overlay (palette, terminal drawer) closes | `useFocusReturn(open, insideSelector)` |
 | `useMedia` | Match a media query | `useMedia(query) → boolean` |
-| `useNow` | Tick for countdowns and relative times | `useNow(ms, active = true) → epoch ms` |
+| `useNow` | Tick for countdowns and relative times; stands still while the page is hidden | `useNow(ms, active = true) → epoch ms` |
 | `usePref` / `readPref` / `writePref` | Subscribed localStorage values shared across consumers, with an in-memory fallback | `usePref(key, fallback, parse?) → [value, set]` |
 | `useDragResize` | Panel resized by dragging a grip; commits once on release | `useDragResize({initial, clamp, onCommit, direction?, measure?}) → {size, setSize, dragging, handleProps}` |
 

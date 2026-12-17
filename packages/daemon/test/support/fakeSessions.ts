@@ -70,6 +70,10 @@ export class FakeSessionRegistry implements SessionRegistry {
   items(sessionId: string): ChatItem[] {
     return this.#entry(sessionId).items;
   }
+  /** Always the whole transcript: this one keeps no revisions. */
+  transcript(sessionId: string) {
+    return { items: this.items(sessionId), cursor: 'fake', partial: false };
+  }
   async create(req: CreateSessionRequest): Promise<SessionSummary> {
     const parent = req.parentId ? this.get(req.parentId) : undefined;
     const now = new Date().toISOString();

@@ -5,7 +5,7 @@ import { readJson, writeJson } from '../../core/jsonFile.ts';
 import type { Logger } from '../../core/log.ts';
 import type { PromptImage as BackendPromptImage, BackendSession } from '../agents/backend.ts';
 import type { PromptSource } from './registry.ts';
-import { indexItems } from './timeline.ts';
+import { newTimeline, type Timeline } from './timeline.ts';
 
 const SAVE_DELAY = 400;
 
@@ -37,7 +37,7 @@ export interface Persisted {
 }
 
 /** One session in memory: what is persisted plus its runtime handles. */
-export interface Entry extends Omit<Persisted, 'pendingPrompt'> {
+export interface Entry extends Omit<Persisted, 'pendingPrompt' | 'items'>, Timeline {
   live?: BackendSession;
   /** The ACP child id when this is a CLI sub-agent (origin 'subagent'). */
   childExternalId?: string;
@@ -65,8 +65,6 @@ export interface Entry extends Omit<Persisted, 'pendingPrompt'> {
   closing?: boolean;
   stopTimer?: NodeJS.Timeout | undefined;
   rate?: { attempt: number; timer: NodeJS.Timeout };
-  /** Ids of items to replace in place. */
-  index: Map<string, number>;
 }
 
 const LIVE_STATES = ['starting', 'running', 'waiting'];
@@ -139,7 +137,7 @@ export class SessionStore {
             loginNeededAt: summary.updatedAt,
           });
         const { pendingPrompt: legacy, ...rest } = p;
-        const e: Entry = { ...rest, summary, index: indexItems(p.items) };
+        const e: Entry = { ...rest, summary, ...newTimeline(p.items) };
         if (legacy && !e.pendingPrompts?.length) e.pendingPrompts = [{ text: legacy, source: 'desktop' }];
         restore(e, wasLive);
         // Not persisted, but a sub-agent's externalId is its agent id: its guards (no prompt, no model switch…) must survive a restart.

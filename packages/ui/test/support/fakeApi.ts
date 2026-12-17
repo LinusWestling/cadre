@@ -12,6 +12,8 @@ export class FakeApi implements LiveApi {
   state: ConnState = 'connecting';
   readonly calls: Array<{ method: string; params: unknown }> = [];
   readonly answers = new Map<string, Answer>();
+  /** Sessions whose transcript is followed now, one entry per reader. */
+  readonly followed: string[] = [];
   #listeners = new Map<string, Set<(d: unknown) => void>>();
   #stateListeners = new Set<() => void>();
 
@@ -51,6 +53,13 @@ export class FakeApi implements LiveApi {
   onState(cb: () => void): () => void {
     this.#stateListeners.add(cb);
     return () => this.#stateListeners.delete(cb);
+  }
+
+  follow(sessionId: string): () => void {
+    this.followed.push(sessionId);
+    return () => {
+      this.followed.splice(this.followed.indexOf(sessionId), 1);
+    };
   }
 
   emit<T extends EventTopic>(topic: T, data: EventMap[T]): void {

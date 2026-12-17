@@ -9,12 +9,13 @@ import type {
 } from '@aieditor/shared';
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import { attempt } from '../../api/action.ts';
+import { ApiError, PausedError } from '../../api/client.ts';
 import { createLiveStore, useLiveList } from '../../api/live.ts';
 import { useApp } from '../../state/app.tsx';
 import { useSettings } from '../settings/data.ts';
 import { type LaneSession, laneSessions } from './lanes.ts';
 import { autoResumeText } from './list.ts';
-import { noSends, type PromptImage, SEND_TIMEOUT_MS, sendReducer } from './logic.ts';
+import { noSends, type PromptImage, SendDeadlines, sendReducer } from './logic.ts';
 
 /**
  * Live session data, one shared store each: every session of every repository, a session's transcript,
@@ -31,6 +32,12 @@ export const sessionStore = createLiveStore({
   upsertOn: { 'session.created': true, 'session.updated': true },
   removeOn: { 'session.removed': (e) => e.sessionId },
   sort: byCreated,
+  // A removal can be missed while the phone was away: no transcript outlives its session.
+  onLoad: (api, list) =>
+    transcriptStores.keepOnly(
+      api,
+      list.map((s) => s.id),
+    ),
 });
 
 export function useSessions(): {
@@ -57,14 +64,35 @@ export function useAutoResumeLabels(sessions: SessionSummary[]): ReadonlyMap<str
   }, [enabled, sessions]);
 }
 
-/** Chat items of one session (session.get + session.item), one store per open session. */
+/** Transcripts kept in memory for chats that are not open. */
+export const KEPT_CHATS = 12;
+
+/**
+ * Chat items of one session (session.get + session.item), one store per session. A chat that was left is kept for
+ * the next visit, in memory only.
+ */
 export const transcriptStores = createLiveStore({
   method: 'session.get',
   params: (sessionId: string) => ({ sessionId }),
   select: (r) => r.items,
   id: (i: ChatItem) => i.id,
   upsertOn: { 'session.item': (e, sessionId) => (e.sessionId === sessionId ? e.item : null) },
+  ofSession: true,
+  keep: {
+    max: KEPT_CHATS,
+    since: (sessionId, since) => ({ sessionId, since }),
+    answer: (r) => r,
+    adds: { 'session.item': (e) => e.op === 'append' },
+    dropOn: { 'session.removed': (e) => e.sessionId },
+  },
 });
+
+/** What a chat says instead of its transcript: a failed refresh does not take away what is already there. */
+export function transcriptError(items: ChatItem[], error: Error | undefined): Error | null {
+  if (!error) return null;
+  const gone = error instanceof ApiError && error.code === 'not_found';
+  return gone || items.length === 0 ? error : null;
+}
 
 export function useTranscript(sessionId: string | null): {
   items: ChatItem[];
@@ -72,7 +100,7 @@ export function useTranscript(sessionId: string | null): {
   loaded: boolean;
 } {
   const { list, error, loaded } = useLiveList(transcriptStores, sessionId);
-  return { items: list, error: error ?? null, loaded };
+  return { items: list, error: transcriptError(list, error), loaded };
 }
 
 export const permissionStore = createLiveStore({
@@ -175,6 +203,7 @@ export type SessionActions = ReturnType<typeof useSessionActions>;
  * to the transcript (which usually arrives before session.prompt answers). It fails on an RPC error, when
  * nothing confirms it within SEND_TIMEOUT_MS, or when the socket drops: the pending item goes away, the
  * text comes back to the composer (`send` resolves false) and the chat shows the failed send with Retry.
+ * A phone that only put the app away fails nothing: the transcript says what became of the send on return.
  * Desktop and phone both use this; the state machine itself is `sendReducer` in logic.ts.
  */
 export function useSend(sessionId: string) {
@@ -190,39 +219,37 @@ export function useSend(sessionId: string) {
   shownRef.current = shown;
   /** Who waits for the outcome of which send (the composer puts the text back when it resolves false). */
   const waiters = useRef(new Map<string, (ok: boolean) => void>());
-  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  /** Sends that wait for the transcript to be up to date; one that fails meanwhile never goes out. */
+  const held = useRef(new Set<string>());
   const seq = useRef(0);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: clear another session's sends when it changes
   useEffect(() => dispatch({ type: 'reset' }), [sessionId]);
 
-  // Every pending send gets its own deadline; a send that settles earlier takes its timer with it.
-  useEffect(() => {
-    for (const p of shown.pending) {
-      if (timers.current.has(p.id)) continue;
-      timers.current.set(
-        p.id,
-        setTimeout(() => {
-          timers.current.delete(p.id);
-          dispatch({ type: 'failed', id: p.id, reason: 'timeout' });
-        }, SEND_TIMEOUT_MS),
-      );
-    }
-    for (const [id, timer] of timers.current) {
-      if (shown.pending.some((p) => p.id === id)) continue;
-      clearTimeout(timer);
-      timers.current.delete(id);
-    }
-  }, [shown.pending]);
-  useEffect(
-    () => () => {
-      for (const timer of timers.current.values()) clearTimeout(timer);
-    },
-    [],
+  // No time to confirm a send while the app was away.
+  const deadlines = useMemo(
+    () =>
+      new SendDeadlines(
+        () => !api.paused && api.state === 'open',
+        (id) => dispatch({ type: 'failed', id, reason: 'timeout' }),
+      ),
+    [api],
   );
+  useEffect(() => deadlines.sync(shown.pending), [deadlines, shown.pending]);
+  useEffect(() => () => deadlines.sync([]), [deadlines]);
 
-  // A dropped socket can neither confirm a send nor answer its RPC.
-  useEffect(() => api.onState(() => api.state !== 'open' && dispatch({ type: 'offline' })), [api]);
+  // A dropped socket can neither confirm a send nor answer its RPC. After a pause the transcript still can.
+  useEffect(
+    () =>
+      api.onState(() => {
+        if (api.state === 'open') deadlines.restart();
+        else if (api.state === 'offline' || api.state === 'unauthorized') {
+          held.current.clear();
+          dispatch({ type: 'offline' });
+        }
+      }),
+    [api, deadlines],
+  );
 
   // Settle the waiters of sends that are no longer pending: confirmed, or failed.
   useEffect(() => {
@@ -237,14 +264,32 @@ export function useSend(sessionId: string) {
     (text: string, images?: PromptImage[]): Promise<boolean> => {
       const id = `pending:${++seq.current}`;
       const settled = new Promise<boolean>((resolve) => waiters.current.set(id, resolve));
+      const message = { id, text, at: new Date().toISOString(), ...(images?.length ? { images } : {}) };
+      const prompt = () =>
+        void api
+          .call('session.prompt', { sessionId, text, ...(images?.length ? { images } : {}) })
+          .catch((e) => {
+            // Put away before the answer: it may well have arrived, the transcript or the deadline tells.
+            if (!(e instanceof PausedError)) dispatch({ type: 'failed', id, reason: 'error' });
+          });
+      const store = transcriptStores(api, sessionId);
+      const current = store.whenCurrent();
       dispatch({
         type: 'send',
-        send: { id, text, at: new Date().toISOString(), ...(images?.length ? { images } : {}) },
+        send: { ...message, ...(current ? { held: true } : {}) },
         items: itemsRef.current,
       });
-      void api
-        .call('session.prompt', { sessionId, text, ...(images?.length ? { images } : {}) })
-        .catch(() => dispatch({ type: 'failed', id, reason: 'error' }));
+      if (!current) prompt();
+      else {
+        // The chat shows kept items and the ones it missed are on their way. One of those can have the same text, and
+        // must not pass for this message: it goes out once they are in.
+        held.current.add(id);
+        void current.then(() => {
+          if (!held.current.delete(id)) return;
+          dispatch({ type: 'release', id, items: store.getSnapshot().data });
+          prompt();
+        });
+      }
       return settled;
     },
     [api, sessionId],

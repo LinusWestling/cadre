@@ -1,5 +1,5 @@
 import { type ChatItem, formatTool, type ProviderId, type ToolCall } from '@aieditor/shared';
-import { type ReactNode, useState } from 'react';
+import { memo, type ReactNode, useState } from 'react';
 import { Icon } from '../../../design/Icon.tsx';
 import { ChatImages } from '../../../domains/sessions/components/ChatImages.tsx';
 import { HubReport } from '../../../domains/sessions/components/HubReport.tsx';
@@ -110,15 +110,17 @@ function UserMsg({ it, sessionId }: { it: UserItem; sessionId: string }) {
 const HUB_TITLE = { report: 'Report', task: 'Task' } as Record<string, string>;
 const HUB_SIDE = { report: 'from child', task: 'from parent' } as Record<string, string>;
 
-export function Item({
+/** Memoised: a streaming message changes one item many times a second, the others keep their identity. */
+export const Item = memo(function Item({
   it,
   nav,
-  providerOf,
+  from,
   sessionId,
 }: {
   it: ChatItem;
   nav: PhoneNav;
-  providerOf: (id: string) => ProviderId;
+  /** The agent that sent a hub message. */
+  from: ProviderId | undefined;
   sessionId: string;
 }) {
   switch (it.kind) {
@@ -160,7 +162,7 @@ export function Item({
       const report = it.direction === 'report';
       return (
         <HubReport
-          provider={providerOf(it.fromSessionId)}
+          provider={from}
           title={HUB_TITLE[it.direction] ?? 'Message'}
           side={<span className="meta">{HUB_SIDE[it.direction] ?? 'hub'}</span>}
           avatarSize="s"
@@ -213,7 +215,7 @@ export function Item({
         </div>
       );
   }
-}
+});
 
 /** ph-stale: the push said "approval needed", but it was answered elsewhere already. */
 export function StaleCard() {

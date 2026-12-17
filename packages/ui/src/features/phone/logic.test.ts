@@ -1,5 +1,7 @@
 import type { ChatItem, PermissionRequest, SessionSummary, SpawnRequest, ToolCall } from '@aieditor/shared';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { FakeApi } from '../../../test/support/fakeApi.ts';
+import { PausedError } from '../../api/client.ts';
 import {
   agentsText,
   askParts,
@@ -10,6 +12,7 @@ import {
   homeSections,
   keyboardOccludesPhone,
   lastWords,
+  OFFLINE_GRACE_MS,
   openPage,
   type PageStack,
   phoneGate,
@@ -19,7 +22,9 @@ import {
   stateWords,
   stepsText,
   turnStartedAt,
+  watchSlow,
 } from './logic.ts';
+import { askForPush } from './push.ts';
 
 const ses = (id: string, over: Partial<SessionSummary> = {}): SessionSummary => ({
   id,
@@ -83,6 +88,9 @@ describe('phoneGate', () => {
     expect(phoneGate({ ...base, conn: 'offline' })).toEqual({ main: true, page: null });
     expect(phoneGate({ ...base, conn: 'connecting', slow: true })).toEqual({ main: true, page: 'offline' });
   });
+  it('keeps the app on screen when it was put away', () => {
+    expect(phoneGate({ ...base, conn: 'paused' })).toEqual({ main: true, page: null });
+  });
   it('shows no app before the first connection', () => {
     expect(phoneGate({ ...base, conn: 'connecting', seenOpen: false })).toEqual({
       main: false,
@@ -92,6 +100,50 @@ describe('phoneGate', () => {
   it('tells a revoke from an unknown or rate limited token', () => {
     expect(phoneGate({ ...base, conn: 'unauthorized', closeCode: 4410 }).page).toBe('revoked');
     expect(phoneGate({ ...base, conn: 'unauthorized', closeCode: 4429 }).page).toBe('unknown');
+  });
+});
+
+describe('watchSlow', () => {
+  it('waits once for a reconnect, and again after the app was away', () => {
+    vi.useFakeTimers();
+    const api = new FakeApi();
+    let slow = false;
+    const off = watchSlow(api, (s) => {
+      slow = s;
+    });
+    const after = (ms: number) => {
+      vi.advanceTimersByTime(ms);
+      return slow;
+    };
+    expect(after(OFFLINE_GRACE_MS - 1)).toBe(false);
+    api.setState('offline');
+    api.setState('connecting');
+    expect(after(1)).toBe(true);
+    api.setState('offline');
+    expect(slow).toBe(true);
+    api.setState('paused');
+    expect(after(OFFLINE_GRACE_MS * 2)).toBe(false);
+    api.setState('connecting');
+    expect(after(OFFLINE_GRACE_MS - 1)).toBe(false);
+    api.setState('open');
+    expect(after(OFFLINE_GRACE_MS)).toBe(false);
+    api.setState('offline');
+    off();
+    expect(after(OFFLINE_GRACE_MS)).toBe(false);
+    vi.useRealTimers();
+  });
+});
+
+describe('askForPush', () => {
+  it('asks again only when the app was put away meanwhile', async () => {
+    const toasts: string[] = [];
+    const ask = (enable: Parameters<typeof askForPush>[0]) => askForPush(enable, (t) => toasts.push(t));
+    expect(await ask(() => Promise.reject(new PausedError()))).toBe(false);
+    expect(toasts).toEqual([]);
+    expect(await ask(async () => 'on')).toBe(true);
+    expect(await ask(async () => 'denied')).toBe(true);
+    expect(await ask(() => Promise.reject(new Error('broken')))).toBe(true);
+    expect(toasts).toEqual([expect.stringContaining('off'), 'broken']);
   });
 });
 

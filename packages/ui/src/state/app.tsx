@@ -1,6 +1,7 @@
 import { APP_NAME, type RecentRepo, type RepoInfo, type ThemePref } from '@aieditor/shared';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { ApiClient, type ConnState, readToken } from '../api/client.ts';
+import { watchForeground } from '../api/foreground.ts';
 import { clampAccentHue, getAccentHue, getAccentOff, setAccentHue, setAccentOff } from './accentHue.ts';
 import { type Labelled, repoLabel } from './repoLabel.ts';
 import { getThemePref, setThemePref } from './theme.ts';
@@ -54,15 +55,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const off = api.onState(() => setConn(api.state));
     api.connect();
-    // A suspended phone app gets no close event for a socket that died meanwhile.
-    const wake = () => document.visibilityState !== 'hidden' && api.wake();
-    document.addEventListener('visibilitychange', wake);
-    window.addEventListener('pageshow', wake);
-    window.addEventListener('online', wake);
+    const unwatch = watchForeground(api);
     return () => {
-      document.removeEventListener('visibilitychange', wake);
-      window.removeEventListener('pageshow', wake);
-      window.removeEventListener('online', wake);
+      unwatch();
       off();
       api.close();
     };

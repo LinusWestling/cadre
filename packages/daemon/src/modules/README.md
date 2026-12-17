@@ -51,7 +51,8 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   and archived deletion.
 - **Entry / public:** `sessions/index.ts` → `registerSessions({ newWorktree })`; contract `registry.ts` →
   `SessionRegistry` (sole publisher of session/tool/permission events), hub envelopes and provider-slot helpers.
-- **Files:** `live.ts` registry lifecycle/backend sink; `store.ts` persisted sessions; `timeline.ts` chat items;
+- **Files:** `live.ts` registry lifecycle/backend sink; `store.ts` persisted sessions; `timeline.ts` chat items
+  and their in-memory revisions (`SessionRegistry.transcript`: `session.get` with `since` answers only what changed);
   `approvals.ts` permission queue; `promptDelivery.ts`, `longPrompt.ts` prompt paths; `backendCatalog.ts` probes/models;
   `revertEdit.ts` edit reversal; `subagentBackfill.ts` CLI child backfill; `waiters.ts` hub waits;
   `deleteArchived.ts` deletion; `chatFiles.ts`, `localFiles.ts`, `images.ts` signed file/image access.
@@ -190,7 +191,8 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 `fileMime.ts` HTTP content types.
 
 `../server/`: `http.ts` static UI/CSP/host checks/module routes; `ws.ts` hello/auth/RPC/event fan-out and
-`events.subscribe`; `auth.ts` Origin policy, device authority and pairing hello.
+`events.subscribe` (topics, and which sessions' items to send); `eventQueue.ts` holds back streaming
+updates for phones; `auth.ts` Origin policy, device authority and pairing hello.
 
 Runtime edges without construction imports: hub → `sessions.setHubLauncher` / `setHubLimitReader`; usage →
 `sessions.setUsageListener`; remote → `auth.devices`. Sessions' sub-agent backfill reads Claude files through

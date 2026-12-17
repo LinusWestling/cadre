@@ -5,13 +5,30 @@ screen markup. Domain hooks in `domains/<domain>/data.ts` are the normal consume
 
 | File | Public entry points / purpose |
 |---|---|
-| `client.ts` | `ApiClient` (`call`, `on`, `onState`, reconnect/pairing), `ApiError`, token helpers and connection timing. |
+| `client.ts` | `ApiClient` (`call`, `on`, `onState`, `follow`, `pause`/`wake`, reconnect/pairing), `ApiError`, `PausedError`, token helpers and connection timing. |
+| `foreground.ts` | `watchForeground`: page visibility and network events → `pause()`/`wake()`; mounted by `state/app.tsx`. |
 | `live.ts` | `LiveStore`, `liveFamily`, `useLiveStore`; `createLiveStore`/`useLiveList` and `createLiveValue`/`useLiveValue` for snapshot + event state. |
-| `action.ts` | `useAction`: busy state and error toast for screen mutations; `Attempt` result type. |
+| `action.ts` | `useAction`: busy state and error toast for screen mutations; `attempt`, `toastError` (silent for `PausedError`); `Attempt` result type. |
 | `hooks.ts` | `useRpc` for request/reload state, `useEvent` for subscriptions, `isNotImplemented`. |
 | `latest.ts` | `latest()` request gate: only the newest overlapping request may publish its result. |
-| `live.test.ts`, `client.test.ts`, `action.test.ts`, `latest.test.ts` | Connection, race, live-reducer and mutation tests. |
+| `live.test.ts`, `client.test.ts`, `foreground.test.ts`, `action.test.ts`, `latest.test.ts` | Connection, race, live-reducer and mutation tests. |
 
 Data flow: domain store calls an RPC from `packages/shared/src/methods/` → `ApiClient` sends it → daemon handler
 answers → domain store applies the snapshot → daemon events update the same store → a screen reads the domain hook.
+
+**Kept lists** (`keep` in a `createLiveStore` spec, used by transcripts). When the last reader leaves, the store stops
+listening but keeps its data and the answer's cursor, in memory only. The next reader sees that data in its first
+render while the store loads what changed `since` the cursor; a reconnect takes the same path. The answer is folded into
+the data as it was when the store stopped following, not into what is shown: an event that arrives before the answer may
+be newer than items still missing. At most `max` unread stores stay, `dropOn` names events that drop one, and
+`unauthorized` (unpaired, revoked) drops all. `whenCurrent()` resolves when a store has caught up.
+
+**Subscription.** `events.subscribe` is sent once per tick, before the calls made in that tick, and only when it changed. A
+phone also sends `sessions`: the ones with a reader (`follow`, done by stores with `ofSession`). The desktop gets all.
+
+**Pause.** A phone (a client with a device token) has no socket while its app is hidden: state `paused`, not `offline`.
+The socket closes at once, or when the calls in flight are answered (at most `PAUSE_GRACE_MS`); a call cut off by it
+rejects with `PausedError`, which is never shown. `wake()` connects at once and calls made meanwhile wait for it. The
+desktop and a phone that is pairing never pause.
+
 Do not add ad-hoc `api.call` effects to screens; add or extend the owning domain's `data.ts` instead.

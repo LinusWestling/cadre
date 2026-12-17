@@ -1,4 +1,5 @@
-import type { ApiClient } from '../../api/client.ts';
+import { toastError } from '../../api/action.ts';
+import { type ApiClient, PausedError } from '../../api/client.ts';
 
 /** Web Push on the phone (ph-confirm, ph-profile). iOS: only inside the installed Home Screen app. */
 
@@ -63,6 +64,25 @@ export async function enablePush(api: ApiClient): Promise<'on' | 'denied' | 'uns
     keys: { p256dh: j.keys?.p256dh ?? '', auth: j.keys?.auth ?? '' },
   });
   return 'on';
+}
+
+/**
+ * ph-confirm's "Allow notifications": false when the app was put away before it was done, so the page stays and the
+ * user can tap again.
+ */
+export async function askForPush(
+  enable: () => ReturnType<typeof enablePush>,
+  toast: (text: string, level: 'error') => void,
+): Promise<boolean> {
+  try {
+    const r = await enable();
+    if (r === 'denied') toast('Notifications are off. Turn them on later in your profile.', 'error');
+    if (r === 'unsupported') toast('This browser can’t show notifications. Use the installed app.', 'error');
+  } catch (e) {
+    if (e instanceof PausedError) return false;
+    toastError(e, toast);
+  }
+  return true;
 }
 
 export async function disablePush(api: ApiClient): Promise<void> {

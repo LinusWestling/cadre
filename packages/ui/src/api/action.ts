@@ -1,19 +1,23 @@
 import { useCallback, useRef, useState } from 'react';
 import { useApp } from '../state/app.tsx';
+import { PausedError } from './client.ts';
 
 export type Attempt<R> = { ok: true; value: R } | { ok: false; error: Error };
 
+type ShowToast = (text: string, level: 'error') => void;
+
+/** Toast what went wrong. Says nothing when the phone only put the app away before the answer came. */
+export function toastError(e: unknown, toast: ShowToast): void {
+  if (!(e instanceof PausedError)) toast(e instanceof Error ? e.message : String(e), 'error');
+}
+
 /** Run `fn`; an error is shown with `toast` instead of thrown. */
-export async function attempt<R>(
-  fn: () => Promise<R>,
-  toast: (text: string, level: 'error') => void,
-): Promise<Attempt<R>> {
+export async function attempt<R>(fn: () => Promise<R>, toast: ShowToast): Promise<Attempt<R>> {
   try {
     return { ok: true, value: await fn() };
   } catch (e) {
-    const error = e instanceof Error ? e : new Error(String(e));
-    toast(error.message, 'error');
-    return { ok: false, error };
+    toastError(e, toast);
+    return { ok: false, error: e instanceof Error ? e : new Error(String(e)) };
   }
 }
 

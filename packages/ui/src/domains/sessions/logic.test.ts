@@ -7,7 +7,7 @@ import type {
   ToolCall,
   ToolStatus,
 } from '@aieditor/shared';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mentionedChatFiles } from './chatFiles.ts';
 import {
   changedFilesTotals,
@@ -27,7 +27,9 @@ import {
   phoneAnswers,
   resolveDraftMode,
   restoreDraft,
+  SEND_TIMEOUT_MS,
   type SendAction,
+  SendDeadlines,
   type SendState,
   sendReducer,
   sessionChangedFiles,
@@ -510,6 +512,24 @@ describe('sendReducer', () => {
     expect(texts(s.pending)).toEqual(['hello']);
   });
 
+  it('does not take a missed message with the same text for a send that has not gone out', () => {
+    const held = { ...send('pending:1', 'continue'), held: true };
+    const missed = [landed('u1', 'continue')];
+    const waiting = run(noSends, { type: 'send', send: held, items: [] }, { type: 'items', items: missed });
+    expect(texts(waiting.pending)).toEqual(['continue']);
+    const failed = run(waiting, { type: 'offline' }, { type: 'items', items: [landed('u2', 'continue')] });
+    expect(texts(failed.failed)).toEqual(['continue']);
+
+    const out = run(
+      noSends,
+      { type: 'send', send: held, items: [] },
+      { type: 'release', id: 'pending:1', items: missed },
+      { type: 'items', items: missed },
+    );
+    expect(texts(out.pending)).toEqual(['continue']);
+    expect(run(out, { type: 'items', items: [...missed, landed('u2', 'continue')] }).pending).toEqual([]);
+  });
+
   it('takes the error away when a failed send lands after all', () => {
     const s = run(
       noSends,
@@ -539,6 +559,38 @@ describe('sendReducer', () => {
     expect(run(s, { type: 'offline' })).not.toBe(s);
     expect(run(noSends, { type: 'offline' })).toBe(noSends);
     expect(run(noSends, { type: 'failed', id: 'pending:9', reason: 'error' })).toBe(noSends);
+  });
+});
+
+describe('SendDeadlines', () => {
+  it('gives a send its full time from when it goes out, and again after an absence', () => {
+    vi.useFakeTimers();
+    let here = true;
+    const expired: string[] = [];
+    const d = new SendDeadlines(
+      () => here,
+      (id) => expired.push(id),
+    );
+    const p = (id: string, held = false): PendingSend => ({ id, text: id, at: '', held });
+    d.sync([p('held', true), p('settled')]);
+    vi.advanceTimersByTime(SEND_TIMEOUT_MS - 1);
+    // Back on line: a held send still has no deadline.
+    d.restart();
+    d.sync([p('held', true)]);
+    vi.advanceTimersByTime(SEND_TIMEOUT_MS * 2);
+    expect(expired).toEqual([]);
+    d.sync([p('held')]);
+    vi.advanceTimersByTime(SEND_TIMEOUT_MS - 1);
+    here = false;
+    vi.advanceTimersByTime(1);
+    expect(expired).toEqual([]);
+    here = true;
+    vi.advanceTimersByTime(SEND_TIMEOUT_MS);
+    expect(expired).toEqual(['held']);
+    d.sync([p('held')]);
+    d.sync([]);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.useRealTimers();
   });
 });
 

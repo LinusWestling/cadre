@@ -444,6 +444,48 @@ export function phoneAnswers(actions: readonly PermissionAction[]): {
 /** How long a sent message may stay out of the transcript before it counts as not sent. */
 export const SEND_TIMEOUT_MS = 15_000;
 
+/**
+ * The deadline of every send that was given to the daemon. A held one has none yet: it goes out, or fails, with the
+ * load it waits for.
+ */
+export class SendDeadlines {
+  #timers = new Map<string, ReturnType<typeof setTimeout>>();
+  readonly #counts: () => boolean;
+  readonly #expired: (id: string) => void;
+
+  /** `counts`: a confirmation could have arrived just now; else the deadline starts again. */
+  constructor(counts: () => boolean, expired: (id: string) => void) {
+    this.#counts = counts;
+    this.#expired = expired;
+  }
+
+  /** Start the deadline of new sends; a send that settled takes its timer with it. */
+  sync(pending: PendingSend[]): void {
+    const out = new Set(pending.filter((p) => !p.held).map((p) => p.id));
+    for (const id of out) if (!this.#timers.has(id)) this.#start(id);
+    for (const [id, timer] of this.#timers) {
+      if (out.has(id)) continue;
+      clearTimeout(timer);
+      this.#timers.delete(id);
+    }
+  }
+
+  /** The connection is back: the full time again. */
+  restart(): void {
+    for (const id of [...this.#timers.keys()]) this.#start(id);
+  }
+
+  #start(id: string): void {
+    clearTimeout(this.#timers.get(id));
+    const end = () => {
+      if (!this.#counts()) return this.#start(id);
+      this.#timers.delete(id);
+      this.#expired(id);
+    };
+    this.#timers.set(id, setTimeout(end, SEND_TIMEOUT_MS));
+  }
+}
+
 /** One image attached to a message on its way out (session.prompt). */
 export type PromptImage = NonNullable<MethodParams<'session.prompt'>['images']>[number];
 
@@ -455,6 +497,8 @@ export interface PendingSend {
   text: string;
   at: string;
   images?: PromptImage[];
+  /** Not given to the daemon yet (the transcript is still catching up), so no item can confirm it. */
+  held?: boolean;
 }
 
 /** A send that failed: the chat shows "Message not sent" and the text goes back into the composer. */
@@ -472,6 +516,8 @@ export interface SendState {
 export type SendAction =
   /** The user pressed send; items is the transcript as it is now. */
   | { type: 'send'; send: PendingSend; items: ChatItem[] }
+  /** A held send goes out now; items is the transcript as it is now. */
+  | { type: 'release'; id: string; items: ChatItem[] }
   /** The transcript changed. */
   | { type: 'items'; items: ChatItem[] }
   /** The RPC failed, or nothing confirmed the send in time. */
@@ -499,13 +545,13 @@ function confirm(state: SendState, items: ChatItem[]): SendState {
     if (seen.has(it.id)) continue;
     seen.add(it.id);
     if (it.kind !== 'user') continue;
-    const i = pending.findIndex((p) => p.text === it.text);
+    const i = pending.findIndex((p) => !p.held && p.text === it.text);
     if (i >= 0) {
       pending = pending.filter((_, j) => j !== i);
       changed = true;
       continue;
     }
-    const f = failed.findIndex((p) => p.text === it.text);
+    const f = failed.findIndex((p) => !p.held && p.text === it.text);
     if (f >= 0) {
       failed = failed.filter((_, j) => j !== f);
       changed = true;
@@ -522,6 +568,13 @@ export function sendReducer(state: SendState, action: SendAction): SendState {
     case 'send': {
       const next = confirm(state, action.items);
       return { ...next, pending: [...next.pending, action.send] };
+    }
+    case 'release': {
+      const next = confirm(state, action.items);
+      return {
+        ...next,
+        pending: next.pending.map((p) => (p.id === action.id ? { ...p, held: false } : p)),
+      };
     }
     case 'items':
       return confirm(state, action.items);

@@ -95,7 +95,8 @@ Every session gets the hub MCP server. Through it an agent can:
   revoke devices, get push notifications: a request only the user can answer (or the parent agent did not answer within two
   minutes), and a session that is finished with everything it started. The computer stays awake while remote
   access is on. The phone is for chatting with agents: start sessions, prompt them, answer approvals and watch
-  usage. Review, preview, terminals and file editing are desktop only.
+  usage. Chats you opened stay in memory, so going back to one shows it at once and loads only what is new. The
+  phone closes its connection while the app is not on screen and catches up on return. Review, preview, terminals and file editing are desktop only.
 
 ## Connectors (MCP servers)
 - Settings → Connectors: connect an MCP server once (a command, or a web address with headers) and every new

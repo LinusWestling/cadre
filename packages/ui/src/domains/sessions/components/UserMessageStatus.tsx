@@ -1,5 +1,6 @@
 import type { ChatItem } from '@aieditor/shared';
 import { useCallback } from 'react';
+import { toastError } from '../../../api/action.ts';
 import { Icon } from '../../../design/Icon.tsx';
 import { useApp } from '../../../state/app.tsx';
 
@@ -10,9 +11,7 @@ export function useUnsent(sessionId: string): (itemId: string, action: 'send' | 
   const { api, toast } = useApp();
   return useCallback(
     (itemId, action) =>
-      void api
-        .call('session.unsent', { sessionId, itemId, action })
-        .catch((e: Error) => toast(e.message, 'error')),
+      void api.call('session.unsent', { sessionId, itemId, action }).catch((e) => toastError(e, toast)),
     [api, toast, sessionId],
   );
 }

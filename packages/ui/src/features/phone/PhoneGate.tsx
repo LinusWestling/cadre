@@ -4,7 +4,7 @@ import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Glyph } from '../../design/layout.tsx';
 import { useApp } from '../../state/app.tsx';
-import { enablePush, isStandalone, pushSupported } from './push.ts';
+import { askForPush, enablePush, isStandalone, pushSupported } from './push.ts';
 
 /** Where the phone points: Tailscale's machine.tailnet.ts.net → the machine name, else the whole host. */
 const urlHost = () => {
@@ -160,16 +160,9 @@ export function ConfirmPage({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const allow = async () => {
     setBusy(true);
-    try {
-      const r = await enablePush(api);
-      if (r === 'denied') toast('Notifications are off. Turn them on later in your profile.', 'error');
-      if (r === 'unsupported')
-        toast('This browser can’t show notifications. Use the installed app.', 'error');
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    }
+    const asked = await askForPush(() => enablePush(api), toast);
     setBusy(false);
-    onDone();
+    if (asked) onDone();
   };
   return (
     <div className="pcenter" data-testid="ph-confirm">
@@ -183,7 +176,7 @@ export function ConfirmPage({ onDone }: { onDone: () => void }) {
         </span>
       </div>
       <div className="t2 sm pgap-top">
-        Get notified when a top-level session finishes a turn or any session needs your approval.
+        Get notified when a top-level session and everything it started are done, or when you need to answer.
       </div>
       {pushSupported() ? (
         <button type="button" className="btn pri lg" disabled={busy} onClick={allow}>

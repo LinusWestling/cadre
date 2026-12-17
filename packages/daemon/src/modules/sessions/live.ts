@@ -55,7 +55,16 @@ import {
 import { revertToolCall } from './revertEdit.ts';
 import { type Entry, SessionStore } from './store.ts';
 import { backfillSubagents } from './subagentBackfill.ts';
-import { now, putItem, recentPatch, settleItems, systemItem } from './timeline.ts';
+import {
+  newTimeline,
+  now,
+  putItem,
+  recentPatch,
+  settleItems,
+  systemItem,
+  type Transcript,
+  transcriptSince,
+} from './timeline.ts';
 import { StateWaiters } from './waiters.ts';
 
 /** How long Stop waits for the CLI to end its turn before shutting it down. */
@@ -230,6 +239,10 @@ export class LiveSessionRegistry implements SessionRegistry {
 
   items(sessionId: string): ChatItem[] {
     return this.#entry(sessionId).items;
+  }
+
+  transcript(sessionId: string, since?: string): Transcript {
+    return transcriptSince(this.#entry(sessionId), since);
   }
 
   #entry(sessionId: string): Entry {
@@ -456,7 +469,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       createdAt: t,
       updatedAt: t,
     };
-    const e: Entry = { summary, items: [], index: new Map(), childExternalId };
+    const e: Entry = { summary, ...newTimeline(), childExternalId };
     this.#store.add(e);
     this.#deps.bus.emit('session.created', summary);
     this.#store.save(e);
@@ -557,8 +570,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     };
     const e: Entry = {
       summary,
-      items: [],
-      index: new Map(),
+      ...newTimeline(),
       ...(req.title?.trim() ? { userTitle: true } : {}),
     };
     this.#store.add(e);

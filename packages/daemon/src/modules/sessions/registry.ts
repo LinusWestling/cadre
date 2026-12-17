@@ -17,6 +17,7 @@ import type {
   SessionSummary,
 } from '@aieditor/shared';
 import type { AgentBackend, HubLaunch, McpServerLaunch, RelaunchOpts } from '../agents/backend.ts';
+import type { Transcript } from './timeline.ts';
 
 /**
  * The session registry: the one place that owns agent sessions. Lives on `DaemonContext.sessions`.
@@ -42,6 +43,8 @@ export interface SessionRegistry {
   get(sessionId: string): SessionSummary | undefined;
   /** Chat transcript. Hub `read_session` uses this (W4 checks the same-repo rule, D25). */
   items(sessionId: string): ChatItem[];
+  /** The transcript with a cursor; with the cursor of an earlier answer only what changed after it (session.get). */
+  transcript(sessionId: string, since?: string): Transcript;
   /** Start a session. `cwd` is already resolved (main checkout or a worktree of `repoId`). */
   create(req: CreateSessionRequest): Promise<SessionSummary>;
   prompt(sessionId: string, text: string, from: PromptSource, images?: PromptImage[]): Promise<void>;

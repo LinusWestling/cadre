@@ -29,8 +29,13 @@ export const sessionMethods = {
     'device',
   ),
   'session.list': def<SessionSummary[]>()(z.object({ repoId: repoId.optional() }).strict(), 'device'),
-  'session.get': def<{ summary: SessionSummary; items: ChatItem[] }>()(
-    z.object({ sessionId }).strict(),
+  /**
+   * A session's transcript. `since` is the `cursor` of an earlier answer: then `partial` is true and `items` holds
+   * only what was added or changed after it, in transcript order (put each in by id). `partial` false: `items` is
+   * the whole transcript, also when the cursor is unknown (the daemon restarted) or items were dropped since.
+   */
+  'session.get': def<{ summary: SessionSummary; items: ChatItem[]; cursor: string; partial: boolean }>()(
+    z.object({ sessionId, since: z.string().max(100).optional() }).strict(),
     'device',
   ),
   /** Short-lived signed URL for an image attached to a message (item.images[].id). */
