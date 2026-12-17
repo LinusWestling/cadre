@@ -11,7 +11,7 @@ in `domains/`; component-local state stays with the component. Import directly f
 | `desktop.ts` | `desktop` preload bridge, `isMac`, `hint`; re-exports `DesktopBridge` and `UpdateEvent`. |
 | `update.ts` | `useUpdate`: live Electron update state and loopback-only QA simulation. |
 | `updateChip.ts` | Pure `updateChip` view model; `updateChip.test.ts` covers update states. |
-| `updateNotes.ts` | `parseUpdateNotes`, `updateCompareUrl`: per-version release notes for the update popover; `updateNotes.test.ts`. |
+| `updateNotes.ts` | `parseUpdateNotes`, `updateCompareUrl`, `updateSummary`: per-version release notes for the update popover; `updateNotes.test.ts`. |
 | `theme.ts` | Theme preference persistence, DOM application and system-theme watching. |
 | `accentHue.ts` | Accent hue (the slider's HSL hue, default 179) and the "No accent" flag (`data-accent="none"`): persistence and DOM application; `accentHue.test.ts`. |
 | `accentTone.ts` | Pure: the slider hue as an OKLCH hue plus the strongest lightness/chroma each theme can show (`--accent-h`, `--ac-l-*`, `--ac-c-*`); `accentTone.test.ts`. |

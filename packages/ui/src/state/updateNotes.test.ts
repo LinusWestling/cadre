@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseUpdateNotes, updateCompareUrl } from './updateNotes.ts';
+import { parseUpdateNotes, updateCompareUrl, updateSummary } from './updateNotes.ts';
 
 const releasesUrl = 'https://github.com/someone/project/releases';
 
@@ -78,5 +78,22 @@ describe('updateCompareUrl', () => {
       'https://github.com/someone/project/compare/v0.2.13...v0.2.18',
     );
     expect(updateCompareUrl(undefined, '0.2.13', '0.2.18')).toBeUndefined();
+  });
+});
+
+describe('updateSummary', () => {
+  it('counts included release versions even when a release has no notes', () => {
+    const notes = Array.from({ length: 5 }, (_, i) => ({
+      version: `0.2.${43 + i}`,
+      note: i === 0 ? '' : 'A change',
+    }));
+    expect(updateSummary(notes, '0.2.42')).toBe('Includes 5 updates · you’re on 0.2.42');
+  });
+
+  it('shows the background download message for a single release or unavailable history', () => {
+    expect(updateSummary([{ version: '0.2.43', note: '' }], '0.2.42')).toBe(
+      'Downloaded in the background · you’re on 0.2.42',
+    );
+    expect(updateSummary(undefined, undefined)).toBe('Downloaded in the background');
   });
 });

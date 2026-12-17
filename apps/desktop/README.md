@@ -50,3 +50,17 @@ traffic lights or the overlay buttons). The UI sends the overlay's colours for i
 
 UI changes to update/quit behavior usually touch `packages/ui/src/shell/Prompts.tsx` and `packages/ui/src/state/update.ts`
 as well as this shell. Daemon lifecycle changes belong in `packages/daemon/src/main.ts` plus `src/daemon.ts` here.
+
+## Updates
+
+The launch, six-hour, throttled focus/wake and manual checks continue with a ready update. A newer full build
+downloads in the background. The ready version and its notes stay on offer until the replacement finishes,
+unless the updater invalidates the old installer. GitHub's full changelog collects the release notes in its
+feed between the installed and offered versions. A generic feed supplies its own notes.
+
+Restart checks the feed for up to five seconds and gives a newer download up to two minutes before requesting
+cancellation. Installation waits for the transfer to settle and uses the ready build if its file and cache
+pointer are still valid. Electron-updater can clear the pending cache on failure or cancellation. In that case
+Cadre keeps running and can retry the update. On macOS, Squirrel stages the selected zip before daemon
+shutdown. If native staging times out, Cadre waits for its outstanding result before replacing the zip.
+Ordinary quit never installs an update.
