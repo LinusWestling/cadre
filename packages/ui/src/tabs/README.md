@@ -32,7 +32,7 @@ All other exports below are internal to their tab.
 | `Resume.tsx` | External CLI session discovery/resume dialog. |
 | `RevertModal.tsx` | Edit-revert confirmation and conflict explanation. |
 | `RelaunchNotice.tsx`, `relaunchNotice.ts` | Pending backend relaunch display and pure message text; `relaunchNotice.test.ts` covers it. |
-| `scope.ts` | Pure repository grouping/counts/fold persistence; `scope.test.ts` covers it. |
+| `scope.ts` | Which sidebar repository groups are folded, and keeping that (the groups: `domains/sessions/repoGroups.ts`); `scope.test.ts` covers it. |
 | `draftRepo.ts` | Pure draft repository choices/busy ids; `draftRepo.test.ts` covers them. |
 | `composerDraft.ts` | Per-session draft storage/switching; `composerDraft.test.ts` covers it. |
 | `useSessions.ts` | Session-list hook adapter and approval-settings shortcut. |

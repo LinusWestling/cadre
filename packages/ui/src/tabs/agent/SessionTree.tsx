@@ -18,8 +18,9 @@ import { groupArchived, isLive } from '../../domains/sessions/archive.ts';
 import { useAutoResumeLabels } from '../../domains/sessions/data.ts';
 import { anchorPermissions, sidebarAnchor, sidebarSessions } from '../../domains/sessions/lanes.ts';
 import { buildTree, keeps, sameTitleTags } from '../../domains/sessions/list.ts';
+import { counterText, counterTone, countsText, groupByRepo } from '../../domains/sessions/repoGroups.ts';
 import { useApp } from '../../state/app.tsx';
-import { counterText, countsText, groupByRepo, isFolded } from './scope.ts';
+import { isFolded } from './scope.ts';
 import { ArchiveActions } from './sidebar/ArchiveActions.tsx';
 import { clampSide, parseSideWidth, SIDE_DEFAULT, SIDE_MAX, SIDE_MIN, WIDTH_KEY } from './sidebar/layout.ts';
 import { type RowEnv, SessionRow } from './sidebar/SessionRow.tsx';
@@ -284,10 +285,7 @@ export function SessionTree({
                         <span className="n">{g.name}</span>
                         <span className="sp" />
                         {/* Active over all non-archived sessions, folded or open. */}
-                        <span
-                          className={`c${g.needs > 0 ? ' need' : g.active > 0 ? ' run' : ''}`}
-                          data-testid="repo-group-count"
-                        >
+                        <span className={`c ${counterTone(g) ?? ''}`} data-testid="repo-group-count">
                           <RollingNumber value={counterText(g)} />
                         </span>
                       </button>

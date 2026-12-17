@@ -5,8 +5,8 @@ import { Dot, type DotTone } from '../../../design/Dot.tsx';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
 import { anchorPermissions, sidebarAnchor } from '../../../domains/sessions/lanes.ts';
 import { stateDot, treeOrder } from '../../../domains/sessions/logic.ts';
+import { groupByRepo } from '../../../domains/sessions/repoGroups.ts';
 import { useApp } from '../../../state/app.tsx';
-import { groupByRepo } from '../scope.ts';
 
 /** Collapsed icon rail for narrow windows (sh-narrow): dots still show state. */
 export function SessionRail({
