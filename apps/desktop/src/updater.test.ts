@@ -83,8 +83,8 @@ async function setup() {
 describe('createUpdater checks', () => {
   beforeEach(() => {
     vi.stubEnv(envVar('UPDATE_URL'), 'https://updates.example.test');
-    vi.stubEnv('APPIMAGE', '/fake/Cadre.AppImage');
-    dir = mkdtempSync(path.join(tmpdir(), 'cadre-updater-'));
+    vi.stubEnv('APPIMAGE', '/fake/App.AppImage');
+    dir = mkdtempSync(path.join(tmpdir(), 'updater-test-'));
     autoUpdater.removeAllListeners();
     cancel = vi.fn();
     mocks.downloadedUpdateHelper.file = null;
@@ -292,7 +292,7 @@ describe('createUpdater checks', () => {
 describe('createUpdater without a feed', () => {
   it('reports updates as off with the reason, not as up to date, and never checks', async () => {
     vi.stubEnv(envVar('UPDATE_URL'), undefined);
-    vi.stubEnv('APPIMAGE', '/fake/Cadre.AppImage');
+    vi.stubEnv('APPIMAGE', '/fake/App.AppImage');
     const saved = process.resourcesPath;
     Object.defineProperty(process, 'resourcesPath', { value: '/no-such-dir', configurable: true });
     try {

@@ -39,7 +39,11 @@ export function UserMessageStatus({
     return (
       <span className={className} data-testid={`${testIds}-queued`}>
         <Icon name="clock" size="s" />
-        {queueUntil ? `Queued · waiting for the current ${queueUntil}` : 'Queued'}
+        {queueUntil === 'step'
+          ? 'Queued · sent after this step'
+          : queueUntil
+            ? 'Queued · sent when the agent is done'
+            : 'Queued'}
         {onUnsent && (
           <button type="button" className="btn sm" onClick={() => onUnsent(itemId, 'send')}>
             Send now
