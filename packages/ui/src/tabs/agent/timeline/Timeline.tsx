@@ -161,7 +161,7 @@ function UserBubble({
         <UserMessageText text={item.text} knownSkills={knownSkills} />
       </div>
       {d === 'queued' || d === 'unconfirmed' || d === 'not-sent' ? (
-        <UserMessageStatus itemId={item.id} delivery={d} onUnsent={onUnsent} />
+        <UserMessageStatus itemId={item.id} delivery={d} queueUntil={item.queueUntil} onUnsent={onUnsent} />
       ) : (
         <span className="ag-ts">
           {item.source === 'device' ? 'from phone · ' : ''}

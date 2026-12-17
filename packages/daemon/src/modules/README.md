@@ -62,6 +62,11 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   `processLedger.ts` pure attribution of processes to an agent by parent id and process group (D77).
 - **RPCs:** `agents.list/models`; `session.imageUrl/fileUrl/list/get/create/prompt/cancel/close/retry/archive/delete/setEffort/setModel/setMode/revertEdit/external.list/resume/unsent`;
   `permission.list/respond/answer`.
+- **Follow-ups (D113):** Desktop and device prompts use `settings.whileWorking` (defaults to `interrupt`).
+  ACP prefers advertised steering, with a queue-preserving cancel fallback. Claude checks its hook-derived state
+  and PTY screen before Esc, then waits for the turn to end. In queue mode Claude takes plain text at a step boundary
+  and slash commands at a turn boundary. Other ACP follow-ups wait for the turn. `session.unsent send` advances the
+  existing queue in order, and explicit Stop drops queued prompts.
 - **Events:** `session.created/updated/removed/item`, `toolcall.updated`, `permission.requested/resolved`;
   publishes `hub.message` for hub delivery.
 - **Talks to:** **agents** contracts/env/edit patch/subagent history, **worktrees**, **git**, **settings**, **usage**

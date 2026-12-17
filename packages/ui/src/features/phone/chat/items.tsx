@@ -102,7 +102,14 @@ function UserMsg({ it, sessionId }: { it: UserItem; sessionId: string }) {
       <div className={`msg me${d === 'queued' || d === 'not-sent' ? ' pending' : ''}`}>
         <UserMessageText text={it.text} />
       </div>
-      <UserMessageStatus itemId={it.id} delivery={d} onUnsent={unsent} className="pdeliv" testIds="ph" />
+      <UserMessageStatus
+        itemId={it.id}
+        delivery={d}
+        queueUntil={it.queueUntil}
+        onUnsent={unsent}
+        className="pdeliv"
+        testIds="ph"
+      />
     </>
   );
 }

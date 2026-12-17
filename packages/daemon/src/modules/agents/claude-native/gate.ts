@@ -120,6 +120,25 @@ export interface ScreenRow {
   inverse?: boolean[];
 }
 
+/** Claude draws the interrupt hint during active work. An idle input box is not evidence of work. */
+export function hasInterruptHint(rows: ScreenRow[]): boolean {
+  const input = findInput(rows);
+  if (!input.found) return false;
+  const footer = rows.slice(input.end + 1).some((row) => /(?:^| · )\s*esc to interrupt\s*$/i.test(row.text));
+  const spinner = rows
+    .slice(0, input.row - 1)
+    .filter((row) => row.text.trim())
+    .at(-1);
+  return (
+    footer ||
+    Boolean(
+      spinner &&
+        /^\s*[✢✳✶✻✽·] .+\(esc to interrupt\)$/i.test(spinner.text) &&
+        spinner.dim.slice(-18).some(Boolean),
+    )
+  );
+}
+
 export interface ScreenState {
   /** The dialog marker found on screen, or null. */
   dialog: string | null;

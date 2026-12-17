@@ -341,6 +341,25 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
 });
 
 describe('prompt delivery keeps every prompt with its images', () => {
+  it('Stop drops a message waiting for a CLI and one still being accepted', async () => {
+    const { reg, fb, create } = await rig();
+    const start = fb.hold();
+    const s = await create();
+    await tick();
+    await reg.prompt(s.id, 'waiting for startup', 'device');
+    const withImage = reg.prompt(s.id, 'still being accepted', 'desktop', [IMG]);
+    await reg.cancel(s.id);
+    await withImage;
+    start.release();
+    await reg.waitFor(s.id, ['idle'], { timeoutMs: 2000 });
+    expect(users(reg.items(s.id))).toMatchObject([
+      { text: 'waiting for startup', delivery: 'not-sent' },
+      { text: 'still being accepted', delivery: 'not-sent', images: [{ mimeType: 'image/png' }] },
+    ]);
+    await eventually(() => Boolean(fb.lives[0]));
+    expect(fb.lives[0]?.prompts).toEqual([]);
+  });
+
   it('sends every prompt accepted during the start, in order, each with its own images', async () => {
     const { reg, fb, create } = await rig();
     const start = fb.hold();

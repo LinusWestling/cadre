@@ -53,7 +53,13 @@ afterEach(async () => {
 });
 
 async function rig(
-  opts: { speed?: string; env?: Record<string, string>; dataDir?: string; stateDir?: string } = {},
+  opts: {
+    queue?: boolean;
+    speed?: string;
+    env?: Record<string, string>;
+    dataDir?: string;
+    stateDir?: string;
+  } = {},
 ) {
   const cwd = await tempDir('w2-mock-repo-');
   await cp(path.join(seed, 'tide-table'), cwd, { recursive: true });
@@ -69,6 +75,7 @@ async function rig(
   const bus = new EventBus();
   const settings = new SettingsStore(dataDir);
   await settings.load();
+  if (opts.queue) await settings.patch({ whileWorking: 'queue' });
   const reg = new LiveSessionRegistry({ dataDir, bus, log, settings, env: () => env });
   await reg.load();
   for (const profile of Object.values(ACP_PROFILES)) {
@@ -268,7 +275,7 @@ describe('W2 × W0 mock personas', () => {
   }, 30_000);
 
   it('a message sent during a step is queued, then marked sent when the CLI picks it up', async () => {
-    const r = await rig({ speed: '1' });
+    const r = await rig({ speed: '1', queue: true });
     const id = await start(r, 'codex-acp', '#scenario:markdown', 'accept-edits');
     const t0 = Date.now();
     while (!tools(r.reg.items(id)).some((c) => c.status === 'running')) {
@@ -292,7 +299,7 @@ describe('W2 × W0 mock personas', () => {
   }, 40_000);
 
   it('Stop with a queued message: "You stopped this turn", the message is not sent, Send / Discard', async () => {
-    const r = await rig({ speed: '1' });
+    const r = await rig({ speed: '1', queue: true });
     const id = await start(r, 'codex-acp', '#scenario:long-output', 'accept-edits');
     const t0 = Date.now();
     while (!tools(r.reg.items(id)).some((c) => c.status === 'running' && c.output)) {

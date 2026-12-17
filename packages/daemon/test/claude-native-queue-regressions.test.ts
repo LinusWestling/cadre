@@ -7,7 +7,15 @@ import { ClaudeNativeBackend } from '../src/modules/agents/claude-native/backend
 import { HookRouter } from '../src/modules/agents/claude-native/hooks.ts';
 import type { NativeSession } from '../src/modules/agents/claude-native/session.ts';
 import { TerminalService } from '../src/modules/terminal/service.ts';
-import { FakePty, recordingSink, tempDirSync, tui, until } from './claude-native-helpers.ts';
+import {
+  FakePty,
+  PERMISSION_DIALOG,
+  recordingSink,
+  tempDirSync,
+  tick,
+  tui,
+  until,
+} from './claude-native-helpers.ts';
 
 const log = createLogger('test', true);
 const signal = () => new AbortController().signal;
@@ -122,6 +130,130 @@ describe('Claude native: a prompt Claude queued, then the turn was interrupted',
     await r.session.onHook({ hook_event_name: 'Stop', last_assistant_message: 'done' }, signal());
     await submit(r, 'repeat me');
     expect(userTexts(r)).toEqual(['first']);
+  });
+});
+
+describe('Claude native sends during work', () => {
+  const working = () => tui({ above: [' ✻ Working… \x1b[2m(esc to interrupt)\x1b[22m'] });
+  const escapes = (r: Rig) => r.pty.written.filter((write) => write === '\x1b');
+  const stop = (r: Rig) => r.session.onHook({ hook_event_name: 'Stop' }, signal());
+
+  it('interrupts once and delivers a slash prompt and the message behind it in order', async () => {
+    const r = await rig();
+    await submit(r, 'long turn');
+    r.pty.emit(working());
+    const delivered: string[] = [];
+    let entered = 0;
+    r.pty.onWrite = (data) => {
+      if (data === '\x1b') r.pty.emit(tui({ above: [INTERRUPTED] }));
+      if (data === '\r' && ++entered === 1) {
+        r.pty.emit(working());
+        void submit(r, '/delegate then verify');
+      }
+    };
+    const first = r.session.prompt('/delegate then verify', 'desktop', {
+      itemId: 'first',
+      whileWorking: 'interrupt',
+      onStart: () => delivered.push('first'),
+    });
+    const second = r.session.prompt('follow-up', 'device', {
+      itemId: 'second',
+      whileWorking: 'interrupt',
+      onStart: () => delivered.push('second'),
+    });
+    await first;
+    await until(() => entered === 2);
+    expect(delivered).toEqual(['first']);
+    await submit(r, 'follow-up');
+    await second;
+    expect(delivered).toEqual(['first', 'second']);
+    expect(escapes(r)).toEqual(['\x1b']);
+    expect(r.pty.written.findIndex((w) => w.includes('/delegate then verify'))).toBeLessThan(
+      r.pty.written.findIndex((w) => w.includes('follow-up')),
+    );
+  });
+
+  it('waits for the turn with queue mode and never sends Esc into a permission dialog', async () => {
+    const r = await rig();
+    await submit(r, 'long turn');
+    r.pty.emit(working());
+    const first = r.session.prompt('/delegate later', 'desktop', { itemId: 'first', whileWorking: 'queue' });
+    const second = r.session.prompt('then verify', 'device', { itemId: 'second', whileWorking: 'queue' });
+    await tick(200);
+    expect(r.pty.written).toEqual([]);
+    r.pty.emit(tui({ dialog: PERMISSION_DIALOG }));
+    r.session.sendNow('second');
+    await tick(200);
+    expect(r.pty.written).toEqual([]);
+    r.pty.emit(tui());
+    await stop(r);
+    await Promise.all([first, second]);
+    expect(escapes(r)).toEqual([]);
+    expect(r.pty.written.filter((w) => w === '\r')).toHaveLength(2);
+  });
+
+  it('replays a plain message from Claude’s queue when Send now interrupts', async () => {
+    const r = await rig();
+    await submit(r, 'long turn');
+    r.pty.emit(working());
+    let entered = 0;
+    r.pty.onWrite = (data) => {
+      if (data === '\x1b') r.pty.emit(tui({ above: [INTERRUPTED] }));
+      if (data === '\r' && ++entered === 2) void submit(r, 'queued follow-up');
+    };
+    const first = r.session.prompt('queued follow-up', 'desktop', {
+      itemId: 'first',
+      whileWorking: 'queue',
+    });
+    await until(() => entered === 1);
+    r.session.sendNow('first');
+    await first;
+    expect(escapes(r)).toEqual(['\x1b']);
+    expect(entered).toBe(2);
+    expect(userTexts(r)).toEqual(['long turn']);
+  });
+
+  it('holds a prompt after an unconfirmed interrupt and sends it at natural turn end', async () => {
+    const r = await rig();
+    await submit(r, 'long turn');
+    r.pty.emit(working());
+    const sent = r.session.prompt('/delegate', 'desktop', { itemId: 'first', whileWorking: 'interrupt' });
+    await until(() => escapes(r).length === 1);
+    await tick(3100);
+    expect(r.pty.written).toEqual(['\x1b']);
+    r.pty.emit(tui());
+    await stop(r);
+    await sent;
+    expect(r.pty.written.at(-1)).toBe('\r');
+  });
+
+  it('preserves explicit Stop for queued prompts', async () => {
+    const r = await rig();
+    await submit(r, 'long turn');
+    r.pty.emit(working());
+    const sent = r.session.prompt('/delegate', 'desktop', { itemId: 'first', whileWorking: 'queue' });
+    const result = expect(sent).rejects.toMatchObject({ cancelled: true });
+    await r.session.cancel();
+    await result;
+    expect(r.pty.written).toEqual(['\x1b']);
+  });
+
+  it('leaves compacting and an idle screen alone', async () => {
+    const r = await rig();
+    await submit(r, 'long turn');
+    r.pty.emit(working());
+    await r.session.onHook({ hook_event_name: 'PreCompact' }, signal());
+    const sent = r.session.prompt('/delegate', 'desktop', { itemId: 'first', whileWorking: 'interrupt' });
+    await tick(200);
+    expect(r.pty.written).toEqual([]);
+    r.pty.emit(tui());
+    await r.session.onHook({ hook_event_name: 'PostCompact' }, signal());
+    r.session.sendNow('first');
+    await tick(200);
+    expect(r.pty.written).toEqual([]);
+    await stop(r);
+    await sent;
+    expect(escapes(r)).toEqual([]);
   });
 });
 

@@ -19,6 +19,7 @@ import {
   type SessionState,
   type SessionSummary,
   type ToolCall,
+  type WhileWorking,
 } from '@aieditor/shared';
 import { fail, RpcFailure } from '../../core/errors.ts';
 import type { EventBus } from '../../core/events.ts';
@@ -671,25 +672,76 @@ export class LiveSessionRegistry implements SessionRegistry {
     }
   }
 
-  async prompt(sessionId: string, text: string, from: PromptSource, images?: PromptImage[]): Promise<void> {
+  async prompt(
+    sessionId: string,
+    text: string,
+    from: PromptSource,
+    images?: PromptImage[],
+    background = false,
+  ): Promise<void> {
     const e = this.#entry(sessionId);
-    if (e.childExternalId) fail('unsupported', 'a sub-agent cannot be prompted; message its parent');
-    e.inputAt = Date.now();
-    e.hubStop = undefined;
-    if (e.summary.state === 'paused')
-      this.#update(e, { state: 'idle', usagePause: undefined, statusLine: 'your turn' });
-    // A failed restart does not stop the message: its delivery keeps it, tries again and reports the error.
-    await this.#freshCli(e).catch((err) =>
-      this.#deps.log.warn('could not restart the CLI after a usage limit or sign-out', {
-        error: String(err),
-      }),
+    const mode = background ? undefined : this.#deps.settings.get().whileWorking;
+    const whileWorking = this.#canInterrupt(e) ? mode : mode && 'queue';
+    const stop = e.promptStop;
+    const stopped = () => e.promptStop !== stop;
+    const previous = e.acceptingPrompt;
+    const next = Promise.resolve(previous).then(() =>
+      this.#acceptPrompt(e, text, from, images, whileWorking, stopped),
     );
+    e.acceptingPrompt = next.catch(() => {});
+    const accepting = e.acceptingPrompt;
+    try {
+      await next;
+    } finally {
+      if (e.acceptingPrompt === accepting) e.acceptingPrompt = undefined;
+    }
+  }
+
+  #canInterrupt(e: Entry): boolean {
+    return (
+      e.summary.state === 'running' &&
+      Boolean(e.live) &&
+      !e.stopTimer &&
+      !e.limitLive &&
+      !e.rate &&
+      !this.permissions(e.summary.id).length
+    );
+  }
+
+  async #acceptPrompt(
+    e: Entry,
+    text: string,
+    from: PromptSource,
+    images: PromptImage[] | undefined,
+    whileWorking: WhileWorking | undefined,
+    stopped: () => boolean,
+  ): Promise<void> {
+    if (e.childExternalId) fail('unsupported', 'a sub-agent cannot be prompted; message its parent');
+    if (!stopped()) {
+      e.inputAt = Date.now();
+      e.hubStop = undefined;
+      if (e.summary.state === 'paused')
+        this.#update(e, { state: 'idle', usagePause: undefined, statusLine: 'your turn' });
+      // A failed restart does not stop the message: delivery keeps it, retries and reports the error.
+      await this.#freshCli(e).catch((err) =>
+        this.#deps.log.warn('could not restart the CLI after a usage limit or sign-out', {
+          error: String(err),
+        }),
+      );
+    }
     // A session created without a prompt (the draft sent images separately) is titled by its first message.
     if (!e.userTitle && e.summary.title === 'New session' && !e.items.some((i) => i.kind === 'user')) {
       const t = titleFrom(text);
       if (t !== 'New session') this.#update(e, { title: t });
     }
-    await this.#delivery.prompt(e, text, from, images);
+    await this.#delivery.prompt(
+      e,
+      text,
+      from,
+      images,
+      this.#canInterrupt(e) ? whileWorking : whileWorking && 'queue',
+      stopped,
+    );
   }
 
   /** A message for an agent in the middle of a turn; false (and nothing sent) when it is not. Never wakes one. */
@@ -736,7 +788,7 @@ export class LiveSessionRegistry implements SessionRegistry {
   async resumeParentAfterLimit(id: string): Promise<void> {
     const e = this.#store.get(id);
     if (this.#stopping || !e || e.closing || e.summary.parentId || e.summary.state !== 'paused') return;
-    await this.prompt(id, AUTO_RESUME_PROMPT, 'desktop');
+    await this.prompt(id, AUTO_RESUME_PROMPT, 'desktop', undefined, true);
   }
 
   async unsent(sessionId: string, itemId: string, action: 'send' | 'discard'): Promise<void> {
@@ -832,6 +884,7 @@ export class LiveSessionRegistry implements SessionRegistry {
 
   async cancel(sessionId: string): Promise<void> {
     const e = this.#entry(sessionId);
+    e.promptStop = (e.promptStop ?? 0) + 1;
     if (e.summary.interruptedAt) this.#update(e, { interruptedAt: undefined });
     this.#blockHub(e, 'Session was stopped');
     e.turnLimit = undefined;
@@ -844,6 +897,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     // A stopped session restored with a usage pause: a user stop ends its quota recovery as well.
     else if (e.summary.usagePause) this.#update(e, { usagePause: undefined });
     this.#delivery.cancelRetry(e);
+    this.#delivery.cancelPending(e);
     if (e.childExternalId) {
       const parent = e.summary.parentId ? this.#store.get(e.summary.parentId) : undefined;
       if (!parent?.live?.cancelChild?.(e.childExternalId))

@@ -61,7 +61,7 @@ export function registerSessions(
       processes: () => reg.processes(),
       sleep: (id, note, minIdleMs) => reg.sleep(id, note, minIdleMs),
       warn: (id, text) => reg.memoryWarning(id, text),
-      tell: (id, text) => reg.prompt(id, text, 'desktop'),
+      tell: (id, text) => reg.prompt(id, text, 'desktop', undefined, true),
       tellWorking: (id, text) => reg.tellWorking(id, text),
       halt: (id, note, resume) => reg.haltForMemory(id, note, resume),
       cancel: (id) => reg.cancel(id),

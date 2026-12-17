@@ -23,7 +23,7 @@ Shared behavior belongs in a domain, not in a feature.
 | `palette/fuzzy.ts` | Pure `fuzzy` scorer; `fuzzy.test.ts` covers matching/ranking. |
 | `palette/palette.css` | Palette layout and result styling. |
 | `settings/SettingsPage.tsx` | Settings navigation, URL/overlay state and section mounting. |
-| `settings/AgentsSettings.tsx` | Backend commands, defaults, model discovery and provider settings. |
+| `settings/AgentsSettings.tsx` | Backend commands, defaults, model discovery, provider settings and when chat follow-ups interrupt. |
 | `settings/ApprovalsSettings.tsx` | Default approval mode and per-backend mode capability table. |
 | `settings/LimitsSettings.tsx` | Hub/provider concurrency, usage warning and Kimi delegation approval. |
 | `settings/NotificationsSettings.tsx` | Desktop notification guidance and phone push status/actions. |

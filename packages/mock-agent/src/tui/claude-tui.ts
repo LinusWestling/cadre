@@ -376,7 +376,10 @@ export class ClaudeTui {
         return;
       }
       case 'esc':
-        if (this.#busy) this.#abort?.abort();
+        if (this.#busy) {
+          this.#queue = this.#queue.filter(({ origin }) => origin !== 'human');
+          this.#abort?.abort();
+        }
         return;
       case 'ctrl':
         if (ev.key === 's') box.stash();

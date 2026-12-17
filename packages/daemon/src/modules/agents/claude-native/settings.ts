@@ -27,6 +27,8 @@ export const HTTP_HOOK_EVENTS = [
   'SubagentStop',
   'Stop',
   'StopFailure',
+  'PreCompact',
+  'PostCompact',
   'Elicitation',
   'ElicitationResult',
   'SessionEnd',

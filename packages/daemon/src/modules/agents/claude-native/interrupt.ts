@@ -1,3 +1,4 @@
+import { hasInterruptHint, type ScreenRow } from './gate.ts';
 import type { HeadlessScreen } from './screen.ts';
 
 /** After Esc / a withdrawn approval: how long to wait for hooks, and how long to watch the screen. */
@@ -44,7 +45,8 @@ export class InterruptWatch {
    * Another Esc goes out only once Claude did something since (a hook) or a while passed.
    * True: send it (recorded as sent).
    */
-  takeEsc(): boolean {
+  takeEsc(automatic = false): boolean {
+    if (automatic && this.#watching) return false;
     const now = Date.now();
     if (this.#lastEsc && this.#lastEsc.hookSeq === this.#hookSeq && now - this.#lastEsc.at < ESC_REPEAT_MS)
       return false;
@@ -52,24 +54,33 @@ export class InterruptWatch {
     return true;
   }
 
-  async watch(): Promise<void> {
+  async watch(automatic?: { stillCurrent(): boolean; before: ScreenRow[] }): Promise<void> {
     const host = this.#host;
     if (this.#watching || !host.busy()) return;
     this.#watching = true;
+    const interruptions = (rows: ScreenRow[]) =>
+      rows.filter((row) => /⎿\s+Interrupted\b/.test(row.text)).length;
+    const before = automatic ? interruptions(automatic.before) : 0;
     try {
       const seq = this.#hookSeq;
       const until = Date.now() + INTERRUPT_WATCH_MS;
       await sleep(INTERRUPT_SETTLE_MS);
       while (Date.now() < until && !host.closed()) {
-        if (this.#hookSeq !== seq || !host.busy()) return;
+        const stillCurrent = () =>
+          host.busy() && (automatic ? automatic.stillCurrent() : this.#hookSeq === seq);
+        if (!stillCurrent()) return;
         const st = await host.screen.state();
-        const tail = host.screen
-          .rows()
+        if (!stillCurrent()) return;
+        const rows = host.screen.rows();
+        const tail = rows
           .map((r) => r.text)
           .filter((t) => t.trim())
           .slice(-12)
           .join('\n');
-        if (st.input.found && !st.dialog && /\bInterrupted\b/.test(tail)) {
+        const confirmed = automatic
+          ? !hasInterruptHint(rows) && interruptions(rows) > before
+          : /\bInterrupted\b/.test(tail);
+        if (st.input.found && !st.dialog && confirmed) {
           await host.interrupted();
           return;
         }

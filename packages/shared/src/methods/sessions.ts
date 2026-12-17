@@ -120,7 +120,7 @@ export const sessionMethods = {
       .strict(),
     'device',
   ),
-  /** A message that was never delivered (the user stopped the turn first): send it now or drop it. */
+  /** Send a queued or stopped message now, or discard a stopped message. */
   'session.unsent': def<null>()(
     z.object({ sessionId, itemId: z.string(), action: z.enum(['send', 'discard']) }).strict(),
     'device',
