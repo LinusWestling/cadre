@@ -22,6 +22,7 @@ export interface AcpInitializeResult {
       list?: object | null;
       resume?: object | null;
       close?: object | null;
+      delete?: object | null;
       fork?: object | null;
     };
     auth?: { status?: object | null };

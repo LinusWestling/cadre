@@ -1,4 +1,11 @@
-import { APP_NAME, type GitStatus, type ProviderId, type SessionSummary } from '@aieditor/shared';
+import {
+  APP_NAME,
+  BACKEND_PROVIDER,
+  type GitStatus,
+  PROVIDERS,
+  type ProviderId,
+  type SessionSummary,
+} from '@aieditor/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { readPref, writePref } from '../../design/hooks/usePref.ts';
 import { ConfirmModal } from '../../design/Modal.tsx';
@@ -247,6 +254,8 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
     const r = await runDelete(d.ids);
     setDeleting(null);
     if (r && r.deleted > 1) toast(`Deleted ${r.deleted} chats`, 'info');
+    const kept = [...new Set(r?.keptBy.map((b) => PROVIDERS[BACKEND_PROVIDER[b]].label))];
+    if (kept.length) toast(`Deleted from this app. ${kept.join(' and ')} still has its own copy.`, 'error');
   };
 
   const cur = all.find((s) => s.id === selected);
@@ -388,7 +397,7 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
           title={`Delete ${deleting.title}?`}
           glyph="trash"
           glyphTone="bad"
-          body={`This removes ${deleting.count === 1 ? 'the chat' : `${deleting.count} chats`} for good, with ${deleting.count === 1 ? 'its' : 'their'} transcript, images and sub-agents. Files the agents changed stay. It cannot be undone.`}
+          body={`This removes ${deleting.count === 1 ? 'the chat' : `${deleting.count} chats`} for good, with ${deleting.count === 1 ? 'its' : 'their'} images and sub-agents, from this app and from the agent's own history on this computer. Files the agents changed stay. It cannot be undone.`}
           confirmLabel="Delete permanently"
           danger
           busy={deleteBusy}

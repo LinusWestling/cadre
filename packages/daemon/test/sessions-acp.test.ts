@@ -388,6 +388,16 @@ describe('ACP sessions against the fixture agent', () => {
     expect(texts(reg.items(s.id))).toEqual(['user:old question', 'agent:old answer']);
   });
 
+  it('erases past CLI sessions, and says which ones the CLI still has', async () => {
+    const { reg } = await make();
+    const erase = (ids: string[]) => reg.backend('codex-acp')?.deleteExternal?.(ids, ['an-agent']);
+    expect(await erase(['past-1', 'gone'])).toEqual([]);
+    expect(await erase(['past-1', 'locked'])).toEqual(['locked']);
+    // A CLI without session/delete (MiniMax) keeps them all.
+    const { reg: without } = await make({ FIXTURE_NO_DELETE: '1' });
+    expect(await without.backend('minimax-acp')?.deleteExternal?.(['past-1'], [])).toEqual(['past-1']);
+  });
+
   it('persists transcripts; after a restart live sessions show as stopped', async () => {
     const a = await make();
     const s = await a.reg.create({

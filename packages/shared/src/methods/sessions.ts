@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import type {
   AgentBackendInfo,
+  BackendId,
   ChatItem,
   ExternalSession,
   ModelOption,
@@ -99,10 +100,11 @@ export const sessionMethods = {
    */
   'session.archive': def<SessionSummary>()(z.object({ sessionId, archived: z.boolean() }).strict(), 'device'),
   /**
-   * Delete archived sessions for good (chat, images, pastes), their children too. Sessions that are not
-   * archived, or have an active session below them, are left alone. Returns how many were removed.
+   * Delete archived sessions for good (chat, images, pastes, and the CLI's own history of them), their children
+   * too. Sessions that are not archived, or have an active session below them, are left alone. Returns how many
+   * were removed, and the CLIs that could not erase their own copy.
    */
-  'session.delete': def<{ deleted: number }>()(
+  'session.delete': def<{ deleted: number; keptBy: BackendId[] }>()(
     z.object({ sessionIds: z.array(sessionId).min(1).max(5000) }).strict(),
     'device',
   ),

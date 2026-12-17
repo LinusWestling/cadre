@@ -29,6 +29,11 @@ export interface AgentBackend {
   /** Past sessions of this CLI for the repo, for "Resume a past CLI session". */
   listExternal?(cwd: string): Promise<ExternalSession[]>;
   /**
+   * Erase this CLI's own record of these conversations for good (session.delete); `agents` are ids of its
+   * sub-agents, erased where the CLI keeps them apart. Returns the `ids` it still has. Absent: it can't.
+   */
+  deleteExternal?(ids: string[], agents: string[]): Promise<string[]>;
+  /**
    * The models this CLI offers (agents.models). May start the CLI once in a scratch folder; null when it
    * can't tell (not installed, signed out). Without it the registry shows no list (Claude native: aliases).
    */

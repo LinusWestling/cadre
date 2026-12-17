@@ -361,6 +361,39 @@ export class AcpBackend implements AgentBackend {
     }
   }
 
+  async deleteExternal(ids: string[], agents: string[]): Promise<string[]> {
+    const launch = await this.launch();
+    const proc = this.#spawn(launch, os.tmpdir(), {
+      ...(this.#deps.env?.() ?? agentEnv()),
+      ...(launch.env ?? {}),
+    });
+    const kept = new Set(ids);
+    try {
+      const init = await withTimeout(
+        proc.peer.request<AcpInitializeResult>('initialize', this.#initParams()),
+        this.#deps.timeouts?.initialize ?? 15_000,
+        'initialize',
+      );
+      if (!init.agentCapabilities?.sessionCapabilities?.delete) return ids;
+      for (const sessionId of [...agents, ...ids]) {
+        try {
+          await withTimeout(proc.peer.request('session/delete', { sessionId }), 15_000, 'session/delete');
+          kept.delete(sessionId);
+        } catch (e) {
+          // Nothing left to delete is what was asked for.
+          if (/not found|no such|unknown session|does not exist/i.test(String(e))) kept.delete(sessionId);
+          else if (kept.has(sessionId))
+            this.#deps.log.warn('deleting a CLI session failed', { backend: this.id, error: String(e) });
+        }
+      }
+    } catch (e) {
+      this.#deps.log.warn('deleting CLI sessions failed', { backend: this.id, error: String(e) });
+    } finally {
+      await proc.kill();
+    }
+    return [...kept];
+  }
+
   async start(opts: BackendStartOptions, sink: BackendSink): Promise<BackendSession> {
     const launch = await this.launch();
     const native = nativeMode(this.profile, opts.mode);

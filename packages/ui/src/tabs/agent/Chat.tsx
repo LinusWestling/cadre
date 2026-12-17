@@ -2,10 +2,12 @@ import {
   type AgentBackendInfo,
   type ApprovalMode,
   type ChatItem,
+  changedFilesTotals,
   type FileChange,
   type PermissionRequest,
   PROVIDERS,
   type SessionSummary,
+  sessionChangedFiles,
   type ToolCall,
 } from '@aieditor/shared';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
@@ -33,14 +35,7 @@ import {
 } from '../../domains/sessions/data.ts';
 import { claimPermissions, laneBoard, linkAgentCalls, ownSubagents } from '../../domains/sessions/lanes.ts';
 import { agentParts } from '../../domains/sessions/list.ts';
-import {
-  changedFilesTotals,
-  isBusy,
-  isQuestionRequest,
-  sessionChangedFiles,
-  toolCalls,
-  worktreeLabel,
-} from '../../domains/sessions/logic.ts';
+import { isBusy, isQuestionRequest, toolCalls, worktreeLabel } from '../../domains/sessions/logic.ts';
 import { makeRel, withoutAsked } from '../../domains/sessions/timeline.ts';
 import { UsageStrip } from '../../domains/usage/UsageStrip.tsx';
 import { useApp } from '../../state/app.tsx';

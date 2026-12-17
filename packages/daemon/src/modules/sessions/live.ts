@@ -398,7 +398,10 @@ export class LiveSessionRegistry implements SessionRegistry {
       subSession: (childExternalId, title, extra) => this.#subSession(e, childExternalId, title, extra),
       childSink: (childId) => this.#sink(this.#entry(childId)),
       externalId: (id) => {
-        if (e.summary.externalId !== id) this.#update(e, { externalId: id });
+        const old = e.summary.externalId;
+        if (old === id) return;
+        if (old) e.formerExternalIds = [...new Set([...(e.formerExternalIds ?? []), old])];
+        this.#update(e, { externalId: id });
       },
       usage: (raw) => this.#recordUsage(e, raw),
       info: ({ title, mode, model, models, effort, efforts, pendingRelaunch, background }) => {
@@ -975,6 +978,14 @@ export class LiveSessionRegistry implements SessionRegistry {
     this.#system(e, 'warn', note, 'memory');
     this.#update(e, resume ? { statusLine: 'restarting' } : { state: 'idle', statusLine: 'stopped' });
     return true;
+  }
+
+  externalIds(sessionId: string): string[] {
+    const e = this.#store.get(sessionId);
+    if (!e) return [];
+    return [
+      ...new Set([...(e.formerExternalIds ?? []), ...(e.summary.externalId ? [e.summary.externalId] : [])]),
+    ];
   }
 
   async close(sessionId: string): Promise<void> {

@@ -41,6 +41,8 @@ export interface SessionRegistry {
   /* ---- sessions ---- */
   list(filter?: { repoId?: string; parentId?: string }): SessionSummary[];
   get(sessionId: string): SessionSummary | undefined;
+  /** The CLI's own ids of this session's conversations: the current one and those it replaced (`/clear`). */
+  externalIds(sessionId: string): string[];
   /** Chat transcript. Hub `read_session` uses this (W4 checks the same-repo rule, D25). */
   items(sessionId: string): ChatItem[];
   /** The transcript with a cursor; with the cursor of an earlier answer only what changed after it (session.get). */

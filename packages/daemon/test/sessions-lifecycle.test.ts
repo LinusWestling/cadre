@@ -533,7 +533,7 @@ describe('deleteArchived (session.delete)', () => {
     const active = await create();
     await reg.archive(parent.id, true);
     await reg.archive(keep.id, true);
-    const deleted = await deleteArchived(reg, [parent.id, active.id]);
+    const { deleted } = await deleteArchived(reg, [parent.id, active.id]);
     expect(deleted).toBe(2);
     expect(reg.get(parent.id)).toBeUndefined();
     expect(reg.get(child.id)).toBeUndefined();
@@ -555,9 +555,54 @@ describe('deleteArchived (session.delete)', () => {
     });
     await reg.archive(parent.id, true);
     await reg.archive(child.id, false);
-    expect(await deleteArchived(reg, [parent.id])).toBe(0);
+    expect(await deleteArchived(reg, [parent.id])).toEqual({ deleted: 0, keptBy: [] });
     expect(reg.get(parent.id)).toBeDefined();
     expect(reg.get(child.id)).toBeDefined();
+    await reg.stopAll();
+  });
+});
+
+describe('deleteArchived and the CLI’s own history', () => {
+  const started = async (
+    reg: LiveSessionRegistry,
+    fb: ReturnType<typeof fakeBackend>,
+    id: string,
+    ext: string,
+  ) => {
+    await eventually(() => fb.lives.length > 0);
+    fb.lives.at(-1)?.sink.externalId(ext);
+    await eventually(() => reg.externalIds(id).includes(ext));
+  };
+
+  it('erases every conversation the chat had, after a restart of the app too', async () => {
+    const { reg, fb, dataDir, create, settings } = await rig();
+    const s = await create();
+    await started(reg, fb, s.id, 'first');
+    fb.lives[0]?.sink.externalId('second'); // `/clear`
+    await reg.archive(s.id, true);
+    await reg.stopAll();
+    const again = new LiveSessionRegistry({ dataDir, bus: new EventBus(), log: quiet, settings });
+    await again.load();
+    const erase = vi.fn(async () => [] as string[]);
+    again.registerBackend({ ...fb.backend, deleteExternal: erase });
+    expect(await deleteArchived(again, [s.id])).toEqual({ deleted: 1, keptBy: [] });
+    expect(erase).toHaveBeenCalledExactlyOnceWith(['first', 'second'], []);
+  });
+
+  it('leaves a conversation another chat still continues, and says which CLI kept its copy', async () => {
+    const { reg, fb, create } = await rig();
+    const erase = vi.fn(async (ids: string[]) => ids);
+    fb.backend.deleteExternal = erase;
+    const a = await create();
+    await started(reg, fb, a.id, 'shared');
+    const b = await create();
+    await started(reg, fb, b.id, 'shared');
+    await reg.archive(a.id, true);
+    expect(await deleteArchived(reg, [a.id])).toEqual({ deleted: 1, keptBy: [] });
+    expect(erase).not.toHaveBeenCalled();
+    await reg.archive(b.id, true);
+    expect(await deleteArchived(reg, [b.id])).toEqual({ deleted: 1, keptBy: ['codex-acp'] });
+    expect(erase).toHaveBeenCalledWith(['shared'], []);
     await reg.stopAll();
   });
 });
