@@ -123,6 +123,16 @@ ownership seam, not to add a helper layer.
   `git.ts` (git fixture with cleanup), `tmp.ts`, `eventually.ts`, `fakeSessions.ts`. Don't write a new rig.
 - UI: pure logic in colocated `*.test.ts`; test `logic.ts`, not components.
 
+## Show your work in Preview
+When you make something to look at (a wireframe, mockup, report, screenshot, PDF, Markdown document), make it viewable
+in the app's Preview tab before anything else:
+- Save it inside the checkout you work in, in a folder git does not ignore, as a type Preview shows
+  (`packages/daemon/src/modules/preview/kinds.ts`). Not in a temp folder. Leave it out of the commit unless it belongs there.
+- Link it in your reply with its absolute path: `[Open the wireframe](preview:/abs/path/wireframe.html)`.
+- HTML files are shown without scripts. A page that needs them goes through a dev server: start it from inside the checkout as
+  a background task that keeps running, and say it is under Preview → Dev server.
+- Do not open a browser window or send the user to a `localhost` address when Preview can show it.
+
 ## Commands and workflow
 `npm run typecheck` · `npm test` (vitest) · `npm run lint` (Biome; warnings don't fail) · `npm run format` ·
 `npm run check:boundaries` (Boundaries: import rules above, `scripts/check-boundaries.mjs`).

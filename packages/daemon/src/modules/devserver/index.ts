@@ -17,7 +17,7 @@ const KILL_GRACE_MS = 3_000;
 /** Detection runs lsof + ps: at most this often per repo, however many views ask. */
 const DETECT_CACHE_MS = 1_500;
 
-/** A server something else started in the repo (an agent's `npm run dev`), found by `detectServers`. */
+/** A server something else started for the workspace (an agent's `npm run dev`), found by `detectServers`. */
 interface Found {
   repoId: string;
   server: DetectedServer;
@@ -60,19 +60,26 @@ const probe = (host: string, port: number) =>
     });
   });
 
+export interface DevServerModuleOptions {
+  /** The processes the agents of this workspace hold, pid → start time (the sessions module). */
+  agentProcesses: (repoId: string) => ReadonlyMap<number, string>;
+}
+
 /**
  * Per-repo run configs (`.<APP_NAME>/run.json`, D16), dev-server processes, logs, and one isolated
  * preview proxy per running config. Nothing starts without an explicit `devserver.start`, and
  * every child is killed when the daemon stops (D14).
  */
-export function registerDevServer(router: Router, ctx: DaemonContext): void {
+export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevServerModuleOptions): void {
   const signer = new Signer();
   const runs = new Map<string, Run>();
   /** A start in progress per key, reserved before its first await so a second start joins it. */
   const starts = new Map<string, Promise<Run>>();
   const key = (repoId: string, configId: string) => `${repoId}\0${configId}`;
   const found = new Map<string, Found>();
-  const scans = new Map<string, { at: number; p: Promise<Found[]> }>();
+  /** `at`: when it finished. A scan still running is joined, however long it takes. */
+  const scans = new Map<string, { at?: number; p: Promise<Found[]> }>();
+  let stopped = false;
   let detectWarned = false;
   const extraHosts = (process.env[`${APP_ENV_PREFIX}_PREVIEW_HOSTS`] ?? '').split(',').filter(Boolean);
 
@@ -104,7 +111,7 @@ export function registerDevServer(router: Router, ctx: DaemonContext): void {
 
   function scan(repoId: string, repoPath: string): Promise<Found[]> {
     const cached = scans.get(repoId);
-    if (cached && Date.now() - cached.at < DETECT_CACHE_MS) return cached.p;
+    if (cached && (cached.at === undefined || Date.now() - cached.at < DETECT_CACHE_MS)) return cached.p;
     const p = (async () => {
       // Our own processes and the dev servers this tab started are listed already.
       const ours = { pids: new Set([process.pid]), ports: new Set<number>() };
@@ -113,15 +120,19 @@ export function registerDevServer(router: Router, ctx: DaemonContext): void {
         if (r.proxy) ours.ports.add(r.proxy.port);
       }
       for (const f of found.values()) if (f.proxy) ours.ports.add(f.proxy.port);
-      const servers = await detectServers(await roots(repoPath), ours).catch((e: unknown) => {
-        if (!detectWarned) {
-          detectWarned = true;
-          ctx.log.warn('dev server detection unavailable: servers started outside the app are not listed', {
-            error: e instanceof Error ? e.message : String(e),
-          });
-        }
-        return [];
-      });
+      const servers = await detectServers(await roots(repoPath), ours, opts.agentProcesses(repoId)).catch(
+        (e: unknown) => {
+          if (!detectWarned) {
+            detectWarned = true;
+            ctx.log.warn('dev server detection unavailable: servers started outside the app are not listed', {
+              error: e instanceof Error ? e.message : String(e),
+            });
+          }
+          return [];
+        },
+      );
+      // Shut down meanwhile: nobody would close a proxy made from here on.
+      if (stopped) return [];
       const live = new Set<string>();
       for (const server of servers) {
         const k = key(repoId, `${DETECTED_PREFIX}${server.port}`);
@@ -140,7 +151,12 @@ export function registerDevServer(router: Router, ctx: DaemonContext): void {
       }
       return [...found.values()].filter((f) => f.repoId === repoId);
     })();
-    scans.set(repoId, { at: Date.now(), p });
+    const entry: { at?: number; p: Promise<Found[]> } = { p };
+    scans.set(repoId, entry);
+    const done = () => {
+      entry.at = Date.now();
+    };
+    p.then(done, done);
     return p;
   }
 
@@ -322,6 +338,7 @@ export function registerDevServer(router: Router, ctx: DaemonContext): void {
   }
 
   ctx.onStop.push(async () => {
+    stopped = true;
     // A start in flight would otherwise spawn after this list was read.
     await Promise.allSettled([...starts.values()]);
     await Promise.all([...runs.values()].map((r) => stop(r)));
@@ -359,8 +376,16 @@ export function registerDevServer(router: Router, ctx: DaemonContext): void {
     const r = await start(repoId, configId);
     return snapshot(r, true);
   });
-  router.register('devserver.stop', async ({ repoId, configId }) => {
+  router.register('devserver.stop', async ({ repoId, configId, pid }) => {
+    if (configId.startsWith(DETECTED_PREFIX)) {
+      // Look again first: the port may belong to another process by now, and that one was not asked about.
+      await scans.get(repoId)?.p;
+      scans.delete(repoId);
+      await scan(repoId, (await ctx.repos.require(repoId)).path);
+    }
     const f = found.get(key(repoId, configId));
+    if (f && pid !== undefined && pid !== f.server.pid)
+      return fail('conflict', 'Another server runs on that port now. Nothing was stopped.');
     if (f) {
       // The user pressed Stop on it: end that process (the one listening, not whoever launched it).
       try {

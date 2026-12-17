@@ -27,7 +27,7 @@ export function registerModules(router: Router, ctx: DaemonContext): { stopRemot
   registerFs(router, ctx);
   const worktrees = createWorktreeService(ctx);
   registerWorktrees(router, ctx, worktrees);
-  registerSessions(router, ctx, {
+  const sessions = registerSessions(router, ctx, {
     newWorktree: async (repoId, hint) =>
       (await worktrees.createForSession(await worktrees.mainPathOf(repoId), hint)).path,
   });
@@ -35,7 +35,7 @@ export function registerModules(router: Router, ctx: DaemonContext): { stopRemot
   const usage = registerUsage(router, ctx);
   const hub = registerHub(router, ctx, { worktrees, usage: () => usage.snapshot() });
   registerPreview(router, ctx);
-  registerDevServer(router, ctx);
+  registerDevServer(router, ctx, { agentProcesses: sessions.agentProcesses });
   const terminals = registerTerminal(router, ctx);
   registerAgents(router, ctx, { terminals });
   const stopRemote = registerRemote(router, ctx, { agentMayAnswer: (r) => hub.service.agentMayAnswer(r) });
