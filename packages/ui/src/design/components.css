@@ -665,3 +665,17 @@ html[data-theme=light] .tabs>button.on svg{color:inherit}
 .isl-cmd{background:var(--sunk);border:var(--sunk-bd);border-radius:var(--r1);padding:var(--s2) var(--s3);font:12px/18px var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow-y:auto}
 .isl-cmd.sh::before{content:"$ ";color:var(--text-3)}
 .isl-open{align-self:flex-start;margin-left:calc(-1*var(--s2))}
+
+/* File type marks. */
+.file-icon{display:block;flex:none;color:var(--file-file)}
+.file-icon-plate{fill:currentColor;fill-opacity:.13}
+.file-icon[data-type=markdown]{color:var(--file-markdown)}
+.file-icon[data-type=html]{color:var(--file-html)}
+.file-icon[data-type=pdf]{color:var(--file-pdf)}
+.file-icon[data-type=image]{color:var(--file-image)}
+.file-icon[data-type=svg]{color:var(--file-svg)}
+.file-icon[data-type=sheet]{color:var(--file-sheet)}
+.file-icon[data-type=word]{color:var(--file-word)}
+.file-icon[data-type=slides]{color:var(--file-slides)}
+.file-icon[data-type=video]{color:var(--file-video)}
+.file-icon[data-type=audio]{color:var(--file-audio)}

@@ -5,6 +5,18 @@
    Spacing 4·8·12·16·20·24·32 · Type 11·12·13·15·20·24 · Weights 400·500·600 · Radii r1·r2·r3·r4
    ===================================================================== */
 :root{
+  --file-markdown:#aabaf6;
+  --file-html:#f1a37f;
+  --file-pdf:#f1a0a9;
+  --file-image:#a3cb8f;
+  --file-svg:#c7a6eb;
+  --file-sheet:#80cbaa;
+  --file-word:#89b9ed;
+  --file-slides:#dfbf77;
+  --file-video:#e9a1ca;
+  --file-audio:#82c9da;
+  --file-file:#b5bdcc;
+
   --accent-h:179;
   /* Accent strength: 1 = colour, 0 = plain ("No accent" sets data-accent=none). Every accent chroma is multiplied by it. */
   --ac-k:1;
@@ -52,6 +64,18 @@ html[data-theme=dark]{
   --paper:#f7f8fa;--paper-tx:#1b1f2a;
 }
 html[data-theme=light]{
+  --file-markdown:#4058a1;
+  --file-html:#9a4c26;
+  --file-pdf:#a13d50;
+  --file-image:#426e36;
+  --file-svg:#75488f;
+  --file-sheet:#226f57;
+  --file-word:#2c5e99;
+  --file-slides:#826222;
+  --file-video:#933d70;
+  --file-audio:#276d7f;
+  --file-file:#555f71;
+
   color-scheme:light;
   --font:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --r1:9px;--r2:14px;--r3:22px;--r4:26px;
