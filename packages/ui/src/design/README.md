@@ -15,6 +15,7 @@ markup for one of the things below, use the kit; if something is missing, add it
 | Name | File | Use it for | Key props |
 |---|---|---|---|
 | `Icon` | Icon.tsx | Any wireframe icon | `name`, `size?: 's'\|'l'` |
+| `FileIcon` | FileIcon.tsx | Decorative file type mark beside a file name or as a preview placeholder | `kind`, `path`, `size?: 16\|40` |
 | `Avatar` | Icon.tsx | Provider monogram (CC, Cx …) | `provider`, `size?` |
 | `providerHue` / `providerVar` | Icon.tsx | Provider colour class (`cl`) / CSS value (`var(--p-cl)`) | `provider` |
 | `ProviderDot` | ProviderDot.tsx | Tiny hued provider dot (`.pdot`) | `provider` |

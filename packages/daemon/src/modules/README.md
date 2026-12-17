@@ -111,7 +111,8 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Entry / public:** `preview/index.ts` → `registerPreview`, `walkFiles`.
 - **Files:** `files.ts` signed route; `kinds.ts` preview type/safety classification.
 - **RPCs:** `preview.list/locate/url`.
-- **Events:** `preview.output`; consumes `toolcall.updated`.
+- **Events:** `preview.output` when a file is recorded, `preview.changed` when the list changes; consumes
+  `toolcall.updated`, `session.updated` and `session.removed`. Completed commands use a bounded checkout scan.
 - **Talks to:** **git**, `ctx.repos`, `ctx.sessions`.
 
 ### `devserver`

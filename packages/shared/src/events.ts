@@ -51,6 +51,7 @@ export interface EventMap {
   'usage.updated': ProviderUsage;
 
   'preview.output': PreviewItem;
+  'preview.changed': { repoIds: string[] };
   'devserver.state': DevServerState;
   'devserver.log': { repoId: string; configId: string; chunk: string };
 
