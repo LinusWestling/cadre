@@ -331,6 +331,24 @@ describe('pause', () => {
     await expect(api.call('session.list', {})).rejects.toThrow('not connected');
   });
 
+  it('follows a pairing that is confirmed while the app is away, not one on screen', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    vi.stubGlobal('navigator', {});
+    for (const visibilityState of ['visible', 'hidden']) {
+      vi.stubGlobal('document', { visibilityState });
+      const pairing = api.pair('123', 'phone', { onWords: () => {} });
+      api.pause();
+      expect(api.paused).toBe(false);
+      socket().welcome();
+      await pairing;
+      await vi.advanceTimersByTimeAsync(PAUSE_GRACE_MS);
+      expect(api.state).toBe(visibilityState === 'hidden' ? 'paused' : 'open');
+    }
+    api.wake();
+    socket().welcome();
+    expect(api.state).toBe('open');
+  });
+
   it('never happens while pairing, without a pairing, or on the desktop', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: false }));
     vi.stubGlobal('navigator', {});

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DEVICE_TOKEN_KEY } from '../../api/client.ts';
 import { useDialogFocus } from '../../design/hooks/useDialogFocus.ts';
 import { useApp } from '../../state/app.tsx';
-import { keyboardOccludesPhone, phoneGate } from './logic.ts';
+import { keyboardOccludesPhone, phoneGate, watchSlow } from './logic.ts';
 import { ConfirmPage, InstallPage, OfflinePage, PairPage, RevokedPage, rememberHost } from './PhoneGate.tsx';
 import { PhoneMain } from './PhoneMain.tsx';
 import { registerSw, resyncPush } from './push.ts';
@@ -85,17 +85,7 @@ export function PhoneApp() {
       app.removeEventListener('focusout', fitAfterFocus);
     };
   }, []);
-  // Show "offline" only after a short grace, so a quick reconnect doesn't flash it. Keyed on open/not
-  // open: retries flip between connecting and offline and must not restart the grace. While the app is not on
-  // screen it has no connection on purpose: the grace starts on return.
-  const open = conn === 'open';
-  const paused = conn === 'paused';
-  useEffect(() => {
-    if (open) return setSlow(false);
-    if (paused) return;
-    const t = setTimeout(() => setSlow(true), 2500);
-    return () => clearTimeout(t);
-  }, [open, paused]);
+  useEffect(() => watchSlow(api, setSlow), [api]);
   useEffect(() => {
     if (conn === 'open' && phase === 'main') resyncPush(api).catch(() => {});
   }, [api, conn, phase]);

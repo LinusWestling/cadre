@@ -444,6 +444,48 @@ export function phoneAnswers(actions: readonly PermissionAction[]): {
 /** How long a sent message may stay out of the transcript before it counts as not sent. */
 export const SEND_TIMEOUT_MS = 15_000;
 
+/**
+ * The deadline of every send that was given to the daemon. A held one has none yet: it goes out, or fails, with the
+ * load it waits for.
+ */
+export class SendDeadlines {
+  #timers = new Map<string, ReturnType<typeof setTimeout>>();
+  readonly #counts: () => boolean;
+  readonly #expired: (id: string) => void;
+
+  /** `counts`: a confirmation could have arrived just now; else the deadline starts again. */
+  constructor(counts: () => boolean, expired: (id: string) => void) {
+    this.#counts = counts;
+    this.#expired = expired;
+  }
+
+  /** Start the deadline of new sends; a send that settled takes its timer with it. */
+  sync(pending: PendingSend[]): void {
+    const out = new Set(pending.filter((p) => !p.held).map((p) => p.id));
+    for (const id of out) if (!this.#timers.has(id)) this.#start(id);
+    for (const [id, timer] of this.#timers) {
+      if (out.has(id)) continue;
+      clearTimeout(timer);
+      this.#timers.delete(id);
+    }
+  }
+
+  /** The connection is back: the full time again. */
+  restart(): void {
+    for (const id of [...this.#timers.keys()]) this.#start(id);
+  }
+
+  #start(id: string): void {
+    clearTimeout(this.#timers.get(id));
+    const end = () => {
+      if (!this.#counts()) return this.#start(id);
+      this.#timers.delete(id);
+      this.#expired(id);
+    };
+    this.#timers.set(id, setTimeout(end, SEND_TIMEOUT_MS));
+  }
+}
+
 /** One image attached to a message on its way out (session.prompt). */
 export type PromptImage = NonNullable<MethodParams<'session.prompt'>['images']>[number];
 

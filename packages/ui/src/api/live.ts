@@ -1,7 +1,7 @@
 import type { EventMap, EventTopic, MethodName, MethodParams, MethodResult } from '@aieditor/shared';
 import { useSyncExternalStore } from 'react';
 import { useApp } from '../state/app.tsx';
-import type { ApiClient } from './client.ts';
+import { type ApiClient, ApiError } from './client.ts';
 
 /**
  * "Fetch a snapshot over RPC, then follow events", written once. A store is shared by every component that
@@ -33,6 +33,8 @@ export interface LiveSource<S> {
   initial: S;
   load: () => Promise<S>;
   on: LiveHandlers<S>;
+  /** `on` for an event applied again on an answer it overtook, where that differs. */
+  replay?: LiveHandlers<S>;
   /** Makes the store keepable: everything without `kept`, else `kept` with what changed since folded in. */
   loadSince?: (kept: Kept<S> | undefined) => Promise<Kept<S>>;
   /** The session whose `session.item` events this store needs while it is read (ApiClient.follow). */
@@ -148,6 +150,8 @@ export class LiveStore<S> {
       },
       (error: Error) => {
         if (gen === this.#gen) {
+          // Removed while we were not listening: show what is there, keep none of it.
+          if (error instanceof ApiError && error.code === 'not_found') this.forget();
           // A connection that went away is no answer: the next one loads again.
           if (this.#api.state !== 'open') this.#emit({ ...this.#snap, loading: false });
           else {
@@ -196,9 +200,10 @@ export class LiveStore<S> {
     if (this.#source.session !== undefined) offs.push(this.#api.follow(this.#source.session));
     for (const topic of Object.keys(this.#source.on) as EventTopic[]) {
       const apply = this.#source.on[topic] as (s: S, d: unknown) => S;
+      const again = (this.#source.replay?.[topic] as typeof apply | undefined) ?? apply;
       offs.push(
         this.#api.on(topic, (d) => {
-          if (this.#inFlight && this.#source.loadSince) this.#during.push((s) => apply(s, d));
+          if (this.#inFlight && this.#source.loadSince) this.#during.push((s) => again(s, d));
           this.#emit({ ...this.#snap, data: apply(this.#snap.data, d) });
         }),
       );
@@ -238,7 +243,11 @@ export interface KeepUnread {
  * One store per ApiClient and key. With `keyed`, a store leaves the family when nobody reads it, unless `keep` says
  * otherwise; without, it lives as long as the ApiClient.
  */
-export type LiveFamily<S> = (api: LiveApi, key?: string) => LiveStore<S>;
+export interface LiveFamily<S> {
+  (api: LiveApi, key?: string): LiveStore<S>;
+  /** Drop the kept data of every other key: what it belongs to is gone. */
+  keepOnly(api: LiveApi, keys: Iterable<string>): void;
+}
 
 export function liveFamily<S>(
   source: (api: LiveApi, key: string) => LiveSource<S>,
@@ -252,28 +261,28 @@ export function liveFamily<S>(
   }
   const families = new WeakMap<LiveApi, Members>();
 
+  const drop = (m: Members, key: string) => {
+    m.stores.get(key)?.forget();
+    if (m.unread.delete(key)) m.stores.delete(key);
+  };
   const create = (api: LiveApi): Members => {
     const m: Members = { stores: new Map(), unread: new Set() };
     families.set(api, m);
     if (!keep) return m;
-    const drop = (key: string) => {
-      m.stores.get(key)?.forget();
-      if (m.unread.delete(key)) m.stores.delete(key);
-    };
     for (const [topic, keyOf] of Object.entries(keep.dropOn ?? {})) {
       api.on(topic as EventTopic, (d) => {
         const key = (keyOf as (d: unknown) => string | null | undefined)(d);
-        if (key) drop(key);
+        if (key) drop(m, key);
       });
     }
     // Unpaired or revoked: nothing of the computer stays behind.
     api.onState(() => {
-      if (api.state === 'unauthorized') for (const key of [...m.stores.keys()]) drop(key);
+      if (api.state === 'unauthorized') for (const key of [...m.stores.keys()]) drop(m, key);
     });
     return m;
   };
 
-  return (api, key = '') => {
+  const store = (api: LiveApi, key = ''): LiveStore<S> => {
     const m = families.get(api) ?? create(api);
     const found = m.stores.get(key);
     if (found) return found;
@@ -300,6 +309,14 @@ export function liveFamily<S>(
     m.stores.set(key, store);
     return store;
   };
+  return Object.assign(store, {
+    keepOnly: (api: LiveApi, keys: Iterable<string>) => {
+      const m = families.get(api);
+      if (!m) return;
+      const there = new Set(keys);
+      for (const key of [...m.stores.keys()]) if (!there.has(key)) drop(m, key);
+    },
+  });
 }
 
 const IDLE_SUBSCRIBE = () => () => {};
@@ -332,6 +349,8 @@ export interface LiveListSpec<M extends MethodName, T> {
   removeOn?: RemoveOn;
   /** Kept sorted by this after every load and upsert. */
   sort?: (a: T, b: T) => number;
+  /** Told of every whole list the daemon answers. */
+  onLoad?: (api: LiveApi, list: T[]) => void;
   /** The key is a session: its `session.item` events are asked for while the list is read. */
   ofSession?: boolean;
   /** Keep a key's list in memory while nobody reads it, and after that load only what changed. */
@@ -340,6 +359,11 @@ export interface LiveListSpec<M extends MethodName, T> {
     since: (key: string, cursor: string) => MethodParams<M>;
     /** `partial`: the answer holds only what changed, in list order; else it is the whole list. */
     answer: (result: MethodResult<M>) => { cursor: string; partial: boolean };
+    /**
+     * Per `upsertOn` topic: the event adds an item. One that only changes an item cannot bring it back when it is
+     * applied again on an answer that no longer has it.
+     */
+    adds?: { [P in EventTopic]?: (data: EventMap[P]) => boolean };
   };
 }
 
@@ -399,6 +423,15 @@ export function listSource<M extends MethodName, T>(
       return item ? sorted(upsertById(s, item, spec.id)) : s;
     };
   }
+  const replay: Record<string, (s: T[], d: never) => T[]> = {};
+  for (const [topic, f] of Object.entries(spec.keep?.adds ?? {})) {
+    const adds = f as (d: unknown) => boolean;
+    const apply = on[topic] as (s: T[], d: unknown) => T[];
+    replay[topic] = (s, d) => {
+      const next = apply(s, d);
+      return next.length > s.length && !adds(d) ? s : next;
+    };
+  }
   for (const [topic, r] of Object.entries(spec.removeOn ?? {})) {
     const pick = r as (d: unknown, key: string) => string | null | undefined;
     on[topic] = (s, d) => {
@@ -410,8 +443,13 @@ export function listSource<M extends MethodName, T>(
   const { keep } = spec;
   return {
     initial: [],
-    load: () => api.call(spec.method, params).then((r) => sorted(items(r))),
+    load: async () => {
+      const list = sorted(items(await api.call(spec.method, params)));
+      spec.onLoad?.(api, list);
+      return list;
+    },
     on: on as LiveHandlers<T[]>,
+    replay: replay as LiveHandlers<T[]>,
     ...(spec.ofSession ? { session: key } : {}),
     ...(keep
       ? {

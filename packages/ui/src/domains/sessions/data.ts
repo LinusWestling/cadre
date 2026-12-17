@@ -15,7 +15,7 @@ import { useApp } from '../../state/app.tsx';
 import { useSettings } from '../settings/data.ts';
 import { type LaneSession, laneSessions } from './lanes.ts';
 import { autoResumeText } from './list.ts';
-import { noSends, type PromptImage, SEND_TIMEOUT_MS, sendReducer } from './logic.ts';
+import { noSends, type PromptImage, SendDeadlines, sendReducer } from './logic.ts';
 
 /**
  * Live session data, one shared store each: every session of every repository, a session's transcript,
@@ -32,6 +32,12 @@ export const sessionStore = createLiveStore({
   upsertOn: { 'session.created': true, 'session.updated': true },
   removeOn: { 'session.removed': (e) => e.sessionId },
   sort: byCreated,
+  // A removal can be missed while the phone was away: no transcript outlives its session.
+  onLoad: (api, list) =>
+    transcriptStores.keepOnly(
+      api,
+      list.map((s) => s.id),
+    ),
 });
 
 export function useSessions(): {
@@ -76,6 +82,7 @@ export const transcriptStores = createLiveStore({
     max: KEPT_CHATS,
     since: (sessionId, since) => ({ sessionId, since }),
     answer: (r) => r,
+    adds: { 'session.item': (e) => e.op === 'append' },
     dropOn: { 'session.removed': (e) => e.sessionId },
   },
 });
@@ -212,7 +219,6 @@ export function useSend(sessionId: string) {
   shownRef.current = shown;
   /** Who waits for the outcome of which send (the composer puts the text back when it resolves false). */
   const waiters = useRef(new Map<string, (ok: boolean) => void>());
-  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   /** Sends that wait for the transcript to be up to date; one that fails meanwhile never goes out. */
   const held = useRef(new Set<string>());
   const seq = useRef(0);
@@ -220,49 +226,29 @@ export function useSend(sessionId: string) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: clear another session's sends when it changes
   useEffect(() => dispatch({ type: 'reset' }), [sessionId]);
 
-  // Every pending send gets its own deadline; a send that settles earlier takes its timer with it.
-  const arm = useCallback(
-    (id: string) => {
-      clearTimeout(timers.current.get(id));
-      timers.current.set(
-        id,
-        setTimeout(() => {
-          // No time to confirm it while the app was away.
-          if (api.paused || api.state !== 'open') return arm(id);
-          timers.current.delete(id);
-          held.current.delete(id);
-          dispatch({ type: 'failed', id, reason: 'timeout' });
-        }, SEND_TIMEOUT_MS),
-      );
-    },
+  // No time to confirm a send while the app was away.
+  const deadlines = useMemo(
+    () =>
+      new SendDeadlines(
+        () => !api.paused && api.state === 'open',
+        (id) => dispatch({ type: 'failed', id, reason: 'timeout' }),
+      ),
     [api],
   );
-  useEffect(() => {
-    for (const p of shown.pending) if (!timers.current.has(p.id)) arm(p.id);
-    for (const [id, timer] of timers.current) {
-      if (shown.pending.some((p) => p.id === id)) continue;
-      clearTimeout(timer);
-      timers.current.delete(id);
-    }
-  }, [shown.pending, arm]);
-  useEffect(
-    () => () => {
-      for (const timer of timers.current.values()) clearTimeout(timer);
-    },
-    [],
-  );
+  useEffect(() => deadlines.sync(shown.pending), [deadlines, shown.pending]);
+  useEffect(() => () => deadlines.sync([]), [deadlines]);
 
   // A dropped socket can neither confirm a send nor answer its RPC. After a pause the transcript still can.
   useEffect(
     () =>
       api.onState(() => {
-        if (api.state === 'open') for (const id of timers.current.keys()) arm(id);
+        if (api.state === 'open') deadlines.restart();
         else if (api.state === 'offline' || api.state === 'unauthorized') {
           held.current.clear();
           dispatch({ type: 'offline' });
         }
       }),
-    [api, arm],
+    [api, deadlines],
   );
 
   // Settle the waiters of sends that are no longer pending: confirmed, or failed.

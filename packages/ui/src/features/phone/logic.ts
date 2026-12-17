@@ -6,7 +6,7 @@ import type {
   SpawnRequest,
   ToolCall,
 } from '@aieditor/shared';
-import type { ConnState } from '../../api/client.ts';
+import type { ApiClient, ConnState } from '../../api/client.ts';
 import { groupArchived, isLive } from '../../domains/sessions/archive.ts';
 import { anchorPermissions, isSubagent } from '../../domains/sessions/lanes.ts';
 import { agentLabel, below, buildTree, statusText, subCounts } from '../../domains/sessions/list.ts';
@@ -243,6 +243,34 @@ export function keyboardOccludesPhone(
   restingHeight: number,
 ): boolean {
   return editing && Math.abs(scale - 1) < 0.01 && Math.max(layoutHeight, restingHeight) - visibleHeight > 120;
+}
+
+/** "Offline" is shown only after this long, so a quick reconnect doesn't flash it. */
+export const OFFLINE_GRACE_MS = 2500;
+
+/**
+ * Tell `set` whether the connection is gone for longer than the grace. Retries flip between connecting and offline
+ * and do not restart it. While the app is not on screen it has no connection on purpose: the grace starts on return,
+ * also when the phone was offline before.
+ */
+export function watchSlow(
+  api: Pick<ApiClient, 'state' | 'onState'>,
+  set: (slow: boolean) => void,
+): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const sync = () => {
+    if (api.state === 'open' || api.state === 'paused') {
+      clearTimeout(timer);
+      timer = undefined;
+      set(false);
+    } else timer ??= setTimeout(() => set(true), OFFLINE_GRACE_MS);
+  };
+  sync();
+  const off = api.onState(sync);
+  return () => {
+    off();
+    clearTimeout(timer);
+  };
 }
 
 /** What the paired phone shows for the connection: the app (`main`), a page over or instead of it, or both. */

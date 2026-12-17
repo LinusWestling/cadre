@@ -191,12 +191,23 @@ describe('kept transcripts', () => {
       d.api.answer('session.get', () => new Promise((r) => (send = () => r(answer))));
       const store = transcriptStores(d.api, 's1');
       store.subscribe(() => {});
-      for (const it of [item('3', 'whole'), item('4', 'next')])
-        d.api.emit('session.item', { sessionId: 's1', op: 'replace', item: it });
+      d.api.emit('session.item', { sessionId: 's1', op: 'replace', item: item('3', 'whole') });
+      d.api.emit('session.item', { sessionId: 's1', op: 'append', item: item('4', 'next') });
       send();
       await flush();
       expect(texts(store)).toEqual(['one', 'missed', 'whole', 'next']);
     }
+  });
+
+  it('a change to an item that the answer dropped does not bring it back', async () => {
+    const d = daemon();
+    d.put('s1', item('2', 'two'));
+    d.hold = true;
+    const store = transcriptStores(d.api, 's1');
+    store.subscribe(() => {});
+    d.api.emit('session.item', { sessionId: 's1', op: 'replace', item: item('1', 'dropped') });
+    await d.release();
+    expect(texts(store)).toEqual(['two']);
   });
 
   it('never builds on that wrong order: not when the chat is left, nor when the connection drops', async () => {
@@ -288,6 +299,26 @@ describe('kept transcripts', () => {
     expect(texts(transcriptStores(d.api, 'b'))).toEqual(['one']);
     off();
     expect(transcriptStores(d.api, 'b').getSnapshot().loaded).toBe(false);
+  });
+
+  it('forgets a session whose removal it missed', async () => {
+    const d = daemon();
+    for (const id of ['a', 'b', 'c']) {
+      d.put(id, item('1', 'one'));
+      await visit(d, id);
+    }
+    const kept = (id: string) => transcriptStores(d.api, id).getSnapshot().loaded;
+    // The refreshed list no longer has it.
+    d.api.answer('session.list', () => [ses('b', '1'), ses('c', '2')]);
+    sessionStore(d.api).subscribe(() => {});
+    await flush();
+    expect(['a', 'b', 'c'].map(kept)).toEqual([false, true, true]);
+    // Or it is opened and turns out to be gone.
+    d.api.answer('session.get', () =>
+      Promise.reject(new ApiError({ code: 'not_found', message: 'no such session' })),
+    );
+    await visit(d, 'b');
+    expect(['b', 'c'].map(kept)).toEqual([false, true]);
   });
 
   it('forgets everything when the device is unpaired', async () => {

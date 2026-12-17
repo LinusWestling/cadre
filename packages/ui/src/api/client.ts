@@ -225,6 +225,8 @@ export class ApiClient {
           this.#adopt(ws);
           this.#onFrame(f);
           resolve();
+          // Left for the code on the computer and not back yet: nobody calls pause() for that any more.
+          if (globalThis.document?.visibilityState === 'hidden') this.pause();
         }
       };
       ws.onclose = (ev) => {
