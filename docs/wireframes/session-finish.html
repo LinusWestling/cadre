@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finishing a session</title>
+<style>
+:root{color-scheme:dark;--page:#050609;--panel:#0f1218;--sunk:#0a0c11;--pop:#12151b;--line:#ffffff14;--line2:#ffffff24;--hover:#ffffff0d;--sel:#ffffff14;--tx:#e6ebf2;--tx2:#a1aaba;--tx3:#7b8498;--ac:#6ff3ee;--ink:#06201f;--edge:#2f8a86;--warn:#ffb547;--bad:#ff6b81;--ok:#3ed598;--cl:#ff9270;--cx:#b9a2ff;--km:#bfe878}
+@media(prefers-color-scheme:light){:root{color-scheme:light;--page:#dfe1e7;--panel:#fbfbfd;--sunk:#f1f2f6;--pop:#fff;--line:#e2e6ea;--line2:#cfd6db;--hover:#1a1f4d0a;--sel:#1a1f4d10;--tx:#171a2b;--tx2:#4f5576;--tx3:#656a8a;--ac:#0b7f7a;--ink:#fff;--edge:#8fc9c5;--warn:#9a5200;--bad:#c8203d;--ok:#137a4c;--cl:#922f10;--cx:#4b30b8;--km:#3c6508}}
+*{box-sizing:border-box;margin:0}
+body{background:var(--page);color:var(--tx);font:400 13px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:32px 24px 64px}
+main{max-width:1160px;margin:0 auto}
+h1{font-size:24px;font-weight:600;line-height:1.25;text-wrap:balance}
+h2{font-size:15px;font-weight:600}
+p{max-width:72ch;color:var(--tx2);text-wrap:pretty}
+header{margin-bottom:32px}header p{margin-top:8px;font-size:15px}
+section{margin-top:40px}section>p{margin:4px 0 16px}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:12px}
+.row{display:flex;align-items:center;gap:8px;min-width:0}.wrap{flex-wrap:wrap}.sp{flex:1}
+.ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.t2{color:var(--tx2)}.t3{color:var(--tx3)}.add{color:var(--ok)}.del{color:var(--bad)}.b{font-weight:600}
+.btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:8px;background:var(--hover);border:1px solid var(--line);color:var(--tx);white-space:nowrap}
+.btn.pri{background:var(--ac);color:var(--ink);border-color:transparent;font-weight:500}.btn.ghost{background:none;border-color:transparent;color:var(--tx2)}
+.panel{background:var(--panel);border:1px solid var(--edge);border-radius:16px}
+.dot{width:8px;height:8px;border-radius:50%;flex:none}.need{background:var(--warn)}.run{background:var(--ac)}.ready{background:var(--ok)}.quiet{border:1.5px solid var(--tx3)}.fail{background:var(--bad)}
+ul{padding-left:18px;max-width:76ch;color:var(--tx2)}li{margin:6px 0}li b,p b{color:var(--tx);font-weight:600}
+.ask{border-left:2px solid var(--ac);padding:4px 0 4px 16px;margin-top:40px}
+svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.chat{padding:20px;display:grid;gap:16px}.say{max-width:74ch}.res{display:flex;align-items:center;justify-content:space-between;gap:12px 24px;flex-wrap:wrap;background:var(--pop);border:1px solid var(--line2);border-radius:12px;padding:12px 12px 12px 16px}.txt{min-width:0}.sub{font-size:12px}.cmp{border:1px solid var(--line);border-radius:12px;background:var(--sunk);padding:12px 16px}</style>
+</head>
+<body><main>
+
+<header><h1>Finishing a session</h1><p>Today a finished chat only says “Done in 2m · 3 files changed”, and you have to work out the rest. A bar above the message box would give you the next step, with one highlighted button at a time.</p></header>
+<section><h2>1. The agent is done</h2><p>Nothing is merged yet, so looking at the work comes first. “Open preview” only shows when the agent made something to look at.</p>
+<div class="panel chat"><div class="say">Done. The curve now uses cosine interpolation and the tests pass. There is a preview in <span class="mono">outputs/tide-curve.svg</span>.</div><div class="res"><div class="txt"><div class="row wrap"><i class="dot ready"></i><span class="b">3 files changed</span> <span class="mono"><span class="add">+12</span> <span class="del">−4</span></span></div><div class="t3 sub">In a separate worktree, not yet in feat/tide-chart</div></div><div class="row wrap"><span class="btn "><svg viewBox="0 0 16 16"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>Open preview</span><span class="btn "><svg viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="12" cy="8" r="1.5"/><path d="M4 5v6M4 5c0 2 2 3 6.500 3"/></svg>Merge</span><span class="btn pri"><svg viewBox="0 0 16 16"><path d="M4 2v12M12 2v12M4 8h8"/></svg>Review changes</span></div></div><div class="cmp t3">Reply to Claude Code…</div></div></section>
+<section><h2>2. You have looked at the changes</h2><p>The highlight moves to Merge. The second line says exactly what the button will do.</p>
+<div class="panel chat"><div class="say">Done. The curve now uses cosine interpolation and the tests pass. There is a preview in <span class="mono">outputs/tide-curve.svg</span>.</div><div class="res"><div class="txt"><div class="row wrap"><span class="add row"><svg viewBox="0 0 16 16"><path d="M3 8.500l3.200 3L13 4.500"/></svg></span><span class="b">3 files changed</span> <span class="mono"><span class="add">+12</span> <span class="del">−4</span></span> <span class="t2">· reviewed</span></div><div class="t3 sub">Merging commits these 3 files, then adds them to feat/tide-chart</div></div><div class="row wrap"><span class="btn "><svg viewBox="0 0 16 16"><path d="M4 2v12M12 2v12M4 8h8"/></svg>Review again</span><span class="btn pri"><svg viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="12" cy="8" r="1.5"/><path d="M4 5v6M4 5c0 2 2 3 6.500 3"/></svg>Merge into feat/tide-chart</span></div></div><div class="cmp t3">Reply to Claude Code…</div></div></section>
+<section><h2>3. Merged</h2><p>One button tidies up: the chat moves to Archived, and its worktree and branch are removed because everything in them is merged. “Keep open” hides the bar.</p>
+<div class="panel chat"><div class="say">Done. The curve now uses cosine interpolation and the tests pass. There is a preview in <span class="mono">outputs/tide-curve.svg</span>.</div><div class="res"><div class="txt"><div class="row wrap"><span class="add row"><svg viewBox="0 0 16 16"><path d="M3 8.500l3.200 3L13 4.500"/></svg></span><span class="b">Merged into feat/tide-chart</span></div><div class="t3 sub">You can read the chat later under Archived</div></div><div class="row wrap"><span class="btn ghost">Keep open</span><span class="btn pri"><svg viewBox="0 0 16 16"><path d="M2 3h12v3H2zM3 6v7h10V6M6.500 9h3"/></svg>Archive and clean up</span></div></div><div class="cmp t3">Reply to Claude Code…</div></div></section>
+<section><h2>If the merge has conflicts</h2><p>Nothing is lost. The agent that wrote the code can fix it in the same chat.</p>
+<div class="panel chat"><div class="say">Done. The curve now uses cosine interpolation and the tests pass. There is a preview in <span class="mono">outputs/tide-curve.svg</span>.</div><div class="res"><div class="txt"><div class="row wrap"><i class="dot need"></i><span class="b">1 file conflicts with feat/tide-chart</span></div><div class="t3 sub"><span class="mono">src/chart/TideChart.tsx</span></div></div><div class="row wrap"><span class="btn ghost">Cancel merge</span><span class="btn "><svg viewBox="0 0 16 16"><path d="M4 2v12M12 2v12M4 8h8"/></svg>Resolve myself</span><span class="btn pri">Ask Claude to resolve</span></div></div><div class="cmp t3">Reply to Claude Code…</div></div></section>
+<section><h2>If the session works in the main folder</h2><p>There is nothing to merge, so the last step is a commit.</p>
+<div class="panel chat"><div class="say">Done. The curve now uses cosine interpolation and the tests pass. There is a preview in <span class="mono">outputs/tide-curve.svg</span>.</div><div class="res"><div class="txt"><div class="row wrap"><i class="dot ready"></i><span class="b">3 files changed</span> <span class="mono"><span class="add">+12</span> <span class="del">−4</span></span></div><div class="t3 sub">In the main folder on feat/tide-chart, not yet committed</div></div><div class="row wrap"><span class="btn "><svg viewBox="0 0 16 16"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>Open preview</span><span class="btn "><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.500"/><path d="M1 8h4.500M10.500 8H15"/></svg>Commit…</span><span class="btn pri"><svg viewBox="0 0 16 16"><path d="M4 2v12M12 2v12M4 8h8"/></svg>Review changes</span></div></div><div class="cmp t3">Reply to Claude Code…</div></div></section>
+<section><h2>Rules</h2><ul>
+<li><b>No changes, no bar.</b> If the agent only answered a question, the chat looks the way it does today.</li>
+<li><b>It goes away when you write again,</b> and comes back when the agent is done.</li>
+<li><b>Nothing happens by itself.</b> Merging, archiving and removing a worktree always need your press.</li>
+<li><b>A worktree with unmerged work is never removed here.</b> That stays under “Discard worktree…” in Code review.</li>
+<li><b>It replaces the “3 files” button</b> at the top of the chat while it is showing, so the number is only said once.</li>
+</ul></section>
+<div class="ask"><h2>To decide</h2><p>Should Merge be available before you have reviewed, as in step 1, or stay hidden until you have? I suggest available: small changes don’t always need a review.</p></div>
+</main></body>
+</html>
