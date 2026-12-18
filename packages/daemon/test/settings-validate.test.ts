@@ -241,6 +241,18 @@ describe('settings patch semantics', () => {
 });
 
 describe('settings.json recovery', () => {
+  it('updates the old built-in task offer without enabling it', async () => {
+    const taskOffer = {
+      enabled: false,
+      text: "For substantial work only, check get_task. If none exists, briefly offer to track this work at the end of your reply. If you're the only active parent and a task exists, offer to continue, update or remove tracking. With other active parents, suggest merging only related new scope. Mention /task to create or update and /task delete to remove tracking. Don't interrupt work or change scope without consent. Skip quick questions and unrelated work.",
+    };
+    await writeFile(path.join(h.dataDir, 'settings.json'), JSON.stringify({ prompts: { taskOffer } }));
+    expect((await new SettingsStore(h.dataDir).load()).prompts.taskOffer).toEqual({
+      ...DEFAULT_PROMPTS.taskOffer,
+      enabled: false,
+    });
+  });
+
   it('uses enabled defaults for missing or damaged prompts and preserves valid entries', async () => {
     const taskOffer = { enabled: false, text: 'Keep my wording.' };
     const prompts = { taskOffer, modelFit: { text: 'invalid' }, unknown: true };

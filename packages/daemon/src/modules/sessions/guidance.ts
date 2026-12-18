@@ -4,7 +4,7 @@ export function promptGuidance(
   text: string,
   prompts: Settings['prompts'],
   first: boolean,
-  tracked: boolean,
+  tracked: boolean | undefined,
   shared: boolean,
 ) {
   const clean = text.trim();
@@ -19,11 +19,14 @@ export function promptGuidance(
     add('taskCommand');
   } else {
     if (first && prompts.taskOffer.enabled) {
-      instructions.push(
-        shared ? 'Other parent sessions are active.' : 'You are the only active parent session.',
-        tracked ? 'A repository task is currently tracked.' : 'No repository task is currently tracked.',
-      );
-      add('taskOffer');
+      if (tracked === undefined) instructions.push('Repository tasks are unavailable. Skip the task offer.');
+      else {
+        instructions.push(
+          shared ? 'Other parent sessions are active.' : 'You are the only active parent session.',
+          tracked ? 'A repository task is currently tracked.' : 'No repository task is currently tracked.',
+        );
+        add('taskOffer');
+      }
     }
     if (tracked) add('taskProgress');
   }
