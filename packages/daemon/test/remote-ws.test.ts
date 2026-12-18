@@ -1,6 +1,6 @@
 import { readFile, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { CLOSE } from '@aieditor/shared';
+import { CLOSE, DEFAULT_PUSH_RELAY_URL } from '@aieditor/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type RunningDaemon, startDaemon } from '../src/daemon.ts';
 import { TEST_TOKEN as TOKEN, testConfig } from './support/context.ts';
@@ -63,6 +63,49 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
     expect(await again.next()).toMatchObject({ type: 'welcome', role: 'device', deviceId });
     expect(again.events).toEqual([]);
     for (const c of [desk, phone, again]) c.ws.close();
+  });
+
+  it('validates, isolates and persists notification preferences per paired device', async () => {
+    const a = await pairPhone('A');
+    const b = await pairPhone('B');
+    const get = 'devices.notificationPreferences.get';
+    const set = 'devices.notificationPreferences.set';
+    const defaults = {
+      standard: { approval: true, approvalOnLockScreen: true, finished: true, usageLimit: true },
+      visual: { liveProgress: false, runningOnLockScreen: false, followedSessions: [] },
+    };
+    expect(await a.phone.call(get)).toMatchObject({ ok: true, result: defaults });
+    expect(await a.desk.call(get)).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+    expect(await a.desk.call(set, defaults)).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+    for (const invalid of [
+      { standard: { approval: 'no' } },
+      { visual: { followedSessions: [42] } },
+      { deviceId: b.deviceId },
+    ]) {
+      expect(await a.phone.call(set, invalid)).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+    }
+    const preferences = {
+      standard: { ...defaults.standard, approvalOnLockScreen: false },
+      visual: { ...defaults.visual, liveProgress: true, followedSessions: ['session-a'] },
+    };
+    expect(
+      await a.phone.call(set, {
+        standard: { approvalOnLockScreen: false },
+        visual: { liveProgress: true, followedSessions: ['session-a'] },
+      }),
+    ).toMatchObject({ ok: true, result: preferences });
+    expect(await b.phone.call(get)).toMatchObject({ ok: true, result: defaults });
+
+    for (const c of [a.desk, a.phone, b.desk, b.phone]) c.ws.close();
+    await d.stop();
+    d = await startDaemon(testConfig(dataDir));
+    const again = await connect(d.url, { token: a.token });
+    try {
+      await again.next();
+      expect(await again.call(get)).toMatchObject({ ok: true, result: preferences });
+    } finally {
+      again.ws.close();
+    }
   });
 
   it('a code is single use', async () => {
@@ -242,6 +285,69 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
     expect(r.headers.get('content-type')).toContain('manifest+json');
     const m = (await r.json()) as { start_url: string; display: string; id: string };
     expect(m).toMatchObject({ start_url: '/', display: 'standalone', id: '/' });
+  });
+
+  it('native push: registers APNs, the relay capability, encryption key and activity tokens', async () => {
+    const { desk, phone, deviceId } = await pairPhone('Native push phone');
+    // A one-shot ActivityKit token connection doesn't consume session updates.
+    expect(d.ctx.auth.connectedDeviceIds().has(deviceId)).toBe(true);
+    expect(d.ctx.auth.connectedDeviceIds('session.updated').has(deviceId)).toBe(false);
+    await phone.call('events.subscribe', { topics: ['session.updated'] });
+    expect(d.ctx.auth.connectedDeviceIds('session.updated').has(deviceId)).toBe(true);
+    const deviceToken = 'a'.repeat(64);
+    expect(await desk.call('push.native.registration', { deviceToken })).toMatchObject({
+      ok: false,
+      error: { code: 'bad_request' },
+    });
+    // No relay secret anywhere: the phone proves itself to the relay with App Attest (D120).
+    const descriptor = await phone.call('push.native.registration', { deviceToken });
+    expect(Object.keys(descriptor.result as object).sort()).toEqual(['publicKey', 'registered', 'relayUrl']);
+    expect(descriptor).toMatchObject({
+      ok: true,
+      result: { relayUrl: DEFAULT_PUSH_RELAY_URL, registered: false },
+    });
+    const publicKey = (descriptor.result as { publicKey: string }).publicKey;
+    expect(Buffer.from(publicKey, 'base64url')).not.toHaveLength(0);
+    const params = {
+      deviceToken: 'a'.repeat(64),
+      capability: 'a.capability-that-is-long-enough',
+      encryptionKey: Buffer.alloc(32, 3).toString('base64url'),
+      environment: 'sandbox',
+      pushToStartToken: 'b'.repeat(64),
+    };
+    expect(await desk.call('push.native.register', params)).toMatchObject({
+      ok: false,
+      error: { code: 'bad_request' },
+    });
+    expect(await phone.call('push.native.register', params)).toMatchObject({ ok: true });
+    expect(await phone.call('push.native.registration', { deviceToken })).toMatchObject({
+      result: { registered: true },
+    });
+    expect(await phone.call('push.native.registration', { deviceToken: 'e'.repeat(64) })).toMatchObject({
+      result: { registered: false },
+    });
+    expect(
+      await phone.call('push.native.activity', { key: 'session-1', token: 'c'.repeat(64) }),
+    ).toMatchObject({
+      ok: true,
+    });
+    expect(await phone.call('push.status')).toMatchObject({ result: { subscribed: true } });
+    const devices = d.ctx.auth.devices as unknown as {
+      get(id: string): { nativePush?: { activities: Record<string, string>; encryptionKey: string } };
+    };
+    expect(await phone.call('push.native.activity', { token: 'd'.repeat(64) })).toMatchObject({ ok: true });
+    expect(
+      await phone.call('push.native.activity', { key: '__proto__', token: 'd'.repeat(64) }),
+    ).toMatchObject({ ok: false });
+    expect(devices.get(deviceId).nativePush).toMatchObject({
+      pushToStartToken: 'd'.repeat(64),
+      encryptionKey: params.encryptionKey,
+      activities: { 'session-1': 'c'.repeat(64) },
+    });
+    expect(await phone.call('push.unsubscribe')).toMatchObject({ ok: true });
+    expect(devices.get(deviceId).nativePush).toBeUndefined();
+    desk.ws.close();
+    phone.ws.close();
   });
 
   it('push: only devices subscribe, only to real push services', async () => {

@@ -36,6 +36,7 @@ workspace code. Domain data and wire contracts live here; product behavior stays
 | `harnesses.ts` | `HARNESSES` CLI capabilities plus install/login command helpers. |
 | `knowledge.ts` | Agent tools/MCP capabilities and memory entries/types. |
 | `connectors.ts` | Connectors: the MCP servers the app adds to every session (names only, never stored values). |
+| `notificationPreferences.ts` | Validated standard and visual notification preferences for a paired device. |
 | `system.ts` | Preview, dev server, terminal, native attention, remote/pairing, skills and settings contracts. |
 | `usage.ts` | Provider/session usage, rate windows, spend and source metadata. |
 | `summarize.test.ts` | Tests command summarization helpers in `agents.ts`. |
@@ -66,3 +67,19 @@ owning table, then register its handler in the matching daemon module. `methods.
 | `skills.ts` | `skillMethods`: skills, links and instruction fixes. |
 | `knowledge.ts` | `knowledgeMethods`: agent tools and memory CRUD/share. |
 | `connectors.ts` | `connectorMethods`: list, save, enable and remove connectors. |
+
+### Device notification preferences
+
+`devices.notificationPreferences.get` takes empty params. `devices.notificationPreferences.set` takes the
+preferences object directly and replaces the caller's stored preferences. Both return the complete object for the
+authenticated paired device. Omitted fields use their defaults. All `standard` toggles default to true,
+the `visual` toggles default to false, and `visual.followedSessions` defaults to an empty list.
+
+### Native APNs registration
+
+`push.native.registration` takes the APNs token and returns the HTTPS relay, the daemon public key and
+`registered` (this daemon already holds a capability for that token). Otherwise the phone registers at the relay
+itself, proven with App Attest (D120), then `push.native.register` sends the APNs token, stateless relay capability, sandbox/production
+choice, optional ActivityKit push-to-start token, and a separate 32-byte AES key over its authenticated device
+connection. `push.native.activity` sets the push-to-start token when key is omitted, or adds or removes the update token for one activity key. These are device-only
+methods; alert plaintext never goes to the relay (D118).

@@ -1,8 +1,8 @@
 import { createDecipheriv, createECDH, createHmac, createPublicKey, verify } from 'node:crypto';
-import { readFile, rm } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { PermissionRequest, SessionSummary, SpawnRequest, WebPushSubscription } from '@aieditor/shared';
-import { envVar } from '@aieditor/shared';
+import { envVar, notificationPreferencesSchema } from '@aieditor/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
@@ -27,6 +27,7 @@ import { tempDir } from './support/tmp.ts';
 const log = createLogger('test', true);
 const b64u = (s: string) => Buffer.from(s, 'base64url');
 const noop = () => {};
+const defaultPrefs = () => notificationPreferencesSchema.parse({});
 
 /** Reverse of RFC 8291 encryption, as a user agent would do it. */
 function decrypt(body: Buffer, uaPriv: Buffer, authSecret: Buffer): Buffer {
@@ -194,7 +195,11 @@ describe('push notifier', () => {
     new PushNotifier({
       bus,
       log: { ...log, warn: (m: string) => void warnings.push(m) },
-      devices: { pushTargets: () => [{ deviceId: 'd1', sub }] } as unknown as Devices,
+      devices: {
+        pushTargets: () => [{ deviceId: 'd1', sub }],
+        nativePushTargets: () => [],
+        notificationPreferences: defaultPrefs,
+      } as unknown as Devices,
       sender: async () => ({ send }) as unknown as WebPushSender,
       repoName: () => 'tide-table',
       appOrigin: () => 'https://h',
@@ -226,7 +231,11 @@ describe('push notifier', () => {
     const notifier = new PushNotifier({
       bus,
       log,
-      devices: { pushTargets: () => [{ deviceId: 'd1', sub: uaKeys().sub }] } as unknown as Devices,
+      devices: {
+        pushTargets: () => [{ deviceId: 'd1', sub: uaKeys().sub }],
+        nativePushTargets: () => [],
+        notificationPreferences: defaultPrefs,
+      } as unknown as Devices,
       sender: async () => ({ send }) as unknown as WebPushSender,
       repoName: () => 'tide-table',
       appOrigin: () => 'https://h',
@@ -470,6 +479,60 @@ describe('device authority', () => {
     expect(await devices.pair({ code, deviceName: 'x', kind: 'browser', peer: { key: 'k' } })).toBeNull();
     expect(new Set(WORDS).size).toBe(256);
     expect(WORDS).toHaveLength(256);
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('falls back to defaults when stored notification preferences are unreadable', async () => {
+    const dir = await tempDir();
+    const warnings: string[] = [];
+    await writeFile(
+      path.join(dir, 'devices.json'),
+      JSON.stringify({
+        version: 1,
+        devices: [
+          {
+            id: 'newer',
+            name: 'N',
+            kind: 'browser',
+            tokenHash: 'aa',
+            createdAt: new Date().toISOString(),
+            // Written by a newer build: a field this one does not know.
+            notificationPreferences: {
+              standard: { approval: true, quietHours: true },
+              visual: { liveProgress: true },
+            },
+          },
+          {
+            id: 'valid',
+            name: 'V',
+            kind: 'browser',
+            tokenHash: 'bb',
+            createdAt: new Date().toISOString(),
+            notificationPreferences: { standard: { approval: false }, visual: { followedSessions: ['s1'] } },
+          },
+        ],
+      }),
+    );
+    const devices = new Devices({
+      dataDir: dir,
+      bus: new EventBus(),
+      log: { ...log, warn: (m: string) => void warnings.push(m) },
+      dropDevice: noop,
+      connectedDeviceIds: () => new Set(),
+      installBase: () => 'https://h',
+    });
+    await devices.load();
+    const defaults = {
+      standard: { approval: true, approvalOnLockScreen: true, finished: true, usageLimit: true },
+      visual: { liveProgress: false, runningOnLockScreen: false, followedSessions: [] },
+    };
+    expect(devices.notificationPreferences('newer')).toEqual(defaults);
+    expect(warnings).toEqual(['stored notification preferences are unreadable; using defaults']);
+    // What this build does understand is still returned.
+    expect(devices.notificationPreferences('valid')).toEqual({
+      standard: { ...defaults.standard, approval: false },
+      visual: { ...defaults.visual, followedSessions: ['s1'] },
+    });
     await rm(dir, { recursive: true, force: true });
   });
 

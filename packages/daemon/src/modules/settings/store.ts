@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   DEFAULT_APPROVAL_MODE,
   DEFAULT_PROMPTS,
+  DEFAULT_PUSH_RELAY_URL,
   HUB_LIMITS,
   type ParsedParams,
   PROMPT_KEYS,
@@ -42,7 +43,7 @@ export const DEFAULT_SETTINGS: Settings = {
     kimiAgentApproval: false,
   },
   worktreeRoot: 'sibling',
-  remote: { provider: null },
+  remote: { provider: null, pushRelayUrl: DEFAULT_PUSH_RELAY_URL },
 };
 
 /** App settings in `<dataDir>/settings.json`. Never touches the CLIs' own config files (D34). */

@@ -1,4 +1,9 @@
-import type { PermissionRequest, SessionSummary, SpawnRequest } from '@aieditor/shared';
+import {
+  notificationPreferencesSchema,
+  type PermissionRequest,
+  type SessionSummary,
+  type SpawnRequest,
+} from '@aieditor/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
@@ -9,6 +14,7 @@ import { FakeSessionRegistry } from './support/fakeSessions.ts';
 
 const SEC = 1000;
 const MIN = 60 * SEC;
+const defaultPrefs = () => notificationPreferencesSchema.parse({});
 let notifier: PushNotifier | undefined;
 
 beforeEach(() => void vi.useFakeTimers());
@@ -30,7 +36,11 @@ function rig() {
   notifier = new PushNotifier({
     bus,
     log: createLogger('test', true),
-    devices: { pushTargets: () => [{ deviceId: 'd1', sub: {} }] } as unknown as Devices,
+    devices: {
+      pushTargets: () => [{ deviceId: 'd1', sub: {} }],
+      nativePushTargets: () => [],
+      notificationPreferences: defaultPrefs,
+    } as unknown as Devices,
     sender: async () => sender as unknown as WebPushSender,
     repoName: () => 'repo',
     appOrigin: () => 'https://h',

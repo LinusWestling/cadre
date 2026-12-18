@@ -1,5 +1,5 @@
 import { rm } from 'node:fs/promises';
-import { envVar, type RemoteStatus } from '@aieditor/shared';
+import { DEFAULT_PUSH_RELAY_URL, envVar, type RemoteStatus } from '@aieditor/shared';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type RunningDaemon, startDaemon } from '../src/daemon.ts';
 import { FAKE_TS_HOST } from '../src/modules/remote/fake.ts';
@@ -70,13 +70,20 @@ describe('remote service with the mock CLIs (MOCK_REMOTE=1)', () => {
     expect(on?.warning).toMatch(/Certificate Transparency/);
     expect(d.ctx.auth.policy.hostOk(FAKE_TS_HOST)).toBe(true);
     expect(d.ctx.auth.policy.originOk(`https://${FAKE_TS_HOST}`)).toBe(true);
-    expect(d.ctx.settings.get().remote).toEqual({ provider: 'tailscale' });
+    expect(d.ctx.settings.get().remote).toEqual({
+      pushRelayUrl: DEFAULT_PUSH_RELAY_URL,
+      provider: 'tailscale',
+    });
 
     const code = (await call('pairing.start')).result as { installUrl: string };
     expect(code.installUrl).toBe(`https://${FAKE_TS_HOST}/install`);
 
     expect(await call('remote.disable')).toMatchObject({ result: { state: 'off', provider: null } });
-    expect(d.ctx.settings.get().remote).toEqual({ provider: null, lastProvider: 'tailscale' });
+    expect(d.ctx.settings.get().remote).toEqual({
+      pushRelayUrl: DEFAULT_PUSH_RELAY_URL,
+      provider: null,
+      lastProvider: 'tailscale',
+    });
     expect(d.ctx.auth.policy.hostOk(FAKE_TS_HOST)).toBe(false);
     sock.close();
   });

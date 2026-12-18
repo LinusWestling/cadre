@@ -1,6 +1,14 @@
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
-import type { PairedDevice, PairingCode, PendingPairing, WebPushSubscription } from '@aieditor/shared';
+import {
+  type NotificationPreferences,
+  notificationPreferencesSchema,
+  type PairedDevice,
+  type PairingCode,
+  type PendingPairing,
+  type WebPushSubscription,
+} from '@aieditor/shared';
+import { fail } from '../../core/errors.ts';
 import type { EventBus } from '../../core/events.ts';
 import { readJson, writeJson } from '../../core/jsonFile.ts';
 import type { Logger } from '../../core/log.ts';
@@ -17,6 +25,18 @@ export const PAIRING = {
   confirmTtlMs: 3 * 60_000,
 } as const;
 
+export interface NativePushRegistration {
+  deviceToken: string;
+  capability: string;
+  /** Separate value exchanged over the authenticated device connection; base64url, 32 bytes. */
+  encryptionKey: string;
+  environment: 'production' | 'sandbox';
+  pushToStartToken?: string;
+  /** Session/activity key → ActivityKit update token. */
+  activities: Record<string, string>;
+  createdAt: string;
+}
+
 export interface StoredDevice {
   id: string;
   name: string;
@@ -27,7 +47,9 @@ export interface StoredDevice {
   lastSeenAt?: string;
   /** Forwarded identity at pairing time (Tailscale login / Access email), for display only. */
   identity?: string;
+  notificationPreferences?: NotificationPreferences;
   push?: WebPushSubscription & { createdAt: string };
+  nativePush?: NativePushRegistration;
 }
 
 interface DevicesFile {
@@ -222,7 +244,7 @@ export class Devices implements DeviceAuthority {
       kind: d.kind,
       createdAt: d.createdAt,
       ...(d.lastSeenAt ? { lastSeenAt: d.lastSeenAt } : {}),
-      push: !!d.push,
+      push: !!(d.push || d.nativePush),
       connected: live.has(d.id),
     }));
   }
@@ -244,6 +266,31 @@ export class Devices implements DeviceAuthority {
     this.#deps.dropDevice(id);
     this.#changed();
     return true;
+  }
+
+  notificationPreferences(id: string): NotificationPreferences {
+    const device = this.get(id) ?? fail('not_found', 'No such device');
+    const stored = notificationPreferencesSchema.safeParse(device.notificationPreferences ?? {});
+    if (!stored.success) {
+      // Written by a newer build (or damaged): the device keeps its defaults instead of failing the call.
+      this.#deps.log.warn('stored notification preferences are unreadable; using defaults', {
+        deviceId: id,
+        issues: stored.error.issues.map((i) => `${i.path.join('.')}: ${i.code}`),
+      });
+      return notificationPreferencesSchema.parse({});
+    }
+    return stored.data;
+  }
+
+  async setNotificationPreferences(
+    id: string,
+    preferences: NotificationPreferences,
+  ): Promise<NotificationPreferences> {
+    const device = this.get(id) ?? fail('not_found', 'No such device');
+    device.notificationPreferences = preferences;
+    await this.#save();
+    this.#changed();
+    return preferences;
   }
 
   /* ---------------- push subscriptions ---------------- */
@@ -273,6 +320,54 @@ export class Devices implements DeviceAuthority {
 
   pushTargets(): Array<{ deviceId: string; sub: WebPushSubscription }> {
     return this.#devices.flatMap((d) => (d.push ? [{ deviceId: d.id, sub: d.push }] : []));
+  }
+
+  async setNativePush(
+    id: string,
+    registration: Omit<NativePushRegistration, 'activities' | 'createdAt'>,
+  ): Promise<void> {
+    const d = this.get(id) ?? fail('not_found', 'No such device');
+    d.nativePush = {
+      ...registration,
+      activities: d.nativePush?.environment === registration.environment ? d.nativePush.activities : {},
+      createdAt: new Date(this.#now()).toISOString(),
+    };
+    await this.#save();
+    this.#changed();
+  }
+
+  async setNativeActivity(id: string, key: string | undefined, token: string | null): Promise<void> {
+    const registration = this.get(id)?.nativePush;
+    if (!registration) return;
+    if (key === undefined) {
+      if (!token || registration.pushToStartToken === token) return;
+      registration.pushToStartToken = token;
+    } else if ((registration.activities[key] ?? null) === token) return;
+    else if (token) registration.activities[key] = token;
+    else delete registration.activities[key];
+    await this.#save();
+    this.#changed();
+  }
+
+  async dropNativePush(id: string, registration: NativePushRegistration): Promise<void> {
+    const d = this.#devices.find((x) => x.id === id && x.nativePush === registration);
+    if (!d) return;
+    delete d.nativePush;
+    await this.#save();
+    this.#changed();
+  }
+
+  async dropNativePushToStart(id: string): Promise<void> {
+    const registration = this.get(id)?.nativePush;
+    if (!registration?.pushToStartToken) return;
+    delete registration.pushToStartToken;
+    await this.#save();
+  }
+
+  nativePushTargets(): Array<{ deviceId: string; registration: NativePushRegistration }> {
+    return this.#devices.flatMap((d) =>
+      d.nativePush ? [{ deviceId: d.id, registration: d.nativePush }] : [],
+    );
   }
 
   /** Daemon stop: finish pending writes, then write nothing more (sockets close after this). */

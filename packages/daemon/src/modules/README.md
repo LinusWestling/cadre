@@ -145,13 +145,13 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   private MiniMax PTY.
 
 ### `remote`
-- **Owns:** Tailscale/Cloudflare processes, pairing/device tokens, VAPID keys/subscriptions and push notifications.
+- **Owns:** Tailscale/Cloudflare processes, pairing/device tokens, per-device notification preferences, VAPID keys/subscriptions, native APNs registrations and push notifications.
 - **Entry / public:** `remote/index.ts` → `registerRemote`, `mockRunner`, `manifest`, `isPushEndpoint`.
 - **Files:** `service.ts` remote state; `provider.ts`, `proc.ts` provider/process contracts;
   `tailscale.ts`, `cloudflare.ts`, `serve-supervisor.ts` tunnels; `devices.ts`, `words.ts` pairing;
-  `notify.ts`, `webpush.ts` push; `fake.ts` dev/QA provider double.
+  `notify.ts`, `webpush.ts` Web Push; `apns.ts` relay signing and AES-256-GCM alerts; `activity.ts` minimal ActivityKit pushes (one card per session tree, D121); `fake.ts` dev/QA provider double.
 - **RPCs:** `remote.status/providers/enable/disable`; `pairing.start/confirm/cancel`;
-  `devices.list/revoke/unpairSelf`; `push.vapidKey/subscribe/unsubscribe/status`.
+  `devices.list/revoke/unpairSelf`; `devices.notificationPreferences.get/set`; `push.vapidKey/subscribe/unsubscribe/status`; `push.native.registration/register/activity`.
 - **Events:** `remote.status`, `pairing.pending/resolved`, `devices.changed`.
 - **Talks to:** `ctx.auth.devices`, `ctx.repos`, `ctx.sessions` and session/permission/spawn events for push (when it
   calls the user: D104), **hub** for which requests a parent agent may answer; installs the PWA manifest route.

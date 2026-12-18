@@ -87,7 +87,13 @@ export class WsServer {
     deps.bus.onAny((topic, data, seq) => this.#broadcast({ topic, data, seq } as OutEvent));
     deps.auth.attachSockets({
       dropDevice: (id) => this.dropDevice(id),
-      connectedDeviceIds: () => new Set([...this.#clients].flatMap((c) => (c.deviceId ? [c.deviceId] : []))),
+      // A background token upload or lock-screen answer has no session subscription.
+      connectedDeviceIds: (topic) =>
+        new Set(
+          [...this.#clients].flatMap((c) =>
+            c.deviceId && (!topic || c.topics.has(topic) || c.topics.has('*')) ? [c.deviceId] : [],
+          ),
+        ),
     });
   }
 

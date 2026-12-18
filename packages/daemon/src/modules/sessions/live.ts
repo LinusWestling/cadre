@@ -340,10 +340,13 @@ export class LiveSessionRegistry implements SessionRegistry {
     const op = putItem(e, item);
     this.#deps.bus.emit('session.item', { sessionId: e.summary.id, op, item });
     this.#store.save(e);
-    if (item.kind === 'tool') this.#syncRecent(e);
+    if (item.kind === 'tool' || item.kind === 'plan') this.#syncRecent(e);
   }
 
-  /** Keep `recent` / `toolCount` (the sidebar's one-line command) in step with the transcript; emits only on change. */
+  /**
+   * Keep `recent` / `toolCount` (the sidebar's one-line command) and `plan` (the Live Activity's progress) in step
+   * with the transcript; emits only on change.
+   */
   #syncRecent(e: Entry, emit = true): void {
     const patch = recentPatch(e.items, e.summary);
     if (!patch) return;
