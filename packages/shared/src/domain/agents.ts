@@ -503,6 +503,8 @@ export type ChatItem =
   | {
       kind: 'user';
       id: string;
+      /** Echo for optimistic confirmation across reconnects. Never the server item id. */
+      clientSendId?: string;
       at: string;
       text: string;
       source: 'desktop' | 'device';

@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import { Icon } from '../../../design/Icon.tsx';
-import type { FailedSend, PendingSend, PromptImage } from '../logic.ts';
+import { canRetrySend, type FailedSend, type PendingSend, type PromptImage } from '../logic.ts';
 import { UserMessageText } from './UserMessageText.tsx';
 
 /** The images of a message still on its way: the bytes are here, so there is no signed URL to fetch yet. */
@@ -68,10 +68,16 @@ export function PendingSends({
       {failed.map((f) => (
         <div key={f.id} className={`${status} warn-t`} role="alert" data-testid={`${id}-send-failed`}>
           <Icon name="warn" size="s" />
-          Message not sent. Try again.
-          <button type="button" className="btn sm" onClick={() => onRetry(f.id)}>
-            Retry
-          </button>
+          {canRetrySend(f) ? (
+            <>
+              Message not sent. Try again.
+              <button type="button" className="btn sm" onClick={() => onRetry(f.id)}>
+                Retry
+              </button>
+            </>
+          ) : (
+            'Delivery unconfirmed. Check the conversation before sending again.'
+          )}
           <button type="button" className="btn sm ghost" onClick={() => onDismiss(f.id)}>
             Dismiss
           </button>

@@ -378,7 +378,6 @@ The owner cannot sign in to any provider yet, and the definition of done include
   `scripts/package/builder-config.mjs`; release workflows supply the tag and repository.
 
 ### Known gaps (left open by the 2026-12 refactor)
-- Sessions: two in-flight prompts that both hit the usage limit come back in reverse order; a failed hub message isn't kept for Retry; a prompt Claude queued can show "sent" after an interrupt dropped it; pending-prompt images are not kept across a daemon restart.
 - Dev server: a proxy still binding during a rescan could be detected as external; live log chunks before the tail answer are overwritten.
 - Mock fidelity: the mock TUI keeps its queue after Esc (real Claude drops it).
-- UI: KindLabel has no `plan` kind; FileList tri-state checkbox is hand-written (kit Checkbox has no mixed state); ChatImages lightbox has no focus trap; the live-store snapshot can overwrite an event that arrived while it loaded.
+- UI: KindLabel has no `plan` kind; FileList tri-state checkbox is hand-written (kit Checkbox has no mixed state); ChatImages lightbox has no focus trap.

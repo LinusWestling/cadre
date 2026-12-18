@@ -12,6 +12,7 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import { mentionedChatFiles } from './chatFiles.ts';
 import {
+  canRetrySend,
   chatFileParts,
   failedPrompt,
   groupFoldsOnSelect,
@@ -445,6 +446,38 @@ describe('sendReducer', () => {
     expect(s.failed).toEqual([]);
   });
 
+  it('requires matching attachments and sender to confirm a message', () => {
+    const message = {
+      ...send('1', 'look'),
+      source: 'device' as const,
+      images: [{ mimeType: 'image/png' as const, data: 'abc' }],
+    };
+    const pending = run(noSends, { type: 'send', send: message, items: [] });
+    const text = {
+      ...landed('other', 'look'),
+      kind: 'user' as const,
+      source: 'device' as const,
+      text: 'look',
+    };
+    const photo = { id: 'photo', mimeType: 'image/png' as const, name: 'photo' };
+    const waiting = run(pending, {
+      type: 'items',
+      items: [text, { ...text, id: 'desktop', source: 'desktop', images: [photo] }],
+    });
+    expect(waiting.pending).toEqual([message]);
+    expect(
+      run(waiting, { type: 'items', items: [{ ...text, id: 'match', images: [photo] }] }).pending,
+    ).toEqual([]);
+  });
+
+  it('offers Retry for refused or locally held sends and keeps uncertain delivery visible', () => {
+    const message = send('1', 'hello');
+    expect(canRetrySend({ ...message, reason: 'timeout' })).toBe(false);
+    expect(canRetrySend({ ...message, reason: 'offline' })).toBe(false);
+    expect(canRetrySend({ ...message, reason: 'error' })).toBe(true);
+    expect(canRetrySend({ ...message, held: true, reason: 'offline' })).toBe(true);
+  });
+
   it('fails on an RPC error: the pending item goes, its text is what comes back', () => {
     const s = run(
       noSends,
@@ -475,6 +508,27 @@ describe('sendReducer', () => {
     );
     expect(s.pending).toEqual([]);
     expect(s.failed).toEqual([]);
+  });
+
+  it('does not confirm an identical prompt from another window', () => {
+    const pending = { ...send('pending:1', 'again'), clientSendId: 'a'.repeat(32) };
+    const item = {
+      ...landed('u1', 'again'),
+      kind: 'user' as const,
+      source: 'desktop' as const,
+      text: 'again',
+      clientSendId: 'b'.repeat(32),
+    };
+    const waiting = run(
+      noSends,
+      { type: 'send', send: pending, items: [] },
+      { type: 'items', items: [item] },
+    );
+    expect(waiting.pending).toEqual([pending]);
+    expect(
+      run(waiting, { type: 'items', items: [{ ...item, id: 'u2', clientSendId: pending.clientSendId }] })
+        .pending,
+    ).toEqual([]);
   });
 
   it('confirms two quick sends one by one, the same text included', () => {

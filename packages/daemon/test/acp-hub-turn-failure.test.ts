@@ -1,7 +1,7 @@
 // A hub message is a prompt nobody awaits (AcpSession.deliverHubMessage). When that turn fails (usage
 // limit), the session must still leave `running`: the hub counts running children and refuses to archive.
 import { execFileSync } from 'node:child_process';
-import { cp } from 'node:fs/promises';
+import { cp, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BackendId, SessionState } from '@aieditor/shared';
@@ -61,7 +61,7 @@ async function rig() {
     );
   }
   regs.push(reg);
-  return { reg, cwd, usage };
+  return { reg, cwd, dataDir, usage };
 }
 
 const until = async (reg: LiveSessionRegistry, id: string, states: SessionState[]) => {
@@ -70,6 +70,32 @@ const until = async (reg: LiveSessionRegistry, id: string, states: SessionState[
 };
 
 describe('ACP hub message whose turn fails', () => {
+  it('keeps only the direct message that arrived after the quota paused the CLI', async () => {
+    const { reg, cwd, dataDir } = await rig();
+    const parent = await reg.create({ repoId: 'tide', cwd, provider: 'codex', backend: 'codex-acp' });
+    await until(reg, parent.id, ['idle']);
+    const child = await reg.create({
+      repoId: 'tide',
+      cwd,
+      provider: 'codex',
+      backend: 'codex-acp',
+      parentId: parent.id,
+      origin: 'hub',
+    });
+    await until(reg, child.id, ['idle']);
+    const direct = (text: string) =>
+      reg.deliverHubMessage({ fromSessionId: parent.id, toSessionId: child.id, direction: 'message', text });
+    expect(await direct('#scenario:usage-limit')).toMatchObject({ delivered: true });
+    await until(reg, child.id, ['paused']);
+    const result = await direct('follow up');
+    expect(result).toMatchObject({ delivered: false, queued: true });
+    await reg.stopAll();
+    const saved = JSON.parse(await readFile(path.join(dataDir, 'sessions', `${child.id}.json`), 'utf8'));
+    expect(saved.pendingHub).toEqual([
+      { fromSessionId: parent.id, body: expect.stringContaining('follow up') },
+    ]);
+  }, 40_000);
+
   it('a usage limit on a hub task ends the turn: limit reached, not running, slot freed', async () => {
     const { reg, cwd, usage } = await rig();
     const parent = await reg.create({ repoId: 'tide', cwd, provider: 'codex', backend: 'codex-acp' });

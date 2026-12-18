@@ -1,11 +1,12 @@
 import { mkdir, readdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
-import type { ChatItem, SessionSummary } from '@aieditor/shared';
+import type { ChatImage, ChatItem, SessionSummary } from '@aieditor/shared';
 import { readJson, writeJson } from '../../core/jsonFile.ts';
 import type { Logger } from '../../core/log.ts';
 import type { PromptImage as BackendPromptImage, BackendSession } from '../agents/backend.ts';
+import { loadImages } from './images.ts';
 import type { PromptSource } from './registry.ts';
-import { newTimeline, type Timeline } from './timeline.ts';
+import { findItem, newTimeline, putItem, systemItem, type Timeline } from './timeline.ts';
 
 const SAVE_DELAY = 400;
 
@@ -13,8 +14,12 @@ const SAVE_DELAY = 400;
 export interface PendingPrompt {
   text: string;
   source: PromptSource;
-  /** Its images (in memory only: the files stay on disk, a restart sends the text alone). */
+  /** Disk references survive a restart, even if the transcript card has scrolled out. */
+  images?: ChatImage[];
+  /** Files for the running backend. Never written into the session JSON. */
   files?: BackendPromptImage[];
+  /** Dispatch order of in-flight sends, used when failures settle out of order. */
+  order?: number;
   /** Its chat card when that shows "Queued": marked sent once the resend reaches the CLI. */
   itemId?: string;
 }
@@ -26,6 +31,8 @@ export interface Persisted {
   items: ChatItem[];
   /** Prompts waiting for the CLI, oldest first; sent in order when it runs. */
   pendingPrompts?: PendingPrompt[];
+  /** Refused direct hub messages, already wrapped with the original sender attribution. */
+  pendingHub?: { fromSessionId: string; body: string }[];
   /** Older files: a single waiting prompt (read on load, never written). */
   pendingPrompt?: string;
   /** Notes for the agent, prepended to the next prompt (e.g. "your edit was reverted"). */
@@ -145,6 +152,28 @@ export class SessionStore {
         const { pendingPrompt: legacy, ...rest } = p;
         const e: Entry = { ...rest, summary, ...newTimeline(p.items) };
         if (legacy && !e.pendingPrompts?.length) e.pendingPrompts = [{ text: legacy, source: 'desktop' }];
+        for (const prompt of [...(e.pendingPrompts ?? [])]) {
+          const item = prompt.itemId ? findItem(e, prompt.itemId) : undefined;
+          // Older session files kept the references only on the transcript card.
+          const images = prompt.images ?? (item?.kind === 'user' ? item.images : undefined);
+          if (!images?.length) continue;
+          try {
+            prompt.files = await loadImages(path.dirname(this.#dir), summary.id, images);
+            prompt.images = images;
+          } catch {
+            e.pendingPrompts = e.pendingPrompts?.filter((p) => p !== prompt) ?? [];
+            if (item?.kind === 'user') putItem(e, { ...item, delivery: 'not-sent' });
+            putItem(
+              e,
+              systemItem('error', 'A saved attachment could not be read. The message was not sent.'),
+            );
+          }
+        }
+        const waiting = new Set(e.pendingPrompts?.map((p) => p.itemId));
+        for (const it of e.items) {
+          if (it.kind === 'user' && it.delivery === 'queued' && !waiting.has(it.id))
+            putItem(e, { ...it, delivery: 'unconfirmed' });
+        }
         restore(e, wasLive);
         // Not persisted, but a sub-agent's externalId is its agent id: its guards (no prompt, no model switch…) must survive a restart.
         if (summary.origin === 'subagent' && summary.externalId) e.childExternalId = summary.externalId;
@@ -177,11 +206,13 @@ export class SessionStore {
       if (!this.#entries.has(id)) return;
       const p: Persisted = { summary: e.summary, items: e.items };
       if (e.pendingPrompts?.length)
-        p.pendingPrompts = e.pendingPrompts.map(({ text, source, itemId }) => ({
+        p.pendingPrompts = e.pendingPrompts.map(({ text, source, itemId, images }) => ({
           text,
           source,
+          ...(images?.length ? { images } : {}),
           ...(itemId ? { itemId } : {}),
         }));
+      if (e.pendingHub?.length) p.pendingHub = e.pendingHub;
       if (e.notes?.length) p.notes = e.notes;
       if (e.heldHub) p.heldHub = true;
       if (e.userTitle) p.userTitle = true;

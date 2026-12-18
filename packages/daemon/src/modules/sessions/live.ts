@@ -44,6 +44,7 @@ import { PromptDelivery } from './promptDelivery.ts';
 import {
   type CreateSessionRequest,
   type HubDelivery,
+  type HubDeliveryResult,
   type HubLimitFor,
   hubEnvelope,
   limitStatus,
@@ -589,8 +590,16 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (mode === 'yolo')
       this.#system(e, 'warn', 'This session runs in Yolo: no approval prompts.', 'yolo-on');
     if (req.prompt) {
-      this.#item(e, 'append', { kind: 'user', id: randomUUID(), at: t, text: req.prompt, source: 'desktop' });
-      e.pendingPrompts = [{ text: req.prompt, source: 'desktop' }];
+      const id = randomUUID();
+      this.#item(e, 'append', {
+        kind: 'user',
+        id,
+        at: t,
+        text: req.prompt,
+        source: 'desktop',
+        delivery: 'queued',
+      });
+      e.pendingPrompts = [{ text: req.prompt, source: 'desktop', itemId: id }];
     }
     this.#store.save(e, true);
     // Start in the background: the RPC returns at once and the UI follows session.* events.
@@ -682,6 +691,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     from: PromptSource,
     images?: PromptImage[],
     background = false,
+    clientSendId?: string,
   ): Promise<void> {
     const e = this.#entry(sessionId);
     const mode = background ? undefined : this.#deps.settings.get().whileWorking;
@@ -694,7 +704,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       recorded = resolve;
     });
     const next = Promise.resolve(previous).then(() =>
-      this.#acceptPrompt(e, text, from, images, whileWorking, stopped, recorded),
+      this.#acceptPrompt(e, text, from, images, whileWorking, stopped, recorded, clientSendId),
     );
     // The next message waits until this one has its place in the chat, not for a CLI that has to start first.
     e.acceptingPrompt = Promise.race([inChat, next.catch(() => {})]);
@@ -725,6 +735,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     whileWorking: WhileWorking | undefined,
     stopped: () => boolean,
     recorded: () => void,
+    clientSendId?: string,
   ): Promise<void> {
     if (e.childExternalId) fail('unsupported', 'a sub-agent cannot be prompted; message its parent');
     if (!stopped()) {
@@ -752,6 +763,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       this.#canInterrupt(e) ? whileWorking : whileWorking && 'queue',
       stopped,
       recorded,
+      clientSendId,
     );
   }
 
@@ -799,7 +811,8 @@ export class LiveSessionRegistry implements SessionRegistry {
   async resumeParentAfterLimit(id: string): Promise<void> {
     const e = this.#store.get(id);
     if (this.#stopping || !e || e.closing || e.summary.parentId || e.summary.state !== 'paused') return;
-    await this.prompt(id, AUTO_RESUME_PROMPT, 'desktop', undefined, true);
+    if (e.pendingPrompts?.length || e.pendingHub?.length) await this.retry(id);
+    else await this.prompt(id, AUTO_RESUME_PROMPT, 'desktop', undefined, true);
   }
 
   async unsent(sessionId: string, itemId: string, action: 'send' | 'discard'): Promise<void> {
@@ -846,6 +859,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       if (failed && !kept && e.summary.state === 'error')
         this.#update(e, { state: 'idle', statusLine: 'your turn' });
     } else await this.#resume(e, stop.signal);
+    if (e.pendingHub?.length) await this.#delivery.retryHub(e, stop.signal);
     // The turn the expired login cut off is not a kept prompt: the CLI has it, and goes on with it.
     if (
       neededLogin &&
@@ -1177,7 +1191,7 @@ export class LiveSessionRegistry implements SessionRegistry {
 
   /* ---------------- hub hooks ---------------- */
 
-  async deliverHubMessage(msg: HubDelivery): Promise<HubPromptResult> {
+  async deliverHubMessage(msg: HubDelivery): Promise<HubDeliveryResult> {
     const to = this.#entry(msg.toSessionId);
     if (msg.deliver !== false) to.inputAt = Date.now();
     const from = this.#entry(msg.fromSessionId);
@@ -1221,7 +1235,14 @@ export class LiveSessionRegistry implements SessionRegistry {
         reason: 'Session is shutting down',
       };
     const wrap = msg.direction === 'task' ? taskEnvelope : hubEnvelope;
-    return this.#delivery.hub(to, msg, msg.resumeAfterLimit ? msg.text : wrap(from.summary, msg.text));
+    const result = await this.#delivery.hub(
+      to,
+      msg,
+      msg.resumeAfterLimit ? msg.text : wrap(from.summary, msg.text),
+    );
+    if (result.started && msg.resumeAfterLimit && to.pendingHub?.length && to.hubStop)
+      await this.#delivery.retryHub(to, to.hubStop.signal);
+    return result;
   }
 
   /**
