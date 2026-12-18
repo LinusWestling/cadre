@@ -362,8 +362,9 @@ export class PromptDelivery {
   /**
    * A live session in the middle of a turn: its backend holds the message until that turn ends (ACP queue,
    * native asyncRewake), which can take far longer than the confirm timeout. Hand it over without a timeout
-   * and answer queued, so the sender neither waits nor sends it again. Only a stop takes it back; if the CLI
-   * closes before taking it, it becomes a note on the next prompt.
+   * and answer queued, so the sender neither waits nor sends it again. The sender was told it is kept, so if the
+   * backend lets go of it (a stop, a usage pause, shutdown, a closed CLI) it becomes a note on the next prompt.
+   * Not when the CLI may already have it (steering accepted but not confirmed): a note would send it twice.
    */
   #queueWhileBusy(
     to: Entry,
@@ -376,19 +377,21 @@ export class PromptDelivery {
     if (state !== 'running' && state !== 'waiting') return undefined;
     if (to.starting || msg.resumeAfterLimit || !live || live.isAlive?.() === false) return undefined;
     void live.deliverHubMessage(body, msg.fromSessionId, stopped).catch((error: unknown) => {
-      if (stopped.aborted) return;
+      const unconfirmed =
+        (error as { data?: { delivery?: string } } | null)?.data?.delivery === 'unconfirmed';
       this.#host.log.warn('hub message held for a busy session was not taken', {
         session: to.summary.id,
         error: String(error),
+        unconfirmed,
       });
-      this.note(to, body);
+      if (!unconfirmed) this.note(to, body);
     });
     return {
       delivered: false,
       started: false,
       queued: true,
       state,
-      reason: 'The session is busy: the message is kept and arrives when its current turn ends',
+      reason: 'The session is busy: the message is kept and its CLI gets it as soon as it can take it',
     };
   }
 

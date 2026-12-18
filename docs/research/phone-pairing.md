@@ -87,7 +87,7 @@ What stage 1 does not fix: the phone still needs Tailscale, and the admin consol
 
 ### Stage 2: a relay, so nothing is installed on either side
 
-A `relay` provider behind the existing `RemoteProvider` interface, backed by a Worker with Durable Objects (or a small Node service if we prefer to own it). The desktop opens an outbound WebSocket to the relay and keeps it up while the app is open (D14 unchanged). The phone loads the app from the relay's HTTPS origin. The QR carries the origin and the one-time secret; the secret derives the end-to-end keys.
+A `relay` provider behind the existing `RemoteProvider` interface, backed by a Worker with Durable Objects (or a small Node service if we prefer to own it). The desktop opens an outbound WebSocket to the relay and keeps it up while the app is open (D14 unchanged). The QR carries the relay address and the one-time secret; the secret derives the end-to-end keys. The relay must never serve the phone's app code: code it serves could read the scanned secret and defeat the encryption. So the phone app comes from a channel the relay cannot change (the native app, or a PWA shell installed from the desktop's own origin and pinned), and only the encrypted WebSocket goes through the relay.
 
 This needs an owner decision, because it reverses "we host no server" (D17): a new decision entry, a cost line, and an abuse policy.
 
@@ -158,7 +158,7 @@ Stage 3: `apps/phone` (Capacitor), native push replacing `push.ts`.
 
 **What an attacker on the network can do.**
 - On the tailnet, or on the internet in front of the tunnel: load the app shell and `/api/health`, and try pairing codes. They cannot open `/ws` as a device without a token, and the desktop token is refused from anything but loopback.
-- With a relay: the relay sees connection metadata and ciphertext. Keys derived from the pairing secret keep it from reading traffic or pairing a device of its own. It can still drop or delay connections, so the phone must treat the relay as untrusted.
+- With a relay: on the WebSocket it sees connection metadata and ciphertext; keys derived from the pairing secret keep it from reading that traffic or pairing a device of its own. That covers the WebSocket only: anything fetched over plain HTTP through the relay (today chat images load from signed `session.imageUrl` URLs) would be readable, so attachments must move onto the encrypted channel or get their own application-layer encryption before a relay ships. The app code itself must not come from the relay (see stage 2). It can still drop or delay connections, so the phone must treat the relay as untrusted.
 - With a LAN bind (option B, not recommended): anyone on the Wi-Fi gets the same reach over plain HTTP, including a readable pairing code in transit.
 
 **What the word check is for.** It proves a human at the computer agrees with the phone in front of them. Keep it in both stages.

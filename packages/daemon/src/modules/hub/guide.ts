@@ -63,8 +63,8 @@ Every session gets the hub MCP server. Through it an agent can:
   in list_sessions, wait, send_message and list_agents). The user gets one notice per provider, and a push on the
   phone. Once the login works again every waiting session goes on by itself, parents first, one at a time. Messages
   and reports sent to such a session answer queued: true: they are kept and sent once, so do not send them again.
-- Messages and reports to a session that is in the middle of a turn also answer queued: true: the session gets them
-  when that turn ends. Do not send them again.
+- Messages and reports to a session that is in the middle of a turn also answer queued: true: its CLI gets them as
+  soon as it can take them (when the turn ends, or during it where the CLI supports steering). Do not send them again.
 - The hub resumes child sessions paused on a usage limit, one at a time, once a new usage reading shows room.
 - After an app restart, hub children and orchestrating parents whose turns were interrupted continue automatically,
   one at a time within the usual limits. Parents are told their children's states and when a child resumes.

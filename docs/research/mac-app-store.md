@@ -159,12 +159,13 @@ presence matters later, (d) is the cheaper experiment than (b).
 5. Create two provisioning profiles (App Store and Development) that include every entitlement used.
 6. Add `build/entitlements.mas.plist` and `build/entitlements.mas.inherit.plist`; add `mas` and
    `masDev` to the generated config in `scripts/package/builder-config.mjs`.
-7. Build `electron-builder --mac mas-dev`, install it, and watch for sandbox violations in the log
+7. Build with the repo's packaging entry point, `npm run package:mac -- mas-dev` (it builds, bundles and
+   uses the desktop config), install it, and watch for sandbox violations in the log
    (`Console.app`, or run with `sandbox-exec` diagnostics). Expect agents, terminal, git, dev servers and
    tunnels to fail here. That result is the real answer to "is it possible".
 8. Fix what can be fixed (repo bookmarks, bundled tools, `network.server` justification, login item,
    data migration into the container). Decide then whether the remaining app is worth shipping.
-9. Build `electron-builder --mac mas` to get `<App>-<version>.pkg`.
+9. Build `npm run package:mac -- mas` to get `<App>-<version>.pkg`.
 10. Create the app record in App Store Connect, with screenshots, description, privacy policy (5.1.1(i))
     and export-compliance answers (Electron uses AES, RSA, SHA and more).
 11. Upload with Transporter, or `xcrun altool --upload-app -f <pkg> -t macos`. Notarization is not needed.

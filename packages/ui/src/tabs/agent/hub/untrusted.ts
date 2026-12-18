@@ -5,5 +5,7 @@ export function hubPreview(text: string, max = 140): string {
       .split('\n')
       .find((l) => l.trim() !== '')
       ?.trim() ?? '';
-  return line.length > max ? `${line.slice(0, max)}…` : line;
+  // By code point, so an emoji at the cut is kept whole or dropped, never split into a lone surrogate.
+  const chars = Array.from(line);
+  return chars.length > max ? `${chars.slice(0, max).join('')}…` : line;
 }

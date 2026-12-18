@@ -20,5 +20,6 @@ describe('hubPreview (collapsed hub card)', () => {
     expect(hubPreview('\n\n  Goal: pair the phone.  \nSecond line')).toBe('Goal: pair the phone.');
     expect(hubPreview('x'.repeat(10), 4)).toBe('xxxx…');
     expect(hubPreview('')).toBe('');
+    expect(hubPreview(`${'x'.repeat(139)}😀abc`)).toBe(`${'x'.repeat(139)}😀…`);
   });
 });
