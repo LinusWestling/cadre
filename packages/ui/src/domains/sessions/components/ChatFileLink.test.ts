@@ -1,0 +1,101 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, expect, it, vi } from 'vitest';
+import { requestPreview, takePreview } from '../../../state/previewLink.ts';
+import { Markdown } from './Markdown.tsx';
+
+const repo = { id: 'r', path: '/work' };
+const app = {
+  api: { role: 'desktop', call: vi.fn() },
+  repo,
+  repos: [repo],
+  showCheckout: vi.fn(),
+  setTab: vi.fn(),
+};
+const action = vi.fn<(run: () => Promise<void>) => unknown>(() => [() => {}, false]);
+vi.mock('../../../state/app.tsx', () => ({ useApp: () => app, useAppOptional: () => app }));
+vi.mock('../../../api/action.ts', () => ({ useAction: (run: () => Promise<void>) => action(run) }));
+
+afterEach(() => {
+  app.api.call.mockReset();
+  vi.clearAllMocks();
+  takePreview();
+});
+
+it.each([
+  ['./init/index.html', 'init/index.html', 'html'],
+  ['/work/init/Today.png', 'init/Today.png', 'image'],
+])('opens the Markdown destination %s in the built-in viewer', async (path, relative, kind) => {
+  const item = { repoId: repo.id, path: relative, kind };
+  app.api.call
+    .mockResolvedValueOnce({ desktopPath: `/work/${relative}`, url: '/signed' })
+    .mockResolvedValueOnce([item]);
+  const out = renderToStaticMarkup(createElement(Markdown, { sessionId: 's', text: `[Open](${path})` }));
+  expect(out).toContain(`title="Open ${path} in Preview"`);
+  expect(out).not.toContain('href=');
+  const handle = action.mock.calls[0]?.[0];
+  expect(handle).toBeDefined();
+  await handle?.();
+  expect(takePreview()).toEqual(item);
+  expect(app.showCheckout).not.toHaveBeenCalled();
+  expect(app.setTab).toHaveBeenCalledWith('preview');
+});
+
+it('rejects unsupported files in the app and leaves web links external', async () => {
+  app.api.call
+    .mockResolvedValueOnce({ desktopPath: '/work/tool.bin', url: '/signed' })
+    .mockResolvedValueOnce([]);
+  const out = renderToStaticMarkup(
+    createElement(Markdown, { sessionId: 's', text: '[Tool](tool.bin) [Docs](https://example.com)' }),
+  );
+  expect(out).toContain('href="https://example.com" target="_blank"');
+  expect(out).not.toContain('href="tool.bin"');
+  await expect(action.mock.calls[0]?.[0]()).rejects.toThrow('not listed in Preview');
+  expect(app.setTab).not.toHaveBeenCalled();
+  expect(takePreview()).toBeNull();
+});
+
+it('does not replace a newer Preview request when the old lookup completes', async () => {
+  const item = { repoId: repo.id, path: 'old.png', kind: 'image' };
+  app.api.call.mockResolvedValueOnce({ desktopPath: '/work/old.png' }).mockResolvedValueOnce([item]);
+  renderToStaticMarkup(createElement(Markdown, { sessionId: 's', text: '[Old](old.png)' }));
+  const pending = action.mock.calls[0]?.[0]();
+  requestPreview('preview:new.png');
+  await pending;
+  expect(takePreview()).toBe('new.png');
+  expect(app.showCheckout).not.toHaveBeenCalled();
+  expect(app.setTab).not.toHaveBeenCalled();
+});
+
+it('keeps the active worktree and its comparison base intact', async () => {
+  const info = { id: 'linked', path: '/other' };
+  const checkout = { info, base: 'feature' };
+  const item = { repoId: info.id, path: 'a.png', kind: 'image' };
+  Object.assign(app, { checkout });
+  try {
+    app.api.call.mockResolvedValueOnce({ desktopPath: '/other/a.png' }).mockResolvedValueOnce([item]);
+    renderToStaticMarkup(createElement(Markdown, { sessionId: 's', text: '[A](a.png)' }));
+    await action.mock.calls[0]?.[0]();
+    expect(takePreview()).toEqual(item);
+    expect(app.showCheckout).not.toHaveBeenCalled();
+  } finally {
+    Object.assign(app, { checkout: undefined });
+  }
+});
+
+it('switches back from a linked checkout for a file in the main repository', async () => {
+  const item = { repoId: repo.id, path: 'a.png', kind: 'image' };
+  Object.assign(app, { checkout: { info: { id: 'linked', path: '/other' } } });
+  try {
+    app.api.call
+      .mockResolvedValueOnce({ desktopPath: '/work/a.png' })
+      .mockResolvedValueOnce([item])
+      .mockResolvedValueOnce(repo);
+    renderToStaticMarkup(createElement(Markdown, { sessionId: 's', text: '[A](/work/a.png)' }));
+    await action.mock.calls[0]?.[0]();
+    expect(app.showCheckout).toHaveBeenCalledWith(repo);
+    expect(takePreview()).toEqual(item);
+  } finally {
+    Object.assign(app, { checkout: undefined });
+  }
+});

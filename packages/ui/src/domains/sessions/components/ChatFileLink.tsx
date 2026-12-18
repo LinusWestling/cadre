@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { useAction } from '../../../api/action.ts';
 import { useApp, useAppOptional } from '../../../state/app.tsx';
-import { desktop } from '../../../state/desktop.ts';
+import { beginPreviewLookup, requestPreview } from '../../../state/previewLink.ts';
+import { sessionFilePreview } from '../sessionFilePreview.ts';
 import './chatFileLink.css';
 
 interface ChatFileLinkProps {
@@ -12,36 +13,64 @@ interface ChatFileLinkProps {
 
 export function ChatFileLink(props: ChatFileLinkProps) {
   const app = useAppOptional();
-  return app ? <OpenFileLink {...props} /> : props.children;
+  if (app?.api.role === 'device') return <DeviceFileLink {...props} />;
+  return app?.api.role === 'desktop' ? <OpenFileLink {...props} /> : props.children;
 }
 
 function OpenFileLink({ sessionId, path, children }: ChatFileLinkProps) {
+  const { api, repo, repos, checkout, showCheckout, setTab } = useApp();
+  const [openFile, busy] = useAction(async () => {
+    const current = beginPreviewLookup();
+    const roots = [checkout?.info, repo, ...repos].filter((r) => r != null);
+    const item = await sessionFilePreview(api, sessionId, path, roots);
+    if (!current()) return;
+    if (item.repoId !== (checkout?.info ?? repo)?.id || (checkout && !checkout.info)) {
+      const target = await api.call('repo.get', { repoId: item.repoId });
+      if (!current()) return;
+      showCheckout(target);
+    }
+    requestPreview(item);
+    setTab('preview');
+  });
+
+  return (
+    <button
+      type="button"
+      className="bare chat-file-link"
+      title={`Open ${path} in Preview`}
+      disabled={busy}
+      onClick={() => void openFile()}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Paired phones have no Preview tab. Their separate viewer accepts only the device-bound file grant. */
+function DeviceFileLink({ sessionId, path, children }: ChatFileLinkProps) {
   const { api } = useApp();
   const [openFile, busy] = useAction(async (tab: Window | null) => {
     try {
       const file = await api.call('session.fileUrl', { sessionId, path });
-      if (desktop && file.desktopPath) await desktop.openPath(file.desktopPath);
-      else if (tab) tab.location.replace(new URL(file.url, window.location.origin));
+      if (tab) tab.location.replace(new URL(file.url, window.location.origin));
       else window.location.assign(file.url);
     } catch (error) {
       tab?.close();
       throw error;
     }
   });
-  const open = () => {
-    // Safari only allows opening a tab during the tap. Reserve it before the RPC round trip.
-    const tab = desktop ? null : window.open('about:blank', '_blank');
-    if (tab) tab.opener = null;
-    void openFile(tab);
-  };
-
   return (
     <button
       type="button"
       className="bare chat-file-link"
       title={path}
       disabled={busy}
-      onClick={() => void open()}
+      onClick={() => {
+        // Safari requires the new tab to be opened during the tap.
+        const tab = window.open('about:blank', '_blank');
+        if (tab) tab.opener = null;
+        void openFile(tab);
+      }}
     >
       {children}
     </button>

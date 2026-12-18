@@ -39,11 +39,12 @@ const tool = (kind: ToolKind, status: ToolStatus = 'completed'): ChatItem => {
 };
 
 describe('preview links in markdown', () => {
-  it('renders a preview: link as an anchor (marked keeps the scheme)', () => {
+  it('renders a Preview action without a navigable URL', () => {
     const out = renderToStaticMarkup(
       createElement(Markdown, { text: '[Open it](preview:docs/ui-rework/wireframe.html)' }),
     );
-    expect(out).toContain('href="preview:docs/ui-rework/wireframe.html"');
+    expect(out).toContain('title="Open docs/ui-rework/wireframe.html in Preview"');
+    expect(out).not.toContain('href=');
     expect(out).toContain('Open it');
   });
 });

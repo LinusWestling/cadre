@@ -12,7 +12,7 @@ import { ChatFileLink } from './ChatFileLink.tsx';
  * Agent text as GitHub-flavoured Markdown, built from marked's token tree straight into React elements.
  * Nothing goes through innerHTML: raw HTML in the text shows as literal text, links are limited to
  * http(s)/mailto and open outside the app, desktop `preview:<path>` links open a repo file in the Preview tab,
- * local file links open through the session API, and images show as links (no remote loads from agent text).
+ * local file links resolve through the session API into desktop Preview or the paired device viewer, and images show as links (no remote loads from agent text).
  */
 export const Markdown = memo(function Markdown({
   text,
@@ -250,17 +250,17 @@ function PreviewLink({ href, children }: { href: string; children: ReactNode }) 
   const app = useAppOptional();
   if (!canOpenPreview(app?.api.role)) return <span>{children}</span>;
   return (
-    <a
-      href={href}
+    <button
+      type="button"
+      className="bare chat-file-link"
       title={`Open ${href.replace(PREVIEW_SCHEME, '')} in Preview`}
-      onClick={(e) => {
-        e.preventDefault();
+      onClick={() => {
         requestPreview(href);
         app?.setTab('preview');
       }}
     >
       <Icon name="eye" size="s" /> {children}
-    </a>
+    </button>
   );
 }
 
