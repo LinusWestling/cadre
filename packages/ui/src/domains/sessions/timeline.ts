@@ -1,10 +1,4 @@
-import {
-  type ChatItem,
-  isTodoTool,
-  type PermissionRequest,
-  type ToolCall,
-  type ToolKind,
-} from '@aieditor/shared';
+import type { ChatItem, PermissionRequest, ToolCall, ToolKind } from '@aieditor/shared';
 
 /**
  * The timeline's plain event model is the shared `ChatItem[]` (any backend can feed it: ACP, Claude
@@ -91,7 +85,7 @@ export function withoutAsked(
 
 export type Part =
   | { t: 'item'; item: ChatItem }
-  /** Finished work, collapsed into "Finished · 6 tool calls (3 read, 2 shell, 1 edit)". */
+  /** Session activity, including both sides of hub exchanges. */
   | { t: 'fold'; id: string; items: ChatItem[]; calls: ToolCall[] };
 
 export type Block =
@@ -125,8 +119,6 @@ export function groupTimeline(items: ChatItem[], active = false): Block[] {
     turn = [];
   };
   for (const it of items) {
-    // The plan card shows the todo list; its TodoWrite call is not a row of its own.
-    if (it.kind === 'tool' && isTodoTool(it.toolCall)) continue;
     if (it.kind === 'user') {
       flush(false);
       out.push({ t: 'user', item: it });
@@ -148,16 +140,17 @@ export function foldTurn(items: ChatItem[], active: boolean): Part[] {
     if (it.kind === 'tool') lastTool = i;
   });
   const foldable = (it: ChatItem, i: number): boolean =>
-    (it.kind === 'tool' && isFinished(it.toolCall)) ||
+    (it.kind === 'tool' && it.toolCall.status !== 'awaiting-permission') ||
+    it.kind === 'hub' ||
     it.kind === 'thought' ||
     (!active && it.kind === 'agent' && !it.streaming && i < lastTool);
   const parts: Part[] = [];
   let run: ChatItem[] = [];
   const end = () => {
     const calls = run.filter((x): x is ToolItem => x.kind === 'tool').map((x) => x.toolCall);
-    if (calls.length >= 2 || (calls.length === 1 && run.length >= 2)) {
+    if (run.length) {
       parts.push({ t: 'fold', id: `fold:${(run[0] as ChatItem).id}`, items: run, calls });
-    } else for (const item of run) parts.push({ t: 'item', item });
+    }
     run = [];
   };
   items.forEach((it, i) => {

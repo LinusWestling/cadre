@@ -573,6 +573,33 @@ describe('ACP sessions against the fixture agent', () => {
     );
   });
 
+  it('keeps new peer messages on both sides without duplicating a retried delivery', async () => {
+    const { reg } = await make();
+    const a = await reg.create({ repoId: 'r', cwd: repo.dir, provider: 'codex' });
+    const b = await reg.create({ repoId: 'r', cwd: repo.dir, provider: 'codex' });
+    await Promise.all([waitIdle(reg, a.id), waitIdle(reg, b.id)]);
+    const message = {
+      fromSessionId: a.id,
+      toSessionId: b.id,
+      direction: 'message' as const,
+      text: 'peer update',
+      deliver: false,
+    };
+    await reg.deliverHubMessage(message);
+    await reg.deliverHubMessage(message);
+    for (const id of [a.id, b.id]) {
+      expect(reg.items(id).filter((i) => i.kind === 'hub')).toEqual([
+        expect.objectContaining({
+          direction: 'message',
+          fromSessionId: a.id,
+          toSessionId: b.id,
+          text: message.text,
+          untrusted: true,
+        }),
+      ]);
+    }
+  });
+
   it('hub delivery records an untrusted item and prompts with the fixed envelope', async () => {
     const { reg } = await make();
     const parent = await reg.create({ repoId: 'r', cwd: repo.dir, provider: 'codex', backend: 'codex-acp' });

@@ -1,14 +1,14 @@
-import { type ChatItem, formatTool, type ProviderId, type ToolCall } from '@aieditor/shared';
-import { memo, type ReactNode, useState } from 'react';
+import { type ChatItem, formatTool, type ToolCall } from '@aieditor/shared';
+import { memo, useState } from 'react';
 import { Icon } from '../../../design/Icon.tsx';
 import { ChatImages } from '../../../domains/sessions/components/ChatImages.tsx';
-import { HubReport } from '../../../domains/sessions/components/HubReport.tsx';
+
 import { Markdown } from '../../../domains/sessions/components/Markdown.tsx';
 import { UserMessageStatus, useUnsent } from '../../../domains/sessions/components/UserMessageStatus.tsx';
 import { UserMessageText } from '../../../domains/sessions/components/UserMessageText.tsx';
 import { toolMeta } from '../../../domains/sessions/logic.ts';
-import { foldSummary, type UserItem } from '../../../domains/sessions/timeline.ts';
-import { stepsText } from '../logic.ts';
+import type { UserItem } from '../../../domains/sessions/timeline.ts';
+
 import type { PhoneNav } from '../nav.ts';
 
 /* The phone chat's items (ph-chat, ph-report, ph-stale): one block per transcript item. */
@@ -66,28 +66,6 @@ function ToolRow({ t, nav }: { t: ToolCall; nav: PhoneNav }) {
   );
 }
 
-/** Finished work in one line: "Read 4 files, ran 2 commands". Opens to the steps themselves. */
-export function Steps({ calls, children }: { calls: ToolCall[]; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const { failed, stopped } = foldSummary(calls);
-  return (
-    <div className="psteps" data-testid="ph-steps">
-      <button type="button" className="pstep-h" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className={failed ? 'warn-t' : 'ok-t'}>
-          <Icon name={failed ? 'warn' : 'check'} size="s" />
-        </span>
-        <span className="pstep-t">
-          {stepsText(calls)}
-          {failed > 0 && <span className="bad-t">, {failed} failed</span>}
-          {stopped > 0 && <span className="warn-t">, {stopped} stopped</span>}
-        </span>
-        <Icon name={open ? 'cu' : 'cr'} size="s" />
-      </button>
-      {open && <div className="psteps-b">{children}</div>}
-    </div>
-  );
-}
-
 /** A user message; queued or not-sent ones (sent while the agent was busy) say so, as on the desktop. */
 function UserMsg({ it, sessionId }: { it: UserItem; sessionId: string }) {
   const unsent = useUnsent(sessionId);
@@ -114,20 +92,14 @@ function UserMsg({ it, sessionId }: { it: UserItem; sessionId: string }) {
   );
 }
 
-const HUB_TITLE = { report: 'Report', task: 'Task' } as Record<string, string>;
-const HUB_SIDE = { report: 'from child', task: 'from parent' } as Record<string, string>;
-
 /** Memoised: a streaming message changes one item many times a second, the others keep their identity. */
 export const Item = memo(function Item({
   it,
   nav,
-  from,
   sessionId,
 }: {
   it: ChatItem;
   nav: PhoneNav;
-  /** The agent that sent a hub message. */
-  from: ProviderId | undefined;
   sessionId: string;
 }) {
   switch (it.kind) {
@@ -165,30 +137,8 @@ export const Item = memo(function Item({
           </div>
         </div>
       );
-    case 'hub': {
-      const report = it.direction === 'report';
-      return (
-        <HubReport
-          provider={from}
-          title={HUB_TITLE[it.direction] ?? 'Message'}
-          side={<span className="meta">{HUB_SIDE[it.direction] ?? 'hub'}</span>}
-          avatarSize="s"
-          dot={report ? 'done' : 'idle'}
-          testId="ph-hub"
-          direction={it.direction}
-        >
-          <blockquote className="sm pre-wrap pquote">{it.text}</blockquote>
-          {report && (
-            <>
-              <button type="button" className="btn lg block" onClick={() => nav.chat(it.fromSessionId)}>
-                Open that session
-              </button>
-              <div className="t3 xs">Merge a worktree from your computer.</div>
-            </>
-          )}
-        </HubReport>
-      );
-    }
+    case 'hub':
+      return null; // SessionActivity owns quoted text.
     case 'system':
       if (it.code === 'yolo-on' || it.code === 'yolo-off') {
         return (

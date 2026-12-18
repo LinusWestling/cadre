@@ -413,47 +413,6 @@ textarea.in.ag-ta {
   padding: 6px 12px;
 }
 
-/* Finished work, folded per turn. */
-.ag-fold {
-  border: 1px dashed var(--line-2);
-  border-radius: var(--r2);
-  min-width: 0;
-}
-.ag-fold.open {
-  border-style: solid;
-}
-button.ag-fold-h {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-width: 0;
-  padding: 7px 12px;
-  font: inherit;
-  font-size: var(--t-sm);
-  color: var(--text-2);
-  background: none;
-  border: 0;
-  text-align: left;
-  cursor: pointer;
-}
-button.ag-fold-h:hover {
-  color: var(--text);
-}
-.ag-fold-t {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.ag-fold-bd {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
-  padding: 0 var(--s2) var(--s2);
-  min-width: 0;
-}
-
 /* Thoughts: one line, expand for the rest. */
 details.ag-thought {
   min-width: 0;

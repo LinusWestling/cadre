@@ -49,7 +49,7 @@ import { Composer, type ComposerHandle, type ComposerImage } from './Composer.ts
 import { CrashCard, LoginCard, RateCard } from './Failures.tsx';
 import { FinishBar, useFinishBar } from './FinishBar.tsx';
 import { readyTaskResult, reviewTarget, taskCheckout, taskContext } from './finishBarState.ts';
-import { AutoDelegateControl, HubItemCard, reportedChildren, requestHandoff } from './hub/index.ts';
+import { AutoDelegateControl, ReportActions, reportedChildren, requestHandoff } from './hub/index.ts';
 import { YoloConfirm } from './Modes.tsx';
 import { PermissionCard } from './PermissionCard.tsx';
 import { RelaunchNotice } from './RelaunchNotice.tsx';
@@ -229,7 +229,7 @@ export function Chat({
   // Items the shared timeline does not draw itself: failure cards and hub (W4) cards.
   const renderItem = (it: ChatItem): ReactNode | undefined => {
     if (it.kind === 'hub')
-      return <HubItemCard key={it.id} item={it} viewer={s} sessions={sessions} onOpenSession={onSelect} />;
+      return <ReportActions key={it.id} child={sessions.find((other) => other.id === it.fromSessionId)} />;
     if (it.kind !== 'system') return undefined;
     if (it.code === 'crashed')
       return (
@@ -415,6 +415,7 @@ export function Chat({
             )}
             <Timeline
               items={rows}
+              sessions={sessions}
               sessionId={s.id}
               onUnsent={(itemId, action) => {
                 if (action === 'send') pinned.pin();
