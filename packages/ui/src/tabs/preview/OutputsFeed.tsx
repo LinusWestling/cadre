@@ -2,6 +2,7 @@ import type { PreviewItem } from '@aieditor/shared';
 import { useState } from 'react';
 import { FileIcon } from '../../design/FileIcon.tsx';
 import { Empty } from '../../design/layout.tsx';
+import { SetupActions } from '../../domains/onboarding/SetupActions.tsx';
 import { useSignedUrl } from '../../domains/preview/useSignedUrl.ts';
 import { outputSessionName } from './outputMeta.ts';
 
@@ -37,7 +38,9 @@ export function OutputsFeed({
       </p>
       <div className="fill pv-scroll">
         {items.length === 0 ? (
-          <Empty icon="agent">No files from your agents yet.</Empty>
+          <Empty icon="agent" title="No agent outputs yet" action={<SetupActions />}>
+            Files an agent creates for Preview appear here.
+          </Empty>
         ) : (
           <div className="pv-outputs">
             {items.map((i) => {

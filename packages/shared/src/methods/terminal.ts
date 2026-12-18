@@ -17,6 +17,20 @@ export const terminalMethods = {
       .strict(),
     'desktop',
   ),
+  'terminal.run': def<TerminalInfo>()(
+    z
+      .object({
+        repoId,
+        cwd: z.string().optional(),
+        cols: z.number().int().min(10).max(1000),
+        rows: z.number().int().min(2).max(500),
+        argv: z.array(z.string().max(8000)).min(1).max(64),
+        title: z.string().min(1).max(100),
+        key: z.string().min(1).max(100).optional(),
+      })
+      .strict(),
+    'desktop',
+  ),
   'terminal.write': def<null>()(
     z.object({ terminalId: z.string(), data: z.string().max(1_000_000) }).strict(),
     'desktop',

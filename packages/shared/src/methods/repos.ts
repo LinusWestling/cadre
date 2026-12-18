@@ -8,6 +8,8 @@ import { empty, repoId, repoOnly } from './schemas.ts';
 export const repoMethods = {
   /** Every known project, also the ones removed from the lists (`hidden`): their chats still need the name. */
   'repo.recent': def<RecentRepo[]>()(empty, 'device'),
+  /** Describe a selected folder before it is opened and added to recent projects. */
+  'repo.inspect': def<RepoInfo>()(z.object({ path: z.string().min(1).max(4096) }).strict(), 'desktop'),
   /** `folder: true` also accepts a plain folder (a workspace of several repositories); otherwise it must be a repository. */
   'repo.open': def<RepoInfo>()(
     z.object({ path: z.string().min(1).max(4096), folder: z.boolean().optional() }).strict(),

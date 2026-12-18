@@ -2,6 +2,7 @@ import type { GitStatus } from '@aieditor/shared';
 import { Icon } from '../../design/Icon.tsx';
 import { Glyph } from '../../design/layout.tsx';
 import { CommitBonsai } from '../../domains/git/CommitBonsai.tsx';
+import { SetupActions } from '../../domains/onboarding/SetupActions.tsx';
 import { useApp } from '../../state/app.tsx';
 import { relTime } from './util.ts';
 
@@ -32,7 +33,8 @@ export function EmptyState({
       ) : (
         fallback
       )}
-      <div className="xl">Working tree is clean</div>
+      <div className="xl">No changes to review yet</div>
+      <p>Changes will appear here when you or an agent edit this checkout.</p>
       {sync}
       {status.lastFetchAt
         ? ` · fetched ${relTime(status.lastFetchAt)} ago`.replace('just now ago', 'just now')
@@ -49,6 +51,7 @@ export function EmptyState({
           Start an agent session
         </button>
       </div>
+      <SetupActions />
     </div>
   );
 }

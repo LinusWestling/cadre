@@ -1,4 +1,5 @@
 import {
+  APP_NAME,
   type ApprovalMode,
   type BackendId,
   PROVIDERS,
@@ -6,10 +7,11 @@ import {
   type SessionSummary,
 } from '@aieditor/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useAction } from '../../api/action.ts';
+import { Segmented } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
-import { ConnectButtons, ConnectHint, useConnect } from '../../domains/agents/AgentConnect.tsx';
+import { StatusNote } from '../../design/StatusNote.tsx';
 import type { useAgentList } from '../../domains/agents/data.ts';
-import { useAgentStatus } from '../../domains/agents/data.ts';
 import { clampEffort } from '../../domains/agents/effort.ts';
 import { AgentPicker } from '../../domains/agents/ModelPicker.tsx';
 import { useHiddenModels } from '../../domains/agents/modelPrefs.ts';
@@ -24,11 +26,12 @@ import {
   rememberPick,
 } from '../../domains/agents/picks.ts';
 import { providerStatus } from '../../domains/agents/providerStatus.ts';
-import { GettingStarted } from '../../domains/onboarding/GettingStarted.tsx';
-import { STARTER_TASKS } from '../../domains/onboarding/logic.ts';
+import { recordFirstTask, useFirstTask } from '../../domains/onboarding/data.ts';
+import { readyForProvider, STARTER_TASK, setupReady } from '../../domains/onboarding/logic.ts';
 import { resolveDraftMode } from '../../domains/sessions/logic.ts';
 import { useDefaultMode, useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
+import { overlays, useOverlays } from '../../state/overlays.ts';
 import { Composer, type ComposerHandle, type ComposerImage } from './Composer.tsx';
 import { newDraftKey, rememberDraftRepo, unsentDraftRepo } from './composerDraft.ts';
 import { DraftRepoPicker } from './DraftRepoPicker.tsx';
@@ -70,29 +73,44 @@ export function DraftChat({
   preset?: DraftPreset | undefined;
   autoFocus?: boolean;
 }) {
-  const { api, repo, repos, toast } = useApp();
+  const { api, repo, repos } = useApp();
+  const { onboarding } = useOverlays();
+  const first = useFirstTask();
+  const desktop = api.role === 'desktop';
   const { settings } = useSettings();
   const composer = useRef<ComposerHandle>(null);
   useEffect(() => {
-    if (autoFocus) composer.current?.focus();
-  }, [autoFocus]);
+    if (autoFocus && !onboarding) composer.current?.focus();
+  }, [autoFocus, onboarding]);
 
   const [pick, setPick] = useState<{
     provider: ProviderId;
     model: string | undefined;
     effort: string | undefined;
   } | null>(preset ? { provider: preset.provider, model: preset.model, effort: preset.effort } : null);
-  const provider = pick?.provider ?? draftProvider(agents, settings?.defaultProvider);
-  const st = providerStatus(provider, agents);
-  // The default backend of a harness, unless another installed one was chosen under Advanced.
+  const available = desktop ? (agents?.filter(setupReady) ?? null) : agents;
+  const [choseAgent, setChoseAgent] = useState(false);
+  const setupPick = !preset && available?.find((a) => a.backend === first.backend);
+  const preferred = !choseAgent && setupPick ? setupPick.provider : pick?.provider;
+  const provider =
+    preferred && providerStatus(preferred, available).ok
+      ? preferred
+      : draftProvider(available, settings?.defaultProvider);
   const [chosen, setChosen] = useState<Partial<Record<ProviderId, BackendId | undefined>>>(() =>
     Object.fromEntries(
       PROVIDER_IDS.map((p) => [p, p === preset?.provider ? preset.backend : lastPickFor(p).backend]),
     ),
   );
-  const infoFor = (p: ProviderId) => draftBackend(p, agents, chosen[p]);
+  const infoFor = (p: ProviderId) =>
+    desktop
+      ? readyForProvider(
+          available ?? [],
+          p,
+          !choseAgent && setupPick && setupPick.provider === p ? setupPick.backend : chosen[p],
+        )
+      : draftBackend(p, available, chosen[p]);
   const info = infoFor(provider);
-  const connect = useConnect(useAgentStatus().recheck);
+  const usable = desktop ? !!info : !!info && providerStatus(provider, available).ok;
   const last = useMemo(() => lastPickFor(provider), [provider]);
   const { hidden } = useHiddenModels(provider, info?.backend);
   const defaults = draftDefaults(last, info, settings, hidden);
@@ -132,7 +150,7 @@ export function DraftChat({
     setPickedRepo(wantRepo.id);
     setWt(null);
   }, [wantRepo]);
-  const repoId = draftRepoId(pickedRepo, repos);
+  const repoId = draftRepoId(pickedRepo ?? first.repoId ?? null, repos);
   const reposKnown = repos.length > 0;
   useEffect(() => {
     if (reposKnown) rememberDraftRepo(repoId ?? null);
@@ -143,12 +161,19 @@ export function DraftChat({
   const mainBusy = !!repoId && busyRepos.has(repoId);
   const folder = inWindow ? repo.kind === 'folder' : target?.kind === 'folder';
   const ownWt = !folder && (wt ?? mainBusy);
-  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [startStatus, setStartStatus] = useState<'creating' | 'canceling' | 'sending' | 'canceled'>();
+  const cancelStart = useRef(false);
+  const isFirstTask = !!repoId && first.repoId === repoId;
+
   const branch = (inWindow ? repo.head.branch : null) ?? 'its current branch';
 
-  const send = async (text: string, images?: ComposerImage[]) => {
-    if (!repoId || !info || busy) return false;
-    setBusy(true);
+  const [send, busy] = useAction(async (text: string, images?: ComposerImage[]) => {
+    if (!repoId || !info || !usable) return false;
+    setError('');
+    cancelStart.current = false;
+    const separatePrompt = isFirstTask || !!images?.length;
+    setStartStatus(separatePrompt ? 'creating' : undefined);
     try {
       const base = {
         repoId,
@@ -159,43 +184,98 @@ export function DraftChat({
         ...(model ? { model } : {}),
         ...(effort && info.efforts?.includes(effort) ? { effort } : {}),
       };
-      // Images ride on the prompt call (session.create takes text only).
-      const s = images?.length
+      // Keep the first prompt local while the session is being created so Cancel can stop before sending it.
+      const s = separatePrompt
         ? await api.call('session.create', base)
         : await api.call('session.create', { ...base, prompt: text });
-      if (images?.length) await api.call('session.prompt', { sessionId: s.id, text, images });
+      if (cancelStart.current) {
+        await api.call('session.close', { sessionId: s.id });
+        setStartStatus('canceled');
+        return false;
+      }
+      if (separatePrompt) {
+        setStartStatus('sending');
+        await api.call('session.prompt', { sessionId: s.id, text, ...(images?.length ? { images } : {}) });
+      }
       rememberPick(provider, model, effort);
+      if (isFirstTask) recordFirstTask(s.id, text.trim() === STARTER_TASK.text);
       onCreated(s);
       return true;
     } catch (e) {
-      toast((e as Error).message, 'error');
-      setBusy(false);
-      return false;
+      setStartStatus(undefined);
+      setError((e as Error).message);
+      throw e;
     }
-  };
+  });
+  const workspace = folder
+    ? 'Works directly in this folder. Git worktrees require a repository.'
+    : ownWt
+      ? 'Creates a separate branch and folder. Your current checkout stays as it is.'
+      : `Works in the real checkout on ${branch}. The agent can edit your current files.`;
+  const hasProject = repos.length > 0;
+  const connectAction =
+    desktop && hasProject && !usable ? (
+      <button type="button" className="btn pri sm" onClick={overlays.openOnboarding}>
+        Set up an agent
+      </button>
+    ) : null;
 
   return (
     <section className="panel grow ag-main ag-draft rel" data-testid="agent-tab">
       <div className="ag-draft-body">
         <div className="ag-draft-col">
-          <h1 className="ag-draft-h">{target ? `New session in ${target.name}` : 'New session'}</h1>
-          {repos.length === 0 ? (
-            <div className="t3 sm">Open a project first</div>
-          ) : !st.ok ? (
-            st.signedOut ? (
-              <div className="stack gap-1" data-testid="draft-sign-in">
-                <div className="row gap-2 wrap">
-                  <span className="t3 sm">
-                    Sign in to {PROVIDERS[provider].label} to start, or choose another agent in the box below.
-                  </span>
-                  <ConnectButtons info={info} connect={connect} compact />
+          <div className="stack gap-2">
+            <h1 className="ag-draft-h">
+              {target ? `${usable ? 'Start with' : 'Explore'} ${target.name}` : 'New session'}
+            </h1>
+            <p className="t2">
+              {!hasProject
+                ? 'Open a project first.'
+                : usable
+                  ? `${PROVIDERS[provider].label} is ready. Try a short project tour or describe your own task.`
+                  : agents === null
+                    ? 'Checking for an available agent…'
+                    : 'You can explore now and keep a draft while you connect an agent.'}
+            </p>
+          </div>
+          {error && (
+            <StatusNote tone="error" title="Your task wasn’t sent">
+              Your draft is still here. {error}
+            </StatusNote>
+          )}
+          {busy && (
+            <StatusNote
+              tone="busy"
+              title={
+                startStatus === 'canceling'
+                  ? 'Canceling session start…'
+                  : startStatus === 'sending'
+                    ? 'Sending your task…'
+                    : 'Starting your task…'
+              }
+            >
+              {startStatus === 'canceling'
+                ? `${APP_NAME} will stop the session as soon as it opens. Your draft stays here.`
+                : workspace}
+              {startStatus === 'creating' && (
+                <div className="mt-2">
+                  <button
+                    type="button"
+                    className="btn sm"
+                    onClick={() => {
+                      cancelStart.current = true;
+                      setStartStatus('canceling');
+                    }}
+                  >
+                    Cancel start
+                  </button>
                 </div>
-                <ConnectHint info={info} connect={connect} />
-              </div>
-            ) : (
-              <div className="t3 sm">Connect an agent to start: it does the work, you approve it</div>
-            )
-          ) : null}
+              )}
+            </StatusNote>
+          )}
+          {startStatus === 'canceled' && !busy && (
+            <StatusNote title="Session start canceled">Your draft is ready to send when you are.</StatusNote>
+          )}
           <div className="ag-draft-cmp">
             <Composer
               ref={composer}
@@ -205,67 +285,66 @@ export function DraftChat({
               info={info}
               provider={provider}
               working={false}
-              disabled={repos.length === 0 || !st.ok}
+              disabled={busy}
+              controlsLocked={!usable ? 'Set up an agent to use these controls' : undefined}
+              action={connectAction}
+              keepDraftUntilSent
               attach
               picker={
-                <AgentPicker
-                  agents={agents}
-                  provider={provider}
-                  model={model}
-                  infoFor={infoFor}
-                  onBackend={(p, b) => {
-                    if (b === infoFor(p)?.backend) return;
-                    if (p === provider) setPick({ provider, model: undefined, effort: wanted });
-                    const own = b === providerStatus(p, agents).backend ? undefined : b;
-                    setChosen((c) => ({ ...c, [p]: own }));
-                    rememberBackend(p, own);
-                  }}
-                  onPick={(p, m) => {
-                    // A pick becomes the default for the next new chat. The model's own last effort wins,
-                    // else the effort stays (another harness starts on its own).
-                    const prev = lastPickFor(p);
-                    const to = infoFor(p);
-                    const e =
-                      (m ? prev.efforts?.[m] : undefined) ??
-                      (p === provider
-                        ? wanted
-                        : (prev.effort ?? (to && settings?.backends[to.backend]?.defaultEffort) ?? wanted));
-                    setPick({ provider: p, model: m, effort: e });
-                    rememberPick(p, m, clampEffort(e, to?.efforts, to?.defaultEffort));
-                  }}
-                  effort={{
-                    value: effort,
-                    onChange: (e) => {
-                      setPick({ provider, model, effort: e });
-                      rememberPick(provider, model, e);
-                    },
-                  }}
-                />
+                usable && (
+                  <AgentPicker
+                    agents={available}
+                    provider={provider}
+                    model={model}
+                    infoFor={infoFor}
+                    onBackend={(p, b) => {
+                      if (b === infoFor(p)?.backend) return;
+                      setChoseAgent(true);
+                      if (p === provider) setPick({ provider, model: undefined, effort: wanted });
+                      const own = b === providerStatus(p, available).backend ? undefined : b;
+                      setChosen((c) => ({ ...c, [p]: own }));
+                      rememberBackend(p, own);
+                    }}
+                    onPick={(p, m) => {
+                      // A pick becomes the default for the next new chat. The model's own last effort wins,
+                      // else the effort stays (another harness starts on its own).
+                      setChoseAgent(true);
+                      const prev = lastPickFor(p);
+                      const to = infoFor(p);
+                      const e =
+                        (m ? prev.efforts?.[m] : undefined) ??
+                        (p === provider
+                          ? wanted
+                          : (prev.effort ?? (to && settings?.backends[to.backend]?.defaultEffort) ?? wanted));
+                      setPick({ provider: p, model: m, effort: e });
+                      rememberPick(p, m, clampEffort(e, to?.efforts, to?.defaultEffort));
+                    }}
+                    effort={{
+                      value: effort,
+                      onChange: (e) => {
+                        setPick({ provider, model, effort: e });
+                        rememberPick(provider, model, e);
+                      },
+                    }}
+                  />
+                )
               }
               header={
                 <>
                   <span className="cap ag-cmp-where">Where</span>
                   <DraftRepoPicker repoId={repoId} onPick={pickRepo} />
-                  <button
-                    type="button"
-                    className={`mode ag-wt${ownWt ? ' on' : ''}`}
-                    aria-pressed={ownWt}
-                    disabled={folder || !repoId}
-                    onClick={() => setWt(!ownWt)}
-                    title={
-                      !repoId
-                        ? 'Choose a project first'
-                        : folder
-                          ? 'A folder is not a git repository: the session works in the folder itself'
-                          : ownWt
-                            ? `Works on a separate branch and folder from ${branch}; review and merge the changes back after`
-                            : `Works in the project folder on ${branch}${mainBusy ? ' (another session is busy there)' : ''}`
-                    }
-                    data-testid="worktree-toggle"
-                  >
-                    <Icon name="wt" size="s" />
-                    {folder ? 'In the folder' : ownWt ? 'Separate worktree' : 'Project folder'}
-                  </button>
+                  {!folder && repoId && (
+                    <Segmented
+                      value={ownWt ? 'new' : 'main'}
+                      ariaLabel="Where the task works"
+                      options={[
+                        { value: 'main', label: 'Real checkout' },
+                        { value: 'new', label: 'New worktree', icon: 'wt' },
+                      ]}
+                      onChange={(value) => setWt(value === 'new')}
+                    />
+                  )}
+                  {folder && <span className="chip">In the folder</span>}
                   {mainBusy && !folder && (
                     <span className="xs warn-t ell ag-cmp-busy">
                       {ownWt
@@ -276,38 +355,44 @@ export function DraftChat({
                 </>
               }
               blocked={
-                !repoId
-                  ? 'Choose a project first'
-                  : !st.ok
-                    ? st.signedOut
-                      ? `Sign in to ${PROVIDERS[provider].label} to start`
-                      : 'Connect an agent to start'
-                    : undefined
+                busy
+                  ? 'Starting session…'
+                  : !repoId
+                    ? 'Choose a project first'
+                    : !usable
+                      ? 'Set up an agent to send'
+                      : undefined
               }
               onUnsent={onUnsent}
               {...(onDiscard ? { onEscapeEmpty: onDiscard } : {})}
               onMode={(m) => (m === 'yolo' ? setYoloAsk(true) : chooseMode(m))}
-              onSend={send}
+              onSend={async (text, images) => !busy && (await send(text, images)) === true}
             />
           </div>
-          {repos.length > 0 && st.ok && (
-            <div className="ag-starters" data-testid="starter-tasks">
-              <span className="t3">Or start from</span>
-              {STARTER_TASKS.map((t) => (
+          {repoId && <p className="t2 sm ag-workspace-note">{workspace}</p>}
+          {hasProject && (
+            <div className="card pad ag-first-starter" data-testid="starter-tasks">
+              <div className="row gap-3 wrap">
+                <Icon name="read" />
+                <div className="grow">
+                  <b>{STARTER_TASK.label}</b>
+                  <p className="sm t2">Ask for a guided tour with no edits or commands.</p>
+                </div>
                 <button
                   type="button"
-                  key={t.label}
-                  className="ag-starter"
-                  title={t.text}
-                  onClick={() => composer.current?.fill(t.text)}
+                  className="btn sm"
+                  disabled={busy}
+                  onClick={() => composer.current?.fill(STARTER_TASK.text)}
                 >
-                  {t.label}
+                  Use prompt
                 </button>
-              ))}
+              </div>
             </div>
           )}
+          {first.repoId === repoId && desktop && (
+            <p className="sm t3">You can set up phone access later in Settings.</p>
+          )}
         </div>
-        <GettingStarted onTask={() => composer.current?.focus()} />
       </div>
       {yoloAsk && (
         <YoloConfirm

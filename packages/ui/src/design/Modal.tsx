@@ -63,7 +63,7 @@ export function Modal({
       aria-label={bare && typeof title === 'string' ? title : undefined}
     >
       <div
-        className={`modal ${size}${className ? ` ${className}` : ''}`}
+        className={`modal w-${size}${className ? ` ${className}` : ''}`}
         style={width === undefined ? undefined : { width }}
       >
         {bare ? (

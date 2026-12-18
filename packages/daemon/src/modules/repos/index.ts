@@ -8,6 +8,7 @@ export { RepoRegistry, repoIdFor } from './registry.ts';
 export function registerRepos(router: Router, ctx: DaemonContext): void {
   const children = new RepoChildren(ctx.repos);
   router.register('repo.recent', () => ctx.repos.recent());
+  router.register('repo.inspect', ({ path }) => ctx.repos.inspectFolder(path));
   router.register('repo.open', async ({ path, folder }) => {
     const info = await ctx.repos.open(path, folder ?? false);
     ctx.bus.emit('repo.updated', info);

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusReturn } from '../../design/hooks/useFocusReturn.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Modal } from '../../design/Modal.tsx';
+import { projectOpenParams } from '../../domains/git/open.ts';
 import { useApp } from '../../state/app.tsx';
 import { desktop, hint } from '../../state/desktop.ts';
 import { overlays, runCommand, useOverlays } from '../../state/overlays.ts';
@@ -44,9 +45,11 @@ export function useGlobalShortcuts(): void {
       if (!mod) return;
       if (e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        e.stopPropagation();
         overlays.setPalette(true);
       } else if (e.key === ',') {
         e.preventDefault();
+        e.stopPropagation();
         overlays.openSettings();
       } else if (e.key.toLowerCase() === 'n' && !e.shiftKey) {
         e.preventDefault();
@@ -55,8 +58,8 @@ export function useGlobalShortcuts(): void {
         runCommand({ id: 'session.new' });
       }
     };
-    window.addEventListener('keydown', on);
-    return () => window.removeEventListener('keydown', on);
+    window.addEventListener('keydown', on, true);
+    return () => window.removeEventListener('keydown', on, true);
   }, [setTab]);
 }
 
@@ -224,7 +227,7 @@ function useCommands(status: GitStatus | undefined): Command[] {
               if (p) {
                 overlays.closeSettings();
                 try {
-                  setRepo(await api.call('repo.open', { path: p }));
+                  setRepo(await api.call('repo.open', projectOpenParams(p)));
                 } catch (e) {
                   toast((e as Error).message, 'error');
                 }

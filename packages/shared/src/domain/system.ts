@@ -67,6 +67,8 @@ export interface TerminalInfo {
   cols: number;
   rows: number;
   alive: boolean;
+  /** A drawer command keeps its output after it exits. */
+  command?: { exitCode?: number | null };
   /** Set when this PTY runs a Claude native session (W3) instead of a drawer shell. */
   sessionId?: string;
 }

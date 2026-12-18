@@ -13,7 +13,6 @@ import { readPref, writePref } from '../../design/hooks/usePref.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Menu, type MenuItem } from '../../design/Popover.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
-import { useChecklist } from '../../domains/onboarding/data.ts';
 import { groupArchived, isLive } from '../../domains/sessions/archive.ts';
 import { attentionCounts, type SessionVisits } from '../../domains/sessions/attention.ts';
 import { useAutoResumeLabels } from '../../domains/sessions/data.ts';
@@ -129,7 +128,6 @@ export function SessionTree({
   /* The user's choice alone: a selected archived session reveals the group once (useSidebarState) but
      never keeps it open, so the heading collapses it even while that chat is the selected one. */
   const archivedShown = ui.archivedOpen;
-  const checklist = useChecklist();
 
   const [menu, setMenu] = useState<MenuState | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -346,16 +344,6 @@ export function SessionTree({
             </>
           )}
         </div>
-        {/* Getting started lives on the new-session screen; this brings it back from any chat. */}
-        {checklist.visible && !draft?.selected && (
-          <button type="button" className="sx-gs" onClick={onNew} data-testid="sx-getting-started">
-            <Icon name="spark" size="s" />
-            <span className="grow">Getting started</span>
-            <span className="t3">
-              <RollingNumber value={checklist.done} /> of {checklist.required}
-            </span>
-          </button>
-        )}
         {menu && <Menu items={menu.items} at={menu.at} onClose={closeMenu} testId={menu.testid} />}
       </aside>
       {/* biome-ignore lint/a11y/useSemanticElements: a draggable splitter, <hr> cannot take focus or the pointer */}

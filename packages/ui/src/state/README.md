@@ -20,7 +20,7 @@ in `domains/`; component-local state stays with the component. Import directly f
 | `checkout.ts` | Pure: which checkout Code review and Preview show (`followPath`, `showIn`, `viewOf`); `app.tsx` holds it (`checkout`, `followChat`, `showCheckout`, `useView`). They follow the open chat into its own worktree; `checkout.test.ts`. |
 | `previewLink.ts` | `requestPreview`, `takePreview`, `peekPreview`, `onPreviewRequest`, path/location helpers for chat → Preview. |
 | `reviewLink.ts` | `openInReview`, `takeReviewOpen`, `REVIEW_OPEN` for chat/worktree → Code review; `selectSession`, `takeSessionSelect`, `SELECT_SESSION` for any screen → a session on the Agent tab (kept until the tab reads it, so it works while that tab is hidden). |
-| `terminalLink.ts` | `runInTerminal`: acknowledged request to open a command in the terminal drawer. |
+| `terminalLink.ts` | `runInTerminal`: acknowledged launch with the terminal ID or a launch failure. `showTerminal` and `hideTerminal` change drawer visibility. |
 | `repoLabel.ts` | `repoLabel`: unique workspace display names; `repoLabel.test.ts` covers collisions. |
 | `repoPill.ts` | `repoPill`, `ALL_REPOS`: top-bar repository pill text/lock state; `repoPill.test.ts` covers tab variants. |
 | `previewLink.test.ts` | Preview path parsing and repository-location decision tests. |

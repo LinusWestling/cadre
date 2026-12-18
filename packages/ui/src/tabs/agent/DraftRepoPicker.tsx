@@ -4,7 +4,7 @@ import { useAction } from '../../api/action.ts';
 import { IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { PortalPopover } from '../../design/Popover.tsx';
-import { useOpenRepository } from '../../domains/git/open.ts';
+import { projectOpenParams, useOpenRepository } from '../../domains/git/open.ts';
 import { useApp } from '../../state/app.tsx';
 import { listedRepos } from '../../state/repoLabel.ts';
 import { matchRepos, moveRow } from './draftRepo.ts';
@@ -104,7 +104,7 @@ function RepoMenu({
     onClose();
     onPick(id);
   };
-  const [restore] = useAction((r: RecentRepo) => api.call('repo.open', { path: r.path, folder: true }));
+  const [restore] = useAction((r: RecentRepo) => api.call('repo.open', projectOpenParams(r.path)));
   const [remove, removing] = useAction(async (r: RecentRepo) => {
     await api.call('repo.forget', { repoId: r.id });
     onRemoved(r.id);

@@ -9,6 +9,7 @@ import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
 import { Menu } from '../../design/Popover.tsx';
 import { useApp } from '../../state/app.tsx';
+import type { TerminalRunDetail } from '../../state/terminalLink.ts';
 import './terminal.css';
 import { openShell as openPty } from '../../domains/terminal/logic.ts';
 import { measureGrid, XtermView } from '../../domains/terminal/XtermView.tsx';
@@ -36,7 +37,7 @@ const drawer = {
 const useDrawerOpen = () => useSyncExternalStore(drawer.subscribe, drawer.get);
 
 export function TerminalButton() {
-  const { api } = useApp();
+  const { api, repo } = useApp();
   const open = useDrawerOpen();
   if (api.role !== 'desktop') return null;
   return (
@@ -45,6 +46,7 @@ export function TerminalButton() {
       className={`btn icon ghost desk${open ? ' on' : ''}`}
       title="Terminal (⌃`)"
       aria-pressed={open}
+      disabled={!repo}
       data-testid="terminal-button"
       onClick={() => drawer.set(!drawer.get())}
     >
@@ -68,8 +70,6 @@ export function TerminalDrawer() {
   /** The "New shell" button while its checkout picker is open. */
   const [picking, setPicking] = useState<HTMLElement | null>(null);
   const desktop = api.role === 'desktop';
-  /** Tab titles for shells started by `app:terminal-run` (e.g. "Claude Code sign-in"). */
-  const [titles, setTitles] = useState<Record<string, string>>({});
   /** Height the user dragged to, remembered across launches (0: the CSS default). */
   const resize = useDragResize({
     initial: () => readPref(HEIGHT_KEY, 0, (raw) => Math.max(0, Number(raw) || 0)),
@@ -100,7 +100,7 @@ export function TerminalDrawer() {
   const refresh = useCallback(async () => {
     if (!repo || !desktop || conn !== 'open') return [];
     const list = (await api.call('terminal.list', { repoId: repo.id })).filter(
-      (t) => !t.sessionId && t.alive,
+      (t) => !t.sessionId && (t.alive || t.command),
     );
     setShells(list);
     return list;
@@ -161,33 +161,50 @@ export function TerminalDrawer() {
     [repo, startShell, toast],
   );
 
-  // W2's ag-login-term (and anyone else): run a CLI's own command in a new drawer tab.
-  // `accepted` must be set synchronously; without it the caller shows the command to copy.
+  useEffect(() => {
+    const hide = () => drawer.set(false);
+    const show = (event: Event) => {
+      setActive((event as CustomEvent<string>).detail);
+      drawer.set(true);
+      // Docked in a scrolling dialog (agent setup), the drawer may sit below the fold.
+      requestAnimationFrame(() => root.current?.scrollIntoView({ block: 'nearest' }));
+    };
+    window.addEventListener('app:terminal-hide', hide);
+    window.addEventListener('app:terminal-show', show);
+    return () => {
+      window.removeEventListener('app:terminal-hide', hide);
+      window.removeEventListener('app:terminal-show', show);
+    };
+  }, []);
+
   useEffect(() => {
     if (!desktop || !repo || conn !== 'open') return;
     const onRun = (e: Event) => {
       const d = (e as CustomEvent<TerminalRunDetail>).detail;
-      if (!d || !Array.isArray(d.command) || d.command.length === 0 || d.accepted) return;
-      d.accepted = true;
+      if (!d?.command.length || d.result) return;
       running.current = true;
-      drawer.set(true);
-      // The drawer may have been closed until now: let it be drawn first, so there is a size to measure.
-      new Promise((drawn) => setTimeout(drawn))
-        .then(() => startShell(repo.id, d.cwd))
-        .then(async (t) => {
-          setShells((s) => [...s.filter((x) => x.id !== t.id), t]);
-          setTitles((m) => ({ ...m, [t.id]: d.title }));
-          setActive(t.id);
-          await api.call('terminal.write', { terminalId: t.id, data: `${shellLine(d.command)}\r` });
+      d.result = api
+        .call('terminal.run', {
+          repoId: repo.id,
+          cwd: d.cwd || undefined,
+          argv: d.command,
+          title: d.title,
+          key: d.key,
+          ...measureGrid(root.current?.querySelector(SLOT)),
         })
-        .catch((err: Error) => toast(err.message, 'error'))
+        .then((terminal) => {
+          setShells((s) => [...s.filter((x) => x.id !== terminal.id), terminal]);
+          setActive(terminal.id);
+          if (d.reveal) drawer.set(true);
+          return terminal;
+        })
         .finally(() => {
           running.current = false;
         });
     };
     window.addEventListener('app:terminal-run', onRun);
     return () => window.removeEventListener('app:terminal-run', onRun);
-  }, [api, repo, desktop, conn, toast, startShell]);
+  }, [api, repo, desktop, conn]);
 
   // First open: show the existing shells, or start one in the main checkout.
   useEffect(() => {
@@ -205,19 +222,22 @@ export function TerminalDrawer() {
 
   useEvent('terminal.exit', (d) => {
     setShells((s) => {
-      if (!s.some((t) => t.id === d.terminalId)) return s;
+      const terminal = s.find((t) => t.id === d.terminalId);
+      if (!terminal) return s;
+      if (terminal.command && d.exitCode !== null)
+        return s.map((t) => (t.id === d.terminalId ? { ...t, alive: false } : t));
       const next = s.filter((t) => t.id !== d.terminalId);
       setActive((a) => (a === d.terminalId ? (next[0]?.id ?? null) : a));
       // The last shell closed (or exited): hide the drawer, like VS Code; ⌃` starts a new one.
-      if (next.length === 0) queueMicrotask(() => drawer.set(false));
+      if (next.length === 0 && !running.current) queueMicrotask(() => drawer.set(false));
       return next;
     });
   });
 
-  if (!desktop || !open) return null;
+  if (!desktop || !open || !repo) return null;
   const current = shells.find((t) => t.id === active) ?? null;
   const labelFor = (t: TerminalInfo) => {
-    const title = titles[t.id];
+    const title = t.command ? t.title : null;
     if (title) return title.length > 32 ? `${title.slice(0, 31)}…` : title;
     const c = checkouts.find((x) => x.path === t.cwd);
     const base = c?.label ?? basename(t.cwd);
@@ -263,7 +283,7 @@ export function TerminalDrawer() {
               role="tab"
               tabIndex={0}
               aria-selected={t.id === active}
-              title={titles[t.id] ?? t.cwd}
+              title={t.command ? t.title : t.cwd}
               className={t.id === active ? 'on' : ''}
               onClick={() => setActive(t.id)}
               onKeyDown={(e) => e.key === 'Enter' && setActive(t.id)}
@@ -342,16 +362,4 @@ const clampHeight = (px: number) => Math.round(Math.min(Math.max(px, 120), windo
 
 function basename(p: string): string {
   return p.split(/[\\/]/).filter(Boolean).pop() ?? p;
-}
-
-interface TerminalRunDetail {
-  command: string[];
-  cwd?: string;
-  title: string;
-  accepted: boolean;
-}
-
-/** argv → one POSIX shell line (each word single-quoted). Windows shells: pending with ConPTY. */
-export function shellLine(argv: string[]): string {
-  return argv.map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`)).join(' ');
 }

@@ -1,6 +1,14 @@
 import type { AgentBackendInfo } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
-import { checkSummary, connectHint, connectState, loginCommandFor, statusText } from './AgentConnect.tsx';
+import {
+  checkSummary,
+  commandFailure,
+  connectHint,
+  connectState,
+  installScope,
+  loginCommandFor,
+  statusText,
+} from './connectLogic.ts';
 
 const base = {
   provider: 'claude',
@@ -64,4 +72,17 @@ describe('connect feedback', () => {
     expect(connectHint({ kind: 'sign-in', stalled: true }, 'Codex')).toContain('try again');
     expect(connectHint({ kind: 'install', stalled: true }, 'Codex')).toContain('still not installed');
   });
+});
+
+it('reports distinct install failures without treating output as success', () => {
+  expect(commandFailure('install', 127, '')).toContain('Node.js');
+  expect(commandFailure('install', 1, 'npm error code EACCES')).toContain('user-owned npm prefix');
+  expect(commandFailure('install', 1, 'getaddrinfo ENOTFOUND')).toContain('internet connection');
+  expect(commandFailure('install', null, '')).toBe('Installation stopped.');
+  expect(commandFailure('sign-in', 1, '')).toContain('exited with code 1');
+});
+
+it('describes npm and other installers separately', () => {
+  expect(installScope('claude-native')).toContain('npm installs the CLI globally');
+  expect(installScope('antigravity-acp')).toContain('provider’s installer');
 });

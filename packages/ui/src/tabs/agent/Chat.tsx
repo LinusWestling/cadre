@@ -21,6 +21,8 @@ import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { useModels } from '../../domains/agents/data.ts';
 import { ModelControl } from '../../domains/agents/ModelControl.tsx';
 import { type DraftPreset, rememberMode } from '../../domains/agents/picks.ts';
+import { useFirstTask } from '../../domains/onboarding/data.ts';
+import { firstTaskResult } from '../../domains/onboarding/logic.ts';
 import { AgentLanes, type LaneReveal } from '../../domains/sessions/components/AgentLanes.tsx';
 import { QuestionCard } from '../../domains/sessions/components/QuestionCard.tsx';
 import { SessionLimits } from '../../domains/sessions/components/SessionLimits.tsx';
@@ -104,6 +106,7 @@ export function Chat({
 }) {
   const { api, toast, setTab, repo } = useApp();
   const { items, loaded } = useTranscript(s.id);
+  const { result } = useFirstTask();
   useMarkSessionOpened(s.id, s.inactiveAt);
   const [yoloAsk, setYoloAsk] = useState(false);
   const [modePending, setModePending] = useState(false);
@@ -147,6 +150,15 @@ export function Chat({
   const reported = useMemo(() => reportedChildren(items, s.id), [items, s.id]);
   const inFolder = repo?.kind === 'folder';
   const inWt = !inFolder && wtLabel(s, repoPath) !== 'main checkout';
+  const firstFiles = files.n || s.changes?.files || 0;
+  const firstResult =
+    result?.id === s.id &&
+    firstTaskResult(
+      s.state,
+      items.some((item) => item.kind === 'agent' && !item.streaming && !!item.text.trim()),
+      firstFiles,
+      result.readOnly,
+    );
 
   // Stick to the bottom while new items stream in, unless the user scrolled up.
   const pinned = useStickToBottom(s.id, [items, myPerms.length]);
@@ -316,7 +328,7 @@ export function Chat({
         <div className="ag-ph-act">
           {!isChild && <AutoDelegateControl session={s} sessions={sessions} reported={reported} />}
           {!inFolder && <SessionBranch s={s} />}
-          {!finish && files.n > 0 && (
+          {!finish && !firstResult && files.n > 0 && (
             <button
               type="button"
               className="chip ag-chipbtn"
@@ -419,7 +431,34 @@ export function Chat({
       )}
       <SessionLimits sessionId={s.id} />
       {aboveComposer}
-      {finish && <FinishBar bar={finish} />}
+      {firstResult && (
+        <div className="ag-finish" role="status" data-testid="first-task-result">
+          <div>
+            <div className="ag-finish-title">{firstResult}</div>
+            {firstFiles > 0 && (
+              <div className="ag-finish-context">
+                {firstFiles} {firstFiles === 1 ? 'file' : 'files'} changed
+                {inWt
+                  ? ' in the separate worktree'
+                  : inFolder
+                    ? ' in the project folder'
+                    : ' in the real checkout'}
+                .
+              </div>
+            )}
+          </div>
+          {firstFiles > 0 && (
+            <button
+              type="button"
+              className="btn pri"
+              onClick={() => (finish ? finish.onReview() : review(files.paths))}
+            >
+              {inFolder ? 'Open Code review' : 'Review changes'}
+            </button>
+          )}
+        </div>
+      )}
+      {finish && !firstResult && <FinishBar bar={finish} />}
       <UsageStrip
         sessionId={s.id}
         provider={s.provider}

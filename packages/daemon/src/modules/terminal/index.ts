@@ -21,6 +21,10 @@ export function registerTerminal(router: Router, ctx: DaemonContext): TerminalSe
     const repo = await ctx.repos.require(repoId);
     return terminals.openShell({ repoId, repoPath: repo.path, cwd, cols, rows });
   });
+  router.register('terminal.run', async ({ repoId, ...options }) => {
+    const repo = await ctx.repos.require(repoId);
+    return terminals.runCommand({ repoId, repoPath: repo.path, ...options });
+  });
   router.register('terminal.write', ({ terminalId, data }) => {
     terminals.write(terminalId, data);
     return null;

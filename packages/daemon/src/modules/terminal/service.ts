@@ -6,6 +6,7 @@ import { fail } from '../../core/errors.ts';
 import type { EventBus } from '../../core/events.ts';
 import type { Logger } from '../../core/log.ts';
 import { git } from '../git/runner.ts';
+import { commandShell } from './command.ts';
 import { defaultShell, type Pty, ptyEnv, spawnPty } from './pty.ts';
 
 /** Scrollback kept per terminal for `terminal.snapshot` (re-mounted views repaint from it). */
@@ -22,6 +23,15 @@ interface Entry {
   /** Native session PTYs: told about every desktop keystroke (input gate, rule 1 "typing"). */
   onUserInput?: (data: string) => void;
   onResize?: (cols: number, rows: number) => void;
+  commandKey?: string;
+}
+
+interface ShellOptions {
+  repoId: string;
+  repoPath: string;
+  cwd?: string | undefined;
+  cols: number;
+  rows: number;
 }
 
 export interface AdoptOptions {
@@ -45,6 +55,7 @@ export class TerminalService {
   readonly #bus: EventBus;
   readonly #log: Logger;
   readonly #spawn: typeof spawnPty;
+  #stopping = false;
 
   constructor(bus: EventBus, log: Logger, spawn: typeof spawnPty = spawnPty) {
     this.#bus = bus;
@@ -61,9 +72,24 @@ export class TerminalService {
   }
 
   /** A drawer shell in the repo's checkout or one of its linked worktrees. */
-  async openShell(o: { repoId: string; repoPath: string; cwd?: string; cols: number; rows: number }) {
+  openShell(o: ShellOptions): Promise<TerminalInfo> {
+    return this.#open(o, defaultShell());
+  }
+
+  /** A command is the foreground PTY process. Retain its output and replace its tab on retry. */
+  runCommand(
+    o: ShellOptions & { argv: string[]; title: string; key?: string | undefined },
+  ): Promise<TerminalInfo> {
+    return this.#open(o, commandShell(o.argv), o);
+  }
+
+  async #open(
+    o: ShellOptions,
+    shell: ReturnType<typeof defaultShell>,
+    command?: { title: string; key?: string | undefined },
+  ): Promise<TerminalInfo> {
     const cwd = o.cwd ? await checkoutOf(o.repoPath, o.cwd) : o.repoPath;
-    const shell = defaultShell();
+    if (this.#stopping) fail('conflict', 'The terminal is shutting down');
     const pty = this.#spawn({
       command: shell.command,
       args: shell.args,
@@ -72,16 +98,21 @@ export class TerminalService {
       cols: o.cols,
       rows: o.rows,
     });
+    const previous =
+      command?.key &&
+      [...this.#entries.values()].find((e) => e.commandKey === command.key && e.info.repoId === o.repoId);
+    if (previous) this.#kill(previous);
     const info: TerminalInfo = {
       id: randomUUID(),
       repoId: o.repoId,
       cwd,
-      title: path.basename(cwd),
+      title: command?.title ?? path.basename(cwd),
       cols: o.cols,
       rows: o.rows,
       alive: true,
+      ...(command ? { command: {} } : {}),
     };
-    this.#track(info, pty);
+    this.#track(info, pty, undefined, '', command?.key);
     return info;
   }
 
@@ -144,11 +175,19 @@ export class TerminalService {
   }
 
   stopAll(): void {
+    this.#stopping = true;
     for (const e of [...this.#entries.values()]) this.#kill(e);
   }
 
-  #track(info: TerminalInfo, pty: Pty, onUserInput?: (d: string) => void, buffer = ''): void {
+  #track(
+    info: TerminalInfo,
+    pty: Pty,
+    onUserInput?: (d: string) => void,
+    buffer = '',
+    commandKey?: string,
+  ): void {
     const e: Entry = { info, pty, buffer, pendingOut: '', timer: null, onUserInput };
+    if (commandKey) e.commandKey = commandKey;
     this.#entries.set(info.id, e);
     pty.onData((d) => {
       if (this.#entries.get(info.id) !== e) return;
@@ -156,13 +195,14 @@ export class TerminalService {
       e.pendingOut += d;
       e.timer ??= setTimeout(() => this.#flush(e), FLUSH_MS);
     });
-    pty.onExit(({ exitCode }) => {
+    pty.onExit(({ exitCode, signal }) => {
       if (this.#entries.get(info.id) !== e) return;
       this.#flush(e);
-      e.info = { ...e.info, alive: false };
-      this.#bus.emit('terminal.exit', { terminalId: info.id, exitCode });
+      const code = signal && exitCode === 0 ? 128 + signal : exitCode;
+      e.info = { ...e.info, alive: false, ...(info.command ? { command: { exitCode: code } } : {}) };
+      this.#bus.emit('terminal.exit', { terminalId: info.id, exitCode: code });
       // Drawer shells disappear when they exit; session terminals stay until the session closes.
-      if (!info.sessionId) this.#entries.delete(info.id);
+      if (!info.sessionId && !info.command) this.#entries.delete(info.id);
     });
     this.#bus.emit('terminal.opened', info);
     this.#log.info('terminal opened', { id: info.id, session: info.sessionId ?? null });

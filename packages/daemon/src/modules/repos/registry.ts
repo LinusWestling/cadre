@@ -45,14 +45,7 @@ export class RepoRegistry {
    * `allowFolder`: then a plain folder becomes a workspace of kind 'folder'.
    */
   async open(inputPath: string, allowFolder = false): Promise<RepoInfo> {
-    const abs = path.resolve(inputPath);
-    try {
-      if (!(await stat(abs)).isDirectory()) fail('bad_request', 'not a folder');
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') fail('not_found', 'folder does not exist');
-      throw e;
-    }
-    const info = await this.inspect(abs, allowFolder);
+    const info = await this.inspectFolder(inputPath, allowFolder);
     const entry: RecentRepo = {
       id: info.id,
       path: info.path,
@@ -92,6 +85,18 @@ export class RepoRegistry {
     const info = await this.inspect(checkoutPath);
     this.#tracked.set(info.id, info.path);
     return info;
+  }
+
+  /** Validate and describe a user-selected folder without registering it. */
+  async inspectFolder(inputPath: string, allowFolder = true): Promise<RepoInfo> {
+    const abs = path.resolve(inputPath);
+    try {
+      if (!(await stat(abs)).isDirectory()) fail('bad_request', 'not a folder');
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') fail('not_found', 'folder does not exist');
+      throw e;
+    }
+    return this.inspect(abs, allowFolder);
   }
 
   async inspect(dir: string, allowFolder = false): Promise<RepoInfo> {

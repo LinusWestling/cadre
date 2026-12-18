@@ -135,8 +135,8 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Owns:** desktop-only node-pty shell terminals, scrollback snapshots and Claude-native terminal adoption.
 - **Entry / public:** `terminal/index.ts` → `registerTerminal` returning `TerminalService`; `TerminalHost`,
   `spawnPty`, `ptyEnv`, `Pty`, `AdoptOptions`.
-- **Files:** `service.ts` terminal registry/lifecycle; `pty.ts` sanitized PTY launch.
-- **RPCs:** `terminal.list/open/write/resize/close/snapshot`.
+- **Files:** `service.ts` terminal registry/lifecycle; `pty.ts` sanitized PTY launch; `command.ts` foreground command launch with exit status. Completed commands retain scrollback, and retries replace the previous command tab.
+- **RPCs:** `terminal.list/open/run/write/resize/close/snapshot`.
 - **Events:** `terminal.opened/data/exit` (desktop only).
 - **Talks to:** **git** for initial branch/status, `ctx.repos`; **agents** adopts native PTYs; **usage** spawns a
   private MiniMax PTY.
