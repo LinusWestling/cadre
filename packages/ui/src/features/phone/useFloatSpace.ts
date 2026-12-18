@@ -21,7 +21,7 @@ export function useFloatSpace(): (stack: HTMLElement | null) => void {
       const box = entry?.borderBoxSize[0];
       write(box ? box.blockSize : stack.offsetHeight);
     });
-    observer.observe(stack);
+    observer.observe(stack, { box: 'border-box' });
     write(stack.offsetHeight);
     stop.current = () => {
       observer.disconnect();
