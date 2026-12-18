@@ -10,6 +10,7 @@ import { LoginNotices } from '../../../domains/agents/LoginNotices.tsx';
 import { LimitCard } from '../../../domains/sessions/components/LimitCard.tsx';
 import { NativeAsk, useAttention } from '../../../domains/sessions/components/NativeAttention.tsx';
 import { PendingSends } from '../../../domains/sessions/components/PendingSends.tsx';
+import { SessionActivity } from '../../../domains/sessions/components/SessionActivity.tsx';
 import { SessionLimits } from '../../../domains/sessions/components/SessionLimits.tsx';
 import { SpawnCards } from '../../../domains/sessions/components/SpawnCard.tsx';
 import { TaskHeader } from '../../../domains/sessions/components/TaskHeader.tsx';
@@ -44,7 +45,7 @@ import { useFloatSpace } from '../useFloatSpace.ts';
 import { Agents } from './Agents.tsx';
 import { AskPanel } from './AskPanel.tsx';
 import { Composer } from './Composer.tsx';
-import { Item, StaleCard, Steps } from './items.tsx';
+import { Item, StaleCard } from './items.tsx';
 import { useTranscriptScroll } from './useTranscriptScroll.ts';
 import './chat.css';
 
@@ -138,7 +139,6 @@ function OpenChat({
   const stale = !!staleReq && !perms.some((p) => p.id === staleReq);
   const parent = s.parentId ? sessions.find((x) => x.id === s.parentId) : undefined;
   const lock = sessionControlLock(s);
-  const providerOf = (id: string) => sessions.find((x) => x.id === id)?.provider ?? s.provider;
   const stop = () => void actions.cancel();
 
   const send = async (text: string, images: PromptImage[]) => {
@@ -149,22 +149,19 @@ function OpenChat({
   const setMode = async (mode: ApprovalMode, confirmYolo = false) => {
     if (await actions.setMode(mode, { confirmYolo })) setSheet(null);
   };
-  const one = (it: ChatItem) => (
-    <Item
-      key={it.id}
-      it={it}
-      nav={nav}
-      from={it.kind === 'hub' ? providerOf(it.fromSessionId) : undefined}
-      sessionId={s.id}
-    />
-  );
+  const one = (it: ChatItem) => <Item key={it.id} it={it} nav={nav} sessionId={s.id} />;
   const part = (p: Part) =>
     p.t === 'item' ? (
       one(p.item)
     ) : (
-      <Steps key={p.id} calls={p.calls}>
-        {p.items.map(one)}
-      </Steps>
+      <SessionActivity
+        key={p.id}
+        items={p.items}
+        viewer={s.id}
+        sessions={sessions}
+        render={one}
+        openChat={(id) => nav.chat(id)}
+      />
     );
 
   return (

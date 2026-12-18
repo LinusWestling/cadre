@@ -1,6 +1,6 @@
 /**
  * Orchestration UI (W4), mounted by the Agent tab (W2) and the phone chat (W5):
- * - <HubItemCard item viewer sessions onOpenSession /> for every ChatItem of kind 'hub'
+ * - <ReportActions child /> for worktrees linked to session reports
  * - <AutoDelegateControl session sessions menuButton /> in the chat header
  * - <ChildBreadcrumb session sessions onOpenSession /> in a child's chat header (ag-child)
  * - <HandoffDialog session onClose onStarted /> from the limit banner (ag-limit → ag-handoff):
@@ -10,5 +10,5 @@ export { AutoDelegateControl } from './AutoDelegate.tsx';
 export { ChildBreadcrumb } from './ChildBreadcrumb.tsx';
 export { HandoffDialog } from './HandoffDialog.tsx';
 export { HANDOFF_EVENT, type HandoffEventDetail, HandoffHost, requestHandoff } from './HandoffHost.tsx';
-export { HubItemCard } from './HubItemCard.tsx';
+export { ReportActions } from './ReportActions.tsx';
 export { liveHubChildren, reportedChildren, useRepoSessions, useSpawnRequests } from './useHub.ts';

@@ -1,16 +1,16 @@
-import type { ChatItem, FileChange, ProviderId, ToolCall } from '@aieditor/shared';
-import { type ReactNode, useMemo, useState } from 'react';
+import type { ChatItem, FileChange, ProviderId, SessionSummary, ToolCall } from '@aieditor/shared';
+import { type ReactNode, useMemo } from 'react';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
 import { ChatImages } from '../../../domains/sessions/components/ChatImages.tsx';
 import { Markdown } from '../../../domains/sessions/components/Markdown.tsx';
 import { PendingSends } from '../../../domains/sessions/components/PendingSends.tsx';
+import { SessionActivity } from '../../../domains/sessions/components/SessionActivity.tsx';
 import { UserMessageStatus } from '../../../domains/sessions/components/UserMessageStatus.tsx';
 import { UserMessageText } from '../../../domains/sessions/components/UserMessageText.tsx';
 import type { FailedSend, PendingSend } from '../../../domains/sessions/logic.ts';
 import { skillNames } from '../../../domains/sessions/slash.ts';
 import {
-  foldSummary,
   groupTimeline,
   orderItems,
   type Part,
@@ -53,6 +53,7 @@ export function Timeline({
   tools = {},
   onUnsent,
   sessionId,
+  sessions = [],
   sends,
   children,
 }: {
@@ -69,6 +70,7 @@ export function Timeline({
   onUnsent?: (itemId: string, action: 'send' | 'discard') => void;
   /** The session the items belong to: needed to show attached images. */
   sessionId?: string;
+  sessions?: SessionSummary[];
   /** Messages this client sent that are not in the transcript yet (pending) or failed to send. */
   sends?: {
     pending: PendingSend[];
@@ -83,14 +85,6 @@ export function Timeline({
   const knownSkills = useMemo(() => skillNames(skills, agent.provider), [skills, agent.provider]);
   const { main, pending } = useMemo(() => orderItems(items), [items]);
   const blocks = useMemo(() => groupTimeline(main, working), [main, working]);
-  const [open, setOpen] = useState<Set<string>>(() => new Set());
-  const toggle = (id: string) =>
-    setOpen((s) => {
-      const n = new Set(s);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      return n;
-    });
   // "Working · 5m 52s" lives in the status bar above the composer, not in the chat.
 
   const one = (it: ChatItem): ReactNode => {
@@ -111,9 +105,14 @@ export function Timeline({
     p.t === 'item' ? (
       one(p.item)
     ) : (
-      <Fold key={p.id} part={p} open={open.has(p.id)} onToggle={() => toggle(p.id)}>
-        {p.items.map(one)}
-      </Fold>
+      <SessionActivity
+        key={p.id}
+        items={p.items}
+        viewer={sessionId}
+        sessions={sessions}
+        render={one}
+        openChat={tools.onOpenChild}
+      />
     );
 
   return (
@@ -183,33 +182,6 @@ function TurnHeader({ agent, at, live }: { agent: TimelineAgent; at: string; liv
       <span className="ag-ts" title={t.full}>
         {t.short}
       </span>
-    </div>
-  );
-}
-
-function Fold({
-  part,
-  open,
-  onToggle,
-  children,
-}: {
-  part: Extract<Part, { t: 'fold' }>;
-  open: boolean;
-  onToggle: () => void;
-  children: ReactNode;
-}) {
-  const sum = foldSummary(part.calls);
-  return (
-    <div className={`ag-fold${open ? ' open' : ''}`} data-testid="fold">
-      <button type="button" className="ag-fold-h" aria-expanded={open} onClick={onToggle}>
-        <Icon name={open ? 'cd' : 'cr'} size="s" />
-        <span className="ag-fold-t">
-          <b>Finished</b> · {sum.text}
-          {sum.failed > 0 && <span className="bad-t"> · {sum.failed} failed</span>}
-          {sum.stopped > 0 && <span className="warn-t"> · {sum.stopped} stopped</span>}
-        </span>
-      </button>
-      {open && <div className="ag-fold-bd">{children}</div>}
     </div>
   );
 }
@@ -288,12 +260,7 @@ function DefaultItem({
         />
       );
     case 'hub':
-      return (
-        <blockquote className="ag-bubble ag-hubq t2 sm">
-          <span className="cap">{it.direction}</span>
-          <div className="ag-wrap">{it.text}</div>
-        </blockquote>
-      );
+      return null; // SessionActivity owns quoted text.
     case 'system':
       if (it.code === 'claude-side-answer') {
         return (

@@ -1328,11 +1328,12 @@ export class LiveSessionRegistry implements SessionRegistry {
       last?.kind === 'hub' &&
       last.direction === msg.direction &&
       last.fromSessionId === msg.fromSessionId &&
+      last.toSessionId === msg.toSessionId &&
       last.text === msg.text;
     if (!retry) {
       this.#item(to, 'append', item);
-      if (msg.direction === 'report' || msg.direction === 'task')
-        this.#item(from, 'append', { ...item, id: randomUUID() });
+      // Keep outgoing peer messages in the sender's history too, without prompting it.
+      if (from !== to) this.#item(from, 'append', { ...item, id: randomUUID() });
       this.#deps.bus.emit('hub.message', {
         id: item.id,
         fromSessionId: msg.fromSessionId,

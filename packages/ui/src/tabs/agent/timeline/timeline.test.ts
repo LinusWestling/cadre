@@ -106,7 +106,7 @@ describe('groupTimeline', () => {
     expect(foldSummary(fold.calls).text).toBe('4 tool calls (2 read, 1 shell, 1 edit)');
   });
 
-  it('keeps running and needs-you calls expanded; in a live turn the agent text stays visible', () => {
+  it('folds running calls but keeps approvals visible; in a live turn the agent text stays visible', () => {
     const items = [
       user('go'),
       agent('Looking.'),
@@ -117,18 +117,13 @@ describe('groupTimeline', () => {
     ];
     const [, turn] = groupTimeline(items, true);
     if (turn?.t !== 'turn') throw new Error('no turn');
-    expect(turn.parts.map((p) => (p.t === 'fold' ? 'fold' : p.item.kind))).toEqual([
-      'agent',
-      'fold',
-      'tool',
-      'tool',
-    ]);
+    expect(turn.parts.map((p) => (p.t === 'fold' ? 'fold' : p.item.kind))).toEqual(['agent', 'fold', 'tool']);
   });
 
-  it('leaves a lone finished call as its own card', () => {
+  it('collapses even one finished call', () => {
     const [, turn] = groupTimeline([user('x'), tool('edit'), agent('done')]);
     if (turn?.t !== 'turn') throw new Error('no turn');
-    expect(turn.parts.map((p) => p.t)).toEqual(['item', 'item']);
+    expect(turn.parts.map((p) => p.t)).toEqual(['fold', 'item']);
   });
 
   it('counts failures in the summary', () => {
@@ -349,13 +344,13 @@ describe('chat order repair', () => {
 });
 
 describe('TodoWrite rows', () => {
-  it('are hidden from the timeline (the plan card shows them)', () => {
+  it('stay available inside activity without a duplicate plan row', () => {
     const todo = tool('other');
     if (todo.kind === 'tool') todo.toolCall.title = 'TodoWrite';
     const blocks = groupTimeline([user('go'), todo, agent('done')]);
     const turn = blocks[1];
     expect(turn?.t === 'turn' && turn.parts.some((p) => p.t === 'item' && p.item.id === todo.id)).toBe(false);
-    expect(JSON.stringify(blocks)).not.toContain('TodoWrite');
+    expect(JSON.stringify(blocks)).toContain('TodoWrite');
   });
 });
 
