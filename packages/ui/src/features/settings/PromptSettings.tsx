@@ -54,7 +54,7 @@ function PromptEditor({
   const [draft, setDraft] = useState(saved);
   const { problem, canSave } = promptEdit(initial, saved, draft);
   const [save, busy] = useAction(async () => {
-    if (await patch({ prompts: { [name]: draft } })) close();
+    if (await patch({ prompts: { [name]: draft } }, { key: name, ...initial })) close();
   });
   const { title } = prompts[name];
   return inWindow(

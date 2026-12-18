@@ -48,7 +48,7 @@ import { openInReview } from '../../state/reviewLink.ts';
 import { Composer, type ComposerHandle, type ComposerImage } from './Composer.tsx';
 import { CrashCard, LoginCard, RateCard } from './Failures.tsx';
 import { FinishBar, useFinishBar } from './FinishBar.tsx';
-import { reviewTarget, taskCheckout, taskContext } from './finishBarState.ts';
+import { readyTaskResult, reviewTarget, taskCheckout, taskContext } from './finishBarState.ts';
 import { AutoDelegateControl, HubItemCard, reportedChildren, requestHandoff } from './hub/index.ts';
 import { YoloConfirm } from './Modes.tsx';
 import { PermissionCard } from './PermissionCard.tsx';
@@ -155,6 +155,9 @@ export function Chat({
   const showLane = (lane: string) => setShown({ lane, n: Date.now() });
   const spawnReqs = useSpawnRequests(s.id);
   const { finish, worktrees } = useFinishBar(s, sessions, items, loaded && !sends.pending.length);
+  const taskResult = readyTaskResult(finish?.task);
+  const taskReview =
+    finish?.wt?.repoId && taskResult ? reviewTarget(finish.wt.repoId, taskResult) : undefined;
   const reported = useMemo(() => reportedChildren(items, s.id), [items, s.id]);
   const inFolder = repo?.kind === 'folder';
   const inWt = !inFolder && wtLabel(s, repoPath) !== 'main checkout';
@@ -390,20 +393,14 @@ export function Chat({
           onOpen={onSelect}
           onContinue={() => composer.current?.focus()}
           onReview={
-            inFolder
-              ? undefined
-              : () => {
-                  if (finish?.wt?.repoId && finish.task.data) {
-                    openInReview(reviewTarget(finish.wt.repoId, finish.task.data));
-                    setTab('review');
-                  } else review(files.paths);
+            taskReview
+              ? () => {
+                  openInReview(taskReview);
+                  setTab('review');
                 }
-          }
-          checks={
-            finish && !finish.task.loading && !finish.task.error
-              ? checkEvidence(s, finish.task.data)
               : undefined
           }
+          checks={checkEvidence(s, taskResult)}
           checkout={taskContext(
             taskCheckout(worktrees, s.worktreePath),
             finish?.previews.filter((p) => p.sessionId === s.id).length,

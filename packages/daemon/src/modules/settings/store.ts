@@ -5,6 +5,7 @@ import {
   DEFAULT_APPROVAL_MODE,
   DEFAULT_PROMPTS,
   HUB_LIMITS,
+  type ParsedParams,
   type PromptProposal,
   type SessionSummary,
   type Settings,
@@ -95,8 +96,18 @@ export class SettingsStore {
    * Validate and apply a patch (see `applyPatch`), then persist atomically.
    * Throws `bad_request` for unknown keys and invalid values; nothing changes then.
    */
-  patch(patch: Record<string, unknown>): Promise<Settings> {
-    return this.#enqueue(() => this.#write(patch));
+  patch(
+    patch: Record<string, unknown>,
+    expected?: ParsedParams<'settings.set'>['expectedPrompt'],
+  ): Promise<Settings> {
+    return this.#enqueue(() => {
+      if (expected) {
+        const current = this.#value.prompts[expected.key];
+        if (current.enabled !== expected.enabled || current.text !== expected.text)
+          return fail('conflict', 'This prompt changed. Reopen it to edit the latest version.');
+      }
+      return this.#write(patch);
+    });
   }
 
   proposals(): PromptProposal[] {

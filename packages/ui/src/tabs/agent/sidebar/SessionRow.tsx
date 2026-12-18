@@ -15,6 +15,7 @@ import {
   matchesFilter,
   parentActivity,
   permissionLine,
+  showRowStatus,
   showsCounter,
   statusText,
   subCounts,
@@ -232,7 +233,7 @@ export function SessionRow({
                 {taskRowText(s.task, s.title, foldedTask)}
               </span>
             )}
-            {(!foldedTask || waiting || tone === 'need') && second}
+            {showRowStatus(foldedTask, s.state, tone) && second}
           </span>
         </button>
         {!picking && (

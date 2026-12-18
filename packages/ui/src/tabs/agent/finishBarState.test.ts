@@ -5,6 +5,7 @@ import {
   ciLabel,
   mergeTarget,
   newestOutput,
+  readyTaskResult,
   resultStatus,
   reviewPrompt,
   reviewTarget,
@@ -111,6 +112,14 @@ describe('finish bar', () => {
       'Checks failed',
     );
     expect(resultStatus('Finished', { ...task, blocked: 'Conflict' }).label).toBe('Finished');
+  });
+
+  it('waits for a fresh checkout result before offering task review or check evidence', () => {
+    const loaded = { data: task, loading: false, error: undefined };
+    expect(readyTaskResult(undefined)).toBeUndefined();
+    expect(readyTaskResult({ ...loaded, loading: true })).toBeUndefined();
+    expect(readyTaskResult({ ...loaded, error: new Error('Unavailable') })).toBeUndefined();
+    expect(readyTaskResult(loaded)).toBe(task);
   });
 
   it('uses the comparison base for committed changes, and actual status paths for changes in place', () => {

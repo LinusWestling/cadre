@@ -7,6 +7,7 @@ import {
   type SessionSummary,
   type WorktreeInfo,
 } from '@aieditor/shared';
+import type { RpcState } from '../../api/hooks.ts';
 import type { DotTone } from '../../design/Dot.tsx';
 import { samePath } from '../../state/checkout.ts';
 import type { ReviewOpen } from '../../state/reviewLink.ts';
@@ -100,6 +101,12 @@ export function newestOutput(previews: readonly PreviewItem[], repoId: string, s
         : latest,
     undefined,
   );
+}
+
+export function readyTaskResult(
+  task: Pick<RpcState<GitTaskResult>, 'data' | 'loading' | 'error'> | undefined,
+) {
+  return task && !task.loading && !task.error ? task.data : undefined;
 }
 
 export function reviewTarget(repoId: string, task: GitTaskResult): ReviewOpen {

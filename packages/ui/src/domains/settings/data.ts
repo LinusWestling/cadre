@@ -2,6 +2,7 @@ import {
   type ApprovalMode,
   type BackendId,
   DEFAULT_APPROVAL_MODE,
+  type MethodParams,
   resolveDefaultMode,
   type Settings,
 } from '@aieditor/shared';
@@ -36,13 +37,16 @@ export function usePromptProposals() {
 /** App settings with a `patch` that shows the daemon's validation errors as a toast and resolves to success. */
 export function useSettings(): {
   settings: Settings | undefined;
-  patch: (p: Record<string, unknown>) => Promise<boolean>;
+  patch: (
+    p: Record<string, unknown>,
+    expectedPrompt?: MethodParams<'settings.set'>['expectedPrompt'],
+  ) => Promise<boolean>;
 } {
   const { api, toast } = useApp();
   const { value, set } = useLiveValue(settingsStore);
   const patch = useCallback(
-    async (p: Record<string, unknown>) => {
-      const r = await attempt(() => api.call('settings.set', { patch: p }), toast);
+    async (p: Record<string, unknown>, expectedPrompt?: MethodParams<'settings.set'>['expectedPrompt']) => {
+      const r = await attempt(() => api.call('settings.set', { patch: p, expectedPrompt }), toast);
       if (r.ok) set(r.value);
       return r.ok;
     },

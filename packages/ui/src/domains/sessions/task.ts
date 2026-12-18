@@ -15,6 +15,16 @@ export function taskFor(s: SessionSummary, sessions: readonly SessionSummary[]) 
 
 export const taskRevision = (s: SessionSummary, task?: SessionTask) => task?.revision ?? s.taskRevision ?? 0;
 
+export function taskEditorState(
+  draft: Pick<SessionTask, 'revision' | 'title' | 'criteria'>,
+  revision: number,
+  busy: boolean,
+) {
+  const stale = draft.revision !== revision;
+  const valid = !!draft.title.trim() && draft.criteria.every((c) => c.text.trim());
+  return { locked: busy, canSave: !busy && !stale && valid, showStale: stale && !busy };
+}
+
 export const taskProgress = (task: SessionTask, compact = false) => {
   const count = task.criteria.filter((c) => c.met).length;
   const total = task.criteria.length;
@@ -55,19 +65,24 @@ export function checkEvidence(s: SessionSummary, result: GitTaskResult | undefin
  */
 export function taskRows(sessions: SessionSummary[], selected: string | null, requests: readonly string[]) {
   const repos = new Map<string, SessionTask>();
+  const fallback = new Map<string, SessionSummary>();
   for (const s of sessions) {
-    if (!s.task || !canTrack(s)) continue;
+    if (!canTrack(s)) continue;
     const repo = taskRepo(s);
-    if (s.task.revision > (repos.get(repo)?.revision ?? 0)) repos.set(repo, s.task);
+    // A task can outlive every linked chat. Prefer a visible parent without linking it.
+    const parent = fallback.get(repo);
+    if (!parent || (parent.archived && !s.archived)) fallback.set(repo, s);
+    if (s.task && s.task.revision > (repos.get(repo)?.revision ?? 0)) repos.set(repo, s.task);
   }
   if (!repos.size) return { rows: sessions, selected };
   const byId = new Map(sessions.map((s) => [s.id, s]));
   const tree = buildTree(sessions);
-  const pending = new Set(requests);
+  const keepVisible = new Set(requests);
+  if (selected) keepVisible.add(selected);
   const tasks = new Map<string, SessionTask>();
   const hidden = new Set<string>();
   for (const [repo, task] of repos) {
-    const { current } = taskParents(task, byId);
+    const current = taskParents(task, byId).current ?? fallback.get(repo);
     if (!current || taskRepo(current) !== repo) continue;
     tasks.set(current.id, task);
     const linked = new Set(task.sessionIds);
@@ -79,11 +94,8 @@ export function taskRows(sessions: SessionSummary[], selected: string | null, re
       from = p.handoffFromId;
       if (p.archived) continue;
       const branch = [p, ...below(tree, p.id)];
-      if (branch.some((s) => isLive(s) || s.state === 'login-needed' || pending.has(s.id))) continue;
-      for (const s of branch) {
-        hidden.add(s.id);
-        if (selected === s.id) selected = current.id;
-      }
+      if (branch.some((s) => isLive(s) || s.state === 'login-needed' || keepVisible.has(s.id))) continue;
+      for (const s of branch) hidden.add(s.id);
     }
   }
   const rows: SessionSummary[] = sessions

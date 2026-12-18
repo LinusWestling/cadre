@@ -284,16 +284,17 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const mountDraft = showDraft || (draftOpen && draftUnsent);
   const busyRepos = useMemo(() => busyRepoIds(all), [all]);
   const spawns = useSpawnRequests();
+  const openChatId = showDraft ? null : selected;
   const sidebar = useMemo(
     () =>
-      taskRows(all, selected, [...perms.map((p) => p.sessionId), ...spawns.map((p) => p.parentSessionId)]),
-    [all, selected, perms, spawns],
+      taskRows(all, openChatId, [...perms.map((p) => p.sessionId), ...spawns.map((p) => p.parentSessionId)]),
+    [all, openChatId, perms, spawns],
   );
   const tree = narrow ? (
     <SessionRail
       visits={visits}
       sessions={sidebar.rows}
-      selected={showDraft ? null : sidebar.selected}
+      selected={sidebar.selected}
       perms={perms}
       onSelect={select}
       onNew={openDraft}
@@ -303,7 +304,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
       sessions={sidebar.rows}
       visits={visits}
       byBackend={byBackend}
-      selected={showDraft ? null : sidebar.selected}
+      selected={sidebar.selected}
       perms={perms}
       onSelect={select}
       draft={

@@ -9,7 +9,7 @@ import { Sheet } from '../../../design/Sheet.tsx';
 import { useApp } from '../../../state/app.tsx';
 import { type TaskEdit, useSaveTask } from '../data.ts';
 import { laneSessions } from '../lanes.ts';
-import { lastHandoff, taskParents, taskProgress, taskRevision } from '../task.ts';
+import { lastHandoff, taskEditorState, taskParents, taskProgress, taskRevision } from '../task.ts';
 import './task.css';
 
 interface TaskProps {
@@ -245,17 +245,16 @@ function TaskEditor({
   const update = (index: number, patch: Partial<(typeof criteria)[number]>) =>
     setDraft({ ...draft, criteria: criteria.map((c, i) => (i === index ? { ...c, ...patch } : c)) });
   const title = task ? 'Edit task' : 'Create repository task';
+  const { locked, canSave, showStale } = taskEditorState(draft, taskRevision(session, task), busy);
   const cancel = () => {
-    if (!busy) onClose(false);
+    if (!locked) onClose(false);
   };
-  const stale = draft.revision !== taskRevision(session, task);
-  const valid = draft.title.trim() && criteria.every((c) => c.text.trim());
   const form = (
     <form
       className="stack gap-3 task-form"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (valid && !busy && !stale && (await save(draft))) onClose(true);
+        if (canSave && (await save(draft))) onClose(true);
       }}
     >
       {!task && (
@@ -269,6 +268,7 @@ function TaskEditor({
         <input
           className="in"
           data-autofocus
+          disabled={locked}
           value={draft.title}
           maxLength={TASK_LIMITS.title}
           required
@@ -284,6 +284,7 @@ function TaskEditor({
               className="in grow"
               aria-label={`Criterion ${index + 1}`}
               placeholder="Describe a criterion"
+              disabled={locked}
               value={criterion.text}
               maxLength={TASK_LIMITS.text}
               required
@@ -293,6 +294,7 @@ function TaskEditor({
               <IconButton
                 icon="trash"
                 ghost
+                disabled={locked}
                 label={`Remove criterion ${index + 1}`}
                 onClick={() => setDraft({ ...draft, criteria: criteria.filter((_, i) => i !== index) })}
               />
@@ -302,6 +304,7 @@ function TaskEditor({
             className="in"
             aria-label={`Evidence for criterion ${index + 1}`}
             placeholder="Evidence or notes (optional)"
+            disabled={locked}
             value={criterion.evidence}
             maxLength={TASK_LIMITS.evidence}
             onChange={(e) => update(index, { evidence: e.target.value })}
@@ -311,6 +314,7 @@ function TaskEditor({
               <button
                 type="button"
                 className="btn sm ghost"
+                disabled={locked}
                 title={checks}
                 onClick={() => update(index, { evidence: checks })}
               >
@@ -325,20 +329,21 @@ function TaskEditor({
           <button
             type="button"
             className="btn sm"
+            disabled={locked}
             onClick={() => setDraft({ ...draft, criteria: [...criteria, blank()] })}
           >
             <Icon name="plus" size="s" /> Add criterion
           </button>
         )}
         <span className="sp" />
-        <button type="button" className="btn sm ghost" disabled={busy} onClick={cancel}>
+        <button type="button" className="btn sm ghost" disabled={locked} onClick={cancel}>
           Cancel
         </button>
-        <button type="submit" className="btn sm pri" disabled={busy || !valid || stale}>
+        <button type="submit" className="btn sm pri" disabled={!canSave}>
           {task ? 'Save changes' : 'Create task'}
         </button>
       </div>
-      {stale && !busy && <div role="alert">This task changed. Reopen it to see the latest criteria.</div>}
+      {showStale && <div role="alert">This task changed. Reopen it to see the latest criteria.</div>}
     </form>
   );
   return phone ? (

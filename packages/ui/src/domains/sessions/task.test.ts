@@ -5,6 +5,7 @@ import {
   canTrack,
   checkEvidence,
   lastHandoff,
+  taskEditorState,
   taskFor,
   taskParents,
   taskProgress,
@@ -43,6 +44,14 @@ const other = chat('other');
 const all = [first, child, next, other];
 
 describe('tracked parent chats', () => {
+  it('locks the whole draft while saving and keeps a stale draft from being resubmitted', () => {
+    expect(taskEditorState(task, 2, false)).toEqual({ locked: false, canSave: true, showStale: false });
+    expect(taskEditorState(task, 2, true)).toEqual({ locked: true, canSave: false, showStale: false });
+    expect(taskEditorState(task, 3, true)).toEqual({ locked: true, canSave: false, showStale: false });
+    expect(taskEditorState(task, 3, false)).toEqual({ locked: false, canSave: false, showStale: true });
+    expect(taskEditorState({ ...task, title: ' ' }, 2, false).canSave).toBe(false);
+  });
+
   it('only adds a different chat title to expanded task rows', () => {
     expect(taskRowText(task, task.title, false)).toBe('Task · 1/1');
     expect(taskRowText(task, 'Investigate', false)).toBe('Task · 1/1 · Investigate');
@@ -90,8 +99,27 @@ describe('tracked parent chats', () => {
     expect(sidebar.rows.filter((s) => s.task).map((s) => s.id)).toEqual([next.id, separate.id]);
   });
 
+  it('shows a retained task on one live parent in its repository after the last linked chat is deleted', () => {
+    const retained = { ...task, sessionIds: [] };
+    const archived = { ...first, archived: true, task: retained };
+    const reopened = { ...other, repoId: 'worktree', taskRepoId: first.repoId, task: retained };
+    const elsewhere = chat('elsewhere', { repoId: 'elsewhere' });
+    const { rows } = taskRows([elsewhere, archived, child, reopened], null, []);
+    expect(rows.filter((s) => matchesFilter(s, 'offline'))).toEqual([reopened]);
+    expect(retained.sessionIds).toEqual([]);
+  });
+
+  it('keeps the open predecessor branch visible until the user leaves it', () => {
+    for (const id of [first.id, child.id]) {
+      const { rows, selected } = taskRows(all, id, []);
+      expect(selected).toBe(id);
+      expect(rows.map((s) => s.id)).toEqual(all.map((s) => s.id));
+      expect(rows.filter((s) => s.task).map((s) => s.id)).toEqual([next.id]);
+    }
+  });
+
   it('shows one searchable task row on the current chat, preserving the real chat and parent IDs', () => {
-    const { rows, selected } = taskRows(all, 'first', []);
+    const { rows, selected } = taskRows(all, 'next', []);
     expect(rows).toEqual([{ ...next, task }, other]);
     expect(selected).toBe('next');
     expect(rows[0] && matchesFilter(rows[0], 'offline')).toBe(true);
@@ -108,8 +136,8 @@ describe('tracked parent chats', () => {
   });
 
   it('keeps older parents with running descendants and permission or spawn requests reachable', () => {
-    const pending = taskRows(all, 'first', ['child']);
-    expect(pending.selected).toBe('first');
+    const pending = taskRows(all, null, ['child']);
+    expect(pending.selected).toBeNull();
     expect(pending.rows.map((s) => s.id)).toEqual(['first', 'child', 'next', 'other']);
     expect(pending.rows.filter((s) => s.task).map((s) => s.id)).toEqual(['next']);
     const live = taskRows(
