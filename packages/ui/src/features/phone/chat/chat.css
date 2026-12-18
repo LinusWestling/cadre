@@ -451,7 +451,9 @@
   display: flex;
   flex-direction: column;
   gap: var(--s2);
-  padding: 0 var(--s3) calc(var(--s3) + var(--ph-inset-b));
+  /* The home indicator's inset already is the gap under the chips: no extra 12px on top of it. */
+  --ph-float-b: max(var(--s3), var(--ph-inset-b));
+  padding: 0 var(--s3) var(--ph-float-b);
   pointer-events: none;
 }
 /* The fade under the stack: solid behind the chip row and the gap over it (text between the chips reads as
@@ -462,7 +464,7 @@
   position: absolute;
   inset: -64px 0 0;
   z-index: -1;
-  --ph-fade-solid: calc(64px + var(--ph-inset-b));
+  --ph-fade-solid: calc(52px + var(--ph-float-b));
   background: linear-gradient(
     to top,
     var(--ph-bg) var(--ph-fade-solid),
@@ -506,6 +508,18 @@
   border-color: color-mix(in srgb, var(--ac) 45%, transparent);
 }
 /* Typing keeps the height for the conversation: the chips come back when the keyboard does. */
+.phone.app .pcmp .pchips {
+  /* One row: a third chip scrolls sideways instead of wrapping and doubling the stack's height. */
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.phone.app .pcmp .pchips::-webkit-scrollbar {
+  display: none;
+}
+.phone.app .pcmp .pchips > * {
+  flex-shrink: 0;
+}
 .phone.app[data-keyboard] .pcmp .pchips {
   display: none;
 }
