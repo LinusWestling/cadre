@@ -55,4 +55,11 @@ describe('the composer', () => {
   it('takes the chips away while the keyboard is up', () => {
     expect(declarations(chat, '.phone.app[data-keyboard] .pcmp .pchips')).toContain('display: none');
   });
+
+  it('sits on the home indicator, not 12px above it, and keeps its chips on one row', () => {
+    // On iPhone the bottom inset (34pt) plus 12px left a band of empty space under the chips.
+    expect(declarations(chat, '.pfloat')).toContain('--ph-float-b: max(var(--s3), var(--ph-inset-b))');
+    expect(declarations(chat, '.pfloat')).toContain('padding: 0 var(--s3) var(--ph-float-b)');
+    expect(declarations(chat, '.phone.app .pcmp .pchips')).toContain('flex-wrap: nowrap');
+  });
 });
