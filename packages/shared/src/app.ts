@@ -41,3 +41,6 @@ export const HOOK_TOKEN_ENV = envVar('HOOK_TOKEN');
  * app's mock agents, and one that inherits the desktop token can talk to the daemon as the desktop.
  */
 export const AGENT_APP_ENV_VARS: readonly string[] = [HUB_TOKEN_ENV, HOOK_TOKEN_ENV];
+
+export const STARTER_TOUR =
+  'Read this project and give me a short tour. Explain what it does, how it is organized, and where I should start reading. Do not edit files or run commands.';

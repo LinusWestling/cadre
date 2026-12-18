@@ -333,6 +333,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
               s={cur}
               parent={parent}
               sessions={repoSessions}
+              taskSessions={all}
               info={byBackend.get(cur.backend)}
               perms={perms}
               repoPath={repo?.path}
@@ -364,6 +365,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
           s={cur}
           parent={parent}
           sessions={repoSessions}
+          taskSessions={all}
           info={byBackend.get(cur.backend)}
           perms={perms}
           repoPath={repo?.path}

@@ -2,7 +2,8 @@ import type { ProviderId, SkillInfo } from '@aieditor/shared';
 import { useEffect, useRef } from 'react';
 import { useRpc } from '../../api/hooks.ts';
 import { PortalPopover } from '../../design/Popover.tsx';
-import { skillInsert } from '../../domains/sessions/slash.ts';
+import { skillInsert, TASK_COMMAND } from '../../domains/sessions/slash.ts';
+import { useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
 
 export { skillInsert, slashMatches, slashQuery } from '../../domains/sessions/slash.ts';
@@ -10,7 +11,10 @@ export { skillInsert, slashMatches, slashQuery } from '../../domains/sessions/sl
 /** The skills list for the open repo, shared by the composer and its menu. */
 export function useSkills(): SkillInfo[] {
   const { repo } = useApp();
-  return useRpc('skills.list', repo ? { repoId: repo.id } : {}).data ?? [];
+  const { settings } = useSettings();
+  const skills = useRpc('skills.list', repo ? { repoId: repo.id } : {}).data ?? [];
+  if (settings?.prompts.taskCommand.enabled === false) return skills;
+  return [TASK_COMMAND, ...skills.filter((s) => s.name !== 'task' || s.source === 'plugin')];
 }
 
 export function slashOptionId(listId: string, index: number): string {
@@ -87,11 +91,17 @@ export function SlashMenu({
             data-testid="slash-item"
           >
             <span className="mono sm ag-nogrow">
-              {provider === 'claude' ? skillInsert(s, provider).trim() : s.name}
+              {s === TASK_COMMAND || provider === 'claude' ? skillInsert(s, provider).trim() : s.name}
             </span>
             <span className="t3 xs ell grow">{s.description}</span>
             <span className="t3 xs ag-nogrow">
-              {s.source === 'plugin' ? s.plugin : s.scope === 'repo' ? 'repo' : ''}
+              {s === TASK_COMMAND
+                ? 'built in'
+                : s.source === 'plugin'
+                  ? s.plugin
+                  : s.scope === 'repo'
+                    ? 'repo'
+                    : ''}
             </span>
           </button>
         ))}

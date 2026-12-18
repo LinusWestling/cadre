@@ -6,7 +6,7 @@ import {
   type Settings,
 } from '@aieditor/shared';
 import { useCallback } from 'react';
-import { attempt } from '../../api/action.ts';
+import { attempt, useAction } from '../../api/action.ts';
 import { createLiveValue, useLiveValue } from '../../api/live.ts';
 import { useApp } from '../../state/app.tsx';
 
@@ -16,6 +16,22 @@ export const settingsStore = createLiveValue({
   params: {},
   on: { 'settings.changed': (s) => s },
 });
+
+/** Separate from permission requests, including when a parent session can answer those. Desktop only. */
+export const promptProposalsStore = createLiveValue({
+  method: 'settings.prompt.list',
+  params: {},
+  on: { 'settings.prompt.changed': (pending) => pending },
+});
+
+export function usePromptProposals() {
+  const { api } = useApp();
+  const { value, error } = useLiveValue(promptProposalsStore);
+  const [respond, busy] = useAction((requestId: string, decision: 'apply' | 'reject') =>
+    api.call('settings.prompt.respond', { requestId, decision }),
+  );
+  return { proposals: value ?? [], error, respond, busy };
+}
 
 /** App settings with a `patch` that shows the daemon's validation errors as a toast and resolves to success. */
 export function useSettings(): {

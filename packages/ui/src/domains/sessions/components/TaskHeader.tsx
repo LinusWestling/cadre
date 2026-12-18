@@ -1,13 +1,15 @@
 import { PROVIDERS, type SessionSummary, type SessionTask, TASK_LIMITS } from '@aieditor/shared';
 import { useState } from 'react';
+import { useAction } from '../../../api/action.ts';
 import { ChoiceRow, IconButton } from '../../../design/controls.tsx';
 import { Icon } from '../../../design/Icon.tsx';
-import { Modal } from '../../../design/Modal.tsx';
+import { ConfirmModal, Modal } from '../../../design/Modal.tsx';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
 import { Sheet } from '../../../design/Sheet.tsx';
+import { useApp } from '../../../state/app.tsx';
 import { type TaskEdit, useSaveTask } from '../data.ts';
 import { laneSessions } from '../lanes.ts';
-import { lastHandoff, taskParents, taskProgress } from '../task.ts';
+import { lastHandoff, taskParents, taskProgress, taskRevision } from '../task.ts';
 import './task.css';
 
 interface TaskProps {
@@ -40,6 +42,12 @@ export function TaskHeader({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState<SessionTask>();
+  const { api } = useApp();
+  const [remove, removing] = useAction(async (revision: number) => {
+    await api.call('session.deleteTask', { sessionId: session.id, revision, confirm: true });
+    setDeleting(undefined);
+  });
   const [save, busy] = useSaveTask(session.id);
   const close = () => setExpanded(false);
   const editor = (creating || editing) && (
@@ -58,8 +66,10 @@ export function TaskHeader({
   if (!task) return editor;
   const details = () => {
     const { parents, current } = taskParents(task, new Map(sessions.map((s) => [s.id, s])));
+    const resume = current && !current.archived ? current : session;
     const handoff = lastHandoff(parents);
     const chats = parents.flatMap((p) => [p, ...laneSessions(sessions, p.id).map((lane) => lane.s)]);
+    const showLinks = chats.some((s) => s.id !== session.id);
     const open = (id: string) => {
       close();
       if (id !== session.id) onOpen(id);
@@ -76,6 +86,12 @@ export function TaskHeader({
               <strong className="lg">{task.title}</strong>
             </div>
           )}
+          <div className="t2 sm">
+            Shared across this repository and its worktrees. Send <code>/task</code> in chat to update it.
+          </div>
+          {task.mergedTitles?.length ? (
+            <div className="t2 sm">Includes earlier tasks · {task.mergedTitles.join(' · ')}</div>
+          ) : null}
           <div className="stack gap-1">
             {task.criteria.map((criterion, index) => (
               <ChoiceRow
@@ -84,7 +100,7 @@ export function TaskHeader({
                 multi
                 on={criterion.met}
                 label={criterion.text}
-                description={criterion.evidence || (!criterion.met && 'Needs manual check')}
+                description={criterion.evidence || (!criterion.met && 'Awaiting verification')}
                 disabled={busy}
                 onClick={() =>
                   void save({
@@ -95,12 +111,12 @@ export function TaskHeader({
               />
             ))}
           </div>
-          {(handoff || chats.length > 1 || checkout) && (
+          {(handoff || showLinks || checkout) && (
             <div className="stack gap-1 sm">
               {handoff && <div>Last handoff · {handoff}</div>}
               {checkout && <div className="t2">{checkout}</div>}
-              {chats.length > 1 && <div className="t2">Linked sessions</div>}
-              {chats.length > 1 &&
+              {showLinks && <div className="t2">Linked sessions</div>}
+              {showLinks &&
                 chats.map((s) => (
                   <button
                     type="button"
@@ -121,8 +137,8 @@ export function TaskHeader({
           )}
         </div>
         <div className="row wrap task-actions">
-          {current && !task.completed && (
-            <button type="button" className="btn sm pri" onClick={() => open(current.id)}>
+          {!resume.archived && !task.completed && (
+            <button type="button" className="btn sm pri" onClick={() => open(resume.id)}>
               Continue task
             </button>
           )}
@@ -131,17 +147,24 @@ export function TaskHeader({
               Review changes
             </button>
           )}
-          <button type="button" className="btn sm" disabled={busy} onClick={() => setEditing(true)}>
+          <button type="button" className="btn sm ghost" disabled={busy} onClick={() => setEditing(true)}>
             Edit criteria
           </button>
           <button
             type="button"
-            className="btn sm"
+            className="btn sm ghost"
             disabled={busy}
             onClick={() => void save({ ...task, completed: !task.completed })}
           >
             {task.completed ? 'Reopen task' : 'Mark complete'}
           </button>
+          <IconButton
+            icon="trash"
+            ghost
+            label="Delete task"
+            disabled={busy}
+            onClick={() => setDeleting(task)}
+          />
         </div>
       </div>
     );
@@ -165,6 +188,7 @@ export function TaskHeader({
       </button>
       {expanded &&
         !editing &&
+        !deleting &&
         (phone ? (
           <Sheet title="Task details" onClose={close} testId="ph-task">
             {details()}
@@ -173,6 +197,26 @@ export function TaskHeader({
           <div className="task-details">{details()}</div>
         ))}
       {editor}
+      {deleting && (
+        <ConfirmModal
+          title="Delete task?"
+          body={
+            <>
+              This removes “{deleting.title}” and its criteria and evidence from every chat and worktree in
+              this repository. Chats and files stay.
+            </>
+          }
+          glyph="trash"
+          glyphTone="bad"
+          confirmLabel="Delete task"
+          danger
+          busy={removing}
+          onCancel={() => setDeleting(undefined)}
+          onConfirm={() => void remove(deleting.revision)}
+          testId="task-delete"
+          confirmTestId="confirm-task-delete"
+        />
+      )}
     </>
   );
 }
@@ -190,7 +234,7 @@ function TaskEditor({
   const [draft, setDraft] = useState<TaskEdit>(
     () =>
       task ?? {
-        revision: 0,
+        revision: taskRevision(session),
         title: session.title.slice(0, TASK_LIMITS.title),
         criteria: [blank()],
         completed: false,
@@ -200,11 +244,11 @@ function TaskEditor({
   const { criteria } = draft;
   const update = (index: number, patch: Partial<(typeof criteria)[number]>) =>
     setDraft({ ...draft, criteria: criteria.map((c, i) => (i === index ? { ...c, ...patch } : c)) });
-  const title = draft.revision ? 'Edit task' : 'Track as task';
+  const title = task ? 'Edit task' : 'Create repository task';
   const cancel = () => {
     if (!busy) onClose(false);
   };
-  const stale = draft.revision !== (task?.revision ?? 0);
+  const stale = draft.revision !== taskRevision(session, task);
   const valid = draft.title.trim() && criteria.every((c) => c.text.trim());
   const form = (
     <form
@@ -214,6 +258,12 @@ function TaskEditor({
         if (valid && !busy && !stale && (await save(draft))) onClose(true);
       }}
     >
+      {!task && (
+        <div className="t2 sm">
+          This task is shared across the repository and its worktrees. You can also send <code>/task</code> in
+          chat to have your agent create it.
+        </div>
+      )}
       <label className="stack gap-1">
         Task name
         <input
@@ -285,7 +335,7 @@ function TaskEditor({
           Cancel
         </button>
         <button type="submit" className="btn sm pri" disabled={busy || !valid || stale}>
-          {draft.revision ? 'Save changes' : 'Track as task'}
+          {task ? 'Save changes' : 'Create task'}
         </button>
       </div>
       {stale && !busy && <div role="alert">This task changed. Reopen it to see the latest criteria.</div>}

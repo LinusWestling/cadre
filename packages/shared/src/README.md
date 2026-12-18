@@ -53,7 +53,7 @@ owning table, then register its handler in the matching daemon module. `methods.
 | `git.ts` | `gitMethods`: status, diff, staging, commits, refs, sync, stash, merge and conflicts. |
 | `worktrees.ts` | `worktreeMethods`: list/create/remove. |
 | `fs.ts` | `fsMethods`: confined list/read/write. |
-| `sessions.ts` | `sessionMethods`: agent/model catalogs, session lifecycle, tracked tasks, prompts, images, modes and resume. |
+| `sessions.ts` | `sessionMethods`: agent/model catalogs, session lifecycle, repository task edits and deletion, prompts, images, modes and resume. |
 | `approvals.ts` | `approvalMethods`: permission list/respond/answer. |
 | `hub.ts` | `hubMethods`: spawn approval, delegation, handoff, limit overrides and the phone-safe Kimi approval switch. |
 | `usage.ts` | `usageMethods`: snapshot/refresh. |
@@ -61,7 +61,7 @@ owning table, then register its handler in the matching daemon module. `methods.
 | `devserver.ts` | `devserverMethods`: configs, state, start/stop and logs. |
 | `terminal.ts` | `terminalMethods`: list/open/write/resize/close/snapshot. |
 | `remote.ts` | `remoteMethods`: remote providers, pairing, devices and push. |
-| `settings.ts` | `settingsMethods`: settings get/set. |
+| `settings.ts` | `settingsMethods`: settings get/set and desktop prompt proposal review. |
 | `skills.ts` | `skillMethods`: skills, links and instruction fixes. |
 | `knowledge.ts` | `knowledgeMethods`: agent tools and memory CRUD/share. |
 | `connectors.ts` | `connectorMethods`: list, save, enable and remove connectors. |

@@ -156,14 +156,3 @@ button.ag-picker > span {
 .phone .ag-model-sheet .mi > .m {
   display: none;
 }
-
-.ag-ml-view {
-  margin-top: var(--s1);
-}
-.ag-ml-view > button {
-  flex: 1;
-  justify-content: center;
-}
-.phone .ag-ml-view > button {
-  min-height: 44px;
-}

@@ -6,6 +6,7 @@ import { fail } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
 import { Signer } from '../../core/signing.ts';
 import { GitError } from '../git/runner.ts';
+import { repoIdFor } from '../repos/index.ts';
 import { listCheckouts } from '../worktrees/index.ts';
 import { AgentProcesses } from './agentProcesses.ts';
 import { registerParentAutoResume } from './autoResume.ts';
@@ -91,6 +92,12 @@ export function registerSessions(
   router.register('agents.list', (p) => reg.probeAll(p.refresh ?? false));
   router.register('session.list', (p) => reg.list(p.repoId ? { repoId: p.repoId } : {}));
   router.register('session.setTask', (p) => reg.setTask(p));
+  router.register('session.deleteTask', ({ sessionId, revision }) => {
+    const s = reg.get(sessionId) ?? fail('not_found', 'no such session');
+    if (s.parentId || s.origin !== 'user') fail('bad_request', 'Only a parent chat can delete a task.');
+    reg.updateRepoTask(sessionId, revision, null);
+    return null;
+  });
   router.register('session.get', (p) => {
     const summary = reg.get(p.sessionId) ?? fail('not_found', 'no such session');
     return { summary, ...reg.transcript(p.sessionId, p.since) };
@@ -113,6 +120,7 @@ export function registerSessions(
     }
     return reg.create({
       repoId: p.repoId,
+      taskRepoId: repo.isWorktree ? repoIdFor(repo.mainPath) : p.repoId,
       cwd,
       provider: p.provider,
       ...(p.backend ? { backend: p.backend } : {}),
@@ -172,6 +180,7 @@ export function registerSessions(
     const title = past.find((s) => s.externalId === p.externalId)?.title;
     return reg.create({
       repoId: p.repoId,
+      taskRepoId: repo.isWorktree ? repoIdFor(repo.mainPath) : p.repoId,
       cwd: repo.path,
       provider: BACKEND_PROVIDER[p.backend],
       backend: p.backend,

@@ -25,9 +25,12 @@ side by side, with review, preview and phone access. Everything runs locally; ag
 - Pick model, reasoning effort and permission mode per session. Send prompts (with images), cancel a turn,
   revert an agent's edit, resume an external session started outside the app, archive and delete sessions.
 - Permission requests (commands, edits, URLs) appear as approval cards you allow or reject.
-- Choose Track as task in a parent chat menu to name the task and set completion criteria. The task header
-  shows evidence and linked chats across handoffs. Tap it on the phone for the same controls. The user
-  decides which criteria are met and when to mark the task complete.
+- Send /task alone or before or after a request. One task spans the repository and worktrees. Use get_task
+  and update_task to merge criteria and evidence. Only a direct /task delete permits delete_task.
+  The task header shows criteria and linked chats, including on phone.
+- Settings → Agents controls first-message task offers and model fit checks, /task and progress reminders.
+  Use list_model for model tradeoffs. Agents can propose_prompt on request. Only the user can apply a revision,
+  including in Yolo mode.
 
 ## Memory and processes
 - The app adds up the memory of each agent: its CLI and every process that CLI started, including ones whose

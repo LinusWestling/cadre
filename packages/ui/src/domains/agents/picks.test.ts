@@ -1,6 +1,5 @@
 import type { AgentBackendInfo, Settings } from '@aieditor/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readHiddenModels } from './modelPrefs.ts';
 import {
   draftDefaults,
   draftProvider,
@@ -90,16 +89,4 @@ describe('fresh draft defaults', () => {
       'remembered',
     );
   });
-});
-
-it('respects manual model visibility on a quick agent pick without changing the remembered choice', () => {
-  vi.stubGlobal('localStorage', memoryStorage());
-  rememberPick('claude', 'sonnet', 'high');
-  localStorage.setItem('agent.hiddenModels.claude', '["sonnet"]');
-  const modelFor = (backend: 'claude-native' | 'claude-acp') =>
-    draftDefaults(lastPickFor('claude'), undefined, undefined, readHiddenModels('claude', backend)).model;
-  expect(modelFor('claude-native')).toBeUndefined();
-  localStorage.setItem('agent.hiddenModels.claude-acp', '[]');
-  expect(modelFor('claude-acp')).toBe('sonnet');
-  expect(lastPick()).toMatchObject({ provider: 'claude', model: 'sonnet', effort: 'high' });
 });

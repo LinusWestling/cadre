@@ -1,0 +1,11 @@
+.prompt-editor {
+  resize: vertical;
+  color: inherit;
+  font-family: var(--font);
+}
+.prompt-copy {
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+  user-select: text;
+  line-height: 1.5;
+}

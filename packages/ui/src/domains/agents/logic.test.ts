@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closesOnPick, filterModelGroup, menuSide, pickerView, visibleModels } from './logic.ts';
+import { closesOnPick, filterModelGroup, menuSide, visibleModels } from './logic.ts';
 
 const opus = { id: 'opus-4', label: 'Opus' };
 const sonnet = { id: 'sonnet-4', label: 'Sonnet' };
@@ -57,14 +57,5 @@ describe('menuSide', () => {
   it('never asks for more height than the side it picked has', () => {
     const side = menuSide({ chipTop: 250, chipBottom: 274, composerTop: 200, clipTop: 60, clipBottom: 400 });
     expect(side).toEqual({ above: true, maxHeight: 126 });
-  });
-});
-
-describe('pickerView', () => {
-  it('keeps models accessible from either view and restores the explicit choice after search', () => {
-    expect(pickerView(true, 'agents', 'sonnet')).toBe('models');
-    expect(pickerView(true, 'agents', ' ')).toBe('agents');
-    expect(pickerView(true, 'models', '')).toBe('models');
-    expect(pickerView(false, 'agents', '')).toBe('models');
   });
 });

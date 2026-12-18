@@ -1,4 +1,5 @@
 export * from './app.ts';
+export * from './assistantPrompts.ts';
 export * from './domain/agents.ts';
 export * from './domain/approvals.ts';
 export * from './domain/connectors.ts';

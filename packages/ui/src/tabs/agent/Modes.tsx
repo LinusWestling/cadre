@@ -1,4 +1,10 @@
-import { type AgentBackendInfo, type ApprovalMode, PROVIDERS, type ProviderId } from '@aieditor/shared';
+import {
+  type AgentBackendInfo,
+  APP_NAME,
+  type ApprovalMode,
+  PROVIDERS,
+  type ProviderId,
+} from '@aieditor/shared';
 import { useEffect, useRef } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { Modal } from '../../design/Modal.tsx';
@@ -35,7 +41,11 @@ export function ModePill({
       aria-busy={pending}
     >
       <Icon name={MODES[mode].icon} size="s" />
-      {pending ? 'Switching…' : mode === 'yolo' ? `${MODES[mode].label} · no approvals` : MODES[mode].label}
+      {pending
+        ? 'Switching…'
+        : mode === 'yolo'
+          ? `${MODES[mode].label} · no tool approvals`
+          : MODES[mode].label}
       <Icon name={lockedReason ? 'lock' : 'cd'} size="s" />
     </button>
   );
@@ -219,8 +229,8 @@ export function YoloConfirm({
       }
     >
       <div className="t2 sm">
-        {label} will edit files, run commands and use the network <b>without asking you</b>. No approval
-        cards, on this computer or on your phone.
+        {label} will edit files, run commands and use the network <b>without asking you</b>. Changes it
+        proposes to {APP_NAME} prompts still need your approval on this computer.
       </div>
       <div className="card pad stack gap-2">
         <div className="row sm">

@@ -4,12 +4,16 @@ import { isLive } from './archive.ts';
 import { below, buildTree } from './list.ts';
 
 export const canTrack = (s: SessionSummary) => !s.parentId && s.origin === 'user';
+const taskRepo = (s: SessionSummary) => s.taskRepoId ?? s.repoId;
 
-/** The task lives on the first chat, even if it is archived. Only linked parents get the header. */
+/** A repository task is visible even from a parent that hasn't contributed to it yet. */
 export function taskFor(s: SessionSummary, sessions: readonly SessionSummary[]) {
   if (!canTrack(s)) return;
-  return s.task ?? sessions.find((p) => p.repoId === s.repoId && p.task?.sessionIds.includes(s.id))?.task;
+  if (s.task || s.taskRevision !== undefined) return s.task;
+  return sessions.find((p) => taskRepo(p) === taskRepo(s) && canTrack(p) && p.task)?.task;
 }
+
+export const taskRevision = (s: SessionSummary, task?: SessionTask) => task?.revision ?? s.taskRevision ?? 0;
 
 export const taskProgress = (task: SessionTask, compact = false) => {
   const count = task.criteria.filter((c) => c.met).length;
@@ -29,7 +33,7 @@ export function taskParents(task: SessionTask, byId: ReadonlyMap<string, Session
 }
 
 export function lastHandoff(parents: SessionSummary[]) {
-  const to = parents.at(-1);
+  const to = parents.findLast((s) => s.handoffFromId);
   const from = parents.find((s) => s.id === to?.handoffFromId);
   if (!to || !from) return;
   const checkout = samePath(from.worktreePath, to.worktreePath) ? 'Same checkout' : 'Separate checkout';
@@ -46,25 +50,34 @@ export function checkEvidence(s: SessionSummary, result: GitTaskResult | undefin
 }
 
 /**
- * One task row, on the current parent. Keep an older chat accessible separately while it has live
- * work or requests. Archived chats stay individually available for deletion.
+ * One task row per repository. Only fold predecessors in the current handoff chain. Independent
+ * chats (including earlier task owners), active work, requests and archived chats stay accessible.
  */
 export function taskRows(sessions: SessionSummary[], selected: string | null, requests: readonly string[]) {
-  const owners = sessions.filter((s) => s.task);
-  if (!owners.length) return { rows: sessions, selected };
+  const repos = new Map<string, SessionTask>();
+  for (const s of sessions) {
+    if (!s.task || !canTrack(s)) continue;
+    const repo = taskRepo(s);
+    if (s.task.revision > (repos.get(repo)?.revision ?? 0)) repos.set(repo, s.task);
+  }
+  if (!repos.size) return { rows: sessions, selected };
   const byId = new Map(sessions.map((s) => [s.id, s]));
   const tree = buildTree(sessions);
   const pending = new Set(requests);
   const tasks = new Map<string, SessionTask>();
   const hidden = new Set<string>();
-  for (const owner of owners) {
-    const task = owner.task;
-    if (!task) continue;
-    const { parents, current } = taskParents(task, byId);
-    if (!current) continue;
+  for (const [repo, task] of repos) {
+    const { current } = taskParents(task, byId);
+    if (!current || taskRepo(current) !== repo) continue;
     tasks.set(current.id, task);
-    for (const p of parents) {
-      if (p === current || p.archived) continue;
+    const linked = new Set(task.sessionIds);
+    linked.delete(current.id);
+    let from = current.handoffFromId;
+    while (from && linked.delete(from)) {
+      const p = byId.get(from);
+      if (!p || taskRepo(p) !== repo) break;
+      from = p.handoffFromId;
+      if (p.archived) continue;
       const branch = [p, ...below(tree, p.id)];
       if (branch.some((s) => isLive(s) || s.state === 'login-needed' || pending.has(s.id))) continue;
       for (const s of branch) {

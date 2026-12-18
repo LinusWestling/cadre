@@ -40,7 +40,7 @@ export function ApprovalsSettings() {
       {yoloAsk && (
         <ConfirmModal
           title={`Make Yolo the default for ${yoloAsk.who}?`}
-          body="New sessions with this default will edit files, run commands and use the network without asking you. Each session stays marked in red."
+          body={`New sessions with this default will edit files, run commands and use the network without asking you. Each session stays marked in red. Proposed changes to ${APP_NAME} prompts still need your approval.`}
           glyph="bolt"
           glyphTone="bad"
           danger

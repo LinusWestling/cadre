@@ -4,6 +4,8 @@ import {
   BACKEND_IDS,
   EFFORT_ID_RE,
   HUB_LIMITS,
+  PROMPT_KEYS,
+  PROMPT_TEXT_MAX,
   PROVIDER_IDS,
   PROVIDERS,
   type Settings,
@@ -12,6 +14,12 @@ import { z } from 'zod';
 import { fail } from '../../core/errors.ts';
 
 const mode = z.enum(APPROVAL_MODES);
+
+export const promptText = z
+  .string()
+  .max(PROMPT_TEXT_MAX)
+  .refine((s) => s.trim().length > 0 && !s.includes('\0'), 'enter a prompt without NUL characters');
+const prompt = z.object({ text: promptText, enabled: z.boolean() }).strict();
 
 const backendEntry = z
   .object({
@@ -49,6 +57,7 @@ const accessEmail = z.email().max(254);
 
 /** Full value of each key, as stored. */
 const FULL = {
+  prompts: z.object(shape(PROMPT_KEYS, prompt)).strict(),
   onboarded: z.boolean(),
   checklist: z.object({ dismissed: z.boolean(), reviewed: z.boolean(), previewed: z.boolean() }).strict(),
   theme: z.enum(['system', 'dark', 'light']),
@@ -98,12 +107,21 @@ function shape<K extends string, T extends z.ZodType>(keys: readonly K[], value:
 }
 
 /** Keys of nested records: a patch deep-merges them one level and `null` deletes an entry. */
-const NESTED = ['backends', 'perProviderMode', 'hub', 'remote', 'checklist', 'providerConcurrency'] as const;
+const NESTED = [
+  'backends',
+  'perProviderMode',
+  'hub',
+  'remote',
+  'checklist',
+  'providerConcurrency',
+  'prompts',
+] as const;
 type Nested = (typeof NESTED)[number];
 const isNested = (k: string): k is Nested => (NESTED as readonly string[]).includes(k);
 
 /** Shape of what a client may send for a nested key (entries optional, `null` deletes). */
 const PATCH_NESTED: Record<Nested, z.ZodType> = {
+  prompts: FULL.prompts.partial(),
   providerConcurrency: z.object(shape(PROVIDER_IDS, providerCap.nullable())).partial().strict(),
   perProviderMode: z.object(shape(PROVIDER_IDS, mode.nullable())).partial().strict(),
   backends: z.object(shape(BACKEND_IDS, backendEntry.nullable())).partial().strict(),
@@ -142,8 +160,7 @@ function describe(key: string, err: z.ZodError): string {
 
 /**
  * Validate a patch against `current` and return the next settings. Unknown keys and invalid values throw
- * `bad_request` naming the key. Top-level keys replace, except backends/perProviderMode/hub/remote/checklist which
- * merge one level (a `null` entry in backends/perProviderMode, or `remote.hostname`, deletes it).
+ * `bad_request` naming the key. Top-level keys replace, except NESTED keys which merge one level.
  */
 export function applyPatch(current: Settings, patch: Record<string, unknown>): Settings {
   const next = structuredClone(current) as unknown as Record<string, unknown>;
@@ -179,12 +196,20 @@ export function applyPatch(current: Settings, patch: Record<string, unknown>): S
  * nested records are completed from the defaults. Never throws.
  */
 export function normalizeStored(stored: unknown, defaults: Settings): Settings {
-  const out = structuredClone(defaults) as unknown as Record<string, unknown>;
-  if (typeof stored !== 'object' || stored === null || Array.isArray(stored))
-    return out as unknown as Settings;
+  const settings = structuredClone(defaults);
+  if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) return settings;
+  const out = settings as unknown as Record<string, unknown>;
   for (const key of SETTING_KEYS) {
     let v = (stored as Record<string, unknown>)[key];
     if (v === undefined) continue;
+    if (key === 'prompts' && typeof v === 'object' && v !== null) {
+      // Keep each valid customization when a file predates a prompt or one entry is damaged.
+      for (const name of PROMPT_KEYS) {
+        const entry = prompt.safeParse((v as Record<string, unknown>)[name]);
+        if (entry.success) settings.prompts[name] = entry.data;
+      }
+      continue;
+    }
     if ((key === 'hub' || key === 'remote') && typeof v === 'object' && v !== null) {
       const old = v as Record<string, unknown>;
       // Files written before the tree limit existed still carry the old default of 4 children:
@@ -197,7 +222,6 @@ export function normalizeStored(stored: unknown, defaults: Settings): Settings {
     const parsed = FULL[key].safeParse(v);
     if (parsed.success) out[key] = parsed.data;
   }
-  const settings = out as unknown as Settings;
   // Older files stored one preferred model and effort per provider. Keep them on its primary harness.
   for (const provider of PROVIDER_IDS) {
     const backend = PROVIDERS[provider].backends[0];

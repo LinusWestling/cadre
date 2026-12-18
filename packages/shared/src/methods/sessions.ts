@@ -31,7 +31,7 @@ export const sessionMethods = {
     'device',
   ),
   'session.list': def<SessionSummary[]>()(z.object({ repoId: repoId.optional() }).strict(), 'device'),
-  /** Zero revision starts tracking. Only the daemon adds sessions on handoff. */
+  /** Match the repository's taskRevision (zero before the first task). Only the daemon links chats. */
   'session.setTask': def<SessionSummary>()(
     z
       .object({
@@ -48,11 +48,16 @@ export const sessionMethods = {
               })
               .strict(),
           )
-          .min(1)
-          .max(TASK_LIMITS.criteria),
+          .min(1),
         completed: z.boolean(),
       })
-      .strict(),
+      .strict()
+      // The daemon also checks the stored count. Merging legacy tasks can exceed the normal limit.
+      .refine(({ revision, criteria }) => revision > 0 || criteria.length <= TASK_LIMITS.criteria),
+    'device',
+  ),
+  'session.deleteTask': def<null>()(
+    z.object({ sessionId, revision: z.number().int().positive(), confirm: z.literal(true) }).strict(),
     'device',
   ),
   /**

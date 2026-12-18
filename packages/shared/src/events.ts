@@ -2,6 +2,7 @@
  * Daemon → client events. Clients subscribe by topic (`events.subscribe`).
  * Topics in DESKTOP_ONLY_TOPICS are never sent to paired devices.
  */
+import type { PromptProposal } from './assistantPrompts.ts';
 import type { ChatItem, SessionSummary, ToolCall } from './domain/agents.ts';
 import type {
   HubMessage,
@@ -68,6 +69,7 @@ export interface EventMap {
   /** Desktop only: device list changed (paired, revoked, connected, push on/off). */
   'devices.changed': PairedDevice[];
   'settings.changed': Settings;
+  'settings.prompt.changed': PromptProposal[];
   /** The connector list changed (names only, never the stored values). */
   'connectors.changed': Connector[];
 }
@@ -81,4 +83,5 @@ export const DESKTOP_ONLY_TOPICS: ReadonlySet<EventTopic> = new Set<EventTopic>(
   'pairing.pending',
   'pairing.resolved',
   'devices.changed',
+  'settings.prompt.changed',
 ]);

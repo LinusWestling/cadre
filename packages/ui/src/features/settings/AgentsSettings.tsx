@@ -13,7 +13,6 @@ import { Checkbox, Toggle } from '../../design/controls.tsx';
 import { Avatar, Icon } from '../../design/Icon.tsx';
 import { Disclosure } from '../../design/layout.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
-import { AgentPreferences } from '../../domains/agents/AgentChoices.tsx';
 import { ConnectButtons, ConnectHint, statusText, useConnect } from '../../domains/agents/AgentConnect.tsx';
 import { useAgents, useModelDiscovery } from '../../domains/agents/data.ts';
 import { effortName } from '../../domains/agents/effort.ts';
@@ -24,6 +23,7 @@ import { useHiddenModels } from '../../domains/agents/modelPrefs.ts';
 import { useSettings } from '../../domains/settings/data.ts';
 import { overlays } from '../../state/overlays.ts';
 import { BACKEND_LABEL } from './modeTable.ts';
+import { PromptReviews, PromptSettings } from './PromptSettings.tsx';
 
 function Harness({
   id,
@@ -228,6 +228,7 @@ export function AgentsSettings() {
   const { settings, patch } = useSettings();
   return (
     <>
+      <PromptReviews />
       <div className="row wrap">
         <span className="xs t3 grow">Sign-in opens the harness’s own login in the terminal.</span>
         <button
@@ -260,9 +261,6 @@ export function AgentsSettings() {
           ))}
         </select>
       </label>
-      <div className="card pad">
-        <AgentPreferences />
-      </div>
       <label className="card pad row wrap">
         <b className="sm grow">When you send a message while the agent is working</b>
         <select
@@ -275,6 +273,7 @@ export function AgentsSettings() {
           <option value="queue">Wait for the current step</option>
         </select>
       </label>
+      <PromptSettings />
       {PROVIDER_IDS.map((p) => (
         <ProviderCard key={p} provider={p} agents={agents} connect={connect} />
       ))}

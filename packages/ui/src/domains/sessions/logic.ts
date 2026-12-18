@@ -151,7 +151,12 @@ export const MODES: Record<ApprovalMode, ModeInfo> = {
     short: 'Edits',
   },
   plan: { icon: 'read', label: 'Plan', desc: 'Reads and proposes a plan. Changes nothing', short: 'Plan' },
-  yolo: { icon: 'bolt', label: 'Yolo', desc: 'No prompts at all: edits, commands, network', short: 'Yolo' },
+  yolo: {
+    icon: 'bolt',
+    label: 'Yolo',
+    desc: 'No tool approvals for edits, commands or network access',
+    short: 'Yolo',
+  },
 };
 export const MODE_ORDER: ApprovalMode[] = ['ask', 'accept-edits', 'plan', 'yolo'];
 

@@ -4,14 +4,17 @@ import type { ChatImage, ChatItem, SessionSummary } from '@aieditor/shared';
 import { readJson, writeJson } from '../../core/jsonFile.ts';
 import type { Logger } from '../../core/log.ts';
 import type { PromptImage as BackendPromptImage, BackendSession } from '../agents/backend.ts';
+import { repoIdFor } from '../repos/index.ts';
 import { loadImages } from './images.ts';
 import type { PromptSource } from './registry.ts';
+import { mainTaskRepo, migrateTasks, type TaskRecord, taskRepo, withTask } from './repoTasks.ts';
 import { findItem, newTimeline, putItem, systemItem, type Timeline } from './timeline.ts';
 
 const SAVE_DELAY = 400;
 
 /** A prompt that waits for the CLI: sent while it was starting or signed out, or failed (sign-in / limit / rate limit). */
 export interface PendingPrompt {
+  background?: boolean;
   text: string;
   source: PromptSource;
   /** Disk references survive a restart, even if the transcript card has scrolled out. */
@@ -41,6 +44,8 @@ export interface Persisted {
   heldHub?: boolean | undefined;
   /** The user named this session; the CLI's own title (session_info_update) does not replace it. */
   userTitle?: boolean;
+  /** New human sessions only. Reserve the check for one message even when several are queued. */
+  firstPrompt?: true | string;
   /** The CLI's ids of earlier conversations of this session (`/clear`, a resume that failed): deleted with it. */
   formerExternalIds?: string[];
 }
@@ -50,6 +55,7 @@ export interface Entry extends Omit<Persisted, 'pendingPrompt' | 'items'>, Timel
   acceptingPrompt?: Promise<void>;
   /** Bumped on explicit Stop, including while a message's attachments are being saved. */
   promptStop?: number;
+  hubConnected?: boolean;
   live?: BackendSession;
   /** The ACP child id when this is a CLI sub-agent (origin 'subagent'). */
   childExternalId?: string;
@@ -91,9 +97,13 @@ export class SessionStore {
   #entries = new Map<string, Entry>();
   #saveTimers = new Map<string, NodeJS.Timeout>();
   #writes = new Map<string, Promise<void>>();
+  #taskFile: string;
+  #tasks = new Map<string, TaskRecord>();
+  #taskWrite?: Promise<void>;
 
   constructor(dataDir: string, log: Logger) {
     this.#dir = path.join(dataDir, 'sessions');
+    this.#taskFile = path.join(dataDir, 'repo-tasks.json');
     this.#log = log;
   }
 
@@ -106,7 +116,29 @@ export class SessionStore {
   }
 
   add(e: Entry): void {
+    const record = this.#tasks.get(taskRepo(e.summary));
+    if (record) e.summary = withTask(e.summary, record);
     this.#entries.set(e.summary.id, e);
+  }
+
+  task(repo: string) {
+    const record = this.#tasks.get(repo);
+    return record && 'title' in record ? record : undefined;
+  }
+
+  /** Repository tasks outlive even the last chat. The summaries carry live views only. */
+  saveTask(repo: string, record: TaskRecord): SessionSummary[] {
+    this.#tasks.set(repo, record);
+    this.#taskWrite = writeJson(this.#taskFile, Object.fromEntries(this.#tasks)).catch((err) =>
+      this.#log.error('saving repository tasks failed', { error: String(err) }),
+    );
+    const updated: SessionSummary[] = [];
+    for (const e of this.#entries.values()) {
+      if (taskRepo(e.summary) !== repo) continue;
+      e.summary = withTask(e.summary, record);
+      updated.push(e.summary);
+    }
+    return updated;
   }
 
   /**
@@ -182,6 +214,33 @@ export class SessionStore {
         this.#log.warn('could not read session file', { file: f, error: String(err) });
       }
     }
+    await this.#loadTasks();
+  }
+
+  async #loadTasks(): Promise<void> {
+    const entries = this.all();
+    const roots = new Map<string, string>();
+    for (const { summary: s } of entries) {
+      if (s.taskRepoId) roots.set(s.repoId, s.taskRepoId);
+      else if (!roots.has(s.repoId) && repoIdFor(s.worktreePath) === s.repoId)
+        roots.set(s.repoId, await mainTaskRepo(s.repoId, s.worktreePath));
+    }
+    for (const { summary: s } of entries) {
+      const root = roots.get(s.repoId);
+      if (root && root !== s.repoId) s.taskRepoId = root;
+    }
+    const saved = await readJson<Record<string, TaskRecord>>(this.#taskFile, {});
+    this.#tasks = new Map(Object.entries(saved));
+    // Persist the import before removing the legacy copy from any chat.
+    const summaries = entries.map((e) => e.summary);
+    if (migrateTasks(this.#tasks, summaries))
+      await writeJson(this.#taskFile, Object.fromEntries(this.#tasks));
+    for (const e of entries) {
+      const legacy = e.summary.task;
+      const record = this.#tasks.get(taskRepo(e.summary));
+      if (record) e.summary = withTask(e.summary, record);
+      if (legacy) this.save(e);
+    }
   }
 
   /** Save soon (debounced), or now. */
@@ -204,9 +263,11 @@ export class SessionStore {
     const prev = this.#writes.get(id) ?? Promise.resolve();
     const next = prev.then(async () => {
       if (!this.#entries.has(id)) return;
-      const p: Persisted = { summary: e.summary, items: e.items };
+      const { task: _task, taskRevision: _revision, ...summary } = e.summary;
+      const p: Persisted = { summary, items: e.items };
       if (e.pendingPrompts?.length)
-        p.pendingPrompts = e.pendingPrompts.map(({ text, source, itemId, images }) => ({
+        p.pendingPrompts = e.pendingPrompts.map(({ text, source, itemId, images, background }) => ({
+          ...(background ? { background } : {}),
           text,
           source,
           ...(images?.length ? { images } : {}),
@@ -215,6 +276,7 @@ export class SessionStore {
       if (e.pendingHub?.length) p.pendingHub = e.pendingHub;
       if (e.notes?.length) p.notes = e.notes;
       if (e.heldHub) p.heldHub = true;
+      if (e.firstPrompt) p.firstPrompt = e.firstPrompt;
       if (e.userTitle) p.userTitle = true;
       if (e.formerExternalIds?.length) p.formerExternalIds = e.formerExternalIds;
       await writeJson(path.join(this.#dir, `${id}.json`), p).catch((err) =>
@@ -243,5 +305,6 @@ export class SessionStore {
       if (e) void this.#write(e);
     }
     await Promise.all(this.#writes.values());
+    await this.#taskWrite;
   }
 }

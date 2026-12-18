@@ -33,7 +33,7 @@ export { sameTitleTags };
 
 export function YoloTag() {
   return (
-    <span className="yolo-tag" title="Yolo: this session runs without approval prompts">
+    <span className="yolo-tag" title="Yolo skips tool approvals">
       <Icon name="bolt" />
       YOLO
     </span>

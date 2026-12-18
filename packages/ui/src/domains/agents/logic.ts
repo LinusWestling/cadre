@@ -49,8 +49,3 @@ export function menuSide(o: {
   const up = above >= MENU_MAX || above >= below;
   return { above: up, maxHeight: Math.max(0, Math.min(MENU_MAX, up ? above : below)) };
 }
-
-/** Searching temporarily shows models. Clearing the filter restores the last explicit view. */
-export function pickerView(hasAgents: boolean, lastView: string, query: string) {
-  return hasAgents && lastView === 'agents' && !query.trim() ? 'agents' : 'models';
-}

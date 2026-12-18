@@ -6,11 +6,13 @@ import {
   type ProviderId,
   type ProviderUsage,
   type SessionSummary,
+  type Settings,
   type WhileWorking,
 } from '@aieditor/shared';
 import { fail, RpcFailure } from '../../core/errors.ts';
 import type { Logger } from '../../core/log.ts';
 import type { BackendSession, ErrorClass } from '../agents/backend.ts';
+import { promptGuidance } from './guidance.ts';
 import { loadImages, saveImages } from './images.ts';
 import { inlinePrompt } from './longPrompt.ts';
 import {
@@ -31,6 +33,8 @@ const HELD_PROMPT = 'The messages above arrived while you waited for a login.';
 /** What prompt delivery needs from the registry that owns the entries. */
 export interface DeliveryHost {
   dataDir: string;
+  prompts(): Settings['prompts'];
+  shared(e: Entry): boolean;
   log: Logger;
   item(e: Entry, op: 'append' | 'replace', item: ChatItem): void;
   update(e: Entry, patch: Partial<SessionSummary>): void;
@@ -110,11 +114,21 @@ export class PromptDelivery {
     e: Entry,
     text: string,
     from: PromptSource,
-    images?: PromptImage[],
-    whileWorking?: WhileWorking,
-    stopped?: () => boolean,
-    recorded?: () => void,
-    clientSendId?: string,
+    {
+      images,
+      whileWorking,
+      stopped,
+      recorded,
+      clientSendId,
+      background,
+    }: {
+      images?: PromptImage[];
+      whileWorking?: WhileWorking;
+      stopped?: () => boolean;
+      recorded?: () => void;
+      clientSendId?: string;
+      background: boolean;
+    },
   ): Promise<void> {
     const id = randomUUID();
     const saved = images?.length ? await saveImages(this.#host.dataDir, e.summary.id, images) : undefined;
@@ -131,6 +145,7 @@ export class PromptDelivery {
       at: now(),
       text,
       source: from,
+      ...(text.trim() === '/task delete' ? { deleteTaskRevision: e.summary.taskRevision ?? 0 } : {}),
       ...(clientSendId ? { clientSendId } : {}),
       ...(saved?.refs.length ? { images: saved.refs } : {}),
       delivery,
@@ -141,6 +156,7 @@ export class PromptDelivery {
       text,
       source: from,
       itemId: id,
+      ...(background ? { background: true } : {}),
       ...(saved ? { files: saved.files, images: saved.refs } : {}),
     };
     if (!e.live) {
@@ -520,6 +536,7 @@ export class PromptDelivery {
     const item = queuedId ? findItem(e, queuedId) : undefined;
     let waiting = item?.kind === 'user' && item.delivery === 'queued' ? queuedId : undefined;
     const started = () => {
+      if (queuedId && e.firstPrompt === queuedId) delete e.firstPrompt;
       if (waiting) this.#mark(e, waiting, 'sent');
       waiting = undefined;
     };
@@ -550,7 +567,22 @@ export class PromptDelivery {
     } catch (err) {
       this.#host.log.warn('could not save a long message to a file', { error: String(err) });
     }
-    const result = live.prompt(notes + body, from, {
+    let guidance = '';
+    if (!prompt.background && queuedId && item?.kind === 'user' && e.hubConnected && !sideQuestion) {
+      if (e.firstPrompt === true) {
+        e.firstPrompt = queuedId;
+        this.#host.save(e);
+      }
+      const first = e.firstPrompt === queuedId;
+      guidance = promptGuidance(
+        text,
+        this.#host.prompts(),
+        first,
+        Boolean(e.summary.task),
+        first && this.#host.shared(e),
+      );
+    }
+    const result = live.prompt(notes + guidance + body, from, {
       onStart: started,
       images,
       itemId: queuedId,

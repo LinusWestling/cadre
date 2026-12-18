@@ -11,6 +11,7 @@ import {
   slashQuery,
   slashTrigger,
   splitTokens,
+  TASK_COMMAND,
 } from './slash.ts';
 
 const sk = (name: string, o: Partial<SkillInfo> = {}): SkillInfo => ({
@@ -160,4 +161,9 @@ describe('the / menu', () => {
     expect(backspaceToken('/tmp', 4, known)).toBeNull();
     expect(backspaceToken('/del', 4, known)).toBeNull();
   });
+});
+
+it('inserts the built-in /task for any provider', () => {
+  expect(slashMatches([TASK_COMMAND], 'codex', 'tas')).toEqual([TASK_COMMAND]);
+  expect(skillInsert(TASK_COMMAND, 'codex')).toBe('/task ');
 });

@@ -8,6 +8,7 @@ import {
   taskFor,
   taskParents,
   taskProgress,
+  taskRevision,
   taskRows,
   taskRowText,
 } from './task.ts';
@@ -48,15 +49,45 @@ describe('tracked parent chats', () => {
     expect(taskRowText({ ...task, completed: true }, 'Investigate', true)).toBe('Completed · 1/1');
   });
 
-  it('only offers tracking to parents, and resolves the same task from either parent', () => {
+  it('shows the same task in all parents including separately opened worktrees, but never in children', () => {
     expect(canTrack(first)).toBe(true);
     expect(canTrack(child)).toBe(false);
     expect(canTrack(chat('agent', { origin: 'subagent' }))).toBe(false);
     expect(taskFor(first, all)).toBe(task);
     expect(taskFor(next, all)).toBe(task);
     expect(taskFor(child, all)).toBeUndefined();
-    expect(taskFor(other, all)).toBeUndefined();
+    expect(taskFor(other, all)).toBe(task);
+    expect(taskFor({ ...other, repoId: 'linked', worktreePath: '/wt', taskRepoId: 'repo' }, all)).toBe(task);
     expect(taskFor({ ...next, repoId: 'elsewhere' }, all)).toBeUndefined();
+  });
+
+  it('keeps the revision for editing, deleting and creating a replacement, ignoring stale peers', () => {
+    expect(taskRevision(other)).toBe(0);
+    expect(taskRevision(other, taskFor(other, all))).toBe(2);
+    const deleted = { ...other, taskRevision: 3 };
+    expect(taskFor(deleted, all)).toBeUndefined();
+    expect(taskRevision(deleted, taskFor(deleted, all))).toBe(3);
+    expect(taskRevision(other, { ...task, revision: 4 })).toBe(4);
+  });
+
+  it('does not fold independent chats when tasks merge or another parent edits the shared task', () => {
+    const shared = { ...task, sessionIds: [first.id, next.id, other.id] };
+    const linked = [first, next, other].map((s) => ({ ...s, task: { ...shared } }));
+    const sidebar = taskRows([...linked, child], next.id, []);
+    expect(sidebar.selected).toBe(next.id);
+    expect(sidebar.rows.map((s) => s.id)).toEqual([first.id, next.id, other.id, child.id]);
+    expect(sidebar.rows.filter((s) => s.task).map((s) => s.id)).toEqual([other.id]);
+    expect(sidebar.rows[0]?.title).toBe(first.title);
+    expect(lastHandoff(linked)).toBe('Claude Code → Codex · Same checkout');
+  });
+
+  it('keeps one task row across worktrees and preserves other repositories and their selection', () => {
+    const worktree = { ...other, task, taskRepoId: first.repoId, repoId: 'linked', worktreePath: '/wt' };
+    const separate = chat('elsewhere', { repoId: 'elsewhere', task: { ...task, sessionIds: ['elsewhere'] } });
+    const sidebar = taskRows([first, { ...next, task }, worktree, separate], worktree.id, []);
+    expect(sidebar.selected).toBe(worktree.id);
+    expect(sidebar.rows.map((s) => s.id)).toEqual([next.id, worktree.id, separate.id]);
+    expect(sidebar.rows.filter((s) => s.task).map((s) => s.id)).toEqual([next.id, separate.id]);
   });
 
   it('shows one searchable task row on the current chat, preserving the real chat and parent IDs', () => {

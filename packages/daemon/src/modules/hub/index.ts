@@ -64,6 +64,7 @@ export function registerHub(
   const tokens = new HubTokens();
   const service = new HubService({
     sessions: ctx.sessions,
+    settings: ctx.settings,
     bus: ctx.bus,
     log,
     providerCap: (provider) => ctx.settings.get().providerConcurrency[provider],

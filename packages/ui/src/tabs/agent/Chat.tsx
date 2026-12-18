@@ -68,6 +68,7 @@ export function Chat({
   s,
   parent,
   sessions,
+  taskSessions,
   info,
   perms,
   repoPath,
@@ -86,6 +87,8 @@ export function Chat({
   s: SessionSummary;
   parent: SessionSummary | undefined;
   sessions: SessionSummary[];
+  /** Includes linked worktrees opened separately in the sidebar. */
+  taskSessions: SessionSummary[];
   info: AgentBackendInfo | undefined;
   perms: PermissionRequest[];
   repoPath: string | undefined;
@@ -116,7 +119,7 @@ export function Chat({
   const [revert, setRevert] = useState<{ call: ToolCall; change: FileChange } | null>(null);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const [tracking, setTracking] = useState(false);
-  const task = taskFor(s, sessions);
+  const task = taskFor(s, taskSessions);
   const actions = useSessionActions(s.id);
   const sends = useSend(s.id);
   const composer = useRef<ComposerHandle>(null);
@@ -257,7 +260,15 @@ export function Chat({
 
   const menu: MenuItem[] = [
     ...(canTrack(s) && !task
-      ? [{ label: 'Track as task', icon: 'check', testid: 'menu-track-task', run: () => setTracking(true) }]
+      ? [
+          {
+            label: 'Create task manually',
+            hint: '/task',
+            icon: 'check',
+            testid: 'menu-track-task',
+            run: () => setTracking(true),
+          },
+        ]
       : []),
     ...(working && !isChild ? [{ label: 'Stop current step', icon: 'stop', run: stop }] : []),
     ...(!working && !isChild && s.state !== 'idle' && s.state !== 'login-needed'
@@ -372,7 +383,7 @@ export function Chat({
         <TaskHeader
           key={s.id}
           session={s}
-          sessions={sessions}
+          sessions={taskSessions}
           task={task}
           creating={tracking}
           onCancel={() => setTracking(false)}

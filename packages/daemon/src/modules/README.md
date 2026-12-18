@@ -56,13 +56,13 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   `SessionRegistry` (sole publisher of session/tool/permission events), hub envelopes and provider-slot helpers.
 - **Files:** `live.ts` registry lifecycle/backend sink, including when a wait starts; `store.ts` persisted sessions; `timeline.ts` chat items
   and their in-memory revisions (`SessionRegistry.transcript`: `session.get` with `since` answers only what changed);
-  `approvals.ts` permission queue; `promptDelivery.ts`, `longPrompt.ts` prompt paths; `backendCatalog.ts` probes/models;
+  `approvals.ts` permission queue; `promptDelivery.ts`, `guidance.ts`, `longPrompt.ts` prompt paths; `repoTasks.ts` repository identity, task edits and migration; `backendCatalog.ts` probes/models;
   `revertEdit.ts` edit reversal; `subagentBackfill.ts` CLI child backfill; `waiters.ts` hub waits;
   `deleteArchived.ts` deletion; `chatFiles.ts`, `localFiles.ts`, `images.ts` signed file/image access.
   `memoryGuard.ts` memory policy (sleep idle, stop leftovers, restart over the stop limit); `agentProcesses.ts`
   what each agent holds and stopping what a closed CLI left (`agent-processes.json` survives a crash);
   `processLedger.ts` pure attribution of processes to an agent by parent id and process group (D77).
-- **RPCs:** `agents.list/models`; `session.imageUrl/fileUrl/list/get/create/setTask/prompt/cancel/close/retry/archive/delete/setEffort/setModel/setMode/revertEdit/external.list/resume/unsent`;
+- **RPCs:** `agents.list/models`; `session.imageUrl/fileUrl/list/get/create/setTask/deleteTask/prompt/cancel/close/retry/archive/delete/setEffort/setModel/setMode/revertEdit/external.list/resume/unsent`;
   `permission.list/respond/answer`.
 - **Follow-ups (D113):** Desktop and device prompts use `settings.whileWorking` (defaults to `interrupt`).
   For ACP that is a cancel that keeps the queue; steering (Codex), which waits for the running command, serves `queue`. Claude checks its hook-derived state
@@ -93,7 +93,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   session-limit raises/overrides, interrupted-tree recovery after restart and the built-in app guide.
 - **Entry / public:** `hub/index.ts` → `registerHub({ worktrees, usage })` returning `HubRuntime`; `SHIM_PATH`,
   `HUB_TOKEN_ENV`. Tool schemas are public from `packages/shared/src/hubTools.ts`.
-- **Files:** `service.ts` tool dispatch; `mcp.ts` MCP protocol; `http.ts`, `shim.ts`, `connections.ts`, `tokens.ts`
+- **Files:** `service.ts` tool dispatch; `taskTools.ts` revision-checked task updates; `mcp.ts` MCP protocol; `http.ts`, `shim.ts`, `connections.ts`, `tokens.ts`
   transports/identity; `queries.ts`, `transcript.ts` reads; `spawns.ts`, `policy.ts`, `firstTurn.ts` lifecycle;
   `reports.ts`, `wait.ts` coordination; `limitOverrides.ts`, `limitResumes.ts` limits; `recoveryGate.ts` (one recovery dispatch at a time); `restartResumes.ts`
   interrupted hub trees; `loginResumes.ts` sessions waiting for a login (D101); `inactivity.ts` children without work for 15 minutes (D102); `usageNotices.ts` account notices; `guide.ts` `app_guide`; `error.ts` tool errors.
