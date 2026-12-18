@@ -110,6 +110,8 @@ export class NativeSession implements BackendSession, HookTarget {
   readonly #screen: HeadlessScreen;
   #files: SessionFiles | null = null;
   #compacting = false;
+  /** Compaction started mid-turn (Claude's own auto-compact): the turn goes on after it. */
+  #compactInTurn = false;
   #turnGeneration = 0;
   #state: SessionState = 'starting';
   /** Background tasks and scheduled prompts after the last turn, as reported. */
@@ -611,10 +613,10 @@ export class NativeSession implements BackendSession, HookTarget {
     const ev = p.hook_event_name;
     switch (ev) {
       case 'PreCompact':
-        this.#compacting = true;
+        this.#startCompact();
         return {};
       case 'PostCompact':
-        this.#compacting = false;
+        this.#endCompact();
         return {};
       case 'SessionStart':
         return this.#onSessionStart(p);
@@ -693,10 +695,37 @@ export class NativeSession implements BackendSession, HookTarget {
     this.gate.clearDialogs();
     this.gate.ready = true;
     // A compacted conversation goes on in the same process; any other start has nothing in the background.
-    if (p.source === 'compact') this.#compacting = false;
-    else this.#setBackground(0);
+    if (p.source === 'compact') {
+      this.#endCompact();
+      return {};
+    }
+    this.#setBackground(0);
     this.#setState('idle', undefined);
     return {};
+  }
+
+  /** `/compact` sends no prompt hook and can take a minute: the chat says it is at work, not Ready. */
+  #startCompact(): void {
+    if (this.#compacting) return;
+    this.#compacting = true;
+    this.#compactInTurn = this.#state === 'running';
+    this.#setState('running', 'compacting the conversation');
+  }
+
+  /** PostCompact and SessionStart(compact) both arrive: only the first one ends it. */
+  #endCompact(): void {
+    if (!this.#compacting) return;
+    this.#compacting = false;
+    this.#sink.item('append', {
+      kind: 'system',
+      id: randomUUID(),
+      at: now(),
+      level: 'info',
+      text: 'Conversation compacted',
+      code: 'compacted',
+    });
+    if (this.#compactInTurn) this.#setState('running', 'thinking');
+    else this.#setState('idle', undefined);
   }
 
   #setBackground(n: number): void {

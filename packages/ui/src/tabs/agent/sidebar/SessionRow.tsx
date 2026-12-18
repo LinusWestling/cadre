@@ -124,7 +124,6 @@ export function SessionRow({
   const modelsFor = (session: SessionSummary) => env.byBackend.get(session.backend)?.models;
   const tag = agentLabel(s, modelsFor(s));
   const parts = agentParts(s, modelsFor(s));
-  const showTag = !kid || !parent || agentLabel(parent, modelsFor(parent)) !== tag;
   const kind =
     s.agentType && !['general-purpose', 'Sub-agent'].includes(s.agentType) ? s.agentType : undefined;
   const title = [s.title, env.tags.get(s.id), kind].filter(Boolean).join(' · ');
@@ -209,21 +208,21 @@ export function SessionRow({
             <span className="sx-t" title={title}>
               {s.title}
             </span>
-            {showTag && (
+            {
               <span className="sx-ag sx-ag-in" title={tag}>
                 <span>{parts.model}</span>
                 {parts.effort && <span className="e"> · {parts.effort}</span>}
               </span>
-            )}
+            }
             <span className="sx-r">{formatAgo(s.updatedAt, now)}</span>
           </span>
           {/* Too narrow for the tag beside the title: it gets its own line (CSS picks one), never cut. */}
-          {showTag && (
+          {
             <span className="sx-ag sx-ag-ln" aria-hidden="true">
               <span>{parts.model}</span>
               {parts.effort && <span className="e"> · {parts.effort}</span>}
             </span>
-          )}
+          }
           <span className="sx-l2">{second}</span>
         </button>
         {!picking && (

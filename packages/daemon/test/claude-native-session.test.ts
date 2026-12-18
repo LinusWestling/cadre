@@ -406,6 +406,26 @@ describe('prompt delivery through the gate', () => {
     await r.session.prompt('plain text, hook lost', 'desktop');
   });
 
+  it('shows /compact at work, then says the conversation was compacted', async () => {
+    const r = await rig();
+    await start(r.session);
+    const hook = (hook_event_name: string, extra = {}) =>
+      r.session.onHook({ hook_event_name, ...extra }, signal());
+    await hook('PreCompact');
+    expect(r.sinkLog.states.at(-1)).toEqual(['running', 'compacting the conversation']);
+    await hook('SessionStart', { source: 'compact' });
+    await hook('PostCompact');
+    expect(r.sinkLog.states.at(-1)?.[0]).toBe('idle');
+    expect(
+      r.sinkLog.items.filter((i) => i.item.kind === 'system' && i.item.text === 'Conversation compacted'),
+    ).toHaveLength(1);
+    // Claude's own auto-compact in the middle of a turn: the turn goes on afterwards.
+    await hook('UserPromptSubmit', { prompt: 'typed in the terminal' });
+    await hook('PreCompact');
+    await hook('PostCompact');
+    expect(r.sinkLog.states.at(-1)).toEqual(['running', 'thinking']);
+  });
+
   it('says it cannot tell, rather than "not sent", when the input box is not on screen', async () => {
     const r = await rig({ claudeEchoes: false });
     await start(r.session);
