@@ -49,10 +49,11 @@ export function useTranscriptScroll(ready: boolean) {
       }
     };
     follow();
-    // Text streaming and keyboard/composer resizing can change these heights without adding an item.
+    // Text streaming and keyboard/composer resizing can change these heights without adding an item. The
+    // border box, because the floating stack changes the transcript's padding, not its content.
     const observer = new ResizeObserver(follow);
-    observer.observe(content);
-    observer.observe(stream);
+    observer.observe(content, { box: 'border-box' });
+    observer.observe(stream, { box: 'border-box' });
     return () => observer.disconnect();
   }, [ready]);
 

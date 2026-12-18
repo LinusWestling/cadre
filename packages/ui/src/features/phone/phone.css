@@ -37,7 +37,19 @@ html.phone-ui body {
   --sunk: var(--ph-up);
   --line: var(--ph-line);
   --line-2: var(--ph-line);
+  --ph-inset-t: env(safe-area-inset-top, 0px);
   --ph-inset-b: env(safe-area-inset-bottom, 0px);
+  /* The headers own the top inset, never the page: 12px at least, so a system bar that is not reported
+     (a browser tab, a WebView that is not edge to edge) still leaves the title room. */
+  --ph-top: max(var(--ph-inset-t), 12px);
+  /* The material of everything that floats over the transcript: near opaque, still see-through. */
+  --ph-glass: rgb(20 23 30 / 84%);
+  --ph-header-glass: rgb(8 9 13 / 80%);
+  --ph-glass-line: rgb(255 255 255 / 14%);
+  --ph-float-sh: 0 12px 32px rgb(0 0 0 / 32%), 0 2px 8px rgb(0 0 0 / 20%);
+  --ph-glass-blur: blur(24px) saturate(160%);
+  /* A page header's height: the inset, the 44px row and its 8px padding. */
+  --ph-head-h: calc(var(--ph-top) + 52px);
   position: fixed;
   inset: 0;
   width: auto;
@@ -53,6 +65,12 @@ html.phone-ui body {
 html[data-theme="dark"] .phone.app {
   --text-3: #8b94a7;
 }
+html.phone-ui[data-theme="light"] .phone.app {
+  --ph-glass: rgb(255 255 255 / 86%);
+  --ph-header-glass: rgb(245 246 249 / 84%);
+  --ph-glass-line: rgb(26 31 77 / 12%);
+  --ph-float-sh: 0 12px 28px rgb(26 31 77 / 12%), 0 2px 6px rgb(26 31 77 / 6%);
+}
 .phone.app[data-keyboard] {
   --ph-inset-b: 0px;
   top: var(--phone-top);
@@ -66,16 +84,22 @@ html[data-theme="dark"] .phone.app {
   display: none;
 }
 .phone.app > .pbody {
-  margin-top: env(safe-area-inset-top);
+  margin-top: var(--ph-top);
+}
+/* A banner in a page's own flow (the chat's raised limits) sits under the glass header. */
+.phone.app .ppage > .session-limit-overrides {
+  margin-top: var(--ph-head-h);
 }
 
 /* ---------- pages: the open page lies over the sessions page ---------- */
+/* No padding here: the shell already pads the side insets, and the top inset belongs to the headers. */
 .ppage {
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  /* A page's own glass header must stay under the page that lies over it. */
+  isolation: isolate;
   background: var(--ph-bg);
 }
 .ppage.over {
@@ -244,6 +268,17 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
 .phone.app .pchip.bad {
   color: var(--bad);
 }
+/* Chips that float over content take the composer's material, with a smaller shadow of their own. */
+.phone.app :is(.pfloat, .pnew-f) :is(.pchip, .ag-cmp-agent) {
+  border: 1px solid var(--ph-glass-line);
+  background: var(--ph-glass);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 14%);
+  -webkit-backdrop-filter: var(--ph-glass-blur);
+  backdrop-filter: var(--ph-glass-blur);
+}
+.phone.app :is(.pfloat, .pnew-f) .pchip.yolo {
+  background: color-mix(in srgb, var(--bad-soft) 84%, var(--ph-glass));
+}
 .phone.app .dot {
   box-shadow: none;
 }
@@ -272,22 +307,33 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
   color: var(--ok);
 }
 
-/* ---------- page headers ---------- */
+/* ---------- page headers: glass over the content, clear of the status bar ---------- */
+.phone.app :is(.phd, .phome-h) {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 5;
+  padding-top: var(--ph-top);
+  border-bottom: 1px solid var(--ph-line);
+  background: var(--ph-header-glass);
+  -webkit-backdrop-filter: var(--ph-glass-blur);
+  backdrop-filter: var(--ph-glass-blur);
+}
 .phone.app .phd {
   gap: var(--s1);
   min-height: 60px;
-  padding: var(--s2);
+  padding-inline: var(--s2);
+  padding-bottom: var(--s2);
 }
 .phone.app .phd .ttl {
   font-size: 17px;
   font-weight: 600;
 }
 .phome-h {
-  flex: none;
   display: flex;
   align-items: flex-start;
   gap: var(--s2);
-  padding: var(--s3) var(--s5) var(--s1);
+  padding-inline: var(--s5);
+  padding-bottom: var(--s1);
 }
 .phome-h h1 {
   font-size: var(--t-2xl);
@@ -356,13 +402,14 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
   display: flex;
   flex-direction: column;
   gap: var(--s3);
-  padding: var(--s2) var(--s5) calc(var(--s5) + var(--ph-inset-b));
+  padding: calc(var(--ph-head-h) + var(--s2)) var(--s5) calc(var(--s5) + var(--ph-inset-b));
 }
+/* Under the glass header: the inset, its 84px of content and a line of air. */
 .phome {
   display: flex;
   flex-direction: column;
   gap: var(--s6);
-  padding: var(--s3) var(--s5) calc(120px + var(--ph-inset-b));
+  padding: calc(var(--ph-top) + 84px + var(--s4)) var(--s5) calc(120px + var(--ph-inset-b));
   scroll-padding-bottom: calc(104px + var(--ph-inset-b));
 }
 .phome h2 {
@@ -552,9 +599,12 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
   width: 100%;
   height: 56px;
   padding: 0 6px 0 var(--s5);
-  border: 0;
+  border: 1px solid var(--ph-glass-line);
   border-radius: 28px;
-  background: var(--ph-up2);
+  background: var(--ph-glass);
+  box-shadow: var(--ph-float-sh);
+  -webkit-backdrop-filter: var(--ph-glass-blur);
+  backdrop-filter: var(--ph-glass-blur);
   color: var(--text-2);
   pointer-events: auto;
 }
@@ -572,13 +622,15 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
 }
 
 /* ---------- new session ---------- */
+/* Under the header and above the floating footer: both are measured, the footer by useFloatSpace. */
 .pnew {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: var(--s2);
-  padding: var(--s2) var(--s5) var(--s3);
+  padding: calc(var(--ph-head-h) + var(--s2)) var(--s5) calc(var(--ph-float-h, 0px) + var(--s4));
+  overflow: auto;
   color: var(--text-3);
   font-size: var(--t-sm);
 }
@@ -597,12 +649,27 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
 .pnew textarea::placeholder {
   color: var(--text-3);
 }
+/* The footer floats over the prompt, so a long draft scrolls under it instead of being cut short. */
 .pnew-f {
-  flex: none;
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 5;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: var(--s2) var(--s4) calc(var(--s4) + var(--ph-inset-b));
+  gap: var(--s3);
+  padding: 0 var(--s4) calc(var(--s4) + var(--ph-inset-b));
+  pointer-events: none;
+}
+.pnew-f::before {
+  content: "";
+  position: absolute;
+  inset: -48px 0 0;
+  z-index: -1;
+  background: linear-gradient(transparent, var(--ph-bg) 72%);
+  pointer-events: none;
+}
+.pnew-f > * {
+  pointer-events: auto;
 }
 .phone.app[data-keyboard] .pnew-f {
   padding-bottom: var(--s3);
@@ -610,16 +677,24 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
 .pnew-go {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--s2);
+  min-height: 60px;
+  padding: 6px;
+  border: 1px solid var(--ph-glass-line);
+  border-radius: 30px;
+  background: var(--ph-glass);
+  box-shadow: var(--ph-float-sh);
+  -webkit-backdrop-filter: var(--ph-glass-blur);
+  backdrop-filter: var(--ph-glass-blur);
 }
 .phone.app .pnew-go .btn {
   flex: 1;
-  min-height: 52px;
-  border-radius: 26px;
+  min-height: 48px;
+  border-radius: 24px;
   font-size: 17px;
 }
 .phone.app .pnew-go .pround.quiet {
-  background: var(--ph-up);
+  background: transparent;
   color: var(--text-2);
 }
 .patts {
@@ -666,8 +741,8 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
 .phone .sheet {
   border: 0;
   border-radius: 28px 28px 0 0;
-  background: var(--ph-up);
-  padding-bottom: max(var(--s4), var(--ph-inset-b));
+  background: color-mix(in srgb, var(--ph-up) 96%, transparent);
+  padding-bottom: max(var(--s4), calc(var(--ph-inset-b) + var(--s2)));
 }
 .phone.app .sheet-header .btn.icon {
   border-radius: 50%;

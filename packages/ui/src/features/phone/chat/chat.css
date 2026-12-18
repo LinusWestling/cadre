@@ -13,13 +13,15 @@
   overflow-anchor: none;
   overscroll-behavior-y: contain;
 }
+/* Under the glass header and above the floating stack: the last message scrolls clear of the composer
+   (--ph-float-h is measured by useFloatSpace). */
 .ptranscript {
   display: flex;
   flex-direction: column;
   gap: 14px;
   width: min(100%, 720px);
   min-height: 100%;
-  padding: var(--s3) var(--s5) var(--s5);
+  padding: calc(var(--ph-head-h) + var(--s4)) var(--s5) calc(var(--ph-float-h, 0px) + var(--s5));
   margin-inline: auto;
   overflow-wrap: anywhere;
 }
@@ -239,6 +241,16 @@
   border-radius: 20px;
   background: var(--ph-up);
 }
+/* Over the transcript it takes the composer's material. */
+.pfloat .pagents {
+  width: min(100%, 720px);
+  margin-inline: auto;
+  border: 1px solid var(--ph-glass-line);
+  background: var(--ph-glass);
+  box-shadow: var(--ph-float-sh);
+  -webkit-backdrop-filter: var(--ph-glass-blur);
+  backdrop-filter: var(--ph-glass-blur);
+}
 .phone.app .pagents-h {
   display: flex;
   align-items: center;
@@ -416,7 +428,7 @@
 .phone.app button.pjump {
   position: absolute;
   z-index: 1;
-  inset: auto auto var(--s2) 50%;
+  inset: auto auto calc(var(--ph-float-h, 0px) + var(--s2)) 50%;
   display: flex;
   align-items: center;
   gap: var(--s1h);
@@ -431,6 +443,44 @@
   transform: translateX(-50%);
 }
 
+/* ---------- the floating bottom stack: agents board, login notice, composer ---------- */
+.pfloat {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: 0 var(--s3) calc(var(--s3) + var(--ph-inset-b));
+  pointer-events: none;
+}
+/* The fade under the stack: solid behind the chip row and the gap over it (text between the chips reads as
+   noise), then clearing within the composer, so the transcript still reads through its glass. The band is the
+   bottom padding, the chip row and the gap: it follows the chips, whatever else the stack holds. */
+.pfloat::before {
+  content: "";
+  position: absolute;
+  inset: -64px 0 0;
+  z-index: -1;
+  --ph-fade-solid: calc(64px + var(--ph-inset-b));
+  background: linear-gradient(
+    to top,
+    var(--ph-bg) var(--ph-fade-solid),
+    color-mix(in srgb, var(--ph-bg) 40%, transparent) calc(var(--ph-fade-solid) + 12px),
+    transparent calc(var(--ph-fade-solid) + 40px)
+  );
+  pointer-events: none;
+}
+.phone.app[data-keyboard] .pfloat::before {
+  --ph-fade-solid: 8px;
+}
+.pfloat > * {
+  pointer-events: auto;
+}
+.phone.app[data-keyboard] .pfloat {
+  padding-bottom: var(--s2);
+}
+
 /* ---------- composer ---------- */
 .phone.app .pcmp {
   flex-direction: column;
@@ -438,17 +488,26 @@
   gap: var(--s2);
   width: min(100%, 720px);
   margin-inline: auto;
-  padding: var(--s2) var(--s3) calc(var(--s3) + var(--ph-inset-b));
+  padding: 0;
 }
 .pcmp-field {
   display: flex;
   align-items: flex-end;
   padding: 6px;
+  border: 1px solid var(--ph-glass-line);
   border-radius: 28px;
-  background: var(--ph-up2);
+  background: var(--ph-glass);
+  box-shadow: var(--ph-float-sh);
+  -webkit-backdrop-filter: var(--ph-glass-blur);
+  backdrop-filter: var(--ph-glass-blur);
 }
+/* Focus is a hairline in the accent, not a glow. */
 .pcmp-field:focus-within {
-  box-shadow: 0 0 0 1px var(--ac-line);
+  border-color: color-mix(in srgb, var(--ac) 45%, transparent);
+}
+/* Typing keeps the height for the conversation: the chips come back when the keyboard does. */
+.phone.app[data-keyboard] .pcmp .pchips {
+  display: none;
 }
 .phone.app .pcmp-field .pround.quiet {
   color: var(--text-2);

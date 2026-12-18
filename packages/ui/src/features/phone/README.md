@@ -20,14 +20,15 @@ Phone-only navigation and adapters around the same domain data/components used o
 | `data.ts` | `useRepoSessions`: phone-specific selection over the sessions domain store. |
 | `logic.ts` | Pure rules: page sections, row and request texts, gate decisions, keyboard; `logic.test.ts` covers them. |
 | `push.ts` | Service-worker registration and push resynchronization (`registerSw`, `resyncPush`). |
-| `phone.css` | Phone tokens (`--ph-*`, type sizes), pages, controls, sheets and gate styles. Touch targets are 44 px. |
+| `useFloatSpace.ts` | `useFloatSpace`: measures a page's floating bottom stack and writes `--ph-float-h`, so what scrolls under it stays clear of it. |
+| `phone.css` | Phone tokens (`--ph-*`, type sizes), pages, controls, sheets and gate styles. Touch targets are 44 px. The headers own the top inset (`--ph-top`) and float on glass; `phone.test.ts` guards that contract. |
 | `chat/PhoneChat.tsx` | `PhoneChat`: header, transcript, provider login notice while waiting, and the composer or the request it waits for. |
 | `chat/AskPanel.tsx` | The open permission request or question, in the composer's place. |
 | `chat/Agents.tsx` | The agents at work for this chat, over the message box, with a short time line each; a tap opens an agent's chat. |
 | `chat/Composer.tsx` | Message box with attach, send/stop, and the model and mode chips. |
 | `chat/items.tsx` | Transcript items: messages, `Steps` (finished work in one line), reports, notes, stale card. |
 | `chat/useTranscriptScroll.ts` | `useTranscriptScroll`: preserves bottom-following behavior. |
-| `chat/chat.css` | Phone transcript, request panel and composer styles. |
+| `chat/chat.css` | Phone transcript, request panel and composer styles. The composer, the agents board and their chips float over the transcript in `.pfloat`, on `--ph-glass`. |
 
 While the app is not on screen it has no connection (`conn === 'paused'`, `api/README.md`): the pages stay mounted with
 what they show, and the grace before the offline page starts on return. `Item` is memoised: give it stable props.
