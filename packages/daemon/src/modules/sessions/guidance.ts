@@ -21,6 +21,7 @@ export function promptGuidance(
     if (first && prompts.taskOffer.enabled) {
       instructions.push(
         shared ? 'Other parent sessions are active.' : 'You are the only active parent session.',
+        tracked ? 'A repository task is currently tracked.' : 'No repository task is currently tracked.',
       );
       add('taskOffer');
     }
