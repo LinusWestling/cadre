@@ -160,6 +160,20 @@ export interface PendingRelaunch {
   waitingOn: number;
 }
 
+/** Shared by the repository and its worktrees, independent of chat titles and turn state. */
+export interface SessionTask {
+  title: string;
+  criteria: { text: string; met: boolean; evidence: string }[];
+  completed: boolean;
+  revision: number;
+  /** Chats that contributed to this task and their handoffs. Other parents can see it too. */
+  sessionIds: string[];
+  /** Names of earlier tasks combined on upgrade. */
+  mergedTitles?: string[];
+}
+
+export const TASK_LIMITS = { title: 200, criteria: 32, text: 500, evidence: 1000 } as const;
+
 export interface SessionSummary {
   id: string;
   repoId: string;
@@ -168,6 +182,13 @@ export interface SessionSummary {
   provider: ProviderId;
   backend: BackendId;
   title: string;
+  /** The main repository when this linked checkout was opened as a separate project. */
+  taskRepoId?: string;
+  /** Current repository task version, including after deletion. Absent before the first task. */
+  taskRevision?: number;
+  task?: SessionTask;
+  /** A handoff continues a chat without becoming a delegated child. */
+  handoffFromId?: string;
   state: SessionState;
   mode: ApprovalMode;
   model?: string;
@@ -502,6 +523,9 @@ export interface ChatImage {
 export type ChatItem =
   | {
       kind: 'user';
+      /** Exact task version the user asked to remove. */
+      deleteTaskRevision?: number;
+      deleteTaskRepoId?: string;
       id: string;
       /** Echo for optimistic confirmation across reconnects. Never the server item id. */
       clientSendId?: string;

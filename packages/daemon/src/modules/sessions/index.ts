@@ -14,6 +14,7 @@ import { createImagesRoute, signedImageUrl } from './images.ts';
 import { titleFrom } from './live.ts';
 import { registerSessionFiles } from './localFiles.ts';
 import { MemoryGuard } from './memoryGuard.ts';
+import { mainTaskRepo } from './repoTasks.ts';
 
 export interface SessionsModuleOptions {
   /** A fresh worktree off the repo's main checkout, for session.create `worktree: 'new'` (the worktrees module). */
@@ -90,6 +91,13 @@ export function registerSessions(
 
   router.register('agents.list', (p) => reg.probeAll(p.refresh ?? false));
   router.register('session.list', (p) => reg.list(p.repoId ? { repoId: p.repoId } : {}));
+  router.register('session.setTask', (p) => reg.setTask(p));
+  router.register('session.deleteTask', async ({ sessionId, revision }) => {
+    const s = reg.get(sessionId) ?? fail('not_found', 'no such session');
+    if (s.parentId || s.origin !== 'user') fail('bad_request', 'Only a parent chat can delete a task.');
+    await reg.updateRepoTask(sessionId, revision, null);
+    return null;
+  });
   router.register('session.get', (p) => {
     const summary = reg.get(p.sessionId) ?? fail('not_found', 'no such session');
     return { summary, ...reg.transcript(p.sessionId, p.since) };
@@ -112,6 +120,7 @@ export function registerSessions(
     }
     return reg.create({
       repoId: p.repoId,
+      taskRepoId: await mainTaskRepo(p.repoId, repo.path),
       cwd,
       provider: p.provider,
       ...(p.backend ? { backend: p.backend } : {}),
@@ -171,6 +180,7 @@ export function registerSessions(
     const title = past.find((s) => s.externalId === p.externalId)?.title;
     return reg.create({
       repoId: p.repoId,
+      taskRepoId: await mainTaskRepo(p.repoId, repo.path),
       cwd: repo.path,
       provider: BACKEND_PROVIDER[p.backend],
       backend: p.backend,

@@ -95,6 +95,12 @@ You only need the ones you want to use. Each CLI keeps its own sign-in; Cadre do
 3. Choose **Continue to first task**. Try **Explain this project** for a guided tour, or write your own prompt. Check the selected checkout before sending.
 4. Pair your phone later in Settings if you want to follow work remotely.
 
+## Track work across chats
+
+Add **/task** before or after a request, or send it on its own to track the discussion so far. The agent can add criteria and record evidence as work progresses. Each repository shares one task across chats and worktrees. Open the task header to check progress or correct it. Send **/task delete** on its own to remove tracking and keep the chats.
+
+Under **Settings → Agents**, customize the first-message task offer and model check, the task command and progress reminders. A model suggestion leaves the session unchanged. Ask an agent to propose a prompt change in chat and review the exact revision on desktop. It needs your approval even in Yolo.
+
 ## Review a result
 
 When a desktop agent finishes in a Git checkout, the result shows the checkout and comparison branch. Counts include other work in that checkout. **Review changes** opens the diff. You can also ask a fresh agent session to review it.

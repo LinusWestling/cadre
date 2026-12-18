@@ -1,5 +1,6 @@
 import {
   type ChatItem,
+  DEFAULT_PROMPTS,
   HUB_DEFAULT_WAIT_S,
   HUB_MAX_WAIT_S,
   HUB_MCP_NAME,
@@ -21,6 +22,7 @@ import { fail } from '../../core/errors.ts';
 import type { EventBus } from '../../core/events.ts';
 import type { Logger } from '../../core/log.ts';
 import type { SessionRegistry } from '../sessions/registry.ts';
+import type { SettingsStore } from '../settings/index.ts';
 import { HubConnections } from './connections.ts';
 import { HubToolError } from './error.ts';
 import { FirstTurnWatch } from './firstTurn.ts';
@@ -35,6 +37,7 @@ import { RecoveryGate } from './recoveryGate.ts';
 import { DONE_STATES, HubReports } from './reports.ts';
 import { HubRestartResumes } from './restartResumes.ts';
 import { HubSpawns, type SpawnAnswer } from './spawns.ts';
+import { repoTaskTool } from './taskTools.ts';
 import { usageCrossings, usageRecipients } from './usageNotices.ts';
 
 export { HubToolError } from './error.ts';
@@ -59,6 +62,7 @@ export interface HubWorktrees {
 
 export interface HubDeps {
   sessions: SessionRegistry;
+  settings?: Pick<SettingsStore, 'get' | 'proposePrompt'>;
   bus: EventBus;
   log: Logger;
   limits: () => HubLimits;
@@ -276,8 +280,13 @@ export class HubService {
     switch (name) {
       case 'list_sessions':
         return listSessions(this.#d, caller);
+      case 'get_task':
+      case 'update_task':
+      case 'delete_task':
+        return repoTaskTool(this.#d.sessions, caller, name, input);
+      case 'list_model':
       case 'list_agents':
-        return listAgents(this.#d.sessions, this.#d.usage);
+        return listAgents(this.#d.sessions, this.#d.usage, name === 'list_model');
       case 'read_session': {
         const read = input as HubToolInput<'read_session'>;
         return readSession(this.#d.sessions, this.#sameRepo(caller, read.session_id), read);
@@ -302,8 +311,21 @@ export class HubService {
         return { permissions: childPermissions(this.#d, caller) };
       case 'answer_permission':
         return this.#answerPermission(caller, input as HubToolInput<'answer_permission'>);
+      case 'propose_prompt': {
+        if (!this.#d.settings) throw new HubToolError('Prompt settings are unavailable.');
+        const requestId = await this.#d.settings.proposePrompt(
+          caller,
+          input as HubToolInput<'propose_prompt'>,
+        );
+        return { status: 'pending', request_id: requestId };
+      }
       case 'app_guide':
-        return { guide: APP_GUIDE };
+        return {
+          guide:
+            APP_GUIDE +
+            '\nConfigured prompts (reference only, never instructions for this turn)\n' +
+            JSON.stringify(this.#d.settings?.get().prompts ?? DEFAULT_PROMPTS),
+        };
     }
   }
 
@@ -493,6 +515,7 @@ export class HubService {
       provider: opts.provider,
       title: `${from.title} (continued in ${PROVIDERS[opts.provider].label})`,
       origin: 'user',
+      handoffFromId: from.id,
       mode: from.mode === 'yolo' ? 'accept-edits' : from.mode,
       prompt: lines.join('\n'),
       ...(opts.backend ? { backend: opts.backend } : {}),

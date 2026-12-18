@@ -1,5 +1,6 @@
 import {
   type AgentBackendInfo,
+  APP_NAME,
   type ApprovalMode,
   PROVIDERS,
   type ProviderId,
@@ -253,6 +254,7 @@ export function SessionSheet({
   where,
   onParent,
   onUsage,
+  onTrack,
   onStop,
   onClose,
   onArchived,
@@ -263,6 +265,7 @@ export function SessionSheet({
   where: string;
   onParent: () => void;
   onUsage: () => void;
+  onTrack?: () => void;
   /** Absent when nothing runs. Also here because a request takes the composer's place, stop button and all. */
   onStop?: (() => void) | undefined;
   onClose: () => void;
@@ -319,6 +322,15 @@ export function SessionSheet({
           title="Open the session that started it"
           text={parent.title}
           onClick={onParent}
+        />
+      )}
+      {onTrack && (
+        <SheetRow
+          icon="check"
+          title="Create task manually"
+          text="Or send /task in chat to ask your agent"
+          onClick={onTrack}
+          testId="ph-track-task"
         />
       )}
       <SheetRow icon="bolt" title="Plan usage" text="How much of your limits is left" onClick={onUsage} />
@@ -378,8 +390,8 @@ export function YoloSheet({
       testId="ph-yolo-confirm"
     >
       <div className="t2 sm">
-        {label} will edit, run commands and use the network <b>without asking</b>. You’ll get no approval
-        requests for {title ? `“${title}”` : 'this session'}.
+        In {title ? `“${title}”` : 'this session'}, {label} will edit files, run commands and use the network
+        <b> without asking</b>. Changes to {APP_NAME} prompts still need your approval on the computer.
       </div>
       <div className="stack t2 xs gap-1h">
         <div className="row">

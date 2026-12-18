@@ -7,6 +7,7 @@ import {
   type SessionSummary,
   type WorktreeInfo,
 } from '@aieditor/shared';
+import type { RpcState } from '../../api/hooks.ts';
 import type { DotTone } from '../../design/Dot.tsx';
 import { samePath } from '../../state/checkout.ts';
 import type { ReviewOpen } from '../../state/reviewLink.ts';
@@ -28,6 +29,16 @@ export function canFinish(
 
 export function taskCheckout(worktrees: readonly WorktreeInfo[], path: string) {
   return worktrees.find((wt) => samePath(wt.path, path));
+}
+
+export function taskContext(wt: WorktreeInfo | undefined, previews?: number) {
+  return [
+    wt?.branch,
+    wt?.ahead && `${wt.ahead} commit${wt.ahead === 1 ? '' : 's'} ahead`,
+    previews && `${previews} preview${previews === 1 ? '' : 's'}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 /** Some CLI cancellations and prompt failures leave an idle process that can accept another message. */
@@ -90,6 +101,12 @@ export function newestOutput(previews: readonly PreviewItem[], repoId: string, s
         : latest,
     undefined,
   );
+}
+
+export function readyTaskResult(
+  task: Pick<RpcState<GitTaskResult>, 'data' | 'loading' | 'error'> | undefined,
+) {
+  return task && !task.loading && !task.error ? task.data : undefined;
 }
 
 export function reviewTarget(repoId: string, task: GitTaskResult): ReviewOpen {

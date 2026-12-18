@@ -56,7 +56,13 @@ export function runFakeHub({ input, output, env = process.env }: FakeHubOptions)
         },
       ],
     }),
+    list_model: () => tools.list_agents({}),
+    get_task: () => ({ task: null, revision: 0 }),
+    update_task: () => 'Task changes require a live repository.',
+    delete_task: () => 'Task changes require a live repository.',
+    propose_prompt: () => ({ status: 'pending', request_id: 'proposal' }),
     list_agents: () => ({
+      model_guide: 'Use higher effort for complex work at the cost of more time.',
       providers: [
         {
           provider: 'claude',

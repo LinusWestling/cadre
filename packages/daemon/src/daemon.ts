@@ -68,6 +68,7 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
     bus,
     log: log.child('sessions'),
     settings,
+    repos,
     subagentHistory: subagentHistory(),
   });
   await sessions.load();

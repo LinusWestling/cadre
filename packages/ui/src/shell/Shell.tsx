@@ -13,6 +13,7 @@ import { ProjectStep } from '../features/onboarding/ProjectStep.tsx';
 import { CommandPalette, useGlobalShortcuts } from '../features/palette/Palette.tsx';
 import { RemoteOverlay } from '../features/remote/RemoteOverlay.tsx';
 import { RemoteSettings } from '../features/remote/settings.tsx';
+import { PromptReviews } from '../features/settings/PromptSettings.tsx';
 import { SettingsPage } from '../features/settings/SettingsPage.tsx';
 import { TerminalButton, TerminalDrawer } from '../features/terminal/Terminal.tsx';
 import { RepoOverride, useApp, useView } from '../state/app.tsx';
@@ -110,6 +111,7 @@ export function Shell() {
         </RepoOverride>
       )}
       {!firstRun && <LoginNotices />}
+      {!firstRun && api.role === 'desktop' && settingsPage !== 'agents' && <PromptReviews notice />}
       {!firstRun && conn !== 'open' && (
         <span className={`chip ${conn === 'unauthorized' ? 'bad' : 'warn'} conn`} data-testid="conn">
           {conn === 'unauthorized'

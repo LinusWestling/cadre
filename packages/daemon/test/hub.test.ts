@@ -143,7 +143,7 @@ const pendingFor = (r: Rig, parentId: string, ms?: number) =>
   );
 
 describe('hub MCP server through the stdio shim', () => {
-  it('speaks MCP: initialize and the twelve tools', async () => {
+  it('speaks MCP: initialize and the available tools', async () => {
     const r = await rig();
     const parent = await r.session({});
     const mcp = connect(r.rt.launchFor(parent));
@@ -162,6 +162,11 @@ describe('hub MCP server through the stdio shim', () => {
         'app_guide',
         'archive_session',
         'list_agents',
+        'list_model',
+        'propose_prompt',
+        'get_task',
+        'update_task',
+        'delete_task',
         'list_permissions',
         'list_sessions',
         'read_session',
@@ -179,6 +184,8 @@ describe('hub MCP server through the stdio shim', () => {
       expect.objectContaining({ session_id: parent.id, you: true, worktree: 'main checkout' }),
     ]);
     const guide = await mcp.tool('app_guide', {});
+    expect(guide.data.guide).toContain('taskOffer');
+    expect((await mcp.tool('list_model', {})).data.model_guide).toContain('effort');
     expect(guide.data.guide).toContain('No scheduler');
     expect(guide.data.guide).toContain('parent sessions resume automatically two minutes');
     expect(guide.data.guide).toContain('once a new usage reading shows room');

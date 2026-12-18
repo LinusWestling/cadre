@@ -23,6 +23,7 @@ import { useHiddenModels } from '../../domains/agents/modelPrefs.ts';
 import { useSettings } from '../../domains/settings/data.ts';
 import { overlays } from '../../state/overlays.ts';
 import { BACKEND_LABEL } from './modeTable.ts';
+import { PromptReviews, PromptSettings } from './PromptSettings.tsx';
 
 function Harness({
   id,
@@ -227,6 +228,7 @@ export function AgentsSettings() {
   const { settings, patch } = useSettings();
   return (
     <>
+      <PromptReviews />
       <div className="row wrap">
         <span className="xs t3 grow">Sign-in opens the harness’s own login in the terminal.</span>
         <button
@@ -271,6 +273,7 @@ export function AgentsSettings() {
           <option value="queue">Wait for the current step</option>
         </select>
       </label>
+      <PromptSettings />
       {PROVIDER_IDS.map((p) => (
         <ProviderCard key={p} provider={p} agents={agents} connect={connect} />
       ))}

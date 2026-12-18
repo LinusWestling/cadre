@@ -8,6 +8,7 @@ import type {
   HubLimit,
   HubPromptResult,
   ModelOption,
+  ParsedParams,
   PermissionRequest,
   ProviderId,
   ProviderUsage,
@@ -15,6 +16,7 @@ import type {
   SessionOrigin,
   SessionState,
   SessionSummary,
+  SessionTask,
 } from '@aieditor/shared';
 import type { AgentBackend, HubLaunch, McpServerLaunch, RelaunchOpts } from '../agents/backend.ts';
 import type { Transcript } from './timeline.ts';
@@ -88,6 +90,14 @@ export interface SessionRegistry {
     opts?: { confirmYolo?: boolean } & RelaunchOpts,
   ): Promise<SessionSummary>;
   setAutoDelegate(sessionId: string, enabled: boolean): SessionSummary;
+  setTask(params: ParsedParams<'session.setTask'>): Promise<SessionSummary>;
+  /** Agent access is scoped by the caller's repository, including for delegated sessions. */
+  getRepoTask(sessionId: string): SessionTask | undefined;
+  updateRepoTask(
+    sessionId: string,
+    revision: number,
+    changes: Pick<SessionTask, 'title' | 'criteria' | 'completed'> | null,
+  ): Promise<void>;
   /** Switch a session's model (live where the backend supports it; a stopped one uses it on restart). */
   setModel(sessionId: string, model: string, opts?: RelaunchOpts): Promise<SessionSummary>;
   /** Switch a session's reasoning effort (live where the backend supports it; a stopped one uses it on restart). */
@@ -161,6 +171,8 @@ export type PromptImage = { mimeType: ChatImage['mimeType']; data: string };
 
 export interface CreateSessionRequest {
   repoId: string;
+  /** Repository identity when the requested project is itself a linked worktree. */
+  taskRepoId?: string;
   /** Absolute checkout path the agent runs in. */
   cwd: string;
   provider: ProviderId;
@@ -175,6 +187,8 @@ export interface CreateSessionRequest {
   prompt?: string;
   origin?: SessionOrigin;
   parentId?: string;
+  /** Internal only. Set by hub.handoff, never by session.create. */
+  handoffFromId?: string;
   /** Resume a CLI-side session (session.resume). */
   resumeExternalId?: string;
   autoDelegate?: boolean;

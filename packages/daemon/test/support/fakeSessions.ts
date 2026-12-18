@@ -9,9 +9,11 @@ import {
   type GitOpResult,
   type HubPromptResult,
   type ModelOption,
+  type ParsedParams,
   type PermissionRequest,
   type SessionState,
   type SessionSummary,
+  type SessionTask,
 } from '@aieditor/shared';
 import { fail } from '../../src/core/errors.ts';
 import type { EventBus } from '../../src/core/events.ts';
@@ -30,6 +32,7 @@ import {
   type PromptSource,
   type SessionRegistry,
 } from '../../src/modules/sessions/registry.ts';
+import { editTask, type TaskRecord, taskRepo, withTask } from '../../src/modules/sessions/repoTasks.ts';
 
 /**
  * In-memory registry for tests of other modules (W3, W4) before or without real CLIs.
@@ -40,6 +43,7 @@ export class FakeSessionRegistry implements SessionRegistry {
   readonly delivered: HubDelivery[] = [];
   #backends = new Map<BackendId, AgentBackend>();
   #perms = new Map<string, PermissionRequest>();
+  #tasks = new Map<string, TaskRecord>();
   #hub: ((s: SessionSummary) => HubLaunch | null) | null = null;
   #waiters = new Set<() => void>();
 
@@ -86,9 +90,11 @@ export class FakeSessionRegistry implements SessionRegistry {
     const parent = req.parentId ? this.get(req.parentId) : undefined;
     const now = new Date().toISOString();
     const backend = req.backend ?? defaultBackend(req.provider);
+    const root = req.taskRepoId ?? parent?.taskRepoId;
     const summary: SessionSummary = {
       id: randomUUID(),
       repoId: req.repoId,
+      ...(root && root !== req.repoId ? { taskRepoId: root } : {}),
       worktreePath: req.cwd,
       provider: req.provider,
       backend,
@@ -107,6 +113,8 @@ export class FakeSessionRegistry implements SessionRegistry {
     };
     if (BACKEND_PROVIDER[backend] !== req.provider)
       fail('bad_request', 'backend does not belong to provider');
+    const record = this.#tasks.get(taskRepo(summary));
+    if (record) Object.assign(summary, withTask(summary, record));
     this.sessions.set(summary.id, { summary, items: [] });
     if (req.prompt) await this.prompt(summary.id, req.prompt, 'desktop');
     return summary;
@@ -172,6 +180,35 @@ export class FakeSessionRegistry implements SessionRegistry {
     const e = this.#entry(sessionId);
     e.summary = { ...e.summary, autoDelegate: enabled };
     return e.summary;
+  }
+  async setTask({
+    sessionId,
+    revision,
+    ...fields
+  }: ParsedParams<'session.setTask'>): Promise<SessionSummary> {
+    await this.updateRepoTask(sessionId, revision, fields);
+    return this.#entry(sessionId).summary;
+  }
+  getRepoTask(sessionId: string): SessionTask | undefined {
+    const s = this.get(sessionId);
+    const record = s && this.#tasks.get(taskRepo(s));
+    return record && 'title' in record ? record : undefined;
+  }
+  async updateRepoTask(
+    sessionId: string,
+    revision: number,
+    changes: Pick<SessionTask, 'title' | 'criteria' | 'completed'> | null,
+  ): Promise<void> {
+    const s = this.#entry(sessionId).summary;
+    let parent = s;
+    while (parent.parentId) parent = this.#entry(parent.parentId).summary;
+    const record = editTask(s, this.getRepoTask(sessionId), revision, changes, parent.id);
+    this.#tasks.set(taskRepo(s), record);
+    for (const e of this.sessions.values()) {
+      if (taskRepo(e.summary) !== taskRepo(s)) continue;
+      e.summary = withTask(e.summary, record);
+      this.#bus?.emit('session.updated', e.summary);
+    }
   }
   async resumeParentAfterLimit(): Promise<void> {}
   async retry(sessionId: string): Promise<SessionSummary> {

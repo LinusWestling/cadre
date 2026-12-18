@@ -8,6 +8,7 @@ import type {
   ModelOption,
   SessionSummary,
 } from '../domain/agents.ts';
+import { TASK_LIMITS } from '../domain/agents.ts';
 import type { GitOpResult } from '../domain/git.ts';
 import { def } from './def.ts';
 import { approvalMode, backendId, effortId, providerId, repoId, sessionId } from './schemas.ts';
@@ -30,6 +31,35 @@ export const sessionMethods = {
     'device',
   ),
   'session.list': def<SessionSummary[]>()(z.object({ repoId: repoId.optional() }).strict(), 'device'),
+  /** Match the repository's taskRevision (zero before the first task). Only the daemon links chats. */
+  'session.setTask': def<SessionSummary>()(
+    z
+      .object({
+        sessionId,
+        revision: z.number().int().nonnegative(),
+        title: z.string().trim().min(1).max(TASK_LIMITS.title),
+        criteria: z
+          .array(
+            z
+              .object({
+                text: z.string().trim().min(1).max(TASK_LIMITS.text),
+                met: z.boolean(),
+                evidence: z.string().trim().max(TASK_LIMITS.evidence),
+              })
+              .strict(),
+          )
+          .min(1),
+        completed: z.boolean(),
+      })
+      .strict()
+      // The daemon also checks the stored count. Merging legacy tasks can exceed the normal limit.
+      .refine(({ revision, criteria }) => revision > 0 || criteria.length <= TASK_LIMITS.criteria),
+    'device',
+  ),
+  'session.deleteTask': def<null>()(
+    z.object({ sessionId, revision: z.number().int().positive(), confirm: z.literal(true) }).strict(),
+    'device',
+  ),
   /**
    * A session's transcript. `since` is the `cursor` of an earlier answer: then `partial` is true and `items` holds
    * only what was added or changed after it, in transcript order (put each in by id). `partial` false: `items` is

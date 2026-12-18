@@ -62,7 +62,7 @@ export function SessionRail({
                 type="button"
                 key={s.id}
                 className={`ib${s.id === selected ? ' on' : ''}`}
-                title={`${g.name} · ${s.title}${status}`}
+                title={`${g.name} · ${s.task ? `${s.task.title} · ` : ''}${s.title}${status}`}
                 onClick={() => onSelect(s.id)}
               >
                 <Avatar provider={s.provider} />

@@ -14,6 +14,7 @@ import {
   lampOf,
   matchesFilter,
   parentActivity,
+  showRowStatus,
   showsCounter,
   statusText,
   subCounts,
@@ -199,6 +200,10 @@ describe('parent follows its children', () => {
       tone: 'run',
     });
   });
+  it('keeps a paused task’s usage notice even with running children', () => {
+    const task = { title: 'Update', revision: 1, sessionIds: ['p'], criteria: [], completed: false };
+    expect(parentActivity({ state: 'paused', task }, subCounts(t, 'p'))).toBeNull();
+  });
   it('speaks for itself when running, errored, archived or childless', () => {
     const c = subCounts(t, 'p');
     expect(parentActivity({ state: 'running' }, c)).toBeNull();
@@ -209,6 +214,16 @@ describe('parent follows its children', () => {
 });
 
 describe('row text', () => {
+  it('keeps pause, error and attention notices visible on collapsed task rows', () => {
+    for (const state of ['paused', 'error', 'waiting', 'login-needed'] as const) {
+      expect(showRowStatus(true, state, toneOf({ state }, false))).toBe(true);
+    }
+    expect(showRowStatus(true, 'idle', 'need')).toBe(true);
+    expect(showRowStatus(true, 'idle', '')).toBe(false);
+    expect(showRowStatus(true, 'running', 'run')).toBe(false);
+    expect(showRowStatus(false, 'running', 'run')).toBe(true);
+  });
+
   it('cleans tool-call status lines and times commands', () => {
     expect(cleanLine('Bash(cd /a/b && npm run build)')).toBe('npm run build');
     expect(cleanLine('Idle')).toBe('Idle');

@@ -4,6 +4,7 @@ import {
   type BackendId,
   type ProviderId,
   type Settings,
+  STARTER_TOUR,
 } from '@aieditor/shared';
 import { backendReady } from '../agents/providerStatus.ts';
 
@@ -74,12 +75,12 @@ export function recommendAgent(
 
 export const STARTER_TASK = {
   label: 'Explain this project',
-  text: 'Read this project and give me a short tour. Explain what it does, how it is organized, and where I should start reading. Do not edit files or run commands.',
+  text: STARTER_TOUR,
 };
 
 export function firstTaskResult(state: string, assistantReplied: boolean, files: number, readOnly: boolean) {
   if ((state !== 'idle' && state !== 'done') || !assistantReplied) return null;
   if (files > 0)
     return readOnly ? 'The task asked for no edits, but files changed.' : 'Your task changed files.';
-  return readOnly ? 'First task complete. No file edits were reported.' : 'First task complete.';
+  return readOnly ? 'First reply received. No file edits were reported.' : 'First reply received.';
 }

@@ -162,20 +162,22 @@ export function usageRow(u: ProviderUsage | undefined): AgentUsageRow | undefine
 export async function listAgents(
   sessions: SessionRegistry,
   usage: () => ProviderUsage[] = () => [],
+  cachedOnly = false,
 ): Promise<ListAgentsResult> {
   const infos = await sessions.probeAll();
   // Models (and, for ACP agents, effort levels) come from a probe that can take a few seconds.
-  await Promise.all(
-    infos
-      .filter(isUsable)
-      .map((i) =>
-        Promise.race([
-          sessions.models(i.backend).catch(() => []),
-          new Promise((r) => setTimeout(r, 20_000).unref()),
-        ]),
-      ),
-  );
-  const fresh = await sessions.probeAll();
+  if (!cachedOnly)
+    await Promise.all(
+      infos
+        .filter(isUsable)
+        .map((i) =>
+          Promise.race([
+            sessions.models(i.backend).catch(() => []),
+            new Promise((r) => setTimeout(r, 20_000).unref()),
+          ]),
+        ),
+    );
+  const fresh = cachedOnly ? infos : await sessions.probeAll();
   const limits = usage();
   const providers: AgentProviderRow[] = (Object.keys(PROVIDERS) as ProviderId[]).map((provider) => {
     const backends: AgentBackendRow[] = PROVIDERS[provider].backends.map((backend) => {
@@ -212,7 +214,11 @@ export async function listAgents(
       ...(plan ? { usage: plan } : {}),
     };
   });
-  return { providers };
+  return {
+    providers,
+    model_guide:
+      'Use each CLI’s model descriptions first. Small or fast models suit focused edits and lookups but may miss cross-file constraints. General coding models suit implementation and testing. Deep reasoning and higher effort suit ambiguous failures, design and review but cost time and quota. Prefer the latest suitable available model. Check login, limits and supported effort. Unknown usage is not spare capacity.',
+  };
 }
 
 async function worktreeLabel(deps: HubDeps, s: SessionSummary): Promise<string> {

@@ -166,6 +166,10 @@ describe('group folds', () => {
 });
 
 describe('MODES', () => {
+  it('limits the Yolo description to tool approvals', () => {
+    expect(MODES.yolo.desc).toContain('No tool approvals');
+  });
+
   it('has one entry per mode in display order', () => {
     expect(MODE_ORDER).toEqual(Object.keys(MODES));
     expect(MODES.plan.short).toBe('Plan');

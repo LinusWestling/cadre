@@ -11,6 +11,11 @@ describe('Settings deep links', () => {
     }
   });
 
+  it('opens the FAQ independently of the Agents editor', () => {
+    expect(settingsSection('?settings=faq')).toBe('faq');
+    expect(settingsSection('?settings=agents')).toBe('agents');
+  });
+
   it('ignores a missing or unknown section', () => {
     expect(settingsSection('')).toBeNull();
     expect(settingsSection('?settings=missing')).toBeNull();

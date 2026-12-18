@@ -11,6 +11,7 @@ import {
   INACTIVE_STATES,
   inactiveSince,
   type ModelOption,
+  type ParsedParams,
   type PermissionRequest,
   PROVIDERS,
   type ProviderId,
@@ -18,6 +19,7 @@ import {
   type QuestionAnswers,
   type SessionState,
   type SessionSummary,
+  type SessionTask,
   type ToolCall,
   type WhileWorking,
 } from '@aieditor/shared';
@@ -33,6 +35,7 @@ import type {
 } from '../agents/backend.ts';
 import { agentEnv } from '../agents/env.ts';
 import type { SubagentHistory } from '../agents/index.ts';
+import type { RepoRegistry } from '../repos/index.ts';
 import type { SettingsStore } from '../settings/index.ts';
 import { parseUsageLimit, readAcpUsage } from '../usage/index.ts';
 import { Approvals } from './approvals.ts';
@@ -54,6 +57,7 @@ import {
   type SessionRegistry,
   taskEnvelope,
 } from './registry.ts';
+import { editTask, mainTaskRepo, type TaskChange, taskParent, taskRepo } from './repoTasks.ts';
 import { revertToolCall } from './revertEdit.ts';
 import { type Entry, SessionStore } from './store.ts';
 import { backfillSubagents } from './subagentBackfill.ts';
@@ -77,6 +81,7 @@ export interface LiveRegistryDeps {
   bus: EventBus;
   log: Logger;
   settings: SettingsStore;
+  repos?: RepoRegistry;
   /** Base env for agent children (CLAUDE* stripped). */
   env?: () => Record<string, string>;
   /** Claude's sub-agent files (agents' reader): fills finished sub-agents' chats on load. Without it, no backfill. */
@@ -122,6 +127,8 @@ export class LiveSessionRegistry implements SessionRegistry {
   #stopping = false;
   /** Conversations whose CLI record is being erased (`backend:id`). */
   #erasing = new Set<string>();
+  /** Reserve a provider slot while a handoff's task link is written, before publishing the new chat. */
+  readonly #handoffs = new Set<SessionSummary>();
   readonly #sleeping = new Set<Promise<void>>();
 
   constructor(deps: LiveRegistryDeps) {
@@ -132,6 +139,17 @@ export class LiveSessionRegistry implements SessionRegistry {
     this.#delivery = new PromptDelivery({
       dataDir: deps.dataDir,
       log: deps.log,
+      prompts: () => deps.settings.get().prompts,
+      shared: (e) =>
+        this.list().some(
+          (s) =>
+            s.id !== e.summary.id &&
+            taskParent(s) &&
+            taskRepo(s) === taskRepo(e.summary) &&
+            !s.archived &&
+            (['starting', 'running', 'waiting'].includes(s.state) ||
+              (s.state === 'idle' && Boolean(this.#store.get(s.id)?.live))),
+        ),
       item: (e, op, item) => this.#item(e, op, item),
       update: (e, patch) => this.#update(e, patch),
       closed: (e) => {
@@ -155,7 +173,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       // Tool calls that never finished were cut off by the quit.
       if (wasLive) this.#settleTools(e, false);
       else this.#syncRecent(e, false);
-    });
+    }, this.#deps.repos);
     // A sub-agent never outlives its session in the list: put away any an earlier run left behind.
     for (const { summary: s } of [...this.#store.all()]) {
       if (s.origin !== 'subagent' || s.archived || !s.parentId) continue;
@@ -268,6 +286,8 @@ export class LiveSessionRegistry implements SessionRegistry {
       }
       e.turnLimit = undefined;
     }
+    // A resumed or archived conversation is no longer a new chat, even if it started outside the composer.
+    if (patch.state === 'paused' || patch.archived) delete e.firstPrompt;
     if (patch.state === 'running' && !e.turnLimit && e.summary.origin === 'hub') {
       const hit = this.#providerUsage.get(e.summary.provider)?.limitHit;
       if (hit && (!hit.resetsAt || Date.parse(hit.resetsAt) > Date.now())) this.#markLimit(e, hit);
@@ -316,6 +336,7 @@ export class LiveSessionRegistry implements SessionRegistry {
   }
 
   #item(e: Entry, _op: 'append' | 'replace', item: ChatItem): void {
+    if (item.kind === 'agent' && e.firstPrompt === true) delete e.firstPrompt;
     const op = putItem(e, item);
     this.#deps.bus.emit('session.item', { sessionId: e.summary.id, op, item });
     this.#store.save(e);
@@ -460,6 +481,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     const summary: SessionSummary = {
       id: randomUUID(),
       repoId: parent.summary.repoId,
+      ...(parent.summary.taskRepoId ? { taskRepoId: parent.summary.taskRepoId } : {}),
       worktreePath: parent.summary.worktreePath,
       provider: parent.summary.provider,
       backend: parent.summary.backend,
@@ -481,7 +503,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     };
     const e: Entry = { summary, ...newTimeline(), childExternalId };
     this.#store.add(e);
-    this.#deps.bus.emit('session.created', summary);
+    this.#deps.bus.emit('session.created', e.summary);
     this.#store.save(e);
     return summary.id;
   }
@@ -536,7 +558,9 @@ export class LiveSessionRegistry implements SessionRegistry {
       (scope ? this.#hubLimitFor?.(scope, `provider:${provider}`) : undefined) ??
       settings.providerConcurrency[provider];
     if (cap === undefined && !hub) return;
-    const active = this.list({}).filter((s) => s.id !== restartingId && providerSlotInUse(s));
+    const active = [...this.list({}), ...this.#handoffs].filter(
+      (s) => s.id !== restartingId && providerSlotInUse(s),
+    );
     const providerCount = active.filter((s) => s.provider === provider).length;
     if (cap !== undefined && providerCount >= cap) {
       const hint = hub ? HUB_LIMIT_RAISE_HINT : 'Close a session or archive a finished one to free a slot.';
@@ -555,6 +579,12 @@ export class LiveSessionRegistry implements SessionRegistry {
   async create(req: CreateSessionRequest): Promise<SessionSummary> {
     if (this.#stopping) fail('conflict', 'the app is shutting down');
     const { backendId, mode, effort } = await this.#catalog.select(req, this.#deps.settings.get());
+    const source = req.parentId ?? req.handoffFromId;
+    const from = source ? this.get(source) : undefined;
+    const root =
+      req.taskRepoId ??
+      (from?.repoId === req.repoId ? taskRepo(from) : await mainTaskRepo(req.repoId, req.cwd));
+    if (this.#stopping) fail('conflict', 'the app is shutting down');
     this.#assertSlot(req.provider, req.origin === 'hub', req.parentId);
     const parent = req.parentId ? this.#entry(req.parentId) : undefined;
     if (req.resumeExternalId && this.#erasing.has(`${backendId}:${req.resumeExternalId}`))
@@ -563,6 +593,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     const summary: SessionSummary = {
       id: randomUUID(),
       repoId: req.repoId,
+      ...(root !== req.repoId ? { taskRepoId: root } : {}),
       worktreePath: req.cwd,
       provider: req.provider,
       backend: backendId,
@@ -572,6 +603,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       ...(req.model ? { model: req.model } : {}),
       ...(effort ? { effort } : {}),
       ...(req.parentId ? { parentId: req.parentId } : {}),
+      ...(req.handoffFromId ? { handoffFromId: req.handoffFromId } : {}),
       origin: req.origin ?? 'user',
       depth: parent ? parent.summary.depth + 1 : 0,
       ...(req.resumeExternalId ? { externalId: req.resumeExternalId } : {}),
@@ -583,12 +615,36 @@ export class LiveSessionRegistry implements SessionRegistry {
     const e: Entry = {
       summary,
       ...newTimeline(),
+      ...(taskParent(summary) && !req.resumeExternalId && !req.handoffFromId
+        ? { firstPrompt: true as const }
+        : {}),
       ...(req.title?.trim() ? { userTitle: true } : {}),
     };
+    if (
+      this.#store.tasksAvailable &&
+      req.handoffFromId &&
+      from &&
+      taskRepo(from) === root &&
+      taskParent(summary) &&
+      taskParent(from)
+    ) {
+      if (this.#entry(from.id).closing) fail('conflict', 'This session is closing.');
+      this.#handoffs.add(summary);
+      try {
+        await this.#saveTask(root, (task) => {
+          if (!task) return;
+          const sessionIds = [...new Set([...task.sessionIds, from.id, summary.id])];
+          return { ...task, sessionIds, revision: task.revision + 1 };
+        });
+      } finally {
+        this.#handoffs.delete(summary);
+      }
+      if (this.#stopping) fail('conflict', 'the app is shutting down');
+    }
     this.#store.add(e);
-    this.#deps.bus.emit('session.created', summary);
+    this.#deps.bus.emit('session.created', e.summary);
     if (mode === 'yolo')
-      this.#system(e, 'warn', 'This session runs in Yolo: no approval prompts.', 'yolo-on');
+      this.#system(e, 'warn', 'This session runs in Yolo: no tool approval prompts.', 'yolo-on');
     if (req.prompt) {
       const id = randomUUID();
       this.#item(e, 'append', {
@@ -596,6 +652,12 @@ export class LiveSessionRegistry implements SessionRegistry {
         id,
         at: t,
         text: req.prompt,
+        ...(req.prompt.trim() === '/task delete'
+          ? {
+              deleteTaskRevision: e.summary.taskRevision ?? 0,
+              deleteTaskRepoId: e.summary.taskRepoId ?? e.summary.repoId,
+            }
+          : {}),
         source: 'desktop',
         delivery: 'queued',
       });
@@ -604,7 +666,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     this.#store.save(e, true);
     // Start in the background: the RPC returns at once and the UI follows session.* events.
     void this.#launch(e, req.resumeExternalId, Boolean(req.resumeExternalId));
-    return summary;
+    return e.summary;
   }
 
   /** Every backend start goes through here: `e.starting` is set while it runs and cleared when it settles. */
@@ -642,6 +704,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       statusLine: resumeExternalId ? 'resuming' : 'starting',
     });
     try {
+      const hub = this.#hub?.(e.summary) ?? null;
       const live = await backend.start(
         {
           sessionId: e.summary.id,
@@ -650,7 +713,7 @@ export class LiveSessionRegistry implements SessionRegistry {
           ...(e.summary.model ? { model: e.summary.model } : {}),
           ...(e.summary.effort ? { effort: e.summary.effort } : {}),
           ...(resumeExternalId ? { resumeExternalId, replayHistory } : {}),
-          hub: this.#hub?.(e.summary) ?? null,
+          hub,
           mcpServers: (await this.#mcpServers?.()) ?? [],
           env: (this.#deps.env ?? agentEnv)(),
         },
@@ -661,6 +724,7 @@ export class LiveSessionRegistry implements SessionRegistry {
         await live.close().catch((err) => this.#deps.log.warn('close failed', { error: String(err) }));
         return;
       }
+      e.hubConnected = Boolean(hub);
       e.live = live;
       if (e.summary.interruptedAt) this.#update(e, { interruptedAt: undefined });
       if (!this.#delivery.sendPending(e) && !['waiting', 'running'].includes(e.summary.state))
@@ -704,7 +768,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       recorded = resolve;
     });
     const next = Promise.resolve(previous).then(() =>
-      this.#acceptPrompt(e, text, from, images, whileWorking, stopped, recorded, clientSendId),
+      this.#acceptPrompt(e, text, from, images, whileWorking, stopped, recorded, clientSendId, background),
     );
     // The next message waits until this one has its place in the chat, not for a CLI that has to start first.
     e.acceptingPrompt = Promise.race([inChat, next.catch(() => {})]);
@@ -736,6 +800,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     stopped: () => boolean,
     recorded: () => void,
     clientSendId?: string,
+    background = false,
   ): Promise<void> {
     if (e.childExternalId) fail('unsupported', 'a sub-agent cannot be prompted; message its parent');
     if (!stopped()) {
@@ -755,16 +820,14 @@ export class LiveSessionRegistry implements SessionRegistry {
       const t = titleFrom(text);
       if (t !== 'New session') this.#update(e, { title: t });
     }
-    await this.#delivery.prompt(
-      e,
-      text,
-      from,
+    await this.#delivery.prompt(e, text, from, {
+      background,
       images,
-      this.#canInterrupt(e) ? whileWorking : whileWorking && 'queue',
+      whileWorking: this.#canInterrupt(e) ? whileWorking : whileWorking && 'queue',
       stopped,
       recorded,
       clientSendId,
-    );
+    });
   }
 
   /** A message for an agent in the middle of a turn; false (and nothing sent) when it is not. Never wakes one. */
@@ -772,7 +835,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     const e = this.#entry(sessionId);
     const { state } = e.summary;
     if (!e.live || e.limitLive || (state !== 'running' && state !== 'waiting')) return false;
-    await this.#delivery.prompt(e, text, 'desktop');
+    await this.#delivery.prompt(e, text, 'desktop', { background: true });
     return true;
   }
 
@@ -868,7 +931,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       !stop.signal.aborted &&
       ['idle', 'login-needed'].includes(e.summary.state)
     )
-      await this.#delivery.prompt(e, SIGNED_IN_PROMPT, 'desktop');
+      await this.#delivery.prompt(e, SIGNED_IN_PROMPT, 'desktop', { background: true });
     return e.summary;
   }
 
@@ -1080,9 +1143,24 @@ export class LiveSessionRegistry implements SessionRegistry {
 
   async close(sessionId: string): Promise<void> {
     const e = this.#entry(sessionId);
-    this.#blockHub(e, 'Session was closed');
     // Before any await: a start that settles meanwhile closes its own CLI (#start).
     e.closing = true;
+    if (this.#store.tasksAvailable && taskParent(e.summary)) {
+      try {
+        await this.#saveTask(taskRepo(e.summary), (task) => {
+          if (!task?.sessionIds.includes(sessionId)) return;
+          return {
+            ...task,
+            sessionIds: task.sessionIds.filter((id) => id !== sessionId),
+            revision: task.revision + 1,
+          };
+        });
+      } catch (err) {
+        e.closing = false;
+        throw err;
+      }
+    }
+    this.#blockHub(e, 'Session was closed');
     for (const child of this.list({ parentId: sessionId })) await this.close(child.id).catch(() => {});
     if (e.stopTimer) clearTimeout(e.stopTimer);
     e.stopTimer = undefined;
@@ -1178,6 +1256,43 @@ export class LiveSessionRegistry implements SessionRegistry {
   setAutoDelegate(sessionId: string, enabled: boolean): SessionSummary {
     const e = this.#entry(sessionId);
     this.#update(e, { autoDelegate: enabled });
+    return e.summary;
+  }
+
+  getRepoTask(sessionId: string): SessionTask | undefined {
+    const s = this.get(sessionId);
+    return s && this.#store.task(taskRepo(s));
+  }
+
+  // A task edit isn't CLI activity. Keep updatedAt, inactivity timers and waiting state intact.
+  async #saveTask(repo: string, change: TaskChange): Promise<void> {
+    const updated = await this.#store.saveTask(repo, change);
+    for (const summary of updated) this.#deps.bus.emit('session.updated', summary);
+  }
+
+  async updateRepoTask(
+    sessionId: string,
+    revision: number,
+    changes: Pick<SessionTask, 'title' | 'criteria' | 'completed'> | null,
+  ): Promise<void> {
+    const e = this.#entry(sessionId);
+    const repo = taskRepo(e.summary);
+    let parent = e;
+    while (parent.summary.parentId) parent = this.#entry(parent.summary.parentId);
+    if (e.closing || parent.closing) fail('conflict', 'This session is closing.');
+    if (!taskParent(parent.summary) || taskRepo(parent.summary) !== repo)
+      fail('bad_request', 'This agent has no parent chat in the repository.');
+    await this.#saveTask(repo, (task) => editTask(e.summary, task, revision, changes, parent.summary.id));
+  }
+
+  async setTask({
+    sessionId,
+    revision,
+    ...fields
+  }: ParsedParams<'session.setTask'>): Promise<SessionSummary> {
+    const e = this.#entry(sessionId);
+    if (!taskParent(e.summary)) return fail('bad_request', 'Only a parent chat can track a task.');
+    await this.updateRepoTask(sessionId, revision, fields);
     return e.summary;
   }
 

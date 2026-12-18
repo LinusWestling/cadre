@@ -1,3 +1,4 @@
+import type { AssistantPrompt, PromptKey } from '../assistantPrompts.ts';
 import type { ApprovalMode, BackendId, ProviderId } from './agents.ts';
 
 /* ---------------- preview + dev server (D11, D16) ---------------- */
@@ -226,6 +227,7 @@ export interface AgentBackendSettings {
 export type WhileWorking = 'interrupt' | 'queue';
 
 export interface Settings {
+  prompts: Record<PromptKey, AssistantPrompt>;
   whileWorking: WhileWorking;
   /** false until the first-run flow (ob-*) has been finished or skipped. */
   onboarded: boolean;

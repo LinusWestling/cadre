@@ -1,6 +1,6 @@
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { HUB_LIMITS } from '@aieditor/shared';
+import { DEFAULT_PROMPTS, HUB_LIMITS, PROMPT_TEXT_MAX } from '@aieditor/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, SettingsStore } from '../src/modules/settings/store.ts';
 import { applyPatch } from '../src/modules/settings/validate.ts';
@@ -12,7 +12,15 @@ beforeEach(async () => {
 });
 afterEach(() => h.cleanup());
 
-const set = (patch: Record<string, unknown>) => h.call('settings.set', { patch });
+const set = (patch: Record<string, unknown>) => {
+  const current = h.ctx.settings.get().prompts;
+  const expectedPrompts = patch.prompts
+    ? Object.fromEntries(
+        Object.entries(current).filter(([key]) => Object.hasOwn(patch.prompts as object, key)),
+      )
+    : undefined;
+  return h.call('settings.set', { patch, expectedPrompts });
+};
 const bad = async (patch: Record<string, unknown>, mention: string) => {
   const before = h.ctx.settings.get();
   const r = await set(patch);
@@ -37,6 +45,7 @@ describe('settings.set validation', () => {
 
   it('accepts valid values for every key and persists them', async () => {
     const patch = {
+      prompts: { ...DEFAULT_PROMPTS, taskOffer: { enabled: false, text: 'Offer once.' } },
       theme: 'dark',
       whileWorking: 'queue',
       onboarded: true,
@@ -79,6 +88,11 @@ describe('settings.set validation', () => {
   });
 
   it.each([
+    ['prompts', { prompts: { other: { text: 'Offer', enabled: true } } }],
+    ['prompts', { prompts: { taskCommand: { text: 'Offer' } } }],
+    ['prompts', { prompts: { taskProgress: { text: ' ', enabled: false } } }],
+    ['prompts', { prompts: { modelFit: { text: 'a\0b', enabled: true } } }],
+    ['prompts', { prompts: { taskOffer: { text: 'x'.repeat(PROMPT_TEXT_MAX + 1), enabled: true } } }],
     ['theme', { theme: 'blue' }],
     ['onboarded', { onboarded: 'yes' }],
     ['defaultMode', { defaultMode: 'auto' }],
@@ -135,6 +149,19 @@ describe('settings.set validation', () => {
 });
 
 describe('settings patch semantics', () => {
+  it('edits, disables and restores one prompt without changing the others', async () => {
+    const modelFit = { text: 'Recommend only a local model.', enabled: false };
+    const taskOffer = { text: 'Offer to track long tasks.', enabled: true };
+    await Promise.all([set({ prompts: { modelFit } }), set({ prompts: { taskOffer } })]);
+    expect((await new SettingsStore(h.dataDir).load()).prompts).toEqual({
+      ...DEFAULT_PROMPTS,
+      modelFit,
+      taskOffer,
+    });
+    await set({ prompts: { modelFit: DEFAULT_PROMPTS.modelFit } });
+    expect(h.ctx.settings.get().prompts).toEqual({ ...DEFAULT_PROMPTS, taskOffer });
+  });
+
   it('top-level keys replace', async () => {
     await set({ defaultMode: 'ask' });
     await set({ defaultMode: 'yolo' });
@@ -214,6 +241,14 @@ describe('settings patch semantics', () => {
 });
 
 describe('settings.json recovery', () => {
+  it('uses enabled defaults for missing or damaged prompts and preserves valid entries', async () => {
+    const taskOffer = { enabled: false, text: 'Keep my wording.' };
+    const prompts = { taskOffer, modelFit: { text: 'invalid' }, unknown: true };
+    await writeFile(path.join(h.dataDir, 'settings.json'), JSON.stringify({ prompts }));
+    expect((await new SettingsStore(h.dataDir).load()).prompts).toEqual({ ...DEFAULT_PROMPTS, taskOffer });
+    expect(Object.values(DEFAULT_PROMPTS).every((p) => p.enabled && p.text.trim().length > 0)).toBe(true);
+  });
+
   it('backs up a corrupt file and starts from defaults without throwing', async () => {
     const file = path.join(h.dataDir, 'settings.json');
     await writeFile(file, '{ "theme": "dark", ');

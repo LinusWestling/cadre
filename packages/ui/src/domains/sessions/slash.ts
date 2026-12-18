@@ -1,7 +1,17 @@
-import type { ProviderId, SkillInfo } from '@aieditor/shared';
+import { PROVIDER_IDS, type ProviderId, type SkillInfo } from '@aieditor/shared';
+
+export const TASK_COMMAND: SkillInfo = {
+  name: 'task',
+  description: 'Track this work or update the repository task · /task delete removes tracking',
+  scope: 'repo',
+  path: '',
+  linkedInto: [...PROVIDER_IDS],
+  claude: 'linked',
+};
 
 /** What the composer inserts for a skill: Claude Code calls `/name` (`/plugin:name`); other agents get asked. */
 export function skillInsert(s: SkillInfo, provider: ProviderId): string {
+  if (s === TASK_COMMAND) return '/task ';
   if (provider === 'claude') return s.source === 'plugin' ? `/${s.plugin}:${s.name} ` : `/${s.name} `;
   return `Use the ${s.name} skill: `;
 }

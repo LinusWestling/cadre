@@ -1,0 +1,82 @@
+button.task-line {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  padding: var(--s2) var(--s4);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--t-md);
+}
+.task-line .ell,
+.task-chat .ell {
+  flex: 1;
+}
+.task-line > :not(.ell) {
+  flex: none;
+}
+button.task-line:hover,
+button.task-chat:hover {
+  background: var(--hover);
+}
+button.task-line:focus-visible,
+button.task-chat:focus-visible {
+  outline-offset: -2px;
+}
+.task-details {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  max-height: min(36vh, 42%);
+  border-bottom: 1px solid var(--line);
+}
+.task-details .task-content {
+  min-height: 0;
+  padding: var(--s2) var(--s4) var(--s3);
+}
+.task-details .task-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.task-actions {
+  flex: none;
+}
+.task-content {
+  overflow-wrap: anywhere;
+}
+.task-content .choice {
+  padding: var(--s2);
+  border-color: transparent;
+  border-bottom-color: var(--line);
+  border-radius: 0;
+}
+.task-content .choice.on {
+  background: transparent;
+}
+.task-content .choice.on:hover {
+  background: var(--hover);
+}
+.task-content button.task-chat {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  padding: var(--s1) var(--s2);
+  border-radius: var(--r1);
+}
+.task-form {
+  flex: none;
+}
+.task-form .in {
+  color: var(--text);
+  padding-block: var(--s1h);
+}
+.phone.app .task-form .in {
+  min-height: 44px;
+  font-size: var(--t-lg);
+}
+.phone.app .task-content :is(.choice, .task-chat) {
+  min-height: 44px;
+  font-size: var(--t-md);
+}
