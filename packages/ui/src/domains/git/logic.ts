@@ -63,3 +63,6 @@ export function branchRows(
     )
     .map(({ b, cur }) => ({ name: b.name, current: cur, inWorktree: !cur && !!b.worktreePath }));
 }
+
+/** null means GitHub answered successfully and a PR could appear later. */
+export const pollPullRequest = (data: unknown, loading: boolean) => !loading && data !== undefined;

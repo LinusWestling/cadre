@@ -201,7 +201,7 @@ export class HubReports {
     if (parentIsWaiting)
       return { delivered: true, started: false, state: parent.state, reason: 'Returned through wait' };
     // Queued: it is kept with the parent and sent when it goes on, so a `wait` must not return it as well.
-    if (!result.delivered && !result.queued) {
+    if (!result.delivered && !result.queued && !result.unconfirmed) {
       this.#queueReport(child, text);
       this.#changed.emit('session', child.id);
     }

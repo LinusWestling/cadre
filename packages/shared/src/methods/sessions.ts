@@ -69,6 +69,10 @@ export const sessionMethods = {
   'session.prompt': def<null>()(
     z
       .object({
+        clientSendId: z
+          .string()
+          .regex(/^[0-9a-f]{32}$/)
+          .optional(),
         sessionId,
         text: z.string().min(1).max(PROMPT_TEXT_MAX),
         /** Attached images (base64, no data: prefix), sent to the agent as ACP image blocks. */

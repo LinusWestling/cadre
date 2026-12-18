@@ -116,6 +116,37 @@ describe('LiveStore (list)', () => {
     expect(store.getSnapshot().data).toHaveLength(2);
   });
 
+  it('replays creates, replacements and removals over a reconnect snapshot', async () => {
+    const api = new FakeApi().answer('session.list', () => [ses('old', '1')]);
+    api.state = 'open';
+    const received: string[][] = [];
+    const source = listSource(
+      { ...sessionSpec, onLoad: (_, rows) => received.push(rows.map((s) => s.title)) },
+      api,
+      '',
+    );
+    const store = new LiveStore(api, source);
+    store.subscribe(() => {});
+    await flush();
+    let answer!: (rows: SessionSummary[]) => void;
+    api.answer(
+      'session.list',
+      () =>
+        new Promise<SessionSummary[]>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    api.setState('offline');
+    api.setState('open');
+    api.emit('session.created', ses('new', '3'));
+    api.emit('session.updated', ses('changed', '2', { title: 'renamed' }));
+    api.emit('session.removed', { sessionId: 'old' });
+    answer([ses('old', '1'), ses('changed', '2')]);
+    await flush();
+    expect(store.getSnapshot().data.map((s) => s.title)).toEqual(['renamed', 'new']);
+    expect(received.at(-1)).toEqual(['renamed', 'new']);
+  });
+
   it('takes a load cut off by the connection for no answer at all', async () => {
     let fail: (e: Error) => void = () => {};
     const api = new FakeApi().answer('session.list', () => new Promise((_, r) => (fail = r)));

@@ -143,6 +143,7 @@ export class HubRestartResumes {
             toSessionId: session.id,
             direction: 'message',
             text: CONTINUE,
+            keepForRetry: false,
           })
         : undefined;
     if (!result || this.#disposed) return;
@@ -156,7 +157,7 @@ export class HubRestartResumes {
         true,
         this.#mayPrompt(current.parentId),
       );
-    else if (!result.started) {
+    else if (!result.delivered && !result.queued && !result.unconfirmed) {
       this.#deps.log.warn('hub restart delivery failed', { session: session.id, reason: result.reason });
       this.#retryLater(session.id);
     }

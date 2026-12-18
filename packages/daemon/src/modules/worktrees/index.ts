@@ -21,7 +21,7 @@ export function createWorktreeService(ctx: DaemonContext): WorktreeService {
 /**
  * Git worktrees for parallel and hub-spawned sessions (D5). Default location: sibling folder
  * `../<repo>.wt/<branch>` (NOTES q12). Owner: W4. Merge-back uses W1's git methods from the UI
- * (git.stage + git.commit in the worktree, git.merge in the parent checkout).
+ * (guarded git.commit in the worktree, git.merge in the parent checkout).
  */
 export function registerWorktrees(router: Router, ctx: DaemonContext, wt: WorktreeService): void {
   ctx.bus.onAny((topic, data) => {

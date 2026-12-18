@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cadre — A desktop for coding agents</title>
+    <meta
+      name="description"
+      content="Run Claude Code, Codex, Gemini CLI, Kimi and MiniMax in your own Git repositories. Follow sessions, review changes and preview the result in Cadre."
+    />
+    <link rel="icon" href="/mark.png" />
+    <link
+      rel="preload"
+      href="/geist.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="/site.css" />
+    <script defer src="/site.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <a class="brand" href="/"
+          ><img src="/mark.png" width="28" height="28" alt="" />Cadre</a
+        >
+        <nav>
+          <a href="#tour">Product</a><a href="#faq">FAQ</a
+          ><a href="https://github.com/LinusWestling/cadre/releases"
+            >Releases</a
+          >
+        </nav>
+        <a class="github" href="https://github.com/LinusWestling/cadre"
+          >GitHub
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 19 19 5M6 5h13v13" /></svg
+        ></a>
+      </div>
+    </header>
+    <main class="wrap">
+      <section class="hero">
+        <h1>Run coding agents<br />side by side<span>.</span></h1>
+        <div>
+          <p>
+            Keep Claude Code, Codex and your other agents in one desktop app.
+            Approve an edit, inspect the diff and open the result in the same
+            checkout.
+          </p>
+          <a class="primary" href="#download"
+            ><svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg
+            >Download Cadre</a
+          >
+        </div>
+      </section>
+      <section id="tour" aria-label="Interactive tour of a sample project">
+        <div class="rail">
+          <code
+            ><svg aria-hidden="true" viewBox="0 0 24 24">
+              <circle cx="6" cy="5" r="2.5" />
+              <circle cx="18" cy="6" r="2.5" />
+              <circle cx="6" cy="19" r="2.5" />
+              <path d="M6 8v8m12-7c0 6-12 2-12 7" /></svg
+            >feat/tide-chart</code
+          >
+          <div class="switch">
+            <button type="button" aria-pressed="true" aria-controls="agent">
+              Sessions
+            </button>
+            <button type="button" aria-pressed="false" aria-controls="review">
+              Code review
+            </button>
+            <button type="button" aria-pressed="false" aria-controls="preview">
+              Preview
+            </button>
+          </div>
+        </div>
+        <figure id="agent">
+          <button
+            type="button"
+            class="zoom"
+            aria-label="Enlarge agent screenshot"
+          >
+            <img
+              src="/agent-tour.png"
+              width="2320"
+              height="1424"
+              alt="Cadre shows Claude Code, Codex and Gemini sessions. Codex is waiting for approval to edit interpolate.ts."
+            /><svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6" />
+            </svg>
+          </button>
+          <figcaption>
+            In this demo, Codex asks to change the tide calculation. Approve it once or tell
+            the agent what to do differently.
+          </figcaption>
+        </figure>
+        <figure id="review" hidden>
+          <button
+            type="button"
+            class="zoom"
+            aria-label="Enlarge review screenshot"
+          >
+            <img
+              src="/diff.png"
+              width="2320"
+              height="1424"
+              alt="The split diff replaces linear interpolation with a cosine curve in interpolate.ts."
+            /><svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6" />
+            </svg>
+          </button>
+          <figcaption>
+            Compare the old formula with the new one. Stage the change you want
+            to keep.
+          </figcaption>
+        </figure>
+        <figure id="preview" hidden>
+          <button
+            type="button"
+            class="zoom"
+            aria-label="Enlarge preview screenshot"
+          >
+            <img
+              src="/output.png"
+              width="2320"
+              height="1424"
+              alt="The rendered tide chart in Cadre Preview shows the new curve."
+            /><svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6" />
+            </svg>
+          </button>
+          <figcaption>
+            Open the SVG the agent produced and check the shape of the curve.
+          </figcaption>
+        </figure>
+        <dialog id="viewer" aria-label="Full screenshot">
+          <form method="dialog"><button type="submit">Close</button></form>
+          <div><img alt="Expanded product view" src="/agent-tour.png" /></div>
+        </dialog>
+      </section>
+      <section class="details">
+        <h2>Working with Cadre</h2>
+        <div>
+          <article>
+            <h3>Keep your CLI logins</h3>
+            <p>
+              Choose Claude Code, Codex, Gemini CLI, Kimi Code or MiniMax Code
+              for each session. Cadre shows the usage limits each provider
+              reports.
+            </p>
+          </article>
+          <article>
+            <h3>Give each agent its own branch</h3>
+            <p>
+              Start a session in a Git worktree to separate its edits from your
+              work. Compare the changes with the base branch before merging.
+            </p>
+          </article>
+          <article>
+            <h3>Answer from your phone</h3>
+            <p>
+              Pair a phone to read replies, approve commands and send follow-ups
+              while the agents run on your computer.
+            </p>
+          </article>
+        </div>
+      </section>
+      <section class="details" id="faq">
+        <h2>Questions</h2>
+        <div>
+          <details>
+            <summary>What do I need to start?</summary>
+            <p>
+              Install Cadre and choose a project. Setup helps you install and
+              sign in to a supported agent. You can also open a folder without
+              Git.
+            </p>
+          </details>
+          <details>
+            <summary>Where does my code go?</summary>
+            <p>
+              Cadre works in your local checkout. Your agent CLI communicates
+              with its provider according to your account and settings.
+            </p>
+          </details>
+          <details>
+            <summary>Is agent usage included?</summary>
+            <p>
+              No. Your provider’s plan and limits apply. Cadre uses the login
+              you already have with each CLI.
+            </p>
+          </details>
+          <details>
+            <summary>Can I build it myself?</summary>
+            <p>
+              Yes. Follow the
+              <a href="https://github.com/LinusWestling/cadre#run-from-source"
+                >source build instructions</a
+              >
+              for your computer, including Intel Macs.
+            </p>
+          </details>
+        </div>
+      </section>
+      <section id="download" class="details">
+        <div>
+          <h2>Download Cadre</h2>
+          <p id="version">Desktop installers</p>
+        </div>
+        <div class="downloads">
+          <a
+            data-os="mac"
+            href="https://github.com/LinusWestling/cadre/releases/latest"
+            >macOS <span>Apple silicon · DMG</span></a
+          >
+          <a
+            data-os="win"
+            href="https://github.com/LinusWestling/cadre/releases/latest"
+            >Windows <span>x64 · EXE</span></a
+          >
+          <a
+            data-os="linux"
+            href="https://github.com/LinusWestling/cadre/releases/latest"
+            >Linux <span>x64 · AppImage</span></a
+          >
+          <p>
+            Current builds may trigger publisher warnings. See the
+            <a href="https://github.com/LinusWestling/cadre#install-on-windows"
+              >installation guide</a
+            >.
+          </p>
+        </div>
+      </section>
+    </main>
+    <footer class="wrap">
+      <a class="brand" href="/"
+        ><img src="/mark.png" width="24" height="24" alt="" />Cadre</a
+      ><a href="https://github.com/LinusWestling/cadre/releases"
+        >Release notes</a
+      ><a href="https://github.com/LinusWestling/cadre/issues"
+        >Report an issue</a
+      >
+    </footer>
+  </body>
+</html>

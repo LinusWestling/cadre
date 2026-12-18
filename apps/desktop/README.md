@@ -64,3 +64,15 @@ pointer are still valid. Electron-updater can clear the pending cache on failure
 Cadre keeps running and can retry the update. On macOS, Squirrel stages the selected zip before daemon
 shutdown. If native staging times out, Cadre waits for its outstanding result before replacing the zip.
 Ordinary quit never installs an update.
+
+## Release signing
+
+Configure GitHub Actions secrets in the release repository. Use a base64-encoded password-protected
+Developer ID Application PKCS#12 for `MAC_CSC_LINK` with `MAC_CSC_KEY_PASSWORD`, plus `APPLE_ID`,
+`APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` for notarization. Windows supports an exportable
+Authenticode certificate via `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD`. Hardware-backed keys need a
+signing service instead. Never commit certificate files.
+
+Run the release workflow manually to test artifacts without publishing. Partial credentials fail the job.
+After both platforms pass signature validation, set the repository variable `REQUIRE_SIGNING=true` to
+block unsigned releases even if credentials are removed. Linux is unaffected.

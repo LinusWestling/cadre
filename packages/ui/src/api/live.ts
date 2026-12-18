@@ -33,6 +33,8 @@ export interface LiveSource<S> {
   initial: S;
   load: () => Promise<S>;
   on: LiveHandlers<S>;
+  /** Receives the accepted snapshot after events that overtook it are applied. */
+  onLoad?: (data: S) => void;
   /** `on` for an event applied again on an answer it overtook, where that differs. */
   replay?: LiveHandlers<S>;
   /** Makes the store keepable: everything without `kept`, else `kept` with what changed since folded in. */
@@ -66,7 +68,7 @@ export class LiveStore<S> {
   #synced = false;
   #inFlight = false;
   /**
-   * Events since the load in flight was asked for (sources with `loadSince`). One sent just after the daemon read its
+   * Events since the load in flight was asked for. One sent just after the daemon read its
    * answer overtakes that answer, which is then older. Applying all of them again is right: those older than the
    * answer also came before it, so the last one for an item is never older than the answer.
    */
@@ -144,8 +146,9 @@ export class LiveStore<S> {
         if ('cursor' in answer) this.#base = answer;
         const data = this.#during.reduce((state, apply) => apply(state), answer.data);
         this.#synced = true;
+        this.#source.onLoad?.(data);
         this.#emit({ data, loaded: true, loading: false, error: undefined });
-        this.#settle();
+        if (gen === this.#gen) this.#settle();
         return data;
       },
       (error: Error) => {
@@ -194,7 +197,11 @@ export class LiveStore<S> {
     const onState = () => {
       const { state } = this.#api;
       if (state === 'open') load();
-      else if (state === 'offline' || state === 'unauthorized') this.#settle();
+      else if (state === 'offline' || state === 'unauthorized') {
+        this.#gen++;
+        this.#emit({ ...this.#snap, loading: false });
+        this.#settle();
+      }
     };
     const offs = [this.#api.onState(onState)];
     if (this.#source.session !== undefined) offs.push(this.#api.follow(this.#source.session));
@@ -203,7 +210,7 @@ export class LiveStore<S> {
       const again = (this.#source.replay?.[topic] as typeof apply | undefined) ?? apply;
       offs.push(
         this.#api.on(topic, (d) => {
-          if (this.#inFlight && this.#source.loadSince) this.#during.push((s) => again(s, d));
+          if (this.#inFlight) this.#during.push((s) => again(s, d));
           this.#emit({ ...this.#snap, data: apply(this.#snap.data, d) });
         }),
       );
@@ -443,11 +450,8 @@ export function listSource<M extends MethodName, T>(
   const { keep } = spec;
   return {
     initial: [],
-    load: async () => {
-      const list = sorted(items(await api.call(spec.method, params)));
-      spec.onLoad?.(api, list);
-      return list;
-    },
+    load: async () => sorted(items(await api.call(spec.method, params))),
+    ...(spec.onLoad ? { onLoad: (list: T[]) => spec.onLoad?.(api, list) } : {}),
     on: on as LiveHandlers<T[]>,
     replay: replay as LiveHandlers<T[]>,
     ...(spec.ofSession ? { session: key } : {}),

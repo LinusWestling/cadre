@@ -35,6 +35,7 @@ import { XtermView } from '../../../domains/terminal/XtermView.tsx';
 import { UsageStrip } from '../../../domains/usage/UsageStrip.tsx';
 import { useApp } from '../../../state/app.tsx';
 import { Composer, type ComposerHandle, type ComposerImage } from '../Composer.tsx';
+import { FinishBar, useFinishBar } from '../FinishBar.tsx';
 import { YoloConfirm } from '../Modes.tsx';
 import { RelaunchNotice } from '../RelaunchNotice.tsx';
 import { ActivityRail } from './ActivityRail.tsx';
@@ -71,10 +72,11 @@ export function NativeSessionView({
   const { api, conn, setTab } = useApp();
   const desktop = api.role === 'desktop';
   const [hidden, setHidden] = usePref(HIDE_KEY, false, (raw) => raw === '1' || raw === 'true');
-  const { items } = useTranscript(s.id);
+  const { items, loaded } = useTranscript(s.id);
   useMarkSessionOpened(s.id, s.inactiveAt);
   const actions = useSessionActions(s.id);
   const sends = useSend(s.id);
+  const { finish, worktrees } = useFinishBar(s, sessions, items, loaded && !sends.pending.length);
   const controlLock = sessionControlLock(s);
   const attention = useAttention(s.id);
   const composer = useRef<ComposerHandle>(null);
@@ -119,7 +121,7 @@ export function NativeSessionView({
           <span className="t3 sm ell">{meta}</span>
           <span className="sp" />
           {headerExtra}
-          <SessionBranch s={s} />
+          <SessionBranch s={s} worktrees={worktrees} />
           {modeControl}
           {desktop && (
             <IconButton
@@ -184,6 +186,7 @@ export function NativeSessionView({
             <div className="out ag-wrap ag-out-x">{sideAnswer.text}</div>
           </details>
         )}
+        {finish && <FinishBar bar={finish} />}
         <div className="native-usage">
           <UsageStrip sessionId={s.id} provider="claude" items={items} onSelect={onSelect} />
         </div>

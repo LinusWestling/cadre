@@ -440,11 +440,13 @@ export type PromptImage = NonNullable<MethodParams<'session.prompt'>['images']>[
 /** A message this client sent that is not in the transcript yet: shown at once, confirmed by the item the
  * daemon appends. */
 export interface PendingSend {
+  clientSendId?: string;
   /** Local id (pending:1): the daemon's item id is only known once the message lands. */
   id: string;
   text: string;
   at: string;
   images?: PromptImage[];
+  source?: 'desktop' | 'device';
   /** Not given to the daemon yet (the transcript is still catching up), so no item can confirm it. */
   held?: boolean;
 }
@@ -452,6 +454,11 @@ export interface PendingSend {
 /** A send that failed: the chat shows "Message not sent" and the text goes back into the composer. */
 export interface FailedSend extends PendingSend {
   reason: 'error' | 'timeout' | 'offline';
+}
+
+/** Only a refused request or a send still held locally is known not to have landed. */
+export function canRetrySend(send: FailedSend): boolean {
+  return send.held === true || send.reason === 'error';
 }
 
 export interface SendState {
@@ -493,13 +500,20 @@ function confirm(state: SendState, items: ChatItem[]): SendState {
     if (seen.has(it.id)) continue;
     seen.add(it.id);
     if (it.kind !== 'user') continue;
-    const i = pending.findIndex((p) => !p.held && p.text === it.text);
+    const matches = (p: PendingSend) =>
+      !p.held &&
+      p.clientSendId === it.clientSendId &&
+      p.text === it.text &&
+      (!p.source || p.source === it.source) &&
+      (p.images?.length ?? 0) === (it.images?.length ?? 0) &&
+      (p.images ?? []).every((image, index) => image.mimeType === it.images?.[index]?.mimeType);
+    const i = pending.findIndex(matches);
     if (i >= 0) {
       pending = pending.filter((_, j) => j !== i);
       changed = true;
       continue;
     }
-    const f = failed.findIndex((p) => !p.held && p.text === it.text);
+    const f = failed.findIndex(matches);
     if (f >= 0) {
       failed = failed.filter((_, j) => j !== f);
       changed = true;

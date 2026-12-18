@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseName, branchRows, canOpenFolder, checkoutBranch, dirName } from './logic.ts';
+import { baseName, branchRows, canOpenFolder, checkoutBranch, dirName, pollPullRequest } from './logic.ts';
 
 describe('canOpenFolder', () => {
   it('offers the native folder flow to desktop clients only', () => {
@@ -80,4 +80,10 @@ describe('branchRows', () => {
   it('marks nothing current for a detached HEAD', () => {
     expect(branchRows([b('main')], null).some((r) => r.current)).toBe(false);
   });
+});
+
+it('polls a successful empty PR lookup, and pauses while pending or disabled', () => {
+  expect(pollPullRequest(null, false)).toBe(true);
+  expect(pollPullRequest(undefined, false)).toBe(false);
+  expect(pollPullRequest(null, true)).toBe(false);
 });

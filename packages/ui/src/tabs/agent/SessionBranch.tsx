@@ -1,19 +1,23 @@
-import type { SessionSummary } from '@aieditor/shared';
+import type { SessionSummary, WorktreeInfo } from '@aieditor/shared';
 import { useMemo, useState } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { PortalPopover } from '../../design/Popover.tsx';
 import { useRepoBranches } from '../../domains/git/data.ts';
 import { branchRows, checkoutBranch } from '../../domains/git/logic.ts';
-import { useWorktrees } from '../../domains/git/worktrees.ts';
 
 /**
  * The branch the session's checkout is on, in its chat header. A click lists the repository's other branches,
  * read-only: switching is the agent's job (it may be mid-task in that checkout).
  */
-export function SessionBranch({ s }: { s: Pick<SessionSummary, 'repoId' | 'worktreePath'> }) {
+export function SessionBranch({
+  s,
+  worktrees,
+}: {
+  s: Pick<SessionSummary, 'repoId' | 'worktreePath'>;
+  worktrees: WorktreeInfo[];
+}) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const worktrees = useWorktrees(s.repoId);
-  const branch = checkoutBranch(worktrees.list, s.worktreePath);
+  const branch = checkoutBranch(worktrees, s.worktreePath);
   // Loaded fresh each time the list opens.
   const list = useRepoBranches(s.repoId, !!anchor);
   const rows = useMemo(() => branchRows(list.data ?? [], branch), [list.data, branch]);

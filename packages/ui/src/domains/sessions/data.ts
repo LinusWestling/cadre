@@ -15,7 +15,7 @@ import { useApp } from '../../state/app.tsx';
 import { useSettings } from '../settings/data.ts';
 import { type LaneSession, laneSessions } from './lanes.ts';
 import { autoResumeText } from './list.ts';
-import { noSends, type PromptImage, SendDeadlines, sendReducer } from './logic.ts';
+import { canRetrySend, noSends, type PromptImage, SendDeadlines, sendReducer } from './logic.ts';
 
 /**
  * Live session data, one shared store each: every session of every repository, a session's transcript,
@@ -221,7 +221,6 @@ export function useSend(sessionId: string) {
   const waiters = useRef(new Map<string, (ok: boolean) => void>());
   /** Sends that wait for the transcript to be up to date; one that fails meanwhile never goes out. */
   const held = useRef(new Set<string>());
-  const seq = useRef(0);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: clear another session's sends when it changes
   useEffect(() => dispatch({ type: 'reset' }), [sessionId]);
@@ -262,16 +261,32 @@ export function useSend(sessionId: string) {
 
   const send = useCallback(
     (text: string, images?: PromptImage[]): Promise<boolean> => {
-      const id = `pending:${++seq.current}`;
+      const clientSendId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+        byte.toString(16).padStart(2, '0'),
+      ).join('');
+      const id = `pending:${clientSendId}`;
       const settled = new Promise<boolean>((resolve) => waiters.current.set(id, resolve));
-      const message = { id, text, at: new Date().toISOString(), ...(images?.length ? { images } : {}) };
-      const prompt = () =>
+      const message = {
+        id,
+        clientSendId,
+        text,
+        ...(api.role ? { source: api.role } : {}),
+        at: new Date().toISOString(),
+        ...(images?.length ? { images } : {}),
+      };
+      const prompt = () => {
+        if (api.state !== 'open') {
+          dispatch({ type: 'failed', id, reason: 'error' });
+          return;
+        }
         void api
-          .call('session.prompt', { sessionId, text, ...(images?.length ? { images } : {}) })
+          .call('session.prompt', { sessionId, clientSendId, text, ...(images?.length ? { images } : {}) })
           .catch((e) => {
             // Put away before the answer: it may well have arrived, the transcript or the deadline tells.
-            if (!(e instanceof PausedError)) dispatch({ type: 'failed', id, reason: 'error' });
+            if (!(e instanceof PausedError))
+              dispatch({ type: 'failed', id, reason: e instanceof ApiError ? 'error' : 'offline' });
           });
+      };
       const store = transcriptStores(api, sessionId);
       const current = store.whenCurrent();
       dispatch({
@@ -286,7 +301,12 @@ export function useSend(sessionId: string) {
         held.current.add(id);
         void current.then(() => {
           if (!held.current.delete(id)) return;
-          dispatch({ type: 'release', id, items: store.getSnapshot().data });
+          const snapshot = store.getSnapshot();
+          if (snapshot.error || !snapshot.loaded || api.state !== 'open') {
+            dispatch({ type: 'failed', id, reason: 'error' });
+            return;
+          }
+          dispatch({ type: 'release', id, items: snapshot.data });
           prompt();
         });
       }
@@ -297,7 +317,7 @@ export function useSend(sessionId: string) {
   const retry = useCallback(
     (id: string) => {
       const failed = shownRef.current.failed.find((f) => f.id === id);
-      if (!failed) return;
+      if (!failed || !canRetrySend(failed)) return;
       dispatch({ type: 'dismiss', id });
       void send(failed.text, failed.images);
     },

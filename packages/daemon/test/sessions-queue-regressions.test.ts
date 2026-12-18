@@ -1,5 +1,6 @@
 import type { ChatItem } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
+import { RpcFailure } from '../src/core/errors.ts';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
 import type { ErrorClass } from '../src/modules/agents/backend.ts';
@@ -55,7 +56,9 @@ describe('prompt queue edge cases', () => {
     const first = deferred();
     const second = deferred();
     live.reply = (text) => (text === 'first' ? first.promise : second.promise);
-    await reg.prompt(s.id, 'first', 'desktop');
+    const clientSendId = 'a'.repeat(32);
+    await reg.prompt(s.id, 'first', 'desktop', undefined, false, clientSendId);
+    expect(userItem(reg.items(s.id), 'first')?.clientSendId).toBe(clientSendId);
     live.sink.state('running');
     await reg.prompt(s.id, 'second', 'desktop');
     expect(userItem(reg.items(s.id), 'second')?.delivery).toBe('queued');
@@ -72,6 +75,44 @@ describe('prompt queue edge cases', () => {
     });
     expect(fb.lives[1]?.prompts.map((p) => p.text)).toEqual(['first', 'second']);
     await eventually(() => userItem(reg.items(s.id), 'second')?.delivery === 'sent');
+    await reg.stopAll();
+  });
+
+  it.each([false, true])('retries quota failures in send order (reverse rejection: %s)', async (reverse) => {
+    const { reg, fb, create } = await rig();
+    const s = await create();
+    await reg.waitFor(s.id, ['idle']);
+    const live = fb.lives[0] as FakeLive;
+    const sends = [deferred(), deferred()];
+    live.reply = (text) => sends[Number(text)]!.promise;
+    await reg.prompt(s.id, '0', 'desktop');
+    await reg.prompt(s.id, '1', 'device');
+    for (const send of reverse ? sends.reverse() : sends) {
+      send.reject(failure('usage limit', { code: 'limit' }));
+      await tick();
+    }
+    live.reply = undefined;
+    if (reverse) {
+      reg.pauseForLimit(s.id);
+      await reg.resumeParentAfterLimit(s.id);
+    } else await reg.retry(s.id);
+    expect(live.prompts.map((p) => p.text)).toEqual(['0', '1', '0', '1']);
+    await reg.stopAll();
+  });
+
+  it('keeps an idle prompt and its resend unsent until the backend confirms', async () => {
+    const { reg, fb, create } = await rig();
+    const s = await create();
+    await reg.waitFor(s.id, ['idle']);
+    const live = fb.lives[0] as FakeLive;
+    live.reply = () => Promise.reject(Object.assign(new Error('interrupted'), { cancelled: true }));
+    await reg.prompt(s.id, 'hello', 'desktop');
+    const card = userItem(reg.items(s.id), 'hello')!;
+    expect(card.delivery).toBe('not-sent');
+    live.reply = () => Promise.reject(new RpcFailure('agent_failed', 'unknown', { delivery: 'unconfirmed' }));
+    await reg.unsent(s.id, card.id, 'send');
+    expect(userItem(reg.items(s.id), 'hello')).toMatchObject({ delivery: 'unconfirmed' });
+    await expect(reg.unsent(s.id, card.id, 'send')).rejects.toThrow();
     await reg.stopAll();
   });
 

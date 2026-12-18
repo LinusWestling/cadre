@@ -17,13 +17,49 @@ describe('METHODS', () => {
 
   it('composes all of them', () => {
     expect(Object.keys(METHODS).sort()).toEqual([...names].sort());
-    expect(names).toHaveLength(123);
+    expect(names).toHaveLength(127);
   });
 });
 
 describe('method param bounds', () => {
   const ok = (m: keyof typeof METHODS, p: unknown) => METHODS[m].params.safeParse(p).success;
   const repoId = 'r1';
+
+  it('requires explicit trust and confirmation for desktop task actions', () => {
+    for (const name of ['git.task', 'git.taskChecks', 'git.pullRequest', 'git.createPullRequest'] as const) {
+      expect(METHODS[name].access).toBe('desktop');
+    }
+    const revision = 'a'.repeat(64);
+    const checks = { repoId, revision, action: 'enable' };
+    expect(ok('git.taskChecks', checks)).toBe(false);
+    expect(ok('git.taskChecks', { ...checks, trust: true })).toBe(true);
+    expect(ok('git.taskChecks', { ...checks, trust: true, command: 'anything' })).toBe(false);
+    const pr = {
+      repoId,
+      revision,
+      branch: 'feat/x',
+      base: 'main',
+      github: 'owner/repo',
+      title: 'X',
+      body: '',
+    };
+    expect(ok('git.createPullRequest', pr)).toBe(false);
+    expect(ok('git.createPullRequest', { ...pr, confirm: true })).toBe(true);
+    expect(ok('git.createPullRequest', { ...pr, confirm: true, base: '--help' })).toBe(false);
+  });
+
+  it('validates merge-back guards and keeps ordinary commits and merges available', () => {
+    const commit = { repoId, message: 'Reviewed' };
+    const guarded = { ...commit, stageAllAtRevision: 'a'.repeat(64) };
+    expect(ok('git.commit', commit)).toBe(true);
+    expect(ok('git.commit', guarded)).toBe(true);
+    expect(ok('git.commit', { ...guarded, amend: true })).toBe(false);
+    expect(ok('git.commit', { ...commit, stageAllAtRevision: 'stale' })).toBe(false);
+    const merge = { repoId, ref: 'task' };
+    expect(ok('git.merge', merge)).toBe(true);
+    expect(ok('git.merge', { ...merge, expectedBranch: 'main' })).toBe(true);
+    expect(ok('git.merge', { ...merge, expectedBranch: '--abort' })).toBe(false);
+  });
 
   it('caps terminal.resize like terminal.open', () => {
     expect(ok('terminal.resize', { terminalId: 't', cols: 1000, rows: 500 })).toBe(true);

@@ -1,6 +1,16 @@
-import type { GitDiffFile, PreviewItem, SessionSummary, WorktreeInfo } from '@aieditor/shared';
+import type { ChatItem, GitTaskResult, PreviewItem, SessionSummary, WorktreeInfo } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
-import { canFinish, changedWorktree, finishBar } from './finishBarState.ts';
+import {
+  canFinish,
+  ciLabel,
+  mergeTarget,
+  newestOutput,
+  resultStatus,
+  reviewPrompt,
+  reviewTarget,
+  taskCheckout,
+  turnOutcome,
+} from './finishBarState.ts';
 
 const session = { state: 'done', origin: 'user' } as const;
 const worktree: WorktreeInfo = {
@@ -38,46 +48,103 @@ describe('finish bar', () => {
     expect(canFinish(session, false, [{ state: 'paused', usagePause: {} } as SessionSummary])).toBe(false);
   });
 
-  it('requires a loaded, separate worktree with changes or commits ahead', () => {
-    expect(changedWorktree([worktree], worktree.path, false)).toBe(worktree);
-    expect(changedWorktree([worktree], worktree.path, true)).toBeUndefined();
-    expect(changedWorktree([worktree], '/other', false)).toBeUndefined();
-    expect(changedWorktree([{ ...worktree, isMain: true }], worktree.path, false)).toBeUndefined();
-    expect(changedWorktree([{ ...worktree, changed: 0 }], worktree.path, false)?.ahead).toBe(1);
-    expect(changedWorktree([{ ...worktree, ahead: 0 }], worktree.path, false)?.changed).toBe(3);
-    expect(changedWorktree([{ ...worktree, changed: 0, ahead: 0 }], worktree.path, false)).toBeUndefined();
-    expect(finishBar(undefined, undefined, undefined, [], 'session')).toBeNull();
+  const task: GitTaskResult = {
+    branch: 'task',
+    base: 'main',
+    head: 'abcd',
+    files: 1,
+    additions: 2,
+    deletions: 1,
+    dirty: true,
+    partial: false,
+    revision: 'r',
+    firstPath: 'file.txt',
+    published: false,
+    checks: { scripts: [{ name: 'test', script: 'vitest' }], state: 'passed', automatic: false },
+  };
+  const main = { ...worktree, isMain: true, repoId: 'main', path: '/repo', branch: 'main' };
+
+  it('finds both the main checkout and a linked checkout, even with no local changes', () => {
+    const clean = { ...main, changed: 0, ahead: 0 };
+    expect(taskCheckout([worktree, clean], '/repo/')).toBe(clean);
+    expect(taskCheckout([worktree, clean], worktree.path)).toBe(worktree);
+    expect(taskCheckout([worktree, clean], '/other')).toBeUndefined();
   });
 
-  it('shows what a merge would bring, else the session’s own totals, and offers the newest preview attributed to this session in this worktree', () => {
+  it('keeps stopped and failed turns separate from finished and verified, including CLI idle states', () => {
+    const stopped = { kind: 'system', code: 'stopped' } as ChatItem;
+    const prompt = { kind: 'user', delivery: 'sent' } as ChatItem;
+    expect(turnOutcome({ state: 'stopped' }, [])).toBe('Interrupted');
+    expect(turnOutcome({ state: 'idle', statusLine: 'stopped' }, [])).toBe('Interrupted');
+    expect(turnOutcome({ state: 'idle', interruptedAt: 'time' }, [])).toBe('Interrupted');
+    expect(turnOutcome({ state: 'idle', statusLine: 'error · your turn' }, [])).toBe('Error');
+    expect(turnOutcome({ state: 'error' }, [])).toBe('Error');
+    expect(turnOutcome(session, [prompt, stopped])).toBe('Interrupted');
+    expect(turnOutcome(session, [{ kind: 'user', delivery: 'unconfirmed' } as ChatItem])).toBe('Interrupted');
+    expect(turnOutcome(session, [prompt, { kind: 'system', code: 'prompt-not-sent' } as ChatItem])).toBe(
+      'Interrupted',
+    );
+    const marker = { kind: 'system', code: 'prompt-not-sent', at: '2026-01-01T10:00:00Z' } as ChatItem;
+    expect(turnOutcome(session, [{ ...prompt, sentAt: '2026-01-01T10:00:01Z' } as ChatItem, marker])).toBe(
+      'Finished',
+    );
+    expect(turnOutcome(session, [{ ...prompt, sentAt: '2026-01-01T09:59:59Z' } as ChatItem, marker])).toBe(
+      'Interrupted',
+    );
+    expect(turnOutcome(session, [stopped, prompt])).toBe('Finished');
+    expect(resultStatus('Interrupted', task).label).toBe('Interrupted');
+    expect(resultStatus('Error', task).label).toBe('Error');
+    expect(resultStatus('Finished', task).label).toBe('Verified');
+    expect(resultStatus('Finished', undefined).label).toBe('Finished');
+    expect(resultStatus('Finished', task, true).label).toBe('Finished');
+    expect(resultStatus('Finished', { ...task, checks: { ...task.checks, state: 'stale' } }).label).toBe(
+      'Finished',
+    );
+    expect(resultStatus('Finished', { ...task, checks: { ...task.checks, state: 'failed' } }).label).toBe(
+      'Checks failed',
+    );
+    expect(resultStatus('Finished', { ...task, blocked: 'Conflict' }).label).toBe('Finished');
+  });
+
+  it('uses the comparison base for committed changes, and actual status paths for changes in place', () => {
+    expect(reviewTarget('wt', task)).toEqual({ repoId: 'wt', branch: 'task', base: 'main' });
+    expect(reviewTarget('main', { ...task, base: null })).toEqual({ paths: ['file.txt'], side: 'unstaged' });
+    expect(reviewPrompt(task)).toContain('merge base of HEAD and "main"');
+    expect(reviewPrompt(task)).toContain('Do not edit files');
+    expect(reviewPrompt({ ...task, base: null, head: null })).toContain('empty tree');
+  });
+
+  it('offers merge only for a matching linked checkout, base and target with a real diff', () => {
+    expect(mergeTarget(worktree, task, [main])).toBe(main);
+    expect(mergeTarget(main, task, [main])).toBeUndefined();
+    expect(mergeTarget(worktree, task, [])).toBeUndefined();
+    expect(mergeTarget(worktree, { ...task, files: 0 }, [main])).toBeUndefined();
+    expect(mergeTarget(worktree, { ...task, branch: 'other' }, [main])).toBeUndefined();
+    expect(mergeTarget(worktree, { ...task, base: null }, [main])).toBeUndefined();
+  });
+
+  it('labels CI with its own scope if the checkout has moved on', () => {
+    const pr = {
+      number: 7,
+      head: 'abcd',
+      base: 'main',
+      ci: 'passed',
+      url: 'https://example.test/7',
+    } as const;
+    expect(ciLabel(pr, task)).toBe('CI passed on committed changes');
+    expect(ciLabel(pr, { ...task, head: 'ef01' })).toBe('CI passed on abcd');
+    expect(ciLabel(pr, { ...task, dirty: false })).toBe('CI passed');
+  });
+
+  it('offers only the newest output attributed to this session in the same checkout', () => {
     const previews = [
       image('other.png', 10, { sessionId: 'other' }),
       image('old.png', 2),
       image('elsewhere.png', 20, { repoId: 'main' }),
       image('new.png', 3),
     ];
-    const diff: GitDiffFile[] = [
-      { path: 'a', status: 'modified', binary: false, additions: 2, deletions: 1, hunks: [] },
-    ];
-    expect(
-      finishBar(worktree, { files: 3, additions: 12, deletions: 4 }, undefined, previews, 'session'),
-    ).toMatchObject({
-      title: '3 files changed +12 −4',
-      context: 'In a separate worktree, not yet in main',
-      mergeLabel: 'Merge into main',
-      preview: { path: 'new.png' },
-    });
-    expect(
-      finishBar(worktree, { files: 1, additions: 5, deletions: 3 }, diff, previews, 'none'),
-    ).toMatchObject({
-      title: '1 file changed +2 −1',
-      preview: undefined,
-    });
-    // Committed, then undone by hand: nothing is left, whatever the session's own edits add up to.
-    expect(finishBar(worktree, { files: 1, additions: 2, deletions: 2 }, [], previews, 'none')).toMatchObject(
-      {
-        title: 'No files changed',
-      },
-    );
+    expect(newestOutput(previews, 'worktree', 'session')?.path).toBe('new.png');
+    expect(newestOutput(previews, 'main', 'session')?.path).toBe('elsewhere.png');
+    expect(newestOutput(previews, 'worktree', 'none')).toBeUndefined();
   });
 });

@@ -9,15 +9,14 @@ export interface MergeBackResult {
 }
 
 /**
- * Merge a child worktree back into the branch it came from, with W1's git methods only:
- * 1. commit whatever the child left uncommitted in its worktree (git.stage + git.commit),
- * 2. git.merge the worktree branch in the checkout that has the base branch checked out.
- * Conflicts stay in that checkout for W1's conflict view (cr-merge / cr-conflict).
+ * Merge only the reviewed commit into the checkout holding the base branch.
+ * Conflicts stay in that checkout for Code review.
  */
 export async function mergeBack(
   api: ApiClient,
   wt: WorktreeInfo,
   all: WorktreeInfo[],
+  revision?: string,
 ): Promise<MergeBackResult> {
   if (!wt.repoId || !wt.branch) throw new Error('This worktree has no branch to merge.');
   const base = wt.baseBranch;
@@ -26,19 +25,34 @@ export async function mergeBack(
   if (!target?.repoId) {
     throw new Error(`${base} isn't checked out anywhere. Check it out, then merge ${wt.branch}.`);
   }
-  let committed = false;
-  const status = await api.call('git.status', { repoId: wt.repoId });
-  if (!status.clean) {
-    const paths = [...new Set(status.entries.flatMap((e) => (e.origPath ? [e.path, e.origPath] : [e.path])))];
-    const staged = await api.call('git.stage', { repoId: wt.repoId, paths });
-    if (!staged.ok) throw new Error(staged.stderr || `${staged.command} failed`);
+  const [task, into] = await Promise.all([
+    api.call('git.task', { repoId: wt.repoId, base }),
+    api.call('git.status', { repoId: target.repoId }),
+  ]);
+  if (
+    (revision !== undefined &&
+      (task.revision !== revision || task.base !== base || !task.files || task.checks.state === 'running')) ||
+    task.branch !== wt.branch ||
+    !task.head ||
+    task.blocked ||
+    into.branch.branch !== base ||
+    into.operation
+  )
+    throw new Error('The checkout changed. Review the merge again.');
+
+  let ref = task.head;
+  if (task.dirty) {
     const c = await api.call('git.commit', {
       repoId: wt.repoId,
       message: wt.sessionTitle ? `${wt.sessionTitle} (${wt.branch})` : `Work from ${wt.branch}`,
+      stageAllAtRevision: task.revision,
     });
     if (!c.ok) throw new Error(c.stderr || `${c.command} failed`);
-    committed = true;
+    // Only the commit returned by this call was checked against the staged tree.
+    if (!c.status?.clean || !c.status.branch.oid || c.status.branch.branch !== wt.branch)
+      throw new Error('Committed, but the worktree changed. Review it before merging.');
+    ref = c.status.branch.oid;
   }
-  const merge = await api.call('git.merge', { repoId: target.repoId, ref: wt.branch });
-  return { targetRepoId: target.repoId, merge, committed };
+  const merge = await api.call('git.merge', { repoId: target.repoId, ref, expectedBranch: base });
+  return { targetRepoId: target.repoId, merge, committed: task.dirty };
 }

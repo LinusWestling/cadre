@@ -238,3 +238,41 @@ export interface FileContent {
   /** Modification time in ms; pass back to fs.write to detect concurrent edits. */
   mtimeMs: number;
 }
+
+/** What the whole checkout would contribute, including commits since the comparison base. */
+export interface GitTaskResult {
+  revision: string;
+  branch: string | null;
+  head: string | null;
+  /** Null compares with HEAD (or the empty tree before the first commit). */
+  base: string | null;
+  files: number;
+  additions: number;
+  deletions: number;
+  /** Large untracked files count as files but their lines were skipped. */
+  partial: boolean;
+  dirty: boolean;
+  firstPath?: string;
+  blocked?: string;
+  checks: GitTaskChecks;
+  /** GitHub owner/repository, never the remote URL or credentials. */
+  github?: string;
+  /** Proposed pull request destination. Absent for the default branch and detached HEAD. */
+  prBase?: string;
+  published: boolean;
+}
+
+export interface GitTaskChecks {
+  scripts: { name: string; script: string }[];
+  automatic: boolean;
+  state: 'unrun' | 'running' | 'passed' | 'failed' | 'cancelled' | 'stale';
+  output?: string;
+}
+
+export interface GitPullRequest {
+  url: string;
+  number: number;
+  head: string;
+  base: string;
+  ci: 'pending' | 'failed' | 'passed' | 'none' | 'unknown';
+}

@@ -1,5 +1,5 @@
 import { getEventListeners } from 'node:events';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ChatItem, ModelOption } from '@aieditor/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -507,6 +507,53 @@ describe('prompt delivery keeps every prompt with its images', () => {
     await eventually(() => fb.lives[1]?.prompts.length === 1);
     expect(fb.lives[1]?.prompts[0]?.images?.[0]?.data).toBe(PNG);
   });
+
+  it.each(['legacy', 'current', 'missing'])(
+    'restores pending attachments on restart (%s)',
+    async (format) => {
+      const { reg, dataDir, fb, create, settings } = await rig();
+      const s = await create();
+      await reg.waitFor(s.id, ['idle']);
+      (fb.lives[0] as FakeLive).reply = () => Promise.reject(failure('signed out', { code: 'auth-expired' }));
+      await reg.prompt(s.id, 'look', 'device', [IMG]);
+      await reg.waitFor(s.id, ['login-needed']);
+      await reg.stopAll();
+      const file = path.join(dataDir, 'sessions', `${s.id}.json`);
+      const json = await readFile(file, 'utf8');
+      expect(json).not.toContain(PNG);
+      const saved = JSON.parse(json);
+      expect(saved.pendingPrompts[0].images).toEqual(users(saved.items)[0]?.images);
+      if (format === 'legacy') delete saved.pendingPrompts[0].images;
+      if (format === 'missing')
+        await unlink(path.join(dataDir, 'session-images', s.id, saved.pendingPrompts[0].images[0].id));
+      saved.items.push({
+        kind: 'user',
+        id: 'outstanding',
+        text: 'still in flight',
+        at: s.createdAt,
+        source: 'desktop',
+        delivery: 'queued',
+      });
+      await writeFile(file, JSON.stringify(saved));
+      const restored = new LiveSessionRegistry({ dataDir, bus: new EventBus(), log: quiet, settings });
+      restored.registerBackend(fb.backend);
+      await restored.load();
+      expect(restored.items(s.id).find((it) => it.id === 'outstanding')).toMatchObject({
+        delivery: 'unconfirmed',
+      });
+      await restored.retry(s.id);
+      if (format === 'missing') {
+        expect(fb.lives[1]?.prompts.map((p) => p.text)).not.toContain('look');
+        expect(users(restored.items(s.id)).find((it) => it.text === 'look')).toMatchObject({
+          delivery: 'not-sent',
+        });
+      } else
+        expect(fb.lives[1]?.prompts).toMatchObject([
+          { text: 'look', from: 'device', images: [{ data: PNG }] },
+        ]);
+      await restored.stopAll();
+    },
+  );
 
   it('forwards a CLI plan limit printed as assistant output', async () => {
     const { reg, fb, create } = await rig();

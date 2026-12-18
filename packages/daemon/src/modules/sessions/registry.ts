@@ -57,6 +57,7 @@ export interface SessionRegistry {
     from: PromptSource,
     images?: PromptImage[],
     background?: boolean,
+    clientSendId?: string,
   ): Promise<void>;
   cancel(sessionId: string): Promise<void>;
   /** Stop the CLI and remove the session (its children too). */
@@ -111,7 +112,7 @@ export interface SessionRegistry {
    * Record an untrusted hub item in the target's transcript (and the sender's, for reports)
    * and hand the enveloped text to the target's backend (ARCHITECTURE §4.5).
    */
-  deliverHubMessage(msg: HubDelivery): Promise<HubPromptResult>;
+  deliverHubMessage(msg: HubDelivery): Promise<HubDeliveryResult>;
   /**
    * Hub: a spawned child's first turn never started. Stop its CLI cleanly, start a fresh one in the
    * same worktree and hand it the same task, without recording a second TASK item.
@@ -179,7 +180,12 @@ export interface CreateSessionRequest {
   autoDelegate?: boolean;
 }
 
+/** A backend may have accepted an unconfirmed delivery. Automatic recovery must not replay it. */
+export type HubDeliveryResult = HubPromptResult & { unconfirmed?: true };
+
 export interface HubDelivery {
+  /** Direct messages are kept for session.retry unless the sender owns retries (restart recovery). */
+  keepForRetry?: boolean;
   fromSessionId: string;
   toSessionId: string;
   direction: 'task' | 'report' | 'message';

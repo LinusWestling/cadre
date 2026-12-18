@@ -22,9 +22,12 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Owns:** Git argv execution, status/diff/refs/history/stash/merge/conflicts, serialized index writes and watchers.
 - **Entry / public:** `git/index.ts` → `registerGit`, `readHead`; contract `runner.ts` → `runGit`, `git`, `GitError`.
 - **Files:** `ops.ts` RPC operations; `status.ts` HEAD/status; `diff.ts` diffs; `refs.ts` branches; `history.ts`
-  log/show/stash; `merge.ts` merge/conflicts; `action.ts` operation results; `changes.ts`, `checkoutStatus.ts`
+  log/show/stash; `merge.ts` merge/conflicts; `mergeBack.ts` guarded commits and merges;
+  `action.ts` operation results; `changes.ts`, `checkoutStatus.ts`
   status/checkout helpers; `watcher.ts` external and write-triggered changes.
-- **RPCs:** `git.status/diff/stage/unstage/discard/commit/fetch/pull/push/branches/checkout/branch.create/branch.delete/activity/log/show/stash.list/stash.push/stash.pop/stash.apply/stash.drop/merge/merge.preview/merge.abort/conflicts/resolve`.
+- **Task results:** `task.ts` compares the checkout with its base. `taskChecks.ts` owns check runs and checkout trust,
+  `pullRequest.ts` owns GitHub operations, and `taskProcess.ts` runs their bounded commands.
+- **RPCs:** `git.task/taskChecks/pullRequest/createPullRequest`, `git.status/diff/stage/unstage/discard/commit/fetch/pull/push/branches/checkout/branch.create/branch.delete/activity/log/show/stash.list/stash.push/stash.pop/stash.apply/stash.drop/merge/merge.preview/merge.abort/conflicts/resolve`.
 - **Events:** `git.changed`, `fs.changed` (watcher).
 - **Talks to:** `ctx.repos`; its runner is used by repos, worktrees, sessions, preview, terminal, skills and settings.
 

@@ -124,7 +124,7 @@ export function registerSessions(
   });
 
   router.register('session.prompt', async (p, caller) => {
-    await reg.prompt(p.sessionId, p.text, caller.role, p.images);
+    await reg.prompt(p.sessionId, p.text, caller.role, p.images, false, p.clientSendId);
     return null;
   });
   router.register('session.cancel', async (p) => {
