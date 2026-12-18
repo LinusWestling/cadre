@@ -12,7 +12,7 @@ import {
 import { fail, RpcFailure } from '../../core/errors.ts';
 import type { Logger } from '../../core/log.ts';
 import type { BackendSession, ErrorClass } from '../agents/backend.ts';
-import { promptGuidance } from './guidance.ts';
+import { afterDiscard, promptGuidance } from './guidance.ts';
 import { loadImages, saveImages } from './images.ts';
 import { inlinePrompt } from './longPrompt.ts';
 import {
@@ -145,7 +145,12 @@ export class PromptDelivery {
       at: now(),
       text,
       source: from,
-      ...(text.trim() === '/task delete' ? { deleteTaskRevision: e.summary.taskRevision ?? 0 } : {}),
+      ...(text.trim() === '/task delete'
+        ? {
+            deleteTaskRevision: e.summary.taskRevision ?? 0,
+            deleteTaskRepoId: e.summary.taskRepoId ?? e.summary.repoId,
+          }
+        : {}),
       ...(clientSendId ? { clientSendId } : {}),
       ...(saved?.refs.length ? { images: saved.refs } : {}),
       delivery,
@@ -187,6 +192,7 @@ export class PromptDelivery {
     if (it?.kind !== 'user' || it.delivery !== 'not-sent')
       return fail('not_found', 'this message was already sent or discarded');
     if (action === 'discard') {
+      if (e.firstPrompt === itemId) e.firstPrompt = afterDiscard(e.items);
       this.#host.item(e, 'replace', { ...it, delivery: 'discarded' });
       return;
     }

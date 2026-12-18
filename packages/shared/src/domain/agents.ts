@@ -525,6 +525,7 @@ export type ChatItem =
       kind: 'user';
       /** Exact task version the user asked to remove. */
       deleteTaskRevision?: number;
+      deleteTaskRepoId?: string;
       id: string;
       /** Echo for optimistic confirmation across reconnects. Never the server item id. */
       clientSendId?: string;

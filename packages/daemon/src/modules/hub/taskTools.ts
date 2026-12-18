@@ -2,7 +2,7 @@ import type { HubToolInput, SessionSummary } from '@aieditor/shared';
 import type { SessionRegistry } from '../sessions/registry.ts';
 import { HubToolError } from './error.ts';
 
-export function repoTaskTool(
+export async function repoTaskTool(
   sessions: SessionRegistry,
   caller: SessionSummary,
   name: 'get_task' | 'update_task' | 'delete_task',
@@ -23,23 +23,32 @@ export function repoTaskTool(
       latest?.kind !== 'user' ||
       latest.delivery !== 'sent' ||
       latest.deleteTaskRevision !== revision ||
+      latest.deleteTaskRepoId !== (caller.taskRepoId ?? caller.repoId) ||
       latest.text.trim() !== '/task delete'
     )
       throw new HubToolError('Send /task delete in a parent chat to remove the current task.');
-    sessions.updateRepoTask(caller.id, revision, null);
+    await sessions.updateRepoTask(caller.id, revision, null);
   } else {
     const patch = input as HubToolInput<'update_task'>;
     const criteria = [...(task?.criteria ?? [])];
-    for (const change of patch.criteria) {
+    for (const { index: requested, ...change } of patch.criteria) {
       if (change.met && !change.evidence)
         throw new HubToolError('Add evidence before marking a criterion met.');
-      const index = criteria.findIndex((c) => c.text.toLowerCase() === change.text.toLowerCase());
+      const sameText = (c: typeof change) => c.text.toLowerCase() === change.text.toLowerCase();
+      const index = requested ?? criteria.findIndex(sameText);
+      if (requested !== undefined) {
+        const original = task?.criteria[requested];
+        if (!original || !sameText(original))
+          throw new HubToolError('Criterion index and text must match get_task.');
+      } else if (index !== criteria.findLastIndex(sameText)) {
+        throw new HubToolError('Multiple criteria match. Include the zero-based index from get_task.');
+      }
       if (index < 0) criteria.push(change);
       else criteria[index] = { ...change, evidence: change.evidence || criteria[index]?.evidence || '' };
     }
     if (patch.completed && criteria.some((c) => !c.met || !c.evidence.trim()))
       throw new HubToolError('Verify every criterion with evidence before completion.');
-    sessions.updateRepoTask(caller.id, revision, {
+    await sessions.updateRepoTask(caller.id, revision, {
       title: patch.title,
       criteria,
       completed: patch.completed,

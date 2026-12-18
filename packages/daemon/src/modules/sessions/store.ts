@@ -1,13 +1,23 @@
 import { mkdir, readdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import type { ChatImage, ChatItem, SessionSummary } from '@aieditor/shared';
+import { fail } from '../../core/errors.ts';
 import { readJson, writeJson } from '../../core/jsonFile.ts';
 import type { Logger } from '../../core/log.ts';
 import type { PromptImage as BackendPromptImage, BackendSession } from '../agents/backend.ts';
-import { repoIdFor } from '../repos/index.ts';
+import { type RepoRegistry, repoIdFor } from '../repos/index.ts';
+import { afterDiscard } from './guidance.ts';
 import { loadImages } from './images.ts';
 import type { PromptSource } from './registry.ts';
-import { mainTaskRepo, migrateTasks, type TaskRecord, taskRepo, withTask } from './repoTasks.ts';
+import {
+  mainTaskRepo,
+  migrateTasks,
+  type TaskChange,
+  type TaskRecord,
+  taskFile,
+  taskRepo,
+  withTask,
+} from './repoTasks.ts';
 import { findItem, newTimeline, putItem, systemItem, type Timeline } from './timeline.ts';
 
 const SAVE_DELAY = 400;
@@ -52,6 +62,8 @@ export interface Persisted {
 
 /** One session in memory: what is persisted plus its runtime handles. */
 export interface Entry extends Omit<Persisted, 'pendingPrompt' | 'items'>, Timeline {
+  /** Keep an old chat's task on disk, hidden until the repository task file can be read again. */
+  unmigratedTask?: SessionSummary['task'];
   acceptingPrompt?: Promise<void>;
   /** Bumped on explicit Stop, including while a message's attachments are being saved. */
   promptStop?: number;
@@ -98,8 +110,8 @@ export class SessionStore {
   #saveTimers = new Map<string, NodeJS.Timeout>();
   #writes = new Map<string, Promise<void>>();
   #taskFile: string;
-  #tasks = new Map<string, TaskRecord>();
-  #taskWrite?: Promise<void>;
+  #tasks: Map<string, TaskRecord> | undefined = new Map();
+  #taskWrite: Promise<unknown> = Promise.resolve();
 
   constructor(dataDir: string, log: Logger) {
     this.#dir = path.join(dataDir, 'sessions');
@@ -116,36 +128,50 @@ export class SessionStore {
   }
 
   add(e: Entry): void {
-    const record = this.#tasks.get(taskRepo(e.summary));
+    const record = this.#tasks?.get(taskRepo(e.summary));
     if (record) e.summary = withTask(e.summary, record);
     this.#entries.set(e.summary.id, e);
   }
 
+  get tasksAvailable(): boolean {
+    return this.#tasks !== undefined;
+  }
+
   task(repo: string) {
-    const record = this.#tasks.get(repo);
+    const record = this.#tasks?.get(repo);
     return record && 'title' in record ? record : undefined;
   }
 
-  /** Repository tasks outlive even the last chat. The summaries carry live views only. */
-  saveTask(repo: string, record: TaskRecord): SessionSummary[] {
-    this.#tasks.set(repo, record);
-    this.#taskWrite = writeJson(this.#taskFile, Object.fromEntries(this.#tasks)).catch((err) =>
-      this.#log.error('saving repository tasks failed', { error: String(err) }),
-    );
-    const updated: SessionSummary[] = [];
-    for (const e of this.#entries.values()) {
-      if (taskRepo(e.summary) !== repo) continue;
-      e.summary = withTask(e.summary, record);
-      updated.push(e.summary);
-    }
-    return updated;
+  /** One file for all projects. Check the revision and derive links inside the same queue as the write. */
+  saveTask(repo: string, change: TaskChange): Promise<SessionSummary[]> {
+    const result = this.#taskWrite.then(async () => {
+      if (!this.#tasks)
+        return fail('internal', 'Tasks are unavailable. Restore repo-tasks.json and restart.');
+      const record = change(this.task(repo));
+      if (!record) return [];
+      const next = new Map(this.#tasks).set(repo, record);
+      await writeJson(this.#taskFile, Object.fromEntries(next)).catch((err) => {
+        this.#log.error('saving repository tasks failed', { error: String(err) });
+        fail('internal', 'Could not save the task. Please try again.');
+      });
+      this.#tasks = next;
+      const updated: SessionSummary[] = [];
+      for (const e of this.#entries.values()) {
+        if (taskRepo(e.summary) !== repo) continue;
+        e.summary = withTask(e.summary, record);
+        updated.push(e.summary);
+      }
+      return updated;
+    });
+    this.#taskWrite = result.catch(() => undefined);
+    return result;
   }
 
   /**
    * Read every saved session without starting a CLI: live states become `stopped` and keep an
    * interruption marker for hub recovery (D56). `restore` sees each entry before it joins the store.
    */
-  async load(restore: (e: Entry, wasLive: boolean) => void): Promise<void> {
+  async load(restore: (e: Entry, wasLive: boolean) => void, repos?: RepoRegistry): Promise<void> {
     await mkdir(this.#dir, { recursive: true, mode: 0o700 });
     for (const f of await readdir(this.#dir)) {
       if (!f.endsWith('.json')) continue;
@@ -183,6 +209,11 @@ export class SessionStore {
           });
         const { pendingPrompt: legacy, ...rest } = p;
         const e: Entry = { ...rest, summary, ...newTimeline(p.items) };
+        if (typeof e.firstPrompt === 'string') {
+          const reserved = findItem(e, e.firstPrompt);
+          if (reserved?.kind === 'user' && reserved.delivery === 'discarded')
+            e.firstPrompt = afterDiscard(e.items);
+        }
         if (legacy && !e.pendingPrompts?.length) e.pendingPrompts = [{ text: legacy, source: 'desktop' }];
         for (const prompt of [...(e.pendingPrompts ?? [])]) {
           const item = prompt.itemId ? findItem(e, prompt.itemId) : undefined;
@@ -214,27 +245,47 @@ export class SessionStore {
         this.#log.warn('could not read session file', { file: f, error: String(err) });
       }
     }
-    await this.#loadTasks();
+    await this.#loadTasks(repos);
   }
 
-  async #loadTasks(): Promise<void> {
+  async #loadTasks(repos?: RepoRegistry): Promise<void> {
     const entries = this.all();
     const roots = new Map<string, string>();
+    // The project can be a linked checkout whose only chat ran in a different (even removed) worktree.
+    const projects = new Map(repos?.recent().map((r) => [r.id, r.path]));
     for (const { summary: s } of entries) {
       if (s.taskRepoId) roots.set(s.repoId, s.taskRepoId);
-      else if (!roots.has(s.repoId) && repoIdFor(s.worktreePath) === s.repoId)
-        roots.set(s.repoId, await mainTaskRepo(s.repoId, s.worktreePath));
+      else if (repoIdFor(s.worktreePath) === s.repoId) projects.set(s.repoId, s.worktreePath);
     }
     for (const { summary: s } of entries) {
-      const root = roots.get(s.repoId);
-      if (root && root !== s.repoId) s.taskRepoId = root;
+      const root =
+        roots.get(s.repoId) ?? (await mainTaskRepo(s.repoId, projects.get(s.repoId) ?? s.worktreePath));
+      roots.set(s.repoId, root);
+      if (root !== s.repoId) s.taskRepoId = root;
     }
-    const saved = await readJson<Record<string, TaskRecord>>(this.#taskFile, {});
-    this.#tasks = new Map(Object.entries(saved));
-    // Persist the import before removing the legacy copy from any chat.
-    const summaries = entries.map((e) => e.summary);
-    if (migrateTasks(this.#tasks, summaries))
-      await writeJson(this.#taskFile, Object.fromEntries(this.#tasks));
+    try {
+      const saved = taskFile.parse(await readJson(this.#taskFile, {}));
+      const records = new Map(Object.entries(saved));
+      // Persist the import before removing the legacy copy from any chat.
+      if (
+        migrateTasks(
+          records,
+          entries.map((e) => e.summary),
+        )
+      )
+        await writeJson(this.#taskFile, Object.fromEntries(records));
+      this.#tasks = records;
+    } catch (err) {
+      // A damaged snapshot may contain deletions. Neither import nor expose old tasks until recovery.
+      this.#log.error('repository tasks unavailable', { error: String(err) });
+      this.#tasks = undefined;
+      for (const e of entries) {
+        e.unmigratedTask = e.summary.task;
+        delete e.summary.task;
+        delete e.summary.taskRevision;
+      }
+      return;
+    }
     for (const e of entries) {
       const legacy = e.summary.task;
       const record = this.#tasks.get(taskRepo(e.summary));
@@ -264,7 +315,10 @@ export class SessionStore {
     const next = prev.then(async () => {
       if (!this.#entries.has(id)) return;
       const { task: _task, taskRevision: _revision, ...summary } = e.summary;
-      const p: Persisted = { summary, items: e.items };
+      const p: Persisted = {
+        summary: e.unmigratedTask ? { ...summary, task: e.unmigratedTask } : summary,
+        items: e.items,
+      };
       if (e.pendingPrompts?.length)
         p.pendingPrompts = e.pendingPrompts.map(({ text, source, itemId, images, background }) => ({
           ...(background ? { background } : {}),

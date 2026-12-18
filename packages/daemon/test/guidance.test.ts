@@ -1,8 +1,11 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { DEFAULT_PROMPTS, STARTER_TOUR } from '@aieditor/shared';
 import { expect, it } from 'vitest';
 import { registerHub } from '../src/modules/hub/index.ts';
 import { promptGuidance } from '../src/modules/sessions/guidance.ts';
 import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
+import { SessionStore } from '../src/modules/sessions/store.ts';
 import { createWorktreeService } from '../src/modules/worktrees/index.ts';
 import { testContext } from './support/context.ts';
 import { eventually } from './support/eventually.ts';
@@ -88,9 +91,89 @@ it('guides both first send paths once, merges progress, rejects stale or unautho
     await eventually(() =>
       reg.items(a.id).some((i) => i.kind === 'user' && i.delivery === 'sent' && i.deleteTaskRevision === 2),
     );
+    const sent = reg.items(a.id).find((i) => i.kind === 'user' && i.deleteTaskRevision === 2);
+    expect(sent).toMatchObject({ deleteTaskRepoId: a.repoId });
+    if (sent?.kind !== 'user') throw new Error('Missing confirmation');
+    // Simulate a saved confirmation against the same revision in a different project.
+    sent.deleteTaskRepoId = 'former-checkout';
+    await expect(service.callTool(a.id, 'delete_task', { revision: 2 })).rejects.toThrow(/task delete/);
+    sent.deleteTaskRepoId = a.repoId;
     expect(await service.callTool(a.id, 'delete_task', { revision: 2 })).toEqual({ task: null, revision: 3 });
+
+    const first = { text: 'Run tests', met: true, evidence: 'Old test suite' };
+    await reg.updateRepoTask(a.id, 3, {
+      title: 'Preserved',
+      completed: false,
+      criteria: [first, { text: 'Run tests', met: false, evidence: '' }],
+    });
+    const progress = {
+      ...edit,
+      revision: 4,
+      criteria: [{ text: 'Run tests', met: true, evidence: 'New suite' }],
+      completed: true,
+    };
+    await expect(service.callTool(a.id, 'update_task', progress)).rejects.toThrow(/index/);
+    const saved = await service.callTool(a.id, 'update_task', {
+      ...progress,
+      criteria: [{ ...progress.criteria[0], index: 1 }],
+    });
+    expect(saved.task?.criteria).toEqual([first, progress.criteria[0]]);
   } finally {
     hub.service.dispose();
     await reg.stopAll();
   }
+});
+
+it('keeps the first model check when the task command is off', () => {
+  const p = { ...DEFAULT_PROMPTS, taskCommand: { enabled: false, text: 'disabled' } };
+  expect(promptGuidance('/task build search', p, true, false, false)).toContain(p.modelFit.text);
+  expect(promptGuidance('/task build search', p, true, false, false)).not.toContain('disabled');
+});
+
+it('frees first-turn guidance when a failed send is discarded', async () => {
+  const { ctx, bus, dataDir, settings, router } = await testContext();
+  const reg = new LiveSessionRegistry({ dataDir, bus, settings, log: ctx.log, env: () => ({}) });
+  await reg.load();
+  const fake = fakeBackend(async () => {
+    throw Object.assign(new Error('stopped'), { cancelled: true });
+  });
+  reg.registerBackend(fake.backend);
+  ctx.sessions = reg;
+  const hub = registerHub(router, ctx, { worktrees: createWorktreeService(ctx) });
+  hub.setPort(4920);
+  try {
+    const s = await reg.create({ repoId: 'repo', cwd: dataDir, provider: 'codex', prompt: 'Build search' });
+    const card = await eventually(() =>
+      reg.items(s.id).find((i) => i.kind === 'user' && i.delivery === 'not-sent'),
+    );
+    await reg.unsent(s.id, card.id, 'discard');
+    await reg.prompt(s.id, 'Build gallery', 'device');
+    expect(fake.lives[0]?.prompts.at(-1)?.text).toContain(DEFAULT_PROMPTS.modelFit.text);
+  } finally {
+    hub.service.dispose();
+    await reg.stopAll();
+  }
+});
+
+it('releases legacy discarded reservations on load without repeating a completed first turn', async () => {
+  const { ctx, dataDir } = await testContext();
+  const dir = join(dataDir, 'sessions');
+  await mkdir(dir, { recursive: true });
+  for (const id of ['empty', 'started']) {
+    const items = [{ kind: 'user', id: 'abandoned', delivery: 'discarded' }];
+    if (id === 'started') items.push({ kind: 'user', id: 'replacement', delivery: 'sent' });
+    const summary = {
+      id,
+      origin: 'user',
+      repoId: 'repo',
+      worktreePath: dataDir,
+      state: 'stopped',
+      updatedAt: '2026-01-01',
+    };
+    await writeFile(join(dir, `${id}.json`), JSON.stringify({ summary, items, firstPrompt: 'abandoned' }));
+  }
+  const store = new SessionStore(dataDir, ctx.log);
+  await store.load(() => {});
+  expect(store.get('empty')?.firstPrompt).toBe(true);
+  expect(store.get('started')?.firstPrompt).toBeUndefined();
 });

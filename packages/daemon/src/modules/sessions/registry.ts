@@ -90,14 +90,14 @@ export interface SessionRegistry {
     opts?: { confirmYolo?: boolean } & RelaunchOpts,
   ): Promise<SessionSummary>;
   setAutoDelegate(sessionId: string, enabled: boolean): SessionSummary;
-  setTask(params: ParsedParams<'session.setTask'>): SessionSummary;
+  setTask(params: ParsedParams<'session.setTask'>): Promise<SessionSummary>;
   /** Agent access is scoped by the caller's repository, including for delegated sessions. */
   getRepoTask(sessionId: string): SessionTask | undefined;
   updateRepoTask(
     sessionId: string,
     revision: number,
     changes: Pick<SessionTask, 'title' | 'criteria' | 'completed'> | null,
-  ): void;
+  ): Promise<void>;
   /** Switch a session's model (live where the backend supports it; a stopped one uses it on restart). */
   setModel(sessionId: string, model: string, opts?: RelaunchOpts): Promise<SessionSummary>;
   /** Switch a session's reasoning effort (live where the backend supports it; a stopped one uses it on restart). */

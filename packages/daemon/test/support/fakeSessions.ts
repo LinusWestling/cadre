@@ -181,8 +181,12 @@ export class FakeSessionRegistry implements SessionRegistry {
     e.summary = { ...e.summary, autoDelegate: enabled };
     return e.summary;
   }
-  setTask({ sessionId, revision, ...fields }: ParsedParams<'session.setTask'>): SessionSummary {
-    this.updateRepoTask(sessionId, revision, fields);
+  async setTask({
+    sessionId,
+    revision,
+    ...fields
+  }: ParsedParams<'session.setTask'>): Promise<SessionSummary> {
+    await this.updateRepoTask(sessionId, revision, fields);
     return this.#entry(sessionId).summary;
   }
   getRepoTask(sessionId: string): SessionTask | undefined {
@@ -190,11 +194,11 @@ export class FakeSessionRegistry implements SessionRegistry {
     const record = s && this.#tasks.get(taskRepo(s));
     return record && 'title' in record ? record : undefined;
   }
-  updateRepoTask(
+  async updateRepoTask(
     sessionId: string,
     revision: number,
     changes: Pick<SessionTask, 'title' | 'criteria' | 'completed'> | null,
-  ): void {
+  ): Promise<void> {
     const s = this.#entry(sessionId).summary;
     let parent = s;
     while (parent.parentId) parent = this.#entry(parent.parentId).summary;

@@ -80,7 +80,7 @@ export const HUB_TOOLS = {
   },
   update_task: {
     description:
-      'Create when requested or merge changes by criterion text at the current revision. Send only changed or new criteria. Met criteria require evidence. Re-read on conflict.',
+      'Create when requested or merge changes by criterion text at the current revision. Send only changed or new criteria. For duplicate text include the zero-based index from get_task. Met criteria require evidence. Re-read on conflict.',
     input: z
       .object({
         revision: z.number().int().nonnegative(),
@@ -89,6 +89,7 @@ export const HUB_TOOLS = {
           .array(
             z
               .object({
+                index: z.number().int().nonnegative().optional(),
                 text: z.string().trim().min(1).max(TASK_LIMITS.text),
                 met: z.boolean(),
                 evidence: z.string().trim().max(TASK_LIMITS.evidence),

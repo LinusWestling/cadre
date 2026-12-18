@@ -1,4 +1,4 @@
-import { APP_NAME, type PromptKey, type Settings, STARTER_TOUR } from '@aieditor/shared';
+import { APP_NAME, type ChatItem, type PromptKey, type Settings, STARTER_TOUR } from '@aieditor/shared';
 
 export function promptGuidance(
   text: string,
@@ -16,7 +16,6 @@ export function promptGuidance(
   };
   if (first && clean !== '/task' && clean !== '/task delete') add('modelFit');
   if (command) {
-    if (!prompts.taskCommand.enabled) return '';
     add('taskCommand');
   } else {
     if (first && prompts.taskOffer.enabled) {
@@ -28,4 +27,9 @@ export function promptGuidance(
     if (tracked) add('taskProgress');
   }
   return instructions.length ? `[${APP_NAME} guidance]\n${instructions.join('\n')}\n[User message]\n` : '';
+}
+
+/** A replacement is still the first message unless another send has already succeeded. */
+export function afterDiscard(items: readonly ChatItem[]): true | undefined {
+  return items.some((item) => item.kind === 'user' && item.delivery === 'sent') ? undefined : true;
 }

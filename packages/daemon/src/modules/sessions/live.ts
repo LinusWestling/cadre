@@ -35,6 +35,7 @@ import type {
 } from '../agents/backend.ts';
 import { agentEnv } from '../agents/env.ts';
 import type { SubagentHistory } from '../agents/index.ts';
+import type { RepoRegistry } from '../repos/index.ts';
 import type { SettingsStore } from '../settings/index.ts';
 import { parseUsageLimit, readAcpUsage } from '../usage/index.ts';
 import { Approvals } from './approvals.ts';
@@ -56,7 +57,7 @@ import {
   type SessionRegistry,
   taskEnvelope,
 } from './registry.ts';
-import { editTask, mainTaskRepo, type TaskRecord, taskParent, taskRepo } from './repoTasks.ts';
+import { editTask, mainTaskRepo, type TaskChange, taskParent, taskRepo } from './repoTasks.ts';
 import { revertToolCall } from './revertEdit.ts';
 import { type Entry, SessionStore } from './store.ts';
 import { backfillSubagents } from './subagentBackfill.ts';
@@ -80,6 +81,7 @@ export interface LiveRegistryDeps {
   bus: EventBus;
   log: Logger;
   settings: SettingsStore;
+  repos?: RepoRegistry;
   /** Base env for agent children (CLAUDE* stripped). */
   env?: () => Record<string, string>;
   /** Claude's sub-agent files (agents' reader): fills finished sub-agents' chats on load. Without it, no backfill. */
@@ -125,6 +127,8 @@ export class LiveSessionRegistry implements SessionRegistry {
   #stopping = false;
   /** Conversations whose CLI record is being erased (`backend:id`). */
   #erasing = new Set<string>();
+  /** Reserve a provider slot while a handoff's task link is written, before publishing the new chat. */
+  readonly #handoffs = new Set<SessionSummary>();
   readonly #sleeping = new Set<Promise<void>>();
 
   constructor(deps: LiveRegistryDeps) {
@@ -169,7 +173,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       // Tool calls that never finished were cut off by the quit.
       if (wasLive) this.#settleTools(e, false);
       else this.#syncRecent(e, false);
-    });
+    }, this.#deps.repos);
     // A sub-agent never outlives its session in the list: put away any an earlier run left behind.
     for (const { summary: s } of [...this.#store.all()]) {
       if (s.origin !== 'subagent' || s.archived || !s.parentId) continue;
@@ -554,7 +558,9 @@ export class LiveSessionRegistry implements SessionRegistry {
       (scope ? this.#hubLimitFor?.(scope, `provider:${provider}`) : undefined) ??
       settings.providerConcurrency[provider];
     if (cap === undefined && !hub) return;
-    const active = this.list({}).filter((s) => s.id !== restartingId && providerSlotInUse(s));
+    const active = [...this.list({}), ...this.#handoffs].filter(
+      (s) => s.id !== restartingId && providerSlotInUse(s),
+    );
     const providerCount = active.filter((s) => s.provider === provider).length;
     if (cap !== undefined && providerCount >= cap) {
       const hint = hub ? HUB_LIMIT_RAISE_HINT : 'Close a session or archive a finished one to free a slot.';
@@ -614,17 +620,26 @@ export class LiveSessionRegistry implements SessionRegistry {
         : {}),
       ...(req.title?.trim() ? { userTitle: true } : {}),
     };
-    const task = this.#store.task(root);
     if (
-      task &&
+      this.#store.tasksAvailable &&
       req.handoffFromId &&
       from &&
       taskRepo(from) === root &&
       taskParent(summary) &&
       taskParent(from)
     ) {
-      const sessionIds = [...new Set([...task.sessionIds, from.id, summary.id])];
-      this.#saveTask(root, { ...task, sessionIds, revision: task.revision + 1 });
+      if (this.#entry(from.id).closing) fail('conflict', 'This session is closing.');
+      this.#handoffs.add(summary);
+      try {
+        await this.#saveTask(root, (task) => {
+          if (!task) return;
+          const sessionIds = [...new Set([...task.sessionIds, from.id, summary.id])];
+          return { ...task, sessionIds, revision: task.revision + 1 };
+        });
+      } finally {
+        this.#handoffs.delete(summary);
+      }
+      if (this.#stopping) fail('conflict', 'the app is shutting down');
     }
     this.#store.add(e);
     this.#deps.bus.emit('session.created', e.summary);
@@ -637,7 +652,12 @@ export class LiveSessionRegistry implements SessionRegistry {
         id,
         at: t,
         text: req.prompt,
-        ...(req.prompt.trim() === '/task delete' ? { deleteTaskRevision: e.summary.taskRevision ?? 0 } : {}),
+        ...(req.prompt.trim() === '/task delete'
+          ? {
+              deleteTaskRevision: e.summary.taskRevision ?? 0,
+              deleteTaskRepoId: e.summary.taskRepoId ?? e.summary.repoId,
+            }
+          : {}),
         source: 'desktop',
         delivery: 'queued',
       });
@@ -1123,9 +1143,24 @@ export class LiveSessionRegistry implements SessionRegistry {
 
   async close(sessionId: string): Promise<void> {
     const e = this.#entry(sessionId);
-    this.#blockHub(e, 'Session was closed');
     // Before any await: a start that settles meanwhile closes its own CLI (#start).
     e.closing = true;
+    if (this.#store.tasksAvailable && taskParent(e.summary)) {
+      try {
+        await this.#saveTask(taskRepo(e.summary), (task) => {
+          if (!task?.sessionIds.includes(sessionId)) return;
+          return {
+            ...task,
+            sessionIds: task.sessionIds.filter((id) => id !== sessionId),
+            revision: task.revision + 1,
+          };
+        });
+      } catch (err) {
+        e.closing = false;
+        throw err;
+      }
+    }
+    this.#blockHub(e, 'Session was closed');
     for (const child of this.list({ parentId: sessionId })) await this.close(child.id).catch(() => {});
     if (e.stopTimer) clearTimeout(e.stopTimer);
     e.stopTimer = undefined;
@@ -1134,14 +1169,6 @@ export class LiveSessionRegistry implements SessionRegistry {
     const live = e.live;
     e.live = undefined;
     await live?.close().catch((err) => this.#deps.log.warn('close failed', { error: String(err) }));
-    const task = e.summary.task;
-    if (task?.sessionIds.includes(sessionId)) {
-      this.#saveTask(taskRepo(e.summary), {
-        ...task,
-        sessionIds: task.sessionIds.filter((id) => id !== sessionId),
-        revision: task.revision + 1,
-      });
-    }
     await this.#store.remove(sessionId);
     await removeImages(this.#deps.dataDir, sessionId).catch(() => {});
     await removePastes(this.#deps.dataDir, sessionId).catch(() => {});
@@ -1238,29 +1265,34 @@ export class LiveSessionRegistry implements SessionRegistry {
   }
 
   // A task edit isn't CLI activity. Keep updatedAt, inactivity timers and waiting state intact.
-  #saveTask(repo: string, record: TaskRecord): void {
-    for (const summary of this.#store.saveTask(repo, record)) this.#deps.bus.emit('session.updated', summary);
+  async #saveTask(repo: string, change: TaskChange): Promise<void> {
+    const updated = await this.#store.saveTask(repo, change);
+    for (const summary of updated) this.#deps.bus.emit('session.updated', summary);
   }
 
-  updateRepoTask(
+  async updateRepoTask(
     sessionId: string,
     revision: number,
     changes: Pick<SessionTask, 'title' | 'criteria' | 'completed'> | null,
-  ): void {
+  ): Promise<void> {
     const e = this.#entry(sessionId);
-    if (e.closing) fail('conflict', 'This session is closing.');
     const repo = taskRepo(e.summary);
-    let parent = e.summary;
-    while (parent.parentId) parent = this.#entry(parent.parentId).summary;
-    if (!taskParent(parent) || taskRepo(parent) !== repo)
+    let parent = e;
+    while (parent.summary.parentId) parent = this.#entry(parent.summary.parentId);
+    if (e.closing || parent.closing) fail('conflict', 'This session is closing.');
+    if (!taskParent(parent.summary) || taskRepo(parent.summary) !== repo)
       fail('bad_request', 'This agent has no parent chat in the repository.');
-    this.#saveTask(repo, editTask(e.summary, this.#store.task(repo), revision, changes, parent.id));
+    await this.#saveTask(repo, (task) => editTask(e.summary, task, revision, changes, parent.summary.id));
   }
 
-  setTask({ sessionId, revision, ...fields }: ParsedParams<'session.setTask'>): SessionSummary {
+  async setTask({
+    sessionId,
+    revision,
+    ...fields
+  }: ParsedParams<'session.setTask'>): Promise<SessionSummary> {
     const e = this.#entry(sessionId);
     if (!taskParent(e.summary)) return fail('bad_request', 'Only a parent chat can track a task.');
-    this.updateRepoTask(sessionId, revision, fields);
+    await this.updateRepoTask(sessionId, revision, fields);
     return e.summary;
   }
 

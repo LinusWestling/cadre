@@ -1,23 +1,46 @@
 import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { METHODS, type SessionSummary, type SessionTask, TASK_LIMITS } from '@aieditor/shared';
+import { z } from 'zod';
 import { fail } from '../../core/errors.ts';
 import { repoIdFor } from '../repos/index.ts';
 import { listCheckouts } from '../worktrees/index.ts';
 
 /** A deletion keeps its version so an old editor cannot recreate or overwrite the task. */
 export type TaskRecord = SessionTask | { revision: number };
+export type TaskChange = (task: SessionTask | undefined) => TaskRecord | undefined;
+
+// A partial record is neither a deletion nor an empty task. Reject the entire snapshot.
+const revision = z.number().int().positive();
+const { title, criteria, completed } = METHODS['session.setTask'].params.shape;
+export const taskFile = z.record(
+  z.string().min(1),
+  z.union([
+    z.strictObject({ revision }),
+    z.strictObject({
+      revision,
+      title,
+      criteria,
+      completed,
+      sessionIds: z.array(z.string()),
+      mergedTitles: z.array(z.string()).optional(),
+    }),
+  ]),
+);
 
 export const taskRepo = (s: SessionSummary) => s.taskRepoId ?? s.repoId;
 export const taskParent = (s: SessionSummary) => !s.parentId && s.origin === 'user';
 
-/** Normally the session already uses the project's id. A checkout opened directly can have its own id. */
+/** Git lists the main checkout (or the bare repository itself) first, even from a linked checkout. */
 export async function mainTaskRepo(repoId: string, cwd: string): Promise<string> {
-  if (repoIdFor(cwd) !== repoId) return repoId;
+  const project = repoIdFor(cwd) === repoId;
   const gitFile = await stat(path.join(cwd, '.git')).catch(() => undefined);
-  if (!gitFile?.isFile()) return repoId;
-  const [main] = await listCheckouts(cwd).catch(() => []);
-  return main ? repoIdFor(await realpath(main.path).catch(() => main.path)) : repoId;
+  if (!gitFile || (project && !gitFile.isFile())) return repoId;
+  const checkouts = await listCheckouts(cwd).catch(() => []);
+  const main = checkouts[0];
+  // An old project may have fallen off the recent list. Only trust a sibling if Git still lists it.
+  if (!main || (!project && !checkouts.some((c) => repoIdFor(c.path) === repoId))) return repoId;
+  return repoIdFor(await realpath(main.path).catch(() => main.path));
 }
 
 export function withTask(s: SessionSummary, record: TaskRecord): SessionSummary {
