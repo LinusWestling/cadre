@@ -1,10 +1,9 @@
 # Builds the installers and publishes them to a GitHub Release.
 #   push a tag  vX.Y.Z   -> build Windows, macOS, Linux, then create/update the Release for that tag
 #   workflow_dispatch    -> build only; the installers are kept as run artifacts (no Release)
-# Unsigned for now (the Microsoft Store build, `npm run package:win:store`, is a separate path).
+# Signing is optional until provisioned. See apps/desktop/README.md.
 # The Windows installer is published with its SHA-256 and with scripts/install.ps1, which downloads it,
 # checks it against that file and starts it (README, "Install on Windows").
-# Only the built-in GITHUB_TOKEN is used; no other secret exists or is needed.
 name: release
 
 on:
@@ -69,11 +68,35 @@ jobs:
         shell: bash
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          REQUIRE_SIGNING: ${{ vars.REQUIRE_SIGNING }}
+          CSC_LINK: ${{ matrix.name == 'macos' && secrets.MAC_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ matrix.name == 'macos' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ matrix.name == 'macos' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.name == 'macos' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ matrix.name == 'macos' && secrets.APPLE_TEAM_ID || '' }}
+          WIN_CSC_LINK: ${{ matrix.name == 'windows' && secrets.WIN_CSC_LINK || '' }}
+          WIN_CSC_KEY_PASSWORD: ${{ matrix.name == 'windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             export CADRE_BUILD_VERSION="${GITHUB_REF_NAME#v}"
           fi
+          node scripts/package/signing.mjs "${{ matrix.name }}"
+          if [[ -n "$CSC_LINK" ]]; then
+            export CSC_IDENTITY_AUTO_DISCOVERY=true
+          fi
           npm run ${{ matrix.script }}
+          if [[ -n "$CSC_LINK" ]]; then
+            apps=(apps/desktop/release/mac*/*.app)
+            codesign --verify --deep --strict "${apps[0]}"
+            xcrun stapler validate "${apps[0]}"
+          elif [[ -n "$WIN_CSC_LINK" ]]; then
+            pwsh -NoProfile -Command '
+              $files = @(Get-ChildItem apps/desktop/release/*-Setup-*.exe)
+              if (!$files.Count) { throw "Missing installer" }
+              foreach ($file in $files) {
+                if ((Get-AuthenticodeSignature $file.FullName).Status -ne "Valid") { throw "Invalid installer signature" }
+              }'
+          fi
 
       # Windows only: the installer's SHA-256 next to it ("<hash>  <file name>"), and the install script that
       # verifies it. Both are release assets; `releases/latest/download/install.ps1` is the address in the README.

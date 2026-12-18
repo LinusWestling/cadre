@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cadre — One desktop for your coding agents</title>
+    <meta
+      name="description"
+      content="Run Claude Code, Codex, Gemini, Kimi and MiniMax side by side. Review changes in Git, preview the result and answer agents from your phone."
+    />
+    <link rel="icon" href="/mark.png" />
+    <link rel="stylesheet" href="/site.css" />
+    <script defer src="/site.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="/"
+        ><img src="/mark.png" width="32" height="32" alt="" />Cadre</a
+      >
+      <nav>
+        <a href="#tour">Product</a><a href="#faq">FAQ</a
+        ><a href="https://github.com/LinusWestling/cadre">GitHub ↗</a>
+      </nav>
+      <a class="small" href="#download">Download ↓</a>
+    </header>
+    <main>
+      <section class="hero">
+        <canvas aria-hidden="true"></canvas>
+        <h1>Your coding agents,<br /><em>one workspace.</em></h1>
+        <p>
+          Run agents side by side in your own repos. Review the diff, preview
+          the result and answer questions from your phone.
+        </p>
+        <a class="primary" href="#download">Download Cadre <span>↓</span></a>
+        <div class="platform">
+          macOS &nbsp; / &nbsp; Windows &nbsp; / &nbsp; Linux
+        </div>
+        <figure id="tour" aria-label="Interactive example of Cadre">
+          <div class="toolbar">
+            <i></i>
+            <div class="switch">
+              <button type="button" aria-pressed="true" aria-controls="agent">
+                Agent
+              </button>
+              <button type="button" aria-pressed="false" aria-controls="review">
+                Code review
+              </button>
+              <button
+                type="button"
+                aria-pressed="false"
+                aria-controls="preview"
+              >
+                Preview
+              </button>
+            </div>
+            <span>atlas / web</span>
+          </div>
+          <div class="workspace">
+            <aside>
+              <div class="label">Sessions</div>
+              <strong>⌄ &nbsp; atlas</strong>
+              <div class="chosen">
+                <b>Route elevation</b><small>Claude Code · Working</small>
+              </div>
+              <div>
+                <b>Cache trail maps</b><small>Codex · Needs approval</small>
+              </div>
+              <div>
+                <b>Fix mobile layout</b><small>Gemini · Finished</small>
+              </div>
+            </aside>
+            <div id="agent" class="view">
+              <strong>Route elevation</strong><code>feature/elevation</code>
+              <div class="prompt">
+                Add an elevation profile to the trail page. Keep it readable on
+                mobile.
+              </div>
+              <p>
+                I’ll use the route coordinates we already have and check the
+                chart at phone width.
+              </p>
+              <div class="step">
+                ✓ &nbsp; Read &nbsp; <samp>Trail.tsx</samp>
+              </div>
+              <div class="step">
+                ✓ &nbsp; Edited &nbsp; <samp>Elevation.tsx</samp> <ins>+42</ins>
+                <del>−6</del>
+              </div>
+              <p class="working">● &nbsp; Checking the mobile layout…</p>
+            </div>
+            <div id="review" class="view" hidden>
+              <strong>Changes</strong><code>Elevation.tsx</code>
+              <pre>  export function Elevation({ route }) {
+<del>−   const width = 720;</del>
+<ins>+   const points = profile(route);
++   const label = climb(route);</ins>
+    return (
+<ins>+     &lt;Chart points={points}
++       aria-label={label}
++       width="100%" /&gt;</ins>
+    );
+  }</pre>
+            </div>
+            <div id="preview" class="view" hidden>
+              <strong>Preview</strong><code>atlas / trails</code>
+              <div class="trail">
+                Ridge trail<small>12.4 km &nbsp; · &nbsp; 680 m ascent</small>
+                <svg
+                  viewBox="0 0 500 110"
+                  role="img"
+                  aria-label="Trail elevation profile"
+                >
+                  <path
+                    fill="#84c9a9"
+                    d="M0 94 22 78 35 82 92 44 108 52 146 22 160 26 172 14 223 42 261 39 292 57 314 49 351 72 373 62 397 67 420 55 440 78 463 71 500 95V110H0Z"
+                  />
+                </svg>
+              </div>
+            </div>
+          </div>
+        </figure>
+      </section>
+      <div class="caption">
+        Try the example above. Switch between Agent, Code review and Preview.
+      </div>
+      <section class="details">
+        <h2>From the first prompt<br />to the <em>last diff.</em></h2>
+        <div>
+          <article>
+            <h3>Bring your own agents</h3>
+            <p>
+              Use your existing Claude Code, Codex, Gemini, Kimi or MiniMax
+              login. See reported usage limits while you work.
+            </p>
+          </article>
+          <article>
+            <h3>Give each change room</h3>
+            <p>
+              Start a session in a separate Git worktree. Compare it with the
+              base branch and merge when you’re ready.
+            </p>
+          </article>
+          <article>
+            <h3>Step away from your desk</h3>
+            <p>
+              Pair your phone to read replies, answer approval requests and send
+              follow-ups while the agents run on your computer.
+            </p>
+          </article>
+        </div>
+      </section>
+      <section class="details" id="faq">
+        <h2>Questions</h2>
+        <div>
+          <details>
+            <summary>What do I need to start?</summary>
+            <p>
+              Install Cadre and choose a project. Setup helps you install and
+              sign in to a supported agent. You can also open a folder without
+              Git.
+            </p>
+          </details>
+          <details>
+            <summary>Where does my code go?</summary>
+            <p>
+              Cadre works in your local checkout. Your agent CLI communicates
+              with its provider according to your account and settings.
+            </p>
+          </details>
+          <details>
+            <summary>Is agent usage included?</summary>
+            <p>
+              No. Your provider’s plan and limits apply. Cadre uses the login
+              you already have with each CLI.
+            </p>
+          </details>
+          <details>
+            <summary>Can I build it myself?</summary>
+            <p>
+              Yes. Follow the
+              <a href="https://github.com/LinusWestling/cadre#run-from-source"
+                >source build instructions</a
+              >
+              for your computer, including Intel Macs.
+            </p>
+          </details>
+        </div>
+      </section>
+      <section id="download">
+        <h2>Download <em>Cadre</em></h2>
+        <p id="version">Choose your desktop platform</p>
+        <div class="downloads">
+          <a
+            data-os="mac"
+            href="https://github.com/LinusWestling/cadre/releases/latest"
+            >macOS · Apple silicon ↓</a
+          >
+          <a
+            data-os="win"
+            href="https://github.com/LinusWestling/cadre/releases/latest"
+            >Windows · x64 ↓</a
+          >
+          <a
+            data-os="linux"
+            href="https://github.com/LinusWestling/cadre/releases/latest"
+            >Linux · x64 ↓</a
+          >
+        </div>
+        <p>
+          Current builds may trigger publisher warnings.
+          <a href="https://github.com/LinusWestling/cadre#install-on-windows"
+            >Installation guide</a
+          >
+        </p>
+      </section>
+    </main>
+    <footer>
+      <span>Cadre</span
+      ><a href="https://github.com/LinusWestling/cadre/releases"
+        >Release notes ↗</a
+      ><a href="https://github.com/LinusWestling/cadre/issues"
+        >Report an issue ↗</a
+      >
+    </footer>
+  </body>
+</html>
