@@ -42,6 +42,20 @@ async function fixture(dir: string) {
 }
 
 describe('checkout results', () => {
+  it('compares untracked restorations to the base without staging them', async ({ onTestFinished }) => {
+    const r = await newRepo({ 'a.txt': 'one\ntwo\n' });
+    r.git('switch', '-qc', 'feature');
+    r.git('rm', 'a.txt');
+    r.git('commit', '-qm', 'delete');
+    const t = await fixture(r.dir);
+    onTestFinished(t.stop);
+    await r.write('a.txt', 'one\ntwo\n');
+    expect(await t.task()).toMatchObject({ files: 0, additions: 0, deletions: 0 });
+    await r.write('a.txt', 'one\nthree\n');
+    expect(await t.task()).toMatchObject({ files: 1, additions: 1, deletions: 1 });
+    expect(r.git('status', '--porcelain').trim()).toBe('?? a.txt');
+  });
+
   it('counts the net Git diff, including staged, untracked, binary and partially reverted changes', async ({
     onTestFinished,
   }) => {

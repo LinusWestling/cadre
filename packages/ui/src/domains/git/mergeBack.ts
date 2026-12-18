@@ -9,10 +9,8 @@ export interface MergeBackResult {
 }
 
 /**
- * Merge a child worktree back into the branch it came from, with W1's git methods only:
- * 1. commit whatever the child left uncommitted in its worktree (git.stage + git.commit),
- * 2. git.merge the worktree branch in the checkout that has the base branch checked out.
- * Conflicts stay in that checkout for W1's conflict view (cr-merge / cr-conflict).
+ * Merge only the reviewed commit into the checkout holding the base branch.
+ * Conflicts stay in that checkout for Code review.
  */
 export async function mergeBack(
   api: ApiClient,
@@ -27,55 +25,34 @@ export async function mergeBack(
   if (!target?.repoId) {
     throw new Error(`${base} isn't checked out anywhere. Check it out, then merge ${wt.branch}.`);
   }
-  let ref = wt.branch;
-  if (revision) {
-    const [task, into] = await Promise.all([
-      api.call('git.task', { repoId: wt.repoId, base }),
-      api.call('git.status', { repoId: target.repoId }),
-    ]);
-    if (
-      task.revision !== revision ||
-      task.branch !== wt.branch ||
-      task.base !== base ||
-      !task.head ||
-      !task.files ||
-      task.blocked ||
-      task.checks.state === 'running' ||
-      into.branch.branch !== base ||
-      into.operation
-    )
-      throw new Error('The checkout changed. Review the merge again.');
-    ref = task.head;
-  }
-  let committed = false;
-  const status = await api.call('git.status', { repoId: wt.repoId });
-  if (revision && (status.operation || status.branch.branch !== wt.branch || status.branch.oid !== ref))
-    throw new Error('The worktree changed. Review the merge again.');
-  if (!status.clean) {
-    // Deletions and renames already in the index can no longer be added at their original paths.
-    const paths = status.entries.filter((e) => e.worktree !== 'unmodified').map((e) => e.path);
-    if (paths.length) {
-      const staged = await api.call('git.stage', { repoId: wt.repoId, paths });
-      if (!staged.ok) throw new Error(staged.stderr || `${staged.command} failed`);
-    }
+  const [task, into] = await Promise.all([
+    api.call('git.task', { repoId: wt.repoId, base }),
+    api.call('git.status', { repoId: target.repoId }),
+  ]);
+  if (
+    (revision !== undefined &&
+      (task.revision !== revision || task.base !== base || !task.files || task.checks.state === 'running')) ||
+    task.branch !== wt.branch ||
+    !task.head ||
+    task.blocked ||
+    into.branch.branch !== base ||
+    into.operation
+  )
+    throw new Error('The checkout changed. Review the merge again.');
+
+  let ref = task.head;
+  if (task.dirty) {
     const c = await api.call('git.commit', {
       repoId: wt.repoId,
       message: wt.sessionTitle ? `${wt.sessionTitle} (${wt.branch})` : `Work from ${wt.branch}`,
+      stageAllAtRevision: task.revision,
     });
     if (!c.ok) throw new Error(c.stderr || `${c.command} failed`);
-    committed = true;
-    if (revision) {
-      const source = c.status ?? (await api.call('git.status', { repoId: wt.repoId }));
-      if (!source.clean || !source.branch.oid || source.branch.branch !== wt.branch)
-        throw new Error('Committed, but the worktree changed. Review it before merging.');
-      ref = source.branch.oid;
-    }
+    // Only the commit returned by this call was checked against the staged tree.
+    if (!c.status?.clean || !c.status.branch.oid || c.status.branch.branch !== wt.branch)
+      throw new Error('Committed, but the worktree changed. Review it before merging.');
+    ref = c.status.branch.oid;
   }
-  if (revision) {
-    const into = await api.call('git.status', { repoId: target.repoId });
-    if (into.operation || into.branch.branch !== base)
-      throw new Error('The target checkout changed. Review it before merging.');
-  }
-  const merge = await api.call('git.merge', { repoId: target.repoId, ref });
-  return { targetRepoId: target.repoId, merge, committed };
+  const merge = await api.call('git.merge', { repoId: target.repoId, ref, expectedBranch: base });
+  return { targetRepoId: target.repoId, merge, committed: task.dirty };
 }

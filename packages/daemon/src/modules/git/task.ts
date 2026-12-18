@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, open, readFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdtemp, open, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { GitTaskChecks, GitTaskResult } from '@aieditor/shared';
 import type { RepoRef } from './action.ts';
@@ -122,20 +123,51 @@ export async function checkoutSnapshot(repo: RepoRef) {
 
 export type CheckoutSnapshot = Awaited<ReturnType<typeof checkoutSnapshot>>;
 
+// A path removed since the base can be back on disk outside the index. Ask Git to
+// compare its current bytes and mode in a private index, leaving the user's staging alone.
+async function netDiff(cwd: string, from: string, untracked: Map<string, number>) {
+  const args = ['diff', '--numstat', '-z', '-M', '--no-ext-diff', '--no-textconv', from, '--'];
+  const raw = await git(cwd, args);
+  if (!untracked.size) return { raw, remaining: untracked };
+  const restored: string[] = [];
+  for (const { original } of numstat(raw)) if (original && untracked.has(original)) restored.push(original);
+  if (!restored.length) return { raw, remaining: untracked };
+  const dir = await mkdtemp(path.join(tmpdir(), 'task-diff-'));
+  const env = { GIT_INDEX_FILE: path.join(dir, 'index') };
+  try {
+    const index = (await git(cwd, ['rev-parse', '--git-path', 'index'])).trimEnd();
+    await copyFile(path.resolve(cwd, index), env.GIT_INDEX_FILE);
+    await git(cwd, ['--literal-pathspecs', 'add', '-N', '--pathspec-from-file=-', '--pathspec-file-nul'], {
+      env,
+      input: `${restored.join('\0')}\0`,
+    });
+    const remaining = new Map(untracked);
+    for (const name of restored) remaining.delete(name);
+    return { raw: await git(cwd, args, { env }), remaining };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 /** --numstat -z names a rename with an empty field followed by the two paths. */
-function totals(raw: string, untracked: Map<string, number>) {
+function* numstat(raw: string) {
   const records = raw.split('\0');
-  const files = new Set<string>();
-  let additions = 0;
-  let deletions = 0;
   for (let i = 0; i < records.length; i++) {
     const m = /^(\d+|-)\t(\d+|-)\t(.*)$/s.exec(records[i] ?? '');
     if (!m) continue;
-    if (!m[3]) i += 2;
-    const name = m[3] || records[i];
+    const original = m[3] || records[++i];
+    const name = m[3] || records[++i];
+    yield { original, name, added: Number(m[1]) || 0, removed: Number(m[2]) || 0 };
+  }
+}
+function totals(raw: string, untracked: Map<string, number>) {
+  const files = new Set<string>();
+  let additions = 0;
+  let deletions = 0;
+  for (const { name, added, removed } of numstat(raw)) {
     if (name) files.add(name);
-    additions += Number(m[1]) || 0;
-    deletions += Number(m[2]) || 0;
+    additions += added;
+    deletions += removed;
   }
   for (const file of untracked.keys()) files.add(file);
   return { files: files.size, additions, deletions, firstPath: files.values().next().value };
@@ -185,9 +217,9 @@ export async function taskResult(
       base = candidate;
     }
   }
-  const raw = await git(cwd, ['diff', '--numstat', '-z', '-M', '--no-ext-diff', '--no-textconv', from, '--']);
-  const changes = totals(raw, untracked);
-  const extra = await newLines(cwd, untracked);
+  const { raw, remaining } = await netDiff(cwd, from, untracked);
+  const changes = totals(raw, remaining);
+  const extra = await newLines(cwd, remaining);
   return {
     revision,
     head,
@@ -202,6 +234,8 @@ export async function taskResult(
     published: !!branch && names.includes(`origin/${branch}`),
     partial: extra.partial,
     additions: changes.additions + extra.additions,
-    firstPath: status.entries[0]?.path ?? changes.firstPath,
+    firstPath:
+      status.entries.find((e) => e.worktree !== 'untracked' || remaining.has(e.path))?.path ??
+      changes.firstPath,
   };
 }

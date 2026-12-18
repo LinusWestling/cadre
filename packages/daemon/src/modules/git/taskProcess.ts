@@ -44,6 +44,16 @@ export function taskProcess(
         },
       },
     );
+    const killGroup = () => {
+      if (!child.pid) return;
+      try {
+        process.kill(-child.pid, 'SIGKILL');
+      } catch {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      }
+    };
+    // A background script can outlive npm and even hold its pipes open, delaying 'close'.
+    if (!windows) child.once('exit', killGroup);
     const abort = () => {
       stopped = signal.aborted ? 'Cancelled' : 'Timed out';
       if (!child.pid) return;
@@ -54,11 +64,7 @@ export function taskProcess(
         });
         killer.on('error', () => child.kill());
       } else {
-        try {
-          process.kill(-child.pid, 'SIGKILL');
-        } catch {
-          child.kill('SIGKILL');
-        }
+        killGroup();
       }
     };
     const timer = setTimeout(abort, command === 'gh' ? 45_000 : 600_000);

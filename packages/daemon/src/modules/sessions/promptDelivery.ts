@@ -325,6 +325,7 @@ export class PromptDelivery {
     let backendFailure: ErrorClass | undefined;
     const deliver = async () => {
       if (to.starting) await to.starting;
+      signal.throwIfAborted();
       // That start found the login expired: another one now would only find the same.
       if (loginNeeded()) throw new Error(login.reason);
       // The CLI that reported a limit may still show its limit dialog: nothing can be typed into that.
@@ -382,7 +383,11 @@ export class PromptDelivery {
       if (loginNeeded()) return hold();
       const reason = error instanceof Error ? error.message : String(error);
       const refused = backendFailure?.code === 'limit' || backendFailure?.code === 'rate-limited';
-      if ((!handedOver && !signal.aborted) || (refused && (!signal.aborted || to.summary.state === 'paused')))
+      // Stop can win while launch is pending. Before handover no CLI could have accepted the body.
+      if (
+        (!handedOver && (!signal.aborted || (stopped.aborted && !to.closing && !to.summary.archived))) ||
+        (refused && (!signal.aborted || to.summary.state === 'paused'))
+      )
         return keep(reason);
       if (
         handedOver &&

@@ -48,6 +48,19 @@ describe('method param bounds', () => {
     expect(ok('git.createPullRequest', { ...pr, confirm: true, base: '--help' })).toBe(false);
   });
 
+  it('validates merge-back guards and keeps ordinary commits and merges available', () => {
+    const commit = { repoId, message: 'Reviewed' };
+    const guarded = { ...commit, stageAllAtRevision: 'a'.repeat(64) };
+    expect(ok('git.commit', commit)).toBe(true);
+    expect(ok('git.commit', guarded)).toBe(true);
+    expect(ok('git.commit', { ...guarded, amend: true })).toBe(false);
+    expect(ok('git.commit', { ...commit, stageAllAtRevision: 'stale' })).toBe(false);
+    const merge = { repoId, ref: 'task' };
+    expect(ok('git.merge', merge)).toBe(true);
+    expect(ok('git.merge', { ...merge, expectedBranch: 'main' })).toBe(true);
+    expect(ok('git.merge', { ...merge, expectedBranch: '--abort' })).toBe(false);
+  });
+
   it('caps terminal.resize like terminal.open', () => {
     expect(ok('terminal.resize', { terminalId: 't', cols: 1000, rows: 500 })).toBe(true);
     expect(ok('terminal.resize', { terminalId: 't', cols: 1001, rows: 24 })).toBe(false);
