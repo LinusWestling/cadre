@@ -10,7 +10,7 @@ it('links only published installers and keeps the release fallback for missing a
   await runInNewContext(source, {
     document: {
       querySelectorAll: (selector: string) => (selector === '[data-os]' ? links : []),
-      querySelector: () => ({}),
+      querySelector: () => null,
       getElementById: () => ({}),
     },
     ResizeObserver: class {
@@ -21,4 +21,51 @@ it('links only published installers and keeps the release fallback for missing a
   expect(links[0].href).toContain(`/download/v1.2.3/${assets[0].name}`);
   expect(links[1].href).toBe('fallback');
   expect(links[2].href).toContain(`/download/v1.2.3/${assets[1].name}`);
+});
+
+it('switches the tour and enlarges the selected checkout view', async () => {
+  const source = readFileSync(new URL('../../website/public/site.js', import.meta.url), 'utf8');
+  const zoom = { src: '', alt: '' };
+  const scroll = { scrollLeft: 40 };
+  const viewer = {
+    querySelector: (k: string) => (k === 'img' ? zoom : scroll),
+    showModal: () => {},
+    addEventListener: () => {},
+  };
+  const views = ['agent', 'review', 'preview'].map((id) => ({
+    id,
+    hidden: false,
+    active: '',
+    click: () => {},
+    addEventListener(_key: string, fn: () => void) {
+      this.click = fn;
+    },
+    getAttribute: () => id,
+    setAttribute(_key: string, v: string) {
+      this.active = v;
+    },
+  }));
+  const triggers = views.map(({ id }) => ({
+    click: () => {},
+    addEventListener(_key: string, fn: () => void) {
+      this.click = fn;
+    },
+    querySelector: () => ({ src: id, alt: id }),
+  }));
+  await runInNewContext(source, {
+    document: {
+      querySelectorAll: (selector: string) => (selector === '.zoom' ? triggers : views),
+      querySelector: () => viewer,
+      getElementById: (id: string) => views.find((v) => v.id === id),
+    },
+    fetch: async () => ({ json: () => ({}) }),
+  });
+  for (const [i, view] of views.entries()) {
+    view.click();
+    expect(views.filter((v) => !v.hidden)).toEqual([view]);
+    expect(views.filter((v) => v.active === 'true')).toEqual([view]);
+    triggers[i].click();
+    expect(zoom.src).toBe(view.id);
+    expect(scroll.scrollLeft).toBe(0);
+  }
 });

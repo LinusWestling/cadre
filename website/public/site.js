@@ -1,41 +1,27 @@
-const buttons = document.querySelectorAll('.switch button');
-for (const button of buttons) {
+const views = document.querySelectorAll('.switch button');
+for (const button of views) {
   button.addEventListener('click', () => {
-    for (const item of buttons) {
-      item.setAttribute('aria-pressed', String(item === button));
-      document.getElementById(item.getAttribute('aria-controls')).hidden = item !== button;
+    for (const view of views) {
+      const active = view === button;
+      view.setAttribute('aria-pressed', String(active));
+      document.getElementById(view.getAttribute('aria-controls')).hidden = !active;
     }
   });
 }
-
-// Draw fine contour lines at the display resolution, once per size.
-const canvas = document.querySelector('canvas');
-new ResizeObserver(() => {
-  const w = canvas.clientWidth,
-    h = canvas.clientHeight;
-  const scale = Math.min(devicePixelRatio, 2);
-  canvas.width = w * scale;
-  canvas.height = h * scale;
-  const ctx = canvas.getContext('2d');
-  ctx.scale(scale, scale);
-  ctx.strokeStyle = '#23856c80';
-  ctx.lineWidth = 0.85;
-  for (let n = 0; n < 100; n++) {
-    ctx.beginPath();
-    for (let x = 0; x <= w + 4; x += 4) {
-      const u = x / w;
-      const y =
-        h *
-        (0.27 +
-          0.007 * n +
-          0.37 * Math.sin(Math.PI * u) ** 2 +
-          0.073 * Math.sin(13 * u + n * 0.045) +
-          0.037 * Math.sin(24 * u - n * 0.032));
-      ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-  }
-}).observe(canvas);
+const viewer = document.querySelector('#viewer');
+for (const trigger of document.querySelectorAll('.zoom')) {
+  trigger.addEventListener('click', () => {
+    const screen = trigger.querySelector('img');
+    const enlarged = viewer.querySelector('img');
+    enlarged.src = screen.src;
+    enlarged.alt = screen.alt;
+    viewer.showModal();
+    viewer.querySelector('div').scrollLeft = 0;
+  });
+}
+viewer?.addEventListener('click', (event) => {
+  if (event.target === viewer) viewer.close();
+});
 
 fetch('https://api.github.com/repos/LinusWestling/cadre/releases/latest')
   .then((response) => response.json())
