@@ -1403,13 +1403,12 @@ button.sx {
   }
 }
 
-/* New-session draft: the composer is the screen. Heading, composer and starters in one column; the
-   getting-started list sits beside it when there is room, under it when there is not. */
+/* New-session draft and first-task guidance. */
 .ag-draft-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 12vh var(--s6) var(--s6);
+  padding: clamp(24px, 7vh, 68px) var(--s6) var(--s6);
   display: flex;
   flex-wrap: wrap;
   align-content: flex-start;
@@ -1433,23 +1432,16 @@ button.sx {
 .ag-draft .cmp {
   margin: 0;
 }
-/* Example first tasks under the composer: a click fills it. */
-.ag-starters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s1) var(--s4);
-  font-size: var(--t-sm);
+.ag-first-starter {
+  border-color: var(--ac-line);
 }
-.ag-starter {
-  all: unset;
-  cursor: pointer;
-  color: var(--text-2);
-  text-decoration: underline;
-  text-decoration-color: var(--line-2);
-  text-underline-offset: 3px;
+.ag-first-starter .i {
+  color: var(--ac-text);
 }
-.ag-starter:hover {
-  color: var(--text);
+.ag-workspace-note {
+  padding: var(--s2) var(--s3);
+  border-inline-start: 2px solid var(--ac-line);
+  line-height: 1.5;
 }
 button.mode.ag-wt {
   border-color: transparent;
@@ -1552,31 +1544,6 @@ button.sx {
 .sx-count.act {
   background: var(--run-soft);
   color: var(--run-text);
-}
-
-/* The way back to Getting started (D42), under the session list. */
-.sx-gs {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 8px 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--line-2);
-  border-radius: 9px;
-  background: none;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--t-sm);
-  cursor: pointer;
-  text-align: left;
-}
-.sx-gs:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-.sx-gs:focus-visible {
-  outline: 2px solid var(--ac);
-  outline-offset: -2px;
 }
 
 /* All repositories: one outlined box per repository holding its heading (with a + for a new session there)

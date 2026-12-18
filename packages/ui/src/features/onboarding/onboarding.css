@@ -1,0 +1,31 @@
+.setup-bar{grid-template-columns:1fr minmax(0,auto) 1fr}
+.setup-brand{display:flex;align-items:center;gap:var(--s2);font-size:var(--t-lg);font-weight:600}
+.setup-window{position:relative}
+.setup-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+.setup-step:not([hidden]),.setup-connection{display:grid;min-height:100%;padding:clamp(16px,4vw,48px)}
+.setup-scroll:has(.setup-connection){display:grid}
+.setup-window>.term-drawer{position:absolute;inset:auto 0 0;z-index:11;background:var(--pop-solid);box-shadow:var(--pop-sh);height:min(250px,40vh);max-height:42vh}
+.setup-window:has(>.term-drawer) .setup-scroll{padding-bottom:min(265px,42vh)}
+.setup-welcome{width:min(960px,100%);margin:auto;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(250px,1fr);align-items:center;gap:clamp(24px,6vw,72px)}
+.setup-welcome h1{font-size:clamp(26px,3.2vw,40px);font-weight:500;line-height:1.16;letter-spacing:-.03em;margin:0 0 var(--s4)}
+.setup-welcome p,.setup-example{line-height:1.55}
+.setup-welcome-points{display:grid;gap:var(--s4);list-style:none;padding:0;margin:var(--s6) 0}
+.setup-welcome-points li{display:flex;gap:var(--s3);align-items:center}
+.setup-example{padding:var(--s5)}
+.setup-example blockquote{margin:0}
+.setup-path{overflow-wrap:anywhere;white-space:pre-wrap}
+.setup-agent.ready{border:1px solid var(--ac-line)}
+.setup-stages{padding:0;list-style-position:inside;display:flex;gap:var(--s3);flex-wrap:wrap;margin:0}
+.setup-stages li{border:1px solid var(--line);border-radius:var(--r1);padding:var(--s2) var(--s3)}
+.setup-recovery .bd{display:grid;gap:var(--s3)}
+.setup-recovery .term-drawer{margin:0;height:200px;max-height:38vh}
+.setup-scroll .btn,.setup-recovery .btn,.setup-scroll .choice{transition:background-color 160ms,transform 120ms}
+.setup-scroll .btn:active:not(:disabled),.setup-recovery .btn:active:not(:disabled),.setup-scroll .choice:active:not(:disabled){transform:translateY(1px)}
+.setup-panel,.setup-example{animation:setup-enter 220ms ease-out}
+@keyframes setup-enter{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+@media (max-width:740px){.setup-welcome{grid-template-columns:1fr}.setup-example{display:none}}
+@media (prefers-reduced-motion:reduce){.setup-scroll *,.setup-recovery *{animation:none!important;transition:none!important}}
+.setup-scroll[hidden]{display:none}
+.setup-output{padding:var(--s2) var(--s3)}
+.setup-output pre{margin:var(--s2) 0 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+.setup-stages li[aria-current=step]{border-color:var(--ac-line);color:var(--text)}

@@ -30,6 +30,7 @@ import {
   type TextEdit,
 } from '../../domains/sessions/slash.ts';
 import {
+  clearSentDraft,
   DRAFT_SAVE_MS,
   readDraft,
   readDraftImages,
@@ -66,6 +67,10 @@ export const Composer = forwardRef<
     controlsLocked?: string | undefined;
     modePending?: boolean;
     picker: ReactNode;
+    /** A recovery action in the send slot when the draft cannot be sent. */
+    action?: ReactNode;
+    /** Session creation keeps the draft intact until the daemon confirms it. */
+    keepDraftUntilSent?: boolean;
     /** A strip above the text (the draft chat's "Where": project and workspace). */
     header?: ReactNode;
     /** Why sending is not possible yet (e.g. no project chosen); typing still works. */
@@ -235,9 +240,10 @@ export const Composer = forwardRef<
   // Optimistic send: the box empties at once and the chat shows the message as pending. `onSend` resolves
   // false when it did not go out (RPC error, timeout, lost socket): the text and images come back below anything
   // typed meanwhile, and the chat keeps the failed send with Retry.
+  const sendingDraft = useRef(false);
   const send = () => {
     const t = text.trim();
-    if (!t || p.disabled || p.blocked || p.modePending) return;
+    if (!t || p.disabled || p.blocked || p.modePending || sendingDraft.current) return;
     // A failed send can come back next to newer images: nothing is dropped, the user picks what stays.
     const over = fitImages([], imgs).error;
     setImgErr(over);
@@ -246,18 +252,36 @@ export const Composer = forwardRef<
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = null;
     const d = draft.current;
-    latest.current = '';
-    writeDraft(d.key, '');
-    setText('');
-    setCaret(0);
-    writeDraftImages(
-      d.key,
-      readDraftImages(d.key).filter((image) => !imgs.includes(image)),
-    );
-    setPh(null);
+    const kept = latest.current;
+    const clearSent = () => {
+      // A kept draft is cleared only while it is still the one stored: a replacement composer may have saved another.
+      if (p.keepDraftUntilSent) clearSentDraft(d.key, kept);
+      else writeDraft(d.key, '');
+      writeDraftImages(
+        d.key,
+        readDraftImages(d.key).filter((image) => !imgs.includes(image)),
+      );
+      if (d !== draft.current) return;
+      latest.current = '';
+      setText('');
+      setCaret(0);
+      setPh(null);
+    };
+    if (p.keepDraftUntilSent) {
+      sendingDraft.current = true;
+      writeDraft(d.key, kept);
+    } else {
+      clearSent();
+    }
     void Promise.resolve()
       .then(() => p.onSend(t, images))
       .then((ok) => {
+        if (p.keepDraftUntilSent) {
+          sendingDraft.current = false;
+          if (ok !== false) clearSent();
+          else if (d === draft.current) requestAnimationFrame(() => ta.current?.focus());
+          return;
+        }
         if (ok !== false) return;
         const shown = d === draft.current;
         const next = restoreDraft(shown ? latest.current : readDraft(d.key), t);
@@ -473,22 +497,23 @@ export const Composer = forwardRef<
             {p.blocked}
           </span>
         )}
-        {composerButton(p.working, text, !!p.onStop) === 'stop' ? (
-          <button type="button" className="stopb" title="Stop (esc)" onClick={p.onStop} data-testid="stop">
-            <i />
-          </button>
-        ) : (
-          <button
-            type="button"
-            className={`send${text.trim() && !p.disabled && !p.blocked && !p.modePending ? '' : ' off'}`}
-            disabled={p.disabled || !!p.blocked || p.modePending || !text.trim()}
-            title={p.blocked ?? p.controlsLocked ?? 'Send (⏎)'}
-            onClick={send}
-            data-testid="send"
-          >
-            <Icon name="send" size="s" />
-          </button>
-        )}
+        {p.action ??
+          (composerButton(p.working, text, !!p.onStop) === 'stop' ? (
+            <button type="button" className="stopb" title="Stop (esc)" onClick={p.onStop} data-testid="stop">
+              <i />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={`send${text.trim() && !p.disabled && !p.blocked && !p.modePending ? '' : ' off'}`}
+              disabled={p.disabled || !!p.blocked || p.modePending || !text.trim()}
+              title={p.blocked ?? p.controlsLocked ?? 'Send (⏎)'}
+              onClick={send}
+              data-testid="send"
+            >
+              <Icon name="send" size="s" />
+            </button>
+          ))}
       </div>
     </div>
   );

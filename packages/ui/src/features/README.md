@@ -6,7 +6,7 @@ Shared behavior belongs in a domain, not in a feature.
 
 | Area | Public entry points |
 |---|---|
-| `onboarding/Onboarding.tsx` | `Onboarding`: first-run and replayed setup flow. |
+| `onboarding/Onboarding.tsx` | `Onboarding`: first-run setup flow. |
 | `palette/Palette.tsx` | `CommandPalette`, `PaletteButton`, `useGlobalShortcuts`. |
 | `settings/SettingsPage.tsx` | `SettingsPage`: full-window settings host mounted by `shell/Shell.tsx`. |
 | `remote/RemoteOverlay.tsx` | `RemoteOverlay`, `openRemote`; `RemotePill` opens it from the top bar. |
@@ -18,7 +18,8 @@ Shared behavior belongs in a domain, not in a feature.
 
 | Path | Purpose / entry points |
 |---|---|
-| `onboarding/Onboarding.tsx` | Project choice (repository or plain folder), agent sign-in, remote/pairing and getting-started composition. |
+| `onboarding/ProjectStep.tsx` | Project discovery, folder picker and path fallback, preview and explicit open. |
+| `onboarding/AgentSetup.tsx` | Account-led agent choice, installation and sign-in progress, and focused recovery over the task draft. |
 | `palette/Palette.tsx` | Command definitions, fuzzy filtering UI, keyboard shortcuts and palette host. |
 | `palette/fuzzy.ts` | Pure `fuzzy` scorer; `fuzzy.test.ts` covers matching/ranking. |
 | `palette/palette.css` | Palette layout and result styling. |
@@ -27,7 +28,7 @@ Shared behavior belongs in a domain, not in a feature.
 | `settings/ApprovalsSettings.tsx` | Default approval mode and per-backend mode capability table. |
 | `settings/LimitsSettings.tsx` | Hub/provider concurrency, usage warning and Kimi delegation approval. |
 | `settings/NotificationsSettings.tsx` | Desktop notification guidance and phone push status/actions. |
-| `settings/KnowledgeSettings.tsx` | Shared skills/instructions entry points and onboarding replay. |
+| `settings/KnowledgeSettings.tsx` | Shared skills and instructions entry points. |
 | `settings/ConnectorsSettings.tsx` | Connectors: MCP servers every agent gets (list, on/off, add, edit, remove). |
 | `settings/modeTable.ts` | Static approval-mode labels/mappings used by the settings table. |
 | `remote/RemoteOverlay.tsx` | Modal host for settings, provider setup and pairing; global `openRemote` request. |
@@ -40,8 +41,7 @@ Shared behavior belongs in a domain, not in a feature.
 | `remote/qr.ts` | Dependency-free QR matrix encoding and SVG path generation. |
 | `remote/logic.ts` | Pure provider-choice/setup URL helpers; `logic.test.ts` covers them. |
 | `remote/remote.css` | Remote setup, pairing and device styles. |
-| `terminal/Terminal.tsx` | Desktop terminal list/drawer, xterm lifecycle, run requests and shell command display. |
-| `terminal/shellLine.test.ts` | Tests exported `shellLine` quoting/display behavior. |
+| `terminal/Terminal.tsx` | Desktop terminal list and drawer, xterm lifecycle and acknowledged command launch requests. |
 | `terminal/terminal.css` | Drawer, tabs and terminal layout. |
 | `worktrees/WorktreeSection.tsx` | List/create/remove worktrees and request Code review comparison. |
 | `phone/` | Complete phone flow and phone-only adapters; file-by-file map in `phone/README.md`. |

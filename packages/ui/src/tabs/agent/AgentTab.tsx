@@ -51,7 +51,7 @@ function pickFor(repoId: string, all: SessionSummary[]): string | null {
  * Agent tab (W2): session tree, chat with tool cards and approvals, composer with approval modes,
  * new-session dialog, failure states. Native Claude views live in ./native (W3), hub cards in ./hub (W4).
  */
-export function AgentTab(_props: { status: GitStatus | undefined }) {
+export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draftRequest?: number }) {
   const { api, repo, setRepo, followChat, toast } = useApp();
   // The sidebar shows every repository's sessions; the rest of the tab only deals with the window's repository.
   const { list: all, loaded } = useSessionList();
@@ -105,6 +105,12 @@ export function AgentTab(_props: { status: GitStatus | undefined }) {
     setDraftActive(true);
   }, []);
   const openDraft = useCallback(() => startDraft(), [startDraft]);
+  const lastDraftRequest = useRef(0);
+  useEffect(() => {
+    if (!draftRequest || lastDraftRequest.current === draftRequest) return;
+    lastDraftRequest.current = draftRequest;
+    openDraft();
+  }, [draftRequest, openDraft]);
   const openDraftWith = useCallback((preset: DraftPreset) => startDraft(undefined, preset), [startDraft]);
   /** The + on a repository heading (All repositories): a new session that starts in that repository. */
   const openDraftIn = useCallback((repoId: string) => startDraft(repoId), [startDraft]);

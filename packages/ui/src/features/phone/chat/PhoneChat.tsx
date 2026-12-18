@@ -38,6 +38,7 @@ import { phoneStateDot, stateWords, turnStartedAt } from '../logic.ts';
 import type { PhoneNav } from '../nav.ts';
 import { BackButton } from '../PhoneHeader.tsx';
 import { ModeSheet, SessionSheet, UsageSheet, YoloSheet } from '../sheets.tsx';
+import { useFloatSpace } from '../useFloatSpace.ts';
 import { Agents } from './Agents.tsx';
 import { AskPanel } from './AskPanel.tsx';
 import { Composer } from './Composer.tsx';
@@ -111,6 +112,7 @@ function OpenChat({
   const { main, pending } = useMemo(() => orderItems(linkAgentCalls(items, lanes)), [items, lanes]);
   const blocks = useMemo(() => groupTimeline(main, busy), [main, busy]);
   const { streamRef, contentRef, onScroll, onExpand, jumpToLatest, following } = useTranscriptScroll(true);
+  const floatRef = useFloatSpace();
 
   // A sub-agent's requests are answered here, in the chat it runs in; a sub-session's in its own chat.
   const subagents = useMemo(
@@ -209,44 +211,53 @@ function OpenChat({
           </button>
         )}
       </div>
-      {board && (
-        <Agents key={board.id} board={board} perms={known} tight={!!ask} onOpen={(id) => nav.chat(id)} />
-      )}
-      {s.state === 'login-needed' && <LoginNotices provider={s.provider} />}
       {ask && !why ? (
-        <AskPanel
-          key={ask.id}
-          req={ask}
-          more={mine.length - 1}
-          provider={s.provider}
-          subagent={subagents.get(ask.sessionId)}
-          onDeniedWithNote={() => setWhy(true)}
-        />
-      ) : (
-        <Composer
-          s={s}
-          info={info}
-          lock={lock}
-          limited={limited}
-          why={why}
-          onSend={send}
-          onStop={stop}
-          onMode={() => setSheet('mode')}
-          onStartNew={nav.newSession}
-        >
-          {ask && (
-            // The agent asked its next question before the user could say why they denied the last one.
-            <button
-              type="button"
-              className="pchip warn"
-              onClick={() => setWhy(false)}
-              data-testid="ph-back-to-ask"
-            >
-              {mine.length === 1 ? 'Next request' : `${mine.length} more requests`}
-            </button>
+        <>
+          {board && (
+            <Agents key={board.id} board={board} perms={known} tight={!!ask} onOpen={(id) => nav.chat(id)} />
           )}
-          <UsageChip text={usagePill(u, warnPct, new Date())} onOpen={() => setSheet('usage')} />
-        </Composer>
+          {s.state === 'login-needed' && <LoginNotices provider={s.provider} />}
+          <AskPanel
+            key={ask.id}
+            req={ask}
+            more={mine.length - 1}
+            provider={s.provider}
+            subagent={subagents.get(ask.sessionId)}
+            onDeniedWithNote={() => setWhy(true)}
+          />
+        </>
+      ) : (
+        // The stack floats over the transcript, which scrolls behind it and is kept clear of it.
+        <div className="pfloat" ref={floatRef}>
+          {board && (
+            <Agents key={board.id} board={board} perms={known} tight={!!ask} onOpen={(id) => nav.chat(id)} />
+          )}
+          {s.state === 'login-needed' && <LoginNotices provider={s.provider} />}
+          <Composer
+            s={s}
+            info={info}
+            lock={lock}
+            limited={limited}
+            why={why}
+            onSend={send}
+            onStop={stop}
+            onMode={() => setSheet('mode')}
+            onStartNew={nav.newSession}
+          >
+            {ask && (
+              // The agent asked its next question before the user could say why they denied the last one.
+              <button
+                type="button"
+                className="pchip warn"
+                onClick={() => setWhy(false)}
+                data-testid="ph-back-to-ask"
+              >
+                {mine.length === 1 ? 'Next request' : `${mine.length} more requests`}
+              </button>
+            )}
+            <UsageChip text={usagePill(u, warnPct, new Date())} onOpen={() => setSheet('usage')} />
+          </Composer>
+        </div>
       )}
       {sheet === 'menu' && (
         <SessionSheet

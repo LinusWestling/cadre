@@ -1,12 +1,14 @@
 import { APP_NAME } from '@aieditor/shared';
 import { useEffect, useState } from 'react';
 import { useAction } from '../api/action.ts';
+import { useRpc } from '../api/hooks.ts';
 import { Dot } from '../design/Dot.tsx';
 import { useEscape } from '../design/hooks/useEscape.ts';
 import { Icon } from '../design/Icon.tsx';
 import { Glyph } from '../design/layout.tsx';
 import { Modal } from '../design/Modal.tsx';
 import { Popover } from '../design/Popover.tsx';
+import { useSetupCommand } from '../domains/agents/useConnect.ts';
 import { isBusy } from '../domains/sessions/logic.ts';
 import { useApp } from '../state/app.tsx';
 import { desktop } from '../state/desktop.ts';
@@ -27,7 +29,10 @@ function useRunning(active: boolean): Running | null {
   const { api, repo } = useApp();
   const [r, setR] = useState<Running | null>(null);
   useEffect(() => {
-    if (!active) return;
+    if (!active) {
+      setR(null);
+      return;
+    }
     let live = true;
     (async () => {
       const [sessions, remote] = await Promise.all([
@@ -65,6 +70,10 @@ export function QuitModal() {
   const { quit } = useOverlays();
   const { api } = useApp();
   const running = useRunning(quit);
+  const setup = useSetupCommand();
+  const terminal = useRpc('terminal.list', quit && api.role === 'desktop' ? {} : null);
+  const commands = (terminal.data ?? []).filter((t) => t.command && t.alive);
+  const activeSetup = setup && !setup.error;
   const close = () => overlays.setQuit(false);
   const doQuit = () => {
     if (desktop) desktop.quit();
@@ -74,13 +83,25 @@ export function QuitModal() {
   };
   // Nothing would stop: quit without asking.
   useEffect(() => {
-    if (quit && running && !running.sessions && !running.devServers.length && !running.remote && desktop) {
+    if (
+      quit &&
+      running &&
+      !terminal.loading &&
+      !commands.length &&
+      !activeSetup &&
+      !running.sessions &&
+      !running.devServers.length &&
+      !running.remote &&
+      desktop
+    ) {
       close();
       doQuit();
     }
   });
-  if (!quit || !running) return null;
-  const items: string[] = [];
+  if (!quit || !running || (terminal.loading && api.state === 'open' && api.role === 'desktop')) return null;
+  const items: string[] = commands.map((t) => t.title);
+  if (!items.length && activeSetup)
+    items.push(setup.kind === 'install' ? 'Agent installation' : 'Agent sign-in');
   if (running.sessions)
     items.push(
       `${running.sessions} running agent session${running.sessions === 1 ? '' : 's'}${running.children ? ', children included' : ''}`,
@@ -117,7 +138,11 @@ export function QuitModal() {
               </div>
             ))}
           </div>
-          <div className="t3 sm">Sessions can be resumed next time where the CLI supports it.</div>
+          <div className="t3 sm">
+            {activeSetup
+              ? `Your open project is saved. If setup is incomplete, it will resume when you reopen ${APP_NAME}.`
+              : 'Sessions can be resumed next time where the CLI supports it.'}
+          </div>
         </>
       ) : (
         <div className="t2 sm">

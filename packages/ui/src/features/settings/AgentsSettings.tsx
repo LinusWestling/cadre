@@ -277,10 +277,10 @@ export function AgentsSettings() {
       <div className="card pad row wrap" data-testid="rerun-onboarding">
         <div className="grow">
           <b className="sm">First-run setup</b>
-          <div className="t3 xs">Reopen the project and agent setup steps.</div>
+          <div className="t3 xs">Connect an agent or change the project in guided setup.</div>
         </div>
         <button type="button" className="btn sm" onClick={overlays.openOnboarding}>
-          Run setup again
+          Open agent setup
         </button>
       </div>
     </>

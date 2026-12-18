@@ -1,30 +1,58 @@
+import type { BackendId } from '@aieditor/shared';
+import { useState, useSyncExternalStore } from 'react';
+import { useAction } from '../../api/action.ts';
+import { useRpc } from '../../api/hooks.ts';
 import { useApp } from '../../state/app.tsx';
-import { useAgentStatus } from '../agents/data.ts';
-import { useDevices } from '../remote/data.ts';
-import { useSessions } from '../sessions/data.ts';
-import { useSettings } from '../settings/data.ts';
-import { checklist } from './logic.ts';
+import { projectOpenParams } from '../git/open.ts';
 
-/** The Getting started checklist with its live facts. `visible`: not dismissed and something is left. */
-export function useChecklist() {
-  const { repos, api } = useApp();
-  const { agents } = useAgentStatus();
-  const { list } = useSessions();
-  const devices = useDevices();
-  const { settings, patch } = useSettings();
-  const saved = settings?.checklist;
-  const c = checklist({
-    repos: repos.length,
-    agentsReady: agents?.filter((a) => a.installed && a.login.status === 'signed-in').length ?? 0,
-    sessions: list.length,
-    reviewed: saved?.reviewed ?? false,
-    previewed: saved?.previewed ?? false,
-    phone: devices.list.length > 0,
+export function useProjectChoices(active: boolean, path: string | null) {
+  const { api, repo, setRepo } = useApp();
+  const discovered = useRpc('repo.discover', active ? {} : null);
+  const selected = useRpc('repo.inspect', active && path && path !== repo?.path ? { path } : null);
+  const [error, setError] = useState('');
+  const [open, opening] = useAction(async (chosen: string) => {
+    setError('');
+    if (chosen === repo?.path) return repo;
+    try {
+      const info = await api.call('repo.open', projectOpenParams(chosen));
+      setRepo(info);
+      return info;
+    } catch (e) {
+      setError((e as Error).message);
+      throw e;
+    }
   });
-  return {
-    ...c,
-    // Desktop only: a phone is the result of the last step, not where to learn the app.
-    visible: api.role === 'desktop' && !!settings && !saved?.dismissed && !c.allDone,
-    dismiss: () => void patch({ checklist: { dismissed: true } }),
-  };
+  return { discovered, selected, error, open, opening, clear: () => setError('') };
+}
+
+type FirstTask = {
+  backend?: BackendId | undefined;
+  repoId?: string | undefined;
+  result?: { id: string; readOnly: boolean } | undefined;
+};
+
+let firstTask: FirstTask = {};
+const listeners = new Set<() => void>();
+
+function setFirstTask(value: FirstTask) {
+  firstTask = value;
+  for (const listener of listeners) listener();
+}
+
+export function chooseSetupAgent(backend: BackendId | undefined, repoId: string | undefined) {
+  setFirstTask({ ...firstTask, repoId, backend });
+}
+
+export function recordFirstTask(id: string, readOnly: boolean) {
+  setFirstTask({ result: firstTask.result ?? { id, readOnly } });
+}
+
+export function useFirstTask() {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => firstTask,
+  );
 }

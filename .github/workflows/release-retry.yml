@@ -1,0 +1,36 @@
+# Reruns a release whose build was cancelled before it started: GitHub's hosted macOS runners are sometimes all
+# busy, and a job no runner picks up within its queue limit is cancelled ("not acquired by Runner"), which skips
+# the publish job for every platform. Real build failures (a step that ran and failed) are not retried.
+# Up to two reruns per release; only the failed and cancelled jobs run again, then publish.
+name: release-retry
+
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rerun builds that never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+        run: |
+          # A build job that was cancelled without running a single step never got a runner.
+          starved=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" --jq \
+            '[.jobs[] | select(.name | startswith("build")) | select(.conclusion == "cancelled")
+              | select(([.steps[]? | select(.conclusion != null and .conclusion != "skipped")] | length) == 0)] | length')
+          failed=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" --jq \
+            '[.jobs[] | select(.name | startswith("build")) | select(.conclusion == "failure")] | length')
+          echo "builds without a runner: $starved, failed builds: $failed"
+          if [ "$starved" -gt 0 ] && [ "$failed" -eq 0 ]; then
+            gh run rerun "$RUN" --failed --repo "$REPO"
+          fi

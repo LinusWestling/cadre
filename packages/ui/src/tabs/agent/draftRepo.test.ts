@@ -1,6 +1,6 @@
 import type { RecentRepo, SessionSummary } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
-import { busyRepoIds, draftRepoId, matchRepos, moveRow } from './draftRepo.ts';
+import { busyRepoIds, draftRepoId, matchRepos, moveRow, promptArrived } from './draftRepo.ts';
 
 const r = (id: string, kind?: 'repo' | 'folder'): RecentRepo => ({
   id,
@@ -71,5 +71,13 @@ describe('busyRepoIds', () => {
       s('e', 'starting'),
     ]);
     expect([...busy].sort()).toEqual(['a', 'e']);
+  });
+});
+
+describe('a first prompt that failed after its session was made', () => {
+  it('is sent again only when the kept session has no message of the user yet', () => {
+    expect(promptArrived([])).toBe(false);
+    expect(promptArrived([{ kind: 'system' }])).toBe(false);
+    expect(promptArrived([{ kind: 'user' }])).toBe(true);
   });
 });

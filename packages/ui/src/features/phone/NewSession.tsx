@@ -23,6 +23,7 @@ import { useApp } from '../../state/app.tsx';
 import { AttachButton, AttachedImages, keepAttachments, useAttachments } from './Attachments.tsx';
 import type { PhoneNav } from './nav.ts';
 import { ModeSheet, RepoSheet, SheetRow, YoloSheet } from './sheets.tsx';
+import { useFloatSpace } from './useFloatSpace.ts';
 
 const PROVIDER_IDS = Object.keys(PROVIDERS) as ProviderId[];
 
@@ -42,6 +43,7 @@ export function NewSession({ nav, preset }: { nav: PhoneNav; preset?: DraftPrese
   const [prompt, setPrompt] = usePref('phoneDraft.new', '');
   const att = useAttachments('new');
   const [sheet, setSheet] = useState<'where' | 'mode' | 'yolo' | null>(null);
+  const floatRef = useFloatSpace();
 
   const [pick, setPick] = useState<{
     provider: ProviderId;
@@ -137,7 +139,7 @@ export function NewSession({ nav, preset }: { nav: PhoneNav; preset?: DraftPrese
           placeholder="Describe the task…"
         />
       </label>
-      <div className="pnew-f">
+      <div className="pnew-f" ref={floatRef}>
         <AttachedImages att={att} />
         <div className="pchips">
           <button

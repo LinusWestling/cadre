@@ -1,4 +1,4 @@
-import type { RecentRepo, SessionSummary } from '@aieditor/shared';
+import type { ChatItem, RecentRepo, SessionSummary } from '@aieditor/shared';
 
 /** The projects whose name or path holds every word typed in the project menu's filter, name matches first. */
 export function matchRepos(
@@ -40,4 +40,12 @@ export function busyRepoIds(sessions: readonly SessionSummary[]): Set<string> {
       )
       .map((s) => s.repoId),
   );
+}
+
+/**
+ * A session made for a first prompt that did not go out is reused by the next try. The prompt may still have
+ * reached it before its reply was lost: then it is not sent twice.
+ */
+export function promptArrived(items: readonly Pick<ChatItem, 'kind'>[]): boolean {
+  return items.some((item) => item.kind === 'user');
 }

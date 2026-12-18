@@ -87,6 +87,16 @@ export function switchDraft(
   return { text, images: moving, moved: true };
 }
 
+/**
+ * A kept draft went out: clear it, unless a newer draft was saved under the same key since (a composer that
+ * replaced the one that sent it). Returns whether it cleared.
+ */
+export function clearSentDraft(key: string, sent: string, s: DraftStorage | null = local()): boolean {
+  if (readDraft(key, s) !== sent) return false;
+  writeDraft(key, '', s);
+  return true;
+}
+
 /** Forget what is unsent under a key (its session was deleted). */
 export function clearDraft(key: string, s: DraftStorage | null = local()): void {
   writeDraft(key, '', s);

@@ -66,8 +66,10 @@ export function XtermView({
     // An overlay opened while the terminal had focus (a modal from a shortcut, a popover, a dialog)
     // owns the keyboard: its Esc must never reach the shell or Claude ("Interrupted by user").
     term.attachCustomKeyEventHandler(() => {
-      const overlay = document.querySelector<HTMLElement>(OVERLAY);
-      if (!overlay) return true;
+      const overlay = [...document.querySelectorAll<HTMLElement>(OVERLAY)]
+        .filter((node) => node.getClientRects().length > 0)
+        .at(-1);
+      if (!overlay || overlay.contains(el)) return true;
       // Hand the keyboard to the overlay, so the next key (Esc to close it) lands there.
       term.blur();
       overlay.querySelector<HTMLElement>('input, textarea, button, [tabindex]')?.focus();

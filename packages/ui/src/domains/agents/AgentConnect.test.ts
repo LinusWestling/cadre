@@ -1,6 +1,16 @@
 import type { AgentBackendInfo } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
-import { checkSummary, connectHint, connectState, loginCommandFor, statusText } from './AgentConnect.tsx';
+import {
+  checkSummary,
+  closesPrevious,
+  commandFailure,
+  connectHint,
+  connectState,
+  installScope,
+  loginCommandFor,
+  snapshotOutcome,
+  statusText,
+} from './connectLogic.ts';
 
 const base = {
   provider: 'claude',
@@ -63,5 +73,40 @@ describe('connect feedback', () => {
     expect(connectHint({ kind: 'sign-in' }, 'Codex')).toContain('in your browser');
     expect(connectHint({ kind: 'sign-in', stalled: true }, 'Codex')).toContain('try again');
     expect(connectHint({ kind: 'install', stalled: true }, 'Codex')).toContain('still not installed');
+  });
+});
+
+it('reports distinct install failures without treating output as success', () => {
+  expect(commandFailure('install', 127, '')).toContain('Node.js');
+  expect(commandFailure('install', 1, 'npm error code EACCES')).toContain('user-owned npm prefix');
+  expect(commandFailure('install', 1, 'getaddrinfo ENOTFOUND')).toContain('internet connection');
+  expect(commandFailure('install', null, '')).toBe('Installation stopped.');
+  expect(commandFailure('sign-in', 1, '')).toContain('exited with code 1');
+});
+
+it('describes npm and other installers separately', () => {
+  expect(installScope('claude-native')).toContain('npm installs the CLI globally');
+  expect(installScope('antigravity-acp')).toContain('provider’s installer');
+});
+
+describe('setup command watch', () => {
+  const sign = { backend: 'claude-native', kind: 'sign-in', repoId: 'r1' } as const;
+
+  it('lets a retry in the same project replace its terminal, and closes one from another project', () => {
+    expect(closesPrevious(sign, sign)).toBe(false);
+    expect(closesPrevious(sign, { ...sign, repoId: 'r2' })).toBe(true);
+    expect(closesPrevious(sign, { ...sign, kind: 'install' })).toBe(true);
+    expect(closesPrevious({ ...sign, error: 'failed' }, { ...sign, repoId: 'r2' })).toBe(false);
+    expect(closesPrevious(undefined, sign)).toBe(false);
+  });
+
+  it('keeps watching when the snapshot failed, and completes with an exit code kept while disconnected', () => {
+    expect(snapshotOutcome(null)).toEqual({ done: false });
+    expect(snapshotOutcome({ info: { alive: true } })).toEqual({ done: false });
+    expect(snapshotOutcome({ info: { alive: false, command: { exitCode: 0 } } })).toEqual({
+      done: true,
+      exitCode: 0,
+    });
+    expect(snapshotOutcome({ info: { alive: false } })).toEqual({ done: true, exitCode: null });
   });
 });

@@ -1,10 +1,25 @@
-/**
- * "Run this command in a terminal" requests from anywhere (a CLI's own login from a sign-in card).
- * The terminal drawer (W3) listens for `app:terminal-run` and sets `accepted` when it takes it; without a
- * drawer the caller falls back to showing the command.
- */
-export function runInTerminal(command: string[], cwd: string, title: string): boolean {
-  const detail = { command, cwd, title, accepted: false };
+import type { TerminalInfo } from '@aieditor/shared';
+
+export interface TerminalRunDetail {
+  command: string[];
+  cwd: string;
+  title: string;
+  key?: string | undefined;
+  reveal: boolean;
+  result?: Promise<TerminalInfo>;
+}
+
+/** A drawer acknowledges the request synchronously and returns the command's terminal or its launch error. */
+export function runInTerminal(command: string[], cwd: string, title: string, key?: string, reveal = true) {
+  const detail: TerminalRunDetail = { command, cwd, title, key, reveal };
   window.dispatchEvent(new CustomEvent('app:terminal-run', { detail }));
-  return detail.accepted;
+  return detail.result;
+}
+
+export function hideTerminal(): void {
+  window.dispatchEvent(new Event('app:terminal-hide'));
+}
+
+export function showTerminal(id: string): void {
+  window.dispatchEvent(new CustomEvent('app:terminal-show', { detail: id }));
 }

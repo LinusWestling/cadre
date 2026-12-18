@@ -1,118 +1,85 @@
-import { APP_NAME } from '@aieditor/shared';
+import {
+  type AgentBackendInfo,
+  APP_NAME,
+  type BackendId,
+  type ProviderId,
+  type Settings,
+} from '@aieditor/shared';
+import { backendReady } from '../agents/providerStatus.ts';
 
-/** The in-app "Getting started" checklist (D42): which steps are done, from facts the app already has. */
+export const ACCOUNT_OPTIONS = [
+  { id: 'claude-native', label: 'Claude subscription' },
+  { id: 'codex-acp', label: 'ChatGPT account' },
+  { id: 'antigravity-acp', label: 'Google account' },
+  { id: 'kimi-acp', label: 'Kimi account' },
+  { id: 'minimax-acp', label: 'MiniMax account' },
+  { id: 'claude-acp', label: 'Anthropic API credit' },
+  { id: 'gemini-cli-acp', label: 'Gemini API credit' },
+] as const satisfies readonly { id: BackendId; label: string }[];
 
-export type StepId = 'repo' | 'agent' | 'task' | 'review' | 'preview' | 'phone';
+export const ACCOUNT_NOTE = `Agents use their own accounts or API credit. ${APP_NAME} does not include model access.`;
 
-export interface ChecklistFacts {
-  /** Repositories or folders opened so far. */
-  repos: number;
-  /** Agents installed and signed in. */
-  agentsReady: number;
-  /** Sessions ever started (archived ones count). */
-  sessions: number;
-  /** The Code review tab was opened once (settings.checklist.reviewed). */
-  reviewed: boolean;
-  /** The Preview tab was opened once (settings.checklist.previewed). */
-  previewed: boolean;
-  /** A phone is paired. */
-  phone: boolean;
+export function needsSetup(desktop: boolean, onboarded: boolean | undefined, hasRepo: boolean) {
+  return desktop && (onboarded === false || (onboarded === undefined && !hasRepo));
 }
 
-export interface Step {
-  id: StepId;
-  title: string;
-  hint: string;
-  /** Label of the button that takes the user there. */
-  action: string;
-  done: boolean;
-  optional: boolean;
+/** Gemini CLI answers no sign-in check (it reads its API key from the environment): its login stays unknown. */
+const NO_LOGIN_CHECK: ReadonlySet<BackendId> = new Set(['gemini-cli-acp']);
+
+/** Strict readiness applies to both the setup badge and desktop draft. Other entry points may try an unconfirmed CLI. */
+export function setupReady(info?: AgentBackendInfo): boolean {
+  if (!info || !backendReady(info).ok) return false;
+  const { status } = info.login;
+  return status === 'signed-in' || (status === 'unknown' && NO_LOGIN_CHECK.has(info.backend));
 }
 
-const COPY: Record<StepId, { title: string; hint: string; action: string; optional?: true }> = {
-  repo: { title: 'Open a project', hint: 'Agents work on your code right where it is.', action: 'Open' },
-  agent: {
-    title: 'Connect an agent',
-    hint: 'Claude Code, Codex, Gemini, Kimi Code or MiniMax Code. Each keeps its own sign-in.',
-    action: 'Connect',
-  },
-  task: {
-    title: 'Give it a first task',
-    hint: 'Describe it in plain words. You approve what it does as it goes.',
-    action: 'Write a task',
-  },
-  review: {
-    // Counts as done when the tab is opened, so the step promises no more than that.
-    title: 'Look at Code review',
-    hint: 'Where you see every file an agent changed, side by side, before you keep it.',
-    action: 'Open Code review',
-  },
-  preview: {
-    title: 'Try Preview',
-    hint: `Run your app and see the result without leaving ${APP_NAME}.`,
-    action: 'Open Preview',
-    optional: true,
-  },
-  phone: {
-    title: 'Use it from your phone',
-    hint: 'Approve steps and follow along while you are away from the desk.',
-    action: 'Set up',
-    optional: true,
-  },
+/** The account the manual fallback sets up: the saved one while its backend is enabled, else the first enabled. */
+export function setupFallback(
+  account: BackendId | '',
+  settings: Pick<Settings, 'backends'> | undefined,
+): BackendId | undefined {
+  const enabled = (id: BackendId) => settings?.backends[id]?.enabled !== false;
+  if (account && enabled(account)) return account;
+  return ACCOUNT_OPTIONS.find(({ id }) => enabled(id))?.id;
+}
+
+export function readyForProvider(
+  agents: readonly AgentBackendInfo[],
+  provider: ProviderId,
+  preferred?: BackendId,
+) {
+  const ready = agents.filter((a) => a.provider === provider && setupReady(a));
+  return ready.find((a) => a.backend === preferred) ?? ready[0];
+}
+
+export function recommendAgent(
+  agents: readonly AgentBackendInfo[],
+  settings: Pick<Settings, 'defaultProvider' | 'backends'> | undefined,
+  last: ProviderId | undefined,
+  account?: BackendId,
+) {
+  const list = agents.filter((a) => settings?.backends[a.backend]?.enabled !== false);
+  if (account) return list.find((a) => a.backend === account);
+  const ready = list.filter(setupReady);
+  return (
+    ready.find((a) => a.provider === settings?.defaultProvider) ??
+    ready.find((a) => a.provider === last) ??
+    ready[0] ??
+    list.find((a) => a.installed && a.provider === settings?.defaultProvider) ??
+    list.find((a) => a.installed) ??
+    list.find((a) => a.backend === 'claude-native') ??
+    list[0]
+  );
+}
+
+export const STARTER_TASK = {
+  label: 'Explain this project',
+  text: 'Read this project and give me a short tour. Explain what it does, how it is organized, and where I should start reading. Do not edit files or run commands.',
 };
 
-const ORDER: StepId[] = ['repo', 'agent', 'task', 'review', 'preview', 'phone'];
-
-/** Pure: the steps in order, how many of the required ones are done, and whether anything is left. */
-export function checklist(f: ChecklistFacts): {
-  steps: Step[];
-  done: number;
-  required: number;
-  /** Every step done, optional ones too: nothing left to show. */
-  allDone: boolean;
-  /** The first step not done yet (the one to highlight). */
-  next: StepId | null;
-} {
-  const isDone: Record<StepId, boolean> = {
-    repo: f.repos > 0,
-    agent: f.agentsReady > 0,
-    task: f.sessions > 0,
-    review: f.reviewed,
-    preview: f.previewed,
-    phone: f.phone,
-  };
-  const steps = ORDER.map((id) => ({
-    id,
-    ...COPY[id],
-    optional: COPY[id].optional === true,
-    done: isDone[id],
-  }));
-  const req = steps.filter((s) => !s.optional);
-  return {
-    steps,
-    done: req.filter((s) => s.done).length,
-    required: req.length,
-    allDone: steps.every((s) => s.done),
-    next: steps.find((s) => !s.done)?.id ?? null,
-  };
+export function firstTaskResult(state: string, assistantReplied: boolean, files: number, readOnly: boolean) {
+  if ((state !== 'idle' && state !== 'done') || !assistantReplied) return null;
+  if (files > 0)
+    return readOnly ? 'The task asked for no edits, but files changed.' : 'Your task changed files.';
+  return readOnly ? 'First task complete. No file edits were reported.' : 'First task complete.';
 }
-
-/** Example first tasks on the empty new-session screen: clicking one fills the composer. */
-export const STARTER_TASKS: readonly { label: string; text: string }[] = [
-  {
-    label: 'Explain this project',
-    text: 'Give me a short tour of this project: what it does, how it is organised, and where to start reading.',
-  },
-  {
-    label: 'Find a bug',
-    text: 'Look for one likely bug in this project, explain it, and propose a fix. Ask before changing anything.',
-  },
-  {
-    label: 'Add tests',
-    text: 'Find an important piece of code with few or no tests and add tests for it. Run them and show the result.',
-  },
-  {
-    label: 'Improve the README',
-    text: 'Read the README and the code, then improve the README so a new developer can set the project up.',
-  },
-];
