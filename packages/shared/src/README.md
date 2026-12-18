@@ -15,6 +15,7 @@ workspace code. Domain data and wire contracts live here; product behavior stays
 | File | Purpose / key exports |
 |---|---|
 | `index.ts` | Package barrel listed above; add a new root contract here. |
+| `assistantPrompts.ts`, `promptCopy.ts` | Prompt keys, enabled defaults, built-in text and the desktop review contract (`PromptProposal`). |
 | `app.ts` | `APP_NAME`, ids, legacy names, `APP_ENV_PREFIX`, `REPO_CONFIG_DIR`, `HUB_MCP_NAME`, token env names. |
 | `events.ts` | `EventMap`, `EventTopic`, `DESKTOP_ONLY_TOPICS`; every daemon → client event payload. |
 | `protocol.ts` | WebSocket frames, close codes, HTTP route constants, `PROTOCOL_VERSION`. |

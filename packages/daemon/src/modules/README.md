@@ -190,8 +190,11 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Owns:** validated `settings.json` (one writer), first-run repository discovery.
 - **Entry / public:** `settings/index.ts` → `registerSettings`, `SettingsStore`.
 - **Files:** `store.ts` atomic settings state; `validate.ts` patch validation; `discover.ts` first-run scan/init.
-- **RPCs:** `settings.get/set`, `hub.kimiAgentApproval.set`, `repo.discover/init`.
-- **Events:** `settings.changed`; `repo.updated` after init.
+- **RPCs:** `settings.get/set`, desktop-only `settings.prompt.list/respond`, `hub.kimiAgentApproval.set`, `repo.discover/init`.
+- **Events:** `settings.changed`, desktop-only `settings.prompt.changed`, `repo.updated` after init.
+- **Prompt review:** The hub's `propose_prompt` creates a pending revision in memory. Each revision has a fresh
+  request ID. Only a desktop Apply writes the proposed text, preserving the enabled flag. The settings write
+  queue expires competing proposals when a prompt changes. Restart clears pending requests.
 - **Talks to:** **git**, `ctx.repos`; every module may read `ctx.settings` but only this module writes it.
 
 ## Infrastructure and runtime edges
