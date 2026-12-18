@@ -13,6 +13,7 @@ import { Checkbox, Toggle } from '../../design/controls.tsx';
 import { Avatar, Icon } from '../../design/Icon.tsx';
 import { Disclosure } from '../../design/layout.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
+import { AgentPreferences } from '../../domains/agents/AgentChoices.tsx';
 import { ConnectButtons, ConnectHint, statusText, useConnect } from '../../domains/agents/AgentConnect.tsx';
 import { useAgents, useModelDiscovery } from '../../domains/agents/data.ts';
 import { effortName } from '../../domains/agents/effort.ts';
@@ -259,6 +260,9 @@ export function AgentsSettings() {
           ))}
         </select>
       </label>
+      <div className="card pad">
+        <AgentPreferences />
+      </div>
       <label className="card pad row wrap">
         <b className="sm grow">When you send a message while the agent is working</b>
         <select

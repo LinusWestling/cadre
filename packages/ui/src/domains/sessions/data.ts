@@ -8,7 +8,7 @@ import type {
   SpawnRequest,
 } from '@aieditor/shared';
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
-import { attempt } from '../../api/action.ts';
+import { attempt, useAction } from '../../api/action.ts';
 import { ApiError, PausedError } from '../../api/client.ts';
 import { createLiveStore, useLiveList } from '../../api/live.ts';
 import { useApp } from '../../state/app.tsx';
@@ -197,6 +197,15 @@ export function useSessionActions(sessionId: string) {
 }
 
 export type SessionActions = ReturnType<typeof useSessionActions>;
+
+export type TaskEdit = Omit<MethodParams<'session.setTask'>, 'sessionId'>;
+
+export function useSaveTask(sessionId: string) {
+  const { api } = useApp();
+  return useAction(({ title, revision, criteria, completed }: TaskEdit) =>
+    api.call('session.setTask', { sessionId, title, revision, criteria, completed }),
+  );
+}
 
 /**
  * Sending in a chat: the message shows at once as pending and is confirmed by the item the daemon appends

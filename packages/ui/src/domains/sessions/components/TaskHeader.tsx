@@ -1,0 +1,303 @@
+import { PROVIDERS, type SessionSummary, type SessionTask, TASK_LIMITS } from '@aieditor/shared';
+import { useState } from 'react';
+import { ChoiceRow, IconButton } from '../../../design/controls.tsx';
+import { Icon } from '../../../design/Icon.tsx';
+import { Modal } from '../../../design/Modal.tsx';
+import { RollingNumber } from '../../../design/RollingNumber.tsx';
+import { Sheet } from '../../../design/Sheet.tsx';
+import { type TaskEdit, useSaveTask } from '../data.ts';
+import { laneSessions } from '../lanes.ts';
+import { lastHandoff, taskParents, taskProgress } from '../task.ts';
+import './task.css';
+
+interface TaskProps {
+  session: SessionSummary;
+  task?: SessionTask;
+  phone?: boolean;
+  checks?: string;
+}
+
+export function TaskHeader({
+  session,
+  sessions,
+  task,
+  phone,
+  checks,
+  checkout,
+  creating,
+  onCancel,
+  onOpen,
+  onContinue,
+  onReview,
+}: TaskProps & {
+  sessions: SessionSummary[];
+  checkout?: string;
+  creating: boolean;
+  onCancel: () => void;
+  onOpen: (id: string) => void;
+  onContinue?: () => void;
+  onReview?: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [save, busy] = useSaveTask(session.id);
+  const close = () => setExpanded(false);
+  const editor = (creating || editing) && (
+    <TaskEditor
+      session={session}
+      task={task}
+      phone={phone}
+      checks={checks}
+      onClose={(saved) => {
+        onCancel();
+        setEditing(false);
+        if (saved) setExpanded(true);
+      }}
+    />
+  );
+  if (!task) return editor;
+  const details = () => {
+    const { parents, current } = taskParents(task, new Map(sessions.map((s) => [s.id, s])));
+    const handoff = lastHandoff(parents);
+    const chats = parents.flatMap((p) => [p, ...laneSessions(sessions, p.id).map((lane) => lane.s)]);
+    const open = (id: string) => {
+      close();
+      if (id !== session.id) onOpen(id);
+      else onContinue?.();
+    };
+    return (
+      <div className="stack task-content">
+        <div className="stack gap-2 task-body">
+          {phone && (
+            <div>
+              <div className="t2 sm">
+                {task.completed ? 'Completed' : 'Task'} · {taskProgress(task)}
+              </div>
+              <strong className="lg">{task.title}</strong>
+            </div>
+          )}
+          <div className="stack gap-1">
+            {task.criteria.map((criterion, index) => (
+              <ChoiceRow
+                // biome-ignore lint/suspicious/noArrayIndexKey: duplicate names are allowed and the order is fixed while viewing
+                key={index}
+                multi
+                on={criterion.met}
+                label={criterion.text}
+                description={criterion.evidence || (!criterion.met && 'Needs manual check')}
+                disabled={busy}
+                onClick={() =>
+                  void save({
+                    ...task,
+                    criteria: task.criteria.map((c, i) => (i === index ? { ...c, met: !c.met } : c)),
+                  })
+                }
+              />
+            ))}
+          </div>
+          {(handoff || chats.length > 1 || checkout) && (
+            <div className="stack gap-1 sm">
+              {handoff && <div>Last handoff · {handoff}</div>}
+              {checkout && <div className="t2">{checkout}</div>}
+              {chats.length > 1 && <div className="t2">Linked sessions</div>}
+              {chats.length > 1 &&
+                chats.map((s) => (
+                  <button
+                    type="button"
+                    className="bare task-chat"
+                    key={s.id}
+                    onClick={() => open(s.id)}
+                    title={s.title}
+                    aria-current={s.id === session.id}
+                  >
+                    <span className="ell">
+                      {PROVIDERS[s.provider].label} · {s.title}
+                    </span>
+                    {s.archived ? <span>Archived</span> : current?.id === s.id ? <span>Current</span> : null}
+                    <Icon name="cr" size="s" />
+                  </button>
+                ))}
+            </div>
+          )}
+        </div>
+        <div className="row wrap task-actions">
+          {current && !task.completed && (
+            <button type="button" className="btn sm pri" onClick={() => open(current.id)}>
+              Continue task
+            </button>
+          )}
+          {onReview && (
+            <button type="button" className="btn sm" onClick={onReview}>
+              Review changes
+            </button>
+          )}
+          <button type="button" className="btn sm" disabled={busy} onClick={() => setEditing(true)}>
+            Edit criteria
+          </button>
+          <button
+            type="button"
+            className="btn sm"
+            disabled={busy}
+            onClick={() => void save({ ...task, completed: !task.completed })}
+          >
+            {task.completed ? 'Reopen task' : 'Mark complete'}
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        className="bare task-line"
+        data-testid="task-header"
+        aria-expanded={expanded}
+        aria-haspopup={phone ? 'dialog' : undefined}
+        onClick={() => setExpanded(!expanded)}
+        title={task.title}
+      >
+        <Icon name={expanded ? 'cu' : 'cd'} size="s" />
+        <span className="t2">{task.completed ? 'Completed' : 'Task'}</span>
+        <span className="ell b">{task.title}</span>
+        <RollingNumber className="t2 sm" value={taskProgress(task, phone)} />
+      </button>
+      {expanded &&
+        !editing &&
+        (phone ? (
+          <Sheet title="Task details" onClose={close} testId="ph-task">
+            {details()}
+          </Sheet>
+        ) : (
+          <div className="task-details">{details()}</div>
+        ))}
+      {editor}
+    </>
+  );
+}
+
+const blank = () => ({ text: '', evidence: '', met: false });
+
+function TaskEditor({
+  session,
+  task,
+  phone,
+  checks,
+  onClose,
+}: TaskProps & { onClose: (saved: boolean) => void }) {
+  // The revision belongs to the draft, even if another device updates the live task mid-edit.
+  const [draft, setDraft] = useState<TaskEdit>(
+    () =>
+      task ?? {
+        revision: 0,
+        title: session.title.slice(0, TASK_LIMITS.title),
+        criteria: [blank()],
+        completed: false,
+      },
+  );
+  const [save, busy] = useSaveTask(session.id);
+  const { criteria } = draft;
+  const update = (index: number, patch: Partial<(typeof criteria)[number]>) =>
+    setDraft({ ...draft, criteria: criteria.map((c, i) => (i === index ? { ...c, ...patch } : c)) });
+  const title = draft.revision ? 'Edit task' : 'Track as task';
+  const cancel = () => {
+    if (!busy) onClose(false);
+  };
+  const stale = draft.revision !== (task?.revision ?? 0);
+  const valid = draft.title.trim() && criteria.every((c) => c.text.trim());
+  const form = (
+    <form
+      className="stack gap-3 task-form"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (valid && !busy && !stale && (await save(draft))) onClose(true);
+      }}
+    >
+      <label className="stack gap-1">
+        Task name
+        <input
+          className="in"
+          data-autofocus
+          value={draft.title}
+          maxLength={TASK_LIMITS.title}
+          required
+          onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+        />
+      </label>
+      <div className="t2">What counts as done?</div>
+      {criteria.map((criterion, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: controlled fields in a fixed order
+        <div key={index} className="stack gap-1">
+          <div className="row">
+            <input
+              className="in grow"
+              aria-label={`Criterion ${index + 1}`}
+              placeholder="Describe a criterion"
+              value={criterion.text}
+              maxLength={TASK_LIMITS.text}
+              required
+              onChange={(e) => update(index, { text: e.target.value })}
+            />
+            {criteria.length > 1 && (
+              <IconButton
+                icon="trash"
+                ghost
+                label={`Remove criterion ${index + 1}`}
+                onClick={() => setDraft({ ...draft, criteria: criteria.filter((_, i) => i !== index) })}
+              />
+            )}
+          </div>
+          <input
+            className="in"
+            aria-label={`Evidence for criterion ${index + 1}`}
+            placeholder="Evidence or notes (optional)"
+            value={criterion.evidence}
+            maxLength={TASK_LIMITS.evidence}
+            onChange={(e) => update(index, { evidence: e.target.value })}
+          />
+          {checks && !criterion.evidence && (
+            <div className="row">
+              <button
+                type="button"
+                className="btn sm ghost"
+                title={checks}
+                onClick={() => update(index, { evidence: checks })}
+              >
+                <Icon name="check" size="s" /> Use passed checks
+              </button>
+            </div>
+          )}
+        </div>
+      ))}
+      <div className="row wrap">
+        {criteria.length < TASK_LIMITS.criteria && (
+          <button
+            type="button"
+            className="btn sm"
+            onClick={() => setDraft({ ...draft, criteria: [...criteria, blank()] })}
+          >
+            <Icon name="plus" size="s" /> Add criterion
+          </button>
+        )}
+        <span className="sp" />
+        <button type="button" className="btn sm ghost" disabled={busy} onClick={cancel}>
+          Cancel
+        </button>
+        <button type="submit" className="btn sm pri" disabled={busy || !valid || stale}>
+          {draft.revision ? 'Save changes' : 'Track as task'}
+        </button>
+      </div>
+      {stale && !busy && <div role="alert">This task changed. Reopen it to see the latest criteria.</div>}
+    </form>
+  );
+  return phone ? (
+    <Sheet title={title} onClose={cancel} testId="ph-task-edit">
+      {form}
+    </Sheet>
+  ) : (
+    <Modal title={title} onClose={cancel} testId="task-edit">
+      {form}
+    </Modal>
+  );
+}

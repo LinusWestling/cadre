@@ -90,6 +90,7 @@ export function registerSessions(
 
   router.register('agents.list', (p) => reg.probeAll(p.refresh ?? false));
   router.register('session.list', (p) => reg.list(p.repoId ? { repoId: p.repoId } : {}));
+  router.register('session.setTask', (p) => reg.setTask(p));
   router.register('session.get', (p) => {
     const summary = reg.get(p.sessionId) ?? fail('not_found', 'no such session');
     return { summary, ...reg.transcript(p.sessionId, p.since) };

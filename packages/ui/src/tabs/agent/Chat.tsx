@@ -27,6 +27,7 @@ import { AgentLanes, type LaneReveal } from '../../domains/sessions/components/A
 import { QuestionCard } from '../../domains/sessions/components/QuestionCard.tsx';
 import { SessionLimits } from '../../domains/sessions/components/SessionLimits.tsx';
 import { SpawnCards } from '../../domains/sessions/components/SpawnCard.tsx';
+import { TaskHeader } from '../../domains/sessions/components/TaskHeader.tsx';
 import { sessionControlLock } from '../../domains/sessions/composer.ts';
 import {
   useLanes,
@@ -38,6 +39,7 @@ import {
 import { claimPermissions, laneBoard, linkAgentCalls, ownSubagents } from '../../domains/sessions/lanes.ts';
 import { agentParts } from '../../domains/sessions/list.ts';
 import { isBusy, isQuestionRequest, toolCalls, worktreeLabel } from '../../domains/sessions/logic.ts';
+import { canTrack, checkEvidence, taskFor } from '../../domains/sessions/task.ts';
 import { makeRel, withoutAsked } from '../../domains/sessions/timeline.ts';
 import { useMarkSessionOpened } from '../../domains/sessions/visits.ts';
 import { UsageStrip } from '../../domains/usage/UsageStrip.tsx';
@@ -46,6 +48,7 @@ import { openInReview } from '../../state/reviewLink.ts';
 import { Composer, type ComposerHandle, type ComposerImage } from './Composer.tsx';
 import { CrashCard, LoginCard, RateCard } from './Failures.tsx';
 import { FinishBar, useFinishBar } from './FinishBar.tsx';
+import { reviewTarget, taskCheckout, taskContext } from './finishBarState.ts';
 import { AutoDelegateControl, HubItemCard, reportedChildren, requestHandoff } from './hub/index.ts';
 import { YoloConfirm } from './Modes.tsx';
 import { PermissionCard } from './PermissionCard.tsx';
@@ -112,6 +115,8 @@ export function Chat({
   const [modePending, setModePending] = useState(false);
   const [revert, setRevert] = useState<{ call: ToolCall; change: FileChange } | null>(null);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
+  const [tracking, setTracking] = useState(false);
+  const task = taskFor(s, sessions);
   const actions = useSessionActions(s.id);
   const sends = useSend(s.id);
   const composer = useRef<ComposerHandle>(null);
@@ -251,6 +256,9 @@ export function Chat({
   const models = useModels(info);
 
   const menu: MenuItem[] = [
+    ...(canTrack(s) && !task
+      ? [{ label: 'Track as task', icon: 'check', testid: 'menu-track-task', run: () => setTracking(true) }]
+      : []),
     ...(working && !isChild ? [{ label: 'Stop current step', icon: 'stop', run: stop }] : []),
     ...(!working && !isChild && s.state !== 'idle' && s.state !== 'login-needed'
       ? [{ label: 'Resume session', icon: 'refresh', run: () => void actions.retry() }]
@@ -360,6 +368,37 @@ export function Chat({
           )}
         </div>
       </div>
+      {(task || tracking) && (
+        <TaskHeader
+          key={s.id}
+          session={s}
+          sessions={sessions}
+          task={task}
+          creating={tracking}
+          onCancel={() => setTracking(false)}
+          onOpen={onSelect}
+          onContinue={() => composer.current?.focus()}
+          onReview={
+            inFolder
+              ? undefined
+              : () => {
+                  if (finish?.wt?.repoId && finish.task.data) {
+                    openInReview(reviewTarget(finish.wt.repoId, finish.task.data));
+                    setTab('review');
+                  } else review(files.paths);
+                }
+          }
+          checks={
+            finish && !finish.task.loading && !finish.task.error
+              ? checkEvidence(s, finish.task.data)
+              : undefined
+          }
+          checkout={taskContext(
+            taskCheckout(worktrees, s.worktreePath),
+            finish?.previews.filter((p) => p.sessionId === s.id).length,
+          )}
+        />
+      )}
       <div className="fill">
         <div className="ag-scroll" ref={pinned.scroller} onScroll={pinned.onScroll}>
           <div className="stream ag-stream" ref={pinned.content}>

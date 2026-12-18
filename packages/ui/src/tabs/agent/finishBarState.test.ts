@@ -9,6 +9,7 @@ import {
   reviewPrompt,
   reviewTarget,
   taskCheckout,
+  taskContext,
   turnOutcome,
 } from './finishBarState.ts';
 
@@ -63,6 +64,12 @@ describe('finish bar', () => {
     checks: { scripts: [{ name: 'test', script: 'vitest' }], state: 'passed', automatic: false },
   };
   const main = { ...worktree, isMain: true, repoId: 'main', path: '/repo', branch: 'main' };
+
+  it('only shows known branch, commit and preview counts for a task', () => {
+    expect(taskContext(worktree, 2)).toBe('task · 1 commit ahead · 2 previews');
+    expect(taskContext({ ...main, ahead: 0 }, 1)).toBe('main · 1 preview');
+    expect(taskContext(undefined)).toBe('');
+  });
 
   it('finds both the main checkout and a linked checkout, even with no local changes', () => {
     const clean = { ...main, changed: 0, ahead: 0 };

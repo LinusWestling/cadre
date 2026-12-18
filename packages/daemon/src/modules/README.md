@@ -62,7 +62,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   `memoryGuard.ts` memory policy (sleep idle, stop leftovers, restart over the stop limit); `agentProcesses.ts`
   what each agent holds and stopping what a closed CLI left (`agent-processes.json` survives a crash);
   `processLedger.ts` pure attribution of processes to an agent by parent id and process group (D77).
-- **RPCs:** `agents.list/models`; `session.imageUrl/fileUrl/list/get/create/prompt/cancel/close/retry/archive/delete/setEffort/setModel/setMode/revertEdit/external.list/resume/unsent`;
+- **RPCs:** `agents.list/models`; `session.imageUrl/fileUrl/list/get/create/setTask/prompt/cancel/close/retry/archive/delete/setEffort/setModel/setMode/revertEdit/external.list/resume/unsent`;
   `permission.list/respond/answer`.
 - **Follow-ups (D113):** Desktop and device prompts use `settings.whileWorking` (defaults to `interrupt`).
   For ACP that is a cancel that keeps the queue; steering (Codex), which waits for the running command, serves `queue`. Claude checks its hook-derived state

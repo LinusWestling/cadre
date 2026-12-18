@@ -95,6 +95,12 @@ You only need the ones you want to use. Each CLI keeps its own sign-in; Cadre do
 3. Choose **Continue to first task**. Try **Explain this project** for a guided tour, or write your own prompt. Check the selected checkout before sending.
 4. Pair your phone later in Settings if you want to follow work remotely.
 
+## Try the task and agent pickers
+
+Open the agent chip in a new chat. Choose **Build**, **Review** or **Plan** to see a suggestion based on available agents, preferences and reported limits. Pick a provider yourself to switch. **Models** opens the model list directly. Typing in the filter searches models. Use **Agent preferences** to choose a default suggestion for each role and set usage reserves on this device. A reserve affects recommendations only.
+
+Open the session menu in a parent chat and choose **Track as task**. Name the task and add at least one criterion. Expand the task above the conversation to mark criteria, record evidence, revisit linked chats or complete the task. Handing off the chat keeps the same task. A passing local check can be recorded as evidence. You decide when a criterion is met and when to mark the task complete.
+
 ## Review a result
 
 When a desktop agent finishes in a Git checkout, the result shows the checkout and comparison branch. Counts include other work in that checkout. **Review changes** opens the diff. You can also ask a fresh agent session to review it.

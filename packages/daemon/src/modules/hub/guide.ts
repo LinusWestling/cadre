@@ -25,6 +25,9 @@ side by side, with review, preview and phone access. Everything runs locally; ag
 - Pick model, reasoning effort and permission mode per session. Send prompts (with images), cancel a turn,
   revert an agent's edit, resume an external session started outside the app, archive and delete sessions.
 - Permission requests (commands, edits, URLs) appear as approval cards you allow or reject.
+- Choose Track as task in a parent chat menu to name the task and set completion criteria. The task header
+  shows evidence and linked chats across handoffs. Tap it on the phone for the same controls. The user
+  decides which criteria are met and when to mark the task complete.
 
 ## Memory and processes
 - The app adds up the memory of each agent: its CLI and every process that CLI started, including ones whose

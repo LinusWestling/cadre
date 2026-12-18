@@ -17,12 +17,15 @@ import { Sheet } from '../../design/Sheet.tsx';
 import { useApp } from '../../state/app.tsx';
 import { agentParts } from '../sessions/list.ts';
 import { useSettings } from '../settings/data.ts';
+import { AgentChoices } from './AgentChoices.tsx';
 import { INSTALL } from './AgentConnect.tsx';
 import { useModels } from './data.ts';
 import { agentChip, effortLabel, effortName } from './effort.ts';
-import { closesOnPick, filterModelGroup, menuSide } from './logic.ts';
-import { useHiddenModels } from './modelPrefs.ts';
+import { closesOnPick, filterModelGroup, menuSide, pickerView } from './logic.ts';
+import { readHiddenModels, useHiddenModels } from './modelPrefs.ts';
+import { draftDefaults, lastPickFor } from './picks.ts';
 import { providerStatus } from './providerStatus.ts';
+import type { AgentRole } from './suggestions.ts';
 import './ModelPicker.css';
 
 const IDS = Object.keys(PROVIDERS) as ProviderId[];
@@ -59,6 +62,8 @@ export function AgentPicker({
   /** `sheet`: the phone's bottom sheet. */
   presentation?: 'popover' | 'sheet';
 }) {
+  const role = useState<AgentRole>('Build');
+  const { settings } = useSettings();
   const info = infoFor(provider);
   const models = useModels(info);
   const label = PROVIDERS[provider].label;
@@ -67,6 +72,21 @@ export function AgentPicker({
   return (
     <ModelPicker
       providers={IDS}
+      agentChoices={
+        <AgentChoices
+          draft
+          role={role}
+          agents={agents}
+          infoFor={infoFor}
+          selected={provider}
+          onChoose={(p) => {
+            if (p === provider) return;
+            const target = infoFor(p);
+            const hidden = readHiddenModels(p, target?.backend);
+            onPick(p, draftDefaults(lastPickFor(p), target, settings, hidden).model);
+          }}
+        />
+      }
       agents={agents}
       provider={provider}
       model={model}
@@ -98,6 +118,7 @@ export function AgentPicker({
  */
 export function ModelPicker({
   providers,
+  agentChoices,
   agents,
   provider,
   model,
@@ -116,6 +137,7 @@ export function ModelPicker({
   modelLockedReason,
 }: {
   providers: ProviderId[];
+  agentChoices?: ReactNode;
   agents: AgentBackendInfo[] | null;
   provider: ProviderId;
   model: string | undefined;
@@ -140,6 +162,8 @@ export function ModelPicker({
   // Outside click closes it; Escape closes it and gives the focus back to the chip.
   const { open, setOpen, ref } = usePopover<HTMLDivElement>(presentation !== 'sheet');
   const [query, setQuery] = useState('');
+  const [lastView, setLastView] = usePref('agent.pickerView', 'agents');
+  const view = pickerView(!!agentChoices, lastView, query);
   const trigger = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -188,9 +212,12 @@ export function ModelPicker({
   useEscape(close, open && presentation === 'popover');
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.target instanceof HTMLSelectElement) return;
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
     const rows = [
-      ...(list.current?.querySelectorAll<HTMLButtonElement>('[data-nav], button[aria-expanded]') ?? []),
+      ...(list.current?.querySelectorAll<HTMLButtonElement>(
+        view === 'agents' ? '[data-nav]' : '[data-nav], button[aria-expanded]',
+      ) ?? []),
     ];
     const inSearch = e.target === search.current;
     // The row that Enter / ArrowDown reach from the search box: the first match, else the current model.
@@ -225,26 +252,44 @@ export function ModelPicker({
         spellCheck={false}
         data-testid="model-filter"
       />
-      <div ref={list} className="ag-ml-list">
-        {providers.map((p) => (
-          <ProviderGroup
-            key={p}
-            p={p}
-            agents={agents}
-            info={infoFor(p)}
-            query={query.trim()}
-            selected={p === provider ? (model ?? null) : undefined}
-            startNew={newChat && p !== provider}
-            lockedReason={p === provider ? modelLockedReason : undefined}
-            onBackend={onBackend}
-            onPick={(m) => {
-              if (closesOnPick(!!footer, newChat && p !== provider)) close();
-              onPick(p, m);
-            }}
-          />
-        ))}
+      {agentChoices && (
+        <Segmented
+          className="ag-ml-view"
+          ariaLabel="Picker view"
+          value={view}
+          options={[
+            { value: 'agents', label: 'Agents' },
+            { value: 'models', label: 'Models' },
+          ]}
+          onChange={(next) => {
+            if (next === 'agents') setQuery('');
+            setLastView(next);
+            if (presentation === 'popover') search.current?.focus();
+          }}
+        />
+      )}
+      <div ref={list} key={view} className="ag-ml-list">
+        {view === 'agents'
+          ? agentChoices
+          : providers.map((p) => (
+              <ProviderGroup
+                key={p}
+                p={p}
+                agents={agents}
+                info={infoFor(p)}
+                query={query.trim()}
+                selected={p === provider ? (model ?? null) : undefined}
+                startNew={newChat && p !== provider}
+                lockedReason={p === provider ? modelLockedReason : undefined}
+                onBackend={onBackend}
+                onPick={(m) => {
+                  if (closesOnPick(!!footer, newChat && p !== provider)) close();
+                  onPick(p, m);
+                }}
+              />
+            ))}
       </div>
-      {footer}
+      {view === 'models' && footer}
     </>
   );
 
@@ -276,7 +321,12 @@ export function ModelPicker({
       </button>
       {open &&
         (presentation === 'sheet' ? (
-          <Sheet title="Model & effort" onClose={close} tall testId={menuTestId}>
+          <Sheet
+            title={agentChoices ? 'Agent, model & effort' : 'Model & effort'}
+            onClose={close}
+            tall
+            testId={menuTestId}
+          >
             <div className="ag-model-sheet" onKeyDown={onKeyDown}>
               {choices}
             </div>
@@ -285,11 +335,14 @@ export function ModelPicker({
           <div
             className="pop ag-model-pop"
             role="dialog"
-            aria-label="Choose a model"
+            aria-label={agentChoices ? 'Choose an agent or model' : 'Choose a model'}
             style={place}
             onKeyDown={onKeyDown}
             // Clicks on headers and gaps keep the focus (and the keyboard) in the menu.
             onMouseDown={(e) => {
+              if (e.target instanceof Element && e.target.closest('select, label')) return;
+              // A preferences select may disappear on this click. Keep focus inside the picker.
+              if (document.activeElement instanceof HTMLSelectElement) search.current?.focus();
               if (e.target !== search.current && e.target !== list.current) e.preventDefault();
             }}
             data-testid={menuTestId}
@@ -326,6 +379,7 @@ function ProviderGroup({
 }) {
   const { toast } = useApp();
   const [advanced, setAdvanced] = useState(false);
+  const [foldedQuery, setFoldedQuery] = useState('');
   const [collapsed, setCollapsed] = usePref(`agent.modelsCollapsed.${p}`, false, (s) => s === 'true');
   const { settings } = useSettings();
   const { hidden } = useHiddenModels(p, info?.backend);
@@ -381,8 +435,11 @@ function ProviderGroup({
           </span>
         }
         meta={st.line}
-        open={!collapsed}
-        onToggle={() => setCollapsed(!collapsed)}
+        open={query ? query !== foldedQuery : !collapsed}
+        onToggle={() => {
+          if (query) setFoldedQuery(foldedQuery === query ? '' : query);
+          else setCollapsed(!collapsed);
+        }}
         testId={`agent-row-${p}`}
       >
         {off ? (

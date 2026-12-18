@@ -160,6 +160,18 @@ export interface PendingRelaunch {
   waitingOn: number;
 }
 
+/** User-maintained, independent of the agent's title, turn state and checkout checks. */
+export interface SessionTask {
+  title: string;
+  criteria: { text: string; met: boolean; evidence: string }[];
+  completed: boolean;
+  revision: number;
+  /** Parent chats in handoff order. Only the first stores this record. The last continues the task. */
+  sessionIds: string[];
+}
+
+export const TASK_LIMITS = { title: 200, criteria: 32, text: 500, evidence: 1000 } as const;
+
 export interface SessionSummary {
   id: string;
   repoId: string;
@@ -168,6 +180,9 @@ export interface SessionSummary {
   provider: ProviderId;
   backend: BackendId;
   title: string;
+  task?: SessionTask;
+  /** A handoff continues a chat without becoming a delegated child. */
+  handoffFromId?: string;
   state: SessionState;
   mode: ApprovalMode;
   model?: string;

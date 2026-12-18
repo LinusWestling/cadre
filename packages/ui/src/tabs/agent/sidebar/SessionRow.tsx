@@ -22,6 +22,7 @@ import {
   type Tree,
   toneOf,
 } from '../../../domains/sessions/list.ts';
+import { taskRowText } from '../../../domains/sessions/task.ts';
 import { ChildHistory, FinishedFold, InlineAsk, RowCommand } from './RowParts.tsx';
 
 /** What every row reads from the sidebar: the data, the user's folds and filter, and what a row can do. */
@@ -100,11 +101,13 @@ export function SessionRow({
   const all = t.kids.get(s.id) ?? [];
   // Everything at work below the row: its sub-sessions and the sub-agents without a row of their own.
   const counts = inArchive ? NO_COUNTS : subCounts(env.everyTree, s.id, permSet);
-  const folds = !inArchive && below(t, s.id).length > 0;
+  const hasChildren = !inArchive && below(t, s.id).length > 0;
+  const folds = hasChildren || (!inArchive && !!s.task);
   const fin = inArchive || s.archived ? [] : finishedRows(env.every, s.id);
   const finSet = new Set(fin.map((c) => c.id));
   const finOpen = q !== '' || env.finOpen(s.id);
   const foldedKids = q === '' && !env.kidsOpen(s.id);
+  const foldedTask = !!s.task && folds && foldedKids;
   const selfMatch = matchesFilter(s, q);
   const shownKids = foldedKids
     ? []
@@ -205,25 +208,32 @@ export function SessionRow({
             {picking && <span className={`chk${isPicked ? ' on' : ''}`} aria-hidden="true" />}
             {/* The one state lamp: every row has it in the same column, and nothing else on the row is coloured. */}
             <i className={`sx-dot ${lamp}`} />
-            <span className="sx-t" title={title}>
-              {s.title}
+            <span className="sx-t" title={s.task?.title ?? title}>
+              {s.task?.title ?? s.title}
             </span>
-            {
+            {!foldedTask && (
               <span className="sx-ag sx-ag-in" title={tag}>
                 <span>{parts.model}</span>
                 {parts.effort && <span className="e"> · {parts.effort}</span>}
               </span>
-            }
+            )}
             <span className="sx-r">{formatAgo(s.updatedAt, now)}</span>
           </span>
           {/* Too narrow for the tag beside the title: it gets its own line (CSS picks one), never cut. */}
-          {
+          {!foldedTask && (
             <span className="sx-ag sx-ag-ln" aria-hidden="true">
               <span>{parts.model}</span>
               {parts.effort && <span className="e"> · {parts.effort}</span>}
             </span>
-          }
-          <span className="sx-l2">{second}</span>
+          )}
+          <span className="sx-l2">
+            {s.task && (
+              <span className="sx-st" title={title}>
+                {taskRowText(s.task, s.title, foldedTask)}
+              </span>
+            )}
+            {(!foldedTask || waiting || tone === 'need') && second}
+          </span>
         </button>
         {!picking && (
           <span className="sx-acts">
@@ -265,21 +275,33 @@ export function SessionRow({
             </button>
           </span>
         )}
-        {showsCounter(s, counts, folds) && (
+        {s.task && folds && !hasChildren ? (
           <button
             type="button"
-            className={`sx-count${counts.needs ? ' need' : counts.active > 0 ? ' act' : ''}`}
-            title={countTitle(counts.active, counts.total, counts.kinds)}
-            aria-label={`${folds ? (foldedKids ? 'Expand children' : 'Collapse children') : 'Open the chat'}, ${countTitle(counts.active, counts.total, counts.kinds)}`}
-            aria-expanded={folds ? !foldedKids : undefined}
-            data-testid={folds ? 'subs-toggle' : 'subs-open'}
-            onClick={() => (folds ? env.toggleKids(s.id) : env.onSelect(s.id))}
+            className="sx-count"
+            aria-label={foldedTask ? 'Expand task chat' : 'Collapse task chat'}
+            aria-expanded={!foldedTask}
+            onClick={() => env.toggleKids(s.id)}
           >
-            <Icon name={folds ? 'cd' : 'agent'} size="s" />
-            <span data-testid="subs-count">
-              <RollingNumber value={`${counts.active}/${counts.total}`} />
-            </span>
+            <Icon name="cd" size="s" />
           </button>
+        ) : (
+          showsCounter(s, counts, folds) && (
+            <button
+              type="button"
+              className={`sx-count${counts.needs ? ' need' : counts.active > 0 ? ' act' : ''}`}
+              title={countTitle(counts.active, counts.total, counts.kinds)}
+              aria-label={`${folds ? (foldedKids ? 'Expand children' : 'Collapse children') : 'Open the chat'}, ${countTitle(counts.active, counts.total, counts.kinds)}`}
+              aria-expanded={folds ? !foldedKids : undefined}
+              data-testid={folds ? 'subs-toggle' : 'subs-open'}
+              onClick={() => (folds ? env.toggleKids(s.id) : env.onSelect(s.id))}
+            >
+              <Icon name={folds ? 'cd' : 'agent'} size="s" />
+              <span data-testid="subs-count">
+                <RollingNumber value={`${counts.active}/${counts.total}`} />
+              </span>
+            </button>
+          )
         )}
         {ask && <InlineAsk ask={ask} onOpen={select} />}
         {hist.length > 0 && <ChildHistory hist={hist} more={more} now={now} onOpen={select} />}

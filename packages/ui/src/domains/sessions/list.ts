@@ -168,7 +168,13 @@ export function autoResumeText(s: SessionSummary): string | null {
 /** Does the session, or what it ran lately, match the (lower-cased) filter text? */
 export function matchesFilter(s: SessionSummary, q: string): boolean {
   if (!q) return true;
-  const hay = [s.title, s.statusLine ?? '', agentLabel(s), ...(s.recent ?? []).map((r) => r.title)];
+  const hay = [
+    s.title,
+    s.task?.title ?? '',
+    s.statusLine ?? '',
+    agentLabel(s),
+    ...(s.recent ?? []).map((r) => r.title),
+  ];
   return hay.some((h) => h.toLowerCase().includes(q));
 }
 

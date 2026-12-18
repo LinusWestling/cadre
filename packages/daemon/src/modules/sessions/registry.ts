@@ -8,6 +8,7 @@ import type {
   HubLimit,
   HubPromptResult,
   ModelOption,
+  ParsedParams,
   PermissionRequest,
   ProviderId,
   ProviderUsage,
@@ -88,6 +89,7 @@ export interface SessionRegistry {
     opts?: { confirmYolo?: boolean } & RelaunchOpts,
   ): Promise<SessionSummary>;
   setAutoDelegate(sessionId: string, enabled: boolean): SessionSummary;
+  setTask(params: ParsedParams<'session.setTask'>): SessionSummary;
   /** Switch a session's model (live where the backend supports it; a stopped one uses it on restart). */
   setModel(sessionId: string, model: string, opts?: RelaunchOpts): Promise<SessionSummary>;
   /** Switch a session's reasoning effort (live where the backend supports it; a stopped one uses it on restart). */
@@ -175,6 +177,8 @@ export interface CreateSessionRequest {
   prompt?: string;
   origin?: SessionOrigin;
   parentId?: string;
+  /** Internal only. Set by hub.handoff, never by session.create. */
+  handoffFromId?: string;
   /** Resume a CLI-side session (session.resume). */
   resumeExternalId?: string;
   autoDelegate?: boolean;

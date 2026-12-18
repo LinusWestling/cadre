@@ -253,6 +253,7 @@ export function SessionSheet({
   where,
   onParent,
   onUsage,
+  onTrack,
   onStop,
   onClose,
   onArchived,
@@ -263,6 +264,7 @@ export function SessionSheet({
   where: string;
   onParent: () => void;
   onUsage: () => void;
+  onTrack?: () => void;
   /** Absent when nothing runs. Also here because a request takes the composer's place, stop button and all. */
   onStop?: (() => void) | undefined;
   onClose: () => void;
@@ -321,6 +323,7 @@ export function SessionSheet({
           onClick={onParent}
         />
       )}
+      {onTrack && <SheetRow icon="check" title="Track as task" onClick={onTrack} testId="ph-track-task" />}
       <SheetRow icon="bolt" title="Plan usage" text="How much of your limits is left" onClick={onUsage} />
       {onStop && (
         <SheetRow

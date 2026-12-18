@@ -9,6 +9,7 @@ import {
   type GitOpResult,
   type HubPromptResult,
   type ModelOption,
+  type ParsedParams,
   type PermissionRequest,
   type SessionState,
   type SessionSummary,
@@ -171,6 +172,11 @@ export class FakeSessionRegistry implements SessionRegistry {
   setAutoDelegate(sessionId: string, enabled: boolean): SessionSummary {
     const e = this.#entry(sessionId);
     e.summary = { ...e.summary, autoDelegate: enabled };
+    return e.summary;
+  }
+  setTask({ sessionId, revision, ...fields }: ParsedParams<'session.setTask'>): SessionSummary {
+    const e = this.#entry(sessionId);
+    e.summary = { ...e.summary, task: { ...fields, revision: revision + 1, sessionIds: [sessionId] } };
     return e.summary;
   }
   async resumeParentAfterLimit(): Promise<void> {}

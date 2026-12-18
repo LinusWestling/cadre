@@ -1,17 +1,18 @@
 import { PROVIDERS, type ProviderId, type SpawnRequest } from '@aieditor/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { attempt, useAction } from '../../../api/action.ts';
 import { Checkbox, Toggle } from '../../../design/controls.tsx';
-import { usePopover } from '../../../design/hooks/usePopover.ts';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
-import { Popover } from '../../../design/Popover.tsx';
+import { PortalPopover } from '../../../design/Popover.tsx';
+import { Sheet } from '../../../design/Sheet.tsx';
 import { useApp } from '../../../state/app.tsx';
 import './hub.css';
+import { AgentChoices } from '../../agents/AgentChoices.tsx';
 import { useAgentList, useModels } from '../../agents/data.ts';
-import { providerStatus } from '../../agents/providerStatus.ts';
+import { draftBackend } from '../../agents/picks.ts';
+import type { AgentRole } from '../../agents/suggestions.ts';
 import { agentParts } from '../list.ts';
-
-const PROVIDER_IDS = Object.keys(PROVIDERS) as ProviderId[];
 
 /**
  * Spawn approval card (ag-spawn, ag-spawn-kimi, ag-auto limit card). The hub daemon holds the
@@ -22,10 +23,13 @@ const PROVIDER_IDS = Object.keys(PROVIDERS) as ProviderId[];
 export function SpawnCard({ req, phone }: { req: SpawnRequest; phone?: boolean }) {
   const { api, toast } = useApp();
   const [provider, setProvider] = useState<ProviderId>(req.provider);
-  const [model, setModel] = useState(req.model ?? '');
-  const [effort, setEffort] = useState(req.effort ?? '');
+  const [picks, setPicks] = useState<Partial<Record<ProviderId, { model: string; effort: string }>>>({
+    [req.provider]: { model: req.model ?? '', effort: req.effort ?? '' },
+  });
+  const { model = '', effort = '' } = picks[provider] ?? {};
   const { agents } = useAgentList();
-  const info = agents?.find((a) => a.backend === providerStatus(provider, agents).backend);
+  const infoFor = (p: ProviderId) => draftBackend(p, agents, undefined);
+  const info = infoFor(provider);
   const models = useModels(info);
   const levels = info?.efforts ?? [];
   const [task, setTask] = useState(req.task);
@@ -33,8 +37,26 @@ export function SpawnCard({ req, phone }: { req: SpawnRequest; phone?: boolean }
   const [autoDelegate, setAutoDelegate] = useState(!!req.parentAutoDelegate);
   const [noting, setNoting] = useState(false);
   const [note, setNote] = useState('');
-  // Agent picker: closes on outside click and Escape.
-  const pick = usePopover();
+  const role = useState<AgentRole>('Build');
+  const [picking, setPicking] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const closePicker = () => {
+    setPicking(false);
+    trigger.current?.focus({ preventScroll: true });
+  };
+  const choices = (
+    <AgentChoices
+      focusOnOpen={!phone}
+      role={role}
+      agents={agents}
+      infoFor={infoFor}
+      selected={provider}
+      onChoose={(p) => {
+        setProvider(p);
+        closePicker();
+      }}
+    />
+  );
 
   useEffect(() => setAutoDelegate(!!req.parentAutoDelegate), [req.parentAutoDelegate]);
 
@@ -157,40 +179,35 @@ export function SpawnCard({ req, phone }: { req: SpawnRequest; phone?: boolean }
         <div className={field}>
           <span className="lbl t2 sm hub-lbl">Agent</span>
           <div className="row wrap">
-            <div ref={pick.ref} className="rel">
-              <button
-                type="button"
-                className="pill hub-pill"
-                onClick={() => pick.toggle()}
-                data-testid="spawn-agent"
-              >
-                <Avatar provider={provider} size="s" />
-                {PROVIDERS[provider].label}
-                <Icon name="cd" size="s" />
-              </button>
-              {pick.open && (
-                <Popover width={200}>
-                  {PROVIDER_IDS.map((p) => (
-                    <button
-                      type="button"
-                      key={p}
-                      className={`it${p === provider ? ' on' : ''}`}
-                      onClick={() => {
-                        setProvider(p);
-                        pick.setOpen(false);
-                      }}
-                    >
-                      <Avatar provider={p} size="s" />
-                      {PROVIDERS[p].label}
-                    </button>
-                  ))}
-                </Popover>
-              )}
-            </div>
+            <button
+              ref={trigger}
+              type="button"
+              className="pill hub-pill"
+              aria-expanded={picking}
+              onClick={() => setPicking(!picking)}
+              data-testid="spawn-agent"
+            >
+              <Avatar provider={provider} size="s" />
+              {PROVIDERS[provider].label}
+              <Icon name="cd" size="s" />
+            </button>
+            {picking &&
+              (phone ? (
+                createPortal(
+                  <Sheet title="Choose an agent" onClose={closePicker}>
+                    {choices}
+                  </Sheet>,
+                  trigger.current?.closest('.phone.app') ?? document.body,
+                )
+              ) : (
+                <PortalPopover anchor={trigger.current} width={320} fit={440} onClose={closePicker}>
+                  {choices}
+                </PortalPopover>
+              ))}
             <select
               className="in hub-in hub-model"
               value={model}
-              onChange={(e) => setModel(e.target.value)}
+              onChange={(e) => setPicks({ ...picks, [provider]: { model: e.target.value, effort } })}
               aria-label="Model"
             >
               <option value="">default model</option>
@@ -207,7 +224,7 @@ export function SpawnCard({ req, phone }: { req: SpawnRequest; phone?: boolean }
               <select
                 className="in hub-in"
                 value={levels.includes(effort) ? effort : ''}
-                onChange={(e) => setEffort(e.target.value)}
+                onChange={(e) => setPicks({ ...picks, [provider]: { model, effort: e.target.value } })}
                 aria-label="Effort"
                 data-testid="spawn-effort"
               >
@@ -297,7 +314,7 @@ export function SpawnCard({ req, phone }: { req: SpawnRequest; phone?: boolean }
             </button>
           )}
           {kimi && !queued && (
-            <button type="button" className="btn" onClick={() => pick.setOpen(true)}>
+            <button type="button" className="btn" onClick={() => setPicking(true)}>
               Use another agent…
             </button>
           )}

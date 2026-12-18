@@ -19,8 +19,9 @@ import { useAgentList } from '../../domains/agents/data.ts';
 import type { DraftPreset } from '../../domains/agents/picks.ts';
 import { deletionSet, liveInSubtree } from '../../domains/sessions/archive.ts';
 import type { LaneReveal } from '../../domains/sessions/components/AgentLanes.tsx';
-import { usePermissions } from '../../domains/sessions/data.ts';
+import { usePermissions, useSpawnRequests } from '../../domains/sessions/data.ts';
 import { isSubagent, sidebarAnchor } from '../../domains/sessions/lanes.ts';
+import { taskRows } from '../../domains/sessions/task.ts';
 import { useSessionVisits } from '../../domains/sessions/visits.ts';
 import { Chat } from './Chat.tsx';
 import { clearDraft } from './composerDraft.ts';
@@ -282,21 +283,27 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const showDraft = draftActive || (loaded && !cur);
   const mountDraft = showDraft || (draftOpen && draftUnsent);
   const busyRepos = useMemo(() => busyRepoIds(all), [all]);
+  const spawns = useSpawnRequests();
+  const sidebar = useMemo(
+    () =>
+      taskRows(all, selected, [...perms.map((p) => p.sessionId), ...spawns.map((p) => p.parentSessionId)]),
+    [all, selected, perms, spawns],
+  );
   const tree = narrow ? (
     <SessionRail
       visits={visits}
-      sessions={all}
-      selected={showDraft ? null : selected}
+      sessions={sidebar.rows}
+      selected={showDraft ? null : sidebar.selected}
       perms={perms}
       onSelect={select}
       onNew={openDraft}
     />
   ) : (
     <SessionTree
-      sessions={all}
+      sessions={sidebar.rows}
       visits={visits}
       byBackend={byBackend}
-      selected={showDraft ? null : selected}
+      selected={showDraft ? null : sidebar.selected}
       perms={perms}
       onSelect={select}
       draft={

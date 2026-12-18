@@ -1,0 +1,51 @@
+.ag-choices {
+  min-width: 0;
+  flex: none;
+}
+.ag-ml-list .ag-choices {
+  padding-block: var(--s1h);
+}
+.ag-choices .seg > button {
+  flex: 1;
+  justify-content: center;
+}
+.ag-choice {
+  background: none;
+  border: 0;
+  width: 100%;
+  border-radius: var(--r1);
+  padding: var(--s1h) var(--s2);
+  text-align: left;
+  cursor: pointer;
+}
+.ag-choice:hover:not(:disabled) {
+  background: var(--hover);
+}
+.ag-choice[aria-pressed=true] {
+  box-shadow: var(--sel-ring);
+}
+.ag-choice:disabled {
+  cursor: default;
+  color: var(--text-2);
+}
+.ag-choice:focus-visible {
+  outline: 2px solid var(--ac-line);
+  outline-offset: -2px;
+}
+.ag-choice .ag-reason {
+  display: block;
+  line-height: 1.4;
+}
+.ag-suggested {
+  color: var(--ac-text);
+}
+.ag-choices .ag-preferences {
+  padding: var(--s2);
+}
+.ag-preferences label {
+  flex-basis: 110px;
+}
+.phone .ag-choices button:not(.tog),
+.phone .ag-preferences select {
+  min-height: 44px;
+}

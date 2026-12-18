@@ -493,6 +493,7 @@ export class HubService {
       provider: opts.provider,
       title: `${from.title} (continued in ${PROVIDERS[opts.provider].label})`,
       origin: 'user',
+      handoffFromId: from.id,
       mode: from.mode === 'yolo' ? 'accept-edits' : from.mode,
       prompt: lines.join('\n'),
       ...(opts.backend ? { backend: opts.backend } : {}),

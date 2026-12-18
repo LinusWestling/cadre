@@ -8,6 +8,7 @@ import type {
   ModelOption,
   SessionSummary,
 } from '../domain/agents.ts';
+import { TASK_LIMITS } from '../domain/agents.ts';
 import type { GitOpResult } from '../domain/git.ts';
 import { def } from './def.ts';
 import { approvalMode, backendId, effortId, providerId, repoId, sessionId } from './schemas.ts';
@@ -30,6 +31,30 @@ export const sessionMethods = {
     'device',
   ),
   'session.list': def<SessionSummary[]>()(z.object({ repoId: repoId.optional() }).strict(), 'device'),
+  /** Zero revision starts tracking. Only the daemon adds sessions on handoff. */
+  'session.setTask': def<SessionSummary>()(
+    z
+      .object({
+        sessionId,
+        revision: z.number().int().nonnegative(),
+        title: z.string().trim().min(1).max(TASK_LIMITS.title),
+        criteria: z
+          .array(
+            z
+              .object({
+                text: z.string().trim().min(1).max(TASK_LIMITS.text),
+                met: z.boolean(),
+                evidence: z.string().trim().max(TASK_LIMITS.evidence),
+              })
+              .strict(),
+          )
+          .min(1)
+          .max(TASK_LIMITS.criteria),
+        completed: z.boolean(),
+      })
+      .strict(),
+    'device',
+  ),
   /**
    * A session's transcript. `since` is the `cursor` of an earlier answer: then `partial` is true and `items` holds
    * only what was added or changed after it, in transcript order (put each in by id). `partial` false: `items` is

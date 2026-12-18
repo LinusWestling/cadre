@@ -12,6 +12,7 @@ import { NativeAsk, useAttention } from '../../../domains/sessions/components/Na
 import { PendingSends } from '../../../domains/sessions/components/PendingSends.tsx';
 import { SessionLimits } from '../../../domains/sessions/components/SessionLimits.tsx';
 import { SpawnCards } from '../../../domains/sessions/components/SpawnCard.tsx';
+import { TaskHeader } from '../../../domains/sessions/components/TaskHeader.tsx';
 import { sessionControlLock } from '../../../domains/sessions/composer.ts';
 import {
   useLanes,
@@ -30,6 +31,7 @@ import {
 } from '../../../domains/sessions/lanes.ts';
 import { cleanLine, statusText } from '../../../domains/sessions/list.ts';
 import { isBusy, type PromptImage, worktreeLabel } from '../../../domains/sessions/logic.ts';
+import { canTrack, taskFor } from '../../../domains/sessions/task.ts';
 import { groupTimeline, orderItems, type Part } from '../../../domains/sessions/timeline.ts';
 import { useUsage } from '../../../domains/usage/data.ts';
 import { actionText, orbShape, usagePill } from '../../../domains/usage/statusbar.ts';
@@ -93,7 +95,8 @@ function OpenChat({
   const actions = useSessionActions(s.id);
   const sends = useSend(s.id);
   const attention = useAttention(s.id);
-  const [sheet, setSheet] = useState<'mode' | 'yolo' | 'usage' | 'menu' | null>(null);
+  const [sheet, setSheet] = useState<'mode' | 'yolo' | 'usage' | 'menu' | 'track' | null>(null);
+  const task = taskFor(s, sessions);
   const [why, setWhy] = useState(false);
   const [handoff] = useAction(async (provider: ProviderId) => {
     const n = await api.call('hub.handoff', { sessionId: s.id, provider });
@@ -182,6 +185,19 @@ function OpenChat({
           <Icon name="more" size="l" />
         </button>
       </header>
+      {(task || sheet === 'track') && (
+        <TaskHeader
+          key={s.id}
+          phone
+          session={s}
+          task={task}
+          sessions={sessions}
+          creating={sheet === 'track'}
+          onCancel={() => setSheet(null)}
+          onOpen={(id) => nav.chat(id)}
+          onContinue={jumpToLatest}
+        />
+      )}
       <SessionLimits sessionId={s.id} />
       <div className="pbody">
         <div className="pstream" ref={streamRef} onScroll={onScroll} data-testid="ph-chat">
@@ -269,6 +285,7 @@ function OpenChat({
             if (parent) nav.chat(parent.id);
           }}
           onUsage={() => setSheet('usage')}
+          onTrack={canTrack(s) && !task ? () => setSheet('track') : undefined}
           onStop={
             busy && !lock
               ? () => {

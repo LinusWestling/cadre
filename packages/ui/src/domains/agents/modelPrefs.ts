@@ -11,9 +11,19 @@ function hiddenIds(raw: string): Set<string> {
   return new Set();
 }
 
-export function useHiddenModels(provider: ProviderId, backend: BackendId | undefined) {
+function modelKeys(provider: ProviderId, backend: BackendId | undefined) {
   const legacy = `agent.hiddenModels.${provider}`;
   const key = backend ? `agent.hiddenModels.${backend}` : legacy;
+  return { key, legacy };
+}
+
+export function readHiddenModels(provider: ProviderId, backend: BackendId | undefined) {
+  const { key, legacy } = modelKeys(provider, backend);
+  return hiddenIds(readPref(key, readPref(legacy, '[]')));
+}
+
+export function useHiddenModels(provider: ProviderId, backend: BackendId | undefined) {
+  const { key, legacy } = modelKeys(provider, backend);
   const [stored, setStored] = usePref(key, readPref(legacy, '[]'));
   const setVisible = (id: string, visible: boolean) => {
     const next = hiddenIds(readPref(key, stored));

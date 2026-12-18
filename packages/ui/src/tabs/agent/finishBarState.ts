@@ -30,6 +30,16 @@ export function taskCheckout(worktrees: readonly WorktreeInfo[], path: string) {
   return worktrees.find((wt) => samePath(wt.path, path));
 }
 
+export function taskContext(wt: WorktreeInfo | undefined, previews?: number) {
+  return [
+    wt?.branch,
+    wt?.ahead && `${wt.ahead} commit${wt.ahead === 1 ? '' : 's'} ahead`,
+    previews && `${previews} preview${previews === 1 ? '' : 's'}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 /** Some CLI cancellations and prompt failures leave an idle process that can accept another message. */
 export function turnOutcome(
   session: Pick<SessionSummary, 'state' | 'statusLine' | 'interruptedAt'>,

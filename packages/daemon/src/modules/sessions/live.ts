@@ -11,6 +11,7 @@ import {
   INACTIVE_STATES,
   inactiveSince,
   type ModelOption,
+  type ParsedParams,
   type PermissionRequest,
   PROVIDERS,
   type ProviderId,
@@ -18,6 +19,7 @@ import {
   type QuestionAnswers,
   type SessionState,
   type SessionSummary,
+  type SessionTask,
   type ToolCall,
   type WhileWorking,
 } from '@aieditor/shared';
@@ -572,6 +574,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       ...(req.model ? { model: req.model } : {}),
       ...(effort ? { effort } : {}),
       ...(req.parentId ? { parentId: req.parentId } : {}),
+      ...(req.handoffFromId ? { handoffFromId: req.handoffFromId } : {}),
       origin: req.origin ?? 'user',
       depth: parent ? parent.summary.depth + 1 : 0,
       ...(req.resumeExternalId ? { externalId: req.resumeExternalId } : {}),
@@ -587,6 +590,12 @@ export class LiveSessionRegistry implements SessionRegistry {
     };
     this.#store.add(e);
     this.#deps.bus.emit('session.created', summary);
+    if (req.handoffFromId) {
+      const owner = this.#taskOwner(req.handoffFromId);
+      const task = owner?.summary.task;
+      if (owner && task && owner.summary.repoId === summary.repoId)
+        this.#saveTask(owner, { ...task, sessionIds: [...task.sessionIds, summary.id] });
+    }
     if (mode === 'yolo')
       this.#system(e, 'warn', 'This session runs in Yolo: no approval prompts.', 'yolo-on');
     if (req.prompt) {
@@ -1091,6 +1100,14 @@ export class LiveSessionRegistry implements SessionRegistry {
     const live = e.live;
     e.live = undefined;
     await live?.close().catch((err) => this.#deps.log.warn('close failed', { error: String(err) }));
+    // Keep the task on a surviving parent even when its original chat is deleted.
+    const owner = this.#taskOwner(sessionId);
+    const task = owner?.summary.task;
+    if (task) {
+      const sessionIds = task.sessionIds.filter((id) => id !== sessionId && this.#store.get(id));
+      const first = sessionIds[0];
+      if (first) this.#saveTask(this.#entry(first), { ...task, sessionIds });
+    }
     await this.#store.remove(sessionId);
     await removeImages(this.#deps.dataDir, sessionId).catch(() => {});
     await removePastes(this.#deps.dataDir, sessionId).catch(() => {});
@@ -1179,6 +1196,29 @@ export class LiveSessionRegistry implements SessionRegistry {
     const e = this.#entry(sessionId);
     this.#update(e, { autoDelegate: enabled });
     return e.summary;
+  }
+
+  #taskOwner(id: string) {
+    return this.#store.all().find((e) => e.summary.task?.sessionIds.includes(id));
+  }
+
+  // A task edit isn't CLI activity. Keep updatedAt, inactivity timers and waiting state intact.
+  #saveTask(owner: Entry, task: SessionTask): SessionSummary {
+    owner.summary = { ...owner.summary, task: { ...task, revision: task.revision + 1 } };
+    this.#store.save(owner, true);
+    this.#deps.bus.emit('session.updated', owner.summary);
+    return owner.summary;
+  }
+
+  setTask({ sessionId, revision, ...fields }: ParsedParams<'session.setTask'>): SessionSummary {
+    const e = this.#entry(sessionId);
+    if (e.summary.parentId || e.summary.origin !== 'user')
+      return fail('bad_request', 'Only a parent chat can track a task.');
+    const owner = this.#taskOwner(sessionId) ?? e;
+    const task = owner.summary.task;
+    if (owner.closing || (task?.revision ?? 0) !== revision)
+      return fail('conflict', 'This task changed. Reopen it to see the latest criteria.');
+    return this.#saveTask(owner, { ...fields, revision, sessionIds: task?.sessionIds ?? [sessionId] });
   }
 
   waitFor(
