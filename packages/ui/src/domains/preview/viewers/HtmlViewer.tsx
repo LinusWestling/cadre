@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Empty } from '../../../design/layout.tsx';
 import { useApp } from '../../../state/app.tsx';
 import { useFetched } from '../useSignedUrl.ts';
+import { withSrcdocBase } from './srcdocBase.ts';
 import type { ViewerProps } from './types.ts';
 
 /** Elements whose relative URL points at another file of the repo (images, styles, media). */
@@ -121,7 +122,7 @@ export function HtmlViewer({ url, item }: ViewerProps) {
           key={url}
           title="HTML preview"
           sandbox=""
-          srcDoc={html}
+          srcDoc={withSrcdocBase(html)}
           data-testid="pv-html"
           className="pv-iframe"
         />

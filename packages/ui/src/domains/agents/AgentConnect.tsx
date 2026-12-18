@@ -10,6 +10,7 @@ import {
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import type { ApiClient } from '../../api/client.ts';
 import { Icon } from '../../design/Icon.tsx';
+import { ConfirmModal } from '../../design/Modal.tsx';
 import { useApp } from '../../state/app.tsx';
 import { runInTerminal } from '../../state/terminalLink.ts';
 import { useUsage } from '../usage/data.ts';
@@ -80,8 +81,50 @@ export function statusText(info: AgentBackendInfo | undefined): string {
   }
 }
 
+/** What a running install or sign-in is up to, for the row's buttons and its hint line. */
+export type ConnectWait = {
+  backend: BackendId;
+  kind: 'install' | 'sign-in';
+  /** No result after a while: say so and offer to try again (polling goes on until the 5-minute cap). */
+  stalled?: boolean;
+};
+
+/** After this long without a result, a waiting row says it is stuck and offers Try again. */
+export const STALL_MS: Record<ConnectWait['kind'], number> = { install: 90_000, 'sign-in': 45_000 };
+
+/** The line under a row while it waits: what is happening, and what to do if nothing does. */
+export function connectHint(wait: Pick<ConnectWait, 'kind' | 'stalled'>, label: string): string {
+  if (wait.kind === 'install')
+    return wait.stalled
+      ? `${label} is still not installed. Check the terminal below for an error, then try again.`
+      : `Installing ${label} in the terminal below. This usually takes under a minute.`;
+  return wait.stalled
+    ? `Not signed in yet. If the terminal below shows an error, fix it and try again.`
+    : `Finish signing in to ${label} in your browser. This updates by itself.`;
+}
+
+/** One line after Re-check all: how many agents are ready, need a sign-in, or are missing. */
+export function checkSummary(list: AgentBackendInfo[]): string {
+  const byProvider = new Map<ProviderId, ConnectState[]>();
+  for (const a of list) byProvider.set(a.provider, [...(byProvider.get(a.provider) ?? []), connectState(a)]);
+  let ready = 0;
+  let signIn = 0;
+  let missing = 0;
+  for (const states of byProvider.values()) {
+    if (states.includes('ok')) ready++;
+    else if (states.every((x) => x === 'missing')) missing++;
+    else signIn++;
+  }
+  const parts = [
+    ready ? `${ready} ready` : '',
+    signIn ? `${signIn} need${signIn === 1 ? 's' : ''} a sign-in` : '',
+    missing ? `${missing} not installed` : '',
+  ].filter(Boolean);
+  return parts.length ? `Checked: ${parts.join(' · ')}` : 'Checked: no agents found';
+}
+
 /** Connection work belongs to the API client so changing Settings sections leaves the watcher running. */
-const watches = new WeakMap<ApiClient, { backend: BackendId; timer: ReturnType<typeof setTimeout> }>();
+const watches = new WeakMap<ApiClient, { wait: ConnectWait; timer: ReturnType<typeof setTimeout> }>();
 const watchEvents = new EventTarget();
 
 /** Sign in / install / re-check actions. The CLI's own login runs in the terminal drawer; no token passes through us. */
@@ -93,7 +136,7 @@ export function useConnect(recheck: (refreshModels?: boolean) => Promise<AgentBa
     watchEvents.addEventListener('change', cb);
     return () => watchEvents.removeEventListener('change', cb);
   }, []);
-  const waiting = useSyncExternalStore(subscribe, () => watches.get(api)?.backend ?? null);
+  const wait = useSyncExternalStore(subscribe, () => watches.get(api)?.wait ?? null);
   const stop = useCallback(() => {
     clearTimeout(watches.get(api)?.timer);
     watches.delete(api);
@@ -105,6 +148,7 @@ export function useConnect(recheck: (refreshModels?: boolean) => Promise<AgentBa
     try {
       const list = await recheck(true);
       void refresh().catch(() => {});
+      toast(checkSummary(list));
       return list;
     } catch (e) {
       toast((e as Error).message, 'error');
@@ -125,9 +169,15 @@ export function useConnect(recheck: (refreshModels?: boolean) => Promise<AgentBa
 
   /** Re-check every 3 s (for up to 5 min) until `done` holds for this backend, then `then`. */
   const watch = useCallback(
-    (backend: BackendId, done: (a: AgentBackendInfo) => boolean, then?: (a: AgentBackendInfo) => void) => {
+    (
+      backend: BackendId,
+      kind: ConnectWait['kind'],
+      done: (a: AgentBackendInfo) => boolean,
+      then?: (a: AgentBackendInfo) => void,
+    ) => {
       stop();
       let tries = 0;
+      const since = Date.now();
       const poll = async () => {
         const list = await recheck().catch(() => []);
         if (watches.get(api) !== current) return;
@@ -137,10 +187,16 @@ export function useConnect(recheck: (refreshModels?: boolean) => Promise<AgentBa
           void refresh().catch(() => {});
           if (a.login.status === 'signed-in') void recheck(true).catch(() => {});
           then?.(a);
-        } else if (++tries < 100) current.timer = setTimeout(poll, 3000);
-        else stop();
+          return;
+        }
+        if (++tries >= 100) return stop();
+        if (!current.wait.stalled && Date.now() - since >= STALL_MS[kind]) {
+          current.wait = { ...current.wait, stalled: true };
+          watchEvents.dispatchEvent(new Event('change'));
+        }
+        current.timer = setTimeout(poll, 3000);
       };
-      const current = { backend, timer: setTimeout(poll, 3000) };
+      const current = { wait: { backend, kind } as ConnectWait, timer: setTimeout(poll, 3000) };
       watches.set(api, current);
       watchEvents.dispatchEvent(new Event('change'));
     },
@@ -159,6 +215,7 @@ export function useConnect(recheck: (refreshModels?: boolean) => Promise<AgentBa
       }
       watch(
         info.backend,
+        'sign-in',
         (a) => a.login.status === 'signed-in',
         () => toast(`${label} signed in`),
       );
@@ -166,7 +223,10 @@ export function useConnect(recheck: (refreshModels?: boolean) => Promise<AgentBa
     [api, repo, copy, watch, toast],
   );
 
-  /** Install in the terminal drawer, then go straight on to the CLI's sign-in. */
+  /**
+   * Install in the terminal drawer. The sign-in is the person's next click, never started for them: it opens a
+   * browser, which must not come as a surprise.
+   */
   const install = useCallback(
     (info: AgentBackendInfo) => {
       const argv = INSTALL_ARGV[info.backend];
@@ -181,18 +241,42 @@ export function useConnect(recheck: (refreshModels?: boolean) => Promise<AgentBa
       }
       watch(
         info.backend,
+        'install',
         (a) => a.installed,
         (a) => {
           if (a.login.status === 'signed-in') toast(`${label} installed and signed in`);
-          else if (loginCommandFor(a)) signIn(a);
+          else if (loginCommandFor(a)) toast(`${label} installed. Next: Sign in, which opens your browser.`);
           else toast(`${label} installed`);
         },
       );
     },
-    [api, repo, copy, watch, signIn, toast],
+    [api, repo, copy, watch, toast],
   );
 
-  return { checking, waiting, check, signIn, install, stopWaiting: stop, copy };
+  return { checking, wait, check, signIn, install, stopWaiting: stop, copy };
+}
+
+/** The hint line under a backend's row while its install or sign-in runs; nothing otherwise. */
+export function ConnectHint({
+  info,
+  connect,
+}: {
+  info: AgentBackendInfo | undefined;
+  connect: ReturnType<typeof useConnect>;
+}) {
+  const wait = connect.wait;
+  if (!info || wait?.backend !== info.backend) return null;
+  return (
+    <div
+      className={`t2 xs row gap-1${wait.stalled ? ' warn-t' : ''}`}
+      role="status"
+      data-testid="connect-hint"
+    >
+      {!wait.stalled && <span className="dot run" />}
+      {wait.stalled && <Icon name="warn" size="s" />}
+      {connectHint(wait, PROVIDERS[info.provider].label)}
+    </div>
+  );
 }
 
 /** The buttons for one backend, by state. */
@@ -207,28 +291,32 @@ export function ConnectButtons({
   compact?: boolean;
 }) {
   const { api } = useApp();
+  const [confirmInstall, setConfirmInstall] = useState(false);
   const state = connectState(info);
-  const waiting = !!info && connect.waiting === info.backend;
+  const wait = info && connect.wait?.backend === info.backend ? connect.wait : null;
+  const label = info ? PROVIDERS[info.provider].label : '';
+  const waitingButton = (text: string) => (
+    <button type="button" className="btn sm" onClick={connect.stopWaiting} title="Stop waiting">
+      <span className="dot run" />
+      {text}
+    </button>
+  );
   return (
     <span className="row" style={{ gap: 4, flexShrink: 0 }}>
       {state === 'missing' &&
         info &&
-        (waiting ? (
-          <button type="button" className="btn sm" onClick={connect.stopWaiting} title="Stop waiting">
-            <span className="dot run" />
-            Installing…
-          </button>
+        (wait && !wait.stalled ? (
+          waitingButton('Installing…')
         ) : INSTALL_ARGV[info.backend] && api.role === 'desktop' ? (
           <button
             type="button"
             className="btn sm pri"
-            title={`Runs ${INSTALL_BACKEND[info.backend]} in the terminal, then signs you in`}
-            onClick={() => {
-              connect.install(info);
-            }}
+            title={`Runs ${INSTALL_BACKEND[info.backend]} in the terminal`}
+            onClick={() => setConfirmInstall(true)}
+            data-testid="connect-install"
           >
-            <Icon name="download" size="s" />
-            Install
+            <Icon name={wait ? 'refresh' : 'download'} size="s" />
+            {wait ? 'Try again' : 'Install'}
           </button>
         ) : (
           <button
@@ -245,23 +333,24 @@ export function ConnectButtons({
         info &&
         loginCommandFor(info) &&
         api.role === 'desktop' &&
-        (waiting ? (
-          <button type="button" className="btn sm" onClick={connect.stopWaiting} title="Stop waiting">
-            <span className="dot run" />
-            Waiting…
-          </button>
+        (wait && !wait.stalled ? (
+          waitingButton('Waiting for sign-in…')
         ) : (
           <button
             type="button"
             className="btn sm pri"
-            title={loginCommandFor(info)?.join(' ')}
-            onClick={() => {
-              connect.signIn(info);
-            }}
+            title={`Runs ${loginCommandFor(info)?.join(' ')} in the terminal and opens your browser`}
+            onClick={() => connect.signIn(info)}
+            data-testid="connect-sign-in"
           >
-            Sign in
+            {wait ? 'Try again' : 'Sign in'}
           </button>
         ))}
+      {wait?.stalled && (
+        <button type="button" className="btn sm ghost" onClick={connect.stopWaiting}>
+          Cancel
+        </button>
+      )}
       {!compact && (
         <button
           type="button"
@@ -269,11 +358,39 @@ export function ConnectButtons({
           disabled={connect.checking}
           title="Check all agents again"
           aria-label="Re-check all agents"
+          aria-busy={connect.checking}
           onClick={() => void connect.check()}
+          data-testid="connect-recheck"
         >
-          <Icon name="refresh" size="s" />
-          Re-check all
+          {connect.checking ? <span className="dot run" /> : <Icon name="refresh" size="s" />}
+          {connect.checking ? 'Checking…' : 'Re-check all'}
         </button>
+      )}
+      {confirmInstall && info && (
+        <ConfirmModal
+          title={`Install ${label}?`}
+          glyph="download"
+          body={
+            <div className="stack gap-2">
+              <span>This runs one command in a terminal below:</span>
+              <code className="mono sm">{INSTALL_BACKEND[info.backend]}</code>
+              <span className="t2 sm">
+                It usually takes under a minute.
+                {loginCommandFor(info)
+                  ? ` Then you sign in to ${label} with your browser; nothing opens until you click Sign in.`
+                  : ''}
+              </span>
+            </div>
+          }
+          confirmLabel="Install"
+          onCancel={() => setConfirmInstall(false)}
+          onConfirm={() => {
+            setConfirmInstall(false);
+            connect.install(info);
+          }}
+          testId="connect-install-confirm"
+          confirmTestId="connect-install-go"
+        />
       )}
     </span>
   );

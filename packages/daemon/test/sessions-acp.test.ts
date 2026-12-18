@@ -600,6 +600,39 @@ describe('ACP sessions against the fixture agent', () => {
     expect(reg.items(child.id).some((i) => i.kind === 'hub')).toBe(true);
   });
 
+  it('a report to a parent busy with a turn answers queued at once and arrives when the turn ends', async () => {
+    const { reg } = await make();
+    const parent = await reg.create({ repoId: 'r', cwd: repo.dir, provider: 'codex', prompt: 'slow' });
+    await reg.waitFor(parent.id, ['running'], { timeoutMs: 3000 });
+    const child = await reg.create({
+      repoId: 'r',
+      cwd: repo.dir,
+      provider: 'codex',
+      parentId: parent.id,
+      origin: 'hub',
+    });
+    await waitIdle(reg, child.id);
+    const sentAt = Date.now();
+    const result = await reg.deliverHubMessage({
+      fromSessionId: child.id,
+      toSessionId: parent.id,
+      direction: 'report',
+      text: 'finished the research',
+    });
+    // Before: the call blocked until the slow turn ended (or failed after 20 s with nothing kept).
+    expect(Date.now() - sentAt).toBeLessThan(1000);
+    expect(result).toMatchObject({ delivered: false, queued: true });
+    expect(reg.get(parent.id)?.state).toBe('running');
+    await reg.waitFor(parent.id, ['idle'], { timeoutMs: 10_000 });
+    // The held report started the parent's next turn: a reply after the hub card.
+    await new Promise((r) => setTimeout(r, 300));
+    await waitIdle(reg, parent.id);
+    const items = reg.items(parent.id);
+    const card = items.findIndex((i) => i.kind === 'hub' && i.text === 'finished the research');
+    expect(card).toBeGreaterThanOrEqual(0);
+    expect(items.slice(card + 1).some((i) => i.kind === 'agent')).toBe(true);
+  }, 20_000);
+
   it('a task sent while the child is starting is delivered once it is up; deliver:false only records', async () => {
     const { reg } = await make();
     const parent = await reg.create({ repoId: 'r', cwd: repo.dir, provider: 'codex', backend: 'codex-acp' });

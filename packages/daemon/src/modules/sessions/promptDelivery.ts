@@ -290,6 +290,8 @@ export class PromptDelivery {
     to.hubStop ??= new AbortController();
     const stopped = to.hubStop.signal;
     if (stopped.aborted) return failed(String(stopped.reason));
+    const busy = this.#queueWhileBusy(to, msg, body, stopped);
+    if (busy) return busy;
     const timeout = new AbortController();
     const signal = AbortSignal.any([stopped, timeout.signal, ...(msg.signal ? [msg.signal] : [])]);
     let timer: NodeJS.Timeout | undefined;
@@ -355,6 +357,39 @@ export class PromptDelivery {
       if (timer) clearTimeout(timer);
       if (abort) signal.removeEventListener('abort', abort);
     }
+  }
+
+  /**
+   * A live session in the middle of a turn: its backend holds the message until that turn ends (ACP queue,
+   * native asyncRewake), which can take far longer than the confirm timeout. Hand it over without a timeout
+   * and answer queued, so the sender neither waits nor sends it again. Only a stop takes it back; if the CLI
+   * closes before taking it, it becomes a note on the next prompt.
+   */
+  #queueWhileBusy(
+    to: Entry,
+    msg: HubDelivery,
+    body: string,
+    stopped: AbortSignal,
+  ): HubPromptResult | undefined {
+    const state = to.summary.state;
+    const live = to.live;
+    if (state !== 'running' && state !== 'waiting') return undefined;
+    if (to.starting || msg.resumeAfterLimit || !live || live.isAlive?.() === false) return undefined;
+    void live.deliverHubMessage(body, msg.fromSessionId, stopped).catch((error: unknown) => {
+      if (stopped.aborted) return;
+      this.#host.log.warn('hub message held for a busy session was not taken', {
+        session: to.summary.id,
+        error: String(error),
+      });
+      this.note(to, body);
+    });
+    return {
+      delivered: false,
+      started: false,
+      queued: true,
+      state,
+      reason: 'The session is busy: the message is kept and arrives when its current turn ends',
+    };
   }
 
   /** Back at work without a restart (the user logged in inside the CLI): send the hub messages kept meanwhile. */

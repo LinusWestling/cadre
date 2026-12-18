@@ -1,6 +1,6 @@
 import type { AgentBackendInfo } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
-import { connectState, loginCommandFor, statusText } from './AgentConnect.tsx';
+import { checkSummary, connectHint, connectState, loginCommandFor, statusText } from './AgentConnect.tsx';
 
 const base = {
   provider: 'claude',
@@ -40,5 +40,28 @@ describe('agent connection state', () => {
     const i = { ...base, login: { status: 'signed-in', method: 'native', plan: 'Max' } } as AgentBackendInfo;
     expect(connectState(i)).toBe('ok');
     expect(statusText(i)).toBe('signed in · subscription · Max');
+  });
+});
+
+describe('connect feedback', () => {
+  const info = (provider: string, backend: string, installed: boolean, status: string) =>
+    ({ ...base, provider, backend, installed, login: { status, method: null } }) as AgentBackendInfo;
+
+  it('Re-check all sums up per agent: ready, needs a sign-in, not installed', () => {
+    const list = [
+      info('claude', 'claude-native', true, 'signed-in'),
+      info('claude', 'claude-acp', false, 'signed-out'),
+      info('codex', 'codex-acp', true, 'signed-out'),
+      info('kimi', 'kimi-acp', false, 'signed-out'),
+    ];
+    expect(checkSummary(list)).toBe('Checked: 1 ready · 1 needs a sign-in · 1 not installed');
+    expect(checkSummary([])).toBe('Checked: no agents found');
+  });
+
+  it('a waiting row says what happens, and when stuck what to do', () => {
+    expect(connectHint({ kind: 'install' }, 'Codex')).toContain('Installing Codex in the terminal below');
+    expect(connectHint({ kind: 'sign-in' }, 'Codex')).toContain('in your browser');
+    expect(connectHint({ kind: 'sign-in', stalled: true }, 'Codex')).toContain('try again');
+    expect(connectHint({ kind: 'install', stalled: true }, 'Codex')).toContain('still not installed');
   });
 });

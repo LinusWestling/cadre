@@ -92,7 +92,7 @@ export const HUB_TOOLS = {
   },
   send_message: {
     description:
-      'Prompt another session in this repository, resuming its CLI if needed. Returns delivered and started only when the agent accepts the prompt (up to 20 seconds), otherwise state and reason. queued: true means no turn started yet, but the message is kept and sent once by itself (a session with login_needed, while the user logs in again): do not resend it. A session paused on a usage limit takes no message until the limit resets; it then continues by itself (a top-level session only if the user has automatic resume on).',
+      'Prompt another session in this repository, resuming its CLI if needed. Returns delivered and started only when the agent accepts the prompt (up to 20 seconds), otherwise state and reason. queued: true means no turn started yet, but the message is kept and sent once by itself (a session busy with a turn gets it when that turn ends; a session with login_needed once the user logs in again): do not resend it. A session paused on a usage limit takes no message until the limit resets; it then continues by itself (a top-level session only if the user has automatic resume on).',
     input: z.object({ session_id: sessionRef, text: hubText }).strict(),
   },
   wait: {
@@ -111,7 +111,7 @@ export const HUB_TOOLS = {
   },
   report_to_parent: {
     description:
-      'Send your result to the session that started you. queued: true means it is kept and delivered once the parent can work again: do not send it again.',
+      'Send your result to the session that started you. queued: true means it is kept and delivered once the parent can work again (a busy parent gets it when its turn ends): do not send it again.',
     input: z
       .object({
         text: hubText,
