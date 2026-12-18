@@ -125,7 +125,6 @@ function PromptEditor({
 
 export function PromptSettings() {
   const { settings } = useSettings();
-  const [faq, setFaq] = useState(false);
   const [editing, edit] = useState<PromptKey | null>(null);
   if (!settings) return null;
   return (
@@ -150,30 +149,55 @@ export function PromptSettings() {
           </div>
         );
       })}
-      <Disclosure label={`About ${APP_NAME} prompts · FAQ`} open={faq} onToggle={() => setFaq(!faq)}>
-        <b className="sm">What does my agent receive?</b>
-        <p className="m0 sm t2">
-          {APP_NAME} adds the relevant prompts to your message. Choose Edit above to turn one off or restore
-          its default. Changes apply across projects the next time the prompt is used. Agents can still read
-          disabled prompts in the app guide.
-        </p>
-        <b className="sm">Can I change these from chat?</b>
-        <p className="m0 sm t2">
-          Ask your agent to suggest a revision. It can read these prompts through <code>app_guide</code> and
-          submit a change with <code>propose_prompt</code>. Review the wording here on your computer. Only you
-          can apply each revision, even in Yolo.
-        </p>
-        <b className="sm">What’s in the app guide now?</b>
-        {PROMPT_KEYS.map((key) => (
-          <div className="stack gap-1" key={key}>
-            <span className="sm">
-              {prompts[key].title} · {settings.prompts[key].enabled ? 'On' : 'Off'}
-            </span>
-            <p className="prompt-copy m0 sm t2 pre-wrap">{settings.prompts[key].text}</p>
-          </div>
-        ))}
-      </Disclosure>
       {editing && <PromptEditor name={editing} saved={settings.prompts[editing]} close={() => edit(null)} />}
+    </div>
+  );
+}
+
+export function PromptFaq() {
+  const { settings } = useSettings();
+  const [showPrompts, setShowPrompts] = useState(false);
+  return (
+    <div className="card pad stack gap-3">
+      <b className="sm">How do I track work across chats?</b>
+      <p className="m0 sm t2">
+        Add <code>/task</code> to a request or send it on its own. Your agent can update criteria and record
+        evidence as work progresses. Chats and worktrees share one task per repository. Send{' '}
+        <code>/task delete</code> to remove tracking and keep the chats.
+      </p>
+      <b className="sm">Why did my agent suggest another model?</b>
+      <p className="m0 sm t2">
+        On the first message, your agent can recommend an installed model that better suits the work. You
+        decide whether to switch.
+      </p>
+      <b className="sm">What does my agent receive?</b>
+      <p className="m0 sm t2">
+        {APP_NAME} adds the relevant prompts to your message. In Settings → Agents, choose Edit to change a
+        prompt, turn it off or restore its default. Changes apply across projects the next time the prompt is
+        used. Agents can still read disabled prompts in the app guide.
+      </p>
+      <b className="sm">Can I change prompts from chat?</b>
+      <p className="m0 sm t2">
+        Ask your agent to suggest a revision. It can read prompts through <code>app_guide</code> and submit a
+        change with <code>propose_prompt</code>. Review the wording in Settings → Agents. Only you can apply
+        each revision, even in Yolo.
+      </p>
+      {settings && (
+        <Disclosure
+          label="What prompts are in the app guide now?"
+          open={showPrompts}
+          onToggle={() => setShowPrompts(!showPrompts)}
+        >
+          {PROMPT_KEYS.map((key) => (
+            <div className="stack gap-1" key={key}>
+              <span className="sm">
+                {prompts[key].title} · {settings.prompts[key].enabled ? 'On' : 'Off'}
+              </span>
+              <p className="prompt-copy m0 sm t2 pre-wrap">{settings.prompts[key].text}</p>
+            </div>
+          ))}
+        </Disclosure>
+      )}
     </div>
   );
 }

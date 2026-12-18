@@ -29,7 +29,7 @@ side by side, with review, preview and phone access. Everything runs locally; ag
   and update_task to merge criteria and evidence. Only a direct /task delete permits delete_task.
   The task header shows criteria and linked chats, including on phone.
 - Settings → Agents controls first-message task offers and model fit checks, /task and progress reminders.
-  Use list_model for model tradeoffs. Agents can propose_prompt on request. Only the user can apply a revision,
+  Settings → FAQ explains these prompts and shows their current text. Use list_model for model tradeoffs. Agents can propose_prompt on request. Only the user can apply a revision,
   including in Yolo mode.
 
 ## Memory and processes

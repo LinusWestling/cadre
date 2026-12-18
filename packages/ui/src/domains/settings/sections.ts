@@ -7,6 +7,7 @@ export const SETTINGS_SECTIONS = [
   ['knowledge', 'skill', 'Knowledge', 'Skills, instructions and repository memory'],
   ['connectors', 'link', 'Connectors', 'MCP servers every agent can use'],
   ['remote', 'phone', 'Remote & devices', 'Connect to this computer from another device'],
+  ['faq', 'help', 'FAQ', 'Tasks, model recommendations and agent prompts'],
 ] as const;
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number][0];

@@ -15,6 +15,8 @@ import { KnowledgeSettings } from './KnowledgeSettings.tsx';
 import { LimitsSettings } from './LimitsSettings.tsx';
 import { NotificationsSettings } from './NotificationsSettings.tsx';
 
+import { PromptFaq } from './PromptSettings.tsx';
+
 /** The settings pages (st-*): a side list and the page body. Replaces the tab body while open. */
 export function SettingsPage({ remote }: { remote: ReactNode }) {
   const { settings } = useOverlays();
@@ -51,6 +53,7 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
     knowledge: <KnowledgeSettings />,
     connectors: <ConnectorsSettings />,
     remote,
+    faq: <PromptFaq />,
   }[settings];
   return (
     <>
