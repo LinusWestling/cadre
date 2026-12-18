@@ -146,13 +146,14 @@ export function Chat({
   const rows = useMemo(() => withoutAsked(linked, myPerms), [linked, myPerms]);
   const showLane = (lane: string) => setShown({ lane, n: Date.now() });
   const spawnReqs = useSpawnRequests(s.id);
-  const finish = useFinishBar(s, ownPerms, files, review);
+  const { finish, worktrees } = useFinishBar(s, sessions, items, loaded && !sends.pending.length);
   const reported = useMemo(() => reportedChildren(items, s.id), [items, s.id]);
   const inFolder = repo?.kind === 'folder';
   const inWt = !inFolder && wtLabel(s, repoPath) !== 'main checkout';
   const firstFiles = files.n || s.changes?.files || 0;
   const firstResult =
     result?.id === s.id &&
+    (inFolder || finish?.outcome === 'Finished') &&
     firstTaskResult(
       s.state,
       items.some((item) => item.kind === 'agent' && !item.streaming && !!item.text.trim()),
@@ -327,7 +328,7 @@ export function Chat({
         )}
         <div className="ag-ph-act">
           {!isChild && <AutoDelegateControl session={s} sessions={sessions} reported={reported} />}
-          {!inFolder && <SessionBranch s={s} />}
+          {!inFolder && <SessionBranch s={s} worktrees={worktrees} />}
           {!finish && !firstResult && files.n > 0 && (
             <button
               type="button"
@@ -431,7 +432,7 @@ export function Chat({
       )}
       <SessionLimits sessionId={s.id} />
       {aboveComposer}
-      {firstResult && (
+      {firstResult && !finish && (
         <div className="ag-finish" role="status" data-testid="first-task-result">
           <div>
             <div className="ag-finish-title">{firstResult}</div>
@@ -448,17 +449,13 @@ export function Chat({
             )}
           </div>
           {firstFiles > 0 && (
-            <button
-              type="button"
-              className="btn pri"
-              onClick={() => (finish ? finish.onReview() : review(files.paths))}
-            >
+            <button type="button" className="btn pri" onClick={() => review(files.paths)}>
               {inFolder ? 'Open Code review' : 'Review changes'}
             </button>
           )}
         </div>
       )}
-      {finish && !firstResult && <FinishBar bar={finish} />}
+      {finish && <FinishBar bar={finish} firstResult={firstResult} />}
       <UsageStrip
         sessionId={s.id}
         provider={s.provider}

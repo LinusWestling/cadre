@@ -61,8 +61,8 @@ export function useWorktreeActions(all: WorktreeInfo[], reload?: () => void, { s
     compareWithBase(wt);
   });
 
-  const [merge, merging] = useAction(async (wt: WorktreeInfo) => {
-    const r = await mergeBack(api, wt, all);
+  const [merge, merging] = useAction(async (wt: WorktreeInfo, revision?: string) => {
+    const r = await mergeBack(api, wt, all, revision);
     if (!(stay && r.merge.ok)) await openInReview(r.targetRepoId);
     toast(
       r.merge.ok

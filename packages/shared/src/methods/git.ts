@@ -9,15 +9,40 @@ import type {
   GitDiffFile,
   GitMergePreview,
   GitOpResult,
+  GitPullRequest,
   GitStash,
   GitStatus,
+  GitTaskChecks,
+  GitTaskResult,
 } from '../domain/git.ts';
 import { def } from './def.ts';
 import { gitRef, relPath, repoId, repoOnly } from './schemas.ts';
 
 const hunkSel = z.object({ path: relPath, hunkIds: z.array(z.string()).min(1) }).strict();
 
+const revision = z.string().regex(/^[a-f0-9]{64}$/);
+const pullRequest = z.object({ repoId, branch: gitRef, github: z.string().min(3).max(256) }).strict();
+
 export const gitMethods = {
+  'git.task': def<GitTaskResult>()(z.object({ repoId, base: gitRef.optional() }).strict(), 'desktop'),
+  'git.taskChecks': def<GitTaskChecks>()(
+    z.union([
+      z.object({ repoId, action: z.enum(['once', 'enable']), revision, trust: z.literal(true) }).strict(),
+      z.object({ repoId, action: z.enum(['cancel', 'disable']) }).strict(),
+    ]),
+    'desktop',
+  ),
+  'git.pullRequest': def<GitPullRequest | null>()(pullRequest, 'desktop'),
+  'git.createPullRequest': def<GitPullRequest>()(
+    pullRequest.extend({
+      revision,
+      base: gitRef,
+      title: z.string().trim().min(1).max(256),
+      body: z.string().max(20_000),
+      confirm: z.literal(true),
+    }),
+    'desktop',
+  ),
   /** `peek`: a one-off look (a badge for another checkout) that does not start watching it. */
   'git.status': def<GitStatus>()(z.object({ repoId, peek: z.boolean().optional() }).strict(), 'device'),
   'git.diff': def<GitDiffFile[]>()(

@@ -1800,8 +1800,33 @@ button.mode.ag-wt.need {
   margin-top: var(--s1);
   overflow-wrap: anywhere;
 }
-.ag-finish-actions .btn {
+.ag-finish-actions {
+  min-width: 0;
   max-width: 100%;
+}
+.ag-finish-actions > .btn {
+  max-width: 100%;
+  text-decoration: none;
+}
+.ag-finish-lines {
+  font-variant-numeric: tabular-nums;
+}
+.ag-result-detail {
+  overflow-wrap: anywhere;
+}
+.ag-result-log {
+  padding: var(--s3);
+  background: var(--sunk);
+  font-size: var(--t-xs);
+  border-radius: var(--r1);
+  max-height: 25vh;
+  flex: none;
+}
+.ag-result-log > div + div {
+  margin-top: var(--s2);
+}
+.ag-finish .modal > .ft {
+  flex-wrap: wrap;
 }
 
 /* Hub task/message card: the header is the toggle; collapsed it is one row with a preview. */

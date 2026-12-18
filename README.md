@@ -2,7 +2,7 @@
 
 A desktop workspace for coding with AI agents on top of Git. Run Claude Code, Codex, Gemini, Kimi Code or MiniMax Code side by side in your own repositories, review their changes as diffs, and keep an eye on every agent's usage limits. Your CLIs keep their own logins; Cadre never touches a token.
 
-There are two ways to run it:
+[Download Cadre](https://cadre-website.vercel.app/#download) or choose a setup below.
 
 - **Install a release** (simplest, updates itself): [Windows](#install-on-windows) · [macOS](#install-on-macos) · [Linux](#install-on-linux)
 - **[Run from source](#run-from-source)**: clone this repository and build the app on your own computer.
@@ -91,9 +91,19 @@ You only need the ones you want to use. Each CLI keeps its own sign-in; Cadre do
 ## First run
 
 1. Cadre opens a short setup: **choose a project** (a Git repository, or any folder, for example one that holds several repositories).
-2. **Agents** shows which CLIs it found on your PATH and whether you are signed in. Use *Sign in* or *Install* for any that are missing, then *Re-check*.
-3. **Remote access** (optional) lets your phone reach the app while it is open on this computer, through Tailscale or Cloudflare. Choose *Not now* to skip it; it can be turned on later in Settings.
-4. Type a task in **Agent**, pick who does it, and send. Review what changed in **Code review**.
+2. Cadre recommends an agent using the account you choose and the CLIs it finds. Install or sign in from setup if needed.
+3. Choose **Continue to first task**. Try **Explain this project** for a guided tour, or write your own prompt. Check the selected checkout before sending.
+4. Pair your phone later in Settings if you want to follow work remotely.
+
+## Review a result
+
+When a desktop agent finishes in a Git checkout, the result shows the checkout and comparison branch. Counts include other work in that checkout. **Review changes** opens the diff. You can also ask a fresh agent session to review it.
+
+**Run checks** shows the available npm scripts (`typecheck`, `lint`, `test`, `check:boundaries`). Only run them in a project you trust. Automatic runs are optional and scoped to the checkout until restart or a change to the package manifest or npm configuration. **Verified** means those local checks passed for the observed checkout. Confirm any remaining requirements yourself.
+
+For GitHub pull requests, install and sign in to the GitHub CLI. Commit changes before publishing and check the destination in the confirmation dialog. CI results are separate from local checks.
+
+If a message has unconfirmed delivery, check the transcript before sending it again. Cadre can recover queued attachments from disk and warns you if a saved file is missing.
 
 ## Updating
 

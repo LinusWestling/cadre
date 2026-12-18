@@ -53,6 +53,7 @@ export class RepoWatchers {
     this.#entries.set(repo.id, entry);
     try {
       const { gitDir } = await gitDirs(repo.path);
+      if (this.#entries.get(repo.id) !== entry) return;
       const roots: Array<{ dir: string; isGit: boolean }> = [{ dir: repo.path, isGit: false }];
       if (!gitDir.startsWith(`${repo.path}${path.sep}`)) roots.push({ dir: gitDir, isGit: true });
       for (const { dir, isGit } of roots) {

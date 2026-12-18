@@ -2,7 +2,10 @@ import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
 import * as ops from './ops.ts';
+import { createPullRequest, pullRequest } from './pullRequest.ts';
 import { GitError } from './runner.ts';
+import { checkoutSnapshot, taskResult } from './task.ts';
+import { projectChecks } from './taskChecks.ts';
 import { RepoWatchers } from './watcher.ts';
 
 export { readHead } from './status.ts';
@@ -25,8 +28,16 @@ async function read<T>(fn: () => Promise<T>): Promise<T> {
 export function registerGit(router: Router, ctx: DaemonContext): void {
   const watchers = new RepoWatchers(ctx.bus, ctx.log.child('git-watch'));
 
+  const shutdown = new AbortController();
+  const checks = projectChecks(ctx, (repo) => watchers.poke(repo));
+  ctx.onStop.push(() => {
+    shutdown.abort();
+    watchers.closeAll();
+  });
+
   const repoOf = async (repoId: string, watch = true) => {
     const info = await ctx.repos.require(repoId);
+    if (shutdown.signal.aborted) fail('conflict', 'The app is closing.');
     if (info.kind === 'folder') fail('not_a_repo', `${info.name} is a folder, not a git repository`);
     const repo = { id: info.id, path: info.path };
     if (watch) void watchers.ensure(repo);
@@ -56,6 +67,28 @@ export function registerGit(router: Router, ctx: DaemonContext): void {
       if (indexWrites.get(repoId) === next) indexWrites.delete(repoId);
     });
   };
+
+  router.register('git.task', ({ repoId, base }) =>
+    read(async () => {
+      const repo = await repoOf(repoId);
+      const snapshot = await checkoutSnapshot(repo);
+      return taskResult(repo, snapshot, checks.state(repo, snapshot), base);
+    }),
+  );
+  router.register('git.taskChecks', (p) => read(async () => checks.change(await repoOf(p.repoId), p)));
+  router.register('git.pullRequest', (p) =>
+    read(async () => pullRequest(await repoOf(p.repoId), p, shutdown.signal)),
+  );
+  router.register('git.createPullRequest', (p) =>
+    read(async () => {
+      const repo = await repoOf(p.repoId);
+      try {
+        return await createPullRequest(repo, p, shutdown.signal);
+      } finally {
+        void watchers.poke(repo);
+      }
+    }),
+  );
 
   router.register('git.status', async ({ repoId, peek }) =>
     read(async () => ops.fullStatus(await repoOf(repoId, !peek))),
