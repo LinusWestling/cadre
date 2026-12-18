@@ -23,9 +23,24 @@ export function needsSetup(desktop: boolean, onboarded: boolean | undefined, has
   return desktop && (onboarded === false || (onboarded === undefined && !hasRepo));
 }
 
+/** Gemini CLI answers no sign-in check (it reads its API key from the environment): its login stays unknown. */
+const NO_LOGIN_CHECK: ReadonlySet<BackendId> = new Set(['gemini-cli-acp']);
+
 /** Strict readiness applies to both the setup badge and desktop draft. Other entry points may try an unconfirmed CLI. */
 export function setupReady(info?: AgentBackendInfo): boolean {
-  return backendReady(info).ok && info?.login.status === 'signed-in';
+  if (!info || !backendReady(info).ok) return false;
+  const { status } = info.login;
+  return status === 'signed-in' || (status === 'unknown' && NO_LOGIN_CHECK.has(info.backend));
+}
+
+/** The account the manual fallback sets up: the saved one while its backend is enabled, else the first enabled. */
+export function setupFallback(
+  account: BackendId | '',
+  settings: Pick<Settings, 'backends'> | undefined,
+): BackendId | undefined {
+  const enabled = (id: BackendId) => settings?.backends[id]?.enabled !== false;
+  if (account && enabled(account)) return account;
+  return ACCOUNT_OPTIONS.find(({ id }) => enabled(id))?.id;
 }
 
 export function readyForProvider(

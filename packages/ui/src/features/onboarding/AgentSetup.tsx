@@ -21,7 +21,12 @@ import {
 import { useAgents } from '../../domains/agents/data.ts';
 import { lastPick, rememberBackend, rememberPick } from '../../domains/agents/picks.ts';
 import { useConnect } from '../../domains/agents/useConnect.ts';
-import { ACCOUNT_OPTIONS, recommendAgent, setupReady } from '../../domains/onboarding/logic.ts';
+import {
+  ACCOUNT_OPTIONS,
+  recommendAgent,
+  setupFallback,
+  setupReady,
+} from '../../domains/onboarding/logic.ts';
 import { useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { hideTerminal } from '../../state/terminalLink.ts';
@@ -31,7 +36,6 @@ import { SetupCommand } from './SetupCommand.tsx';
 
 export function AgentSetup({
   replay = false,
-  paused = false,
   finishing = false,
   finishError = '',
   onBack,
@@ -40,7 +44,6 @@ export function AgentSetup({
   dock,
 }: {
   replay?: boolean;
-  paused?: boolean;
   finishing?: boolean;
   finishError?: string;
   onBack?: () => void;
@@ -62,7 +65,6 @@ export function AgentSetup({
   const [confirmStop, setConfirmStop] = useState(false);
   const [slow, setSlow] = useState(false);
   const [manual, setManual] = useState(false);
-  const [auto, setAuto] = useState(true);
   const pending = !agents && !error;
   useEffect(() => {
     if (!pending) {
@@ -77,7 +79,7 @@ export function AgentSetup({
   const recommended =
     recommendAgent(available, settings, lastPick().provider, account || undefined) ??
     recommendAgent(available, settings, lastPick().provider);
-  const fallback = account || ACCOUNT_OPTIONS.find(({ id }) => settings?.backends[id]?.enabled !== false)?.id;
+  const fallback = setupFallback(account, settings);
   const id = recommended?.backend ?? (manual || agents?.length === 0 ? fallback : undefined);
   const label = id ? PROVIDERS[recommended?.provider ?? BACKEND_PROVIDER[id]].label : '';
   const ready = setupReady(recommended);
@@ -98,23 +100,6 @@ export function AgentSetup({
     }
     onFinish(info);
   };
-  const autoFinish =
-    ready &&
-    auto &&
-    !other &&
-    !paused &&
-    !finishError &&
-    !finishing &&
-    !confirm &&
-    !active &&
-    conn === 'open';
-  // A short confirmation beat gives users time to see the result and open alternatives.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-probes of the same backend should not restart the beat.
-  useEffect(() => {
-    if (!autoFinish) return;
-    const timer = setTimeout(() => finish(recommended), 1500);
-    return () => clearTimeout(timer);
-  }, [autoFinish, recommended?.backend]);
 
   const title = wait?.error
     ? wait.kind === 'install'
@@ -141,7 +126,6 @@ export function AgentSetup({
     ? `Connect one agent for ${repo?.name ?? 'your project'}. Your draft stays where it is.`
     : `One agent is enough to start. ${APP_NAME} uses the CLI and account you choose.`;
   const choose = (backend: BackendId | '') => {
-    setAuto(true);
     setAccount(backend);
     setConfirm(false);
   };
@@ -277,7 +261,10 @@ export function AgentSetup({
               onCopy={(command) => connect.copy(command, 'Command')}
             />
           ) : ready ? (
-            <StatusNote tone="ok" title={autoFinish ? 'Opening your first task…' : 'Sign-in confirmed'}>
+            <StatusNote
+              tone="ok"
+              title={recommended?.login.status === 'signed-in' ? 'Sign-in confirmed' : 'CLI installed'}
+            >
               {APP_NAME} will use this agent in {repo?.name ?? 'your project'}.
             </StatusNote>
           ) : (
@@ -300,7 +287,6 @@ export function AgentSetup({
           onChoose={choose}
           onToggle={() => {
             setOther(!other);
-            setAuto(false);
           }}
           onPick={(backend) => {
             choose(backend);

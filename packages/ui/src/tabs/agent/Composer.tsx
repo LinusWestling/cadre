@@ -30,6 +30,7 @@ import {
   type TextEdit,
 } from '../../domains/sessions/slash.ts';
 import {
+  clearSentDraft,
   DRAFT_SAVE_MS,
   readDraft,
   readDraftImages,
@@ -251,8 +252,11 @@ export const Composer = forwardRef<
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = null;
     const d = draft.current;
+    const kept = latest.current;
     const clearSent = () => {
-      writeDraft(d.key, '');
+      // A kept draft is cleared only while it is still the one stored: a replacement composer may have saved another.
+      if (p.keepDraftUntilSent) clearSentDraft(d.key, kept);
+      else writeDraft(d.key, '');
       writeDraftImages(
         d.key,
         readDraftImages(d.key).filter((image) => !imgs.includes(image)),
@@ -265,7 +269,7 @@ export const Composer = forwardRef<
     };
     if (p.keepDraftUntilSent) {
       sendingDraft.current = true;
-      writeDraft(d.key, latest.current);
+      writeDraft(d.key, kept);
     } else {
       clearSent();
     }

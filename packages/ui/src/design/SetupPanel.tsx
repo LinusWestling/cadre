@@ -15,7 +15,12 @@ export function SetupPanel({
 }) {
   const titleId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
+  // Never pull focus behind a modal that covers the panel: the modal owns it.
+  useEffect(() => {
+    const h = heading.current;
+    const modals = h ? [...document.querySelectorAll('[aria-modal="true"]')] : [];
+    if (h && modals.every((m) => m.contains(h))) h.focus({ preventScroll: true });
+  }, []);
   return (
     <div className="setup-layout">
       {step && (

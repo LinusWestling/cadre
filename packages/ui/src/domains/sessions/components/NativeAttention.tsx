@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useEvent } from '../../../api/hooks.ts';
 import { Icon } from '../../../design/Icon.tsx';
 import { useApp } from '../../../state/app.tsx';
-import { trustOption } from '../nativeTrust.ts';
+import { isTrustDialog, trustOption } from '../nativeTrust.ts';
 
 /** `native.attention`: a terminal dialog to answer, a queued message, transcript health (W3). */
 export function useAttention(sessionId: string): NativeAttention | null {
@@ -52,7 +52,7 @@ export function NativeAsk({
   const { api, toast } = useApp();
   const desktop = api.role === 'desktop';
   const d = attention?.dialog;
-  const trust = desktop && !!workingPath && /do you trust the files in this folder/i.test(d?.title ?? '');
+  const trust = desktop && !!workingPath && isTrustDialog(d?.title);
   // A new question takes the keyboard when nothing else holds it, so Enter answers with the
   // highlighted option. Never from a draft in the composer or from Claude's own terminal.
   const cur = useRef<HTMLButtonElement>(null);

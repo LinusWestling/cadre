@@ -35,7 +35,7 @@ import { overlays, useOverlays } from '../../state/overlays.ts';
 import { Composer, type ComposerHandle, type ComposerImage } from './Composer.tsx';
 import { newDraftKey, rememberDraftRepo, unsentDraftRepo } from './composerDraft.ts';
 import { DraftRepoPicker } from './DraftRepoPicker.tsx';
-import { draftRepoId } from './draftRepo.ts';
+import { draftRepoId, promptArrived } from './draftRepo.ts';
 import { YoloConfirm } from './Modes.tsx';
 
 const PROVIDER_IDS = Object.keys(PROVIDERS) as ProviderId[];
@@ -164,6 +164,8 @@ export function DraftChat({
   const [error, setError] = useState('');
   const [startStatus, setStartStatus] = useState<'creating' | 'canceling' | 'sending' | 'canceled'>();
   const cancelStart = useRef(false);
+  /** The session made by a try whose first prompt failed, by the settings it was made with. */
+  const held = useRef<{ key: string; session: SessionSummary } | null>(null);
   const isFirstTask = !!repoId && first.repoId === repoId;
 
   const branch = (inWindow ? repo.head.branch : null) ?? 'its current branch';
@@ -184,18 +186,28 @@ export function DraftChat({
         ...(model ? { model } : {}),
         ...(effort && info.efforts?.includes(effort) ? { effort } : {}),
       };
+      // A retry with the same settings sends to the session the failed try made instead of making another.
+      const key = JSON.stringify(base);
+      const kept = held.current?.key === key ? held.current.session : undefined;
+      held.current = null;
+      const got = kept && (await api.call('session.get', { sessionId: kept.id }).catch(() => null));
       // Keep the first prompt local while the session is being created so Cancel can stop before sending it.
-      const s = separatePrompt
-        ? await api.call('session.create', base)
-        : await api.call('session.create', { ...base, prompt: text });
+      const s = got
+        ? got.summary
+        : separatePrompt
+          ? await api.call('session.create', base)
+          : await api.call('session.create', { ...base, prompt: text });
+      const deliver = got ? !promptArrived(got.items) : separatePrompt;
       if (cancelStart.current) {
         await api.call('session.close', { sessionId: s.id });
         setStartStatus('canceled');
         return false;
       }
-      if (separatePrompt) {
+      if (deliver) {
         setStartStatus('sending');
+        held.current = { key, session: s };
         await api.call('session.prompt', { sessionId: s.id, text, ...(images?.length ? { images } : {}) });
+        held.current = null;
       }
       rememberPick(provider, model, effort);
       if (isFirstTask) recordFirstTask(s.id, text.trim() === STARTER_TASK.text);

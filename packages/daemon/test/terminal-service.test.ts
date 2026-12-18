@@ -123,21 +123,34 @@ describe('TerminalService: setup commands', () => {
   it.skipIf(process.platform === 'win32')(
     'returns real command-not-found and failure statuses with literal argv',
     () => {
-      const missing = commandShell(['a-cadre-fixture-that-does-not-exist'], 'darwin');
-      expect(
-        spawnSync(
-          '/bin/sh',
-          missing.args.filter((arg) => arg !== '-l' && arg !== '-i'),
-        ).status,
-      ).toBe(127);
-      const punctuation = "a'b  $HOME";
-      const failed = commandShell(
-        [process.execPath, '-e', 'console.log(process.argv[1]); process.exit(9)', punctuation],
-        'darwin',
-      );
-      const result = spawnSync('/bin/sh', ['-c', failed.args.at(-1) ?? ''], { encoding: 'utf8' });
-      expect(result.status).toBe(9);
-      expect(result.stdout.trim()).toBe(punctuation);
+      // The quoting follows $SHELL (fish quotes differently) and the script runs in /bin/sh: pin a POSIX shell.
+      const shell = process.env.SHELL;
+      process.env.SHELL = '/bin/sh';
+      try {
+        expectRealStatuses();
+      } finally {
+        if (shell === undefined) delete process.env.SHELL;
+        else process.env.SHELL = shell;
+      }
     },
   );
 });
+
+/** A missing command exits 127 and a failing one keeps its status, with argv passed literally. */
+function expectRealStatuses() {
+  const missing = commandShell(['a-cadre-fixture-that-does-not-exist'], 'darwin');
+  expect(
+    spawnSync(
+      '/bin/sh',
+      missing.args.filter((arg) => arg !== '-l' && arg !== '-i'),
+    ).status,
+  ).toBe(127);
+  const punctuation = "a'b  $HOME";
+  const failed = commandShell(
+    [process.execPath, '-e', 'console.log(process.argv[1]); process.exit(9)', punctuation],
+    'darwin',
+  );
+  const result = spawnSync('/bin/sh', ['-c', failed.args.at(-1) ?? ''], { encoding: 'utf8' });
+  expect(result.status).toBe(9);
+  expect(result.stdout.trim()).toBe(punctuation);
+}

@@ -6,6 +6,7 @@ import {
   installLine,
   PROVIDERS,
   type ProviderId,
+  type TerminalInfo,
 } from '@aieditor/shared';
 /** What the person should do next for one backend. */
 export type ConnectState = 'ok' | 'missing' | 'signed-out' | 'expired' | 'unknown' | 'no-cli-login';
@@ -85,7 +86,34 @@ export type ConnectWait = {
   started?: number;
   verifying?: boolean;
   stopping?: boolean;
+  /** The project the command runs in: the drawer lists only that project's terminals. */
+  repoId?: string | undefined;
 };
+
+type Attempt = Pick<ConnectWait, 'backend' | 'kind' | 'repoId'>;
+
+/**
+ * Whether a new attempt must close the previous one's terminal itself. The daemon replaces a terminal by key
+ * only within one project, so a retry in another project would leave the old command running.
+ */
+export function closesPrevious(
+  previous: (Attempt & { error?: string | undefined }) | undefined,
+  next: Attempt,
+) {
+  if (!previous || previous.error) return false;
+  return previous.backend !== next.backend || previous.kind !== next.kind || previous.repoId !== next.repoId;
+}
+
+/**
+ * What a `terminal.snapshot` says about a setup command: a failed snapshot (`null`, e.g. while disconnected)
+ * says nothing, so the watch goes on; only a terminal that is no longer alive has finished.
+ */
+export function snapshotOutcome(
+  snapshot: { info: Pick<TerminalInfo, 'alive' | 'command'> } | null,
+): { done: false } | { done: true; exitCode: number | null } {
+  if (!snapshot || snapshot.info.alive) return { done: false };
+  return { done: true, exitCode: snapshot.info.command?.exitCode ?? null };
+}
 
 /** After this long without a result, a waiting row says it is stuck and offers Try again. */
 export const STALL_MS: Record<ConnectWait['kind'], number> = { install: 90_000, 'sign-in': 45_000 };

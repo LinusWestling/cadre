@@ -83,6 +83,9 @@ export function TerminalDrawer() {
   /** A run request is opening its own shell: the first-open effect must not add a default one. */
   const running = useRef(false);
   const root = useRef<HTMLDivElement>(null);
+  /** The shells listed now, for requests to show one (they come from outside React). */
+  const listed = useRef(shells);
+  listed.current = shells;
 
   // ⌃` (Ctrl+backquote) toggles the drawer on every platform, like VS Code.
   useEffect(() => {
@@ -164,7 +167,10 @@ export function TerminalDrawer() {
   useEffect(() => {
     const hide = () => drawer.set(false);
     const show = (event: Event) => {
-      setActive((event as CustomEvent<string>).detail);
+      const id = (event as CustomEvent<string>).detail;
+      // A terminal of another project is not in this drawer's list: never open an empty pane for it.
+      if (!listed.current.some((t) => t.id === id)) return;
+      setActive(id);
       drawer.set(true);
       // Docked in a scrolling dialog (agent setup), the drawer may sit below the fold.
       requestAnimationFrame(() => root.current?.scrollIntoView({ block: 'nearest' }));

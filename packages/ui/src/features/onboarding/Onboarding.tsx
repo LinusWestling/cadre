@@ -187,7 +187,6 @@ export function Onboarding({
         {step === 'agent' && (
           <AgentSetup
             replay={restoring || !repo}
-            paused={hidden}
             finishing={finishing}
             finishError={error}
             onBack={() => setStep('project')}

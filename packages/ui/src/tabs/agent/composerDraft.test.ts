@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   clearDraft,
+  clearSentDraft,
   type DraftStorage,
   newDraftKey,
   readDraft,
@@ -137,5 +138,18 @@ describe('watchDraftImages', () => {
     off();
     writeDraftImages('seen', []);
     expect(told).toBe(1);
+  });
+});
+
+describe('a kept draft that went out', () => {
+  it('is cleared, but a newer draft a replacement composer saved under the same key stays', () => {
+    const s = mem();
+    writeDraft('new:r1', 'draft A', s);
+    expect(clearSentDraft('new:r1', 'draft A', s)).toBe(true);
+    expect(readDraft('new:r1', s)).toBe('');
+    writeDraft('new:r1', 'draft A', s);
+    writeDraft('new:r1', 'draft B', s);
+    expect(clearSentDraft('new:r1', 'draft A', s)).toBe(false);
+    expect(readDraft('new:r1', s)).toBe('draft B');
   });
 });

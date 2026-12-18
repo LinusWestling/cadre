@@ -7,11 +7,13 @@ import { useUsage } from '../usage/data.ts';
 import {
   type ConnectWait,
   checkSummary,
+  closesPrevious,
   commandFailure,
   INSTALL_ARGV,
   INSTALL_BACKEND,
   loginCommandFor,
   STALL_MS,
+  snapshotOutcome,
 } from './connectLogic.ts';
 
 type Watch = {
@@ -101,7 +103,7 @@ export function useConnect(
     const previous = watches.get(api);
     if (previous && !previous.wait.error && !previous.wait.stalled) return;
     if (previous) clear(previous);
-    const watch: Watch = { wait: { backend: info.backend, kind } };
+    const watch: Watch = { wait: { backend: info.backend, kind, repoId: repo?.id } };
     watches.set(api, watch);
     notify();
     const current = () => watches.get(api) === watch && !watch.stopped && !watch.wait.error;
@@ -114,14 +116,8 @@ export function useConnect(
     const close = async (terminalId: string) => {
       await api.call('terminal.close', { terminalId }).catch(() => {});
     };
-    // A retry replaces the terminal with the same key. Switching commands closes the old attempt first.
-    if (
-      previous?.terminalId &&
-      !previous.wait.error &&
-      (previous.wait.backend !== info.backend || previous.wait.kind !== kind)
-    ) {
-      await close(previous.terminalId);
-    }
+    // A retry replaces the terminal with the same key in the same project. Otherwise close the old attempt first.
+    if (previous?.terminalId && closesPrevious(previous.wait, watch.wait)) await close(previous.terminalId);
     const result =
       current() &&
       runInTerminal(
@@ -196,9 +192,26 @@ export function useConnect(
       const offExit = api.on('terminal.exit', (ev) => {
         if (ev.terminalId === terminal.id) void complete(ev.exitCode);
       });
+      // A sub-second command may have exited before the launch reply or event subscription, and an exit while
+      // disconnected is not replayed: the daemon keeps the exit code, so read the terminal again.
+      const reconcile = async () => {
+        const snapshot = await api.call('terminal.snapshot', { terminalId: terminal.id }).catch(() => null);
+        if (!current() || exiting) return;
+        liveOutput = true;
+        if (snapshot?.data) {
+          watch.wait = { ...watch.wait, output: snapshot.data.slice(-4096) };
+          notify();
+        }
+        const outcome = snapshotOutcome(snapshot);
+        if (outcome.done) await complete(outcome.exitCode, snapshot?.data);
+      };
+      const offState = api.onState(() => {
+        if (api.state === 'open') void reconcile();
+      });
       watch.off = () => {
         offData();
         offExit();
+        offState();
       };
       watch.stall = setTimeout(() => {
         if (!current() || exiting) return;
@@ -211,19 +224,9 @@ export function useConnect(
           void close(terminal.id);
         }
       }, 300_000);
-      // A sub-second command may have exited before the launch reply or event subscription.
-      const snapshot = await api.call('terminal.snapshot', { terminalId: terminal.id }).catch(() => null);
-      if (!current() || exiting) return;
-      liveOutput = true;
-      if (snapshot?.data) {
-        watch.wait = { ...watch.wait, output: snapshot.data.slice(-4096) };
-        notify();
-      }
-      if (!snapshot?.info.alive) {
-        await complete(snapshot?.info.command?.exitCode ?? null, snapshot?.data);
-      } else if (kind === 'sign-in') {
+      await reconcile();
+      if (current() && !exiting && kind === 'sign-in')
         watch.poll = setTimeout(() => void verify(false), 3000);
-      }
     } catch (e) {
       if (current()) fail(`Could not start the terminal. ${(e as Error).message}`);
     }

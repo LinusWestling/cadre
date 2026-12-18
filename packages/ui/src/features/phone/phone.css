@@ -92,10 +92,11 @@ html.phone-ui[data-theme="light"] .phone.app {
 }
 
 /* ---------- pages: the open page lies over the sessions page ---------- */
-/* No padding here: the shell already pads the side insets, and the top inset belongs to the headers. */
+/* Absolute, a page covers the shell's side padding: it keeps the side insets clear itself. The top inset
+   belongs to the headers. */
 .ppage {
   position: absolute;
-  inset: 0;
+  inset: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
   display: flex;
   flex-direction: column;
   /* A page's own glass header must stay under the page that lies over it. */

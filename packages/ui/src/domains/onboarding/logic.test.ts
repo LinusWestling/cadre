@@ -1,7 +1,15 @@
 import type { AgentBackendInfo, BackendId, LoginStatus, ProviderId, Settings } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import { projectOpenParams } from '../git/open.ts';
-import { firstTaskResult, needsSetup, readyForProvider, recommendAgent, STARTER_TASK } from './logic.ts';
+import {
+  firstTaskResult,
+  needsSetup,
+  readyForProvider,
+  recommendAgent,
+  STARTER_TASK,
+  setupFallback,
+  setupReady,
+} from './logic.ts';
 
 const agent = (
   provider: ProviderId,
@@ -77,5 +85,24 @@ describe('desktop setup', () => {
     expect(firstTaskResult('running', true, 3, true)).toBeNull();
     expect(firstTaskResult('idle', true, 0, true)).toContain('No file edits were reported');
     expect(firstTaskResult('idle', true, 3, true)).toContain('files changed');
+  });
+});
+
+describe('setup readiness and fallback', () => {
+  it('counts an installed Gemini CLI as ready: it has no sign-in check, so its login stays unknown', () => {
+    expect(setupReady(agent('gemini', 'gemini-cli-acp', 'unknown'))).toBe(true);
+    expect(setupReady(agent('gemini', 'gemini-cli-acp', 'unknown', false))).toBe(false);
+    expect(setupReady(agent('gemini', 'gemini-cli-acp', 'signed-out'))).toBe(false);
+    expect(setupReady(agent('claude', 'claude-native', 'unknown'))).toBe(false);
+  });
+
+  it('never falls back to a saved account whose backend is disabled', () => {
+    const off = { backends: { 'claude-native': { enabled: false } } } as unknown as Pick<
+      Settings,
+      'backends'
+    >;
+    expect(setupFallback('claude-native', off)).toBe('codex-acp');
+    expect(setupFallback('kimi-acp', off)).toBe('kimi-acp');
+    expect(setupFallback('', undefined)).toBe('claude-native');
   });
 });

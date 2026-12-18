@@ -3,6 +3,7 @@ import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { StatusNote } from '../../design/StatusNote.tsx';
 import { type ConnectWait, commandTail, connectHint } from '../../domains/agents/connectLogic.ts';
+import { useApp } from '../../state/app.tsx';
 import { showTerminal } from '../../state/terminalLink.ts';
 
 export function SetupCommand({
@@ -22,7 +23,9 @@ export function SetupCommand({
 }) {
   const now = useNow(1000, !!wait.started && !wait.error);
   const [copied, setCopied] = useState(false);
-  const terminalId = wait.terminalId;
+  const { repo } = useApp();
+  // The drawer lists only the open project's terminals: one started in another project cannot be shown there.
+  const terminalId = !wait.repoId || wait.repoId === repo?.id ? wait.terminalId : undefined;
   const install = wait.kind === 'install';
   const title =
     wait.error ??
