@@ -6,6 +6,7 @@ import {
   DEFAULT_PROMPTS,
   HUB_LIMITS,
   type ParsedParams,
+  PROMPT_KEYS,
   type PromptProposal,
   type SessionSummary,
   type Settings,
@@ -98,12 +99,14 @@ export class SettingsStore {
    */
   patch(
     patch: Record<string, unknown>,
-    expected?: ParsedParams<'settings.set'>['expectedPrompt'],
+    expected?: ParsedParams<'settings.set'>['expectedPrompts'],
   ): Promise<Settings> {
     return this.#enqueue(() => {
-      if (expected) {
-        const current = this.#value.prompts[expected.key];
-        if (current.enabled !== expected.enabled || current.text !== expected.text)
+      for (const key of PROMPT_KEYS) {
+        const original = expected?.[key];
+        if (!original) continue;
+        const current = this.#value.prompts[key];
+        if (current.enabled !== original.enabled || current.text !== original.text)
           return fail('conflict', 'This prompt changed. Reopen it to edit the latest version.');
       }
       return this.#write(patch);

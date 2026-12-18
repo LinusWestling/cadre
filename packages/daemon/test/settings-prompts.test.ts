@@ -170,9 +170,9 @@ describe('Cadre prompt consent', () => {
 
 it('compares the original prompt inside the same queue as concurrent saves', async () => {
   const { call, settings } = await setup();
-  const expectedPrompt = { key: 'modelFit', ...settings.get().prompts.modelFit };
+  const expectedPrompts = { modelFit: settings.get().prompts.modelFit };
   const save = (text: string) =>
-    call('settings.set', { patch: { prompts: { modelFit: { text, enabled: true } } }, expectedPrompt });
+    call('settings.set', { patch: { prompts: { modelFit: { text, enabled: true } } }, expectedPrompts });
   const results = await Promise.all([save('Window A'), save('Window B')]);
   expect(results.filter((x) => x.ok)).toHaveLength(1);
   expect(results.find((x) => !x.ok)).toMatchObject({ error: { code: 'conflict' } });
@@ -180,10 +180,10 @@ it('compares the original prompt inside the same queue as concurrent saves', asy
   expect(
     await call('settings.set', { patch: { prompts: { modelFit: DEFAULT_PROMPTS.modelFit } } }),
   ).toMatchObject({ ok: false });
-  const expected = { key: 'modelFit', text: 'Window A', enabled: false };
+  const expected = { text: 'Window A', enabled: false };
   expect(
     await call('settings.set', {
-      expectedPrompt: expected,
+      expectedPrompts: { modelFit: expected },
       patch: { prompts: { modelFit: DEFAULT_PROMPTS.modelFit } },
     }),
   ).toMatchObject({ error: { code: 'conflict' } });

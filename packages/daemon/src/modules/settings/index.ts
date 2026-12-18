@@ -14,8 +14,8 @@ export function registerSettings(router: Router, ctx: DaemonContext): void {
     return null;
   });
   router.register('settings.get', () => ctx.settings.get());
-  router.register('settings.set', async ({ patch, expectedPrompt }) => {
-    const next = await ctx.settings.patch(patch, expectedPrompt);
+  router.register('settings.set', async ({ patch, expectedPrompts }) => {
+    const next = await ctx.settings.patch(patch, expectedPrompts);
     ctx.bus.emit('settings.changed', next);
     return next;
   });

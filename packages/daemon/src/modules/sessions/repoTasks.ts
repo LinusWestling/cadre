@@ -32,8 +32,13 @@ export const taskRepo = (s: SessionSummary) => s.taskRepoId ?? s.repoId;
 export const taskParent = (s: SessionSummary) => !s.parentId && s.origin === 'user';
 
 /** Git lists the main checkout (or the bare repository itself) first, even from a linked checkout. */
-export async function mainTaskRepo(repoId: string, cwd: string): Promise<string> {
+export async function mainTaskRepo(
+  repoId: string,
+  cwd: string,
+  source: 'project' | 'legacy-chat' = 'project',
+): Promise<string> {
   const project = repoIdFor(cwd) === repoId;
+  if (!project && source === 'project') return repoId;
   const gitFile = await stat(path.join(cwd, '.git')).catch(() => undefined);
   if (!gitFile || (project && !gitFile.isFile())) return repoId;
   const checkouts = await listCheckouts(cwd).catch(() => []);

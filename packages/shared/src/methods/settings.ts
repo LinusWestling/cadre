@@ -11,23 +11,25 @@ export const settingsMethods = {
     z
       .object({
         patch: z.record(z.string(), z.unknown()),
-        expectedPrompt: z
-          .object({ key: z.enum(PROMPT_KEYS), enabled: z.boolean(), text: z.string().max(PROMPT_TEXT_MAX) })
-          .strict()
+        expectedPrompts: z
+          .partialRecord(
+            z.enum(PROMPT_KEYS),
+            z.object({ enabled: z.boolean(), text: z.string().max(PROMPT_TEXT_MAX) }).strict(),
+          )
           .optional(),
       })
       .strict()
-      .refine(({ patch, expectedPrompt }) => {
-        if (!('prompts' in patch)) return !expectedPrompt;
+      .refine(({ patch, expectedPrompts }) => {
+        if (!('prompts' in patch)) return !expectedPrompts;
         const edits = patch.prompts;
         return (
-          !!expectedPrompt &&
+          !!expectedPrompts &&
           !!edits &&
           typeof edits === 'object' &&
-          Object.keys(edits).length === 1 &&
-          Object.hasOwn(edits, expectedPrompt.key)
+          Object.keys(edits).length === Object.keys(expectedPrompts).length &&
+          Object.keys(edits).every((key) => Object.hasOwn(expectedPrompts, key))
         );
-      }, 'Provide the original prompt when editing one prompt.'),
+      }, 'Supply the original prompts for each changed key.'),
     'desktop',
   ),
   'settings.prompt.list': def<PromptProposal[]>()(empty, 'desktop'),

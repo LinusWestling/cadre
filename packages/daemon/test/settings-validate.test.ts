@@ -12,7 +12,15 @@ beforeEach(async () => {
 });
 afterEach(() => h.cleanup());
 
-const set = (patch: Record<string, unknown>) => h.call('settings.set', { patch });
+const set = (patch: Record<string, unknown>) => {
+  const current = h.ctx.settings.get().prompts;
+  const expectedPrompts = patch.prompts
+    ? Object.fromEntries(
+        Object.entries(current).filter(([key]) => Object.hasOwn(patch.prompts as object, key)),
+      )
+    : undefined;
+  return h.call('settings.set', { patch, expectedPrompts });
+};
 const bad = async (patch: Record<string, unknown>, mention: string) => {
   const before = h.ctx.settings.get();
   const r = await set(patch);

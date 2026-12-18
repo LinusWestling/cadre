@@ -259,7 +259,8 @@ export class SessionStore {
     }
     for (const { summary: s } of entries) {
       const root =
-        roots.get(s.repoId) ?? (await mainTaskRepo(s.repoId, projects.get(s.repoId) ?? s.worktreePath));
+        roots.get(s.repoId) ??
+        (await mainTaskRepo(s.repoId, projects.get(s.repoId) ?? s.worktreePath, 'legacy-chat'));
       roots.set(s.repoId, root);
       if (root !== s.repoId) s.taskRepoId = root;
     }
@@ -267,13 +268,8 @@ export class SessionStore {
       const saved = taskFile.parse(await readJson(this.#taskFile, {}));
       const records = new Map(Object.entries(saved));
       // Persist the import before removing the legacy copy from any chat.
-      if (
-        migrateTasks(
-          records,
-          entries.map((e) => e.summary),
-        )
-      )
-        await writeJson(this.#taskFile, Object.fromEntries(records));
+      const summaries = entries.map((e) => e.summary);
+      if (migrateTasks(records, summaries)) await writeJson(this.#taskFile, Object.fromEntries(records));
       this.#tasks = records;
     } catch (err) {
       // A damaged snapshot may contain deletions. Neither import nor expose old tasks until recovery.

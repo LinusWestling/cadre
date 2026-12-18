@@ -39,14 +39,14 @@ export function useSettings(): {
   settings: Settings | undefined;
   patch: (
     p: Record<string, unknown>,
-    expectedPrompt?: MethodParams<'settings.set'>['expectedPrompt'],
+    expectedPrompts?: MethodParams<'settings.set'>['expectedPrompts'],
   ) => Promise<boolean>;
 } {
   const { api, toast } = useApp();
   const { value, set } = useLiveValue(settingsStore);
   const patch = useCallback(
-    async (p: Record<string, unknown>, expectedPrompt?: MethodParams<'settings.set'>['expectedPrompt']) => {
-      const r = await attempt(() => api.call('settings.set', { patch: p, expectedPrompt }), toast);
+    async (p: Record<string, unknown>, expectedPrompts?: MethodParams<'settings.set'>['expectedPrompts']) => {
+      const r = await attempt(() => api.call('settings.set', { patch: p, expectedPrompts }), toast);
       if (r.ok) set(r.value);
       return r.ok;
     },

@@ -250,36 +250,45 @@ describe('Track as task', () => {
     await reg.stopAll();
   });
 
-  it('migrates a linked project with only a sibling chat, even after the sibling was removed', async () => {
-    const { ctx, repos, bus, dataDir, settings, sessions } = await testContext();
-    const repo = await newRepo();
-    const linked = path.join(dataDir, 'project');
-    const sibling = path.join(dataDir, 'sibling');
-    repo.git('worktree', 'add', '-q', '-b', 'linked', linked);
-    repo.git('worktree', 'add', '-q', '-b', 'sibling', sibling);
-    const project = await repos.open(linked);
-    const main = await repos.open(repo.dir);
-    const req = {
-      repoId: project.id,
-      cwd: await realpath(sibling),
-      provider: 'codex',
-      backend: 'codex-acp',
-    } as const;
-    const old = await sessions.create(req);
-    const task = { ...fields, revision: 2, sessionIds: [old.id] };
-    await writeJson(path.join(dataDir, 'sessions', `${old.id}.json`), {
-      summary: { ...old, task },
-      items: [],
-    });
-    repo.git('worktree', 'remove', sibling);
-    const reg = new LiveSessionRegistry({ dataDir, bus, settings, log: ctx.log, repos });
-    await reg.load();
-    reg.registerBackend(fakeBackend().backend);
-    expect(reg.get(old.id)?.taskRepoId).toBe(main.id);
-    expect((await reg.create({ ...req, cwd: project.path })).task).toEqual(task);
-    expect(await readJson(path.join(dataDir, 'repo-tasks.json'), null)).toEqual({ [main.id]: task });
-    await reg.stopAll();
-  });
+  it.each([true, false])(
+    'migrates a project with only a sibling chat (sibling removed: %s)',
+    async (removed) => {
+      const { ctx, repos, bus, dataDir, settings, sessions } = await testContext();
+      const repo = await newRepo();
+      const linked = path.join(dataDir, 'project');
+      const sibling = path.join(dataDir, 'sibling');
+      repo.git('worktree', 'add', '-q', '-b', 'linked', linked);
+      repo.git('worktree', 'add', '-q', '-b', 'sibling', sibling);
+      const project = await repos.open(linked);
+      const main = await repos.open(repo.dir);
+      const req = {
+        repoId: project.id,
+        cwd: await realpath(sibling),
+        provider: 'codex',
+        backend: 'codex-acp',
+      } as const;
+      const old = await sessions.create(req);
+      const task = { ...fields, revision: 2, sessionIds: [old.id] };
+      await writeJson(path.join(dataDir, 'sessions', `${old.id}.json`), {
+        summary: { ...old, task },
+        items: [],
+      });
+      if (removed) repo.git('worktree', 'remove', sibling);
+      const reg = new LiveSessionRegistry({
+        dataDir,
+        bus,
+        settings,
+        log: ctx.log,
+        repos: removed ? repos : undefined,
+      });
+      await reg.load();
+      reg.registerBackend(fakeBackend().backend);
+      expect(reg.get(old.id)?.taskRepoId).toBe(main.id);
+      expect((await reg.create({ ...req, cwd: project.path })).task).toEqual(task);
+      expect(await readJson(path.join(dataDir, 'repo-tasks.json'), null)).toEqual({ [main.id]: task });
+      await reg.stopAll();
+    },
+  );
 
   it('merges old tasks once, preserving links, titles and evidence, without reviving deleted data', async () => {
     const { ctx, bus, dataDir, settings, sessions } = await testContext();
