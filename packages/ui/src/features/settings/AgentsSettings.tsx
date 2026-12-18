@@ -13,7 +13,7 @@ import { Checkbox, Toggle } from '../../design/controls.tsx';
 import { Avatar, Icon } from '../../design/Icon.tsx';
 import { Disclosure } from '../../design/layout.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
-import { ConnectButtons, statusText, useConnect } from '../../domains/agents/AgentConnect.tsx';
+import { ConnectButtons, ConnectHint, statusText, useConnect } from '../../domains/agents/AgentConnect.tsx';
 import { useAgents, useModelDiscovery } from '../../domains/agents/data.ts';
 import { effortName } from '../../domains/agents/effort.ts';
 import { HarnessCapabilities } from '../../domains/agents/knowledge/HarnessCapabilities.tsx';
@@ -67,6 +67,7 @@ function Harness({
           />
         </div>
       </div>
+      <ConnectHint info={info} connect={connect} />
       {info?.login.status === 'signed-out' && info.installed && id === 'claude-acp' && (
         <div className="t3 xs">
           Set ANTHROPIC_API_KEY in the environment {APP_NAME} launches this harness from, then re-check.

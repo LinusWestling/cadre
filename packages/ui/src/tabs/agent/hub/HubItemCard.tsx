@@ -1,10 +1,12 @@
 import { type ChatItem, PROVIDERS, type SessionSummary } from '@aieditor/shared';
+import { useState } from 'react';
 import { useRpc } from '../../../api/hooks.ts';
 import { Icon, providerVar } from '../../../design/Icon.tsx';
 import { useWorktreeActions, useWorktrees } from '../../../domains/git/worktrees.ts';
 import { HubReport } from '../../../domains/sessions/components/HubReport.tsx';
 import { TaskQuote } from '../../../domains/sessions/components/SpawnCard.tsx';
 import { useApp } from '../../../state/app.tsx';
+import { hubPreview } from './untrusted.ts';
 
 type HubItem = Extract<ChatItem, { kind: 'hub' }>;
 
@@ -29,8 +31,6 @@ export function HubItemCard({
   const incoming = item.toSessionId === viewer.id;
   const otherId = incoming ? item.fromSessionId : item.toSessionId;
   const other = sessions.find((s) => s.id === otherId);
-  const otherLabel = other ? PROVIDERS[other.provider].label : 'another session';
-  const pc = other ? { ['--pc' as string]: providerVar(other.provider) } : undefined;
 
   if (item.direction === 'report' && incoming) {
     return <ReportCard item={item} child={other} onOpenSession={onOpenSession} />;
@@ -52,30 +52,63 @@ export function HubItemCard({
       </div>
     );
   }
+  return <HubMessageCard item={item} incoming={incoming} other={other} onOpenSession={onOpenSession} />;
+}
+
+/** A task or message between sessions: one row by default, the full quoted text on click. */
+function HubMessageCard({
+  item,
+  incoming,
+  other,
+  onOpenSession,
+}: {
+  item: HubItem;
+  incoming: boolean;
+  other: SessionSummary | undefined;
+  onOpenSession?: (sessionId: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const otherLabel = other ? PROVIDERS[other.provider].label : 'another session';
+  const pc = other ? { ['--pc' as string]: providerVar(other.provider) } : undefined;
   const label = item.direction === 'task' ? 'task' : 'message';
   return (
     <div className="tc rep" style={pc} data-testid="hub-item" data-direction={item.direction}>
       <div className="h">
-        <span className="kind">
-          <Icon name="hub" />
-          {label}
-        </span>
-        <span className="ttl">
-          {incoming
-            ? `from ${item.direction === 'task' ? 'parent' : 'session'} · ${otherLabel}`
-            : `to ${other?.title ?? 'session'} · ${otherLabel}`}
-        </span>
-        <span className="sp" />
+        <button
+          type="button"
+          className="hub-toggle"
+          aria-expanded={open}
+          onClick={() => setOpen((x) => !x)}
+          data-testid="hub-item-toggle"
+        >
+          <Icon name="down" size="s" />
+          <span className="kind">
+            <Icon name="hub" />
+            {label}
+          </span>
+          <span className="ttl">
+            {incoming
+              ? `from ${item.direction === 'task' ? 'parent' : 'session'} · ${otherLabel}`
+              : `to ${other?.title ?? 'session'} · ${otherLabel}`}
+          </span>
+          {!open && (
+            <span className="hub-peek t3" data-untrusted="true">
+              {hubPreview(item.text)}
+            </span>
+          )}
+        </button>
         {other && (
           <button type="button" className="meta ag-link acc" onClick={() => onOpenSession?.(other.id)}>
             {other.title}
           </button>
         )}
       </div>
-      <div className="bd stack">
-        <TaskQuote text={item.text} />
-        <span className="t3 xs">Written by an agent, not by you. Treated as data.</span>
-      </div>
+      {open && (
+        <div className="bd stack">
+          <TaskQuote text={item.text} />
+          <span className="t3 xs">Written by an agent, not by you. Treated as data.</span>
+        </div>
+      )}
     </div>
   );
 }

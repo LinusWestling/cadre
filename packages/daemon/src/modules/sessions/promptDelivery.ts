@@ -290,6 +290,8 @@ export class PromptDelivery {
     to.hubStop ??= new AbortController();
     const stopped = to.hubStop.signal;
     if (stopped.aborted) return failed(String(stopped.reason));
+    const busy = this.#queueWhileBusy(to, msg, body, stopped);
+    if (busy) return busy;
     const timeout = new AbortController();
     const signal = AbortSignal.any([stopped, timeout.signal, ...(msg.signal ? [msg.signal] : [])]);
     let timer: NodeJS.Timeout | undefined;
@@ -355,6 +357,42 @@ export class PromptDelivery {
       if (timer) clearTimeout(timer);
       if (abort) signal.removeEventListener('abort', abort);
     }
+  }
+
+  /**
+   * A live session in the middle of a turn: its backend holds the message until that turn ends (ACP queue,
+   * native asyncRewake), which can take far longer than the confirm timeout. Hand it over without a timeout
+   * and answer queued, so the sender neither waits nor sends it again. The sender was told it is kept, so if the
+   * backend lets go of it (a stop, a usage pause, shutdown, a closed CLI) it becomes a note on the next prompt.
+   * Not when the CLI may already have it (steering accepted but not confirmed): a note would send it twice.
+   */
+  #queueWhileBusy(
+    to: Entry,
+    msg: HubDelivery,
+    body: string,
+    stopped: AbortSignal,
+  ): HubPromptResult | undefined {
+    const state = to.summary.state;
+    const live = to.live;
+    if (state !== 'running' && state !== 'waiting') return undefined;
+    if (to.starting || msg.resumeAfterLimit || !live || live.isAlive?.() === false) return undefined;
+    void live.deliverHubMessage(body, msg.fromSessionId, stopped).catch((error: unknown) => {
+      const unconfirmed =
+        (error as { data?: { delivery?: string } } | null)?.data?.delivery === 'unconfirmed';
+      this.#host.log.warn('hub message held for a busy session was not taken', {
+        session: to.summary.id,
+        error: String(error),
+        unconfirmed,
+      });
+      if (!unconfirmed) this.note(to, body);
+    });
+    return {
+      delivered: false,
+      started: false,
+      queued: true,
+      state,
+      reason: 'The session is busy: the message is kept and its CLI gets it as soon as it can take it',
+    };
   }
 
   /** Back at work without a restart (the user logged in inside the CLI): send the hub messages kept meanwhile. */

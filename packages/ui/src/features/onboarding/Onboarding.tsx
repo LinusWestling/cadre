@@ -8,7 +8,7 @@ import {
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import { useRpc } from '../../api/hooks.ts';
 import { Avatar, Icon } from '../../design/Icon.tsx';
-import { ConnectButtons, useConnect } from '../../domains/agents/AgentConnect.tsx';
+import { ConnectButtons, ConnectHint, useConnect } from '../../domains/agents/AgentConnect.tsx';
 import { useAgentStatus } from '../../domains/agents/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { desktop } from '../../state/desktop.ts';
@@ -279,6 +279,7 @@ function AgentsStep({ onBack, onNext, again }: { onBack: () => void; onNext: () 
       {providers.map((p) => {
         const list = agents?.filter((a) => a.provider === p) ?? [];
         const found = list.filter((a) => a.installed);
+        const pick = found.find((a) => a.login.status !== 'signed-in') ?? list[0];
         return (
           <div className="card pad stack gap-2" key={p} data-testid={`ob-agent-${p}`}>
             <div className="row">
@@ -300,12 +301,10 @@ function AgentsStep({ onBack, onNext, again }: { onBack: () => void; onNext: () 
                   ready
                 </span>
               ) : (
-                <ConnectButtons
-                  info={found.find((a) => a.login.status !== 'signed-in') ?? list[0]}
-                  connect={connect}
-                />
+                <ConnectButtons info={pick} connect={connect} />
               )}
             </div>
+            {!ready(p) && <ConnectHint info={pick} connect={connect} />}
           </div>
         );
       })}
