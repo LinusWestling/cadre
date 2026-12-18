@@ -7,7 +7,9 @@ import {
 } from '@aieditor/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../design/Icon.tsx';
+import { ConnectButtons, ConnectHint, useConnect } from '../../domains/agents/AgentConnect.tsx';
 import type { useAgentList } from '../../domains/agents/data.ts';
+import { useAgentStatus } from '../../domains/agents/data.ts';
 import { clampEffort } from '../../domains/agents/effort.ts';
 import { AgentPicker } from '../../domains/agents/ModelPicker.tsx';
 import { useHiddenModels } from '../../domains/agents/modelPrefs.ts';
@@ -90,6 +92,7 @@ export function DraftChat({
   );
   const infoFor = (p: ProviderId) => draftBackend(p, agents, chosen[p]);
   const info = infoFor(provider);
+  const connect = useConnect(useAgentStatus().recheck);
   const last = useMemo(() => lastPickFor(provider), [provider]);
   const { hidden } = useHiddenModels(provider, info?.backend);
   const defaults = draftDefaults(last, info, settings, hidden);
@@ -179,11 +182,19 @@ export function DraftChat({
           {repos.length === 0 ? (
             <div className="t3 sm">Open a project first</div>
           ) : !st.ok ? (
-            <div className="t3 sm">
-              {st.signedOut
-                ? `Sign in to ${PROVIDERS[provider].label} to start, or pick another agent below`
-                : 'Connect an agent to start: it does the work, you approve it'}
-            </div>
+            st.signedOut ? (
+              <div className="stack gap-1" data-testid="draft-sign-in">
+                <div className="row gap-2 wrap">
+                  <span className="t3 sm">
+                    Sign in to {PROVIDERS[provider].label} to start, or choose another agent in the box below.
+                  </span>
+                  <ConnectButtons info={info} connect={connect} compact />
+                </div>
+                <ConnectHint info={info} connect={connect} />
+              </div>
+            ) : (
+              <div className="t3 sm">Connect an agent to start: it does the work, you approve it</div>
+            )
           ) : null}
           <div className="ag-draft-cmp">
             <Composer

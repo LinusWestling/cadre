@@ -1836,3 +1836,40 @@ button.mode.ag-wt.need {
 .ag-finish-actions .btn {
   max-width: 100%;
 }
+
+/* Hub task/message card: the header is the toggle; collapsed it is one row with a preview. */
+.hub-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.hub-toggle > svg {
+  flex: none;
+  color: var(--text-3);
+  transition: transform 0.15s;
+}
+.hub-toggle[aria-expanded='false'] > svg {
+  transform: rotate(-90deg);
+}
+.hub-toggle .ttl {
+  flex: none;
+  max-width: 45%;
+}
+.hub-peek {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--t-sm);
+}
