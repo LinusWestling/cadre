@@ -47,7 +47,18 @@ export function PreviewTab() {
   const located = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: list.reload is stable.
   useEffect(() => {
-    if (!asked || !list.data || !repo) return;
+    if (!asked || !repo || peekPreview() !== asked) return;
+    if (typeof asked !== 'string') {
+      if (asked.repoId === repo.id) {
+        reloaded.current = null;
+        located.current = null;
+        setView({ t: 'file', item: asked });
+        takePreview();
+        setAsked(null);
+      }
+      return;
+    }
+    if (!list.data) return;
     // Still the previous repository's list (just switched): wait for this one's.
     if (list.data.some((i) => i.repoId !== repo.id)) return;
     const done = (hit: PreviewItem | undefined, msg?: string) => {
@@ -69,13 +80,16 @@ export function PreviewTab() {
     }
     if (located.current === `${asked}@${repo.id}`) return; // looked up here already / a switch is in flight
     located.current = `${asked}@${repo.id}`;
+    let waitingFor = asked;
     // Not in this repository: ask the daemon where it lives (nested repo, another recent repo, absolute path).
     api
       .call('preview.locate', { repoId: repo.id, path: want })
       .then(async (found) => {
+        if (peekPreview() !== asked) return;
         const step = locateStep(found, repo.id);
         if (!found || step.do === 'missing' || step.do === 'here')
           return done(undefined, `Not a previewable file in this repository: ${want}`);
+        waitingFor = found.abs;
         replacePreview(found.abs);
         setAsked(found.abs);
         located.current = `${found.abs}@${repo.id}`;
@@ -84,10 +98,13 @@ export function PreviewTab() {
           step.do === 'switch-known'
             ? await api.call('repo.get', { repoId: step.repoId })
             : await api.call('repo.open', { path: step.folder });
+        if (peekPreview() !== found.abs) return;
         if (r.id === repo.id) return done(undefined, `Not a previewable file in this repository: ${want}`);
         showCheckout(r);
       })
-      .catch(() => done(undefined, `Not a previewable file in a repository: ${want}`));
+      .catch(() => {
+        if (peekPreview() === waitingFor) done(undefined, `Not a previewable file in a repository: ${want}`);
+      });
   }, [asked, list.data, repo?.path, repo?.id, api, showCheckout, toast]);
   const outputs = (items ?? [])
     .filter((i) => i.origin === 'agent-output')

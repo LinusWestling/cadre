@@ -1,8 +1,11 @@
+import type { PreviewItem } from '@aieditor/shared';
+
 /**
  * Desktop "Open this file in Preview" requests from anywhere (a `preview:` link in agent text).
  * The Preview tab may not be mounted yet, so the request waits here until it takes it.
  */
-let pending: string | null = null;
+type PreviewRequest = string | PreviewItem;
+let pending: PreviewRequest | null = null;
 const subs = new Set<() => void>();
 
 /** Links written as `[label](preview:docs/x.html)` or `[label](preview:/abs/path/x.html)`. */
@@ -24,8 +27,18 @@ export function previewPath(href: string): string {
   }
 }
 
-export function requestPreview(href: string): void {
-  pending = previewPath(href);
+let revision = 0;
+
+/** Ignore a slow session file lookup after another link has been clicked. */
+export function beginPreviewLookup() {
+  const started = ++revision;
+  pending = null;
+  return () => revision === started;
+}
+
+export function requestPreview(target: PreviewRequest): void {
+  revision++;
+  pending = typeof target === 'string' ? previewPath(target) : target;
   for (const f of subs) f();
 }
 
@@ -35,13 +48,13 @@ export function replacePreview(p: string): void {
 }
 
 /** Take the waiting request, if any. */
-export function takePreview(): string | null {
+export function takePreview(): PreviewRequest | null {
   const p = pending;
   pending = null;
   return p;
 }
 
-export function peekPreview(): string | null {
+export function peekPreview(): PreviewRequest | null {
   return pending;
 }
 
