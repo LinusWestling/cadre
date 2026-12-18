@@ -23,6 +23,7 @@ const target: WorktreeInfo = {
 const task = {
   revision: 'checked',
   files: 1,
+  dirty: true,
   branch: 'task',
   head: 'a',
   base: 'main',
@@ -39,29 +40,60 @@ describe('confirmed task merge', () => {
     expect(call.mock.calls.map(([method]) => method)).toEqual(['git.task', 'git.status']);
   });
 
-  it('leaves staged renames alone and merges the exact commit into the parent checkout', async () => {
+  it('commits only the confirmed revision and merges its verified oid into the expected branch', async () => {
     const call = vi
       .fn()
       .mockResolvedValueOnce(task)
       .mockResolvedValueOnce(into)
-      .mockResolvedValueOnce({
-        branch: { branch: 'task', oid: 'a' },
-        clean: false,
-        entries: [
-          { path: 'new', origPath: 'old', index: 'renamed', worktree: 'unmodified' },
-          { path: 'extra', index: 'untracked', worktree: 'untracked' },
-        ],
-      })
-      .mockResolvedValueOnce({ ok: true })
       .mockResolvedValueOnce({ ok: true, status: { clean: true, branch: { branch: 'task', oid: 'c' } } })
-      .mockResolvedValueOnce(into)
       .mockResolvedValueOnce({ ok: true });
     expect(await mergeBack({ call } as unknown as ApiClient, source, [target], 'checked')).toMatchObject({
       targetRepoId: 'main',
       committed: true,
       merge: { ok: true },
     });
-    expect(call).toHaveBeenCalledWith('git.stage', { repoId: 'task', paths: ['extra'] });
-    expect(call).toHaveBeenLastCalledWith('git.merge', { repoId: 'main', ref: 'c' });
+    expect(call.mock.calls.slice(2)).toEqual([
+      ['git.commit', { repoId: 'task', message: 'Work from task', stageAllAtRevision: 'checked' }],
+      ['git.merge', { repoId: 'main', ref: 'c', expectedBranch: 'main' }],
+    ]);
+  });
+
+  it('also guards worktree actions that start without a task confirmation', async () => {
+    const call = vi
+      .fn()
+      .mockResolvedValueOnce(task)
+      .mockResolvedValueOnce(into)
+      .mockResolvedValueOnce({ ok: true, status: { clean: true, branch: { branch: 'task', oid: 'c' } } })
+      .mockResolvedValueOnce({ ok: true });
+    await mergeBack({ call } as unknown as ApiClient, source, [target]);
+    expect(call).toHaveBeenCalledWith(
+      'git.commit',
+      expect.objectContaining({ stageAllAtRevision: 'checked' }),
+    );
+    expect(call).toHaveBeenLastCalledWith('git.merge', { repoId: 'main', ref: 'c', expectedBranch: 'main' });
+  });
+
+  it('stops if staging or commit verification finds another edit', async () => {
+    const call = vi
+      .fn()
+      .mockResolvedValueOnce(task)
+      .mockResolvedValueOnce(into)
+      .mockRejectedValueOnce(new Error('The worktree changed.'));
+    await expect(mergeBack({ call } as unknown as ApiClient, source, [target], 'checked')).rejects.toThrow(
+      'changed',
+    );
+    expect(call.mock.calls.map(([method]) => method)).toEqual(['git.task', 'git.status', 'git.commit']);
+  });
+
+  it('pins clean tasks to the reviewed head and propagates a destination change', async () => {
+    const call = vi
+      .fn()
+      .mockResolvedValueOnce({ ...task, dirty: false })
+      .mockResolvedValueOnce(into)
+      .mockRejectedValueOnce(new Error('The target checkout changed.'));
+    await expect(mergeBack({ call } as unknown as ApiClient, source, [target], 'checked')).rejects.toThrow(
+      'target checkout changed',
+    );
+    expect(call).toHaveBeenLastCalledWith('git.merge', { repoId: 'main', ref: 'a', expectedBranch: 'main' });
   });
 });

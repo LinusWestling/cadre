@@ -5,7 +5,13 @@ import type { RepoRef } from './action.ts';
 import { type CheckoutSnapshot, checkoutSnapshot, checkPlan } from './task.ts';
 import { taskProcess } from './taskProcess.ts';
 
+interface Trust {
+  repo: RepoRef;
+  key: string;
+}
+
 interface Run {
+  queued?: Trust;
   revision: string;
   state: GitTaskChecks['state'];
   output: string;
@@ -14,7 +20,7 @@ interface Run {
 
 /** Trust is held by the desktop daemon only for its lifetime, one real checkout and manifest at a time. */
 export function projectChecks(ctx: DaemonContext, notify: (repo: RepoRef) => Promise<void>) {
-  const trusted = new Map<string, { repo: RepoRef; key: string }>();
+  const trusted = new Map<string, Trust>();
   const runs = new Map<string, Run>();
   const working = new Set<string>();
   const pending = new Set<Promise<void>>();
@@ -62,6 +68,8 @@ export function projectChecks(ctx: DaemonContext, notify: (repo: RepoRef) => Pro
       run.state = 'failed';
     } finally {
       if (signal.aborted) run.state = 'cancelled';
+      if (!stopped && !signal.aborted && run.queued && trusted.get(repo.path) === run.queued)
+        await checkLatest(run.queued, signal).catch(logAutomaticError);
       if (!stopped) await notify(repo);
     }
   }
@@ -116,11 +124,23 @@ export function projectChecks(ctx: DaemonContext, notify: (repo: RepoRef) => Pro
       /^(stopp|error|interrupt|cancel)/i.test(s.statusLine ?? '')
     )
       return;
+    if (await checkLatest(trust)) await notify(trust.repo);
+  }
+
+  async function checkLatest(trust: Trust, signal?: AbortSignal): Promise<boolean | undefined> {
     const { repo } = trust;
+    // Coalesce completed turns behind one run. Read the checkout only when it can be checked.
+    const active = runs.get(repo.id);
+    if (active?.state === 'running') {
+      active.queued = trust;
+      return;
+    }
     const snapshot = await checkoutSnapshot(repo);
-    if (stopped || trusted.get(repo.path) !== trust || snapshot.blocked) return;
+    if (stopped || signal?.aborted || trusted.get(repo.path) !== trust || snapshot.blocked) return;
+    // A manual or automatic run may have started while we read the snapshot.
+    if (runs.get(repo.id) !== active) return checkLatest(trust, signal);
     const current = state(repo, snapshot);
-    if (!current.automatic || current.state === 'running' || current.state === 'passed') return;
+    if (!current.automatic || current.state === 'passed') return;
     if (
       ctx.sessions
         .list()
@@ -133,15 +153,17 @@ export function projectChecks(ctx: DaemonContext, notify: (repo: RepoRef) => Pro
     )
       return;
     start(repo, snapshot);
-    await notify(repo);
+    return true;
+  }
+
+  function logAutomaticError(e: unknown) {
+    ctx.log.warn('Automatic checks failed', { error: String(e) });
   }
 
   const off = ctx.bus.onAny((topic, data) => {
     if (topic === 'session.removed') working.delete((data as { sessionId: string }).sessionId);
     if (topic === 'session.updated' && trusted.size)
-      void automatic(data as SessionSummary).catch((e) =>
-        ctx.log.warn('Automatic checks failed', { error: String(e) }),
-      );
+      void automatic(data as SessionSummary).catch(logAutomaticError);
   });
   ctx.onStop.push(async () => {
     stopped = true;

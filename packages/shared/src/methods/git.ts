@@ -78,8 +78,11 @@ export const gitMethods = {
         repoId,
         message: z.string().min(1).max(20_000),
         amend: z.boolean().optional(),
+        /** Merge-back stages the whole reviewed snapshot and verifies the new commit. */
+        stageAllAtRevision: revision.optional(),
       })
-      .strict(),
+      .strict()
+      .refine((p) => !(p.stageAllAtRevision && p.amend)),
     'desktop',
   ),
   'git.fetch': def<GitOpResult>()(z.object({ repoId, remote: gitRef.optional() }).strict(), 'desktop'),
@@ -137,7 +140,10 @@ export const gitMethods = {
     z.object({ repoId, index: z.number().int().min(0) }).strict(),
     'desktop',
   ),
-  'git.merge': def<GitOpResult>()(z.object({ repoId, ref: gitRef }).strict(), 'desktop'),
+  'git.merge': def<GitOpResult>()(
+    z.object({ repoId, ref: gitRef, expectedBranch: gitRef.optional() }).strict(),
+    'desktop',
+  ),
   'git.merge.preview': def<GitMergePreview>()(z.object({ repoId, ref: gitRef }).strict(), 'desktop'),
   'git.merge.abort': def<GitOpResult>()(repoOnly, 'desktop'),
   'git.conflicts': def<ConflictFile[]>()(repoOnly, 'desktop'),

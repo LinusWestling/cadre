@@ -52,19 +52,30 @@ export function turnOutcome(
     /^(stopp|interrupt|cancel)/i.test(session.statusLine ?? '')
   )
     return 'Interrupted';
+  let refusedAt: string | undefined;
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i];
     if (item?.kind === 'user') {
       if (item.delivery === 'not-sent' || item.delivery === 'unconfirmed') return 'Interrupted';
+      if (
+        refusedAt &&
+        item.delivery === 'sent' &&
+        item.sentAt &&
+        Date.parse(item.sentAt) >= Date.parse(refusedAt)
+      )
+        refusedAt = undefined;
       if (!item.delivery || item.delivery === 'sent') break;
     }
     if (item?.kind === 'hub' && item.direction === 'task') break;
     if (item?.kind !== 'system') continue;
-    if (item.code === 'stopped' || item.code === 'stop-forced' || item.code === 'prompt-not-sent')
-      return 'Interrupted';
+    if (item.code === 'stopped' || item.code === 'stop-forced') return 'Interrupted';
+    if (item.code === 'prompt-not-sent') {
+      if (!item.at) return 'Interrupted';
+      refusedAt ??= item.at;
+    }
     if (item.code === 'agent-error' || item.code === 'crashed') return 'Error';
   }
-  return 'Finished';
+  return refusedAt ? 'Interrupted' : 'Finished';
 }
 
 export function resultStatus(

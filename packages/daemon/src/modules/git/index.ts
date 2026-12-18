@@ -1,6 +1,7 @@
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
+import { commitTask, mergeInto } from './mergeBack.ts';
 import * as ops from './ops.ts';
 import { createPullRequest, pullRequest } from './pullRequest.ts';
 import { GitError } from './runner.ts';
@@ -56,7 +57,7 @@ export function registerGit(router: Router, ctx: DaemonContext): void {
     }
   };
 
-  // Successive staging clicks share an index. Keep writes in click order and let failures unblock the queue.
+  // Keep checkout switches, staging, commits and merges in request order for each worktree.
   const indexWrites = new Map<string, Promise<unknown>>();
   const writeIndex = (repoId: string, fn: Parameters<typeof write>[1]) => {
     const next = (indexWrites.get(repoId) ?? Promise.resolve())
@@ -105,8 +106,12 @@ export function registerGit(router: Router, ctx: DaemonContext): void {
   router.register('git.discard', ({ repoId, paths, hunks }) =>
     write(repoId, (r) => ops.discard(r, paths, hunks)),
   );
-  router.register('git.commit', ({ repoId, message, amend }) =>
-    write(repoId, (r) => ops.commit(r, message, { amend })),
+  router.register('git.commit', ({ repoId, message, amend, stageAllAtRevision }) =>
+    writeIndex(repoId, (r) =>
+      stageAllAtRevision
+        ? read(() => commitTask(r, message, stageAllAtRevision))
+        : ops.commit(r, message, { amend }),
+    ),
   );
   router.register('git.fetch', ({ repoId, remote }) => write(repoId, (r) => ops.fetchRemote(r, remote)));
   router.register('git.pull', ({ repoId, ffOnly }) => write(repoId, (r) => ops.pull(r, ffOnly)));
@@ -114,9 +119,9 @@ export function registerGit(router: Router, ctx: DaemonContext): void {
     write(repoId, (r) => ops.push(r, { setUpstream, remote })),
   );
   router.register('git.branches', async ({ repoId }) => read(async () => ops.branches(await repoOf(repoId))));
-  router.register('git.checkout', ({ repoId, ref }) => write(repoId, (r) => ops.checkout(r, ref)));
+  router.register('git.checkout', ({ repoId, ref }) => writeIndex(repoId, (r) => ops.checkout(r, ref)));
   router.register('git.branch.create', ({ repoId, name, from, checkout }) =>
-    write(repoId, (r) => ops.createBranch(r, name, from, checkout ?? true)),
+    writeIndex(repoId, (r) => ops.createBranch(r, name, from, checkout ?? true)),
   );
   router.register('git.branch.delete', ({ repoId, name, force }) =>
     write(repoId, (r) => ops.deleteBranch(r, name, force)),
@@ -135,7 +140,11 @@ export function registerGit(router: Router, ctx: DaemonContext): void {
   router.register('git.stash.pop', ({ repoId, index }) => write(repoId, (r) => ops.stashPop(r, index)));
   router.register('git.stash.apply', ({ repoId, index }) => write(repoId, (r) => ops.stashApply(r, index)));
   router.register('git.stash.drop', ({ repoId, index }) => write(repoId, (r) => ops.stashDrop(r, index)));
-  router.register('git.merge', ({ repoId, ref }) => write(repoId, (r) => ops.merge(r, ref)));
+  router.register('git.merge', ({ repoId, ref, expectedBranch }) =>
+    writeIndex(repoId, (r) =>
+      expectedBranch ? read(() => mergeInto(r, ref, expectedBranch)) : ops.merge(r, ref),
+    ),
+  );
   router.register('git.merge.preview', async ({ repoId, ref }) =>
     read(async () => ops.mergePreview(await repoOf(repoId), ref)),
   );

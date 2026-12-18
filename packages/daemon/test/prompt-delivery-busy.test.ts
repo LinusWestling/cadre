@@ -107,3 +107,17 @@ it('reports ambiguous direct delivery without retaining a duplicate for Retry', 
     expect.objectContaining({ code: 'hub-unconfirmed' }),
   );
 });
+
+it('retains a direct message stopped while waiting for launch, before CLI handover', async () => {
+  const { entry, delivery, stop } = rig(() => new Error('unexpected handover'));
+  entry.summary.state = 'starting';
+  let release!: () => void;
+  entry.starting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const pending = delivery.hub(entry, { ...msg, direction: 'message' }, 'direct');
+  stop.abort(new Error('Session was stopped'));
+  release();
+  expect(await pending).toMatchObject({ queued: true, delivered: false });
+  expect(entry.pendingHub).toEqual([{ fromSessionId: 'child', body: 'direct' }]);
+});

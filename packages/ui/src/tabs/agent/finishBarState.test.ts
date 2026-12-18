@@ -91,6 +91,13 @@ describe('finish bar', () => {
     expect(turnOutcome(session, [prompt, { kind: 'system', code: 'prompt-not-sent' } as ChatItem])).toBe(
       'Interrupted',
     );
+    const marker = { kind: 'system', code: 'prompt-not-sent', at: '2026-01-01T10:00:00Z' } as ChatItem;
+    expect(turnOutcome(session, [{ ...prompt, sentAt: '2026-01-01T10:00:01Z' } as ChatItem, marker])).toBe(
+      'Finished',
+    );
+    expect(turnOutcome(session, [{ ...prompt, sentAt: '2026-01-01T09:59:59Z' } as ChatItem, marker])).toBe(
+      'Interrupted',
+    );
     expect(turnOutcome(session, [stopped, prompt])).toBe('Finished');
     expect(resultStatus('Interrupted', task).label).toBe('Interrupted');
     expect(resultStatus('Error', task).label).toBe('Error');

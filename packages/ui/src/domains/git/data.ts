@@ -2,6 +2,7 @@ import type { MethodParams } from '@aieditor/shared';
 import { useEffect, useRef } from 'react';
 import { useEvent, useRpc } from '../../api/hooks.ts';
 import { useApp } from '../../state/app.tsx';
+import { pollPullRequest } from './logic.ts';
 
 /**
  * Branches of one repository (`git.branches`); no id or `active: false` loads nothing. A repo switch never
@@ -59,7 +60,7 @@ export function usePullRequest(params: MethodParams<'git.pullRequest'> | null) {
   const state = useRpc('git.pullRequest', params);
   const { reload, loading, data } = state;
   useEffect(() => {
-    if (!data || loading) return;
+    if (!pollPullRequest(data, loading)) return;
     const id = setInterval(() => {
       if (document.visibilityState === 'visible') reload();
     }, 30_000);
