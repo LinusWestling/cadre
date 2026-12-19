@@ -1,6 +1,6 @@
 import { mkdir, readdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
-import type { ChatImage, ChatItem, SessionSummary } from '@aieditor/shared';
+import type { ChatImage, ChatItem, ParsedParams, SessionSummary } from '@aieditor/shared';
 import { fail } from '../../core/errors.ts';
 import { readJson, writeJson } from '../../core/jsonFile.ts';
 import type { Logger } from '../../core/log.ts';
@@ -18,6 +18,7 @@ import {
   taskFile,
   taskRepo,
   taskSnapshot,
+  withoutArchivedTasks,
   withTask,
 } from './repoTasks.ts';
 import { findItem, newTimeline, putItem, systemItem, type Timeline } from './timeline.ts';
@@ -154,19 +155,33 @@ export class SessionStore {
     return record && 'title' in record ? record : undefined;
   }
 
+  async deleteArchivedTasks(tasks: ParsedParams<'session.deleteArchivedTasks'>['tasks']) {
+    await this.#writeTasks(() => this.#commitTasks(withoutArchivedTasks(this.#records(), tasks)));
+  }
+
+  #writeTasks<T>(run: () => Promise<T>) {
+    const result = this.#taskWrite.then(run);
+    this.#taskWrite = result.catch(() => undefined);
+    return result;
+  }
+
+  async #commitTasks(next: Map<string, RepoTasks>) {
+    await writeJson(this.#taskFile, taskData(next)).catch((err) => {
+      this.#log.error('saving repository tasks failed', { error: String(err) });
+      fail('internal', 'Could not save the task. Please try again.');
+    });
+    this.#tasks = next;
+  }
+
   /** One file for all projects. Check the revision and derive links inside the same queue as the write. */
   saveTask(repo: string, change: TaskChange): Promise<SessionSummary[] | undefined> {
-    const result = this.#taskWrite.then(async () => {
+    return this.#writeTasks(async () => {
       const records = this.#records();
       const previous = records.get(repo) ?? { current: { revision: 0 }, archived: [] };
       const record = change(previous);
       if (!record) return;
       const next = new Map(records).set(repo, record);
-      await writeJson(this.#taskFile, taskData(next)).catch((err) => {
-        this.#log.error('saving repository tasks failed', { error: String(err) });
-        fail('internal', 'Could not save the task. Please try again.');
-      });
-      this.#tasks = next;
+      await this.#commitTasks(next);
       // A deleted chat may only affect archived links. Leave active offers and summaries alone.
       if (previous.current === record.current) return [];
       const updated: SessionSummary[] = [];
@@ -177,8 +192,6 @@ export class SessionStore {
       }
       return updated;
     });
-    this.#taskWrite = result.catch(() => undefined);
-    return result;
   }
 
   /**

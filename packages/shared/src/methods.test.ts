@@ -17,7 +17,7 @@ describe('METHODS', () => {
 
   it('composes all of them', () => {
     expect(Object.keys(METHODS).sort()).toEqual([...names].sort());
-    expect(names).toHaveLength(140);
+    expect(names).toHaveLength(141);
   });
 });
 
@@ -35,6 +35,19 @@ describe('method param bounds', () => {
       for (const patch of [{ repoId: '' }, { revision: 0 }, { revision: 1.5 }, { sessionId: 's' }])
         expect(ok(name, { repoId, revision: 1, ...patch })).toBe(false);
     }
+  });
+
+  it('requires an explicit selection and confirmation to delete archived tasks', () => {
+    const name = 'session.deleteArchivedTasks';
+    const tasks = [{ repoId, revision: 1 }];
+    expect(ok(name, { tasks, confirm: true })).toBe(true);
+    for (const input of [
+      { tasks },
+      { tasks, confirm: false },
+      { tasks: [], confirm: true },
+      { tasks: [{ repoId, revision: 0 }], confirm: true },
+    ])
+      expect(ok(name, input)).toBe(false);
   });
 
   it('requires explicit trust and confirmation for desktop task actions', () => {

@@ -37,6 +37,10 @@ export const sessionMethods = {
   'session.listTasks': def<RepoTaskSnapshot>()(empty, 'device'),
   /** Archive the active version. Restore selects a saved version only when the repository has no active task. */
   'session.archiveTask': def<null>()(taskRef, 'device'),
+  'session.deleteArchivedTasks': def<null>()(
+    z.strictObject({ tasks: z.array(taskRef).min(1), confirm: z.literal(true) }),
+    'device',
+  ),
   'session.restoreTask': def<null>()(taskRef, 'device'),
   /** Match the repository's taskRevision (zero before the first task). Only the daemon links chats. */
   'session.setTask': def<SessionSummary>()(

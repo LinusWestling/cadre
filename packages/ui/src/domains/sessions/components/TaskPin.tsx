@@ -9,6 +9,7 @@ import { Sheet } from '../../../design/Sheet.tsx';
 import { useApp } from '../../../state/app.tsx';
 import { useTaskArchive } from '../data.ts';
 import { taskRowText, taskStatus } from '../task.ts';
+import { DeleteArchivedTasks } from './DeleteArchivedTasks.tsx';
 import { TaskCriterion } from './TaskCriterion.tsx';
 import './task.css';
 
@@ -42,6 +43,7 @@ export function RepoTaskPin({
   const { repos, labelOf } = useApp();
   const repo = repos.find((r) => r.id === repoId);
   const name = repo ? labelOf(repo) : 'Unknown repository';
+  const [deleting, setDeleting] = useState(false);
   const [open, setOpen] = useState(false);
   const { archive, restore, busy } = useTaskArchive();
   const action = archived ? 'Restore task' : 'Archive task';
@@ -63,7 +65,7 @@ export function RepoTaskPin({
           <Icon name="layers" />
         </button>
       ) : (
-        <div className={`repo-task-pin${phone ? ' phone-pin' : ''}`}>
+        <div className={`repo-task-pin${archived ? ' archived-pin' : ''}${phone ? ' phone-pin' : ''}`}>
           <button
             type="button"
             className="bare task-pin"
@@ -82,20 +84,36 @@ export function RepoTaskPin({
             </span>
             <Icon name="cr" size="s" />
           </button>
-          <IconButton
-            className="task-pin-action"
-            ghost
-            size="s"
-            icon={archived ? 'undo' : 'archive'}
-            label={`${action} · ${task.title}`}
-            title={action}
-            disabled={busy}
-            data-testid={archived ? 'task-restore' : 'task-archive'}
-            onClick={() => void toggle()}
-          />
+          <span className="task-pin-actions">
+            <IconButton
+              ghost
+              size="s"
+              icon={archived ? 'undo' : 'archive'}
+              label={`${action} · ${task.title}`}
+              title={action}
+              disabled={busy}
+              data-testid={archived ? 'task-restore' : 'task-archive'}
+              onClick={() => void toggle()}
+            />
+            {archived && (
+              <IconButton
+                ghost
+                size="s"
+                className="bad"
+                icon="trash"
+                label={`Delete archived task · ${task.title}`}
+                title="Delete archived task"
+                disabled={busy}
+                data-testid="task-delete-archived"
+                onClick={() => setDeleting(true)}
+              />
+            )}
+          </span>
         </div>
       )}
+      {deleting && <DeleteArchivedTasks tasks={[{ repoId, task }]} onClose={() => setDeleting(false)} />}
       {details &&
+        !deleting &&
         createPortal(
           <Panel title={archived ? 'Archived task' : 'Repository task'} onClose={() => setOpen(false)}>
             <div className="stack gap-3">
@@ -111,6 +129,11 @@ export function RepoTaskPin({
               <button type="button" className="btn" disabled={busy} onClick={() => void toggle()}>
                 {action}
               </button>
+              {archived && (
+                <button type="button" className="btn bad" disabled={busy} onClick={() => setDeleting(true)}>
+                  Delete archived task…
+                </button>
+              )}
             </div>
           </Panel>,
           document.body,

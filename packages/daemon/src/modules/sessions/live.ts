@@ -1341,6 +1341,11 @@ export class LiveSessionRegistry implements SessionRegistry {
     return this.#saveTask(repoId, (tasks) => archiveTask(tasks, revision));
   }
 
+  async deleteArchivedTasks(tasks: ParsedParams<'session.deleteArchivedTasks'>['tasks']) {
+    await this.#store.deleteArchivedTasks(tasks);
+    this.#deps.bus.emit('session.tasksChanged', this.listTasks());
+  }
+
   restoreTask(repoId: string, revision: number) {
     return this.#saveTask(repoId, (tasks) => restoreTask(tasks, revision));
   }

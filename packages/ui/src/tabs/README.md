@@ -23,7 +23,7 @@ All other exports below are internal to their tab.
 | `Composer.tsx` | Prompt/images, optimistic send/stop, model/effort/mode controls and draft persistence. |
 | `DraftChat.tsx` | New-session UI before the first prompt creates a session. |
 | `DraftRepoPicker.tsx` | Repository/worktree choice for a draft. |
-| `SessionTree.tsx` | Repository-grouped session sidebar, repository task cards with hover and keyboard archive controls, a separate Archived tasks list and narrow rail host; re-exports `SessionRail`. |
+| `SessionTree.tsx` | Repository-grouped session sidebar, repository task cards with hover and keyboard archive controls, a separate Archived tasks list with confirmed single and bulk deletion and narrow rail host; re-exports `SessionRail`. |
 | `SessionBranch.tsx` | Worktree/branch label and review link for a session. |
 | `ToolCard.tsx` | Tool-call details, edit diff and revert affordance. |
 | `PermissionCard.tsx` | Permission/question card host and response routing. |

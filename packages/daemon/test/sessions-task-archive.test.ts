@@ -174,3 +174,43 @@ it('rejects duplicate or future archive revisions without overwriting the damage
     expect(await readJson(file, null)).toEqual(data);
   }
 });
+
+it('deletes only confirmed archive versions across repositories and rejects stale batches atomically', async () => {
+  const { ctx, bus, dataDir, settings, router, call, events } = await testContext();
+  const deps = { dataDir, bus, settings, log: ctx.log };
+  const reg = new LiveSessionRegistry(deps);
+  await reg.load();
+  reg.registerBackend(fakeBackend().backend);
+  ctx.sessions = reg;
+  registerSessions(router, ctx, { newWorktree: async () => dataDir });
+  const req = { cwd: dataDir, provider: 'codex', backend: 'codex-acp' } as const;
+  const a = await reg.create({ ...req, repoId });
+  const b = await reg.create({ ...req, repoId: 'other' });
+  for (const chat of [a, b]) {
+    await reg.updateRepoTask(chat.id, 0, fields);
+    await reg.archiveTask(chat.repoId, 1);
+    await reg.updateRepoTask(chat.id, 2, fields);
+    await reg.archiveTask(chat.repoId, 3);
+  }
+  await reg.restoreTask(repoId, 3);
+  const remove = (tasks: ReturnType<typeof ref>[]) =>
+    call('session.deleteArchivedTasks', { tasks, confirm: true }, device);
+  const before = reg.listTasks();
+  const other = { repoId: 'other', revision: 1 };
+  events.length = 0;
+  await expect(remove([other, ref(3)])).resolves.toMatchObject(conflict);
+  await expect(remove([ref(5)])).resolves.toMatchObject(conflict);
+  expect(reg.listTasks()).toEqual(before);
+  expect(events).toEqual([]);
+  await expect(remove([ref(1), other])).resolves.toEqual({ ok: true, result: null });
+  const remaining = { active: before.active, archived: before.archived.filter((t) => t.task.revision === 3) };
+  expect(reg.listTasks()).toEqual(remaining);
+  expect(events).toEqual([{ topic: 'session.tasksChanged', data: remaining }]);
+  await reg.stopAll();
+  const restarted = new LiveSessionRegistry(deps);
+  await restarted.load();
+  expect(restarted.listTasks()).toEqual(remaining);
+  expect(restarted.list()).toHaveLength(2);
+  await expect(restarted.restoreTask(repoId, 1)).rejects.toThrow();
+  await restarted.stopAll();
+});

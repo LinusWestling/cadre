@@ -1,6 +1,6 @@
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
 /**
- * The Archived heading's actions: "Select" to tick chats and delete them, or "Delete all". While
+ * The Archived heading's actions: "Select" to tick items and delete them, or "Delete all". While
  * selecting: All/None, "Delete (N)" and Cancel. Deleting is confirmed by the caller.
  */
 export function ArchiveActions({
@@ -9,9 +9,9 @@ export function ArchiveActions({
   onPick,
   onDelete,
 }: {
-  /** Ticked archived sessions; null when not selecting. */
+  /** Ticked archived items; null when not selecting. */
   picked: ReadonlySet<string> | null;
-  /** Every archived session in the list (what "All" and "Delete all" take). */
+  /** Every archived item in the list (what "All" and "Delete all" take). */
   shownIds: string[];
   onPick: (next: ReadonlySet<string> | null) => void;
   onDelete: (ids: string[]) => void;
@@ -32,7 +32,7 @@ export function ArchiveActions({
         </button>
       </span>
     );
-  // Ticks of chats that are gone (deleted meanwhile) do not count.
+  // Ticks of items that are gone (deleted meanwhile) do not count.
   const ids = shownIds.filter((id) => picked.has(id));
   const all = ids.length === shownIds.length;
   return (
