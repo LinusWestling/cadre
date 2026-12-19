@@ -150,11 +150,12 @@ describe('signed chat files', () => {
         "default-src 'none'",
         "connect-src 'none'",
         "form-action 'none'",
-        "base-uri 'none'",
+        'base-uri about:',
         "worker-src 'none'",
         "script-src 'unsafe-inline'",
         "style-src 'unsafe-inline'",
         'img-src data:',
+        'media-src data:',
       ]),
     );
     expect(policy?.join(' ')).not.toMatch(/https?:|blob:|unsafe-eval/);

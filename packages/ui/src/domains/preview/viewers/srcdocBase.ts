@@ -1,6 +1,6 @@
 /**
  * A srcdoc frame resolves relative URLs against its parent's address, so a page's own `#section` link would load
- * the app itself into the sandboxed (script-less) frame: a white screen. `<base href="about:srcdoc">` makes such
+ * the frame's own document into the sandboxed frame: a white screen. `<base href="about:srcdoc">` makes such
  * links jump within the page. A page that sets its own <base> keeps it.
  *
  * Tags are only looked for in markup: comments, scripts, styles and quoted attribute values are skipped, so
