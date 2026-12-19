@@ -1,8 +1,16 @@
-.chat-file-link {
+button.chat-file-link {
   max-width: 100%;
   color: var(--ac-text);
   text-align: start;
   text-decoration: underline;
   text-underline-offset: 2px;
   overflow-wrap: anywhere;
+}
+
+.chat-html-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: white;
 }

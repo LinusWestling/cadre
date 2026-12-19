@@ -1,6 +1,7 @@
 import type { ChatItem, ToolKind } from '@aieditor/shared';
 import { expect, it } from 'vitest';
 import { activityLabel, activityRows, category } from './activity.ts';
+import { mentionedChatFiles } from './chatFiles.ts';
 import { groupTimeline } from './timeline.ts';
 
 const at = '2026-01-01T10:00:00Z';
@@ -67,4 +68,23 @@ it('keeps a single hub event collapsed on either side while leaving warnings and
     { kind: 'agent', at, id: '3', text: 'result' },
   ]);
   expect(turn?.t === 'turn' && turn.parts.map((p) => p.t)).toEqual(['fold', 'item', 'fold', 'item']);
+});
+
+it('keeps file links in earlier notes visible alongside the final answer on a phone', () => {
+  const [turn] = groupTimeline(
+    [
+      { kind: 'agent', at, id: '1', text: 'Working' },
+      { kind: 'agent', at, id: '2', text: 'PDF: ./marketing/phone/Storefronts.pdf.' },
+      tool('later', 'execute'),
+      { kind: 'agent', at, id: '3', text: '[Profiles](file:///tmp/Profiles.html)' },
+    ],
+    false,
+    (text) => mentionedChatFiles(text).length > 0,
+  );
+  expect(turn?.t === 'turn' && turn.parts.map((p) => (p.t === 'item' ? p.item.id : p.t))).toEqual([
+    'fold',
+    '2',
+    'fold',
+    '3',
+  ]);
 });

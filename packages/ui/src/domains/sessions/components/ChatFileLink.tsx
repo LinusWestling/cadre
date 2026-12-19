@@ -1,8 +1,10 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useContext } from 'react';
 import { useAction } from '../../../api/action.ts';
 import { useApp, useAppOptional } from '../../../state/app.tsx';
 import { beginPreviewLookup, requestPreview } from '../../../state/previewLink.ts';
+import { isChatHtml, readChatHtml } from '../deviceHtml.ts';
 import { sessionFilePreview } from '../sessionFilePreview.ts';
+import { ShowChatHtml } from './ChatHtml.tsx';
 import './chatFileLink.css';
 
 interface ChatFileLinkProps {
@@ -49,9 +51,17 @@ function OpenFileLink({ sessionId, path, children }: ChatFileLinkProps) {
 /** Paired phones have no Preview tab. Their separate viewer accepts only the device-bound file grant. */
 function DeviceFileLink({ sessionId, path, children }: ChatFileLinkProps) {
   const { api } = useApp();
+  const viewer = useContext(ShowChatHtml);
+  const html = isChatHtml(path);
   const [openFile, busy] = useAction(async (tab: Window | null) => {
     try {
+      const showHtml = html ? viewer?.begin() : null;
       const file = await api.call('session.fileUrl', { sessionId, path });
+      if (html) {
+        if (!showHtml) throw new Error('Open the chat to view this file.');
+        showHtml({ name: path.split(/[\\/]/).pop() || path, html: await readChatHtml(file.url) });
+        return;
+      }
       if (tab) tab.location.replace(new URL(file.url, window.location.origin));
       else window.location.assign(file.url);
     } catch (error) {
@@ -67,7 +77,7 @@ function DeviceFileLink({ sessionId, path, children }: ChatFileLinkProps) {
       disabled={busy}
       onClick={() => {
         // Safari requires the new tab to be opened during the tap.
-        const tab = window.open('about:blank', '_blank');
+        const tab = html ? null : window.open('about:blank', '_blank');
         if (tab) tab.opener = null;
         void openFile(tab);
       }}

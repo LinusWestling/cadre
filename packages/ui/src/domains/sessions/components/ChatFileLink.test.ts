@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import { requestPreview, takePreview } from '../../../state/previewLink.ts';
+import { htmlSelections, ShowChatHtml } from './ChatHtml.tsx';
 import { Markdown } from './Markdown.tsx';
 
 const repo = { id: 'r', path: '/work' };
@@ -17,7 +18,9 @@ vi.mock('../../../state/app.tsx', () => ({ useApp: () => app, useAppOptional: ()
 vi.mock('../../../api/action.ts', () => ({ useAction: (run: () => Promise<void>) => action(run) }));
 
 afterEach(() => {
+  app.api.role = 'desktop';
   app.api.call.mockReset();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
   takePreview();
 });
@@ -98,4 +101,71 @@ it('switches back from a linked checkout for a file in the main repository', asy
   } finally {
     Object.assign(app, { checkout: undefined });
   }
+});
+
+it.each([
+  './marketing/phone/Storefronts.pdf.',
+  '`./marketing/phone/Storefronts.pdf`',
+  '[PDF](./marketing/phone/Storefronts.pdf)',
+])('renders a tappable paired phone PDF for %s', async (text) => {
+  app.api.role = 'device';
+  const out = renderToStaticMarkup(createElement(Markdown, { sessionId: 's', text }));
+  expect(out).toContain('title="./marketing/phone/Storefronts.pdf"');
+  expect(out).toContain('<button');
+  app.api.call.mockRejectedValueOnce(new Error('unpaired'));
+  await expect(action.mock.calls[0]?.[0]()).rejects.toThrow('unpaired');
+  expect(app.api.call.mock.calls).toEqual([
+    ['session.fileUrl', { sessionId: 's', path: './marketing/phone/Storefronts.pdf' }],
+  ]);
+  expect(app.setTab).not.toHaveBeenCalled();
+});
+
+it('hands only the signed file contents to the phone sheet, never a URL or Preview request', async () => {
+  app.api.role = 'device';
+  const show = vi.fn();
+  const url = '/api/session-files/Profiles.html?s=secret';
+  const html = '<script>document.body.textContent="Demo"</script>';
+  const fetchFile = vi.fn().mockResolvedValue(new Response(html));
+  vi.stubGlobal('location', { origin: 'https://phone.example' });
+  vi.stubGlobal('fetch', fetchFile);
+  app.api.call.mockResolvedValueOnce({ url });
+  const out = renderToStaticMarkup(
+    createElement(
+      ShowChatHtml.Provider,
+      { value: htmlSelections(show) },
+      createElement(Markdown, {
+        sessionId: 's',
+        text: '[Profiles](file:///Users/me/Desktop/Profiles.html) [other](preview:/tmp/b.html)',
+      }),
+    ),
+  );
+  expect(out).toContain('title="/Users/me/Desktop/Profiles.html"');
+  expect(out.match(/<button/g)).toHaveLength(1);
+  await action.mock.calls[0]?.[0]();
+  expect(app.api.call.mock.calls).toEqual([
+    ['session.fileUrl', { sessionId: 's', path: '/Users/me/Desktop/Profiles.html' }],
+  ]);
+  expect(fetchFile).toHaveBeenCalledWith(
+    new URL(url, location.origin),
+    expect.objectContaining({ mode: 'same-origin', redirect: 'error', referrerPolicy: 'no-referrer' }),
+  );
+  expect(show.mock.calls).toEqual([[{ name: 'Profiles.html', html, id: 1 }]]);
+  expect(takePreview()).toBeNull();
+});
+
+it('keeps only the latest HTML selection even when two paths share a filename', () => {
+  const show = vi.fn();
+  const viewer = htmlSelections(show);
+  const a = viewer.begin();
+  const b = viewer.begin();
+  const name = 'demo.html';
+  b({ name, html: 'second' });
+  a({ name, html: 'first' });
+  expect(show.mock.calls).toEqual([[{ name, html: 'second', id: 2 }]]);
+  viewer.begin()({ name, html: 'third' });
+  expect(show).toHaveBeenLastCalledWith({ name, html: 'third', id: 3 });
+  const pending = viewer.begin();
+  viewer.close();
+  pending({ name, html: 'late' });
+  expect(show).toHaveBeenLastCalledWith(null);
 });

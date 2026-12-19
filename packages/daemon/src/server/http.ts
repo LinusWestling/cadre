@@ -24,7 +24,7 @@ const MIME: Record<string, string> = {
  * CSP for the app origin. Dev-server previews are NOT served from this origin (they get their
  * own port/origin, see ARCHITECTURE "Dev preview origin isolation"), so 'self' never includes them.
  */
-const cspFor = (): string =>
+const cspFor = (chatFrame: string): string =>
   [
     "default-src 'self'",
     "script-src 'self'",
@@ -36,7 +36,8 @@ const cspFor = (): string =>
     "base-uri 'none'",
     "form-action 'none'",
     // Dev-server previews live on their own loopback origins (one port each).
-    'frame-src http://127.0.0.1:* http://localhost:*',
+    // On the phone permit just the fixed, empty chat frame on the remote host.
+    `frame-src http://127.0.0.1:* http://localhost:* ${chatFrame}`.trim(),
     "worker-src 'self'",
     "manifest-src 'self'",
   ].join('; ');
@@ -69,11 +70,47 @@ export function createHttpHandler(deps: HttpDeps) {
       res.writeHead(405).end();
       return;
     }
-    await serveStatic(deps.uiDir, url.pathname, res);
+    if (url.pathname === HTTP.chatHtmlFrame) {
+      // No request data, file bytes or scripts here. The app sets only the sandboxed child's
+      // srcdoc. It inherits this policy, and frame-src also blocks navigating that child away.
+      res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-dns-prefetch-control': 'off',
+        'cross-origin-resource-policy': 'same-origin',
+        'content-security-policy': [
+          "default-src 'none'",
+          "frame-ancestors 'self'",
+          "frame-src 'none'",
+          "base-uri 'none'",
+          "form-action 'none'",
+          "connect-src 'none'",
+          "worker-src 'none'",
+          "script-src 'unsafe-inline'",
+          "style-src 'unsafe-inline'",
+          'img-src data:',
+          'font-src data:',
+          "webrtc 'block'",
+        ].join('; '),
+      });
+      res.end(
+        '<!doctype html><style>body{margin:0}iframe{display:block;width:100%;height:100vh;border:0}</style>' +
+          '<iframe title="HTML content" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>',
+      );
+      return;
+    }
+    const origin = `https://${req.headers.host}`;
+    const chatFrame = deps.policy.originOk(origin) ? origin + HTTP.chatHtmlFrame : '';
+    await serveStatic(deps.uiDir, url.pathname, res, chatFrame);
   };
 }
 
-async function serveStatic(uiDir: string | null, pathname: string, res: ServerResponse): Promise<void> {
+async function serveStatic(
+  uiDir: string | null,
+  pathname: string,
+  res: ServerResponse,
+  chatFrame: string,
+): Promise<void> {
   if (!uiDir) {
     res
       .writeHead(404, { 'content-type': 'text/plain' })
@@ -112,7 +149,7 @@ async function serveStatic(uiDir: string | null, pathname: string, res: ServerRe
         : 'public, max-age=3600',
   };
   if (ext === '.html') {
-    headers['content-security-policy'] = cspFor();
+    headers['content-security-policy'] = cspFor(chatFrame);
     headers['x-frame-options'] = 'DENY';
   }
   res.writeHead(200, headers);

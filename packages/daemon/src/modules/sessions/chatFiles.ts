@@ -18,6 +18,9 @@ export function chatFilePath(value: string, destination = false): string | null 
   if (file && /^\/[a-z]:[\\/]/i.test(name)) name = name.slice(1);
   if (!name || name === '/' || name === '~/' || /\p{Cc}/u.test(name)) return null;
   if (ROOTED.test(name)) return name;
+  // Recognise explicit ./file.ext mentions in prose and inline code, never a parent traversal.
+  if (name.startsWith('./') && !name.split('/').includes('..') && /^\.\/[^:?#\\]+\.[\w-]+$/.test(name))
+    return name;
   return destination && !/^[/\\]|:/.test(name) && !name.startsWith('~') ? name : null;
 }
 
@@ -44,7 +47,7 @@ export interface ChatFileReference {
 export function bareChatFiles(text: string): ChatFileReference[] {
   const refs: ChatFileReference[] = [];
   const pattern =
-    /(?<![\p{L}\p{N}_.:/~\\-])(?:(["'])((?:file:\/\/|~\/|\/(?!\/)|[a-z]:[\\/])[^"'\r\n]+)\1|((?:file:\/\/|~\/|\/(?!\/)|[a-z]:[\\/])[^\s<>"'`()[\]{},;]+))/giu;
+    /(?<![\p{L}\p{N}_.:/~\\-])(?:(["'])((?:file:\/\/|\.\/|~\/|\/(?!\/)|[a-z]:[\\/])[^"'\r\n]+)\1|((?:file:\/\/|\.\/|~\/|\/(?!\/)|[a-z]:[\\/])[^\s<>"'`()[\]{},;]+))/giu;
   for (const match of text.matchAll(pattern)) {
     const quoted = match[2];
     const raw = quoted ?? match[3]?.replace(/[.!?:]+$/g, '') ?? '';

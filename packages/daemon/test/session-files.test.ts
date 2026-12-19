@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, realpath, rename, stat, symlink, writeFile } from 'node:fs/promises';
-import { createServer, type Server } from 'node:http';
+import { createServer, get, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { HTTP } from '@aieditor/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { registerSessions } from '../src/modules/sessions/index.ts';
@@ -29,7 +30,9 @@ describe('signed chat files', () => {
     test.ctx.auth.devices = { ...noDevices, has: (id) => devices.has(id) };
     registerSessions(test.router, test.ctx, { newWorktree: async () => workspace });
     const policy = test.ctx.auth.policy;
-    server = createServer(createHttpHandler({ uiDir: null, policy, routes: test.ctx.httpRoutes }));
+    const uiDir = await tempDir('chat-ui-');
+    await writeFile(path.join(uiDir, 'index.html'), '<!doctype html>');
+    server = createServer(createHttpHandler({ uiDir, policy, routes: test.ctx.httpRoutes }));
     await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
     const { port } = server.address() as AddressInfo;
     policy.allowLoopback(port);
@@ -102,6 +105,74 @@ describe('signed chat files', () => {
     expect((await fetch(await grant('empty.mp4'), { headers: { Range: 'bytes=0-' } })).status).toBe(416);
     expect((await fetch(url, { method: 'HEAD' })).headers.get('content-length')).toBe('10');
     expect(await mint('docs/report.pdf')).not.toMatchObject({ result: { desktopPath: expect.anything() } });
+  });
+
+  it('keeps file URL HTML grants plain and revocable, including outside a workspace', async () => {
+    const file = path.join(outside, 'Profiles.html');
+    const page = '<button onclick="this.remove()">Demo</button>';
+    await writeFile(file, page);
+    expect(await mint(file)).toMatchObject({ ok: false });
+    mention(`[Profiles](${pathToFileURL(file).href})`);
+    devices.add('html-device');
+    const url = await grant(file, { ...device, deviceId: 'html-device' });
+    const response = await fetch(url);
+    expect(response.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(await response.text()).toBe(page);
+    devices.delete('html-device');
+    expect((await fetch(url)).status).toBe(403);
+  });
+
+  it('permits only the empty frame on the paired HTTPS host and keeps app scripts restricted', async () => {
+    const host = 'phone.example';
+    test.ctx.auth.policy.allowOrigin(`https://${host}`);
+    const csp = await new Promise<string | undefined>((resolve, reject) => {
+      get(base, { headers: { host } }, (res) => {
+        res.resume();
+        resolve(res.headersDistinct['content-security-policy']?.[0]);
+      }).on('error', reject);
+    });
+    expect(csp?.split('; ')).toContain("script-src 'self'");
+    expect(csp?.split('; ')).toContain(
+      `frame-src http://127.0.0.1:* http://localhost:* https://${host}${HTTP.chatHtmlFrame}`,
+    );
+  });
+
+  it('returns only the fixed, scriptless frame, with an isolated child and no network sources', async () => {
+    const response = await fetch(`${base}${HTTP.chatHtmlFrame}?s=untrusted`);
+    expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const policy = response.headers.get('content-security-policy')?.split('; ');
+    expect(policy).toEqual(
+      expect.arrayContaining([
+        "frame-ancestors 'self'",
+        "frame-src 'none'",
+        "default-src 'none'",
+        "connect-src 'none'",
+        "form-action 'none'",
+        "base-uri 'none'",
+        "worker-src 'none'",
+        "script-src 'unsafe-inline'",
+        "style-src 'unsafe-inline'",
+        'img-src data:',
+      ]),
+    );
+    expect(policy?.join(' ')).not.toMatch(/https?:|blob:|unsafe-eval/);
+    const body = await response.text();
+    expect(body).toContain('sandbox="allow-scripts"');
+    expect(body).not.toMatch(/<script|untrusted|allow-same-origin|src=/);
+  });
+
+  it('accepts explicit relative file mentions only from the agent', async () => {
+    const pdf = './docs/Storefronts.pdf';
+    await writeFile(path.join(workspace, pdf), 'demo');
+    mention(pdf, 'user');
+    mention('See `./docs/Storefronts.pdf.bak`');
+    expect(await mint(pdf)).toMatchObject({ ok: false });
+    mention(`Ready: ${pdf}.`);
+    const response = await fetch(await grant(pdf));
+    expect(response.headers.get('content-type')).toBe('application/pdf');
+    expect(await response.text()).toBe('demo');
   });
 
   it('requires an exact path in this session’s agent transcript for an outside file', async () => {
