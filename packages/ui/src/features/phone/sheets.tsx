@@ -6,6 +6,7 @@ import {
   type ProviderId,
   type ProviderUsage,
   type SessionSummary,
+  type SessionTask,
 } from '@aieditor/shared';
 import { type ReactNode, useMemo, useState } from 'react';
 import { useAction } from '../../api/action.ts';
@@ -15,11 +16,12 @@ import { Glyph } from '../../design/layout.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { Sheet } from '../../design/Sheet.tsx';
 import { liveInSubtree } from '../../domains/sessions/archive.ts';
-import { usePermissions, useSessions } from '../../domains/sessions/data.ts';
+import { usePermissions, useSessions, useTaskArchive } from '../../domains/sessions/data.ts';
 import { anchorPermissions } from '../../domains/sessions/lanes.ts';
 import { agentLabel, countTitle } from '../../domains/sessions/list.ts';
 import { MODE_ORDER, MODES } from '../../domains/sessions/logic.ts';
 import { counterText, counterTone, groupByRepo, type RepoGroup } from '../../domains/sessions/repoGroups.ts';
+import { taskRepo } from '../../domains/sessions/task.ts';
 import { installedUsageRows } from '../../domains/usage/logic.ts';
 import { UsageDetails } from '../../domains/usage/UsagePanel.tsx';
 import { useApp } from '../../state/app.tsx';
@@ -254,6 +256,7 @@ export function SessionSheet({
   where,
   onParent,
   onUsage,
+  task,
   onTrack,
   onStop,
   onClose,
@@ -265,6 +268,7 @@ export function SessionSheet({
   where: string;
   onParent: () => void;
   onUsage: () => void;
+  task: SessionTask | undefined;
   onTrack?: () => void;
   /** Absent when nothing runs. Also here because a request takes the composer's place, stop button and all. */
   onStop?: (() => void) | undefined;
@@ -274,6 +278,7 @@ export function SessionSheet({
   const { api } = useApp();
   const { list } = useSessions();
   const [ask, setAsk] = useState(false);
+  const taskArchive = useTaskArchive();
   const working = liveInSubtree(list, s).length;
   const [archive, busy] = useAction(async (archived: boolean) => {
     await api.call('session.archive', { sessionId: s.id, archived });
@@ -324,6 +329,18 @@ export function SessionSheet({
           onClick={onParent}
         />
       )}
+      {task && (
+        <SheetRow
+          icon="archive"
+          title="Archive task"
+          text="Keeps all chats in this repository"
+          disabled={taskArchive.busy}
+          onClick={async () => {
+            if (await taskArchive.archive(taskRepo(s), task.revision)) onClose();
+          }}
+          testId="ph-archive-task"
+        />
+      )}
       {onTrack && (
         <SheetRow
           icon="check"
@@ -354,7 +371,7 @@ export function SessionSheet({
         ) : (
           <SheetRow
             icon="archive"
-            title="Archive"
+            title="Archive chat"
             text="Puts it and its agents away; the chat is kept"
             disabled={busy}
             onClick={() => (working ? setAsk(true) : void archive(true))}

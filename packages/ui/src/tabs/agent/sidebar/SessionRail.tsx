@@ -4,10 +4,10 @@ import { IconButton } from '../../../design/controls.tsx';
 import { Dot, type DotTone } from '../../../design/Dot.tsx';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
 import type { SessionVisits } from '../../../domains/sessions/attention.ts';
+import { RepoTaskPin } from '../../../domains/sessions/components/TaskPin.tsx';
 import { sidebarAnchor } from '../../../domains/sessions/lanes.ts';
 import type { Tree } from '../../../domains/sessions/list.ts';
 import { stateDot } from '../../../domains/sessions/logic.ts';
-import { taskRowText } from '../../../domains/sessions/task.ts';
 import { useAttentionOrder } from './useAttentionOrder.ts';
 
 function* rowsOf(tree: Tree, sessions = tree.roots): Generator<SessionSummary> {
@@ -38,57 +38,56 @@ export function SessionRail({
   // Like the sidebar: a sub-agent is shown by the session it runs in.
   const byId = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions]);
   const selected = open && sidebarAnchor(open, byId);
-  const { groups, ranks, pointer } = useAttentionOrder(sessions, perms, visits);
+  const { groups, pins, ranks, pointer } = useAttentionOrder(sessions, perms, visits);
   return (
     <aside className="panel irail" data-testid="session-rail" {...pointer}>
       <span className="btn icon ghost" title="Sessions">
         <Icon name="side" />
       </span>
-      {groups.map(({ g, tree }) => (
-        <div key={g.repoId} className={`sx-rail-group${g.needs > 0 ? ' need' : ''}`}>
-          {tree.roots.map(
-            (s) =>
-              s.task && (
+      {groups.map(({ g, tree }) => {
+        const pin = pins.get(g.repoId);
+        const chatId = pin?.chatId;
+        return (
+          <div key={g.repoId} className={`sx-rail-group${g.needs > 0 ? ' need' : ''}`}>
+            {pin && (
+              <RepoTaskPin
+                rail
+                repoId={pin.repoId}
+                task={pin.task}
+                archived={false}
+                onOpen={chatId ? () => onTask(chatId) : undefined}
+              />
+            )}
+            {[...rowsOf(tree)].map((s) => {
+              const rank = ranks.get(s.id)?.rank;
+              const status =
+                rank === 0 ? ' · Needs you' : rank === 1 ? ' · Ready' : rank === 2 ? ' · Working' : '';
+              const tone =
+                rank === 1
+                  ? 'ok'
+                  : s.state === 'error'
+                    ? 'err'
+                    : rank === 0
+                      ? 'wait'
+                      : rank === 2
+                        ? 'run'
+                        : (stateDot(s.state) as DotTone);
+              return (
                 <button
-                  className="ib"
                   type="button"
                   key={s.id}
-                  title={`${g.name} · ${s.task.title} · ${taskRowText(s.task)}`}
-                  onClick={() => onTask(s.id)}
+                  className={`ib${s.id === selected ? ' on' : ''}`}
+                  title={`${g.name} · ${s.title}${status}`}
+                  onClick={() => onSelect(s.id)}
                 >
-                  <Icon name="layers" />
+                  <Avatar provider={s.provider} />
+                  <Dot tone={tone} />
                 </button>
-              ),
-          )}
-          {[...rowsOf(tree)].map((s) => {
-            const rank = ranks.get(s.id)?.rank;
-            const status =
-              rank === 0 ? ' · Needs you' : rank === 1 ? ' · Ready' : rank === 2 ? ' · Working' : '';
-            const tone =
-              rank === 1
-                ? 'ok'
-                : s.state === 'error'
-                  ? 'err'
-                  : rank === 0
-                    ? 'wait'
-                    : rank === 2
-                      ? 'run'
-                      : (stateDot(s.state) as DotTone);
-            return (
-              <button
-                type="button"
-                key={s.id}
-                className={`ib${s.id === selected ? ' on' : ''}`}
-                title={`${g.name} · ${s.title}${status}`}
-                onClick={() => onSelect(s.id)}
-              >
-                <Avatar provider={s.provider} />
-                <Dot tone={tone} />
-              </button>
-            );
-          })}
-        </div>
-      ))}
+              );
+            })}
+          </div>
+        );
+      })}
       <span className="sp" />
       <IconButton icon="plus" label="New session" ghost onClick={onNew} />
     </aside>

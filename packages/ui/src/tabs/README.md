@@ -19,11 +19,11 @@ All other exports below are internal to their tab.
 |---|---|
 | `AgentTab.tsx` | Session selection/repository switching, drafts, archive/close/resume and native-vs-chat composition. |
 | `FinishBar.tsx`, `finishBarState.ts`, `TaskActions.tsx` | Desktop turn outcome and checkout diff, local checks, review, Preview, merge and GitHub pull requests. |
-| `Chat.tsx` | Existing-session transcript, approvals, failures, composer, session actions and shared task inspector (dialog when narrow). |
+| `Chat.tsx` | Existing-session transcript, approvals, failures, composer, session menu with separate Archive task and Archive chat actions, and shared task inspector (dialog when narrow). |
 | `Composer.tsx` | Prompt/images, optimistic send/stop, model/effort/mode controls and draft persistence. |
 | `DraftChat.tsx` | New-session UI before the first prompt creates a session. |
 | `DraftRepoPicker.tsx` | Repository/worktree choice for a draft. |
-| `SessionTree.tsx` | Repository-grouped session sidebar, shared task pins and narrow rail host; re-exports `SessionRail`. |
+| `SessionTree.tsx` | Repository-grouped session sidebar, repository task cards with hover and keyboard archive controls, a separate Archived tasks list and narrow rail host; re-exports `SessionRail`. |
 | `SessionBranch.tsx` | Worktree/branch label and review link for a session. |
 | `ToolCard.tsx` | Tool-call details, edit diff and revert affordance. |
 | `PermissionCard.tsx` | Permission/question card host and response routing. |

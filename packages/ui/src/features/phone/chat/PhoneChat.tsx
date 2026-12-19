@@ -302,6 +302,7 @@ function OpenChat({
             if (parent) nav.chat(parent.id);
           }}
           onUsage={() => setSheet('usage')}
+          task={task}
           onTrack={canTrack(s) && !task ? () => setSheet('track') : undefined}
           onStop={
             busy && !lock

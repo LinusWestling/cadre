@@ -1,32 +1,99 @@
 import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { METHODS, type SessionSummary, type SessionTask, TASK_LIMITS } from '@aieditor/shared';
+import {
+  METHODS,
+  type RepoTaskSnapshot,
+  type SessionSummary,
+  type SessionTask,
+  TASK_LIMITS,
+} from '@aieditor/shared';
 import { z } from 'zod';
 import { fail } from '../../core/errors.ts';
 import { repoIdFor } from '../repos/index.ts';
 import { listCheckouts } from '../worktrees/index.ts';
 
-/** A deletion keeps its version so an old editor cannot recreate or overwrite the task. */
-export type TaskRecord = SessionTask | { revision: number };
-export type TaskChange = (task: SessionTask | undefined) => TaskRecord | undefined;
+/** Archive and deletion both leave a version so an old editor cannot overwrite the next task. */
+type TaskRecord = SessionTask | { revision: number };
+export interface RepoTasks {
+  current: TaskRecord;
+  archived: SessionTask[];
+}
+export type TaskChange = (tasks: RepoTasks) => RepoTasks | undefined;
 
-// A partial record is neither a deletion nor an empty task. Reject the entire snapshot.
 const revision = z.number().int().positive();
 const { title, criteria, completed } = METHODS['session.setTask'].params.shape;
+const task = z.strictObject({
+  revision,
+  title,
+  criteria,
+  completed,
+  sessionIds: z.array(z.string()),
+  mergedTitles: z.array(z.string()).optional(),
+});
+const current = z.union([z.strictObject({ revision }), task]);
+// A partial record is neither a deletion nor an empty task. Reject the entire snapshot.
+// Archived revisions are immutable keys, newest first and strictly behind the current version.
 export const taskFile = z.record(
   z.string().min(1),
   z.union([
-    z.strictObject({ revision }),
-    z.strictObject({
-      revision,
-      title,
-      criteria,
-      completed,
-      sessionIds: z.array(z.string()),
-      mergedTitles: z.array(z.string()).optional(),
-    }),
+    current.transform((current): RepoTasks => ({ current, archived: [] })),
+    z
+      .strictObject({ current, archived: z.array(task) })
+      .refine(({ current, archived }) =>
+        archived.every((t, i) => t.revision < (archived[i - 1] ?? current).revision),
+      ),
   ]),
 );
+
+/** Keep the original file format for repositories without an archive. */
+export function taskData(records: Map<string, RepoTasks>) {
+  return Object.fromEntries(
+    [...records].map(([repo, tasks]) => [repo, tasks.archived.length ? tasks : tasks.current]),
+  );
+}
+
+export function taskSnapshot(records: Map<string, RepoTasks>): RepoTaskSnapshot {
+  const snapshot: RepoTaskSnapshot = { active: [], archived: [] };
+  for (const [repoId, { current, archived }] of records) {
+    if ('title' in current) snapshot.active.push({ repoId, task: current });
+    for (const task of archived) snapshot.archived.push({ repoId, task });
+  }
+  return snapshot;
+}
+
+export function archiveTask({ current, archived }: RepoTasks, revision: number): RepoTasks {
+  if (!('title' in current) || current.revision !== revision)
+    return fail('conflict', 'This task changed. Reopen it before archiving.');
+  return { current: { revision: revision + 1 }, archived: [current, ...archived] };
+}
+
+export function restoreTask({ current, archived }: RepoTasks, revision: number): RepoTasks {
+  if ('title' in current) return fail('conflict', 'Archive the active task before restoring another.');
+  const task = archived.find((t) => t.revision === revision);
+  if (!task) return fail('conflict', 'This task is no longer in the archive.');
+  return {
+    current: { ...task, revision: current.revision + 1 },
+    archived: archived.filter((t) => t !== task),
+  };
+}
+
+/** Dropping a chat link never removes a task or changes an archived task's key. */
+export function filterTaskLinks(
+  { current, archived }: RepoTasks,
+  keep: (id: string) => boolean,
+): RepoTasks | undefined {
+  function filter(task: SessionTask) {
+    const sessionIds = task.sessionIds.filter(keep);
+    return sessionIds.length === task.sessionIds.length ? task : { ...task, sessionIds };
+  }
+  const active = 'title' in current ? filter(current) : current;
+  const saved = archived.map(filter);
+  if (active === current && saved.every((t, i) => t === archived[i])) return;
+  return {
+    current: active === current ? current : { ...active, revision: current.revision + 1 },
+    archived: saved,
+  };
+}
 
 export const taskRepo = (s: SessionSummary) => s.taskRepoId ?? s.repoId;
 export const taskParent = (s: SessionSummary) => !s.parentId && s.origin === 'user';
@@ -111,7 +178,7 @@ export function editTask(
 }
 
 /** Import the former per-chat records only once. A saved task or deletion wins over stale session files. */
-export function migrateTasks(records: Map<string, TaskRecord>, sessions: SessionSummary[]): boolean {
+export function migrateTasks(records: Map<string, RepoTasks>, sessions: SessionSummary[]): boolean {
   const legacy = new Map<string, SessionTask[]>();
   const parents = new Map<string, string>();
   // The newest unfinished task supplies the name and current chat. Keep all distinct evidence.
@@ -144,21 +211,23 @@ export function migrateTasks(records: Map<string, TaskRecord>, sessions: Session
       for (const id of task.sessionIds) if (parents.get(id) === repo) ids.add(id);
     }
     records.set(repo, {
-      ...current,
-      ...(titles.size ? { mergedTitles: [...titles] } : {}),
-      completed: tasks.every((t) => t.completed) && (tasks.length === 1 || criteria.every((c) => c.met)),
-      criteria: tasks.length === 1 ? current.criteria : criteria,
-      sessionIds: [...ids],
-      revision: tasks.length === 1 ? revision : revision + 1,
+      archived: [],
+      current: {
+        ...current,
+        ...(titles.size ? { mergedTitles: [...titles] } : {}),
+        completed: tasks.every((t) => t.completed) && (tasks.length === 1 || criteria.every((c) => c.met)),
+        criteria: tasks.length === 1 ? current.criteria : criteria,
+        sessionIds: [...ids],
+        revision: tasks.length === 1 ? revision : revision + 1,
+      },
     });
   }
   // A crash between saving the task and removing/creating a chat can leave a stale link.
   let changed = legacy.size > 0;
   for (const [repo, record] of records) {
-    if (!('title' in record)) continue;
-    const sessionIds = record.sessionIds.filter((id) => parents.get(id) === repo);
-    if (sessionIds.length !== record.sessionIds.length) {
-      records.set(repo, { ...record, sessionIds, revision: record.revision + 1 });
+    const updated = filterTaskLinks(record, (id) => parents.get(id) === repo);
+    if (updated) {
+      records.set(repo, updated);
       changed = true;
     }
   }

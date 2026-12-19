@@ -14,6 +14,7 @@ import type {
   ProviderId,
   ProviderUsage,
   QuestionAnswers,
+  RepoTaskSnapshot,
   SessionOrigin,
   SessionState,
   SessionSummary,
@@ -28,7 +29,7 @@ import type { Transcript } from './timeline.ts';
  * delivers hub messages and waits on sessions through this interface. The UI reaches it only
  * through the `session.*` / `permission.*` RPC methods (modules/sessions/index.ts).
  *
- * Everything that changes emits on the bus: `session.created|updated|removed|item`,
+ * Everything that changes emits on the bus: `session.created|updated|removed|item|tasksChanged`,
  * `toolcall.updated`, `permission.requested|resolved`.
  */
 export type HubLimitFor = (parentId: string, limit: HubLimit) => number | undefined;
@@ -91,6 +92,9 @@ export interface SessionRegistry {
     opts?: { confirmYolo?: boolean } & RelaunchOpts,
   ): Promise<SessionSummary>;
   setAutoDelegate(sessionId: string, enabled: boolean): SessionSummary;
+  listTasks(): RepoTaskSnapshot;
+  archiveTask(repoId: string, revision: number): Promise<void>;
+  restoreTask(repoId: string, revision: number): Promise<void>;
   setTask(params: ParsedParams<'session.setTask'>): Promise<SessionSummary>;
   /** Agent access is scoped by the caller's repository, including for delegated sessions. */
   setTaskOffer(sessionId: string, offer: HubToolInput<'offer_task'> | undefined): Promise<boolean>;

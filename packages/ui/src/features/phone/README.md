@@ -10,13 +10,13 @@ Phone-only navigation and adapters around the same domain data/components used o
 | `PhoneMain.tsx` | `PhoneMain`: the sessions page with the open page (chat, new session, account) on top of it. |
 | `nav.ts` | `usePages`, `PhoneNav`: the stack of pages, in step with the browser's history and with notification links. |
 | `PhoneGate.tsx` | Install, pairing, word confirmation, offline and revoked pages; device/host helpers. |
-| `SessionList.tsx` | The sessions page: provider login notices, Needs you, Working, Finished, Archived; project and usage in its header. The task pin opens the current parent chat with its details sheet. |
+| `SessionList.tsx` | The sessions page: provider login notices, Needs you, Working, Finished, Archived; project and usage in its header. Repository tasks stay visible without chats. Active pins open a linked live parent or task details. Archived tasks have a separate section from archived chats. |
 | `NeedsYou.tsx` | Requests at the top of the sessions page, answered there or opened (questions, plans, spawn requests). |
 | `NewSession.tsx` | Message first; chips for the project and workspace, agent and model, and approval mode. |
 | `Attachments.tsx` | `useAttachments`, `AttachButton`, `AttachedImages`: images for a message (rules in `domains/sessions/images.ts`). |
 | `ProfilePage.tsx` | Settings allowed on device, notifications and unpair action. |
 | `PhoneHeader.tsx` | Shared phone `BackButton`. |
-| `sheets.tsx` | `UsageSheet`, `ModeSheet`, `YoloSheet`, `RepoSheet` (projects with active/total agents), `SessionSheet` (a chat's menu) on the design `Sheet`. |
+| `sheets.tsx` | `UsageSheet`, `ModeSheet`, `YoloSheet`, `RepoSheet` (projects with active/total agents), `SessionSheet` (a chat's menu with separate Archive task and Archive chat actions) on the design `Sheet`. |
 | `data.ts` | `useRepoSessions`: phone-specific selection over the sessions domain store. |
 | `logic.ts` | Pure rules: page sections, row and request texts, gate decisions, keyboard; `logic.test.ts` covers them. |
 | `push.ts` | Service-worker registration and push resynchronization (`registerSw`, `resyncPush`). |

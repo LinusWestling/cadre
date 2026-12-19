@@ -15,6 +15,7 @@ import {
   taskFor,
   taskMilestone,
   taskParents,
+  taskPins,
   taskRevision,
   taskRows,
   taskRowText,
@@ -127,6 +128,22 @@ describe('tracked parent chats', () => {
     const rows = taskRows([elsewhere, archived, child, reopened]);
     expect(rows.filter((s) => matchesFilter(s, 'offline'))).toEqual([reopened]);
     expect(retained.sessionIds).toEqual([]);
+  });
+
+  it('keeps the task under its repository when every chat is archived or deleted', () => {
+    const active = [{ repoId: first.repoId, task }];
+    for (const chats of [[{ ...first, archived: true }], []]) {
+      const rows = taskRows(chats);
+      expect(rows.some((s) => s.task)).toBe(false);
+      expect(taskPins(rows, active).get(first.repoId)).toEqual({ ...active[0], chatId: undefined });
+    }
+    expect(taskPins(taskRows([first]), []).size).toBe(0);
+  });
+
+  it('keeps one active task button across worktrees and targets the main repository for archive', () => {
+    const linked = { ...next, repoId: 'checkout', taskRepoId: first.repoId, task };
+    const pins = taskPins(taskRows([first, linked]), [{ repoId: first.repoId, task }]);
+    expect([...pins]).toEqual([['checkout', { repoId: first.repoId, task, chatId: next.id }]]);
   });
 
   it('pins once on the current chat without hiding any predecessor, request, working child or independent chat', () => {

@@ -28,7 +28,9 @@ side by side, with review, preview and phone access. Everything runs locally; ag
 - Send /task alone or before or after a request. One task spans the repository and worktrees. Use get_task
   and update_task to record progress. For tentative additions use offer_task with the current title and
   only the new criteria. Only a direct /task delete permits delete_task.
-  The task header shows criteria and linked chats, including on phone.
+  Tasks belong to repositories. Archiving or deleting chats keeps the task active, even with no chats.
+  Choose Archive task in the chat menu or hover over its sidebar card and click the archive icon.
+  Restore an archived task from Archived tasks when the repository has no active task.
 - Settings → Agents controls first-message task offers and model fit checks, /task and progress reminders.
   Settings → FAQ explains these prompts and shows their current text. Use list_model for model tradeoffs. Agents can propose_prompt on request. Only the user can apply a revision,
   including in Yolo mode.

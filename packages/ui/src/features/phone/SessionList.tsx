@@ -4,16 +4,20 @@ import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { useAgents } from '../../domains/agents/data.ts';
 import { LoginNotices } from '../../domains/agents/LoginNotices.tsx';
-import { TaskPin } from '../../domains/sessions/components/TaskPin.tsx';
-import { useAutoResumeLabels, usePermissions, useSpawnRequests } from '../../domains/sessions/data.ts';
+import { RepoTaskPin } from '../../domains/sessions/components/TaskPin.tsx';
+import {
+  useAutoResumeLabels,
+  usePermissions,
+  useRepoTasks,
+  useSpawnRequests,
+} from '../../domains/sessions/data.ts';
 import { formatAgo } from '../../domains/sessions/list.ts';
-import { taskRows } from '../../domains/sessions/task.ts';
 import { useUsage } from '../../domains/usage/data.ts';
 import { highestWindow } from '../../domains/usage/logic.ts';
 import { meterTone } from '../../domains/usage/statusbar.ts';
 import { useApp } from '../../state/app.tsx';
 import { useRepoSessions } from './data.ts';
-import { agentsText, type HomeRow, homeSections, phoneStateDot, rowLine } from './logic.ts';
+import { agentsText, type HomeRow, homeSections, homeTasks, phoneStateDot, rowLine } from './logic.ts';
 import { NeedsYou } from './NeedsYou.tsx';
 import type { PhoneNav } from './nav.ts';
 import { RepoSheet, UsageSheet } from './sheets.tsx';
@@ -22,7 +26,12 @@ import { RepoSheet, UsageSheet } from './sheets.tsx';
 export function SessionList({ nav }: { nav: PhoneNav }) {
   const { repo, labelOf } = useApp();
   const sessions = useRepoSessions();
-  const pins = useMemo(() => taskRows(sessions).filter((s) => s.task), [sessions]);
+  const { active, archived } = useRepoTasks();
+  const pins = useMemo(
+    () => homeTasks(repo?.id, sessions, active, archived),
+    [repo?.id, sessions, active, archived],
+  );
+  const [showArchivedTasks, setShowArchivedTasks] = useState(false);
   const perms = usePermissions();
   const spawns = useSpawnRequests();
   const resumes = useAutoResumeLabels(sessions);
@@ -35,7 +44,12 @@ export function SessionList({ nav }: { nav: PhoneNav }) {
     return { asking, home: homeSections(sessions, perms, asking) };
   }, [sessions, perms, spawns]);
   const needsYou = home.asks.length + asking.length + home.needs.length > 0;
-  const empty = !needsYou && !home.working.length && !home.finished.length;
+  const empty =
+    !pins.active.length &&
+    !pins.archived.length &&
+    !needsYou &&
+    !home.working.length &&
+    !home.finished.length;
   const rows = (list: HomeRow[]) =>
     list.map((r) => <Row key={r.s.id} row={r} resume={resumes.get(r.s.id)} now={now} nav={nav} />);
 
@@ -69,9 +83,16 @@ export function SessionList({ nav }: { nav: PhoneNav }) {
       <div className="pbody">
         <div className="pscroll phome" data-testid="ph-sessions">
           <LoginNotices />
-          {pins.map(
-            (s) => s.task && <TaskPin key={s.id} phone task={s.task} onClick={() => nav.task(s.id)} />,
-          )}
+          {pins.active.map(({ repoId, task, chatId }) => (
+            <RepoTaskPin
+              key={`${repoId}:${task.revision}`}
+              phone
+              repoId={repoId}
+              task={task}
+              archived={false}
+              onOpen={chatId ? () => nav.task(chatId) : undefined}
+            />
+          ))}
           {needsYou && (
             <section aria-label="Needs you">
               <h2 className="need">Needs you</h2>
@@ -97,8 +118,32 @@ export function SessionList({ nav }: { nav: PhoneNav }) {
               <span>Start a session below. You get asked here when it needs you.</span>
             </div>
           )}
+          {pins.archived.length > 0 && (
+            <section aria-label="Archived tasks">
+              <button
+                type="button"
+                className="pfold-h"
+                aria-expanded={showArchivedTasks}
+                onClick={() => setShowArchivedTasks(!showArchivedTasks)}
+                data-testid="ph-archived-tasks"
+              >
+                Archived tasks ({pins.archived.length})
+                <Icon name={showArchivedTasks ? 'cu' : 'cd'} size="s" />
+              </button>
+              {showArchivedTasks &&
+                pins.archived.map(({ repoId, task }) => (
+                  <RepoTaskPin
+                    key={`${repoId}:${task.revision}`}
+                    phone
+                    repoId={repoId}
+                    task={task}
+                    archived
+                  />
+                ))}
+            </section>
+          )}
           {home.archived.length > 0 && (
-            <section aria-label="Archived">
+            <section aria-label="Archived chats">
               <button
                 type="button"
                 className="pfold-h"
@@ -106,7 +151,7 @@ export function SessionList({ nav }: { nav: PhoneNav }) {
                 onClick={() => setShowArch(!showArch)}
                 data-testid="ph-archived"
               >
-                Archived ({home.archived.length})
+                Archived chats ({home.archived.length})
                 <Icon name={showArch ? 'cu' : 'cd'} size="s" />
               </button>
               {showArch &&

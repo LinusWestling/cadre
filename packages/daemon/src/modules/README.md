@@ -57,20 +57,20 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   `SessionRegistry` (sole publisher of session/tool/permission events), hub envelopes and provider-slot helpers.
 - **Files:** `live.ts` registry lifecycle/backend sink, including when a wait starts; `store.ts` persisted sessions; `timeline.ts` chat items
   and their in-memory revisions (`SessionRegistry.transcript`: `session.get` with `since` answers only what changed);
-  `approvals.ts` permission queue; `promptDelivery.ts`, `guidance.ts`, `longPrompt.ts` prompt paths; `repoTasks.ts` repository identity, task edits, offer preservation on progress updates and migration; `backendCatalog.ts` probes/models;
+  `approvals.ts` permission queue; `promptDelivery.ts`, `guidance.ts`, `longPrompt.ts` prompt paths; `repoTasks.ts` repository identity, task edits, manual archive and restore, offer preservation on progress updates and migration; `backendCatalog.ts` probes/models;
   `revertEdit.ts` edit reversal; `subagentBackfill.ts` CLI child backfill; `waiters.ts` hub waits;
   `deleteArchived.ts` deletion; `chatFiles.ts`, `localFiles.ts`, `images.ts` signed file/image access.
   `memoryGuard.ts` memory policy (sleep idle, stop leftovers, restart over the stop limit); `agentProcesses.ts`
   what each agent holds and stopping what a closed CLI left (`agent-processes.json` survives a crash);
   `processLedger.ts` pure attribution of processes to an agent by parent id and process group (D77).
-- **RPCs:** `agents.list/models`; `session.imageUrl/fileUrl/list/get/create/setTask/dismissTaskOffer/deleteTask/prompt/cancel/close/retry/archive/delete/setEffort/setModel/setMode/revertEdit/external.list/resume/unsent`;
+- **RPCs:** `agents.list/models`; `session.imageUrl/fileUrl/list/get/create/listTasks/setTask/archiveTask/restoreTask/dismissTaskOffer/deleteTask/prompt/cancel/close/retry/archive/delete/setEffort/setModel/setMode/revertEdit/external.list/resume/unsent`;
   `permission.list/respond/answer`.
 - **Follow-ups (D113):** Desktop and device prompts use `settings.whileWorking` (defaults to `interrupt`).
   For ACP that is a cancel that keeps the queue; steering (Codex), which waits for the running command, serves `queue`. Claude checks its hook-derived state
   and PTY screen before Esc, then waits for the turn to end. In queue mode Claude takes plain text at a step boundary
   and slash commands at a turn boundary. ACP follow-ups that cannot steer wait for the turn. `session.unsent send` advances the
   existing queue in order, and explicit Stop drops queued prompts.
-- **Events:** `session.created/updated/removed/item`, `toolcall.updated`, `permission.requested/resolved`;
+- **Events:** `session.created/updated/removed/item/tasksChanged`, `toolcall.updated`, `permission.requested/resolved`;
   publishes `hub.message` for hub delivery.
 - **Talks to:** **agents** contracts/env/edit patch/subagent history, **worktrees**, **git**, **settings**, **usage**
   parsers; **hub** installs launch/limit hooks and **usage** installs its report listener.

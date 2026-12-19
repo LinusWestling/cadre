@@ -1,4 +1,10 @@
-import { type GitTaskResult, PROVIDERS, type SessionSummary, type SessionTask } from '@aieditor/shared';
+import {
+  type GitTaskResult,
+  PROVIDERS,
+  type RepoTaskSnapshot,
+  type SessionSummary,
+  type SessionTask,
+} from '@aieditor/shared';
 import { samePath } from '../../state/checkout.ts';
 
 export type Offer = NonNullable<SessionSummary['taskOffer']>;
@@ -35,7 +41,7 @@ export function proposedTask({ title, criteria, revision }: Omit<Offer, 'id'>, t
 }
 
 export const canTrack = (s: SessionSummary) => !s.parentId && s.origin === 'user';
-const taskRepo = (s: SessionSummary) => s.taskRepoId ?? s.repoId;
+export const taskRepo = (s: SessionSummary) => s.taskRepoId ?? s.repoId;
 
 /** A repository task is visible even from a parent that hasn't contributed to it yet. */
 export function taskFor(s: SessionSummary, sessions: readonly SessionSummary[]) {
@@ -212,7 +218,7 @@ export function taskRows(sessions: SessionSummary[]): SessionSummary[] {
     const repo = taskRepo(s);
     // A task can outlive every linked chat. Prefer a visible parent without linking it.
     const parent = fallback.get(repo);
-    if (!parent || (parent.archived && !s.archived)) fallback.set(repo, s);
+    if (!parent && !s.archived) fallback.set(repo, s);
     const revision = taskRevision(s, s.task);
     if (revision > (revisions.get(repo) ?? 0)) {
       revisions.set(repo, revision);
@@ -226,7 +232,7 @@ export function taskRows(sessions: SessionSummary[]): SessionSummary[] {
   for (const [repo, task] of repos) {
     const current = taskParents(task, byId).current;
     const visible = fallback.get(repo);
-    const target = current && (!current.archived || visible?.archived) ? current : visible;
+    const target = current && !current.archived ? current : visible;
     if (target && taskRepo(target) === repo) tasks.set(target.id, task);
   }
   return sessions.map((s) => {
@@ -235,4 +241,17 @@ export function taskRows(sessions: SessionSummary[]): SessionSummary[] {
     const { task: _stored, ...chat } = s;
     return task ? { ...chat, task } : chat;
   });
+}
+
+/** Pin to one active checkout when possible, otherwise keep the repository visible by itself. */
+export function taskPins(rows: SessionSummary[], active: RepoTaskSnapshot['active']) {
+  const targets = new Map(
+    rows.filter((s) => !s.archived && s.task && canTrack(s)).map((s) => [taskRepo(s), s]),
+  );
+  return new Map(
+    active.map(({ repoId, task }) => {
+      const target = targets.get(repoId);
+      return [target?.repoId ?? repoId, { repoId, task, chatId: target?.id }] as const;
+    }),
+  );
 }

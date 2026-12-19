@@ -35,12 +35,13 @@ import {
   useSend,
   useSessionActions,
   useSpawnRequests,
+  useTaskArchive,
   useTranscript,
 } from '../../domains/sessions/data.ts';
 import { claimPermissions, laneBoard, linkAgentCalls, ownSubagents } from '../../domains/sessions/lanes.ts';
 import { agentParts } from '../../domains/sessions/list.ts';
 import { isBusy, isQuestionRequest, toolCalls, worktreeLabel } from '../../domains/sessions/logic.ts';
-import { canTrack, checkEvidence, taskFor, taskUpdateKey } from '../../domains/sessions/task.ts';
+import { canTrack, checkEvidence, taskFor, taskRepo, taskUpdateKey } from '../../domains/sessions/task.ts';
 import { makeRel, withoutAsked } from '../../domains/sessions/timeline.ts';
 import { useMarkSessionOpened } from '../../domains/sessions/visits.ts';
 import { UsageStrip } from '../../domains/usage/UsageStrip.tsx';
@@ -123,6 +124,7 @@ export function Chat({
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const [tracking, setTracking] = useState(false);
   const task = taskFor(s, taskSessions);
+  const taskArchive = useTaskArchive();
   const actions = useSessionActions(s.id);
   const sends = useSend(s.id);
   const composer = useRef<ComposerHandle>(null);
@@ -265,6 +267,17 @@ export function Chat({
   const models = useModels(info);
 
   const menu: MenuItem[] = [
+    ...(task
+      ? [
+          {
+            label: 'Archive task',
+            icon: 'archive',
+            testid: 'menu-archive-task',
+            disabled: taskArchive.busy,
+            run: () => void taskArchive.archive(taskRepo(s), task.revision),
+          },
+        ]
+      : []),
     ...(canTrack(s) && !task
       ? [
           {
@@ -311,7 +324,7 @@ export function Chat({
             testid: 'menu-delete',
           },
         ]
-      : [{ label: 'Archive', icon: 'archive', run: () => onArchive(s), testid: 'menu-archive' }]),
+      : [{ label: 'Archive chat', icon: 'archive', run: () => onArchive(s), testid: 'menu-archive' }]),
   ];
 
   // The agent and model are shown once, in the composer; the header only says where the session works.

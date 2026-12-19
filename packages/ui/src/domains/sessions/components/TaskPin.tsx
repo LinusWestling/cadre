@@ -1,7 +1,15 @@
 import type { SessionTask } from '@aieditor/shared';
+import { useState } from 'react';
+import { createPortal } from 'react-dom';
+import { IconButton } from '../../../design/controls.tsx';
 import { Icon } from '../../../design/Icon.tsx';
+import { Modal } from '../../../design/Modal.tsx';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
+import { Sheet } from '../../../design/Sheet.tsx';
+import { useApp } from '../../../state/app.tsx';
+import { useTaskArchive } from '../data.ts';
 import { taskRowText, taskStatus } from '../task.ts';
+import { TaskCriterion } from './TaskCriterion.tsx';
 import './task.css';
 
 // The adjacent text declares the progress to assistive technology.
@@ -15,30 +23,98 @@ export function TaskRing({ task }: { task: SessionTask }) {
   );
 }
 
-export function TaskPin({
+/** A chat is an optional shortcut. Tasks without a chat still show their criteria and evidence. */
+export function RepoTaskPin({
+  repoId,
   task,
-  onClick,
-  phone,
+  archived,
+  onOpen,
+  phone = false,
+  rail = false,
 }: {
+  repoId: string;
   task: SessionTask;
-  onClick: () => void;
+  archived: boolean;
+  onOpen?: (() => void) | undefined;
   phone?: boolean;
+  rail?: boolean;
 }) {
+  const { repos, labelOf } = useApp();
+  const repo = repos.find((r) => r.id === repoId);
+  const name = repo ? labelOf(repo) : 'Unknown repository';
+  const [open, setOpen] = useState(false);
+  const { archive, restore, busy } = useTaskArchive();
+  const action = archived ? 'Restore task' : 'Archive task';
+  const toggle = async () => {
+    if (await (archived ? restore : archive)(repoId, task.revision)) setOpen(false);
+  };
+  const Panel = phone ? Sheet : Modal;
+  const details = open && taskStatus(task);
+  const show = onOpen ?? (() => setOpen(true));
   return (
-    <button
-      type="button"
-      className="bare task-pin"
-      role={phone ? undefined : 'treeitem'}
-      onClick={onClick}
-      data-testid="task-pin"
-      title={task.title}
-    >
-      <TaskRing task={task} />
-      <span className="grow">
-        <span className="ell b">{task.title}</span>
-        <RollingNumber className="t2 sm" value={taskRowText(task)} />
-      </span>
-      <Icon name="cr" size="s" />
-    </button>
+    <>
+      {rail ? (
+        <button
+          className="ib"
+          type="button"
+          title={`${name} · ${task.title} · ${taskRowText(task)}`}
+          onClick={show}
+        >
+          <Icon name="layers" />
+        </button>
+      ) : (
+        <div className={`repo-task-pin${phone ? ' phone-pin' : ''}`}>
+          <button
+            type="button"
+            className="bare task-pin"
+            role={phone ? undefined : 'treeitem'}
+            onClick={show}
+            data-testid="task-pin"
+            title={task.title}
+          >
+            <TaskRing task={task} />
+            <span className="grow">
+              <span className="ell b">{task.title}</span>
+              <span className="ell t2 sm">
+                {(archived || phone) && `${name} · `}
+                <RollingNumber value={taskRowText(task)} />
+              </span>
+            </span>
+            <Icon name="cr" size="s" />
+          </button>
+          <IconButton
+            className="task-pin-action"
+            ghost
+            size="s"
+            icon={archived ? 'undo' : 'archive'}
+            label={`${action} · ${task.title}`}
+            title={action}
+            disabled={busy}
+            data-testid={archived ? 'task-restore' : 'task-archive'}
+            onClick={() => void toggle()}
+          />
+        </div>
+      )}
+      {details &&
+        createPortal(
+          <Panel title={archived ? 'Archived task' : 'Repository task'} onClose={() => setOpen(false)}>
+            <div className="stack gap-3">
+              <div>
+                <div className="sm t2">
+                  {name} · {taskRowText(task)}
+                </div>
+                <strong className="lg">{task.title}</strong>
+              </div>
+              {[...details.open, ...details.verified].map(({ criterion, index }) => (
+                <TaskCriterion key={`${index}-${criterion.text}`} criterion={criterion} phone={phone} />
+              ))}
+              <button type="button" className="btn" disabled={busy} onClick={() => void toggle()}>
+                {action}
+              </button>
+            </div>
+          </Panel>,
+          document.body,
+        )}
+    </>
   );
 }

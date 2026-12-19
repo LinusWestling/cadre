@@ -59,7 +59,17 @@ import {
   type SessionRegistry,
   taskEnvelope,
 } from './registry.ts';
-import { editTask, mainTaskRepo, overlapsOffer, type TaskChange, taskParent, taskRepo } from './repoTasks.ts';
+import {
+  archiveTask,
+  editTask,
+  filterTaskLinks,
+  mainTaskRepo,
+  overlapsOffer,
+  restoreTask,
+  type TaskChange,
+  taskParent,
+  taskRepo,
+} from './repoTasks.ts';
 import { revertToolCall } from './revertEdit.ts';
 import { type Entry, SessionStore } from './store.ts';
 import { backfillSubagents } from './subagentBackfill.ts';
@@ -641,10 +651,10 @@ export class LiveSessionRegistry implements SessionRegistry {
       if (this.#entry(from.id).closing) fail('conflict', 'This session is closing.');
       this.#handoffs.add(summary);
       try {
-        await this.#saveTask(root, (task) => {
-          if (!task) return;
-          const sessionIds = [...new Set([...task.sessionIds, from.id, summary.id])];
-          return { ...task, sessionIds, revision: task.revision + 1 };
+        await this.#saveTask(root, ({ current, archived }) => {
+          if (!('title' in current)) return;
+          const sessionIds = [...new Set([...current.sessionIds, from.id, summary.id])];
+          return { current: { ...current, sessionIds, revision: current.revision + 1 }, archived };
         });
       } finally {
         this.#handoffs.delete(summary);
@@ -1166,14 +1176,9 @@ export class LiveSessionRegistry implements SessionRegistry {
     e.closing = true;
     if (this.#store.tasksAvailable && taskParent(e.summary)) {
       try {
-        await this.#saveTask(taskRepo(e.summary), (task) => {
-          if (!task?.sessionIds.includes(sessionId)) return;
-          return {
-            ...task,
-            sessionIds: task.sessionIds.filter((id) => id !== sessionId),
-            revision: task.revision + 1,
-          };
-        });
+        await this.#saveTask(taskRepo(e.summary), (tasks) =>
+          filterTaskLinks(tasks, (id) => id !== sessionId),
+        );
       } catch (err) {
         e.closing = false;
         throw err;
@@ -1328,6 +1333,18 @@ export class LiveSessionRegistry implements SessionRegistry {
     });
   }
 
+  listTasks() {
+    return this.#store.listTasks();
+  }
+
+  archiveTask(repoId: string, revision: number) {
+    return this.#saveTask(repoId, (tasks) => archiveTask(tasks, revision));
+  }
+
+  restoreTask(repoId: string, revision: number) {
+    return this.#saveTask(repoId, (tasks) => restoreTask(tasks, revision));
+  }
+
   getRepoTask(sessionId: string): SessionTask | undefined {
     const s = this.get(sessionId);
     return s && this.#store.task(taskRepo(s));
@@ -1336,7 +1353,9 @@ export class LiveSessionRegistry implements SessionRegistry {
   // A task edit isn't CLI activity. Keep updatedAt, inactivity timers and waiting state intact.
   async #saveTask(repo: string, change: TaskChange): Promise<void> {
     const updated = await this.#store.saveTask(repo, change);
+    if (!updated) return;
     for (const summary of updated) this.#deps.bus.emit('session.updated', summary);
+    this.#deps.bus.emit('session.tasksChanged', this.listTasks());
   }
 
   async updateRepoTask(
@@ -1352,7 +1371,8 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (e.closing || parent.closing) fail('conflict', 'This session is closing.');
     if (!taskParent(parent.summary) || taskRepo(parent.summary) !== repo)
       fail('bad_request', 'This agent has no parent chat in the repository.');
-    await this.#saveTask(repo, (task) => {
+    await this.#saveTask(repo, ({ current, archived }) => {
+      const task = 'title' in current ? current : undefined;
       if (user?.offerId && e.summary.taskOffer?.id !== user.offerId)
         return fail('conflict', 'This suggestion is no longer available.');
       const record = editTask(e.summary, task, revision, changes, parent.summary.id);
@@ -1370,7 +1390,7 @@ export class LiveSessionRegistry implements SessionRegistry {
         )
           return fail('conflict', 'Only the user can accept a pending task proposal.');
       }
-      return record;
+      return { current: record, archived };
     });
   }
 

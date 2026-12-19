@@ -1,7 +1,8 @@
 import type { PermissionRequest, SessionSummary } from '@aieditor/shared';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { mergeOrder, orderByAttention, type SessionVisits } from '../../../domains/sessions/attention.ts';
-import { useSpawnRequests } from '../../../domains/sessions/data.ts';
+import { useRepoTasks, useSpawnRequests } from '../../../domains/sessions/data.ts';
+import { taskPins } from '../../../domains/sessions/task.ts';
 import { useApp } from '../../../state/app.tsx';
 
 export function useAttentionOrder(
@@ -10,14 +11,22 @@ export function useAttentionOrder(
   visits: SessionVisits,
 ) {
   const { repos } = useApp();
+  const { active, archived: archivedTasks } = useRepoTasks();
+  const pins = useMemo(() => taskPins(sessions, active), [sessions, active]);
   const spawns = useSpawnRequests();
   const { natural, ranks } = useMemo(() => {
     const requests = spawns
       .filter((p) => p.state !== 'queued')
       .map((p) => ({ sessionId: p.parentSessionId, createdAt: p.createdAt }));
-    const { groups, ranks } = orderByAttention(sessions, repos, [...perms, ...requests], visits);
+    const { groups, ranks } = orderByAttention(
+      sessions,
+      repos,
+      [...perms, ...requests],
+      visits,
+      new Set(pins.keys()),
+    );
     return { natural: groups.map((group) => ({ ...group, foldRank: group.rank })), ranks };
-  }, [sessions, repos, perms, spawns, visits]);
+  }, [sessions, repos, perms, spawns, visits, pins]);
   const [locked, setLocked] = useState(false);
   const committed = useRef(natural);
   // Held for as long as the pointer is over the list, also when it rests there: a row must not move under a click.
@@ -49,5 +58,11 @@ export function useAttentionOrder(
   }, [groups]);
   // Shown again after another tab: the pointer may have left meanwhile.
   useLayoutEffect(() => setLocked(false), []);
-  return { groups, ranks, pointer: { onPointerEnter: hold, onPointerMove: hold, onPointerLeave: unlock } };
+  return {
+    groups,
+    pins,
+    archivedTasks,
+    ranks,
+    pointer: { onPointerEnter: hold, onPointerMove: hold, onPointerLeave: unlock },
+  };
 }
