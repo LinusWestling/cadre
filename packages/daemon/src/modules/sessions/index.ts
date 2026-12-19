@@ -91,6 +91,15 @@ export function registerSessions(
 
   router.register('agents.list', (p) => reg.probeAll(p.refresh ?? false));
   router.register('session.list', (p) => reg.list(p.repoId ? { repoId: p.repoId } : {}));
+  router.register('session.listTasks', () => reg.listTasks());
+  router.register('session.archiveTask', async ({ repoId, revision }) => {
+    await reg.archiveTask(repoId, revision);
+    return null;
+  });
+  router.register('session.restoreTask', async ({ repoId, revision }) => {
+    await reg.restoreTask(repoId, revision);
+    return null;
+  });
   router.register('session.setTask', (p) => reg.setTask(p));
   router.register('session.dismissTaskOffer', async ({ sessionId, offerId }) => {
     await reg.dismissTaskOffer(sessionId, offerId);

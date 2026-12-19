@@ -17,13 +17,25 @@ describe('METHODS', () => {
 
   it('composes all of them', () => {
     expect(Object.keys(METHODS).sort()).toEqual([...names].sort());
-    expect(names).toHaveLength(137);
+    expect(names).toHaveLength(140);
   });
 });
 
 describe('method param bounds', () => {
   const ok = (m: keyof typeof METHODS, p: unknown) => METHODS[m].params.safeParse(p).success;
   const repoId = 'r1';
+
+  it('lets devices list all tasks and address a single repository task version', () => {
+    expect(METHODS['session.listTasks'].access).toBe('device');
+    expect(ok('session.listTasks', {})).toBe(true);
+    expect(ok('session.listTasks', { repoId })).toBe(false);
+    for (const name of ['session.archiveTask', 'session.restoreTask'] as const) {
+      expect(METHODS[name].access).toBe('device');
+      expect(ok(name, { repoId, revision: 1 })).toBe(true);
+      for (const patch of [{ repoId: '' }, { revision: 0 }, { revision: 1.5 }, { sessionId: 's' }])
+        expect(ok(name, { repoId, revision: 1, ...patch })).toBe(false);
+    }
+  });
 
   it('requires explicit trust and confirmation for desktop task actions', () => {
     for (const name of ['git.task', 'git.taskChecks', 'git.pullRequest', 'git.createPullRequest'] as const) {

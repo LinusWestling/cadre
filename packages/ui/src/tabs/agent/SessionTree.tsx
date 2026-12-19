@@ -15,7 +15,7 @@ import { Menu, type MenuItem } from '../../design/Popover.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { groupArchived, isLive } from '../../domains/sessions/archive.ts';
 import { attentionCounts, type SessionVisits } from '../../domains/sessions/attention.ts';
-import { TaskPin } from '../../domains/sessions/components/TaskPin.tsx';
+import { RepoTaskPin } from '../../domains/sessions/components/TaskPin.tsx';
 import { useAutoResumeLabels } from '../../domains/sessions/data.ts';
 import { anchorPermissions, sidebarAnchor, sidebarSessions } from '../../domains/sessions/lanes.ts';
 import { buildTree, keeps, sameTitleTags } from '../../domains/sessions/list.ts';
@@ -124,7 +124,7 @@ export function SessionTree({
   const byId = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions]);
   const autoResumes = useAutoResumeLabels(sessions);
   const permSet = useMemo(() => new Set(perms.map((p) => p.sessionId)), [perms]);
-  const { groups, ranks, pointer } = useAttentionOrder(every, requests, visits);
+  const { groups, pins, archivedTasks, ranks, pointer } = useAttentionOrder(every, requests, visits);
   const repoName = useMemo(() => new Map(repos.map((r) => [r.id, labelOf(r)])), [repos, labelOf]);
   const ui = useSidebarState(selected, everyById);
   const { q } = ui;
@@ -228,6 +228,11 @@ export function SessionTree({
     <SessionRow key={s.id} env={env} tree={t} s={s} depth={0} inArchive={inArchive} matchedAbove={false} />
   );
 
+  const [tasksOpen, setTasksOpen] = useState(false);
+  const matches = (title: string) => title.toLowerCase().includes(q);
+  const pastTasks = archivedTasks.filter(
+    ({ task, repoId }) => matches(task.title) || matches(repoName.get(repoId) ?? ''),
+  );
   const archRoots = archTree.roots.filter((s) => !q || keeps(archTree, s, q));
 
   /* The unsent new-session row. It belongs to the repository it will start in: inside that group when it has one. */
@@ -255,7 +260,7 @@ export function SessionTree({
     </div>
   );
 
-  const none = active.length === 0 && archived.length === 0 && !draft;
+  const none = active.length === 0 && archived.length === 0 && !pins.size && !archivedTasks.length && !draft;
   return (
     <div className={`sx-wrap${side.dragging ? ' drag' : ''}`} style={{ width: side.size }}>
       <aside className="panel side sx" data-testid="session-tree">
@@ -269,13 +274,24 @@ export function SessionTree({
               {groups.length === 0 && !q && !draft && <div className="sx-none">No active sessions</div>}
               {q &&
                 groups.every(({ tree: t }) => !t.roots.some((r) => keeps(t, r, q))) &&
-                archRoots.length === 0 && <div className="sx-none">Nothing matches</div>}
+                archRoots.length === 0 &&
+                !pastTasks.length &&
+                ![...pins.values()].some((p) => matches(p.task.title)) && (
+                  <div className="sx-none">Nothing matches</div>
+                )}
               {groups.map(({ g, tree: t, foldRank }) => {
                 const shown = t.roots.filter((r) => !q || keeps(t, r, q));
-                if (q && shown.length === 0) return null;
+                const pin = pins.get(g.repoId);
+                const chatId = pin?.chatId;
+                const showPin = pin && (matches(pin.task.title) || shown.some((s) => s.id === chatId));
+                if (q && shown.length === 0 && !showPin) return null;
                 const folded =
-                  q === '' && isFolded(g, ui.repoFolds, { current: repo?.id, defaultOpen: foldRank < 3 });
-                const sum = attentionCounts(g);
+                  q === '' &&
+                  isFolded(g, ui.repoFolds, {
+                    current: repo?.id,
+                    defaultOpen: foldRank < 3 || g.total === 0,
+                  });
+                const sum = g.total ? attentionCounts(g) : '1 task';
                 return (
                   <div
                     className={`sx-rg${g.needs > 0 ? ' need' : ''}`}
@@ -308,15 +324,38 @@ export function SessionTree({
                         onClick={() => onNewIn(g.repoId)}
                       />
                     </div>
-                    {!folded &&
-                      shown.map(
-                        (s) => s.task && <TaskPin key={s.id} task={s.task} onClick={() => onTask(s.id)} />,
-                      )}
+                    {!folded && showPin && (
+                      <RepoTaskPin
+                        repoId={pin.repoId}
+                        task={pin.task}
+                        archived={false}
+                        onOpen={chatId ? () => onTask(chatId) : undefined}
+                      />
+                    )}
                     {g.repoId === draftRepo && draft && draftRow}
                     {!folded && shown.map((s) => row(t, s))}
                   </div>
                 );
               })}
+              {pastTasks.length > 0 && (
+                <div className="sx-archived" data-testid="archived-tasks">
+                  <button
+                    type="button"
+                    className="sx-archived-h"
+                    aria-expanded={tasksOpen || !!q}
+                    onClick={() => setTasksOpen(!tasksOpen)}
+                  >
+                    <span>
+                      Archived tasks · <RollingNumber value={pastTasks.length} />
+                    </span>
+                    <Icon name={tasksOpen || q ? 'cd' : 'cr'} size="s" />
+                  </button>
+                  {(tasksOpen || q) &&
+                    pastTasks.map(({ repoId, task }) => (
+                      <RepoTaskPin key={`${repoId}:${task.revision}`} repoId={repoId} task={task} archived />
+                    ))}
+                </div>
+              )}
               {archived.length > 0 && (!q || archRoots.length > 0) && (
                 <div className="sx-archived" data-testid="archived-group">
                   <div className="sx-archived-r">
@@ -332,7 +371,7 @@ export function SessionTree({
                       data-testid="archived-toggle"
                     >
                       <span>
-                        Archived · <RollingNumber value={archived.length} />
+                        Archived chats · <RollingNumber value={archived.length} />
                       </span>
                       <Icon name={archivedShown || q ? 'cd' : 'cr'} size="s" />
                     </button>
@@ -348,9 +387,6 @@ export function SessionTree({
                   {(archivedShown || q !== '') && (
                     // biome-ignore lint/a11y/useSemanticElements: tree group, not a form fieldset
                     <div id="archived-list" role="group">
-                      {archRoots.map(
-                        (s) => s.task && <TaskPin key={s.id} task={s.task} onClick={() => onTask(s.id)} />,
-                      )}
                       {archRoots.map((s) => row(archTree, s, true))}
                     </div>
                   )}

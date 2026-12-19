@@ -48,6 +48,7 @@ export function orderByAttention(
   repos: RecentRepo[],
   requests: readonly Pick<PermissionRequest, 'sessionId' | 'createdAt'>[],
   visits: SessionVisits,
+  taskRepos?: ReadonlySet<string>,
 ) {
   const pending = new Map<string, string>();
   for (const p of requests) {
@@ -68,7 +69,7 @@ export function orderByAttention(
     }
     ranks.set(id, best);
   }
-  const groups = groupByRepo(sessions, repos).map((g) => {
+  const groups = groupByRepo(sessions, repos, undefined, taskRepos).map((g) => {
     const tree = buildTree(g.sessions);
     const rank = (s: SessionSummary) => ranks.get(s.id) ?? sessionAttention(s, visits);
     tree.roots.sort((a, b) => {

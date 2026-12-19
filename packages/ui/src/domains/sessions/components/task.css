@@ -267,3 +267,38 @@ button.task-chat {
 .phone.app .task-head {
   padding-right: 0;
 }
+
+.repo-task-pin {
+  position: relative;
+  margin-bottom: var(--s1h);
+}
+.repo-task-pin > button.task-pin {
+  margin-bottom: 0;
+  padding-right: var(--s3);
+}
+.repo-task-pin > .task-pin-action {
+  position: absolute;
+  right: var(--s1h);
+  top: 50%;
+  transform: translateY(-50%);
+}
+.repo-task-pin > .task-pin > :last-child {
+  visibility: hidden;
+}
+@media (hover: hover) {
+  .repo-task-pin:not(.phone-pin):not(:hover):not(:focus-within) > .task-pin-action {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .repo-task-pin:not(.phone-pin):not(:hover):not(:focus-within) > .task-pin > :last-child {
+    visibility: visible;
+  }
+}
+.repo-task-pin.phone-pin > .task-pin-action {
+  width: 44px;
+  height: 44px;
+  right: 0;
+}
+.repo-task-pin.phone-pin > button.task-pin {
+  padding-right: var(--s5);
+}

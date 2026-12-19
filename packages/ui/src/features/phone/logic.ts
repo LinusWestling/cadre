@@ -1,6 +1,7 @@
 import type {
   ChatItem,
   PermissionRequest,
+  RepoTaskSnapshot,
   SessionState,
   SessionSummary,
   SpawnRequest,
@@ -11,6 +12,7 @@ import { groupArchived, isLive } from '../../domains/sessions/archive.ts';
 import { anchorPermissions, isSubagent } from '../../domains/sessions/lanes.ts';
 import { agentLabel, below, buildTree, statusText, subCounts } from '../../domains/sessions/list.ts';
 import { stateDot } from '../../domains/sessions/logic.ts';
+import { canTrack, taskParents, taskRepo } from '../../domains/sessions/task.ts';
 
 /** Pure phone-only presentation rules. Shared ones live in domains/<domain>/logic.ts. */
 
@@ -22,6 +24,25 @@ export const phoneStateDot = (s: SessionState, waiting: boolean): string =>
 export const shortPath = (p: string): string => p.split(/[\\/]/).filter(Boolean).slice(-2).join('/');
 
 /* ---------------- sessions page ---------------- */
+
+/** Repository tasks survive every chat. Only open a linked chat if it is still active. */
+export function homeTasks(
+  repoId: string | undefined,
+  sessions: SessionSummary[],
+  active: RepoTaskSnapshot['active'],
+  archived: RepoTaskSnapshot['archived'],
+) {
+  const root = sessions.find((s) => s.repoId === repoId && s.taskRepoId)?.taskRepoId ?? repoId;
+  const visible = (entry: { repoId: string }) => !root || entry.repoId === root;
+  const parents = new Map(sessions.filter((s) => canTrack(s) && !s.archived).map((s) => [s.id, s]));
+  return {
+    active: active.filter(visible).map((entry) => {
+      const { current } = taskParents(entry.task, parents);
+      return { ...entry, chatId: current && taskRepo(current) === entry.repoId ? current.id : undefined };
+    }),
+    archived: archived.filter(visible),
+  };
+}
 
 export interface HomeRow {
   s: SessionSummary;

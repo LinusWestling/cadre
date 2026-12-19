@@ -173,3 +173,12 @@ describe('merging order under the pointer', () => {
     expect(merge(locked, ['c', 'b', 'a'])).toEqual(['a', 'b', 'c']);
   });
 });
+
+it('keeps a repository with an active task visible without counting it as a chat', () => {
+  const repos = [repo('a', 'App'), repo('b', 'Other')];
+  for (const sessions of [[], [session('old', { archived: true })]]) {
+    const { groups } = orderByAttention(sessions, repos, [], visits, new Set(['a']));
+    expect(groups).toMatchObject([{ g: { repoId: 'a', name: 'App', total: 0 }, tree: { roots: [] } }]);
+    expect(orderByAttention(sessions, repos, [], visits).groups).toEqual([]);
+  }
+});

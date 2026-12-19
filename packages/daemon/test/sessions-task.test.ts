@@ -373,6 +373,8 @@ describe('Track as task', () => {
       ok: false,
       error: { code: 'internal' },
     });
+    await expect(reg.archiveTask(req.repoId, 1)).rejects.toThrow(/save/);
+    expect(reg.listTasks()).toEqual({ active: [{ repoId: req.repoId, task }], archived: [] });
     await expect(reg.updateRepoTask(id, 1, { ...fields, title: 'Lost' })).rejects.toThrow();
     await expect(reg.create({ ...req, handoffFromId: id })).rejects.toThrow();
     await expect(reg.close(id)).rejects.toThrow();

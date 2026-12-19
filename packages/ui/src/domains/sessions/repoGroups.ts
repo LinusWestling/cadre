@@ -44,17 +44,19 @@ export function groupByRepo(
   sessions: SessionSummary[],
   repos: RecentRepo[],
   perms: ReadonlySet<string> = new Set(),
+  taskRepos?: ReadonlySet<string>,
 ): RepoGroup[] {
   const byRepo = new Map<string, SessionSummary[]>();
   for (const s of sessions) {
     if (s.archived) continue;
     byRepo.set(s.repoId, [...(byRepo.get(s.repoId) ?? []), s]);
   }
+  for (const id of taskRepos ?? []) if (!byRepo.has(id)) byRepo.set(id, []);
   const info = new Map(repos.map((r) => [r.id, r]));
   const groups: RepoGroup[] = [];
   for (const [repoId, list] of byRepo) {
     const shown = sidebarSessions(list);
-    if (shown.length === 0) continue;
+    if (shown.length === 0 && !taskRepos?.has(repoId)) continue;
     const tree = buildTree(list);
     // A sub-agent whose session is archived or gone is a root here, but has no row and no count.
     const roots = sidebarSessions(tree.roots);

@@ -6,18 +6,21 @@ import type {
   ChatItem,
   ExternalSession,
   ModelOption,
+  RepoTaskSnapshot,
   SessionSummary,
 } from '../domain/agents.ts';
 import { TASK_LIMITS } from '../domain/agents.ts';
 import type { GitOpResult } from '../domain/git.ts';
 import { def } from './def.ts';
-import { approvalMode, backendId, effortId, providerId, repoId, sessionId } from './schemas.ts';
+import { approvalMode, backendId, effortId, empty, providerId, repoId, sessionId } from './schemas.ts';
 
 /**
  * Longest user message (a pasted crash log). The daemon sends long ones to the agent as a file; at ~1 byte per
  * character this stays well under the WebSocket frame limit (server/ws.ts MAX_FRAME, 4 MiB).
  */
 export const PROMPT_TEXT_MAX = 1_000_000;
+
+const taskRef = z.strictObject({ repoId, revision: z.number().int().positive() });
 
 export const sessionMethods = {
   /** `refresh` re-probes the CLIs instead of answering from the short cache. */
@@ -31,6 +34,10 @@ export const sessionMethods = {
     'device',
   ),
   'session.list': def<SessionSummary[]>()(z.object({ repoId: repoId.optional() }).strict(), 'device'),
+  'session.listTasks': def<RepoTaskSnapshot>()(empty, 'device'),
+  /** Archive the active version. Restore selects a saved version only when the repository has no active task. */
+  'session.archiveTask': def<null>()(taskRef, 'device'),
+  'session.restoreTask': def<null>()(taskRef, 'device'),
   /** Match the repository's taskRevision (zero before the first task). Only the daemon links chats. */
   'session.setTask': def<SessionSummary>()(
     z

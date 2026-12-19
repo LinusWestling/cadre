@@ -67,6 +67,17 @@ describe('the event queue of a phone', () => {
     expect(sent).toHaveLength(7);
   });
 
+  it('holds only the latest full task snapshot while a phone is catching up', () => {
+    const { q, sent } = queue();
+    q.push(ev('session.updated', summary('s', '1')));
+    q.push(ev('session.tasksChanged', { active: [], archived: [] }));
+    const latest = ev('session.tasksChanged', { active: [], archived: [] });
+    q.push(latest);
+    q.flush();
+    expect(sent).toHaveLength(2);
+    expect(sent.at(-1)).toBe(latest);
+  });
+
   it('keeps `append` for an item whose first event was held', () => {
     const { q, sent } = queue();
     q.push(ev('session.item', item('s', 'a', '1', 'append')));

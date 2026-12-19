@@ -12,10 +12,12 @@ import type { PromptSource } from './registry.ts';
 import {
   mainTaskRepo,
   migrateTasks,
+  type RepoTasks,
   type TaskChange,
-  type TaskRecord,
+  taskData,
   taskFile,
   taskRepo,
+  taskSnapshot,
   withTask,
 } from './repoTasks.ts';
 import { findItem, newTimeline, putItem, systemItem, type Timeline } from './timeline.ts';
@@ -111,7 +113,7 @@ export class SessionStore {
   #saveTimers = new Map<string, NodeJS.Timeout>();
   #writes = new Map<string, Promise<void>>();
   #taskFile: string;
-  #tasks: Map<string, TaskRecord> | undefined = new Map();
+  #tasks: Map<string, RepoTasks> | undefined = new Map();
   #taskWrite: Promise<unknown> = Promise.resolve();
 
   constructor(dataDir: string, log: Logger) {
@@ -130,7 +132,7 @@ export class SessionStore {
 
   add(e: Entry): void {
     const record = this.#tasks?.get(taskRepo(e.summary));
-    if (record) e.summary = withTask(e.summary, record);
+    if (record) e.summary = withTask(e.summary, record.current);
     this.#entries.set(e.summary.id, e);
   }
 
@@ -138,27 +140,39 @@ export class SessionStore {
     return this.#tasks !== undefined;
   }
 
-  task(repo: string) {
+  #records() {
     if (!this.#tasks) return fail('internal', 'Tasks are unavailable. Restore repo-tasks.json and restart.');
-    const record = this.#tasks.get(repo);
+    return this.#tasks;
+  }
+
+  listTasks() {
+    return taskSnapshot(this.#records());
+  }
+
+  task(repo: string) {
+    const record = this.#records().get(repo)?.current;
     return record && 'title' in record ? record : undefined;
   }
 
   /** One file for all projects. Check the revision and derive links inside the same queue as the write. */
-  saveTask(repo: string, change: TaskChange): Promise<SessionSummary[]> {
+  saveTask(repo: string, change: TaskChange): Promise<SessionSummary[] | undefined> {
     const result = this.#taskWrite.then(async () => {
-      const record = change(this.task(repo));
-      if (!record) return [];
-      const next = new Map(this.#tasks).set(repo, record);
-      await writeJson(this.#taskFile, Object.fromEntries(next)).catch((err) => {
+      const records = this.#records();
+      const previous = records.get(repo) ?? { current: { revision: 0 }, archived: [] };
+      const record = change(previous);
+      if (!record) return;
+      const next = new Map(records).set(repo, record);
+      await writeJson(this.#taskFile, taskData(next)).catch((err) => {
         this.#log.error('saving repository tasks failed', { error: String(err) });
         fail('internal', 'Could not save the task. Please try again.');
       });
       this.#tasks = next;
+      // A deleted chat may only affect archived links. Leave active offers and summaries alone.
+      if (previous.current === record.current) return [];
       const updated: SessionSummary[] = [];
       for (const e of this.#entries.values()) {
         if (taskRepo(e.summary) !== repo) continue;
-        e.summary = withTask(e.summary, record);
+        e.summary = withTask(e.summary, record.current);
         updated.push(e.summary);
       }
       return updated;
@@ -269,7 +283,7 @@ export class SessionStore {
       const records = new Map(Object.entries(saved));
       // Persist the import before removing the legacy copy from any chat.
       const summaries = entries.map((e) => e.summary);
-      if (migrateTasks(records, summaries)) await writeJson(this.#taskFile, Object.fromEntries(records));
+      if (migrateTasks(records, summaries)) await writeJson(this.#taskFile, taskData(records));
       this.#tasks = records;
     } catch (err) {
       // A damaged snapshot may contain deletions. Neither import nor expose old tasks until recovery.
@@ -285,7 +299,7 @@ export class SessionStore {
     for (const e of entries) {
       const legacy = e.summary.task;
       const record = this.#tasks.get(taskRepo(e.summary));
-      if (record) e.summary = withTask(e.summary, record);
+      if (record) e.summary = withTask(e.summary, record.current);
       if (legacy) this.save(e);
     }
   }

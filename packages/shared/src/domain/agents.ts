@@ -172,6 +172,12 @@ export interface SessionTask {
   mergedTitles?: string[];
 }
 
+/** Repository tasks are available even when no session remains in a checkout. */
+export interface RepoTaskSnapshot {
+  active: { repoId: string; task: SessionTask }[];
+  archived: { repoId: string; task: SessionTask }[];
+}
+
 export const TASK_LIMITS = { title: 200, criteria: 32, text: 500, evidence: 1000 } as const;
 
 export interface SessionSummary {
@@ -184,7 +190,7 @@ export interface SessionSummary {
   title: string;
   /** The main repository when this linked checkout was opened as a separate project. */
   taskRepoId?: string;
-  /** Current repository task version, including after deletion. Absent before the first task. */
+  /** Current repository task version, including after archive or deletion. Absent before the first task. */
   taskRevision?: number;
   /** One nonblocking offer in this chat. For an existing task, criteria are additions only. */
   taskOffer?: { id: string; title: string; criteria: string[]; revision: number };

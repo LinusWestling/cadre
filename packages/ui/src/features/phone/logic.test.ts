@@ -10,6 +10,7 @@ import {
   goToPage,
   type HomeRow,
   homeSections,
+  homeTasks,
   keyboardOccludesPhone,
   lastWords,
   OFFLINE_GRACE_MS,
@@ -144,6 +145,38 @@ describe('askForPush', () => {
     expect(await ask(async () => 'denied')).toBe(true);
     expect(await ask(() => Promise.reject(new Error('broken')))).toBe(true);
     expect(toasts).toEqual([expect.stringContaining('off'), 'broken']);
+  });
+});
+
+describe('homeTasks', () => {
+  const active = {
+    repoId: 'r',
+    task: { title: 'Release', completed: false, revision: 3, criteria: [], sessionIds: ['first', 'next'] },
+  };
+  const old = { ...active, task: { ...active.task, revision: 1 } };
+  const elsewhere = { ...active, repoId: 'other' };
+
+  it('keeps task pins separate from archived chats, even with no chats left', () => {
+    for (const list of [[], [ses('first', { archived: true }), ses('unrelated')]]) {
+      const tasks = homeTasks('r', list, [active, elsewhere], [old, elsewhere]);
+      expect(tasks.active).toEqual([{ ...active, chatId: undefined }]);
+      expect(tasks.archived).toEqual([old]);
+    }
+    const orphan = { ...active, task: { ...active.task, sessionIds: [] } };
+    expect(homeTasks('r', [], [orphan], []).active).toEqual([{ ...orphan, chatId: undefined }]);
+  });
+
+  it('opens the latest linked live parent in a worktree and never opens a chat for an archived task', () => {
+    const linked = { repoId: 'checkout', taskRepoId: 'r' };
+    const chats = [ses('first', linked), ses('next', linked)];
+    expect(homeTasks('checkout', chats, [active, elsewhere], [old])).toEqual({
+      active: [{ ...active, chatId: 'next' }],
+      archived: [old],
+    });
+    expect(
+      homeTasks('checkout', [ses('first', linked), ses('next', { ...linked, archived: true })], [active], [])
+        .active[0]?.chatId,
+    ).toBe('first');
   });
 });
 

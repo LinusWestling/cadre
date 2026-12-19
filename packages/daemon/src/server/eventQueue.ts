@@ -18,6 +18,9 @@ function holdKey(e: OutEvent): string | null {
   switch (e.topic) {
     case 'session.item':
       return JSON.stringify([e.topic, e.data.sessionId, e.data.item.id]);
+    case 'session.tasksChanged':
+      // Each event replaces the entire repository task list, including its archive.
+      return e.topic;
     case 'session.updated':
       return JSON.stringify([e.topic, e.data.id]);
     case 'toolcall.updated':

@@ -3,7 +3,7 @@
  * Topics in DESKTOP_ONLY_TOPICS are never sent to paired devices.
  */
 import type { PromptProposal } from './assistantPrompts.ts';
-import type { ChatItem, SessionSummary, ToolCall } from './domain/agents.ts';
+import type { ChatItem, RepoTaskSnapshot, SessionSummary, ToolCall } from './domain/agents.ts';
 import type {
   HubMessage,
   PermissionRequest,
@@ -35,6 +35,7 @@ export interface EventMap {
 
   'session.created': SessionSummary;
   'session.updated': SessionSummary;
+  'session.tasksChanged': RepoTaskSnapshot;
   'session.removed': { sessionId: string };
   /** `append` a new item or `replace` one with the same id (streaming text, tool status). */
   'session.item': { sessionId: string; op: 'append' | 'replace'; item: ChatItem };

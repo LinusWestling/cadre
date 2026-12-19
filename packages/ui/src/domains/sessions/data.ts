@@ -10,7 +10,7 @@ import type {
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import { attempt, useAction } from '../../api/action.ts';
 import { ApiError, PausedError } from '../../api/client.ts';
-import { createLiveStore, useLiveList } from '../../api/live.ts';
+import { createLiveStore, createLiveValue, useLiveList, useLiveValue } from '../../api/live.ts';
 import { useApp } from '../../state/app.tsx';
 import { useSettings } from '../settings/data.ts';
 import { type LaneSession, laneSessions } from './lanes.ts';
@@ -47,6 +47,32 @@ export function useSessions(): {
 } {
   const { list, loaded, reload } = useLiveList(sessionStore);
   return { list, loaded, reload };
+}
+
+// A repository can have tasks even when it has no sessions to project them onto.
+const repoTasks = createLiveValue({
+  method: 'session.listTasks',
+  params: {},
+  on: { 'session.tasksChanged': (tasks) => tasks },
+});
+const emptyTasks = { active: [], archived: [] };
+
+export function useRepoTasks() {
+  return useLiveValue(repoTasks).value ?? emptyTasks;
+}
+
+export function useTaskArchive() {
+  const { api, toast } = useApp();
+  const [toggle, busy] = useAction(async (repoId: string, revision: number, restore: boolean) => {
+    await api.call(restore ? 'session.restoreTask' : 'session.archiveTask', { repoId, revision });
+    toast(restore ? 'Task restored' : 'Task archived', 'info');
+    return true;
+  });
+  return {
+    busy,
+    archive: (repoId: string, revision: number) => toggle(repoId, revision, false),
+    restore: (repoId: string, revision: number) => toggle(repoId, revision, true),
+  };
 }
 
 /** "Resumes at HH:MM" by session id for paused top-level sessions with an armed timer. */
