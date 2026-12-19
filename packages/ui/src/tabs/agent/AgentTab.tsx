@@ -1,11 +1,4 @@
-import {
-  APP_NAME,
-  BACKEND_PROVIDER,
-  type GitStatus,
-  PROVIDERS,
-  type ProviderId,
-  type SessionSummary,
-} from '@aieditor/shared';
+import { APP_NAME, type GitStatus, type ProviderId, type SessionSummary } from '@aieditor/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { readPref, writePref } from '../../design/hooks/usePref.ts';
 import { ConfirmModal } from '../../design/Modal.tsx';
@@ -26,6 +19,7 @@ import { useSessionVisits } from '../../domains/sessions/visits.ts';
 import { Chat } from './Chat.tsx';
 import { clearDraft } from './composerDraft.ts';
 import { DraftChat } from './DraftChat.tsx';
+import { deleteChats } from './deleteChats.ts';
 import { busyRepoIds } from './draftRepo.ts';
 import { HandoffHost } from './hub/index.ts';
 import { NativeSessionView } from './native/NativeSessionView.tsx';
@@ -242,7 +236,11 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   // Delete archived chats for good (row, menu, "Select" or "Delete all" in the Archived group); always asks.
   const [deleting, setDeleting] = useState<{ ids: string[]; count: number; title: string } | null>(null);
   const cancelDelete = useCallback(() => setDeleting(null), []);
+  const [runDelete, deleteBusy] = useAction((ids: string[]) =>
+    deleteChats(cancelDelete, () => api.call('session.delete', { sessionIds: ids }), toast),
+  );
   const askDelete = (ids: string[]) => {
+    if (deleteBusy) return toast('Still deleting archived chats. Try again once deletion finishes.', 'info');
     const gone = deletionSet(all, ids);
     if (gone.size === 0)
       return toast('Nothing to delete: these chats still have active sub-sessions', 'info');
@@ -251,22 +249,6 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     const count = all.filter((s) => gone.has(s.id) && !isSubagent(s)).length || gone.size;
     setDeleting({ ids, count, title: one ? `“${one.title}”` : `${count} archived chats` });
   };
-  const [runDelete, deleteBusy] = useAction(async (ids: string[]) => {
-    const gone = deletionSet(all, ids);
-    const r = await api.call('session.delete', { sessionIds: ids });
-    if (selected && gone.has(selected)) select(null);
-    return r;
-  });
-  const confirmDelete = async () => {
-    const d = deleting;
-    if (!d) return;
-    const r = await runDelete(d.ids);
-    setDeleting(null);
-    if (r && r.deleted > 1) toast(`Deleted ${r.deleted} chats`, 'info');
-    const kept = [...new Set(r?.keptBy.map((b) => PROVIDERS[BACKEND_PROVIDER[b]].label))];
-    if (kept.length) toast(`Deleted from this app. ${kept.join(' and ')} still has its own copy.`, 'error');
-  };
-
   const cur = all.find((s) => s.id === selected);
   const parent = cur?.parentId ? all.find((s) => s.id === cur.parentId) : undefined;
   const backTo = backTarget(trail, cur, all);
@@ -426,8 +408,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
           body={`This removes ${deleting.count === 1 ? 'the chat' : `${deleting.count} chats`} for good, with ${deleting.count === 1 ? 'its' : 'their'} images and sub-agents, from this app and from the agent's own history on this computer. Files the agents changed stay. It cannot be undone.`}
           confirmLabel="Delete permanently"
           danger
-          busy={deleteBusy}
-          onConfirm={() => void confirmDelete()}
+          onConfirm={() => void runDelete(deleting.ids)}
           onCancel={cancelDelete}
           testId="delete-modal"
           confirmTestId="confirm-delete"
