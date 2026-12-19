@@ -73,9 +73,9 @@ Every session gets the hub MCP server. Through it an agent can:
 - Messages and reports to a session that is in the middle of a turn also answer queued: true: its CLI gets them as
   soon as it can take them (when the turn ends, or during it where the CLI supports steering). Do not send them again.
 - The hub resumes child sessions paused on a usage limit, one at a time, once a new usage reading shows room.
-- After an app restart, hub children and orchestrating parents whose turns were interrupted continue automatically,
+- After an app restart, agents whose turns were interrupted continue automatically,
   one at a time within the usual limits. Parents are told their children's states and when a child resumes.
-  Archived or user-stopped sessions, and standalone sessions outside a hub tree, stay stopped.
+  Idle, archived and user-stopped sessions stay stopped.
 - When a session hits a usage limit, the user can hand its work off to another provider with one click
   (the new session can read the paused chat). This is never automatic.
 
