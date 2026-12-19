@@ -1,12 +1,14 @@
 import type { ChildProcess } from 'node:child_process';
+import { unwatchFile, watchFile } from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import type { Connector } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
-import { readJson, writeJson } from '../../core/jsonFile.ts';
 import type { Router } from '../../core/router.ts';
+import { connectorFile, existing } from './file.ts';
 import { probeConnector } from './probe.ts';
-import { normalizeStored, type StoredConnector, saveInto, toLaunch, toPublic } from './store.ts';
+import { saveInto, toLaunch, toPublic } from './store.ts';
 
 export interface Connectors {
   /** The connectors as clients see them (names of env vars and headers, never their values). */
@@ -19,53 +21,45 @@ export interface Connectors {
  * `<dataDir>/connectors.json` (mode 0600: it holds API keys). Never writes any CLI's own config files.
  */
 export function registerConnectors(router: Router, ctx: DaemonContext): Connectors {
-  const file = path.join(ctx.config.dataDir, 'connectors.json');
-  let loaded: Promise<StoredConnector[]> | null = null;
-  const load = () => {
-    loaded ??= readJson<unknown>(file, null).then(normalizeStored, (e) => {
-      // A file that cannot be read is left alone (the next save replaces it) and counts as empty.
-      ctx.log.warn('connectors.json could not be read', { error: String(e) });
+  const load = () =>
+    file.load(false).catch(() => {
+      ctx.log.warn('connectors.json could not be read');
       return [];
     });
-    return loaded;
+  let revision = 0;
+  let published: Connector[] | undefined;
+  const changed = (list: Connector[]) => {
+    revision++;
+    published = list;
+    ctx.bus.emit('connectors.changed', list);
   };
-  let queue: Promise<unknown> = Promise.resolve();
-  /** Apply one change after the ones before it, persist it, tell the clients. */
-  const change = (fn: (list: StoredConnector[]) => StoredConnector[]): Promise<Connector[]> => {
-    const run = async () => {
-      const next = fn(await load());
-      await writeJson(file, { version: 1, connectors: next });
-      loaded = Promise.resolve(next);
-      const pub = next.map(toPublic);
-      ctx.bus.emit('connectors.changed', pub);
-      return pub;
-    };
-    const result = queue.then(run);
-    queue = result.catch(() => undefined);
-    return result;
-  };
-  const existing = (list: StoredConnector[], name: string): StoredConnector =>
-    list.find((c) => c.name === name) ?? fail('not_found', `No connector named ${name}`);
-
+  const file = connectorFile(ctx.config.dataDir, changed, (message) => ctx.log.warn(message));
   const list = async () => (await load()).map(toPublic);
+  // Watch the path across atomic replacements, including creation of the first connector.
+  // Launches read directly so they never have to wait for the next poll.
+  ctx.onStart.push(() => {
+    const target = path.join(ctx.config.dataDir, 'connectors.json');
+    const refresh = async () => {
+      const current = ++revision;
+      try {
+        const next = (await file.load(false)).map(toPublic);
+        if (current === revision && !isDeepStrictEqual(next, published)) changed(next);
+      } catch {
+        ctx.log.warn('Cannot refresh connectors.json');
+      }
+    };
+    watchFile(target, { interval: 500, persistent: false }, refresh);
+    ctx.onStop.push(() => {
+      unwatchFile(target, refresh);
+      revision++;
+    });
+  });
   ctx.sessions.setMcpServers(async () => toLaunch(await load()));
 
   router.register('connectors.list', list);
-  router.register('connectors.save', ({ connector, replaces }) =>
-    change((l) => saveInto(l, connector, replaces)),
-  );
-  router.register('connectors.setEnabled', ({ name, enabled }) =>
-    change((l) => {
-      const c = existing(l, name);
-      return l.map((x) => (x === c ? { ...c, enabled } : x));
-    }),
-  );
-  router.register('connectors.remove', ({ name }) =>
-    change((l) => {
-      const c = existing(l, name);
-      return l.filter((x) => x !== c);
-    }),
-  );
+  router.register('connectors.save', (params) => file.save(params));
+  router.register('connectors.setEnabled', (params) => file.setEnabled(params));
+  router.register('connectors.remove', (params) => file.remove(params));
   // A test starts the connector's own command: whatever is still running goes down with the daemon.
   const probing = new Set<ChildProcess>();
   ctx.onStop.push(() => {

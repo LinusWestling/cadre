@@ -7,7 +7,7 @@ A desktop workspace for coding with AI agents on top of Git. Run Claude Code, Co
 - **Install a release** (simplest, updates itself): [Windows](#install-on-windows) · [macOS](#install-on-macos) · [Linux](#install-on-linux)
 - **[Run from source](#run-from-source)**: clone this repository and build the app on your own computer.
 
-Then: [Before you start](#before-you-start) · [First run](#first-run) · [Updating](#updating) · [Develop](#develop) · [License](#license)
+Then: [Before you start](#before-you-start) · [First run](#first-run) · [MCP connectors](#manage-mcp-connectors-from-a-terminal) · [Updating](#updating) · [Develop](#develop) · [License](#license)
 
 ## Install on Windows
 
@@ -94,6 +94,31 @@ You only need the ones you want to use. Each CLI keeps its own sign-in; Cadre do
 2. Cadre recommends an agent using the account you choose and the CLIs it finds. Install or sign in from setup if needed.
 3. Choose **Continue to first task**. Try **Explain this project** for a guided tour, or write your own prompt. Check the selected checkout before sending.
 4. Pair your phone later in Settings if you want to follow work remotely.
+
+## Manage MCP connectors from a terminal
+
+From a [source checkout](#run-from-source) with Node 24+ and `npm ci` complete, run these commands as the same user who runs Cadre. The CLI uses the desktop data folder by default. Open Cadre once to create it. For a development daemon, set `CADRE_DATA_DIR` to its existing data folder (normally `.dev-data` in the checkout).
+
+Pipe one JSON object to `add` or `replace NAME`. These examples use a placeholder server address and a local executable you would replace with your own trusted server.
+
+```bash
+echo '{"name":"docs","enabled":true,"transport":"http","url":"https://tools.example.com/mcp"}' | npm run --silent connectors -- add
+echo '{"name":"local","enabled":false,"transport":"stdio","command":"my-mcp-server","args":["--stdio"]}' | npm run --silent connectors -- add
+npm run --silent connectors -- list
+npm run --silent connectors -- enable local
+npm run --silent connectors -- disable docs
+npm run --silent connectors -- remove docs
+```
+
+For `http` or `sse`, supply request headers in `headers`. For `stdio`, supply environment variables in `env`. Both are JSON objects with string values. Pipe sensitive JSON from a secret manager or a private file outside the repository. Keep secrets out of shell history, URLs and command arguments. Cadre stores credentials in `connectors.json` (mode 0600 on Unix). The list shows only names, transports, enabled states and key names.
+
+`add` refuses duplicates. **Replacement takes the complete connector.** Omitted keys are removed. To keep a stored value, include its key with a JSON `null` value, for example `"headers":{"Authorization":null}`. Cadre only reuses headers at the same URL. Use `enable` or `disable` to change just the enabled state.
+
+```bash
+echo '{"name":"local","enabled":true,"transport":"stdio","command":"my-mcp-server","args":["--stdio","--quiet"]}' | npm run --silent connectors -- replace local
+```
+
+In a build that includes this CLI, Settings → Connectors refreshes automatically and new sessions pick up saved changes immediately. Existing agent processes keep their launch configuration. Quit older builds before editing because they cache connectors and do not share the write lock. If a crash leaves the folder `connectors.json.lock` behind, close Cadre and all connector commands before removing that empty folder.
 
 ## Track work across chats
 
