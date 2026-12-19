@@ -51,10 +51,11 @@ function OpenFileLink({ sessionId, path, children }: ChatFileLinkProps) {
 /** Paired phones have no Preview tab. Their separate viewer accepts only the device-bound file grant. */
 function DeviceFileLink({ sessionId, path, children }: ChatFileLinkProps) {
   const { api } = useApp();
-  const showHtml = useContext(ShowChatHtml);
+  const viewer = useContext(ShowChatHtml);
   const html = isChatHtml(path);
   const [openFile, busy] = useAction(async (tab: Window | null) => {
     try {
+      const showHtml = html ? viewer?.begin() : null;
       const file = await api.call('session.fileUrl', { sessionId, path });
       if (html) {
         if (!showHtml) throw new Error('Open the chat to view this file.');

@@ -8,29 +8,46 @@ interface HtmlFile {
   html: string;
 }
 
-export const ShowChatHtml = createContext<((file: HtmlFile) => void) | null>(null);
+type Selection = HtmlFile & { id: number };
+
+export function htmlSelections(show: (file: Selection | null) => void) {
+  let latest = 0;
+  return {
+    begin() {
+      const id = ++latest;
+      return (file: HtmlFile) => {
+        if (id === latest) show({ ...file, id });
+      };
+    },
+    close() {
+      latest++;
+      show(null);
+    },
+  };
+}
+
+export const ShowChatHtml = createContext<ReturnType<typeof htmlSelections> | null>(null);
 
 /** Host the sheet outside the scrolling transcript and keep it open when a streaming item moves. */
 export function ChatHtml({ children }: { children: ReactNode }) {
-  const [file, setFile] = useState<HtmlFile | null>(null);
+  const [file, setFile] = useState<Selection | null>(null);
   const [failed, setFailed] = useState(false);
+  const [viewer] = useState(() =>
+    htmlSelections((next) => {
+      setFailed(false);
+      setFile(next);
+    }),
+  );
   return (
-    <ShowChatHtml.Provider value={setFile}>
+    <ShowChatHtml.Provider value={viewer}>
       {children}
       {file && (
-        <Sheet
-          tall
-          title={<div className="ell">{file.name}</div>}
-          onClose={() => {
-            setFile(null);
-            setFailed(false);
-          }}
-        >
+        <Sheet tall title={<div className="ell">{file.name}</div>} onClose={viewer.close}>
           {failed ? (
             <div role="alert">Could not open the isolated viewer. Reload the app and try again.</div>
           ) : (
             <iframe
-              key={file.name}
+              key={file.id}
               className="chat-html-frame"
               title="HTML file"
               referrerPolicy="no-referrer"

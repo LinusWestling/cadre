@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import { requestPreview, takePreview } from '../../../state/previewLink.ts';
-import { ShowChatHtml } from './ChatHtml.tsx';
+import { htmlSelections, ShowChatHtml } from './ChatHtml.tsx';
 import { Markdown } from './Markdown.tsx';
 
 const repo = { id: 'r', path: '/work' };
@@ -132,7 +132,7 @@ it('hands only the signed file contents to the phone sheet, never a URL or Previ
   const out = renderToStaticMarkup(
     createElement(
       ShowChatHtml.Provider,
-      { value: show },
+      { value: htmlSelections(show) },
       createElement(Markdown, {
         sessionId: 's',
         text: '[Profiles](file:///Users/me/Desktop/Profiles.html) [other](preview:/tmp/b.html)',
@@ -149,6 +149,23 @@ it('hands only the signed file contents to the phone sheet, never a URL or Previ
     new URL(url, location.origin),
     expect.objectContaining({ mode: 'same-origin', redirect: 'error', referrerPolicy: 'no-referrer' }),
   );
-  expect(show.mock.calls).toEqual([[{ name: 'Profiles.html', html }]]);
+  expect(show.mock.calls).toEqual([[{ name: 'Profiles.html', html, id: 1 }]]);
   expect(takePreview()).toBeNull();
+});
+
+it('keeps only the latest HTML selection even when two paths share a filename', () => {
+  const show = vi.fn();
+  const viewer = htmlSelections(show);
+  const a = viewer.begin();
+  const b = viewer.begin();
+  const name = 'demo.html';
+  b({ name, html: 'second' });
+  a({ name, html: 'first' });
+  expect(show.mock.calls).toEqual([[{ name, html: 'second', id: 2 }]]);
+  viewer.begin()({ name, html: 'third' });
+  expect(show).toHaveBeenLastCalledWith({ name, html: 'third', id: 3 });
+  const pending = viewer.begin();
+  viewer.close();
+  pending({ name, html: 'late' });
+  expect(show).toHaveBeenLastCalledWith(null);
 });
