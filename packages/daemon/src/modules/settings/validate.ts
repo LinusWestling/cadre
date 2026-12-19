@@ -191,6 +191,10 @@ export function applyPatch(current: Settings, patch: Record<string, unknown>): S
   return next as unknown as Settings;
 }
 
+// Settings writes include unchanged built-in prompts alongside custom ones.
+const PREVIOUS_TASK_OFFER =
+  "For substantial work only, check get_task. If none exists, briefly offer to track this work at the end of your reply. If you're the only active parent and a task exists, offer to continue, update or remove tracking. With other active parents, suggest merging only related new scope. Mention /task to create or update and /task delete to remove tracking. Don't interrupt work or change scope without consent. Skip quick questions and unrelated work.";
+
 /**
  * Lenient reading of a stored file: every key that is missing or no longer valid falls back to the default,
  * nested records are completed from the defaults. Never throws.
@@ -206,7 +210,10 @@ export function normalizeStored(stored: unknown, defaults: Settings): Settings {
       // Keep each valid customization when a file predates a prompt or one entry is damaged.
       for (const name of PROMPT_KEYS) {
         const entry = prompt.safeParse((v as Record<string, unknown>)[name]);
-        if (entry.success) settings.prompts[name] = entry.data;
+        if (!entry.success) continue;
+        if (name === 'taskOffer' && entry.data.text === PREVIOUS_TASK_OFFER)
+          entry.data.text = defaults.prompts.taskOffer.text;
+        settings.prompts[name] = entry.data;
       }
       continue;
     }

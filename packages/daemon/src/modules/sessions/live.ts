@@ -140,6 +140,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       dataDir: deps.dataDir,
       log: deps.log,
       prompts: () => deps.settings.get().prompts,
+      tasksAvailable: () => this.#store.tasksAvailable,
       shared: (e) =>
         this.list().some(
           (s) =>

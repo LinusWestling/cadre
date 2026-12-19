@@ -33,6 +33,24 @@ it('recognizes explicit commands and keeps optional prompts independent', () => 
   expect(promptGuidance('build', p, false, true, false)).toContain(p.taskProgress.text);
 });
 
+it('distinguishes an empty repository task from a possible merge with other parents active', () => {
+  const fresh = promptGuidance('Build search', DEFAULT_PROMPTS, true, false, true);
+  expect(fresh).toContain('Other parent sessions are active.');
+  expect(fresh).toContain('No repository task is currently tracked.');
+  expect(fresh).toContain(DEFAULT_PROMPTS.taskOffer.text);
+  const existing = promptGuidance('Build search', DEFAULT_PROMPTS, true, true, true);
+  expect(existing).toContain('A repository task is currently tracked.');
+  expect(existing).not.toContain('No repository task');
+  expect(existing).toContain(DEFAULT_PROMPTS.taskProgress.text);
+});
+
+it('skips the offer when the task file cannot be read', () => {
+  const advice = promptGuidance('Build search', DEFAULT_PROMPTS, true, undefined, true);
+  expect(advice).toContain('Repository tasks are unavailable.');
+  expect(advice).not.toContain(DEFAULT_PROMPTS.taskOffer.text);
+  expect(advice).not.toContain('No repository task');
+});
+
 it('guides both first send paths once, merges progress, rejects stale or unauthorized removal', async () => {
   const { ctx, bus, dataDir, settings, router } = await testContext();
   const reg = new LiveSessionRegistry({ dataDir, bus, settings, log: ctx.log, env: () => ({}) });

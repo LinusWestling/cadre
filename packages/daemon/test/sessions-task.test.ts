@@ -425,7 +425,7 @@ describe('Track as task', () => {
       reg.registerBackend(fakeBackend().backend);
       expect(reg.get(old.id)?.id).toBe(old.id);
       expect(reg.get(old.id)?.task).toBeUndefined();
-      expect(reg.getRepoTask(old.id)).toBeUndefined();
+      expect(() => reg.getRepoTask(old.id)).toThrow(/repo-tasks.json/);
       await expect(reg.updateRepoTask(old.id, 0, fields)).rejects.toThrow(/repo-tasks.json/);
       const next = await reg.create({ ...req, handoffFromId: old.id });
       await reg.close(next.id);

@@ -138,15 +138,14 @@ export class SessionStore {
   }
 
   task(repo: string) {
-    const record = this.#tasks?.get(repo);
+    if (!this.#tasks) return fail('internal', 'Tasks are unavailable. Restore repo-tasks.json and restart.');
+    const record = this.#tasks.get(repo);
     return record && 'title' in record ? record : undefined;
   }
 
   /** One file for all projects. Check the revision and derive links inside the same queue as the write. */
   saveTask(repo: string, change: TaskChange): Promise<SessionSummary[]> {
     const result = this.#taskWrite.then(async () => {
-      if (!this.#tasks)
-        return fail('internal', 'Tasks are unavailable. Restore repo-tasks.json and restart.');
       const record = change(this.task(repo));
       if (!record) return [];
       const next = new Map(this.#tasks).set(repo, record);

@@ -34,6 +34,7 @@ const HELD_PROMPT = 'The messages above arrived while you waited for a login.';
 export interface DeliveryHost {
   dataDir: string;
   prompts(): Settings['prompts'];
+  tasksAvailable(): boolean;
   shared(e: Entry): boolean;
   log: Logger;
   item(e: Entry, op: 'append' | 'replace', item: ChatItem): void;
@@ -589,7 +590,7 @@ export class PromptDelivery {
         text,
         this.#host.prompts(),
         first,
-        Boolean(e.summary.task),
+        this.#host.tasksAvailable() ? Boolean(e.summary.task) : undefined,
         first && this.#host.shared(e),
       );
     }
