@@ -16,6 +16,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "connectors": "node --conditions=development packages/daemon/src/modules/connectors/cli.ts",
     "dev": "node scripts/dev.mjs",
     "build": "npm run build -w packages/shared && npm run build -w packages/daemon && npm run build -w packages/ui && npm run build -w apps/desktop",
     "start": "npm run start -w apps/desktop",

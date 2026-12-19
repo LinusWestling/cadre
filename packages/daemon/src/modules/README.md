@@ -174,10 +174,13 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Talks to:** **skills** plugins, `ctx.repos`; the connector list is passed in from `modules/index.ts`.
 
 ### `connectors`
-- **Owns:** `connectors.json` (mode 0600, one writer): the MCP servers the user connected in the app, with their
+- **Owns:** `connectors.json` (mode 0600, one writer): the MCP servers the user connected in the app or locally by CLI, with their
   env/header values. Hands the enabled ones to every session at CLI start. Never writes a CLI's own config.
 - **Entry / public:** `connectors/index.ts` → `registerConnectors` → `Connectors` (`list()`, values left out).
 - **Files:** `store.ts` validation, save/merge rules (a value sent as `null` is kept), public and launch shapes.
+  `file.ts` owns reads and atomic writes for both the daemon and `cli.ts` (`npm run connectors`). Writers hold
+  `connectors.json.lock` across the read and update. Each agent launch reads the current file directly.
+  The daemon watches the path across atomic replacements and publishes public changes to open settings views.
 - **RPCs:** `connectors.list` (device), `connectors.save/setEnabled/remove/test` (desktop). `test` connects to one
   server as an agent would (`probe.ts`: MCP handshake and tool list; a command is started, then stopped, and any
   still running is killed on `ctx.onStop`) and answers with a `ConnectorCheck` in plain words (D69). A setup line

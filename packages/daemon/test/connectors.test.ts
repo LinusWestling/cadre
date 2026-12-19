@@ -3,6 +3,7 @@ import path from 'node:path';
 import { type Connector, HUB_MCP_NAME } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import { EventBus } from '../src/core/events.ts';
+import { writeJson } from '../src/core/jsonFile.ts';
 import { createLogger } from '../src/core/log.ts';
 import { acpMcpServers } from '../src/modules/agents/acp/mcpServers.ts';
 import type { McpServerLaunch } from '../src/modules/agents/backend.ts';
@@ -12,6 +13,7 @@ import { agentTools } from '../src/modules/knowledge/tools.ts';
 import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
 import { SettingsStore } from '../src/modules/settings/store.ts';
 import { device, testContext } from './support/context.ts';
+import { eventually } from './support/eventually.ts';
 import { fakeBackend } from './support/fakeBackend.ts';
 import { tempDir } from './support/tmp.ts';
 
@@ -45,6 +47,26 @@ async function rig(dataDir?: string) {
 }
 
 describe('connectors', () => {
+  it('updates open settings after external atomic writes without exposing credentials', async () => {
+    const r = await rig();
+    for (const start of r.ctx.onStart) await start({ port: 0, url: '' });
+    try {
+      expect(await r.ok('connectors.list')).toEqual([]);
+      const latest = () =>
+        r.events.filter((e) => e.topic === 'connectors.changed').at(-1)?.data as Connector[] | undefined;
+      await writeJson(r.file, { version: 1, connectors: [{ ...remote, env: {} }] });
+      await eventually(() => latest()?.[0]?.name === remote.name, { timeoutMs: 2000 });
+      expect(latest()).toEqual(await r.ok('connectors.list'));
+      expect(JSON.stringify(r.events)).not.toContain(KEY);
+      expect(await r.launch()).toMatchObject([{ headers: remote.headers }]);
+      await writeJson(r.file, { version: 1, connectors: [] });
+      await eventually(() => latest()?.length === 0, { timeoutMs: 2000 });
+      expect(await r.launch()).toEqual([]);
+    } finally {
+      for (const stop of r.ctx.onStop) await stop();
+    }
+  });
+
   it('stores values on disk only: clients get the names, sessions get the values', async () => {
     const r = await rig();
     expect(await r.ok('connectors.list')).toEqual([]);
