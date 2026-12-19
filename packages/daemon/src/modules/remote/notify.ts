@@ -1,3 +1,4 @@
+import type { NotificationPreferences } from '@aieditor/shared';
 import {
   APP_NAME,
   type PermissionRequest,
@@ -9,13 +10,17 @@ import {
 } from '@aieditor/shared';
 import type { EventBus } from '../../core/events.ts';
 import type { Logger } from '../../core/log.ts';
+import type { NativeAlert, NativePushSender } from './apns.ts';
 import type { Devices } from './devices.ts';
 import type { DeclarativePush, WebPushSender } from './webpush.ts';
 
 /** What the lock screen may show (§4.7, NOTES q18): repo and session names only. Never commands or code. */
-interface PushNote {
+export interface PushNote {
+  kind: NativeAlert['kind'];
   title: string;
   body: string;
+  sessionId: string;
+  approval?: Omit<NonNullable<NativeAlert['approval']>, 'authenticate'>;
   /** Path + query inside the app, e.g. `/?session=abc`. */
   path: string;
   /** Replaces an undelivered push with the same topic. */
@@ -37,9 +42,21 @@ const WHAT: Record<PermissionRequest['kind'], string> = {
 const clip = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const label = (p: SessionSummary['provider'] | undefined) => (p ? PROVIDERS[p].label : 'An agent');
 
+export function approvalActions(req: PermissionRequest): PushNote['approval'] | undefined {
+  if (req.questions || req.limitRaise || req.kind === 'question' || req.detail?.tool === 'switch_mode')
+    return undefined;
+  const allow = req.options.find((o) => o.kind === 'allow_once');
+  const deny = req.options.find((o) => o.kind === 'reject_once');
+  return allow && deny ? { requestId: req.id, allowOptionId: allow.id, denyOptionId: deny.id } : undefined;
+}
+
 export function approvalNote(req: PermissionRequest, s: SessionSummary | undefined, repo: string): PushNote {
+  const approval = approvalActions(req);
   const where = s ? ` in “${clip(s.title)}”` : '';
   return {
+    kind: 'approval',
+    sessionId: req.sessionId,
+    ...(approval ? { approval } : {}),
     title: req.questions || req.limitRaise ? `Question · ${repo}` : `Approval needed · ${repo}`,
     body:
       req.questions || req.limitRaise
@@ -54,6 +71,8 @@ export function approvalNote(req: PermissionRequest, s: SessionSummary | undefin
 
 function spawnNote(req: SpawnRequest, parent: SessionSummary | undefined, repo: string): PushNote {
   return {
+    kind: 'approval',
+    sessionId: req.parentSessionId,
     title: `Spawn request · ${repo}`,
     body: `${label(parent?.provider)} wants to start a ${PROVIDERS[req.provider].label} session.`,
     path: `/?session=${encodeURIComponent(req.parentSessionId)}`,
@@ -64,6 +83,8 @@ function spawnNote(req: SpawnRequest, parent: SessionSummary | undefined, repo: 
 
 function finishedNote(s: SessionSummary, repo: string): PushNote {
   return {
+    kind: 'finished',
+    sessionId: s.id,
     title: `Session finished · ${repo}`,
     body: `“${clip(s.title)}” is done.`,
     path: `/?session=${encodeURIComponent(s.id)}`,
@@ -72,8 +93,22 @@ function finishedNote(s: SessionSummary, repo: string): PushNote {
   };
 }
 
+function usageLimitNote(s: SessionSummary, repo: string): PushNote {
+  return {
+    kind: 'usageLimit',
+    sessionId: s.id,
+    title: `Usage limit · ${repo}`,
+    body: `${label(s.provider)} hit its usage limit in “${clip(s.title)}”.`,
+    path: `/?session=${encodeURIComponent(s.id)}`,
+    topic: `limit-${s.id}-${s.usagePause?.resetsAt ?? ''}`,
+    ttl: 86_400,
+  };
+}
+
 function loginNote(s: SessionSummary): PushNote {
   return {
+    kind: 'login',
+    sessionId: s.id,
     title: `Login needed · ${PROVIDERS[s.provider].label}`,
     body: 'Log in on your computer. Your sessions are paused until then.',
     path: `/?session=${encodeURIComponent(s.id)}`,
@@ -107,11 +142,12 @@ export interface NotifierDeps {
   log: Logger;
   devices: Devices;
   sender: () => Promise<WebPushSender>;
+  nativeSender?: () => Promise<NativePushSender>;
   repoName: (repoId: string) => string;
   /** Remote app origin (navigate URLs must be absolute and on the PWA's origin). */
   appOrigin: () => string;
   /** Devices with a live socket see it in the app; no push to them. */
-  connectedDeviceIds: () => Set<string>;
+  connectedDeviceIds: (topic?: 'session.updated') => Set<string>;
   sessions: () => SessionSummary[];
   /** Can the parent agent answer this request? */
   agentMayAnswer?: (request: PermissionRequest) => boolean;
@@ -233,6 +269,8 @@ export class PushNotifier {
         const s = data as SessionSummary;
         const before = this.#sessions.get(s.id);
         this.#sessions.set(s.id, s);
+        if (before && !before.usagePause && s.usagePause && !s.parentId && s.origin !== 'subagent')
+          void this.#send(usageLimitNote(s, this.#d.repoName(s.repoId)));
         if (before && turnFinished(before, s)) this.#owed.add(s.id);
         // Stopped, failed or put away: the user did that, or sees it in the app.
         else if (s.archived || wasStopped(s) || (before && isWorking(before) && !isWorking(s)))
@@ -303,40 +341,85 @@ export class PushNotifier {
     }
   }
 
-  /** Encrypt and send to every subscribed device that isn't looking at the app right now. */
+  /** Encrypt and send to every eligible device that isn't looking at the app right now. */
   async #send(note: PushNote): Promise<void> {
     const d = this.#d;
     const live = d.connectedDeviceIds();
-    const targets = d.devices.pushTargets().filter((t) => !live.has(t.deviceId));
-    if (!targets.length) return;
-    let sender: Awaited<ReturnType<typeof d.sender>>;
-    let msg: DeclarativePush;
-    try {
-      sender = await d.sender();
-      msg = {
-        web_push: 8030,
-        notification: {
-          title: note.title,
-          body: note.body,
-          navigate: new URL(note.path, d.appOrigin()).href,
-          tag: note.topic,
-        },
-      };
-    } catch (e) {
-      // No keys or no address to link to: a notification that cannot be built is skipped, never thrown.
-      d.log.warn('push not sent', { error: String(e) });
-      return;
+    const web =
+      note.kind === 'usageLimit' ? [] : d.devices.pushTargets().filter((t) => !live.has(t.deviceId));
+    const watching = d.connectedDeviceIds('session.updated');
+    const native = d.devices.nativePushTargets().filter((t) => !watching.has(t.deviceId));
+    const enabled = (p: NotificationPreferences): boolean =>
+      note.kind === 'finished'
+        ? p.standard.finished
+        : note.kind === 'usageLimit'
+          ? p.standard.usageLimit
+          : p.standard.approval;
+
+    if (web.length) {
+      try {
+        const sender = await d.sender();
+        const msg: DeclarativePush = {
+          web_push: 8030,
+          notification: {
+            title: note.title,
+            body: note.body,
+            navigate: new URL(note.path, d.appOrigin()).href,
+            tag: note.topic,
+          },
+        };
+        await Promise.all(
+          web.map(async (t) => {
+            try {
+              if (!enabled(d.devices.notificationPreferences(t.deviceId))) return;
+              const r = await sender.send(t.sub, msg, { ttl: note.ttl, topic: note.topic });
+              if (r.gone) await d.devices.dropPushEndpoint(t.sub.endpoint);
+              if (!r.ok) d.log.warn('push refused', { status: r.status, device: t.deviceId });
+            } catch (e) {
+              d.log.warn('push failed', { device: t.deviceId, error: String(e) });
+            }
+          }),
+        );
+      } catch (e) {
+        // No keys or no address to link to: a notification that cannot be built is skipped, never thrown.
+        d.log.warn('push not sent', { error: String(e) });
+      }
     }
-    await Promise.all(
-      targets.map(async (t) => {
-        try {
-          const r = await sender.send(t.sub, msg, { ttl: note.ttl, topic: note.topic });
-          if (r.gone) await d.devices.dropPushEndpoint(t.sub.endpoint);
-          if (!r.ok) d.log.warn('push refused', { status: r.status, device: t.deviceId });
-        } catch (e) {
-          d.log.warn('push failed', { device: t.deviceId, error: String(e) });
-        }
-      }),
-    );
+
+    if (native.length && d.nativeSender) {
+      try {
+        const sender = await d.nativeSender();
+        const connected = d.connectedDeviceIds('session.updated');
+        const current = new Map(d.devices.nativePushTargets().map((t) => [t.deviceId, t.registration]));
+        await Promise.all(
+          native.map(async (t) => {
+            if (connected.has(t.deviceId) || current.get(t.deviceId) !== t.registration) return;
+            const preferences = d.devices.notificationPreferences(t.deviceId);
+            if (!enabled(preferences)) return;
+            try {
+              const alert: NativeAlert = {
+                version: 1,
+                kind: note.kind,
+                title: note.title,
+                body: note.body,
+                path: note.path,
+                sessionId: note.sessionId,
+                ...(note.approval ? { approval: { ...note.approval, authenticate: false } } : {}),
+              };
+              const r = await sender.sendAlert(t.registration, alert, preferences, {
+                ttl: note.ttl,
+                topic: note.topic,
+              });
+              if (r.gone || r.revoked) await d.devices.dropNativePush(t.deviceId, t.registration);
+              if (!r.ok) d.log.warn('native push refused', { status: r.status, device: t.deviceId });
+            } catch (e) {
+              d.log.warn('native push failed', { device: t.deviceId, error: String(e) });
+            }
+          }),
+        );
+      } catch (e) {
+        d.log.warn('native push not sent', { error: String(e) });
+      }
+    }
   }
 }

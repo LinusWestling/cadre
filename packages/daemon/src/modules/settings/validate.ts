@@ -54,6 +54,21 @@ const providerCap = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const remoteProvider = z.enum(['tailscale', 'cloudflare']);
 const hostname = z.string().min(1).max(253);
 const accessEmail = z.email().max(254);
+const pushRelayUrl = z
+  .url()
+  .max(2048)
+  .refine((s) => {
+    if (!URL.canParse(s)) return false;
+    const url = new URL(s);
+    return (
+      url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      url.pathname === '/' &&
+      !url.search &&
+      !url.hash
+    );
+  }, 'must be an HTTPS origin');
 
 /** Full value of each key, as stored. */
 const FULL = {
@@ -97,6 +112,7 @@ const FULL = {
       lastProvider: remoteProvider.optional(),
       hostname: hostname.optional(),
       accessEmail: accessEmail.optional(),
+      pushRelayUrl,
       openAtLogin: z.boolean().optional(),
     })
     .strict(),
@@ -142,6 +158,7 @@ const PATCH_NESTED: Record<Nested, z.ZodType> = {
       lastProvider: remoteProvider,
       hostname: hostname.nullable(),
       accessEmail: accessEmail.nullable(),
+      pushRelayUrl,
       openAtLogin: z.boolean(),
     })
     .partial()

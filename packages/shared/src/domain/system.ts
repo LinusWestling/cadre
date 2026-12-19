@@ -1,3 +1,4 @@
+import { APP_SLUG } from '../app.ts';
 import type { AssistantPrompt, PromptKey } from '../assistantPrompts.ts';
 import type { ApprovalMode, BackendId, ProviderId } from './agents.ts';
 
@@ -96,6 +97,9 @@ export interface NativeAttention {
 /* ---------------- remote + pairing + push (D2, D7, D17, D27) ---------------- */
 
 export type RemoteProviderId = 'tailscale' | 'cloudflare';
+
+/** The owner-hosted relay (apps/push-relay, D118). Any Cadre install can use it: phones prove themselves with App Attest (D120). */
+export const DEFAULT_PUSH_RELAY_URL = `https://${APP_SLUG}-push-relay.taskie-backend.workers.dev`;
 
 export interface RemoteStatus {
   provider: RemoteProviderId | null;
@@ -294,6 +298,8 @@ export interface Settings {
     lastProvider?: RemoteProviderId;
     hostname?: string;
     accessEmail?: string;
+    /** Owner-hosted, content-blind APNs relay (D118). */
+    pushRelayUrl: string;
     /**
      * Open the app when the user logs in to the computer, while remote access is on: after a restart the
      * phone gets its access back without anyone at the desk. Missing: yes.

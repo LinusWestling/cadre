@@ -4,6 +4,8 @@ import { isPackaged } from '../../core/config.ts';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
+import { NativeActivityNotifier } from './activity.ts';
+import { loadOrCreateRelayKeys, NativePushSender, type RelayFetch } from './apns.ts';
 import { CloudflareProvider } from './cloudflare.ts';
 import { Devices } from './devices.ts';
 import { cloudflareScript, FakeRunner, tailscaleScript } from './fake.ts';
@@ -39,6 +41,7 @@ export interface RemoteModuleOptions {
   /** Can the parent agent answer this request (hub policy)? Then the user is notified only if it does not. */
   agentMayAnswer?: (request: PermissionRequest) => boolean;
   fetch?: ConstructorParameters<typeof WebPushSender>[0]['fetch'];
+  nativeFetch?: RelayFetch;
 }
 
 /** Dev/QA only: `<PREFIX>_MOCK_REMOTE=1` fakes both CLIs as installed and ready (see fake.ts). */
@@ -106,16 +109,40 @@ export function registerRemote(
     );
     return sender;
   };
+  let nativeSender: Promise<NativePushSender> | null = null;
+  const getNativeSender = () => {
+    nativeSender ??= loadOrCreateRelayKeys(ctx.config.dataDir).then(
+      (keys) =>
+        new NativePushSender({
+          keys,
+          relayUrl: () => ctx.settings.get().remote.pushRelayUrl,
+          ...(opts.nativeFetch ? { fetch: opts.nativeFetch } : {}),
+        }),
+    );
+    const pending = nativeSender;
+    void pending.catch(() => {
+      if (nativeSender === pending) nativeSender = null;
+    });
+    return pending;
+  };
   const notifier = new PushNotifier({
     bus: ctx.bus,
     log,
     devices,
     sender: getSender,
+    nativeSender: getNativeSender,
     repoName: (id) => ctx.repos.recent().find((r) => r.id === id)?.name ?? APP_NAME,
     appOrigin: () => service.appOrigin ?? loopbackUrl,
-    connectedDeviceIds: () => ctx.auth.connectedDeviceIds(),
+    connectedDeviceIds: (topic) => ctx.auth.connectedDeviceIds(topic),
     sessions: () => ctx.sessions.list(),
     ...(opts.agentMayAnswer ? { agentMayAnswer: opts.agentMayAnswer } : {}),
+  });
+  const activityNotifier = new NativeActivityNotifier({
+    bus: ctx.bus,
+    devices,
+    sender: getNativeSender,
+    connectedDeviceIds: () => ctx.auth.connectedDeviceIds('session.updated'),
+    log,
   });
   ctx.bus.onAny((topic) => {
     if (topic === 'devices.changed') service.devicesChanged();
@@ -124,10 +151,12 @@ export function registerRemote(
   ctx.onStart.push(async ({ port, url }) => {
     loopbackUrl = url;
     await loaded;
+    activityNotifier.restore(ctx.sessions.list());
     await service.started(port);
   });
   ctx.onStop.push(async () => {
     notifier.dispose();
+    activityNotifier.dispose();
     devices.cancel();
     await service.stop();
     await devices.close();
@@ -180,6 +209,17 @@ export function registerRemote(
     return null;
   });
 
+  router.register('devices.notificationPreferences.get', async (_p, caller) => {
+    const id = caller.deviceId ?? fail('bad_request', 'Notifications are for paired devices');
+    await loaded;
+    return devices.notificationPreferences(id);
+  });
+  router.register('devices.notificationPreferences.set', async (preferences, caller) => {
+    const id = caller.deviceId ?? fail('bad_request', 'Notifications are for paired devices');
+    await loaded;
+    return devices.setNotificationPreferences(id, preferences);
+  });
+
   /* ---------------- push ---------------- */
   router.register('push.vapidKey', async () => ({ publicKey: (await getSender()).publicKey }));
   router.register('push.subscribe', async (sub, caller) => {
@@ -189,12 +229,40 @@ export function registerRemote(
     return null;
   });
   router.register('push.unsubscribe', async (_p, caller) => {
-    if (caller.deviceId) await devices.setPush(caller.deviceId, null);
+    if (caller.deviceId) {
+      await devices.setPush(caller.deviceId, null);
+      const native = devices.get(caller.deviceId)?.nativePush;
+      if (native) await devices.dropNativePush(caller.deviceId, native);
+    }
     return null;
   });
-  router.register('push.status', (_p, caller) => ({
-    subscribed: !!(caller.deviceId && devices.get(caller.deviceId)?.push),
-  }));
+  // The phone proves itself to the relay with App Attest (D120); the daemon holds no relay secret. `registered`
+  // lets the phone skip the relay while this token's capability still stands (a 403 from the relay drops it).
+  router.register('push.native.registration', async ({ deviceToken }, caller) => {
+    const id = caller.deviceId ?? fail('bad_request', 'Native push is for paired devices');
+    await loaded;
+    return {
+      relayUrl: ctx.settings.get().remote.pushRelayUrl,
+      publicKey: (await getNativeSender()).publicKey,
+      registered: devices.get(id)?.nativePush?.deviceToken === deviceToken,
+    };
+  });
+  router.register('push.native.register', async (registration, caller) => {
+    const id = caller.deviceId ?? fail('bad_request', 'Native push is for paired devices');
+    await loaded;
+    await devices.setNativePush(id, registration);
+    return null;
+  });
+  router.register('push.native.activity', async ({ key, token }, caller) => {
+    const id = caller.deviceId ?? fail('bad_request', 'Native push is for paired devices');
+    await loaded;
+    await devices.setNativeActivity(id, key, token);
+    return null;
+  });
+  router.register('push.status', (_p, caller) => {
+    const device = caller.deviceId ? devices.get(caller.deviceId) : undefined;
+    return { subscribed: !!(device?.push || device?.nativePush) };
+  });
 
   return () => service.stop();
 }

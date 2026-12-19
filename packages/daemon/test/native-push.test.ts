@@ -1,0 +1,831 @@
+import { createDecipheriv, createHash, createPublicKey, verify } from 'node:crypto';
+import { mkdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import {
+  APP_NAME,
+  type NotificationPreferences,
+  notificationPreferencesSchema,
+  type PermissionRequest,
+  type SessionSummary,
+} from '@aieditor/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EventBus } from '../src/core/events.ts';
+import { createLogger } from '../src/core/log.ts';
+import { LINGER_S, NativeActivityNotifier, pushedActivityState } from '../src/modules/remote/activity.ts';
+import {
+  encryptNativeAlert,
+  loadOrCreateRelayKeys,
+  type NativeActivityPush,
+  type NativeActivityState,
+  type NativeAlert,
+  NativePushSender,
+  PUSHED_STEP,
+} from '../src/modules/remote/apns.ts';
+import { Devices, type NativePushRegistration } from '../src/modules/remote/devices.ts';
+import { approvalActions, PushNotifier } from '../src/modules/remote/notify.ts';
+import { eventually } from './support/eventually.ts';
+import { tempDir } from './support/tmp.ts';
+
+const log = createLogger('test', true);
+const key = Buffer.alloc(32, 4).toString('base64url');
+const registration: NativePushRegistration = {
+  deviceToken: 'a'.repeat(64),
+  capability: 'capability',
+  encryptionKey: key,
+  environment: 'sandbox',
+  pushToStartToken: 'b'.repeat(64),
+  activities: { s1: 'c'.repeat(64) },
+  createdAt: new Date(0).toISOString(),
+};
+const defaults = (): NotificationPreferences => notificationPreferencesSchema.parse({});
+
+function decrypt(ciphertext: string): NativeAlert {
+  const data = Buffer.from(ciphertext, 'base64url');
+  expect(data[0]).toBe(1);
+  const decipher = createDecipheriv('aes-256-gcm', Buffer.from(key, 'base64url'), data.subarray(1, 13));
+  decipher.setAuthTag(data.subarray(data.length - 16));
+  return JSON.parse(
+    Buffer.concat([decipher.update(data.subarray(13, data.length - 16)), decipher.final()]).toString(),
+  ) as NativeAlert;
+}
+
+describe('native APNs push', () => {
+  it('only offers one-time decisions, never persistent grants, plans or questions', () => {
+    const req = {
+      kind: 'shell',
+      detail: {},
+      id: 'r',
+      options: [
+        { kind: 'allow_always', id: 'always' },
+        { kind: 'reject_once', id: 'deny' },
+      ],
+    } as PermissionRequest;
+    expect(approvalActions(req)).toBeUndefined();
+    req.options.push({ kind: 'allow_once', id: 'once', label: 'Allow' });
+    expect(approvalActions(req)).toEqual({ requestId: 'r', allowOptionId: 'once', denyOptionId: 'deny' });
+    expect(approvalActions({ ...req, kind: 'question' })).toBeUndefined();
+    expect(approvalActions({ ...req, detail: { tool: 'switch_mode' } })).toBeUndefined();
+  });
+
+  it('round-trips the versioned AES-256-GCM envelope used by CryptoKit', () => {
+    const alert: NativeAlert = {
+      version: 1,
+      kind: 'approval',
+      title: 'Approval needed',
+      body: 'An agent asks to run a command',
+      path: '/?session=s1&req=r1',
+      sessionId: 's1',
+      approval: { requestId: 'r1', allowOptionId: 'allow', denyOptionId: 'deny', authenticate: true },
+    };
+    const ciphertext = encryptNativeAlert(key, alert, Buffer.alloc(12, 8));
+    expect(ciphertext).not.toContain('Approval');
+    expect(decrypt(ciphertext)).toEqual(alert);
+  });
+
+  it('signs the exact relay body and keeps alert text out of it', async () => {
+    const dir = await tempDir();
+    const keys = await loadOrCreateRelayKeys(dir);
+    expect(await loadOrCreateRelayKeys(dir)).toEqual(keys);
+    const requests: Array<{ url: string; headers: Record<string, string>; body: Buffer }> = [];
+    const sender = new NativePushSender({
+      keys,
+      relayUrl: () => 'https://relay.example',
+      now: () => 1_800_000_000_000,
+      fetch: async (url, init) => {
+        requests.push({ url, ...init });
+        return { status: 200 };
+      },
+    });
+    await sender.sendAlert(
+      registration,
+      {
+        version: 1,
+        kind: 'approval',
+        title: 'Secret session title',
+        body: 'Secret request text',
+        path: '/?session=s1&req=r1',
+        sessionId: 's1',
+        approval: { requestId: 'r1', allowOptionId: 'a', denyOptionId: 'd', authenticate: false },
+      },
+      defaults(),
+      { ttl: 600, topic: 'r1' },
+    );
+    const request = requests[0];
+    expect(request?.url).toBe('https://relay.example/v1/push');
+    const raw = request?.body.toString() ?? '';
+    expect(raw).not.toContain('Secret');
+    const body = JSON.parse(raw) as { deviceToken: string; ciphertext: string };
+    expect(body.deviceToken).toBe(registration.deviceToken);
+    expect(decrypt(body.ciphertext).approval?.authenticate).toBe(true);
+    const timestamp = request?.headers['x-cadre-timestamp'] as string;
+    const digest = createHash('sha256')
+      .update(request?.body ?? Buffer.alloc(0))
+      .digest('base64url');
+    const signed = `CADRE-PUSH-V1\n${timestamp}\n${digest}`;
+    expect(
+      verify(
+        'sha256',
+        Buffer.from(signed),
+        {
+          key: createPublicKey({
+            key: Buffer.from(keys.publicKey, 'base64url'),
+            format: 'der',
+            type: 'spki',
+          }),
+          dsaEncoding: 'ieee-p1363',
+        },
+        Buffer.from(request?.headers['x-cadre-signature'] ?? '', 'base64url'),
+      ),
+    ).toBe(true);
+    await rm(dir, { recursive: true, force: true });
+  });
+});
+
+describe('native routing and preferences', () => {
+  it('sends approvals, finished and usage-limit alerts only when their preference is on', async () => {
+    const bus = new EventBus();
+    let preferences = defaults();
+    let sessions: SessionSummary[] = [];
+    const live = new Set<string>();
+    const alerts: NativeAlert[] = [];
+    const nativeSender = {
+      sendAlert: vi.fn(async (_r: unknown, alert: NativeAlert) => {
+        alerts.push(alert);
+        return { status: 200, ok: true, gone: false };
+      }),
+    };
+    const devices = {
+      pushTargets: () => [],
+      nativePushTargets: () => [{ deviceId: 'd1', registration }],
+      notificationPreferences: () => preferences,
+      dropNativePush: vi.fn(),
+    } as unknown as Devices;
+    const notifier = new PushNotifier({
+      bus,
+      log,
+      devices,
+      sender: async () => {
+        throw new Error('web push must not be loaded');
+      },
+      nativeSender: async () => nativeSender as unknown as NativePushSender,
+      repoName: () => 'repo',
+      appOrigin: () => 'https://host',
+      connectedDeviceIds: () => live,
+      sessions: () => sessions,
+      timing: { settleMs: 0, parentMs: 0 },
+    });
+    const request = {
+      id: 'r1',
+      sessionId: 's1',
+      title: 'Run it',
+      kind: 'shell',
+      detail: {},
+      options: [
+        { id: 'allow', kind: 'allow_once', label: 'Allow' },
+        { id: 'deny', kind: 'reject_once', label: 'Deny' },
+      ],
+      source: 'acp',
+      createdAt: new Date().toISOString(),
+    } as PermissionRequest;
+    bus.emit('permission.requested', request);
+    await eventually(() => alerts.length === 1);
+    expect(alerts[0]).toMatchObject({ kind: 'approval', approval: { requestId: 'r1' } });
+
+    live.add('d1');
+    bus.emit('permission.requested', { ...request, id: 'connected' });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(alerts).toHaveLength(1);
+    live.clear();
+
+    preferences = notificationPreferencesSchema.parse({ standard: { approval: false } });
+    bus.emit('permission.requested', { ...request, id: 'r2' });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(alerts).toHaveLength(1);
+
+    preferences = defaults();
+    const session = {
+      id: 's1',
+      repoId: 'repo',
+      provider: 'claude',
+      title: 'Task',
+      state: 'running',
+    } as SessionSummary;
+    sessions = [session];
+    bus.emit('session.created', session);
+    const idle = { ...session, state: 'idle' } as SessionSummary;
+    sessions = [idle];
+    bus.emit('session.updated', idle);
+    await eventually(() => alerts.length === 2);
+    expect(alerts[1]?.kind).toBe('finished');
+
+    preferences = notificationPreferencesSchema.parse({ standard: { finished: false } });
+    const other = { ...session, id: 's2' } as SessionSummary;
+    sessions = [other];
+    bus.emit('session.created', other);
+    const otherIdle = { ...other, state: 'idle' } as SessionSummary;
+    sessions = [otherIdle];
+    bus.emit('session.updated', otherIdle);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(alerts).toHaveLength(2);
+
+    preferences = defaults();
+    sessions = [session];
+    bus.emit('session.updated', { ...session, state: 'running' });
+    const paused = {
+      ...session,
+      state: 'paused',
+      usagePause: { windowId: 'session', at: new Date().toISOString(), resetsAt: '2026-12-18T12:00:00Z' },
+    } as SessionSummary;
+    sessions = [paused];
+    bus.emit('session.updated', paused);
+    await eventually(() => alerts.length === 3);
+    expect(alerts[2]?.kind).toBe('usageLimit');
+
+    preferences = notificationPreferencesSchema.parse({ standard: { usageLimit: false } });
+    const limited = { ...session, id: 's3', state: 'running' } as SessionSummary;
+    sessions = [limited];
+    bus.emit('session.created', limited);
+    const limitedPaused = {
+      ...limited,
+      state: 'paused',
+      usagePause: { windowId: 'session', at: new Date().toISOString() },
+    } as SessionSummary;
+    sessions = [limitedPaused];
+    bus.emit('session.updated', limitedPaused);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(alerts).toHaveLength(3);
+    notifier.dispose();
+  });
+});
+
+describe('ActivityKit push planning and delivery', () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await tempDir();
+  });
+  afterEach(async () => rm(dir, { recursive: true, force: true }));
+
+  async function devicesWithPush(bus: EventBus): Promise<Devices> {
+    const devices = new Devices({
+      dataDir: dir,
+      bus,
+      log,
+      dropDevice: () => {},
+      connectedDeviceIds: () => new Set(),
+      installBase: () => 'https://host',
+    });
+    await devices.load();
+    const code = devices.start().code;
+    const attempt = await devices.pair({
+      code,
+      deviceName: 'Phone',
+      kind: 'installed-app',
+      peer: { key: 'k' },
+    });
+    if (!attempt) throw new Error('pair failed');
+    await devices.confirm(attempt.pairingId, true);
+    const paired = await attempt.result;
+    await devices.setNativePush(paired?.deviceId as string, {
+      deviceToken: registration.deviceToken,
+      capability: registration.capability,
+      encryptionKey: registration.encryptionKey,
+      environment: registration.environment,
+      pushToStartToken: registration.pushToStartToken,
+    });
+    await devices.setNativeActivity(paired?.deviceId as string, 's1', 'c'.repeat(64));
+    return devices;
+  }
+
+  it('rejects unsaved tokens and allows an identical retry after storage recovers', async () => {
+    const devices = await devicesWithPush(new EventBus());
+    const { deviceId, registration } = devices.nativePushTargets()[0]!;
+    const file = join(dir, 'devices.json');
+    await rm(file);
+    await mkdir(file);
+    const token = 'e'.repeat(64);
+    await expect(devices.setNativeActivity(deviceId, 's1', token)).rejects.toThrow();
+    expect(devices.get(deviceId)?.nativePush).toBe(registration);
+    await rm(file, { recursive: true });
+    await devices.setNativeActivity(deviceId, 's1', token);
+    await devices.load();
+    expect(devices.get(deviceId)?.nativePush?.activities.s1).toBe(token);
+    await devices.dropNativePush(deviceId, devices.get(deviceId)!.nativePush!);
+    await expect(devices.setNativeActivity(deviceId, 's1', token)).rejects.toThrow(/Register native/);
+    await devices.setNativeActivity(deviceId, 's1', null);
+  });
+
+  it('starts fresh when the phone moves from sandbox to production', async () => {
+    const bus = new EventBus();
+    const devices = await devicesWithPush(bus);
+    const id = devices.nativePushTargets()[0]!.deviceId;
+    await devices.setNotificationPreferences(
+      id,
+      notificationPreferencesSchema.parse({ visual: { liveProgress: true } }),
+    );
+    const sendActivity = vi.fn(async () => ({ status: 200, ok: true, gone: false }));
+    const notifier = new NativeActivityNotifier({
+      bus,
+      devices,
+      sender: async () => ({ sendActivity }) as unknown as NativePushSender,
+      connectedDeviceIds: () => new Set(),
+      log,
+    });
+    try {
+      bus.emit('session.created', {
+        id: 's2',
+        state: 'running',
+        createdAt: new Date().toISOString(),
+      } as SessionSummary);
+      await eventually(() => sendActivity.mock.calls.length === 1);
+      await devices.setNativePush(id, { ...registration, environment: 'production' });
+      await eventually(() => sendActivity.mock.calls.length === 2);
+      expect(sendActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ environment: 'production' }),
+        expect.objectContaining({ event: 'start' }),
+      );
+    } finally {
+      notifier.dispose();
+    }
+  });
+
+  it('updates and ends an activity, and starts one with the push-to-start token', async () => {
+    const bus = new EventBus();
+    const devices = await devicesWithPush(bus);
+    const id = devices.nativePushTargets()[0]?.deviceId as string;
+    await devices.setNotificationPreferences(
+      id,
+      notificationPreferencesSchema.parse({ visual: { runningOnLockScreen: true } }),
+    );
+    const pushes: NativeActivityPush[] = [];
+    const sender = {
+      sendActivity: async (_r: unknown, push: NativeActivityPush) => {
+        pushes.push(push);
+        return { status: 200, ok: true, gone: false };
+      },
+    };
+    const notifier = new NativeActivityNotifier({
+      bus,
+      devices,
+      sender: async () => sender as unknown as NativePushSender,
+      connectedDeviceIds: () => new Set(),
+      log,
+    });
+    const session = {
+      id: 's1',
+      repoId: 'repo',
+      provider: 'claude',
+      title: 'Secret title',
+      state: 'running',
+      createdAt: new Date(1_800_000_000_000).toISOString(),
+    } as SessionSummary;
+    bus.emit('session.created', session);
+    await eventually(() => pushes.length === 1);
+    expect(pushes[0]).toMatchObject({ event: 'update', deviceToken: 'c'.repeat(64) });
+    expect(JSON.stringify(pushes[0])).not.toContain('Secret title');
+
+    const request = {
+      id: 'r1',
+      sessionId: 's1',
+      title: 'Secret request',
+      kind: 'shell',
+      detail: {},
+      options: [
+        { id: 'allow', kind: 'allow_once', label: 'Allow' },
+        { id: 'deny', kind: 'reject_once', label: 'Deny' },
+      ],
+      source: 'acp',
+      createdAt: new Date(1_800_000_000_000).toISOString(),
+    } as PermissionRequest;
+    bus.emit('permission.requested', request);
+    await eventually(() => pushes.length === 2);
+    expect(pushes[1]?.contentState).toMatchObject({
+      kind: 'waiting',
+      step: 'An agent needs you',
+      request: { id: 'r1', title: 'Approval needed' },
+    });
+    bus.emit('permission.resolved', {
+      requestId: 'r1',
+      sessionId: 's1',
+      outcome: 'selected',
+      optionId: 'allow',
+      by: 'device',
+    });
+    await eventually(() => pushes.length === 3);
+    bus.emit('session.updated', { ...session, state: 'idle' });
+    await eventually(() => pushes.length === 4);
+    expect(pushes[3]?.event).toBe('end');
+    await eventually(() => !devices.get(id)?.nativePush?.activities.s1);
+    bus.emit('session.updated', { ...session, state: 'idle' });
+
+    await devices.setNativeActivity(id, 's2', null);
+    bus.emit('session.created', { ...session, id: 's2', state: 'running' });
+    await eventually(() => pushes.length >= 5);
+    expect(pushes.at(-1)).toMatchObject({ event: 'start', deviceToken: 'b'.repeat(64) });
+    expect(pushes).toHaveLength(5);
+    await devices.setNativeActivity(id, 's2', 'e'.repeat(64));
+    await eventually(() => pushes.length === 6);
+    expect(pushes[5]).toMatchObject({ event: 'update', deviceToken: 'e'.repeat(64) });
+    await devices.setNativeActivity(id, 's2', 'f'.repeat(64));
+    await eventually(() => pushes.length === 7);
+    expect(pushes[6]).toMatchObject({ event: 'update', deviceToken: 'f'.repeat(64) });
+    notifier.dispose();
+  });
+
+  it('retries a transient end failure with the final state and a newer timestamp', async () => {
+    const bus = new EventBus();
+    const devices = await devicesWithPush(bus);
+    const id = devices.nativePushTargets()[0]!.deviceId;
+    await devices.setNotificationPreferences(
+      id,
+      notificationPreferencesSchema.parse({ visual: { liveProgress: true } }),
+    );
+    const pushes: NativeActivityPush[] = [];
+    const sender = {
+      sendActivity: async (_r: unknown, push: NativeActivityPush) => {
+        pushes.push(push);
+        return { status: pushes.length === 2 ? 503 : 200, ok: pushes.length !== 2, gone: false };
+      },
+    };
+    const notifier = new NativeActivityNotifier({
+      bus,
+      devices,
+      sender: async () => sender as unknown as NativePushSender,
+      connectedDeviceIds: () => new Set(),
+      log,
+      now: () => 1800000000000,
+    });
+    try {
+      const session = { id: 's1', state: 'running', createdAt: new Date(0).toISOString() } as SessionSummary;
+      bus.emit('session.created', session);
+      await eventually(() => pushes.length === 1);
+      bus.emit('session.updated', { ...session, state: 'idle' });
+      await eventually(() => pushes.length === 3);
+      expect(pushes[2]).toMatchObject({ event: 'end', contentState: { kind: 'finished' } });
+      expect(pushes[2]!.timestamp).toBeGreaterThan(pushes[0]!.timestamp);
+      await eventually(() => !devices.get(id)?.nativePush?.activities.s1);
+    } finally {
+      notifier.dispose();
+    }
+  });
+
+  it('honours followed sessions and approval lock-screen buttons', () => {
+    const session = { id: 's1', state: 'running', createdAt: new Date(0).toISOString() } as SessionSummary;
+    expect(pushedActivityState(session, undefined, defaults(), 0)).toBeNull();
+    const followed = notificationPreferencesSchema.parse({ visual: { followedSessions: ['s1'] } });
+    expect(pushedActivityState(session, undefined, followed, 0)?.kind).toBe('working');
+    const req = {
+      id: 'r',
+      kind: 'shell',
+      detail: {},
+      options: [
+        { kind: 'allow_once', id: 'allow' },
+        { kind: 'reject_once', id: 'deny' },
+      ],
+    } as PermissionRequest;
+    const locked = notificationPreferencesSchema.parse({ standard: { approvalOnLockScreen: false } });
+    expect(pushedActivityState(session, req, locked, 0)).toMatchObject({ kind: 'waiting', buttons: false });
+    expect(pushedActivityState(session, req, locked, 0)?.request).toBeUndefined();
+    req.options[0]!.id = 'private shell command';
+    const state = pushedActivityState(session, req, defaults(), 0);
+    expect(state?.buttons).toBe(false);
+    expect(JSON.stringify(state)).not.toContain('private shell command');
+  });
+
+  it('drops the registration when the relay revokes its capability, so the phone registers again', async () => {
+    const bus = new EventBus();
+    const devices = await devicesWithPush(bus);
+    const id = devices.nativePushTargets()[0]?.deviceId as string;
+    await devices.setNotificationPreferences(
+      id,
+      notificationPreferencesSchema.parse({ visual: { runningOnLockScreen: true } }),
+    );
+    const sender = {
+      sendActivity: async () => ({ status: 403, ok: false, gone: false, revoked: true }),
+    };
+    const notifier = new NativeActivityNotifier({
+      bus,
+      devices,
+      sender: async () => sender as unknown as NativePushSender,
+      connectedDeviceIds: () => new Set(),
+      log,
+    });
+    bus.emit('session.created', {
+      id: 's1',
+      repoId: 'repo',
+      provider: 'claude',
+      title: 'Task',
+      state: 'running',
+      createdAt: new Date(1_800_000_000_000).toISOString(),
+    } as SessionSummary);
+    await eventually(() => devices.nativePushTargets().length === 0);
+    expect(devices.get(id)?.nativePush).toBeUndefined();
+    notifier.dispose();
+  });
+
+  describe('Live Activity v2 push content (D121)', () => {
+    const live = notificationPreferencesSchema.parse({ visual: { liveProgress: true } });
+    const at = new Date(1_800_000_000_000).toISOString();
+    const ses = (id: string, over: Partial<SessionSummary> = {}): SessionSummary =>
+      ({
+        id,
+        repoId: 'repo',
+        provider: 'claude',
+        title: `Secret ${id}`,
+        state: 'running',
+        createdAt: at,
+        updatedAt: at,
+        ...over,
+      }) as SessionSummary;
+
+    it('carries the plan position, sub-agent counts and tool calls, but no step text or providers', () => {
+      const root = ses('s1', {
+        plan: { done: 2, total: 7, current: 3, step: 'Write the secret relay tests' },
+        toolCount: 14,
+      });
+      const children = [
+        ses('k1', { parentId: 's1', provider: 'codex' }),
+        ses('k2', { parentId: 's1', state: 'done' }),
+      ];
+      const state = pushedActivityState(root, undefined, live, 0, { children });
+      expect(state).toEqual({
+        kind: 'working',
+        step: PUSHED_STEP.working,
+        startedAt: 1_800_000_000_000,
+        route: '',
+        host: '',
+        buttons: false,
+        plan: { done: 2, total: 7, current: 3 },
+        agents: { working: 1, done: 1 },
+        tools: 14,
+      });
+      expect(JSON.stringify(state)).not.toMatch(/Secret|secret|codex|claude/);
+      // No plan, or all of it done: counters only.
+      expect(
+        pushedActivityState(ses('s1', { plan: { done: 7, total: 7, current: 0 } }), undefined, live, 0)?.plan,
+      ).toBe(undefined);
+    });
+
+    it('turns a card the phone holds into a finished or failed one, and never starts one', () => {
+      const ended = new Date(1_800_000_600_000).toISOString();
+      const done = ses('s1', { state: 'done', inactiveAt: ended, plan: { done: 7, total: 7, current: 0 } });
+      expect(pushedActivityState(done, undefined, live, 0)).toBeNull();
+      expect(pushedActivityState(done, undefined, live, 0, { live: true })).toMatchObject({
+        kind: 'finished',
+        step: PUSHED_STEP.finished,
+        endedAt: 1_800_000_600_000,
+        plan: { done: 7, total: 7 },
+      });
+      const failed = (over: Partial<SessionSummary>) =>
+        pushedActivityState(ses('s1', over), undefined, live, 0, { live: true });
+      expect(failed({ state: 'error', inactiveAt: ended, statusLine: 'secret error' })).toMatchObject({
+        kind: 'failed',
+        step: PUSHED_STEP.failed,
+        failure: 'error',
+      });
+      expect(failed({ state: 'login-needed', loginNeededAt: ended })).toMatchObject({ failure: 'signIn' });
+      expect(
+        failed({
+          state: 'paused',
+          usagePause: { windowId: 'w', at: ended, resetsAt: new Date(1_800_001_200_000).toISOString() },
+        }),
+      ).toMatchObject({ failure: 'usageLimit', resetsAt: 1_800_001_200_000 });
+    });
+
+    it('reconciles an existing token after restart and waits for the last descendant', async () => {
+      const bus = new EventBus();
+      const devices = await devicesWithPush(bus);
+      const id = devices.nativePushTargets()[0]!.deviceId;
+      await devices.setNotificationPreferences(id, live);
+      const pushes: NativeActivityPush[] = [];
+      const sender = {
+        sendActivity: async (_r: unknown, push: NativeActivityPush) => {
+          pushes.push(push);
+          return { status: 200, ok: true, gone: false };
+        },
+      };
+      const notifier = new NativeActivityNotifier({
+        bus,
+        devices,
+        sender: async () => sender as unknown as NativePushSender,
+        connectedDeviceIds: () => new Set(),
+        log,
+        now: () => 1_800_000_000_000,
+      });
+      try {
+        const leaf = ses('leaf', { parentId: 'child' });
+        notifier.restore([
+          ses('s1', { state: 'done' }),
+          ses('child', { parentId: 's1', state: 'done' }),
+          leaf,
+        ]);
+        await eventually(() => pushes.length === 1);
+        expect(pushes[0]).toMatchObject({ event: 'update', contentState: { kind: 'working' } });
+        bus.emit('session.updated', { ...leaf, state: 'done' });
+        await eventually(() => pushes.length === 2);
+        expect(pushes[1]).toMatchObject({
+          event: 'end',
+          contentState: { kind: 'finished' },
+          dismissalDate: 1_800_000_000 + LINGER_S,
+        });
+      } finally {
+        notifier.dispose();
+      }
+    });
+
+    it('keeps one card per tree: a sub-agent’s approval and progress go to its root, and the end push lingers', async () => {
+      const bus = new EventBus();
+      const devices = await devicesWithPush(bus);
+      const id = devices.nativePushTargets()[0]?.deviceId as string;
+      await devices.setNotificationPreferences(id, live);
+      const pushes: NativeActivityPush[] = [];
+      const sender = {
+        sendActivity: async (_r: unknown, push: NativeActivityPush) => {
+          pushes.push(push);
+          return { status: 200, ok: true, gone: false };
+        },
+      };
+      const notifier = new NativeActivityNotifier({
+        bus,
+        devices,
+        sender: async () => sender as unknown as NativePushSender,
+        connectedDeviceIds: () => new Set(),
+        log,
+        now: () => 1_800_000_000_000,
+      });
+      bus.emit('session.created', ses('s1'));
+      await eventually(() => pushes.length === 1);
+      bus.emit('session.created', ses('k1', { parentId: 's1', provider: 'codex' }));
+      // The root's turn ends while its sub-agent works: the tree still works.
+      bus.emit('session.updated', ses('s1', { state: 'idle' }));
+      await eventually(() => pushes.length === 2);
+      await new Promise((r) => setTimeout(r, 50));
+      // The idle root sent nothing new: its card already said so.
+      expect(pushes).toHaveLength(2);
+      expect(pushes[1]).toMatchObject({
+        event: 'update',
+        topic: 's1',
+        contentState: { kind: 'working', agents: { working: 1, done: 0 } },
+      });
+      bus.emit('permission.requested', {
+        id: 'r1',
+        sessionId: 'k1',
+        title: 'Secret request',
+        kind: 'shell',
+        detail: {},
+        options: [
+          { id: 'allow', kind: 'allow_once', label: 'Allow' },
+          { id: 'deny', kind: 'reject_once', label: 'Deny' },
+        ],
+        source: 'acp',
+        createdAt: at,
+      } as PermissionRequest);
+      await eventually(() => pushes.length === 3);
+      expect(pushes[2]).toMatchObject({
+        topic: 's1',
+        contentState: { kind: 'waiting', request: { id: 'r1' } },
+      });
+      bus.emit('permission.resolved', {
+        requestId: 'r1',
+        sessionId: 'k1',
+        outcome: 'selected',
+        optionId: 'allow',
+        by: 'device',
+      });
+      bus.emit('session.updated', ses('k1', { parentId: 's1', state: 'done', inactiveAt: at }));
+      bus.emit('session.updated', ses('s1', { state: 'done', inactiveAt: at }));
+      await eventually(() => pushes.at(-1)?.event === 'end');
+      expect(pushes).toHaveLength(4); // pending progress was superseded by the end
+      expect(pushes.at(-1)).toMatchObject({
+        contentState: { kind: 'finished' },
+        dismissalDate: 1_800_000_000 + LINGER_S,
+      });
+      expect(pushes.every((p) => p.topic === 's1')).toBe(true);
+      expect(JSON.stringify(pushes)).not.toMatch(/Secret|codex/);
+      notifier.dispose();
+    });
+
+    it('fits the largest possible card in the APNs 4 KB payload', () => {
+      const id = 'x'.repeat(256);
+      const big = 999;
+      // Every optional field at once and the longest ids the relay accepts: more than any real card holds.
+      const contentState = {
+        kind: 'waiting',
+        step: PUSHED_STEP.waiting,
+        startedAt: Number.MAX_SAFE_INTEGER,
+        endedAt: Number.MAX_SAFE_INTEGER,
+        route: '',
+        host: '',
+        buttons: true,
+        plan: { done: big, total: big, current: big },
+        agents: { working: big, done: big },
+        tools: 1_000_000,
+        failure: 'usageLimit',
+        resetsAt: Number.MAX_SAFE_INTEGER,
+        request: {
+          id,
+          title: 'Approval needed',
+          allowOptionId: id,
+          denyOptionId: id,
+          askedAt: Number.MAX_SAFE_INTEGER,
+        },
+      };
+      // Every field the type knows is in it.
+      const fields: Array<
+        keyof NativeActivityState | 'endedAt' | 'plan' | 'agents' | 'tools' | 'failure' | 'resetsAt'
+      > = ['endedAt', 'plan', 'agents', 'tools', 'failure', 'resetsAt', 'request'];
+      for (const field of fields) expect(contentState).toHaveProperty(field);
+      // As the relay wraps it for APNs (apps/push-relay/src/index.ts apnsPayload), with start attributes.
+      const payload = {
+        aps: {
+          timestamp: Number.MAX_SAFE_INTEGER,
+          event: 'start',
+          'content-state': contentState,
+          'input-push-token': 1,
+          alert: { title: APP_NAME, body: contentState.step },
+          'attributes-type': `${APP_NAME}ActivityAttributes`,
+          attributes: { key: id, sessionId: id, title: APP_NAME, repo: '', provider: '' },
+          'dismissal-date': Number.MAX_SAFE_INTEGER,
+        },
+      };
+      expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThan(4096);
+    });
+  });
+});
+
+describe('relay revocation (D120)', () => {
+  it('reports 403 as revoked, 410 as gone and a stale timestamp (401) as neither', async () => {
+    const dir = await tempDir();
+    let status = 403;
+    const sender = new NativePushSender({
+      keys: await loadOrCreateRelayKeys(dir),
+      relayUrl: () => 'https://relay.example',
+      fetch: async () => ({ status }),
+    });
+    const send = () =>
+      sender.sendActivity(registration, {
+        version: 1,
+        kind: 'activity',
+        deviceToken: 'c'.repeat(64),
+        registrationToken: registration.deviceToken,
+        environment: 'sandbox',
+        event: 'end',
+        contentState: {
+          kind: 'working',
+          step: 'Agent is working',
+          startedAt: 0,
+          route: '',
+          host: '',
+          buttons: false,
+        },
+        timestamp: 0,
+        topic: 's1',
+      });
+    expect(await send()).toEqual({ status: 403, ok: false, gone: false, revoked: true });
+    status = 410;
+    expect(await send()).toMatchObject({ gone: true, revoked: false });
+    status = 401;
+    expect(await send()).toMatchObject({ gone: false, revoked: false });
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('forgets a revoked alert registration', async () => {
+    const bus = new EventBus();
+    const dropNativePush = vi.fn();
+    const devices = {
+      pushTargets: () => [],
+      nativePushTargets: () => [{ deviceId: 'd1', registration }],
+      notificationPreferences: () => defaults(),
+      dropNativePush,
+    } as unknown as Devices;
+    const notifier = new PushNotifier({
+      bus,
+      log,
+      devices,
+      sender: async () => {
+        throw new Error('web push must not be loaded');
+      },
+      nativeSender: async () =>
+        ({
+          sendAlert: async () => ({ status: 403, ok: false, gone: false, revoked: true }),
+        }) as unknown as NativePushSender,
+      repoName: () => 'repo',
+      appOrigin: () => 'https://host',
+      connectedDeviceIds: () => new Set(),
+      sessions: () => [],
+      timing: { settleMs: 0, parentMs: 0 },
+    });
+    bus.emit('permission.requested', {
+      id: 'r1',
+      sessionId: 's1',
+      title: 'Run it',
+      kind: 'shell',
+      detail: {},
+      options: [{ id: 'allow', kind: 'allow_once', label: 'Allow' }],
+      source: 'acp',
+      createdAt: new Date().toISOString(),
+    } as PermissionRequest);
+    await eventually(() => dropNativePush.mock.calls.length === 1);
+    expect(dropNativePush).toHaveBeenCalledWith('d1', registration);
+    notifier.dispose();
+  });
+});

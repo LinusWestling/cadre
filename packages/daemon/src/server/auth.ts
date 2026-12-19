@@ -172,7 +172,7 @@ export class HelloLimiter {
 /** What the WS server exposes to the auth layer (set once the server exists). */
 export interface DeviceSockets {
   dropDevice(deviceId: string): void;
-  connectedDeviceIds(): Set<string>;
+  connectedDeviceIds(topic?: 'session.updated'): Set<string>;
 }
 
 /**
@@ -202,7 +202,7 @@ export class ServerAuth {
     this.#sockets?.dropDevice(deviceId);
   }
 
-  connectedDeviceIds(): Set<string> {
-    return this.#sockets?.connectedDeviceIds() ?? new Set();
+  connectedDeviceIds(topic?: 'session.updated'): Set<string> {
+    return this.#sockets?.connectedDeviceIds(topic) ?? new Set();
   }
 }

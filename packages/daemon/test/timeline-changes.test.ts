@@ -26,3 +26,34 @@ it('the summary says what the session’s edits changed, and drops it once they 
   const reverted = [edit('1', 'a.ts', true), edit('2', 'a.ts', true), edit('3', 'b.ts', true)];
   expect(recentPatch(reverted, summary)).toMatchObject({ changes: undefined });
 });
+
+const plan = (id: string, statuses: Array<'pending' | 'in_progress' | 'completed'>): ChatItem => ({
+  kind: 'plan',
+  id,
+  at: 'x',
+  entries: statuses.map((status, i) => ({
+    content: `Step ${i + 1}`,
+    status,
+    ...(i === 2 ? { activeForm: 'Writing the relay tests' } : {}),
+  })),
+});
+
+it('the summary carries the latest plan’s progress, and keeps it when the plan scrolls out', () => {
+  const first = plan('p1', ['completed', 'in_progress', 'pending']);
+  const latest = plan('p2', [
+    'completed',
+    'completed',
+    'in_progress',
+    'pending',
+    'pending',
+    'pending',
+    'pending',
+  ]);
+  const patch = recentPatch([first, edit('1', 'a.ts'), latest], {} as SessionSummary);
+  expect(patch?.plan).toEqual({ done: 2, total: 7, current: 3, step: 'Writing the relay tests' });
+  const summary = { ...patch } as SessionSummary;
+  expect(recentPatch([first, edit('1', 'a.ts'), latest], summary)).toBeNull();
+  expect(recentPatch([edit('1', 'a.ts')], summary)).toBeNull();
+  const finished = plan('p3', ['completed', 'completed']);
+  expect(recentPatch([finished], summary)?.plan).toEqual({ done: 2, total: 2, current: 0 });
+});

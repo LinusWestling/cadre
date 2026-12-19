@@ -220,6 +220,8 @@ export interface SessionSummary {
   toolCount?: number;
   /** What its own edits changed, as far as they still stand (the sidebar's "3 files changed"). Absent: nothing. */
   changes?: { files: number; additions: number; deletions: number } | undefined;
+  /** How far its latest plan has got (the last `plan` item): the Live Activity's "Step 3 of 7". Absent: no plan. */
+  plan?: PlanProgress | undefined;
   autoDelegate: boolean;
   /**
    * What its CLI still has going after the turn, as far as it says: background commands, monitors and scheduled
@@ -508,6 +510,36 @@ export interface PlanEntry {
   status: 'pending' | 'in_progress' | 'completed';
   /** Present-tense form of `content` ("Running the tests"), from Claude Code's TodoWrite. */
   activeForm?: string;
+}
+
+/** A plan's progress as one line can say it: `done` of `total`, and the step in hand. */
+export interface PlanProgress {
+  done: number;
+  total: number;
+  /** 1-based position of the step in hand (the in-progress entry, else the first pending one); 0 once all are done. */
+  current: number;
+  /** That step in words, in its present-tense form when the agent gave one; at most PLAN_STEP_MAX characters. */
+  step?: string;
+}
+
+export const PLAN_STEP_MAX = 120;
+
+/** The progress of a plan's entries; undefined for an empty plan. */
+export function planProgress(entries: readonly PlanEntry[]): PlanProgress | undefined {
+  if (!entries.length) return undefined;
+  const done = entries.filter((e) => e.status === 'completed').length;
+  let at = entries.findIndex((e) => e.status === 'in_progress');
+  if (at < 0) at = entries.findIndex((e) => e.status === 'pending');
+  const entry = at < 0 ? undefined : entries[at];
+  const words = (entry?.activeForm || entry?.content || '').trim().replace(/\s+/g, ' ');
+  return {
+    done,
+    total: entries.length,
+    current: at + 1,
+    ...(words
+      ? { step: words.length > PLAN_STEP_MAX ? `${words.slice(0, PLAN_STEP_MAX - 1)}…` : words }
+      : {}),
+  };
 }
 
 /** An image attached to a user message; the bytes live in the daemon's data dir (session.imageUrl). */

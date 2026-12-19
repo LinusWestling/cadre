@@ -73,7 +73,7 @@ describe('settings.set validation', () => {
         kimiAgentApproval: false,
       },
       worktreeRoot: '/Users/me/worktrees',
-      remote: { provider: 'tailscale', hostname: 'studio.tailnet.ts.net' },
+      remote: { ...DEFAULT_SETTINGS.remote, provider: 'tailscale', hostname: 'studio.tailnet.ts.net' },
     };
     const r = await set(patch);
     expect(r).toMatchObject({ ok: true });
@@ -200,11 +200,28 @@ describe('settings patch semantics', () => {
     });
     await set({ remote: { provider: 'cloudflare' } });
     await set({ remote: { hostname: 'h.example.com' } });
-    expect(h.ctx.settings.get().remote).toEqual({ provider: 'cloudflare', hostname: 'h.example.com' });
+    expect(h.ctx.settings.get().remote).toEqual({
+      ...DEFAULT_SETTINGS.remote,
+      provider: 'cloudflare',
+      hostname: 'h.example.com',
+    });
     await set({ remote: { hostname: null } });
-    expect(h.ctx.settings.get().remote).toEqual({ provider: 'cloudflare' });
+    expect(h.ctx.settings.get().remote).toEqual({ ...DEFAULT_SETTINGS.remote, provider: 'cloudflare' });
+    await set({ remote: { pushRelayUrl: 'https://cadre-push.example.com' } });
+    expect(h.ctx.settings.get().remote.pushRelayUrl).toBe('https://cadre-push.example.com');
+    for (const pushRelayUrl of [
+      'http://cadre-push.example.com',
+      'https://user:pass@relay.example',
+      'https://relay.example/path',
+      'invalid',
+    ])
+      await bad({ remote: { pushRelayUrl } }, 'remote');
     await set({ remote: { provider: null } });
-    expect(h.ctx.settings.get().remote).toEqual({ provider: null });
+    expect(h.ctx.settings.get().remote).toEqual({
+      ...DEFAULT_SETTINGS.remote,
+      provider: null,
+      pushRelayUrl: 'https://cadre-push.example.com',
+    });
   });
 
   it('records Getting started steps one at a time and rejects anything else in it', async () => {
@@ -353,6 +370,7 @@ describe('Settings concurrency and harness defaults', () => {
 
   it('persists and validates the Cloudflare Access email', async () => {
     const remote = {
+      ...DEFAULT_SETTINGS.remote,
       provider: 'cloudflare',
       hostname: 'cadre.example.org',
       accessEmail: 'owner@example.org',

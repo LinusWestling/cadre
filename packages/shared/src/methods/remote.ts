@@ -1,8 +1,15 @@
 /** Remote access, paired devices and push (D2, D7, D17, D27). */
 import { z } from 'zod';
+import {
+  type NotificationPreferences,
+  notificationPreferencesSchema,
+} from '../domain/notificationPreferences.ts';
 import type { PairedDevice, PairingCode, RemoteProviderInfo, RemoteStatus } from '../domain/system.ts';
 import { def } from './def.ts';
 import { empty } from './schemas.ts';
+
+const apnsToken = z.string().regex(/^[0-9a-f]{64,512}$/i);
+const nativeEnvironment = z.enum(['production', 'sandbox']);
 
 export const remoteMethods = {
   'remote.status': def<RemoteStatus>()(empty, 'device'),
@@ -27,6 +34,12 @@ export const remoteMethods = {
   ),
   'pairing.cancel': def<null>()(empty, 'desktop'),
   'devices.list': def<PairedDevice[]>()(empty, 'desktop'),
+  'devices.notificationPreferences.get': def<NotificationPreferences>()(empty, 'device'),
+  /** Replace the caller's preferences. Omitted fields take their defaults. */
+  'devices.notificationPreferences.set': def<NotificationPreferences>()(
+    notificationPreferencesSchema,
+    'device',
+  ),
   'devices.revoke': def<null>()(z.object({ deviceId: z.string() }).strict(), 'desktop'),
   'push.vapidKey': def<{ publicKey: string }>()(empty, 'device'),
   'push.subscribe': def<null>()(
@@ -40,6 +53,42 @@ export const remoteMethods = {
     'device',
   ),
   'push.unsubscribe': def<null>()(empty, 'device'),
+  /**
+   * Where the native app registers this daemon's public key for relayed APNs pushes (it proves itself to the
+   * relay with App Attest, D120). `registered`: this daemon already holds a capability for that APNs token.
+   */
+  'push.native.registration': def<{ relayUrl: string; publicKey: string; registered: boolean }>()(
+    z.object({ deviceToken: apnsToken }).strict(),
+    'device',
+  ),
+  /** APNs registration, its relay capability and the separate end-to-end alert encryption key. */
+  'push.native.register': def<null>()(
+    z
+      .object({
+        deviceToken: apnsToken,
+        capability: z.string().min(20).max(4096),
+        encryptionKey: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+        environment: nativeEnvironment,
+        pushToStartToken: apnsToken.optional(),
+      })
+      .strict(),
+    'device',
+  ),
+  /** Omit key for the push-to-start token. A null token removes an ended activity. */
+  'push.native.activity': def<null>()(
+    z
+      .object({
+        key: z
+          .string()
+          .min(1)
+          .max(128)
+          .refine((k) => !Object.hasOwn(Object.prototype, k))
+          .optional(),
+        token: apnsToken.nullable(),
+      })
+      .strict(),
+    'device',
+  ),
   /** Whether this device has a push subscription on file (ph-profile, ph-confirm). */
   'push.status': def<{ subscribed: boolean }>()(empty, 'device'),
   /** Phone: remove its own pairing (ph-profile "Unpair this phone"). */

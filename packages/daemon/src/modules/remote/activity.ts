@@ -1,0 +1,421 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import {
+  APP_NAME,
+  INACTIVE_STATES,
+  inactiveSince,
+  type NotificationPreferences,
+  type PermissionRequest,
+  type PermissionResolution,
+  type SessionSummary,
+} from '@aieditor/shared';
+import type { EventBus } from '../../core/events.ts';
+import type { Logger } from '../../core/log.ts';
+import {
+  type NativeActivityPush,
+  type NativeActivityState,
+  type NativePushSender,
+  PUSHED_STEP,
+} from './apns.ts';
+import type { Devices, NativePushRegistration } from './devices.ts';
+import { approvalActions } from './notify.ts';
+
+interface ActivityDeps {
+  bus: EventBus;
+  devices: Devices;
+  sender: () => Promise<NativePushSender>;
+  connectedDeviceIds: () => Set<string>;
+  log: Logger;
+  now?: () => number;
+}
+
+const running = (s: SessionSummary): boolean => s.state === 'starting' || s.state === 'running';
+const goesLive = (p: NotificationPreferences, id: string): boolean =>
+  p.visual.liveProgress || p.visual.runningOnLockScreen || p.visual.followedSessions.includes(id);
+const time = (iso: string | undefined, fallback: number): number => {
+  const value = iso ? Date.parse(iso) : Number.NaN;
+  return Number.isFinite(value) ? value : fallback;
+};
+
+/** A finished or failed card stays on the Lock Screen this long after its end push (the app's LINGER_MS). */
+export const LINGER_S = 120;
+
+/** What a pushed card shows besides one session: its sub-agents, and whether the phone already runs its card. */
+export interface PushedTree {
+  /** The root's direct sub-agents, used for the counters. */
+  children?: readonly SessionSummary[];
+  descendantRunning?: boolean;
+  /** The phone holds an activity for this tree: finished and failed cards only ever update one. */
+  live?: boolean;
+}
+
+/**
+ * The content-state of a tree's card, as the app's `deriveState` (features/phone/live/plan.ts) shows it, cut to what
+ * may cross the relay (D118, D121): ActivityKit content-state cannot be decrypted by the service extension, so it
+ * carries generic step text, opaque ids, and counts and times, never titles, commands, plan steps or providers.
+ */
+export function pushedActivityState(
+  session: SessionSummary,
+  request: PermissionRequest | undefined,
+  preferences: NotificationPreferences,
+  now: number,
+  tree: PushedTree = {},
+): NativeActivityState | null {
+  if (session.archived) return null;
+  const choices = request && preferences.standard.approvalOnLockScreen ? approvalActions(request) : null;
+  // Providers supply option IDs. Never send free-form labels or commands in ActivityKit state.
+  const pair =
+    choices && Object.values(choices).every((id) => /^[A-Za-z0-9_.:-]{1,256}$/.test(id)) ? choices : null;
+  const base = { route: '' as const, host: '' as const, buttons: false };
+  if (request && preferences.standard.approval) {
+    return {
+      ...base,
+      kind: 'waiting',
+      step: PUSHED_STEP.waiting,
+      startedAt: time(request.createdAt, now),
+      buttons: !!pair,
+      ...(pair
+        ? {
+            request: {
+              id: request.id,
+              title: 'Approval needed' as const,
+              allowOptionId: pair.allowOptionId,
+              denyOptionId: pair.denyOptionId,
+              askedAt: time(request.createdAt, now),
+            },
+          }
+        : {}),
+    };
+  }
+  const children = tree.children ?? [];
+  const startedAt = time(session.createdAt, now);
+  const p = session.plan;
+  const plan = p?.total ? { done: p.done, total: p.total, current: p.current } : undefined;
+  if (running(session) || tree.descendantRunning || children.some(running)) {
+    if (!goesLive(preferences, session.id)) return null;
+    const done = children.filter((c) => INACTIVE_STATES.includes(c.state)).length;
+    return {
+      ...base,
+      kind: 'working',
+      step: PUSHED_STEP.working,
+      startedAt,
+      ...(plan?.current ? { plan } : {}),
+      ...(children.length ? { agents: { working: children.length - done, done } } : {}),
+      ...(session.toolCount ? { tools: session.toolCount } : {}),
+    };
+  }
+  if (!tree.live) return null;
+  const endedAt = inactiveSince(session) ?? time(session.loginNeededAt ?? session.usagePause?.at, now);
+  const stopped = { ...base, startedAt, endedAt, ...(plan ? { plan } : {}) };
+  if (session.state === 'login-needed')
+    return { ...stopped, kind: 'failed', step: PUSHED_STEP.failed, failure: 'signIn' };
+  if (session.state === 'paused' && session.usagePause) {
+    const resetsAt = time(session.usagePause.resetsAt, Number.NaN);
+    return {
+      ...stopped,
+      kind: 'failed',
+      step: PUSHED_STEP.failed,
+      failure: 'usageLimit',
+      ...(Number.isFinite(resetsAt) ? { resetsAt } : {}),
+    };
+  }
+  if (session.state === 'error' || session.state === 'stopped')
+    return { ...stopped, kind: 'failed', step: PUSHED_STEP.failed, failure: session.state };
+  if (INACTIVE_STATES.includes(session.state))
+    return { ...stopped, kind: 'finished', step: PUSHED_STEP.finished };
+  return null;
+}
+
+/** A finished, failed or stopped card is the activity's last word: it goes out as the end push. */
+const final = (state: NativeActivityState): boolean =>
+  state.kind === 'finished' ||
+  (state.kind === 'failed' && (state.failure === 'error' || state.failure === 'stopped'));
+
+/** Keeps ActivityKit activities current while the native app is disconnected, using its registered push tokens. */
+export class NativeActivityNotifier {
+  #d: ActivityDeps;
+  #sessions = new Map<string, SessionSummary>();
+  #requests = new Map<string, PermissionRequest>();
+  #sent = new Map<string, { fingerprint: string; environment: NativePushRegistration['environment'] }>();
+  #started = new Set<string>();
+  #queues = new Map<string, Promise<void>>();
+  #stop = new AbortController();
+  #lastUpdate = new Map<string, number>();
+  #off: () => void;
+  #now: () => number;
+
+  constructor(deps: ActivityDeps) {
+    this.#d = deps;
+    this.#now = deps.now ?? Date.now;
+    this.#off = deps.bus.onAny((topic, data) => this.#on(topic, data));
+  }
+
+  /** Sessions load before the notifier subscribes. Reconcile only cards the phone already holds. */
+  restore(sessions: readonly SessionSummary[]): void {
+    for (const session of sessions) this.#sessions.set(session.id, session);
+    const keys = new Set(
+      this.#d.devices.nativePushTargets().flatMap((t) => Object.keys(t.registration.activities)),
+    );
+    for (const key of keys) this.#sync(key);
+  }
+
+  dispose(): void {
+    this.#off();
+    this.#stop.abort();
+  }
+
+  #on(topic: string, data: unknown): void {
+    if (topic === 'session.created' || topic === 'session.updated') {
+      const session = data as SessionSummary;
+      this.#sessions.set(session.id, session);
+      this.#sync(this.#root(session.id));
+    } else if (topic === 'session.removed') {
+      const { sessionId } = data as { sessionId: string };
+      const root = this.#root(sessionId);
+      this.#sessions.delete(sessionId);
+      this.#requests.delete(sessionId);
+      this.#sync(root);
+    } else if (topic === 'permission.requested') {
+      const request = data as PermissionRequest;
+      this.#requests.set(request.sessionId, request);
+      this.#sync(this.#root(request.sessionId));
+    } else if (topic === 'permission.resolved') {
+      const resolution = data as PermissionResolution;
+      if (this.#requests.get(resolution.sessionId)?.id !== resolution.requestId) return;
+      this.#requests.delete(resolution.sessionId);
+      this.#sync(this.#root(resolution.sessionId));
+    } else if (topic === 'devices.changed') {
+      const ids = new Set([...this.#requests.keys()].map((id) => this.#root(id)));
+      for (const session of this.#sessions.values()) if (running(session)) ids.add(this.#root(session.id));
+      for (const { registration } of this.#d.devices.nativePushTargets()) {
+        for (const id of Object.keys(registration.activities)) ids.add(id);
+      }
+      for (const key of this.#sent.keys()) {
+        const separator = key.indexOf(':');
+        const deviceId = key.slice(0, separator);
+        const id = key.slice(separator + 1);
+        if (this.#d.devices.get(deviceId)?.nativePush?.environment !== this.#sent.get(key)?.environment) {
+          this.#lastUpdate.delete(key);
+          this.#sent.delete(key);
+          this.#started.delete(key);
+        } else ids.add(id);
+      }
+      for (const id of ids) this.#sync(id);
+    }
+  }
+
+  /** One activity per session tree, keyed by its root (as the app keys them). */
+  #root(sessionId: string): string {
+    let id = sessionId;
+    for (let hops = 0; hops < 32; hops++) {
+      const parent = this.#sessions.get(id)?.parentId;
+      if (!parent || !this.#sessions.has(parent)) break;
+      id = parent;
+    }
+    return id;
+  }
+
+  /** The tree's oldest pending request: a sub-agent's approval takes its root's card. */
+  #treeRequest(rootId: string): PermissionRequest | undefined {
+    let oldest: PermissionRequest | undefined;
+    for (const [sessionId, request] of this.#requests)
+      if (this.#root(sessionId) === rootId && (!oldest || request.createdAt < oldest.createdAt))
+        oldest = request;
+    return oldest;
+  }
+
+  #sync(sessionId: string): void {
+    const targets = this.#d.devices.nativePushTargets();
+    if (!targets.length) return;
+    const live = this.#d.connectedDeviceIds();
+    const session = this.#sessions.get(sessionId);
+    const children = [...this.#sessions.values()].filter((s) => s.parentId === sessionId && !s.archived);
+    const descendantRunning =
+      session &&
+      !running(session) &&
+      [...this.#sessions.values()].some((s) => !s.archived && running(s) && this.#root(s.id) === sessionId);
+    for (const target of targets) {
+      if (live.has(target.deviceId)) continue;
+      if (
+        !session &&
+        !this.#sent.has(`${target.deviceId}:${sessionId}`) &&
+        !target.registration.activities[sessionId]
+      )
+        continue;
+      const state = session
+        ? pushedActivityState(
+            session,
+            this.#treeRequest(sessionId),
+            this.#d.devices.notificationPreferences(target.deviceId),
+            this.#now(),
+            {
+              children,
+              descendantRunning: !!descendantRunning,
+              live:
+                Object.hasOwn(target.registration.activities, sessionId) ||
+                this.#sent.has(`${target.deviceId}:${sessionId}`),
+            },
+          )
+        : null;
+      this.#enqueue(target.deviceId, target.registration, sessionId, state);
+    }
+  }
+
+  #enqueue(
+    deviceId: string,
+    registration: NativePushRegistration,
+    sessionId: string,
+    state: NativeActivityState | null,
+  ): void {
+    const key = `${deviceId}:${sessionId}`;
+    const previous = this.#queues.get(key) ?? Promise.resolve();
+    // Newer queued progress supersedes older progress, especially when an end is waiting.
+    const current = (): boolean => !this.#stop.signal.aborted && this.#queues.get(key) === next;
+    const next: Promise<void> = previous
+      .then(() => (current() ? this.#apply(key, registration, sessionId, state, current) : undefined))
+      .catch(() => {});
+    this.#queues.set(key, next);
+    void next.then(() => {
+      if (this.#queues.get(key) === next) this.#queues.delete(key);
+    });
+  }
+
+  async #apply(
+    key: string,
+    registration: NativePushRegistration,
+    sessionId: string,
+    state: NativeActivityState | null,
+    current: () => boolean,
+  ): Promise<void> {
+    const [deviceId] = key.split(':') as [string];
+    if (
+      this.#d.devices.get(deviceId)?.nativePush !== registration ||
+      this.#d.connectedDeviceIds().has(deviceId)
+    )
+      return;
+    const token = Object.hasOwn(registration.activities, sessionId)
+      ? registration.activities[sessionId]
+      : undefined;
+    const fingerprint = state ? JSON.stringify([token, state]) : '';
+    if (state && this.#sent.get(key)?.fingerprint === fingerprint) return;
+    if (!state && !token) {
+      this.#lastUpdate.delete(key);
+      this.#sent.delete(key);
+      this.#started.delete(key);
+      return;
+    }
+
+    let event: NativeActivityPush['event'];
+    let targetToken: string;
+    if (!state || final(state)) {
+      if (!token) return;
+      event = 'end';
+      targetToken = token;
+    } else if (token) {
+      event = 'update';
+      targetToken = token;
+    } else {
+      // Only working and waiting cards start; the others only ever update a card the phone holds.
+      if (state.kind !== 'working' && state.kind !== 'waiting') return;
+      if (!registration.pushToStartToken || this.#started.has(key)) return;
+      event = 'start';
+      targetToken = registration.pushToStartToken;
+    }
+    // An ended card must not keep an actionable approval during its dismissal delay.
+    const contentState: NativeActivityState = state ?? {
+      kind: 'failed',
+      step: PUSHED_STEP.failed,
+      failure: 'stopped',
+      endedAt: this.#now(),
+      startedAt: this.#now(),
+      route: '' as const,
+      host: '' as const,
+      buttons: false,
+    };
+    const request: NativeActivityPush = {
+      version: 1,
+      kind: 'activity',
+      deviceToken: targetToken,
+      registrationToken: registration.deviceToken,
+      environment: registration.environment,
+      event,
+      contentState,
+      ...(event === 'start'
+        ? {
+            attributes: {
+              key: sessionId,
+              sessionId,
+              title: APP_NAME,
+              repo: '' as const,
+              provider: '' as const,
+            },
+          }
+        : {}),
+      timestamp: Math.floor(this.#now() / 1000),
+      ...(event === 'end' ? { dismissalDate: Math.floor(this.#now() / 1000) + (state ? LINGER_S : 2) } : {}),
+      topic: sessionId.replace(/[^A-Za-z0-9-]/g, '').slice(0, 64),
+    };
+    try {
+      const sender = await this.#d.sender();
+      // ActivityKit orders pushes by whole seconds. A quick finish must outrank the last progress push.
+      if (event === 'end') {
+        const last = this.#lastUpdate.get(key);
+        if (last !== undefined && last === request.timestamp) request.timestamp = last + 1;
+      }
+      const send = async () => {
+        const retries = event === 'end' ? [1000, 3000] : [];
+        for (let attempt = 0; ; attempt++) {
+          const wait = retries[attempt - 1];
+          if (wait) await delay(wait, undefined, { signal: this.#stop.signal });
+          if (
+            !current() ||
+            this.#d.connectedDeviceIds().has(deviceId) ||
+            this.#d.devices.get(deviceId)?.nativePush !== registration ||
+            (event !== 'start' && registration.activities[sessionId] !== targetToken)
+          )
+            return;
+          request.timestamp = Math.max(request.timestamp, Math.floor(this.#now() / 1000));
+          try {
+            const result = await sender.sendActivity(registration, request);
+            if (attempt < retries.length && (result.status === 429 || result.status >= 500)) continue;
+            return result;
+          } catch (error) {
+            if (attempt >= retries.length) throw error;
+          }
+        }
+      };
+      const result = await send();
+      if (!result) return;
+      if (this.#d.devices.get(deviceId)?.nativePush !== registration) return;
+      if (result.revoked) {
+        this.#lastUpdate.delete(key);
+        this.#sent.delete(key);
+        this.#started.delete(key);
+        await this.#d.devices.dropNativePush(deviceId, registration);
+        return;
+      }
+      if (result.gone || (result.ok && event === 'end')) {
+        this.#lastUpdate.delete(key);
+        this.#sent.delete(key);
+        this.#started.delete(key);
+        if (event === 'start') {
+          if (registration.pushToStartToken === targetToken)
+            await this.#d.devices.dropNativePushToStart(deviceId);
+        } else if (registration.activities[sessionId] === targetToken) {
+          await this.#d.devices.setNativeActivity(deviceId, sessionId, null);
+        }
+      }
+      if (!result.ok) {
+        this.#d.log.warn('Live Activity push refused', { status: result.status, device: deviceId });
+        return;
+      }
+      if (state && event !== 'end') {
+        this.#lastUpdate.set(key, request.timestamp);
+        this.#sent.set(key, { fingerprint, environment: registration.environment });
+        if (event === 'start') this.#started.add(key);
+      }
+    } catch (error) {
+      if (this.#stop.signal.aborted) return;
+      this.#d.log.warn('Live Activity push failed', { device: deviceId, error: String(error) });
+    }
+  }
+}

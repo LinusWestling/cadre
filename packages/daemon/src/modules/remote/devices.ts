@@ -1,6 +1,14 @@
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
-import type { PairedDevice, PairingCode, PendingPairing, WebPushSubscription } from '@aieditor/shared';
+import {
+  type NotificationPreferences,
+  notificationPreferencesSchema,
+  type PairedDevice,
+  type PairingCode,
+  type PendingPairing,
+  type WebPushSubscription,
+} from '@aieditor/shared';
+import { fail } from '../../core/errors.ts';
 import type { EventBus } from '../../core/events.ts';
 import { readJson, writeJson } from '../../core/jsonFile.ts';
 import type { Logger } from '../../core/log.ts';
@@ -17,6 +25,18 @@ export const PAIRING = {
   confirmTtlMs: 3 * 60_000,
 } as const;
 
+export interface NativePushRegistration {
+  deviceToken: string;
+  capability: string;
+  /** Separate value exchanged over the authenticated device connection; base64url, 32 bytes. */
+  encryptionKey: string;
+  environment: 'production' | 'sandbox';
+  pushToStartToken?: string;
+  /** Session/activity key → ActivityKit update token. */
+  activities: Record<string, string>;
+  createdAt: string;
+}
+
 export interface StoredDevice {
   id: string;
   name: string;
@@ -27,7 +47,9 @@ export interface StoredDevice {
   lastSeenAt?: string;
   /** Forwarded identity at pairing time (Tailscale login / Access email), for display only. */
   identity?: string;
+  notificationPreferences?: NotificationPreferences;
   push?: WebPushSubscription & { createdAt: string };
+  nativePush?: NativePushRegistration;
 }
 
 interface DevicesFile {
@@ -222,7 +244,7 @@ export class Devices implements DeviceAuthority {
       kind: d.kind,
       createdAt: d.createdAt,
       ...(d.lastSeenAt ? { lastSeenAt: d.lastSeenAt } : {}),
-      push: !!d.push,
+      push: !!(d.push || d.nativePush),
       connected: live.has(d.id),
     }));
   }
@@ -244,6 +266,31 @@ export class Devices implements DeviceAuthority {
     this.#deps.dropDevice(id);
     this.#changed();
     return true;
+  }
+
+  notificationPreferences(id: string): NotificationPreferences {
+    const device = this.get(id) ?? fail('not_found', 'No such device');
+    const stored = notificationPreferencesSchema.safeParse(device.notificationPreferences ?? {});
+    if (!stored.success) {
+      // Written by a newer build (or damaged): the device keeps its defaults instead of failing the call.
+      this.#deps.log.warn('stored notification preferences are unreadable; using defaults', {
+        deviceId: id,
+        issues: stored.error.issues.map((i) => `${i.path.join('.')}: ${i.code}`),
+      });
+      return notificationPreferencesSchema.parse({});
+    }
+    return stored.data;
+  }
+
+  async setNotificationPreferences(
+    id: string,
+    preferences: NotificationPreferences,
+  ): Promise<NotificationPreferences> {
+    const device = this.get(id) ?? fail('not_found', 'No such device');
+    device.notificationPreferences = preferences;
+    await this.#save();
+    this.#changed();
+    return preferences;
   }
 
   /* ---------------- push subscriptions ---------------- */
@@ -275,6 +322,70 @@ export class Devices implements DeviceAuthority {
     return this.#devices.flatMap((d) => (d.push ? [{ deviceId: d.id, sub: d.push }] : []));
   }
 
+  async setNativePush(
+    id: string,
+    registration: Omit<NativePushRegistration, 'activities' | 'createdAt'>,
+  ): Promise<void> {
+    const d = this.get(id) ?? fail('not_found', 'No such device');
+    await this.#replaceNative(d, {
+      ...registration,
+      activities: d.nativePush?.environment === registration.environment ? d.nativePush.activities : {},
+      createdAt: new Date(this.#now()).toISOString(),
+    });
+  }
+
+  async setNativeActivity(id: string, key: string | undefined, token: string | null): Promise<void> {
+    const device = this.get(id);
+    const registration = device?.nativePush;
+    if (!device || !registration) {
+      if (token) fail('conflict', 'Register native push before uploading activity tokens');
+      return;
+    }
+    const next = { ...registration, activities: { ...registration.activities } };
+    if (key === undefined) {
+      if (!token || registration.pushToStartToken === token) return;
+      next.pushToStartToken = token;
+    } else if ((registration.activities[key] ?? null) === token) return;
+    else if (token) next.activities[key] = token;
+    else delete next.activities[key];
+    await this.#replaceNative(device, next);
+  }
+
+  async dropNativePush(id: string, registration: NativePushRegistration): Promise<void> {
+    const d = this.#devices.find((x) => x.id === id && x.nativePush === registration);
+    if (d) await this.#replaceNative(d, undefined);
+  }
+
+  async dropNativePushToStart(id: string): Promise<void> {
+    const d = this.get(id);
+    if (!d?.nativePush?.pushToStartToken) return;
+    const { pushToStartToken: _, ...next } = d.nativePush;
+    await this.#replaceNative(d, next);
+  }
+
+  /** A failed write must not make a retry look like an already saved token. */
+  async #replaceNative(device: StoredDevice, next: NativePushRegistration | undefined): Promise<void> {
+    const previous = device.nativePush;
+    if (next) device.nativePush = next;
+    else delete device.nativePush;
+    try {
+      await this.#save(true);
+    } catch (error) {
+      if (device.nativePush === next) {
+        if (previous) device.nativePush = previous;
+        else delete device.nativePush;
+      }
+      throw error;
+    }
+    this.#changed();
+  }
+
+  nativePushTargets(): Array<{ deviceId: string; registration: NativePushRegistration }> {
+    return this.#devices.flatMap((d) =>
+      d.nativePush ? [{ deviceId: d.id, registration: d.nativePush }] : [],
+    );
+  }
+
   /** Daemon stop: finish pending writes, then write nothing more (sockets close after this). */
   close(): Promise<void> {
     this.#closed = true;
@@ -300,14 +411,13 @@ export class Devices implements DeviceAuthority {
     this.#deps.bus.emit('devices.changed', this.list());
   }
 
-  #save(): Promise<void> {
+  #save(strict = false): Promise<void> {
     if (this.#closed) return this.#write;
     const snapshot: DevicesFile = { version: 1, devices: this.#devices.map((d) => ({ ...d })) };
-    this.#write = this.#write
-      .then(() => writeJson(this.#file, snapshot))
-      .catch((e) => {
-        this.#deps.log.error('could not write devices.json', { error: String(e) });
-      });
-    return this.#write;
+    const write = this.#write.then(() => writeJson(this.#file, snapshot));
+    this.#write = write.catch((e) => {
+      this.#deps.log.error('could not write devices.json', { error: String(e) });
+    });
+    return strict ? write : this.#write;
   }
 }

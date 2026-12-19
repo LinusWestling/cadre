@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   type ChatItem,
   changedFilesTotals,
+  planProgress,
   type SessionSummary,
   sessionChangedFiles,
   summarizeTools,
@@ -106,12 +107,17 @@ export function settleItems(t: Timeline, replaced?: (item: ChatItem) => void): v
   });
 }
 
-/** What the sidebar says about this transcript (`recent`, `toolCount`, `changes`), or null when unchanged. */
+/**
+ * What the sidebar and the Live Activity say about this transcript (`recent`, `toolCount`, `changes`, `plan`), or
+ * null when unchanged. A plan that has scrolled out of the kept items keeps its last known progress.
+ */
 export function recentPatch(
   items: ChatItem[],
   summary: SessionSummary,
-): Pick<SessionSummary, 'recent' | 'toolCount' | 'changes'> | null {
+): Pick<SessionSummary, 'recent' | 'toolCount' | 'changes' | 'plan'> | null {
   const { recent, total } = summarizeTools(items);
+  const last = items.findLast((it) => it.kind === 'plan');
+  const plan = last?.kind === 'plan' ? planProgress(last.entries) : summary.plan;
   const { n, a, d } = changedFilesTotals(
     sessionChangedFiles(items.flatMap((it) => (it.kind === 'tool' ? [it.toolCall] : []))),
   );
@@ -120,10 +126,11 @@ export function recentPatch(
   if (
     summary.toolCount === total &&
     same(summary.recent ?? [], recent) &&
-    same(summary.changes ?? null, changes ?? null)
+    same(summary.changes ?? null, changes ?? null) &&
+    same(summary.plan ?? null, plan ?? null)
   )
     return null;
-  return { recent, toolCount: total, changes };
+  return { recent, toolCount: total, changes, plan };
 }
 
 export function systemItem(level: 'info' | 'warn' | 'error', text: string, code?: string): ChatItem {
