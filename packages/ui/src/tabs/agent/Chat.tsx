@@ -28,6 +28,7 @@ import { QuestionCard } from '../../domains/sessions/components/QuestionCard.tsx
 import { SessionLimits } from '../../domains/sessions/components/SessionLimits.tsx';
 import { SpawnCards } from '../../domains/sessions/components/SpawnCard.tsx';
 import { TaskHeader } from '../../domains/sessions/components/TaskHeader.tsx';
+import { TaskOffer } from '../../domains/sessions/components/TaskOffer.tsx';
 import { sessionControlLock } from '../../domains/sessions/composer.ts';
 import {
   useLanes,
@@ -461,6 +462,7 @@ export function Chat({
                   />
                 ),
               )}
+              {s.taskOffer && !task && <TaskOffer sessionId={s.id} offer={s.taskOffer} />}
               <SpawnCards requests={spawnReqs} />
             </Timeline>
           </div>

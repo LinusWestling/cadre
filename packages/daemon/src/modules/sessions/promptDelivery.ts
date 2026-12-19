@@ -586,13 +586,15 @@ export class PromptDelivery {
         this.#host.save(e);
       }
       const first = e.firstPrompt === queuedId;
-      guidance = promptGuidance(
+      const advice = promptGuidance(
         text,
         this.#host.prompts(),
         first,
         this.#host.tasksAvailable() ? Boolean(e.summary.task) : undefined,
         first && this.#host.shared(e),
       );
+      guidance = advice.prefix;
+      e.canOfferTask = advice.canOffer;
     }
     const result = live.prompt(notes + guidance + body, from, {
       onStart: started,

@@ -3,6 +3,15 @@ import { samePath } from '../../state/checkout.ts';
 import { isLive } from './archive.ts';
 import { below, buildTree } from './list.ts';
 
+export function proposedTask({ title, criteria, revision }: NonNullable<SessionSummary['taskOffer']>) {
+  return {
+    title,
+    revision,
+    completed: false,
+    criteria: criteria.map((text) => ({ text, met: false, evidence: '' })),
+  };
+}
+
 export const canTrack = (s: SessionSummary) => !s.parentId && s.origin === 'user';
 const taskRepo = (s: SessionSummary) => s.taskRepoId ?? s.repoId;
 

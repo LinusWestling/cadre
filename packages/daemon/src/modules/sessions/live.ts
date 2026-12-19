@@ -288,7 +288,11 @@ export class LiveSessionRegistry implements SessionRegistry {
       e.turnLimit = undefined;
     }
     // A resumed or archived conversation is no longer a new chat, even if it started outside the composer.
-    if (patch.state === 'paused' || patch.archived) delete e.firstPrompt;
+    if (patch.state === 'paused' || patch.archived) {
+      delete e.firstPrompt;
+      delete e.canOfferTask;
+      patch = { ...patch, taskOffer: undefined };
+    }
     if (patch.state === 'running' && !e.turnLimit && e.summary.origin === 'hub') {
       const hit = this.#providerUsage.get(e.summary.provider)?.limitHit;
       if (hit && (!hit.resetsAt || Date.parse(hit.resetsAt) > Date.now())) this.#markLimit(e, hit);
@@ -1261,6 +1265,28 @@ export class LiveSessionRegistry implements SessionRegistry {
     const e = this.#entry(sessionId);
     this.#update(e, { autoDelegate: enabled });
     return e.summary;
+  }
+
+  setTaskOffer(sessionId: string, offer: SessionSummary['taskOffer']): boolean {
+    const e = this.#entry(sessionId);
+    const s = e.summary;
+    if (offer) {
+      if (
+        !e.canOfferTask ||
+        e.closing ||
+        s.archived ||
+        !taskParent(s) ||
+        s.task ||
+        s.taskOffer ||
+        offer.revision !== (s.taskRevision ?? 0)
+      )
+        return false;
+      delete e.canOfferTask;
+    } else if (!s.taskOffer) return false;
+    // Like task edits, optional questions must not reset inactivity or put the agent into waiting.
+    e.summary = { ...s, taskOffer: offer };
+    this.#deps.bus.emit('session.updated', e.summary);
+    return true;
   }
 
   getRepoTask(sessionId: string): SessionTask | undefined {

@@ -5,6 +5,7 @@ import {
   canTrack,
   checkEvidence,
   lastHandoff,
+  proposedTask,
   taskEditorState,
   taskFor,
   taskParents,
@@ -176,5 +177,14 @@ describe('tracked parent chats', () => {
     expect(checkEvidence(next, { ...result, checks: { ...result.checks, state: 'stale' } })).toBeUndefined();
     expect(checkEvidence(next, { ...result, blocked: 'merge' })).toBeUndefined();
     expect(checkEvidence(next, undefined)).toBeUndefined();
+  });
+});
+
+it('accepts a proposal at its original revision without claiming progress', () => {
+  expect(proposedTask({ title: 'Search', revision: 3, criteria: ['Filter results'] })).toEqual({
+    title: 'Search',
+    revision: 3,
+    completed: false,
+    criteria: [{ text: 'Filter results', met: false, evidence: '' }],
   });
 });

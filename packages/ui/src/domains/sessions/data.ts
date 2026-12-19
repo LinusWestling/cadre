@@ -200,6 +200,11 @@ export type SessionActions = ReturnType<typeof useSessionActions>;
 
 export type TaskEdit = Omit<MethodParams<'session.setTask'>, 'sessionId'>;
 
+export function useDismissTaskOffer(sessionId: string) {
+  const { api } = useApp();
+  return useAction(() => api.call('session.dismissTaskOffer', { sessionId }));
+}
+
 export function useSaveTask(sessionId: string) {
   const { api } = useApp();
   return useAction(({ title, revision, criteria, completed }: TaskEdit) =>

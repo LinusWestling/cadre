@@ -3,13 +3,32 @@ import { join } from 'node:path';
 import { DEFAULT_PROMPTS, STARTER_TOUR } from '@aieditor/shared';
 import { expect, it } from 'vitest';
 import { registerHub } from '../src/modules/hub/index.ts';
-import { promptGuidance } from '../src/modules/sessions/guidance.ts';
+import { promptGuidance as guidance } from '../src/modules/sessions/guidance.ts';
 import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
 import { SessionStore } from '../src/modules/sessions/store.ts';
 import { createWorktreeService } from '../src/modules/worktrees/index.ts';
 import { testContext } from './support/context.ts';
 import { eventually } from './support/eventually.ts';
 import { fakeBackend } from './support/fakeBackend.ts';
+
+const promptGuidance = (...args: Parameters<typeof guidance>) => guidance(...args).prefix;
+
+it('offers a card only on eligible opening turns', () => {
+  const p = DEFAULT_PROMPTS;
+  expect(guidance('Build search', p, true, false, false)).toMatchObject({
+    canOffer: true,
+    prefix: expect.stringContaining('offer_task'),
+  });
+  for (const text of ['/task build', 'build /task', '/clear', STARTER_TOUR])
+    expect(guidance(text, p, true, false, false).canOffer).toBe(false);
+  expect(guidance('Continue', p, false, false, false).canOffer).toBe(false);
+  expect(guidance('Build search', p, true, true, false).canOffer).toBe(false);
+  expect(guidance('Build search', p, true, undefined, false).canOffer).toBe(false);
+  expect(
+    guidance('Build search', { ...p, taskOffer: { ...p.taskOffer, enabled: false } }, true, false, false)
+      .canOffer,
+  ).toBe(false);
+});
 
 it('recognizes explicit commands and keeps optional prompts independent', () => {
   const p = DEFAULT_PROMPTS;
@@ -66,6 +85,15 @@ it('guides both first send paths once, merges progress, rejects stale or unautho
     await eventually(() => fake.lives[0]?.prompts.length);
     expect(fake.lives[0]?.prompts[0]?.text).toContain(DEFAULT_PROMPTS.modelFit.text);
     expect(reg.items(a.id)[0]).toMatchObject({ text: 'Build search' });
+    const offer = { revision: 0, title: 'Search', criteria: ['Filter results'] };
+    const ask = (id: string) => hub.service.callTool(id, 'offer_task', offer);
+    const state = reg.get(a.id)?.state;
+    expect(await ask(a.id)).toEqual({ shown: true });
+    expect(reg.get(a.id)).toMatchObject({ state, taskOffer: offer });
+    expect(reg.getRepoTask(a.id)).toBeUndefined();
+    reg.setTaskOffer(a.id, undefined);
+    expect(reg.get(a.id)?.taskOffer).toBeUndefined();
+    expect(await ask(a.id)).toEqual({ shown: false });
     await reg.prompt(a.id, 'Continue', 'desktop');
     expect(fake.lives[0]?.prompts[1]?.text).toBe('Continue');
     await settings.patch({ prompts: { modelFit: { enabled: true, text: 'Compare alternatives once.' } } });
@@ -81,8 +109,13 @@ it('guides both first send paths once, merges progress, rejects stale or unautho
       criteria: [{ text: 'Filter results', met: false, evidence: '' }],
       completed: false,
     };
+    expect(await ask(b.id)).toEqual({ shown: false });
     const service = hub.service;
+    const other = await reg.create({ ...req, prompt: 'Build filters' });
+    await eventually(() => fake.lives[2]?.prompts.length);
+    expect(await ask(other.id)).toEqual({ shown: true });
     await service.callTool(b.id, 'update_task', edit);
+    expect(reg.get(other.id)?.taskOffer).toBeUndefined();
     await expect(service.callTool(a.id, 'update_task', edit)).rejects.toThrow(/changed/);
     await expect(service.callTool(a.id, 'delete_task', { revision: 1 })).rejects.toThrow(/task delete/);
     await reg.prompt(a.id, 'Verify filters', 'device');

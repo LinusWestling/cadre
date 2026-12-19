@@ -49,7 +49,7 @@ export async function mainTaskRepo(
 }
 
 export function withTask(s: SessionSummary, record: TaskRecord): SessionSummary {
-  const { task: _legacy, ...summary } = s;
+  const { task: _legacy, taskOffer: _offer, ...summary } = s;
   return {
     ...summary,
     taskRevision: record.revision,

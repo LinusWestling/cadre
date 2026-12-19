@@ -16,6 +16,7 @@ import { SessionActivity } from '../../../domains/sessions/components/SessionAct
 import { SessionLimits } from '../../../domains/sessions/components/SessionLimits.tsx';
 import { SpawnCards } from '../../../domains/sessions/components/SpawnCard.tsx';
 import { TaskHeader } from '../../../domains/sessions/components/TaskHeader.tsx';
+import { TaskOffer } from '../../../domains/sessions/components/TaskOffer.tsx';
 import { sessionControlLock } from '../../../domains/sessions/composer.ts';
 import {
   useLanes,
@@ -220,6 +221,7 @@ function OpenChat({
               onDismiss={sends.dismiss}
             />
             {stale && <StaleCard />}
+            {s.taskOffer && !task && <TaskOffer sessionId={s.id} offer={s.taskOffer} />}
             {spawns.length > 0 && <SpawnCards requests={spawns} phone />}
             {s.backend === 'claude-native' && (
               <NativeAsk attention={attention} onTerminal={() => {}} onCancelQueued={stop} />
