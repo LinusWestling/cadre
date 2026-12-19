@@ -90,7 +90,11 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : und
  */
 export class NativeSession implements BackendSession, HookTarget {
   readonly token = randomBytes(32).toString('base64url');
-  readonly gate = new GateState();
+  readonly gate = new GateState(() => {
+    // A hook can time out without terminal output or a state transition (another card is open).
+    this.#attention.schedule();
+    if (this.#state === 'running') this.#report();
+  });
   readonly #opts: BackendStartOptions;
   readonly #sink: BackendSink;
   readonly #deps: NativeDeps;
@@ -852,6 +856,10 @@ export class NativeSession implements BackendSession, HookTarget {
    * so a new message is delivered at once.
    */
   #report(): void {
+    if (this.#state === 'running' && this.gate.needsTerminal) {
+      this.#sink.state('waiting', 'needs you in the terminal');
+      return;
+    }
     const subs = this.#state === 'idle' ? this.#subagents.live().length : 0;
     if (subs) this.#sink.state('running', `waiting on ${subs} sub-agent${subs === 1 ? '' : 's'}`);
     else this.#sink.state(this.#state, this.#statusLine);
