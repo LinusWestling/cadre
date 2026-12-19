@@ -1310,6 +1310,14 @@ button.sx {
   align-items: center;
   gap: 2px;
 }
+.task-selection-row > .repo-task-pin {
+  flex: 1;
+  min-width: 0;
+}
+.task-selection {
+  justify-content: flex-end;
+  margin-bottom: var(--s1);
+}
 .sx-archived-r .sx-archived-h {
   flex: 1;
   min-width: 0;

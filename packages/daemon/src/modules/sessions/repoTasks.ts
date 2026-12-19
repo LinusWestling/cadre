@@ -2,6 +2,7 @@ import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import {
   METHODS,
+  type ParsedParams,
   type RepoTaskSnapshot,
   type SessionSummary,
   type SessionTask,
@@ -65,6 +66,28 @@ export function archiveTask({ current, archived }: RepoTasks, revision: number):
   if (!('title' in current) || current.revision !== revision)
     return fail('conflict', 'This task changed. Reopen it before archiving.');
   return { current: { revision: revision + 1 }, archived: [current, ...archived] };
+}
+
+// Validate the full selection before committing. A restored or missing revision cancels the batch.
+export function withoutArchivedTasks(
+  records: Map<string, RepoTasks>,
+  tasks: ParsedParams<'session.deleteArchivedTasks'>['tasks'],
+) {
+  const targets = new Map<string, Set<number>>();
+  for (const { repoId, revision } of tasks) {
+    const ids = targets.get(repoId) ?? new Set<number>();
+    ids.add(revision);
+    targets.set(repoId, ids);
+  }
+  const next = new Map(records);
+  for (const [repo, ids] of targets) {
+    const record = records.get(repo);
+    const archived = record?.archived.filter((task) => !ids.has(task.revision));
+    if (!record || !archived || record.archived.length - archived.length !== ids.size)
+      return fail('conflict', 'The task archive changed. Review your selection and try again.');
+    next.set(repo, { current: record.current, archived });
+  }
+  return next;
 }
 
 export function restoreTask({ current, archived }: RepoTasks, revision: number): RepoTasks {

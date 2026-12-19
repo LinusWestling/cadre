@@ -10,7 +10,7 @@ Phone-only navigation and adapters around the same domain data/components used o
 | `PhoneMain.tsx` | `PhoneMain`: the sessions page with the open page (chat, new session, account) on top of it. |
 | `nav.ts` | `usePages`, `PhoneNav`: the stack of pages, in step with the browser's history and with notification links. |
 | `PhoneGate.tsx` | Install, pairing, word confirmation, offline and revoked pages; device/host helpers. |
-| `SessionList.tsx` | The sessions page: provider login notices, Needs you, Working, Finished, Archived; project and usage in its header. Repository tasks stay visible without chats. Active pins open a linked live parent or task details. Archived tasks have a separate section from archived chats. |
+| `SessionList.tsx` | The sessions page: provider login notices, Needs you, Working, Finished, Archived; project and usage in its header. Repository tasks stay visible without chats. Active pins open a linked live parent or task details. Archived tasks have their own section with restore and confirmed permanent deletion. |
 | `NeedsYou.tsx` | Requests at the top of the sessions page, answered there or opened (questions, plans, spawn requests). |
 | `NewSession.tsx` | Message first; chips for the project and workspace, agent and model, and approval mode. |
 | `Attachments.tsx` | `useAttachments`, `AttachButton`, `AttachedImages`: images for a message (rules in `domains/sessions/images.ts`). |

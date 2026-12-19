@@ -55,7 +55,7 @@ owning table, then register its handler in the matching daemon module. `methods.
 | `git.ts` | `gitMethods`: status, diff, staging, commits, refs, sync, stash, merge and conflicts. |
 | `worktrees.ts` | `worktreeMethods`: list/create/remove. |
 | `fs.ts` | `fsMethods`: confined list/read/write. |
-| `sessions.ts` | `sessionMethods`: agent/model catalogs, session lifecycle, repository task snapshots, revision-checked edits, manual archive and restore, offer responses by ID and confirmed deletion, prompts, images, modes and resume. |
+| `sessions.ts` | `sessionMethods`: agent/model catalogs, session lifecycle, repository task snapshots, revision-checked edits, manual archive, restore and confirmed deletion of archived task versions, offer responses by ID and confirmed deletion, prompts, images, modes and resume. |
 | `approvals.ts` | `approvalMethods`: permission list/respond/answer. |
 | `hub.ts` | `hubMethods`: spawn approval, delegation, handoff, limit overrides and the phone-safe Kimi approval switch. |
 | `usage.ts` | `usageMethods`: snapshot/refresh. |

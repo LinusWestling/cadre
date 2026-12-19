@@ -276,7 +276,8 @@ button.task-chat {
   margin-bottom: 0;
   padding-right: var(--s3);
 }
-.repo-task-pin > .task-pin-action {
+.repo-task-pin > .task-pin-actions {
+  display: flex;
   position: absolute;
   right: var(--s1h);
   top: 50%;
@@ -286,7 +287,7 @@ button.task-chat {
   visibility: hidden;
 }
 @media (hover: hover) {
-  .repo-task-pin:not(.phone-pin):not(:hover):not(:focus-within) > .task-pin-action {
+  .repo-task-pin:not(.phone-pin):not(:hover):not(:focus-within) > .task-pin-actions {
     opacity: 0;
     pointer-events: none;
   }
@@ -294,11 +295,20 @@ button.task-chat {
     visibility: visible;
   }
 }
-.repo-task-pin.phone-pin > .task-pin-action {
+.repo-task-pin.phone-pin > .task-pin-actions {
+  right: 0;
+}
+.repo-task-pin.phone-pin > .task-pin-actions > button {
   width: 44px;
   height: 44px;
-  right: 0;
 }
 .repo-task-pin.phone-pin > button.task-pin {
   padding-right: var(--s5);
+}
+
+.repo-task-pin.archived-pin > button.task-pin {
+  padding-right: 44px;
+}
+.repo-task-pin.phone-pin.archived-pin > button.task-pin {
+  padding-right: 76px;
 }

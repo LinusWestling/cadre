@@ -39,6 +39,7 @@ import {
   restoreTask,
   taskRepo,
   taskSnapshot,
+  withoutArchivedTasks,
   withTask,
 } from '../../src/modules/sessions/repoTasks.ts';
 
@@ -216,6 +217,10 @@ export class FakeSessionRegistry implements SessionRegistry {
   }
   async archiveTask(repoId: string, revision: number) {
     this.#saveTask(repoId, archiveTask(this.#repoTasks(repoId), revision));
+  }
+  async deleteArchivedTasks(tasks: ParsedParams<'session.deleteArchivedTasks'>['tasks']) {
+    this.#tasks = withoutArchivedTasks(this.#tasks, tasks);
+    this.#bus?.emit('session.tasksChanged', this.listTasks());
   }
   async restoreTask(repoId: string, revision: number) {
     this.#saveTask(repoId, restoreTask(this.#repoTasks(repoId), revision));

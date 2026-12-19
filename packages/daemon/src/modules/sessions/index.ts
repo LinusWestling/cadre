@@ -96,6 +96,10 @@ export function registerSessions(
     await reg.archiveTask(repoId, revision);
     return null;
   });
+  router.register('session.deleteArchivedTasks', async ({ tasks }) => {
+    await reg.deleteArchivedTasks(tasks);
+    return null;
+  });
   router.register('session.restoreTask', async ({ repoId, revision }) => {
     await reg.restoreTask(repoId, revision);
     return null;

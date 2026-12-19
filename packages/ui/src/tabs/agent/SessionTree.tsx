@@ -22,6 +22,7 @@ import { buildTree, keeps, sameTitleTags } from '../../domains/sessions/list.ts'
 import { useApp } from '../../state/app.tsx';
 import { isFolded } from './scope.ts';
 import { ArchiveActions } from './sidebar/ArchiveActions.tsx';
+import { ArchivedTasks } from './sidebar/ArchivedTasks.tsx';
 import { clampSide, parseSideWidth, SIDE_DEFAULT, SIDE_MAX, SIDE_MIN, WIDTH_KEY } from './sidebar/layout.ts';
 import { type RowEnv, SessionRow } from './sidebar/SessionRow.tsx';
 import { SidebarHead } from './sidebar/SidebarHead.tsx';
@@ -228,7 +229,6 @@ export function SessionTree({
     <SessionRow key={s.id} env={env} tree={t} s={s} depth={0} inArchive={inArchive} matchedAbove={false} />
   );
 
-  const [tasksOpen, setTasksOpen] = useState(false);
   const matches = (title: string) => title.toLowerCase().includes(q);
   const pastTasks = archivedTasks.filter(
     ({ task, repoId }) => matches(task.title) || matches(repoName.get(repoId) ?? ''),
@@ -337,25 +337,7 @@ export function SessionTree({
                   </div>
                 );
               })}
-              {pastTasks.length > 0 && (
-                <div className="sx-archived" data-testid="archived-tasks">
-                  <button
-                    type="button"
-                    className="sx-archived-h"
-                    aria-expanded={tasksOpen || !!q}
-                    onClick={() => setTasksOpen(!tasksOpen)}
-                  >
-                    <span>
-                      Archived tasks · <RollingNumber value={pastTasks.length} />
-                    </span>
-                    <Icon name={tasksOpen || q ? 'cd' : 'cr'} size="s" />
-                  </button>
-                  {(tasksOpen || q) &&
-                    pastTasks.map(({ repoId, task }) => (
-                      <RepoTaskPin key={`${repoId}:${task.revision}`} repoId={repoId} task={task} archived />
-                    ))}
-                </div>
-              )}
+              {pastTasks.length > 0 && <ArchivedTasks tasks={pastTasks} filtering={!!q} />}
               {archived.length > 0 && (!q || archRoots.length > 0) && (
                 <div className="sx-archived" data-testid="archived-group">
                   <div className="sx-archived-r">

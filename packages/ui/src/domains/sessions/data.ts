@@ -3,6 +3,7 @@ import type {
   ChatItem,
   MethodParams,
   PermissionRequest,
+  RepoTaskSnapshot,
   SessionLimitOverride,
   SessionSummary,
   SpawnRequest,
@@ -59,6 +60,16 @@ const emptyTasks = { active: [], archived: [] };
 
 export function useRepoTasks() {
   return useLiveValue(repoTasks).value ?? emptyTasks;
+}
+
+export function useDeleteArchivedTasks() {
+  const { api, toast } = useApp();
+  return useAction(async (entries: RepoTaskSnapshot['archived']) => {
+    const tasks = entries.map(({ repoId, task }) => ({ repoId, revision: task.revision }));
+    await api.call('session.deleteArchivedTasks', { tasks, confirm: true });
+    toast(tasks.length === 1 ? 'Archived task deleted' : 'Archived tasks deleted', 'info');
+    return true;
+  });
 }
 
 export function useTaskArchive() {

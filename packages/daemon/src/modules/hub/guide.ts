@@ -31,6 +31,8 @@ side by side, with review, preview and phone access. Everything runs locally; ag
   Tasks belong to repositories. Archiving or deleting chats keeps the task active, even with no chats.
   Choose Archive task in the chat menu or hover over its sidebar card and click the archive icon.
   Restore an archived task from Archived tasks when the repository has no active task.
+  Use the trash button to permanently delete an archived task. On desktop, Select and Delete all
+  apply to visible archived tasks. Deletion requires confirmation and leaves chats and active tasks intact.
 - Settings → Agents controls first-message task offers and model fit checks, /task and progress reminders.
   Settings → FAQ explains these prompts and shows their current text. Use list_model for model tradeoffs. Agents can propose_prompt on request. Only the user can apply a revision,
   including in Yolo mode.

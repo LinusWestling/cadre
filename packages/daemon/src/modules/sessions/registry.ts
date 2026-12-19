@@ -94,6 +94,7 @@ export interface SessionRegistry {
   setAutoDelegate(sessionId: string, enabled: boolean): SessionSummary;
   listTasks(): RepoTaskSnapshot;
   archiveTask(repoId: string, revision: number): Promise<void>;
+  deleteArchivedTasks(tasks: ParsedParams<'session.deleteArchivedTasks'>['tasks']): Promise<void>;
   restoreTask(repoId: string, revision: number): Promise<void>;
   setTask(params: ParsedParams<'session.setTask'>): Promise<SessionSummary>;
   /** Agent access is scoped by the caller's repository, including for delegated sessions. */
