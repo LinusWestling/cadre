@@ -72,7 +72,9 @@ export function createHttpHandler(deps: HttpDeps) {
     }
     if (url.pathname === HTTP.chatHtmlFrame) {
       // No request data, file bytes or scripts here. The app sets only the sandboxed child's
-      // srcdoc. It inherits this policy, and frame-src also blocks navigating that child away.
+      // srcdoc (phone chat files and desktop Preview HTML). It inherits this policy, and frame-src
+      // also blocks navigating that child away. base-uri allows only `about:` so a page's own
+      // `<base href="about:srcdoc">` keeps its `#section` links inside the page.
       res.writeHead(200, {
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store',
@@ -82,7 +84,7 @@ export function createHttpHandler(deps: HttpDeps) {
           "default-src 'none'",
           "frame-ancestors 'self'",
           "frame-src 'none'",
-          "base-uri 'none'",
+          'base-uri about:',
           "form-action 'none'",
           "connect-src 'none'",
           "worker-src 'none'",
@@ -90,6 +92,7 @@ export function createHttpHandler(deps: HttpDeps) {
           "style-src 'unsafe-inline'",
           'img-src data:',
           'font-src data:',
+          'media-src data:',
           "webrtc 'block'",
         ].join('; '),
       });

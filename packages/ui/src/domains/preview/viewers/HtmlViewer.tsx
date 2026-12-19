@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { HTTP } from '@aieditor/shared';
+import { useEffect, useRef, useState } from 'react';
 import { Empty } from '../../../design/layout.tsx';
 import { useApp } from '../../../state/app.tsx';
+import { showChatHtml } from '../../sessions/deviceHtml.ts';
 import { useFetched } from '../useSignedUrl.ts';
 import { withSrcdocBase } from './srcdocBase.ts';
 import type { ViewerProps } from './types.ts';
@@ -86,8 +88,13 @@ async function withAssets(
   return `<!DOCTYPE html>${doc.documentElement.outerHTML}`;
 }
 
+const showPage = (frame: HTMLIFrameElement, html: string) => showChatHtml(frame, withSrcdocBase(html));
+
 /**
- * Static HTML preview: sandbox="" gives it an opaque origin and no scripts; use the dev server for live pages.
+ * Static HTML preview in the daemon's isolated frame (`HTTP.chatHtmlFrame`, shared with the phone chat viewer):
+ * the page runs in a `sandbox="allow-scripts"` child with an opaque origin and inherits that frame's CSP, so its
+ * inline scripts run (JS-drawn prototypes render) while it has no storage, network or access to the app.
+ * Script files and server-backed pages need the dev server.
  * Do not set color-scheme on the iframe: a scheme differing from the app's makes Chromium paint an opaque
  * canvas over the page's own body background (blank white iframe in dark theme).
  */
@@ -95,10 +102,18 @@ export function HtmlViewer({ url, item }: ViewerProps) {
   const { api, repo } = useApp();
   const { data, error } = useFetched<string>(url, 'text');
   const [html, setHtml] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const frame = useRef<HTMLIFrameElement | null>(null);
+  const loaded = useRef(false);
+  // A changed file (same frame) replaces the page in place; the first page is written on load.
+  useEffect(() => {
+    if (html != null && frame.current && loaded.current && !showPage(frame.current, html)) setFailed(true);
+  }, [html]);
   useEffect(() => {
     if (data == null || !repo) return;
     let live = true;
     setHtml(null);
+    setFailed(false);
     withAssets(data, item.path, async (p) => {
       const { url: u } = await api.call('preview.url', { repoId: repo.id, path: p });
       const r = await fetch(u);
@@ -113,16 +128,25 @@ export function HtmlViewer({ url, item }: ViewerProps) {
     };
   }, [data, api, repo, item.path]);
   if (error) return <Empty tone="t2">Could not load: {error}</Empty>;
-  // Mount the iframe only once the HTML is here (keyed on the file): a sandboxed srcdoc iframe that is
-  // created empty and filled afterwards can stay blank in Chromium, while a fresh one paints.
+  if (failed)
+    return <Empty tone="t2">Could not open the isolated viewer. Reload the app and try again.</Empty>;
+  // Mount the iframe only once the HTML is here, keyed on the file, so each file gets a fresh frame.
   return (
     <div className="fill pv-on-paper">
       {html == null ? null : (
         <iframe
           key={url}
+          ref={(el) => {
+            if (frame.current !== el) loaded.current = false;
+            frame.current = el;
+          }}
           title="HTML preview"
-          sandbox=""
-          srcDoc={withSrcdocBase(html)}
+          referrerPolicy="no-referrer"
+          src={HTTP.chatHtmlFrame}
+          onLoad={(e) => {
+            loaded.current = true;
+            if (!showPage(e.currentTarget, html)) setFailed(true);
+          }}
           data-testid="pv-html"
           className="pv-iframe"
         />

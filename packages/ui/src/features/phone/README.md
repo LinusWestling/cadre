@@ -49,7 +49,7 @@ signed text without redirects. `/api/chat-html-frame` serves only a constant, sc
 `frame-src 'none'` blocks its child from navigating to network URLs. The child inherits the document's CSP
 and gets `sandbox="allow-scripts"` and the file text as `srcdoc`. Never add `allow-same-origin`, place
 file markup in the wrapper or pass the grant to the frame. The demo can run inline scripts and styles and
-use data images and fonts. It cannot depend on companion files, app storage, forms, popups or remote APIs.
+use data images, media and fonts. Desktop Preview shows HTML files through the same frame. It cannot depend on companion files, app storage, forms, popups or remote APIs.
 
 This relies on browser enforcement. The page can still draw misleading controls or exhaust CPU and memory.
 DNS hints and WebRTC vary by engine. The viewer disables DNS prefetch and the page's peer connection
