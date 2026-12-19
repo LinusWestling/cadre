@@ -228,3 +228,37 @@ async function listPreview(
   if (!response.ok) throw new Error(response.error.message);
   return response.result as PreviewItem[];
 }
+
+it('resolves an explicit chat target past the folder scan limit without listing private paths', async () => {
+  const root = await realpath(await tempDir('preview-large-'));
+  const { ctx, router, call } = await testContext();
+  registerPreview(router, ctx);
+  const repo = await ctx.repos.open(root, true);
+  const pdf = 'marketing/report.pdf';
+  await mkdir(path.join(root, 'marketing'));
+  await writeFile(path.join(root, pdf), 'report');
+  await writeFile(path.join(root, '.hidden.pdf'), 'private');
+  for (let n = 0; n < 3000; n += 100) {
+    await Promise.all(Array.from({ length: 100 }, (_, i) => writeFile(path.join(root, `a${n + i}.txt`), '')));
+  }
+  const repoId = repo.id;
+  expect(await call('preview.list', { repoId })).toMatchObject({ result: [] });
+  expect(await call('preview.list', { repoId, target: pdf })).toMatchObject({
+    result: [{ path: pdf, kind: 'pdf', size: 6 }],
+  });
+  for (const target of ['.hidden.pdf', '../report.pdf', 'a1.txt']) {
+    expect(await call('preview.list', { repoId, target })).toMatchObject({ result: [] });
+  }
+});
+
+it('matches a literal chat target in Git and respects ignored files', async () => {
+  const { dir } = await newRepo({ 'plan[1].pdf': 'version', '.gitignore': 'ignored.pdf\n' });
+  await writeFile(path.join(dir, 'ignored.pdf'), 'private');
+  const { ctx, router, call } = await testContext();
+  registerPreview(router, ctx);
+  const { id: repoId } = await ctx.repos.open(dir, true);
+  expect(await call('preview.list', { repoId, target: 'plan[1].pdf' })).toMatchObject({
+    result: [{ path: 'plan[1].pdf', kind: 'pdf' }],
+  });
+  expect(await call('preview.list', { repoId, target: 'ignored.pdf' })).toMatchObject({ result: [] });
+});

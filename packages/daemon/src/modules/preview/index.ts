@@ -193,19 +193,21 @@ export function registerPreview(router: Router, ctx: DaemonContext): void {
     await writeJson(store, outputs).catch(() => undefined);
   }
 
-  router.register('preview.list', async ({ repoId }) => {
+  router.register('preview.list', async ({ repoId, target }) => {
     const repo = await ctx.repos.require(repoId);
     await loaded;
     const result: PreviewItem[] = [];
     const seen = new Set<string>();
-    for (const o of outputs.filter((x) => x.repoId === repoId)) {
+    for (const o of outputs.filter((x) => x.repoId === repoId && (!target || x.path === target))) {
       const it = await item(repo.path, o);
       if (it) {
         result.push(it);
         seen.add(it.path);
       }
     }
-    for (const rel of await listFiles(repo.path, repo.kind === 'folder')) {
+    const folder = repo.kind === 'folder';
+    const paths = target ? await exactFile(repo.path, folder, target) : await listFiles(repo.path, folder);
+    for (const rel of paths) {
       if (seen.has(rel) || !isPreviewable(kindOf(rel))) continue;
       const st = await stat(path.join(repo.path, rel)).catch(() => null);
       if (!st?.isFile()) continue;
@@ -293,4 +295,23 @@ export async function walkFiles(root: string): Promise<string[]> {
   };
   await walk('');
   return out;
+}
+
+// A direct chat link is not a request to enumerate the workspace. Keep the tree's eligibility
+// checks but avoid MAX_FILES, which can hide the entire directory containing the requested file.
+async function exactFile(root: string, folder: boolean, target: string): Promise<string[]> {
+  const segments = target.split('/');
+  if (segments.some((part) => !part || part === '.' || part === '..') || target.includes('\\')) return [];
+  if (!isPreviewable(kindOf(target)) || !(await resolveInside(root, target).catch(() => null))) return [];
+  if (folder) return segments.some(isSkippedDir) ? [] : [target];
+  if (segments[0] === REPO_CONFIG_DIR) return [];
+  const files = await git(root, [
+    'ls-files',
+    '-co',
+    '--exclude-standard',
+    '-z',
+    '--',
+    `:(literal)${target}`,
+  ]).catch(() => '');
+  return files.split('\0').includes(target) ? [target] : [];
 }

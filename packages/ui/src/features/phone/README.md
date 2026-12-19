@@ -36,3 +36,26 @@ what they show, and the grace before the offline page starts on return. `Item` i
 Trace phone chat data through `domains/sessions/data.ts`, provider choices through `domains/agents/data.ts`, usage through
 `domains/usage/data.ts`, and pairing/push through `domains/remote/data.ts` → `features/remote/` where a desktop
 confirmation is required.
+
+## Chat file links
+
+The phone keeps assistant messages with local file references visible after a turn finishes. Markdown links,
+file URLs and explicit `./file.ext` mentions use `ChatFileLink` and the session's signed file grant. The daemon
+and UI copies of `chatFiles.ts` must recognize the same references. D52 still applies. There is no phone
+Preview tab, dev server, workspace browser or `preview:` handler.
+
+For a single UTF-8 HTML file up to 16 MiB, `ChatHtml` opens a sheet in the current chat. The app fetches the
+signed text without redirects. `/api/chat-html-frame` serves only a constant, scriptless document. Its
+`frame-src 'none'` blocks its child from navigating to network URLs. The child inherits the document's CSP
+and gets `sandbox="allow-scripts"` and the file text as `srcdoc`. Never add `allow-same-origin`, place
+file markup in the wrapper or pass the grant to the frame. The demo can run inline scripts and styles and
+use data images and fonts. It cannot depend on companion files, app storage, forms, popups or remote APIs.
+
+This relies on browser enforcement. The page can still draw misleading controls or exhaust CPU and memory.
+DNS hints and WebRTC vary by engine. The viewer disables DNS prefetch and the page's peer connection
+constructors as extra precautions. Browsers without CSP WebRTC support provide no hard network isolation
+guarantee. Keep the sheet title and close button outside the demo.
+
+Ship the UI and daemon together and reload the connected phone PWA to pick up the new shell and CSP.
+Smoke test over the paired HTTPS origin by tapping a PDF in an earlier assistant message, then a linked
+HTML file in the final reply. Switch views in the demo and close the sheet to return to the same chat.

@@ -233,8 +233,11 @@ From [research/claude-native-mode.md](research/claude-native-mode.md#3-injecting
 - A dev server runs untrusted code. It must **never** be served from the app origin, or its JS could read the app's storage and device token, or open `/ws`.
 - The desktop preview proxy listens on a **separate loopback port**. Dev servers are not exposed through remote providers.
 - Preview access uses a short-lived, read-only preview cookie scoped to that origin. It is minted by authenticated desktop dev-server calls and is not a device token.
-- The app's CSP `frame-src` allows only loopback preview origins. The iframe gets `sandbox="allow-scripts allow-forms allow-same-origin"`, which is safe because the origin is different.
-- File previews (`/api/files/`) are served with `Content-Disposition` and a restrictive CSP (`sandbox`), and SVG and HTML are never served inline from the app origin. Desktop Preview and phone chat file links use these signed URLs.
+- The app's CSP `frame-src` allows loopback preview origins and the fixed phone chat frame below. The desktop dev-server iframe gets `sandbox="allow-scripts allow-forms allow-same-origin"`, which is safe because the origin is different.
+- File previews (`/api/files/`) are served with `Content-Disposition` and a restrictive CSP (`sandbox`), and SVG and HTML are never served inline from the app origin. Desktop Preview uses these signed URLs.
+- The paired phone opens chat files through `session.fileUrl` and `/api/session-files/`. The daemon checks the
+  session, agent mention, pairing and file identity. HTML remains plain text with `nosniff`. The app fetches
+  the file on tap and passes only its contents to the sandbox described in the [phone README](../packages/ui/src/features/phone/README.md#chat-file-links).
 
 ### 4.7 Push (D7, D27; W5)
 - One VAPID key pair per install, stored in the data dir.
