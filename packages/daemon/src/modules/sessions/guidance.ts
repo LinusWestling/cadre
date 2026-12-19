@@ -9,7 +9,7 @@ export function promptGuidance(
 ) {
   const clean = text.trim();
   const command = /^\/task(?:\s|$)/.test(clean) || /\s\/task$/.test(clean);
-  if (!command && (clean.startsWith('/') || clean === STARTER_TOUR)) return '';
+  if (!command && (clean.startsWith('/') || clean === STARTER_TOUR)) return { prefix: '', canOffer: false };
   const instructions: string[] = [];
   const add = (key: PromptKey) => {
     if (prompts[key].enabled) instructions.push(prompts[key].text);
@@ -30,7 +30,10 @@ export function promptGuidance(
     }
     if (tracked) add('taskProgress');
   }
-  return instructions.length ? `[${APP_NAME} guidance]\n${instructions.join('\n')}\n[User message]\n` : '';
+  return {
+    canOffer: first && !command && tracked === false && prompts.taskOffer.enabled,
+    prefix: instructions.length ? `[${APP_NAME} guidance]\n${instructions.join('\n')}\n[User message]\n` : '',
+  };
 }
 
 /** A replacement is still the first message unless another send has already succeeded. */

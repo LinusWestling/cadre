@@ -62,6 +62,7 @@ export interface Persisted {
 
 /** One session in memory: what is persisted plus its runtime handles. */
 export interface Entry extends Omit<Persisted, 'pendingPrompt' | 'items'>, Timeline {
+  canOfferTask?: boolean;
   /** Keep an old chat's task on disk, hidden until the repository task file can be read again. */
   unmigratedTask?: SessionSummary['task'];
   acceptingPrompt?: Promise<void>;
@@ -309,7 +310,7 @@ export class SessionStore {
     const prev = this.#writes.get(id) ?? Promise.resolve();
     const next = prev.then(async () => {
       if (!this.#entries.has(id)) return;
-      const { task: _task, taskRevision: _revision, ...summary } = e.summary;
+      const { task: _task, taskRevision: _revision, taskOffer: _offer, ...summary } = e.summary;
       const p: Persisted = {
         summary: e.unmigratedTask ? { ...summary, task: e.unmigratedTask } : summary,
         items: e.items,

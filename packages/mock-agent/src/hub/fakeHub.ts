@@ -57,6 +57,7 @@ export function runFakeHub({ input, output, env = process.env }: FakeHubOptions)
       ],
     }),
     list_model: () => tools.list_agents({}),
+    offer_task: () => ({ shown: true }),
     get_task: () => ({ task: null, revision: 0 }),
     update_task: () => 'Task changes require a live repository.',
     delete_task: () => 'Task changes require a live repository.',

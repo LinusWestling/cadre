@@ -164,6 +164,7 @@ describe('hub MCP server through the stdio shim', () => {
         'list_agents',
         'list_model',
         'propose_prompt',
+        'offer_task',
         'get_task',
         'update_task',
         'delete_task',

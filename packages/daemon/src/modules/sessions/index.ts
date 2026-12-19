@@ -92,6 +92,10 @@ export function registerSessions(
   router.register('agents.list', (p) => reg.probeAll(p.refresh ?? false));
   router.register('session.list', (p) => reg.list(p.repoId ? { repoId: p.repoId } : {}));
   router.register('session.setTask', (p) => reg.setTask(p));
+  router.register('session.dismissTaskOffer', ({ sessionId }) => {
+    reg.setTaskOffer(sessionId, undefined);
+    return null;
+  });
   router.register('session.deleteTask', async ({ sessionId, revision }) => {
     const s = reg.get(sessionId) ?? fail('not_found', 'no such session');
     if (s.parentId || s.origin !== 'user') fail('bad_request', 'Only a parent chat can delete a task.');

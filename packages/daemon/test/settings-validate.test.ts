@@ -258,6 +258,15 @@ describe('settings patch semantics', () => {
 });
 
 describe('settings.json recovery', () => {
+  it('migrates the built-in footer prompt to the in-chat offer', async () => {
+    const taskOffer = {
+      enabled: true,
+      text: 'For substantial work, call get_task before starting. If there is no task, briefly offer to create one with /task at the end of your reply, even when other parents are active. If a task exists and other parents are active, suggest /task only to merge related new scope. If a task exists and you are the only active parent, offer to continue, update with /task or remove tracking with /task delete. Skip quick questions and work unrelated to an existing task. Do not interrupt work or change scope without consent.',
+    };
+    await writeFile(path.join(h.dataDir, 'settings.json'), JSON.stringify({ prompts: { taskOffer } }));
+    expect((await new SettingsStore(h.dataDir).load()).prompts.taskOffer.text).toContain('offer_task');
+  });
+
   it('updates the old built-in task offer without enabling it', async () => {
     const taskOffer = {
       enabled: false,

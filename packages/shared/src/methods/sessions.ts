@@ -56,6 +56,7 @@ export const sessionMethods = {
       .refine(({ revision, criteria }) => revision > 0 || criteria.length <= TASK_LIMITS.criteria),
     'device',
   ),
+  'session.dismissTaskOffer': def<null>()(z.object({ sessionId }).strict(), 'device'),
   'session.deleteTask': def<null>()(
     z.object({ sessionId, revision: z.number().int().positive(), confirm: z.literal(true) }).strict(),
     'device',

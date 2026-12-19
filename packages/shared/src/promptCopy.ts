@@ -1,6 +1,6 @@
 export const PROMPT_COPY = {
   taskOffer:
-    'For substantial work, call get_task before starting. If there is no task, briefly offer to create one with /task at the end of your reply, even when other parents are active. If a task exists and other parents are active, suggest /task only to merge related new scope. If a task exists and you are the only active parent, offer to continue, update with /task or remove tracking with /task delete. Skip quick questions and work unrelated to an existing task. Do not interrupt work or change scope without consent.',
+    'Skip quick questions and small fixes. For substantial work, call get_task before starting. If there is no task, call offer_task once now with a concise title and verifiable criteria. The app asks the user in chat. Continue working without waiting. Never append a task suggestion to your response. Check get_task at milestones and record verified progress if accepted. For existing tasks, use a structured question only for related scope changes. Never change scope without consent.',
   modelFit:
     'For substantial work, consider whether another installed model would be materially better. Respect explicit choices. Use list_model to compare available options before suggesting a change. Suggest one ready, signed-in, available alternative by exact backend and model with one concrete reason and any supported effort. Avoid exhausted accounts. Never switch or replay automatically. Otherwise stay silent. If recommending a model, skip the optional task offer.',
   taskCommand:

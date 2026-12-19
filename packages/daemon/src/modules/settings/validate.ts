@@ -209,6 +209,8 @@ export function applyPatch(current: Settings, patch: Record<string, unknown>): S
 }
 
 // Settings writes include unchanged built-in prompts alongside custom ones.
+const FOOTER_TASK_OFFER =
+  'For substantial work, call get_task before starting. If there is no task, briefly offer to create one with /task at the end of your reply, even when other parents are active. If a task exists and other parents are active, suggest /task only to merge related new scope. If a task exists and you are the only active parent, offer to continue, update with /task or remove tracking with /task delete. Skip quick questions and work unrelated to an existing task. Do not interrupt work or change scope without consent.';
 const PREVIOUS_TASK_OFFER =
   "For substantial work only, check get_task. If none exists, briefly offer to track this work at the end of your reply. If you're the only active parent and a task exists, offer to continue, update or remove tracking. With other active parents, suggest merging only related new scope. Mention /task to create or update and /task delete to remove tracking. Don't interrupt work or change scope without consent. Skip quick questions and unrelated work.";
 
@@ -228,7 +230,7 @@ export function normalizeStored(stored: unknown, defaults: Settings): Settings {
       for (const name of PROMPT_KEYS) {
         const entry = prompt.safeParse((v as Record<string, unknown>)[name]);
         if (!entry.success) continue;
-        if (name === 'taskOffer' && entry.data.text === PREVIOUS_TASK_OFFER)
+        if (name === 'taskOffer' && [PREVIOUS_TASK_OFFER, FOOTER_TASK_OFFER].includes(entry.data.text))
           entry.data.text = defaults.prompts.taskOffer.text;
         settings.prompts[name] = entry.data;
       }
