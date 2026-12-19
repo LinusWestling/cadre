@@ -41,8 +41,9 @@ export const LINGER_S = 120;
 
 /** What a pushed card shows besides one session: its sub-agents, and whether the phone already runs its card. */
 export interface PushedTree {
-  /** The root's direct sub-agents. */
+  /** The root's direct sub-agents, used for the counters. */
   children?: readonly SessionSummary[];
+  descendantRunning?: boolean;
   /** The phone holds an activity for this tree: finished and failed cards only ever update one. */
   live?: boolean;
 }
@@ -89,7 +90,7 @@ export function pushedActivityState(
   const startedAt = time(session.createdAt, now);
   const p = session.plan;
   const plan = p?.total ? { done: p.done, total: p.total, current: p.current } : undefined;
-  if (running(session) || children.some(running)) {
+  if (running(session) || tree.descendantRunning || children.some(running)) {
     if (!goesLive(preferences, session.id)) return null;
     const done = children.filter((c) => INACTIVE_STATES.includes(c.state)).length;
     return {
@@ -134,7 +135,7 @@ export class NativeActivityNotifier {
   #d: ActivityDeps;
   #sessions = new Map<string, SessionSummary>();
   #requests = new Map<string, PermissionRequest>();
-  #sent = new Map<string, string>();
+  #sent = new Map<string, { fingerprint: string; environment: NativePushRegistration['environment'] }>();
   #started = new Set<string>();
   #queues = new Map<string, Promise<void>>();
   #stop = new AbortController();
@@ -146,6 +147,15 @@ export class NativeActivityNotifier {
     this.#d = deps;
     this.#now = deps.now ?? Date.now;
     this.#off = deps.bus.onAny((topic, data) => this.#on(topic, data));
+  }
+
+  /** Sessions load before the notifier subscribes. Reconcile only cards the phone already holds. */
+  restore(sessions: readonly SessionSummary[]): void {
+    for (const session of sessions) this.#sessions.set(session.id, session);
+    const keys = new Set(
+      this.#d.devices.nativePushTargets().flatMap((t) => Object.keys(t.registration.activities)),
+    );
+    for (const key of keys) this.#sync(key);
   }
 
   dispose(): void {
@@ -183,7 +193,7 @@ export class NativeActivityNotifier {
         const separator = key.indexOf(':');
         const deviceId = key.slice(0, separator);
         const id = key.slice(separator + 1);
-        if (!this.#d.devices.get(deviceId)?.nativePush) {
+        if (this.#d.devices.get(deviceId)?.nativePush?.environment !== this.#sent.get(key)?.environment) {
           this.#lastUpdate.delete(key);
           this.#sent.delete(key);
           this.#started.delete(key);
@@ -214,17 +224,23 @@ export class NativeActivityNotifier {
   }
 
   #sync(sessionId: string): void {
+    const targets = this.#d.devices.nativePushTargets();
+    if (!targets.length) return;
     const live = this.#d.connectedDeviceIds();
-    for (const target of this.#d.devices.nativePushTargets()) {
+    const session = this.#sessions.get(sessionId);
+    const children = [...this.#sessions.values()].filter((s) => s.parentId === sessionId && !s.archived);
+    const descendantRunning =
+      session &&
+      !running(session) &&
+      [...this.#sessions.values()].some((s) => !s.archived && running(s) && this.#root(s.id) === sessionId);
+    for (const target of targets) {
       if (live.has(target.deviceId)) continue;
-      const session = this.#sessions.get(sessionId);
       if (
         !session &&
         !this.#sent.has(`${target.deviceId}:${sessionId}`) &&
         !target.registration.activities[sessionId]
       )
         continue;
-      const children = [...this.#sessions.values()].filter((s) => s.parentId === sessionId && !s.archived);
       const state = session
         ? pushedActivityState(
             session,
@@ -233,6 +249,7 @@ export class NativeActivityNotifier {
             this.#now(),
             {
               children,
+              descendantRunning: !!descendantRunning,
               live:
                 Object.hasOwn(target.registration.activities, sessionId) ||
                 this.#sent.has(`${target.deviceId}:${sessionId}`),
@@ -279,7 +296,7 @@ export class NativeActivityNotifier {
       ? registration.activities[sessionId]
       : undefined;
     const fingerprint = state ? JSON.stringify([token, state]) : '';
-    if (state && this.#sent.get(key) === fingerprint) return;
+    if (state && this.#sent.get(key)?.fingerprint === fingerprint) return;
     if (!state && !token) {
       this.#lastUpdate.delete(key);
       this.#sent.delete(key);
@@ -393,7 +410,7 @@ export class NativeActivityNotifier {
       }
       if (state && event !== 'end') {
         this.#lastUpdate.set(key, request.timestamp);
-        this.#sent.set(key, fingerprint);
+        this.#sent.set(key, { fingerprint, environment: registration.environment });
         if (event === 'start') this.#started.add(key);
       }
     } catch (error) {

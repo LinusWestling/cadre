@@ -371,6 +371,7 @@ export class PushNotifier {
         await Promise.all(
           web.map(async (t) => {
             try {
+              if (!enabled(d.devices.notificationPreferences(t.deviceId))) return;
               const r = await sender.send(t.sub, msg, { ttl: note.ttl, topic: note.topic });
               if (r.gone) await d.devices.dropPushEndpoint(t.sub.endpoint);
               if (!r.ok) d.log.warn('push refused', { status: r.status, device: t.deviceId });
@@ -388,8 +389,11 @@ export class PushNotifier {
     if (native.length && d.nativeSender) {
       try {
         const sender = await d.nativeSender();
+        const connected = d.connectedDeviceIds('session.updated');
+        const current = new Map(d.devices.nativePushTargets().map((t) => [t.deviceId, t.registration]));
         await Promise.all(
           native.map(async (t) => {
+            if (connected.has(t.deviceId) || current.get(t.deviceId) !== t.registration) return;
             const preferences = d.devices.notificationPreferences(t.deviceId);
             if (!enabled(preferences)) return;
             try {

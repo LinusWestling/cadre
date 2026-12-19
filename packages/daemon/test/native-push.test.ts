@@ -1,5 +1,6 @@
 import { createDecipheriv, createHash, createPublicKey, verify } from 'node:crypto';
-import { rm } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import {
   APP_NAME,
   type NotificationPreferences,
@@ -295,6 +296,58 @@ describe('ActivityKit push planning and delivery', () => {
     return devices;
   }
 
+  it('rejects unsaved tokens and allows an identical retry after storage recovers', async () => {
+    const devices = await devicesWithPush(new EventBus());
+    const { deviceId, registration } = devices.nativePushTargets()[0]!;
+    const file = join(dir, 'devices.json');
+    await rm(file);
+    await mkdir(file);
+    const token = 'e'.repeat(64);
+    await expect(devices.setNativeActivity(deviceId, 's1', token)).rejects.toThrow();
+    expect(devices.get(deviceId)?.nativePush).toBe(registration);
+    await rm(file, { recursive: true });
+    await devices.setNativeActivity(deviceId, 's1', token);
+    await devices.load();
+    expect(devices.get(deviceId)?.nativePush?.activities.s1).toBe(token);
+    await devices.dropNativePush(deviceId, devices.get(deviceId)!.nativePush!);
+    await expect(devices.setNativeActivity(deviceId, 's1', token)).rejects.toThrow(/Register native/);
+    await devices.setNativeActivity(deviceId, 's1', null);
+  });
+
+  it('starts fresh when the phone moves from sandbox to production', async () => {
+    const bus = new EventBus();
+    const devices = await devicesWithPush(bus);
+    const id = devices.nativePushTargets()[0]!.deviceId;
+    await devices.setNotificationPreferences(
+      id,
+      notificationPreferencesSchema.parse({ visual: { liveProgress: true } }),
+    );
+    const sendActivity = vi.fn(async () => ({ status: 200, ok: true, gone: false }));
+    const notifier = new NativeActivityNotifier({
+      bus,
+      devices,
+      sender: async () => ({ sendActivity }) as unknown as NativePushSender,
+      connectedDeviceIds: () => new Set(),
+      log,
+    });
+    try {
+      bus.emit('session.created', {
+        id: 's2',
+        state: 'running',
+        createdAt: new Date().toISOString(),
+      } as SessionSummary);
+      await eventually(() => sendActivity.mock.calls.length === 1);
+      await devices.setNativePush(id, { ...registration, environment: 'production' });
+      await eventually(() => sendActivity.mock.calls.length === 2);
+      expect(sendActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ environment: 'production' }),
+        expect.objectContaining({ event: 'start' }),
+      );
+    } finally {
+      notifier.dispose();
+    }
+  });
+
   it('updates and ends an activity, and starts one with the push-to-start token', async () => {
     const bus = new EventBus();
     const devices = await devicesWithPush(bus);
@@ -536,6 +589,47 @@ describe('ActivityKit push planning and delivery', () => {
           usagePause: { windowId: 'w', at: ended, resetsAt: new Date(1_800_001_200_000).toISOString() },
         }),
       ).toMatchObject({ failure: 'usageLimit', resetsAt: 1_800_001_200_000 });
+    });
+
+    it('reconciles an existing token after restart and waits for the last descendant', async () => {
+      const bus = new EventBus();
+      const devices = await devicesWithPush(bus);
+      const id = devices.nativePushTargets()[0]!.deviceId;
+      await devices.setNotificationPreferences(id, live);
+      const pushes: NativeActivityPush[] = [];
+      const sender = {
+        sendActivity: async (_r: unknown, push: NativeActivityPush) => {
+          pushes.push(push);
+          return { status: 200, ok: true, gone: false };
+        },
+      };
+      const notifier = new NativeActivityNotifier({
+        bus,
+        devices,
+        sender: async () => sender as unknown as NativePushSender,
+        connectedDeviceIds: () => new Set(),
+        log,
+        now: () => 1_800_000_000_000,
+      });
+      try {
+        const leaf = ses('leaf', { parentId: 'child' });
+        notifier.restore([
+          ses('s1', { state: 'done' }),
+          ses('child', { parentId: 's1', state: 'done' }),
+          leaf,
+        ]);
+        await eventually(() => pushes.length === 1);
+        expect(pushes[0]).toMatchObject({ event: 'update', contentState: { kind: 'working' } });
+        bus.emit('session.updated', { ...leaf, state: 'done' });
+        await eventually(() => pushes.length === 2);
+        expect(pushes[1]).toMatchObject({
+          event: 'end',
+          contentState: { kind: 'finished' },
+          dismissalDate: 1_800_000_000 + LINGER_S,
+        });
+      } finally {
+        notifier.dispose();
+      }
     });
 
     it('keeps one card per tree: a sub-agent’s approval and progress go to its root, and the end push lingers', async () => {

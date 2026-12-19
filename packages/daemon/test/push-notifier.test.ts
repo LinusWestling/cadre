@@ -23,7 +23,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function rig() {
+function rig(preferences = defaultPrefs()) {
   const bus = new EventBus();
   const registry = new FakeSessionRegistry(bus);
   const pushed: string[] = [];
@@ -39,7 +39,7 @@ function rig() {
     devices: {
       pushTargets: () => [{ deviceId: 'd1', sub: {} }],
       nativePushTargets: () => [],
-      notificationPreferences: defaultPrefs,
+      notificationPreferences: () => preferences,
     } as unknown as Devices,
     sender: async () => sender as unknown as WebPushSender,
     repoName: () => 'repo',
@@ -80,6 +80,14 @@ function rig() {
 }
 
 describe('phone notification: finished', () => {
+  it('respects disabled completion alerts on web push', async () => {
+    const r = rig(notificationPreferencesSchema.parse({ standard: { finished: false } }));
+    r.set('top', { state: 'running' });
+    r.set('top', { state: 'done' });
+    await r.pass(MIN);
+    expect(r.pushed).toEqual([]);
+  });
+
   it('comes once, when the parent and everything it started are done', async () => {
     const r = rig();
     r.set('top', { state: 'running' });

@@ -119,7 +119,11 @@ export function registerRemote(
           ...(opts.nativeFetch ? { fetch: opts.nativeFetch } : {}),
         }),
     );
-    return nativeSender;
+    const pending = nativeSender;
+    void pending.catch(() => {
+      if (nativeSender === pending) nativeSender = null;
+    });
+    return pending;
   };
   const notifier = new PushNotifier({
     bus: ctx.bus,
@@ -147,6 +151,7 @@ export function registerRemote(
   ctx.onStart.push(async ({ port, url }) => {
     loopbackUrl = url;
     await loaded;
+    activityNotifier.restore(ctx.sessions.list());
     await service.started(port);
   });
   ctx.onStop.push(async () => {
