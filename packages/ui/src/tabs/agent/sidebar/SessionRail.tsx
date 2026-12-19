@@ -7,6 +7,7 @@ import type { SessionVisits } from '../../../domains/sessions/attention.ts';
 import { sidebarAnchor } from '../../../domains/sessions/lanes.ts';
 import type { Tree } from '../../../domains/sessions/list.ts';
 import { stateDot } from '../../../domains/sessions/logic.ts';
+import { taskRowText } from '../../../domains/sessions/task.ts';
 import { useAttentionOrder } from './useAttentionOrder.ts';
 
 function* rowsOf(tree: Tree, sessions = tree.roots): Generator<SessionSummary> {
@@ -23,6 +24,7 @@ export function SessionRail({
   selected: open,
   perms,
   onSelect,
+  onTask,
   onNew,
 }: {
   sessions: SessionSummary[];
@@ -30,6 +32,7 @@ export function SessionRail({
   selected: string | null;
   perms: PermissionRequest[];
   onSelect: (id: string) => void;
+  onTask: (id: string) => void;
   onNew: () => void;
 }) {
   // Like the sidebar: a sub-agent is shown by the session it runs in.
@@ -43,6 +46,20 @@ export function SessionRail({
       </span>
       {groups.map(({ g, tree }) => (
         <div key={g.repoId} className={`sx-rail-group${g.needs > 0 ? ' need' : ''}`}>
+          {tree.roots.map(
+            (s) =>
+              s.task && (
+                <button
+                  className="ib"
+                  type="button"
+                  key={s.id}
+                  title={`${g.name} · ${s.task.title} · ${taskRowText(s.task)}`}
+                  onClick={() => onTask(s.id)}
+                >
+                  <Icon name="layers" />
+                </button>
+              ),
+          )}
           {[...rowsOf(tree)].map((s) => {
             const rank = ranks.get(s.id)?.rank;
             const status =
@@ -62,7 +79,7 @@ export function SessionRail({
                 type="button"
                 key={s.id}
                 className={`ib${s.id === selected ? ' on' : ''}`}
-                title={`${g.name} · ${s.task ? `${s.task.title} · ` : ''}${s.title}${status}`}
+                title={`${g.name} · ${s.title}${status}`}
                 onClick={() => onSelect(s.id)}
               >
                 <Avatar provider={s.provider} />

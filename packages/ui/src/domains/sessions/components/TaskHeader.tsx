@@ -1,358 +1,494 @@
-import { PROVIDERS, type SessionSummary, type SessionTask, TASK_LIMITS } from '@aieditor/shared';
-import { useState } from 'react';
+import { PROVIDERS, type SessionSummary, type SessionTask } from '@aieditor/shared';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAction } from '../../../api/action.ts';
-import { ChoiceRow, IconButton } from '../../../design/controls.tsx';
-import { Icon } from '../../../design/Icon.tsx';
+import { IconButton } from '../../../design/controls.tsx';
+import { useEscape } from '../../../design/hooks/useEscape.ts';
+import { useFocusReturn } from '../../../design/hooks/useFocusReturn.ts';
+import { Avatar, Icon } from '../../../design/Icon.tsx';
+import { Disclosure } from '../../../design/layout.tsx';
 import { ConfirmModal, Modal } from '../../../design/Modal.tsx';
+import { Menu, type MenuItem } from '../../../design/Popover.tsx';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
 import { Sheet } from '../../../design/Sheet.tsx';
 import { useApp } from '../../../state/app.tsx';
-import { type TaskEdit, useSaveTask } from '../data.ts';
+import { useSaveTask } from '../data.ts';
 import { laneSessions } from '../lanes.ts';
-import { lastHandoff, taskEditorState, taskParents, taskProgress, taskRevision } from '../task.ts';
+import {
+  type CriterionFocus,
+  criterionFocus,
+  lastHandoff,
+  restoreTaskFocus,
+  type TaskConfirmation,
+  taskConfirmationAction,
+  taskParents,
+  taskStatus,
+} from '../task.ts';
+import { TaskCriterion } from './TaskCriterion.tsx';
+import { TaskEditor } from './TaskEditor.tsx';
+import { TaskRing } from './TaskPin.tsx';
 import './task.css';
 
 interface TaskProps {
   session: SessionSummary;
   task?: SessionTask;
   phone?: boolean;
+  dialogOnly?: boolean;
   checks?: string;
-}
-
-export function TaskHeader({
-  session,
-  sessions,
-  task,
-  phone,
-  checks,
-  checkout,
-  creating,
-  onCancel,
-  onOpen,
-  onContinue,
-  onReview,
-}: TaskProps & {
   sessions: SessionSummary[];
   checkout?: string;
   creating: boolean;
-  onCancel: () => void;
+  expanded: boolean;
+  setExpanded: (open: boolean) => void;
+  onCancel?: () => void;
   onOpen: (id: string) => void;
   onContinue?: () => void;
   onReview?: () => void;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [deleting, setDeleting] = useState<SessionTask>();
-  const { api } = useApp();
-  const [remove, removing] = useAction(async (revision: number) => {
-    await api.call('session.deleteTask', { sessionId: session.id, revision, confirm: true });
-    setDeleting(undefined);
-  });
-  const [save, busy] = useSaveTask(session.id);
-  const close = () => setExpanded(false);
-  const editor = (creating || editing) && (
-    <TaskEditor
-      session={session}
-      task={task}
-      phone={phone}
-      checks={checks}
-      onClose={(saved) => {
-        onCancel();
-        setEditing(false);
-        if (saved) setExpanded(true);
-      }}
-    />
-  );
-  if (!task) return editor;
-  const details = () => {
-    const { parents, current } = taskParents(task, new Map(sessions.map((s) => [s.id, s])));
-    const resume = current && !current.archived ? current : session;
-    const handoff = lastHandoff(parents);
-    const chats = parents.flatMap((p) => [p, ...laneSessions(sessions, p.id).map((lane) => lane.s)]);
-    const showLinks = chats.some((s) => s.id !== session.id);
-    const open = (id: string) => {
-      close();
-      if (id !== session.id) onOpen(id);
-      else onContinue?.();
-    };
-    return (
-      <div className="stack task-content">
-        <div className="stack gap-2 task-body">
-          {phone && (
-            <div>
-              <div className="t2 sm">
-                {task.completed ? 'Completed' : 'Task'} · {taskProgress(task)}
-              </div>
-              <strong className="lg">{task.title}</strong>
-            </div>
-          )}
-          <div className="t2 sm">
-            Shared across this repository and its worktrees. Send <code>/task</code> in chat to update it.
-          </div>
-          {task.mergedTitles?.length ? (
-            <div className="t2 sm">Includes earlier tasks · {task.mergedTitles.join(' · ')}</div>
-          ) : null}
-          <div className="stack gap-1">
-            {task.criteria.map((criterion, index) => (
-              <ChoiceRow
-                // biome-ignore lint/suspicious/noArrayIndexKey: duplicate names are allowed and the order is fixed while viewing
-                key={index}
-                multi
-                on={criterion.met}
-                label={criterion.text}
-                description={criterion.evidence || (!criterion.met && 'Awaiting verification')}
-                disabled={busy}
-                onClick={() =>
-                  void save({
-                    ...task,
-                    criteria: task.criteria.map((c, i) => (i === index ? { ...c, met: !c.met } : c)),
-                  })
-                }
-              />
-            ))}
-          </div>
-          {(handoff || showLinks || checkout) && (
-            <div className="stack gap-1 sm">
-              {handoff && <div>Last handoff · {handoff}</div>}
-              {checkout && <div className="t2">{checkout}</div>}
-              {showLinks && <div className="t2">Linked sessions</div>}
-              {showLinks &&
-                chats.map((s) => (
-                  <button
-                    type="button"
-                    className="bare task-chat"
-                    key={s.id}
-                    onClick={() => open(s.id)}
-                    title={s.title}
-                    aria-current={s.id === session.id}
-                  >
-                    <span className="ell">
-                      {PROVIDERS[s.provider].label} · {s.title}
-                    </span>
-                    {s.archived ? <span>Archived</span> : current?.id === s.id ? <span>Current</span> : null}
-                    <Icon name="cr" size="s" />
-                  </button>
-                ))}
-            </div>
-          )}
-        </div>
-        <div className="row wrap task-actions">
-          {!resume.archived && !task.completed && (
-            <button type="button" className="btn sm pri" onClick={() => open(resume.id)}>
-              Continue task
-            </button>
-          )}
-          {onReview && (
-            <button type="button" className="btn sm" onClick={onReview}>
-              Review changes
-            </button>
-          )}
-          <button type="button" className="btn sm ghost" disabled={busy} onClick={() => setEditing(true)}>
-            Edit criteria
-          </button>
-          <button
-            type="button"
-            className="btn sm ghost"
-            disabled={busy}
-            onClick={() => void save({ ...task, completed: !task.completed })}
-          >
-            {task.completed ? 'Reopen task' : 'Mark complete'}
-          </button>
-          <IconButton
-            icon="trash"
-            ghost
-            label="Delete task"
-            disabled={busy}
-            onClick={() => setDeleting(task)}
-          />
-        </div>
-      </div>
-    );
-  };
+  onAsk?: (text: string) => void;
+}
 
+export function TaskHeader(props: TaskProps) {
+  const { session, task, phone, checks, creating, setExpanded, onCancel } = props;
+  const [confirm, setConfirm] = useState<TaskConfirmation>();
+  const [editing, setEditing] = useState<'edit' | 'evidence'>();
+  useEffect(() => {
+    if (!task && !confirm && props.expanded) setExpanded(false);
+  }, [task, confirm, props.expanded, setExpanded]);
+  // The editor always occupies the same slot. A concurrent creation or removal cannot remount it.
   return (
     <>
-      <button
-        type="button"
-        className="bare task-line"
-        data-testid="task-header"
-        aria-expanded={expanded}
-        aria-haspopup={phone ? 'dialog' : undefined}
-        onClick={() => setExpanded(!expanded)}
-        title={task.title}
-      >
-        <Icon name={expanded ? 'cu' : 'cd'} size="s" />
-        <span className="t2">{task.completed ? 'Completed' : 'Task'}</span>
-        <span className="ell b">{task.title}</span>
-        <RollingNumber className="t2 sm" value={taskProgress(task, phone)} />
-      </button>
-      {expanded &&
-        !editing &&
-        !deleting &&
-        (phone ? (
-          <Sheet title="Task details" onClose={close} testId="ph-task">
-            {details()}
-          </Sheet>
-        ) : (
-          <div className="task-details">{details()}</div>
-        ))}
-      {editor}
-      {deleting && (
-        <ConfirmModal
-          title="Delete task?"
-          body={
-            <>
-              This removes “{deleting.title}” and its criteria and evidence from every chat and worktree in
-              this repository. Chats and files stay.
-            </>
-          }
-          glyph="trash"
-          glyphTone="bad"
-          confirmLabel="Delete task"
-          danger
-          busy={removing}
-          onCancel={() => setDeleting(undefined)}
-          onConfirm={() => void remove(deleting.revision)}
-          testId="task-delete"
-          confirmTestId="confirm-task-delete"
+      {(creating || editing) && (
+        <TaskEditor
+          session={session}
+          task={task}
+          phone={phone}
+          checks={checks}
+          evidenceOnly={editing === 'evidence'}
+          onClose={(saved) => {
+            onCancel?.();
+            setEditing(undefined);
+            if (saved) setExpanded(true);
+          }}
+        />
+      )}
+      {task && (
+        <TrackedTask
+          {...props}
+          task={task}
+          expanded={props.expanded && !editing && !creating && !confirm}
+          setConfirm={setConfirm}
+          onEdit={setEditing}
+        />
+      )}
+      {confirm && (
+        <ConfirmTask
+          sessionId={session.id}
+          task={task}
+          confirm={confirm}
+          onClose={(saved) => {
+            setConfirm(undefined);
+            setExpanded(!saved && !!task);
+          }}
         />
       )}
     </>
   );
 }
 
-const blank = () => ({ text: '', evidence: '', met: false });
-
-function TaskEditor({
-  session,
-  task,
-  phone,
-  checks,
-  onClose,
-}: TaskProps & { onClose: (saved: boolean) => void }) {
-  // The revision belongs to the draft, even if another device updates the live task mid-edit.
-  const [draft, setDraft] = useState<TaskEdit>(
-    () =>
-      task ?? {
-        revision: taskRevision(session),
-        title: session.title.slice(0, TASK_LIMITS.title),
-        criteria: [blank()],
-        completed: false,
-      },
-  );
+function TrackedTask(
+  props: TaskProps & {
+    task: SessionTask;
+    setConfirm: (confirm: TaskConfirmation) => void;
+    onEdit: (mode: 'edit' | 'evidence') => void;
+  },
+) {
+  const { session, task, phone, expanded: showing, setExpanded, onEdit, setConfirm } = props;
+  const [menu, setMenu] = useState<HTMLElement | null>(null);
   const [save, busy] = useSaveTask(session.id);
-  const { criteria } = draft;
-  const update = (index: number, patch: Partial<(typeof criteria)[number]>) =>
-    setDraft({ ...draft, criteria: criteria.map((c, i) => (i === index ? { ...c, ...patch } : c)) });
-  const title = task ? 'Edit task' : 'Create repository task';
-  const { locked, canSave, showStale } = taskEditorState(draft, taskRevision(session, task), busy);
-  const cancel = () => {
-    if (!locked) onClose(false);
+  const setComplete = async () => {
+    if (await save({ ...task, completed: !task.completed })) setExpanded(task.completed);
   };
-  const form = (
-    <form
-      className="stack gap-3 task-form"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        if (canSave && (await save(draft))) onClose(true);
-      }}
-    >
-      {!task && (
-        <div className="t2 sm">
-          This task is shared across the repository and its worktrees. You can also send <code>/task</code> in
-          chat to have your agent create it.
-        </div>
-      )}
-      <label className="stack gap-1">
-        Task name
-        <input
-          className="in"
-          data-autofocus
-          disabled={locked}
-          value={draft.title}
-          maxLength={TASK_LIMITS.title}
-          required
-          onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-        />
-      </label>
-      <div className="t2">What counts as done?</div>
-      {criteria.map((criterion, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: controlled fields in a fixed order
-        <div key={index} className="stack gap-1">
-          <div className="row">
-            <input
-              className="in grow"
-              aria-label={`Criterion ${index + 1}`}
-              placeholder="Describe a criterion"
-              disabled={locked}
-              value={criterion.text}
-              maxLength={TASK_LIMITS.text}
-              required
-              onChange={(e) => update(index, { text: e.target.value })}
-            />
-            {criteria.length > 1 && (
-              <IconButton
-                icon="trash"
-                ghost
-                disabled={locked}
-                label={`Remove criterion ${index + 1}`}
-                onClick={() => setDraft({ ...draft, criteria: criteria.filter((_, i) => i !== index) })}
-              />
-            )}
-          </div>
-          <input
-            className="in"
-            aria-label={`Evidence for criterion ${index + 1}`}
-            placeholder="Evidence or notes (optional)"
-            disabled={locked}
-            value={criterion.evidence}
-            maxLength={TASK_LIMITS.evidence}
-            onChange={(e) => update(index, { evidence: e.target.value })}
-          />
-          {checks && !criterion.evidence && (
-            <div className="row">
-              <button
-                type="button"
-                className="btn sm ghost"
-                disabled={locked}
-                title={checks}
-                onClick={() => update(index, { evidence: checks })}
-              >
-                <Icon name="check" size="s" /> Use passed checks
-              </button>
-            </div>
-          )}
-        </div>
-      ))}
-      <div className="row wrap">
-        {criteria.length < TASK_LIMITS.criteria && (
+  const header = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => {
+    // Measure the whole chat panel, including the inspector, as the sessions divider moves.
+    const panel = header.current?.closest('.panel');
+    if (!panel || phone) return;
+    const measure = () => setWide(panel.clientWidth >= 820);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [phone]);
+  const close = () => setExpanded(false);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useFocusReturn(showing && wide, '.task-inspector');
+  useLayoutEffect(() => {
+    if (showing && wide) closeButton.current?.focus({ preventScroll: true });
+  }, [showing, wide]);
+  useEscape(close, showing && wide);
+  const previous = useRef(task.completed);
+  useEffect(() => {
+    if (showing && task.completed && !previous.current) {
+      setMenu(null);
+      setExpanded(false);
+    }
+    previous.current = task.completed;
+  }, [task.completed, setExpanded, showing]);
+  const { label, next, count, total, open } = taskStatus(task);
+  const actions: MenuItem[] = [
+    { label: 'Edit title and criteria', icon: 'edit', run: () => onEdit('edit') },
+    { label: 'Attach evidence', icon: 'clip', run: () => onEdit('evidence') },
+    ...(!task.completed && open.length
+      ? [
+          {
+            label: `Complete with ${open.length} open ${open.length === 1 ? 'item' : 'items'}…`,
+            icon: 'check',
+            run: () => setConfirm({ action: 'finish', snapshot: task }),
+          },
+        ]
+      : []),
+    {
+      label: 'Remove tracking…',
+      icon: 'trash',
+      divider: true,
+      danger: true,
+      run: () => setConfirm({ action: 'remove', snapshot: task }),
+    },
+  ];
+  const title = (
+    <div className="row">
+      <Icon name="layers" />
+      Task
+      <span className="sp" />
+      <IconButton
+        icon="more"
+        label="Task actions"
+        ghost
+        disabled={busy}
+        aria-expanded={!!menu}
+        onClick={(e) => setMenu(e.currentTarget)}
+      />
+    </div>
+  );
+  const details = showing && (
+    <TaskDetails
+      {...props}
+      task={task}
+      busy={busy}
+      onComplete={() => void setComplete()}
+      onToggle={(index) =>
+        save({
+          ...task,
+          criteria: task.criteria.map((c, i) => (i === index ? { ...c, met: !c.met } : c)),
+        })
+      }
+    />
+  );
+  return (
+    <>
+      {!props.dialogOnly && (
+        <div className="task-head" ref={header}>
           <button
             type="button"
-            className="btn sm"
-            disabled={locked}
-            onClick={() => setDraft({ ...draft, criteria: [...criteria, blank()] })}
+            className="bare task-line"
+            data-testid="task-header"
+            aria-expanded={showing}
+            aria-haspopup={wide ? undefined : 'dialog'}
+            title={task.title}
+            onClick={() => setExpanded(!showing)}
           >
-            <Icon name="plus" size="s" /> Add criterion
+            <TaskRing task={task} />
+            <span className="grow">
+              <span className="row">
+                <span className="ell b">{task.title}</span>
+                <RollingNumber className="t2 sm" value={`${count}/${total} verified`} />
+              </span>
+              <span className="ell t2 sm" title={next?.text}>
+                {next && !task.completed ? `Next · ${next.text}` : label}
+              </span>
+            </span>
+            {!phone && <span className="sm t2">{showing ? 'Hide details' : 'Details'}</span>}
+            <Icon name={showing ? 'cl' : 'cr'} size="s" />
+          </button>
+          {task.completed && !phone && !showing && (
+            <button className="btn sm" type="button" disabled={busy} onClick={() => void setComplete()}>
+              Reopen task
+            </button>
+          )}
+        </div>
+      )}
+      {showing &&
+        (phone ? (
+          <Sheet title={title} onClose={close} tall testId="ph-task">
+            {details}
+          </Sheet>
+        ) : wide ? (
+          <aside className="task-inspector" aria-label="Task details" data-testid="task-inspector">
+            <div className="row task-inspector-head">
+              {title}
+              <IconButton ref={closeButton} icon="x" label="Close task" ghost onClick={close} />
+            </div>
+            {details}
+          </aside>
+        ) : (
+          <Modal title={title} onClose={close} closeButton testId="task-details">
+            {details}
+          </Modal>
+        ))}
+      {showing &&
+        menu &&
+        (phone ? (
+          <Sheet title="Task actions" onClose={() => setMenu(null)}>
+            {actions.map((item) => (
+              <button
+                key={item.label}
+                className={`btn${item.danger ? ' danger' : ''}`}
+                type="button"
+                onClick={() => {
+                  setMenu(null);
+                  item.run();
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
+          </Sheet>
+        ) : (
+          <Menu anchor={menu} align="right" width={260} items={actions} onClose={() => setMenu(null)} />
+        ))}
+    </>
+  );
+}
+
+function ConfirmTask({
+  sessionId,
+  task,
+  confirm,
+  onClose,
+}: {
+  sessionId: string;
+  task?: SessionTask;
+  confirm: TaskConfirmation;
+  onClose: (saved: boolean) => void;
+}) {
+  const { api } = useApp();
+  const { snapshot } = confirm;
+  const action = taskConfirmationAction(confirm, task);
+  const [save, saving] = useSaveTask(sessionId);
+  const [remove, removing] = useAction(async () => {
+    await api.call('session.deleteTask', { sessionId, revision: snapshot.revision, confirm: true });
+    onClose(true);
+  });
+  const busy = saving || removing;
+  const submit = async () => {
+    if (action === 'remove') await remove();
+    if (action === 'finish' && (await save({ ...snapshot, completed: true }))) onClose(true);
+  };
+  const cancel = () => onClose(false);
+  // A successful write can publish its own revision before the RPC resolves.
+  if (!busy && action === 'review')
+    return (
+      <Modal
+        title="Task changed"
+        glyph="warn"
+        size="s"
+        onClose={cancel}
+        footer={
+          <button className="btn" type="button" onClick={cancel}>
+            {task ? 'Review task' : 'Close'}
+          </button>
+        }
+      >
+        {task ? 'Review the latest criteria and choose the action again.' : 'Tracking has been removed.'}
+      </Modal>
+    );
+  const deleting = confirm.action === 'remove';
+  return (
+    <ConfirmModal
+      title={deleting ? 'Remove tracking?' : 'Complete with open criteria?'}
+      body={
+        deleting ? (
+          <>
+            This removes “{snapshot.title}” and its criteria and evidence from every chat and worktree in this
+            repository. Chats and files stay.
+          </>
+        ) : (
+          <>
+            “{snapshot.title}” has {taskStatus(snapshot).open.length} unverified{' '}
+            {taskStatus(snapshot).open.length === 1 ? 'criterion' : 'criteria'}. Completing now leaves those
+            items unverified.
+          </>
+        )
+      }
+      glyph={deleting ? 'trash' : 'warn'}
+      glyphTone={deleting ? 'bad' : 'warn'}
+      danger={deleting}
+      confirmLabel={deleting ? 'Remove tracking' : 'Complete anyway'}
+      busy={busy}
+      onCancel={cancel}
+      onConfirm={() => void submit()}
+      testId={deleting ? 'task-delete' : 'task-finish'}
+      confirmTestId={deleting ? 'confirm-task-delete' : 'confirm-task-finish'}
+    />
+  );
+}
+
+const criterionCheckbox = (root: HTMLElement | null, index: number) =>
+  root?.querySelector<HTMLButtonElement>(`[data-criterion="${index}"] > [role="checkbox"]`);
+
+function TaskDetails({
+  task,
+  sessions,
+  session,
+  phone,
+  checkout,
+  onOpen,
+  onContinue,
+  onReview,
+  onAsk,
+  setExpanded,
+  onComplete,
+  busy,
+  onToggle,
+}: TaskProps & {
+  task: SessionTask;
+  onComplete: () => void;
+  busy: boolean;
+  onToggle: (index: number) => Promise<SessionSummary | undefined>;
+}) {
+  const content = useRef<HTMLDivElement>(null);
+  const [focus, setFocus] = useState<CriterionFocus>();
+  const toggle = async (index: number) => {
+    const focused = criterionCheckbox(content.current, index) === document.activeElement;
+    const saved = await onToggle(index);
+    if (focused) setFocus(criterionFocus(task, index, saved?.task));
+  };
+  // Either the event moving the row or the RPC result may arrive first.
+  useLayoutEffect(() => {
+    if (!focus || busy || task.revision < focus.revision) return;
+    setFocus(undefined);
+    const row = task.criteria[focus.index];
+    if (task.revision === focus.revision && row?.text === focus.text && row.met === focus.met)
+      restoreTaskFocus(criterionCheckbox(content.current, focus.index));
+  }, [busy, task, focus]);
+  const [linked, setLinked] = useState(false);
+  const { repos, labelOf } = useApp();
+  const repo = repos.find((r) => r.id === (session.taskRepoId ?? session.repoId));
+  const { parents, current } = taskParents(task, new Map(sessions.map((s) => [s.id, s])));
+  const handoff = lastHandoff(parents);
+  const chats = parents.flatMap((p) => [p, ...laneSessions(sessions, p.id).map((lane) => lane.s)]);
+  const { open, verified, progress, next, ready, label } = taskStatus(task);
+  const go = (id: string) => {
+    setExpanded(false);
+    if (id === session.id) onContinue?.();
+    else onOpen(id);
+  };
+  const section = (name: string, rows: typeof open) =>
+    rows.length > 0 && (
+      <div>
+        <div className="task-section sm t2">{name}</div>
+        {rows.map(({ criterion, index }) => (
+          <TaskCriterion
+            key={`${index}-${criterion.text}`}
+            criterion={criterion}
+            index={index}
+            phone={phone}
+            busy={busy}
+            onToggle={() => void toggle(index)}
+          />
+        ))}
+      </div>
+    );
+  return (
+    <div ref={content} className="task-content">
+      <div className="task-body stack gap-3">
+        <div className="stack gap-1">
+          <strong className="lg">{task.title}</strong>
+          <div className="t2 sm">{repo ? labelOf(repo) : 'Repository'} · All worktrees</div>
+          {!!task.mergedTitles?.length && (
+            <div className="t2 sm">Includes earlier tasks · {task.mergedTitles.join(' · ')}</div>
+          )}
+        </div>
+        <div className="stack gap-1">
+          <span className="task-meter" aria-hidden="true">
+            {task.criteria.map((_, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: each segment represents one fixed position
+              <i className={index < verified.length ? 'met' : ''} key={index} />
+            ))}
+          </span>
+          <div className="row wrap">
+            <RollingNumber value={progress} />
+            {(task.completed || ready) && <span className="sm t2">· {label}</span>}
+          </div>
+        </div>
+        {section('Still to verify', open)}
+        {section('Verified', verified)}
+        {chats.length > 0 && (
+          <Disclosure
+            label="Linked chats"
+            meta={<RollingNumber value={chats.length} />}
+            open={linked}
+            onToggle={() => setLinked(!linked)}
+          >
+            {chats.map((s) => (
+              <button
+                type="button"
+                className="bare task-chat"
+                key={s.id}
+                onClick={() => go(s.id)}
+                title={s.title}
+                aria-current={s.id === session.id}
+              >
+                <Avatar provider={s.provider} size="s" />
+                <span className="ell grow">{s.title}</span>
+                <span className="t2 sm">
+                  {s.archived
+                    ? 'Archived'
+                    : current?.id === s.id
+                      ? 'Current'
+                      : parents.some((p) => p.handoffFromId === s.id)
+                        ? 'Handoff'
+                        : ''}
+                </span>
+                <Icon name="cr" size="s" />
+              </button>
+            ))}
+            {handoff && <div className="t2 sm">{handoff}</div>}
+          </Disclosure>
+        )}
+        {current && current.id !== session.id && !current.archived && !task.completed && (
+          <button className="btn sm ghost" type="button" onClick={() => go(current.id)}>
+            Continue in {current.title}
           </button>
         )}
-        <span className="sp" />
-        <button type="button" className="btn sm ghost" disabled={locked} onClick={cancel}>
-          Cancel
-        </button>
-        <button type="submit" className="btn sm pri" disabled={!canSave}>
-          {task ? 'Save changes' : 'Create task'}
-        </button>
+        {checkout && <div className="t2 sm">This checkout · {checkout}</div>}
       </div>
-      {showStale && <div role="alert">This task changed. Reopen it to see the latest criteria.</div>}
-    </form>
-  );
-  return phone ? (
-    <Sheet title={title} onClose={cancel} testId="ph-task-edit">
-      {form}
-    </Sheet>
-  ) : (
-    <Modal title={title} onClose={cancel} testId="task-edit">
-      {form}
-    </Modal>
+      <div className="row wrap task-actions">
+        {onReview && (
+          <button type="button" className="btn sm" onClick={onReview}>
+            Review changes
+          </button>
+        )}
+        {task.completed || ready ? (
+          <button type="button" className="btn sm pri" disabled={busy} onClick={onComplete}>
+            {task.completed ? 'Reopen task' : 'Mark complete'}
+          </button>
+        ) : (
+          next &&
+          onAsk && (
+            <button
+              type="button"
+              className="btn sm pri"
+              onClick={() => {
+                setExpanded(false);
+                onAsk(next.text);
+              }}
+            >
+              Ask {PROVIDERS[session.provider].label} to verify
+            </button>
+          )
+        )}
+      </div>
+    </div>
   );
 }

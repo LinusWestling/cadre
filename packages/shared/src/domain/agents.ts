@@ -186,7 +186,8 @@ export interface SessionSummary {
   taskRepoId?: string;
   /** Current repository task version, including after deletion. Absent before the first task. */
   taskRevision?: number;
-  taskOffer?: { title: string; criteria: string[]; revision: number };
+  /** One nonblocking offer in this chat. For an existing task, criteria are additions only. */
+  taskOffer?: { id: string; title: string; criteria: string[]; revision: number };
   task?: SessionTask;
   /** A handoff continues a chat without becoming a delegated child. */
   handoffFromId?: string;

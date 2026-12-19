@@ -91,7 +91,7 @@ it('guides both first send paths once, merges progress, rejects stale or unautho
     expect(await ask(a.id)).toEqual({ shown: true });
     expect(reg.get(a.id)).toMatchObject({ state, taskOffer: offer });
     expect(reg.getRepoTask(a.id)).toBeUndefined();
-    reg.setTaskOffer(a.id, undefined);
+    await reg.setTaskOffer(a.id, undefined);
     expect(reg.get(a.id)?.taskOffer).toBeUndefined();
     expect(await ask(a.id)).toEqual({ shown: false });
     await reg.prompt(a.id, 'Continue', 'desktop');
@@ -114,7 +114,8 @@ it('guides both first send paths once, merges progress, rejects stale or unautho
     const other = await reg.create({ ...req, prompt: 'Build filters' });
     await eventually(() => fake.lives[2]?.prompts.length);
     expect(await ask(other.id)).toEqual({ shown: true });
-    await service.callTool(b.id, 'update_task', edit);
+    await expect(service.callTool(b.id, 'update_task', edit)).rejects.toThrow(/pending/);
+    await reg.setTask({ sessionId: b.id, ...edit });
     expect(reg.get(other.id)?.taskOffer).toBeUndefined();
     await expect(service.callTool(a.id, 'update_task', edit)).rejects.toThrow(/changed/);
     await expect(service.callTool(a.id, 'delete_task', { revision: 1 })).rejects.toThrow(/task delete/);
@@ -169,6 +170,196 @@ it('guides both first send paths once, merges progress, rejects stale or unautho
       criteria: [{ ...progress.criteria[0], index: 1 }],
     });
     expect(saved.task?.criteria).toEqual([first, progress.criteria[0]]);
+  } finally {
+    hub.service.dispose();
+    await reg.stopAll();
+  }
+});
+
+it('proposes only added scope, keeps live evidence and serializes a decline against stale acceptance', async () => {
+  const { ctx, bus, dataDir, settings, router } = await testContext();
+  const reg = new LiveSessionRegistry({ dataDir, bus, settings, log: ctx.log, env: () => ({}) });
+  await reg.load();
+  const fake = fakeBackend();
+  reg.registerBackend(fake.backend);
+  ctx.sessions = reg;
+  const hub = registerHub(router, ctx, { worktrees: createWorktreeService(ctx) });
+  hub.setPort(4920);
+  try {
+    const { id } = await reg.create({ repoId: 'r', cwd: dataDir, provider: 'codex' });
+    const first = { text: 'Filter', evidence: '', met: false };
+    const edit = { title: 'Search', completed: false, criteria: [first] };
+    await reg.updateRepoTask(id, 0, edit);
+    const ask = (revision: number, criteria = ['Sort']) =>
+      hub.service.callTool(id, 'offer_task', { title: edit.title, revision, criteria });
+    await reg.prompt(id, '/task Could we also sort?', 'device');
+    await eventually(() => fake.lives[0]?.prompts.length);
+    expect(fake.lives[0]?.prompts.at(-1)?.text).toContain('offer_task');
+    expect(await ask(0)).toEqual({ shown: false });
+    expect(await ask(1, ['filter'])).toEqual({ shown: false });
+    expect(await ask(1, ['Sort', 'sort'])).toEqual({ shown: false });
+    const state = reg.get(id)?.state;
+    expect(await ask(1)).toEqual({ shown: true });
+    expect(reg.get(id)?.state).toBe(state);
+    const offerId = reg.get(id)?.taskOffer?.id as string;
+    const added = { ...first, text: 'Sort' };
+    await expect(
+      hub.service.callTool(id, 'update_task', { ...edit, revision: 1, criteria: [added] }),
+    ).rejects.toThrow(/pending/);
+    const verified = { ...first, met: true, evidence: 'tested' };
+    await hub.service.callTool(id, 'update_task', { ...edit, revision: 1, criteria: [verified] });
+    expect(reg.get(id)?.taskOffer).toMatchObject({ id: offerId, revision: 2 });
+    const accept = { ...edit, revision: 2, criteria: [verified, added], sessionId: id, offerId };
+    await expect(reg.setTask({ ...accept, revision: 1 })).rejects.toThrow(/changed/);
+    const dismissed = reg.dismissTaskOffer(id, offerId);
+    await expect(reg.setTask(accept)).rejects.toThrow(/no longer/);
+    await dismissed;
+    expect(reg.getRepoTask(id)?.criteria).toEqual([verified]);
+    expect(await ask(2)).toEqual({ shown: false });
+    await reg.prompt(id, 'What about sorting?', 'desktop');
+    await eventually(() => fake.lives[0]?.prompts.length === 2);
+    expect(await ask(2)).toEqual({ shown: true });
+    await expect(reg.dismissTaskOffer(id, offerId)).rejects.toThrow(/no longer/);
+    await expect(reg.setTask(accept)).rejects.toThrow(/no longer/);
+    await reg.setTask({ ...accept, offerId: reg.get(id)?.taskOffer?.id });
+    expect(reg.getRepoTask(id)?.criteria).toEqual([verified, added]);
+    expect(reg.get(id)?.taskOffer).toBeUndefined();
+    await reg.prompt(id, 'Could we export?', 'device');
+    await eventually(() => fake.lives[0]?.prompts.length === 3);
+    expect(await ask(3, ['Export'])).toEqual({ shown: true });
+    await reg.prompt(id, '/task Add export', 'desktop');
+    await eventually(() => fake.lives[0]?.prompts.length === 4);
+    expect(reg.get(id)?.taskOffer).toBeUndefined();
+    await hub.service.callTool(id, 'update_task', {
+      ...edit,
+      revision: 3,
+      criteria: [{ ...first, text: 'Export' }],
+    });
+    expect(reg.getRepoTask(id)?.criteria).toHaveLength(3);
+    await reg.prompt(id, '/task delete', 'desktop');
+    await eventually(() => fake.lives[0]?.prompts.length === 5);
+    expect(await ask(4, ['Import'])).toEqual({ shown: false });
+  } finally {
+    hub.service.dispose();
+    await reg.stopAll();
+  }
+});
+
+it('orders batched offers and updates, reserving only the proposed additions for the user', async () => {
+  const { ctx, bus, dataDir, settings, router } = await testContext();
+  const reg = new LiveSessionRegistry({ dataDir, bus, settings, log: ctx.log, env: () => ({}) });
+  await reg.load();
+  const fake = fakeBackend();
+  reg.registerBackend(fake.backend);
+  ctx.sessions = reg;
+  const hub = registerHub(router, ctx, { worktrees: createWorktreeService(ctx) });
+  hub.setPort(4920);
+  try {
+    const { id } = await reg.create({ repoId: 'r', cwd: dataDir, provider: 'codex' });
+    const first = { text: 'Filter', evidence: 'tested', met: true };
+    const edit = { title: 'Search', completed: false, criteria: [first] };
+    await reg.updateRepoTask(id, 0, edit);
+    await reg.prompt(id, 'Add sorting', 'desktop');
+    await eventually(() => fake.lives[0]?.prompts.length);
+    const offer = (revision: number, ...criteria: string[]) =>
+      hub.service.callTool(id, 'offer_task', { title: edit.title, revision, criteria });
+    const criterion = (text: string) => ({ text, met: false, evidence: '' });
+    const add = (revision: number, ...texts: string[]) =>
+      hub.service.callTool(id, 'update_task', { ...edit, revision, criteria: texts.map(criterion) });
+
+    const [, late] = await Promise.all([expect(add(1, 'Sort')).rejects.toThrow(/pending/), offer(1, 'Sort')]);
+    expect(late.shown).toBe(true);
+    expect(reg.getRepoTask(id)).toMatchObject({ revision: 1, criteria: [first] });
+    await reg.setTask({
+      ...edit,
+      sessionId: id,
+      revision: 1,
+      offerId: reg.get(id)?.taskOffer?.id,
+      criteria: [first, criterion('Sort')],
+    });
+    expect(reg.get(id)?.taskOffer).toBeUndefined();
+
+    await reg.prompt(id, 'Could we also export?', 'desktop');
+    await eventually(() => fake.lives[0]?.prompts.length === 2);
+    const [shown] = await Promise.all([
+      offer(2, 'Export', 'Import'),
+      expect(add(2, 'Page', '  EXPORT  ')).rejects.toThrow(/pending/),
+    ]);
+    expect(shown.shown).toBe(true);
+    const pending = reg.get(id)?.taskOffer;
+    expect(reg.getRepoTask(id)?.criteria).toEqual([first, criterion('Sort')]);
+
+    await reg.prompt(id, 'Add pagination to the task', 'device');
+    await eventually(() => fake.lives[0]?.prompts.length === 3);
+    const updated = await add(2, 'Page');
+    expect(updated.task?.criteria).toEqual([first, criterion('Sort'), criterion('Page')]);
+    expect(reg.get(id)?.taskOffer).toEqual({ ...pending, revision: 3 });
+    await expect(add(3, 'Import')).rejects.toThrow(/pending/);
+    const other = await reg.create({ repoId: 'linked', taskRepoId: 'r', cwd: dataDir, provider: 'codex' });
+    const child = await reg.create({
+      repoId: 'linked',
+      taskRepoId: 'r',
+      cwd: dataDir,
+      provider: 'codex',
+      parentId: other.id,
+      origin: 'hub',
+    });
+    for (const agent of [other, child]) {
+      await expect(
+        hub.service.callTool(agent.id, 'update_task', {
+          ...edit,
+          revision: 3,
+          criteria: [criterion('Export')],
+        }),
+      ).rejects.toThrow(/pending/);
+    }
+    const accepted = [first, ...['Sort', 'Page', 'Export', 'Import'].map(criterion)];
+    await reg.setTask({ ...edit, sessionId: id, revision: 3, offerId: pending?.id, criteria: accepted });
+    expect(reg.get(id)?.taskOffer).toBeUndefined();
+    expect(reg.getRepoTask(id)?.criteria).toEqual(accepted);
+
+    // Once a write has entered the queue, a subsequent proposal must see its new revision.
+    await reg.prompt(id, 'Could we pin results?', 'desktop');
+    await eventually(() => fake.lives[0]?.prompts.length === 4);
+    const [, stale] = await Promise.all([
+      reg.setTask({ ...edit, sessionId: id, revision: 4, criteria: [...accepted, criterion('Pin')] }),
+      offer(4, 'Pin'),
+    ]);
+    expect(stale.shown).toBe(false);
+    expect(reg.get(id)?.taskOffer).toBeUndefined();
+  } finally {
+    hub.service.dispose();
+    await reg.stopAll();
+  }
+});
+
+it('keeps a pending offer when a queued /task command is cancelled before delivery', async () => {
+  const { ctx, bus, dataDir, settings, router } = await testContext();
+  const reg = new LiveSessionRegistry({ dataDir, bus, settings, log: ctx.log, env: () => ({}) });
+  await reg.load();
+  const fake = fakeBackend();
+  reg.registerBackend(fake.backend);
+  ctx.sessions = reg;
+  const hub = registerHub(router, ctx, { worktrees: createWorktreeService(ctx) });
+  hub.setPort(4920);
+  try {
+    const { id } = await reg.create({ repoId: 'r', cwd: dataDir, provider: 'codex', prompt: 'Build search' });
+    const live = await eventually(() => fake.lives[0]);
+    await eventually(() => reg.items(id).some((i) => i.kind === 'user' && i.delivery === 'sent'));
+    const offer = { revision: 0, title: 'Search', criteria: ['Filter results'] };
+    expect(await reg.setTaskOffer(id, offer)).toBe(true);
+    const original = reg.get(id)?.taskOffer;
+    live.reply = async () => {
+      throw Object.assign(new Error('stopped'), { cancelled: true });
+    };
+    await reg.prompt(id, '/task Track filters', 'desktop');
+    const card = await eventually(() =>
+      reg.items(id).find((i) => i.kind === 'user' && i.delivery === 'not-sent'),
+    );
+    expect(reg.get(id)?.taskOffer).toEqual(original);
+    live.reply = undefined;
+    await reg.unsent(id, card.id, 'send');
+    await eventually(() => !reg.get(id)?.taskOffer);
   } finally {
     hub.service.dispose();
     await reg.stopAll();

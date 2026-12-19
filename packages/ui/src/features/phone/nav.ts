@@ -4,7 +4,7 @@ import { goToPage, openPage, type PageStack } from './logic.ts';
 
 export type Route =
   | { v: 'home' }
-  | { v: 'chat'; id: string; req?: string }
+  | { v: 'chat'; id: string; req?: string; task?: boolean }
   | { v: 'new'; preset?: DraftPreset }
   | { v: 'profile' };
 /** A page that is open: `key` keeps its state while it slides away. */
@@ -13,6 +13,7 @@ export type Page = Route & { key: number };
 export interface PhoneNav {
   /** Open a session's chat; `replace` puts it in the current page's place. */
   chat(id: string, replace?: boolean): void;
+  task(id: string): void;
   newSession(preset?: DraftPreset): void;
   profile(): void;
   back(): void;
@@ -100,6 +101,7 @@ export function usePages(): { pages: Page[]; leaving: Page | null; nav: PhoneNav
   }, [open]);
 
   const [nav] = useState<PhoneNav>(() => ({
+    task: (id) => open({ v: 'chat', id, task: true }),
     chat: (id, replace) => open({ v: 'chat', id }, replace),
     newSession: (preset) => open({ v: 'new', ...(preset ? { preset } : {}) }),
     profile: () => open({ v: 'profile' }),

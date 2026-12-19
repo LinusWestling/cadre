@@ -76,7 +76,7 @@ export const HUB_TOOLS = {
   },
   offer_task: {
     description:
-      'Show a nonblocking task creation question for substantial opening requests. Continue work without waiting. Only the user can accept the offer.',
+      'Propose a task on a substantial opening request, or propose adding scope to a tracked task. Use get_task revision. For additions keep the exact title and send only new criterion texts. Only the user can accept. Continue other work without waiting. Never apply a proposal yourself.',
     input: z
       .object({
         revision: z.number().int().nonnegative(),
@@ -95,7 +95,7 @@ export const HUB_TOOLS = {
   },
   update_task: {
     description:
-      'Create when requested or merge changes by criterion text at the current revision. Send only changed or new criteria. For duplicate text include the zero-based index from get_task. Met criteria require evidence. Re-read on conflict.',
+      'Create when requested or merge changes by criterion text at the current revision. Use offer_task for scope additions unless directly instructed to apply them. Send only changed or new criteria. For duplicate text include the zero-based index from get_task. Met criteria require evidence. Re-read on conflict.',
     input: z
       .object({
         revision: z.number().int().nonnegative(),

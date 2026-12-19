@@ -214,6 +214,20 @@ const FOOTER_TASK_OFFER =
 const PREVIOUS_TASK_OFFER =
   "For substantial work only, check get_task. If none exists, briefly offer to track this work at the end of your reply. If you're the only active parent and a task exists, offer to continue, update or remove tracking. With other active parents, suggest merging only related new scope. Mention /task to create or update and /task delete to remove tracking. Don't interrupt work or change scope without consent. Skip quick questions and unrelated work.";
 
+const OLD_TASK_PROMPTS: Partial<Record<(typeof PROMPT_KEYS)[number], string[]>> = {
+  taskOffer: [
+    PREVIOUS_TASK_OFFER,
+    FOOTER_TASK_OFFER,
+    'Skip quick questions and small fixes. For substantial work, call get_task before starting. If there is no task, call offer_task once now with a concise title and verifiable criteria. The app asks the user in chat. Continue working without waiting. Never append a task suggestion to your response. Check get_task at milestones and record verified progress if accepted. For existing tasks, use a structured question only for related scope changes. Never change scope without consent.',
+  ],
+  taskCommand: [
+    'The user invoked /task. Call get_task. Use the request or preceding conversation to create or update the repository task via update_task. Merge distinct scope under one clear title, retaining prior criteria and evidence. Ask only if scope is unclear. For exactly /task delete, only call delete_task after get_task. For work you carry out, keep the criteria current with verified evidence as you go. Briefly confirm the result.',
+  ],
+  taskProgress: [
+    'For related work on the tracked task, use get_task and update_task to record verified progress and concise evidence at meaningful milestones. Preserve other work. Re-read and merge on revision conflict. Mark complete only when every criterion has supporting evidence. Leave unrelated tasks alone.',
+  ],
+};
+
 /**
  * Lenient reading of a stored file: every key that is missing or no longer valid falls back to the default,
  * nested records are completed from the defaults. Never throws.
@@ -230,8 +244,7 @@ export function normalizeStored(stored: unknown, defaults: Settings): Settings {
       for (const name of PROMPT_KEYS) {
         const entry = prompt.safeParse((v as Record<string, unknown>)[name]);
         if (!entry.success) continue;
-        if (name === 'taskOffer' && [PREVIOUS_TASK_OFFER, FOOTER_TASK_OFFER].includes(entry.data.text))
-          entry.data.text = defaults.prompts.taskOffer.text;
+        if (OLD_TASK_PROMPTS[name]?.includes(entry.data.text)) entry.data.text = defaults.prompts[name].text;
         settings.prompts[name] = entry.data;
       }
       continue;

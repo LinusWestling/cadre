@@ -78,6 +78,8 @@ backend, so `antigravity-acp` and `gemini-cli-acp` are both Gemini with differen
 | `usage-normal` | Normal usage on the persona's channel | ag-usage, ph-usage |
 | `near-limit` | Session window at 92 % | ag-near-limit |
 | `usage-api` | API-key spend growing (Claude ACP persona) | ag-usage-api |
+| `task-offer` | With task offers enabled and no tracked task, start a new Codex ACP chat with `Save tide charts offline #scenario:task-offer`. Edit the title and criteria, then choose Track task or Skip. | ag-chat, ph-chat |
+| `task-scope` | After tracking, send `/task Could we include cleanup? #scenario:task-scope`. Reads the current title and revision, then proposes one additional criterion. Decline to retry, or accept and check that existing evidence remains. | ag-chat, ph-chat |
 | `hub-spawn` | Parent spawns a Gemini "Verify curve" child (own worktree), waits for approval, then for its report | ag-spawn, ag-spawned, ag-auto, ag-child, ag-report, ph-spawn, ph-push |
 | `hub-report` | Child side: read, chart edit, typecheck, `report_to_parent` | ag-child, ag-report, ph-report, cr-worktree |
 | `hub-spawn-kimi` | Spawns Kimi: always `pending` first (D33), then `wait({request_id})` | ag-spawn-kimi |

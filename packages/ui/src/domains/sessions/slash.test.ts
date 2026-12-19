@@ -12,6 +12,9 @@ import {
   slashTrigger,
   splitTokens,
   TASK_COMMAND,
+  TASK_DETAILS,
+  taskSuggestions,
+  withTaskDetails,
 } from './slash.ts';
 
 const sk = (name: string, o: Partial<SkillInfo> = {}): SkillInfo => ({
@@ -166,4 +169,25 @@ describe('the / menu', () => {
 it('inserts the built-in /task for any provider', () => {
   expect(slashMatches([TASK_COMMAND], 'codex', 'tas')).toEqual([TASK_COMMAND]);
   expect(skillInsert(TASK_COMMAND, 'codex')).toBe('/task ');
+});
+
+it('adds a local task action only beside the enabled built-in and keeps the message intact', () => {
+  const other = sk('task', { source: 'plugin', plugin: 'tools' });
+  const matches = slashMatches([TASK_COMMAND, other], 'codex', 'ta');
+  expect(withTaskDetails(matches, true)).toEqual([TASK_COMMAND, TASK_DETAILS, other]);
+  expect(withTaskDetails(matches, false)).toEqual(matches);
+  expect(withTaskDetails([other], true)).toEqual([other]);
+  const trigger = { start: 5, query: 'ta' };
+  expect(applySkill('Keep /ta', trigger, 8, '').text).toBe('Keep ');
+  expect(taskSuggestions().action).toBe('Write criteria myself');
+  const current = taskSuggestions({
+    title: 'Track',
+    completed: false,
+    revision: 1,
+    criteria: [],
+    sessionIds: [],
+  });
+  expect(current.action).toBe('View task and evidence');
+  expect(current.command).toContain('Update');
+  expect(JSON.stringify([current, taskSuggestions()])).not.toContain('delete');
 });

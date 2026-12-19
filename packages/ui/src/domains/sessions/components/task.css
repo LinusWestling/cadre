@@ -1,82 +1,269 @@
-button.task-line {
-  flex: none;
+button.task-pin,
+button.task-line,
+button.task-chat,
+button.task-evidence {
   display: flex;
   align-items: center;
   gap: var(--s2);
+  width: 100%;
   min-width: 0;
-  padding: var(--s2) var(--s4);
-  border-bottom: 1px solid var(--line);
+  text-align: left;
   font-size: var(--t-md);
+  line-height: 1.45;
 }
-.task-line .ell,
-.task-chat .ell {
-  flex: 1;
+button.task-pin {
+  border: 1px solid var(--line-2);
+  background: var(--glass);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r1);
+  margin-bottom: var(--s1h);
 }
-.task-line > :not(.ell) {
+button.task-pin .rn {
+  white-space: normal;
+}
+button.task-pin .rn-v {
+  display: block;
+}
+button.task-pin .rn-d {
+  display: inline-block;
+  vertical-align: bottom;
+}
+.task-ring {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: var(--line-2);
+  stroke-width: 2.5;
+  transform: rotate(-90deg);
+}
+.task-ring circle + circle {
+  stroke: var(--ac);
+}
+.task-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding-right: var(--s3);
+  border-bottom: 1px solid var(--line);
+}
+button.task-line {
+  padding: var(--s2) var(--s3) var(--s2) var(--s4);
+  gap: var(--s3);
+}
+.task-line .rn {
   flex: none;
 }
+.task-head > .btn {
+  flex: none;
+}
+.task-line .grow > .ell,
+.task-pin .ell,
+.task-evidence .ell {
+  display: block;
+}
+button.task-pin:hover,
 button.task-line:hover,
-button.task-chat:hover {
+button.task-chat:hover,
+button.task-evidence:hover {
   background: var(--hover);
 }
+button.task-pin:focus-visible,
 button.task-line:focus-visible,
 button.task-chat:focus-visible {
   outline-offset: -2px;
 }
-.task-details {
+
+/* The thread remains the container for the chat's own narrow-width rules. */
+.task-thread:has(> .task-inspector) {
+  --task-width: clamp(308px, 26vw, 374px);
+  margin-right: var(--task-width);
+}
+.task-thread:has(> .task-inspector) > .task-head {
+  display: none;
+}
+.task-inspector {
+  position: absolute;
+  inset: 0 auto 0 100%;
+  width: var(--task-width);
   display: flex;
   flex-direction: column;
-  flex: none;
-  max-height: min(36vh, 42%);
+  border-left: 1px solid var(--line-2);
+}
+.task-inspector-head {
+  min-height: 48px;
+  padding-inline: var(--s4) var(--s2);
   border-bottom: 1px solid var(--line);
+  font-weight: 500;
 }
-.task-details .task-content {
+.task-inspector-head > .row {
+  flex: 1;
+}
+.task-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
   min-height: 0;
-  padding: var(--s2) var(--s4) var(--s3);
+  font-size: var(--t-md);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
-.task-details .task-body {
+.task-content .task-body {
+  flex: 1;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  padding-block: var(--s3);
+}
+.task-body > * {
+  flex: none;
+}
+.task-inspector .task-body,
+.task-inspector .task-actions {
+  padding-inline: var(--s4);
+}
+.task-meter {
+  display: flex;
+  gap: min(var(--s1), 1%);
+  margin-bottom: var(--s1);
+  overflow: hidden;
+}
+.task-meter i {
+  height: 4px;
+  border-radius: var(--r1);
+  flex: 1;
+  background: var(--line-2);
+}
+.task-meter i.met {
+  background: var(--ac);
+}
+.task-section {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s3);
+  font-weight: 500;
+}
+.task-criterion {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  padding-top: var(--s3);
+  line-height: 1.45;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.task-criterion > :is(.chk, .i) {
+  margin-top: 2px;
+}
+.task-criterion > .btn {
+  margin-top: -3px;
+  color: var(--text-2);
+}
+button.task-evidence {
+  align-items: flex-start;
+  user-select: text;
+}
+.task-evidence .i {
+  margin-top: 3px;
+}
+.task-proof {
+  padding-block: var(--s1h);
+}
+button.task-chat {
+  border-radius: var(--r1);
+  padding: var(--s1);
 }
 .task-actions {
   flex: none;
+  border-top: 1px solid var(--line);
+  padding-block: var(--s3);
 }
-.task-content {
-  overflow-wrap: anywhere;
+.task-actions:empty {
+  display: none;
 }
-.task-content .choice {
-  padding: var(--s2);
-  border-color: transparent;
-  border-bottom-color: var(--line);
-  border-radius: 0;
+.task-actions .btn {
+  flex: 1 0 auto;
 }
-.task-content .choice.on {
-  background: transparent;
-}
-.task-content .choice.on:hover {
-  background: var(--hover);
-}
-.task-content button.task-chat {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  min-width: 0;
-  padding: var(--s1) var(--s2);
-  border-radius: var(--r1);
-}
-.task-form {
+.task-form,
+.task-offer,
+.task-update {
   flex: none;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  font-size: var(--t-md);
 }
 .task-form .in {
   color: var(--text);
   padding-block: var(--s1h);
 }
-.phone.app .task-form .in {
+.task-form textarea.in {
+  display: block;
+  field-sizing: content;
+  resize: vertical;
+  max-height: 12em;
+  font-family: inherit;
+  line-height: 1.45;
+}
+.task-offer {
+  border-radius: var(--r2);
+  border: 1px solid var(--line-2);
+  padding: var(--s4);
+  width: min(100%, 560px);
+}
+.task-update {
+  border-left: 2px solid var(--ac-edge);
+  padding: var(--s1) var(--s3);
+}
+.task-compare {
+  padding: var(--s2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r1);
+  user-select: text;
+}
+.task-form summary,
+.task-offer summary {
+  cursor: pointer;
+}
+.phone.app .task-form .in,
+.phone.app
+  :is(.task-content, .task-form, .task-offer)
+  :is(.btn, .task-chat, .task-evidence, .kn-gh, summary),
+.phone.app .sheet-title .btn.icon {
   min-height: 44px;
   font-size: var(--t-lg);
 }
-.phone.app .task-content :is(.choice, .task-chat) {
+.phone.app :is(.task-content, .task-form, .task-offer) .btn.icon {
+  min-width: 44px;
+}
+.phone.app .task-criterion {
+  font-size: var(--t-lg);
+  align-items: flex-start;
+  gap: var(--s1h);
+}
+.phone.app .task-criterion > .btn {
+  margin-top: -10px;
+}
+.phone.app .task-criterion > .chk {
+  position: relative;
+  width: 20px;
+  height: 20px;
+}
+.phone.app .task-criterion > .chk::before {
+  content: "";
+  position: absolute;
+  inset: -12px -5px -12px -12px;
+}
+.phone.app .task-suggestions {
+  display: flex;
+  flex-direction: column;
+  background: var(--ph-up);
+  border-radius: var(--r3);
+  padding: var(--s2) var(--s3);
+  font-size: var(--t-lg);
+}
+.phone.app .task-suggestions button {
   min-height: 44px;
-  font-size: var(--t-md);
+}
+.phone.app .task-head {
+  padding-right: 0;
 }

@@ -1,0 +1,26 @@
+{
+  "name": "task-scope",
+  "title": "Chart cleanup",
+  "summary": "Propose one new criterion for the current task without applying it.",
+  "screens": ["ag-chat", "ph-chat"],
+  "steps": [
+    {
+      "type": "hub",
+      "tool": "get_task",
+      "title": "Read the repository task",
+      "save": "current",
+      "args": {}
+    },
+    {
+      "type": "hub",
+      "tool": "offer_task",
+      "title": "Propose chart cleanup",
+      "args": {
+        "revision": "{{current.revision}}",
+        "title": "{{current.task.title}}",
+        "criteria": ["Remove downloaded data when a chart is unsaved"]
+      }
+    },
+    { "type": "text", "text": "I’ll leave cleanup outside the task until you approve it." }
+  ]
+}

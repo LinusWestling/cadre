@@ -14,7 +14,6 @@ import {
   lampOf,
   matchesFilter,
   parentActivity,
-  showRowStatus,
   showsCounter,
   statusText,
   subCounts,
@@ -214,14 +213,11 @@ describe('parent follows its children', () => {
 });
 
 describe('row text', () => {
-  it('keeps pause, error and attention notices visible on collapsed task rows', () => {
-    for (const state of ['paused', 'error', 'waiting', 'login-needed'] as const) {
-      expect(showRowStatus(true, state, toneOf({ state }, false))).toBe(true);
-    }
-    expect(showRowStatus(true, 'idle', 'need')).toBe(true);
-    expect(showRowStatus(true, 'idle', '')).toBe(false);
-    expect(showRowStatus(true, 'running', 'run')).toBe(false);
-    expect(showRowStatus(false, 'running', 'run')).toBe(true);
+  it('keeps pause, error and attention tones independent of the task pin', () => {
+    expect(toneOf({ state: 'waiting' }, false)).toBe('need');
+    expect(toneOf({ state: 'error' }, false)).toBe('bad');
+    expect(toneOf({ state: 'idle' }, true)).toBe('need');
+    expect(toneOf({ state: 'running' }, false)).toBe('run');
   });
 
   it('cleans tool-call status lines and times commands', () => {

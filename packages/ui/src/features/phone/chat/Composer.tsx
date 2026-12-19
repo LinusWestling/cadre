@@ -1,16 +1,21 @@
-import type { AgentBackendInfo, SessionSummary } from '@aieditor/shared';
-import { type ReactNode, useEffect, useRef } from 'react';
+import type { AgentBackendInfo, SessionSummary, SessionTask } from '@aieditor/shared';
+import { type ReactNode, type Ref, useEffect, useImperativeHandle, useRef } from 'react';
 import { usePref } from '../../../design/hooks/usePref.ts';
 import { Icon } from '../../../design/Icon.tsx';
 import { ModelControl } from '../../../domains/agents/ModelControl.tsx';
 import type { DraftPreset } from '../../../domains/agents/picks.ts';
 import { composerButton } from '../../../domains/sessions/composer.ts';
 import { isBusy, MODES, type PromptImage, restoreDraft } from '../../../domains/sessions/logic.ts';
+import { slashQuery, taskSuggestions } from '../../../domains/sessions/slash.ts';
+import { taskStatus, verificationDraft } from '../../../domains/sessions/task.ts';
 import { AttachButton, AttachedImages, useAttachments } from '../Attachments.tsx';
 
 /** The message box of a chat: attach, write, send or stop; below it the model and the approval mode. */
 export function Composer({
   s,
+  controller,
+  onTask,
+  task,
   info,
   lock,
   limited,
@@ -22,6 +27,9 @@ export function Composer({
   children,
 }: {
   s: SessionSummary;
+  task?: SessionTask;
+  controller: Ref<{ verify: (text: string) => void }>;
+  onTask?: () => void;
   info: AgentBackendInfo | undefined;
   /** Why nothing can be sent to this session. */
   lock: string | undefined;
@@ -45,6 +53,16 @@ export function Composer({
   useEffect(() => {
     if (why) box.current?.focus();
   }, [why]);
+  useImperativeHandle(controller, () => ({
+    verify: (criterion) => {
+      const next = verificationDraft(typed.current, criterion);
+      typed.current = next;
+      setText(next);
+      box.current?.focus();
+    },
+  }));
+  const query = slashQuery(text);
+  const suggestions = taskSuggestions(task);
   const busy = isBusy(s.state);
   const off = limited || !!lock;
   const ready = !!text.trim() && !off && !att.reading;
@@ -61,6 +79,36 @@ export function Composer({
   };
   return (
     <div className="pcmp">
+      {onTask && !off && query !== null && 'task'.startsWith(query) && (
+        <div className="task-suggestions">
+          {task && (
+            <div className="row">
+              <span className="ell grow">{task.title}</span>
+              <span className="t2 sm">{taskStatus(task).progress}</span>
+            </div>
+          )}
+          <button
+            type="button"
+            className="bare"
+            onClick={() => {
+              setText('/task ');
+              box.current?.focus();
+            }}
+          >
+            /task · {suggestions.command}
+          </button>
+          <button
+            type="button"
+            className="bare"
+            onClick={() => {
+              setText('');
+              onTask();
+            }}
+          >
+            {suggestions.action}
+          </button>
+        </div>
+      )}
       <AttachedImages att={att} />
       <div className="pcmp-field">
         <AttachButton att={att} disabled={off} />

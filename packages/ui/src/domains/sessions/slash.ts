@@ -1,13 +1,30 @@
-import { PROVIDER_IDS, type ProviderId, type SkillInfo } from '@aieditor/shared';
+import { PROVIDER_IDS, type ProviderId, type SessionTask, type SkillInfo } from '@aieditor/shared';
 
 export const TASK_COMMAND: SkillInfo = {
   name: 'task',
-  description: 'Track this work or update the repository task · /task delete removes tracking',
+  description: 'Draft a task from this chat',
   scope: 'repo',
   path: '',
   linkedInto: [...PROVIDER_IDS],
   claude: 'linked',
 };
+
+/** Local alternative to sending /task. It is never inserted as an agent skill. */
+export const TASK_DETAILS: SkillInfo = { ...TASK_COMMAND, path: 'task-details' };
+
+export function taskSuggestions(task?: SessionTask) {
+  return task
+    ? { command: 'Update this task from your message', action: 'View task and evidence', hint: 'Details' }
+    : {
+        command: TASK_COMMAND.description,
+        action: 'Write criteria myself',
+        hint: 'Start with the chat title',
+      };
+}
+
+export function withTaskDetails(matches: SkillInfo[], enabled: boolean) {
+  return enabled ? matches.flatMap((s) => (s === TASK_COMMAND ? [s, TASK_DETAILS] : [s])) : matches;
+}
 
 /** What the composer inserts for a skill: Claude Code calls `/name` (`/plugin:name`); other agents get asked. */
 export function skillInsert(s: SkillInfo, provider: ProviderId): string {

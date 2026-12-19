@@ -553,15 +553,15 @@
 }
 
 /* The task stays under the floating chat header. Leave its height clear at the top of the transcript. */
-.phone.app button.task-line {
+.phone.app .task-head {
   position: absolute;
   inset: var(--ph-head-h) 0 auto;
   z-index: 4;
-  height: 44px;
+  height: 60px;
   background: var(--ph-header-glass);
   -webkit-backdrop-filter: var(--ph-glass-blur);
   backdrop-filter: var(--ph-glass-blur);
 }
-.phone.app .task-line ~ .pbody .ptranscript {
-  padding-top: calc(var(--ph-head-h) + 44px + var(--s4));
+.phone.app .task-head ~ .pbody .ptranscript {
+  padding-top: calc(var(--ph-head-h) + 60px + var(--s4));
 }

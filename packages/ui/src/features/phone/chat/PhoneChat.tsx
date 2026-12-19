@@ -1,5 +1,5 @@
 import type { ApprovalMode, ChatItem, ProviderId, SessionSummary } from '@aieditor/shared';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useAction } from '../../../api/action.ts';
 import { useNow } from '../../../design/hooks/useNow.ts';
 import { Icon } from '../../../design/Icon.tsx';
@@ -15,7 +15,7 @@ import { SessionActivity } from '../../../domains/sessions/components/SessionAct
 import { SessionLimits } from '../../../domains/sessions/components/SessionLimits.tsx';
 import { SpawnCards } from '../../../domains/sessions/components/SpawnCard.tsx';
 import { TaskHeader } from '../../../domains/sessions/components/TaskHeader.tsx';
-import { TaskOffer } from '../../../domains/sessions/components/TaskOffer.tsx';
+import { TaskOffer, TaskUpdates } from '../../../domains/sessions/components/TaskOffer.tsx';
 import { sessionControlLock } from '../../../domains/sessions/composer.ts';
 import {
   useLanes,
@@ -34,7 +34,7 @@ import {
 } from '../../../domains/sessions/lanes.ts';
 import { cleanLine, statusText } from '../../../domains/sessions/list.ts';
 import { isBusy, type PromptImage, worktreeLabel } from '../../../domains/sessions/logic.ts';
-import { canTrack, taskFor } from '../../../domains/sessions/task.ts';
+import { canTrack, taskFor, taskUpdateKey } from '../../../domains/sessions/task.ts';
 import { groupTimeline, orderItems, type Part } from '../../../domains/sessions/timeline.ts';
 import { useUsage } from '../../../domains/usage/data.ts';
 import { actionText, orbShape, usagePill } from '../../../domains/usage/statusbar.ts';
@@ -54,10 +54,12 @@ import './chat.css';
 /** ph-chat: one session's transcript, with the composer or the request it waits for below it. */
 export function PhoneChat({
   sessionId,
+  showTask,
   staleReq,
   nav,
 }: {
   sessionId: string;
+  showTask: boolean;
   staleReq: string | null;
   nav: PhoneNav;
 }) {
@@ -67,7 +69,7 @@ export function PhoneChat({
   if (!error && s)
     return (
       <ChatHtml>
-        <OpenChat s={s} sessions={sessions} staleReq={staleReq} nav={nav} />
+        <OpenChat key={s.id} showTask={showTask} s={s} sessions={sessions} staleReq={staleReq} nav={nav} />
       </ChatHtml>
     );
   return (
@@ -84,11 +86,13 @@ export function PhoneChat({
 }
 
 function OpenChat({
+  showTask,
   s,
   sessions,
   staleReq,
   nav,
 }: {
+  showTask: boolean;
   s: SessionSummary;
   sessions: SessionSummary[];
   staleReq: string | null;
@@ -105,6 +109,9 @@ function OpenChat({
   const attention = useAttention(s.id);
   const [sheet, setSheet] = useState<'mode' | 'yolo' | 'usage' | 'menu' | 'track' | null>(null);
   const task = taskFor(s, sessions);
+  const [expanded, setExpanded] = useState(showTask);
+  const composer = useRef<{ verify: (text: string) => void }>(null);
+  const openTask = () => (task ? setExpanded(true) : setSheet('track'));
   const [why, setWhy] = useState(false);
   const [handoff] = useAction(async (provider: ProviderId) => {
     const n = await api.call('hub.handoff', { sessionId: s.id, provider });
@@ -189,19 +196,20 @@ function OpenChat({
           <Icon name="more" size="l" />
         </button>
       </header>
-      {(task || sheet === 'track') && (
-        <TaskHeader
-          key={s.id}
-          phone
-          session={s}
-          task={task}
-          sessions={sessions}
-          creating={sheet === 'track'}
-          onCancel={() => setSheet(null)}
-          onOpen={(id) => nav.chat(id)}
-          onContinue={jumpToLatest}
-        />
-      )}
+      <TaskHeader
+        expanded={expanded}
+        setExpanded={setExpanded}
+        onAsk={ask && !why ? undefined : (text) => composer.current?.verify(text)}
+        key={s.id}
+        phone
+        session={s}
+        task={task}
+        sessions={sessions}
+        creating={sheet === 'track'}
+        onCancel={() => setSheet(null)}
+        onOpen={(id) => nav.chat(id)}
+        onContinue={jumpToLatest}
+      />
       <SessionLimits sessionId={s.id} />
       <div className="pbody">
         <div className="pstream" ref={streamRef} onScroll={onScroll} data-testid="ph-chat">
@@ -216,7 +224,8 @@ function OpenChat({
               onDismiss={sends.dismiss}
             />
             {stale && <StaleCard />}
-            {s.taskOffer && !task && <TaskOffer sessionId={s.id} offer={s.taskOffer} />}
+            <TaskUpdates key={s.id} updateKey={taskUpdateKey(items, sends.pending)} task={task} />
+            <TaskOffer session={s} task={task} phone />
             {spawns.length > 0 && <SpawnCards requests={spawns} phone />}
             {s.backend === 'claude-native' && (
               <NativeAsk attention={attention} onTerminal={() => {}} onCancelQueued={stop} />
@@ -255,6 +264,9 @@ function OpenChat({
           )}
           {s.state === 'login-needed' && <LoginNotices provider={s.provider} />}
           <Composer
+            controller={composer}
+            onTask={canTrack(s) && settings?.prompts.taskCommand.enabled !== false ? openTask : undefined}
+            task={task}
             s={s}
             info={info}
             lock={lock}

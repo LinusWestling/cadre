@@ -12,9 +12,10 @@ import { useAgentList } from '../../domains/agents/data.ts';
 import type { DraftPreset } from '../../domains/agents/picks.ts';
 import { deletionSet, liveInSubtree } from '../../domains/sessions/archive.ts';
 import type { LaneReveal } from '../../domains/sessions/components/AgentLanes.tsx';
-import { usePermissions, useSpawnRequests } from '../../domains/sessions/data.ts';
+import { TaskHeader } from '../../domains/sessions/components/TaskHeader.tsx';
+import { usePermissions } from '../../domains/sessions/data.ts';
 import { isSubagent, sidebarAnchor } from '../../domains/sessions/lanes.ts';
-import { taskRows } from '../../domains/sessions/task.ts';
+import { taskFor, taskRows } from '../../domains/sessions/task.ts';
 import { useSessionVisits } from '../../domains/sessions/visits.ts';
 import { Chat } from './Chat.tsx';
 import { clearDraft } from './composerDraft.ts';
@@ -26,6 +27,7 @@ import { NativeSessionView } from './native/NativeSessionView.tsx';
 import { NativeSwitch } from './native/NativeSwitch.tsx';
 import { ResumeDialog } from './Resume.tsx';
 import { SessionRail, SessionTree } from './SessionTree.tsx';
+import { taskViewFor } from './taskView.ts';
 import { backTarget, follow, stepBack, type Trail } from './trail.ts';
 import { useSessionList } from './useSessions.ts';
 
@@ -57,6 +59,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const perms = usePermissions();
   const { agents, byBackend } = useAgentList();
   const narrow = useMedia('(max-width: 1100px)');
+  const [inspecting, setInspecting] = useState<string | null>(null);
   const [picked, setSelectedState] = useState<string | null>(null);
   // A selection that belongs to another repository (the user switched repository) is replaced at once, in
   // this render, so the old repository's chat is never shown under the new one.
@@ -121,6 +124,8 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   // else the user selects starts afresh. `reveal`: the lane to show again after Back.
   const [trail, setTrail] = useState<Trail>([]);
   const [reveal, setReveal] = useState<LaneReveal | undefined>(undefined);
+  const from = useRef<string | null>(null);
+  from.current = draftActive ? null : selected;
   const go = useCallback(
     async (id: string | null) => {
       setWanted(null);
@@ -133,6 +138,9 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
           return false;
         }
       }
+      // Ignore callbacks from the outgoing chat even before React commits the selection.
+      from.current = id;
+      setInspecting(null);
       setSelectedState(id);
       setDraftActive(false);
       if (!draftUnsent) setDraftOpen(false);
@@ -148,13 +156,15 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   useEffect(() => {
     if (reveal) setReveal(undefined);
   }, [reveal]);
-  const from = useRef<string | null>(null);
-  from.current = draftActive ? null : selected;
   const select = useCallback(
-    async (id: string | null) => {
+    async (id: string | null, details = false) => {
       const target = id ? allRef.current.find((s) => s.id === id) : undefined;
       const at = from.current;
       if (!(await go(id))) return;
+      if (details && target) {
+        if (target.backend === 'claude-native') writePref(`native-view:${target.id}`, 'chat');
+        setInspecting(target.id);
+      }
       setReveal(undefined);
       setTrail((t) => follow(t, target, at));
     },
@@ -265,28 +275,26 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const showDraft = draftActive || (loaded && !cur);
   const mountDraft = showDraft || (draftOpen && draftUnsent);
   const busyRepos = useMemo(() => busyRepoIds(all), [all]);
-  const spawns = useSpawnRequests();
   const openChatId = showDraft ? null : selected;
-  const sidebar = useMemo(
-    () =>
-      taskRows(all, openChatId, [...perms.map((p) => p.sessionId), ...spawns.map((p) => p.parentSessionId)]),
-    [all, openChatId, perms, spawns],
-  );
+  const sidebar = useMemo(() => taskRows(all), [all]);
+  const taskView = taskViewFor(openChatId, inspecting, from, setInspecting);
   const tree = narrow ? (
     <SessionRail
       visits={visits}
-      sessions={sidebar.rows}
-      selected={sidebar.selected}
+      sessions={sidebar}
+      onTask={(id) => void select(id, true)}
+      selected={openChatId}
       perms={perms}
       onSelect={select}
       onNew={openDraft}
     />
   ) : (
     <SessionTree
-      sessions={sidebar.rows}
+      sessions={sidebar}
+      onTask={(id) => void select(id, true)}
       visits={visits}
       byBackend={byBackend}
-      selected={sidebar.selected}
+      selected={openChatId}
       perms={perms}
       onSelect={select}
       draft={
@@ -311,12 +319,14 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
         <NativeSwitch
           key={cur.id}
           s={cur}
+          taskOpen={taskView.expanded}
           chat={(x) => (
             <Chat
               s={cur}
               parent={parent}
               sessions={repoSessions}
               taskSessions={all}
+              taskView={taskView}
               info={byBackend.get(cur.backend)}
               perms={perms}
               repoPath={repo?.path}
@@ -332,14 +342,27 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
             />
           )}
           terminal={(x) => (
-            <NativeSessionView
-              s={cur}
-              sessions={repoSessions}
-              info={byBackend.get(cur.backend)}
-              headerExtra={x.headerExtra}
-              onSelect={select}
-              onStartNew={openDraftWith}
-            />
+            <>
+              <NativeSessionView
+                s={cur}
+                sessions={repoSessions}
+                info={byBackend.get(cur.backend)}
+                headerExtra={x.headerExtra}
+                onSelect={select}
+                onStartNew={openDraftWith}
+              />
+              {x.taskDialog && (
+                <TaskHeader
+                  {...taskView}
+                  dialogOnly
+                  session={cur}
+                  sessions={all}
+                  task={taskFor(cur, all)}
+                  creating={false}
+                  onOpen={select}
+                />
+              )}
+            </>
           )}
         />
       ) : cur ? (
@@ -349,6 +372,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
           parent={parent}
           sessions={repoSessions}
           taskSessions={all}
+          taskView={taskView}
           info={byBackend.get(cur.backend)}
           perms={perms}
           repoPath={repo?.path}

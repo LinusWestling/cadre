@@ -62,7 +62,7 @@ export interface Persisted {
 
 /** One session in memory: what is persisted plus its runtime handles. */
 export interface Entry extends Omit<Persisted, 'pendingPrompt' | 'items'>, Timeline {
-  canOfferTask?: boolean;
+  canOfferTask?: 'create' | 'extend';
   /** Keep an old chat's task on disk, hidden until the repository task file can be read again. */
   unmigratedTask?: SessionSummary['task'];
   acceptingPrompt?: Promise<void>;

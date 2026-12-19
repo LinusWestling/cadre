@@ -8,6 +8,7 @@ import {
   type GitOpResult,
   HUB_LIMIT_RAISE_HINT,
   type HubPromptResult,
+  type HubToolInput,
   INACTIVE_STATES,
   inactiveSince,
   type ModelOption,
@@ -20,6 +21,7 @@ import {
   type SessionState,
   type SessionSummary,
   type SessionTask,
+  TASK_LIMITS,
   type ToolCall,
   type WhileWorking,
 } from '@aieditor/shared';
@@ -57,7 +59,7 @@ import {
   type SessionRegistry,
   taskEnvelope,
 } from './registry.ts';
-import { editTask, mainTaskRepo, type TaskChange, taskParent, taskRepo } from './repoTasks.ts';
+import { editTask, mainTaskRepo, overlapsOffer, type TaskChange, taskParent, taskRepo } from './repoTasks.ts';
 import { revertToolCall } from './revertEdit.ts';
 import { type Entry, SessionStore } from './store.ts';
 import { backfillSubagents } from './subagentBackfill.ts';
@@ -1267,26 +1269,54 @@ export class LiveSessionRegistry implements SessionRegistry {
     return e.summary;
   }
 
-  setTaskOffer(sessionId: string, offer: SessionSummary['taskOffer']): boolean {
+  async setTaskOffer(sessionId: string, offer: HubToolInput<'offer_task'> | undefined): Promise<boolean> {
+    let shown = false;
+    await this.#saveTask(taskRepo(this.#entry(sessionId).summary), () => {
+      shown = this.#setTaskOffer(sessionId, offer);
+      return undefined;
+    });
+    return shown;
+  }
+
+  #setTaskOffer(sessionId: string, offer: HubToolInput<'offer_task'> | undefined): boolean {
     const e = this.#entry(sessionId);
     const s = e.summary;
     if (offer) {
       if (
-        !e.canOfferTask ||
+        e.canOfferTask !== (s.task ? 'extend' : 'create') ||
         e.closing ||
         s.archived ||
         !taskParent(s) ||
-        s.task ||
         s.taskOffer ||
         offer.revision !== (s.taskRevision ?? 0)
       )
         return false;
+      if (s.task) {
+        const existing = new Set(s.task.criteria.map((c) => c.text.toLowerCase()));
+        if (
+          offer.title !== s.task.title ||
+          offer.criteria.length + s.task.criteria.length > TASK_LIMITS.criteria ||
+          new Set(offer.criteria.map((text) => text.toLowerCase())).size !== offer.criteria.length ||
+          offer.criteria.some((text) => existing.has(text.toLowerCase()))
+        )
+          return false;
+      }
       delete e.canOfferTask;
     } else if (!s.taskOffer) return false;
     // Like task edits, optional questions must not reset inactivity or put the agent into waiting.
-    e.summary = { ...s, taskOffer: offer };
+    e.summary = { ...s, taskOffer: offer && { ...offer, id: randomUUID() } };
     this.#deps.bus.emit('session.updated', e.summary);
     return true;
+  }
+
+  // Serialize Skip with acceptance, even when both devices act at the same task revision.
+  async dismissTaskOffer(sessionId: string, offerId: string): Promise<void> {
+    await this.#saveTask(taskRepo(this.#entry(sessionId).summary), () => {
+      if (this.#entry(sessionId).summary.taskOffer?.id !== offerId)
+        return fail('conflict', 'This suggestion is no longer available.');
+      this.#setTaskOffer(sessionId, undefined);
+      return undefined;
+    });
   }
 
   getRepoTask(sessionId: string): SessionTask | undefined {
@@ -1304,6 +1334,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     sessionId: string,
     revision: number,
     changes: Pick<SessionTask, 'title' | 'criteria' | 'completed'> | null,
+    user?: { offerId?: string },
   ): Promise<void> {
     const e = this.#entry(sessionId);
     const repo = taskRepo(e.summary);
@@ -1312,17 +1343,37 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (e.closing || parent.closing) fail('conflict', 'This session is closing.');
     if (!taskParent(parent.summary) || taskRepo(parent.summary) !== repo)
       fail('bad_request', 'This agent has no parent chat in the repository.');
-    await this.#saveTask(repo, (task) => editTask(e.summary, task, revision, changes, parent.summary.id));
+    await this.#saveTask(repo, (task) => {
+      if (user?.offerId && e.summary.taskOffer?.id !== user.offerId)
+        return fail('conflict', 'This suggestion is no longer available.');
+      const record = editTask(e.summary, task, revision, changes, parent.summary.id);
+      // Hub edits merge in place and append new rows. Offers belong to individual chats,
+      // but another agent or a child on a linked checkout edits the same repository task.
+      if (!user && 'criteria' in record) {
+        const added = record.criteria.slice(task?.criteria.length ?? 0);
+        if (
+          added.length &&
+          this.#store
+            .all()
+            .some(
+              ({ summary: s }) => s.taskOffer && taskRepo(s) === repo && overlapsOffer(s.taskOffer, added),
+            )
+        )
+          return fail('conflict', 'Only the user can accept a pending task proposal.');
+      }
+      return record;
+    });
   }
 
   async setTask({
     sessionId,
     revision,
+    offerId,
     ...fields
   }: ParsedParams<'session.setTask'>): Promise<SessionSummary> {
     const e = this.#entry(sessionId);
     if (!taskParent(e.summary)) return fail('bad_request', 'Only a parent chat can track a task.');
-    await this.updateRepoTask(sessionId, revision, fields);
+    await this.updateRepoTask(sessionId, revision, fields, { offerId });
     return e.summary;
   }
 

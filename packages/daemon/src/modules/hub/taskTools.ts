@@ -48,6 +48,9 @@ export async function repoTaskTool(
     }
     if (patch.completed && criteria.some((c) => !c.met || !c.evidence.trim()))
       throw new HubToolError('Verify every criterion with evidence before completion.');
+    // MCP dispatches the whole batch synchronously. Queue every offer before this edit,
+    // even if update_task was first. Sessions checks live proposals inside the write queue.
+    await Promise.resolve();
     await sessions.updateRepoTask(caller.id, revision, {
       title: patch.title,
       criteria,

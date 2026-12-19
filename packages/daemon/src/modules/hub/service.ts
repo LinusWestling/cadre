@@ -281,7 +281,7 @@ export class HubService {
       case 'list_sessions':
         return listSessions(this.#d, caller);
       case 'offer_task':
-        return { shown: this.#d.sessions.setTaskOffer(caller.id, input as HubToolInput<'offer_task'>) };
+        return { shown: await this.#d.sessions.setTaskOffer(caller.id, input as HubToolInput<'offer_task'>) };
       case 'get_task':
       case 'update_task':
       case 'delete_task':

@@ -15,6 +15,7 @@ import { Menu, type MenuItem } from '../../design/Popover.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { groupArchived, isLive } from '../../domains/sessions/archive.ts';
 import { attentionCounts, type SessionVisits } from '../../domains/sessions/attention.ts';
+import { TaskPin } from '../../domains/sessions/components/TaskPin.tsx';
 import { useAutoResumeLabels } from '../../domains/sessions/data.ts';
 import { anchorPermissions, sidebarAnchor, sidebarSessions } from '../../domains/sessions/lanes.ts';
 import { buildTree, keeps, sameTitleTags } from '../../domains/sessions/list.ts';
@@ -72,6 +73,7 @@ export function SessionTree({
   perms: requests,
   draft,
   onSelect,
+  onTask,
   onNew,
   onNewIn,
   onResume,
@@ -89,6 +91,7 @@ export function SessionTree({
   /** A new-session draft (no session exists until the user sends). */
   draft?: { provider: ProviderId; repoId?: string | undefined; selected: boolean } | undefined;
   onSelect: (id: string) => void;
+  onTask: (id: string) => void;
   onNew: () => void;
   /** The + on a repository heading (All repositories): a new session in that repository. */
   onNewIn: (repoId: string) => void;
@@ -189,7 +192,12 @@ export function SessionTree({
     setWidth(d ? clampSide(side.size + d) : SIDE_DEFAULT);
   };
 
+  const handoffs = useMemo(
+    () => new Set(every.flatMap((s) => (s.handoffFromId ? [s.handoffFromId] : []))),
+    [every],
+  );
   const env: RowEnv = {
+    handoffs,
     every,
     everyTree,
     ranks,
@@ -300,6 +308,10 @@ export function SessionTree({
                         onClick={() => onNewIn(g.repoId)}
                       />
                     </div>
+                    {!folded &&
+                      shown.map(
+                        (s) => s.task && <TaskPin key={s.id} task={s.task} onClick={() => onTask(s.id)} />,
+                      )}
                     {g.repoId === draftRepo && draft && draftRow}
                     {!folded && shown.map((s) => row(t, s))}
                   </div>
@@ -336,6 +348,9 @@ export function SessionTree({
                   {(archivedShown || q !== '') && (
                     // biome-ignore lint/a11y/useSemanticElements: tree group, not a form fieldset
                     <div id="archived-list" role="group">
+                      {archRoots.map(
+                        (s) => s.task && <TaskPin key={s.id} task={s.task} onClick={() => onTask(s.id)} />,
+                      )}
                       {archRoots.map((s) => row(archTree, s, true))}
                     </div>
                   )}
