@@ -91,13 +91,13 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 ### `hub`
 - **Owns:** hub MCP HTTP/stdio transports and per-session tokens, same-repo queries, spawn policy/queues, first-turn
   verification, delegation/handoff, reports/waits, child permission notices and all-child permission waits,
-  session-limit raises/overrides, interrupted-tree recovery after restart and the built-in app guide.
+  session-limit raises/overrides, interrupted session recovery after restart and the built-in app guide.
 - **Entry / public:** `hub/index.ts` → `registerHub({ worktrees, usage })` returning `HubRuntime`; `SHIM_PATH`,
   `HUB_TOKEN_ENV`. Tool schemas are public from `packages/shared/src/hubTools.ts`.
 - **Files:** `service.ts` tool dispatch (including `offer_task`, nonblocking creation or scope suggestions owned by sessions); `taskTools.ts` revision-checked task updates; `mcp.ts` MCP protocol; `http.ts`, `shim.ts`, `connections.ts`, `tokens.ts`
   transports/identity; `queries.ts`, `transcript.ts` reads; `spawns.ts`, `policy.ts`, `firstTurn.ts` lifecycle;
   `reports.ts`, `wait.ts` coordination; `limitOverrides.ts`, `limitResumes.ts` limits; `recoveryGate.ts` (one recovery dispatch at a time); `restartResumes.ts`
-  interrupted hub trees; `loginResumes.ts` sessions waiting for a login (D101); `inactivity.ts` children without work for 15 minutes (D102); `usageNotices.ts` account notices; `guide.ts` `app_guide`; `error.ts` tool errors.
+  interrupted standalone sessions and hub trees; `loginResumes.ts` sessions waiting for a login (D101); `inactivity.ts` children without work for 15 minutes (D102); `usageNotices.ts` account notices; `guide.ts` `app_guide`; `error.ts` tool errors.
 - **RPCs:** `hub.spawn.list/respond`, `hub.loginDone`, `hub.autoDelegate.set`, `hub.handoff`, `hub.limitRaise.respond`,
   `hub.limitOverride.list/reset`.
 - **Events:** `hub.spawnRequested/spawnResolved`, `hub.limitOverride.updated/removed`; **sessions** publishes

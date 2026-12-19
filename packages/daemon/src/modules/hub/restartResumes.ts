@@ -10,7 +10,7 @@ const LIVE_STATES: SessionSummary['state'][] = ['starting', 'running', 'waiting'
 const CONTINUE =
   'The app restarted and interrupted your turn. Continue where you stopped (check your worktree), finish, then call report_to_parent once.';
 
-/** Continue interrupted hub trees after startup, one session at a time and within the usual spawn limits. */
+/** Continue interrupted sessions after startup, one session at a time and within the usual spawn limits. */
 export class HubRestartResumes {
   readonly #usage = new Map<ProviderId, ProviderUsage>();
   readonly #attempted = new Set<string>();
@@ -98,13 +98,8 @@ export class HubRestartResumes {
           (session.provider === 'kimi' && this.#deps.kimiAgentApproval?.() !== true)
         )
           return false;
-        const children = this.#children(session.id);
-        if (children.length > 0) {
-          if (!session.parentId) return true;
-          const parent = this.#deps.sessions.get(session.parentId);
-          return !!parent && !parent.archived && this.#hasSlot(parent.id, session.provider);
-        }
-        if (session.origin !== 'hub' || !session.parentId) return false;
+        if (!session.parentId) return session.origin === 'user';
+        if (session.origin !== 'hub') return false;
         const parent = this.#deps.sessions.get(session.parentId);
         return !!parent && !parent.archived && this.#hasSlot(parent.id, session.provider);
       });
@@ -135,9 +130,22 @@ export class HubRestartResumes {
   async #resume(session: SessionSummary): Promise<void> {
     this.#attempted.add(session.id);
     const children = this.#children(session.id);
-    const result = children.length
-      ? await this.#resumeParent(session, children)
-      : session.parentId
+    if (!session.parentId && !children.length) {
+      // Retry restores any prompt still waiting for the CLI before considering a continuation.
+      try {
+        const after = await this.#deps.sessions.retry(session.id, 'restart');
+        if (!after.interruptedAt) {
+          this.#retries.delete(session.id);
+          return;
+        }
+      } catch (error) {
+        this.#deps.log.warn('standalone restart failed', { session: session.id, error: String(error) });
+      }
+      if (!this.#disposed) this.#retryLater(session.id);
+      return;
+    }
+    const result =
+      !children.length && session.parentId
         ? await this.#deps.sessions.deliverHubMessage({
             fromSessionId: session.parentId,
             toSessionId: session.id,
@@ -145,8 +153,8 @@ export class HubRestartResumes {
             text: CONTINUE,
             keepForRetry: false,
           })
-        : undefined;
-    if (!result || this.#disposed) return;
+        : await this.#resumeParent(session, children);
+    if (this.#disposed) return;
     const current = this.#deps.sessions.get(session.id);
     if (!current || current.archived) return;
     if (result.started) this.#retries.delete(session.id);

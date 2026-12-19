@@ -96,6 +96,56 @@ const hubTexts = (sessions: LiveSessionRegistry, id: string) =>
   sessions.items(id).flatMap((item) => (item.kind === 'hub' ? [item.text] : []));
 
 describe('hub recovery after an app restart', () => {
+  it('continues standalone work once in the original conversation and leaves idle chats alone', async () => {
+    const dataDir = await tempDir();
+    const first = await boot(dataDir);
+    const opts = { repoId: 'repo', cwd: dataDir, provider: 'codex' as const };
+    const idle = await first.sessions.create(opts);
+    await first.sessions.waitFor(idle.id, ['idle']);
+    const working = await first.sessions.create(opts);
+    await first.sessions.waitFor(working.id, ['idle']);
+    first.lives[1]?.sink.externalId('original');
+    first.lives[1]?.sink.state('running');
+    await first.sessions.stopAll();
+    await first.service.dispose();
+
+    const second = await boot(dataDir);
+    await daemonStarted(second);
+    await eventually(() => second.lives[0]?.prompts.length, {
+      what: 'standalone continuation',
+      timeoutMs: 3500,
+    });
+    expect(second.start).toHaveBeenCalledTimes(1);
+    expect(second.start.mock.calls[0]?.[0]).toMatchObject({
+      sessionId: working.id,
+      resumeExternalId: 'original',
+    });
+    expect(second.lives[0]?.prompts).toEqual([
+      expect.objectContaining({ text: expect.stringContaining('Continue where you stopped') }),
+    ]);
+    expect(second.sessions.get(working.id)?.interruptedAt).toBeUndefined();
+    expect(second.sessions.get(idle.id)?.state).toBe('stopped');
+  });
+
+  it('retries a refused standalone launch without duplicating the continuation', async () => {
+    const dataDir = await tempDir();
+    const first = await boot(dataDir);
+    const session = await first.sessions.create({ repoId: 'repo', cwd: dataDir, provider: 'codex' });
+    await first.sessions.waitFor(session.id, ['idle']);
+    first.lives[0]?.sink.externalId('original');
+    first.lives[0]?.sink.state('running');
+    await first.sessions.stopAll();
+    await first.service.dispose();
+
+    const second = await boot(dataDir, [], [50]);
+    second.start.mockRejectedValueOnce(new Error('launch refused'));
+    await daemonStarted(second);
+    await eventually(() => second.lives[0]?.prompts.length, { what: 'standalone retry' });
+    expect(second.start).toHaveBeenCalledTimes(2);
+    expect(second.lives[0]?.prompts).toHaveLength(1);
+    expect(second.sessions.get(session.id)?.interruptedAt).toBeUndefined();
+  });
+
   it('resumes an interrupted child and its orchestrating parent, and notices the parent', async () => {
     const dataDir = await tempDir();
     const { first, parent, child } = await interruptedTree(dataDir);

@@ -896,7 +896,7 @@ export class LiveSessionRegistry implements SessionRegistry {
   }
 
   /** session.retry: restart a stopped / crashed / signed-out session and resend the pending prompt. */
-  async retry(sessionId: string): Promise<SessionSummary> {
+  async retry(sessionId: string, reason?: 'restart'): Promise<SessionSummary> {
     const e = this.#entry(sessionId);
     if (e.childExternalId) fail('unsupported', 'sub-agents are resumed with their parent');
     // One at a time: a second caller gets the first one's result, unless Stop called that one off.
@@ -906,20 +906,22 @@ export class LiveSessionRegistry implements SessionRegistry {
     }
     // Stop or Archive calls a start under way off again (#blockHub).
     const stop = new AbortController();
-    const done = this.#retry(e, stop).finally(() => {
+    const done = this.#retry(e, stop, reason === 'restart').finally(() => {
       e.retrying = undefined;
     });
     e.retrying = { done, stop };
     return done;
   }
 
-  async #retry(e: Entry, stop: AbortController): Promise<SessionSummary> {
+  async #retry(e: Entry, stop: AbortController, restart: boolean): Promise<SessionSummary> {
     if (e.summary.autoResumeAt) this.#update(e, { autoResumeAt: undefined });
     e.hubStop = stop;
     const neededLogin = e.summary.state === 'login-needed' || Boolean(e.loginUnfinished);
     e.loginRetry = neededLogin;
     e.loginUnfinished = neededLogin;
     const kept = Boolean(e.pendingPrompts?.length);
+    // Only ask a CLI to continue if it has a conversation to restore.
+    const continueTurn = restart && e.summary.interruptedAt && e.summary.externalId && !e.pendingHub?.length;
     if (e.live && e.live.isAlive?.() !== false) {
       if (e.summary.state === 'paused') {
         this.#assertSlot(e.summary.provider, e.summary.origin === 'hub', e.summary.parentId, e.summary.id);
@@ -933,15 +935,22 @@ export class LiveSessionRegistry implements SessionRegistry {
         this.#update(e, { state: 'idle', statusLine: 'your turn' });
     } else await this.#resume(e, stop.signal);
     if (e.pendingHub?.length) await this.#delivery.retryHub(e, stop.signal);
-    // The turn the expired login cut off is not a kept prompt: the CLI has it, and goes on with it.
+    // A resumed CLI already has the interrupted turn. A kept message starts work on its own.
     if (
-      neededLogin &&
+      (neededLogin || continueTurn) &&
       !kept &&
       e.live &&
       !stop.signal.aborted &&
       ['idle', 'login-needed'].includes(e.summary.state)
     )
-      await this.#delivery.prompt(e, SIGNED_IN_PROMPT, 'desktop', { background: true });
+      await this.#delivery.prompt(
+        e,
+        neededLogin
+          ? SIGNED_IN_PROMPT
+          : 'The app restarted and interrupted your turn. Continue where you stopped.',
+        'desktop',
+        { background: true },
+      );
     return e.summary;
   }
 
