@@ -61,7 +61,7 @@ export function Timeline({
   agent: TimelineAgent;
   /** Display rewrite for paths (see `makeRel`). */
   rel?: (s: string) => string;
-  /** The agent is busy: the newest turn is live (streaming indicator, no folding of its text). */
+  /** Show the streaming indicator on the newest turn while the agent is busy. */
   working?: boolean;
   /** Return a node to replace the default rendering of an item, or undefined to keep it. */
   renderItem?: (it: ChatItem) => ReactNode | undefined;
@@ -84,7 +84,7 @@ export function Timeline({
   const skills = useSkills();
   const knownSkills = useMemo(() => skillNames(skills, agent.provider), [skills, agent.provider]);
   const { main, pending } = useMemo(() => orderItems(items), [items]);
-  const blocks = useMemo(() => groupTimeline(main, working), [main, working]);
+  const blocks = useMemo(() => groupTimeline(main), [main]);
   // "Working · 5m 52s" lives in the status bar above the composer, not in the chat.
 
   const one = (it: ChatItem): ReactNode => {
