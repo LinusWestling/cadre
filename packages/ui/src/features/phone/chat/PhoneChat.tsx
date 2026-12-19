@@ -7,7 +7,6 @@ import { Empty } from '../../../design/layout.tsx';
 import { Orb } from '../../../design/Orb.tsx';
 import { useAgents } from '../../../domains/agents/data.ts';
 import { LoginNotices } from '../../../domains/agents/LoginNotices.tsx';
-import { mentionedChatFiles } from '../../../domains/sessions/chatFiles.ts';
 import { ChatHtml } from '../../../domains/sessions/components/ChatHtml.tsx';
 import { LimitCard } from '../../../domains/sessions/components/LimitCard.tsx';
 import { NativeAsk, useAttention } from '../../../domains/sessions/components/NativeAttention.tsx';
@@ -122,11 +121,7 @@ function OpenChat({
   // Same turns, folds and agents as the desktop (domains/sessions); queued messages come after the live turn.
   const lanes = useLanes(sessions, s.id);
   const { main, pending } = useMemo(() => orderItems(linkAgentCalls(items, lanes)), [items, lanes]);
-  // Keep file handoffs tappable even after later tools have finished.
-  const blocks = useMemo(
-    () => groupTimeline(main, busy, (text) => mentionedChatFiles(text).length > 0),
-    [main, busy],
-  );
+  const blocks = useMemo(() => groupTimeline(main), [main]);
   const { streamRef, contentRef, onScroll, onExpand, jumpToLatest, following } = useTranscriptScroll(true);
   const floatRef = useFloatSpace();
 

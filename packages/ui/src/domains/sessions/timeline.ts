@@ -3,7 +3,7 @@ import type { ChatItem, PermissionRequest, ToolCall, ToolKind } from '@aieditor/
 /**
  * The timeline's plain event model is the shared `ChatItem[]` (any backend can feed it: ACP, Claude
  * native, the hub). This file turns it into what the chat shows: user bubbles and agent turns, where
- * finished work (tool calls, thoughts, the agent's in-between notes) folds into one summary row.
+ * tool calls, thoughts and hub exchanges fold together between visible messages.
  */
 
 export type ToolItem = Extract<ChatItem, { kind: 'tool' }>;
@@ -123,15 +123,7 @@ export type Block =
 const DONE = new Set(['completed', 'failed', 'cancelled']);
 export const isFinished = (c: ToolCall) => DONE.has(c.status);
 
-/**
- * @param active the newest turn is still running: its agent text stays visible (no jumpy folds while
- * the user reads it); finished tool calls still fold.
- */
-export function groupTimeline(
-  items: ChatItem[],
-  active = false,
-  keepNote?: (text: string) => boolean,
-): Block[] {
+export function groupTimeline(items: ChatItem[]): Block[] {
   const out: Block[] = [];
   let turn: ChatItem[] = [];
   const flush = (last: boolean) => {
@@ -144,7 +136,7 @@ export function groupTimeline(
       t: 'turn',
       id: first.id,
       at: first.at,
-      parts: foldTurn(turn, last && active, keepNote),
+      parts: foldTurn(turn),
       last,
       ...(model ? { model } : {}),
     });
@@ -155,8 +147,7 @@ export function groupTimeline(
       flush(false);
       out.push({ t: 'user', item: it });
     } else {
-      // Claude Code injected a turn (background task finished): it starts a new turn, so the reply
-      // before it stays the answer of its own turn instead of an in-between note that folds away.
+      // A background task notification starts a new Claude Code turn.
       if (it.kind === 'system' && it.code === 'task-notification') flush(false);
       turn.push(it);
     }
@@ -165,17 +156,11 @@ export function groupTimeline(
   return out;
 }
 
-export function foldTurn(items: ChatItem[], active: boolean, keepNote?: (text: string) => boolean): Part[] {
-  // Agent text is an in-between note when a tool call follows it in the same turn.
-  let lastTool = -1;
-  items.forEach((it, i) => {
-    if (it.kind === 'tool') lastTool = i;
-  });
-  const foldable = (it: ChatItem, i: number): boolean =>
+function foldTurn(items: ChatItem[]): Part[] {
+  const foldable = (it: ChatItem): boolean =>
     (it.kind === 'tool' && it.toolCall.status !== 'awaiting-permission') ||
     it.kind === 'hub' ||
-    it.kind === 'thought' ||
-    (!active && it.kind === 'agent' && !it.streaming && i < lastTool && !keepNote?.(it.text));
+    it.kind === 'thought';
   const parts: Part[] = [];
   let run: ChatItem[] = [];
   const end = () => {
@@ -185,8 +170,8 @@ export function foldTurn(items: ChatItem[], active: boolean, keepNote?: (text: s
     }
     run = [];
   };
-  items.forEach((it, i) => {
-    if (foldable(it, i)) run.push(it);
+  items.forEach((it) => {
+    if (foldable(it)) run.push(it);
     else {
       end();
       parts.push({ t: 'item', item: it });

@@ -66,18 +66,6 @@ describe('groupTimeline', () => {
     const first = turns[0];
     if (first?.t !== 'turn') throw new Error('turn');
     expect(first.parts.some((p) => p.t === 'item' && p.item === reply)).toBe(true);
-    // without the boundary the reply would have been folded as an in-between note
-    const merged = groupTimeline([
-      user('go'),
-      tool('read'),
-      reply,
-      tool('execute'),
-      tool('read'),
-      agent('done'),
-    ]);
-    const mt = merged[1];
-    if (mt?.t !== 'turn') throw new Error('turn');
-    expect(mt.parts.some((p) => p.t === 'item' && p.item === reply)).toBe(false);
   });
 
   it('splits user bubbles and agent turns', () => {
@@ -85,7 +73,7 @@ describe('groupTimeline', () => {
     expect(b.map((x) => x.t)).toEqual(['user', 'turn', 'user', 'turn']);
   });
 
-  it('folds finished tool calls and in-between notes of a finished turn, keeps the answer', () => {
+  it('keeps every assistant message in order between groups of finished calls', () => {
     const items = [
       user('go'),
       agent('Let me look.'),
@@ -98,12 +86,13 @@ describe('groupTimeline', () => {
     ];
     const [, turn] = groupTimeline(items);
     if (turn?.t !== 'turn') throw new Error('no turn');
-    expect(turn.parts.map((p) => p.t)).toEqual(['fold', 'item']);
-    const fold = turn.parts[0];
-    if (fold?.t !== 'fold') throw new Error('no fold');
-    expect(fold.calls).toHaveLength(4);
-    expect(fold.items).toHaveLength(6);
-    expect(foldSummary(fold.calls).text).toBe('4 tool calls (2 read, 1 shell, 1 edit)');
+    expect(turn.parts.map((p) => (p.t === 'item' ? p.item : p.items))).toEqual([
+      items[1],
+      items.slice(2, 4),
+      items[4],
+      items.slice(5, 7),
+      items[7],
+    ]);
   });
 
   it('folds running calls but keeps approvals visible; in a live turn the agent text stays visible', () => {
@@ -115,7 +104,7 @@ describe('groupTimeline', () => {
       tool('execute', 'running'),
       tool('edit', 'awaiting-permission'),
     ];
-    const [, turn] = groupTimeline(items, true);
+    const [, turn] = groupTimeline(items);
     if (turn?.t !== 'turn') throw new Error('no turn');
     expect(turn.parts.map((p) => (p.t === 'fold' ? 'fold' : p.item.kind))).toEqual(['agent', 'fold', 'tool']);
   });
