@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { envVar } from '@aieditor/shared';
@@ -108,4 +109,22 @@ it('serializes competing read-modify-write operations across independent writers
   const rows = await connectorFile(dir).load();
   expect(rows.map((c) => c.name).sort()).toEqual(['a', 'b', 'c', 'local', 'team']);
   expect(rows.find((c) => c.name === 'team')?.headers).toEqual(remote.headers);
+});
+
+it('publishes while locked and reports a committed save even if cleanup fails', async () => {
+  const dir = await tempDir();
+  const warnings: string[] = [];
+  const file = connectorFile(
+    dir,
+    (list) => {
+      expect(list.map((c) => c.name)).toEqual(['local']);
+      // A nonempty lock directory cannot be removed by rmdir.
+      writeFileSync(path.join(dir, 'connectors.json.lock', 'busy'), '');
+    },
+    (message) => warnings.push(message),
+  );
+  expect(await file.save({ connector: local })).toMatchObject([{ name: 'local' }]);
+  expect(await file.load()).toMatchObject([{ name: 'local' }]);
+  expect(warnings).toHaveLength(1);
+  expect(warnings[0]).toContain('connectors.json.lock');
 });

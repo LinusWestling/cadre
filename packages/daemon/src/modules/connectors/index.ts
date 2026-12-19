@@ -21,7 +21,6 @@ export interface Connectors {
  * `<dataDir>/connectors.json` (mode 0600: it holds API keys). Never writes any CLI's own config files.
  */
 export function registerConnectors(router: Router, ctx: DaemonContext): Connectors {
-  const file = connectorFile(ctx.config.dataDir);
   const load = () =>
     file.load(false).catch(() => {
       ctx.log.warn('connectors.json could not be read');
@@ -33,8 +32,8 @@ export function registerConnectors(router: Router, ctx: DaemonContext): Connecto
     revision++;
     published = list;
     ctx.bus.emit('connectors.changed', list);
-    return list;
   };
+  const file = connectorFile(ctx.config.dataDir, changed, (message) => ctx.log.warn(message));
   const list = async () => (await load()).map(toPublic);
   // Watch the path across atomic replacements, including creation of the first connector.
   // Launches read directly so they never have to wait for the next poll.
@@ -43,7 +42,7 @@ export function registerConnectors(router: Router, ctx: DaemonContext): Connecto
     const refresh = async () => {
       const current = ++revision;
       try {
-        const next = (await file.load()).map(toPublic);
+        const next = (await file.load(false)).map(toPublic);
         if (current === revision && !isDeepStrictEqual(next, published)) changed(next);
       } catch {
         ctx.log.warn('Cannot refresh connectors.json');
@@ -58,9 +57,9 @@ export function registerConnectors(router: Router, ctx: DaemonContext): Connecto
   ctx.sessions.setMcpServers(async () => toLaunch(await load()));
 
   router.register('connectors.list', list);
-  router.register('connectors.save', (params) => file.save(params).then(changed));
-  router.register('connectors.setEnabled', (params) => file.setEnabled(params).then(changed));
-  router.register('connectors.remove', (params) => file.remove(params).then(changed));
+  router.register('connectors.save', (params) => file.save(params));
+  router.register('connectors.setEnabled', (params) => file.setEnabled(params));
+  router.register('connectors.remove', (params) => file.remove(params));
   // A test starts the connector's own command: whatever is still running goes down with the daemon.
   const probing = new Set<ChildProcess>();
   ctx.onStop.push(() => {

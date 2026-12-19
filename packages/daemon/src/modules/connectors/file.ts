@@ -2,7 +2,7 @@ import { mkdir, rmdir } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
-import type { ParsedParams } from '@aieditor/shared';
+import type { Connector, ParsedParams } from '@aieditor/shared';
 import { fail } from '../../core/errors.ts';
 import { readJson, writeJson } from '../../core/jsonFile.ts';
 import { normalizeStored, type StoredConnector, saveInto, toPublic } from './store.ts';
@@ -24,7 +24,11 @@ async function acquire(lock: string) {
   fail('conflict', 'connectors.json is busy. Try again or check for a leftover connectors.json.lock.');
 }
 
-export function connectorFile(dataDir: string) {
+export function connectorFile(
+  dataDir: string,
+  onCommit?: (list: Connector[]) => void,
+  warn: (message: string) => void = console.warn,
+) {
   const file = path.join(dataDir, 'connectors.json');
   const lock = `${file}.lock`;
 
@@ -48,9 +52,15 @@ export function connectorFile(dataDir: string) {
       try {
         const next = fn(await load());
         await writeJson(file, { version: 1, connectors: next });
-        return next.map(toPublic);
+        // Publish before unlocking so a newer CLI edit cannot be overtaken by this event.
+        const result = next.map(toPublic);
+        onCommit?.(result);
+        return result;
       } finally {
-        await rmdir(lock);
+        await rmdir(lock).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT')
+            warn('Could not release connectors.json.lock. Check the lock before the next edit.');
+        });
       }
     };
     const result = queue.then(run);

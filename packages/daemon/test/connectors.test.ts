@@ -54,7 +54,7 @@ describe('connectors', () => {
       expect(await r.ok('connectors.list')).toEqual([]);
       const latest = () =>
         r.events.filter((e) => e.topic === 'connectors.changed').at(-1)?.data as Connector[] | undefined;
-      await writeJson(r.file, { version: 1, connectors: [{ ...remote, env: {} }] });
+      await writeJson(r.file, { version: 1, connectors: [remote] });
       await eventually(() => latest()?.[0]?.name === remote.name, { timeoutMs: 2000 });
       expect(latest()).toEqual(await r.ok('connectors.list'));
       expect(JSON.stringify(r.events)).not.toContain(KEY);
