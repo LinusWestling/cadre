@@ -379,11 +379,27 @@ export class GateState {
   /** tool_use_id → tool name, for AskUserQuestion / ExitPlanMode between Pre and PostToolUse. */
   readonly dialogTools = new Map<string, string>();
   /** A permission hook closed while Claude still owns the dialog. Keep blocking pasted prompts. */
-  readonly terminalDialogs = new Set<string>();
+  readonly #terminalDialogs = new Set<string>();
+
+  readonly #dialogChanged: (() => void) | undefined;
+
+  constructor(dialogChanged?: () => void) {
+    this.#dialogChanged = dialogChanged;
+  }
+
+  get needsTerminal(): boolean {
+    return this.#terminalDialogs.size > 0;
+  }
+
+  hookClosed(id: string): void {
+    if (!this.dialogTools.has(id)) return;
+    this.#terminalDialogs.add(id);
+    this.#dialogChanged?.();
+  }
 
   finishDialog(id: string): void {
     this.dialogTools.delete(id);
-    this.terminalDialogs.delete(id);
+    if (this.#terminalDialogs.delete(id)) this.#dialogChanged?.();
   }
 
   /** Rule 1 + 4. `phase: 'enter'` is the re-check before Enter, when our own paste is the draft. */
@@ -406,7 +422,10 @@ export class GateState {
     this.permissions.clear();
     this.elicitations.clear();
     this.dialogTools.clear();
-    this.terminalDialogs.clear();
+    if (this.needsTerminal) {
+      this.#terminalDialogs.clear();
+      this.#dialogChanged?.();
+    }
   }
 }
 

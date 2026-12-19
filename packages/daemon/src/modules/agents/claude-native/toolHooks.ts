@@ -196,7 +196,7 @@ export class ToolHooks {
       signal.addEventListener('abort', () => {
         // Claude closed the request: the terminal answered No/Esc, or the hook timed out.
         if (this.#perms.get(id) !== entry) return;
-        if (toolCallId && host.gate.dialogTools.has(toolCallId)) host.gate.terminalDialogs.add(toolCallId);
+        if (toolCallId) host.gate.hookClosed(toolCallId);
         this.#gone(id, 'answered-elsewhere');
         resolve({});
         host.watchInterrupt();

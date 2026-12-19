@@ -30,7 +30,7 @@ export class AttentionFeed {
     const hooked = gate.permissions.size + gate.elicitations.size + gate.dialogTools.size > 0;
     const st = analyzeScreen(rows);
     // A timed-out card can only be answered in Claude. Its multi-page choices aren't safe to replay.
-    const dialog = gate.terminalDialogs.size
+    const dialog = gate.needsTerminal
       ? { title: null, options: [] }
       : st.dialog && !hooked
         ? (parseDialog(rows) ?? { title: null, options: [] })

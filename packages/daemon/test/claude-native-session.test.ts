@@ -637,42 +637,51 @@ describe('approvals go through the hook reply, never keystrokes (rule 8)', () =>
     });
   });
 
-  it('keeps a timed-out question waiting in the terminal until Claude reports the answer', async () => {
-    const seen: NativeAttention[] = [];
-    const r = await rig({ onAttention: (a) => seen.push(a) });
-    await start(r.session);
-    const call = {
-      tool_name: 'AskUserQuestion',
-      tool_input: {
-        questions: [
-          {
-            question: 'Which station?',
-            header: 'Station',
-            multiSelect: false,
-            options: [
-              { label: 'Boston', description: 'City' },
-              { label: 'Light', description: 'Offshore' },
-            ],
-          },
-        ],
-      },
-      tool_use_id: 'toolu_q',
-    };
-    await r.session.onHook({ ...call, hook_event_name: 'PreToolUse' }, signal());
-    const ac = new AbortController();
-    const reply = r.session.onHook({ ...call, hook_event_name: 'PermissionRequest' }, ac.signal);
-    await until(() => r.sinkLog.permissions.length === 1);
-    expect((await r.session.attention()).dialog).toBeNull();
-    ac.abort();
-    await reply;
-    expect(r.sinkLog.states.at(-1)).toEqual(['waiting', 'needs you in the terminal']);
-    await until(() => seen.at(-1)?.dialog != null);
-    expect(seen.at(-1)?.dialog?.options).toEqual([]);
-    expect(r.pty.written).toEqual([]);
-    await r.session.onHook({ ...call, hook_event_name: 'PostToolUse' }, signal());
-    await until(() => seen.at(-1)?.dialog === null);
-    expect(r.sinkLog.states.at(-1)?.[0]).toBe('running');
-  });
+  it.each([false, true])(
+    'keeps a timed-out question visible with another permission pending: %s',
+    async (overlap) => {
+      const seen: NativeAttention[] = [];
+      const r = await rig({ onAttention: (a) => seen.push(a) });
+      await start(r.session);
+      const call = {
+        tool_name: 'AskUserQuestion',
+        tool_input: {
+          questions: [
+            {
+              question: 'Which station?',
+              header: 'Station',
+              multiSelect: false,
+              options: [
+                { label: 'Boston', description: 'City' },
+                { label: 'Light', description: 'Offshore' },
+              ],
+            },
+          ],
+        },
+        tool_use_id: 'toolu_q',
+      };
+      await r.session.onHook({ ...call, hook_event_name: 'PreToolUse' }, signal());
+      const ac = new AbortController();
+      const reply = r.session.onHook({ ...call, hook_event_name: 'PermissionRequest' }, ac.signal);
+      await until(() => r.sinkLog.permissions.length === 1);
+      expect((await r.session.attention()).dialog).toBeNull();
+      const other = new AbortController();
+      const pending = overlap ? r.session.onHook(bash, other.signal) : undefined;
+      if (overlap) await until(() => r.sinkLog.permissions.length === 2);
+      ac.abort();
+      await reply;
+      if (!overlap) expect(r.sinkLog.states.at(-1)).toEqual(['waiting', 'needs you in the terminal']);
+      await until(() => seen.at(-1)?.dialog != null);
+      expect(seen.at(-1)?.dialog?.options).toEqual([]);
+      expect(r.pty.written).toEqual([]);
+      await r.session.onHook({ ...call, hook_event_name: 'PostToolUse' }, signal());
+      await until(() => seen.at(-1)?.dialog === null);
+      if (overlap) expect(r.sinkLog.states.at(-1)?.[0]).toBe('waiting');
+      other.abort();
+      await pending;
+      expect(r.sinkLog.states.at(-1)?.[0]).toBe('running');
+    },
+  );
 
   it('AskUserQuestion: a question card answered with updatedInput.answers; the gate waits for PostToolUse', async () => {
     const r = await rig();
