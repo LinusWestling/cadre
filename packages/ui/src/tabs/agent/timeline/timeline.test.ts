@@ -309,6 +309,36 @@ describe('chat order repair', () => {
   });
   const a = (id: string, s: number, text: string): ChatItem => ({ kind: 'agent', id, at: ts(s), text });
 
+  it('separates a Codex browser status glued to a reply without changing the transcript', () => {
+    const text = '::browser-complete{title="Opened STRATO login in Chrome"}Please log in to STRATO.';
+    const item = a('reply', 1, text);
+    expect(orderItems([item]).main).toMatchObject([
+      { kind: 'system', level: 'info', text: 'Opened STRATO login in Chrome' },
+      { kind: 'agent', id: 'reply', text: 'Please log in to STRATO.' },
+    ]);
+    expect(item).toMatchObject({ text });
+  });
+
+  it('holds incomplete streaming markers and avoids empty messages for standalone status lines', () => {
+    const partial = '::browser-complete{title="Opened';
+    const item = { kind: 'agent', id: 'stream', at: ts(1), streaming: true } as const;
+    expect(orderItems([{ ...item, text: partial }]).main).toEqual([]);
+    const marker = String.raw`::browser-complete{title="Opened \"Account\""}`;
+    expect(orderItems([{ ...item, text: marker }]).main).toMatchObject([
+      { kind: 'system', text: 'Opened "Account"' },
+    ]);
+    expect(orderItems([{ ...item, text: marker + '\n\n**Done**' }]).main[1]).toMatchObject({
+      text: '**Done**',
+      streaming: true,
+    });
+    const literal = [
+      u('p', 0, { text: marker }),
+      a('code', 1, '~~~\n' + marker + '\n~~~'),
+      a('broken', 2, partial),
+    ];
+    expect(orderItems(literal).main).toEqual(literal);
+  });
+
   it('drops a reply re-emitted after the newest prompt (transcript re-read) and keeps true order', () => {
     const items = [
       u('p1', 1),

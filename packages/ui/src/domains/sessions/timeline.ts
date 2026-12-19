@@ -9,6 +9,33 @@ import type { ChatItem, PermissionRequest, ToolCall, ToolKind } from '@aieditor/
 export type ToolItem = Extract<ChatItem, { kind: 'tool' }>;
 export type UserItem = Extract<ChatItem, { kind: 'user' }>;
 
+// Codex can concatenate its browser status with the next answer in one streamed item.
+// Only consume leading directives so examples in prose and Markdown code stay literal.
+const browserPrefix = '::browser-complete{title="';
+function appendAgent(main: ChatItem[], item: Extract<ChatItem, { kind: 'agent' }>) {
+  const { id, at } = item;
+  let text = item.text;
+  let count = 0;
+  while (text.trimStart().startsWith('::')) {
+    const start = text.trimStart();
+    const status = /^::browser-complete\{title="((?:[^"\\\r\n]|\\.)*)"\}/.exec(start);
+    if (!status) {
+      if (
+        item.streaming &&
+        (browserPrefix.startsWith(start) || (start.startsWith(browserPrefix) && !start.includes('\n')))
+      )
+        return;
+      break;
+    }
+    const title = status[1]?.replace(/\\(["\\])/g, '$1').trim();
+    if (title) main.push({ kind: 'system', level: 'info', id: `${id}:browser:${count}`, at, text: title });
+    count++;
+    text = start.slice(status[0].length).trimStart();
+  }
+  if (!count) main.push(item);
+  else if (text) main.push({ ...item, text });
+}
+
 /**
  * Messages the user sent during a running step: until the CLI picks one up (`queued`) or after the
  * user stopped the turn (`not-sent`) it is not part of the conversation yet, so it is shown after the
@@ -26,6 +53,7 @@ export function orderItems(rawItems: ChatItem[]): { main: ChatItem[]; pending: U
     if (it.kind === 'user' && (it.delivery === 'queued' || it.delivery === 'not-sent')) pending.push(it);
     else if (it.kind === 'user' && it.delivery === 'unconfirmed') unconfirmed.push(it);
     else if (it.kind === 'user' && it.delivery === 'sent' && it.sentAt) moved.push(it);
+    else if (it.kind === 'agent') appendAgent(main, it);
     else main.push(it);
   }
   for (const u of moved) {
