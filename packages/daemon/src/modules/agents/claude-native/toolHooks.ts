@@ -196,6 +196,7 @@ export class ToolHooks {
       signal.addEventListener('abort', () => {
         // Claude closed the request: the terminal answered No/Esc, or the hook timed out.
         if (this.#perms.get(id) !== entry) return;
+        if (toolCallId && host.gate.dialogTools.has(toolCallId)) host.gate.terminalDialogs.add(toolCallId);
         this.#gone(id, 'answered-elsewhere');
         resolve({});
         host.watchInterrupt();
@@ -243,7 +244,7 @@ export class ToolHooks {
     }
     const id = str(p.tool_use_id) ?? this.#preTools.get(key);
     this.#preTools.delete(key);
-    if (id) host.gate.dialogTools.delete(id);
+    if (id) host.gate.finishDialog(id);
     const call = id ? this.#calls.get(id) : undefined;
     if (call) {
       this.#calls.delete(call.id);
@@ -327,6 +328,7 @@ export class ToolHooks {
     }
     for (const call of [...this.#calls.values()]) {
       if (call.sessionId !== sessionId) continue;
+      this.#host.gate.finishDialog(call.id);
       this.#calls.delete(call.id);
       this.#callSinks.delete(call.id);
       emitTool(sink, { ...call, status: 'cancelled', endedAt: now() });

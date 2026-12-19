@@ -839,6 +839,12 @@ export class NativeSession implements BackendSession, HookTarget {
   }
 
   #setState(state: SessionState, statusLine?: string): void {
+    if (state === 'running' && this.gate.terminalDialogs.size) {
+      state = 'waiting';
+      statusLine = 'needs you in the terminal';
+    }
+    // A hook can time out without a single byte of terminal output.
+    if (state === 'waiting' || this.#state === 'waiting') this.#attention.schedule();
     this.#state = state;
     this.#statusLine = statusLine;
     this.#report();

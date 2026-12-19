@@ -42,7 +42,7 @@ export const HUB_PREALLOWED = ['list_sessions', 'read_session', 'wait'].map(
 );
 
 /** Seconds. A PermissionRequest waits for a human on the desktop or phone. */
-const PERMISSION_TIMEOUT_S = 3600;
+const PERMISSION_TIMEOUT_S = 7 * 24 * 3600;
 const REWAKE_TIMEOUT_S = 7 * 24 * 3600;
 
 export interface SettingsInput {

@@ -378,6 +378,13 @@ export class GateState {
   readonly elicitations = new Set<string>();
   /** tool_use_id → tool name, for AskUserQuestion / ExitPlanMode between Pre and PostToolUse. */
   readonly dialogTools = new Map<string, string>();
+  /** A permission hook closed while Claude still owns the dialog. Keep blocking pasted prompts. */
+  readonly terminalDialogs = new Set<string>();
+
+  finishDialog(id: string): void {
+    this.dialogTools.delete(id);
+    this.terminalDialogs.delete(id);
+  }
 
   /** Rule 1 + 4. `phase: 'enter'` is the re-check before Enter, when our own paste is the draft. */
   check(screen: ScreenState, now: number, phase: 'paste' | 'enter' = 'paste'): GateBlock | null {
@@ -399,6 +406,7 @@ export class GateState {
     this.permissions.clear();
     this.elicitations.clear();
     this.dialogTools.clear();
+    this.terminalDialogs.clear();
   }
 }
 

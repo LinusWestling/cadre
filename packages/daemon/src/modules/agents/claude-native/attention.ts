@@ -29,7 +29,12 @@ export class AttentionFeed {
     // Approvals and questions that come through hooks have their own cards (rail): not repeated here.
     const hooked = gate.permissions.size + gate.elicitations.size + gate.dialogTools.size > 0;
     const st = analyzeScreen(rows);
-    const dialog = st.dialog && !hooked ? (parseDialog(rows) ?? { title: null, options: [] }) : null;
+    // A timed-out card can only be answered in Claude. Its multi-page choices aren't safe to replay.
+    const dialog = gate.terminalDialogs.size
+      ? { title: null, options: [] }
+      : st.dialog && !hooked
+        ? (parseDialog(rows) ?? { title: null, options: [] })
+        : null;
     const f = this.#src.facts();
     return {
       sessionId: f.sessionId,

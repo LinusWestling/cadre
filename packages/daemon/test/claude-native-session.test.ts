@@ -232,6 +232,7 @@ describe('launch (rule 10)', () => {
       url: `${r.url}/hooks/claude/sess-1`,
       allowedEnvVars: [HOOK_TOKEN_ENV],
     });
+    expect(perm.timeout).toBeGreaterThanOrEqual(24 * 3600);
     expect(perm.headers[HOOK_TOKEN_HEADER]).toBe(`$${HOOK_TOKEN_ENV}`);
     expect(JSON.stringify(settings)).not.toContain(r.session.token);
     const stopRewake = settings.hooks.Stop[0].hooks.find((h: { asyncRewake?: boolean }) => h.asyncRewake);
@@ -634,6 +635,43 @@ describe('approvals go through the hook reply, never keystrokes (rule 8)', () =>
     expect(await answer).toMatchObject({
       hookSpecificOutput: { decision: { behavior: 'allow', updatedInput: input } },
     });
+  });
+
+  it('keeps a timed-out question waiting in the terminal until Claude reports the answer', async () => {
+    const seen: NativeAttention[] = [];
+    const r = await rig({ onAttention: (a) => seen.push(a) });
+    await start(r.session);
+    const call = {
+      tool_name: 'AskUserQuestion',
+      tool_input: {
+        questions: [
+          {
+            question: 'Which station?',
+            header: 'Station',
+            multiSelect: false,
+            options: [
+              { label: 'Boston', description: 'City' },
+              { label: 'Light', description: 'Offshore' },
+            ],
+          },
+        ],
+      },
+      tool_use_id: 'toolu_q',
+    };
+    await r.session.onHook({ ...call, hook_event_name: 'PreToolUse' }, signal());
+    const ac = new AbortController();
+    const reply = r.session.onHook({ ...call, hook_event_name: 'PermissionRequest' }, ac.signal);
+    await until(() => r.sinkLog.permissions.length === 1);
+    expect((await r.session.attention()).dialog).toBeNull();
+    ac.abort();
+    await reply;
+    expect(r.sinkLog.states.at(-1)).toEqual(['waiting', 'needs you in the terminal']);
+    await until(() => seen.at(-1)?.dialog != null);
+    expect(seen.at(-1)?.dialog?.options).toEqual([]);
+    expect(r.pty.written).toEqual([]);
+    await r.session.onHook({ ...call, hook_event_name: 'PostToolUse' }, signal());
+    await until(() => seen.at(-1)?.dialog === null);
+    expect(r.sinkLog.states.at(-1)?.[0]).toBe('running');
   });
 
   it('AskUserQuestion: a question card answered with updatedInput.answers; the gate waits for PostToolUse', async () => {
