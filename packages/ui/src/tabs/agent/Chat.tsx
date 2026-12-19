@@ -467,7 +467,7 @@ export function Chat({
                     />
                   ),
                 )}
-                <TaskUpdates key={taskUpdateKey(items, sends.pending)} task={task} />
+                <TaskUpdates key={s.id} updateKey={taskUpdateKey(items, sends.pending)} task={task} />
                 <TaskOffer session={s} task={task} />
                 <SpawnCards requests={spawnReqs} />
               </Timeline>

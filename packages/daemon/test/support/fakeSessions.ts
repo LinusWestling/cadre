@@ -189,7 +189,10 @@ export class FakeSessionRegistry implements SessionRegistry {
     await this.updateRepoTask(sessionId, revision, fields);
     return this.#entry(sessionId).summary;
   }
-  setTaskOffer(sessionId: string, offer: Omit<NonNullable<SessionSummary['taskOffer']>, 'id'> | undefined) {
+  async setTaskOffer(
+    sessionId: string,
+    offer: Omit<NonNullable<SessionSummary['taskOffer']>, 'id'> | undefined,
+  ) {
     const s = this.get(sessionId);
     if (!s) return false;
     s.taskOffer = offer && { ...offer, id: 'offer' };
@@ -197,7 +200,7 @@ export class FakeSessionRegistry implements SessionRegistry {
   }
 
   async dismissTaskOffer(sessionId: string, offerId: string) {
-    if (this.get(sessionId)?.taskOffer?.id === offerId) this.setTaskOffer(sessionId, undefined);
+    if (this.get(sessionId)?.taskOffer?.id === offerId) await this.setTaskOffer(sessionId, undefined);
   }
 
   getRepoTask(sessionId: string): SessionTask | undefined {

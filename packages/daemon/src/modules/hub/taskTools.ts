@@ -43,13 +43,14 @@ export async function repoTaskTool(
       } else if (index !== criteria.findLastIndex(sameText)) {
         throw new HubToolError('Multiple criteria match. Include the zero-based index from get_task.');
       }
-      if (index < 0 && caller.taskOffer)
-        throw new HubToolError('Only the user can accept a pending task proposal.');
       if (index < 0) criteria.push(change);
       else criteria[index] = { ...change, evidence: change.evidence || criteria[index]?.evidence || '' };
     }
     if (patch.completed && criteria.some((c) => !c.met || !c.evidence.trim()))
       throw new HubToolError('Verify every criterion with evidence before completion.');
+    // MCP dispatches the whole batch synchronously. Queue every offer before this edit,
+    // even if update_task was first. Sessions checks live proposals inside the write queue.
+    await Promise.resolve();
     await sessions.updateRepoTask(caller.id, revision, {
       title: patch.title,
       criteria,

@@ -12,9 +12,10 @@ import { useAgentList } from '../../domains/agents/data.ts';
 import type { DraftPreset } from '../../domains/agents/picks.ts';
 import { deletionSet, liveInSubtree } from '../../domains/sessions/archive.ts';
 import type { LaneReveal } from '../../domains/sessions/components/AgentLanes.tsx';
+import { TaskHeader } from '../../domains/sessions/components/TaskHeader.tsx';
 import { usePermissions } from '../../domains/sessions/data.ts';
 import { isSubagent, sidebarAnchor } from '../../domains/sessions/lanes.ts';
-import { taskRows } from '../../domains/sessions/task.ts';
+import { taskFor, taskRows } from '../../domains/sessions/task.ts';
 import { useSessionVisits } from '../../domains/sessions/visits.ts';
 import { Chat } from './Chat.tsx';
 import { clearDraft } from './composerDraft.ts';
@@ -26,6 +27,7 @@ import { NativeSessionView } from './native/NativeSessionView.tsx';
 import { NativeSwitch } from './native/NativeSwitch.tsx';
 import { ResumeDialog } from './Resume.tsx';
 import { SessionRail, SessionTree } from './SessionTree.tsx';
+import { taskViewFor } from './taskView.ts';
 import { backTarget, follow, stepBack, type Trail } from './trail.ts';
 import { useSessionList } from './useSessions.ts';
 
@@ -122,6 +124,8 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   // else the user selects starts afresh. `reveal`: the lane to show again after Back.
   const [trail, setTrail] = useState<Trail>([]);
   const [reveal, setReveal] = useState<LaneReveal | undefined>(undefined);
+  const from = useRef<string | null>(null);
+  from.current = draftActive ? null : selected;
   const go = useCallback(
     async (id: string | null) => {
       setWanted(null);
@@ -134,6 +138,8 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
           return false;
         }
       }
+      // Ignore callbacks from the outgoing chat even before React commits the selection.
+      from.current = id;
       setInspecting(null);
       setSelectedState(id);
       setDraftActive(false);
@@ -150,8 +156,6 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   useEffect(() => {
     if (reveal) setReveal(undefined);
   }, [reveal]);
-  const from = useRef<string | null>(null);
-  from.current = draftActive ? null : selected;
   const select = useCallback(
     async (id: string | null, details = false) => {
       const target = id ? allRef.current.find((s) => s.id === id) : undefined;
@@ -273,10 +277,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const busyRepos = useMemo(() => busyRepoIds(all), [all]);
   const openChatId = showDraft ? null : selected;
   const sidebar = useMemo(() => taskRows(all), [all]);
-  const taskView = {
-    expanded: inspecting === cur?.id,
-    setExpanded: (open: boolean) => setInspecting(open && cur ? cur.id : null),
-  };
+  const taskView = taskViewFor(openChatId, inspecting, from, setInspecting);
   const tree = narrow ? (
     <SessionRail
       visits={visits}
@@ -318,6 +319,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
         <NativeSwitch
           key={cur.id}
           s={cur}
+          taskOpen={taskView.expanded}
           chat={(x) => (
             <Chat
               s={cur}
@@ -340,14 +342,27 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
             />
           )}
           terminal={(x) => (
-            <NativeSessionView
-              s={cur}
-              sessions={repoSessions}
-              info={byBackend.get(cur.backend)}
-              headerExtra={x.headerExtra}
-              onSelect={select}
-              onStartNew={openDraftWith}
-            />
+            <>
+              <NativeSessionView
+                s={cur}
+                sessions={repoSessions}
+                info={byBackend.get(cur.backend)}
+                headerExtra={x.headerExtra}
+                onSelect={select}
+                onStartNew={openDraftWith}
+              />
+              {x.taskDialog && (
+                <TaskHeader
+                  {...taskView}
+                  dialogOnly
+                  session={cur}
+                  sessions={all}
+                  task={taskFor(cur, all)}
+                  creating={false}
+                  onOpen={select}
+                />
+              )}
+            </>
           )}
         />
       ) : cur ? (

@@ -224,7 +224,7 @@ function OpenChat({
               onDismiss={sends.dismiss}
             />
             {stale && <StaleCard />}
-            <TaskUpdates key={taskUpdateKey(items, sends.pending)} task={task} />
+            <TaskUpdates key={s.id} updateKey={taskUpdateKey(items, sends.pending)} task={task} />
             <TaskOffer session={s} task={task} phone />
             {spawns.length > 0 && <SpawnCards requests={spawns} phone />}
             {s.backend === 'claude-native' && (

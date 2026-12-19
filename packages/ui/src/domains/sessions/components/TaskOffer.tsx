@@ -1,10 +1,10 @@
 import type { SessionSummary, SessionTask } from '@aieditor/shared';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Icon } from '../../../design/Icon.tsx';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
 import { useApp } from '../../../state/app.tsx';
 import { useDismissTaskOffer, useSaveTask } from '../data.ts';
-import { type Offer, offerDrafts, proposedTask, taskMilestone, taskStatus } from '../task.ts';
+import { type Offer, offerDrafts, proposedTask, taskStatus, taskUpdate } from '../task.ts';
 import { TaskCriterion } from './TaskCriterion.tsx';
 import { SuggestedTask } from './TaskEditor.tsx';
 import './task.css';
@@ -100,17 +100,16 @@ function TaskChange({ session, task, offer, phone }: ChatTask & { task: SessionT
 }
 
 /** Only announce transitions seen at this point in the chat. The header keeps the lasting status. */
-export function TaskUpdates({ task }: { task?: SessionTask }) {
-  const last = useRef(task);
-  const [notice, setNotice] = useState<ReturnType<typeof taskMilestone>>();
-  useEffect(() => {
-    if (last.current?.revision === task?.revision) return;
-    setNotice(task && taskMilestone(last.current, task));
-    last.current = task;
-  }, [task]);
+export function TaskUpdates({ task, updateKey }: { task?: SessionTask; updateKey: string }) {
+  const [last, setLast] = useState(() => taskUpdate(undefined, task, updateKey));
+  const current = taskUpdate(last, task, updateKey);
+  if (current !== last) setLast(current);
+  const { notice } = current;
   useEffect(() => {
     if (!notice) return;
-    const timeout = setTimeout(() => setNotice(undefined), 8000);
+    const timeout = setTimeout(() => {
+      setLast((state) => (state.notice === notice ? { ...state, notice: undefined } : state));
+    }, 8000);
     return () => clearTimeout(timeout);
   }, [notice]);
   if (!task || !notice) return null;

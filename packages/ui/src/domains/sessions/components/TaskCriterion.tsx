@@ -1,21 +1,23 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useAction } from '../../../api/action.ts';
 import { Checkbox, IconButton } from '../../../design/controls.tsx';
 import { Icon } from '../../../design/Icon.tsx';
 import { Menu } from '../../../design/Popover.tsx';
 import { Sheet } from '../../../design/Sheet.tsx';
 import { useApp } from '../../../state/app.tsx';
-import { type Criterion, copyPrompt } from '../task.ts';
+import { type Criterion, copyPrompt, restoreTaskFocus } from '../task.ts';
 
 /** Context actions never share the verification control's click handler. */
 export function TaskCriterion({
   criterion,
+  index,
   phone,
   busy,
   onToggle,
   prefix,
 }: {
   criterion: Criterion;
+  index?: number;
   phone?: boolean;
   busy?: boolean;
   onToggle?: () => void;
@@ -28,20 +30,31 @@ export function TaskCriterion({
     await copyPrompt(criterion, navigator.clipboard);
     toast('Prompt copied', 'info');
   });
-  const close = () => setMenu(undefined);
+  const opener = useRef<HTMLElement | null>(null);
+  const close = useCallback(() => setMenu(undefined), []);
+  useLayoutEffect(() => {
+    if (menu || !opener.current) return;
+    restoreTaskFocus(opener.current);
+    opener.current = null;
+  }, [menu]);
   const { text, met, evidence } = criterion;
   return (
     <div
       className="task-criterion"
+      data-criterion={index}
       onContextMenu={(event) => {
         event.preventDefault();
         event.stopPropagation();
+        const active = document.activeElement;
+        opener.current =
+          active instanceof HTMLElement && event.currentTarget.contains(active) ? active : null;
         setMenu({ x: event.clientX, y: event.clientY });
       }}
       onKeyDown={(event) => {
         if (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey)) return;
         event.stopPropagation();
         event.preventDefault();
+        opener.current = event.target instanceof HTMLElement ? event.target : null;
         const bounds = event.currentTarget.getBoundingClientRect();
         setMenu({ x: bounds.left + 18, y: bounds.bottom });
       }}
@@ -87,6 +100,7 @@ export function TaskCriterion({
         aria-haspopup={phone ? undefined : 'menu'}
         onClick={(e) => {
           if (phone) return void copy();
+          opener.current = e.currentTarget;
           const rect = e.currentTarget.getBoundingClientRect();
           setMenu({ x: rect.left, y: rect.bottom });
         }}

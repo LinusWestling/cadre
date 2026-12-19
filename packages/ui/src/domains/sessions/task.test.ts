@@ -5,9 +5,12 @@ import {
   canTrack,
   checkEvidence,
   copyPrompt,
+  criterionFocus,
   lastHandoff,
   offerDrafts,
   proposedTask,
+  restoreTaskFocus,
+  taskConfirmationAction,
   taskEditorState,
   taskFor,
   taskMilestone,
@@ -16,6 +19,7 @@ import {
   taskRows,
   taskRowText,
   taskStatus,
+  taskUpdate,
   taskUpdateKey,
   verificationDraft,
 } from './task.ts';
@@ -50,6 +54,15 @@ const other = chat('other');
 const all = [first, child, next, other];
 
 describe('tracked parent chats', () => {
+  it.each(['finish', 'remove'] as const)('requires fresh confirmation to %s after any edit', (action) => {
+    const confirm = { action, snapshot: task };
+    const changed = { ...task, revision: task.revision + 1 };
+    expect(taskConfirmationAction(confirm, task)).toBe(action);
+    expect(taskConfirmationAction(confirm, changed)).toBe('review');
+    expect(taskConfirmationAction(confirm, undefined)).toBe('review');
+    expect(taskConfirmationAction({ action, snapshot: changed }, changed)).toBe(action);
+  });
+
   it('locks the whole draft while saving and keeps a stale draft from being resubmitted', () => {
     expect(taskEditorState(task, 2, false)).toEqual({ locked: false, canSave: true, showStale: false });
     expect(taskEditorState(task, 2, true)).toEqual({ locked: true, canSave: false, showStale: false });
@@ -229,6 +242,38 @@ describe('repository task actions', () => {
     expect(verificationDraft(prompt, text)).toBe(prompt);
     expect(verificationDraft('', text)).toMatch(/^Please verify/);
   });
+  it('returns menu and checkbox focus only to a mounted control when focus is idle', () => {
+    let calls = 0;
+    const target = {
+      isConnected: true,
+      focus: () => {
+        calls++;
+      },
+    };
+    restoreTaskFocus(target, false);
+    restoreTaskFocus({ ...target, isConnected: false }, true);
+    restoreTaskFocus(null, true);
+    expect(calls).toBe(0);
+    restoreTaskFocus(target, true);
+    expect(calls).toBe(1);
+  });
+
+  it('follows only the successfully toggled row across verification groups, even with duplicates', () => {
+    const before = { ...expanded, criteria: [criterion, criterion] };
+    const after = { ...before, revision: 4, criteria: [criterion, { ...criterion, met: true }] };
+    expect(criterionFocus(before, 1, after)).toEqual({ index: 1, text, met: true, revision: 4 });
+    expect(criterionFocus(after, 1, { ...before, revision: 5 })).toEqual({
+      index: 1,
+      text,
+      met: false,
+      revision: 5,
+    });
+    expect(criterionFocus(before, 1, undefined)).toBeUndefined();
+    expect(criterionFocus(before, 0, after)).toBeUndefined();
+    expect(criterionFocus(before, 1, { ...after, revision: 5 })).toBeUndefined();
+    expect(criterionFocus(before, 1, { ...after, criteria: task.criteria })).toBeUndefined();
+  });
+
   it('keeps the original indexes for duplicate labels when splitting by verification', () => {
     const rows = taskStatus({
       ...expanded,
@@ -253,7 +298,23 @@ describe('repository task actions', () => {
     const key = taskUpdateKey(current, []);
     expect(taskUpdateKey([{ id: 'reply' }], [])).toBe(key);
     expect(taskUpdateKey([...current, { id: 'followup' }], [])).not.toBe(key);
-    expect(taskUpdateKey(current, [{ id: 'pending:1' }])).not.toBe(key);
+    const pending = [{ id: 'pending:1' }];
+    const sending = taskUpdateKey(current, pending);
+    expect(sending).not.toBe(key);
+    expect(taskUpdateKey([...current, { id: 'followup' }], pending)).not.toBe(sending);
+    expect(taskUpdateKey(current, [...pending, { id: 'pending:2' }])).not.toBe(sending);
+  });
+
+  it('keeps a simultaneous verification and new message until the following item or timeout', () => {
+    const initial = taskUpdate(undefined, expanded, 'start');
+    const verified = { ...expanded, revision: 4, criteria: [...task.criteria, { ...criterion, met: true }] };
+    const next = taskUpdate(initial, verified, 'reply');
+    expect(next.notice).toEqual({ label: 'Verified', detail: text });
+    expect(taskUpdate(next, { ...verified }, 'reply')).toBe(next);
+    expect(taskUpdate(next, verified, 'later').notice).toBeUndefined();
+    expect(taskUpdate({ ...next, notice: undefined }, verified, 'reply').notice).toBeUndefined();
+    expect(taskUpdate(undefined, verified, 'reply').notice).toBeUndefined();
+    expect(taskUpdate(next, undefined, 'reply').notice).toBeUndefined();
   });
 
   it('shows a completion receipt only on the transition, never on load or another completed revision', () => {
@@ -269,6 +330,17 @@ describe('repository task actions', () => {
     expect(
       taskMilestone(duplicate, { ...duplicate, revision: 4, criteria: duplicate.criteria.slice(1) }),
     ).toBeUndefined();
+  });
+
+  it('ignores ambiguous same-length duplicate swaps but still announces unique verifications', () => {
+    const met = { ...criterion, met: true };
+    const unique = { ...criterion, text: 'Unique' };
+    const before = { ...expanded, criteria: [criterion, met, unique] };
+    const after = { ...expanded, revision: 4, criteria: [met, criterion, unique] };
+    expect(taskMilestone(before, after)).toBeUndefined();
+    expect(taskMilestone(before, { ...after, criteria: [met, criterion, { ...unique, met: true }] })).toEqual(
+      { label: 'Verified', detail: unique.text },
+    );
   });
 
   it('reports observed additions and verification without inventing milestones on load or handoff', () => {

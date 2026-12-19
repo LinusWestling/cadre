@@ -13,7 +13,16 @@ import { Sheet } from '../../../design/Sheet.tsx';
 import { useApp } from '../../../state/app.tsx';
 import { useSaveTask } from '../data.ts';
 import { laneSessions } from '../lanes.ts';
-import { lastHandoff, taskParents, taskStatus } from '../task.ts';
+import {
+  type CriterionFocus,
+  criterionFocus,
+  lastHandoff,
+  restoreTaskFocus,
+  type TaskConfirmation,
+  taskConfirmationAction,
+  taskParents,
+  taskStatus,
+} from '../task.ts';
 import { TaskCriterion } from './TaskCriterion.tsx';
 import { TaskEditor } from './TaskEditor.tsx';
 import { TaskRing } from './TaskPin.tsx';
@@ -23,13 +32,14 @@ interface TaskProps {
   session: SessionSummary;
   task?: SessionTask;
   phone?: boolean;
+  dialogOnly?: boolean;
   checks?: string;
   sessions: SessionSummary[];
   checkout?: string;
   creating: boolean;
   expanded: boolean;
   setExpanded: (open: boolean) => void;
-  onCancel: () => void;
+  onCancel?: () => void;
   onOpen: (id: string) => void;
   onContinue?: () => void;
   onReview?: () => void;
@@ -38,10 +48,11 @@ interface TaskProps {
 
 export function TaskHeader(props: TaskProps) {
   const { session, task, phone, checks, creating, setExpanded, onCancel } = props;
+  const [confirm, setConfirm] = useState<TaskConfirmation>();
   const [editing, setEditing] = useState<'edit' | 'evidence'>();
   useEffect(() => {
-    if (!task && props.expanded) setExpanded(false);
-  }, [task, props.expanded, setExpanded]);
+    if (!task && !confirm && props.expanded) setExpanded(false);
+  }, [task, confirm, props.expanded, setExpanded]);
   // The editor always occupies the same slot. A concurrent creation or removal cannot remount it.
   return (
     <>
@@ -53,7 +64,7 @@ export function TaskHeader(props: TaskProps) {
           checks={checks}
           evidenceOnly={editing === 'evidence'}
           onClose={(saved) => {
-            onCancel();
+            onCancel?.();
             setEditing(undefined);
             if (saved) setExpanded(true);
           }}
@@ -63,30 +74,38 @@ export function TaskHeader(props: TaskProps) {
         <TrackedTask
           {...props}
           task={task}
-          expanded={props.expanded && !editing && !creating}
+          expanded={props.expanded && !editing && !creating && !confirm}
+          setConfirm={setConfirm}
           onEdit={setEditing}
+        />
+      )}
+      {confirm && (
+        <ConfirmTask
+          sessionId={session.id}
+          task={task}
+          confirm={confirm}
+          onClose={(saved) => {
+            setConfirm(undefined);
+            setExpanded(!saved && !!task);
+          }}
         />
       )}
     </>
   );
 }
 
-function TrackedTask(props: TaskProps & { task: SessionTask; onEdit: (mode: 'edit' | 'evidence') => void }) {
-  const { session, task, phone, expanded, setExpanded, onEdit } = props;
-  const [confirm, setConfirm] = useState<{ action: 'remove' | 'finish'; snapshot: SessionTask }>();
+function TrackedTask(
+  props: TaskProps & {
+    task: SessionTask;
+    setConfirm: (confirm: TaskConfirmation) => void;
+    onEdit: (mode: 'edit' | 'evidence') => void;
+  },
+) {
+  const { session, task, phone, expanded: showing, setExpanded, onEdit, setConfirm } = props;
   const [menu, setMenu] = useState<HTMLElement | null>(null);
-  const { api } = useApp();
-  const [remove, removing] = useAction(async (revision: number) => {
-    await api.call('session.deleteTask', { sessionId: session.id, revision, confirm: true });
-    setConfirm(undefined);
-    setExpanded(false);
-  });
   const [save, busy] = useSaveTask(session.id);
-  const setComplete = async (snapshot: SessionTask) => {
-    if (await save({ ...snapshot, completed: !snapshot.completed })) {
-      setConfirm(undefined);
-      setExpanded(snapshot.completed);
-    }
+  const setComplete = async () => {
+    if (await save({ ...task, completed: !task.completed })) setExpanded(task.completed);
   };
   const header = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false);
@@ -101,7 +120,6 @@ function TrackedTask(props: TaskProps & { task: SessionTask; onEdit: (mode: 'edi
     return () => observer.disconnect();
   }, [phone]);
   const close = () => setExpanded(false);
-  const showing = expanded && !confirm;
   const closeButton = useRef<HTMLButtonElement>(null);
   useFocusReturn(showing && wide, '.task-inspector');
   useLayoutEffect(() => {
@@ -110,12 +128,12 @@ function TrackedTask(props: TaskProps & { task: SessionTask; onEdit: (mode: 'edi
   useEscape(close, showing && wide);
   const previous = useRef(task.completed);
   useEffect(() => {
-    if (task.completed && !previous.current) {
+    if (showing && task.completed && !previous.current) {
       setMenu(null);
       setExpanded(false);
     }
     previous.current = task.completed;
-  }, [task.completed, setExpanded]);
+  }, [task.completed, setExpanded, showing]);
   const { label, next, count, total, open } = taskStatus(task);
   const actions: MenuItem[] = [
     { label: 'Edit title and criteria', icon: 'edit', run: () => onEdit('edit') },
@@ -157,47 +175,48 @@ function TrackedTask(props: TaskProps & { task: SessionTask; onEdit: (mode: 'edi
       {...props}
       task={task}
       busy={busy}
-      onComplete={() => void setComplete(task)}
+      onComplete={() => void setComplete()}
       onToggle={(index) =>
-        void save({
+        save({
           ...task,
           criteria: task.criteria.map((c, i) => (i === index ? { ...c, met: !c.met } : c)),
         })
       }
     />
   );
-  const deleting = confirm?.action === 'remove';
   return (
     <>
-      <div className="task-head" ref={header}>
-        <button
-          type="button"
-          className="bare task-line"
-          data-testid="task-header"
-          aria-expanded={showing}
-          aria-haspopup={wide ? undefined : 'dialog'}
-          title={task.title}
-          onClick={() => setExpanded(!expanded)}
-        >
-          <TaskRing task={task} />
-          <span className="grow">
-            <span className="row">
-              <span className="ell b">{task.title}</span>
-              <RollingNumber className="t2 sm" value={`${count}/${total} verified`} />
+      {!props.dialogOnly && (
+        <div className="task-head" ref={header}>
+          <button
+            type="button"
+            className="bare task-line"
+            data-testid="task-header"
+            aria-expanded={showing}
+            aria-haspopup={wide ? undefined : 'dialog'}
+            title={task.title}
+            onClick={() => setExpanded(!showing)}
+          >
+            <TaskRing task={task} />
+            <span className="grow">
+              <span className="row">
+                <span className="ell b">{task.title}</span>
+                <RollingNumber className="t2 sm" value={`${count}/${total} verified`} />
+              </span>
+              <span className="ell t2 sm" title={next?.text}>
+                {next && !task.completed ? `Next · ${next.text}` : label}
+              </span>
             </span>
-            <span className="ell t2 sm" title={next?.text}>
-              {next && !task.completed ? `Next · ${next.text}` : label}
-            </span>
-          </span>
-          {!phone && <span className="sm t2">{showing ? 'Hide details' : 'Details'}</span>}
-          <Icon name={showing ? 'cl' : 'cr'} size="s" />
-        </button>
-        {task.completed && !phone && !showing && (
-          <button className="btn sm" type="button" disabled={busy} onClick={() => void setComplete(task)}>
-            Reopen task
+            {!phone && <span className="sm t2">{showing ? 'Hide details' : 'Details'}</span>}
+            <Icon name={showing ? 'cl' : 'cr'} size="s" />
           </button>
-        )}
-      </div>
+          {task.completed && !phone && !showing && (
+            <button className="btn sm" type="button" disabled={busy} onClick={() => void setComplete()}>
+              Reopen task
+            </button>
+          )}
+        </div>
+      )}
       {showing &&
         (phone ? (
           <Sheet title={title} onClose={close} tall testId="ph-task">
@@ -237,39 +256,85 @@ function TrackedTask(props: TaskProps & { task: SessionTask; onEdit: (mode: 'edi
         ) : (
           <Menu anchor={menu} align="right" width={260} items={actions} onClose={() => setMenu(null)} />
         ))}
-      {confirm && (
-        <ConfirmModal
-          title={deleting ? 'Remove tracking?' : 'Complete with open criteria?'}
-          body={
-            deleting ? (
-              <>
-                This removes “{confirm.snapshot.title}” and its criteria and evidence from every chat and
-                worktree in this repository. Chats and files stay.
-              </>
-            ) : (
-              <>
-                “{confirm.snapshot.title}” has {taskStatus(confirm.snapshot).open.length} unverified{' '}
-                {taskStatus(confirm.snapshot).open.length === 1 ? 'criterion' : 'criteria'}. Completing now
-                leaves those items unverified.
-              </>
-            )
-          }
-          glyph={deleting ? 'trash' : 'warn'}
-          glyphTone={deleting ? 'bad' : 'warn'}
-          danger={deleting}
-          confirmLabel={deleting ? 'Remove tracking' : 'Complete anyway'}
-          busy={removing || busy}
-          onCancel={() => setConfirm(undefined)}
-          onConfirm={() =>
-            deleting ? void remove(confirm.snapshot.revision) : void setComplete(confirm.snapshot)
-          }
-          testId={deleting ? 'task-delete' : 'task-finish'}
-          confirmTestId={deleting ? 'confirm-task-delete' : 'confirm-task-finish'}
-        />
-      )}
     </>
   );
 }
+
+function ConfirmTask({
+  sessionId,
+  task,
+  confirm,
+  onClose,
+}: {
+  sessionId: string;
+  task?: SessionTask;
+  confirm: TaskConfirmation;
+  onClose: (saved: boolean) => void;
+}) {
+  const { api } = useApp();
+  const { snapshot } = confirm;
+  const action = taskConfirmationAction(confirm, task);
+  const [save, saving] = useSaveTask(sessionId);
+  const [remove, removing] = useAction(async () => {
+    await api.call('session.deleteTask', { sessionId, revision: snapshot.revision, confirm: true });
+    onClose(true);
+  });
+  const busy = saving || removing;
+  const submit = async () => {
+    if (action === 'remove') await remove();
+    if (action === 'finish' && (await save({ ...snapshot, completed: true }))) onClose(true);
+  };
+  const cancel = () => onClose(false);
+  // A successful write can publish its own revision before the RPC resolves.
+  if (!busy && action === 'review')
+    return (
+      <Modal
+        title="Task changed"
+        glyph="warn"
+        size="s"
+        onClose={cancel}
+        footer={
+          <button className="btn" type="button" onClick={cancel}>
+            {task ? 'Review task' : 'Close'}
+          </button>
+        }
+      >
+        {task ? 'Review the latest criteria and choose the action again.' : 'Tracking has been removed.'}
+      </Modal>
+    );
+  const deleting = confirm.action === 'remove';
+  return (
+    <ConfirmModal
+      title={deleting ? 'Remove tracking?' : 'Complete with open criteria?'}
+      body={
+        deleting ? (
+          <>
+            This removes “{snapshot.title}” and its criteria and evidence from every chat and worktree in this
+            repository. Chats and files stay.
+          </>
+        ) : (
+          <>
+            “{snapshot.title}” has {taskStatus(snapshot).open.length} unverified{' '}
+            {taskStatus(snapshot).open.length === 1 ? 'criterion' : 'criteria'}. Completing now leaves those
+            items unverified.
+          </>
+        )
+      }
+      glyph={deleting ? 'trash' : 'warn'}
+      glyphTone={deleting ? 'bad' : 'warn'}
+      danger={deleting}
+      confirmLabel={deleting ? 'Remove tracking' : 'Complete anyway'}
+      busy={busy}
+      onCancel={cancel}
+      onConfirm={() => void submit()}
+      testId={deleting ? 'task-delete' : 'task-finish'}
+      confirmTestId={deleting ? 'confirm-task-delete' : 'confirm-task-finish'}
+    />
+  );
+}
+
+const criterionCheckbox = (root: HTMLElement | null, index: number) =>
+  root?.querySelector<HTMLButtonElement>(`[data-criterion="${index}"] > [role="checkbox"]`);
 
 function TaskDetails({
   task,
@@ -289,8 +354,23 @@ function TaskDetails({
   task: SessionTask;
   onComplete: () => void;
   busy: boolean;
-  onToggle: (index: number) => void;
+  onToggle: (index: number) => Promise<SessionSummary | undefined>;
 }) {
+  const content = useRef<HTMLDivElement>(null);
+  const [focus, setFocus] = useState<CriterionFocus>();
+  const toggle = async (index: number) => {
+    const focused = criterionCheckbox(content.current, index) === document.activeElement;
+    const saved = await onToggle(index);
+    if (focused) setFocus(criterionFocus(task, index, saved?.task));
+  };
+  // Either the event moving the row or the RPC result may arrive first.
+  useLayoutEffect(() => {
+    if (!focus || busy || task.revision < focus.revision) return;
+    setFocus(undefined);
+    const row = task.criteria[focus.index];
+    if (task.revision === focus.revision && row?.text === focus.text && row.met === focus.met)
+      restoreTaskFocus(criterionCheckbox(content.current, focus.index));
+  }, [busy, task, focus]);
   const [linked, setLinked] = useState(false);
   const { repos, labelOf } = useApp();
   const repo = repos.find((r) => r.id === (session.taskRepoId ?? session.repoId));
@@ -311,15 +391,16 @@ function TaskDetails({
           <TaskCriterion
             key={`${index}-${criterion.text}`}
             criterion={criterion}
+            index={index}
             phone={phone}
             busy={busy}
-            onToggle={() => onToggle(index)}
+            onToggle={() => void toggle(index)}
           />
         ))}
       </div>
     );
   return (
-    <div className="task-content">
+    <div ref={content} className="task-content">
       <div className="task-body stack gap-3">
         <div className="stack gap-1">
           <strong className="lg">{task.title}</strong>

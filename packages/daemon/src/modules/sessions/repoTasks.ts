@@ -48,16 +48,25 @@ export async function mainTaskRepo(
   return repoIdFor(await realpath(main.path).catch(() => main.path));
 }
 
+export function overlapsOffer(
+  offer: NonNullable<SessionSummary['taskOffer']>,
+  additions: SessionTask['criteria'],
+) {
+  const proposed = new Set(offer.criteria.map((text) => text.toLowerCase()));
+  return additions.some((c) => proposed.has(c.text.toLowerCase()));
+}
+
 export function withTask(s: SessionSummary, record: TaskRecord): SessionSummary {
   const { task, taskOffer, ...summary } = s;
-  // Verification and handoffs can continue while the user considers extra scope.
+  // Verification, handoffs and unrelated additions can continue while the user considers extra scope.
   const keepOffer =
     taskOffer &&
     task &&
     'title' in record &&
     task.title === record.title &&
     task.completed === record.completed &&
-    task.criteria.length === record.criteria.length &&
+    record.criteria.length + taskOffer.criteria.length <= TASK_LIMITS.criteria &&
+    !overlapsOffer(taskOffer, record.criteria.slice(task.criteria.length)) &&
     task.criteria.every((c, i) => c.text === record.criteria[i]?.text);
   return {
     ...summary,

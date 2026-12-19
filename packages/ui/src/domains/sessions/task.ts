@@ -57,7 +57,41 @@ export function taskEditorState(
   return { locked: busy, canSave: !busy && !stale && valid, showStale: stale && !busy };
 }
 
+export type TaskConfirmation = { action: 'remove' | 'finish'; snapshot: SessionTask };
+
+export function taskConfirmationAction(confirm: TaskConfirmation, current?: SessionTask) {
+  return confirm.snapshot.revision === current?.revision ? confirm.action : 'review';
+}
+
 export type Criterion = SessionTask['criteria'][number];
+
+// A removed menu or row leaves focus on the document. Never displace a new keyboard target.
+export function restoreTaskFocus(
+  target: Pick<HTMLElement, 'isConnected' | 'focus'> | null | undefined,
+  idle = !document.activeElement || document.activeElement === document.body,
+) {
+  if (idle && target?.isConnected) target.focus();
+}
+
+export type CriterionFocus = { revision: number; index: number; text: string; met: boolean };
+
+export function criterionFocus(
+  before: SessionTask,
+  index: number,
+  saved: SessionTask | undefined,
+): CriterionFocus | undefined {
+  const row = before.criteria[index];
+  const next = saved?.criteria[index];
+  if (
+    !row ||
+    !saved ||
+    saved.revision !== before.revision + 1 ||
+    next?.text !== row.text ||
+    next.met === row.met
+  )
+    return;
+  return { revision: saved.revision, index, text: row.text, met: next.met };
+}
 
 export function taskStatus(task: Pick<SessionTask, 'criteria' | 'completed'>) {
   const criteria = task.criteria.map((criterion, index) => ({ criterion, index }));
@@ -103,9 +137,9 @@ export function verificationDraft(draft: string, text: string) {
   return draft ? `${draft}\n\n${ask}` : ask;
 }
 
-// Remount the transient notice as soon as the transcript advances, including optimistic sends.
+// Both streams advance independently. A pending send can outlive a new transcript item.
 export function taskUpdateKey(items: readonly { id: string }[], pending: readonly { id: string }[]) {
-  return pending.at(-1)?.id ?? items.at(-1)?.id;
+  return JSON.stringify([items.at(-1)?.id, pending.at(-1)?.id]);
 }
 
 export function taskMilestone(before: SessionTask | undefined, task: SessionTask) {
@@ -120,8 +154,29 @@ export function taskMilestone(before: SessionTask | undefined, task: SessionTask
   if (!before.criteria.every((c, i) => task.criteria[i]?.text === c.text)) return;
   const added = task.criteria.slice(before.criteria.length);
   if (added.length) return { label: 'Added to task', detail: added.map((c) => c.text).join(' · ') };
-  const verified = task.criteria.filter((c, i) => c.met && !before.criteria[i]?.met);
+  // Swapping two same-text rows can look like verification at one index.
+  const counts = new Map<string, number>();
+  for (const { text } of task.criteria) counts.set(text, (counts.get(text) ?? 0) + 1);
+  const verified = task.criteria.filter(
+    (c, i) => c.met && !before.criteria[i]?.met && counts.get(c.text) === 1,
+  );
   if (verified.length) return { label: 'Verified', detail: verified.map((c) => c.text).join(' · ') };
+}
+
+type TaskUpdate = {
+  task: SessionTask | undefined;
+  key: string;
+  notice?: ReturnType<typeof taskMilestone>;
+};
+
+/** A new item retires the previous notice. A revision in the same commit belongs to the new item. */
+export function taskUpdate(
+  previous: TaskUpdate | undefined,
+  task: SessionTask | undefined,
+  key: string,
+): TaskUpdate {
+  if (previous && previous.task?.revision === task?.revision && previous.key === key) return previous;
+  return { task, key, notice: task && taskMilestone(previous?.task, task) };
 }
 
 export function taskParents(task: SessionTask, byId: ReadonlyMap<string, SessionSummary>) {
