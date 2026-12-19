@@ -1,14 +1,36 @@
 import { type GitTaskResult, PROVIDERS, type SessionSummary, type SessionTask } from '@aieditor/shared';
 import { samePath } from '../../state/checkout.ts';
-import { isLive } from './archive.ts';
-import { below, buildTree } from './list.ts';
 
-export function proposedTask({ title, criteria, revision }: NonNullable<SessionSummary['taskOffer']>) {
+export type Offer = NonNullable<SessionSummary['taskOffer']>;
+// A chat can unmount while the user is editing an inline suggestion or reconciling a conflict.
+// Keep those edits in memory until the user saves or dismisses them.
+type Draft = Pick<SessionTask, 'revision' | 'title' | 'criteria' | 'completed'>;
+export type OfferDraft = { offer: Offer; draft: Draft; history: Draft[] };
+const drafts = new Map<string, OfferDraft>();
+const listeners = new Set<() => void>();
+export const offerDrafts = {
+  subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  },
+  get: (sessionId: string) => drafts.get(sessionId),
+  save(sessionId: string, value: OfferDraft) {
+    drafts.set(sessionId, value);
+    for (const listener of listeners) listener();
+  },
+  // A save that outlives the original form must not clear edits made after returning to the chat.
+  clear(sessionId: string, expected: OfferDraft | undefined) {
+    if (drafts.get(sessionId) !== expected || !drafts.delete(sessionId)) return;
+    for (const listener of listeners) listener();
+  },
+};
+
+export function proposedTask({ title, criteria, revision }: Omit<Offer, 'id'>, task?: SessionTask) {
   return {
     title,
     revision,
     completed: false,
-    criteria: criteria.map((text) => ({ text, met: false, evidence: '' })),
+    criteria: [...(task?.criteria ?? []), ...criteria.map((text) => ({ text, met: false, evidence: '' }))],
   };
 }
 
@@ -30,19 +52,76 @@ export function taskEditorState(
   busy: boolean,
 ) {
   const stale = draft.revision !== revision;
-  const valid = !!draft.title.trim() && draft.criteria.every((c) => c.text.trim());
+  const valid =
+    !!draft.title.trim() && draft.criteria.length > 0 && draft.criteria.every((c) => c.text.trim());
   return { locked: busy, canSave: !busy && !stale && valid, showStale: stale && !busy };
 }
 
-export const taskProgress = (task: SessionTask, compact = false) => {
-  const count = task.criteria.filter((c) => c.met).length;
-  const total = task.criteria.length;
-  return compact ? `${count}/${total}` : `${count} of ${total} ${total === 1 ? 'criterion' : 'criteria'} met`;
-};
+export type Criterion = SessionTask['criteria'][number];
 
-export function taskRowText(task: SessionTask, chatTitle: string, folded: boolean) {
-  const progress = `${task.completed ? 'Completed' : 'Task'} · ${taskProgress(task, true)}`;
-  return folded || task.title === chatTitle ? progress : `${progress} · ${chatTitle}`;
+export function taskStatus(task: Pick<SessionTask, 'criteria' | 'completed'>) {
+  const criteria = task.criteria.map((criterion, index) => ({ criterion, index }));
+  const open = criteria.filter(({ criterion }) => !criterion.met);
+  const verified = criteria.filter(({ criterion }) => criterion.met);
+  const count = verified.length;
+  const total = criteria.length;
+  const progress = `${count} of ${total} verified`;
+  const ready = open.length === 0;
+  return {
+    open,
+    verified,
+    next: open[0]?.criterion,
+    count,
+    total,
+    progress,
+    ready,
+    label: task.completed ? 'Completed' : ready ? 'Ready to finish' : 'Task',
+  };
+}
+
+export function taskRowText(task: SessionTask) {
+  const { label, progress } = taskStatus(task);
+  return `${label} · ${progress}`;
+}
+
+// The stored criterion is the entire prompt. Evidence, other criteria and chat history are separate.
+export async function copyPrompt(
+  criterion: Pick<Criterion, 'text'>,
+  clipboard: Pick<Clipboard, 'writeText'> | undefined,
+) {
+  if (!clipboard) throw new Error('Clipboard unavailable. Select the criterion text to copy it.');
+  try {
+    await clipboard.writeText(criterion.text);
+  } catch {
+    throw new Error('Could not copy prompt. Check clipboard access or select the criterion text.');
+  }
+}
+
+export function verificationDraft(draft: string, text: string) {
+  const ask = `Please verify this task criterion and record the result as evidence.\n\n${text}`;
+  if (draft.endsWith(ask)) return draft;
+  return draft ? `${draft}\n\n${ask}` : ask;
+}
+
+// Remount the transient notice as soon as the transcript advances, including optimistic sends.
+export function taskUpdateKey(items: readonly { id: string }[], pending: readonly { id: string }[]) {
+  return pending.at(-1)?.id ?? items.at(-1)?.id;
+}
+
+export function taskMilestone(before: SessionTask | undefined, task: SessionTask) {
+  if (!before || task.revision <= before.revision) return;
+  if (task.completed) {
+    if (!before.completed)
+      return { label: 'Task completed', detail: 'Chats and evidence are still available.' };
+    return;
+  }
+  if (before.completed) return { label: 'Task reopened', detail: task.title };
+  // The indexes identify the same criteria only if the existing rows still match.
+  if (!before.criteria.every((c, i) => task.criteria[i]?.text === c.text)) return;
+  const added = task.criteria.slice(before.criteria.length);
+  if (added.length) return { label: 'Added to task', detail: added.map((c) => c.text).join(' · ') };
+  const verified = task.criteria.filter((c, i) => c.met && !before.criteria[i]?.met);
+  if (verified.length) return { label: 'Verified', detail: verified.map((c) => c.text).join(' · ') };
 }
 
 export function taskParents(task: SessionTask, byId: ReadonlyMap<string, SessionSummary>) {
@@ -68,12 +147,10 @@ export function checkEvidence(s: SessionSummary, result: GitTaskResult | undefin
     .join(' · ');
 }
 
-/**
- * One task row per repository. Only fold predecessors in the current handoff chain. Independent
- * chats (including earlier task owners), active work, requests and archived chats stay accessible.
- */
-export function taskRows(sessions: SessionSummary[], selected: string | null, requests: readonly string[]) {
+/** Keep every actual chat in the list. Only the pin target carries task metadata for search and rendering. */
+export function taskRows(sessions: SessionSummary[]): SessionSummary[] {
   const repos = new Map<string, SessionTask>();
+  const revisions = new Map<string, number>();
   const fallback = new Map<string, SessionSummary>();
   for (const s of sessions) {
     if (!canTrack(s)) continue;
@@ -81,39 +158,26 @@ export function taskRows(sessions: SessionSummary[], selected: string | null, re
     // A task can outlive every linked chat. Prefer a visible parent without linking it.
     const parent = fallback.get(repo);
     if (!parent || (parent.archived && !s.archived)) fallback.set(repo, s);
-    if (s.task && s.task.revision > (repos.get(repo)?.revision ?? 0)) repos.set(repo, s.task);
-  }
-  if (!repos.size) return { rows: sessions, selected };
-  const byId = new Map(sessions.map((s) => [s.id, s]));
-  const tree = buildTree(sessions);
-  const keepVisible = new Set(requests);
-  if (selected) keepVisible.add(selected);
-  const tasks = new Map<string, SessionTask>();
-  const hidden = new Set<string>();
-  for (const [repo, task] of repos) {
-    const current = taskParents(task, byId).current ?? fallback.get(repo);
-    if (!current || taskRepo(current) !== repo) continue;
-    tasks.set(current.id, task);
-    const linked = new Set(task.sessionIds);
-    linked.delete(current.id);
-    let from = current.handoffFromId;
-    while (from && linked.delete(from)) {
-      const p = byId.get(from);
-      if (!p || taskRepo(p) !== repo) break;
-      from = p.handoffFromId;
-      if (p.archived) continue;
-      const branch = [p, ...below(tree, p.id)];
-      if (branch.some((s) => isLive(s) || s.state === 'login-needed' || keepVisible.has(s.id))) continue;
-      for (const s of branch) hidden.add(s.id);
+    const revision = taskRevision(s, s.task);
+    if (revision > (revisions.get(repo) ?? 0)) {
+      revisions.set(repo, revision);
+      if (s.task) repos.set(repo, s.task);
+      else repos.delete(repo);
     }
   }
-  const rows: SessionSummary[] = sessions
-    .filter((s) => !hidden.has(s.id))
-    .map((s) => {
-      const task = tasks.get(s.id);
-      if (task === s.task) return s;
-      const { task: _stored, ...chat } = s;
-      return task ? { ...chat, task } : chat;
-    });
-  return { rows, selected };
+  if (!revisions.size) return sessions;
+  const byId = new Map(sessions.map((s) => [s.id, s]));
+  const tasks = new Map<string, SessionTask>();
+  for (const [repo, task] of repos) {
+    const current = taskParents(task, byId).current;
+    const visible = fallback.get(repo);
+    const target = current && (!current.archived || visible?.archived) ? current : visible;
+    if (target && taskRepo(target) === repo) tasks.set(target.id, task);
+  }
+  return sessions.map((s) => {
+    const task = tasks.get(s.id);
+    if (task === s.task) return s;
+    const { task: _stored, ...chat } = s;
+    return task ? { ...chat, task } : chat;
+  });
 }

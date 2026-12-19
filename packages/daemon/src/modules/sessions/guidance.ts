@@ -31,6 +31,13 @@ export function promptGuidance(
     if (tracked) add('taskProgress');
   }
   return {
+    replacesOffer: command && prompts.taskCommand.enabled,
+    canExtend:
+      tracked === true &&
+      clean !== '/task delete' &&
+      (command
+        ? prompts.taskCommand.enabled
+        : prompts.taskProgress.enabled || (first && prompts.taskOffer.enabled)),
     canOffer: first && !command && tracked === false && prompts.taskOffer.enabled,
     prefix: instructions.length ? `[${APP_NAME} guidance]\n${instructions.join('\n')}\n[User message]\n` : '',
   };

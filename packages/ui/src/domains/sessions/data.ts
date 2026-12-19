@@ -202,13 +202,13 @@ export type TaskEdit = Omit<MethodParams<'session.setTask'>, 'sessionId'>;
 
 export function useDismissTaskOffer(sessionId: string) {
   const { api } = useApp();
-  return useAction(() => api.call('session.dismissTaskOffer', { sessionId }));
+  return useAction((offerId: string) => api.call('session.dismissTaskOffer', { sessionId, offerId }));
 }
 
 export function useSaveTask(sessionId: string) {
   const { api } = useApp();
-  return useAction(({ title, revision, criteria, completed }: TaskEdit) =>
-    api.call('session.setTask', { sessionId, title, revision, criteria, completed }),
+  return useAction(({ title, revision, criteria, completed, offerId }: TaskEdit) =>
+    api.call('session.setTask', { sessionId, title, revision, criteria, completed, offerId }),
   );
 }
 

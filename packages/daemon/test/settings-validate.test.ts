@@ -279,6 +279,21 @@ describe('settings.json recovery', () => {
     });
   });
 
+  it('upgrades exact built-in task guidance while preserving custom text and opt-outs', async () => {
+    const prompts = {
+      taskCommand: {
+        text: 'The user invoked /task. Call get_task. Use the request or preceding conversation to create or update the repository task via update_task. Merge distinct scope under one clear title, retaining prior criteria and evidence. Ask only if scope is unclear. For exactly /task delete, only call delete_task after get_task. For work you carry out, keep the criteria current with verified evidence as you go. Briefly confirm the result.',
+        enabled: false,
+      },
+      taskProgress: { text: 'Keep my progress instructions.', enabled: true },
+    };
+    await writeFile(path.join(h.dataDir, 'settings.json'), JSON.stringify({ prompts }));
+    const saved = (await new SettingsStore(h.dataDir).load()).prompts;
+    expect(saved.taskCommand).toEqual({ ...DEFAULT_PROMPTS.taskCommand, enabled: false });
+    expect(saved.taskCommand.text).toContain('offer_task');
+    expect(saved.taskProgress).toEqual(prompts.taskProgress);
+  });
+
   it('uses enabled defaults for missing or damaged prompts and preserves valid entries', async () => {
     const taskOffer = { enabled: false, text: 'Keep my wording.' };
     const prompts = { taskOffer, modelFit: { text: 'invalid' }, unknown: true };

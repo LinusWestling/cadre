@@ -49,9 +49,19 @@ export async function mainTaskRepo(
 }
 
 export function withTask(s: SessionSummary, record: TaskRecord): SessionSummary {
-  const { task: _legacy, taskOffer: _offer, ...summary } = s;
+  const { task, taskOffer, ...summary } = s;
+  // Verification and handoffs can continue while the user considers extra scope.
+  const keepOffer =
+    taskOffer &&
+    task &&
+    'title' in record &&
+    task.title === record.title &&
+    task.completed === record.completed &&
+    task.criteria.length === record.criteria.length &&
+    task.criteria.every((c, i) => c.text === record.criteria[i]?.text);
   return {
     ...summary,
+    ...(keepOffer ? { taskOffer: { ...taskOffer, revision: record.revision } } : {}),
     taskRevision: record.revision,
     ...(taskParent(s) && 'title' in record ? { task: record } : {}),
   };

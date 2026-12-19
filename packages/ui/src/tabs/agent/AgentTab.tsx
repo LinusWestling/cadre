@@ -12,7 +12,7 @@ import { useAgentList } from '../../domains/agents/data.ts';
 import type { DraftPreset } from '../../domains/agents/picks.ts';
 import { deletionSet, liveInSubtree } from '../../domains/sessions/archive.ts';
 import type { LaneReveal } from '../../domains/sessions/components/AgentLanes.tsx';
-import { usePermissions, useSpawnRequests } from '../../domains/sessions/data.ts';
+import { usePermissions } from '../../domains/sessions/data.ts';
 import { isSubagent, sidebarAnchor } from '../../domains/sessions/lanes.ts';
 import { taskRows } from '../../domains/sessions/task.ts';
 import { useSessionVisits } from '../../domains/sessions/visits.ts';
@@ -57,6 +57,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const perms = usePermissions();
   const { agents, byBackend } = useAgentList();
   const narrow = useMedia('(max-width: 1100px)');
+  const [inspecting, setInspecting] = useState<string | null>(null);
   const [picked, setSelectedState] = useState<string | null>(null);
   // A selection that belongs to another repository (the user switched repository) is replaced at once, in
   // this render, so the old repository's chat is never shown under the new one.
@@ -133,6 +134,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
           return false;
         }
       }
+      setInspecting(null);
       setSelectedState(id);
       setDraftActive(false);
       if (!draftUnsent) setDraftOpen(false);
@@ -151,10 +153,14 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const from = useRef<string | null>(null);
   from.current = draftActive ? null : selected;
   const select = useCallback(
-    async (id: string | null) => {
+    async (id: string | null, details = false) => {
       const target = id ? allRef.current.find((s) => s.id === id) : undefined;
       const at = from.current;
       if (!(await go(id))) return;
+      if (details && target) {
+        if (target.backend === 'claude-native') writePref(`native-view:${target.id}`, 'chat');
+        setInspecting(target.id);
+      }
       setReveal(undefined);
       setTrail((t) => follow(t, target, at));
     },
@@ -265,28 +271,29 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const showDraft = draftActive || (loaded && !cur);
   const mountDraft = showDraft || (draftOpen && draftUnsent);
   const busyRepos = useMemo(() => busyRepoIds(all), [all]);
-  const spawns = useSpawnRequests();
   const openChatId = showDraft ? null : selected;
-  const sidebar = useMemo(
-    () =>
-      taskRows(all, openChatId, [...perms.map((p) => p.sessionId), ...spawns.map((p) => p.parentSessionId)]),
-    [all, openChatId, perms, spawns],
-  );
+  const sidebar = useMemo(() => taskRows(all), [all]);
+  const taskView = {
+    expanded: inspecting === cur?.id,
+    setExpanded: (open: boolean) => setInspecting(open && cur ? cur.id : null),
+  };
   const tree = narrow ? (
     <SessionRail
       visits={visits}
-      sessions={sidebar.rows}
-      selected={sidebar.selected}
+      sessions={sidebar}
+      onTask={(id) => void select(id, true)}
+      selected={openChatId}
       perms={perms}
       onSelect={select}
       onNew={openDraft}
     />
   ) : (
     <SessionTree
-      sessions={sidebar.rows}
+      sessions={sidebar}
+      onTask={(id) => void select(id, true)}
       visits={visits}
       byBackend={byBackend}
-      selected={sidebar.selected}
+      selected={openChatId}
       perms={perms}
       onSelect={select}
       draft={
@@ -317,6 +324,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
               parent={parent}
               sessions={repoSessions}
               taskSessions={all}
+              taskView={taskView}
               info={byBackend.get(cur.backend)}
               perms={perms}
               repoPath={repo?.path}
@@ -349,6 +357,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
           parent={parent}
           sessions={repoSessions}
           taskSessions={all}
+          taskView={taskView}
           info={byBackend.get(cur.backend)}
           perms={perms}
           repoPath={repo?.path}

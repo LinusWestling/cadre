@@ -187,10 +187,6 @@ export function keeps(t: Tree, s: SessionSummary, q: string): boolean {
 /** A row's tone: needs you, running, failed, or quiet (''). */
 export type Tone = 'run' | 'need' | 'bad' | '';
 
-export function showRowStatus(foldedTask: boolean, state: SessionSummary['state'], tone: Tone) {
-  return !foldedTask || state === 'paused' || tone === 'bad' || tone === 'need';
-}
-
 export function toneOf(s: Pick<SessionSummary, 'state'>, waiting: boolean): Tone {
   if (waiting || s.state === 'waiting' || s.state === 'login-needed') return 'need';
   if (s.state === 'running' || s.state === 'starting') return 'run';

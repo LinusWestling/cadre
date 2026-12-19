@@ -28,7 +28,7 @@ import { QuestionCard } from '../../domains/sessions/components/QuestionCard.tsx
 import { SessionLimits } from '../../domains/sessions/components/SessionLimits.tsx';
 import { SpawnCards } from '../../domains/sessions/components/SpawnCard.tsx';
 import { TaskHeader } from '../../domains/sessions/components/TaskHeader.tsx';
-import { TaskOffer } from '../../domains/sessions/components/TaskOffer.tsx';
+import { TaskOffer, TaskUpdates } from '../../domains/sessions/components/TaskOffer.tsx';
 import { sessionControlLock } from '../../domains/sessions/composer.ts';
 import {
   useLanes,
@@ -40,7 +40,7 @@ import {
 import { claimPermissions, laneBoard, linkAgentCalls, ownSubagents } from '../../domains/sessions/lanes.ts';
 import { agentParts } from '../../domains/sessions/list.ts';
 import { isBusy, isQuestionRequest, toolCalls, worktreeLabel } from '../../domains/sessions/logic.ts';
-import { canTrack, checkEvidence, taskFor } from '../../domains/sessions/task.ts';
+import { canTrack, checkEvidence, taskFor, taskUpdateKey } from '../../domains/sessions/task.ts';
 import { makeRel, withoutAsked } from '../../domains/sessions/timeline.ts';
 import { useMarkSessionOpened } from '../../domains/sessions/visits.ts';
 import { UsageStrip } from '../../domains/usage/UsageStrip.tsx';
@@ -70,6 +70,7 @@ export function Chat({
   parent,
   sessions,
   taskSessions,
+  taskView,
   info,
   perms,
   repoPath,
@@ -90,6 +91,7 @@ export function Chat({
   sessions: SessionSummary[];
   /** Includes linked worktrees opened separately in the sidebar. */
   taskSessions: SessionSummary[];
+  taskView: { expanded: boolean; setExpanded: (open: boolean) => void };
   info: AgentBackendInfo | undefined;
   perms: PermissionRequest[];
   repoPath: string | undefined;
@@ -316,75 +318,76 @@ export function Chat({
   // A worktree is named after its branch, which the branch button next to it says.
   const meta = [inFolder ? 'folder' : inWt ? 'separate worktree' : 'main checkout'];
   return (
-    <section className="panel grow ag-main rel" data-testid="chat">
-      <div className="ph ag-ph">
-        {back && (
-          <button
-            type="button"
-            className="btn sm ag-back"
-            onClick={back.run}
-            title={`Back to ${back.title}`}
-            data-testid="subagent-back"
-          >
-            <Icon name="cl" size="s" />
-            <span className="ell">Back to {back.title}</span>
-          </button>
-        )}
-        <ProviderDot provider={s.provider} />
-        <span className="ttl" title={s.title}>
-          {s.title}
-        </span>
-        <span className="t3 sm ell ag-ph-meta" title={meta.join(' · ')}>
-          {parent && back?.id !== parent.id && (
-            <button type="button" className="ag-link acc" onClick={() => onSelect(parent.id)}>
-              ↑ {parent.title}
-            </button>
-          )}
-          {parent && back?.id !== parent.id ? ' · ' : ''}
-          {meta.join(' · ')}
-        </span>
-        {headerExtra}
-        {info?.mock && (
-          <span className="t3 xs ag-mock" title="Dev/QA mock agent, not the real CLI">
-            MOCK
-          </span>
-        )}
-        <div className="ag-ph-act">
-          {!isChild && <AutoDelegateControl session={s} sessions={sessions} reported={reported} />}
-          {!inFolder && <SessionBranch s={s} worktrees={worktrees} />}
-          {!finish && !firstResult && files.n > 0 && (
+    <section className="panel grow rel" data-testid="chat">
+      <div className="col grow ag-main rel task-thread">
+        <div className="ph ag-ph">
+          {back && (
             <button
               type="button"
-              className="chip ag-chipbtn"
-              onClick={() => review(files.paths)}
-              data-testid="files-pill"
+              className="btn sm ag-back"
+              onClick={back.run}
+              title={`Back to ${back.title}`}
+              data-testid="subagent-back"
             >
-              <Icon name="file" size="s" />
-              <RollingNumber value={narrow ? files.n : `${files.n} file${files.n === 1 ? '' : 's'}`} />{' '}
-              <span className="add-t">
-                <RollingNumber value={`+${files.a}`} />
-              </span>
-              {files.d > 0 && (
-                <span className="del-t">
-                  <RollingNumber value={`−${files.d}`} />
-                </span>
-              )}
+              <Icon name="cl" size="s" />
+              <span className="ell">Back to {back.title}</span>
             </button>
           )}
-          <IconButton
-            icon="more"
-            label="Session menu"
-            ghost
-            className="sm"
-            onClick={(e) => setMenuAt(menuAt ? null : e.currentTarget)}
-          />
-          {menuAt && (
-            <Menu anchor={menuAt} align="right" width={220} items={menu} onClose={() => setMenuAt(null)} />
+          <ProviderDot provider={s.provider} />
+          <span className="ttl" title={s.title}>
+            {s.title}
+          </span>
+          <span className="t3 sm ell ag-ph-meta" title={meta.join(' · ')}>
+            {parent && back?.id !== parent.id && (
+              <button type="button" className="ag-link acc" onClick={() => onSelect(parent.id)}>
+                ↑ {parent.title}
+              </button>
+            )}
+            {parent && back?.id !== parent.id ? ' · ' : ''}
+            {meta.join(' · ')}
+          </span>
+          {headerExtra}
+          {info?.mock && (
+            <span className="t3 xs ag-mock" title="Dev/QA mock agent, not the real CLI">
+              MOCK
+            </span>
           )}
+          <div className="ag-ph-act">
+            {!isChild && <AutoDelegateControl session={s} sessions={sessions} reported={reported} />}
+            {!inFolder && <SessionBranch s={s} worktrees={worktrees} />}
+            {!finish && !firstResult && files.n > 0 && (
+              <button
+                type="button"
+                className="chip ag-chipbtn"
+                onClick={() => review(files.paths)}
+                data-testid="files-pill"
+              >
+                <Icon name="file" size="s" />
+                <RollingNumber value={narrow ? files.n : `${files.n} file${files.n === 1 ? '' : 's'}`} />{' '}
+                <span className="add-t">
+                  <RollingNumber value={`+${files.a}`} />
+                </span>
+                {files.d > 0 && (
+                  <span className="del-t">
+                    <RollingNumber value={`−${files.d}`} />
+                  </span>
+                )}
+              </button>
+            )}
+            <IconButton
+              icon="more"
+              label="Session menu"
+              ghost
+              className="sm"
+              onClick={(e) => setMenuAt(menuAt ? null : e.currentTarget)}
+            />
+            {menuAt && (
+              <Menu anchor={menuAt} align="right" width={220} items={menu} onClose={() => setMenuAt(null)} />
+            )}
+          </div>
         </div>
-      </div>
-      {(task || tracking) && (
         <TaskHeader
+          {...taskView}
           key={s.id}
           session={s}
           sessions={taskSessions}
@@ -393,13 +396,14 @@ export function Chat({
           onCancel={() => setTracking(false)}
           onOpen={onSelect}
           onContinue={() => composer.current?.focus()}
+          onAsk={(text) => composer.current?.verify(text)}
           onReview={
             taskReview
               ? () => {
                   openInReview(taskReview);
                   setTab('review');
                 }
-              : undefined
+              : () => review(files.paths)
           }
           checks={checkEvidence(s, taskResult)}
           checkout={taskContext(
@@ -407,170 +411,175 @@ export function Chat({
             finish?.previews.filter((p) => p.sessionId === s.id).length,
           )}
         />
-      )}
-      <div className="fill">
-        <div className="ag-scroll" ref={pinned.scroller} onScroll={pinned.onScroll}>
-          <div className="stream ag-stream" ref={pinned.content}>
-            {items.length === 0 && s.state === 'starting' && (
-              <div className="t3 sm ag-center">Starting {label}…</div>
-            )}
-            <Timeline
-              items={rows}
-              sessions={sessions}
-              sessionId={s.id}
-              onUnsent={(itemId, action) => {
-                if (action === 'send') pinned.pin();
-                void actions.unsent(itemId, action);
-              }}
-              agent={{
-                provider: s.provider,
-                label,
-                model: s.model
-                  ? agentParts({ provider: s.provider, model: s.model }, models ?? undefined).model
-                  : undefined,
-                modelLabel: (id) =>
-                  agentParts({ provider: s.provider, model: id }, models ?? undefined).model,
-              }}
-              rel={rel}
-              working={working && myPerms.length === 0 && spawnReqs.length === 0}
-              renderItem={renderItem}
-              sends={{
-                pending: sends.pending,
-                failed: sends.failed,
-                onRetry: sends.retry,
-                onDismiss: sends.dismiss,
-              }}
-              tools={{
-                inWorktree: inWt,
-                onRevert: (call, change) => setRevert({ call, change }),
-                onOpenReview: (call) => review((call.changes ?? []).map((c) => c.path)),
-                onOpenChild: onSelect,
-              }}
-            >
-              {myPerms.map((p, i) =>
-                isQuestionRequest(p) ? (
-                  <QuestionCard key={p.id} req={p} provider={s.provider} keys={i === 0} />
-                ) : (
-                  <PermissionCard
-                    key={p.id}
-                    req={p}
-                    provider={s.provider}
-                    cwdLabel={wtLabel(s, repoPath)}
-                    subagent={p.sessionId === s.id ? undefined : agentTitle.get(p.sessionId)}
-                    keys={i === 0}
-                    onDenyWithNote={isChild ? undefined : () => composer.current?.focus(`Tell ${label} why…`)}
-                  />
-                ),
+        <div className="fill">
+          <div className="ag-scroll" ref={pinned.scroller} onScroll={pinned.onScroll}>
+            <div className="stream ag-stream" ref={pinned.content}>
+              {items.length === 0 && s.state === 'starting' && (
+                <div className="t3 sm ag-center">Starting {label}…</div>
               )}
-              {s.taskOffer && !task && <TaskOffer sessionId={s.id} offer={s.taskOffer} />}
-              <SpawnCards requests={spawnReqs} />
-            </Timeline>
+              <Timeline
+                items={rows}
+                sessions={sessions}
+                sessionId={s.id}
+                onUnsent={(itemId, action) => {
+                  if (action === 'send') pinned.pin();
+                  void actions.unsent(itemId, action);
+                }}
+                agent={{
+                  provider: s.provider,
+                  label,
+                  model: s.model
+                    ? agentParts({ provider: s.provider, model: s.model }, models ?? undefined).model
+                    : undefined,
+                  modelLabel: (id) =>
+                    agentParts({ provider: s.provider, model: id }, models ?? undefined).model,
+                }}
+                rel={rel}
+                working={working && myPerms.length === 0 && spawnReqs.length === 0}
+                renderItem={renderItem}
+                sends={{
+                  pending: sends.pending,
+                  failed: sends.failed,
+                  onRetry: sends.retry,
+                  onDismiss: sends.dismiss,
+                }}
+                tools={{
+                  inWorktree: inWt,
+                  onRevert: (call, change) => setRevert({ call, change }),
+                  onOpenReview: (call) => review((call.changes ?? []).map((c) => c.path)),
+                  onOpenChild: onSelect,
+                }}
+              >
+                {myPerms.map((p, i) =>
+                  isQuestionRequest(p) ? (
+                    <QuestionCard key={p.id} req={p} provider={s.provider} keys={i === 0} />
+                  ) : (
+                    <PermissionCard
+                      key={p.id}
+                      req={p}
+                      provider={s.provider}
+                      cwdLabel={wtLabel(s, repoPath)}
+                      subagent={p.sessionId === s.id ? undefined : agentTitle.get(p.sessionId)}
+                      keys={i === 0}
+                      onDenyWithNote={
+                        isChild ? undefined : () => composer.current?.focus(`Tell ${label} why…`)
+                      }
+                    />
+                  ),
+                )}
+                <TaskUpdates key={taskUpdateKey(items, sends.pending)} task={task} />
+                <TaskOffer session={s} task={task} />
+                <SpawnCards requests={spawnReqs} />
+              </Timeline>
+            </div>
           </div>
         </div>
-      </div>
-      {board && (
-        <AgentLanes
-          key={board.id}
-          board={board}
-          lead={s.model ? agentParts(s, models ?? undefined).model : label}
-          leadEffort={s.effort}
-          leadItems={items}
-          perms={ownPerms}
-          reveal={shown}
-          onOpen={onSelect}
-        />
-      )}
-      <SessionLimits sessionId={s.id} />
-      {aboveComposer}
-      {firstResult && !finish && (
-        <div className="ag-finish" role="status" data-testid="first-task-result">
-          <div>
-            <div className="ag-finish-title">{firstResult}</div>
+        {board && (
+          <AgentLanes
+            key={board.id}
+            board={board}
+            lead={s.model ? agentParts(s, models ?? undefined).model : label}
+            leadEffort={s.effort}
+            leadItems={items}
+            perms={ownPerms}
+            reveal={shown}
+            onOpen={onSelect}
+          />
+        )}
+        <SessionLimits sessionId={s.id} />
+        {aboveComposer}
+        {firstResult && !finish && (
+          <div className="ag-finish" role="status" data-testid="first-task-result">
+            <div>
+              <div className="ag-finish-title">{firstResult}</div>
+              {firstFiles > 0 && (
+                <div className="ag-finish-context">
+                  {firstFiles} {firstFiles === 1 ? 'file' : 'files'} changed
+                  {inWt
+                    ? ' in the separate worktree'
+                    : inFolder
+                      ? ' in the project folder'
+                      : ' in the real checkout'}
+                  .
+                </div>
+              )}
+            </div>
             {firstFiles > 0 && (
-              <div className="ag-finish-context">
-                {firstFiles} {firstFiles === 1 ? 'file' : 'files'} changed
-                {inWt
-                  ? ' in the separate worktree'
-                  : inFolder
-                    ? ' in the project folder'
-                    : ' in the real checkout'}
-                .
-              </div>
+              <button type="button" className="btn pri" onClick={() => review(files.paths)}>
+                {inFolder ? 'Open Code review' : 'Review changes'}
+              </button>
             )}
           </div>
-          {firstFiles > 0 && (
-            <button type="button" className="btn pri" onClick={() => review(files.paths)}>
-              {inFolder ? 'Open Code review' : 'Review changes'}
-            </button>
-          )}
-        </div>
-      )}
-      {finish && <FinishBar bar={finish} firstResult={firstResult} />}
-      <UsageStrip
-        sessionId={s.id}
-        provider={s.provider}
-        items={items}
-        files={finish ? 0 : files.n}
-        perms={ownPerms}
-        onSelect={onSelect}
-        onLanes={showLane}
-      />
-      {isChild && (
-        <div className="t3 sm ag-subnote" data-testid="subagent-note">
-          {label}’s own sub-agent: read-only
-          {parent ? (
-            <>
-              {' · '}
-              <button
-                type="button"
-                className="ag-link acc"
-                onClick={() => (back?.id === parent.id ? back.run() : onSelect(parent.id))}
-              >
-                message its parent ↑
-              </button>
-            </>
-          ) : null}
-        </div>
-      )}
-      <RelaunchNotice s={s} />
-      <Composer
-        ref={composer}
-        draftKey={s.id}
-        placeholder={placeholder}
-        mode={s.mode}
-        modePending={modePending}
-        info={info}
-        provider={s.provider}
-        working={working && !isChild}
-        disabled={!!controlLock}
-        controlsLocked={controlLock}
-        picker={<ModelControl s={s} info={info} lockedReason={controlLock} onStartNew={onStartNew} />}
-        attach
-        onSend={send}
-        onStop={stop}
-        onMode={(m) => void setMode(m)}
-      />
-      {yoloAsk && (
-        <YoloConfirm
-          title={s.title}
+        )}
+        {finish && <FinishBar bar={finish} firstResult={firstResult} />}
+        <UsageStrip
+          sessionId={s.id}
           provider={s.provider}
-          native={info?.modes.find((m) => m.mode === 'yolo')?.native}
-          onCancel={() => setYoloAsk(false)}
-          onConfirm={() => {
-            setYoloAsk(false);
-            void setMode('yolo', true);
-          }}
+          items={items}
+          files={finish ? 0 : files.n}
+          perms={ownPerms}
+          onSelect={onSelect}
+          onLanes={showLane}
         />
-      )}
-      {revert && (
-        <RevertModal
-          s={s}
-          call={revert.call}
-          change={revert.change}
-          onDone={() => setRevert(null)}
-          label={label}
+        {isChild && (
+          <div className="t3 sm ag-subnote" data-testid="subagent-note">
+            {label}’s own sub-agent: read-only
+            {parent ? (
+              <>
+                {' · '}
+                <button
+                  type="button"
+                  className="ag-link acc"
+                  onClick={() => (back?.id === parent.id ? back.run() : onSelect(parent.id))}
+                >
+                  message its parent ↑
+                </button>
+              </>
+            ) : null}
+          </div>
+        )}
+        <RelaunchNotice s={s} />
+        <Composer
+          ref={composer}
+          draftKey={s.id}
+          task={task}
+          onTask={canTrack(s) ? () => (task ? taskView.setExpanded(true) : setTracking(true)) : undefined}
+          placeholder={placeholder}
+          mode={s.mode}
+          modePending={modePending}
+          info={info}
+          provider={s.provider}
+          working={working && !isChild}
+          disabled={!!controlLock}
+          controlsLocked={controlLock}
+          picker={<ModelControl s={s} info={info} lockedReason={controlLock} onStartNew={onStartNew} />}
+          attach
+          onSend={send}
+          onStop={stop}
+          onMode={(m) => void setMode(m)}
         />
-      )}
+        {yoloAsk && (
+          <YoloConfirm
+            title={s.title}
+            provider={s.provider}
+            native={info?.modes.find((m) => m.mode === 'yolo')?.native}
+            onCancel={() => setYoloAsk(false)}
+            onConfirm={() => {
+              setYoloAsk(false);
+              void setMode('yolo', true);
+            }}
+          />
+        )}
+        {revert && (
+          <RevertModal
+            s={s}
+            call={revert.call}
+            change={revert.change}
+            onDone={() => setRevert(null)}
+            label={label}
+          />
+        )}
+      </div>
     </section>
   );
 }

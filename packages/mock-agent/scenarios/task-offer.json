@@ -1,0 +1,26 @@
+{
+  "name": "task-offer",
+  "title": "Chart storage",
+  "summary": "Offer an editable repository task on the first turn and keep working.",
+  "screens": ["ag-chat", "ph-chat"],
+  "steps": [
+    {
+      "type": "hub",
+      "tool": "get_task",
+      "title": "Read the repository task",
+      "save": "current",
+      "args": {}
+    },
+    {
+      "type": "hub",
+      "tool": "offer_task",
+      "title": "Suggest tracking offline charts",
+      "args": {
+        "revision": "{{current.revision}}",
+        "title": "Offline tide charts",
+        "criteria": ["Open a saved chart without a connection", "Keep saved charts after a restart"]
+      }
+    },
+    { "type": "text", "text": "I’ll continue while you decide whether to track this work." }
+  ]
+}

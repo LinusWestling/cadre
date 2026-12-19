@@ -4,8 +4,10 @@ import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { useAgents } from '../../domains/agents/data.ts';
 import { LoginNotices } from '../../domains/agents/LoginNotices.tsx';
+import { TaskPin } from '../../domains/sessions/components/TaskPin.tsx';
 import { useAutoResumeLabels, usePermissions, useSpawnRequests } from '../../domains/sessions/data.ts';
 import { formatAgo } from '../../domains/sessions/list.ts';
+import { taskRows } from '../../domains/sessions/task.ts';
 import { useUsage } from '../../domains/usage/data.ts';
 import { highestWindow } from '../../domains/usage/logic.ts';
 import { meterTone } from '../../domains/usage/statusbar.ts';
@@ -20,6 +22,7 @@ import { RepoSheet, UsageSheet } from './sheets.tsx';
 export function SessionList({ nav }: { nav: PhoneNav }) {
   const { repo, labelOf } = useApp();
   const sessions = useRepoSessions();
+  const pins = useMemo(() => taskRows(sessions).filter((s) => s.task), [sessions]);
   const perms = usePermissions();
   const spawns = useSpawnRequests();
   const resumes = useAutoResumeLabels(sessions);
@@ -66,6 +69,9 @@ export function SessionList({ nav }: { nav: PhoneNav }) {
       <div className="pbody">
         <div className="pscroll phome" data-testid="ph-sessions">
           <LoginNotices />
+          {pins.map(
+            (s) => s.task && <TaskPin key={s.id} phone task={s.task} onClick={() => nav.task(s.id)} />,
+          )}
           {needsYou && (
             <section aria-label="Needs you">
               <h2 className="need">Needs you</h2>

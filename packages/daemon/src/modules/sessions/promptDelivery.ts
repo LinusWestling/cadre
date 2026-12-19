@@ -547,7 +547,14 @@ export class PromptDelivery {
     if (!live) return;
     const item = queuedId ? findItem(e, queuedId) : undefined;
     let waiting = item?.kind === 'user' && item.delivery === 'queued' ? queuedId : undefined;
+    let advice: ReturnType<typeof promptGuidance> | undefined;
     const started = () => {
+      // Queued commands can still be cancelled. Change offer eligibility only once the CLI takes the message.
+      if (advice) {
+        if (advice.replacesOffer && e.summary.taskOffer) this.#host.update(e, { taskOffer: undefined });
+        e.canOfferTask = advice.canOffer ? 'create' : advice.canExtend ? 'extend' : undefined;
+        advice = undefined;
+      }
       if (queuedId && e.firstPrompt === queuedId) delete e.firstPrompt;
       if (waiting) this.#mark(e, waiting, 'sent');
       waiting = undefined;
@@ -579,24 +586,21 @@ export class PromptDelivery {
     } catch (err) {
       this.#host.log.warn('could not save a long message to a file', { error: String(err) });
     }
-    let guidance = '';
     if (!prompt.background && queuedId && item?.kind === 'user' && e.hubConnected && !sideQuestion) {
       if (e.firstPrompt === true) {
         e.firstPrompt = queuedId;
         this.#host.save(e);
       }
       const first = e.firstPrompt === queuedId;
-      const advice = promptGuidance(
+      advice = promptGuidance(
         text,
         this.#host.prompts(),
         first,
         this.#host.tasksAvailable() ? Boolean(e.summary.task) : undefined,
         first && this.#host.shared(e),
       );
-      guidance = advice.prefix;
-      e.canOfferTask = advice.canOffer;
     }
-    const result = live.prompt(notes + guidance + body, from, {
+    const result = live.prompt(notes + (advice?.prefix ?? '') + body, from, {
       onStart: started,
       images,
       itemId: queuedId,

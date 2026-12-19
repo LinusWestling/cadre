@@ -43,6 +43,8 @@ export async function repoTaskTool(
       } else if (index !== criteria.findLastIndex(sameText)) {
         throw new HubToolError('Multiple criteria match. Include the zero-based index from get_task.');
       }
+      if (index < 0 && caller.taskOffer)
+        throw new HubToolError('Only the user can accept a pending task proposal.');
       if (index < 0) criteria.push(change);
       else criteria[index] = { ...change, evidence: change.evidence || criteria[index]?.evidence || '' };
     }

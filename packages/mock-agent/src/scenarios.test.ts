@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { fillArgs } from './scenario/hub.ts';
 import { loadScenarios, parseScenarioTag, pickScenario, SCENARIO_DIR } from './scenarios.ts';
 
 const STEP_TYPES = new Set([
@@ -39,6 +40,20 @@ describe('scenario files', () => {
     for (const s of all) {
       expect(s.title && s.summary && s.screens.length > 0, s.name).toBeTruthy();
       walk(s.steps);
+    }
+  });
+
+  it('uses the live numeric revision and edited title for optional task proposals', () => {
+    for (const name of ['task-offer', 'task-scope']) {
+      const { steps } = pickScenario(`#scenario:${name}`, name === 'task-offer' ? 0 : 1, {}).scenario;
+      expect(steps[0]).toMatchObject({ type: 'hub', tool: 'get_task', save: 'current' });
+      expect(steps[1]).toMatchObject({ type: 'hub', tool: 'offer_task' });
+      if (steps[1]?.type !== 'hub') throw new Error('Missing proposal');
+      const current = { revision: 8, task: { title: 'Edited by the user' } };
+      expect(fillArgs(steps[1].args, { current })).toMatchObject({
+        revision: 8,
+        title: name === 'task-scope' ? current.task.title : 'Offline tide charts',
+      });
     }
   });
 

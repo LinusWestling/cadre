@@ -10,7 +10,7 @@ Phone-only navigation and adapters around the same domain data/components used o
 | `PhoneMain.tsx` | `PhoneMain`: the sessions page with the open page (chat, new session, account) on top of it. |
 | `nav.ts` | `usePages`, `PhoneNav`: the stack of pages, in step with the browser's history and with notification links. |
 | `PhoneGate.tsx` | Install, pairing, word confirmation, offline and revoked pages; device/host helpers. |
-| `SessionList.tsx` | The sessions page: provider login notices, Needs you, Working, Finished, Archived; project and usage in its header. |
+| `SessionList.tsx` | The sessions page: provider login notices, Needs you, Working, Finished, Archived; project and usage in its header. The task pin opens the current parent chat with its details sheet. |
 | `NeedsYou.tsx` | Requests at the top of the sessions page, answered there or opened (questions, plans, spawn requests). |
 | `NewSession.tsx` | Message first; chips for the project and workspace, agent and model, and approval mode. |
 | `Attachments.tsx` | `useAttachments`, `AttachButton`, `AttachedImages`: images for a message (rules in `domains/sessions/images.ts`). |
@@ -25,7 +25,7 @@ Phone-only navigation and adapters around the same domain data/components used o
 | `chat/PhoneChat.tsx` | `PhoneChat`: header, transcript, provider login notice while waiting, and the composer or the request it waits for. |
 | `chat/AskPanel.tsx` | The open permission request or question, in the composer's place. |
 | `chat/Agents.tsx` | The agents at work for this chat, over the message box, with a short time line each; a tap opens an agent's chat. |
-| `chat/Composer.tsx` | Message box with attach, send/stop, and the model and mode chips. |
+| `chat/Composer.tsx` | Message box with attach, send/stop, contextual `/task` suggestions, verification drafts and the model and mode chips. |
 | `chat/items.tsx` | Transcript items: messages, `Steps` (finished work in one line), reports, notes, stale card. |
 | `chat/useTranscriptScroll.ts` | `useTranscriptScroll`: preserves bottom-following behavior. |
 | `chat/chat.css` | Phone transcript, request panel and composer styles. The composer, the agents board and their chips float over the transcript in `.pfloat`, on `--ph-glass`. |

@@ -36,6 +36,7 @@ export const sessionMethods = {
     z
       .object({
         sessionId,
+        offerId: z.string().min(1).optional(),
         revision: z.number().int().nonnegative(),
         title: z.string().trim().min(1).max(TASK_LIMITS.title),
         criteria: z
@@ -56,7 +57,10 @@ export const sessionMethods = {
       .refine(({ revision, criteria }) => revision > 0 || criteria.length <= TASK_LIMITS.criteria),
     'device',
   ),
-  'session.dismissTaskOffer': def<null>()(z.object({ sessionId }).strict(), 'device'),
+  'session.dismissTaskOffer': def<null>()(
+    z.object({ sessionId, offerId: z.string().min(1) }).strict(),
+    'device',
+  ),
   'session.deleteTask': def<null>()(
     z.object({ sessionId, revision: z.number().int().positive(), confirm: z.literal(true) }).strict(),
     'device',

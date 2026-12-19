@@ -16,7 +16,7 @@ export function PhoneMain({ onUnpaired }: { onUnpaired: () => void }) {
   const body = (p: Page): ReactNode => {
     switch (p.v) {
       case 'chat':
-        return <PhoneChat sessionId={p.id} staleReq={p.req ?? null} nav={nav} />;
+        return <PhoneChat showTask={!!p.task} sessionId={p.id} staleReq={p.req ?? null} nav={nav} />;
       case 'new':
         return <NewSession nav={nav} preset={p.preset} />;
       case 'profile':
