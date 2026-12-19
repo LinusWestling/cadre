@@ -99,7 +99,11 @@ export const isFinished = (c: ToolCall) => DONE.has(c.status);
  * @param active the newest turn is still running: its agent text stays visible (no jumpy folds while
  * the user reads it); finished tool calls still fold.
  */
-export function groupTimeline(items: ChatItem[], active = false): Block[] {
+export function groupTimeline(
+  items: ChatItem[],
+  active = false,
+  keepNote?: (text: string) => boolean,
+): Block[] {
   const out: Block[] = [];
   let turn: ChatItem[] = [];
   const flush = (last: boolean) => {
@@ -112,7 +116,7 @@ export function groupTimeline(items: ChatItem[], active = false): Block[] {
       t: 'turn',
       id: first.id,
       at: first.at,
-      parts: foldTurn(turn, last && active),
+      parts: foldTurn(turn, last && active, keepNote),
       last,
       ...(model ? { model } : {}),
     });
@@ -133,7 +137,7 @@ export function groupTimeline(items: ChatItem[], active = false): Block[] {
   return out;
 }
 
-export function foldTurn(items: ChatItem[], active: boolean): Part[] {
+export function foldTurn(items: ChatItem[], active: boolean, keepNote?: (text: string) => boolean): Part[] {
   // Agent text is an in-between note when a tool call follows it in the same turn.
   let lastTool = -1;
   items.forEach((it, i) => {
@@ -143,7 +147,7 @@ export function foldTurn(items: ChatItem[], active: boolean): Part[] {
     (it.kind === 'tool' && it.toolCall.status !== 'awaiting-permission') ||
     it.kind === 'hub' ||
     it.kind === 'thought' ||
-    (!active && it.kind === 'agent' && !it.streaming && i < lastTool);
+    (!active && it.kind === 'agent' && !it.streaming && i < lastTool && !keepNote?.(it.text));
   const parts: Part[] = [];
   let run: ChatItem[] = [];
   const end = () => {

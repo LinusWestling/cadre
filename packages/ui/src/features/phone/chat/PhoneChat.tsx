@@ -7,6 +7,8 @@ import { Empty } from '../../../design/layout.tsx';
 import { Orb } from '../../../design/Orb.tsx';
 import { useAgents } from '../../../domains/agents/data.ts';
 import { LoginNotices } from '../../../domains/agents/LoginNotices.tsx';
+import { mentionedChatFiles } from '../../../domains/sessions/chatFiles.ts';
+import { ChatHtml } from '../../../domains/sessions/components/ChatHtml.tsx';
 import { LimitCard } from '../../../domains/sessions/components/LimitCard.tsx';
 import { NativeAsk, useAttention } from '../../../domains/sessions/components/NativeAttention.tsx';
 import { PendingSends } from '../../../domains/sessions/components/PendingSends.tsx';
@@ -62,7 +64,12 @@ export function PhoneChat({
   const { error } = useTranscript(sessionId);
   const { list: sessions } = useSessions();
   const s = sessions.find((x) => x.id === sessionId);
-  if (!error && s) return <OpenChat s={s} sessions={sessions} staleReq={staleReq} nav={nav} />;
+  if (!error && s)
+    return (
+      <ChatHtml>
+        <OpenChat s={s} sessions={sessions} staleReq={staleReq} nav={nav} />
+      </ChatHtml>
+    );
   return (
     <>
       <header className="phd">
@@ -114,7 +121,11 @@ function OpenChat({
   // Same turns, folds and agents as the desktop (domains/sessions); queued messages come after the live turn.
   const lanes = useLanes(sessions, s.id);
   const { main, pending } = useMemo(() => orderItems(linkAgentCalls(items, lanes)), [items, lanes]);
-  const blocks = useMemo(() => groupTimeline(main, busy), [main, busy]);
+  // Keep file handoffs tappable even after later tools have finished.
+  const blocks = useMemo(
+    () => groupTimeline(main, busy, (text) => mentionedChatFiles(text).length > 0),
+    [main, busy],
+  );
   const { streamRef, contentRef, onScroll, onExpand, jumpToLatest, following } = useTranscriptScroll(true);
   const floatRef = useFloatSpace();
 

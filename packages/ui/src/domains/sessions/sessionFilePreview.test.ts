@@ -20,7 +20,7 @@ describe('local chat file to Preview', () => {
     expect(await sessionFilePreview({ call }, 'session', path, roots)).toBe(item);
     expect(call.mock.calls).toEqual([
       ['session.fileUrl', { sessionId: 'session', path }],
-      ['preview.list', { repoId: 'checkout' }],
+      ['preview.list', { repoId: 'checkout', target: relative }],
     ]);
   });
 

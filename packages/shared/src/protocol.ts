@@ -107,6 +107,8 @@ export const HTTP = {
   sessionImages: '/api/session-images/',
   /** Signed URLs for local files opened from a chat message. */
   sessionFiles: '/api/session-files/',
+  /** Empty document that supplies the phone chat HTML sandbox's inherited policy. */
+  chatHtmlFrame: '/api/chat-html-frame',
   /** Claude native hooks (loopback only + per-session token). */
   claudeHooks: '/hooks/claude/',
   /** PWA install page reached from the pairing QR. */
