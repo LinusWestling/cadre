@@ -59,8 +59,12 @@ export function PhoneApp() {
       );
       app.toggleAttribute('data-keyboard', keyboard);
       if (keyboard) {
-        app.style.setProperty('--phone-height', `${viewport.height}px`);
+        const height = `${viewport.height}px`;
+        const resized = app.style.getPropertyValue('--phone-height') !== height;
+        app.style.setProperty('--phone-height', height);
         app.style.setProperty('--phone-top', `${viewport.offsetTop}px`);
+        // WebKit can pan to Other before the question panel shrinks, leaving the field below the keyboard.
+        if (resized && active?.closest('.pask.q')) active.scrollIntoView({ block: 'center' });
       } else {
         app.style.removeProperty('--phone-height');
         app.style.removeProperty('--phone-top');

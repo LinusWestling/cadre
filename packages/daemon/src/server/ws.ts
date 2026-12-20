@@ -41,6 +41,13 @@ interface Client {
   alive: boolean;
 }
 
+/** Another socket can keep a phone connected after it stops receiving a question topic. */
+function droppedQuestions(previous: Set<string>, next?: Set<string>): boolean {
+  return ['permission.requested', 'native.attention'].some(
+    (topic) => (previous.has(topic) || previous.has('*')) && !next?.has(topic) && !next?.has('*'),
+  );
+}
+
 /** The session an event of a filtered topic belongs to; null for the topics every client gets in full. */
 function filteredSession(e: OutEvent): string | null {
   return e.topic === 'session.item' || e.topic === 'toolcall.updated' ? e.data.sessionId : null;
@@ -153,10 +160,13 @@ export class WsServer {
         const { topics, sessions } = (msg.params ?? {}) as { topics?: unknown; sessions?: unknown };
         if (Array.isArray(topics)) {
           const role = client.role;
+          const previous = client.topics;
           client.topics = new Set(
             strings(topics).filter((t) => role === 'desktop' || !DESKTOP_ONLY_TOPICS.has(t as EventTopic)),
           );
           client.sessions = Array.isArray(sessions) ? new Set(strings(sessions)) : null;
+          if (client.deviceId && droppedQuestions(previous, client.topics))
+            this.#deps.auth.devices.connected?.(client.deviceId, true);
         }
         return this.#respond(client, {
           type: 'res',
@@ -180,8 +190,9 @@ export class WsServer {
       client.queue?.stop();
       this.#clients.delete(client);
       const id = client.deviceId;
-      if (id && ![...this.#clients].some((c) => c.deviceId === id))
-        this.#deps.auth.devices.connected?.(id, false);
+      if (!id) return;
+      const live = [...this.#clients].some((c) => c.deviceId === id);
+      if (!live || droppedQuestions(client.topics)) this.#deps.auth.devices.connected?.(id, live);
     });
   }
 

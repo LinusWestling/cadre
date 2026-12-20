@@ -107,7 +107,11 @@ export function registerRemote(
           ...(opts.fetch ? { fetch: opts.fetch } : {}),
         }),
     );
-    return sender;
+    const pending = sender;
+    void pending.catch(() => {
+      if (sender === pending) sender = null;
+    });
+    return pending;
   };
   let nativeSender: Promise<NativePushSender> | null = null;
   const getNativeSender = () => {

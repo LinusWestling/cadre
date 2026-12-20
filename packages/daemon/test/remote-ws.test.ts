@@ -343,6 +343,32 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
     expect(m).toMatchObject({ start_url: '/', display: 'standalone', id: '/' });
   });
 
+  it('signals when the last question listener leaves a device with another socket open', async () => {
+    const { desk, phone, token, deviceId } = await pairPhone('Multiple sockets');
+    const background = await connect(d.url, { token });
+    await background.next();
+    const topics = ['permission.requested', 'native.attention'] as const;
+    await phone.call('events.subscribe', { topics });
+    const lost = new Set<string>();
+    const off = d.ctx.bus.onAny((event) => {
+      if (event !== 'devices.changed' || !d.ctx.auth.connectedDeviceIds().has(deviceId)) return;
+      for (const topic of topics) {
+        if (!d.ctx.auth.connectedDeviceIds(topic).has(deviceId)) lost.add(topic);
+      }
+    });
+    try {
+      await phone.call('events.subscribe', { topics: ['native.attention'] });
+      await eventually(() => lost.has('permission.requested'));
+      expect(lost.has('native.attention')).toBe(false);
+      phone.ws.close();
+      await eventually(() => lost.has('native.attention'));
+      expect(d.ctx.auth.connectedDeviceIds().has(deviceId)).toBe(true);
+    } finally {
+      off();
+      for (const c of [desk, phone, background]) c.ws.close();
+    }
+  });
+
   it('native push: registers APNs, the relay capability, encryption key and activity tokens', async () => {
     const { desk, phone, deviceId } = await pairPhone('Native push phone');
     // A one-shot ActivityKit token connection doesn't consume session updates.
