@@ -112,7 +112,7 @@ describe('session limit questions', () => {
         { topic: 'permission.requested', data: question },
       ]);
       expect(approvalNote(question, parent, 'Repo')).toMatchObject({
-        title: 'Question · Repo',
+        title: 'Questions',
         path: `/?session=${parent.id}&req=${id}`,
       });
       const queued = await r.spawn(parent, 'Second');

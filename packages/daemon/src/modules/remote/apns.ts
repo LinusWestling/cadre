@@ -7,7 +7,7 @@ import {
   sign,
 } from 'node:crypto';
 import path from 'node:path';
-import { type APP_NAME, APP_SLUG, type NotificationPreferences } from '@aieditor/shared';
+import { type APP_NAME, APP_SLUG, type NotificationPreferences, PHONE_STATUS } from '@aieditor/shared';
 import { readJson, writeJson } from '../../core/jsonFile.ts';
 import type { NativePushRegistration } from './devices.ts';
 import type { PushResult } from './webpush.ts';
@@ -62,9 +62,9 @@ export function encryptNativeAlert(keyBase64: string, alert: NativeAlert, nonce 
 
 /** The generic step text of each card kind: ActivityKit content-state crosses the relay in the clear. */
 export const PUSHED_STEP = {
-  working: 'Agent is working',
-  waiting: 'An agent needs you',
-  finished: 'Agent finished',
+  working: PHONE_STATUS.working,
+  waiting: PHONE_STATUS.permission,
+  finished: PHONE_STATUS.completed,
   failed: 'Agent stopped',
 } as const;
 
@@ -86,13 +86,16 @@ export type NativeActivityState = {
   resetsAt?: number;
   request?: {
     id: string;
-    title: 'Approval needed';
+    title: typeof PHONE_STATUS.permission;
     allowOptionId: string;
     denyOptionId: string;
     askedAt: number;
   };
 } & {
-  [K in keyof typeof PUSHED_STEP]: { kind: K; step: (typeof PUSHED_STEP)[K] };
+  [K in keyof typeof PUSHED_STEP]: {
+    kind: K;
+    step: (typeof PUSHED_STEP)[K] | (K extends 'waiting' ? typeof PHONE_STATUS.questions : never);
+  };
 }[keyof typeof PUSHED_STEP];
 
 export interface NativeActivityPush {
@@ -168,11 +171,24 @@ export class NativePushSender {
     });
   }
 
-  sendActivity(
+  async sendActivity(
     registration: NativePushRegistration,
     activity: NativeActivityPush,
   ): Promise<NativePushResult> {
-    return this.#send(registration.capability, activity);
+    const result = await this.#send(registration.capability, activity);
+    // Older relays strictly validate the original phrases before forwarding anything.
+    // Retry only that rejection, never an ambiguous delivery or a network failure.
+    const state = activity.contentState;
+    if (result.status !== 400 || state.kind === 'failed') return result;
+    const legacy = { working: 'Agent is working', waiting: 'An agent needs you', finished: 'Agent finished' };
+    return this.#send(registration.capability, {
+      ...activity,
+      contentState: {
+        ...state,
+        step: legacy[state.kind],
+        ...(state.request ? { request: { ...state.request, title: 'Approval needed' } } : {}),
+      },
+    });
   }
 
   async #send(capability: string, value: RelayBody): Promise<NativePushResult> {

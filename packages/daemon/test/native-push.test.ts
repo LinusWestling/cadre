@@ -65,13 +65,14 @@ describe('native APNs push', () => {
     expect(approvalActions(req)).toEqual({ requestId: 'r', allowOptionId: 'once', denyOptionId: 'deny' });
     expect(approvalActions({ ...req, kind: 'question' })).toBeUndefined();
     expect(approvalActions({ ...req, detail: { tool: 'switch_mode' } })).toBeUndefined();
+    expect(approvalActions({ ...req, detail: { tool: 'ExitPlanMode' } })).toBeUndefined();
   });
 
   it('round-trips the versioned AES-256-GCM envelope used by CryptoKit', () => {
     const alert: NativeAlert = {
       version: 1,
       kind: 'approval',
-      title: 'Approval needed',
+      title: 'Permission needed',
       body: 'An agent asks to run a command',
       path: '/?session=s1&req=r1',
       sessionId: 's1',
@@ -142,7 +143,7 @@ describe('native APNs push', () => {
 });
 
 describe('native routing and preferences', () => {
-  it('sends approvals, finished and usage-limit alerts only when their preference is on', async () => {
+  it('sends enabled permissions and completions, leaving usage pauses in the app', async () => {
     const bus = new EventBus();
     let preferences = defaults();
     let sessions: SessionSummary[] = [];
@@ -189,7 +190,11 @@ describe('native routing and preferences', () => {
     } as PermissionRequest;
     bus.emit('permission.requested', request);
     await eventually(() => alerts.length === 1);
-    expect(alerts[0]).toMatchObject({ kind: 'approval', approval: { requestId: 'r1' } });
+    expect(alerts[0]).toMatchObject({
+      title: 'Permission needed',
+      kind: 'approval',
+      approval: { requestId: 'r1' },
+    });
 
     live.add('d1');
     bus.emit('permission.requested', { ...request, id: 'connected' });
@@ -216,7 +221,7 @@ describe('native routing and preferences', () => {
     sessions = [idle];
     bus.emit('session.updated', idle);
     await eventually(() => alerts.length === 2);
-    expect(alerts[1]?.kind).toBe('finished');
+    expect(alerts[1]).toMatchObject({ kind: 'finished', title: 'Completed', body: 'repo · Task' });
 
     preferences = notificationPreferencesSchema.parse({ standard: { finished: false } });
     const other = { ...session, id: 's2' } as SessionSummary;
@@ -238,22 +243,8 @@ describe('native routing and preferences', () => {
     } as SessionSummary;
     sessions = [paused];
     bus.emit('session.updated', paused);
-    await eventually(() => alerts.length === 3);
-    expect(alerts[2]?.kind).toBe('usageLimit');
-
-    preferences = notificationPreferencesSchema.parse({ standard: { usageLimit: false } });
-    const limited = { ...session, id: 's3', state: 'running' } as SessionSummary;
-    sessions = [limited];
-    bus.emit('session.created', limited);
-    const limitedPaused = {
-      ...limited,
-      state: 'paused',
-      usagePause: { windowId: 'session', at: new Date().toISOString() },
-    } as SessionSummary;
-    sessions = [limitedPaused];
-    bus.emit('session.updated', limitedPaused);
     await new Promise((resolve) => setImmediate(resolve));
-    expect(alerts).toHaveLength(3);
+    expect(alerts).toHaveLength(2);
     notifier.dispose();
   });
 });
@@ -400,8 +391,8 @@ describe('ActivityKit push planning and delivery', () => {
     await eventually(() => pushes.length === 2);
     expect(pushes[1]?.contentState).toMatchObject({
       kind: 'waiting',
-      step: 'An agent needs you',
-      request: { id: 'r1', title: 'Approval needed' },
+      step: 'Permission needed',
+      request: { id: 'r1', title: 'Permission needed' },
     });
     bus.emit('permission.resolved', {
       requestId: 'r1',
@@ -428,6 +419,14 @@ describe('ActivityKit push planning and delivery', () => {
     await devices.setNativeActivity(id, 's2', 'f'.repeat(64));
     await eventually(() => pushes.length === 7);
     expect(pushes[6]).toMatchObject({ event: 'update', deviceToken: 'f'.repeat(64) });
+    const attention = { sessionId: 's2', terminalId: 't', queued: null, transcript: 'ok' as const };
+    bus.emit('native.attention', { ...attention, dialog: { title: 'Private prompt', options: [] } });
+    await eventually(() => pushes.length === 8);
+    expect(pushes[7]?.contentState).toMatchObject({ kind: 'waiting', step: 'Questions', buttons: false });
+    expect(JSON.stringify(pushes[7])).not.toContain('Private prompt');
+    bus.emit('native.attention', { ...attention, dialog: null });
+    await eventually(() => pushes.length === 9);
+    expect(pushes[8]?.contentState.step).toBe('Working');
     notifier.dispose();
   });
 
@@ -472,7 +471,10 @@ describe('ActivityKit push planning and delivery', () => {
     const session = { id: 's1', state: 'running', createdAt: new Date(0).toISOString() } as SessionSummary;
     expect(pushedActivityState(session, undefined, defaults(), 0)).toBeNull();
     const followed = notificationPreferencesSchema.parse({ visual: { followedSessions: ['s1'] } });
-    expect(pushedActivityState(session, undefined, followed, 0)?.kind).toBe('working');
+    expect(pushedActivityState(session, undefined, followed, 0)).toMatchObject({
+      kind: 'working',
+      step: 'Working',
+    });
     const req = {
       id: 'r',
       kind: 'shell',
@@ -485,6 +487,11 @@ describe('ActivityKit push planning and delivery', () => {
     const locked = notificationPreferencesSchema.parse({ standard: { approvalOnLockScreen: false } });
     expect(pushedActivityState(session, req, locked, 0)).toMatchObject({ kind: 'waiting', buttons: false });
     expect(pushedActivityState(session, req, locked, 0)?.request).toBeUndefined();
+    expect(pushedActivityState(session, { ...req, kind: 'question' }, defaults(), 0)).toMatchObject({
+      kind: 'waiting',
+      step: 'Questions',
+      buttons: false,
+    });
     req.options[0]!.id = 'private shell command';
     const state = pushedActivityState(session, req, defaults(), 0);
     expect(state?.buttons).toBe(false);
@@ -723,7 +730,7 @@ describe('ActivityKit push planning and delivery', () => {
         resetsAt: Number.MAX_SAFE_INTEGER,
         request: {
           id,
-          title: 'Approval needed',
+          title: 'Permission needed',
           allowOptionId: id,
           denyOptionId: id,
           askedAt: Number.MAX_SAFE_INTEGER,
@@ -753,6 +760,32 @@ describe('ActivityKit push planning and delivery', () => {
 });
 
 describe('relay revocation (D120)', () => {
+  it('falls back to legacy activity labels only on a relay schema rejection', async () => {
+    const dir = await tempDir();
+    const bodies: string[] = [];
+    const sender = new NativePushSender({
+      keys: await loadOrCreateRelayKeys(dir),
+      relayUrl: () => 'https://relay.example',
+      fetch: async (_url, init) => {
+        bodies.push(JSON.parse(init.body.toString()).contentState.step);
+        return { status: bodies.length === 1 ? 400 : 200 };
+      },
+    });
+    const result = await sender.sendActivity(registration, {
+      version: 1,
+      kind: 'activity',
+      deviceToken: 'c'.repeat(64),
+      registrationToken: registration.deviceToken,
+      environment: 'sandbox',
+      event: 'update',
+      timestamp: 0,
+      topic: 's1',
+      contentState: { kind: 'waiting', step: 'Questions', startedAt: 0, route: '', host: '', buttons: false },
+    });
+    expect(result.ok).toBe(true);
+    expect(bodies).toEqual(['Questions', 'An agent needs you']);
+  });
+
   it('reports 403 as revoked, 410 as gone and a stale timestamp (401) as neither', async () => {
     const dir = await tempDir();
     let status = 403;
@@ -771,7 +804,7 @@ describe('relay revocation (D120)', () => {
         event: 'end',
         contentState: {
           kind: 'working',
-          step: 'Agent is working',
+          step: 'Working',
           startedAt: 0,
           route: '',
           host: '',
