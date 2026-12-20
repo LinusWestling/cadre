@@ -128,7 +128,7 @@ To put a task away, hover over its sidebar card and click **Archive task**, or o
 
 To permanently remove active tracking and keep the chats, send **/task delete** on its own.
 
-Under **Settings → Agents**, customize the first-message task offer and model check, the task command and progress reminders. A model suggestion leaves the session unchanged. Ask an agent to propose a prompt change in chat and review the exact revision on desktop. It needs your approval even in Yolo.
+Under **Settings → Skills & guidance → Cadre prompts**, customize the first-message task offer and model check, the task command and progress reminders. A model suggestion leaves the session unchanged. Ask an agent to propose a prompt change in chat and review the exact revision on desktop. It needs your approval even in Yolo.
 
 ## Review a result
 

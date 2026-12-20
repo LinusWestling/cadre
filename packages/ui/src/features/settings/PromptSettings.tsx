@@ -12,12 +12,13 @@ import { type ReactNode, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAction } from '../../api/action.ts';
 import { Toggle } from '../../design/controls.tsx';
-import { Disclosure } from '../../design/layout.tsx';
+import { Disclosure, SettingsGroup } from '../../design/layout.tsx';
 import { Modal } from '../../design/Modal.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { usePromptProposals, useSettings } from '../../domains/settings/data.ts';
 import { promptEdit } from '../../domains/settings/prompts.ts';
 import { useApp } from '../../state/app.tsx';
+import { overlays } from '../../state/overlays.ts';
 import './prompts.css';
 
 // Keep the modal outside the scrolling settings panel, even when opened near its bottom.
@@ -126,10 +127,9 @@ function PromptEditor({
 export function PromptSettings() {
   const { settings } = useSettings();
   const [editing, edit] = useState<PromptKey | null>(null);
-  if (!settings) return null;
+  if (!settings) return <div className="sm t2">Loading prompts…</div>;
   return (
-    <div className="card pad stack gap-3" data-testid="assistant-prompts">
-      <b className="sm">{APP_NAME} prompts</b>
+    <div className="stack gap-3" data-testid="assistant-prompts">
       {PROMPT_KEYS.map((key) => {
         const { title, when } = prompts[key];
         const { enabled, text } = settings.prompts[key];
@@ -149,60 +149,96 @@ export function PromptSettings() {
           </div>
         );
       })}
+      <p className="m0 t3 xs">
+        Choose Edit to change a prompt, turn it off or restore the default for all projects.
+      </p>
       {editing && <PromptEditor name={editing} saved={settings.prompts[editing]} close={() => edit(null)} />}
     </div>
   );
 }
 
-export function PromptFaq() {
-  const { settings } = useSettings();
-  const [showPrompts, setShowPrompts] = useState(false);
-  return (
-    <div className="card pad stack gap-3">
-      <b className="sm">How do I track work across chats?</b>
-      <p className="m0 sm t2">
+const questions = [
+  {
+    title: 'How do I track work across chats?',
+    answer: (
+      <>
         Add <code>/task</code> to a request or send it on its own. Your agent can update criteria and record
         evidence as work progresses. Chats and worktrees share one task per repository. Send{' '}
         <code>/task delete</code> to remove tracking and keep the chats.
-      </p>
-      <b className="sm">Why did my agent suggest another model?</b>
-      <p className="m0 sm t2">
-        On the first message, your agent can recommend an installed model that better suits the work. You
-        decide whether to switch.
-      </p>
-      <b className="sm">What does my agent receive?</b>
-      <p className="m0 sm t2">
-        {APP_NAME} adds the relevant prompts to your message. In Settings → Agents, choose Edit to change a
-        prompt, turn it off or restore its default. Changes apply across projects the next time the prompt is
-        used. Agents can still read disabled prompts in the app guide.
-      </p>
-      <b className="sm">Can I change prompts from chat?</b>
-      <p className="m0 sm t2">
+      </>
+    ),
+  },
+  {
+    title: 'Why did my agent suggest another model?',
+    answer:
+      'At the start of substantial work, your agent can recommend an installed model that better suits the work. You decide whether to switch.',
+  },
+  {
+    title: 'What does my agent receive?',
+    answer: `${APP_NAME} adds the relevant prompts to your message. Changes apply across projects the next time the prompt is used. Agents can still read disabled prompts in the app guide.`,
+    link: { label: `Edit ${APP_NAME} prompts`, open: overlays.openPrompts },
+  },
+  {
+    title: 'Can I change prompts from chat?',
+    answer: (
+      <>
         Ask your agent to suggest a revision. It can read prompts through <code>app_guide</code> and submit a
-        change with <code>propose_prompt</code>. Review the wording in Settings → Agents. Only you can apply
-        each revision, even in Yolo.
-      </p>
-      {settings && (
+        change with <code>propose_prompt</code>. Review the wording in Skills &amp; guidance. Only you can
+        apply each revision, even in Yolo.
+      </>
+    ),
+    link: { label: 'Review prompt changes', open: () => overlays.openSettings('knowledge') },
+  },
+];
+
+export function PromptFaq() {
+  const { settings } = useSettings();
+  const [open, setOpen] = useState('');
+  const [showPrompts, setShowPrompts] = useState(false);
+  return (
+    <>
+      <SettingsGroup title={`Working with ${APP_NAME}`}>
+        {questions.map(({ title, answer, link }) => (
+          <Disclosure
+            key={title}
+            label={title}
+            open={open === title}
+            onToggle={() => setOpen(open === title ? '' : title)}
+          >
+            <p className="m0 sm t2">{answer}</p>
+            {link && (
+              <div>
+                <button type="button" className="btn sm ghost" onClick={link.open}>
+                  {link.label} →
+                </button>
+              </div>
+            )}
+          </Disclosure>
+        ))}
+      </SettingsGroup>
+      <SettingsGroup title="App guide">
         <Disclosure
-          label="What prompts are in the app guide now?"
+          label="View current prompts"
           open={showPrompts}
           onToggle={() => setShowPrompts(!showPrompts)}
         >
-          {PROMPT_KEYS.map((key) => (
-            <div className="stack gap-1" key={key}>
-              <span className="sm">
-                {prompts[key].title} · {settings.prompts[key].enabled ? 'On' : 'Off'}
-              </span>
-              <p className="prompt-copy m0 sm t2 pre-wrap">{settings.prompts[key].text}</p>
-            </div>
-          ))}
+          {!settings && <div className="sm t2">Loading prompts…</div>}
+          {settings &&
+            PROMPT_KEYS.map((key) => (
+              <div className="stack gap-1" key={key}>
+                <b className="sm">
+                  {prompts[key].title} · {settings.prompts[key].enabled ? 'On' : 'Off'}
+                </b>
+                <p className="prompt-copy m0 sm t2 pre-wrap">{settings.prompts[key].text}</p>
+              </div>
+            ))}
         </Disclosure>
-      )}
-    </div>
+      </SettingsGroup>
+    </>
   );
 }
 
-/** A notice outside Settings, and the complete review queue at the top of Settings → Agents. */
+/** The shell notice and the review queue at the top of Skills & guidance. */
 export function PromptReviews({ notice = false }: { notice?: boolean }) {
   const { proposals, error, respond, busy } = usePromptProposals();
   const { toast } = useApp();
@@ -238,7 +274,7 @@ export function PromptReviews({ notice = false }: { notice?: boolean }) {
           <button
             type="button"
             className="btn sm ghost"
-            title="Review later in Settings → Agents"
+            title="Review later in Settings → Skills &amp; guidance"
             onClick={() => setLater(latest)}
           >
             Later
@@ -248,20 +284,23 @@ export function PromptReviews({ notice = false }: { notice?: boolean }) {
           </button>
         </div>
       )}
-      {!notice &&
-        proposals.map((p) => (
-          <div key={p.requestId} className="card pad row">
-            <div className="grow">
-              <b className="sm">Proposed change to {prompts[p.key].title}</b>
-              <div className="ell xs t2">
-                {PROVIDERS[p.provider].label} · <bdi>{p.title}</bdi>
+      {!notice && proposals.length > 0 && (
+        <SettingsGroup title={proposals.length === 1 ? 'Review prompt change' : 'Review prompt changes'}>
+          {proposals.map((p) => (
+            <div key={p.requestId} className="settings-row">
+              <div className="grow">
+                <b className="sm">{prompts[p.key].title}</b>
+                <div className="ell xs t2">
+                  {PROVIDERS[p.provider].label} · <bdi>{p.title}</bdi>
+                </div>
               </div>
+              <button type="button" className="btn sm" onClick={() => setReview(p)}>
+                Review
+              </button>
             </div>
-            <button type="button" className="btn sm" onClick={() => setReview(p)}>
-              Review
-            </button>
-          </div>
-        ))}
+          ))}
+        </SettingsGroup>
+      )}
       {review &&
         inWindow(
           <Modal

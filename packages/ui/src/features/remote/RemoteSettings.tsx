@@ -4,16 +4,14 @@ import { useAction } from '../../api/action.ts';
 import { ChoiceRow, Toggle } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
 import { Icon } from '../../design/Icon.tsx';
+import { Disclosure, SettingsGroup } from '../../design/layout.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
 import { ago, useDevices, useRemoteStatus } from '../../domains/remote/data.ts';
 import { useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
 import './remote.css';
 
-/**
- * st-remote + st-revoke: provider, reachability, the device list with revoke. Exported for W7's
- * Settings page ("Remote access & devices").
- */
+/** Remote provider, reachability, pairing and paired-device management. */
 export function RemoteSettings({
   onPair,
   onSetup,
@@ -27,6 +25,8 @@ export function RemoteSettings({
   const { settings, patch } = useSettings();
   const configured = s.provider ?? settings?.remote.lastProvider;
   const [revoke, setRevoke] = useState<PairedDevice | null>(null);
+  const [showSetup, setShowSetup] = useState(false);
+  const [pairingSteps, setPairingSteps] = useState(false);
   const on = s.state === 'on' || s.state === 'starting';
   const keepsAwake = api.app?.platform === 'darwin' || api.app?.platform === 'win32';
 
@@ -64,125 +64,152 @@ export function RemoteSettings({
     ) : (
       <span className="chip">off</span>
     );
+  const empty = !devices.loading && !devices.error && !devices.list.length;
 
   return (
     <div className="stack rset" data-testid="remote-settings">
-      <div className="sh3">
-        <b>Remote access</b>
-        <span className="sp" />
-        <span className="sm t2">{on ? `On while ${APP_NAME} is open` : 'Off'}</span>
-        <Toggle
-          on={on}
-          label="Remote access"
-          disabled={toggling}
-          testId="remote-toggle"
-          onChange={() => void toggle()}
-        />
-      </div>
-      {on && keepsAwake && (
-        <div className="t3 xs">
-          This computer won’t sleep when idle; the screen can still turn off and lock. Choosing Sleep, closing
-          the lid or signing out can still cut access.
-        </div>
-      )}
-      {/* By the saved choice, not by whether the tunnel is up: the app opens at login for as long as a
-          provider is saved, so this must be reachable while remote access is failing too. */}
-      {settings?.remote.provider != null && keepsAwake && (
-        <div className="row">
+      <SettingsGroup title="Remote access">
+        <div className="settings-row">
           <span className="stack grow">
-            <span className="sm">Open {APP_NAME} when I log in</span>
+            <b>
+              {s.state === 'on'
+                ? 'Remote access is on'
+                : s.state === 'starting'
+                  ? 'Remote access is starting'
+                  : s.state === 'error'
+                    ? 'Remote access needs attention'
+                    : 'Remote access is off'}
+            </b>
             <span className="t3 xs">
-              After this computer restarts, remote access comes back by itself once you are logged in.
+              {on ? `On while ${APP_NAME} is open` : `Only a browser on this computer can reach ${APP_NAME}.`}
             </span>
           </span>
           <Toggle
-            on={settings?.remote.openAtLogin !== false}
-            label={`Open ${APP_NAME} when I log in`}
-            testId="remote-open-at-login"
-            onChange={() => void patch({ remote: { openAtLogin: settings?.remote.openAtLogin === false } })}
+            on={on}
+            label="Remote access"
+            disabled={toggling}
+            testId="remote-toggle"
+            onChange={() => void toggle()}
           />
         </div>
-      )}
-      <div className="stack gap-2" role="radiogroup" aria-label="Remote provider">
-        <ChoiceRow
-          on={configured === 'tailscale'}
-          onClick={() => onSetup('tailscale')}
-          label="Tailscale"
-          description={
-            s.provider === 'tailscale' && s.appUrl ? s.appUrl : 'Private network · no domain needed'
-          }
-          trailing={configured === 'tailscale' ? chip : undefined}
-        />
-        <ChoiceRow
-          on={configured === 'cloudflare'}
-          onClick={() => onSetup('cloudflare')}
-          label="Cloudflare Tunnel + Access"
-          description={s.provider === 'cloudflare' && s.appUrl ? s.appUrl : 'Needs a domain on Cloudflare'}
-          trailing={configured === 'cloudflare' ? chip : undefined}
-        />
-      </div>
-      {s.state === 'error' && s.error && <div className="chip bad wrap">{s.error}</div>}
-      {s.warning && <div className="t3 xs">{s.warning}</div>}
+        {on && keepsAwake && (
+          <div className="settings-block t3 xs">
+            This computer won’t sleep when idle; the screen can still turn off and lock. Choosing Sleep,
+            closing the lid or signing out can still cut access.
+          </div>
+        )}
+        {/* A saved provider keeps this recovery setting reachable while the tunnel is down. */}
+        {settings?.remote.provider != null && keepsAwake && (
+          <div className="settings-row">
+            <span className="stack grow">
+              <b>Open {APP_NAME} when I log in</b>
+              <span className="t3 xs">
+                After this computer restarts, remote access comes back by itself once you are logged in.
+              </span>
+            </span>
+            <Toggle
+              on={settings.remote.openAtLogin !== false}
+              label={`Open ${APP_NAME} when I log in`}
+              testId="remote-open-at-login"
+              onChange={() => void patch({ remote: { openAtLogin: settings.remote.openAtLogin === false } })}
+            />
+          </div>
+        )}
+        {configured && (
+          <div className="settings-row">
+            <span className="stack grow">
+              <b>{configured === 'tailscale' ? 'Tailscale' : 'Cloudflare Tunnel + Access'}</b>
+              {s.appUrl && <span className="sm t2">{s.appUrl}</span>}
+            </span>
+            {chip}
+          </div>
+        )}
+        {s.error && s.state === 'error' && (
+          <div className="settings-row">
+            <span className="warn-t sm grow">{s.error}</span>
+            <button type="button" className="btn sm" onClick={() => onSetup(configured)}>
+              Open setup
+            </button>
+          </div>
+        )}
+        {s.warning && <div className="settings-block sm t2">{s.warning}</div>}
+        <Disclosure
+          label="Set up a connection"
+          meta="Tailscale or Cloudflare"
+          open={showSetup}
+          onToggle={() => setShowSetup(!showSetup)}
+        >
+          <div className="stack gap-2" role="radiogroup" aria-label="Remote provider">
+            <ChoiceRow
+              on={configured === 'tailscale'}
+              onClick={() => onSetup('tailscale')}
+              label="Tailscale"
+              description={
+                s.provider === 'tailscale' && s.appUrl ? s.appUrl : 'Private network · no domain needed'
+              }
+            />
+            <ChoiceRow
+              on={configured === 'cloudflare'}
+              onClick={() => onSetup('cloudflare')}
+              label="Cloudflare Tunnel + Access"
+              description={
+                s.provider === 'cloudflare' && s.appUrl ? s.appUrl : 'Requires a domain on Cloudflare'
+              }
+            />
+          </div>
+        </Disclosure>
+      </SettingsGroup>
 
-      <div className="sh3">
-        <b>Paired devices</b>
-        <span className="sp" />
-        <button type="button" className="btn sm pri" onClick={onPair} data-testid="pair-btn">
-          <Icon name="qr" size="s" />
-          Pair a device…
-        </button>
-      </div>
-      <div className="card scroll-x">
-        <table className="tbl">
-          <thead>
-            <tr>
-              <th>Device</th>
-              <th>Paired</th>
-              <th>Last seen</th>
-              <th>Push</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {devices.list.map((d) => (
-              <tr key={d.id} data-testid="device-row">
-                <td>
-                  <span className="row">
-                    <Icon name={d.kind === 'installed-app' ? 'phone' : 'monitor'} size="s" />
-                    <b>{d.name}</b>
-                    <span className="t3">{d.kind === 'installed-app' ? 'installed app' : 'browser'}</span>
-                  </span>
-                </td>
-                <td>{ago(d.createdAt)}</td>
-                <td>
-                  {d.connected ? (
-                    <span className="row">
-                      <Dot tone="ok" />
-                      now
-                    </span>
-                  ) : (
-                    ago(d.lastSeenAt)
-                  )}
-                </td>
-                <td>{d.push ? 'on' : 'off'}</td>
-                <td className="end">
-                  <button type="button" className="btn sm ghost danger" onClick={() => setRevoke(d)}>
-                    Revoke
-                  </button>
-                </td>
-              </tr>
-            ))}
-            {!devices.list.length && (
-              <tr>
-                <td colSpan={5} className="t3">
-                  No paired devices yet.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-      <div className="t3 xs">Each device has its own token. Phones never get a terminal or the editor.</div>
+      <SettingsGroup title="Paired devices">
+        <div className="settings-row">
+          <span className="stack grow">
+            <b>{empty ? 'No paired devices' : 'Pair a device'}</b>
+            <span className="t3 xs">
+              {empty
+                ? on
+                  ? 'Pair your phone to connect to this computer.'
+                  : 'For a phone, set up remote access first.'
+                : 'Each device has its own token. Phones never get a terminal or the editor.'}
+            </span>
+          </span>
+          <button type="button" className="btn sm pri" onClick={onPair} data-testid="pair-btn">
+            <Icon name="qr" size="s" />
+            Pair a device
+          </button>
+        </div>
+        {devices.loading && <div className="settings-block t3 sm">Loading devices…</div>}
+        {devices.error && (
+          <div className="settings-row">
+            <span className="sm warn-t grow">{devices.error.message}</span>
+            <button type="button" className="btn sm" onClick={devices.reload}>
+              Check again
+            </button>
+          </div>
+        )}
+        {devices.list.map((d) => (
+          <div className="settings-row" key={d.id} data-testid="device-row">
+            <span className="row grow">
+              <Icon name={d.kind === 'installed-app' ? 'phone' : 'monitor'} size="s" />
+              <span className="stack grow">
+                <b>{d.name}</b>
+                <span className="t3 xs">
+                  {d.kind === 'installed-app' ? 'Installed app' : 'Browser'} · Paired {ago(d.createdAt)} ·
+                  Last seen {d.connected ? 'now' : ago(d.lastSeenAt)} · Push {d.push ? 'on' : 'off'}
+                </span>
+              </span>
+            </span>
+            <button type="button" className="btn sm ghost danger" onClick={() => setRevoke(d)}>
+              Revoke
+            </button>
+          </div>
+        ))}
+        <Disclosure label="Pairing steps" open={pairingSteps} onToggle={() => setPairingSteps(!pairingSteps)}>
+          <div className="t3 sm">
+            Scan the install QR code → add {APP_NAME} to the Home Screen → enter the expiring code → check
+            that both devices show the same words → confirm.
+          </div>
+        </Disclosure>
+      </SettingsGroup>
 
       {revoke && (
         <ConfirmModal

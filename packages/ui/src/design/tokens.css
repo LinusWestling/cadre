@@ -27,6 +27,7 @@
 }
 html[data-theme=dark]{
   color-scheme:dark;
+  --settings-canvas:#11161c;--settings-surface:#202730;--settings-control-edge:#84949d;
   --font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --r1:8px;--r2:12px;--r3:16px;--r4:20px;
   --page:#050609;
@@ -77,6 +78,7 @@ html[data-theme=light]{
   --file-file:#555f71;
 
   color-scheme:light;
+  --settings-canvas:#f4f6f6;--settings-surface:#fff;--settings-control-edge:#718084;
   --font:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --r1:9px;--r2:14px;--r3:22px;--r4:26px;
   --page:#d3d5dc;

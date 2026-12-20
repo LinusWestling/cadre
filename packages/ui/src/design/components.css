@@ -629,7 +629,6 @@ fieldset.seg{margin:0;min-inline-size:0}
 /* The accent reaches the active item's icon, section headings and links, not only its outline. */
 .snav.on svg,.tabs>button.on svg{color:var(--ac)}
 html[data-theme=light] .tabs>button.on svg{color:inherit}
-.settings-hd h2{color:var(--ac-text)}
 .cmp:focus-within,html[data-theme=light] .cmp:focus-within{border-color:var(--ac-edge)}
 /* RollingNumber: one column of digits per place, moved to the digit it shows. The columns are generated
    content, so the only text in the document is the plain value (.vh). */

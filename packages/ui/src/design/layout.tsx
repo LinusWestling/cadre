@@ -29,7 +29,16 @@ export function PanelHeader({
   );
 }
 
-/** One collapsible group: label, a short count, and the content only when open. */
+export function SettingsGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="settings-group">
+      <h3>{title}</h3>
+      <div className="settings-surface">{children}</div>
+    </section>
+  );
+}
+
+/** One collapsible group: label, a short count, and a body that can retain editable state while closed. */
 export function Disclosure({
   label,
   meta,
@@ -38,11 +47,13 @@ export function Disclosure({
   onToggle,
   children,
   testId,
+  keepMounted = false,
 }: {
   label: ReactNode;
   meta?: ReactNode;
   warn?: boolean;
   open: boolean;
+  keepMounted?: boolean;
   onToggle: () => void;
   children: ReactNode;
   testId?: string;
@@ -54,7 +65,11 @@ export function Disclosure({
         <span className={`xs ${warn ? 'warn-t' : 't3'}`}>{meta}</span>
         <Icon name={open ? 'cd' : 'cr'} size="s" />
       </button>
-      {open && <div className="kn-gb">{children}</div>}
+      {(open || keepMounted) && (
+        <div className={open ? 'kn-gb' : undefined} hidden={!open}>
+          {children}
+        </div>
+      )}
     </div>
   );
 }

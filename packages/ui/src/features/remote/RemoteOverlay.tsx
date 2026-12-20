@@ -35,8 +35,7 @@ export function RemoteOverlay() {
     return () => window.removeEventListener(EVT, on);
   }, []);
   if (!view) return null;
-  const title =
-    view === 'pair' ? 'Pair your phone' : view === 'setup' ? 'Remote access' : 'Remote access & devices';
+  const title = view === 'pair' ? 'Pair your phone' : view === 'setup' ? 'Remote access' : 'Remote & devices';
   return (
     <Modal
       title={

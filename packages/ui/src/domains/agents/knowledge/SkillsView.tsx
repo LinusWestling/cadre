@@ -6,7 +6,7 @@ import { Disclosure } from '../../../design/layout.tsx';
 import { useApp } from '../../../state/app.tsx';
 import { desktop } from '../../../state/desktop.ts';
 import { callName, skillKey, useSkills } from './data.ts';
-import { canManageSkillLink, groupSkills, othersRead } from './skillGroups.ts';
+import { canManageSkillLink, groupSkills, othersRead, skillsForScope } from './skillGroups.ts';
 
 /** One skill opened: link state, problems, how to call it, who uses it, where it lives. */
 function SkillBody({ s, busy, onLink }: { s: SkillInfo; busy: boolean; onLink: () => void }) {
@@ -77,19 +77,16 @@ function SkillBody({ s, busy, onLink }: { s: SkillInfo; busy: boolean; onLink: (
 }
 
 /** Every skill the agents can load, grouped by where it lives, filterable, one open at a time. */
-export function SkillsView() {
+export function SkillsView({ scope }: { scope: SkillInfo['scope'] }) {
   const { repo } = useApp();
   const { skills: all, error, link, busy } = useSkills(repo?.id);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState('');
   const [pluginOpen, setPluginOpen] = useState('');
-  const shown = (all ?? []).filter(
-    (s) => !q || `${s.name} ${s.description}`.toLowerCase().includes(q.trim().toLowerCase()),
-  );
+  const shown = skillsForScope(all ?? [], scope, q);
   const { own, plugins } = groupSkills(shown);
   const groups: Array<[string, SkillInfo[]]> = [
-    [repo ? `This repo · ${repo.name}` : 'This repo', own.filter((s) => s.scope === 'repo' && !s.source)],
-    ['Your skills · every agent', own.filter((s) => s.scope === 'user' && !s.source)],
+    ['Shared skills', own.filter((s) => !s.source)],
     ['Claude Code only', own.filter((s) => s.source === 'claude')],
   ];
   const renderSkills = (rows: SkillInfo[]) =>
@@ -115,27 +112,29 @@ export function SkillsView() {
       );
     });
   return (
-    <div className="card pad stack gap-2" data-testid="kn-skills">
-      <b className="sm">Skills</b>
+    <div className="stack gap-2" data-testid={scope === 'repo' ? 'kn-skills' : 'kn-installed-skills'}>
       <label className="in">
         <Icon name="search" size="s" />
         <input
           value={q}
           onChange={(e) => setQ(e.currentTarget.value)}
-          placeholder="Filter skills"
-          aria-label="Filter skills"
+          placeholder="Filter by name or description"
+          aria-label={scope === 'repo' ? 'Filter repository skills' : 'Filter installed skills'}
           className="grow min0"
         />
       </label>
       {error && <div className="warn-t sm">{error.message}</div>}
-      {all && !all.length && (
-        <div className="t3 sm">
-          No skills yet. Put a folder with a SKILL.md in <span className="mono">~/.agents/skills</span> or the
-          repo’s <span className="mono">.agents/skills</span>.
-        </div>
-      )}
       {!all && !error && <div className="t3 sm">Loading skills…</div>}
-      {all?.length && !shown.length ? <div className="t3 sm">No matching skills.</div> : null}
+      {all &&
+        !shown.length &&
+        (q.trim() ? (
+          <div className="t3 sm">No matching skills.</div>
+        ) : (
+          <div className="t3 sm">
+            No skills here yet. Put a folder with a SKILL.md in{' '}
+            <span className="mono">{scope === 'repo' ? '.agents/skills' : '~/.agents/skills'}</span>.
+          </div>
+        ))}
       {groups.map(([label, rows]) =>
         rows.length ? (
           <div key={label} className="stack gap-1">

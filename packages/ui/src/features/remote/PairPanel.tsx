@@ -65,7 +65,7 @@ export function PairPanel({ onPaired }: { onPaired?: (name: string) => void }) {
           </span>
           <b>{paired}</b>&nbsp;is paired
         </div>
-        <div className="t3 sm">It can be revoked any time in Settings → Remote access &amp; devices.</div>
+        <div className="t3 sm">It can be revoked any time in Settings → Remote &amp; devices.</div>
       </div>
     );
 

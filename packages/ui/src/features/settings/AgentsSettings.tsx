@@ -11,9 +11,9 @@ import {
 import { useState } from 'react';
 import { Checkbox, Toggle } from '../../design/controls.tsx';
 import { Avatar, Icon } from '../../design/Icon.tsx';
-import { Disclosure } from '../../design/layout.tsx';
+import { Disclosure, SettingsGroup } from '../../design/layout.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
-import { ConnectButtons, ConnectHint, statusText, useConnect } from '../../domains/agents/AgentConnect.tsx';
+import { ConnectButtons, ConnectHint, useConnect } from '../../domains/agents/AgentConnect.tsx';
 import { useAgents, useModelDiscovery } from '../../domains/agents/data.ts';
 import { effortName } from '../../domains/agents/effort.ts';
 import { HarnessCapabilities } from '../../domains/agents/knowledge/HarnessCapabilities.tsx';
@@ -22,8 +22,8 @@ import { visibleModels } from '../../domains/agents/logic.ts';
 import { useHiddenModels } from '../../domains/agents/modelPrefs.ts';
 import { useSettings } from '../../domains/settings/data.ts';
 import { overlays } from '../../state/overlays.ts';
+import { connectionLabel, providerConnection } from './connections.ts';
 import { BACKEND_LABEL } from './modeTable.ts';
-import { PromptReviews, PromptSettings } from './PromptSettings.tsx';
 
 function Harness({
   id,
@@ -48,80 +48,70 @@ function Harness({
     patch({ backends: { [id]: { enabled, ...cfg, ...change } } });
 
   return (
-    <div className="card pad stack gap-2" data-testid={`backend-${id}`}>
-      <div className="row wrap gap-2">
-        <div className="grow">
-          <b className="sm">{name}</b>
-          <div className="t3 xs">
-            {statusText(info)}
-            {info?.version ? ` · ${info.version}` : ''}
-          </div>
-        </div>
-        <ConnectButtons info={info} connect={connect} />
-        <div className="row gap-1">
-          <span className="xs t2">Use backend</span>
-          <Toggle
-            on={enabled}
-            disabled={!settings}
-            label={`Use backend ${name}`}
-            onChange={(on) => void save({ enabled: on })}
-          />
-        </div>
-      </div>
-      <ConnectHint info={info} connect={connect} />
-      {info?.login.status === 'signed-out' && info.installed && id === 'claude-acp' && (
-        <div className="t3 xs">
-          Set ANTHROPIC_API_KEY in the environment {APP_NAME} launches this harness from, then re-check.
+    <div className="stack gap-2" data-testid={`backend-${id}`}>
+      {info?.error && (
+        <div role="status" className="warn-t xs">
+          {info.error}
         </div>
       )}
-      <div className="row wrap gap-2">
-        <label className="stack gap-1 xs t2">
-          Default model
+      <div className="row wrap">
+        <div className="grow">
+          <b>Use this backend</b>
+          <div className="t3 xs">Show {name} in the composer.</div>
+        </div>
+        <Toggle
+          on={enabled}
+          disabled={!settings}
+          label={`Use backend ${name}`}
+          onChange={(on) => void save({ enabled: on })}
+        />
+      </div>
+      <label className="row wrap">
+        <span className="grow">Default model</span>
+        <select
+          className="in"
+          aria-label="Default model"
+          value={model}
+          disabled={!settings}
+          onChange={(e) => {
+            void save({ defaultModel: e.currentTarget.value || undefined });
+          }}
+        >
+          {modelChoices(models ? visibleModels(models, hidden) : null, model).map(({ id: value, label }) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {((info?.efforts?.length ?? 0) > 0 || effort) && (
+        <label className="row wrap">
+          <span className="grow">Default effort</span>
           <select
             className="in"
-            aria-label="Default model"
-            value={model}
+            aria-label="Default effort"
+            value={effort}
             disabled={!settings}
-            onChange={(e) => {
-              void save({ defaultModel: e.currentTarget.value || undefined });
-            }}
+            onChange={(e) => void save({ defaultEffort: e.currentTarget.value || undefined })}
           >
-            {modelChoices(models ? visibleModels(models, hidden) : null, model).map(
-              ({ id: value, label }) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ),
-            )}
+            <option value="">CLI default</option>
+            {effort && !info?.efforts?.includes(effort) && <option value={effort}>{effort}</option>}
+            {info?.efforts?.map((e) => (
+              <option key={e} value={e}>
+                {effortName(e)}
+              </option>
+            ))}
           </select>
         </label>
-        {((info?.efforts?.length ?? 0) > 0 || effort) && (
-          <label className="stack gap-1 xs t2">
-            Default effort
-            <select
-              className="in"
-              aria-label="Default effort"
-              value={effort}
-              disabled={!settings}
-              onChange={(e) => void save({ defaultEffort: e.currentTarget.value || undefined })}
-            >
-              <option value="">CLI default</option>
-              {effort && !info?.efforts?.includes(effort) && <option value={effort}>{effort}</option>}
-              {info?.efforts?.map((e) => (
-                <option key={e} value={e}>
-                  {effortName(e)}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-      </div>
+      )}
       <Disclosure
         label="Models shown in the composer"
         open={modelsOpen}
         onToggle={() => setModelsOpen(!modelsOpen)}
         meta={
-          models ? (
+          error ? (
+            'Discovery failed'
+          ) : models ? (
             <>
               <RollingNumber value={visibleModels(models, hidden).length} /> of {models.length}
             </>
@@ -159,10 +149,15 @@ function Harness({
         )}
       </Disclosure>
       <Disclosure
-        label="Launch options and capabilities"
+        label="Launch options &amp; capabilities"
         open={optionsOpen}
         onToggle={() => setOptionsOpen(!optionsOpen)}
       >
+        {info?.version && (
+          <div className="t3 xs">
+            {name} · {info.version}
+          </div>
+        )}
         <label className="stack gap-1 xs t2">
           Launch command
           <input
@@ -181,109 +176,203 @@ function Harness({
             }}
           />
         </label>
-        <div className="t3 xs">Save on blur. Clear to use the harness on PATH.</div>
+        <div className="t3 xs">
+          Changes save when you leave the field. Clear it to use the command on PATH.
+        </div>
         <HarnessCapabilities backend={id} />
       </Disclosure>
     </div>
   );
 }
 
-function ProviderCard({
+function ProviderRow({
   provider,
   agents,
   connect,
 }: {
   provider: ProviderId;
-  agents: AgentBackendInfo[] | undefined;
+  agents: ReturnType<typeof useAgents>['byBackend'];
   connect: ReturnType<typeof useConnect>;
 }) {
-  const [open, setOpen] = useState(provider === PROVIDER_IDS[0]);
+  const [open, setOpen] = useState(false);
+  const [backend, setBackend] = useState<BackendId>();
   const spec = PROVIDERS[provider];
-  const backends = agents?.filter((a) => a.provider === provider);
-  const signedIn = backends?.filter((a) => a.installed && a.login.status === 'signed-in').length;
+  const multi = spec.backends.length > 1;
+  const { label, setup } = providerConnection(provider, agents, connect.wait?.backend);
+
   return (
-    <div className="card" data-testid={`agent-${provider}`}>
-      <Disclosure
-        label={
-          <span className="row gap-2">
-            <Avatar provider={provider} />
+    <div data-testid={`agent-${provider}`}>
+      <div className="row wrap gap-1">
+        <button type="button" className="it kn-gh grow" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Avatar provider={provider} />
+          <span className="stack gap-1 grow">
             <b>{spec.label}</b>
+            <span className="t3 xs">{label}</span>
           </span>
-        }
-        meta={signedIn ? `${signedIn} signed in` : undefined}
-        open={open}
-        onToggle={() => setOpen(!open)}
-      >
-        {spec.backends.map((id) => (
-          <Harness key={id} id={id} info={backends?.find((a) => a.backend === id)} connect={connect} />
-        ))}
-      </Disclosure>
+          <Icon name={open ? 'cd' : 'cr'} size="s" />
+        </button>
+        {!multi && setup[0] && (
+          <div className="settings-block">
+            <ConnectButtons info={setup[0]} connect={connect} compact />
+          </div>
+        )}
+      </div>
+      {setup.map(
+        (info) =>
+          (multi || connect.wait?.backend === info.backend) && (
+            <div key={info.backend} className="kn-gb">
+              {multi && (
+                <div className="row wrap">
+                  <span className="sm grow">
+                    {HARNESSES[info.backend].name} · {connectionLabel(info)}
+                  </span>
+                  <ConnectButtons info={info} connect={connect} compact />
+                </div>
+              )}
+              <ConnectHint info={info} connect={connect} />
+              {info.backend === 'claude-acp' && info.installed && info.login.status === 'signed-out' && (
+                <div className="t3 xs">
+                  Set ANTHROPIC_API_KEY in the environment {APP_NAME} launches this backend from, then check
+                  again.
+                </div>
+              )}
+            </div>
+          ),
+      )}
+      {open && (
+        <div className="kn-gb">
+          {spec.backends.map((id) => {
+            const info = agents.get(id);
+            const controls = <Harness key={id} id={id} info={info} connect={connect} />;
+            return multi ? (
+              <Disclosure
+                key={id}
+                label={HARNESSES[id].name}
+                meta={connectionLabel(info)}
+                open={backend === id}
+                onToggle={() => setBackend(backend === id ? undefined : id)}
+              >
+                {controls}
+              </Disclosure>
+            ) : (
+              controls
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
 
-export function AgentsSettings() {
-  const { agents, error, recheck } = useAgents();
-  const connect = useConnect(recheck);
+const followUps = { interrupt: 'Interrupt and send now', queue: 'Wait for the current step' };
+
+function SessionPreferences() {
   const { settings, patch } = useSettings();
+  const [open, setOpen] = useState(false);
+  const agent = settings?.defaultProvider;
+  return (
+    <SettingsGroup title="Session preferences">
+      <Disclosure
+        label={
+          <span className="stack gap-1">
+            <b>Defaults for new sessions</b>
+            {settings && (
+              <span className="t3 xs">
+                {agent ? PROVIDERS[agent].label : 'Last used agent'} · {followUps[settings.whileWorking]}
+              </span>
+            )}
+          </span>
+        }
+        open={open}
+        onToggle={() => setOpen(!open)}
+      >
+        <label className="row wrap">
+          <span className="stack grow gap-1">
+            <b>Default agent</b>
+            <span className="t3 xs">Preselected when you start a session.</span>
+          </span>
+          <select
+            aria-label="Default agent"
+            className="in"
+            value={agent ?? ''}
+            disabled={!settings}
+            onChange={(e) => void patch({ defaultProvider: e.currentTarget.value || null })}
+          >
+            <option value="">Last used</option>
+            {PROVIDER_IDS.map((p) => (
+              <option key={p} value={p}>
+                {PROVIDERS[p].label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="row wrap">
+          <span className="stack grow gap-1">
+            <b>While an agent is working</b>
+            <span className="t3 xs">When you send a follow-up message.</span>
+          </span>
+          <select
+            className="in"
+            value={settings?.whileWorking ?? 'interrupt'}
+            disabled={!settings}
+            onChange={(e) => void patch({ whileWorking: e.currentTarget.value })}
+          >
+            {Object.entries(followUps).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </Disclosure>
+    </SettingsGroup>
+  );
+}
+
+export function AgentsSettings() {
+  const { byBackend, error, recheck } = useAgents();
+  const connect = useConnect(recheck);
   return (
     <>
-      <PromptReviews />
-      <div className="row wrap">
-        <span className="xs t3 grow">Sign-in opens the harness’s own login in the terminal.</span>
-        <button
-          type="button"
-          className="btn sm"
-          disabled={connect.checking}
-          onClick={() => void connect.check()}
-        >
-          <Icon name="refresh" size="s" /> {connect.checking ? 'Checking…' : 'Check sign-ins again'}
-        </button>
-      </div>
-      {error && <div className="note-k">{error.message}</div>}
-      <label className="card pad row wrap">
-        <span className="stack grow">
-          <b className="sm">Default agent</b>
-          <span className="t3 xs">Preselected in a new session. Last used follows your latest pick.</span>
-        </span>
-        <select
-          aria-label="Default agent"
-          className="in"
-          value={settings?.defaultProvider ?? ''}
-          disabled={!settings}
-          onChange={(e) => void patch({ defaultProvider: e.currentTarget.value || null })}
-        >
-          <option value="">Last used</option>
-          {PROVIDER_IDS.map((p) => (
-            <option key={p} value={p}>
-              {PROVIDERS[p].label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="card pad row wrap">
-        <b className="sm grow">When you send a message while the agent is working</b>
-        <select
-          className="in"
-          value={settings?.whileWorking ?? 'interrupt'}
-          disabled={!settings}
-          onChange={(e) => void patch({ whileWorking: e.currentTarget.value })}
-        >
-          <option value="interrupt">Interrupt and send now</option>
-          <option value="queue">Wait for the current step</option>
-        </select>
-      </label>
-      <PromptSettings />
-      {PROVIDER_IDS.map((p) => (
-        <ProviderCard key={p} provider={p} agents={agents} connect={connect} />
-      ))}
-      <div className="card pad row wrap" data-testid="rerun-onboarding">
-        <div className="grow">
-          <b className="sm">First-run setup</b>
-          <div className="t3 xs">Connect an agent or change the project in guided setup.</div>
+      <SettingsGroup title="Connections">
+        <div className="settings-row">
+          <div className="grow">
+            <b>Available providers</b>
+            <div className="t3 xs">Sign-in opens the provider’s terminal.</div>
+          </div>
+          <button
+            type="button"
+            className="btn sm"
+            disabled={connect.checking}
+            onClick={() => void connect.check()}
+            data-testid="connect-recheck"
+          >
+            <Icon name="refresh" size="s" /> {connect.checking ? 'Checking…' : 'Check again'}
+          </button>
         </div>
-        <button type="button" className="btn sm" onClick={overlays.openOnboarding}>
-          Open agent setup
+        {error && (
+          <div role="alert" className="settings-block warn-t sm">
+            {error.message}
+          </div>
+        )}
+        {PROVIDER_IDS.map((p) => (
+          <ProviderRow key={p} provider={p} agents={byBackend} connect={connect} />
+        ))}
+        <div className="settings-row" data-testid="rerun-onboarding">
+          <div className="grow">
+            <b>Guided setup</b>
+            <div className="t3 xs">Connect an agent or change projects.</div>
+          </div>
+          <button type="button" className="btn sm" onClick={overlays.openOnboarding}>
+            Open setup
+          </button>
+        </div>
+      </SettingsGroup>
+      <SessionPreferences />
+      <div className="row wrap sm t2">
+        Looking for {APP_NAME} prompts?
+        <button type="button" className="btn ghost sm" onClick={overlays.openPrompts}>
+          Skills &amp; guidance →
         </button>
       </div>
     </>

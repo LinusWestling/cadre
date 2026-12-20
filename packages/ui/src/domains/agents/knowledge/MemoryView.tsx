@@ -25,8 +25,7 @@ export function InstructionsView() {
   const { files, fix, busy, error } = useInstructions(repo?.id);
   const [preview, setPreview] = useState<InstructionFileInfo | null>(null);
   return (
-    <div className="card pad stack gap-2">
-      <b className="sm">Instructions</b>
+    <div className="stack gap-2">
       {!repo && <div className="t3 sm">Open a repository to see its instruction files.</div>}
       {repo && !files && !error && <div className="t3 sm">Loading instruction files…</div>}
       {error && <div className="note-k">{error.message}</div>}
@@ -35,7 +34,7 @@ export function InstructionsView() {
         const canFix = !!f.fix && f.file !== 'AGENTS.md';
         return (
           <div key={f.file} className="stack gap-1">
-            <div className="kn-line" data-testid="kn-instr-row">
+            <div className="kn-line wrap" data-testid="kn-instr-row">
               <span className="mono sm">{f.file}</span>
               <span className={`xs grow ${st.warn ? 'warn-t' : 't3'}`}>{st.text}</span>
               {canFix && (
@@ -106,7 +105,7 @@ function MemoryBody({
       <div className="kn-body sm">
         <Markdown text={m.body} />
       </div>
-      <div className="row gap-1h">
+      <div className="row wrap gap-1h">
         <button type="button" className="btn sm" onClick={onEdit}>
           <Icon name="edit" size="s" />
           Edit
@@ -177,9 +176,23 @@ export function MemoryView() {
   );
 
   return (
-    <div className="card pad stack gap-2" data-testid="kn-memory">
-      <div className="row">
-        <b className="sm grow">Repository memory</b>
+    <div className="stack gap-2" data-testid="kn-memory">
+      <div className="row wrap">
+        <label className="row grow">
+          <span className="sm">Filter memory</span>
+          <select
+            className="in"
+            value={filter}
+            onChange={(e) => setFilter(e.currentTarget.value as MemoryType | 'all')}
+          >
+            <option value="all">All types</option>
+            {MEMORY_TYPES.map((type) => (
+              <option value={type} key={type}>
+                {type}
+              </option>
+            ))}
+          </select>
+        </label>
         {repo && !editing && (
           <button
             type="button"
@@ -196,21 +209,6 @@ export function MemoryView() {
       ) : (
         <>
           <div className="stack gap-2">
-            <label className="row">
-              <span className="sm grow">Filter memory</span>
-              <select
-                className="in"
-                value={filter}
-                onChange={(e) => setFilter(e.currentTarget.value as MemoryType | 'all')}
-              >
-                <option value="all">All types</option>
-                {MEMORY_TYPES.map((type) => (
-                  <option value={type} key={type}>
-                    {type}
-                  </option>
-                ))}
-              </select>
-            </label>
             {editing && !editing.id && form(editing)}
             {mem.error && <div className="warn-t sm">{mem.error.message}</div>}
             {memories && !memories.length && !editing && (

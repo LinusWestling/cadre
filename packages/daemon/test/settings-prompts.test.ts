@@ -73,7 +73,10 @@ describe('Cadre prompt consent', () => {
       service.callTool(parent.id, 'answer_permission', { request_id, option_id: 'apply' }),
     ).rejects.toThrow(/no such permission/);
     expect(settings.get().prompts).toEqual(DEFAULT_PROMPTS);
-    expect((await service.callTool(parent.id, 'app_guide', {})).guide).not.toContain(revision.text);
+    const { guide } = await service.callTool(parent.id, 'app_guide', {});
+    expect(guide).toContain('Settings → Skills & guidance');
+    expect(guide).toContain('Settings → Help');
+    expect(guide).not.toContain(revision.text);
     expect(events.some((e) => e.topic === 'settings.changed')).toBe(false);
     expect(await respond(request_id, 'apply')).toEqual({ ok: true, result: null });
     expect((await service.callTool(parent.id, 'app_guide', {})).guide).toContain(revision.text);

@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import './design/tokens.css';
 import './design/components.css';
 import './design/app.css';
+import './design/settings.css';
 import { hasDesktopToken } from './api/client.ts';
 import { PhoneApp } from './features/phone/PhoneApp.tsx';
 import { Shell } from './shell/Shell.tsx';

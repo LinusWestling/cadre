@@ -1,14 +1,33 @@
+import { APP_NAME } from '@aieditor/shared';
+
 export const SETTINGS_SECTIONS = [
-  ['appearance', 'sun', 'Appearance', 'Choose the theme and accent color'],
-  ['agents', 'agent', 'Agents', 'Connections and defaults for new sessions'],
-  ['approvals', 'shield', 'Approvals', 'Choose what agents may do without asking'],
-  ['limits', 'clock', 'Limits', 'Manage concurrent sessions, sub-agents and usage warnings'],
-  ['notifications', 'bell', 'Notifications', 'Push alerts on paired devices'],
-  ['knowledge', 'skill', 'Knowledge', 'Skills, instructions and repository memory'],
-  ['connectors', 'link', 'Connectors', 'MCP servers every agent can use'],
-  ['remote', 'phone', 'Remote & devices', 'Connect to this computer from another device'],
-  ['faq', 'help', 'FAQ', 'Tasks, model recommendations and agent prompts'],
+  ['agents', 'agent', 'Agents & models', 'Manage the agents available on this computer.', 'Agents'],
+  ['approvals', 'shield', 'Approvals', 'Choose when agents ask before taking action.', 'Agents'],
+  [
+    'limits',
+    'clock',
+    'Limits & resources',
+    `Control how much work ${APP_NAME} runs on this computer.`,
+    'Agents',
+  ],
+  [
+    'knowledge',
+    'skill',
+    'Skills & guidance',
+    `Choose what agents know and how ${APP_NAME} guides them.`,
+    'Tools & guidance',
+  ],
+  ['connectors', 'link', 'Connectors', 'Share tools from MCP servers with your agents.', 'Tools & guidance'],
+  ['remote', 'phone', 'Remote & devices', 'Connect another device to this computer.', 'Devices'],
+  ['notifications', 'bell', 'Notifications', 'Get a push alert when your work needs attention.', 'Devices'],
+  ['appearance', 'sun', 'Appearance', `Choose how ${APP_NAME} looks on this computer.`, 'Application'],
+  ['faq', 'help', 'Help', 'Answers about tasks, model recommendations and prompts.', 'Application'],
 ] as const;
+
+export const SETTINGS_GROUPS = [...new Set(SETTINGS_SECTIONS.map((section) => section[4]))].map((label) => ({
+  label,
+  sections: SETTINGS_SECTIONS.filter((section) => section[4] === label),
+}));
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number][0];
 

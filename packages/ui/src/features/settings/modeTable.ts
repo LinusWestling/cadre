@@ -1,12 +1,14 @@
-import type { ApprovalMode, BackendId, ModeMapping } from '@aieditor/shared';
-
-export const MODE_LABEL: Record<ApprovalMode, { label: string; icon: string }> = {
-  ask: { label: 'Ask all', icon: 'shield' },
-  'accept-edits': { label: 'Accept edits', icon: 'edit' },
-  plan: { label: 'Plan', icon: 'clock' },
-  yolo: { label: 'Yolo', icon: 'bolt' },
-};
-export const MODES: ApprovalMode[] = ['ask', 'accept-edits', 'plan', 'yolo'];
+import {
+  type AgentBackendInfo,
+  APPROVAL_MODES,
+  BACKEND_IDS,
+  BACKEND_PROVIDER,
+  type BackendId,
+  type ModeMapping,
+  resolveDefaultMode,
+  type Settings,
+} from '@aieditor/shared';
+import { resolveDraftMode } from '../../domains/sessions/logic.ts';
 
 export const BACKEND_LABEL: Record<BackendId, { name: string; how: string }> = {
   'claude-native': { name: 'Claude Code · native', how: 'launch flag --permission-mode' },
@@ -63,3 +65,31 @@ export const STATIC_MODES: Record<BackendId, ModeMapping[]> = {
     { mode: 'yolo', native: 'bypassPermissions' },
   ],
 };
+
+/** The picker and comparison use the same capability snapshot. A partial runtime list
+ * must not re-enable a missing mode from the static table. */
+export function approvalRows(
+  settings: Pick<Settings, 'defaultMode' | 'backends' | 'perProviderMode'>,
+  agents?: Pick<AgentBackendInfo, 'backend' | 'modes'>[],
+) {
+  return BACKEND_IDS.map((backend) => {
+    const detected = agents?.find((a) => a.backend === backend)?.modes;
+    const source = detected?.length ? detected : STATIC_MODES[backend];
+    const mapping = APPROVAL_MODES.map<ModeMapping>(
+      (mode) => source.find((item) => item.mode === mode) ?? { mode, native: null },
+    );
+    const options = mapping.filter((item) => item.native !== null).map((item) => item.mode);
+    const configured = resolveDefaultMode(settings, backend);
+    const effective = resolveDraftMode(null, undefined, configured, mapping);
+    return {
+      backend,
+      ...BACKEND_LABEL[backend],
+      featured: backend === 'codex-acp' || backend === 'kimi-acp',
+      own: settings.backends[backend]?.defaultMode,
+      inheritLabel: settings.perProviderMode[BACKEND_PROVIDER[backend]] ? 'Provider default' : 'App default',
+      effective: options.includes(effective) ? effective : null,
+      options,
+      mapping,
+    };
+  });
+}

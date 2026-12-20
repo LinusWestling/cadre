@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SETTINGS_SECTIONS, settingsSection, settingsUrl } from './sections.ts';
+import { SETTINGS_GROUPS, SETTINGS_SECTIONS, settingsSection, settingsUrl } from './sections.ts';
 
 describe('Settings deep links', () => {
   it('round-trips every section and preserves other URL parameters and fragments', () => {
@@ -11,8 +11,18 @@ describe('Settings deep links', () => {
     }
   });
 
-  it('opens the FAQ independently of the Agents editor', () => {
+  it('groups the original deep links by task in navigation order', () => {
+    expect(SETTINGS_GROUPS.map(({ label, sections }) => [label, sections.map(([id]) => id)])).toEqual([
+      ['Agents', ['agents', 'approvals', 'limits']],
+      ['Tools & guidance', ['knowledge', 'connectors']],
+      ['Devices', ['remote', 'notifications']],
+      ['Application', ['appearance', 'faq']],
+    ]);
+  });
+
+  it('opens Help independently of Skills & guidance and Agents & models', () => {
     expect(settingsSection('?settings=faq')).toBe('faq');
+    expect(settingsSection('?settings=knowledge')).toBe('knowledge');
     expect(settingsSection('?settings=agents')).toBe('agents');
   });
 

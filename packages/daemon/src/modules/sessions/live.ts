@@ -986,7 +986,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (signal?.aborted || e.closing || this.#stopping) return;
     if (e.live) return;
     if (this.#deps.settings.get().backends[e.summary.backend]?.enabled === false)
-      fail('unsupported', `${e.summary.backend} is disabled in Settings → Agents`);
+      fail('unsupported', `${e.summary.backend} is disabled in Settings → Agents & models`);
     this.#assertSlot(e.summary.provider, e.summary.origin === 'hub', e.summary.parentId, e.summary.id);
     const canResume = Boolean(e.summary.externalId && info?.capabilities.resume);
     if (e.summary.externalId && !canResume) {

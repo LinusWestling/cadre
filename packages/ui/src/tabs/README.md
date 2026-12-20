@@ -27,7 +27,7 @@ All other exports below are internal to their tab.
 | `SessionBranch.tsx` | Worktree/branch label and review link for a session. |
 | `ToolCard.tsx` | Tool-call details, edit diff and revert affordance. |
 | `PermissionCard.tsx` | Permission/question card host and response routing. |
-| `Modes.tsx` | Approval-mode menu, mode capabilities and Yolo confirmation. |
+| `Modes.tsx` | Approval-mode menu, mode capabilities, Yolo confirmation and the shortcut to approval settings. |
 | `SlashMenu.tsx` | Skill slash-command menu; reuses domain slash helpers. |
 | `Failures.tsx` | Crash, sign-in and rate-limit recovery cards. |
 | `Resume.tsx` | External CLI session discovery/resume dialog. |
@@ -36,7 +36,7 @@ All other exports below are internal to their tab.
 | `scope.ts` | Which sidebar repository groups are folded, and keeping that (the groups: `domains/sessions/repoGroups.ts`); `scope.test.ts` covers it. |
 | `draftRepo.ts` | Pure draft repository choices/busy ids; `draftRepo.test.ts` covers them. |
 | `composerDraft.ts` | Per-session draft storage/switching; `composerDraft.test.ts` covers it. |
-| `useSessions.ts` | Session-list hook adapter and approval-settings shortcut. |
+| `useSessions.ts` | Session-list hook adapter. |
 | `useStickToBottom.ts` | Transcript scroll pinning. |
 | `agent.css` | Agent tab, chat, composer and sidebar styles. |
 | `timeline/Timeline.tsx` | Ordered/grouped chat item rendering and tool actions; `timeline.test.ts` covers grouping behavior. |

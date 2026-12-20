@@ -5,6 +5,8 @@ import { type SettingsSection, settingsSection, settingsUrl } from '../domains/s
 
 export interface Overlays {
   settings: SettingsSection | null;
+  /** Open the prompts disclosure on arrival from the Agents or Help shortcut. */
+  expandPrompts: boolean;
   pairing: boolean;
   palette: boolean;
   quit: boolean;
@@ -15,6 +17,7 @@ export interface Overlays {
 
 let state: Overlays = {
   settings: typeof window === 'undefined' ? null : settingsSection(window.location.search),
+  expandPrompts: false,
   pairing: false,
   palette: false,
   quit: false,
@@ -28,21 +31,27 @@ function set(patch: Partial<Overlays>): void {
   for (const cb of subs) cb();
 }
 
-function showSettings(section: SettingsSection | null, pairing = false) {
+function showSettings(section: SettingsSection | null, target?: 'pairing' | 'prompts') {
   const url = settingsUrl(new URL(window.location.href), section);
   if (url.href !== window.location.href) window.history.pushState(null, '', url);
-  set({ settings: section, pairing, palette: false });
+  set({
+    settings: section,
+    pairing: target === 'pairing',
+    expandPrompts: target === 'prompts',
+    palette: false,
+  });
 }
 
 if (typeof window !== 'undefined') {
   window.addEventListener('popstate', () => {
-    set({ settings: settingsSection(window.location.search), pairing: false });
+    set({ settings: settingsSection(window.location.search), expandPrompts: false, pairing: false });
   });
 }
 
 export const overlays = {
   openSettings: (page: SettingsSection = 'agents') => showSettings(page),
-  openPairing: () => showSettings('remote', true),
+  openPrompts: () => showSettings('knowledge', 'prompts'),
+  openPairing: () => showSettings('remote', 'pairing'),
   closePairing: () => set({ pairing: false }),
   closeSettings: () => showSettings(null),
   setPalette: (open: boolean) => set({ palette: open }),
@@ -55,16 +64,15 @@ export const overlays = {
   setUpdate: (open: boolean) => set({ update: open }),
 };
 
+export const getOverlays = () => state;
+
 export function useOverlays(): Overlays {
-  return useSyncExternalStore(
-    (cb) => {
-      subs.add(cb);
-      return () => {
-        subs.delete(cb);
-      };
-    },
-    () => state,
-  );
+  return useSyncExternalStore((cb) => {
+    subs.add(cb);
+    return () => {
+      subs.delete(cb);
+    };
+  }, getOverlays);
 }
 
 /** Other features listen for these (document in handover): palette and menu actions that need a tab's own UI. */

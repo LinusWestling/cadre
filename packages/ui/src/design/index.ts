@@ -12,7 +12,7 @@ export { useNow } from './hooks/useNow.ts';
 export { usePopover } from './hooks/usePopover.ts';
 export { readPref, usePref, writePref } from './hooks/usePref.ts';
 export { Avatar, Icon, providerHue, providerVar } from './Icon.tsx';
-export { Disclosure, Empty, Glyph, PanelHeader } from './layout.tsx';
+export { Disclosure, Empty, Glyph, PanelHeader, SettingsGroup } from './layout.tsx';
 export { Meter } from './Meter.tsx';
 export { ConfirmModal, type GlyphTone, Modal } from './Modal.tsx';
 export { Orb } from './Orb.tsx';

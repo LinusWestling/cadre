@@ -23,13 +23,13 @@ Shared behavior belongs in a domain, not in a feature.
 | `palette/Palette.tsx` | Command definitions, fuzzy filtering UI, keyboard shortcuts and palette host. |
 | `palette/fuzzy.ts` | Pure `fuzzy` scorer; `fuzzy.test.ts` covers matching/ranking. |
 | `palette/palette.css` | Palette layout and result styling. |
-| `settings/SettingsPage.tsx` | Settings navigation, URL/overlay state and section mounting. |
+| `settings/SettingsPage.tsx` | Grouped desktop navigation, compact section picker, URL/overlay state and section mounting. |
 | `settings/AgentsSettings.tsx` | Backend commands, defaults, model discovery, provider settings and when chat follow-ups interrupt. |
-| `settings/PromptSettings.tsx` | `PromptSettings` edits, disables and restores guidance. `PromptFaq` shows the current prompts in Settings → FAQ. `PromptReviews` shows pending revisions in Agents and the desktop shell. |
-| `settings/ApprovalsSettings.tsx` | Default approval mode and per-backend mode capability table. |
-| `settings/LimitsSettings.tsx` | Hub/provider concurrency, usage warning and Kimi delegation approval. |
+| `settings/PromptSettings.tsx` | `PromptSettings` edits, disables and restores guidance. `PromptFaq` shows the current prompts in Help. `PromptReviews` shows pending revisions in Skills & guidance and the desktop shell. |
+| `settings/ApprovalsSettings.tsx` | Session default, effective backend modes, native capability table and Kimi delegation approval. |
+| `settings/LimitsSettings.tsx` | Usage warnings, recovery, process memory and hub/provider concurrency. |
 | `settings/NotificationsSettings.tsx` | Desktop notification guidance and phone push status/actions. |
-| `settings/KnowledgeSettings.tsx` | Shared skills and instructions entry points. |
+| `settings/KnowledgeSettings.tsx` | Repository skills, instructions and memory, installed skills and Cadre prompts. |
 | `settings/ConnectorsSettings.tsx` | Connectors: MCP servers every agent gets (list, on/off, add, edit, remove). |
 | `settings/modeTable.ts` | Static approval-mode labels/mappings used by the settings table. |
 | `remote/RemoteOverlay.tsx` | Modal host for settings, provider setup and pairing; global `openRemote` request. |

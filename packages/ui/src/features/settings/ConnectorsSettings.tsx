@@ -1,8 +1,9 @@
-import { APP_NAME, type Connector } from '@aieditor/shared';
+import type { Connector } from '@aieditor/shared';
 import { useEffect, useState } from 'react';
 import { IconButton, Toggle } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
 import { Icon } from '../../design/Icon.tsx';
+import { Empty, SettingsGroup } from '../../design/layout.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
 import { CheckResult, ConnectorForm } from '../../domains/connectors/ConnectorForm.tsx';
 import { type CheckState, useConnectorChecks, useConnectors } from '../../domains/connectors/data.ts';
@@ -41,10 +42,15 @@ function State({ on, check }: { on: boolean; check?: CheckState }) {
 export function ConnectorsSettings() {
   const { connectors, error, save, saving, setEnabled, remove, removing } = useConnectors();
   const { checks, test, testDraft, forget } = useConnectorChecks();
-  /** The connector being edited, 'new' for the add form. */
   const [form, setForm] = useState<Connector | 'new' | null>(null);
   const [removal, setRemoval] = useState<Connector | null>(null);
   const editing = form && form !== 'new' ? form : undefined;
+  const add = (
+    <button type="button" className="btn sm pri" onClick={() => setForm('new')} data-testid="connector-add">
+      <Icon name="plus" size="s" />
+      Add connector
+    </button>
+  );
 
   // Opening the page answers "does it work?" for each connector that is on, once per app run.
   useEffect(() => {
@@ -53,38 +59,19 @@ export function ConnectorsSettings() {
 
   return (
     <>
-      <div className="card pad stack gap-2" data-testid="connectors">
-        <div className="row">
-          <b className="sm grow">Connectors</b>
-          <button
-            type="button"
-            className="btn sm pri"
-            onClick={() => setForm('new')}
-            data-testid="connector-add"
-          >
-            <Icon name="plus" size="s" />
-            Add connector
-          </button>
-        </div>
-        <p className="m0 t2 sm">
-          A connector gives your agents a service to use as a tool, such as looking up docs or fetching
-          designs (the technical name is an MCP server). Add it once here and every agent gets it: Claude,
-          Codex, Gemini, Kimi and MiniMax.
-        </p>
-        {error && <div className="warn-t sm">{error.message}</div>}
-        {!connectors && !error && <div className="t3 sm">Loading connectors…</div>}
-        {connectors && !connectors.length && (
-          <ol className="cn-how" data-testid="connectors-empty">
-            <li>Press “Add connector” and pick a service, or paste the setup from its docs.</li>
-            <li>Add the API key if the service gave you one, then press “Test connection”.</li>
-            <li>Start a new session. The agent can now use the service’s tools.</li>
-          </ol>
-        )}
-        <div>
+      <div className="stack" data-testid="connectors">
+        <SettingsGroup title="Connected services">
+          {error && <div className="settings-block warn-t sm">{error.message}</div>}
+          {!connectors && !error && <div className="settings-block t3 sm">Loading connectors…</div>}
+          {connectors && !connectors.length && (
+            <Empty title="No connectors yet" action={add} testId="connectors-empty">
+              Add a service to make its tools available to your agents.
+            </Empty>
+          )}
           {connectors?.map((c) => {
             const check = checks[c.name];
             return (
-              <div key={c.name} className="cn-row" data-testid="connector-row">
+              <div key={c.name} className="settings-row" data-testid="connector-row">
                 <Toggle
                   on={c.enabled}
                   onChange={(on) => void setEnabled(c.name, on)}
@@ -119,16 +106,28 @@ export function ConnectorsSettings() {
               </div>
             );
           })}
-        </div>
-      </div>
-      <div className="card pad stack gap-1">
-        <b className="sm">Good to know</b>
-        <p className="m0 t3 xs">
-          {APP_NAME} hands the connectors that are on to each session when it starts. A change reaches new
-          sessions, and a running session the next time its agent restarts. A service that signs you in
-          through the browser instead of a key is signed in to by each agent the first time it uses it. The
-          agents’ own config files are not touched.
-        </p>
+          {!!connectors?.length && <div className="settings-block">{add}</div>}
+        </SettingsGroup>
+        <SettingsGroup title="Setup">
+          <div className="settings-row">
+            <span className="stack grow">
+              <b>Choose a service</b>
+              <span className="t3 xs">Select a preset or paste the setup from its docs.</span>
+            </span>
+          </div>
+          <div className="settings-row">
+            <span className="stack grow">
+              <b>Test the connection</b>
+              <span className="t3 xs">Enter credentials if required and run the test.</span>
+            </span>
+          </div>
+          <div className="settings-row">
+            <span className="stack grow">
+              <b>Start a session</b>
+              <span className="t3 xs">Running agents receive changes the next time they restart.</span>
+            </span>
+          </div>
+        </SettingsGroup>
       </div>
       {form && (
         <ConnectorForm
