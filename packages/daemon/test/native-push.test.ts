@@ -8,7 +8,7 @@ import {
   type PermissionRequest,
   type SessionSummary,
 } from '@aieditor/shared';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
 import { LINGER_S, NativeActivityNotifier, pushedActivityState } from '../src/modules/remote/activity.ts';
@@ -289,7 +289,6 @@ describe('ActivityKit push planning and delivery', () => {
   beforeEach(async () => {
     dir = await tempDir();
   });
-  afterEach(async () => rm(dir, { recursive: true, force: true }));
 
   async function devicesWithPush(bus: EventBus): Promise<Devices> {
     const devices = new Devices({
@@ -300,6 +299,8 @@ describe('ActivityKit push planning and delivery', () => {
       connectedDeviceIds: () => new Set(),
       installBase: () => 'https://host',
     });
+    // Drain final token writes before tempDir removes the fixture at the end of the suite.
+    onTestFinished(() => devices.close());
     await devices.load();
     const code = devices.start().code;
     const attempt = await devices.pair({
@@ -541,7 +542,6 @@ describe('ActivityKit push planning and delivery', () => {
     } finally {
       notifier.dispose();
       vi.useRealTimers();
-      await devices.close();
     }
   });
 
