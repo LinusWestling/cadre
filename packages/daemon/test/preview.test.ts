@@ -166,6 +166,24 @@ describe('preview files + dev server isolation', () => {
       const web = s.find((x) => x.configId === 'web');
       return web?.status === 'running' ? web : undefined;
     }, POLL);
+    // Configured ports are skipped by external detection. A nested project still sees the running server.
+    const nested = path.join(repo.dir, 'App', 'Packages', 'UI');
+    await mkdir(nested, { recursive: true });
+    execFileSync('git', ['init', '-q'], { cwd: nested });
+    const child = await d.ctx.repos.open(nested);
+    const nearby = (await rpc(d.url, 'devserver.state', { repoId: child.id })).result as DevServerState[];
+    const shared = nearby.find((s) => s.pid === state.pid);
+    expect(shared).toMatchObject({
+      repoId: child.id,
+      detected: { port: 47311, managed: { repoId, configId: 'web' } },
+    });
+    expect((await raw(shared?.previewUrl as string)).status).toBe(302);
+    expect(
+      await rpc(d.url, 'devserver.stop', { repoId, configId: 'web', pid: Number(state.pid) + 1 }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'conflict' },
+    });
     const preview = new URL(state.previewUrl as string);
     expect(preview.origin).not.toBe(new URL(d.url).origin);
     expect(preview.port).not.toBe(String(d.port));

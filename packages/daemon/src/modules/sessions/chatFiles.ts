@@ -59,14 +59,15 @@ export function bareChatFiles(text: string): ChatFileReference[] {
 }
 
 /** All explicit file references in renderable message content, excluding code blocks and HTML. */
-export function mentionedChatFiles(text: string): string[] {
+export function mentionedChatFiles(text: string, desktop = false): string[] {
   const files: string[] = [];
   const visit = (tokens: Token[]) => {
     for (const token of tokens) {
       switch (token.type) {
         case 'link':
         case 'image': {
-          const path = chatFilePath((token as Tokens.Link | Tokens.Image).href, true);
+          const href = (token as Tokens.Link | Tokens.Image).href;
+          const path = chatFilePath(desktop ? href.replace(/^preview:(?:\/\/(?=\/))?/i, '') : href, true);
           if (path) files.push(path);
           break;
         }

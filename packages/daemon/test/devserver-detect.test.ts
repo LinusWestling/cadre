@@ -13,6 +13,7 @@ import {
   unescapeLsof,
 } from '../src/modules/devserver/detect.ts';
 import { eventually } from './support/eventually.ts';
+import { tempDir } from './support/tmp.ts';
 
 describe('dev servers started outside the app', () => {
   it('reads lsof listeners: one per pid and port, IPv4 loopback preferred', () => {
@@ -109,6 +110,22 @@ describe('dev servers started outside the app', () => {
     const none = { pids: new Set<number>(), ports: new Set<number>() };
     const portsIn = async (root: string, agents?: Map<number, string>) =>
       (await detectServers([root], none, agents)).map((f) => f.port);
+
+    it('finds servers three levels above and below, but not a sibling or fourth ancestor', async () => {
+      const top = realpathSync(await tempDir('det-'));
+      const project = path.join(top, 'project');
+      const nested = path.join(project, 'App', 'Packages', 'UI');
+      mkdirSync(path.join(nested, 'Sources'), { recursive: true });
+      mkdirSync(path.join(project, 'Other'));
+      const port = await serve(project, true);
+      const child = await serve(nested, true);
+      const sibling = await serve(path.join(project, 'Other'), true);
+      const fromChild = await portsIn(nested);
+      expect(fromChild).toContain(port);
+      expect(fromChild).not.toContain(sibling);
+      expect(await portsIn(project)).toContain(child);
+      expect(await portsIn(path.join(nested, 'Sources'))).not.toContain(port);
+    }, 20_000);
 
     it('a folder with letters outside ASCII', async () => {
       const dir = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), 'det-'))), 'målning');

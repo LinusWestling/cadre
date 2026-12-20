@@ -81,7 +81,10 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
 
   const [runAct] = useAction(async (kind: 'start' | 'stop' | 'restart', configId: string) => {
     if (kind !== 'start')
-      await api.call('devserver.stop', { repoId, configId, ...(det ? { pid: det.pid } : {}) });
+      await api.call('devserver.stop', {
+        ...(det?.managed ?? { repoId, configId }),
+        ...(det ? { pid: det.pid } : {}),
+      });
     if (kind !== 'stop') await api.call('devserver.start', { repoId, configId });
   });
   const act = (kind: 'start' | 'stop' | 'restart') => {
@@ -112,7 +115,7 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
               ...found.map((s) => ({
                 value: s.configId,
                 label: `${serverLabel(s.detected?.command ?? '')} :${s.detected?.port}`,
-                title: `Started outside the app\n${s.detected?.command}\nin ${s.detected?.cwd}`,
+                title: `${s.detected?.managed ? 'Started in another workspace' : 'Started outside the app'}\n${s.detected?.command}\nin ${s.detected?.cwd}`,
                 testid: 'dev-detected',
               })),
             ]}
@@ -122,7 +125,7 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
           <>
             <Dot tone="run" />
             <span className="t2 xs ell pv-dev-det" title={det.command}>
-              running · started outside the app
+              running · {det.managed ? 'started in another workspace' : 'started outside the app'}
             </span>
             <button
               type="button"

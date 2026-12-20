@@ -5,6 +5,7 @@ import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
 import { useApp } from '../../state/app.tsx';
 import { desktop } from '../../state/desktop.ts';
+import type { PreviewSelection } from '../../state/previewLink.ts';
 import { baseName } from '../git/logic.ts';
 import { useAskAi } from '../sessions/components/AskAi.tsx';
 import { useSignedUrl } from './useSignedUrl.ts';
@@ -16,9 +17,11 @@ import { AudioViewer, VideoViewer } from './viewers/MediaViewer.tsx';
 import { OfficeViewer } from './viewers/OfficeViewer.tsx';
 import { PdfViewer } from './viewers/PdfViewer.tsx';
 import { SvgViewer } from './viewers/SvgViewer.tsx';
+import { TextViewer } from './viewers/TextViewer.tsx';
 import type { ViewerProps } from './viewers/types.ts';
 
 const VIEWERS: Partial<Record<PreviewItem['kind'], (p: ViewerProps) => ReactNode>> = {
+  text: TextViewer,
   pdf: PdfViewer,
   image: ImageViewer,
   svg: SvgViewer,
@@ -31,12 +34,12 @@ const VIEWERS: Partial<Record<PreviewItem['kind'], (p: ViewerProps) => ReactNode
 };
 
 /** One file: header bar (name, viewer tools, open externally / reveal) + the viewer for its kind. */
-export function FileViewer({ item }: { item: PreviewItem }) {
+export function FileViewer({ item }: { item: PreviewSelection }) {
   const { repo } = useApp();
-  const { url, error, refresh } = useSignedUrl(item.repoId, item.path);
+  const { url, error, refresh } = useSignedUrl(item.repoId, item.path, item.chatUrl);
   const [tools, setToolsState] = useState<ReactNode>(null);
   const setTools = useCallback((n: ReactNode) => setToolsState(n), []);
-  const abs = repo ? `${repo.path}/${item.path}` : null;
+  const abs = item.chatUrl ? item.path : repo ? `${repo.path}/${item.path}` : null;
   const Viewer = VIEWERS[item.kind];
   // Marked text in a viewer that renders in the app (Markdown, source, tables, documents): right-click → Ask AI.
   // The HTML viewer is a sandboxed frame: its selection is not readable here and keeps the default menu.

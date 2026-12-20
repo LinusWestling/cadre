@@ -5,13 +5,13 @@ import { useApp } from '../../state/app.tsx';
 type Signed = MethodResult<'preview.url'>;
 
 /** Signed file URL for a repo path (30 min). `refresh` mints a new one, e.g. after a 403 on a long-open viewer. */
-export function useSignedUrl(repoId: string, path: string) {
+export function useSignedUrl(repoId: string, path: string, chatUrl?: string) {
   const { api, conn } = useApp();
   const [state, setState] = useState<{ url?: string; error?: string }>({});
   const [tick, setTick] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: tick forces a new URL.
   useEffect(() => {
-    if (conn !== 'open') return;
+    if (chatUrl || conn !== 'open') return;
     let live = true;
     api.call('preview.url', { repoId, path }).then(
       (r: Signed) => live && setState({ url: r.url }),
@@ -20,9 +20,9 @@ export function useSignedUrl(repoId: string, path: string) {
     return () => {
       live = false;
     };
-  }, [api, conn, repoId, path, tick]);
+  }, [api, conn, repoId, path, tick, chatUrl]);
   const refresh = useCallback(() => setTick((t) => t + 1), []);
-  return { ...state, refresh };
+  return { ...state, url: chatUrl ?? state.url, refresh };
 }
 
 /** Fetch a signed URL as text / bytes with an error string instead of a throw. */

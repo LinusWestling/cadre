@@ -7,7 +7,7 @@ import { resolveInside } from '../../core/paths.ts';
 import type { Router } from '../../core/router.ts';
 import { Signer } from '../../core/signing.ts';
 import { listCheckouts } from '../worktrees/index.ts';
-import { type DetectedServer, detectServers } from './detect.ts';
+import { type DetectedServer, detectServers, inside } from './detect.ts';
 import { type PreviewProxy, startPreviewProxy, TICKET_PARAM, TICKET_TTL_MS } from './proxy.ts';
 import { readRunConfigs, writeRunConfigs } from './runconfig.ts';
 
@@ -35,6 +35,8 @@ interface Scan {
 }
 
 interface Run {
+  cwd: string;
+  root: string;
   repoId: string;
   config: DevServerConfig;
   status: DevServerState['status'];
@@ -258,6 +260,8 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
     const { repo, config } = await findConfig(repoId, configId);
     const cwd = config.cwd ? await resolveInside(repo.path, config.cwd) : repo.path;
     const r: Run = {
+      cwd,
+      root: repo.path,
       repoId,
       config,
       status: 'starting',
@@ -376,7 +380,27 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
       const r = runs.get(key(repoId, c.id));
       return r ? snapshot(r, true) : ({ repoId, configId: c.id, status: 'stopped' } satisfies DevServerState);
     });
-    return [...configured, ...(await Promise.all(detected.map((f) => foundSnapshot(f))))];
+    // A configured port is excluded from external scans. Reuse its owner's proxy and
+    // process instead of copying the configuration or launching a second server.
+    const nearby: DevServerState[] = [];
+    for (const r of runs.values()) {
+      if (r.repoId === repoId || r.status !== 'running' || !r.proc?.pid) continue;
+      if (!inside(r.root, [repo.path]) && !inside(r.cwd, [repo.path])) continue;
+      const { port, command } = r.config;
+      nearby.push({
+        ...snapshot(r, true),
+        repoId,
+        configId: `${DETECTED_PREFIX}${port}`,
+        detected: {
+          port,
+          command,
+          pid: r.proc.pid,
+          cwd: r.cwd,
+          managed: { repoId: r.repoId, configId: r.config.id },
+        },
+      });
+    }
+    return [...configured, ...nearby, ...(await Promise.all(detected.map((f) => foundSnapshot(f))))];
   });
   router.register('devserver.start', async ({ repoId, configId }) => {
     if (configId.startsWith(DETECTED_PREFIX))
@@ -413,6 +437,8 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
     if (configId.startsWith(DETECTED_PREFIX)) return { repoId, configId, status: 'stopped' as const };
     const r = runs.get(key(repoId, configId));
     if (!r) return { repoId, configId, status: 'stopped' as const };
+    if (pid !== undefined && pid !== r.proc?.pid)
+      return fail('conflict', 'Another server runs on that port now. Nothing was stopped.');
     await stop(r);
     return snapshot(r, true);
   });

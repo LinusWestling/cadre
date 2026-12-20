@@ -43,6 +43,19 @@ describe('local chat file to Preview', () => {
     },
   );
 
+  it('uses the single-file grant for a source link outside the open workspace', async () => {
+    const desktopPath = '/elsewhere/HomeView.swift';
+    const desktopPreview = { kind: 'text', size: 14, mtimeMs: 1 };
+    const call = vi.fn().mockResolvedValueOnce({ desktopPath, desktopPreview, url: '/signed' });
+    expect(await sessionFilePreview({ call }, 's', desktopPath, roots)).toMatchObject({
+      repoId: 'main',
+      path: desktopPath,
+      kind: 'text',
+      chatUrl: '/signed',
+    });
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
   it('surfaces unsupported files and authorization failures', async () => {
     const call = vi
       .fn()

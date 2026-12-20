@@ -11,6 +11,7 @@ import { useApp } from '../../state/app.tsx';
 import {
   locateStep,
   onPreviewRequest,
+  type PreviewSelection,
   peekPreview,
   replacePreview,
   repoRelative,
@@ -24,7 +25,7 @@ import { FileViewer } from '../../domains/preview/FileViewer.tsx';
 import { useSessions } from '../../domains/sessions/data.ts';
 import { OutputsFeed } from './OutputsFeed.tsx';
 
-type View = { t: 'outputs' } | { t: 'dev' } | { t: 'file'; item: PreviewItem };
+type View = { t: 'outputs' } | { t: 'dev' } | { t: 'file'; item: PreviewSelection };
 
 /** Preview tab: file list + agent outputs feed + viewers + dev server (W6). */
 export function PreviewTab() {
@@ -43,14 +44,11 @@ export function PreviewTab() {
     setAsked((prev) => peekPreview() ?? prev);
     return onPreviewRequest(() => setAsked(peekPreview()));
   }, []);
-  const reloaded = useRef<string | null>(null);
   const located = useRef<string | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: list.reload is stable.
   useEffect(() => {
     if (!asked || !repo || peekPreview() !== asked) return;
     if (typeof asked !== 'string') {
       if (asked.repoId === repo.id) {
-        reloaded.current = null;
         located.current = null;
         setView({ t: 'file', item: asked });
         takePreview();
@@ -58,11 +56,7 @@ export function PreviewTab() {
       }
       return;
     }
-    if (!list.data) return;
-    // Still the previous repository's list (just switched): wait for this one's.
-    if (list.data.some((i) => i.repoId !== repo.id)) return;
     const done = (hit: PreviewItem | undefined, msg?: string) => {
-      reloaded.current = null;
       located.current = null;
       takePreview();
       setAsked(null);
@@ -70,42 +64,46 @@ export function PreviewTab() {
       else if (msg) toast(msg, 'error');
     };
     const want = repoRelative(asked, repo.path);
-    const hit = list.data.find((i) => i.path === want);
+    const hit = list.data?.find((i) => i.repoId === repo.id && i.path === want);
     if (hit) return done(hit);
-    // A file the agent just wrote may not be in the (older) list yet: look once more before searching.
-    if (reloaded.current !== asked) {
-      reloaded.current = asked;
-      list.reload();
-      return;
-    }
     if (located.current === `${asked}@${repo.id}`) return; // looked up here already / a switch is in flight
     located.current = `${asked}@${repo.id}`;
     let waitingFor = asked;
-    // Not in this repository: ask the daemon where it lives (nested repo, another recent repo, absolute path).
-    api
-      .call('preview.locate', { repoId: repo.id, path: want })
-      .then(async (found) => {
-        if (peekPreview() !== asked) return;
-        const step = locateStep(found, repo.id);
-        if (!found || step.do === 'missing' || step.do === 'here')
-          return done(undefined, `Not a previewable file in this repository: ${want}`);
-        waitingFor = found.abs;
-        replacePreview(found.abs);
-        setAsked(found.abs);
-        located.current = `${found.abs}@${repo.id}`;
-        reloaded.current = found.abs;
-        const r =
-          step.do === 'switch-known'
-            ? await api.call('repo.get', { repoId: step.repoId })
-            : await api.call('repo.open', { path: step.folder });
-        if (peekPreview() !== found.abs) return;
-        if (r.id === repo.id) return done(undefined, `Not a previewable file in this repository: ${want}`);
-        showCheckout(r);
-      })
-      .catch(() => {
-        if (peekPreview() === waitingFor) done(undefined, `Not a previewable file in a repository: ${want}`);
-      });
-  }, [asked, list.data, repo?.path, repo?.id, api, showCheckout, toast]);
+    // Explicit links can point at source files or files beyond the sidebar scan limit.
+    const resolve = async () => {
+      const exact = async (target: string) => {
+        const items = await api.call('preview.list', { repoId: repo.id, target });
+        return items.find((item) => item.path === target);
+      };
+      const direct = await exact(want);
+      if (peekPreview() !== asked) return;
+      if (direct) return done(direct);
+      const found = await api.call('preview.locate', { repoId: repo.id, path: want });
+      if (peekPreview() !== asked) return;
+      const step = locateStep(found, repo.id);
+      if (!found || step.do === 'missing') return done(undefined, `Couldn’t find ${want}`);
+      if (step.do === 'here') {
+        const relative = repoRelative(found.abs, repo.path);
+        const item = relative === want ? undefined : await exact(relative);
+        if (peekPreview() === asked) done(item, `Couldn’t preview ${want}`);
+        return;
+      }
+      waitingFor = found.abs;
+      replacePreview(found.abs);
+      setAsked(found.abs);
+      located.current = `${found.abs}@${repo.id}`;
+      const r =
+        step.do === 'switch-known'
+          ? await api.call('repo.get', { repoId: step.repoId })
+          : await api.call('repo.open', { path: step.folder });
+      if (peekPreview() !== found.abs) return;
+      if (r.id === repo.id) return done(undefined, `Couldn’t preview ${want}`);
+      showCheckout(r);
+    };
+    void resolve().catch((error: Error) => {
+      if (peekPreview() === waitingFor) done(undefined, error.message);
+    });
+  }, [asked, list.data, repo, api, showCheckout, toast]);
   const outputs = (items ?? [])
     .filter((i) => i.origin === 'agent-output')
     .sort((a, b) => b.mtimeMs - a.mtimeMs);

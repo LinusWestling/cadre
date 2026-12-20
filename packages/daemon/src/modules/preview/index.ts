@@ -1,16 +1,19 @@
-import { readdir, stat } from 'node:fs/promises';
+import { readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { type PreviewItem, REPO_CONFIG_DIR, type SessionSummary, type ToolCall } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import { readJson, writeJson } from '../../core/jsonFile.ts';
-import { isSkippedDir, resolveInside } from '../../core/paths.ts';
+import { nearbyFile, sensitivePath } from '../../core/linkedFiles.ts';
+import { isSkippedDir, isWithin, resolveInside } from '../../core/paths.ts';
 import type { Router } from '../../core/router.ts';
 import { Signer } from '../../core/signing.ts';
 import { git } from '../git/runner.ts';
 import { commandOutputs } from './commandOutputs.ts';
 import { createFilesRoute, signedFileUrl } from './files.ts';
-import { isPreviewable, kindOf } from './kinds.ts';
+import { isPreviewable, kindOf, linkedKind } from './kinds.ts';
+
+export { linkedKind };
 
 const MAX_OUTPUTS = 200;
 const MAX_FILES = 3000;
@@ -208,14 +211,14 @@ export function registerPreview(router: Router, ctx: DaemonContext): void {
     const folder = repo.kind === 'folder';
     const paths = target ? await exactFile(repo.path, folder, target) : await listFiles(repo.path, folder);
     for (const rel of paths) {
-      if (seen.has(rel) || !isPreviewable(kindOf(rel))) continue;
+      if (seen.has(rel) || (!target && !isPreviewable(kindOf(rel)))) continue;
       const st = await stat(path.join(repo.path, rel)).catch(() => null);
       if (!st?.isFile()) continue;
       result.push({
         id: `${repoId}:${rel}`,
         repoId,
         path: rel,
-        kind: kindOf(rel),
+        kind: target ? linkedKind(rel) : kindOf(rel),
         size: st.size,
         mtimeMs: st.mtimeMs,
         origin: 'file',
@@ -231,10 +234,17 @@ export function registerPreview(router: Router, ctx: DaemonContext): void {
     // The repository a file belongs to is its git toplevel, which may be nested inside `repo`.
     const found = async (abs: string) => {
       const top = (await git(path.dirname(abs), ['rev-parse', '--show-toplevel']).catch(() => '')).trim();
-      return { abs, repoId: [repo, ...known].find((r) => top && r.path === top)?.id ?? null };
+      const owner = [repo, ...known].find((r) =>
+        top ? r.path === top : r.kind === 'folder' && isWithin(r.path, abs),
+      );
+      return { abs, repoId: owner?.id ?? null };
     };
     if (path.isAbsolute(asked)) return (await isFile(asked)) ? await found(path.normalize(asked)) : null;
-    const roots = [repo.path, ...(await nestedRepos(repo.path)), ...known.map((r) => r.path)];
+    const direct = await resolveInside(repo.path, asked).catch(() => null);
+    if (direct && (await isFile(direct))) return found(direct);
+    const nearby = await nearbyFile(repo.path, asked);
+    if (nearby) return found(nearby);
+    const roots = [...(await nestedRepos(repo.path)), ...known.map((r) => r.path)];
     for (const root of roots) {
       const abs = await resolveInside(root, asked).catch(() => null);
       if (abs && (await isFile(abs))) return await found(abs);
@@ -302,7 +312,13 @@ export async function walkFiles(root: string): Promise<string[]> {
 async function exactFile(root: string, folder: boolean, target: string): Promise<string[]> {
   const segments = target.split('/');
   if (segments.some((part) => !part || part === '.' || part === '..') || target.includes('\\')) return [];
-  if (!isPreviewable(kindOf(target)) || !(await resolveInside(root, target).catch(() => null))) return [];
+  const abs = await resolveInside(root, target).catch(() => null);
+  if (!abs) return [];
+  if (!isPreviewable(kindOf(target))) {
+    if (segments.some(isSkippedDir) || sensitivePath(target)) return [];
+    const real = await realpath(abs).catch(() => null);
+    if (!real || sensitivePath(real)) return [];
+  }
   if (folder) return segments.some(isSkippedDir) ? [] : [target];
   if (segments[0] === REPO_CONFIG_DIR) return [];
   const files = await git(root, [

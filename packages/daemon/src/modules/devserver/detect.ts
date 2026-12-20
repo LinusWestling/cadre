@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { readlink, realpath } from 'node:fs/promises';
 import { request } from 'node:http';
 import path from 'node:path';
+import { projectParents } from '../../core/paths.ts';
 
 /** A TCP port something is listening on, with the process that owns it. */
 export interface Listener {
@@ -16,7 +17,7 @@ export interface Listener {
 export interface DetectedServer extends Listener {
   /** Full command line, for the label. */
   command: string;
-  /** The process's working directory: inside one of the roots, unless an agent of the workspace started it. */
+  /** The process's working directory: inside a root or up to three levels above the selected folder, unless an agent of the workspace started it. */
   cwd: string;
 }
 
@@ -159,6 +160,10 @@ export function inside(dir: string, roots: string[]): boolean {
   // macOS may spell the same `å` as one character or as two. Elsewhere those are two different folders.
   const same = (p: string) => (process.platform === 'darwin' ? p.normalize() : p);
   const d = same(dir);
+  // Accept a listener in a direct ancestor of the selected folder. Never add that
+  // ancestor as a search root, which would include unrelated sibling projects.
+  const selected = roots[0];
+  if (selected && projectParents(selected).some((parent) => d === same(parent))) return true;
   return roots.some((root) => {
     const r = same(root);
     return d === r || d.startsWith(r.endsWith(path.sep) ? r : r + path.sep);

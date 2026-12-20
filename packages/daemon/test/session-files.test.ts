@@ -77,6 +77,49 @@ describe('signed chat files', () => {
       .push(kind === 'agent' ? { ...item, kind } : { ...item, kind, source: 'device' });
   };
 
+  it('resolves a desktop link from a parent or child without widening device access', async () => {
+    const target = 'App/Packages/SampleUI/Sources/FeatureHome/HomeView.swift';
+    const project = path.join(workspace, 'project');
+    const file = path.join(project, target);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, 'import SwiftUI');
+    const deep = path.join(project, 'App', 'Packages', 'SampleUI');
+    const repo = await test.repos.open(deep, true);
+    const child = (await test.sessions.create({ repoId: repo.id, provider: 'claude', cwd: deep })).id;
+    for (const id of [sessionId, child]) {
+      mention(`[Today](${target})`, 'agent', id);
+      expect(await mint(target, id, desktop)).toMatchObject({
+        result: { desktopPath: file, desktopPreview: { kind: 'text', size: 14 } },
+      });
+      expect(await mint(target, id)).toMatchObject({ ok: false });
+    }
+  });
+
+  it('uses exact desktop references for files outside a workspace, including preview links', async () => {
+    const file = path.join(outside, 'Outside.swift');
+    await writeFile(file, 'import SwiftUI');
+    const relative = path.relative(workspace, file).split(path.sep).join('/');
+    expect(await mint(relative, sessionId, desktop)).toMatchObject({ ok: false });
+    mention(`[Source](preview:${relative})`);
+    expect(await mint(relative, sessionId, desktop)).toMatchObject({ result: { desktopPath: file } });
+    expect(await mint(relative)).toMatchObject({ ok: false });
+    expect(await mint(file)).toMatchObject({ ok: false });
+    expect(await mint(path.join(outside, 'hidden.pdf'), sessionId, desktop)).toMatchObject({ ok: false });
+  });
+
+  it('declines ambiguous relative paths and prioritizes a direct match', async () => {
+    for (const sub of ['first', 'second']) {
+      await mkdir(path.join(workspace, sub));
+      await writeFile(path.join(workspace, sub, 'Duplicate.swift'), sub);
+    }
+    expect(await mint('Duplicate.swift', sessionId, desktop)).toMatchObject({ ok: false });
+    const direct = path.join(workspace, 'Duplicate.swift');
+    await writeFile(direct, 'right file');
+    expect(await mint('Duplicate.swift', sessionId, desktop)).toMatchObject({
+      result: { desktopPath: direct },
+    });
+  });
+
   it('opens only a referenced workspace file and supports browser byte ranges', async () => {
     expect(await mint('./docs/report.pdf')).toMatchObject({ ok: false });
     expect(await mint('./docs/report.pdf', sessionId, desktop)).toMatchObject({

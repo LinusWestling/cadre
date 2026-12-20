@@ -44,6 +44,34 @@ it.each([
   expect(app.setTab).toHaveBeenCalledWith('preview');
 });
 
+it.each(['preview:', ''])(
+  'opens %s source links through the session without changing projects',
+  async (scheme) => {
+    const path = '/elsewhere/HomeView.swift';
+    app.api.call.mockResolvedValueOnce({
+      desktopPath: path,
+      url: '/signed',
+      desktopPreview: { kind: 'text', size: 14, mtimeMs: 1 },
+    });
+    renderToStaticMarkup(createElement(Markdown, { sessionId: 's', text: `[Today](${scheme}${path})` }));
+    await action.mock.calls[0]?.[0]();
+    expect(takePreview()).toMatchObject({ repoId: repo.id, path, kind: 'text', chatUrl: '/signed' });
+    expect(app.showCheckout).not.toHaveBeenCalled();
+    expect(app.setTab).toHaveBeenCalledWith('preview');
+  },
+);
+
+it('keeps the recent-repo lookup for missing preview links but respects authorization failures', async () => {
+  renderToStaticMarkup(createElement(Markdown, { sessionId: 's', text: '[Link](preview:docs/a.md)' }));
+  const open = action.mock.calls[0]?.[0];
+  app.api.call.mockRejectedValueOnce({ code: 'not_found' });
+  await open?.();
+  expect(takePreview()).toBe('docs/a.md');
+  app.api.call.mockRejectedValueOnce({ code: 'forbidden' });
+  await expect(open?.()).rejects.toMatchObject({ code: 'forbidden' });
+  expect(takePreview()).toBeNull();
+});
+
 it('rejects unsupported files in the app and leaves web links external', async () => {
   app.api.call
     .mockResolvedValueOnce({ desktopPath: '/work/tool.bin', url: '/signed' })
