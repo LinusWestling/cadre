@@ -2,6 +2,7 @@ import {
   CONNECTOR_NAME_RE,
   type Connector,
   type ConnectorCheck,
+  type ConnectorProposal,
   type ConnectorTransport,
   type MethodParams,
   setupCommandProblem,
@@ -13,11 +14,6 @@ export interface SecretRow {
   value: string;
   /** The daemon already stores a value under this name; an empty field keeps it. */
   kept: boolean;
-  /** From a known service: what the value is in the user's words ("API key") and where to get it. */
-  label?: string;
-  hint?: string;
-  /** Put in front of the typed value when it is not there yet (`Bearer `). */
-  prefix?: string;
 }
 
 export interface ConnectorDraft {
@@ -64,7 +60,7 @@ export function splitCommand(line: string): string[] {
 
 export function joinCommand(command: string, args: readonly string[] = []): string {
   return [command, ...args]
-    .map((w) => (w === '' || /[\s"']/.test(w) ? `"${w.replace(/"/g, "'")}"` : w))
+    .map((w) => (w === '' || /[\s"']/.test(w) ? `"${w.replaceAll('"', `"'"'"`)}"` : w))
     .join(' ');
 }
 
@@ -94,8 +90,7 @@ export function draftProblem(d: ConnectorDraft, taken: readonly string[] = []): 
   const rows = d.secrets.filter((r) => r.key.trim() || r.value);
   if (rows.some((r) => !r.key.trim())) return 'A value has no name.';
   const empty = rows.find((r) => !r.kept && !r.value.trim());
-  if (empty)
-    return `Enter ${empty.label ? `the ${empty.label.toLowerCase()}` : `a value for ${empty.key.trim()}`}.`;
+  if (empty) return `Enter a value for ${empty.key.trim()}.`;
   return null;
 }
 
@@ -127,63 +122,17 @@ export function draftWarning(d: ConnectorDraft): string | null {
   return null;
 }
 
-/** A service people often connect, with what it needs filled in. */
-export interface ConnectorPreset {
-  id: string;
-  label: string;
-  about: string;
-  draft: ConnectorDraft;
-}
-
-const preset = (
-  id: string,
-  label: string,
-  about: string,
-  d: Partial<ConnectorDraft>,
-  secrets: Array<Omit<SecretRow, 'value' | 'kept'>> = [],
-): ConnectorPreset => ({
-  id,
-  label,
-  about,
-  draft: {
+/** Proposals contain key names only. A new connector can never reuse a stored value. */
+export function proposedDraft(server: ConnectorProposal): ConnectorDraft {
+  return {
     ...EMPTY_DRAFT,
-    name: id,
-    ...d,
-    secrets: secrets.map((r) => ({ ...r, value: '', kept: false })),
-  },
-});
-
-export const PRESETS: readonly ConnectorPreset[] = [
-  preset(
-    '21st',
-    '21st.dev',
-    'UI components and design inspiration',
-    { transport: 'http', url: 'https://21st.dev/api/mcp' },
-    [{ key: 'x-api-key', label: 'API key', hint: 'Create one at 21st.dev/mcp and paste it here.' }],
-  ),
-  preset('context7', 'Context7', 'Up-to-date docs for libraries. No key needed', {
-    transport: 'http',
-    url: 'https://mcp.context7.com/mcp',
-  }),
-  preset(
-    'github',
-    'GitHub',
-    'Issues, pull requests and code on GitHub',
-    { transport: 'http', url: 'https://api.githubcopilot.com/mcp/' },
-    [
-      {
-        key: 'Authorization',
-        label: 'Personal access token',
-        hint: 'Create one under GitHub → Settings → Developer settings → Personal access tokens.',
-        prefix: 'Bearer ',
-      },
-    ],
-  ),
-  preset('playwright', 'Playwright', 'Lets agents drive a browser. No key needed', {
-    transport: 'stdio',
-    command: 'npx -y @playwright/mcp@latest',
-  }),
-];
+    name: server.name,
+    transport: server.transport,
+    url: server.url ?? '',
+    command: server.command ? joinCommand(server.command, server.args) : '',
+    secrets: (server.keys ?? []).map((key) => ({ key, value: '', kept: false })),
+  };
+}
 
 /** One line for a test result: what the row and the form show. */
 export function checkSummary(c: ConnectorCheck): string {
@@ -206,10 +155,7 @@ export function toSaveParams(d: ConnectorDraft, replaces?: string): MethodParams
     const key = r.key.trim();
     if (!key) continue;
     const value = r.value.trim();
-    if (r.kept && !value) values[key] = null;
-    else
-      values[key] =
-        r.prefix && !value.toLowerCase().startsWith(r.prefix.trim().toLowerCase()) ? r.prefix + value : value;
+    values[key] = r.kept && !value ? null : value;
   }
   const [command = '', ...args] = splitCommand(d.command);
   return {

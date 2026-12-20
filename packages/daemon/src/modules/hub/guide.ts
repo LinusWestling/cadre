@@ -117,13 +117,14 @@ Every session gets the hub MCP server. Through it an agent can:
   phone closes its connection while the app is not on screen and catches up on return. Review, preview, terminals and file editing are desktop only.
 
 ## Connectors (MCP servers)
+- When asked to add a connector, call add_connector. Use only key names. The user enters values and
+  reviews the setup in desktop chat. A pending review has not saved or started anything.
 - Settings → Connectors: connect an MCP server once (a command, or a web address with headers) and every new
   session gets it, on every provider. Paste a server's JSON config, command or address to fill in the form.
   Turn a connector off or remove it there. A change applies to new sessions and when an agent's CLI restarts.
 - Saved values (API keys) stay on the computer and are never shown again or sent to a paired phone.
 - The app does not sign in to servers that use OAuth: each agent CLI does that itself. An agent whose CLI cannot
-  reach web (HTTP/SSE) servers skips them and says so in the chat. The app does not edit the CLIs' own MCP config,
-  and has no button to test a connection.
+  reach web (HTTP/SSE) servers skips them and says so in the chat. The app does not edit the CLIs' own MCP config. Test connection checks the server without saving it.
 
 ## Knowledge and settings
 - Shared skills, instructions and Claude plugins across agents; a view of each harness's tools and of memories agents

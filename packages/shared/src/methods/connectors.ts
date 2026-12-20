@@ -6,6 +6,7 @@ import {
   type Connector,
   type ConnectorCheck,
 } from '../domain/connectors.ts';
+import type { ConnectorProposal } from '../hubTools.ts';
 import { def } from './def.ts';
 import { empty } from './schemas.ts';
 
@@ -27,6 +28,11 @@ const connector = z
   .strict();
 
 export const connectorMethods = {
+  'connectors.proposals': def<ConnectorProposal[]>()(empty, 'desktop'),
+  'connectors.respond': def<null>()(
+    z.object({ id: z.string().uuid(), connector: connector.optional() }).strict(),
+    'desktop',
+  ),
   'connectors.list': def<Connector[]>()(empty, 'device'),
   /** Add a connector, or replace the one called `replaces` (which may also rename it). */
   'connectors.save': def<Connector[]>()(

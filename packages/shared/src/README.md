@@ -66,7 +66,7 @@ owning table, then register its handler in the matching daemon module. `methods.
 | `settings.ts` | `settingsMethods`: settings get/set and desktop prompt proposal review. |
 | `skills.ts` | `skillMethods`: skills, links and instruction fixes. |
 | `knowledge.ts` | `knowledgeMethods`: agent tools and memory CRUD/share. |
-| `connectors.ts` | `connectorMethods`: list, save, enable and remove connectors. |
+| `connectors.ts` | `connectorMethods`: list, save, test, enable and remove connectors, review chat proposals. |
 
 ### Device notification preferences
 

@@ -78,3 +78,19 @@ export function useConnectorChecks() {
   const forget = useCallback((name: string) => setCheck(name, null), []);
   return { checks: all, test, testDraft, forget };
 }
+
+export const connectorProposalsStore = createLiveValue({
+  method: 'connectors.proposals',
+  params: {},
+  on: { 'connectors.proposals': (pending) => pending },
+});
+
+export function useConnectorProposal(sessionId: string) {
+  const { api, toast } = useApp();
+  const { value } = useLiveValue(connectorProposalsStore);
+  const [respond, busy] = useAction(async (id: string, draft?: ConnectorDraft) => {
+    await api.call('connectors.respond', { id, ...(draft ? toSaveParams(draft) : {}) });
+    if (draft) toast(`${draft.name} added. Start a new session to use it.`);
+  });
+  return { proposal: value?.find((p) => p.sessionId === sessionId), respond, busy };
+}

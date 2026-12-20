@@ -1,8 +1,9 @@
 import type { ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { unwatchFile, watchFile } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import type { Connector } from '@aieditor/shared';
+import type { Connector, ConnectorProposal, HubToolInput } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
@@ -13,6 +14,7 @@ import { saveInto, toLaunch, toPublic } from './store.ts';
 export interface Connectors {
   /** The connectors as clients see them (names of env vars and headers, never their values). */
   list(): Promise<Connector[]>;
+  propose(sessionId: string, input: HubToolInput<'add_connector'>): Promise<string>;
 }
 
 /**
@@ -79,5 +81,48 @@ export function registerConnectors(router: Router, ctx: DaemonContext): Connecto
       },
     });
   });
-  return { list };
+  // The hub may stage a draft only. Testing and committing it remain desktop operations.
+  const pending = new Map<string, ConnectorProposal>();
+  const proposals = () => Array.from(pending.values());
+  const publish = () => ctx.bus.emit('connectors.proposals', proposals());
+  const propose: Connectors['propose'] = async (sessionId, input) => {
+    const { keys = [], ...server } = input;
+    const local = server.transport === 'stdio';
+    if (local ? server.url !== undefined : server.command !== undefined || server.args !== undefined)
+      fail('bad_request', 'Specify a command for stdio or a URL for HTTP/SSE.');
+    if (server.url) {
+      const url = URL.parse(server.url);
+      if (url?.username || url?.password) fail('bad_request', 'Leave credentials out of the server URL.');
+    }
+    const names = Object.fromEntries(keys.map((k) => [k, 'placeholder']));
+    saveInto(await load(), { ...server, enabled: true, ...(local ? { env: names } : { headers: names }) });
+    if (pending.has(sessionId))
+      fail('conflict', 'Review or dismiss the pending connector in this chat first.');
+    const id = randomUUID();
+    pending.set(sessionId, { ...input, id, sessionId });
+    publish();
+    return id;
+  };
+  ctx.onStop.push(
+    ctx.bus.onAny((topic, data) => {
+      if (topic === 'session.removed' && pending.delete((data as { sessionId: string }).sessionId)) publish();
+    }),
+  );
+  router.register('connectors.proposals', proposals);
+  const responding = new Set<string>();
+  router.register('connectors.respond', async ({ id, connector }) => {
+    const proposal = proposals().find((p) => p.id === id);
+    if (!proposal || responding.has(id))
+      return fail('conflict', 'This connector review is no longer available.');
+    responding.add(id);
+    try {
+      if (connector) await file.save({ connector });
+      if (pending.get(proposal.sessionId)?.id === id) pending.delete(proposal.sessionId);
+      publish();
+      return null;
+    } finally {
+      responding.delete(id);
+    }
+  });
+  return { list, propose };
 }

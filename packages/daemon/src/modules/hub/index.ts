@@ -9,7 +9,7 @@ import { createHubRoute, HUB_HTTP_PATH } from './http.ts';
 import type { InactivityTiming } from './inactivity.ts';
 import type { LoginResumeTiming } from './loginResumes.ts';
 import { effectiveLimits } from './policy.ts';
-import { HubService, type HubWorktrees } from './service.ts';
+import { type HubDeps, HubService, type HubWorktrees } from './service.ts';
 import { HubTokens } from './tokens.ts';
 
 /** Absolute path of the shim entry (`shim.ts` in dev, `shim.js` when built). */
@@ -39,6 +39,7 @@ export function registerHub(
   router: Router,
   ctx: DaemonContext,
   {
+    proposeConnector,
     worktrees,
     usage,
     nativeHubWaitMs,
@@ -49,6 +50,7 @@ export function registerHub(
     loginTiming,
     inactivityTiming,
   }: {
+    proposeConnector?: HubDeps['proposeConnector'];
     worktrees: HubWorktrees;
     usage?: () => ProviderUsage[];
     restartRetryMs?: number[];
@@ -63,6 +65,7 @@ export function registerHub(
   const log = ctx.log.child('hub');
   const tokens = new HubTokens();
   const service = new HubService({
+    ...(proposeConnector ? { proposeConnector } : {}),
     sessions: ctx.sessions,
     settings: ctx.settings,
     bus: ctx.bus,

@@ -176,16 +176,16 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 ### `connectors`
 - **Owns:** `connectors.json` (mode 0600, one writer): the MCP servers the user connected in the app or locally by CLI, with their
   env/header values. Hands the enabled ones to every session at CLI start. Never writes a CLI's own config.
-- **Entry / public:** `connectors/index.ts` → `registerConnectors` → `Connectors` (`list()`, values left out).
+- **Entry / public:** `connectors/index.ts` → `registerConnectors` → `Connectors` (`list()`, values left out, and `propose()` for agent drafts).
 - **Files:** `store.ts` validation, save/merge rules (a value sent as `null` is kept), public and launch shapes.
   `file.ts` owns reads and atomic writes for both the daemon and `cli.ts` (`npm run connectors`). Writers hold
   `connectors.json.lock` across the read and update. Each agent launch reads the current file directly.
   The daemon watches the path across atomic replacements and publishes public changes to open settings views.
-- **RPCs:** `connectors.list` (device), `connectors.save/setEnabled/remove/test` (desktop). `test` connects to one
+- **RPCs:** `connectors.list` (device), `connectors.save/setEnabled/remove/test/proposals/respond` (desktop). `test` connects to one
   server as an agent would (`probe.ts`: MCP handshake and tool list; a command is started, then stopped, and any
   still running is killed on `ctx.onStop`) and answers with a `ConnectorCheck` in plain words (D69). A setup line
   (`setupCommandProblem` in shared: chained or installing commands) is refused on save and never launched (D72).
-- **Events:** `connectors.changed` (names only).
+- **Events:** `connectors.changed` (names only), `connectors.proposals` (desktop only, in-memory chat reviews).
 - **Talks to:** `sessions.setMcpServers` (read at each start; backends map `McpServerLaunch` from
   `agents/backend.ts`: `agents/acp/mcpServers.ts`, `claude-native/settings.ts` `buildMcpConfig`); **knowledge**
   gets `list` from `modules/index.ts` for the tool list.
