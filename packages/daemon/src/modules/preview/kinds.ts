@@ -37,6 +37,12 @@ const KINDS: Record<string, PreviewKind> = {
 
 export const kindOf = (file: string): PreviewKind => KINDS[path.extname(file).toLowerCase()] ?? 'unknown';
 
+/** Direct links also open source files. The text viewer checks for binary data before rendering. */
+export function linkedKind(file: string): PreviewKind {
+  const kind = kindOf(file);
+  return kind === 'unknown' ? 'text' : kind;
+}
+
 /** Kinds worth listing in the file tree and the outputs feed (plain text/code belongs to the editor). */
 export const isPreviewable = (kind: PreviewKind): boolean => kind !== 'text' && kind !== 'unknown';
 

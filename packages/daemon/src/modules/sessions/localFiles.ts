@@ -7,21 +7,29 @@ import { HTTP } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import { mimeOf } from '../../core/fileMime.ts';
+import { nearbyFile, sensitivePath } from '../../core/linkedFiles.ts';
 import { homeDir, isWithin } from '../../core/paths.ts';
 import type { Router } from '../../core/router.ts';
 import type { Signer } from '../../core/signing.ts';
+import { linkedKind } from '../preview/index.ts';
 import { mentionedChatFiles } from './chatFiles.ts';
 
 // The native resolver also canonicalizes casing on case-insensitive filesystems.
 const canonicalPath = promisify(realpath.native);
 const KIND = 'session-file';
 const TTL_MS = 10 * 60_000;
-const SENSITIVE =
-  /^(?:\.env.*|.*\.(?:pem|key|p12|pfx)|id_(?:rsa|dsa|ecdsa|ed25519).*|\.ssh|\.gnupg|\.git(?:-credentials)?|\.aws|\.credentials\.json|\.netrc|\.npmrc|keychains?|.*\.keychain(?:-db)?)$/i;
 const SYSTEM_FILES = process.platform === 'linux' ? /^\/(?:dev|proc|sys)(?:\/|$)/ : /^\/dev(?:\/|$)/;
 const FILE_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 
-function localPath(input: string, cwd: string): string | null {
+function localPath(input: string, cwd: string, desktop: boolean): string | null {
+  // Only an explicit desktop link may start with parent segments. The resolved
+  // destination still needs a workspace match or an exact agent reference.
+  if (desktop && input.startsWith('../')) {
+    const prefix = /^(?:\.\.\/)+/.exec(input)?.[0] ?? '';
+    cwd = path.resolve(cwd, prefix);
+    input = input.slice(prefix.length);
+    if (!input || input.startsWith('~') || path.isAbsolute(input)) return null;
+  }
   const name = input.startsWith('~/') ? path.join(homeDir(), input.slice(2)) : input;
   if (
     /\p{Cc}/u.test(name) ||
@@ -44,7 +52,7 @@ function macPath(file: string): string {
 function safePath(file: string, dataDir: string): boolean {
   const fromData = path.relative(macPath(dataDir), macPath(file));
   const outsideData = fromData === '..' || fromData.startsWith(`..${path.sep}`) || path.isAbsolute(fromData);
-  return !SYSTEM_FILES.test(file) && !file.split(/[\\/]/).some((part) => SENSITIVE.test(part)) && outsideData;
+  return !SYSTEM_FILES.test(file) && !sensitivePath(file) && outsideData;
 }
 
 /** The range a normal browser viewer requests. Ignore unsupported units or multiple ranges. */
@@ -65,23 +73,38 @@ export function registerSessionFiles(router: Router, ctx: DaemonContext, signer:
       fail('forbidden', 'Device is no longer paired');
     }
 
-    const requested = localPath(input, session.worktreePath);
+    const desktop = caller.role === 'desktop';
+    const original = localPath(input, session.worktreePath, desktop);
     const dataDir = await canonicalPath(ctx.config.dataDir).catch(() => ctx.config.dataDir);
-    if (!requested || !safePath(requested, ctx.config.dataDir) || !safePath(requested, dataDir)) {
+    if (!original || !safePath(original, ctx.config.dataDir) || !safePath(original, dataDir)) {
       return fail('forbidden', 'File is unavailable');
+    }
+    let requested = original;
+    if (
+      desktop &&
+      !path.isAbsolute(input) &&
+      !input.startsWith('~/') &&
+      !(await lstat(original).catch(() => null))
+    ) {
+      requested = (await nearbyFile(session.worktreePath, input)) ?? original;
+      if (!safePath(requested, ctx.config.dataDir) || !safePath(requested, dataDir))
+        return fail('forbidden', 'File is unavailable');
     }
     const roots = [session.worktreePath, ...ctx.repos.paths()].filter((root) => isWithin(root, requested));
     // Devices need an agent reference for every file. Desktop only needs one outside a workspace.
     // User prompts, hub quotes and tool output do not grant access just by being recorded.
-    const mentioned = ctx.sessions.items(sessionId).some(
-      (item) =>
-        (item.kind === 'agent' || (item.kind === 'system' && item.code === 'claude-side-answer')) &&
-        mentionedChatFiles(item.text).some((ref) => {
-          const candidate = localPath(ref, session.worktreePath);
-          return candidate !== null && macPath(candidate) === macPath(requested);
-        }),
-    );
-    if ((caller.role === 'device' || !roots.length) && !mentioned) {
+    const needsMention = !desktop || !roots.length;
+    const mentioned =
+      needsMention &&
+      ctx.sessions.items(sessionId).some(
+        (item) =>
+          (item.kind === 'agent' || (item.kind === 'system' && item.code === 'claude-side-answer')) &&
+          mentionedChatFiles(item.text, desktop).some((ref) => {
+            const candidate = localPath(ref, session.worktreePath, desktop);
+            return candidate !== null && macPath(candidate) === macPath(original);
+          }),
+      );
+    if (needsMention && !mentioned) {
       return fail('forbidden', 'File is unavailable');
     }
 
@@ -107,7 +130,16 @@ export function registerSessionFiles(router: Router, ctx: DaemonContext, signer:
     );
     return {
       url: `${HTTP.sessionFiles}${encodeURIComponent(path.basename(file))}?s=${token}`,
-      ...(caller.role === 'desktop' ? { desktopPath: file } : {}),
+      ...(desktop
+        ? {
+            desktopPath: file,
+            desktopPreview: {
+              kind: linkedKind(file),
+              size: Number(info.size),
+              mtimeMs: Number(info.mtimeMs),
+            },
+          }
+        : {}),
     };
   });
 

@@ -114,6 +114,11 @@ export function HtmlViewer({ url, item }: ViewerProps) {
     let live = true;
     setHtml(null);
     setFailed(false);
+    if (item.chatUrl) {
+      // A file-only grant cannot resolve assets against an unrelated workspace.
+      setHtml(data);
+      return;
+    }
     withAssets(data, item.path, async (p) => {
       const { url: u } = await api.call('preview.url', { repoId: repo.id, path: p });
       const r = await fetch(u);
@@ -126,7 +131,7 @@ export function HtmlViewer({ url, item }: ViewerProps) {
     return () => {
       live = false;
     };
-  }, [data, api, repo, item.path]);
+  }, [data, api, repo, item.path, item.chatUrl]);
   if (error) return <Empty tone="t2">Could not load: {error}</Empty>;
   if (failed)
     return <Empty tone="t2">Could not open the isolated viewer. Reload the app and try again.</Empty>;

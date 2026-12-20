@@ -1,7 +1,7 @@
-import type { PreviewItem } from '@aieditor/shared';
+import type { PreviewSelection } from '../../../state/previewLink.ts';
 
 export interface ViewerProps {
-  item: PreviewItem;
+  item: PreviewSelection;
   /** Signed URL of the file. */
   url: string;
   /** Slot in the viewer bar for tool controls. */

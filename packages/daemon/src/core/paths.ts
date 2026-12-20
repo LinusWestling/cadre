@@ -44,6 +44,18 @@ export function homeDir(env: NodeJS.ProcessEnv = process.env): string {
   return env[envVar('HOME_OVERRIDE')] || os.homedir();
 }
 
+/** Direct project ancestors only. Never infer the home directory or a volume root as a project. */
+export function projectParents(root: string): string[] {
+  const parents: string[] = [];
+  let dir = root;
+  for (let i = 0; i < 3; i++) {
+    dir = path.dirname(dir);
+    if (dir === path.dirname(dir) || isWithin(dir, homeDir())) break;
+    parents.push(dir);
+  }
+  return parents;
+}
+
 /** Claude's config folder: `$CLAUDE_CONFIG_DIR`, else `<home>/.claude` (moves with the env var, research/skills.md). */
 export function claudeConfigDir(env: NodeJS.ProcessEnv = process.env): string {
   const fromEnv = env.CLAUDE_CONFIG_DIR;

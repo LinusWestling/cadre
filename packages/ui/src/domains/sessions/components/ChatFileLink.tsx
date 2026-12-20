@@ -10,6 +10,7 @@ import './chatFileLink.css';
 interface ChatFileLinkProps {
   sessionId: string;
   path: string;
+  previewHref?: string;
   children: ReactNode;
 }
 
@@ -19,13 +20,23 @@ export function ChatFileLink(props: ChatFileLinkProps) {
   return app?.api.role === 'desktop' ? <OpenFileLink {...props} /> : props.children;
 }
 
-function OpenFileLink({ sessionId, path, children }: ChatFileLinkProps) {
+function OpenFileLink({ sessionId, path, children, previewHref }: ChatFileLinkProps) {
   const { api, repo, repos, checkout, showCheckout, setTab } = useApp();
   const [openFile, busy] = useAction(async () => {
     const current = beginPreviewLookup();
     const roots = [checkout?.info, repo, ...repos].filter((r) => r != null);
-    const item = await sessionFilePreview(api, sessionId, path, roots);
+    const item = await sessionFilePreview(api, sessionId, path, roots).catch((error) => {
+      // Preserve preview: links relative to another recent repo when the session has no match.
+      if (previewHref && error?.code === 'not_found') return null;
+      throw error;
+    });
     if (!current()) return;
+    if (!item && previewHref) {
+      requestPreview(previewHref);
+      setTab('preview');
+      return;
+    }
+    if (!item) return;
     if (item.repoId !== (checkout?.info ?? repo)?.id || (checkout && !checkout.info)) {
       const target = await api.call('repo.get', { repoId: item.repoId });
       if (!current()) return;

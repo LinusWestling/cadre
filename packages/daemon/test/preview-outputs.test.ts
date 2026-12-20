@@ -246,9 +246,25 @@ it('resolves an explicit chat target past the folder scan limit without listing 
   expect(await call('preview.list', { repoId, target: pdf })).toMatchObject({
     result: [{ path: pdf, kind: 'pdf', size: 6 }],
   });
-  for (const target of ['.hidden.pdf', '../report.pdf', 'a1.txt']) {
+  expect(await call('preview.list', { repoId, target: 'a1.txt' })).toMatchObject({
+    result: [{ path: 'a1.txt', kind: 'text' }],
+  });
+  for (const target of ['.hidden.pdf', '../report.pdf']) {
     expect(await call('preview.list', { repoId, target })).toMatchObject({ result: [] });
   }
+});
+
+it('opens Swift source directly without including it in the document sidebar', async () => {
+  const target = 'App/Packages/SampleUI/Sources/FeatureHome/HomeView.swift';
+  const { dir } = await newRepo({ [target]: 'import SwiftUI', 'private.pem': 'sensitive' });
+  const { ctx, router, call } = await testContext();
+  registerPreview(router, ctx);
+  const { id: repoId } = await ctx.repos.open(dir);
+  expect(await call('preview.list', { repoId })).toMatchObject({ result: [] });
+  expect(await call('preview.list', { repoId, target: 'private.pem' })).toMatchObject({ result: [] });
+  expect(await call('preview.list', { repoId, target })).toMatchObject({
+    result: [{ path: target, kind: 'text', size: 14 }],
+  });
 });
 
 it('matches a literal chat target in Git and respects ignored files', async () => {

@@ -50,10 +50,16 @@ export interface DevServerState {
   previewUrl?: string;
   exitCode?: number;
   /**
-   * Set for a server nobody configured: something an agent or a terminal started inside the repo
+   * A server running outside the selected configuration list, including one managed by a nearby workspace
    * (its `configId` is `detected:<port>`). It can be previewed and stopped, not started.
    */
-  detected?: { port: number; pid: number; command: string; cwd: string };
+  detected?: {
+    port: number;
+    pid: number;
+    command: string;
+    cwd: string;
+    managed?: { repoId: string; configId: string };
+  };
 }
 
 /** `configId` of a detected server. */

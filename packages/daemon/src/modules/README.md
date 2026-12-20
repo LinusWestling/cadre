@@ -117,7 +117,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 
 ### `preview`
 - **Owns:** previewable-file catalog, persisted agent-output feed and signed, sandboxed `/api/files/` responses.
-- **Entry / public:** `preview/index.ts` → `registerPreview`, `walkFiles`.
+- **Entry / public:** `preview/index.ts` → `registerPreview`, `walkFiles`, `linkedKind` (source text for direct links).
 - **Files:** `files.ts` signed route; `kinds.ts` preview type/safety classification.
 - **RPCs:** `preview.list/locate/url`.
 - **Events:** `preview.output` when a file is recorded, `preview.changed` when the list changes; consumes
@@ -126,7 +126,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 
 ### `devserver`
 - **Owns:** `.cadre/run.json` configs, explicitly started processes/logs, detected external servers and isolated
-  ticketed preview proxies.
+  ticketed preview proxies. Running servers follow the selected folder and its direct ancestors up to three levels.
 - **Entry / public:** `devserver/index.ts` → `registerDevServer({ agentProcesses })`, `childEnv`.
 - **Files:** `runconfig.ts` config IO; `detect.ts` external server discovery; `proxy.ts` isolated origin/cookie proxy.
 - **RPCs:** `devserver.configs/saveConfigs/state/start/stop/logs`.

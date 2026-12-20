@@ -11,6 +11,7 @@ import type {
 } from '../domain/agents.ts';
 import { TASK_LIMITS } from '../domain/agents.ts';
 import type { GitOpResult } from '../domain/git.ts';
+import type { PreviewItem } from '../domain/system.ts';
 import { def } from './def.ts';
 import { approvalMode, backendId, effortId, empty, providerId, repoId, sessionId } from './schemas.ts';
 
@@ -91,10 +92,11 @@ export const sessionMethods = {
     'device',
   ),
   /** Authorize a chat file and mint a short-lived URL for the browser's viewer. */
-  'session.fileUrl': def<{ url: string; desktopPath?: string }>()(
-    z.object({ sessionId, path: z.string().min(1).max(8192) }).strict(),
-    'device',
-  ),
+  'session.fileUrl': def<{
+    url: string;
+    desktopPath?: string;
+    desktopPreview?: Pick<PreviewItem, 'kind' | 'size' | 'mtimeMs'>;
+  }>()(z.object({ sessionId, path: z.string().min(1).max(8192) }).strict(), 'device'),
   'session.create': def<SessionSummary>()(
     z
       .object({

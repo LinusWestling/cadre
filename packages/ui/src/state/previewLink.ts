@@ -4,7 +4,9 @@ import type { PreviewItem } from '@aieditor/shared';
  * Desktop "Open this file in Preview" requests from anywhere (a `preview:` link in agent text).
  * The Preview tab may not be mounted yet, so the request waits here until it takes it.
  */
-type PreviewRequest = string | PreviewItem;
+/** File-only session grants stay in memory and never register their directory as a workspace. */
+export type PreviewSelection = PreviewItem & { chatUrl?: string };
+type PreviewRequest = string | PreviewSelection;
 let pending: PreviewRequest | null = null;
 const subs = new Set<() => void>();
 

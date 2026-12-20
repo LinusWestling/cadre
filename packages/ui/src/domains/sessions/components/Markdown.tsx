@@ -2,7 +2,7 @@ import type { Token, Tokens } from 'marked';
 import { memo, type ReactNode, useState } from 'react';
 import { Icon } from '../../../design/Icon.tsx';
 import { useAppOptional } from '../../../state/app.tsx';
-import { canOpenPreview, PREVIEW_SCHEME, requestPreview } from '../../../state/previewLink.ts';
+import { canOpenPreview, PREVIEW_SCHEME, previewPath, requestPreview } from '../../../state/previewLink.ts';
 
 import { chatFilePath, chatMarkdownTokens, decodeChatText as decode } from '../chatFiles.ts';
 import { chatFileParts } from '../logic.ts';
@@ -196,7 +196,7 @@ function inl(t: Token, key: number, opts: RenderOptions): ReactNode {
       const body = inline(l.tokens, { rel: opts.rel });
       if (PREVIEW_SCHEME.test(l.href.trim()))
         return (
-          <PreviewLink key={key} href={l.href.trim()}>
+          <PreviewLink key={key} href={l.href.trim()} sessionId={opts.sessionId}>
             {body}
           </PreviewLink>
         );
@@ -246,9 +246,23 @@ function inl(t: Token, key: number, opts: RenderOptions): ReactNode {
 }
 
 /** A desktop `preview:<path>` link opens in the Preview tab; the phone shows only its label. */
-function PreviewLink({ href, children }: { href: string; children: ReactNode }) {
+function PreviewLink({
+  href,
+  children,
+  sessionId,
+}: {
+  href: string;
+  children: ReactNode;
+  sessionId: string | undefined;
+}) {
   const app = useAppOptional();
   if (!canOpenPreview(app?.api.role)) return <span>{children}</span>;
+  if (app?.api.role === 'desktop' && sessionId)
+    return (
+      <ChatFileLink path={previewPath(href)} sessionId={sessionId} previewHref={href}>
+        <Icon name="eye" size="s" /> {children}
+      </ChatFileLink>
+    );
   return (
     <button
       type="button"
