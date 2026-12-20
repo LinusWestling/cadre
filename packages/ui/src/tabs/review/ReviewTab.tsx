@@ -6,6 +6,7 @@ import { useUnsaved } from '../../state/unsaved.ts';
 import { CommitBar } from './CommitBar.tsx';
 import { ConflictView } from './ConflictView.tsx';
 import type { DiscardTarget } from './DiscardModal.tsx';
+import type { Destination } from './importDefinition.ts';
 import { LogView } from './LogView.tsx';
 import { ReviewBar } from './ReviewBar.tsx';
 import { ReviewMain, ReviewNotReady } from './ReviewMain.tsx';
@@ -50,7 +51,8 @@ export function ReviewTab({
   const [sel, setSel] = useState<Selection | null>(null);
   // A request from another tab to open files on a side (see openInReview).
   const [want, setWant] = useState<ReviewOpen | null>(takeReviewOpen);
-  const [browsePath, setBrowsePath] = useState<string | null>(null);
+  const [browse, setBrowse] = useState<string | Destination | null>(null);
+  const browsePath = typeof browse === 'string' ? browse : (browse?.path ?? null);
   const [modal, setModal] = useState<ReviewModal>(null);
   const [dirty, setDirty] = useState(false);
   useUnsaved('editor', dirty);
@@ -228,7 +230,7 @@ export function ReviewTab({
           onSelect={setSel}
           actions={actions}
           browsePath={browsePath}
-          onBrowse={setBrowsePath}
+          onBrowse={setBrowse}
           commitBar={commitBar}
         />
       )}
@@ -250,6 +252,11 @@ export function ReviewTab({
         dirty={dirty}
         onDirty={setDirty}
         browsePath={browsePath}
+        destination={sidebar === 'files' && browse && typeof browse !== 'string' ? browse : undefined}
+        onDefinition={(target) => {
+          setBrowse(target);
+          setSidebar('files');
+        }}
         onFilesChanged={bumpFs}
         hunkHandlers={(path) => actions.hunkHandlers(path, askDiscard)}
         onAskDiscard={askDiscard}

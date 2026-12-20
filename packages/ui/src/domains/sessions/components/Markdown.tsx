@@ -3,7 +3,7 @@ import { memo, type ReactNode, useState } from 'react';
 import { Icon } from '../../../design/Icon.tsx';
 import { useAppOptional } from '../../../state/app.tsx';
 import { canOpenPreview, PREVIEW_SCHEME, previewPath, requestPreview } from '../../../state/previewLink.ts';
-
+import { CodeSnippet } from '../../git/staticSyntax.tsx';
 import { chatFilePath, chatMarkdownTokens, decodeChatText as decode } from '../chatFiles.ts';
 import { chatFileParts } from '../logic.ts';
 import { ChatFileLink } from './ChatFileLink.tsx';
@@ -305,7 +305,7 @@ export function CodeBlock({ code, lang }: { code: string; lang?: string | undefi
         </button>
       </div>
       <pre>
-        <code>{code}</code>
+        <CodeSnippet code={code} lang={lang} />
       </pre>
     </div>
   );

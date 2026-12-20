@@ -1,21 +1,9 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
-import { css } from '@codemirror/lang-css';
-import { html } from '@codemirror/lang-html';
-import { javascript } from '@codemirror/lang-javascript';
-import { json } from '@codemirror/lang-json';
-import { markdown } from '@codemirror/lang-markdown';
-import { python } from '@codemirror/lang-python';
-import { yaml } from '@codemirror/lang-yaml';
-import {
-  bracketMatching,
-  HighlightStyle,
-  indentOnInput,
-  type LanguageSupport,
-  syntaxHighlighting,
-} from '@codemirror/language';
+import { bracketMatching, indentOnInput, syntaxHighlighting } from '@codemirror/language';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
-import { type Extension, StateEffect, StateField } from '@codemirror/state';
+import { EditorState, type Extension, StateEffect, StateField } from '@codemirror/state';
 import {
+  closeHoverTooltips,
   drawSelection,
   EditorView,
   GutterMarker,
@@ -25,58 +13,12 @@ import {
   keymap,
   lineNumbers,
 } from '@codemirror/view';
-import { tags as t } from '@lezer/highlight';
-import { useEffect, useRef } from 'react';
-import { editTarget, replaceTarget } from './editorMenu.ts';
-
-export function languageFor(path: string): { name: string; ext: () => LanguageSupport | null } {
-  const e = path.slice(path.lastIndexOf('.') + 1).toLowerCase();
-  switch (e) {
-    case 'ts':
-      return { name: 'TypeScript', ext: () => javascript({ typescript: true }) };
-    case 'tsx':
-      return { name: 'TypeScript React', ext: () => javascript({ typescript: true, jsx: true }) };
-    case 'jsx':
-      return { name: 'JavaScript React', ext: () => javascript({ jsx: true }) };
-    case 'js':
-    case 'mjs':
-    case 'cjs':
-      return { name: 'JavaScript', ext: () => javascript() };
-    case 'json':
-      return { name: 'JSON', ext: () => json() };
-    case 'css':
-      return { name: 'CSS', ext: () => css() };
-    case 'html':
-    case 'htm':
-      return { name: 'HTML', ext: () => html() };
-    case 'md':
-    case 'markdown':
-      return { name: 'Markdown', ext: () => markdown() };
-    case 'py':
-      return { name: 'Python', ext: () => python() };
-    case 'yml':
-    case 'yaml':
-      return { name: 'YAML', ext: () => yaml() };
-    default:
-      return { name: 'Plain text', ext: () => null };
-  }
-}
-
-/** Syntax colours come from CSS variables, so both themes share one highlight style (review.css). */
-const highlightStyle = HighlightStyle.define([
-  { tag: [t.keyword, t.modifier, t.controlKeyword, t.operatorKeyword], color: 'var(--cm-kw)' },
-  { tag: [t.string, t.special(t.string), t.regexp], color: 'var(--cm-str)' },
-  { tag: [t.number, t.bool, t.null, t.atom], color: 'var(--cm-num)' },
-  { tag: [t.comment, t.lineComment, t.blockComment], color: 'var(--text-3)', fontStyle: 'italic' },
-  {
-    tag: [t.function(t.variableName), t.function(t.propertyName), t.definition(t.function(t.variableName))],
-    color: 'var(--cm-fn)',
-  },
-  { tag: [t.typeName, t.className, t.namespace], color: 'var(--cm-type)' },
-  { tag: [t.heading], color: 'var(--ac-text)', fontWeight: '650' },
-  { tag: [t.link, t.url], color: 'var(--cm-fn)' },
-  { tag: [t.invalid], color: 'var(--bad)' },
-]);
+import { useEffect, useRef, useState } from 'react';
+import { Menu } from '../../design/Popover.tsx';
+import { editTarget, menuKind, replaceTarget } from './editorMenu.ts';
+import { colours, languageFor } from './languages.ts';
+import { navigation, reveal } from './navigation.ts';
+import { type Definition, definitionAt, type ImportTarget } from './symbols.ts';
 
 const theme = EditorView.theme({
   '&': { height: '100%', backgroundColor: 'transparent', color: 'var(--text)', fontSize: '12px' },
@@ -160,6 +102,7 @@ export interface CursorInfo {
 
 /** The marked text when the editor is right-clicked, with the lines it covers. */
 export interface EditorSelection {
+  goToDefinition?: () => void;
   text: string;
   fromLine: number;
   toLine: number;
@@ -181,6 +124,8 @@ export function CodeEditor({
   readOnly,
   marks,
   scrollToLine,
+  initialSelection,
+  onImport,
   extensions,
   onChange,
   onSave,
@@ -193,6 +138,8 @@ export function CodeEditor({
   readOnly?: boolean;
   marks?: Map<number, 'add' | 'mod'>;
   scrollToLine?: number | null;
+  initialSelection?: { from: number; name: string };
+  onImport?: (target: ImportTarget, live: () => boolean) => void;
   /** Extra CodeMirror extensions, read when the editor is built (`docKey`). */
   extensions?: Extension[];
   onChange?: (v: string) => void;
@@ -200,20 +147,31 @@ export function CodeEditor({
   onCursor?: (c: CursorInfo) => void;
   /**
    * A right-click with text marked. Call `e.preventDefault()` to show a menu of your own in place of the
-   * default one; without this prop, and without a selection, the default menu stays.
+   * default one. Unselected symbols with a definition have their own menu.
    */
   onSelectionMenu?: (e: MouseEvent, sel: EditorSelection) => void;
 }) {
+  const [menu, setMenu] = useState<{ x: number; y: number; run: () => void } | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
-  const cb = useRef({ onChange, onSave, onCursor, onSelectionMenu });
-  cb.current = { onChange, onSave, onCursor, onSelectionMenu };
+  const cb = useRef({ onChange, onSave, onCursor, onSelectionMenu, onImport });
+  cb.current = { onChange, onSave, onCursor, onSelectionMenu, onImport };
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: rebuild only when the document identity changes
   useEffect(() => {
     if (!host.current) return;
     let alive = true;
-    const lang = languageFor(path).ext();
+    const lang = languageFor(path);
+    let request = 0;
+    function jump(target: Definition) {
+      if (!alive) return;
+      const doc = v.state.doc;
+      const id = ++request;
+      if (target.imported && cb.current.onImport) {
+        cb.current.onImport(target.imported, () => alive && id === request && doc === v.state.doc);
+      } else reveal(v, target.from, target.to);
+    }
+    setMenu(null);
     const exts: Extension[] = [
       lineNumbers(),
       changeGutter,
@@ -226,7 +184,8 @@ export function CodeEditor({
       bracketMatching(),
       highlightSelectionMatches(),
       search({ top: false }),
-      syntaxHighlighting(highlightStyle),
+      syntaxHighlighting(colours),
+      navigation(jump),
       theme,
       keymap.of([
         {
@@ -252,14 +211,30 @@ export function CodeEditor({
       }),
       EditorView.domEventHandlers({
         contextmenu(e, v) {
+          v.dispatch({ effects: closeHoverTooltips });
           const on = cb.current.onSelectionMenu;
           const range = v.state.selection.main;
-          if (!on || range.empty) return false;
+          const kind = menuKind(range.empty, !!on);
+          if (kind === 'native') return false;
           const doc = v.state.doc;
+          const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
+          const match = pos === null ? undefined : definitionAt(v.state, pos);
+          const goToDefinition = match
+            ? () => {
+                if (alive && doc === v.state.doc) jump(match.definition);
+              }
+            : undefined;
+          if (kind === 'symbol') {
+            if (!goToDefinition) return false;
+            e.preventDefault();
+            setMenu({ x: e.clientX, y: e.clientY, run: goToDefinition });
+            return true;
+          }
           const target = editTarget(v.state);
           // A selection that ends at the start of a line stops on the line before.
           const last = doc.lineAt(range.to).from === range.to ? range.to - 1 : range.to;
-          on(e, {
+          on?.(e, {
+            goToDefinition,
             text: v.state.sliceDoc(range.from, range.to),
             fromLine: doc.lineAt(range.from).number,
             toLine: doc.lineAt(Math.max(range.from, last)).number,
@@ -278,11 +253,24 @@ export function CodeEditor({
         },
       }),
       EditorView.editable.of(!readOnly),
+      EditorState.readOnly.of(!!readOnly),
+      ...(readOnly ? [EditorView.lineWrapping, EditorView.contentAttributes.of({ tabindex: '0' })] : []),
     ];
-    if (lang) exts.push(lang);
+
     if (extensions) exts.push(...extensions);
     const v = new EditorView({ doc: value, extensions: exts, parent: host.current });
     view.current = v;
+    if (initialSelection) {
+      const { from, name } = initialSelection;
+      if (v.state.sliceDoc(from, from + name.length) === name) reveal(v, from, from + name.length);
+    }
+    // Appending the parser preserves edits, selection and undo made during the import.
+    void lang?.load().then(
+      (support) => {
+        if (alive) v.dispatch({ effects: StateEffect.appendConfig.of(support) });
+      },
+      () => {},
+    );
     return () => {
       alive = false;
       v.destroy();
@@ -304,5 +292,17 @@ export function CodeEditor({
     v.dispatch({ effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
   }, [scrollToLine, docKey]);
 
-  return <div ref={host} className="code-host" data-testid="code-editor" />;
+  return (
+    <>
+      <div ref={host} className="code-host" data-testid="code-editor" />
+      {menu && (
+        <Menu
+          at={menu}
+          width={190}
+          onClose={() => setMenu(null)}
+          items={[{ label: 'Go to Definition', hint: 'F12', run: menu.run }]}
+        />
+      )}
+    </>
+  );
 }

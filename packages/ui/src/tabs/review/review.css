@@ -4,10 +4,6 @@
 .toasts .toast .out{max-height:180px;overflow:auto}
 .toasts .toast.bad .out{border-top-color:var(--bad-line)}
 
-/* CodeMirror colours, shared by both themes (see tokens.css for the base palette). */
-html[data-theme=dark]{--cm-kw:#c49bff;--cm-str:#9be3a8;--cm-num:#ffc27a;--cm-fn:#7fc4ff;--cm-type:#ffb6a0}
-html[data-theme=light]{--cm-kw:#7a3bd6;--cm-str:#1d7a3c;--cm-num:#b35c00;--cm-fn:#1d5fd1;--cm-type:#b3441f}
-
 .review-file-pill{max-width:340px}
 .btn.on{background:var(--tab-on);color:var(--tab-on-tx)}
 .frow .chk{margin-right:2px}
@@ -256,7 +252,6 @@ html[data-theme=light] .cf-bar,html[data-theme=light] .cf-result{--cf-ours:#1f6f
 .diff-sides>div{padding:6px 12px}
 .row.dir-entry{gap:6px;height:24px}
 .stack.flat-group{gap:0}
-.code-host{height:100%}
 .commit-bar{flex:none;padding:var(--s3);border-top:1px solid var(--line);display:flex;flex-direction:column;gap:var(--s2)}
 .commit-bar .in.ta{min-height:56px}
 .commit-bar textarea{all:unset;width:100%;min-height:40px;white-space:pre-wrap}

@@ -11,6 +11,7 @@ const ROWS: Array<[string, string]> = [
   ['V', 'Split / unified diff'],
   ['W', 'Wrap long lines'],
   ['E', 'Edit the file / back to the diff'],
+  ['F12', 'Go to Definition in the editor'],
   [hint('S'), 'Save (in the editor)'],
   [hint('K'), 'Command palette'],
   ['/', 'Filter the file list'],

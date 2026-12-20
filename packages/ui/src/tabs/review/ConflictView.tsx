@@ -6,10 +6,10 @@ import { useEvent, useRpc } from '../../api/hooks.ts';
 import { IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
+import { CodeEditor } from '../../domains/git/CodeEditor.tsx';
 import { baseName } from '../../domains/git/logic.ts';
 import { type AskTarget, conflictPrompt } from '../../domains/sessions/askAi.ts';
 import { useApp } from '../../state/app.tsx';
-import { CodeEditor } from './CodeEditor.tsx';
 import { Col, ConflictNote, FileChoice, Snippet } from './ConflictParts.tsx';
 import {
   isTextConflict,

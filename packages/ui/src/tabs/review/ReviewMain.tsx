@@ -14,6 +14,7 @@ import type { DiscardTarget } from './DiscardModal.tsx';
 import { EditorPane } from './EditorPane.tsx';
 import { EmptyState } from './EmptyState.tsx';
 import { FilePill } from './FilePill.tsx';
+import type { Destination } from './importDefinition.ts';
 import type { View } from './ReviewBar.tsx';
 import type { ReviewItem, Selection, Sidebar } from './selection.ts';
 import { sendReviewCmd } from './util.ts';
@@ -69,6 +70,8 @@ export function ReviewMain({
   wrap,
   loading,
   dirty,
+  destination,
+  onDefinition,
   onDirty,
   browsePath,
   onFilesChanged,
@@ -98,6 +101,8 @@ export function ReviewMain({
   wrap: boolean;
   loading: boolean;
   dirty: boolean;
+  destination?: Destination;
+  onDefinition: (target: Destination) => void;
   onDirty: (dirty: boolean) => void;
   browsePath: string | null;
   onFilesChanged: () => void;
@@ -191,6 +196,8 @@ export function ReviewMain({
         <EditorPane
           key={`${repo.id}:${editPath}`}
           path={editPath}
+          destination={destination}
+          onDefinition={onDefinition}
           onDirty={onDirty}
           onSaved={onFilesChanged}
         />

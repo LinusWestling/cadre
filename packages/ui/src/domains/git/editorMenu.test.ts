@@ -1,6 +1,6 @@
 import { EditorState } from '@codemirror/state';
 import { describe, expect, it, vi } from 'vitest';
-import { cutText, editTarget, replaceTarget } from './editorMenu.ts';
+import { cutText, editTarget, menuKind, replaceTarget } from './editorMenu.ts';
 
 describe('Paste from the editor menu', () => {
   const opened = EditorState.create({ doc: 'hello world\nsecond', selection: { anchor: 0, head: 5 } });
@@ -45,4 +45,11 @@ describe('Cut from the editor menu', () => {
     expect(await cutText('abc', missing, remove)).toBe(false);
     expect(remove).not.toHaveBeenCalled();
   });
+});
+
+it('preserves the native clipboard menu on selected conflict text even for resolvable names', () => {
+  expect(menuKind(false, false)).toBe('native');
+  expect(menuKind(false, true)).toBe('selection');
+  expect(menuKind(true, false)).toBe('symbol');
+  expect(menuKind(true, true)).toBe('symbol');
 });

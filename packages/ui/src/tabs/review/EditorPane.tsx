@@ -5,11 +5,14 @@ import { latest } from '../../api/latest.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
 import type { MenuItem } from '../../design/Popover.tsx';
+import { CodeEditor, type CursorInfo, type EditorSelection } from '../../domains/git/CodeEditor.tsx';
+import { cutText } from '../../domains/git/editorMenu.ts';
+import { languageFor } from '../../domains/git/languages.ts';
+import type { ImportTarget } from '../../domains/git/symbols.ts';
 import { useAskAi } from '../../domains/sessions/components/AskAi.tsx';
 import { useApp } from '../../state/app.tsx';
-import { CodeEditor, type CursorInfo, type EditorSelection, languageFor } from './CodeEditor.tsx';
-import { cutText } from './editorMenu.ts';
 import { pushToast } from './gitToast.tsx';
+import { type Destination, importDefinition } from './importDefinition.ts';
 
 /** Unsaved edits survive switching files (kept per repo + path until saved or discarded). */
 const drafts = new Map<string, string>();
@@ -44,10 +47,14 @@ async function loadMarks(
 /** The light editor: Edit view of the selected file with save (⌘S), find (⌘F) and an mtime conflict check. */
 export function EditorPane({
   path,
+  destination,
+  onDefinition,
   onDirty,
   onSaved,
 }: {
   path: string;
+  destination?: Destination;
+  onDefinition: (target: Destination) => void;
   onDirty: (dirty: boolean) => void;
   onSaved: () => void;
 }) {
@@ -140,8 +147,35 @@ export function EditorPane({
           },
         ]
       : [];
+    if (s.goToDefinition) edit.unshift({ label: 'Go to Definition', run: s.goToDefinition });
     ask.open(e, { text: s.text, lines: { from: s.fromLine, to: s.toLine } }, edit);
   };
+  async function followImport(target: ImportTarget, live: () => boolean) {
+    try {
+      const found = await importDefinition(
+        path,
+        target,
+        async (candidate) => {
+          const draft = drafts.get(`${repoId}:${candidate}`);
+          if (draft !== undefined) return draft;
+          try {
+            const f = await api.call('fs.read', { repoId, path: candidate });
+            return f.binary ? '' : f.content;
+          } catch (error) {
+            if (error instanceof ApiError && error.code === 'not_found') return;
+            throw error;
+          }
+        },
+        live,
+      );
+      if (!live()) return;
+      if (found) onDefinition(found);
+      else toast(`Couldn’t find ${target.name} in ${target.source}`, 'info');
+    } catch {
+      if (live()) toast(`Couldn’t open ${target.source}`, 'error');
+    }
+  }
+
   const save = useCallback(
     async (overwrite = false) => {
       const { file: f, text: tx } = current.current;
@@ -185,7 +219,7 @@ export function EditorPane({
     return () => window.removeEventListener('keydown', on);
   }, [save]);
 
-  const lang = useMemo(() => languageFor(path).name, [path]);
+  const lang = useMemo(() => languageFor(path)?.name ?? 'Plain text', [path]);
   if (error) return <Empty>{error}</Empty>;
   if (!file) return <Empty>Loading…</Empty>;
   if (file.binary)
@@ -217,6 +251,8 @@ export function EditorPane({
           value={text}
           path={path}
           marks={marks}
+          initialSelection={rev === 1 ? destination : undefined}
+          onImport={followImport}
           onChange={(v) => {
             setText(v);
             if (v === current.current.file?.content) drafts.delete(key);

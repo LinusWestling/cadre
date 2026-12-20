@@ -74,8 +74,7 @@ All other exports below are internal to their tab.
 | `FilePill.tsx` | Current file/path pill and navigation. |
 | `DirPanel.tsx` | Directory listing for the light file browser. |
 | `EditorPane.tsx` | File loading, draft/save/discard state and editor/conflict selection. |
-| `CodeEditor.tsx` | CodeMirror language loading and editing surface; `onSelectionMenu` reports a right-click on marked text with its lines. |
-| `editorMenu.ts` | Pure Cut/Paste rules of the editor's context menu: the change goes to the text the menu was opened on (not where the caret is after the clipboard answered), and Cut removes text only once it is copied; `editorMenu.test.ts` covers them. |
+| `importDefinition.ts` | On explicit navigation in the shared editor, check a bounded list of relative JS/TS import candidates for a direct named export. The editor uses in-memory drafts first. |
 | `ConflictView.tsx`, `ConflictParts.tsx` | Conflict resolver: one editable result with both sides coloured and Keep buttons per conflict; the original (base) column on demand. Conflicts without text (deleted on one side, binary) are settled by keeping one side's file or deleting it; `ConflictView.test.ts` covers the states without an editor. |
 | `conflictMarks.ts` | CodeMirror extension for the resolver: line colours per side and the Keep buttons above each conflict. |
 | `LogView.tsx` | Commit history and commit-file diff selection. |
