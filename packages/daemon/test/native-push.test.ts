@@ -83,6 +83,41 @@ describe('native APNs push', () => {
     expect(decrypt(ciphertext)).toEqual(alert);
   });
 
+  it('distinguishes an APNs rejection from an unavailable relay without logging the response body', async () => {
+    const dir = await tempDir();
+    try {
+      const keys = await loadOrCreateRelayKeys(dir);
+      for (const detail of [
+        { status: 400, private: 'secret' },
+        { error: 'relay_unavailable' },
+        { status: 'secret' },
+      ]) {
+        const sender = new NativePushSender({
+          keys,
+          relayUrl: () => 'https://relay.example',
+          fetch: async () => Response.json(detail, { status: 502 }),
+        });
+        const result = await sender.sendAlert(
+          registration,
+          {
+            version: 1,
+            kind: 'finished',
+            title: 'Finished',
+            body: 'Done',
+            path: '/',
+          },
+          defaults(),
+          { ttl: 600, topic: 's1' },
+        );
+        expect(result.status).toBe(502);
+        expect(result.apnsStatus).toBe(detail.status === 400 ? 400 : undefined);
+        expect(JSON.stringify(result)).not.toContain('secret');
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('signs the exact relay body and keeps alert text out of it', async () => {
     const dir = await tempDir();
     const keys = await loadOrCreateRelayKeys(dir);
@@ -464,6 +499,87 @@ describe('ActivityKit push planning and delivery', () => {
       await eventually(() => !devices.get(id)?.nativePush?.activities.s1);
     } finally {
       notifier.dispose();
+    }
+  });
+
+  it('recovers a locked phone’s finish after a relay outage without another session event', async () => {
+    const bus = new EventBus();
+    const devices = await devicesWithPush(bus);
+    const id = devices.nativePushTargets()[0]!.deviceId;
+    const pushes: NativeActivityPush[] = [];
+    let available = false;
+    const sender = {
+      sendActivity: async (_r: unknown, push: NativeActivityPush) => {
+        pushes.push({ ...push });
+        return { status: available ? 200 : 502, ok: available, gone: false };
+      },
+    };
+    vi.useFakeTimers();
+    const notifier = new NativeActivityNotifier({
+      bus,
+      devices,
+      sender: async () => sender as unknown as NativePushSender,
+      connectedDeviceIds: () => new Set(),
+      log,
+    });
+    try {
+      const session = { id: 's1', state: 'done', inactiveAt: new Date().toISOString() } as SessionSummary;
+      bus.emit('session.updated', session);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(pushes).toHaveLength(3);
+      expect(devices.get(id)?.nativePush?.activities.s1).toBeDefined();
+      bus.emit('devices.changed', devices.list());
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(pushes).toHaveLength(3);
+      available = true;
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(pushes).toHaveLength(4);
+      const end = pushes.at(-1)!;
+      expect(end).toMatchObject({ event: 'end', contentState: { kind: 'finished' } });
+      expect(end.dismissalDate).toBe(end.timestamp + LINGER_S);
+      expect(devices.get(id)?.nativePush?.activities.s1).toBeUndefined();
+    } finally {
+      notifier.dispose();
+      vi.useRealTimers();
+      await devices.close();
+    }
+  });
+
+  it('lets a resumed session supersede a failed end immediately', async () => {
+    const bus = new EventBus();
+    const devices = await devicesWithPush(bus);
+    const id = devices.nativePushTargets()[0]!.deviceId;
+    await devices.setNotificationPreferences(
+      id,
+      notificationPreferencesSchema.parse({ visual: { liveProgress: true } }),
+    );
+    const pushes: string[] = [];
+    const sender = {
+      sendActivity: async (_r: unknown, push: NativeActivityPush) => {
+        pushes.push(push.event);
+        if (push.event === 'end') throw new Error('offline');
+        return { status: 200, ok: true, gone: false };
+      },
+    };
+    vi.useFakeTimers();
+    const notifier = new NativeActivityNotifier({
+      bus,
+      devices,
+      sender: async () => sender as unknown as NativePushSender,
+      connectedDeviceIds: () => new Set(),
+      log,
+    });
+    try {
+      bus.emit('session.updated', { id: 's1', state: 'done' } as SessionSummary);
+      await vi.advanceTimersByTimeAsync(10);
+      bus.emit('session.updated', { id: 's1', state: 'running' } as SessionSummary);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(pushes).toEqual(['end', 'update']);
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(pushes).toEqual(['end', 'update']);
+    } finally {
+      notifier.dispose();
+      vi.useRealTimers();
     }
   });
 

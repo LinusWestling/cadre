@@ -115,11 +115,11 @@ export interface NativeActivityPush {
 type RelayBody = Record<string, unknown> | NativeActivityPush;
 
 /** `revoked`: the relay no longer honours this registration's capability (D120); the phone must register again. */
-export type NativePushResult = PushResult & { revoked: boolean };
+export type NativePushResult = PushResult & { revoked: boolean; apnsStatus?: number };
 export type RelayFetch = (
   url: string,
   init: { method: string; headers: Record<string, string>; body: Buffer },
-) => Promise<{ status: number }>;
+) => Promise<{ status: number; json?: () => Promise<unknown> }>;
 
 export class NativePushSender {
   #keys: RelayKeys;
@@ -220,7 +220,18 @@ export class NativePushSender {
       },
       body,
     });
+    // The relay wraps APNs refusals in 502. Only retain the numeric upstream status, never the body.
+    let apnsStatus: number | undefined;
+    if (response.status === 502 && response.json) {
+      const detail = await response.json().catch(() => null);
+      if (detail && typeof detail === 'object' && 'status' in detail) {
+        const status = detail.status;
+        if (typeof status === 'number' && Number.isInteger(status) && status >= 300 && status < 600)
+          apnsStatus = status;
+      }
+    }
     return {
+      ...(apnsStatus !== undefined ? { apnsStatus } : {}),
       status: response.status,
       gone: response.status === 410,
       revoked: response.status === 403,
