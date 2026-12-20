@@ -409,6 +409,7 @@ export class PushNotifier {
       if (r.gone) await d.devices.dropPushEndpoint(sub.endpoint);
       if (!r.ok) d.log.warn('push refused', { status: r.status, device: id });
     } catch (e) {
+      if (question && this.#questions.get(note.topic) === question) question.waiting.add(id);
       d.log.warn('push not sent', { device: id, error: String(e) });
     }
   }
@@ -439,6 +440,7 @@ export class PushNotifier {
       if (r.gone || r.revoked) await d.devices.dropNativePush(id, registration);
       if (!r.ok) d.log.warn('native push refused', { status: r.status, device: id });
     } catch (e) {
+      if (question && this.#questions.get(note.topic) === question) question.waiting.add(id);
       d.log.warn('native push not sent', { device: id, error: String(e) });
     }
   }

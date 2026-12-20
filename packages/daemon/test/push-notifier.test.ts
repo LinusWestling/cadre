@@ -35,6 +35,7 @@ function rig(preferences = defaultPrefs()) {
   const nativeTargets = [{ deviceId: 'native', registration: { deviceToken: 'phone', activities: {} } }];
   const connected = new Set(['d1', 'native']);
   const webReady = vi.fn(async () => {});
+  const nativeReady = vi.fn(async () => {});
   const sender = {
     send: async (_sub: unknown, msg: DeclarativePush) => {
       pushed.push(msg.notification.title);
@@ -57,6 +58,7 @@ function rig(preferences = defaultPrefs()) {
     nativeSender: async () =>
       ({
         sendAlert: async (_registration: unknown, alert: NativeAlert) => {
+          await nativeReady();
           native.push(alert);
           return { ok: true, status: 200 };
         },
@@ -104,6 +106,7 @@ function rig(preferences = defaultPrefs()) {
     listening,
     connected,
     webReady,
+    nativeReady,
     nativeTargets,
     webTargets,
     set,
@@ -404,6 +407,35 @@ describe('phone notification: questions', () => {
     await r.pass(0);
     expect(r.native).toHaveLength(1);
     expect(r.notes).toHaveLength(1);
+  });
+
+  it('retries failed web and native sends on a device change only while the question is open', async () => {
+    const r = rig();
+    r.webReady.mockRejectedValueOnce(new Error('keys unavailable'));
+    r.nativeReady.mockRejectedValueOnce(new Error('network unavailable'));
+    r.ask('q', 'chat', question);
+    await r.pass(0);
+    expect(r.notes).toHaveLength(0);
+    expect(r.native).toHaveLength(0);
+    r.bus.emit('devices.changed', []);
+    await r.pass(0);
+    expect(r.notes).toHaveLength(1);
+    expect(r.native).toHaveLength(1);
+
+    r.webReady.mockRejectedValueOnce(new Error('keys unavailable'));
+    r.nativeReady.mockRejectedValueOnce(new Error('network unavailable'));
+    r.ask('gone', 'chat', question);
+    await r.pass(0);
+    r.bus.emit('permission.resolved', {
+      sessionId: 'chat',
+      requestId: 'gone',
+      outcome: 'selected',
+      by: 'desktop',
+    });
+    r.bus.emit('devices.changed', []);
+    await r.pass(0);
+    expect(r.notes).toHaveLength(1);
+    expect(r.native).toHaveLength(1);
   });
 
   it('alerts once on disconnect for a question still pending, never for a resolved one', async () => {
