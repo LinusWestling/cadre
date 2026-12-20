@@ -103,6 +103,56 @@ function pause(live: FakeLive, resetsAt?: string) {
 }
 
 describe('automatic parent resume after a usage limit', () => {
+  it('keeps a full provider paused until the timed resume can claim a slot', async () => {
+    const t = await setup();
+    await t.settings.patch({ providerConcurrency: { codex: 1 } });
+    const { id, live } = await t.create();
+    pause(live, RESET);
+    const other = await t.create();
+    await expect(t.sessions.prompt(id, 'continue', 'desktop')).rejects.toThrow(/session cap/);
+    await vi.advanceTimersByTimeAsync(RESET_MS + AUTO_RESUME_DELAY_MS + 30_000);
+    expect(live.prompts).toEqual([]);
+    expect(t.sessions.get(id)).toMatchObject({ state: 'paused', autoResumeAt: RESUME_AT });
+    expect(t.sessions.items(id).filter((i) => i.kind === 'user')).toEqual([]);
+
+    await t.sessions.close(other.id);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(live.prompts.map((p) => p.text)).toEqual([AUTO_RESUME_PROMPT]);
+    expect(t.sessions.get(id)?.autoResumeAt).toBeUndefined();
+  });
+
+  it('allows just one of two simultaneous automatic resumes into a single slot', async () => {
+    const t = await setup();
+    await t.settings.patch({ providerConcurrency: { codex: 1 } });
+    const first = await t.create();
+    pause(first.live, RESET);
+    const second = await t.create();
+    pause(second.live, RESET);
+    await vi.advanceTimersByTimeAsync(RESET_MS + AUTO_RESUME_DELAY_MS + 1);
+    expect(t.lives.flatMap((live) => live.prompts)).toHaveLength(1);
+    expect(t.sessions.list().filter((s) => s.state === 'paused')).toHaveLength(1);
+  });
+
+  it('keeps an unsent message intact when another session took the paused slot', async () => {
+    const t = await setup();
+    await t.settings.patch({ providerConcurrency: { codex: 1 } });
+    const { id, live } = await t.create();
+    live.reply = async () => {
+      throw Object.assign(new Error('stopped'), { cancelled: true });
+    };
+    await t.sessions.prompt(id, 'look', 'desktop');
+    const item = t.sessions.items(id).find((i) => i.kind === 'user')!;
+    pause(live, RESET);
+    const other = await t.create();
+    live.reply = undefined;
+    await expect(t.sessions.unsent(id, item.id, 'send')).rejects.toThrow(/session cap/);
+    expect(t.sessions.items(id).find((i) => i.id === item.id)).toMatchObject({ delivery: 'not-sent' });
+    expect(live.prompts).toHaveLength(1);
+    await t.sessions.close(other.id);
+    await t.sessions.unsent(id, item.id, 'send');
+    expect(live.prompts).toHaveLength(2);
+  });
+
   it('resumes once at reset + 2 minutes and re-arms for the next limit', async () => {
     const t = await setup();
     const { id, live } = await t.create();

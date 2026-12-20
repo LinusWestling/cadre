@@ -1,5 +1,6 @@
 import type { EventMap, SessionSummary } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
+import { RpcFailure } from '../../core/errors.ts';
 
 export const AUTO_RESUME_DELAY_MS = 2 * 60 * 1000;
 export const AUTO_RESUME_PROMPT =
@@ -13,6 +14,7 @@ function deadline(s: SessionSummary | undefined): number {
 
 /** Parent deadlines live in the session store alongside the usage pause. Re-arm them on startup. */
 export function registerParentAutoResume(ctx: DaemonContext): void {
+  let stopped = false;
   const timers = new Map<string, { at: number; timer: NodeJS.Timeout }>();
 
   function clear(id: string): void {
@@ -20,7 +22,8 @@ export function registerParentAutoResume(ctx: DaemonContext): void {
     timers.delete(id);
   }
 
-  function sync(s: SessionSummary): void {
+  function sync(s: SessionSummary, minDelay = 0): void {
+    if (stopped) return;
     const at = ctx.settings.get().autoResumeParents ? deadline(s) : NaN;
     if (timers.get(s.id)?.at === at) return;
     clear(s.id);
@@ -34,13 +37,22 @@ export function registerParentAutoResume(ctx: DaemonContext): void {
           sync(current);
           return;
         }
-        void ctx.sessions
-          .resumeParentAfterLimit(s.id)
-          .catch((err) =>
-            ctx.log.warn('auto-resume: prompt failed', { sessionId: s.id, error: String(err) }),
-          );
+        void ctx.sessions.resumeParentAfterLimit(s.id).catch((err) => {
+          // A full provider can outlast the quota reset. Keep the original deadline until admitted.
+          const paused = ctx.sessions.get(s.id);
+          if (
+            err instanceof RpcFailure &&
+            (err.data as { code?: string } | undefined)?.code === 'provider-cap' &&
+            paused &&
+            deadline(paused) === at
+          ) {
+            sync(paused, 15_000);
+            return;
+          }
+          ctx.log.warn('auto-resume: prompt failed', { sessionId: s.id, error: String(err) });
+        });
       },
-      Math.min(Math.max(0, at - Date.now()), 2 ** 31 - 1),
+      Math.min(Math.max(minDelay, at - Date.now()), 2 ** 31 - 1),
     ).unref();
     timers.set(s.id, { at, timer });
   }
@@ -53,6 +65,7 @@ export function registerParentAutoResume(ctx: DaemonContext): void {
     else if (topic === 'settings.changed') syncAll();
   });
   ctx.onStop.push(() => {
+    stopped = true;
     off();
     for (const id of timers.keys()) clear(id);
   });

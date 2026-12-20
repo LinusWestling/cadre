@@ -68,6 +68,77 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
     await reg.stopAll();
   });
 
+  it('rechecks the provider cap before retrying a live CLI after rate retries ran out', async () => {
+    const { reg, create, settings, fb } = await rig();
+    await settings.patch({ providerConcurrency: { codex: 1 } });
+    const first = await create();
+    await reg.waitFor(first.id, ['idle']);
+    const live = fb.lives[0]!;
+    live.reply = async () => {
+      throw failure('slow down', { code: 'rate-limited', retryAfterSec: 0 });
+    };
+    await reg.prompt(first.id, 'original', 'desktop');
+    await reg.waitFor(first.id, ['error'], { timeoutMs: 2000 });
+    const attempts = live.prompts.length;
+    live.reply = undefined;
+    const second = await create();
+    await expect(reg.retry(first.id)).rejects.toThrow(/session cap/);
+    await expect(reg.prompt(first.id, 'another', 'desktop')).rejects.toThrow(/session cap/);
+    const deliver = vi.spyOn(live, 'deliverHubMessage');
+    await expect(
+      reg.deliverHubMessage({
+        fromSessionId: second.id,
+        toSessionId: first.id,
+        direction: 'message',
+        text: 'hello',
+      }),
+    ).resolves.toMatchObject({
+      started: false,
+      queued: true,
+      reason: expect.stringContaining('session cap'),
+    });
+    expect(deliver).not.toHaveBeenCalled();
+    expect(live.prompts).toHaveLength(attempts);
+    await reg.close(second.id);
+    await reg.retry(first.id);
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(live.prompts).toHaveLength(attempts + 1);
+    expect(live.prompts.at(-1)?.text).toBe('original');
+    await expect(create()).rejects.toThrow(/session cap/);
+    await reg.stopAll();
+  });
+
+  it('checks a failed hub child again when another session took the slot before relaunch', async () => {
+    const { reg, create, settings, fb, dataDir } = await rig();
+    await settings.patch({ providerConcurrency: { codex: 2 } });
+    const parent = await create();
+    const child = await reg.create({
+      provider: 'codex',
+      backend: 'codex-acp',
+      repoId: 'r',
+      cwd: dataDir,
+      origin: 'hub',
+      parentId: parent.id,
+    });
+    await reg.waitFor(child.id, ['idle']);
+    fb.lives.at(-1)!.sink.exited(1);
+    const other = await create();
+    await reg.waitFor(other.id, ['idle']);
+    const relaunch = () =>
+      reg.relaunchHubTask({
+        fromSessionId: parent.id,
+        toSessionId: child.id,
+        direction: 'task',
+        text: 'retry',
+      });
+    await expect(relaunch()).rejects.toThrow(/session cap/);
+    expect(fb.starts).toHaveLength(3);
+    await reg.close(other.id);
+    await expect(relaunch()).resolves.toMatchObject({ started: true });
+    expect(fb.starts).toHaveLength(4);
+    await reg.stopAll();
+  });
+
   it('chooses an enabled alternate harness and rejects an explicitly disabled one', async () => {
     const cat = new BackendCatalog(await tempDir(), quiet);
     const fb = fakeBackend();
