@@ -21,6 +21,7 @@ function rig(rejectWith: (stop: AbortController) => unknown) {
     log: createLogger('test', true),
     item: vi.fn(),
     save: () => {},
+    claimSlot: vi.fn(),
     limit: () => undefined,
   } as unknown as DeliveryHost;
   return { entry, host, delivery: new PromptDelivery(host), stop };

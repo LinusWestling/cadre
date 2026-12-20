@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { rm } from 'node:fs/promises';
 import {
   type ChatItem,
   type HubPromptResult,
@@ -43,6 +44,7 @@ export interface DeliveryHost {
   closed(e: Entry): void;
   save(e: Entry): void;
   usage(e: Entry, raw: unknown): void;
+  claimSlot(e: Entry): void;
   /** session.retry: (re)start the session, which then sends what is pending. */
   retry(sessionId: string): Promise<unknown>;
   resume(e: Entry, signal: AbortSignal, recycle?: boolean): Promise<void>;
@@ -134,6 +136,15 @@ export class PromptDelivery {
     const id = randomUUID();
     const saved = images?.length ? await saveImages(this.#host.dataDir, e.summary.id, images) : undefined;
     const cancelled = stopped?.();
+    if (!cancelled) {
+      try {
+        this.#host.claimSlot(e);
+      } catch (error) {
+        // Only this attempt's files are unreferenced. Older messages keep their attachments.
+        if (saved) await Promise.allSettled(saved.files.map((file) => rm(file.path, { force: true })));
+        throw error;
+      }
+    }
     const queued = (!e.live || busy(e)) && (saved?.files.length || !e.live?.isSideQuestion?.(text.trim()));
     const delivery = cancelled ? 'not-sent' : 'queued';
     const queueUntil =
@@ -205,8 +216,7 @@ export class PromptDelivery {
         )
       : undefined;
     if (findItem(e, itemId) !== it || stop !== e.promptStop) return;
-    if (e.summary.state === 'paused' && !e.summary.parentId)
-      this.#host.update(e, { state: 'idle', usagePause: undefined, statusLine: 'your turn' });
+    this.#host.claimSlot(e);
     this.#host.item(e, 'replace', { ...it, delivery: 'queued' });
     const prompt = { text: it.text, source: it.source, itemId: it.id, files, images: it.images };
     if (!e.live) {
@@ -365,10 +375,7 @@ export class PromptDelivery {
         confirmMs,
       );
       signal.throwIfAborted();
-      if (resuming) {
-        to.limitLive = undefined;
-        await this.#host.resume(to, stopped, msg.resumeAfterLimit || stale);
-      }
+      if (resuming) await this.#host.resume(to, stopped, msg.resumeAfterLimit || stale);
       signal.throwIfAborted();
       if (!to.live || to.live.isAlive?.() === false)
         throw new Error(
@@ -376,6 +383,7 @@ export class PromptDelivery {
         );
       const latest = activeLimit();
       if (latest) throw new Error(limitStatus(latest));
+      this.#host.claimSlot(to);
       const live = to.live;
       handedOver = true;
       await live

@@ -171,6 +171,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       },
       save: (e) => this.#store.save(e),
       usage: (e, raw) => this.#recordUsage(e, raw),
+      claimSlot: (e) => this.#claimSlot(e),
       retry: (id) => this.retry(id),
       resume: (e, signal, recycle) => this.#resume(e, signal, recycle),
       limit: (provider) => this.#providerUsage.get(provider)?.limitHit,
@@ -584,7 +585,11 @@ export class LiveSessionRegistry implements SessionRegistry {
     const providerCount = active.filter((s) => s.provider === provider).length;
     if (cap !== undefined && providerCount >= cap) {
       const hint = hub ? HUB_LIMIT_RAISE_HINT : 'Close a session or archive a finished one to free a slot.';
-      fail('conflict', `${PROVIDERS[provider].label} session cap is full (${providerCount}/${cap}). ${hint}`);
+      fail(
+        'conflict',
+        `${PROVIDERS[provider].label} session cap is full (${providerCount}/${cap}). ${hint}`,
+        { code: 'provider-cap' },
+      );
     }
     const hubCount = active.filter((s) => s.origin === 'hub').length;
     const activeCap =
@@ -594,6 +599,19 @@ export class LiveSessionRegistry implements SessionRegistry {
         'conflict',
         `Global active sub-agent cap is full (${hubCount}/${activeCap}). ${HUB_LIMIT_RAISE_HINT}`,
       );
+  }
+
+  #assertRestartSlot(s: SessionSummary): void {
+    this.#assertSlot(s.provider, s.origin === 'hub', s.parentId, s.id);
+  }
+
+  /** A paused or failed CLI may still be alive but no longer owns a slot. Claim it synchronously
+   * before handing over work. A cold CLI claims its slot in #restart after the async checks. */
+  #claimSlot(e: Entry): void {
+    if (providerSlotInUse(e.summary)) return;
+    if (!e.live && e.summary.state !== 'paused') return;
+    this.#assertRestartSlot(e.summary);
+    if (e.live) this.#update(e, { state: 'idle', usagePause: undefined, statusLine: 'your turn' });
   }
 
   async create(req: CreateSessionRequest): Promise<SessionSummary> {
@@ -717,6 +735,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       e.summary = rest;
     }
     e.startError = undefined;
+    e.limitLive = undefined;
     // `interruptedAt` stays until the CLI is up: a start the backend rejects can be recovered again (D56).
     this.#update(e, {
       state: 'starting',
@@ -824,16 +843,18 @@ export class LiveSessionRegistry implements SessionRegistry {
   ): Promise<void> {
     if (e.childExternalId) fail('unsupported', 'a sub-agent cannot be prompted; message its parent');
     if (!stopped()) {
+      // Refuse before closing a stale CLI or writing attachments. Delivery checks again after awaits.
+      if (!providerSlotInUse(e.summary) && (e.live || e.summary.state === 'paused'))
+        this.#assertRestartSlot(e.summary);
       e.inputAt = Date.now();
       e.hubStop = undefined;
-      if (e.summary.state === 'paused')
-        this.#update(e, { state: 'idle', usagePause: undefined, statusLine: 'your turn' });
-      // A failed restart does not stop the message: delivery keeps it, retries and reports the error.
-      await this.#freshCli(e).catch((err) =>
+      // A capacity conflict leaves the message unsent. Delivery keeps and retries other startup failures.
+      await this.#freshCli(e).catch((err) => {
+        if (err instanceof RpcFailure && err.code === 'conflict') throw err;
         this.#deps.log.warn('could not restart the CLI after a usage limit or sign-out', {
           error: String(err),
-        }),
-      );
+        });
+      });
     }
     // A session created without a prompt (the draft sent images separately) is titled by its first message.
     if (!e.userTitle && e.summary.title === 'New session' && !e.items.some((i) => i.kind === 'user')) {
@@ -887,7 +908,6 @@ export class LiveSessionRegistry implements SessionRegistry {
     // A turn may have begun while we asked: it is never cut off for this.
     if (e.live !== stale || e.starting || inTurn() || !e.summary.externalId || !info?.capabilities.resume)
       return;
-    e.limitLive = undefined;
     await this.#resume(e, signal, true);
   }
 
@@ -924,7 +944,6 @@ export class LiveSessionRegistry implements SessionRegistry {
   }
 
   async #retry(e: Entry, stop: AbortController, restart: boolean): Promise<SessionSummary> {
-    if (e.summary.autoResumeAt) this.#update(e, { autoResumeAt: undefined });
     e.hubStop = stop;
     const neededLogin = e.summary.state === 'login-needed' || Boolean(e.loginUnfinished);
     e.loginRetry = neededLogin;
@@ -933,16 +952,12 @@ export class LiveSessionRegistry implements SessionRegistry {
     // Only ask a CLI to continue if it has a conversation to restore.
     const continueTurn = restart && e.summary.interruptedAt && e.summary.externalId && !e.pendingHub?.length;
     if (e.live && e.live.isAlive?.() !== false) {
-      if (e.summary.state === 'paused') {
-        this.#assertSlot(e.summary.provider, e.summary.origin === 'hub', e.summary.parentId, e.summary.id);
-        this.#update(e, { state: 'idle', usagePause: undefined, statusLine: 'your turn' });
-      }
-      const failed = e.summary.state === 'error';
       // "Resume" after a limit or a sign-in: that CLI may sit in a dialog, so it is started again.
       await this.#freshCli(e, stop.signal);
-      if (e.live && !stop.signal.aborted) this.#delivery.resend(e);
-      if (failed && !kept && e.summary.state === 'error')
-        this.#update(e, { state: 'idle', statusLine: 'your turn' });
+      if (e.live && !stop.signal.aborted) {
+        this.#claimSlot(e);
+        this.#delivery.resend(e);
+      }
     } else await this.#resume(e, stop.signal);
     if (e.pendingHub?.length) await this.#delivery.retryHub(e, stop.signal);
     // A resumed CLI already has the interrupted turn. A kept message starts work on its own.
@@ -980,6 +995,9 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (recycle && e.live && ['running', 'waiting'].includes(e.summary.state)) return;
     if (recycle || e.live?.isAlive?.() === false) {
       const old = e.live;
+      // Preserve the retained CLI and its stale marker if another session took the slot.
+      // Check again below because closing the old process can take time.
+      if (old && !providerSlotInUse(e.summary)) this.#assertRestartSlot(e.summary);
       e.live = undefined;
       await old?.close();
     }
@@ -987,7 +1005,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (e.live) return;
     if (this.#deps.settings.get().backends[e.summary.backend]?.enabled === false)
       fail('unsupported', `${e.summary.backend} is disabled in Settings → Agents & models`);
-    this.#assertSlot(e.summary.provider, e.summary.origin === 'hub', e.summary.parentId, e.summary.id);
+    this.#assertRestartSlot(e.summary);
     const canResume = Boolean(e.summary.externalId && info?.capabilities.resume);
     if (e.summary.externalId && !canResume) {
       this.#system(
@@ -1497,6 +1515,8 @@ export class LiveSessionRegistry implements SessionRegistry {
     to.live = undefined;
     await old?.close().catch((err) => this.#deps.log.warn('relaunch: close failed', { error: String(err) }));
     if (this.#stopping || to.closing) return gone();
+    // A failed child may have released its slot while the hub was checking its first turn.
+    this.#assertRestartSlot(to.summary);
     // A fresh CLI-side session: the silent one may have half-received the task.
     to.starting = this.#start(to).finally(() => {
       to.starting = undefined;
