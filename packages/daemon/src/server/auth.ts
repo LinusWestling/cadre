@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http';
-import type { ClientRole } from '@aieditor/shared';
+import type { ClientRole, EventTopic } from '@aieditor/shared';
 
 export interface AuthResult {
   role: ClientRole;
@@ -172,7 +172,7 @@ export class HelloLimiter {
 /** What the WS server exposes to the auth layer (set once the server exists). */
 export interface DeviceSockets {
   dropDevice(deviceId: string): void;
-  connectedDeviceIds(topic?: 'session.updated'): Set<string>;
+  connectedDeviceIds(topic?: EventTopic): Set<string>;
 }
 
 /**
@@ -202,7 +202,7 @@ export class ServerAuth {
     this.#sockets?.dropDevice(deviceId);
   }
 
-  connectedDeviceIds(topic?: 'session.updated'): Set<string> {
+  connectedDeviceIds(topic?: EventTopic): Set<string> {
     return this.#sockets?.connectedDeviceIds(topic) ?? new Set();
   }
 }

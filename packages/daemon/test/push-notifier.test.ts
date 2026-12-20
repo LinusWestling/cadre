@@ -7,6 +7,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
+import type { NativeAlert, NativePushSender } from '../src/modules/remote/apns.ts';
 import type { Devices } from '../src/modules/remote/devices.ts';
 import { PushNotifier } from '../src/modules/remote/notify.ts';
 import type { DeclarativePush, WebPushSender } from '../src/modules/remote/webpush.ts';
@@ -28,6 +29,12 @@ function rig(preferences = defaultPrefs()) {
   const registry = new FakeSessionRegistry(bus);
   const pushed: string[] = [];
   const notes: DeclarativePush['notification'][] = [];
+  const listening = new Set<string>();
+  const native: NativeAlert[] = [];
+  const webTargets = [{ deviceId: 'd1', sub: { endpoint: 'web' } }];
+  const nativeTargets = [{ deviceId: 'native', registration: { deviceToken: 'phone', activities: {} } }];
+  const connected = new Set(['d1', 'native']);
+  const webReady = vi.fn(async () => {});
   const sender = {
     send: async (_sub: unknown, msg: DeclarativePush) => {
       pushed.push(msg.notification.title);
@@ -39,14 +46,25 @@ function rig(preferences = defaultPrefs()) {
     bus,
     log: createLogger('test', true),
     devices: {
-      pushTargets: () => [{ deviceId: 'd1', sub: {} }],
-      nativePushTargets: () => [],
+      pushTargets: () => webTargets,
+      nativePushTargets: () => nativeTargets,
       notificationPreferences: () => preferences,
     } as unknown as Devices,
-    sender: async () => sender as unknown as WebPushSender,
+    sender: async () => {
+      await webReady();
+      return sender as unknown as WebPushSender;
+    },
+    nativeSender: async () =>
+      ({
+        sendAlert: async (_registration: unknown, alert: NativeAlert) => {
+          native.push(alert);
+          return { ok: true, status: 200 };
+        },
+      }) as unknown as NativePushSender,
     repoName: () => 'repo',
     appOrigin: () => 'https://h',
-    connectedDeviceIds: () => new Set(),
+    connectedDeviceIds: (topic) =>
+      listening.size && (!topic || listening.has(topic)) ? connected : new Set(),
     sessions: () => registry.list(),
     // The real policy has its own test (hub.test.ts).
     agentMayAnswer: (r) => registry.get(r.sessionId)?.origin === 'hub' && !r.questions,
@@ -78,7 +96,20 @@ function rig(preferences = defaultPrefs()) {
       createdAt: '',
       ...over,
     } as PermissionRequest);
-  return { bus, pushed, notes, set, ask, pass: (ms: number) => vi.advanceTimersByTimeAsync(ms) };
+  return {
+    bus,
+    pushed,
+    notes,
+    native,
+    listening,
+    connected,
+    webReady,
+    nativeTargets,
+    webTargets,
+    set,
+    ask,
+    pass: (ms: number) => vi.advanceTimersByTimeAsync(ms),
+  };
 }
 
 describe('phone notification: finished', () => {
@@ -272,4 +303,172 @@ it('holds Completed while a dialog waits and only sends it once the dialog close
   r.bus.emit('native.attention', { ...data, dialog: null });
   await r.pass(MIN);
   expect(r.pushed).toEqual(['Questions', 'Completed']);
+});
+
+describe('phone notification: questions', () => {
+  const question = {
+    kind: 'question',
+    title: 'Private question',
+    source: 'claude-hook',
+    questions: [{ question: 'Private question', options: [{ label: 'Secret' }], multiSelect: false }],
+    options: [
+      { kind: 'allow_once', id: 'yes', label: 'Submit' },
+      { kind: 'reject_once', id: 'no', label: 'Skip' },
+    ],
+  } satisfies Partial<PermissionRequest>;
+
+  it('alerts both phones once when a socket sees only session updates, without answers or actions', async () => {
+    const r = rig();
+    r.listening.add('session.updated');
+    r.set('chat', { state: 'running' });
+    r.ask('q', 'chat', question);
+    r.ask('q', 'chat', question);
+    await r.pass(0);
+    expect(r.notes).toMatchObject([
+      { title: 'Questions', body: 'repo · chat', navigate: 'https://h/?session=chat&req=q' },
+    ]);
+    expect(r.native).toEqual([
+      {
+        version: 1,
+        kind: 'approval',
+        title: 'Questions',
+        body: 'repo · chat',
+        sessionId: 'chat',
+        path: '/?session=chat&req=q',
+      },
+    ]);
+    expect(JSON.stringify(r.notes)).not.toMatch(/Private|Secret/);
+  });
+
+  it('sends a child question immediately even when only its kind identifies it', async () => {
+    const r = rig();
+    r.set('child', { origin: 'hub', parentId: 'parent', state: 'running' });
+    r.ask('q', 'child', { kind: 'question' });
+    await r.pass(0);
+    expect(r.pushed).toEqual(['Questions']);
+    expect(r.native).toMatchObject([{ title: 'Questions' }]);
+    await r.pass(3 * MIN);
+    expect(r.notes).toHaveLength(1);
+    expect(r.native).toHaveLength(1);
+  });
+
+  it('drops queued alerts when the push destinations are replaced during setup', async () => {
+    const r = rig();
+    r.ask('q', 'chat', question);
+    r.webTargets[0] = { deviceId: 'd1', sub: { endpoint: 'different' } };
+    r.nativeTargets[0] = { deviceId: 'native', registration: { deviceToken: 'different', activities: {} } };
+    await r.pass(0);
+    expect(r.notes).toEqual([]);
+    expect(r.native).toEqual([]);
+  });
+
+  it('does not drop the native alert during a Live Activity token refresh or wait for web delivery', async () => {
+    const r = rig();
+    let release = () => {};
+    r.webReady.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    r.ask('q', 'chat', question);
+    r.nativeTargets[0] = {
+      deviceId: 'native',
+      registration: { deviceToken: 'phone', activities: { chat: 'new' } },
+    };
+    await r.pass(0);
+    expect(r.native).toMatchObject([{ title: 'Questions' }]);
+    expect(r.notes).toEqual([]);
+    r.bus.emit('permission.resolved', {
+      sessionId: 'chat',
+      requestId: 'q',
+      outcome: 'selected',
+      by: 'device',
+    });
+    release();
+    await r.pass(0);
+    expect(r.notes).toEqual([]);
+  });
+
+  it('sends only to the phones still due an alert, even with both transports registered', async () => {
+    const r = rig();
+    r.webTargets.push({ deviceId: 'native', sub: { endpoint: 'also-web' } });
+    r.listening.add('permission.requested');
+    r.connected.delete('native');
+    r.ask('q', 'chat', question);
+    await r.pass(0);
+    expect(r.native).toHaveLength(1);
+    expect(r.notes).toEqual([]);
+    r.connected.clear();
+    r.bus.emit('devices.changed', []);
+    await r.pass(0);
+    expect(r.native).toHaveLength(1);
+    expect(r.notes).toHaveLength(1);
+  });
+
+  it('alerts once on disconnect for a question still pending, never for a resolved one', async () => {
+    const r = rig();
+    r.listening.add('session.updated');
+    r.listening.add('permission.requested');
+    r.set('chat', { state: 'running' });
+    r.ask('answered', 'chat', question);
+    r.ask('pending', 'chat', question);
+    await r.pass(0);
+    expect(r.pushed).toEqual([]);
+    expect(r.native).toEqual([]);
+    r.bus.emit('permission.resolved', {
+      sessionId: 'chat',
+      requestId: 'answered',
+      outcome: 'selected',
+      by: 'desktop',
+    });
+    r.listening.clear();
+    r.bus.emit('devices.changed', []);
+    r.bus.emit('devices.changed', []);
+    await r.pass(0);
+    r.bus.emit('devices.changed', []);
+    await r.pass(0);
+    expect(r.notes).toMatchObject([{ navigate: 'https://h/?session=chat&req=pending' }]);
+    expect(r.native).toMatchObject([{ path: '/?session=chat&req=pending' }]);
+  });
+
+  it('checks the dialog subscription and forgets a closed dialog before disconnect', async () => {
+    const r = rig();
+    r.set('chat', { state: 'waiting' });
+    const data = { sessionId: 'chat', terminalId: 't', queued: null, transcript: 'ok' as const };
+    const dialog = { title: 'Private text', options: [] };
+    r.listening.add('session.updated');
+    r.listening.add('native.attention');
+    r.bus.emit('native.attention', { ...data, dialog });
+    await r.pass(0);
+    r.bus.emit('native.attention', { ...data, dialog: null });
+    r.listening.delete('native.attention');
+    r.bus.emit('devices.changed', []);
+    await r.pass(0);
+    expect(r.pushed).toEqual([]);
+    expect(r.native).toEqual([]);
+    r.bus.emit('native.attention', { ...data, dialog });
+    await r.pass(0);
+    expect(r.notes).toMatchObject([{ title: 'Questions', navigate: 'https://h/?session=chat' }]);
+    expect(r.native).toMatchObject([{ title: 'Questions', path: '/?session=chat' }]);
+  });
+
+  it('honours approval opt-outs made while a question is on screen', async () => {
+    const prefs = defaultPrefs();
+    const r = rig(prefs);
+    r.listening.add('permission.requested');
+    r.listening.add('session.updated');
+    r.ask('pending', 'chat', question);
+    await r.pass(0);
+    prefs.standard.approval = false;
+    r.listening.clear();
+    r.bus.emit('devices.changed', []);
+    r.ask('next', 'chat', question);
+    await r.pass(0);
+    prefs.standard.approval = true;
+    r.bus.emit('devices.changed', []);
+    await r.pass(0);
+    expect(r.pushed).toEqual([]);
+    expect(r.native).toEqual([]);
+  });
 });

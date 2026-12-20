@@ -1,4 +1,3 @@
-import type { NotificationPreferences } from '@aieditor/shared';
 import {
   APP_NAME,
   type NativeAttention,
@@ -102,6 +101,15 @@ function turnFinished(before: SessionSummary, session: SessionSummary): boolean 
   );
 }
 
+type QuestionEvent = 'permission.requested' | 'native.attention';
+
+interface OpenQuestion {
+  note: PushNote;
+  event: QuestionEvent;
+  /** Only phones subscribed to push when the question arrived. Remove each before sending. */
+  waiting: Set<string>;
+}
+
 export interface NotifierDeps {
   bus: EventBus;
   log: Logger;
@@ -111,8 +119,8 @@ export interface NotifierDeps {
   repoName: (repoId: string) => string;
   /** Remote app origin (navigate URLs must be absolute and on the PWA's origin). */
   appOrigin: () => string;
-  /** Devices with a live socket see it in the app; no push to them. */
-  connectedDeviceIds: (topic?: 'session.updated') => Set<string>;
+  /** Devices receiving the event in the app. A background socket may not subscribe to it. */
+  connectedDeviceIds: (topic?: 'session.updated' | QuestionEvent) => Set<string>;
   sessions: () => SessionSummary[];
   /** Can the parent agent answer this request? */
   agentMayAnswer?: (request: PermissionRequest) => boolean;
@@ -154,7 +162,7 @@ export class PushNotifier {
   readonly #spawns = new Map<string, string>();
   #sessions = new Map<string, SessionSummary>();
   /** A cursor move or a new dialog page updates the same question. */
-  readonly #dialogs = new Set<string>();
+  readonly #questions = new Map<string, OpenQuestion>();
   #spawnsSent = new Set<string>();
   #off: () => void;
 
@@ -175,6 +183,7 @@ export class PushNotifier {
     for (const t of [...this.#settling.values(), ...this.#withParent.values()]) clearTimeout(t);
     this.#settling.clear();
     this.#withParent.clear();
+    this.#questions.clear();
   }
 
   /** Start, keep or call off the wait before "finished", for every session the user has not heard about. */
@@ -199,7 +208,7 @@ export class PushNotifier {
     const s = all.find((x) => x.id === id);
     if (!s || !this.#quiet(id, all)) return;
     this.#owed.delete(id);
-    void this.#send(finishedNote(s, this.#d.repoName(s.repoId)));
+    this.#send(finishedNote(s, this.#d.repoName(s.repoId)));
   }
 
   /** The session is idle, and nothing it or anything below it has going can start it again. */
@@ -213,7 +222,8 @@ export class PushNotifier {
       size = tree.size;
       for (const s of all) if (s.parentId && tree.has(s.parentId)) tree.add(s.id);
     }
-    if ([...this.#dialogs].some((id) => tree.has(id))) return false;
+    for (const { event, note } of this.#questions.values())
+      if (event === 'native.attention' && tree.has(note.sessionId)) return false;
     if ([...this.#spawns.values()].some((parent) => tree.has(parent))) return false;
     return !all.some((s) => tree.has(s.id) && !s.archived && (BUSY.has(s.state) || !!s.background));
   }
@@ -230,18 +240,36 @@ export class PushNotifier {
 
   #ask(r: PermissionRequest): void {
     const s = this.#session(r.sessionId);
-    void this.#send(approvalNote(r, s, s ? this.#d.repoName(s.repoId) : APP_NAME));
+    const note = approvalNote(r, s, s ? this.#d.repoName(s.repoId) : APP_NAME);
+    if (note.title === PHONE_STATUS.questions) this.#question(note, 'permission.requested');
+    else this.#send(note);
+  }
+
+  #question(note: PushNote, event: QuestionEvent): void {
+    if (this.#questions.has(note.topic)) return;
+    const targets = this.#targets();
+    this.#questions.set(note.topic, { note, event, waiting: new Set(targets.keys()) });
+    this.#send(note, targets);
+  }
+
+  #clearQuestions(sessionId: string): void {
+    for (const [key, { note }] of this.#questions)
+      if (note.sessionId === sessionId) this.#questions.delete(key);
   }
 
   #on(topic: string, data: unknown): void {
     const d = this.#d;
     switch (topic) {
+      case 'devices.changed':
+        // A phone can lock as the question arrives. Its socket may linger until the next heartbeat.
+        for (const q of this.#questions.values()) if (q.waiting.size) this.#send(q.note);
+        break;
       case 'session.created':
       case 'session.updated': {
         const s = data as SessionSummary;
         const before = this.#sessions.get(s.id);
         this.#sessions.set(s.id, s);
-        if (s.archived || s.state === 'stopped' || s.state === 'error') this.#dialogs.delete(s.id);
+        if (s.archived || s.state === 'stopped' || s.state === 'error') this.#clearQuestions(s.id);
         if (before && turnFinished(before, s)) this.#owed.add(s.id);
         // Stopped, failed or put away: the user did that, or sees it in the app.
         else if (s.archived || wasStopped(s) || (before && isWorking(before) && !isWorking(s)))
@@ -251,36 +279,39 @@ export class PushNotifier {
       }
       case 'native.attention': {
         const { sessionId, dialog } = data as NativeAttention;
+        const key = `dialog-${sessionId}`;
         if (!dialog) {
-          if (this.#dialogs.delete(sessionId)) this.#settle();
+          if (this.#questions.delete(key)) this.#settle();
           break;
         }
         const s = this.#session(sessionId);
-        if (!s || s.archived || this.#dialogs.has(sessionId)) break;
-        this.#dialogs.add(sessionId);
+        if (!s || s.archived || this.#questions.has(key)) break;
+        this.#question(
+          {
+            kind: 'approval',
+            title: PHONE_STATUS.questions,
+            body: notificationContext(d.repoName(s.repoId), s.title),
+            sessionId,
+            path: `/?session=${encodeURIComponent(sessionId)}`,
+            topic: key,
+            ttl: 600,
+          },
+          'native.attention',
+        );
         this.#settle();
-        void this.#send({
-          kind: 'approval',
-          title: PHONE_STATUS.questions,
-          body: notificationContext(d.repoName(s.repoId), s.title),
-          sessionId,
-          path: `/?session=${encodeURIComponent(sessionId)}`,
-          topic: `dialog-${sessionId}`,
-          ttl: 600,
-        });
         break;
       }
       case 'session.removed': {
         const { sessionId } = data as { sessionId: string };
         this.#sessions.delete(sessionId);
-        this.#dialogs.delete(sessionId);
+        this.#clearQuestions(sessionId);
         this.#forget(sessionId);
         this.#settle();
         break;
       }
       case 'permission.requested': {
         const r = data as PermissionRequest;
-        if (!d.agentMayAnswer?.(r)) {
+        if (requestStatus(r) === PHONE_STATUS.questions || !d.agentMayAnswer?.(r)) {
           this.#ask(r);
           break;
         }
@@ -295,6 +326,7 @@ export class PushNotifier {
       }
       case 'permission.resolved': {
         const { requestId } = data as PermissionResolution;
+        this.#questions.delete(requestId);
         clearTimeout(this.#withParent.get(requestId));
         this.#withParent.delete(requestId);
         break;
@@ -307,7 +339,7 @@ export class PushNotifier {
         if (r.state === 'queued' || this.#spawnsSent.has(r.id)) break;
         this.#spawnsSent.add(r.id);
         const parent = this.#session(r.parentSessionId);
-        void this.#send(spawnNote(r, parent, parent ? d.repoName(parent.repoId) : APP_NAME));
+        this.#send(spawnNote(r, parent, parent ? d.repoName(parent.repoId) : APP_NAME));
         break;
       }
       case 'hub.spawnResolved':
@@ -318,80 +350,96 @@ export class PushNotifier {
     }
   }
 
-  /** Encrypt and send to every eligible device that isn't looking at the app right now. */
-  async #send(note: PushNote): Promise<void> {
+  /** Prefer native push when a paired phone also has a web subscription. */
+  #targets() {
     const d = this.#d;
-    const live = d.connectedDeviceIds();
-    const web = d.devices.pushTargets().filter((t) => !live.has(t.deviceId));
-    const watching = d.connectedDeviceIds('session.updated');
-    const native = d.devices.nativePushTargets().filter((t) => !watching.has(t.deviceId));
-    const enabled = (p: NotificationPreferences): boolean =>
-      note.kind === 'finished' ? p.standard.finished : p.standard.approval;
+    const native = d.nativeSender ? d.devices.nativePushTargets() : [];
+    return new Map([...d.devices.pushTargets(), ...native].map((target) => [target.deviceId, target]));
+  }
 
-    if (web.length) {
-      try {
-        const sender = await d.sender();
-        const msg: DeclarativePush = {
-          web_push: 8030,
-          notification: {
-            title: note.title,
-            body: note.body,
-            navigate: new URL(note.path, d.appOrigin()).href,
-            tag: note.topic,
-          },
-        };
-        await Promise.all(
-          web.map(async (t) => {
-            try {
-              if (!enabled(d.devices.notificationPreferences(t.deviceId))) return;
-              const r = await sender.send(t.sub, msg, { ttl: note.ttl, topic: note.topic });
-              if (r.gone) await d.devices.dropPushEndpoint(t.sub.endpoint);
-              if (!r.ok) d.log.warn('push refused', { status: r.status, device: t.deviceId });
-            } catch (e) {
-              d.log.warn('push failed', { device: t.deviceId, error: String(e) });
-            }
-          }),
-        );
-      } catch (e) {
-        // No keys or no address to link to: a notification that cannot be built is skipped, never thrown.
-        d.log.warn('push not sent', { error: String(e) });
+  /** Dispatch independently so an unavailable web endpoint cannot hold up an iPhone alert. */
+  #send(note: PushNote, targets = this.#targets()): void {
+    const d = this.#d;
+    const question = this.#questions.get(note.topic);
+    const webLive = d.connectedDeviceIds(question?.event);
+    const nativeLive = question ? webLive : d.connectedDeviceIds('session.updated');
+    for (const id of question?.waiting ?? targets.keys()) {
+      const target = targets.get(id);
+      if (!target || (question && !d.devices.notificationPreferences(id).standard.approval)) {
+        question?.waiting.delete(id);
+        continue;
       }
+      const native = 'registration' in target;
+      if ((native ? nativeLive : webLive).has(id)) continue;
+      question?.waiting.delete(id);
+      if (native) void this.#native(note, id, target.registration.deviceToken, question);
+      else void this.#web(note, id, target.sub.endpoint, question);
     }
+  }
 
-    if (native.length && d.nativeSender) {
-      try {
-        const sender = await d.nativeSender();
-        const connected = d.connectedDeviceIds('session.updated');
-        const current = new Map(d.devices.nativePushTargets().map((t) => [t.deviceId, t.registration]));
-        await Promise.all(
-          native.map(async (t) => {
-            if (connected.has(t.deviceId) || current.get(t.deviceId) !== t.registration) return;
-            const preferences = d.devices.notificationPreferences(t.deviceId);
-            if (!enabled(preferences)) return;
-            try {
-              const alert: NativeAlert = {
-                version: 1,
-                kind: note.kind,
-                title: note.title,
-                body: note.body,
-                path: note.path,
-                sessionId: note.sessionId,
-                ...(note.approval ? { approval: { ...note.approval, authenticate: false } } : {}),
-              };
-              const r = await sender.sendAlert(t.registration, alert, preferences, {
-                ttl: note.ttl,
-                topic: note.topic,
-              });
-              if (r.gone || r.revoked) await d.devices.dropNativePush(t.deviceId, t.registration);
-              if (!r.ok) d.log.warn('native push refused', { status: r.status, device: t.deviceId });
-            } catch (e) {
-              d.log.warn('native push failed', { device: t.deviceId, error: String(e) });
-            }
-          }),
-        );
-      } catch (e) {
-        d.log.warn('native push not sent', { error: String(e) });
-      }
+  /** Recheck after loading keys. An answer, reconnect or opt-out may have won the race. */
+  #preferences(note: PushNote, id: string, question?: OpenQuestion) {
+    const d = this.#d;
+    if (question && this.#questions.get(note.topic) !== question) return;
+    const preferences = d.devices.notificationPreferences(id);
+    if (note.kind === 'finished' ? !preferences.standard.finished : !preferences.standard.approval) return;
+    if (question && d.connectedDeviceIds(question.event).has(id)) {
+      question.waiting.add(id);
+      return;
+    }
+    return preferences;
+  }
+
+  async #web(note: PushNote, id: string, endpoint: string, question?: OpenQuestion): Promise<void> {
+    const d = this.#d;
+    try {
+      const sender = await d.sender();
+      const msg: DeclarativePush = {
+        web_push: 8030,
+        notification: {
+          title: note.title,
+          body: note.body,
+          navigate: new URL(note.path, d.appOrigin()).href,
+          tag: note.topic,
+        },
+      };
+      const sub = d.devices.pushTargets().find((t) => t.deviceId === id)?.sub;
+      if (!sub || sub.endpoint !== endpoint || !this.#preferences(note, id, question)) return;
+      const r = await sender.send(sub, msg, { ttl: note.ttl, topic: note.topic });
+      if (r.gone) await d.devices.dropPushEndpoint(sub.endpoint);
+      if (!r.ok) d.log.warn('push refused', { status: r.status, device: id });
+    } catch (e) {
+      d.log.warn('push not sent', { device: id, error: String(e) });
+    }
+  }
+
+  async #native(note: PushNote, id: string, deviceToken: string, question?: OpenQuestion): Promise<void> {
+    const d = this.#d;
+    try {
+      const sender = await d.nativeSender?.();
+      if (!sender || (!question && d.connectedDeviceIds('session.updated').has(id))) return;
+      // ActivityKit token updates replace the registration object, but the phone is still paired.
+      const registration = d.devices.nativePushTargets().find((t) => t.deviceId === id)?.registration;
+      if (!registration || registration.deviceToken !== deviceToken) return;
+      const preferences = this.#preferences(note, id, question);
+      if (!preferences) return;
+      const alert: NativeAlert = {
+        version: 1,
+        kind: note.kind,
+        title: note.title,
+        body: note.body,
+        path: note.path,
+        sessionId: note.sessionId,
+        ...(note.approval ? { approval: { ...note.approval, authenticate: false } } : {}),
+      };
+      const r = await sender.sendAlert(registration, alert, preferences, {
+        ttl: note.ttl,
+        topic: note.topic,
+      });
+      if (r.gone || r.revoked) await d.devices.dropNativePush(id, registration);
+      if (!r.ok) d.log.warn('native push refused', { status: r.status, device: id });
+    } catch (e) {
+      d.log.warn('native push not sent', { device: id, error: String(e) });
     }
   }
 }
