@@ -445,6 +445,10 @@ describe('parseDialog (the “Claude is asking you something” card)', () => {
     expect(d?.options.map((o) => o.label)).toEqual(['Yes', 'Not now']);
   });
 
+  it('does not assume the first option when Claude draws no cursor', async () => {
+    expect(await read(tui({ dialog: [' Resume this conversation?', ' 1. Yes', ' 2. No'] }))).toBeNull();
+  });
+
   it('no options: the plain input box is not a dialog', async () => {
     expect(await read(tui({ input: 'hello' }))).toBeNull();
     expect(await read(tui())).toBeNull();

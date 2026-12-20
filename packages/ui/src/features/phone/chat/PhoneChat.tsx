@@ -9,7 +9,7 @@ import { useAgents } from '../../../domains/agents/data.ts';
 import { LoginNotices } from '../../../domains/agents/LoginNotices.tsx';
 import { ChatHtml } from '../../../domains/sessions/components/ChatHtml.tsx';
 import { LimitCard } from '../../../domains/sessions/components/LimitCard.tsx';
-import { NativeAsk, useAttention } from '../../../domains/sessions/components/NativeAttention.tsx';
+import { NativeAsk } from '../../../domains/sessions/components/NativeAttention.tsx';
 import { PendingSends } from '../../../domains/sessions/components/PendingSends.tsx';
 import { SessionActivity } from '../../../domains/sessions/components/SessionActivity.tsx';
 import { SessionLimits } from '../../../domains/sessions/components/SessionLimits.tsx';
@@ -18,6 +18,7 @@ import { TaskHeader } from '../../../domains/sessions/components/TaskHeader.tsx'
 import { TaskOffer, TaskUpdates } from '../../../domains/sessions/components/TaskOffer.tsx';
 import { sessionControlLock } from '../../../domains/sessions/composer.ts';
 import {
+  useAttention,
   useLanes,
   usePermissions,
   useSend,
@@ -228,7 +229,7 @@ function OpenChat({
             <TaskOffer session={s} task={task} phone />
             {spawns.length > 0 && <SpawnCards requests={spawns} phone />}
             {s.backend === 'claude-native' && (
-              <NativeAsk attention={attention} onTerminal={() => {}} onCancelQueued={stop} />
+              <NativeAsk attention={attention} workingPath={s.worktreePath} onCancelQueued={stop} inChat />
             )}
             {limited && u && <LimitCard s={s} usage={u} onHandoff={(p) => void handoff(p)} />}
             {busy && !ask && <Working s={s} items={items} />}
@@ -324,7 +325,7 @@ function OpenChat({
           scope="This session"
           note={
             s.backend === 'claude-native'
-              ? 'This session runs in Claude’s own terminal on your computer. Some questions can only be answered there.'
+              ? 'Claude runs on your computer. You can answer its prompts here in chat.'
               : undefined
           }
           onPick={(m) => (m === 'yolo' ? setSheet('yolo') : void setMode(m))}

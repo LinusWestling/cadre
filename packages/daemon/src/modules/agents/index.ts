@@ -1,4 +1,5 @@
 import type { DaemonContext } from '../../core/context.ts';
+import { RpcFailure } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
 import type { TerminalHost } from '../terminal/index.ts';
 import { AcpBackend } from './acp/backend.ts';
@@ -60,5 +61,11 @@ export function registerAgents(router: Router, ctx: DaemonContext, opts: AgentsM
   });
   ctx.onStop.push(() => native.stopAll());
 
+  router.register('native.answer', async ({ sessionId, dialogId, action }) => {
+    const session = native.session(sessionId);
+    if (!session) throw new RpcFailure('not_found', 'Claude is no longer running');
+    await session.answerDialog(dialogId, action);
+    return null;
+  });
   router.register('native.attention', ({ sessionId }) => native.attention(sessionId));
 }

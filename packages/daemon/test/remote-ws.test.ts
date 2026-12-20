@@ -1,9 +1,10 @@
 import { readFile, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { CLOSE, DEFAULT_PUSH_RELAY_URL } from '@aieditor/shared';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CLOSE, DEFAULT_PUSH_RELAY_URL, envVar, type NativeAttention } from '@aieditor/shared';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type RunningDaemon, startDaemon } from '../src/daemon.ts';
 import { TEST_TOKEN as TOKEN, testConfig } from './support/context.ts';
+import { eventually } from './support/eventually.ts';
 import { tempDir } from './support/tmp.ts';
 import { connect } from './support/ws.ts';
 
@@ -176,6 +177,61 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
       error: { code: 'not_found' },
     });
   });
+
+  it('answers the mock Claude trust dialog from a paired device without terminal access', async () => {
+    const { desk, phone, token } = await pairPhone('Claude phone');
+    const folder = await tempDir();
+    vi.stubEnv(envVar('MOCK_AGENTS'), '1');
+    vi.stubEnv('MOCK_TRUST', '0');
+    vi.stubEnv('MOCK_STATE_DIR', await tempDir());
+    try {
+      const repo = await desk.call('repo.open', { path: folder, folder: true });
+      const repoId = (repo.result as { id: string }).id;
+      await phone.call('events.subscribe', { topics: ['native.attention'] });
+      const created = await phone.call('session.create', {
+        repoId,
+        provider: 'claude',
+        backend: 'claude-native',
+        worktree: 'main',
+      });
+      expect(created).toMatchObject({ ok: true });
+      const sessionId = (created.result as { id: string }).id;
+      const prompt = await eventually(() =>
+        phone.events
+          .filter((e) => e.topic === 'native.attention')
+          .map((e) => e.data as NativeAttention)
+          .find((a) => a.sessionId === sessionId && a.dialog?.reply),
+      );
+      expect(prompt.dialog?.title).toMatch(/trust/i);
+      phone.ws.close();
+      const resumed = await connect(d.url, { token });
+      try {
+        expect(await resumed.next()).toMatchObject({ role: 'device' });
+        const read = async () =>
+          (await resumed.call('native.attention', { sessionId })).result as NativeAttention;
+        const dialogId = (await read()).dialog!.reply!.id;
+        expect(dialogId).toBe(prompt.dialog!.reply!.id);
+        const params = { sessionId, dialogId, action: { option: 1 } };
+        expect(await resumed.call('native.answer', params)).toMatchObject({ ok: true });
+        expect(await resumed.call('native.answer', params)).toMatchObject({
+          ok: false,
+          error: { code: 'conflict' },
+        });
+        await eventually(async () => (await read())?.dialog === null);
+        expect(await resumed.call('terminal.snapshot', { terminalId: prompt.terminalId })).toMatchObject({
+          ok: false,
+          error: { code: 'forbidden' },
+        });
+        await resumed.call('session.close', { sessionId });
+      } finally {
+        resumed.ws.close();
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      desk.ws.close();
+      phone.ws.close();
+    }
+  }, 15000);
 
   it('refuses desktop-only methods for a device and never sends it terminal or pairing topics', async () => {
     const { desk, phone } = await pairPhone('Topic phone');

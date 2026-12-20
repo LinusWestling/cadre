@@ -251,6 +251,88 @@ describe('prompt delivery through the gate', () => {
     expect(r.sinkLog.items.filter((i) => i.item.kind === 'user')).toHaveLength(0);
   });
 
+  it('answers Resume from the phone once and lets the queued message follow only at the input box', async () => {
+    const r = await rig({ drawn: false });
+    r.pty.emit(
+      tui({
+        above: [' ❯ private history'],
+        dialog: [' Resume this conversation?', '   1. Resume', ' ❯ 2. Cancel'],
+      }),
+    );
+    const sent = r.session.prompt('continue', 'device');
+    await until(() => r.sinkLog.states.at(-1)?.[0] === 'waiting');
+    const d = (await r.session.attention()).dialog;
+    expect(d?.title).toBe('Resume this conversation?');
+    expect(d?.reply?.context).not.toContain('private history');
+    const id = d!.reply!.id;
+    const attempts = await Promise.allSettled([1, 1].map(() => r.session.answerDialog(id, { option: 1 })));
+    expect(attempts.map((a) => a.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(r.pty.written).toEqual(['\x1b[A\r']);
+    r.pty.emit(tui());
+    await start(r.session);
+    await sent;
+    expect(r.pty.written).toEqual(['\x1b[A\r', `${PASTE_START}continue${PASTE_END}`, ENTER]);
+  });
+
+  it('supports unparsed prompts one action at a time without submitting typed text', async () => {
+    const r = await rig();
+    const draw = (line: string) =>
+      r.pty.emit(tui({ dialog: [' Project name?', line, ' Tab to move · Esc to cancel'] }));
+    draw(' Name:');
+    const dialog = (await r.session.attention()).dialog;
+    expect(dialog?.options).toEqual([]);
+    expect(dialog?.reply?.context).toContain('Project name?');
+    await r.session.answerDialog(dialog!.reply!.id, { text: 'My project' });
+    expect(r.pty.written).toEqual([`${PASTE_START}My project${PASTE_END}`]);
+    draw(' Name: My project');
+    const next = (await r.session.attention()).dialog!.reply!;
+    await r.session.answerDialog(next.id, { key: 'enter' });
+    expect(r.pty.written.at(-1)).toBe(ENTER);
+  });
+
+  it('keeps unnumbered prompts and elicitation pages interactive without guessing a selection', async () => {
+    const seen: NativeAttention[] = [];
+    const r = await rig({ onAttention: (a) => seen.push(a) });
+    r.pty.emit(tui({ dialog: [' Continue? [y/n]'] }));
+    const first = (await r.session.attention()).dialog!;
+    expect(first.options).toEqual([]);
+    await r.session.answerDialog(first.reply!.id, { text: 'y' });
+    expect(r.pty.written).toEqual(['y']);
+    await r.session.onHook({ hook_event_name: 'Elicitation' }, signal());
+    r.pty.emit(tui({ dialog: [' Pick one', '   1. One', '   2. Two'] }));
+    await until(() => !!seen.at(-1)?.dialog?.reply);
+    const next = seen.at(-1)!.dialog!;
+    expect(next.options).toEqual([]);
+    await r.session.answerDialog(next.reply!.id, { key: 'down' });
+    expect(r.pty.written.at(-1)).toBe('\x1b[B');
+    await r.session.onHook({ hook_event_name: 'ElicitationResult' }, signal());
+    await until(() => seen.at(-1)?.dialog === null);
+  });
+
+  it('rejects a stale choice, a pending hook, desktop input and a returned chat box', async () => {
+    const r = await rig();
+    const draw = (title: string) => r.pty.emit(tui({ dialog: [title, ' ❯ 1. Yes', '   2. No'] }));
+    const current = async () => (await r.session.attention()).dialog!.reply!.id;
+    draw('Resume?');
+    const id = await current();
+    await expect(r.session.answerDialog(id, { option: 3 })).rejects.toThrow();
+    draw('Delete?');
+    await expect(r.session.answerDialog(id, { option: 1 })).rejects.toThrow();
+    const second = await current();
+    r.session.gate.permissions.add('approval');
+    await expect(r.session.answerDialog(second, { key: 'enter' })).rejects.toThrow();
+    r.session.gate.permissions.clear();
+    const third = await current();
+    r.pty.emit(tui({ input: 'my draft' }));
+    await expect(r.session.answerDialog(third, { key: 'enter' })).rejects.toThrow();
+    expect(r.pty.written).toEqual([]);
+    draw('Resume?');
+    const fourth = await current();
+    r.terminals.write(r.session.terminalId, '\x1b[B');
+    await expect(r.session.answerDialog(fourth, { option: 1 })).rejects.toThrow();
+    expect(r.pty.written).toEqual(['\x1b[B']);
+  });
+
   it('a startup dialog holds the message as queued; it goes in by itself once the box is free', async () => {
     const seen: NativeAttention[] = [];
     const r = await rig({ drawn: false, onAttention: (a) => seen.push(a) });
@@ -673,7 +755,17 @@ describe('approvals go through the hook reply, never keystrokes (rule 8)', () =>
       if (!overlap) expect(r.sinkLog.states.at(-1)).toEqual(['waiting', 'needs you in the terminal']);
       await until(() => seen.at(-1)?.dialog != null);
       expect(seen.at(-1)?.dialog?.options).toEqual([]);
+      expect(seen.at(-1)?.dialog?.reply).toBeUndefined(); // still at the ordinary input box
       expect(r.pty.written).toEqual([]);
+      r.pty.emit(tui({ dialog: [' Which station?', ' ❯ Boston', '   Light'] }));
+      const page = (await r.session.attention()).dialog!;
+      expect(page.options).toEqual([]);
+      if (overlap) expect(page.reply).toBeUndefined();
+      else {
+        await r.session.answerDialog(page.reply!.id, { key: 'enter' });
+        expect(r.pty.written).toEqual([ENTER]);
+      }
+      r.pty.emit(tui());
       await r.session.onHook({ ...call, hook_event_name: 'PostToolUse' }, signal());
       await until(() => seen.at(-1)?.dialog === null);
       if (overlap) expect(r.sinkLog.states.at(-1)?.[0]).toBe('waiting');

@@ -48,6 +48,33 @@ export const terminalMethods = {
   'terminal.close': def<null>()(z.object({ terminalId: z.string() }).strict(), 'desktop'),
   /** Claude native mode (W3): the current `native.attention` of a session, for a fresh view. */
   'native.attention': def<NativeAttention | null>()(z.object({ sessionId }).strict(), 'device'),
+  'native.answer': def<null>()(
+    z
+      .object({
+        sessionId,
+        dialogId: z.uuid(),
+        action: z.union([
+          z.object({ option: z.number().int().min(1).max(99) }).strict(),
+          z
+            .object({
+              key: z.enum(['up', 'down', 'left', 'right', 'tab', 'space', 'backspace', 'enter', 'escape']),
+            })
+            .strict(),
+          z
+            .object({
+              // Single-line text only. Never accept control sequences or Claude command prefixes.
+              text: z
+                .string()
+                .min(1)
+                .max(2000)
+                .regex(/^(?!\s*[!/])[^\p{Cc}\p{Zl}\p{Zp}]+$/u),
+            })
+            .strict(),
+        ]),
+      })
+      .strict(),
+    'device',
+  ),
   /** Recent output (bounded scrollback) so a re-mounted view can repaint before live `terminal.data`. */
   'terminal.snapshot': def<{ info: TerminalInfo; data: string }>()(
     z.object({ terminalId: z.string() }).strict(),

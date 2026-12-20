@@ -1,6 +1,20 @@
-import type { NativeAttention } from '@aieditor/shared';
-import { analyzeScreen, type GateState, parseDialog } from './gate.ts';
+import { randomUUID } from 'node:crypto';
+import type { NativeAttention, NativeDialog, ParsedParams } from '@aieditor/shared';
+import { RpcFailure } from '../../../core/errors.ts';
+import { analyzeScreen, dialogRows, type GateState, PASTE_END, PASTE_START, parseDialog } from './gate.ts';
 import type { HeadlessScreen } from './screen.ts';
+
+const KEYS = {
+  up: '\x1b[A',
+  down: '\x1b[B',
+  right: '\x1b[C',
+  left: '\x1b[D',
+  tab: '\t',
+  space: ' ',
+  backspace: '\x7f',
+  enter: '\r',
+  escape: '\x1b',
+};
 
 export interface AttentionSource {
   screen: HeadlessScreen;
@@ -16,6 +30,7 @@ export interface AttentionSource {
 export class AttentionFeed {
   readonly #src: AttentionSource;
   #key = 'null';
+  #reply: { id: string; snapshot: string } | null = null;
   #timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(src: AttentionSource) {
@@ -23,26 +38,67 @@ export class AttentionFeed {
   }
 
   async read(): Promise<NativeAttention> {
+    await this.#src.screen.flushed();
+    return { ...this.#src.facts(), dialog: this.#dialog() };
+  }
+
+  #dialog(): NativeDialog | null {
     const { screen, gate } = this.#src;
-    await screen.flushed();
     const rows = screen.rows();
-    // Approvals and questions that come through hooks have their own cards (rail): not repeated here.
-    const hooked = gate.permissions.size + gate.elicitations.size + gate.dialogTools.size > 0;
     const st = analyzeScreen(rows);
-    // A timed-out card can only be answered in Claude. Its multi-page choices aren't safe to replay.
-    const dialog = gate.needsTerminal
-      ? { title: null, options: [] }
-      : st.dialog && !hooked
-        ? (parseDialog(rows) ?? { title: null, options: [] })
-        : null;
-    const f = this.#src.facts();
-    return {
-      sessionId: f.sessionId,
-      terminalId: f.terminalId,
-      dialog,
-      queued: f.queued,
-      transcript: f.transcript,
-    };
+    // A timed-out question or an MCP elicitation can have multiple pages. Show one
+    // step at a time and never guess a sequence of answers from the original card.
+    const manual = gate.needsTerminal || gate.elicitations.size > 0;
+    const hooked = gate.permissions.size > 0 || gate.dialogTools.size > 0;
+    if (this.#src.closed() || gate.exited || (!manual && (!st.dialog || hooked))) {
+      this.#reply = null;
+      return null;
+    }
+    const visible = dialogRows(rows);
+    const context = visible
+      .map((r) => r.text)
+      .join('\n')
+      .trimEnd()
+      .slice(-8000);
+    const parsed = manual ? null : parseDialog(visible);
+    const dialog = parsed ?? { title: null, options: [] };
+    // A live permission must use its own card. Never send input to the chat box,
+    // even if a hook is late or the conversation contains dialog-like text.
+    if (gate.injecting) this.schedule(); // Recheck when prompt delivery releases the keyboard.
+    if (!context || st.input.found || gate.injecting || gate.permissions.size) {
+      this.#reply = null;
+      return dialog;
+    }
+    const snapshot = JSON.stringify([manual, dialog, visible.map((r) => [r.text, r.inverse, r.bg])]);
+    if (this.#reply?.snapshot !== snapshot) this.#reply = { id: randomUUID(), snapshot };
+    return { ...dialog, reply: { id: this.#reply.id, context } };
+  }
+
+  invalidate(): void {
+    this.#reply = null;
+    this.schedule();
+  }
+
+  /** Called after flushing xterm. Check, consume and write in the same synchronous turn. */
+  consume(id: string, action: ParsedParams<'native.answer'>['action']): string {
+    const d = this.#dialog();
+    if (d?.reply?.id !== id) {
+      this.schedule();
+      throw new RpcFailure('conflict', 'Claude’s question changed. Check the latest prompt.');
+    }
+    let data: string;
+    if ('option' in action) {
+      const from = d.options.find((o) => o.selected)?.n;
+      if (!from || !d.options.some((o) => o.n === action.option))
+        throw new RpcFailure('bad_request', 'This option is unavailable');
+      const delta = action.option - from;
+      data = (delta > 0 ? KEYS.down : KEYS.up).repeat(Math.abs(delta)) + KEYS.enter;
+    } else if ('text' in action) {
+      // A single letter or digit can be a shortcut. Paste longer text without Enter.
+      data = /^[a-z0-9]$/i.test(action.text) ? action.text : PASTE_START + action.text + PASTE_END;
+    } else data = KEYS[action.key];
+    this.invalidate();
+    return data;
   }
 
   /** The screen changed: re-read shortly. */

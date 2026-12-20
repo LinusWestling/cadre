@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi, flush } from '../../../test/support/fakeApi.ts';
 import { ApiError } from '../../api/client.ts';
 import {
+  attentionStores,
   KEPT_CHATS,
   permissionStore,
   sessionStore,
@@ -23,6 +24,28 @@ const open = () => {
   return api;
 };
 const ids = (l: Array<{ id: string }>) => l.map((x) => x.id);
+
+it('keeps the newest Claude dialog for this chat and clears it on a phone reconnect', async () => {
+  const api = open().answer('native.attention', () => null);
+  const store = attentionStores(api, 's');
+  const stop = store.subscribe(() => {});
+  const prompt = {
+    sessionId: 's',
+    terminalId: 't',
+    transcript: 'ok' as const,
+    queued: null,
+    dialog: { title: 'Resume this conversation?', options: [], reply: { id: 'one', context: 'Resume?' } },
+  };
+  api.emit('native.attention', prompt);
+  api.emit('native.attention', { ...prompt, sessionId: 'other', dialog: null });
+  await flush();
+  expect(store.getSnapshot().data).toEqual(prompt);
+  api.setState('paused');
+  api.setState('open');
+  await flush();
+  expect(store.getSnapshot().data).toBeNull();
+  stop();
+});
 
 describe('sessions store', () => {
   it('lists every repository oldest first and keeps that order on events', async () => {

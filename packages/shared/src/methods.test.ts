@@ -17,7 +17,7 @@ describe('METHODS', () => {
 
   it('composes all of them', () => {
     expect(Object.keys(METHODS).sort()).toEqual([...names].sort());
-    expect(names).toHaveLength(141);
+    expect(names).toHaveLength(142);
   });
 });
 
@@ -84,6 +84,24 @@ describe('method param bounds', () => {
     expect(ok('git.merge', merge)).toBe(true);
     expect(ok('git.merge', { ...merge, expectedBranch: 'main' })).toBe(true);
     expect(ok('git.merge', { ...merge, expectedBranch: '--abort' })).toBe(false);
+  });
+
+  it('allows one bounded Claude dialog action on a device while keeping terminals private', () => {
+    const name = 'native.answer';
+    const base = { sessionId: 's', dialogId: '950e7ba6-9baf-4f2e-a6da-a380e3cb4ce4' };
+    expect(METHODS[name].access).toBe('device');
+    expect(METHODS['terminal.write'].access).toBe('desktop');
+    for (const action of [{ option: 1 }, { key: 'enter' }, { text: 'Åland' }])
+      expect(ok(name, { ...base, action })).toBe(true);
+    for (const action of [
+      { option: 0 },
+      { key: 'ctrl-c' },
+      { key: 'enter', option: 1 },
+      { data: 'y' },
+      ...['', 'a\rb', 'a\nb', '\x1b[A', '\x9b', ' !ls', '/help', 'x'.repeat(2001)].map((text) => ({ text })),
+    ])
+      expect(ok(name, { ...base, action })).toBe(false);
+    expect(ok(name, { ...base, terminalId: 'x', action: { key: 'enter' } })).toBe(false);
   });
 
   it('caps terminal.resize like terminal.open', () => {
