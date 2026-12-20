@@ -1,8 +1,11 @@
 import type { DiffHunk, DiffLine, GitDiffFile } from '@aieditor/shared';
-import { Fragment, useState } from 'react';
+import { Fragment, type ReactNode, useMemo, useState } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
 import { highlight } from './highlight.tsx';
+
+import { useLanguage } from './languages.ts';
+import { diffSyntax } from './staticSyntax.tsx';
 
 export type DiffLayout = 'split' | 'uni';
 /** Which hunk actions to offer: unstaged (stage / discard), staged (unstage) or none (read-only). */
@@ -17,7 +20,17 @@ function hunkTitle(h: DiffHunk): string {
 
 const mark = (k: DiffLine['kind']) => (k === 'add' ? '+' : k === 'del' ? '−' : '');
 
-function Ln({ l, no, cls }: { l: DiffLine | null; no?: number | undefined; cls?: string }) {
+function Ln({
+  l,
+  no,
+  cls,
+  syntax,
+}: {
+  syntax?: Map<DiffLine, ReactNode>;
+  l: DiffLine | null;
+  no?: number | undefined;
+  cls?: string;
+}) {
   if (!l) {
     return (
       <div className="ln nil">
@@ -32,7 +45,7 @@ function Ln({ l, no, cls }: { l: DiffLine | null; no?: number | undefined; cls?:
       <i>{no ?? ''}</i>
       <s>{mark(l.kind)}</s>
       <span title={l.text.length > 90 ? l.text : undefined}>
-        {l.kind === 'meta' ? <em className="diff-meta">{l.text}</em> : highlight(l.text)}
+        {l.kind === 'meta' ? <em className="diff-meta">{l.text}</em> : (syntax?.get(l) ?? highlight(l.text))}
       </span>
     </div>
   );
@@ -116,6 +129,8 @@ export function DiffView({
   wrap?: boolean;
 }) {
   const [all, setAll] = useState(false);
+  const language = useLanguage(!file.binary && file.hunks.length ? file.path : '');
+  const syntax = useMemo(() => language && diffSyntax(file, language), [file, language]);
   if (file.binary) {
     return (
       <Empty testId="diff-binary">
@@ -159,8 +174,8 @@ export function DiffView({
               {pairLines(h.lines).map(([a, b], i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: stable row order
                 <Fragment key={i}>
-                  <Ln l={a} no={a?.oldNo} />
-                  <Ln l={b} no={b?.newNo} />
+                  <Ln syntax={syntax} l={a} no={a?.oldNo} />
+                  <Ln syntax={syntax} l={b} no={b?.newNo} />
                 </Fragment>
               ))}
             </div>
@@ -168,7 +183,7 @@ export function DiffView({
             <div className="code">
               {h.lines.map((l, i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: stable row order
-                <Ln key={i} l={l} no={l.kind === 'del' ? l.oldNo : (l.newNo ?? l.oldNo)} />
+                <Ln syntax={syntax} key={i} l={l} no={l.kind === 'del' ? l.oldNo : (l.newNo ?? l.oldNo)} />
               ))}
             </div>
           )}
