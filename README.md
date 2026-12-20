@@ -166,6 +166,8 @@ Working on Cadre in Cadre: open this folder (the one with `package.json`) as the
 
 Contributing: `main` is protected. Changes come in through a pull request that needs the owner's approval and a green CI.
 
+The [Security workflow](.github/workflows/security.yml) runs on pull requests, pushes to `main` and every Monday. CodeQL scans JavaScript, TypeScript and GitHub Actions workflows. The npm audit job reports known vulnerabilities and fails on high or critical findings in production dependencies or critical findings in development dependencies. To reproduce it locally, run the two `npm audit` commands in the workflow.
+
 Versions and releases: the version is the latest `vX.Y.Z` git tag (between tags a checkout shows e.g. `0.1.1-3-gabc1234`); the `version` fields in package.json are unused placeholders. Every merge to `main` tags the next patch version and builds the installers in GitHub Actions (`.github/workflows/version.yml`, `release.yml`). Put `Version: X.Y.Z` in a PR description to release a different version.
 
 A release's Windows installer comes with its SHA-256 (`Cadre-Setup-x.y.z.exe.sha256`) and the install script (`scripts/install.ps1`), both added by `release.yml`.
