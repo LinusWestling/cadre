@@ -111,7 +111,7 @@ export function Shell() {
         </RepoOverride>
       )}
       {!firstRun && <LoginNotices />}
-      {!firstRun && api.role === 'desktop' && settingsPage !== 'agents' && <PromptReviews notice />}
+      {!firstRun && api.role === 'desktop' && settingsPage !== 'knowledge' && <PromptReviews notice />}
       {!firstRun && conn !== 'open' && (
         <span className={`chip ${conn === 'unauthorized' ? 'bad' : 'warn'} conn`} data-testid="conn">
           {conn === 'unauthorized'

@@ -11,8 +11,7 @@ import { Modal } from '../../design/Modal.tsx';
 import { PortalPopover } from '../../design/Popover.tsx';
 import { MODE_ORDER, MODES } from '../../domains/sessions/logic.ts';
 import { useDefaultMode } from '../../domains/settings/data.ts';
-import { useApp } from '../../state/app.tsx';
-import { openSettings } from './useSessions.ts';
+import { overlays } from '../../state/overlays.ts';
 
 export function ModePill({
   mode,
@@ -82,7 +81,6 @@ export function ModeMenu({
   onClose: () => void;
 }) {
   const def = useDefaultMode(info?.backend);
-  const { toast } = useApp();
   const label = PROVIDERS[provider].label;
   const curNative = info?.modes.find((r) => r.mode === cur)?.native;
   // Keyboard: focus starts on the current mode; arrow keys, Home and End move between the items.
@@ -173,7 +171,7 @@ export function ModeMenu({
           role="menuitem"
           onClick={() => {
             onClose();
-            if (!openSettings('approvals')) toast('Change the default in Settings → Approvals.');
+            overlays.openSettings('approvals');
           }}
         >
           <Icon name="gear" size="s" />

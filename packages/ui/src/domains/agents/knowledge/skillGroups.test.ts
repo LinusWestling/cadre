@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { canManageSkillLink, groupSkills, othersRead } from './skillGroups.ts';
+import { canManageSkillLink, groupSkills, othersRead, skillsForScope } from './skillGroups.ts';
 
 describe('skill groups', () => {
+  it('isolates repository and installed skills before searching names and descriptions', () => {
+    const repo = { name: 'review', description: 'Local checks', scope: 'repo' as const };
+    const installed = { ...repo, description: 'Shared checks', scope: 'user' as const };
+    const plugin = { ...installed, name: 'more', source: 'plugin' };
+    const claude = { ...repo, name: 'inspect', source: 'claude' };
+    const all = [installed, repo, plugin, claude];
+    expect(skillsForScope(all, 'repo', '  ')).toEqual([repo, claude]);
+    expect(skillsForScope(all, 'repo', ' REVIEW ')).toEqual([repo]);
+    expect(skillsForScope(all, 'user', 'Shared')).toEqual([installed, plugin]);
+    expect(skillsForScope(all, 'user', 'local')).toEqual([]);
+  });
+
   it('keeps shared and Claude-only skills in order and folds plugin skills per plugin', () => {
     const skills = [
       { name: 'delegate' },

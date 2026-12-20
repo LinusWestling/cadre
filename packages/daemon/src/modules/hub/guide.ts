@@ -33,15 +33,16 @@ side by side, with review, preview and phone access. Everything runs locally; ag
   Restore an archived task from Archived tasks when the repository has no active task.
   Use the trash button to permanently delete an archived task. On desktop, Select and Delete all
   apply to visible archived tasks. Deletion requires confirmation and leaves chats and active tasks intact.
-- Settings → Agents controls first-message task offers and model fit checks, /task and progress reminders.
-  Settings → FAQ explains these prompts and shows their current text. Use list_model for model tradeoffs. Agents can propose_prompt on request. Only the user can apply a revision,
-  including in Yolo mode.
+- In Settings → Skills & guidance → ${APP_NAME} prompts, edit first-message task offers and model fit checks,
+  /task and progress reminders. Settings → Help explains the prompts and shows their current text.
+  Use list_model for model tradeoffs. Agents can use propose_prompt on request. Only the user can apply
+  a revision, including in Yolo mode. Pending changes appear at the top of Skills & guidance.
 
 ## Memory and processes
 - The app adds up the memory of each agent: its CLI and every process that CLI started, including ones whose
   shell has exited. Start only what the task needs: one test run at a time, never a watch mode, and stop servers
   and background commands when you are done with them.
-- An idle agent's processes are closed after a while (Settings → Limits); the next message resumes the conversation.
+- An idle agent's processes are closed after a while (Settings → Limits & resources); the next message resumes the conversation.
 - A working agent over twice the per-agent memory limit is told so, and processes it left behind are stopped.
   One that stays above the stop limit has everything it started stopped and is restarted with the same
   conversation and a note; the third time within an hour it stays stopped until the user sends a message.
@@ -69,7 +70,7 @@ Every session gets the hub MCP server. Through it an agent can:
   agent board above the message box 15 minutes after they last worked; their chats are kept.
 - Parents are told when a provider's plan usage reaches 90%.
 - While the app is open, parent sessions resume automatically two minutes after their usage limit resets.
-  The user can turn this off in Settings → Limits.
+  The user can turn this off in Settings → Limits & resources.
 - When a provider's login expires, its sessions show the state login-needed (with login_needed: provider and since,
   in list_sessions, wait, send_message and list_agents). The user gets one notice per provider, and a push on the
   phone. Once the login works again every waiting session goes on by itself, parents first, one at a time. Messages

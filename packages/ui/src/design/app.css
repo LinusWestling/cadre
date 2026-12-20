@@ -52,26 +52,7 @@ html[data-theme=light] .seg>button{border-radius:999px}
   .cmp{margin:var(--s2)}
   .top .pop{position:fixed;left:var(--s2)!important;right:var(--s2)!important;top:calc(52px + env(safe-area-inset-top))!important;width:auto!important;max-height:calc(100vh - 140px);overflow:auto}
 }
-/* Settings pages (W7) */
-@media (min-width:701px) and (max-width:900px){.side.sets{width:56px}.side.sets .ph .ttl,.side.sets .nm,.side.sets .sets-ver{display:none}.side.sets .ph{justify-content:center;padding-inline:0}.side.sets .snav{justify-content:center;padding:0}}
 .sh3{margin-top:var(--s5);font-size:var(--t-lg);font-weight:500;display:flex;align-items:center;gap:var(--s2)}
-.settings-scroll{overflow-y:auto;overscroll-behavior:contain}
-.settings-body{padding:var(--s8) 48px 48px;gap:var(--s2);max-width:960px;display:flex;flex-direction:column}
-/* Settings are flat lists (D58): a hairline between rows, never a box inside a box. */
-.settings-body .card{background:none;border:0;box-shadow:none;border-radius:0;border-top:1px solid var(--line)}
-.settings-body .card.pad{padding:var(--s3) 0}
-.settings-body .card .card{padding-left:var(--s6)}
-.settings-body .card .card:first-child{border-top:0}
-.settings-hd{display:flex;flex-direction:column;gap:var(--s1);padding-bottom:var(--s4)}
-.settings-hd h2{margin:0;font-size:var(--t-xl);line-height:28px;font-weight:500}
-.settings-hd .t3{font-size:var(--t-md);color:var(--text-2)}
-.settings-hd+.sh3{margin-top:var(--s2)}
 .sk-grp td{padding-block:var(--s1)}.sk-grp button{all:unset;cursor:pointer;display:flex;align-items:center;gap:var(--s2);width:100%}
-.settings-body .tbl th,.settings-body .tbl td{padding-inline:var(--s2)}
 .tbl.fit{table-layout:fixed;width:100%}.tbl.fit td,.tbl.fit th{white-space:normal;overflow-wrap:break-word}.tbl.fit select{max-width:100%}
 select.pill{appearance:none;-webkit-appearance:none;padding:0 var(--s3);color:var(--text);font:inherit;font-size:var(--t-xs);cursor:pointer}
-.snav{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:var(--s2);height:30px;padding:0 var(--s3);border-radius:var(--r1);cursor:pointer;color:var(--text)}
-.snav:hover{background:var(--hover)}.snav.on{background:var(--sel);box-shadow:var(--sel-ring)}
-.settings-body .kn-g.open{background:none}
-.settings-body .kn-gh{padding-inline:0}
-.settings-body .kn-gb{padding-inline:0}

@@ -1,4 +1,17 @@
-/** Settings → Skills: a Claude Code plugin can bring dozens of skills, so they fold into one row per plugin. */
+import type { SkillInfo } from '@aieditor/shared';
+
+export function skillsForScope<T extends Pick<SkillInfo, 'scope' | 'name' | 'description'>>(
+  skills: readonly T[],
+  scope: SkillInfo['scope'],
+  query: string,
+): T[] {
+  const match = query.trim().toLowerCase();
+  return skills.filter(
+    (s) => s.scope === scope && (!match || `${s.name} ${s.description}`.toLowerCase().includes(match)),
+  );
+}
+
+/** Settings → Skills & guidance: a Claude Code plugin can bring dozens of skills, so they fold into one row per plugin. */
 export interface GroupableSkill {
   source?: 'claude' | 'plugin';
   plugin?: string;

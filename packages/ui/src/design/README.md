@@ -7,6 +7,7 @@ markup for one of the things below, use the kit; if something is missing, add it
 ## CSS
 - `tokens.css` — colours, radii, spacing (`--s1` 4 · `--s1h` 6 · `--s2` 8 · `--s3` 12 · … `--s8` 32), type, provider hues (`--p-cl/cx/gm/km/mx`), `--ok`/`--cold`. Accent tokens derive from `--accent-h` (0–360), with theme-specific OKLCH lightness and chroma. Rules from D58: surfaces are flat (no gradients or glows), type sizes come from `--t-*` at weights 400/500/600, labels are sentence case, the accent colours borders, outlines, buttons, the active item and highlighted text, never a background or body text (D60); the two panel frames take `--ac-edge` and the composer takes it on focus; the tab bar, repository boxes and header rule are neutral (D68); the accent is the pure colour of the slider's hue (D66) and the diff's green and red never follow it; write every accent chroma as `calc(c*var(--ac-k))` so "No accent" (`--ac-k:0`) makes it neutral, and state colour belongs to one dot per item (`.dot`, `.sx-dot`).
 - `components.css` — wireframe classes (`.btn .chip .pop .it .veil .modal .tog .chk .seg .dot .glyph .empty .ph` …) and the utilities below.
+- `settings.css` — grouped settings surfaces, controls and responsive navigation.
 - `app.css` — app-shell layout and the phone breakpoints.
 - Utilities: `.bare` (unstyled button), `.rel`, `.min0`, `.gap-1/-1h/-2/-3`, `.mt-2`, `.scroll`, `.scroll-x`, `.pre-wrap`, `.m0`, `.ttl.plain` (sans title in a mono card), `.glyph.l` (36px tile), `.modal.w-s/w-m/w-l/w-xl` (460/520/580/640 px; not `.xl`, which is a type size), `input.bare` (text cursor), `.veil.top`.
 - Inline `style` only for dynamic values (positions, `--v`, `--pc`).
@@ -33,6 +34,7 @@ markup for one of the things below, use the kit; if something is missing, add it
 | `Segmented` | controls.tsx | One-of-n switch (`.seg`) | `value`, `options: {value, label, icon?, title?, testid?}[]`, `onChange`, `ariaLabel`, `size?` |
 | `HueSlider` | HueSlider.tsx | Rainbow accent-hue slider with drag, arrow-key and reset controls | `value`, `defaultValue`, `onChange`, `label?` |
 | `IconButton` | controls.tsx | Icon-only button; `label` is required (aria-label + tooltip) | `icon`, `label`, `ghost?`, `size?: 's'`, `ref?`, button props |
+| `SettingsGroup` | layout.tsx | A settings section with a heading and one shared surface. Use `.settings-row` for label/control pairs and `.settings-block` for vertical content. | `title`, `children` |
 | `PanelHeader` | layout.tsx | Panel title row (`.ph`) with optional back button | `title`, `onBack?`, `backLabel?`, `actions?` |
 | `Disclosure` | layout.tsx | Collapsible group with a count | `label`, `meta?`, `warn?`, `open`, `onToggle` |
 | `SetupPanel` | SetupPanel.tsx | Centered setup card with optional Project and Agent progress | `title`, `description`, `step?`, `footer?`, children |

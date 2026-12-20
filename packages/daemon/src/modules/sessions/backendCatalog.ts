@@ -194,7 +194,10 @@ export class BackendCatalog {
     );
     if (fallback) return fallback;
     if (settings.backends[defaultBackend(provider)]?.enabled === false)
-      return fail('unsupported', `${PROVIDERS[provider].label} has no enabled harness in Settings → Agents`);
+      return fail(
+        'unsupported',
+        `${PROVIDERS[provider].label} has no enabled harness in Settings → Agents & models`,
+      );
     return fail('unsupported', `${PROVIDERS[provider].label} is not installed`);
   }
 
@@ -207,7 +210,8 @@ export class BackendCatalog {
     if (BACKEND_PROVIDER[backendId] !== req.provider)
       fail('bad_request', 'backend does not belong to provider');
     const config = settings.backends[backendId];
-    if (config?.enabled === false) fail('unsupported', `${backendId} is disabled in Settings → Agents`);
+    if (config?.enabled === false)
+      fail('unsupported', `${backendId} is disabled in Settings → Agents & models`);
     const backend = this.#backends.get(backendId);
     if (!backend) return fail('unsupported', `backend ${backendId} is not available yet`);
     const mode = req.mode ?? resolveDefaultMode(settings, backendId);

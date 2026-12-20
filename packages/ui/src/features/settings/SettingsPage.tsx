@@ -2,7 +2,7 @@ import { APP_NAME } from '@aieditor/shared';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { PanelHeader } from '../../design/layout.tsx';
-import { SETTINGS_SECTIONS } from '../../domains/settings/sections.ts';
+import { SETTINGS_GROUPS, SETTINGS_SECTIONS, type SettingsSection } from '../../domains/settings/sections.ts';
 import { ThemeControl } from '../../domains/settings/ThemeControl.tsx';
 import { useApp } from '../../state/app.tsx';
 import { desktop } from '../../state/desktop.ts';
@@ -45,7 +45,7 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
   if (!settings) return null;
   const page = SETTINGS_SECTIONS.find(([id]) => id === settings);
   const body = {
-    appearance: <ThemeControl />,
+    appearance: <ThemeControl grouped />,
     agents: <AgentsSettings />,
     approvals: <ApprovalsSettings />,
     limits: <LimitsSettings />,
@@ -55,46 +55,82 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
     remote,
     faq: <PromptFaq />,
   }[settings];
+  const version = (
+    <div className="t3 xs sets-ver">
+      {APP_NAME} {desktop?.appVersion ?? api.app?.version}
+      {update.state === 'downloaded' && (
+        <>
+          {' · '}
+          <button type="button" className="acc bare" onClick={() => overlays.setUpdate(true)}>
+            {update.version} ready
+          </button>
+        </>
+      )}
+    </div>
+  );
   return (
     <>
       <aside className="panel side sets" data-testid="settings-nav">
         <PanelHeader title={<b>Settings</b>} onBack={overlays.closeSettings} backLabel="Close settings" />
-        <div className="list">
-          {SETTINGS_SECTIONS.map(([id, icon, label]) => (
-            <button
-              type="button"
-              key={id}
-              className={`snav${settings === id ? ' on' : ''}`}
-              aria-current={settings === id}
-              title={label}
-              onClick={() => overlays.openSettings(id)}
-            >
-              <Icon name={icon} size="s" />
-              <span className="nm">{label}</span>
-            </button>
+        <nav className="settings-nav-list" aria-label="Settings sections">
+          {SETTINGS_GROUPS.map(({ label, sections }) => (
+            <div className="settings-nav-group" key={label}>
+              <h3>{label}</h3>
+              {sections.map(([id, icon, name]) => (
+                <button
+                  type="button"
+                  key={id}
+                  className={`snav${settings === id ? ' on' : ''}`}
+                  aria-current={settings === id ? 'page' : undefined}
+                  onClick={() => overlays.openSettings(id)}
+                >
+                  <Icon name={icon} size="s" />
+                  <span>{name}</span>
+                </button>
+              ))}
+            </div>
           ))}
-        </div>
+        </nav>
         <span className="sp" />
-        <div className="t3 xs sets-ver" style={{ padding: 'var(--s4)' }}>
-          {APP_NAME} {desktop?.appVersion ?? api.app?.version}
-          {update.state === 'downloaded' && (
-            <>
-              {' · '}
-              <button type="button" className="acc bare" onClick={() => overlays.setUpdate(true)}>
-                {update.version} ready
-              </button>
-            </>
-          )}
-        </div>
+        {version}
       </aside>
       <section className="panel grow" data-testid="settings-page">
+        <div className="settings-compact-nav">
+          <PanelHeader
+            title="Settings"
+            onBack={overlays.closeSettings}
+            backLabel="Close settings"
+            actions={
+              <select
+                className="in"
+                aria-label="Settings section"
+                value={settings}
+                onChange={(event) => overlays.openSettings(event.currentTarget.value as SettingsSection)}
+              >
+                {SETTINGS_GROUPS.map(({ label, sections }) => (
+                  <optgroup key={label} label={label}>
+                    {sections.map(([id, , name]) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            }
+          />
+        </div>
         <div ref={scroll} className="fill settings-scroll" data-testid="settings-scroll">
           <div className="settings-body" key={settings}>
             <header className="settings-hd">
+              <span className="settings-path">
+                {page?.[4]} / {page?.[2]}
+              </span>
               <h2>{page?.[2]}</h2>
               <span className="t3 xs">{page?.[3]}</span>
             </header>
             {body}
+            <div className="settings-compact-version">{version}</div>
           </div>
         </div>
       </section>

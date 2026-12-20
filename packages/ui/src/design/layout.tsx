@@ -29,6 +29,15 @@ export function PanelHeader({
   );
 }
 
+export function SettingsGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="settings-group">
+      <h3>{title}</h3>
+      <div className="settings-surface">{children}</div>
+    </section>
+  );
+}
+
 /** One collapsible group: label, a short count, and the content only when open. */
 export function Disclosure({
   label,
