@@ -133,3 +133,41 @@ it('uses the specific parameter type for a method and displays only that paramet
   expect(definitionAt(state, doc.lastIndexOf('go'))?.definition.line).toBe(2);
   expect(definitionAt(state, doc.indexOf('b.go'))?.definition.signature).toBe('b: B');
 });
+
+describe('binding scopes', () => {
+  it.each(['var', 'let', 'const'])('looks up %s after the declaring block', (keyword) => {
+    const doc = `let item = 1; function f(){ if (true) { ${keyword} item = 2; } return item; }`;
+    expect(definitionAt(editor(doc), doc.lastIndexOf('item'))?.definition.from).toBe(
+      keyword === 'var' ? doc.indexOf('item = 2') : doc.indexOf('item = 1'),
+    );
+  });
+
+  it.each(['let i=0; i<10; i++', 'const i of list', 'let i in obj'])('keeps %s in the loop', (header) => {
+    const doc = `let i=10; for (${header}) { log(i); } log(i);`;
+    const state = editor(doc);
+    expect(definitionAt(state, doc.indexOf('i);'))?.definition.from).toBe(
+      doc.indexOf(' i', doc.indexOf('for')) + 1,
+    );
+    expect(definitionAt(state, doc.lastIndexOf('i);'))?.definition.from).toBe(doc.indexOf('i=10'));
+  });
+
+  it('keeps var in an object method even through a for loop', () => {
+    const doc = 'let key; const obj = { scan(){ for (var key in obj) {} return key; } }; log(key);';
+    const state = editor(doc);
+    expect(definitionAt(state, doc.indexOf('key; }'))?.definition.from).toBe(doc.indexOf('key in'));
+    expect(definitionAt(state, doc.lastIndexOf('key'))?.definition.from).toBe(doc.indexOf('key'));
+  });
+
+  it('keeps Python assignments in function or module scope through control flow', () => {
+    const doc =
+      'if ready:\n    x = 1\ndef f():\n    for i in items:\n        if i:\n            x = 2\n    return x\nprint(x)';
+    const state = editor(doc, python());
+    expect(definitionAt(state, doc.indexOf('x\nprint'))?.definition.line).toBe(6);
+    expect(definitionAt(state, doc.lastIndexOf('x'))?.definition.line).toBe(2);
+  });
+});
+
+it('ends for-loop scope exactly after the closing brace', () => {
+  const doc = 'let i=10; for(let i=0;i<5;i++){}i++';
+  expect(definitionAt(editor(doc), doc.lastIndexOf('i'))?.definition.from).toBe(doc.indexOf('i=10'));
+});

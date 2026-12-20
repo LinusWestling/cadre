@@ -67,3 +67,32 @@ describe('importDefinition', () => {
     },
   );
 });
+
+describe('local named exports', () => {
+  it.each(['jsx', 'tsx'])('finds an index.%s file', async (ext) => {
+    const file = `src/actions/index.${ext}`;
+    const content = 'export function run(){return <Button/>}';
+    expect(
+      await importDefinition(path, target, async (p) => (p === file ? content : undefined), live),
+    ).toEqual({ path: file, name: 'run', from: content.indexOf('run') });
+  });
+  it.each([
+    ['run', 'run'],
+    ['start as run', 'start'],
+  ])('selects the local binding for export { %s }', async (group, name) => {
+    const content = `function ${name}() {}\nexport { other, ${group} };`;
+    expect(await importDefinition(path, target, async () => content, live)).toEqual({
+      path: 'src/actions.ts',
+      name,
+      from: content.indexOf(name),
+    });
+  });
+  it.each(['export {run as other}', 'export {run as default}', "export {run} from './next'"])(
+    'ignores %s',
+    async (group) => {
+      expect(
+        await importDefinition(path, target, async () => `function run() {}\n${group}`, live),
+      ).toBeUndefined();
+    },
+  );
+});

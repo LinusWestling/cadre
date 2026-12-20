@@ -21,7 +21,9 @@ export function candidates(path: string, source: string) {
   if (!parts.length || parts.includes('.git') || parts.includes('node_modules')) return [];
   const base = parts.join('/');
   if (/\.[cm]?[jt]sx?$/.test(base)) return [base];
-  return ['.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.js'].map((ext) => base + ext);
+  return ['.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.tsx', '/index.js', '/index.jsx'].map(
+    (ext) => base + ext,
+  );
 }
 
 export async function importDefinition(
@@ -40,7 +42,7 @@ export async function importDefinition(
     const state = EditorState.create({ doc: content, extensions: [support] });
     const tree = ensureSyntaxTree(state, state.doc.length, 30);
     const target = tree && namedExport(tree, state.doc, name);
-    if (target) return { path: file, name, from: target.from };
+    if (target) return { path: file, name: state.sliceDoc(target.from, target.to), from: target.from };
     return;
   }
 }

@@ -15,7 +15,7 @@ import {
 } from '@codemirror/view';
 import { useEffect, useRef, useState } from 'react';
 import { Menu } from '../../design/Popover.tsx';
-import { editTarget, replaceTarget } from './editorMenu.ts';
+import { editTarget, menuKind, replaceTarget } from './editorMenu.ts';
 import { colours, languageFor } from './languages.ts';
 import { navigation, reveal } from './navigation.ts';
 import { type Definition, definitionAt, type ImportTarget } from './symbols.ts';
@@ -214,6 +214,8 @@ export function CodeEditor({
           v.dispatch({ effects: closeHoverTooltips });
           const on = cb.current.onSelectionMenu;
           const range = v.state.selection.main;
+          const kind = menuKind(range.empty, !!on);
+          if (kind === 'native') return false;
           const doc = v.state.doc;
           const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
           const match = pos === null ? undefined : definitionAt(v.state, pos);
@@ -222,7 +224,7 @@ export function CodeEditor({
                 if (alive && doc === v.state.doc) jump(match.definition);
               }
             : undefined;
-          if (!on || range.empty) {
+          if (kind === 'symbol') {
             if (!goToDefinition) return false;
             e.preventDefault();
             setMenu({ x: e.clientX, y: e.clientY, run: goToDefinition });
@@ -231,7 +233,7 @@ export function CodeEditor({
           const target = editTarget(v.state);
           // A selection that ends at the start of a line stops on the line before.
           const last = doc.lineAt(range.to).from === range.to ? range.to - 1 : range.to;
-          on(e, {
+          on?.(e, {
             goToDefinition,
             text: v.state.sliceDoc(range.from, range.to),
             fromLine: doc.lineAt(range.from).number,

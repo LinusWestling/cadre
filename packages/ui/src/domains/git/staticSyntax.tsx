@@ -73,24 +73,29 @@ export function CodeSnippet({ code, lang }: { code: string; lang?: string }) {
 
 /** Each side is a separate fragment. Never feed removed lines to the new side's parser. */
 export function diffSyntax(file: GitDiffFile, language: LanguageSupport) {
-  const result = new Map<DiffLine, ReactNode>();
+  const sides = { old: new Map<DiffLine, ReactNode>(), new: new Map<DiffLine, ReactNode>() };
+  function get(line: DiffLine, side: 'old' | 'new' = line.kind === 'del' ? 'old' : 'new') {
+    return sides[side].get(line);
+  }
   let remaining = MAX_CHARS;
   let lines = MAX_LINES;
   const deadline = performance.now() + 16;
   for (const hunk of file.hunks.slice(0, 60)) {
     if (hunk.lines.length > lines) break;
     lines -= hunk.lines.length;
-    for (const old of [true, false]) {
-      const side = hunk.lines.filter((l) => l.kind !== 'meta' && l.kind !== (old ? 'add' : 'del'));
-      if (!side.length || (old && !side.some((l) => l.kind === 'del'))) continue;
+    for (const version of ['old', 'new'] as const) {
+      const side = hunk.lines.filter(
+        (l) => l.kind !== 'meta' && l.kind !== (version === 'old' ? 'add' : 'del'),
+      );
+      if (!side.length) continue;
       for (const l of side) remaining -= l.text.length + 1;
-      if (remaining < 0 || performance.now() >= deadline) return result;
+      if (remaining < 0 || performance.now() >= deadline) return { get };
       const rows = syntaxLines(side.map((l) => l.text).join('\n'), language);
       if (rows)
         side.forEach((l, i) => {
-          if (l.text) result.set(l, rows[i]);
+          if (l.text) sides[version].set(l, rows[i]);
         });
     }
   }
-  return result;
+  return { get };
 }

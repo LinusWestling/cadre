@@ -26,7 +26,7 @@ function Ln({
   cls,
   syntax,
 }: {
-  syntax?: Map<DiffLine, ReactNode>;
+  syntax?: ReactNode;
   l: DiffLine | null;
   no?: number | undefined;
   cls?: string;
@@ -45,7 +45,7 @@ function Ln({
       <i>{no ?? ''}</i>
       <s>{mark(l.kind)}</s>
       <span title={l.text.length > 90 ? l.text : undefined}>
-        {l.kind === 'meta' ? <em className="diff-meta">{l.text}</em> : (syntax?.get(l) ?? highlight(l.text))}
+        {l.kind === 'meta' ? <em className="diff-meta">{l.text}</em> : (syntax ?? highlight(l.text))}
       </span>
     </div>
   );
@@ -174,16 +174,21 @@ export function DiffView({
               {pairLines(h.lines).map(([a, b], i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: stable row order
                 <Fragment key={i}>
-                  <Ln syntax={syntax} l={a} no={a?.oldNo} />
-                  <Ln syntax={syntax} l={b} no={b?.newNo} />
+                  <Ln syntax={a && syntax?.get(a, 'old')} l={a} no={a?.oldNo} />
+                  <Ln syntax={b && syntax?.get(b, 'new')} l={b} no={b?.newNo} />
                 </Fragment>
               ))}
             </div>
           ) : (
             <div className="code">
               {h.lines.map((l, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: stable row order
-                <Ln syntax={syntax} key={i} l={l} no={l.kind === 'del' ? l.oldNo : (l.newNo ?? l.oldNo)} />
+                <Ln
+                  syntax={syntax?.get(l)}
+                  // biome-ignore lint/suspicious/noArrayIndexKey: stable row order
+                  key={i}
+                  l={l}
+                  no={l.kind === 'del' ? l.oldNo : (l.newNo ?? l.oldNo)}
+                />
               ))}
             </div>
           )}

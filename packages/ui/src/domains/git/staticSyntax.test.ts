@@ -53,5 +53,39 @@ it('parses each hunk side separately and falls back on oversized diffs', async (
     '<span class="syn-comment">still old */</span>',
   ]);
   lines.push({ kind: 'del', text: 'x'.repeat(32001) });
-  expect(diffSyntax(file, support).size).toBe(0);
+  const oversized = diffSyntax(file, support);
+  for (const line of lines) expect(oversized.get(line)).toBeUndefined();
+});
+
+it.each(['add', 'del'] as const)('keeps context syntax separate when a %s opens a comment', async (kind) => {
+  const support = await languageFor('example.ts')?.load();
+  if (!support) throw Error('missing grammar');
+  const context: DiffLine = { kind: 'context', text: 'const x = 1;' };
+  const lines: DiffLine[] = [{ kind, text: '/*' }, context, { kind, text: '*/' }];
+  const additions = kind === 'add' ? 2 : 0;
+  const deletions = 2 - additions;
+  const file: GitDiffFile = {
+    path: 'example.ts',
+    status: 'modified',
+    binary: false,
+    additions,
+    deletions,
+    hunks: [
+      {
+        id: 'a',
+        header: '',
+        oldStart: 1,
+        oldLines: 1 + deletions,
+        newStart: 1,
+        newLines: 1 + additions,
+        lines,
+      },
+    ],
+  };
+  const syntax = diffSyntax(file, support);
+  const old = renderToStaticMarkup(syntax.get(context, 'old'));
+  const current = renderToStaticMarkup(syntax.get(context, 'new'));
+  expect(old).toContain(kind === 'add' ? 'syn-keyword' : 'syn-comment');
+  expect(current).toContain(kind === 'add' ? 'syn-comment' : 'syn-keyword');
+  expect(renderToStaticMarkup(syntax.get(context))).toBe(current);
 });

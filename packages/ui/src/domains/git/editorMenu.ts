@@ -2,6 +2,11 @@ import type { EditorState, Text, TransactionSpec } from '@codemirror/state';
 
 /* Cut and Paste in the editor's own context menu. Both wait for the clipboard, and the editor stays usable meanwhile. */
 
+/** A selection keeps native clipboard actions when the host supplies no replacement menu. */
+export function menuKind(empty: boolean, hasSelectionMenu: boolean) {
+  return empty ? 'symbol' : hasSelectionMenu ? 'selection' : 'native';
+}
+
 /** The marked text a menu was opened on: the range, and the document it is a range of. */
 export interface EditTarget {
   doc: Text;

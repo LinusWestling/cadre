@@ -30,16 +30,19 @@ const identifiers = new Set([
   'TypeDefinition',
   'JSXIdentifier',
 ]);
-const scopes = new Set([
-  'Block',
+// Python control-flow suites do not introduce lexical scopes. JS var skips blocks and loops too.
+const functionScopes = new Set([
   'Script',
-  'Body',
+  'StaticBlock',
+  'Property', // object literal method
+  'ClassDefinition',
   'ArrowFunction',
   'FunctionExpression',
   'FunctionDeclaration',
   'FunctionDefinition',
   'MethodDeclaration',
 ]);
+const lexicalScopes = new Set([...functionScopes, 'Block', 'ForStatement']);
 const owners = new Set(['ClassDeclaration', 'ClassDefinition', 'ObjectExpression', 'InterfaceDeclaration']);
 function nearest(node: Node | null, names: Set<string>) {
   while (node && !names.has(node.name)) node = node.parent;
@@ -83,6 +86,8 @@ function binding(id: Node): Binding | undefined {
     case 'FunctionDeclaration':
     case 'InterfaceDeclaration':
     case 'TypeAliasDeclaration':
+    case 'ForOfSpec':
+    case 'ForInSpec':
     case 'VariableDeclaration':
     case 'ImportDeclaration':
       if (id.name !== 'VariableDefinition' && id.name !== 'TypeDefinition') return;
@@ -90,7 +95,13 @@ function binding(id: Node): Binding | undefined {
     default:
       return;
   }
-  const scope = nearest((owner ?? declaration).parent, scopes);
+  const functionScoped =
+    declaration.name === 'AssignStatement' ||
+    declaration.name === 'FunctionDefinition' ||
+    declaration.name === 'ClassDefinition' ||
+    declaration.firstChild?.name === 'var' ||
+    ((declaration.name === 'ForOfSpec' || declaration.name === 'ForInSpec') && !!declaration.getChild('var'));
+  const scope = nearest((owner ?? declaration).parent, functionScoped ? functionScopes : lexicalScopes);
   if (scope) return { id, declaration, scope, owner };
 }
 
@@ -123,7 +134,7 @@ function local(table: Index, name: string, pos: number) {
   let found: Binding | undefined;
   for (const entry of table.get(name) ?? []) {
     const { scope, owner, id } = entry;
-    if (owner || scope.from > pos || scope.to < pos) continue;
+    if (owner || scope.from > pos || scope.to <= pos) continue;
     if (!found || scope.from > found.scope.from || (scope.from === found.scope.from && id.from <= pos))
       found = entry;
   }
@@ -233,15 +244,28 @@ export function definitionAt(state: EditorState, pos: number, side: -1 | 0 | 1 =
   if (entry) return { from: node.from, to: node.to, definition: describe(doc, entry) };
 }
 
+/** Resolve an export list locally. A from clause or an imported binding would require another hop. */
+function listedExport(tree: Tree, doc: Text, name: string) {
+  for (const statement of tree.topNode.getChildren('ExportDeclaration')) {
+    if (statement.getChild('from')) continue;
+    const group = statement.getChild('ExportGroup');
+    if (!group) continue;
+    for (const id of group.getChildren('VariableName')) {
+      if (id.prevSibling?.name === 'as') continue;
+      const exposed = id.nextSibling?.name === 'as' ? id.nextSibling.nextSibling : id;
+      if (text(doc, exposed) === name) return text(doc, id);
+    }
+  }
+}
+
 export function namedExport(tree: Tree, doc: Text, name: string) {
-  const entry = index(tree, doc)
-    ?.get(name)
-    ?.find(
-      ({ declaration, owner, scope }) =>
-        !owner &&
-        scope.name === 'Script' &&
-        declaration.parent?.name === 'ExportDeclaration' &&
-        !declaration.parent.getChild('default'),
-    );
+  const table = index(tree, doc);
+  if (!table || name === 'default') return;
+  const localName = listedExport(tree, doc, name);
+  const entry = table.get(localName ?? name)?.find(({ declaration, owner, scope }) => {
+    if (owner || scope.name !== 'Script' || declaration.name === 'ImportDeclaration') return false;
+    const parent = declaration.parent;
+    return localName !== undefined || (parent?.name === 'ExportDeclaration' && !parent.getChild('default'));
+  });
   return entry && describe(doc, entry);
 }
