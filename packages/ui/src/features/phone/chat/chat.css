@@ -465,6 +465,11 @@
   border: 0;
 }
 
+/* Small focused fields trigger iOS page zoom, which can persist after the card disappears. */
+.phone.app .pask.q :is(input, textarea) {
+  font-size: var(--t-lg);
+}
+
 .phone.app button.pjump {
   position: absolute;
   z-index: 1;

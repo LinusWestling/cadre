@@ -63,3 +63,10 @@ describe('the composer', () => {
     expect(declarations(chat, '.phone.app .pcmp .pchips')).toContain('flex-wrap: nowrap');
   });
 });
+
+describe('phone questions', () => {
+  it('keeps answer fields at the 16px phone size to avoid focus zoom', () => {
+    expect(declarations(phone, '.phone.app')).toContain('--t-lg: 16px');
+    expect(declarations(chat, '.phone.app .pask.q :is(input, textarea)')).toContain('font-size: var(--t-lg)');
+  });
+});
