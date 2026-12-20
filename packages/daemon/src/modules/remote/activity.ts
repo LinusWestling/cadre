@@ -1,4 +1,3 @@
-import { setTimeout as delay } from 'node:timers/promises';
 import {
   APP_NAME,
   INACTIVE_STATES,
@@ -138,7 +137,8 @@ export class NativeActivityNotifier {
   #sent = new Map<string, { fingerprint: string; environment: NativePushRegistration['environment'] }>();
   #started = new Set<string>();
   #queues = new Map<string, Promise<void>>();
-  #stop = new AbortController();
+  #endRetries = new Map<string, { token: string; timer: NodeJS.Timeout }>();
+  #stopped = false;
   #lastUpdate = new Map<string, number>();
   #off: () => void;
   #now: () => number;
@@ -160,7 +160,9 @@ export class NativeActivityNotifier {
 
   dispose(): void {
     this.#off();
-    this.#stop.abort();
+    this.#stopped = true;
+    for (const { timer } of this.#endRetries.values()) clearTimeout(timer);
+    this.#endRetries.clear();
   }
 
   #on(topic: string, data: unknown): void {
@@ -223,7 +225,7 @@ export class NativeActivityNotifier {
     return oldest;
   }
 
-  #sync(sessionId: string): void {
+  #sync(sessionId: string, retryDevice?: string, attempt = 0): void {
     const targets = this.#d.devices.nativePushTargets();
     if (!targets.length) return;
     const live = this.#d.connectedDeviceIds();
@@ -234,6 +236,7 @@ export class NativeActivityNotifier {
       !running(session) &&
       [...this.#sessions.values()].some((s) => !s.archived && running(s) && this.#root(s.id) === sessionId);
     for (const target of targets) {
+      if (retryDevice && target.deviceId !== retryDevice) continue;
       if (live.has(target.deviceId)) continue;
       if (
         !session &&
@@ -256,7 +259,15 @@ export class NativeActivityNotifier {
             },
           )
         : null;
-      this.#enqueue(target.deviceId, target.registration, sessionId, state);
+      const key = `${target.deviceId}:${sessionId}`;
+      const retry = this.#endRetries.get(key);
+      if (retry) {
+        // Unrelated device events must not restart the backoff for this same end.
+        if (retry.token === target.registration.activities[sessionId] && (!state || final(state))) continue;
+        clearTimeout(retry.timer);
+        this.#endRetries.delete(key);
+      }
+      this.#enqueue(target.deviceId, target.registration, sessionId, state, attempt);
     }
   }
 
@@ -265,13 +276,16 @@ export class NativeActivityNotifier {
     registration: NativePushRegistration,
     sessionId: string,
     state: NativeActivityState | null,
+    attempt: number,
   ): void {
     const key = `${deviceId}:${sessionId}`;
     const previous = this.#queues.get(key) ?? Promise.resolve();
     // Newer queued progress supersedes older progress, especially when an end is waiting.
-    const current = (): boolean => !this.#stop.signal.aborted && this.#queues.get(key) === next;
+    const current = (): boolean => !this.#stopped && this.#queues.get(key) === next;
     const next: Promise<void> = previous
-      .then(() => (current() ? this.#apply(key, registration, sessionId, state, current) : undefined))
+      .then(() =>
+        current() ? this.#apply(key, registration, sessionId, state, attempt, current) : undefined,
+      )
       .catch(() => {});
     this.#queues.set(key, next);
     void next.then(() => {
@@ -284,6 +298,7 @@ export class NativeActivityNotifier {
     registration: NativePushRegistration,
     sessionId: string,
     state: NativeActivityState | null,
+    attempt: number,
     current: () => boolean,
   ): Promise<void> {
     const [deviceId] = key.split(':') as [string];
@@ -354,6 +369,20 @@ export class NativeActivityNotifier {
       ...(event === 'end' ? { dismissalDate: Math.floor(this.#now() / 1000) + (state ? LINGER_S : 2) } : {}),
       topic: sessionId.replace(/[^A-Za-z0-9-]/g, '').slice(0, 64),
     };
+    // A finish may be the last event for hours. Retry outside the queue so a resumed turn can
+    // update immediately. Re-plan from current sessions and tokens each time, including dismissal.
+    const retryEnd = () => {
+      // Five-minute intervals after the initial burst cover roughly eight hours in total.
+      if (event !== 'end' || !current() || attempt >= 100) return;
+      const wait = [1000, 3000, 15_000, 60_000][attempt] ?? 300_000;
+      const timer = setTimeout(() => {
+        this.#endRetries.delete(key);
+        if (this.#d.devices.get(deviceId)?.nativePush?.activities[sessionId] === targetToken)
+          this.#sync(sessionId, deviceId, attempt + 1);
+      }, wait);
+      timer.unref();
+      this.#endRetries.set(key, { token: targetToken, timer });
+    };
     try {
       const sender = await this.#d.sender();
       // ActivityKit orders pushes by whole seconds. A quick finish must outrank the last progress push.
@@ -361,30 +390,14 @@ export class NativeActivityNotifier {
         const last = this.#lastUpdate.get(key);
         if (last !== undefined && last === request.timestamp) request.timestamp = last + 1;
       }
-      const send = async () => {
-        const retries = event === 'end' ? [1000, 3000] : [];
-        for (let attempt = 0; ; attempt++) {
-          const wait = retries[attempt - 1];
-          if (wait) await delay(wait, undefined, { signal: this.#stop.signal });
-          if (
-            !current() ||
-            this.#d.connectedDeviceIds().has(deviceId) ||
-            this.#d.devices.get(deviceId)?.nativePush !== registration ||
-            (event !== 'start' && registration.activities[sessionId] !== targetToken)
-          )
-            return;
-          request.timestamp = Math.max(request.timestamp, Math.floor(this.#now() / 1000));
-          try {
-            const result = await sender.sendActivity(registration, request);
-            if (attempt < retries.length && (result.status === 429 || result.status >= 500)) continue;
-            return result;
-          } catch (error) {
-            if (attempt >= retries.length) throw error;
-          }
-        }
-      };
-      const result = await send();
-      if (!result) return;
+      if (
+        !current() ||
+        this.#d.connectedDeviceIds().has(deviceId) ||
+        this.#d.devices.get(deviceId)?.nativePush !== registration ||
+        (event !== 'start' && registration.activities[sessionId] !== targetToken)
+      )
+        return;
+      const result = await sender.sendActivity(registration, request);
       if (this.#d.devices.get(deviceId)?.nativePush !== registration) return;
       if (result.revoked) {
         this.#lastUpdate.delete(key);
@@ -405,7 +418,15 @@ export class NativeActivityNotifier {
         }
       }
       if (!result.ok) {
-        this.#d.log.warn('Live Activity push refused', { status: result.status, device: deviceId });
+        const status = result.apnsStatus ?? result.status;
+        if (status === 429 || status >= 500) retryEnd();
+        this.#d.log.warn('Live Activity push refused', {
+          event,
+          attempt,
+          status: result.status,
+          apnsStatus: result.apnsStatus,
+          device: deviceId,
+        });
         return;
       }
       if (state && event !== 'end') {
@@ -414,8 +435,14 @@ export class NativeActivityNotifier {
         if (event === 'start') this.#started.add(key);
       }
     } catch (error) {
-      if (this.#stop.signal.aborted) return;
-      this.#d.log.warn('Live Activity push failed', { device: deviceId, error: String(error) });
+      if (this.#stopped) return;
+      retryEnd();
+      this.#d.log.warn('Live Activity push failed', {
+        event,
+        attempt,
+        device: deviceId,
+        error: String(error),
+      });
     }
   }
 }
