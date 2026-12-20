@@ -36,7 +36,7 @@ markup for one of the things below, use the kit; if something is missing, add it
 | `IconButton` | controls.tsx | Icon-only button; `label` is required (aria-label + tooltip) | `icon`, `label`, `ghost?`, `size?: 's'`, `ref?`, button props |
 | `SettingsGroup` | layout.tsx | A settings section with a heading and one shared surface. Use `.settings-row` for label/control pairs and `.settings-block` for vertical content. | `title`, `children` |
 | `PanelHeader` | layout.tsx | Panel title row (`.ph`) with optional back button | `title`, `onBack?`, `backLabel?`, `actions?` |
-| `Disclosure` | layout.tsx | Collapsible group with a count | `label`, `meta?`, `warn?`, `open`, `onToggle` |
+| `Disclosure` | layout.tsx | Collapsible group with a count | `label`, `meta?`, `warn?`, `open`, `onToggle`, `keepMounted?` to preserve drafts |
 | `SetupPanel` | SetupPanel.tsx | Centered setup card with optional Project and Agent progress | `title`, `description`, `step?`, `footer?`, children |
 | `StatusNote` | StatusNote.tsx | Inline progress or an outcome with a live announcement | `title`, `tone?: info\|busy\|ok\|warn\|error`, children |
 | `Empty` | layout.tsx | Empty / loading / error state filling its parent | `children`, `tone?: t2\|t3`, `icon?`, `iconTone?: warn\|bad`, `title?`, `action?` |

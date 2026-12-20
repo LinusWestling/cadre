@@ -11,14 +11,16 @@ function Topic({
   label,
   children,
   defaultOpen = false,
+  keepMounted,
 }: {
   label: ReactNode;
   children: ReactNode;
   defaultOpen?: boolean;
+  keepMounted?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <Disclosure label={label} open={open} onToggle={() => setOpen(!open)}>
+    <Disclosure label={label} open={open} keepMounted={keepMounted} onToggle={() => setOpen(!open)}>
       {children}
     </Disclosure>
   );
@@ -50,7 +52,7 @@ export function KnowledgeSettings() {
             <Topic label="Instruction files">
               <InstructionsView />
             </Topic>
-            <Topic label="Repository memory">
+            <Topic label="Repository memory" keepMounted>
               <MemoryView />
             </Topic>
           </>
