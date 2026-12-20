@@ -3,9 +3,12 @@ import {
   APP_NAME,
   INACTIVE_STATES,
   inactiveSince,
+  type NativeAttention,
   type NotificationPreferences,
   type PermissionRequest,
   type PermissionResolution,
+  PHONE_STATUS,
+  requestStatus,
   type SessionSummary,
 } from '@aieditor/shared';
 import type { EventBus } from '../../core/events.ts';
@@ -44,6 +47,7 @@ export interface PushedTree {
   /** The root's direct sub-agents, used for the counters. */
   children?: readonly SessionSummary[];
   descendantRunning?: boolean;
+  dialogSince?: number | undefined;
   /** The phone holds an activity for this tree: finished and failed cards only ever update one. */
   live?: boolean;
 }
@@ -70,14 +74,14 @@ export function pushedActivityState(
     return {
       ...base,
       kind: 'waiting',
-      step: PUSHED_STEP.waiting,
+      step: requestStatus(request),
       startedAt: time(request.createdAt, now),
       buttons: !!pair,
       ...(pair
         ? {
             request: {
               id: request.id,
-              title: 'Approval needed' as const,
+              title: PUSHED_STEP.waiting,
               allowOptionId: pair.allowOptionId,
               denyOptionId: pair.denyOptionId,
               askedAt: time(request.createdAt, now),
@@ -86,6 +90,8 @@ export function pushedActivityState(
         : {}),
     };
   }
+  if (tree.dialogSince !== undefined && preferences.standard.approval)
+    return { ...base, kind: 'waiting', step: PHONE_STATUS.questions, startedAt: tree.dialogSince };
   const children = tree.children ?? [];
   const startedAt = time(session.createdAt, now);
   const p = session.plan;
@@ -135,6 +141,7 @@ export class NativeActivityNotifier {
   #d: ActivityDeps;
   #sessions = new Map<string, SessionSummary>();
   #requests = new Map<string, PermissionRequest>();
+  #dialogs = new Map<string, number>();
   #sent = new Map<string, { fingerprint: string; environment: NativePushRegistration['environment'] }>();
   #started = new Set<string>();
   #queues = new Map<string, Promise<void>>();
@@ -167,13 +174,22 @@ export class NativeActivityNotifier {
     if (topic === 'session.created' || topic === 'session.updated') {
       const session = data as SessionSummary;
       this.#sessions.set(session.id, session);
+      if (session.archived || session.state === 'stopped' || session.state === 'error')
+        this.#dialogs.delete(session.id);
       this.#sync(this.#root(session.id));
     } else if (topic === 'session.removed') {
       const { sessionId } = data as { sessionId: string };
       const root = this.#root(sessionId);
       this.#sessions.delete(sessionId);
       this.#requests.delete(sessionId);
+      this.#dialogs.delete(sessionId);
       this.#sync(root);
+    } else if (topic === 'native.attention') {
+      const { sessionId, dialog } = data as NativeAttention;
+      if (!!dialog === this.#dialogs.has(sessionId)) return;
+      if (dialog) this.#dialogs.set(sessionId, this.#now());
+      else this.#dialogs.delete(sessionId);
+      this.#sync(this.#root(sessionId));
     } else if (topic === 'permission.requested') {
       const request = data as PermissionRequest;
       this.#requests.set(request.sessionId, request);
@@ -185,6 +201,7 @@ export class NativeActivityNotifier {
       this.#sync(this.#root(resolution.sessionId));
     } else if (topic === 'devices.changed') {
       const ids = new Set([...this.#requests.keys()].map((id) => this.#root(id)));
+      for (const id of this.#dialogs.keys()) ids.add(this.#root(id));
       for (const session of this.#sessions.values()) if (running(session)) ids.add(this.#root(session.id));
       for (const { registration } of this.#d.devices.nativePushTargets()) {
         for (const id of Object.keys(registration.activities)) ids.add(id);
@@ -233,6 +250,7 @@ export class NativeActivityNotifier {
       session &&
       !running(session) &&
       [...this.#sessions.values()].some((s) => !s.archived && running(s) && this.#root(s.id) === sessionId);
+    const dialogSince = [...this.#dialogs].find(([id]) => this.#root(id) === sessionId)?.[1];
     for (const target of targets) {
       if (live.has(target.deviceId)) continue;
       if (
@@ -249,6 +267,7 @@ export class NativeActivityNotifier {
             this.#now(),
             {
               children,
+              dialogSince,
               descendantRunning: !!descendantRunning,
               live:
                 Object.hasOwn(target.registration.activities, sessionId) ||

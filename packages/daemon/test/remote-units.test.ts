@@ -225,7 +225,7 @@ describe('push notifier', () => {
     expect(unhandled).not.toHaveBeenCalled();
   });
 
-  it('sends one login-needed push per provider until every session recovers', async () => {
+  it('keeps provider login notices in the app', async () => {
     const bus = new EventBus();
     const send = vi.fn(async (..._args: unknown[]) => ({ ok: true, gone: false, status: 201 }));
     const notifier = new PushNotifier({
@@ -255,34 +255,8 @@ describe('push notifier', () => {
     bus.emit('session.updated', { ...session, id: 'existing', state: 'idle' });
     bus.emit('session.created', session);
     bus.emit('session.updated', { ...session, state: 'login-needed' });
-    await eventually(() => send.mock.calls.length === 1);
-    expect(send.mock.calls[0]?.[1]).toMatchObject({
-      notification: {
-        title: 'Login needed · Claude Code',
-        body: 'Log in on your computer. Your sessions are paused until then.',
-        navigate: 'https://h/?session=s1',
-        tag: 'login-claude',
-      },
-    });
-    expect(send.mock.calls[0]?.[2]).toEqual({ ttl: 86_400, topic: 'login-claude' });
-
-    bus.emit('session.created', { ...session, id: 's2' });
-    bus.emit('session.updated', { ...session, id: 's2', state: 'login-needed' });
-    bus.emit('session.updated', { ...session, state: 'login-needed', title: 'Still paused' });
-    bus.emit('session.created', { ...session, id: 'codex', provider: 'codex' });
-    bus.emit('session.updated', { ...session, id: 'codex', provider: 'codex', state: 'login-needed' });
-    await eventually(() => send.mock.calls.length === 2);
-
-    bus.emit('session.updated', { ...session, state: 'idle' });
-    bus.emit('session.updated', { ...session, id: 's2', state: 'idle' });
-    bus.emit('session.created', { ...session, id: 'archived', archived: true });
-    bus.emit('session.updated', { ...session, id: 'archived', archived: true, state: 'login-needed' });
-    bus.emit('session.created', { ...session, id: 'subagent', origin: 'subagent' });
-    bus.emit('session.updated', { ...session, id: 'subagent', origin: 'subagent', state: 'login-needed' });
-    bus.emit('session.created', { ...session, id: 's3' });
-    bus.emit('session.updated', { ...session, id: 's3', state: 'login-needed' });
-    await eventually(() => send.mock.calls.length === 3);
-    expect(send.mock.calls).toHaveLength(3);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(send).not.toHaveBeenCalled();
     notifier.dispose();
   });
 
@@ -349,8 +323,8 @@ describe('push notifier', () => {
       createdAt: new Date().toISOString(),
     };
     expect(approvalNote(req, session, 'tide-table')).toMatchObject({
-      title: 'Approval needed · tide-table',
-      body: 'Claude Code wants to run a command in “Interpolation tests”.',
+      title: 'Permission needed',
+      body: 'tide-table · Interpolation tests',
     });
     bus.emit('permission.requested', req);
     await eventually(() => bodies.length === 1);
@@ -444,7 +418,8 @@ describe('push notifier', () => {
     expect(bodies).toHaveLength(5);
     expect(JSON.parse(decrypt(bodies[4] as Buffer, priv, auth).toString())).toMatchObject({
       notification: {
-        title: 'Spawn request · tide-table',
+        title: 'Permission needed',
+        body: 'tide-table · Interpolation tests',
         navigate: 'https://studio-mac.tail1234.ts.net/?session=s1',
       },
     });

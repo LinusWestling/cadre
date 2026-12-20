@@ -27,9 +27,11 @@ function rig(preferences = defaultPrefs()) {
   const bus = new EventBus();
   const registry = new FakeSessionRegistry(bus);
   const pushed: string[] = [];
+  const notes: DeclarativePush['notification'][] = [];
   const sender = {
     send: async (_sub: unknown, msg: DeclarativePush) => {
       pushed.push(msg.notification.title);
+      notes.push(msg.notification);
       return { ok: true, gone: false, status: 201 };
     },
   };
@@ -76,7 +78,7 @@ function rig(preferences = defaultPrefs()) {
       createdAt: '',
       ...over,
     } as PermissionRequest);
-  return { bus, pushed, set, ask, pass: (ms: number) => vi.advanceTimersByTimeAsync(ms) };
+  return { bus, pushed, notes, set, ask, pass: (ms: number) => vi.advanceTimersByTimeAsync(ms) };
 }
 
 describe('phone notification: finished', () => {
@@ -110,7 +112,7 @@ describe('phone notification: finished', () => {
     r.set('top', { state: 'idle' });
     expect(r.pushed).toEqual([]);
     await r.pass(31 * SEC);
-    expect(r.pushed).toEqual(['Session finished · repo']);
+    expect(r.pushed).toEqual(['Completed']);
     r.set('top', { title: 'New title' });
     await r.pass(10 * MIN);
     expect(r.pushed).toHaveLength(1);
@@ -201,7 +203,7 @@ describe('phone notification: permission', () => {
     r.ask('p1', 'top');
     r.ask('p2', 'kid', { questions: [] });
     await r.pass(0);
-    expect(r.pushed).toEqual(['Approval needed · repo', 'Question · repo']);
+    expect(r.pushed).toEqual(['Permission needed', 'Questions']);
   });
 
   it('leaves a child to its parent first, and comes only when that does not answer', async () => {
@@ -220,6 +222,54 @@ describe('phone notification: permission', () => {
     expect(r.pushed).toEqual([]);
     r.ask('ignored', 'kid');
     await r.pass(2 * MIN + SEC);
-    expect(r.pushed).toEqual(['Approval needed · repo']);
+    expect(r.pushed).toEqual(['Permission needed']);
   });
+});
+
+it('keeps question text, commands and guidance out of alerts and links to the right chat', async () => {
+  const r = rig();
+  r.set('s', { state: 'running', title: '/delegate /task  Store   review' });
+  r.ask('a', 's', { kind: 'question', title: 'Private question' });
+  r.ask('b', 's', { detail: { command: 'secret' } });
+  r.set('s', { state: 'idle', title: '[Cadre guidance] secret' });
+  await r.pass(MIN);
+  expect(r.notes).toMatchObject([
+    { title: 'Questions', body: 'repo · Store review', navigate: 'https://h/?session=s&req=a' },
+    { title: 'Permission needed', body: 'repo · Store review', navigate: 'https://h/?session=s&req=b' },
+    { title: 'Completed', body: 'repo', navigate: 'https://h/?session=s' },
+  ]);
+});
+
+it('sends one Questions alert per Claude dialog, even when the cursor moves', async () => {
+  const r = rig();
+  r.set('chat', { state: 'waiting', title: '/app-audit-appstore /delegate /task' });
+  const show = (title: string | null) =>
+    r.bus.emit('native.attention', {
+      sessionId: 'chat',
+      terminalId: 't',
+      dialog: title ? { title, options: [] } : null,
+      queued: 'private message',
+      transcript: 'ok',
+    });
+  show('Resume this conversation?');
+  show('Next page');
+  await r.pass(0);
+  expect(r.notes).toMatchObject([{ title: 'Questions', body: 'repo', navigate: 'https://h/?session=chat' }]);
+  show(null);
+  show('Another question');
+  await r.pass(0);
+  expect(r.pushed).toEqual(['Questions', 'Questions']);
+});
+
+it('holds Completed while a dialog waits and only sends it once the dialog closes', async () => {
+  const r = rig();
+  r.set('chat', { state: 'running' });
+  r.set('chat', { state: 'idle' });
+  const data = { sessionId: 'chat', terminalId: 't', queued: null, transcript: 'ok' as const };
+  r.bus.emit('native.attention', { ...data, dialog: { title: 'Resume?', options: [] } });
+  await r.pass(MIN);
+  expect(r.pushed).toEqual(['Questions']);
+  r.bus.emit('native.attention', { ...data, dialog: null });
+  await r.pass(MIN);
+  expect(r.pushed).toEqual(['Questions', 'Completed']);
 });

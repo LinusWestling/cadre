@@ -242,6 +242,7 @@ From [research/claude-native-mode.md](research/claude-native-mode.md#3-injecting
 ### 4.7 Push (D7, D27; W5)
 - One VAPID key pair per install, stored in the data dir.
 - Declarative Web Push JSON (`web_push: 8030`) with `navigate` to the session.
+- Alert titles are **Permission needed**, **Questions** and **Completed**. **Working** is live progress only. Sign-in and usage pauses stay in the app. A Claude dialog triggers one question alert until it closes.
 - Payloads carry repo and session names only, never commands or secrets (they show on the lock screen; NOTES q18).
 - A short `TTL` and a `Topic` per request id. Delete the subscription on 410.
 - The UI re-checks `getSubscription()` on every launch.

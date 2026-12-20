@@ -1,9 +1,12 @@
 import type { NotificationPreferences } from '@aieditor/shared';
 import {
   APP_NAME,
+  type NativeAttention,
+  notificationContext,
   type PermissionRequest,
   type PermissionResolution,
-  PROVIDERS,
+  PHONE_STATUS,
+  requestStatus,
   type SessionSummary,
   type SpawnRequest,
   type SpawnResolution,
@@ -16,8 +19,8 @@ import type { DeclarativePush, WebPushSender } from './webpush.ts';
 
 /** What the lock screen may show (§4.7, NOTES q18): repo and session names only. Never commands or code. */
 export interface PushNote {
-  kind: NativeAlert['kind'];
-  title: string;
+  kind: 'approval' | 'finished';
+  title: (typeof PHONE_STATUS)[keyof typeof PHONE_STATUS];
   body: string;
   sessionId: string;
   approval?: Omit<NonNullable<NativeAlert['approval']>, 'authenticate'>;
@@ -28,22 +31,12 @@ export interface PushNote {
   ttl: number;
 }
 
-const WHAT: Record<PermissionRequest['kind'], string> = {
-  shell: 'run a command',
-  network: 'use the network',
-  'outside-repo': 'work outside the repo',
-  edit: 'edit files',
-  mcp: 'use a tool',
-  spawn: 'start a session',
-  question: 'ask you something',
-  other: 'do something that needs your OK',
-};
-
-const clip = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-const label = (p: SessionSummary['provider'] | undefined) => (p ? PROVIDERS[p].label : 'An agent');
-
 export function approvalActions(req: PermissionRequest): PushNote['approval'] | undefined {
-  if (req.questions || req.limitRaise || req.kind === 'question' || req.detail?.tool === 'switch_mode')
+  if (
+    requestStatus(req) === PHONE_STATUS.questions ||
+    req.detail?.tool === 'switch_mode' ||
+    req.detail?.tool === 'ExitPlanMode'
+  )
     return undefined;
   const allow = req.options.find((o) => o.kind === 'allow_once');
   const deny = req.options.find((o) => o.kind === 'reject_once');
@@ -52,16 +45,12 @@ export function approvalActions(req: PermissionRequest): PushNote['approval'] | 
 
 export function approvalNote(req: PermissionRequest, s: SessionSummary | undefined, repo: string): PushNote {
   const approval = approvalActions(req);
-  const where = s ? ` in “${clip(s.title)}”` : '';
   return {
     kind: 'approval',
     sessionId: req.sessionId,
     ...(approval ? { approval } : {}),
-    title: req.questions || req.limitRaise ? `Question · ${repo}` : `Approval needed · ${repo}`,
-    body:
-      req.questions || req.limitRaise
-        ? `${label(s?.provider)} asks${where}: ${clip(req.title, 100)}`
-        : `${label(s?.provider)} wants to ${WHAT[req.kind] ?? WHAT.other}${where}.`,
+    title: requestStatus(req),
+    body: notificationContext(repo, s?.title),
     // `req` lets the phone say "already handled" when it was answered elsewhere (ph-stale).
     path: `/?session=${encodeURIComponent(req.sessionId)}&req=${encodeURIComponent(req.id)}`,
     topic: req.id,
@@ -73,8 +62,8 @@ function spawnNote(req: SpawnRequest, parent: SessionSummary | undefined, repo: 
   return {
     kind: 'approval',
     sessionId: req.parentSessionId,
-    title: `Spawn request · ${repo}`,
-    body: `${label(parent?.provider)} wants to start a ${PROVIDERS[req.provider].label} session.`,
+    title: PHONE_STATUS.permission,
+    body: notificationContext(repo, parent?.title ?? req.parentTitle),
     path: `/?session=${encodeURIComponent(req.parentSessionId)}`,
     topic: req.id,
     ttl: 600,
@@ -85,34 +74,10 @@ function finishedNote(s: SessionSummary, repo: string): PushNote {
   return {
     kind: 'finished',
     sessionId: s.id,
-    title: `Session finished · ${repo}`,
-    body: `“${clip(s.title)}” is done.`,
+    title: PHONE_STATUS.completed,
+    body: notificationContext(repo, s.title),
     path: `/?session=${encodeURIComponent(s.id)}`,
     topic: `done${s.id}`,
-    ttl: 86_400,
-  };
-}
-
-function usageLimitNote(s: SessionSummary, repo: string): PushNote {
-  return {
-    kind: 'usageLimit',
-    sessionId: s.id,
-    title: `Usage limit · ${repo}`,
-    body: `${label(s.provider)} hit its usage limit in “${clip(s.title)}”.`,
-    path: `/?session=${encodeURIComponent(s.id)}`,
-    topic: `limit-${s.id}-${s.usagePause?.resetsAt ?? ''}`,
-    ttl: 86_400,
-  };
-}
-
-function loginNote(s: SessionSummary): PushNote {
-  return {
-    kind: 'login',
-    sessionId: s.id,
-    title: `Login needed · ${PROVIDERS[s.provider].label}`,
-    body: 'Log in on your computer. Your sessions are paused until then.',
-    path: `/?session=${encodeURIComponent(s.id)}`,
-    topic: `login-${s.provider}`,
     ttl: 86_400,
   };
 }
@@ -188,6 +153,8 @@ export class PushNotifier {
   /** Spawn requests without a decision: request id → parent session. */
   readonly #spawns = new Map<string, string>();
   #sessions = new Map<string, SessionSummary>();
+  /** A cursor move or a new dialog page updates the same question. */
+  readonly #dialogs = new Set<string>();
   #spawnsSent = new Set<string>();
   #off: () => void;
 
@@ -246,6 +213,7 @@ export class PushNotifier {
       size = tree.size;
       for (const s of all) if (s.parentId && tree.has(s.parentId)) tree.add(s.id);
     }
+    if ([...this.#dialogs].some((id) => tree.has(id))) return false;
     if ([...this.#spawns.values()].some((parent) => tree.has(parent))) return false;
     return !all.some((s) => tree.has(s.id) && !s.archived && (BUSY.has(s.state) || !!s.background));
   }
@@ -256,8 +224,12 @@ export class PushNotifier {
     this.#settling.delete(id);
   }
 
+  #session(id: string): SessionSummary | undefined {
+    return this.#sessions.get(id) ?? this.#d.sessions().find((s) => s.id === id);
+  }
+
   #ask(r: PermissionRequest): void {
-    const s = this.#sessions.get(r.sessionId);
+    const s = this.#session(r.sessionId);
     void this.#send(approvalNote(r, s, s ? this.#d.repoName(s.repoId) : APP_NAME));
   }
 
@@ -269,34 +241,39 @@ export class PushNotifier {
         const s = data as SessionSummary;
         const before = this.#sessions.get(s.id);
         this.#sessions.set(s.id, s);
-        if (before && !before.usagePause && s.usagePause && !s.parentId && s.origin !== 'subagent')
-          void this.#send(usageLimitNote(s, this.#d.repoName(s.repoId)));
+        if (s.archived || s.state === 'stopped' || s.state === 'error') this.#dialogs.delete(s.id);
         if (before && turnFinished(before, s)) this.#owed.add(s.id);
         // Stopped, failed or put away: the user did that, or sees it in the app.
         else if (s.archived || wasStopped(s) || (before && isWorking(before) && !isWorking(s)))
           this.#forget(s.id);
         this.#settle();
-        if (
-          before &&
-          before.state !== 'login-needed' &&
-          s.state === 'login-needed' &&
-          !s.archived &&
-          s.origin !== 'subagent' &&
-          ![...this.#sessions.values()].some(
-            (other) =>
-              other.id !== s.id &&
-              other.provider === s.provider &&
-              other.state === 'login-needed' &&
-              !other.archived &&
-              other.origin !== 'subagent',
-          )
-        )
-          void this.#send(loginNote(s));
+        break;
+      }
+      case 'native.attention': {
+        const { sessionId, dialog } = data as NativeAttention;
+        if (!dialog) {
+          if (this.#dialogs.delete(sessionId)) this.#settle();
+          break;
+        }
+        const s = this.#session(sessionId);
+        if (!s || s.archived || this.#dialogs.has(sessionId)) break;
+        this.#dialogs.add(sessionId);
+        this.#settle();
+        void this.#send({
+          kind: 'approval',
+          title: PHONE_STATUS.questions,
+          body: notificationContext(d.repoName(s.repoId), s.title),
+          sessionId,
+          path: `/?session=${encodeURIComponent(sessionId)}`,
+          topic: `dialog-${sessionId}`,
+          ttl: 600,
+        });
         break;
       }
       case 'session.removed': {
         const { sessionId } = data as { sessionId: string };
         this.#sessions.delete(sessionId);
+        this.#dialogs.delete(sessionId);
         this.#forget(sessionId);
         this.#settle();
         break;
@@ -329,7 +306,7 @@ export class PushNotifier {
         // Pending cards can be re-emitted as capacity changes. Queued spawns start automatically.
         if (r.state === 'queued' || this.#spawnsSent.has(r.id)) break;
         this.#spawnsSent.add(r.id);
-        const parent = this.#sessions.get(r.parentSessionId);
+        const parent = this.#session(r.parentSessionId);
         void this.#send(spawnNote(r, parent, parent ? d.repoName(parent.repoId) : APP_NAME));
         break;
       }
@@ -345,16 +322,11 @@ export class PushNotifier {
   async #send(note: PushNote): Promise<void> {
     const d = this.#d;
     const live = d.connectedDeviceIds();
-    const web =
-      note.kind === 'usageLimit' ? [] : d.devices.pushTargets().filter((t) => !live.has(t.deviceId));
+    const web = d.devices.pushTargets().filter((t) => !live.has(t.deviceId));
     const watching = d.connectedDeviceIds('session.updated');
     const native = d.devices.nativePushTargets().filter((t) => !watching.has(t.deviceId));
     const enabled = (p: NotificationPreferences): boolean =>
-      note.kind === 'finished'
-        ? p.standard.finished
-        : note.kind === 'usageLimit'
-          ? p.standard.usageLimit
-          : p.standard.approval;
+      note.kind === 'finished' ? p.standard.finished : p.standard.approval;
 
     if (web.length) {
       try {
