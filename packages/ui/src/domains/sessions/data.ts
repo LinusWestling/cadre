@@ -2,6 +2,7 @@ import type {
   ApprovalMode,
   ChatItem,
   MethodParams,
+  NativeAttention,
   PermissionRequest,
   RepoTaskSnapshot,
   SessionLimitOverride,
@@ -11,7 +12,14 @@ import type {
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import { attempt, useAction } from '../../api/action.ts';
 import { ApiError, PausedError } from '../../api/client.ts';
-import { createLiveStore, createLiveValue, useLiveList, useLiveValue } from '../../api/live.ts';
+import {
+  createLiveStore,
+  createLiveValue,
+  liveFamily,
+  useLiveList,
+  useLiveStore,
+  useLiveValue,
+} from '../../api/live.ts';
 import { useApp } from '../../state/app.tsx';
 import { useSettings } from '../settings/data.ts';
 import { type LaneSession, laneSessions } from './lanes.ts';
@@ -22,6 +30,24 @@ import { canRetrySend, noSends, type PromptImage, SendDeadlines, sendReducer } f
  * Live session data, one shared store each: every session of every repository, a session's transcript,
  * pending permission requests and open hub spawn requests.
  */
+
+export const attentionStores = liveFamily<NativeAttention | null>(
+  (api, sessionId) => ({
+    initial: null,
+    load: () => api.call('native.attention', { sessionId }),
+    on: {
+      'native.attention': (current, next) => (next.sessionId === sessionId ? next : current),
+      'session.removed': (current, event) => (event.sessionId === sessionId ? null : current),
+    },
+  }),
+  true,
+);
+
+export function useAttention(sessionId: string): NativeAttention | null {
+  const { api } = useApp();
+  const store = attentionStores(api, sessionId);
+  return useLiveStore(store, store.getSnapshot()).data;
+}
 
 const byCreated = (a: SessionSummary, b: SessionSummary) => a.createdAt.localeCompare(b.createdAt);
 

@@ -3,6 +3,7 @@ import {
   type ApprovalMode,
   CLAUDE_EFFORTS,
   type NativeAttention,
+  type ParsedParams,
   type QuestionAnswers,
   type SessionState,
 } from '@aieditor/shared';
@@ -300,6 +301,7 @@ export class NativeSession implements BackendSession, HookTarget {
     pty.onExit(({ exitCode }) => {
       if (gen !== this.#generation) return;
       this.gate.exited = true;
+      this.#attention.invalidate();
       this.gate.ready = false;
       this.#delivery.resetConfirms();
       this.#tools.failPending('cancelled');
@@ -319,7 +321,10 @@ export class NativeSession implements BackendSession, HookTarget {
         rows: this.#rows,
         onUserInput: (data) => {
           // xterm.js answers claude's terminal queries through the same channel: not typing.
-          if (!isTerminalReport(data)) this.gate.lastKeyboardAt = Date.now();
+          if (!isTerminalReport(data)) {
+            this.#attention.invalidate();
+            this.gate.lastKeyboardAt = Date.now();
+          }
           // Esc / Ctrl-C interrupt a turn, and Claude fires no Stop hook for that.
           if (data === '\x1b' || data.includes('\x03')) void this.#interrupts.watch();
         },
@@ -327,6 +332,7 @@ export class NativeSession implements BackendSession, HookTarget {
           this.#cols = cols;
           this.#rows = rows;
           this.#screen.resize(cols, rows);
+          this.#attention.schedule();
         },
       },
       this.#terminalId,
@@ -369,6 +375,14 @@ export class NativeSession implements BackendSession, HookTarget {
     void this.#interrupts.watch(() => turn === this.#turnGeneration);
     this.#requirePty().write('\x1b');
     return true;
+  }
+
+  async answerDialog(id: string, action: ParsedParams<'native.answer'>['action']): Promise<void> {
+    await this.#screen.flushed();
+    const data = this.#attention.consume(id, action);
+    this.gate.lastKeyboardAt = Date.now();
+    this.#requirePty().write(data);
+    if (data === '\x1b') void this.#interrupts.watch();
   }
 
   /** Current dialog / queued message, for a view that mounts later. */
@@ -494,6 +508,7 @@ export class NativeSession implements BackendSession, HookTarget {
     this.#generation += 1; // ignore the old process's exit
     old.kill();
     // The old process's rows (its dialogs included) must not outlive it in the gate's screen.
+    this.#attention.invalidate();
     this.#screen.write('\x1bc');
     this.gate.ready = false;
     this.#setState('starting', statusLine);
@@ -635,6 +650,7 @@ export class NativeSession implements BackendSession, HookTarget {
         return this.#tools.preTool(p);
       }
       case 'PermissionRequest':
+        this.#attention.invalidate();
         // Switched to Yolo mid-turn: the running process still asks; answer for the user until it restarts.
         return this.#tools.permission(p, signal, this.#mode === 'yolo' && this.#relaunch.modeRestart);
       case 'PostToolUse': {
@@ -663,11 +679,13 @@ export class NativeSession implements BackendSession, HookTarget {
       case 'StopFailure':
         return this.#onStopFailure(p);
       case 'Elicitation':
+        this.#attention.invalidate();
         this.gate.elicitations.add(`${str(p.mcp_server_name) ?? ''}:${str(p.message) ?? ''}`);
         this.#setState('waiting', 'needs you in the terminal');
         return {};
       case 'ElicitationResult':
         this.gate.elicitations.clear();
+        this.#attention.invalidate();
         return {};
       case 'SessionEnd':
         this.gate.ready = false;
@@ -843,6 +861,7 @@ export class NativeSession implements BackendSession, HookTarget {
   }
 
   #setState(state: SessionState, statusLine?: string): void {
+    if (this.#state === 'waiting' || state === 'waiting') this.#attention.schedule();
     this.#state = state;
     this.#statusLine = statusLine;
     this.#report();

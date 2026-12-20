@@ -61,7 +61,7 @@ owning table, then register its handler in the matching daemon module. `methods.
 | `usage.ts` | `usageMethods`: snapshot/refresh. |
 | `preview.ts` | `previewMethods`: list/locate/signed URL. |
 | `devserver.ts` | `devserverMethods`: configs, state, start/stop and logs. |
-| `terminal.ts` | `terminalMethods`: list/open/write/resize/close/snapshot. |
+| `terminal.ts` | `terminalMethods`: desktop terminals and device-safe `native.attention` / `native.answer` for Claude dialogs. |
 | `remote.ts` | `remoteMethods`: remote providers, pairing, devices and push. |
 | `settings.ts` | `settingsMethods`: settings get/set and desktop prompt proposal review. |
 | `skills.ts` | `skillMethods`: skills, links and instruction fixes. |

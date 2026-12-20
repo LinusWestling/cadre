@@ -15,12 +15,18 @@ import { Empty } from '../../../design/layout.tsx';
 import { useModels } from '../../../domains/agents/data.ts';
 import { ModelControl } from '../../../domains/agents/ModelControl.tsx';
 import { type DraftPreset, rememberMode } from '../../../domains/agents/picks.ts';
-import { NativeAsk, useAttention } from '../../../domains/sessions/components/NativeAttention.tsx';
+import { NativeAsk } from '../../../domains/sessions/components/NativeAttention.tsx';
 import { PendingSends } from '../../../domains/sessions/components/PendingSends.tsx';
 import { QuestionCard } from '../../../domains/sessions/components/QuestionCard.tsx';
 import { SessionLimits } from '../../../domains/sessions/components/SessionLimits.tsx';
 import { sessionControlLock } from '../../../domains/sessions/composer.ts';
-import { usePermissions, useSend, useSessionActions, useTranscript } from '../../../domains/sessions/data.ts';
+import {
+  useAttention,
+  usePermissions,
+  useSend,
+  useSessionActions,
+  useTranscript,
+} from '../../../domains/sessions/data.ts';
 import { agentParts } from '../../../domains/sessions/list.ts';
 import {
   failedPrompt,

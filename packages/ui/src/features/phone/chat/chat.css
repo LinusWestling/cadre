@@ -133,11 +133,51 @@
 }
 /* Claude's own terminal asks, or holds a message back. */
 .phone.app .ptranscript :is(.native-ask, .native-queued) {
+  height: auto;
   margin: 0;
   padding: var(--s3) var(--s4);
   border: 0;
   border-radius: 20px;
   background: var(--ph-up);
+}
+.phone.app .ptranscript .native-ask-opts {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0;
+}
+.phone.app .ptranscript .native-ask-opts .btn,
+.phone.app .ptranscript .native-queued .grow {
+  height: auto;
+  white-space: normal;
+  padding-block: var(--s2);
+}
+.phone.app .native-ask .kn-gh,
+.phone.app .ph-dialog .in {
+  min-height: 44px;
+}
+.ph-dialog {
+  display: grid;
+  gap: var(--s2);
+  grid-template-columns: minmax(0, 1fr);
+}
+.ph-dialog pre {
+  max-height: 32dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.ph-dialog-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1h);
+}
+.phone.app .ph-dialog-keys .btn {
+  flex: 1 0 auto;
+  min-width: 44px;
+}
+.phone.app .ph-dialog .in {
+  font-size: 16px;
+  color: var(--text);
+  width: 0;
 }
 .pquote {
   margin: 0;

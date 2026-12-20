@@ -77,6 +77,8 @@ export interface TerminalInfo {
 
 /** A dialog Claude shows in its own terminal with no hook behind it (trust, promos, pickers). W3. */
 export interface NativeDialog {
+  /** A single-use reply to the visible Claude dialog. No terminal access or scrollback. */
+  reply?: { id: string; context: string };
   /** The question above the options, when one could be read. */
   title: string | null;
   /** Options top to bottom; `n` is 1-based. Empty when the options could not be read. */

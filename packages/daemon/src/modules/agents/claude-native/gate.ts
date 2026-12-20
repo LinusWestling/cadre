@@ -153,9 +153,11 @@ export const DIALOG_MARKERS: { name: string; re: RegExp }[] = [
   { name: 'permission', re: /Do you want to (proceed|make this edit|create|allow|run)/i },
   { name: 'options', re: /^[\s│|]*[❯›>]\s*1\.\s+\S/ },
   { name: 'esc-to-cancel', re: /Esc to cancel/i },
-  { name: 'enter-to-confirm', re: /Enter to (confirm|select)/i },
+  { name: 'enter-to-confirm', re: /Enter to (confirm|select|continue|submit)/i },
   { name: 'trust', re: /Do you trust the files in this folder/i },
   { name: 'plan', re: /Would you like to proceed\?/i },
+  { name: 'resume', re: /^\s*Resume this conversation\?/i },
+  { name: 'yes-no', re: /(?:\[y\/n\]|\(y\/n\))\s*[:?]?\s*$/i },
   { name: 'question', re: /\bChoose an option\b|\bSelect an option\b/i },
 ];
 
@@ -194,6 +196,17 @@ export function analyzeScreen(rows: ScreenRow[]): ScreenState {
   return { dialog, input: { found: input.found, draft: input.draft } };
 }
 
+// Only the visible dialog, bounded even on very large displays. Keep the question and
+// descriptions above the selector, stopping at the rule separating it from chat.
+export function dialogRows(rows: ScreenRow[]): ScreenRow[] {
+  const end = rows.findLastIndex((r) => r.text.trim()) + 1;
+  const marker = rows.findLastIndex(
+    (r) => DIALOG_MARKERS.some((m) => m.re.test(r.text)) || SELECTOR.test(r.text),
+  );
+  const rule = rows.slice(0, marker < 0 ? end : marker).findLastIndex((r) => RULE.test(r.text));
+  return rows.slice(Math.max(rule + 1, end - 32), end);
+}
+
 /** A numbered option row: optional border, optional cursor, `N.` and its label. */
 const NUMBERED = /^[\s│|]*([❯›>][ \u00a0]*)?(\d{1,2})\.[ \u00a0]+(.*\S)/;
 const CURSOR_ROW = /^([\s│|]*)❯[ \u00a0]+(.*\S)/;
@@ -221,7 +234,7 @@ export function parseDialog(rows: ScreenRow[]): NativeDialogInfo | null {
       break;
     }
   }
-  let options: NativeDialogInfo['options'] = [];
+  const options: NativeDialogInfo['options'] = [];
   let top = first;
   if (first >= 0) {
     let want = 1;
@@ -255,7 +268,8 @@ export function parseDialog(rows: ScreenRow[]): NativeDialogInfo | null {
     for (let i = a; i <= b; i += 1) options.push({ n: i - a + 1, label: at(i) as string, selected: i === c });
   }
   if (options.length < 2) return null;
-  if (!options.some((o) => o.selected)) options = options.map((o, i) => ({ ...o, selected: i === 0 }));
+  // Never guess the cursor position for a one-tap answer.
+  if (options.filter((o) => o.selected).length !== 1) return null;
   // The question: the nearest non-empty row above the options, preferring one that asks.
   let title: string | null = null;
   for (let i = top - 1; i >= 0 && top - i <= 10; i -= 1) {

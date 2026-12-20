@@ -147,7 +147,7 @@ A method without a handler answers `not_implemented`, so the UI can ship ahead o
 | hub | Spawn list/respond, auto-delegate, handoff, limit raises/overrides, `hub.kimiAgentApproval.set` | yes |
 | usage | `usage.snapshot/refresh` | yes |
 | preview | `preview.list/url/locate`, `devserver.configs/saveConfigs/state/start/stop/logs` | all desktop |
-| terminal | `terminal.list/open/write/resize/close/snapshot`; `native.attention` | terminal **never** (D15); native attention yes |
+| terminal | `terminal.list/open/write/resize/close/snapshot`; `native.attention/answer` | terminal **never** (D15), native dialog actions yes |
 | remote | Remote status/providers/enable/disable, pairing start/confirm/cancel, device list/revoke/unpairSelf, push key/status/subscribe/unsubscribe | status, unpairSelf + own push |
 | settings | `settings.get/set`, `skills.list/link/unlink/instructions/instructions.fix` | settings get + skills list/instructions |
 | knowledge | `agents.tools`, `memory.list/save/delete/share` | desktop only |
@@ -211,6 +211,8 @@ From [research/claude-native-mode.md](research/claude-native-mode.md#3-injecting
 8. **Approvals from the UI or phone** go through the `PermissionRequest` hook reply, never keystrokes. `AskUserQuestion` too: its `PermissionRequest` becomes a question card (`PermissionRequest.questions`, kind `question`); `permission.answer` replies `allow` with `updatedInput: {...input, answers: {<question>: <label(s) or own text, ", "-joined>}}`, Skip replies `deny`. Verified against claude 2.1. The terminal dialog stays live and whoever answers first wins. A late hook answer is ignored, and the card is cleared on the matching `PostToolUse` (match `agent_id` + `tool_name` + `tool_input`).
 9. **Hook endpoint.** `POST /hooks/claude/<sessionId>`, loopback Host only, with a per-session random token in a header (`allowedEnvVars` interpolation). The endpoint can say "allow", so it is as powerful as the keyboard.
 10. **PTY env.** Strip `CLAUDE*` variables (otherwise no transcript), launch with `--session-id`, `--settings <ours>`, `--mcp-config <hub>` (`alwaysLoad: true`, never `--strict-mcp-config`), and the mode flag. Never edit user config (D34).
+
+**Claude dialog cards.** For dialogs without a live permission hook (including startup, resume, elicitation and timed-out questions), `native.attention` carries a bounded plain-text excerpt and a single-use ID. A user tap on desktop or a paired phone sends `native.answer` for that session and ID. The daemon checks the current screen before translating an option, named key or single line of text. It refuses chat input boxes, active prompt injection and live permission hooks. Text does not include Enter. The phone has no terminal stream, scrollback or arbitrary terminal writes.
 
 ### 4.4 Hub spawn approval is enforced in the daemon (D23, D24, D33; W4)
 - A hub `spawn` tool call only creates a `SpawnRequest`. The daemon decides; agent-side permission prompts are irrelevant because they vary by CLI and can be auto-allowed.
