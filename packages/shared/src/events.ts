@@ -25,6 +25,7 @@ import type {
   TerminalInfo,
 } from './domain/system.ts';
 import type { ProviderUsage } from './domain/usage.ts';
+import type { ConnectorProposal } from './hubTools.ts';
 
 export interface EventMap {
   'repo.updated': RepoInfo;
@@ -73,6 +74,8 @@ export interface EventMap {
   'settings.prompt.changed': PromptProposal[];
   /** The connector list changed (names only, never the stored values). */
   'connectors.changed': Connector[];
+  /** Desktop-only drafts awaiting review in their originating chats. */
+  'connectors.proposals': ConnectorProposal[];
 }
 
 export type EventTopic = keyof EventMap;
@@ -85,4 +88,5 @@ export const DESKTOP_ONLY_TOPICS: ReadonlySet<EventTopic> = new Set<EventTopic>(
   'pairing.resolved',
   'devices.changed',
   'settings.prompt.changed',
+  'connectors.proposals',
 ]);

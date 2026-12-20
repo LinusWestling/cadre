@@ -17,7 +17,7 @@ describe('METHODS', () => {
 
   it('composes all of them', () => {
     expect(Object.keys(METHODS).sort()).toEqual([...names].sort());
-    expect(names).toHaveLength(142);
+    expect(names).toHaveLength(144);
   });
 });
 

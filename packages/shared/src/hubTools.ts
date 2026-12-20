@@ -22,8 +22,8 @@ import {
   type SessionTask,
   TASK_LIMITS,
 } from './domain/agents.ts';
-
 import type { HubLimit } from './domain/approvals.ts';
+import { CONNECTOR_NAME_RE, CONNECTOR_TRANSPORTS } from './domain/connectors.ts';
 
 export const hubLimit = z.enum([
   'perParent',
@@ -55,6 +55,20 @@ export const HUB_TOOLS = {
         session_id: sessionRef,
         /** Only the last N chat items. Default 100. */
         last: z.number().int().min(1).max(500).optional(),
+      })
+      .strict(),
+  },
+  add_connector: {
+    description:
+      'Add an MCP server for all agents on user request. Supply url (http/sse) or command and args (stdio). keys lists header or environment variable names only. Never include secrets. The user reviews and saves in desktop chat.',
+    input: z
+      .object({
+        name: z.string().regex(CONNECTOR_NAME_RE),
+        transport: z.enum(CONNECTOR_TRANSPORTS),
+        url: z.string().max(4096).optional(),
+        command: z.string().min(1).max(4096).optional(),
+        args: z.array(z.string().max(4096)).max(64).optional(),
+        keys: z.array(z.string().min(1).max(256)).max(32).optional(),
       })
       .strict(),
   },
@@ -216,6 +230,7 @@ export const HUB_TOOLS = {
 
 export type HubToolName = keyof typeof HUB_TOOLS;
 export const HUB_TOOL_NAMES = Object.keys(HUB_TOOLS) as HubToolName[];
+export type ConnectorProposal = HubToolInput<'add_connector'> & { id: string; sessionId: string };
 export type HubToolInput<N extends HubToolName> = z.infer<(typeof HUB_TOOLS)[N]['input']>;
 
 export const isHubToolName = (n: string): n is HubToolName => Object.hasOwn(HUB_TOOLS, n);
@@ -393,6 +408,7 @@ export interface HubToolResultMap {
   list_sessions: ListSessionsResult;
   list_agents: ListAgentsResult;
   list_model: ListAgentsResult;
+  add_connector: { status: 'pending_desktop_review'; request_id: string };
   propose_prompt: { status: 'pending'; request_id: string };
   offer_task: { shown: boolean };
   get_task: { task: SessionTask | null; revision: number };

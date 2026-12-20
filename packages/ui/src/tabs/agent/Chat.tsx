@@ -21,6 +21,7 @@ import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { useModels } from '../../domains/agents/data.ts';
 import { ModelControl } from '../../domains/agents/ModelControl.tsx';
 import { type DraftPreset, rememberMode } from '../../domains/agents/picks.ts';
+import { ConnectorOffer } from '../../domains/connectors/ConnectorOffer.tsx';
 import { useFirstTask } from '../../domains/onboarding/data.ts';
 import { firstTaskResult } from '../../domains/onboarding/logic.ts';
 import { AgentLanes, type LaneReveal } from '../../domains/sessions/components/AgentLanes.tsx';
@@ -481,6 +482,7 @@ export function Chat({
                   ),
                 )}
                 <TaskUpdates key={s.id} updateKey={taskUpdateKey(items, sends.pending)} task={task} />
+                <ConnectorOffer sessionId={s.id} />
                 <TaskOffer session={s} task={task} />
                 <SpawnCards requests={spawnReqs} />
               </Timeline>

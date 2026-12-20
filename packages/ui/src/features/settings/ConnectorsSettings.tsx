@@ -111,8 +111,10 @@ export function ConnectorsSettings() {
         <SettingsGroup title="Setup">
           <div className="settings-row">
             <span className="stack grow">
-              <b>Choose a service</b>
-              <span className="t3 xs">Select a preset or paste the setup from its docs.</span>
+              <b>Add a connector</b>
+              <span className="t3 xs">
+                Paste the MCP setup, enter it manually or ask an agent to add it in chat.
+              </span>
             </span>
           </div>
           <div className="settings-row">

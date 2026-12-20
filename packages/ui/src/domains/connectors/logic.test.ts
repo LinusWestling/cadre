@@ -8,9 +8,9 @@ import {
   draftWarning,
   EMPTY_DRAFT,
   joinCommand,
-  PRESETS,
   parseSnippet,
   pastedSetup,
+  proposedDraft,
   splitCommand,
   toSaveParams,
 } from './logic.ts';
@@ -193,20 +193,35 @@ describe('guidance', () => {
     expect(draftWarning({ ...web, url: 'https://mcp.example.com/mcp' })).toBeNull();
   });
 
-  it('every known service is a draft that only lacks its key', () => {
-    for (const p of PRESETS) {
-      const filled = { ...p.draft, secrets: p.draft.secrets.map((r) => ({ ...r, value: 'abc' })) };
-      expect(draftProblem(filled), p.id).toBeNull();
-      if (p.draft.secrets.length) expect(draftProblem(p.draft), p.id).toMatch(/^Enter the /);
-    }
+  it('starts empty and requires fresh credentials for an agent proposal', () => {
+    expect(EMPTY_DRAFT).toMatchObject({ name: '', command: '', url: '', secrets: [] });
+    const draft = proposedDraft({
+      id: 'r',
+      sessionId: 's',
+      name: 'docs',
+      transport: 'http',
+      url: 'https://example.org/mcp',
+      keys: ['Authorization'],
+    });
+    expect(draftProblem(draft)).toContain('Authorization');
+    expect(draft.secrets[0]?.kept).toBe(false);
+    const ready = { ...draft, secrets: draft.secrets.map((r) => ({ ...r, value: 'Bearer token' })) };
+    expect(draftProblem(ready)).toBeNull();
+    expect(toSaveParams(ready).connector.headers).toEqual({ Authorization: 'Bearer token' });
+    expect(draftProblem(ready, ['Docs'])).toContain('Another connector');
   });
 
-  it('puts “Bearer ” in front of a token once', () => {
-    const github = PRESETS.find((p) => p.id === 'github')?.draft ?? EMPTY_DRAFT;
-    const params = (value: string) =>
-      toSaveParams({ ...github, secrets: github.secrets.map((r) => ({ ...r, value })) }).connector.headers;
-    expect(params(' ghp_123 ')).toEqual({ Authorization: 'Bearer ghp_123' });
-    expect(params('bearer ghp_123')).toEqual({ Authorization: 'bearer ghp_123' });
+  it('keeps command arguments together when reviewing an agent proposal', () => {
+    const args = ['-y', 'server', '/some folder', '{"mode":"read"}', "user's docs"];
+    const draft = proposedDraft({
+      id: 'r',
+      sessionId: 's',
+      name: 'local',
+      transport: 'stdio',
+      command: 'npx',
+      args,
+    });
+    expect(toSaveParams(draft).connector).toMatchObject({ command: 'npx', args });
   });
 
   it('sums a test result up in one line', () => {

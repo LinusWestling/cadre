@@ -61,6 +61,7 @@ export interface HubWorktrees {
 }
 
 export interface HubDeps {
+  proposeConnector?: (sessionId: string, input: HubToolInput<'add_connector'>) => Promise<string>;
   sessions: SessionRegistry;
   settings?: Pick<SettingsStore, 'get' | 'proposePrompt'>;
   bus: EventBus;
@@ -313,6 +314,11 @@ export class HubService {
         return { permissions: childPermissions(this.#d, caller) };
       case 'answer_permission':
         return this.#answerPermission(caller, input as HubToolInput<'answer_permission'>);
+      case 'add_connector': {
+        if (!this.#d.proposeConnector) throw new HubToolError('Connectors unavailable');
+        const request_id = await this.#d.proposeConnector(caller.id, input as HubToolInput<'add_connector'>);
+        return { status: 'pending_desktop_review', request_id };
+      }
       case 'propose_prompt': {
         if (!this.#d.settings) throw new HubToolError('Prompt settings are unavailable.');
         const requestId = await this.#d.settings.proposePrompt(
