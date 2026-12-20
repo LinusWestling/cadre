@@ -1,5 +1,5 @@
 import { getEventListeners } from 'node:events';
-import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ChatItem, ModelOption } from '@aieditor/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ import { createLogger, type Logger } from '../src/core/log.ts';
 import type { ErrorClass } from '../src/modules/agents/backend.ts';
 import { BackendCatalog } from '../src/modules/sessions/backendCatalog.ts';
 import { deleteArchived } from '../src/modules/sessions/deleteArchived.ts';
+import * as images from '../src/modules/sessions/images.ts';
 import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
 import { SettingsStore } from '../src/modules/settings/store.ts';
 import { readAcpUsage } from '../src/modules/usage/index.ts';
@@ -65,6 +66,29 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
     await expect(reg.retry(a.value.id)).rejects.toThrow(/Codex session cap/);
     await reg.archive(next.id, true);
     await expect(reg.retry(a.value.id)).resolves.toMatchObject({ id: a.value.id });
+    await reg.stopAll();
+  });
+
+  it('removes only the new images if another session takes the slot during an upload', async () => {
+    const { reg, create, settings, fb, dataDir } = await rig();
+    await settings.patch({ providerConcurrency: { codex: 1 } });
+    const first = await create();
+    await reg.waitFor(first.id, ['idle']);
+    await reg.prompt(first.id, 'keep', 'desktop', [IMG]);
+    const dir = images.imagesDir(dataDir, first.id);
+    const original = await readdir(dir);
+    expect(original).toHaveLength(1);
+    fb.lives[0]!.sink.state('paused');
+    const save = images.saveImages;
+    vi.spyOn(images, 'saveImages').mockImplementationOnce(async (...args) => {
+      const result = await save(...args);
+      await create();
+      return result;
+    });
+
+    await expect(reg.prompt(first.id, 'blocked', 'desktop', [IMG, IMG])).rejects.toThrow(/session cap/);
+    expect(await readdir(dir)).toEqual(original);
+    expect(users(reg.items(first.id)).map((item) => item.text)).toEqual(['keep']);
     await reg.stopAll();
   });
 

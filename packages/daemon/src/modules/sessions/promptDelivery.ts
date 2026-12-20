@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { rm } from 'node:fs/promises';
 import {
   type ChatItem,
   type HubPromptResult,
@@ -135,7 +136,15 @@ export class PromptDelivery {
     const id = randomUUID();
     const saved = images?.length ? await saveImages(this.#host.dataDir, e.summary.id, images) : undefined;
     const cancelled = stopped?.();
-    if (!cancelled) this.#host.claimSlot(e);
+    if (!cancelled) {
+      try {
+        this.#host.claimSlot(e);
+      } catch (error) {
+        // Only this attempt's files are unreferenced. Older messages keep their attachments.
+        if (saved) await Promise.allSettled(saved.files.map((file) => rm(file.path, { force: true })));
+        throw error;
+      }
+    }
     const queued = (!e.live || busy(e)) && (saved?.files.length || !e.live?.isSideQuestion?.(text.trim()));
     const delivery = cancelled ? 'not-sent' : 'queued';
     const queueUntil =
@@ -366,10 +375,7 @@ export class PromptDelivery {
         confirmMs,
       );
       signal.throwIfAborted();
-      if (resuming) {
-        to.limitLive = undefined;
-        await this.#host.resume(to, stopped, msg.resumeAfterLimit || stale);
-      }
+      if (resuming) await this.#host.resume(to, stopped, msg.resumeAfterLimit || stale);
       signal.throwIfAborted();
       if (!to.live || to.live.isAlive?.() === false)
         throw new Error(

@@ -735,6 +735,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       e.summary = rest;
     }
     e.startError = undefined;
+    e.limitLive = undefined;
     // `interruptedAt` stays until the CLI is up: a start the backend rejects can be recovered again (D56).
     this.#update(e, {
       state: 'starting',
@@ -847,12 +848,13 @@ export class LiveSessionRegistry implements SessionRegistry {
         this.#assertRestartSlot(e.summary);
       e.inputAt = Date.now();
       e.hubStop = undefined;
-      // A failed restart does not stop the message: delivery keeps it, retries and reports the error.
-      await this.#freshCli(e).catch((err) =>
+      // A capacity conflict leaves the message unsent. Delivery keeps and retries other startup failures.
+      await this.#freshCli(e).catch((err) => {
+        if (err instanceof RpcFailure && err.code === 'conflict') throw err;
         this.#deps.log.warn('could not restart the CLI after a usage limit or sign-out', {
           error: String(err),
-        }),
-      );
+        });
+      });
     }
     // A session created without a prompt (the draft sent images separately) is titled by its first message.
     if (!e.userTitle && e.summary.title === 'New session' && !e.items.some((i) => i.kind === 'user')) {
@@ -906,7 +908,6 @@ export class LiveSessionRegistry implements SessionRegistry {
     // A turn may have begun while we asked: it is never cut off for this.
     if (e.live !== stale || e.starting || inTurn() || !e.summary.externalId || !info?.capabilities.resume)
       return;
-    e.limitLive = undefined;
     await this.#resume(e, signal, true);
   }
 
@@ -994,6 +995,9 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (recycle && e.live && ['running', 'waiting'].includes(e.summary.state)) return;
     if (recycle || e.live?.isAlive?.() === false) {
       const old = e.live;
+      // Preserve the retained CLI and its stale marker if another session took the slot.
+      // Check again below because closing the old process can take time.
+      if (old && !providerSlotInUse(e.summary)) this.#assertRestartSlot(e.summary);
       e.live = undefined;
       await old?.close();
     }
