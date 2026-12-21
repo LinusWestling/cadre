@@ -1,0 +1,83 @@
+import { ensureSyntaxTree } from '@codemirror/language';
+import { EditorState } from '@codemirror/state';
+import { languageFor } from './languages.ts';
+import { type Definition, type ImportTarget, namedExport, SYMBOL_LIMIT } from './symbols.ts';
+
+export interface Destination {
+  path: string;
+  name: string;
+  from: number;
+}
+
+/** Only direct, repo-relative imports. Never run a project's resolver or search its dependencies. */
+export function candidates(path: string, source: string) {
+  if (!/^\.{1,2}\//.test(source) || source.length > 512 || /[\\:?#\0]/.test(source)) return [];
+  const parts = path.split('/').slice(0, -1);
+  for (const piece of source.split('/')) {
+    if (piece === '..') {
+      if (!parts.pop()) return [];
+    } else if (piece && piece !== '.') parts.push(piece);
+  }
+  if (!parts.length || parts.includes('.git') || parts.includes('node_modules')) return [];
+  const base = parts.join('/');
+  // TypeScript projects commonly write the emitted .js extension in source imports.
+  if (/\.[cm]?jsx?$/.test(base)) {
+    const ts = base.replace(/j(sx?)$/, 't$1');
+    return base.endsWith('.js') ? [base, ts, `${ts}x`] : [base, ts];
+  }
+  if (/\.[cm]?tsx?$/.test(base)) return [base];
+  return ['.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.tsx', '/index.js', '/index.jsx'].map(
+    (ext) => base + ext,
+  );
+}
+
+export async function importDefinition(
+  path: string,
+  { source, name, member }: ImportTarget,
+  read: (path: string) => Promise<string | undefined>,
+  live: () => boolean,
+): Promise<(Destination & Definition) | undefined> {
+  for (const file of candidates(path, source)) {
+    if (!live() || file === path) return;
+    const content = await read(file);
+    if (content === undefined) continue;
+    if (!live() || content.length > SYMBOL_LIMIT) return;
+    const support = await languageFor(file)?.load();
+    if (!support || !live()) return;
+    const state = EditorState.create({ doc: content, extensions: [support] });
+    const tree = ensureSyntaxTree(state, state.doc.length, 30);
+    const target = tree && namedExport(tree, state.doc, name, member);
+    if (target) return { ...target, path: file, name: state.sliceDoc(target.from, target.to) };
+    return;
+  }
+}
+
+/** One small, shared budget per open source file for checking colours. Explicit jumps stay independent. */
+export function importChecks(path: string, read: (file: string) => Promise<string | undefined>) {
+  const files = new Map<string, Promise<string | undefined>>();
+  const checks = new Map<string, Promise<boolean>>();
+  function once(file: string) {
+    let result = files.get(file);
+    if (!result) {
+      if (files.size >= 16) return Promise.resolve('');
+      result = read(file);
+      files.set(file, result);
+    }
+    return result;
+  }
+  return {
+    touches(paths: string[]) {
+      return paths.some((p) => files.has(p));
+    },
+    verify(target: ImportTarget) {
+      const key = JSON.stringify(target);
+      let result = checks.get(key);
+      if (!result) {
+        if (checks.size >= 24) return Promise.resolve(false);
+        result = importDefinition(path, target, once, () => true).then(Boolean, () => false);
+        checks.set(key, result);
+      }
+      return result;
+    },
+  };
+}

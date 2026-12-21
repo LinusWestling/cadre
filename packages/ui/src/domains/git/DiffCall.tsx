@@ -1,0 +1,95 @@
+import { useEffect, useRef, useState } from 'react';
+import { Menu, PortalPopover } from '../../design/Popover.tsx';
+import type { useImportLookup } from './data.ts';
+import type { Destination } from './importDefinition.ts';
+import type { Definition } from './symbols.ts';
+
+export function DiffCall({
+  path,
+  lookup,
+  target,
+  text,
+  open,
+}: {
+  path: string;
+  lookup: ReturnType<typeof useImportLookup>;
+  target: Definition;
+  text: string;
+  open: (to: Destination) => void;
+}) {
+  const [verified, setVerified] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setVerified(false);
+    if (target.imported)
+      void lookup.verify(target.imported).then((ok) => {
+        if (live) setVerified(ok);
+      });
+    return () => {
+      live = false;
+    };
+  }, [lookup, target]);
+  const ref = useRef<HTMLSpanElement>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number }>();
+  const [hover, setHover] = useState(false);
+  const [info, setInfo] = useState<Definition & { path?: string }>();
+  useEffect(() => {
+    if (!hover) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      const found = target.imported && (await lookup.resolve(target.imported, () => active));
+      if (active) setInfo(target.imported ? found : target);
+    }, 350);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      setInfo(undefined);
+    };
+  }, [hover, target, lookup]);
+  function jump() {
+    if (target.imported) void lookup.resolve(target.imported, () => !!ref.current, open);
+    else open({ path, from: target.from, name: text });
+  }
+  if (target.imported && !verified) return <span className="syn-function">{text}</span>;
+  return (
+    <>
+      <span
+        ref={ref}
+        className="syn-call"
+        onMouseEnter={() => setHover(true)}
+        onMouseLeave={() => setHover(false)}
+        onContextMenu={(event) => {
+          if (window.getSelection()?.toString().trim()) return;
+          event.preventDefault();
+          setHover(false);
+          setMenu({ x: event.clientX, y: event.clientY });
+        }}
+      >
+        {text}
+      </span>
+      {menu && (
+        <Menu
+          at={menu}
+          width={190}
+          onClose={() => setMenu(undefined)}
+          items={[{ label: 'Go to Definition', run: jump }]}
+        />
+      )}
+      {hover && info && (
+        <PortalPopover
+          anchor={ref.current}
+          width={380}
+          fit={180}
+          onClose={() => setHover(false)}
+          className="code-definition"
+        >
+          <code>{info.signature}</code>
+          {info.description && <p>{info.description}</p>}
+          <span className="t3 xs">
+            {info.path ?? path}:{info.line} · Right-click to go to definition
+          </span>
+        </PortalPopover>
+      )}
+    </>
+  );
+}

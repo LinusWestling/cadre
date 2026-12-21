@@ -73,8 +73,7 @@ All other exports below are internal to their tab.
 | `FileBrowser.tsx` | Repository file tree and file-open selection. |
 | `FilePill.tsx` | Current file/path pill and navigation. |
 | `DirPanel.tsx` | Directory listing for the light file browser. |
-| `EditorPane.tsx` | File loading, draft/save/discard state and editor/conflict selection. |
-| `importDefinition.ts` | On explicit navigation in the shared editor, check a bounded list of relative JS/TS import candidates for a direct named export. The editor uses in-memory drafts first. |
+| `EditorPane.tsx` | File loading, draft/save/discard state, definition navigation with in-memory drafts and editor/conflict selection. |
 | `ConflictView.tsx`, `ConflictParts.tsx` | Conflict resolver: one editable result with both sides coloured and Keep buttons per conflict; the original (base) column on demand. Conflicts without text (deleted on one side, binary) are settled by keeping one side's file or deleting it; `ConflictView.test.ts` covers the states without an editor. |
 | `conflictMarks.ts` | CodeMirror extension for the resolver: line colours per side and the Keep buttons above each conflict. |
 | `LogView.tsx` | Commit history and commit-file diff selection. |

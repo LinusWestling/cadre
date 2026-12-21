@@ -89,3 +89,38 @@ it.each(['add', 'del'] as const)('keeps context syntax separate when a %s opens 
   expect(current).toContain(kind === 'add' ? 'syn-comment' : 'syn-keyword');
   expect(renderToStaticMarkup(syntax.get(context))).toBe(current);
 });
+
+it.each(['swift', 'rs', 'go', 'cs', 'java'])(
+  'keeps fallback token colours for .%s in the editor',
+  async (ext) => {
+    const support = await languageFor(`src/file.${ext}`)?.load();
+    if (!support) throw Error('missing editor colours');
+    const rows = syntaxLines('return "hello" + 42 // example', support);
+    expect(renderToStaticMarkup(rows?.[0])).toBe(
+      '<span class="syn-keyword">return</span> <span class="syn-string">&quot;hello&quot;</span> + <span class="syn-number">42</span> <span class="syn-comment">// example</span>',
+    );
+  },
+);
+
+it('offers only the new side of a diff for navigation and preserves the exact call column', async () => {
+  const language = await languageFor('example.ts')?.load();
+  if (!language) throw Error('missing grammar');
+  const removed: DiffLine = { kind: 'del', text: 'old()', oldNo: 1 };
+  const added: DiffLine = { kind: 'add', text: '  item.clear()', newNo: 1 };
+  const file: GitDiffFile = {
+    path: 'example.ts',
+    status: 'modified',
+    binary: false,
+    additions: 1,
+    deletions: 1,
+    hunks: [
+      { id: 'one', header: '', oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: [removed, added] },
+    ],
+  };
+  const seen: string[] = [];
+  diffSyntax(file, language, (line, col, text) => {
+    seen.push(`${line.newNo}:${col}:${text}`);
+    return undefined;
+  });
+  expect(seen).toEqual(['1:7:clear']);
+});

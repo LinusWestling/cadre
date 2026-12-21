@@ -9,6 +9,7 @@ type Index = Map<string, Binding[]>;
 export interface ImportTarget {
   source: string;
   name: string;
+  member?: string;
 }
 export interface Definition {
   from: number;
@@ -17,6 +18,7 @@ export interface Definition {
   description: string;
   line: number;
   imported?: ImportTarget;
+  external?: boolean;
 }
 
 const indexes = new WeakMap<Tree, Index | null>();
@@ -42,8 +44,15 @@ const functionScopes = new Set([
   'FunctionDefinition',
   'MethodDeclaration',
 ]);
-const lexicalScopes = new Set([...functionScopes, 'Block', 'ForStatement']);
-const owners = new Set(['ClassDeclaration', 'ClassDefinition', 'ObjectExpression', 'InterfaceDeclaration']);
+const lexicalScopes = new Set([...functionScopes, 'Block', 'CatchClause', 'ForStatement']);
+const bindingPatterns = new Set(['ArrayPattern', 'ObjectPattern', 'PatternProperty']);
+const owners = new Set([
+  'ClassDeclaration',
+  'ClassDefinition',
+  'ClassExpression',
+  'ObjectExpression',
+  'InterfaceDeclaration',
+]);
 function nearest(node: Node | null, names: Set<string>) {
   while (node && !names.has(node.name)) node = node.parent;
   return node;
@@ -52,6 +61,9 @@ const text = (doc: Text, node: Node | null | undefined) => (node ? doc.sliceStri
 
 function binding(id: Node): Binding | undefined {
   let declaration = id.parent;
+  if (id.name === 'VariableDefinition') {
+    while (declaration && bindingPatterns.has(declaration.name)) declaration = declaration.parent;
+  }
   if (!declaration) return;
   let owner: Node | undefined;
   switch (declaration.name) {
@@ -82,6 +94,7 @@ function binding(id: Node): Binding | undefined {
     case 'AssignStatement':
       if (declaration.firstChild?.from !== id.from) return;
       break;
+    case 'CatchClause':
     case 'ClassDeclaration':
     case 'FunctionDeclaration':
     case 'InterfaceDeclaration':
@@ -141,26 +154,111 @@ function local(table: Index, name: string, pos: number) {
   return found;
 }
 
-function member(table: Index, doc: Text, node: Node, name: string) {
-  const receiver = node.parent?.firstChild;
-  if (!receiver || receiver.to > node.from || receiver.to - receiver.from > 160) return;
-  const target = text(doc, receiver);
-  const own = target === 'this' || target === 'self' || target === 'cls';
-  const binding = own ? undefined : local(table, target, node.from);
-  let owner = own ? nearest(node.parent, owners) : binding?.declaration;
-  if (owner && binding && !owners.has(owner.name)) {
-    // Look only at this binding. A different parameter or declarator can have an unrelated type.
-    const next = binding.id.nextSibling;
-    const annotated = next?.name === 'TypeAnnotation' || next?.name === 'TypeDef';
-    const value = next?.nextSibling;
-    const instance =
-      value?.name === 'NewExpression' ||
-      (value?.name === 'CallExpression' && owner.name === 'AssignStatement');
-    const type = annotated ? next.firstChild?.nextSibling : instance ? value.getChild('VariableName') : null;
-    owner = type ? local(table, text(doc, type), binding.id.from)?.declaration : value;
-  }
-  if (!owner) return;
+function ownedMember(table: Index, owner: Node, name: string) {
   return table.get(name)?.find((entry) => entry.owner?.from === owner.from && entry.owner.to === owner.to);
+}
+
+function importTarget(doc: Text, { declaration, id }: Binding): ImportTarget | undefined {
+  if (declaration.name !== 'ImportDeclaration') return;
+  const source = text(doc, declaration.getChild('String')).slice(1, -1);
+  if (!/^\.{1,2}\//.test(source)) return;
+  const original = id.prevSibling?.name === 'as' ? id.prevSibling.prevSibling : id;
+  const name =
+    id.parent?.name === 'ImportGroup' ? text(doc, original) : original?.name === 'Star' ? '*' : 'default';
+  return { source, name };
+}
+
+function unwrap(node: Node | null | undefined) {
+  while (
+    node?.name === 'ParenthesizedExpression' ||
+    node?.name === 'ParameterizedType' ||
+    node?.name === 'InstantiationExpression'
+  ) {
+    node = node.name === 'ParenthesizedExpression' ? node.firstChild?.nextSibling : node.firstChild;
+  }
+  return node;
+}
+
+function constructorOf(node: Node | null | undefined) {
+  if (node?.name === 'NewExpression') return node.getChild('new')?.nextSibling;
+}
+
+function bindingValue({ id, declaration }: Binding) {
+  if (id.parent?.name !== declaration.name) return {};
+  // Inspect this declarator or parameter only, even when the declaration contains several.
+  let next = id.nextSibling;
+  if (next?.name === 'Optional' || next?.name === 'DefiniteAssignment') next = next.nextSibling;
+  let type: Node | null | undefined;
+  if (next?.name === 'TypeAnnotation' || next?.name === 'TypeDef') {
+    type = next.firstChild?.nextSibling;
+    if (type?.name === 'TypeofType') type = type.firstChild?.nextSibling;
+    next = next.nextSibling;
+  }
+  const value = next?.name === 'Equals' || next?.name === 'AssignOp' ? unwrap(next.nextSibling) : undefined;
+  return { type, value };
+}
+
+function referenceBinding(table: Index, doc: Text, reference: Node | null | undefined) {
+  const node = unwrap(reference);
+  if (!node || node.to - node.from > 160) return;
+  if (node.name === 'VariableName' || node.name === 'TypeName' || node.name === 'VariableDefinition') {
+    const entry = local(table, text(doc, node), node.from);
+    if (entry) return { entry };
+  }
+  if (node.name === 'MemberExpression' || node.name === 'IndexedType') {
+    const namespace = node.firstChild;
+    const separator = namespace?.nextSibling;
+    const property = separator?.nextSibling;
+    if (
+      (namespace?.name === 'VariableName' || namespace?.name === 'TypeName') &&
+      separator?.name === '.' &&
+      (property?.name === 'PropertyName' || property?.name === 'TypeName')
+    ) {
+      const entry = local(table, text(doc, namespace), namespace.from);
+      if (entry && importTarget(doc, entry)?.name === '*') return { entry, exported: text(doc, property) };
+    }
+  }
+}
+
+function member(table: Index, doc: Text, node: Node, name: string): Definition | undefined {
+  const expression = node.parent;
+  if (expression?.name !== 'MemberExpression') return;
+  const receiver = unwrap(expression.firstChild);
+  if (!receiver || receiver.to > node.from || receiver.to - receiver.from > 160) return;
+  if (receiver.name === 'this' || ['self', 'cls'].includes(text(doc, receiver))) {
+    const owner = nearest(expression, owners);
+    if (owner && (receiver.name === 'this' || owner.name === 'ClassDefinition')) {
+      const entry = ownedMember(table, owner, name);
+      return entry && describe(doc, entry);
+    }
+  }
+  let target = referenceBinding(table, doc, constructorOf(receiver) ?? receiver);
+  if (!target) return;
+  const { entry } = target;
+  if (entry.declaration.name !== 'ImportDeclaration' && !owners.has(entry.declaration.name)) {
+    const { type, value } = bindingValue(entry);
+    const constructedClass =
+      entry.declaration.name === 'AssignStatement' && value?.name === 'CallExpression'
+        ? value.firstChild
+        : constructorOf(value);
+    if (!type && !constructedClass) {
+      const match = value && ownedMember(table, value, name);
+      return match ? describe(doc, match) : undefined;
+    }
+    target = referenceBinding(table, doc, type ?? constructedClass);
+    if (!target) return;
+  }
+  const imported = importTarget(doc, target.entry);
+  if (imported) {
+    const { source } = imported;
+    const destination =
+      imported.name === '*' && !target.exported
+        ? { source, name }
+        : { source, name: target.exported ?? imported.name, member: name };
+    return { ...describe(doc, target.entry), imported: destination };
+  }
+  const match = ownedMember(table, target.entry.declaration, name);
+  return match && describe(doc, match);
 }
 
 function documentation(doc: Text, decl: Node) {
@@ -218,11 +316,9 @@ function describe(doc: Text, entry: Binding): Definition {
     signature,
     description: documentation(doc, decl),
   };
-  if (declaration.name === 'ImportDeclaration' && id.parent?.name === 'ImportGroup') {
-    const source = text(doc, declaration.getChild('String')).slice(1, -1);
-    const name = text(doc, id.prevSibling?.name === 'as' ? id.prevSibling.prevSibling : id);
-    if (/^\.{1,2}\//.test(source)) definition.imported = { source, name };
-  }
+  const imported = importTarget(doc, entry);
+  if (imported && imported.name !== '*') definition.imported = imported;
+  else if (!imported && declaration.name === 'ImportDeclaration') definition.external = true;
   return definition;
 }
 
@@ -238,10 +334,14 @@ export function definitionAt(state: EditorState, pos: number, side: -1 | 0 | 1 =
   const table = index(tree, doc);
   if (!table) return;
   const name = text(doc, node);
-  const entry =
-    table.get(name)?.find((b) => b.id.from === node.from) ??
-    (node.name === 'PropertyName' ? member(table, doc, node, name) : local(table, name, node.from));
-  if (entry) return { from: node.from, to: node.to, definition: describe(doc, entry) };
+  const entry = table.get(name)?.find((b) => b.id.from === node.from);
+  const localEntry = entry ?? (node.name === 'PropertyName' ? undefined : local(table, name, node.from));
+  const definition = localEntry
+    ? describe(doc, localEntry)
+    : node.name === 'PropertyName'
+      ? member(table, doc, node, name)
+      : undefined;
+  if (definition) return { from: node.from, to: node.to, definition };
 }
 
 /** Resolve an export list locally. A from clause or an imported binding would require another hop. */
@@ -258,14 +358,35 @@ function listedExport(tree: Tree, doc: Text, name: string) {
   }
 }
 
-export function namedExport(tree: Tree, doc: Text, name: string) {
+export function namedExport(tree: Tree, doc: Text, name: string, member?: string) {
   const table = index(tree, doc);
-  if (!table || name === 'default') return;
+  if (!table) return;
   const localName = listedExport(tree, doc, name);
-  const entry = table.get(localName ?? name)?.find(({ declaration, owner, scope }) => {
-    if (owner || scope.name !== 'Script' || declaration.name === 'ImportDeclaration') return false;
-    const parent = declaration.parent;
-    return localName !== undefined || (parent?.name === 'ExportDeclaration' && !parent.getChild('default'));
-  });
-  return entry && describe(doc, entry);
+  const defaultValue =
+    name === 'default' && localName === undefined
+      ? unwrap(
+          tree.topNode
+            .getChildren('ExportDeclaration')
+            .find((statement) => statement.getChild('default'))
+            ?.getChild('default')?.nextSibling,
+        )
+      : undefined;
+  const entry = defaultValue
+    ? (referenceBinding(table, doc, defaultValue)?.entry ??
+      referenceBinding(table, doc, defaultValue.getChild('VariableDefinition'))?.entry)
+    : table.get(localName ?? name)?.find(({ declaration, owner, scope }) => {
+        if (owner || scope.name !== 'Script' || declaration.name === 'ImportDeclaration') return false;
+        const parent = declaration.parent;
+        return (
+          localName !== undefined || (parent?.name === 'ExportDeclaration' && !parent.getChild('default'))
+        );
+      });
+  if (entry?.declaration.name === 'ImportDeclaration') return;
+  if (member === undefined) return entry && describe(doc, entry);
+
+  const value = entry ? (bindingValue(entry).value ?? entry.declaration) : defaultValue;
+  const constructedClass = constructorOf(value);
+  const owner = constructedClass ? referenceBinding(table, doc, constructedClass)?.entry.declaration : value;
+  const match = owner && ownedMember(table, owner, member);
+  return match && describe(doc, match);
 }

@@ -1,12 +1,12 @@
 import type { GitStatus } from '@aieditor/shared';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import type { Destination } from '../../domains/git/importDefinition.ts';
 import { useApp } from '../../state/app.tsx';
 import { type ReviewOpen, takeReviewOpen } from '../../state/reviewLink.ts';
 import { useUnsaved } from '../../state/unsaved.ts';
 import { CommitBar } from './CommitBar.tsx';
 import { ConflictView } from './ConflictView.tsx';
 import type { DiscardTarget } from './DiscardModal.tsx';
-import type { Destination } from './importDefinition.ts';
 import { LogView } from './LogView.tsx';
 import { ReviewBar } from './ReviewBar.tsx';
 import { ReviewMain, ReviewNotReady } from './ReviewMain.tsx';
@@ -52,6 +52,10 @@ export function ReviewTab({
   // A request from another tab to open files on a side (see openInReview).
   const [want, setWant] = useState<ReviewOpen | null>(takeReviewOpen);
   const [browse, setBrowse] = useState<string | Destination | null>(null);
+  const openDefinition = useCallback((target: Destination) => {
+    setBrowse(target);
+    setSidebar('files');
+  }, []);
   const browsePath = typeof browse === 'string' ? browse : (browse?.path ?? null);
   const [modal, setModal] = useState<ReviewModal>(null);
   const [dirty, setDirty] = useState(false);
@@ -253,10 +257,7 @@ export function ReviewTab({
         onDirty={setDirty}
         browsePath={browsePath}
         destination={sidebar === 'files' && browse && typeof browse !== 'string' ? browse : undefined}
-        onDefinition={(target) => {
-          setBrowse(target);
-          setSidebar('files');
-        }}
+        onDefinition={openDefinition}
         onFilesChanged={bumpFs}
         hunkHandlers={(path) => actions.hunkHandlers(path, askDiscard)}
         onAskDiscard={askDiscard}

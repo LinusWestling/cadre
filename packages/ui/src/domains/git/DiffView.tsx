@@ -2,9 +2,12 @@ import type { DiffHunk, DiffLine, GitDiffFile } from '@aieditor/shared';
 import { Fragment, type ReactNode, useMemo, useState } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
+import { DiffCall } from './DiffCall.tsx';
+import type { useImportLookup } from './data.ts';
 import { highlight } from './highlight.tsx';
-
+import type { Destination } from './importDefinition.ts';
 import { useLanguage } from './languages.ts';
+import { diffCall, diffSource } from './navigation.ts';
 import { diffSyntax } from './staticSyntax.tsx';
 
 export type DiffLayout = 'split' | 'uni';
@@ -112,6 +115,9 @@ function HunkBar({ h, mode, on }: { h: DiffHunk; mode: HunkMode; on: HunkHandler
 }
 
 export function DiffView({
+  source,
+  lookup,
+  onDefinition,
   file,
   layout,
   mode,
@@ -120,6 +126,9 @@ export function DiffView({
   rightLabel = 'working tree',
   wrap = false,
 }: {
+  source?: string;
+  lookup?: ReturnType<typeof useImportLookup>;
+  onDefinition?: (to: Destination) => void;
   file: GitDiffFile;
   layout: DiffLayout;
   mode: HunkMode;
@@ -130,7 +139,26 @@ export function DiffView({
 }) {
   const [all, setAll] = useState(false);
   const language = useLanguage(!file.binary && file.hunks.length ? file.path : '');
-  const syntax = useMemo(() => language && diffSyntax(file, language), [file, language]);
+  const syntax = useMemo(() => {
+    if (!language) return;
+    if (!source || !onDefinition || !lookup) return diffSyntax(file, language);
+    const state = diffSource(source, language);
+    if (!state) return diffSyntax(file, language);
+    return diffSyntax(file, language, (line, col, text) => {
+      const target = line.newNo && diffCall(state, line.newNo, line.text, col);
+      if (target)
+        return (
+          <DiffCall
+            lookup={lookup}
+            key={`call-${col}`}
+            path={file.path}
+            target={target}
+            text={text}
+            open={onDefinition}
+          />
+        );
+    });
+  }, [file, language, source, onDefinition, lookup]);
   if (file.binary) {
     return (
       <Empty testId="diff-binary">

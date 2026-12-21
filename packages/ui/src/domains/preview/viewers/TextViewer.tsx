@@ -1,5 +1,8 @@
 import { Empty } from '../../../design/layout.tsx';
+import { useApp } from '../../../state/app.tsx';
+import { requestPreview } from '../../../state/previewLink.ts';
 import { CodeEditor } from '../../git/CodeEditor.tsx';
+import { useImportLookup } from '../../git/data.ts';
 import { languageFor } from '../../git/languages.ts';
 import { useAskAi } from '../../sessions/components/AskAi.tsx';
 import { useFetched } from '../useSignedUrl.ts';
@@ -7,6 +10,8 @@ import type { ViewerProps } from './types.ts';
 
 /** Explicit source links only. Keep the editor's size limit and render as inert, selectable text. */
 export function TextViewer({ item, url }: ViewerProps) {
+  const { api, toast } = useApp();
+  const lookup = useImportLookup(item.repoId, item.path);
   const ask = useAskAi({ path: item.path });
   const large = item.size > 10_000_000;
   const { data, error } = useFetched<string>(large ? undefined : url, 'text');
@@ -19,6 +24,15 @@ export function TextViewer({ item, url }: ViewerProps) {
       <>
         <CodeEditor
           readOnly
+          initialSelection={item.selection}
+          lookup={item.chatUrl ? undefined : lookup}
+          onImport={async ({ path, from, name }, live) => {
+            const files = await api.call('preview.list', { repoId: item.repoId, target: path });
+            if (!live()) return;
+            const file = files.find((f) => f.path === path);
+            if (file) requestPreview({ ...file, selection: { from, name } });
+            else toast(`Couldn’t preview ${path}`, 'info');
+          }}
           docKey={url}
           path={item.path}
           value={data}

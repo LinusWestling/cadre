@@ -1,8 +1,11 @@
 import type { MethodParams } from '@aieditor/shared';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ApiError } from '../../api/client.ts';
 import { useEvent, useRpc } from '../../api/hooks.ts';
 import { useApp } from '../../state/app.tsx';
+import { type Destination, importChecks, importDefinition } from './importDefinition.ts';
 import { pollPullRequest } from './logic.ts';
+import { type ImportTarget, SYMBOL_LIMIT } from './symbols.ts';
 
 /**
  * Branches of one repository (`git.branches`); no id or `active: false` loads nothing. A repo switch never
@@ -67,4 +70,76 @@ export function usePullRequest(params: MethodParams<'git.pullRequest'> | null) {
     return () => clearInterval(id);
   }, [data, loading, reload]);
   return state;
+}
+
+export function useImportLookup(repoId: string, path: string, draft?: (path: string) => string | undefined) {
+  const { api, toast } = useApp();
+  const read = useCallback(
+    async (candidate: string) => {
+      const text = draft?.(candidate);
+      if (text !== undefined) return text;
+      try {
+        const file = await api.call('fs.read', { repoId, path: candidate });
+        return file.binary || file.content.length > SYMBOL_LIMIT ? '' : file.content;
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'not_found') return;
+        throw error;
+      }
+    },
+    [api, repoId, draft],
+  );
+  const [revision, invalidate] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: invalidate cached colours when a dependency changes
+  const checks = useMemo(
+    () =>
+      importChecks(path, async (file) => {
+        // Automatic checks only read small files eligible for Preview in this checkout.
+        const text = draft?.(file);
+        if (text !== undefined) return text;
+        const entries = await api.call('preview.list', { repoId, target: file });
+        const item = entries.find((e) => e.path === file);
+        if (!item) return;
+        return item.size > SYMBOL_LIMIT ? '' : read(file);
+      }),
+    [api, repoId, path, read, draft, revision],
+  );
+  useEvent('fs.changed', (e) => {
+    if (e.repoId === repoId && checks.touches(e.paths)) invalidate((r) => r + 1);
+  });
+  return useMemo(
+    () => ({
+      verify: checks.verify,
+      async resolve(
+        target: ImportTarget,
+        live: () => boolean,
+        open?: (to: Destination) => void | Promise<void>,
+      ) {
+        try {
+          const found = await importDefinition(path, target, read, live);
+          if (!live()) return;
+          if (open) {
+            if (found) await open(found);
+            else toast(`Couldn’t find ${target.member ?? target.name} in ${target.source}`, 'info');
+          }
+          return found;
+        } catch {
+          if (open && live()) toast(`Couldn’t open ${target.source}`, 'error');
+        }
+      },
+    }),
+    [checks, path, read, toast],
+  );
+}
+
+/** Only the selected diff can use the current checkout as a source of definitions. */
+export function useDiffSource(path?: string) {
+  const { repo } = useApp();
+  const { data, reload } = useRpc(
+    'fs.read',
+    repo && path && /\.(?:[cm]?[jt]sx?|py[wi]?)$/i.test(path) ? { repoId: repo.id, path } : null,
+  );
+  useEvent('fs.changed', (event) => {
+    if (path && event.repoId === repo?.id && event.paths.includes(path)) reload();
+  });
+  return data && !data.binary ? data.content : undefined;
 }
