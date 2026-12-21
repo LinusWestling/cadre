@@ -74,6 +74,7 @@ export const PUSHED_STEP = {
  * position, sub-agents working and done, tool calls, and why a stopped session needs you.
  */
 export type NativeActivityState = {
+  summary?: { working: number; waiting: number; done: number; projects: number };
   startedAt: number;
   route: '';
   host: '';
@@ -106,6 +107,7 @@ export interface NativeActivityPush {
   environment: 'production' | 'sandbox';
   event: 'start' | 'update' | 'end';
   contentState: NativeActivityState;
+  notify?: boolean;
   attributes?: { key: string; sessionId: string; title: typeof APP_NAME; repo: ''; provider: '' };
   timestamp: number;
   dismissalDate?: number;
@@ -179,7 +181,7 @@ export class NativePushSender {
     // Older relays strictly validate the original phrases before forwarding anything.
     // Retry only that rejection, never an ambiguous delivery or a network failure.
     const state = activity.contentState;
-    if (result.status !== 400 || state.kind === 'failed') return result;
+    if (result.status !== 400 || state.kind === 'failed' || state.summary) return result;
     const legacy = { working: 'Agent is working', waiting: 'An agent needs you', finished: 'Agent finished' };
     return this.#send(registration.capability, {
       ...activity,

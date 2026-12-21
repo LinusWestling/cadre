@@ -2,6 +2,7 @@ import {
   APP_NAME,
   INACTIVE_STATES,
   inactiveSince,
+  liveSummary,
   type NativeAttention,
   type NotificationPreferences,
   type PermissionRequest,
@@ -9,6 +10,9 @@ import {
   PHONE_STATUS,
   requestStatus,
   type SessionSummary,
+  type SpawnRequest,
+  type SpawnResolution,
+  SUMMARY_KEY,
 } from '@aieditor/shared';
 import type { EventBus } from '../../core/events.ts';
 import type { Logger } from '../../core/log.ts';
@@ -140,8 +144,10 @@ export class NativeActivityNotifier {
   #d: ActivityDeps;
   #sessions = new Map<string, SessionSummary>();
   #requests = new Map<string, PermissionRequest>();
+  #spawns = new Map<string, string>();
   #dialogs = new Map<string, number>();
   #sent = new Map<string, { fingerprint: string; environment: NativePushRegistration['environment'] }>();
+  #attention = new Set<string>();
   #started = new Set<string>();
   #queues = new Map<string, Promise<void>>();
   #endRetries = new Map<string, { token: string; timer: NodeJS.Timeout }>();
@@ -201,8 +207,20 @@ export class NativeActivityNotifier {
       if (this.#requests.get(resolution.sessionId)?.id !== resolution.requestId) return;
       this.#requests.delete(resolution.sessionId);
       this.#sync(this.#root(resolution.sessionId));
+    } else if (topic === 'hub.spawnRequested') {
+      const r = data as SpawnRequest;
+      if (r.state === 'queued') this.#spawns.delete(r.id);
+      else this.#spawns.set(r.id, r.parentSessionId);
+      this.#sync(this.#root(r.parentSessionId));
+    } else if (topic === 'hub.spawnResolved') {
+      const id = (data as SpawnResolution).requestId;
+      const parent = this.#spawns.get(id);
+      this.#spawns.delete(id);
+      if (parent) this.#sync(this.#root(parent));
     } else if (topic === 'devices.changed') {
       const ids = new Set([...this.#requests.keys()].map((id) => this.#root(id)));
+      const targets = this.#d.devices.nativePushTargets();
+      if (targets.some((t) => t.registration.summary)) ids.add(SUMMARY_KEY);
       for (const id of this.#dialogs.keys()) ids.add(this.#root(id));
       for (const session of this.#sessions.values()) if (running(session)) ids.add(this.#root(session.id));
       for (const { registration } of this.#d.devices.nativePushTargets()) {
@@ -218,7 +236,8 @@ export class NativeActivityNotifier {
           this.#started.delete(key);
         } else ids.add(id);
       }
-      for (const id of ids) this.#sync(id);
+      if (targets.length && targets.every((t) => t.registration.summary)) this.#sync(SUMMARY_KEY);
+      else for (const id of ids) this.#sync(id);
     }
   }
 
@@ -255,6 +274,32 @@ export class NativeActivityNotifier {
     const dialogSince = [...this.#dialogs].find(([id]) => this.#root(id) === sessionId)?.[1];
     for (const target of targets) {
       if (retryDevice && target.deviceId !== retryDevice) continue;
+      if (target.registration.summary) {
+        const key = target.deviceId + ':' + SUMMARY_KEY;
+        const state = liveSummary(
+          [...this.#sessions.values()],
+          new Set([...this.#requests.keys(), ...this.#dialogs.keys(), ...this.#spawns.values()]),
+          this.#d.devices.notificationPreferences(target.deviceId),
+          this.#now(),
+        );
+        if (live.has(target.deviceId)) {
+          // The connected client already saw this transition. Do not ring again at handoff.
+          if (state?.kind === 'waiting') this.#attention.add(key);
+          else this.#attention.delete(key);
+          this.#sent.delete(key);
+          this.#started.delete(key);
+          continue;
+        }
+        const retry = this.#endRetries.get(key);
+        if (retry) {
+          if (retry.token === target.registration.activities[SUMMARY_KEY] && (!state || final(state)))
+            continue;
+          clearTimeout(retry.timer);
+          this.#endRetries.delete(key);
+        }
+        this.#enqueue(target.deviceId, target.registration, SUMMARY_KEY, state, attempt);
+        continue;
+      }
       if (live.has(target.deviceId)) continue;
       if (
         !session &&
@@ -334,6 +379,7 @@ export class NativeActivityNotifier {
     if (!state && !token) {
       this.#lastUpdate.delete(key);
       this.#sent.delete(key);
+      this.#attention.delete(key);
       this.#started.delete(key);
       return;
     }
@@ -373,6 +419,7 @@ export class NativeActivityNotifier {
       environment: registration.environment,
       event,
       contentState,
+      ...(state?.summary && state.kind === 'waiting' && !this.#attention.has(key) ? { notify: true } : {}),
       ...(event === 'start'
         ? {
             attributes: {
@@ -405,9 +452,9 @@ export class NativeActivityNotifier {
     try {
       const sender = await this.#d.sender();
       // ActivityKit orders pushes by whole seconds. A quick finish must outrank the last progress push.
-      if (event === 'end') {
+      if (event === 'end' || state?.summary) {
         const last = this.#lastUpdate.get(key);
-        if (last !== undefined && last === request.timestamp) request.timestamp = last + 1;
+        if (last !== undefined && last >= request.timestamp) request.timestamp = last + 1;
       }
       if (
         !current() ||
@@ -448,6 +495,8 @@ export class NativeActivityNotifier {
         });
         return;
       }
+      if (state?.summary && state.kind === 'waiting') this.#attention.add(key);
+      else this.#attention.delete(key);
       if (state && event !== 'end') {
         this.#lastUpdate.set(key, request.timestamp);
         this.#sent.set(key, { fingerprint, environment: registration.environment });

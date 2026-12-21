@@ -426,6 +426,14 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
       encryptionKey: params.encryptionKey,
       activities: { 'session-1': 'c'.repeat(64) },
     });
+    expect(await desk.call('push.native.summary', { enabled: true })).toMatchObject({ ok: false });
+    expect(await phone.call('push.native.summary', { enabled: true })).toMatchObject({ ok: true });
+    expect(devices.get(deviceId).nativePush?.activities).toEqual({});
+    expect(
+      await phone.call('push.native.activity', { key: 'cadre-inbox', token: 'f'.repeat(64) }),
+    ).toMatchObject({ ok: true });
+    expect(await phone.call('push.native.summary', { enabled: true })).toMatchObject({ ok: true });
+    expect(devices.get(deviceId).nativePush?.activities).toEqual({ 'cadre-inbox': 'f'.repeat(64) });
     expect(await phone.call('push.unsubscribe')).toMatchObject({ ok: true });
     expect(devices.get(deviceId).nativePush).toBeUndefined();
     desk.ws.close();

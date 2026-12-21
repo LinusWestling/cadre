@@ -323,6 +323,109 @@ describe('ActivityKit push planning and delivery', () => {
     return devices;
   }
 
+  it('uses one summary token across projects, alerts once per waiting period and ends quietly', async () => {
+    const bus = new EventBus();
+    const devices = await devicesWithPush(bus);
+    const id = devices.nativePushTargets()[0]!.deviceId;
+    await devices.setSummary(id, true);
+    const pushes: NativeActivityPush[] = [];
+    const sendAlert = vi.fn();
+    const sender = {
+      sendAlert,
+      sendActivity: async (_r: unknown, push: NativeActivityPush) => {
+        pushes.push(push);
+        return { ok: true, status: 200, gone: false };
+      },
+    } as unknown as NativePushSender;
+    const notifier = new NativeActivityNotifier({
+      bus,
+      devices,
+      sender: async () => sender,
+      connectedDeviceIds: () => new Set(),
+      log,
+    });
+    const notes = new PushNotifier({
+      bus,
+      devices,
+      log,
+      nativeSender: async () => sender,
+      sender: async () => {
+        throw Error('unexpected web push');
+      },
+      repoName: () => 'Private',
+      appOrigin: () => 'https://example.test',
+      connectedDeviceIds: () => new Set(),
+      sessions: () => [a, b],
+    });
+    onTestFinished(() => {
+      notifier.dispose();
+      notes.dispose();
+    });
+    const now = new Date().toISOString();
+    const a = {
+      id: 'a',
+      repoId: 'repo',
+      title: 'Private',
+      state: 'running',
+      createdAt: now,
+      updatedAt: now,
+    } as SessionSummary;
+    const b = { ...a, id: 'b', repoId: 'repo2' };
+    bus.emit('session.created', a);
+    await eventually(() => pushes.length === 1);
+    expect(pushes[0]?.attributes?.key).toBe('cadre-inbox');
+    bus.emit('session.created', b);
+    await devices.setNativeActivity(id, 'cadre-inbox', 'd'.repeat(64));
+    await eventually(() => pushes.length === 2);
+    expect(pushes[1]?.contentState.summary).toEqual({ working: 2, waiting: 0, done: 0, projects: 2 });
+    const req = {
+      id: 'req',
+      sessionId: 'a',
+      kind: 'question',
+      detail: {},
+      options: [],
+      createdAt: now,
+    } as unknown as PermissionRequest;
+    bus.emit('permission.requested', req);
+    await eventually(() => pushes.length === 3);
+    bus.emit('permission.requested', { ...req, id: 'other', sessionId: 'b' });
+    await eventually(() => pushes.length === 4);
+    expect(pushes[3]?.contentState.summary?.waiting).toBe(2);
+    bus.emit('permission.resolved', {
+      sessionId: 'a',
+      requestId: 'req',
+      by: 'desktop',
+      outcome: 'selected',
+      optionId: 'ok',
+    });
+    bus.emit('permission.resolved', {
+      sessionId: 'b',
+      requestId: 'other',
+      by: 'desktop',
+      outcome: 'selected',
+      optionId: 'ok',
+    });
+    await eventually(() => pushes.length === 5);
+    bus.emit('session.updated', { ...a, state: 'idle' });
+    await eventually(() => pushes.length === 6);
+    bus.emit('session.updated', { ...b, state: 'idle' });
+    await eventually(() => pushes.length === 7);
+    expect(pushes.map((p) => p.event)).toEqual([
+      'start',
+      'update',
+      'update',
+      'update',
+      'update',
+      'update',
+      'end',
+    ]);
+    expect(pushes.filter((p) => p.notify)).toEqual([pushes[2]]);
+    expect(pushes[6]?.contentState.summary?.done).toBe(2);
+    expect(sendAlert).not.toHaveBeenCalled();
+    expect(JSON.stringify(pushes)).not.toContain('Private');
+    expect(new Set(pushes.map((p) => p.timestamp)).size).toBe(pushes.length);
+  });
+
   it('rejects unsaved tokens and allows an identical retry after storage recovers', async () => {
     const devices = await devicesWithPush(new EventBus());
     const { deviceId, registration } = devices.nativePushTargets()[0]!;

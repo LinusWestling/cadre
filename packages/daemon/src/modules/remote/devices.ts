@@ -31,6 +31,7 @@ export interface NativePushRegistration {
   /** Separate value exchanged over the authenticated device connection; base64url, 32 bytes. */
   encryptionKey: string;
   environment: 'production' | 'sandbox';
+  summary?: boolean;
   pushToStartToken?: string;
   /** Session/activity key → ActivityKit update token. */
   activities: Record<string, string>;
@@ -332,6 +333,14 @@ export class Devices implements DeviceAuthority {
       activities: d.nativePush?.environment === registration.environment ? d.nativePush.activities : {},
       createdAt: new Date(this.#now()).toISOString(),
     });
+  }
+
+  async setSummary(id: string, enabled: boolean): Promise<void> {
+    const device = this.get(id);
+    const registration = device?.nativePush;
+    if (!device || !registration) return fail('conflict', 'Register native push first');
+    if (!!registration.summary === enabled) return;
+    await this.#replaceNative(device, { ...registration, summary: enabled, activities: {} });
   }
 
   async setNativeActivity(id: string, key: string | undefined, token: string | null): Promise<void> {

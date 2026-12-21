@@ -257,6 +257,12 @@ export function registerRemote(
     await devices.setNativePush(id, registration);
     return null;
   });
+  router.register('push.native.summary', async ({ enabled }, caller) => {
+    const id = caller.deviceId ?? fail('bad_request', 'Native push is for paired devices');
+    await loaded;
+    await devices.setSummary(id, enabled);
+    return null;
+  });
   router.register('push.native.activity', async ({ key, token }, caller) => {
     const id = caller.deviceId ?? fail('bad_request', 'Native push is for paired devices');
     await loaded;

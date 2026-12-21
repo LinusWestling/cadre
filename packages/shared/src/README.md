@@ -36,6 +36,7 @@ workspace code. Domain data and wire contracts live here; product behavior stays
 | `harnesses.ts` | `HARNESSES` CLI capabilities plus install/login command helpers. |
 | `knowledge.ts` | Agent tools/MCP capabilities and memory entries/types. |
 | `connectors.ts` | Connectors: the MCP servers the app adds to every session (names only, never stored values). |
+| `liveSummary.ts` | One inbox activity key and session counts for the native phone and desktop sender. |
 | `notificationPreferences.ts` | Validated standard and visual notification preferences for a paired device. |
 | `system.ts` | Preview, dev server, terminal, native attention, remote/pairing, skills and settings contracts. |
 | `usage.ts` | Provider/session usage, rate windows, spend and source metadata. |
