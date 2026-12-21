@@ -115,6 +115,131 @@ stop()`;
     expect(definitionAt(state, doc.lastIndexOf('stop'))?.definition).toMatchObject({ line: 2 });
     expect(definitionAt(state, doc.lastIndexOf('stop'))?.definition.imported).toBeUndefined();
   });
+
+  it('uses the relative import as the fallback for instances, typed parameters and direct members', () => {
+    const doc = `import { Queue as WorkQueue, actions } from './queue'
+const unused = {}, queue = new WorkQueue<string>()
+function process(unrelated: object, pending?: WorkQueue<string>) { pending?.clear(); unrelated.clear() }
+queue.clear()
+new WorkQueue().clear()
+WorkQueue.reset()
+actions.start()`;
+    const state = editor(doc);
+    for (const [call, alias, name, member] of [
+      ['pending?.clear', 'WorkQueue', 'Queue', 'clear'],
+      ['queue.clear', 'WorkQueue', 'Queue', 'clear'],
+      ['new WorkQueue().clear', 'WorkQueue', 'Queue', 'clear'],
+      ['WorkQueue.reset', 'WorkQueue', 'Queue', 'reset'],
+      ['actions.start', 'actions', 'actions', 'start'],
+    ] as const) {
+      expect(definitionAt(state, doc.indexOf(call) + call.length - member.length)?.definition).toMatchObject({
+        from: doc.indexOf(alias),
+        to: doc.indexOf(alias) + alias.length,
+        line: 1,
+        imported: { source: './queue', name, member },
+      });
+    }
+    expect(definitionAt(state, doc.indexOf('unrelated.clear') + 'unrelated.'.length)).toBeUndefined();
+  });
+
+  it('does not follow shadowed imports, unknown receivers, packages or unrelated calls', () => {
+    const doc = `import { Queue, actions } from './queue'
+import { Tools } from 'lib'
+function use(Queue: object, actions: object) {
+  const queue = new Queue()
+  queue.clear()
+  actions.clear()
+}
+const result = make(Queue), empty = {}
+result.clear()
+empty.clear()
+unknown.clear()
+Tools.clear()
+new (make(Queue))().clear()
+function other(value: Queue | object) { value.clear() }
+const factory = { create() {} }
+factory.create().clear()
+function destructured({ actions }: { actions: object }) { actions.clear() }
+try { throw 0 } catch (Queue) { Queue.clear() }
+{ const [actions] = []; actions.clear() }`;
+    const state = editor(doc);
+    for (const match of doc.matchAll(/clear/g)) expect(definitionAt(state, match.index)).toBeUndefined();
+  });
+
+  it('resolves default and namespace members through their module exports', () => {
+    const doc = `import DefaultQueue from './default'
+import * as tools from '../tools'
+const queue = new tools.Queue()
+function use(typed: tools.Queue) { typed.run() }
+DefaultQueue.run()
+tools.Queue.run()
+queue.run()
+tools.actions.run()
+tools.run()
+function local(tools: object) { tools.actions.run() }`;
+    const state = editor(doc);
+    for (const [call, imported] of [
+      ['DefaultQueue.run', { source: './default', name: 'default', member: 'run', receiver: 'static' }],
+      ['tools.Queue.run', { source: '../tools', name: 'Queue', member: 'run', receiver: 'static' }],
+      ['queue.run', { source: '../tools', name: 'Queue', member: 'run', receiver: 'instance' }],
+      ['typed.run', { source: '../tools', name: 'Queue', member: 'run', receiver: 'instance' }],
+      ['tools.actions.run', { source: '../tools', name: 'actions', member: 'run', receiver: 'static' }],
+      ['tools.run', { source: '../tools', name: 'run' }],
+    ] as const) {
+      expect(definitionAt(state, doc.indexOf(call) + call.length - 3)?.definition.imported).toEqual(imported);
+    }
+    expect(definitionAt(state, doc.lastIndexOf('run'))).toBeUndefined();
+  });
+});
+
+describe('namedExport members', () => {
+  const source = `class Queue {
+  /** Drain pending work. */
+  clear(force: boolean): void {}
+  static reset() {}
+}
+export { Queue as WorkQueue }
+export const other = { clear() {} }, actions = {
+  // Start the job.
+  start() {},
+  nested: { stop() {} },
+}
+export const queue = new Queue()
+export default Queue`;
+
+  it('returns the member signature and description from the chosen export', () => {
+    const tree = ts.language.parser.parse(source);
+    const doc = Text.of(source.split('\n'));
+    for (const name of ['WorkQueue', 'queue', 'default']) {
+      expect(namedExport(tree, doc, name, 'clear')).toMatchObject({
+        from: source.indexOf('clear'),
+        line: 3,
+        signature: 'clear(force: boolean): void',
+        description: 'Drain pending work.',
+      });
+    }
+    expect(namedExport(tree, doc, 'WorkQueue', 'reset')?.signature).toBe('static reset()');
+    expect(namedExport(tree, doc, 'actions', 'start')).toMatchObject({
+      from: source.indexOf('start'),
+      signature: 'start()',
+      description: 'Start the job.',
+    });
+    for (const name of ['clear', 'stop']) expect(namedExport(tree, doc, 'actions', name)).toBeUndefined();
+    expect(namedExport(tree, doc, 'Queue', 'clear')).toBeUndefined();
+  });
+
+  it.each([
+    'export default class Queue { clear() {} }',
+    'export default { clear() {} }',
+    'class Queue { clear() {} }; export { Queue as default }',
+  ])('looks up methods of %s', (source) => {
+    expect(
+      namedExport(ts.language.parser.parse(source), Text.of([source]), 'default', 'clear'),
+    ).toMatchObject({
+      from: source.indexOf('clear'),
+      signature: 'clear()',
+    });
+  });
 });
 
 it('rejects incomplete trees and oversized documents even when the export is at the start', () => {
@@ -170,4 +295,11 @@ describe('binding scopes', () => {
 it('ends for-loop scope exactly after the closing brace', () => {
   const doc = 'let i=10; for(let i=0;i<5;i++){}i++';
   expect(definitionAt(editor(doc), doc.lastIndexOf('i'))?.definition.from).toBe(doc.indexOf('i=10'));
+});
+
+it('scopes catch parameters to their own clause', () => {
+  const doc = 'const run = () => {}; try {} catch (run) { run() } run()';
+  const state = editor(doc);
+  expect(definitionAt(state, doc.indexOf('run()'))?.definition.from).toBe(doc.indexOf('run)'));
+  expect(definitionAt(state, doc.lastIndexOf('run()'))?.definition.from).toBe(doc.indexOf('run'));
 });

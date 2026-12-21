@@ -1,11 +1,6 @@
 import type { ReactNode } from 'react';
 
-const KEYWORDS =
-  'export|function|const|let|var|return|if|else|for|while|import|from|type|interface|class|new|await|async|null|true|false|undefined|def|self|None|fn|pub|use|struct|impl|enum|switch|case|break|throw|try|catch|extends|static';
-const TOKEN = new RegExp(
-  `(\\/\\/.*$)|("(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|\`(?:[^\`\\\\]|\\\\.)*\`)|\\b(${KEYWORDS})\\b|(\\b\\d+(?:\\.\\d+)?\\b)`,
-  'g',
-);
+import { TOKEN } from './fallback.ts';
 
 /** Tiny syntax colouring for diff lines (the wireframe's `hl()`): comments, strings, keywords, numbers. */
 export function highlight(line: string): ReactNode {

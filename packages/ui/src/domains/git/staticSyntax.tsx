@@ -10,7 +10,11 @@ const MAX_SPANS = 4_000;
 const MAX_LINES = 800;
 
 /** Keep line boundaries (including blank lines) even for a single multiline token. */
-export function syntaxLines(source: string, language: LanguageSupport): ReactNode[][] | undefined {
+export function syntaxLines(
+  source: string,
+  language: LanguageSupport,
+  renderCall?: (row: number, col: number, text: string) => ReactNode,
+): ReactNode[][] | undefined {
   if (source.length > MAX_CHARS || source.split('\n', MAX_LINES + 1).length > MAX_LINES) return;
   // Bound synchronous parsing too, e.g. for deeply nested generated code.
   const parser = language.language.parser.startParse(source);
@@ -21,26 +25,31 @@ export function syntaxLines(source: string, language: LanguageSupport): ReactNod
   const rows: ReactNode[][] = [[]];
   let at = 0;
   let spans = 0;
+  let lineStart = 0;
   let newline = source.indexOf('\n');
   function append(end: number, style?: string) {
     while (at < end) {
       const stop = newline < 0 || newline >= end ? end : newline;
       if (stop > at) {
         const part = source.slice(at, stop);
+        const call =
+          style === 'syn-function' ? renderCall?.(rows.length - 1, at - lineStart, part) : undefined;
         rows[rows.length - 1]?.push(
-          style ? (
-            <span key={at} className={style}>
-              {part}
-            </span>
-          ) : (
-            part
-          ),
+          call ??
+            (style ? (
+              <span key={at} className={style}>
+                {part}
+              </span>
+            ) : (
+              part
+            )),
         );
       }
       at = stop;
       if (stop < end) {
         rows.push([]);
         at++;
+        lineStart = at;
         newline = source.indexOf('\n', at);
       }
     }
@@ -72,7 +81,11 @@ export function CodeSnippet({ code, lang }: { code: string; lang?: string }) {
 }
 
 /** Each side is a separate fragment. Never feed removed lines to the new side's parser. */
-export function diffSyntax(file: GitDiffFile, language: LanguageSupport) {
+export function diffSyntax(
+  file: GitDiffFile,
+  language: LanguageSupport,
+  renderCall?: (line: DiffLine, col: number, text: string) => ReactNode,
+) {
   const sides = { old: new Map<DiffLine, ReactNode>(), new: new Map<DiffLine, ReactNode>() };
   function get(line: DiffLine, side: 'old' | 'new' = line.kind === 'del' ? 'old' : 'new') {
     return sides[side].get(line);
@@ -90,7 +103,16 @@ export function diffSyntax(file: GitDiffFile, language: LanguageSupport) {
       if (!side.length) continue;
       for (const l of side) remaining -= l.text.length + 1;
       if (remaining < 0 || performance.now() >= deadline) return { get };
-      const rows = syntaxLines(side.map((l) => l.text).join('\n'), language);
+      const rows = syntaxLines(
+        side.map((l) => l.text).join('\n'),
+        language,
+        version === 'new' && renderCall
+          ? (row, col, text) => {
+              const line = side[row];
+              return line && renderCall(line, col, text);
+            }
+          : undefined,
+      );
       if (rows)
         side.forEach((l, i) => {
           if (l.text) sides[version].set(l, rows[i]);

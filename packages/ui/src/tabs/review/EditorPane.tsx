@@ -6,17 +6,19 @@ import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
 import type { MenuItem } from '../../design/Popover.tsx';
 import { CodeEditor, type CursorInfo, type EditorSelection } from '../../domains/git/CodeEditor.tsx';
+import { useImportLookup } from '../../domains/git/data.ts';
 import { cutText } from '../../domains/git/editorMenu.ts';
+import type { Destination } from '../../domains/git/importDefinition.ts';
 import { languageFor } from '../../domains/git/languages.ts';
-import type { ImportTarget } from '../../domains/git/symbols.ts';
 import { useAskAi } from '../../domains/sessions/components/AskAi.tsx';
 import { useApp } from '../../state/app.tsx';
 import { pushToast } from './gitToast.tsx';
-import { type Destination, importDefinition } from './importDefinition.ts';
 
 /** Unsaved edits survive switching files (kept per repo + path until saved or discarded). */
 const drafts = new Map<string, string>();
-export const hasDraft = (repoId: string, path: string): boolean => drafts.has(`${repoId}:${path}`);
+export function useReviewDraft(repoId: string) {
+  return useCallback((candidate: string) => drafts.get(`${repoId}:${candidate}`), [repoId]);
+}
 
 /** Gutter marks for lines changed vs HEAD (cr-editor). Untracked files are all new. */
 async function loadMarks(
@@ -150,31 +152,8 @@ export function EditorPane({
     if (s.goToDefinition) edit.unshift({ label: 'Go to Definition', run: s.goToDefinition });
     ask.open(e, { text: s.text, lines: { from: s.fromLine, to: s.toLine } }, edit);
   };
-  async function followImport(target: ImportTarget, live: () => boolean) {
-    try {
-      const found = await importDefinition(
-        path,
-        target,
-        async (candidate) => {
-          const draft = drafts.get(`${repoId}:${candidate}`);
-          if (draft !== undefined) return draft;
-          try {
-            const f = await api.call('fs.read', { repoId, path: candidate });
-            return f.binary ? '' : f.content;
-          } catch (error) {
-            if (error instanceof ApiError && error.code === 'not_found') return;
-            throw error;
-          }
-        },
-        live,
-      );
-      if (!live()) return;
-      if (found) onDefinition(found);
-      else toast(`Couldn’t find ${target.name} in ${target.source}`, 'info');
-    } catch {
-      if (live()) toast(`Couldn’t open ${target.source}`, 'error');
-    }
-  }
+  const draft = useReviewDraft(repoId);
+  const lookup = useImportLookup(repoId, path, draft);
 
   const save = useCallback(
     async (overwrite = false) => {
@@ -252,7 +231,8 @@ export function EditorPane({
           path={path}
           marks={marks}
           initialSelection={rev === 1 ? destination : undefined}
-          onImport={followImport}
+          lookup={lookup}
+          onImport={onDefinition}
           onChange={(v) => {
             setText(v);
             if (v === current.current.file?.content) drafts.delete(key);

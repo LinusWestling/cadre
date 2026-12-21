@@ -5,7 +5,7 @@ import type { PreviewItem } from '@aieditor/shared';
  * The Preview tab may not be mounted yet, so the request waits here until it takes it.
  */
 /** File-only session grants stay in memory and never register their directory as a workspace. */
-export type PreviewSelection = PreviewItem & { chatUrl?: string };
+export type PreviewSelection = PreviewItem & { chatUrl?: string; selection?: { from: number; name: string } };
 type PreviewRequest = string | PreviewSelection;
 let pending: PreviewRequest | null = null;
 const subs = new Set<() => void>();

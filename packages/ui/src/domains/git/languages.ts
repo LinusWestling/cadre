@@ -1,13 +1,21 @@
 import type { LanguageSupport } from '@codemirror/language';
 import { tags as t, tagHighlighter } from '@lezer/highlight';
 import { useEffect, useState } from 'react';
+import { fallback } from './fallback.ts';
 import './syntax.css';
 
 type Load = () => Promise<LanguageSupport>;
 const languages = new Map<string, { name: string; load: Load }>();
 function register(keys: string, name: string, load: Load) {
   let pending: ReturnType<Load> | undefined;
-  const entry = { name, load: () => (pending ??= load()) };
+  const entry = {
+    name,
+    load: () =>
+      (pending ??= load().catch((error) => {
+        pending = undefined;
+        throw error;
+      })),
+  };
   for (const key of keys.split(' ')) languages.set(key, entry);
 }
 
@@ -23,6 +31,12 @@ register('htm html', 'HTML', async () => (await import('@codemirror/lang-html'))
 register('md markdown', 'Markdown', async () => (await import('@codemirror/lang-markdown')).markdown());
 register('py pyw pyi python', 'Python', async () => (await import('@codemirror/lang-python')).python());
 register('yml yaml', 'YAML', async () => (await import('@codemirror/lang-yaml')).yaml());
+
+register(
+  'c h m mm cc cpp cxx hpp cs fs fsx dart go java kt kts lua php rb rs scala sh bash zsh sql swift vue svelte scss less',
+  'Code',
+  async () => fallback,
+);
 
 export function languageFor(path: string) {
   return languages.get(path.slice(path.lastIndexOf('.') + 1).toLowerCase());

@@ -1,7 +1,7 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { bracketMatching, indentOnInput, syntaxHighlighting } from '@codemirror/language';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
-import { EditorState, type Extension, StateEffect, StateField } from '@codemirror/state';
+import { Compartment, EditorState, type Extension, StateEffect, StateField } from '@codemirror/state';
 import {
   closeHoverTooltips,
   drawSelection,
@@ -15,10 +15,13 @@ import {
 } from '@codemirror/view';
 import { useEffect, useRef, useState } from 'react';
 import { Menu } from '../../design/Popover.tsx';
+import type { useImportLookup } from './data.ts';
 import { editTarget, menuKind, replaceTarget } from './editorMenu.ts';
+import { fallback } from './fallback.ts';
+import type { Destination } from './importDefinition.ts';
 import { colours, languageFor } from './languages.ts';
-import { navigation, reveal } from './navigation.ts';
-import { type Definition, definitionAt, type ImportTarget } from './symbols.ts';
+import { navigation, refreshCalls, reveal } from './navigation.ts';
+import { type Definition, definitionAt } from './symbols.ts';
 
 const theme = EditorView.theme({
   '&': { height: '100%', backgroundColor: 'transparent', color: 'var(--text)', fontSize: '12px' },
@@ -125,6 +128,7 @@ export function CodeEditor({
   marks,
   scrollToLine,
   initialSelection,
+  lookup,
   onImport,
   extensions,
   onChange,
@@ -139,7 +143,8 @@ export function CodeEditor({
   marks?: Map<number, 'add' | 'mod'>;
   scrollToLine?: number | null;
   initialSelection?: { from: number; name: string };
-  onImport?: (target: ImportTarget, live: () => boolean) => void;
+  lookup?: ReturnType<typeof useImportLookup>;
+  onImport?: (target: Destination, live: () => boolean) => void | Promise<void>;
   /** Extra CodeMirror extensions, read when the editor is built (`docKey`). */
   extensions?: Extension[];
   onChange?: (v: string) => void;
@@ -154,21 +159,24 @@ export function CodeEditor({
   const [menu, setMenu] = useState<{ x: number; y: number; run: () => void } | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
-  const cb = useRef({ onChange, onSave, onCursor, onSelectionMenu, onImport });
-  cb.current = { onChange, onSave, onCursor, onSelectionMenu, onImport };
+  const cb = useRef({ onChange, onSave, onCursor, onSelectionMenu, lookup, onImport });
+  cb.current = { onChange, onSave, onCursor, onSelectionMenu, lookup, onImport };
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: rebuild only when the document identity changes
   useEffect(() => {
     if (!host.current) return;
     let alive = true;
     const lang = languageFor(path);
+    const grammar = new Compartment();
     let request = 0;
     function jump(target: Definition) {
       if (!alive) return;
       const doc = v.state.doc;
       const id = ++request;
-      if (target.imported && cb.current.onImport) {
-        cb.current.onImport(target.imported, () => alive && id === request && doc === v.state.doc);
+      const { lookup, onImport } = cb.current;
+      if (target.imported && lookup && onImport) {
+        const live = () => alive && id === request && doc === v.state.doc;
+        void lookup.resolve(target.imported, live, (to) => onImport(to, live));
       } else reveal(v, target.from, target.to);
     }
     setMenu(null);
@@ -184,8 +192,9 @@ export function CodeEditor({
       bracketMatching(),
       highlightSelectionMatches(),
       search({ top: false }),
+      grammar.of(lang ? fallback : []),
       syntaxHighlighting(colours),
-      navigation(jump),
+      navigation(jump, () => cb.current.lookup),
       theme,
       keymap.of([
         {
@@ -264,12 +273,12 @@ export function CodeEditor({
       const { from, name } = initialSelection;
       if (v.state.sliceDoc(from, from + name.length) === name) reveal(v, from, from + name.length);
     }
-    // Appending the parser preserves edits, selection and undo made during the import.
+    // Colour code immediately. Swapping the grammar preserves typing, selection and undo.
     void lang?.load().then(
       (support) => {
-        if (alive) v.dispatch({ effects: StateEffect.appendConfig.of(support) });
+        if (alive && support !== fallback) v.dispatch({ effects: grammar.reconfigure(support) });
       },
-      () => {},
+      () => {}, // The lightweight grammar stays active if a chunk fails to load.
     );
     return () => {
       alive = false;
@@ -277,6 +286,10 @@ export function CodeEditor({
       view.current = null;
     };
   }, [docKey, path, readOnly]);
+
+  useEffect(() => {
+    if (lookup) view.current?.dispatch({ effects: refreshCalls.of(null) });
+  }, [lookup]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: docKey re-applies marks to a rebuilt editor
   useEffect(() => {

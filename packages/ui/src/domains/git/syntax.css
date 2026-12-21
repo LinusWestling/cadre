@@ -1,5 +1,5 @@
-html[data-theme=dark]{--cm-kw:#c49bff;--cm-str:#9be3a8;--cm-num:#ffc27a;--cm-fn:#7fc4ff;--cm-type:#ffb6a0}
-html[data-theme=light]{--cm-kw:#7a3bd6;--cm-str:#1d7a3c;--cm-num:#b35c00;--cm-fn:#1d5fd1;--cm-type:#b3441f}
+html[data-theme=dark]{--cm-kw:#c49bff;--cm-str:#9be3a8;--cm-num:#ffc27a;--cm-fn:#7fc4ff;--cm-type:#ffb6a0;--cm-call:#ff9bd1}
+html[data-theme=light]{--cm-kw:#7a3bd6;--cm-str:#1d7a3c;--cm-num:#b35c00;--cm-fn:#1d5fd1;--cm-type:#b3441f;--cm-call:#a71c68}
 .syn-keyword{color:var(--cm-kw)}
 .syn-string{color:var(--cm-str)}
 .syn-number{color:var(--cm-num)}
@@ -12,3 +12,5 @@ html[data-theme=light]{--cm-kw:#7a3bd6;--cm-str:#1d7a3c;--cm-num:#b35c00;--cm-fn
 .code-definition{padding:var(--s2) var(--s3);max-width:min(460px,80vw);max-height:40vh;overflow:auto;overflow-wrap:anywhere;white-space:normal;font:var(--t-sm)/1.5 var(--font)}
 .code-definition code{display:block;color:var(--cm-fn);font-family:var(--mono);white-space:pre-wrap}
 .code-definition p{margin:var(--s1) 0;color:var(--text)}
+.ln .syn-call,.cm-content .syn-call,.cm-content .syn-call .syn-function{color:var(--cm-call)}
+.syn-call:hover{text-decoration:underline;text-underline-offset:3px}
