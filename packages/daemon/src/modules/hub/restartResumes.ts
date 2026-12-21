@@ -221,6 +221,7 @@ export class HubRestartResumes {
       fromSessionId: children[0]?.id ?? parent.id,
       toSessionId: parent.id,
       direction: 'report',
+      keepForRetry: false,
       text: `The app restarted and interrupted your turn. Your hub children are:\n${states}\nContinue where you stopped and coordinate their work.`,
     });
   }

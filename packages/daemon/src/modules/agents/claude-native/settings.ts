@@ -82,6 +82,8 @@ export function buildSettings(o: SettingsInput): Record<string, unknown> {
     if (ev === 'Stop') h.push(rewake as never);
     hooks[ev] = [TOOL_EVENTS.has(ev) ? { matcher: '*', hooks: h } : { hooks: h }];
   }
+  // Re-arm the long poll when an idle Claude has lost its SessionStart or Stop waiter.
+  hooks.Notification?.push({ matcher: 'idle_prompt', hooks: [rewake] });
   return {
     hooks,
     ...(o.statusLine ? { statusLine: o.statusLine } : {}),
@@ -224,8 +226,8 @@ async function rewake() {
     try {
       const res = await call('GET');
       if (res.status === 200) {
-        process.stderr.write(res.text);
-        process.exit(2);
+        process.stderr.write(res.text, () => process.exit(2));
+        return;
       }
       if (res.status !== 204) process.exit(0);
       errors = 0;

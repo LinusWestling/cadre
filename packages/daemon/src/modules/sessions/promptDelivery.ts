@@ -42,7 +42,7 @@ export interface DeliveryHost {
   update(e: Entry, patch: Partial<SessionSummary>): void;
   /** The session's CLI was closed here: its open tool calls and own sub-agents ended with it. */
   closed(e: Entry): void;
-  save(e: Entry): void;
+  save(e: Entry, immediate?: boolean): Promise<boolean> | undefined;
   usage(e: Entry, raw: unknown): void;
   claimSlot(e: Entry): void;
   /** session.retry: (re)start the session, which then sends what is pending. */
@@ -184,6 +184,7 @@ export class PromptDelivery {
       await started;
       return;
     }
+    if (!background) this.sendReports(e);
     this.#run(e, prompt, 'new', whileWorking);
   }
 
@@ -312,12 +313,35 @@ export class PromptDelivery {
     if (msg.deliver === false) return failed('Recorded in the transcript only');
     if (to.summary.archived) return failed('Session is archived');
     if (to.childExternalId) return failed('CLI sub-agents cannot be prompted directly');
-    const keep = (reason: string): HubPromptResult => {
-      if (msg.direction !== 'message' || msg.resumeAfterLimit || msg.keepForRetry === false)
+    const nativeReport =
+      msg.direction === 'report' && to.summary.backend === 'claude-native' && msg.keepForRetry !== false;
+    const keep = async (reason: string): Promise<HubPromptResult> => {
+      if (
+        msg.keepForRetry === false ||
+        msg.resumeAfterLimit ||
+        (msg.direction !== 'message' && !nativeReport)
+      )
         return failed(reason);
-      to.pendingHub = [...(to.pendingHub ?? []), { fromSessionId: msg.fromSessionId, body }];
-      this.#host.save(to);
-      return { ...failed(reason), queued: true, reason: `${reason}. Message kept for session Retry.` };
+      const message = {
+        fromSessionId: msg.fromSessionId,
+        body,
+        ...(nativeReport ? { kind: 'report' as const } : {}),
+      };
+      to.pendingHub = [...(to.pendingHub ?? []), message];
+      if (nativeReport) {
+        // A concurrent prompt must not hand this off while the wait fallback is still possible.
+        this.#saving.add(message);
+        const saved = await this.#host.save(to, true);
+        this.#saving.delete(message);
+        if (!saved) {
+          to.pendingHub = to.pendingHub.filter((p) => p !== message);
+          return failed('Could not save the report for the parent');
+        }
+      } else this.#host.save(to);
+      return {
+        ...failed(nativeReport ? reason : `${reason}. Message kept for session Retry.`),
+        queued: true,
+      };
     };
     const loginNeeded = () => to.summary.state === 'login-needed';
     const login = {
@@ -349,7 +373,7 @@ export class PromptDelivery {
     to.hubStop ??= new AbortController();
     const stopped = to.hubStop.signal;
     if (stopped.aborted) return failed(String(stopped.reason));
-    const busy = this.#queueWhileBusy(to, msg, body, stopped);
+    const busy = !nativeReport && this.#queueWhileBusy(to, msg, body, stopped);
     if (busy) return busy;
     const timeout = new AbortController();
     const signal = AbortSignal.any([stopped, timeout.signal, ...(msg.signal ? [msg.signal] : [])]);
@@ -384,6 +408,7 @@ export class PromptDelivery {
       const latest = activeLimit();
       if (latest) throw new Error(limitStatus(latest));
       this.#host.claimSlot(to);
+      if (nativeReport) return; // Queue outside the race: a Stop during persistence must not enqueue twice.
       const live = to.live;
       handedOver = true;
       await live
@@ -404,6 +429,12 @@ export class PromptDelivery {
         }),
         deliver(),
       ]);
+      if (nativeReport) {
+        clearTimeout(timer);
+        const queued = await keep('Waiting for Claude to pick up the report');
+        this.sendReports(to);
+        return queued;
+      }
       if (to.summary.state === 'paused') return failed(limitStatus(to.summary.usagePause ?? {}));
       // The turn it started ended on the login: the CLI has the message and goes on with it.
       if (loginNeeded()) return { ...login, delivered: true, queued: true };
@@ -413,6 +444,7 @@ export class PromptDelivery {
     } catch (error) {
       if (loginNeeded()) return hold();
       const reason = error instanceof Error ? error.message : String(error);
+      if (nativeReport && timeout.signal.aborted) return keep(reason);
       const refused = backendFailure?.code === 'limit' || backendFailure?.code === 'rate-limited';
       // Stop can win while launch is pending. Before handover no CLI could have accepted the body.
       if (
@@ -481,9 +513,40 @@ export class PromptDelivery {
     };
   }
 
+  // Claude's hook takes the message out of its queue only on pickup. A confirmation deadline would
+  // abort that queue and lose the report. Keep the envelope with the parent until the hook takes it,
+  // even if the child archives or the parent has to start again. Retry must not add a second waiter.
+  // Restart delivery is at least once. A crash between hook pickup and saving the removal
+  // can replay the report because the hook has no durable receipt.
+  readonly #saving = new WeakSet<object>();
+  readonly #sending = new WeakMap<object, BackendSession>();
+
+  sendReports(e: Entry): void {
+    const live = e.live;
+    if (!e.pendingHub?.length || !live || e.closing || e.summary.archived || live.isAlive?.() === false)
+      return;
+    for (const report of e.pendingHub) {
+      if (report.kind !== 'report' || this.#saving.has(report) || this.#sending.get(report) === live)
+        continue;
+      e.hubStop ??= new AbortController();
+      if (e.hubStop.signal.aborted) return;
+      this.#sending.set(report, live);
+      void live.deliverHubMessage(report.body, report.fromSessionId, e.hubStop.signal).then(
+        () => {
+          e.pendingHub = e.pendingHub?.filter((p) => p !== report) ?? [];
+          this.#host.save(e, true);
+        },
+        () => {
+          if (this.#sending.get(report) === live) this.#sending.delete(report);
+        },
+      );
+    }
+  }
+
   /** Send refused direct messages over the hub transport when the session is retried. */
   async retryHub(e: Entry, signal: AbortSignal): Promise<void> {
-    const waiting = [...(e.pendingHub ?? [])];
+    this.sendReports(e);
+    const waiting = e.pendingHub?.filter((p) => p.kind !== 'report') ?? [];
     for (const message of waiting) {
       if (signal.aborted || !e.live) return;
       if (!e.pendingHub?.includes(message)) continue;
