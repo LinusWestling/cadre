@@ -101,7 +101,12 @@ export interface Entry extends Omit<Persisted, 'pendingPrompt' | 'items'>, Timel
   rate?: { attempt: number; timer: NodeJS.Timeout };
 }
 
-const LIVE_STATES = ['starting', 'running', 'waiting'];
+export function wasWorking({ summary, pendingHub }: Pick<Persisted, 'summary' | 'pendingHub'>): boolean {
+  return (
+    ['starting', 'running', 'waiting'].includes(summary.state) ||
+    (['idle', 'error'].includes(summary.state) && !!pendingHub?.some((m) => m.kind === 'report'))
+  );
+}
 
 /**
  * The session entries and their files in `<dataDir>/sessions/<id>.json`: hydration, debounced saves,
@@ -112,7 +117,7 @@ export class SessionStore {
   #log: Logger;
   #entries = new Map<string, Entry>();
   #saveTimers = new Map<string, NodeJS.Timeout>();
-  #writes = new Map<string, Promise<void>>();
+  #writes = new Map<string, Promise<boolean>>();
   #taskFile: string;
   #tasks: Map<string, RepoTasks> | undefined = new Map();
   #taskWrite: Promise<unknown> = Promise.resolve();
@@ -205,9 +210,7 @@ export class SessionStore {
       try {
         const p = await readJson<Persisted | null>(path.join(this.#dir, f), null);
         if (!p?.summary?.id) continue;
-        const wasLive =
-          LIVE_STATES.includes(p.summary.state) ||
-          (p.summary.state === 'idle' && !!p.pendingHub?.some((m) => m.kind === 'report'));
+        const wasLive = wasWorking(p);
         // A queued restart does not survive the app: nothing is running to wait for any more.
         // Nor do background tasks: they ended with the CLI.
         const saved: SessionSummary =
@@ -320,7 +323,7 @@ export class SessionStore {
   }
 
   /** Save soon (debounced), or now. */
-  save(e: Entry, immediate = false): Promise<void> | void {
+  save(e: Entry, immediate = false): Promise<boolean> | undefined {
     const id = e.summary.id;
     clearTimeout(this.#saveTimers.get(id));
     this.#saveTimers.delete(id);
@@ -332,35 +335,39 @@ export class SessionStore {
   }
 
   /** Writes per session are chained: writeJson's temp file must never be shared by two writes. */
-  #write(e: Entry): Promise<void> {
+  #write(e: Entry): Promise<boolean> {
     const id = e.summary.id;
     this.#saveTimers.delete(id);
     const prev = this.#writes.get(id) ?? Promise.resolve();
-    const next = prev.then(async () => {
-      if (!this.#entries.has(id)) return;
-      const { task: _task, taskRevision: _revision, taskOffer: _offer, ...summary } = e.summary;
-      const p: Persisted = {
-        summary: e.unmigratedTask ? { ...summary, task: e.unmigratedTask } : summary,
-        items: e.items,
-      };
-      if (e.pendingPrompts?.length)
-        p.pendingPrompts = e.pendingPrompts.map(({ text, source, itemId, images, background }) => ({
-          ...(background ? { background } : {}),
-          text,
-          source,
-          ...(images?.length ? { images } : {}),
-          ...(itemId ? { itemId } : {}),
-        }));
-      if (e.pendingHub?.length) p.pendingHub = e.pendingHub;
-      if (e.notes?.length) p.notes = e.notes;
-      if (e.heldHub) p.heldHub = true;
-      if (e.firstPrompt) p.firstPrompt = e.firstPrompt;
-      if (e.userTitle) p.userTitle = true;
-      if (e.formerExternalIds?.length) p.formerExternalIds = e.formerExternalIds;
-      await writeJson(path.join(this.#dir, `${id}.json`), p).catch((err) =>
-        this.#log.error('saving session failed', { id, error: String(err) }),
-      );
-    });
+    const next = prev
+      .then(async () => {
+        if (!this.#entries.has(id)) return false;
+        const { task: _task, taskRevision: _revision, taskOffer: _offer, ...summary } = e.summary;
+        const p: Persisted = {
+          summary: e.unmigratedTask ? { ...summary, task: e.unmigratedTask } : summary,
+          items: e.items,
+        };
+        if (e.pendingPrompts?.length)
+          p.pendingPrompts = e.pendingPrompts.map(({ text, source, itemId, images, background }) => ({
+            ...(background ? { background } : {}),
+            text,
+            source,
+            ...(images?.length ? { images } : {}),
+            ...(itemId ? { itemId } : {}),
+          }));
+        if (e.pendingHub?.length) p.pendingHub = e.pendingHub;
+        if (e.notes?.length) p.notes = e.notes;
+        if (e.heldHub) p.heldHub = true;
+        if (e.firstPrompt) p.firstPrompt = e.firstPrompt;
+        if (e.userTitle) p.userTitle = true;
+        if (e.formerExternalIds?.length) p.formerExternalIds = e.formerExternalIds;
+        await writeJson(path.join(this.#dir, `${id}.json`), p);
+        return true;
+      })
+      .catch((err) => {
+        this.#log.error('saving session failed', { id, error: String(err) });
+        return false;
+      });
     this.#writes.set(id, next);
     return next;
   }

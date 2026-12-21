@@ -1,3 +1,5 @@
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { ClaudeNativeBackend } from '../src/modules/agents/claude-native/backend.ts';
 import { HookRouter } from '../src/modules/agents/claude-native/hooks.ts';
@@ -89,6 +91,68 @@ it.each([false, true])(
       expect(app.reg.items(parent.id).filter((i) => i.kind === 'hub')).toHaveLength(1);
     } finally {
       vi.useRealTimers();
+      await app.close();
+    }
+  },
+);
+
+it.each(['continue', 'stop', 'write failure', 'crash'])(
+  'retained Claude report after %s',
+  async (scenario) => {
+    let app = await boot();
+    try {
+      const { reg, dataDir, claude } = app;
+      const req = { repoId: 'r', cwd: dataDir };
+      const parent = await reg.create({ ...req, provider: 'claude', backend: 'claude-native' });
+      await reg.waitFor(parent.id, ['idle']);
+      const child = await reg.create({ ...req, provider: 'codex', parentId: parent.id });
+      await reg.waitFor(child.id, ['idle']);
+      const session = claude.session(parent.id)!;
+      const signal = new AbortController().signal;
+      await session.onHook({ hook_event_name: 'SessionStart', source: 'startup' }, signal);
+      const file = path.join(dataDir, 'sessions', `${parent.id}.json`);
+      if (scenario === 'write failure') {
+        await rm(file, { force: true });
+        await mkdir(file);
+      }
+      const result = await reg.deliverHubMessage({
+        fromSessionId: child.id,
+        toSessionId: parent.id,
+        direction: 'report',
+        text: 'result',
+      });
+      if (scenario === 'write failure') {
+        await rm(file, { recursive: true });
+        expect(result.queued).toBeFalsy();
+        expect(result.reason).toContain('Could not save');
+        await reg.retry(parent.id);
+        expect(await session.onRewake(signal)).toBeNull();
+        return;
+      }
+      expect(result.queued).toBe(true);
+      if (scenario === 'crash') {
+        const saved = JSON.parse(await readFile(file, 'utf8'));
+        await app.close();
+        saved.summary.state = 'error';
+        saved.summary.statusLine = 'CLI failed';
+        await writeFile(file, JSON.stringify(saved));
+        app = await boot(dataDir);
+        expect(app.reg.get(parent.id)?.interruptedAt).toBeTruthy();
+        return;
+      }
+      await reg.cancel(parent.id);
+      expect(await session.onRewake(signal)).toBeNull();
+      if (scenario === 'stop') {
+        await app.close();
+        app = await boot(dataDir);
+        expect(app.reg.get(parent.id)?.interruptedAt).toBeUndefined();
+        return;
+      }
+      await reg.prompt(parent.id, 'continue', 'desktop');
+      expect(claude.session(parent.id)).toBe(session);
+      expect(await session.onRewake(signal)).toBe(hubEnvelope(child, 'result'));
+      expect(await session.onRewake(signal)).toBeNull();
+    } finally {
       await app.close();
     }
   },

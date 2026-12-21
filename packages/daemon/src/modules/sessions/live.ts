@@ -71,7 +71,7 @@ import {
   taskRepo,
 } from './repoTasks.ts';
 import { revertToolCall } from './revertEdit.ts';
-import { type Entry, SessionStore } from './store.ts';
+import { type Entry, SessionStore, wasWorking } from './store.ts';
 import { backfillSubagents } from './subagentBackfill.ts';
 import {
   newTimeline,
@@ -1023,6 +1023,8 @@ export class LiveSessionRegistry implements SessionRegistry {
     e.promptStop = (e.promptStop ?? 0) + 1;
     if (e.summary.interruptedAt) this.#update(e, { interruptedAt: undefined });
     this.#blockHub(e, 'Session was stopped');
+    if (['idle', 'error'].includes(e.summary.state) && e.pendingHub?.some((m) => m.kind === 'report'))
+      this.#update(e, { statusLine: 'stopped' });
     e.turnLimit = undefined;
     if (
       e.summary.state === 'paused' ||
@@ -1767,10 +1769,7 @@ export class LiveSessionRegistry implements SessionRegistry {
           };
         } else if (e.summary.state !== 'paused' && e.summary.state !== 'login-needed') {
           const interrupted =
-            (['starting', 'running', 'waiting'].includes(e.summary.state) ||
-              (e.summary.state === 'idle' && e.pendingHub?.some((m) => m.kind === 'report'))) &&
-            e.summary.statusLine !== 'stopping' &&
-            e.summary.statusLine !== 'stopped';
+            wasWorking(e) && e.summary.statusLine !== 'stopping' && e.summary.statusLine !== 'stopped';
           const usagePause = e.turnLimit ?? e.summary.usagePause;
           // A top-level session that reported a limit before its turn ended: saved as the pause it would have
           // become, with its reset deadline, so the timed resume (D55) picks it up after the restart.
