@@ -47,8 +47,8 @@ export interface Persisted {
   items: ChatItem[];
   /** Prompts waiting for the CLI, oldest first; sent in order when it runs. */
   pendingPrompts?: PendingPrompt[];
-  /** Refused direct hub messages, already wrapped with the original sender attribution. */
-  pendingHub?: { fromSessionId: string; body: string }[];
+  /** Direct messages refused by the CLI and reports awaiting Claude's hook, with sender attribution. */
+  pendingHub?: { fromSessionId: string; body: string; kind?: 'report' }[];
   /** Older files: a single waiting prompt (read on load, never written). */
   pendingPrompt?: string;
   /** Notes for the agent, prepended to the next prompt (e.g. "your edit was reverted"). */
@@ -205,7 +205,9 @@ export class SessionStore {
       try {
         const p = await readJson<Persisted | null>(path.join(this.#dir, f), null);
         if (!p?.summary?.id) continue;
-        const wasLive = LIVE_STATES.includes(p.summary.state);
+        const wasLive =
+          LIVE_STATES.includes(p.summary.state) ||
+          (p.summary.state === 'idle' && !!p.pendingHub?.some((m) => m.kind === 'report'));
         // A queued restart does not survive the app: nothing is running to wait for any more.
         // Nor do background tasks: they ended with the CLI.
         const saved: SessionSummary =
@@ -318,16 +320,15 @@ export class SessionStore {
   }
 
   /** Save soon (debounced), or now. */
-  save(e: Entry, immediate = false): void {
+  save(e: Entry, immediate = false): Promise<void> | void {
     const id = e.summary.id;
     clearTimeout(this.#saveTimers.get(id));
     this.#saveTimers.delete(id);
-    if (immediate) void this.#write(e);
-    else
-      this.#saveTimers.set(
-        id,
-        setTimeout(() => void this.#write(e), SAVE_DELAY),
-      );
+    if (immediate) return this.#write(e);
+    this.#saveTimers.set(
+      id,
+      setTimeout(() => void this.#write(e), SAVE_DELAY),
+    );
   }
 
   /** Writes per session are chained: writeJson's temp file must never be shared by two writes. */

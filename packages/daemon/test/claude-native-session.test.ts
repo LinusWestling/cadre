@@ -1,8 +1,10 @@
+import { execFile } from 'node:child_process';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import type { NativeAttention } from '@aieditor/shared';
 import { envVar, HUB_MCP_NAME } from '@aieditor/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -238,6 +240,7 @@ describe('launch (rule 10)', () => {
     const stopRewake = settings.hooks.Stop[0].hooks.find((h: { asyncRewake?: boolean }) => h.asyncRewake);
     expect(stopRewake).toMatchObject({ type: 'command', async: true });
     expect(settings.hooks.SessionStart[0].hooks[0].type).toBe('command');
+    expect(settings.hooks.Notification).toContainEqual({ matcher: 'idle_prompt', hooks: [stopRewake] });
   });
 });
 
@@ -1163,6 +1166,23 @@ describe('hub messages use asyncRewake, never the keyboard (rule 7)', () => {
     expect(await r.session.onRewake(signal())).toContain('REPORT: ok');
     await delivery;
     expect(r.sinkLog.states.at(-1)).toEqual(['running', 'thinking']);
+    expect(r.pty.written).toEqual([]);
+  });
+
+  it('the wake relay exits 2 with the entire large report on stderr', async () => {
+    const r = await rig();
+    await start(r.session);
+    const text = `Report\n${'✓'.repeat(19_000)}`;
+    const delivery = r.session.deliverHubMessage(text, 'child', signal());
+    const relay = path.join(r.dataDir, 'claude-native', 'hook-relay.mjs');
+    const url = `${r.url}/hooks/claude/sess-1/rewake`;
+    await expect(
+      promisify(execFile)(process.execPath, [relay, 'rewake', url], {
+        env: { ...process.env, [HOOK_TOKEN_ENV]: r.session.token },
+        timeout: 5000,
+      }),
+    ).rejects.toMatchObject({ code: 2, stderr: text });
+    await delivery;
     expect(r.pty.written).toEqual([]);
   });
 

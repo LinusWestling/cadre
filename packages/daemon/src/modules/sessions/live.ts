@@ -169,7 +169,7 @@ export class LiveSessionRegistry implements SessionRegistry {
         this.#settleTools(e);
         this.#stopSubagents(e);
       },
-      save: (e) => this.#store.save(e),
+      save: (e, immediate) => this.#store.save(e, immediate),
       usage: (e, raw) => this.#recordUsage(e, raw),
       claimSlot: (e) => this.#claimSlot(e),
       retry: (id) => this.retry(id),
@@ -768,6 +768,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       if (e.summary.interruptedAt) this.#update(e, { interruptedAt: undefined });
       if (!this.#delivery.sendPending(e) && !['waiting', 'running'].includes(e.summary.state))
         this.#update(e, { state: 'idle', statusLine: 'your turn' });
+      this.#delivery.sendReports(e);
     } catch (err) {
       if (e.closing || this.#stopping || signal?.aborted) return;
       const data =
@@ -1100,6 +1101,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       // A monitor, command or scheduled prompt would end with the CLI.
       !e.summary.background &&
       !e.pendingPrompts?.length &&
+      !e.pendingHub?.some((p) => p.kind === 'report') &&
       // A message handed over a moment ago may still be on its way into the CLI.
       Date.now() - (e.inputAt ?? 0) > INPUT_QUIET_MS &&
       // Read again here: a turn may have ended since the caller measured the idle time.
@@ -1765,7 +1767,8 @@ export class LiveSessionRegistry implements SessionRegistry {
           };
         } else if (e.summary.state !== 'paused' && e.summary.state !== 'login-needed') {
           const interrupted =
-            ['starting', 'running', 'waiting'].includes(e.summary.state) &&
+            (['starting', 'running', 'waiting'].includes(e.summary.state) ||
+              (e.summary.state === 'idle' && e.pendingHub?.some((m) => m.kind === 'report'))) &&
             e.summary.statusLine !== 'stopping' &&
             e.summary.statusLine !== 'stopped';
           const usagePause = e.turnLimit ?? e.summary.usagePause;
