@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { latest } from '../../api/latest.ts';
 import { Menu, PortalPopover } from '../../design/Popover.tsx';
 import type { useImportLookup } from './data.ts';
 import type { Destination } from './importDefinition.ts';
@@ -17,6 +18,10 @@ export function DiffCall({
   text: string;
   open: (to: Destination) => void;
 }) {
+  const [jumps] = useState(latest);
+  // A new source revision can reuse the same span at this column.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a target or lookup change invalidates pending jumps
+  useLayoutEffect(() => jumps.cancel, [jumps, target, lookup]);
   const [verified, setVerified] = useState(false);
   useEffect(() => {
     let live = true;
@@ -47,7 +52,8 @@ export function DiffCall({
     };
   }, [hover, target, lookup]);
   function jump() {
-    if (target.imported) void lookup.resolve(target.imported, () => !!ref.current, open);
+    const live = jumps.begin();
+    if (target.imported) void lookup.resolve(target.imported, live, open);
     else open({ path, from: target.from, name: text });
   }
   if (target.imported && !verified) return <span className="syn-function">{text}</span>;

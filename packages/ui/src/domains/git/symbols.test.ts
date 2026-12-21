@@ -179,11 +179,11 @@ tools.run()
 function local(tools: object) { tools.actions.run() }`;
     const state = editor(doc);
     for (const [call, imported] of [
-      ['DefaultQueue.run', { source: './default', name: 'default', member: 'run' }],
-      ['tools.Queue.run', { source: '../tools', name: 'Queue', member: 'run' }],
-      ['queue.run', { source: '../tools', name: 'Queue', member: 'run' }],
-      ['typed.run', { source: '../tools', name: 'Queue', member: 'run' }],
-      ['tools.actions.run', { source: '../tools', name: 'actions', member: 'run' }],
+      ['DefaultQueue.run', { source: './default', name: 'default', member: 'run', receiver: 'static' }],
+      ['tools.Queue.run', { source: '../tools', name: 'Queue', member: 'run', receiver: 'static' }],
+      ['queue.run', { source: '../tools', name: 'Queue', member: 'run', receiver: 'instance' }],
+      ['typed.run', { source: '../tools', name: 'Queue', member: 'run', receiver: 'instance' }],
+      ['tools.actions.run', { source: '../tools', name: 'actions', member: 'run', receiver: 'static' }],
       ['tools.run', { source: '../tools', name: 'run' }],
     ] as const) {
       expect(definitionAt(state, doc.indexOf(call) + call.length - 3)?.definition.imported).toEqual(imported);
@@ -295,4 +295,11 @@ describe('binding scopes', () => {
 it('ends for-loop scope exactly after the closing brace', () => {
   const doc = 'let i=10; for(let i=0;i<5;i++){}i++';
   expect(definitionAt(editor(doc), doc.lastIndexOf('i'))?.definition.from).toBe(doc.indexOf('i=10'));
+});
+
+it('scopes catch parameters to their own clause', () => {
+  const doc = 'const run = () => {}; try {} catch (run) { run() } run()';
+  const state = editor(doc);
+  expect(definitionAt(state, doc.indexOf('run()'))?.definition.from).toBe(doc.indexOf('run)'));
+  expect(definitionAt(state, doc.lastIndexOf('run()'))?.definition.from).toBe(doc.indexOf('run'));
 });

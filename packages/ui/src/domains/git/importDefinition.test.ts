@@ -1,6 +1,8 @@
+import { javascript } from '@codemirror/lang-javascript';
+import { EditorState } from '@codemirror/state';
 import { describe, expect, it, vi } from 'vitest';
 import { candidates, importChecks, importDefinition } from './importDefinition.ts';
-import { SYMBOL_LIMIT } from './symbols.ts';
+import { definitionAt, SYMBOL_LIMIT } from './symbols.ts';
 
 const path = 'src/view.ts';
 const target = { source: './actions', name: 'run' };
@@ -128,3 +130,47 @@ it('checks imported methods once per file and limits automatic reads even for ma
   for (let n = 0; n < 40; n++) await checks.verify({ ...task, source: `./task${n}` });
   expect(read).toHaveBeenCalledTimes(16);
 });
+
+it.each(['static run() {} run() {}', 'run() {} static run() {}'])(
+  'selects by receiver with %s',
+  async (methods) => {
+    const content = `export class Task { ${methods} }`;
+    const doc = `import {Task} from './actions'
+Task.run()
+new Task().run()
+const t = new Task()
+t.run()
+function f(a:Task, b: typeof Task) { a.run(); b.run() }`;
+    const state = EditorState.create({ doc, extensions: javascript({ typescript: true }) });
+    for (const [call, signature] of [
+      ['Task.run', 'static run()'],
+      ['Task().run', 'run()'],
+      ['t.run', 'run()'],
+      ['a.run', 'run()'],
+      ['b.run', 'static run()'],
+    ] as const) {
+      const imported = definitionAt(state, doc.indexOf(call) + call.length - 3)?.definition.imported;
+      if (!imported) throw Error(call);
+      const found = await importDefinition(path, imported, async () => content, live);
+      expect(found?.signature, call).toBe(signature);
+    }
+  },
+);
+
+it.each(['() => {}', 'function () {}', 'class { run() {} }'])(
+  'selects default for anonymous %s',
+  async (expression) => {
+    const content = `/** Start work. */\nexport default ${expression}`;
+    const target = { source: './actions', name: 'default' };
+    expect(await importDefinition(path, target, async () => content, live)).toMatchObject({
+      from: content.indexOf('default'),
+      name: 'default',
+      description: 'Start work.',
+      line: 2,
+    });
+    if (expression.startsWith('class'))
+      expect(
+        await importDefinition(path, { ...target, member: 'run' }, async () => content, live),
+      ).toMatchObject({ name: 'run', from: content.indexOf('run') });
+  },
+);

@@ -33,7 +33,7 @@ export function candidates(path: string, source: string) {
 
 export async function importDefinition(
   path: string,
-  { source, name, member }: ImportTarget,
+  { source, name, member, receiver }: ImportTarget,
   read: (path: string) => Promise<string | undefined>,
   live: () => boolean,
 ): Promise<(Destination & Definition) | undefined> {
@@ -44,9 +44,32 @@ export async function importDefinition(
     if (!live() || content.length > SYMBOL_LIMIT) return;
     const support = await languageFor(file)?.load();
     if (!support || !live()) return;
-    const state = EditorState.create({ doc: content, extensions: [support] });
-    const tree = ensureSyntaxTree(state, state.doc.length, 30);
-    const target = tree && namedExport(tree, state.doc, name, member);
+    let state = EditorState.create({ doc: content, extensions: [support] });
+    let tree = ensureSyntaxTree(state, state.doc.length, 30);
+    if (!tree) return;
+    // Lezer can recover an anonymous class as a declaration followed by a separate block.
+    // Parse it as a class expression for member lookup, preserving original source offsets.
+    if (name === 'default' && member) {
+      const decl = tree.topNode.getChildren('ExportDeclaration').find((s) => s.getChild('default'));
+      const cls = decl?.getChild('ClassDeclaration');
+      const block = decl?.nextSibling;
+      if (
+        cls &&
+        !cls.getChild('ClassBody') &&
+        block?.name === 'Block' &&
+        state.sliceDoc(cls.from - 1, cls.from) === ' '
+      ) {
+        state = state.update({
+          changes: [
+            { from: cls.from - 1, to: cls.from, insert: '(' },
+            { from: block.to, insert: ')' },
+          ],
+        }).state;
+        tree = ensureSyntaxTree(state, state.doc.length, 30);
+        if (!tree) return;
+      }
+    }
+    const target = namedExport(tree, state.doc, name, member, receiver);
     if (target) return { ...target, path: file, name: state.sliceDoc(target.from, target.to) };
     return;
   }

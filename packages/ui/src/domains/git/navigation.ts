@@ -10,6 +10,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from '@codemirror/view';
+import { latest } from '../../api/latest.ts';
 import type { useImportLookup } from './data.ts';
 import { type Definition, definitionAt, SYMBOL_LIMIT } from './symbols.ts';
 
@@ -165,17 +166,20 @@ function tooltip(pos: number, end: number, definition: Definition, path?: string
 }
 
 export function navigation(jump: (target: Definition) => void, current: () => Lookup | undefined) {
+  const hovers = latest();
   return [
     calls(current),
+    EditorView.domEventHandlers({ mouseleave: hovers.cancel, contextmenu: hovers.cancel }),
     hoverTooltip(
       async (view, pos, side) => {
+        const active = hovers.begin();
         const match = definitionAt(view.state, pos, side);
         if (!match) return null;
         const { from, to, definition } = match;
         const lookup = current();
         if (definition.imported && lookup) {
           const doc = view.state.doc;
-          const live = () => view.dom.isConnected && doc === view.state.doc;
+          const live = () => active() && view.dom.isConnected && doc === view.state.doc;
           const found = await lookup.resolve(definition.imported, live);
           if (!live()) return null;
           if (found) return tooltip(from, to, found, found.path);

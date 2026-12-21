@@ -10,6 +10,7 @@ export interface ImportTarget {
   source: string;
   name: string;
   member?: string;
+  receiver?: 'instance' | 'static';
 }
 export interface Definition {
   from: number;
@@ -95,6 +96,8 @@ function binding(id: Node): Binding | undefined {
       if (declaration.firstChild?.from !== id.from) return;
       break;
     case 'CatchClause':
+      if (id.name !== 'VariableDefinition') return;
+      return { id, declaration, scope: declaration };
     case 'ClassDeclaration':
     case 'FunctionDeclaration':
     case 'InterfaceDeclaration':
@@ -154,8 +157,12 @@ function local(table: Index, name: string, pos: number) {
   return found;
 }
 
-function ownedMember(table: Index, owner: Node, name: string) {
-  return table.get(name)?.find((entry) => entry.owner?.from === owner.from && entry.owner.to === owner.to);
+function ownedMember(table: Index, owner: Node, name: string, receiver?: ImportTarget['receiver']) {
+  const isClass = owner.name === 'ClassDeclaration' || owner.name === 'ClassExpression';
+  return table.get(name)?.find((entry) => {
+    if (entry.owner?.from !== owner.from || entry.owner.to !== owner.to) return false;
+    return !isClass || !receiver || !!entry.declaration.getChild('static') === (receiver === 'static');
+  });
 }
 
 function importTarget(doc: Text, { declaration, id }: Binding): ImportTarget | undefined {
@@ -200,7 +207,7 @@ function bindingValue({ id, declaration }: Binding) {
 
 function referenceBinding(table: Index, doc: Text, reference: Node | null | undefined) {
   const node = unwrap(reference);
-  if (!node || node.to - node.from > 160) return;
+  if (!node || node.from === node.to || node.to - node.from > 160) return;
   if (node.name === 'VariableName' || node.name === 'TypeName' || node.name === 'VariableDefinition') {
     const entry = local(table, text(doc, node), node.from);
     if (entry) return { entry };
@@ -232,7 +239,9 @@ function member(table: Index, doc: Text, node: Node, name: string): Definition |
       return entry && describe(doc, entry);
     }
   }
-  let target = referenceBinding(table, doc, constructorOf(receiver) ?? receiver);
+  const constructed = constructorOf(receiver);
+  let kind: ImportTarget['receiver'] = constructed ? 'instance' : 'static';
+  let target = referenceBinding(table, doc, constructed ?? receiver);
   if (!target) return;
   const { entry } = target;
   if (entry.declaration.name !== 'ImportDeclaration' && !owners.has(entry.declaration.name)) {
@@ -245,6 +254,7 @@ function member(table: Index, doc: Text, node: Node, name: string): Definition |
       const match = value && ownedMember(table, value, name);
       return match ? describe(doc, match) : undefined;
     }
+    kind = type?.parent?.name === 'TypeofType' ? 'static' : 'instance';
     target = referenceBinding(table, doc, type ?? constructedClass);
     if (!target) return;
   }
@@ -254,10 +264,10 @@ function member(table: Index, doc: Text, node: Node, name: string): Definition |
     const destination =
       imported.name === '*' && !target.exported
         ? { source, name }
-        : { source, name: target.exported ?? imported.name, member: name };
+        : { source, name: target.exported ?? imported.name, member: name, receiver: kind };
     return { ...describe(doc, target.entry), imported: destination };
   }
-  const match = ownedMember(table, target.entry.declaration, name);
+  const match = ownedMember(table, target.entry.declaration, name, kind);
   return match && describe(doc, match);
 }
 
@@ -358,19 +368,24 @@ function listedExport(tree: Tree, doc: Text, name: string) {
   }
 }
 
-export function namedExport(tree: Tree, doc: Text, name: string, member?: string) {
+export function namedExport(
+  tree: Tree,
+  doc: Text,
+  name: string,
+  member?: string,
+  receiver?: ImportTarget['receiver'],
+) {
   const table = index(tree, doc);
   if (!table) return;
   const localName = listedExport(tree, doc, name);
-  const defaultValue =
+  const defaultToken =
     name === 'default' && localName === undefined
-      ? unwrap(
-          tree.topNode
-            .getChildren('ExportDeclaration')
-            .find((statement) => statement.getChild('default'))
-            ?.getChild('default')?.nextSibling,
-        )
+      ? tree.topNode
+          .getChildren('ExportDeclaration')
+          .find((s) => s.getChild('default'))
+          ?.getChild('default')
       : undefined;
+  const defaultValue = unwrap(defaultToken?.nextSibling);
   const entry = defaultValue
     ? (referenceBinding(table, doc, defaultValue)?.entry ??
       referenceBinding(table, doc, defaultValue.getChild('VariableDefinition'))?.entry)
@@ -382,11 +397,29 @@ export function namedExport(tree: Tree, doc: Text, name: string, member?: string
         );
       });
   if (entry?.declaration.name === 'ImportDeclaration') return;
-  if (member === undefined) return entry && describe(doc, entry);
+  if (member === undefined) {
+    if (entry) return describe(doc, entry);
+    // Anonymous declarations have no name to select. Anchor the jump at the default keyword.
+    if (
+      defaultToken &&
+      defaultValue &&
+      [
+        'ArrowFunction',
+        'FunctionDeclaration',
+        'FunctionExpression',
+        'ClassDeclaration',
+        'ClassExpression',
+        'ObjectExpression',
+      ].includes(defaultValue.name)
+    ) {
+      return describe(doc, { id: defaultToken, declaration: defaultValue, scope: tree.topNode });
+    }
+    return;
+  }
 
   const value = entry ? (bindingValue(entry).value ?? entry.declaration) : defaultValue;
   const constructedClass = constructorOf(value);
   const owner = constructedClass ? referenceBinding(table, doc, constructedClass)?.entry.declaration : value;
-  const match = owner && ownedMember(table, owner, member);
+  const match = owner && ownedMember(table, owner, member, constructedClass ? 'instance' : receiver);
   return match && describe(doc, match);
 }
