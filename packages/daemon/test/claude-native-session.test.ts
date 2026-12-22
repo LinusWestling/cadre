@@ -55,6 +55,7 @@ afterEach(async () => {
 async function rig(
   o: {
     env?: Record<string, string>;
+    mode?: 'yolo' | 'accept-edits';
     hub?: boolean;
     claudeEchoes?: boolean;
     drawn?: boolean;
@@ -100,7 +101,7 @@ async function rig(
     {
       sessionId: 'sess-1',
       cwd: process.cwd(),
-      mode: 'accept-edits',
+      mode: o.mode ?? 'accept-edits',
       hub: o.hub ? { command: 'node', args: ['hub-shim.js'], env: { T: '1' } } : null,
       env: o.env ?? {},
       ...(o.effort ? { effort: o.effort } : {}),
@@ -552,6 +553,24 @@ describe('approvals go through the hook reply, never keystrokes (rule 8)', () =>
     permission_suggestions: [{ type: 'addRules', destination: 'localSettings', rules: [] }],
   };
 
+  it('answers a Bash request even when Claude started in Yolo', async () => {
+    const r = await rig({ mode: 'yolo' });
+    await start(r.session);
+    const reply = r.session.onHook({ ...bash, permission_mode: 'bypassPermissions' }, signal());
+    expect(r.sinkLog.permissions).toEqual([]);
+    expect(await reply).toMatchObject({ hookSpecificOutput: { decision: { behavior: 'allow' } } });
+  });
+
+  it('does not let a hook enable Yolo without confirmation', async () => {
+    const r = await rig();
+    await start(r.session);
+    const ac = new AbortController();
+    const reply = r.session.onHook({ ...bash, permission_mode: 'bypassPermissions' }, ac.signal);
+    expect(r.sinkLog.permissions).toHaveLength(1);
+    ac.abort();
+    await reply;
+  });
+
   it('allow from the UI answers the pending hook and writes nothing to the PTY', async () => {
     const r = await rig();
     await start(r.session);
@@ -778,8 +797,8 @@ describe('approvals go through the hook reply, never keystrokes (rule 8)', () =>
     },
   );
 
-  it('AskUserQuestion: a question card answered with updatedInput.answers; the gate waits for PostToolUse', async () => {
-    const r = await rig();
+  it.each(['accept-edits', 'yolo'] as const)('AskUserQuestion in %s', async (mode) => {
+    const r = await rig({ mode });
     await start(r.session);
     const input = {
       questions: [

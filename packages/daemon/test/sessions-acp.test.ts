@@ -333,6 +333,29 @@ describe('ACP sessions against the fixture agent', () => {
     expect(texts(reg.items(s.id))).toContain('agent:Hello (agent-full-access)');
   });
 
+  it.each(['shell echo ok', 'sub'])(
+    'handles residual Yolo requests without a card for %s',
+    async (prompt) => {
+      const { reg, events, permission } = await make({ FIXTURE_ASK_FREE: '' });
+      const s = await reg.create({
+        repoId: 'r',
+        cwd: repo.dir,
+        provider: 'codex',
+        backend: 'codex-acp',
+        mode: 'yolo',
+      });
+      await waitIdle(reg, s.id);
+      const asked = permission();
+      await reg.prompt(s.id, prompt, 'desktop');
+      await Promise.race([asked, waitIdle(reg, s.id)]);
+      expect(events.some((e) => e.topic === 'permission.requested')).toBe(false);
+      if (prompt === 'sub') {
+        const child = reg.list({ parentId: s.id })[0];
+        expect(texts(reg.items(child?.id ?? ''))).toContain('agent:found 3');
+      } else expect(tool(reg.items(s.id))?.status).toBe('completed');
+    },
+  );
+
   it('nests a CLI sub-agent with its own tool calls and permission', async () => {
     const { reg, permission } = await make();
     const s = await reg.create({ repoId: 'r', cwd: repo.dir, provider: 'claude', backend: 'claude-acp' });

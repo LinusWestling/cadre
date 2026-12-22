@@ -442,6 +442,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       },
       toolCall: (call: ToolCall) =>
         this.#deps.bus.emit('toolcall.updated', { ...call, sessionId: e.summary.id }),
+      isYolo: () => e.summary.mode === 'yolo',
       permission: (req) => this.#approvals.add({ ...req, sessionId: e.summary.id }),
       permissionGone: (requestId, outcome) => this.#approvals.gone(requestId, outcome),
       subSession: (childExternalId, title, extra) => this.#subSession(e, childExternalId, title, extra),

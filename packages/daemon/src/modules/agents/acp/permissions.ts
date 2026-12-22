@@ -53,6 +53,12 @@ export class AcpPermissions {
     if (p.toolCall?.toolCallId) t.ensureTool(p.toolCall);
     const toolCallId = p.toolCall?.toolCallId;
     const known = toolCallId ? t.toolCall(toolCallId) : undefined;
+    if (t.sink.isYolo?.()) {
+      // Yolo applies to this session only. Never persist an allow-always rule for future work.
+      const once = p.options?.find((o) => o.kind === 'allow_once');
+      if (!once) return Promise.resolve({ outcome: { outcome: 'cancelled' } });
+      return Promise.resolve({ outcome: { outcome: 'selected', optionId: once.optionId } });
+    }
     // The agent asking before it calls aieditor's own hub tools is a second prompt for what the hub
     // already asks about itself (spawn_session raises the spawn card, the rest only touch the user's
     // own sessions). Say yes here so the user answers once.
