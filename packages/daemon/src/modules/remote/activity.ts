@@ -2,6 +2,7 @@ import {
   APP_NAME,
   INACTIVE_STATES,
   inactiveSince,
+  liveSummary,
   type NativeAttention,
   type NotificationPreferences,
   type PermissionRequest,
@@ -9,6 +10,10 @@ import {
   PHONE_STATUS,
   requestStatus,
   type SessionSummary,
+  type SpawnRequest,
+  type SpawnResolution,
+  SUMMARY_KEY,
+  SUMMARY_LINGER_MS,
 } from '@aieditor/shared';
 import type { EventBus } from '../../core/events.ts';
 import type { Logger } from '../../core/log.ts';
@@ -140,11 +145,15 @@ export class NativeActivityNotifier {
   #d: ActivityDeps;
   #sessions = new Map<string, SessionSummary>();
   #requests = new Map<string, PermissionRequest>();
+  #spawns = new Map<string, string>();
   #dialogs = new Map<string, number>();
   #sent = new Map<string, { fingerprint: string; environment: NativePushRegistration['environment'] }>();
+  #attention = new Set<string>();
   #started = new Set<string>();
   #queues = new Map<string, Promise<void>>();
-  #endRetries = new Map<string, { token: string; timer: NodeJS.Timeout }>();
+  /** Pending retries of an end, or of the summary push that has to ring. */
+  #retries = new Map<string, { token: string; end: boolean; timer: NodeJS.Timeout }>();
+  #expiry: NodeJS.Timeout | undefined;
   #stopped = false;
   #lastUpdate = new Map<string, number>();
   #off: () => void;
@@ -168,8 +177,9 @@ export class NativeActivityNotifier {
   dispose(): void {
     this.#off();
     this.#stopped = true;
-    for (const { timer } of this.#endRetries.values()) clearTimeout(timer);
-    this.#endRetries.clear();
+    clearTimeout(this.#expiry);
+    for (const { timer } of this.#retries.values()) clearTimeout(timer);
+    this.#retries.clear();
   }
 
   #on(topic: string, data: unknown): void {
@@ -201,8 +211,20 @@ export class NativeActivityNotifier {
       if (this.#requests.get(resolution.sessionId)?.id !== resolution.requestId) return;
       this.#requests.delete(resolution.sessionId);
       this.#sync(this.#root(resolution.sessionId));
+    } else if (topic === 'hub.spawnRequested') {
+      const r = data as SpawnRequest;
+      if (r.state === 'queued') this.#spawns.delete(r.id);
+      else this.#spawns.set(r.id, r.parentSessionId);
+      this.#sync(this.#root(r.parentSessionId));
+    } else if (topic === 'hub.spawnResolved') {
+      const id = (data as SpawnResolution).requestId;
+      const parent = this.#spawns.get(id);
+      this.#spawns.delete(id);
+      if (parent) this.#sync(this.#root(parent));
     } else if (topic === 'devices.changed') {
       const ids = new Set([...this.#requests.keys()].map((id) => this.#root(id)));
+      const targets = this.#d.devices.nativePushTargets();
+      if (targets.some((t) => t.registration.summary)) ids.add(SUMMARY_KEY);
       for (const id of this.#dialogs.keys()) ids.add(this.#root(id));
       for (const session of this.#sessions.values()) if (running(session)) ids.add(this.#root(session.id));
       for (const { registration } of this.#d.devices.nativePushTargets()) {
@@ -218,7 +240,8 @@ export class NativeActivityNotifier {
           this.#started.delete(key);
         } else ids.add(id);
       }
-      for (const id of ids) this.#sync(id);
+      if (targets.length && targets.every((t) => t.registration.summary)) this.#sync(SUMMARY_KEY);
+      else for (const id of ids) this.#sync(id);
     }
   }
 
@@ -242,9 +265,24 @@ export class NativeActivityNotifier {
     return oldest;
   }
 
+  /** Finished and failed chats leave the summary by time alone, without a bus event. */
+  #scheduleExpiry(): void {
+    clearTimeout(this.#expiry);
+    const now = this.#now();
+    let next = Infinity;
+    for (const session of this.#sessions.values()) {
+      const expires = (inactiveSince(session) || 0) + SUMMARY_LINGER_MS;
+      if (!session.archived && expires > now) next = Math.min(next, expires);
+    }
+    if (next === Infinity) return;
+    this.#expiry = setTimeout(() => this.#sync(SUMMARY_KEY), Math.min(next - now, SUMMARY_LINGER_MS));
+    this.#expiry.unref();
+  }
+
   #sync(sessionId: string, retryDevice?: string, attempt = 0): void {
     const targets = this.#d.devices.nativePushTargets();
     if (!targets.length) return;
+    if (targets.some((t) => t.registration.summary)) this.#scheduleExpiry();
     const live = this.#d.connectedDeviceIds();
     const session = this.#sessions.get(sessionId);
     const children = [...this.#sessions.values()].filter((s) => s.parentId === sessionId && !s.archived);
@@ -255,6 +293,38 @@ export class NativeActivityNotifier {
     const dialogSince = [...this.#dialogs].find(([id]) => this.#root(id) === sessionId)?.[1];
     for (const target of targets) {
       if (retryDevice && target.deviceId !== retryDevice) continue;
+      if (target.registration.summary) {
+        const key = target.deviceId + ':' + SUMMARY_KEY;
+        const state = liveSummary(
+          [...this.#sessions.values()],
+          new Set([...this.#requests.keys(), ...this.#dialogs.keys(), ...this.#spawns.values()]),
+          this.#d.devices.notificationPreferences(target.deviceId),
+          this.#now(),
+        );
+        if (live.has(target.deviceId)) {
+          // The connected client already saw this transition. Do not ring again at handoff.
+          if (state?.kind === 'waiting') this.#attention.add(key);
+          else this.#attention.delete(key);
+          this.#sent.delete(key);
+          this.#started.delete(key);
+          continue;
+        }
+        // This update may be superseded by the next question before it is sent: that one still has to ring.
+        if (state?.kind !== 'waiting') this.#attention.delete(key);
+        const retry = this.#retries.get(key);
+        if (retry) {
+          if (
+            retry.end &&
+            retry.token === target.registration.activities[SUMMARY_KEY] &&
+            (!state || final(state))
+          )
+            continue;
+          clearTimeout(retry.timer);
+          this.#retries.delete(key);
+        }
+        this.#enqueue(target.deviceId, target.registration, SUMMARY_KEY, state, attempt);
+        continue;
+      }
       if (live.has(target.deviceId)) continue;
       if (
         !session &&
@@ -279,12 +349,12 @@ export class NativeActivityNotifier {
           )
         : null;
       const key = `${target.deviceId}:${sessionId}`;
-      const retry = this.#endRetries.get(key);
+      const retry = this.#retries.get(key);
       if (retry) {
         // Unrelated device events must not restart the backoff for this same end.
         if (retry.token === target.registration.activities[sessionId] && (!state || final(state))) continue;
         clearTimeout(retry.timer);
-        this.#endRetries.delete(key);
+        this.#retries.delete(key);
       }
       this.#enqueue(target.deviceId, target.registration, sessionId, state, attempt);
     }
@@ -330,10 +400,12 @@ export class NativeActivityNotifier {
       ? registration.activities[sessionId]
       : undefined;
     const fingerprint = state ? JSON.stringify([token, state]) : '';
-    if (state && this.#sent.get(key)?.fingerprint === fingerprint) return;
+    const rings = !!state?.summary && state.kind === 'waiting' && !this.#attention.has(key);
+    if (state && !rings && this.#sent.get(key)?.fingerprint === fingerprint) return;
     if (!state && !token) {
       this.#lastUpdate.delete(key);
       this.#sent.delete(key);
+      this.#attention.delete(key);
       this.#started.delete(key);
       return;
     }
@@ -373,6 +445,7 @@ export class NativeActivityNotifier {
       environment: registration.environment,
       event,
       contentState,
+      ...(rings ? { notify: true } : {}),
       ...(event === 'start'
         ? {
             attributes: {
@@ -390,24 +463,28 @@ export class NativeActivityNotifier {
     };
     // A finish may be the last event for hours. Retry outside the queue so a resumed turn can
     // update immediately. Re-plan from current sessions and tokens each time, including dismissal.
-    const retryEnd = () => {
+    // The summary push that rings replaces the per-chat alert, so it must not be lost either.
+    const retryPush = () => {
       // Five-minute intervals after the initial burst cover roughly eight hours in total.
-      if (event !== 'end' || !current() || attempt >= 100) return;
+      if ((event !== 'end' && !request.notify) || !current() || attempt >= 100) return;
       const wait = [1000, 3000, 15_000, 60_000][attempt] ?? 300_000;
       const timer = setTimeout(() => {
-        this.#endRetries.delete(key);
-        if (this.#d.devices.get(deviceId)?.nativePush?.activities[sessionId] === targetToken)
+        this.#retries.delete(key);
+        if (
+          event !== 'end' ||
+          this.#d.devices.get(deviceId)?.nativePush?.activities[sessionId] === targetToken
+        )
           this.#sync(sessionId, deviceId, attempt + 1);
       }, wait);
       timer.unref();
-      this.#endRetries.set(key, { token: targetToken, timer });
+      this.#retries.set(key, { token: targetToken, end: event === 'end', timer });
     };
     try {
       const sender = await this.#d.sender();
       // ActivityKit orders pushes by whole seconds. A quick finish must outrank the last progress push.
-      if (event === 'end') {
+      if (event === 'end' || state?.summary) {
         const last = this.#lastUpdate.get(key);
-        if (last !== undefined && last === request.timestamp) request.timestamp = last + 1;
+        if (last !== undefined && last >= request.timestamp) request.timestamp = last + 1;
       }
       if (
         !current() ||
@@ -438,7 +515,7 @@ export class NativeActivityNotifier {
       }
       if (!result.ok) {
         const status = result.apnsStatus ?? result.status;
-        if (status === 429 || status >= 500) retryEnd();
+        if (status === 429 || status >= 500) retryPush();
         this.#d.log.warn('Live Activity push refused', {
           event,
           attempt,
@@ -448,6 +525,8 @@ export class NativeActivityNotifier {
         });
         return;
       }
+      if (state?.summary && state.kind === 'waiting') this.#attention.add(key);
+      else this.#attention.delete(key);
       if (state && event !== 'end') {
         this.#lastUpdate.set(key, request.timestamp);
         this.#sent.set(key, { fingerprint, environment: registration.environment });
@@ -455,7 +534,8 @@ export class NativeActivityNotifier {
       }
     } catch (error) {
       if (this.#stopped) return;
-      retryEnd();
+      // A start with an unknown outcome may have arrived: another one would add a second card.
+      if (event !== 'start') retryPush();
       this.#d.log.warn('Live Activity push failed', {
         event,
         attempt,

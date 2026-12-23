@@ -74,6 +74,8 @@ export const remoteMethods = {
       .strict(),
     'device',
   ),
+  /** Enable one activity for this phone, replacing per-session pushes. */
+  'push.native.summary': def<null>()(z.object({ enabled: z.boolean() }).strict(), 'device'),
   /** Omit key for the push-to-start token. A null token removes an ended activity. */
   'push.native.activity': def<null>()(
     z

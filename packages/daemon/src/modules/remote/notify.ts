@@ -9,6 +9,7 @@ import {
   type SessionSummary,
   type SpawnRequest,
   type SpawnResolution,
+  SUMMARY_KEY,
 } from '@aieditor/shared';
 import type { EventBus } from '../../core/events.ts';
 import type { Logger } from '../../core/log.ts';
@@ -422,6 +423,9 @@ export class PushNotifier {
       // ActivityKit token updates replace the registration object, but the phone is still paired.
       const registration = d.devices.nativePushTargets().find((t) => t.deviceId === id)?.registration;
       if (!registration || registration.deviceToken !== deviceToken) return;
+      // The summary carries the first attention alert. Never also send a per-chat banner.
+      if (registration.summary && (registration.pushToStartToken || registration.activities[SUMMARY_KEY]))
+        return;
       const preferences = this.#preferences(note, id, question);
       if (!preferences) return;
       const alert: NativeAlert = {
