@@ -177,6 +177,8 @@ export interface BackendSink {
   state(state: SessionState, statusLine?: string): void;
   item(op: 'append' | 'replace', item: ChatItem): void;
   toolCall(call: ToolCall): void;
+  /** Current user-authorized mode, including changes since launch. */
+  isYolo?(): boolean;
   permission(request: Omit<PermissionRequest, 'sessionId'>): void;
   permissionGone(requestId: string, outcome: 'answered-elsewhere' | 'cancelled'): void;
   /**

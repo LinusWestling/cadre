@@ -138,7 +138,6 @@ export class ToolHooks {
     return {};
   }
 
-  /** `autoAllow`: switched to Yolo mid-turn, and the running process still asks. */
   permission(p: HookPayload, signal: AbortSignal, autoAllow: boolean): Promise<unknown> | unknown {
     const host = this.#host;
     const name = str(p.tool_name) ?? 'tool';
@@ -148,7 +147,6 @@ export class ToolHooks {
     // read stays with the terminal dialog. Never auto-allowed: only the user has the answers.
     const questions = name === 'AskUserQuestion' ? askQuestions(input) : undefined;
     if (name === 'AskUserQuestion' && !questions) return {};
-    // Answer for the user until the restart.
     if (autoAllow && !questions) {
       const decision: Record<string, unknown> = { behavior: 'allow' };
       if (DIALOG_TOOLS.has(name)) decision.updatedInput = input;

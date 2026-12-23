@@ -617,7 +617,8 @@ export class NativeSession implements BackendSession, HookTarget {
     // A mode picked in the app is waiting for its restart: the old process still reports the old one.
     if (typeof raw !== 'string' || this.#relaunch.modeRestart) return;
     const mode = MODE_FROM_FLAG.get(raw);
-    if (!mode || mode === this.#mode) return;
+    // A hook cannot grant itself Yolo. Only launch or a confirmed mode change can.
+    if (!mode || mode === 'yolo' || mode === this.#mode) return;
     this.#mode = mode;
     this.#sink.info({ mode });
   }
@@ -651,8 +652,8 @@ export class NativeSession implements BackendSession, HookTarget {
       }
       case 'PermissionRequest':
         this.#attention.invalidate();
-        // Switched to Yolo mid-turn: the running process still asks; answer for the user until it restarts.
-        return this.#tools.permission(p, signal, this.#mode === 'yolo' && this.#relaunch.modeRestart);
+        // Claude can still ask even when launched with bypassPermissions.
+        return this.#tools.permission(p, signal, this.#mode === 'yolo');
       case 'PostToolUse': {
         const task = stoppedTask(p);
         if (task) this.#subagentEnded(task, 'stopped');
