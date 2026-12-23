@@ -309,6 +309,8 @@ export class NativeActivityNotifier {
           this.#started.delete(key);
           continue;
         }
+        // This update may be superseded by the next question before it is sent: that one still has to ring.
+        if (state?.kind !== 'waiting') this.#attention.delete(key);
         const retry = this.#retries.get(key);
         if (retry) {
           if (
@@ -398,7 +400,8 @@ export class NativeActivityNotifier {
       ? registration.activities[sessionId]
       : undefined;
     const fingerprint = state ? JSON.stringify([token, state]) : '';
-    if (state && this.#sent.get(key)?.fingerprint === fingerprint) return;
+    const rings = !!state?.summary && state.kind === 'waiting' && !this.#attention.has(key);
+    if (state && !rings && this.#sent.get(key)?.fingerprint === fingerprint) return;
     if (!state && !token) {
       this.#lastUpdate.delete(key);
       this.#sent.delete(key);
@@ -442,7 +445,7 @@ export class NativeActivityNotifier {
       environment: registration.environment,
       event,
       contentState,
-      ...(state?.summary && state.kind === 'waiting' && !this.#attention.has(key) ? { notify: true } : {}),
+      ...(rings ? { notify: true } : {}),
       ...(event === 'start'
         ? {
             attributes: {

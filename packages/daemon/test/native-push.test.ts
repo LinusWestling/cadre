@@ -501,6 +501,16 @@ describe('ActivityKit push planning and delivery', () => {
     await vi.advanceTimersByTimeAsync(600_000);
     expect(pushes.filter((p) => p.notify)).toHaveLength(3);
 
+    bus.emit('permission.requested', request('three'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pushes.filter((p) => p.notify)).toHaveLength(4);
+    answer('three');
+    bus.emit('permission.requested', request('four'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pushes.filter((p) => p.notify)).toHaveLength(5);
+    answer('four');
+    await vi.advanceTimersByTimeAsync(0);
+
     const ended = new Date().toISOString();
     bus.emit('session.created', { ...a, id: 'b', state: 'idle', inactiveAt: ended, updatedAt: ended });
     await vi.advanceTimersByTimeAsync(0);
