@@ -424,10 +424,7 @@ export class PushNotifier {
       const registration = d.devices.nativePushTargets().find((t) => t.deviceId === id)?.registration;
       if (!registration || registration.deviceToken !== deviceToken) return;
       // The summary carries the first attention alert. Never also send a per-chat banner.
-      if (
-        registration.summary &&
-        (note.kind === 'finished' || registration.pushToStartToken || registration.activities[SUMMARY_KEY])
-      )
+      if (registration.summary && (registration.pushToStartToken || registration.activities[SUMMARY_KEY]))
         return;
       const preferences = this.#preferences(note, id, question);
       if (!preferences) return;

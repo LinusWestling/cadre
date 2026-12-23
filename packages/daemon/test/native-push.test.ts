@@ -426,6 +426,101 @@ describe('ActivityKit push planning and delivery', () => {
     expect(new Set(pushes.map((p) => p.timestamp)).size).toBe(pushes.length);
   });
 
+  it('retries a refused summary alert, stops once answered and drops expired chats by itself', async () => {
+    vi.useFakeTimers();
+    const bus = new EventBus();
+    const devices = await devicesWithPush(bus);
+    const id = devices.nativePushTargets()[0]!.deviceId;
+    await devices.setSummary(id, true);
+    await devices.setNativeActivity(id, 'cadre-inbox', 'd'.repeat(64));
+    const pushes: NativeActivityPush[] = [];
+    let status = 503;
+    const notifier = new NativeActivityNotifier({
+      bus,
+      devices,
+      sender: async () =>
+        ({
+          sendActivity: async (_r: unknown, push: NativeActivityPush) => {
+            pushes.push(push);
+            return { ok: status === 200, status, gone: false };
+          },
+        }) as unknown as NativePushSender,
+      connectedDeviceIds: () => new Set(),
+      log,
+    });
+    onTestFinished(() => {
+      notifier.dispose();
+      vi.useRealTimers();
+    });
+    const now = new Date().toISOString();
+    const request = (requestId: string) =>
+      ({
+        id: requestId,
+        sessionId: 'a',
+        kind: 'question',
+        detail: {},
+        options: [],
+        createdAt: now,
+      }) as unknown as PermissionRequest;
+    const answer = (requestId: string) =>
+      bus.emit('permission.resolved', {
+        sessionId: 'a',
+        requestId,
+        by: 'desktop',
+        outcome: 'selected',
+        optionId: 'ok',
+      });
+    const a = {
+      id: 'a',
+      repoId: 'repo',
+      title: 'A',
+      state: 'running',
+      createdAt: now,
+      updatedAt: now,
+    } as SessionSummary;
+    status = 200;
+    bus.emit('session.created', a);
+    await vi.advanceTimersByTimeAsync(0);
+    status = 503;
+    bus.emit('permission.requested', request('one'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pushes.filter((p) => p.notify)).toHaveLength(1);
+    status = 200;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(pushes.filter((p) => p.notify)).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(pushes.filter((p) => p.notify)).toHaveLength(2);
+
+    answer('one');
+    await vi.advanceTimersByTimeAsync(0);
+    status = 503;
+    bus.emit('permission.requested', request('two'));
+    await vi.advanceTimersByTimeAsync(0);
+    status = 200;
+    answer('two');
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(pushes.filter((p) => p.notify)).toHaveLength(3);
+
+    const ended = new Date().toISOString();
+    bus.emit('session.created', { ...a, id: 'b', state: 'idle', inactiveAt: ended, updatedAt: ended });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pushes.at(-1)?.contentState.summary).toMatchObject({ working: 1, done: 1 });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(pushes.at(-1)?.contentState.summary).toMatchObject({ working: 1, done: 0 });
+  });
+
+  it('keeps the summary mode when the phone registers again', async () => {
+    const devices = await devicesWithPush(new EventBus());
+    const { deviceId, registration } = devices.nativePushTargets()[0]!;
+    await devices.setSummary(deviceId, true);
+    await devices.setNativeActivity(deviceId, 'cadre-inbox', 'd'.repeat(64));
+    const { activities: _, createdAt: __, summary: ___, ...payload } = registration;
+    await devices.setNativePush(deviceId, payload);
+    const next = devices.nativePushTargets()[0]!.registration;
+    expect(next.summary).toBe(true);
+    expect(next.activities).toEqual({ 'cadre-inbox': 'd'.repeat(64) });
+  });
+
   it('rejects unsaved tokens and allows an identical retry after storage recovers', async () => {
     const devices = await devicesWithPush(new EventBus());
     const { deviceId, registration } = devices.nativePushTargets()[0]!;

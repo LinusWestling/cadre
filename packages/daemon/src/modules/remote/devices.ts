@@ -330,6 +330,7 @@ export class Devices implements DeviceAuthority {
     const d = this.get(id) ?? fail('not_found', 'No such device');
     await this.#replaceNative(d, {
       ...registration,
+      ...(d.nativePush?.summary === undefined ? {} : { summary: d.nativePush.summary }),
       activities: d.nativePush?.environment === registration.environment ? d.nativePush.activities : {},
       createdAt: new Date(this.#now()).toISOString(),
     });
