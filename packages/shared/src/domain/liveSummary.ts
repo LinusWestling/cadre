@@ -15,7 +15,7 @@ export function liveSummary(
   const byId = new Map(sessions.map((s) => [s.id, s]));
   const trees = new Map<
     string,
-    { repo: string; needs: boolean; busy: boolean; ended: number; started: number }
+    { repo: string; needs: boolean; busy: boolean; open: boolean; ended: number; started: number }
   >();
   for (const s of sessions) {
     if (s.archived) continue;
@@ -30,6 +30,7 @@ export function liveSummary(
       repo: root.repoId,
       needs: false,
       busy: false,
+      open: false,
       ended: 0,
       started: Date.parse(root.createdAt) || 0,
     };
@@ -43,6 +44,8 @@ export function liveSummary(
           (s.state === 'error' && recent))) ||
       (prefs.standard.usageLimit && s.state === 'paused' && !!s.usagePause);
     tree.busy ||= s.state === 'running' || s.state === 'starting' || !!s.background;
+    // Not finished, even when its alerts are switched off.
+    tree.open ||= s.state === 'waiting' || s.state === 'login-needed' || s.state === 'paused';
     if (recent && prefs.standard.finished && (s.state === 'idle' || s.state === 'done'))
       tree.ended = Math.max(tree.ended, ended);
     trees.set(root.id, tree);
@@ -63,7 +66,7 @@ export function liveSummary(
     )
       continue;
     else if (tree.busy) working++;
-    else if (tree.ended) {
+    else if (tree.ended && !tree.open) {
       done++;
       endedAt = Math.max(tree.ended, endedAt);
     } else continue;

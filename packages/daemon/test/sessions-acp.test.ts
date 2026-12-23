@@ -356,6 +356,31 @@ describe('ACP sessions against the fixture agent', () => {
     },
   );
 
+  it("a sub-agent's own sub-agent asks again once its session leaves Yolo", async () => {
+    const { reg, permission } = await make({ FIXTURE_ASK_FREE: '' });
+    const s = await reg.create({
+      repoId: 'r',
+      cwd: repo.dir,
+      provider: 'codex',
+      backend: 'codex-acp',
+      mode: 'yolo',
+    });
+    await waitIdle(reg, s.id);
+    await reg.prompt(s.id, 'subsub', 'desktop');
+    await waitIdle(reg, s.id);
+    const outer = reg.list({ parentId: s.id })[0];
+    const inner = reg.list({ parentId: outer?.id ?? '' })[0];
+    expect(texts(reg.items(inner?.id ?? ''))).toContain('agent:allowed');
+    await reg.setMode(s.id, 'ask');
+    expect(reg.get(inner?.id ?? '')?.mode).toBe('ask');
+    const asked = permission();
+    await reg.prompt(s.id, 'subsub', 'desktop');
+    const p = await asked;
+    expect(p.sessionId).toBe(inner?.id);
+    await reg.respondPermission(p.id, 'allow', 'desktop');
+    await waitIdle(reg, s.id);
+  });
+
   it('nests a CLI sub-agent with its own tool calls and permission', async () => {
     const { reg, permission } = await make();
     const s = await reg.create({ repoId: 'r', cwd: repo.dir, provider: 'claude', backend: 'claude-acp' });
