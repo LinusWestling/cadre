@@ -56,6 +56,7 @@ export interface RowEnv {
   toggleKids: (id: string, open?: boolean) => void;
   toggleFinished: (id: string) => void;
   onSelect: (id: string) => void;
+  reviewApproval: (id: string) => void;
   onArchive: (s: SessionSummary) => void;
   onUnarchive: (s: SessionSummary) => void;
   /** Delete archived sessions for good (the caller confirms). */
@@ -321,8 +322,7 @@ export function SessionRow({
             className="sx-notice"
             onClick={() => {
               pickRef.current?.focus();
-              env.toggleKids(s.id, true);
-              env.onSelect(approvalId);
+              env.reviewApproval(approvalId);
             }}
           >
             <Icon name="shield" size="s" />

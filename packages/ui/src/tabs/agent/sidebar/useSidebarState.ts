@@ -17,6 +17,30 @@ const repoFoldsOf = (stored: Readonly<Record<string, boolean>>): GroupFolds =>
     Object.entries(stored).map(([id, folded]) => [id, { open: !folded, revealedFor: null }]),
   );
 
+function sessionGroups(selected: string | null, byId: ReadonlyMap<string, SessionSummary>) {
+  const repo = new Set<string>();
+  const parents = new Set<string>();
+  const finished = new Set<string>();
+  const s = selected ? byId.get(selected) : undefined;
+  if (s) {
+    if (!s.archived) repo.add(s.repoId);
+    const all = [...byId.values()];
+    let a: SessionSummary | undefined = s;
+    while (a) {
+      const cur = a;
+      const parentId = cur.parentId;
+      if (!parentId || parents.has(parentId)) break;
+      parents.add(parentId);
+      const parent = byId.get(parentId);
+      // "finished" folds only exist under a parent that is not archived itself.
+      if (parent && !parent.archived && finishedRows(all, parent.id).some((c) => c.id === cur.id))
+        finished.add(parent.id);
+      a = parent;
+    }
+  }
+  return { repo, parents, finished, archived: !!s?.archived };
+}
+
 /**
  * What the user opened and closed in the sessions sidebar: folded repository groups and expanded parents
  * (both kept across restarts), unfolded "finished" groups, the archived section and the filter. Every group
@@ -24,38 +48,22 @@ const repoFoldsOf = (stored: Readonly<Record<string, boolean>>): GroupFolds =>
  * locks them open.
  */
 export function useSidebarState(selected: string | null, byId: ReadonlyMap<string, SessionSummary>) {
-  /* Which groups hold the selected session: its repository heading, the parents above it, the "finished"
-     folds it sits in, the Archived group. A new selection reveals them once; a click still collapses them. */
-  const holding = useMemo(() => {
-    const repo = new Set<string>();
-    const parents = new Set<string>();
-    const finished = new Set<string>();
-    const s = selected ? byId.get(selected) : undefined;
-    if (s) {
-      if (!s.archived) repo.add(s.repoId);
-      const all = [...byId.values()];
-      let a: SessionSummary | undefined = s;
-      while (a) {
-        const cur = a;
-        const parentId = cur.parentId;
-        if (!parentId) break;
-        parents.add(parentId);
-        const parent = byId.get(parentId);
-        // "finished" folds only exist under a parent that is not archived itself.
-        if (parent && !parent.archived && finishedRows(all, parent.id).some((c) => c.id === cur.id))
-          finished.add(parent.id);
-        a = parent;
-      }
-    }
-    return { repo, parents, finished, archived: !!s?.archived };
-  }, [selected, byId]);
+  const holding = useMemo(() => sessionGroups(selected, byId), [selected, byId]);
+  const [query, setFilterQuery] = useState('');
+  const q = query.trim().toLowerCase();
+  const [filterFolds, setFilterFolds] = useState<GroupFolds>({});
+  const [filterKids, setFilterKids] = useState<GroupFolds>({});
+  useEffect(() => {
+    if (!q) return;
+    setFilterFolds((cur) => groupFoldsOnSelect(cur, holding.repo, selected));
+    setFilterKids((cur) => groupFoldsOnSelect(cur, holding.parents, selected));
+  }, [q, holding, selected]);
 
   /* repository groups (choice kept per repo across restarts; reveals are not stored) */
   const [repoFolds, setRepoFolds] = useState<GroupFolds>(() => repoFoldsOf(readRepoFolds()));
   useEffect(() => {
     setRepoFolds((cur) => groupFoldsOnSelect(cur, holding.repo, selected));
   }, [holding, selected]);
-  const [filterFolds, setFilterFolds] = useState<GroupFolds>({});
   const foldGroups = (ids: string[], folded: boolean) => {
     const update = (cur: GroupFolds) =>
       ids.reduce((next, id) => groupFoldsOnToggle(next, id, folded, holding.repo, selected), cur);
@@ -72,22 +80,14 @@ export function useSidebarState(selected: string | null, byId: ReadonlyMap<strin
   useEffect(() => {
     setKidFolds((cur) => groupFoldsOnSelect(cur, holding.parents, selected));
   }, [holding, selected]);
-  const [closedInFilter, setClosedInFilter] = useState<ReadonlySet<string>>(() => new Set());
-  const kidsOpen = (id: string) => (q ? !closedInFilter.has(id) : groupOpen(kidFolds, id, false));
+  const kidsOpen = (id: string) => (q ? groupOpen(filterKids, id, true) : groupOpen(kidFolds, id, false));
   const toggleKids = (id: string, open?: boolean) => {
     const shown = kidsOpen(id);
     const want = open ?? !shown;
     if (want === shown) return;
-    if (q) {
-      setClosedInFilter((cur) => {
-        const next = new Set(cur);
-        if (want) next.delete(id);
-        else next.add(id);
-        return next;
-      });
-      return;
-    }
-    setKidFolds((cur) => groupFoldsOnToggle(cur, id, shown, holding.parents, selected));
+    const update = (cur: GroupFolds) => groupFoldsOnToggle(cur, id, shown, holding.parents, selected);
+    if (q) return setFilterKids(update);
+    setKidFolds(update);
     const next = parseExpanded(rawExpanded);
     if (want) next.add(id);
     else next.delete(id);
@@ -118,19 +118,27 @@ export function useSidebarState(selected: string | null, byId: ReadonlyMap<strin
       return next;
     });
 
-  /* filter */
-  const [query, setFilterQuery] = useState('');
-  const q = query.trim().toLowerCase();
   const setQuery = (text: string) => {
     if (text.trim().toLowerCase() !== q) {
-      setClosedInFilter(new Set());
+      setFilterKids({});
       setFilterFolds({});
       setPicked(null);
     }
     setFilterQuery(text);
   };
 
+  // Both approval shortcuts leave search. Reveal the entire unfiltered path, including
+  // groups closed after this same chat was selected. Do not persist automatic reveals.
+  const revealApproval = (id: string) => {
+    const path = sessionGroups(id, byId);
+    setQuery('');
+    setRepoFolds((cur) => groupFoldsOnSelect(cur, path.repo, id, 'always'));
+    setKidFolds((cur) => groupFoldsOnSelect(cur, path.parents, id, 'always'));
+    setFinFolds((cur) => groupFoldsOnSelect(cur, path.finished, id, 'always'));
+  };
+
   return {
+    revealApproval,
     repoFolds: q ? filterFolds : repoFolds,
     foldGroups,
     /** Does this parent's row show its children? */

@@ -112,6 +112,18 @@ describe('group folds', () => {
     expect(groupOpen(folds, 'archived', false)).toBe(true);
   });
 
+  it('reveals every manually closed ancestor for a repeat approval shortcut', () => {
+    const path = holding('repo', 'parent', 'nested');
+    const closed = Object.fromEntries(
+      [...path, 'other'].map((id) => [id, { open: false, revealedFor: 'child' }]),
+    );
+    const opened = groupFoldsOnSelect(closed, path, 'child', 'always');
+    expect([...path].map((id) => opened[id]?.open)).toEqual([true, true, true]);
+    expect(opened.other?.open).toBe(false);
+    const folded = groupFoldsOnToggle(opened, 'nested', true, path, 'child');
+    expect(groupFoldsOnSelect(folded, path, 'child').nested?.open).toBe(false);
+  });
+
   it('collapses on a click even while one of its sessions is selected, and stays collapsed', () => {
     const revealed = groupFoldsOnSelect({}, holding('petLocker'), 'a');
     const folded = groupFoldsOnToggle(revealed, 'petLocker', true, holding('petLocker'), 'a');

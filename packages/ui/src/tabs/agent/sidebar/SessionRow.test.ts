@@ -1,5 +1,5 @@
 import type { PermissionRequest, SessionSummary } from '@aieditor/shared';
-import { createElement } from 'react';
+import { createElement, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { anchorPermissions, sidebarSessions } from '../../../domains/sessions/lanes.ts';
@@ -91,6 +91,7 @@ function Branch({
     toggleKids: sidebar.toggleKids,
     toggleFinished: sidebar.toggleFinished,
     onSelect: noop,
+    reviewApproval: noop,
     onArchive: noop,
     onUnarchive: noop,
     onDelete: noop,
@@ -219,4 +220,35 @@ it('keeps repository attention and New controls available when the framed group 
   expect(html).toContain('1 needs you in Repository, review next approval');
   expect(html).toContain('New session in Repository');
   expect(html).not.toContain('Hidden session');
+});
+
+function ApprovalShortcut() {
+  const target = makeSession('Approval target', { parentId: child.id, state: 'waiting' });
+  const byId = new Map([parent, child, target].map((s) => [s.id, s]));
+  // Advance one interaction per render, without relying on selection effects firing again.
+  const ui = useSidebarState(target.id, byId);
+  const [step, advance] = useState(0);
+  if (step === 0) {
+    ui.foldGroups([target.repoId], true);
+    ui.filter.setQuery('Compare');
+  } else if (step === 1) {
+    ui.toggleKids(child.id, false);
+    ui.toggleKids(parent.id, false);
+  } else if (step === 2) {
+    expect(ui.q).toBe('compare');
+    expect(ui.kidsOpen(child.id)).toBe(false);
+    ui.revealApproval(target.id);
+  } else {
+    expect(ui.q).toBe('');
+    expect(ui.repoFolds[target.repoId]?.open).toBe(true);
+    expect(ui.kidsOpen(parent.id)).toBe(true);
+    expect(ui.kidsOpen(child.id)).toBe(true);
+    return 'visible';
+  }
+  advance(step + 1);
+  return null;
+}
+
+it('clears a nonmatching search and reveals the already-selected approval across both fold states', () => {
+  expect(renderToStaticMarkup(createElement(ApprovalShortcut))).toBe('visible');
 });

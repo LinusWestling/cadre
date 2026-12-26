@@ -88,12 +88,14 @@ export const groupOpen = (folds: GroupFolds, id: string, fallback: boolean): boo
  * has not seen this selection opens once, so a session picked from elsewhere (palette, deep link) is not
  * hidden; a group that already opened itself for it is left exactly as the user left it, so a click that
  * collapsed it holds. Groups without the selection forget their reveal. Returns the same object when
- * nothing changes, so a re-render or a data refresh never reopens a group.
+ * nothing changes, so a re-render or a data refresh never reopens a group. An explicit navigation
+ * shortcut can request 'always' to reveal a target that is already selected.
  */
 export function groupFoldsOnSelect(
   folds: GroupFolds,
   holding: ReadonlySet<string>,
   selected: string | null,
+  reveal: 'once' | 'always' = 'once',
 ): GroupFolds {
   let out: Record<string, GroupFold> | null = null;
   const put = (id: string, fold: GroupFold) => {
@@ -105,7 +107,8 @@ export function groupFoldsOnSelect(
   if (selected !== null)
     for (const id of holding) {
       const f = folds[id];
-      if (f === undefined || f.revealedFor !== selected) put(id, { open: true, revealedFor: selected });
+      if (f === undefined || f.revealedFor !== selected || (reveal === 'always' && !f.open))
+        put(id, { open: true, revealedFor: selected });
     }
   return out ?? folds;
 }

@@ -208,7 +208,12 @@ export function SessionTree({
     () => new Set(every.flatMap((s) => (s.handoffFromId ? [s.handoffFromId] : []))),
     [every],
   );
+  const reviewApproval = (id: string) => {
+    ui.revealApproval(id);
+    onSelect(id);
+  };
   const env: RowEnv = {
+    reviewApproval,
     handoffs,
     every,
     everyTree,
@@ -356,14 +361,7 @@ export function SessionTree({
                     summary={sum}
                     onToggle={() => ui.foldGroups([g.repoId], !folded)}
                     onNew={() => onNewIn(g.repoId)}
-                    onReview={
-                      approval &&
-                      (() => {
-                        if (q) ui.filter.close();
-                        if (folded) ui.foldGroups([g.repoId], false);
-                        onSelect(approval.sessionId);
-                      })
-                    }
+                    onReview={approval && (() => reviewApproval(approval.sessionId))}
                   >
                     {pin && (
                       <RepoTaskPin
