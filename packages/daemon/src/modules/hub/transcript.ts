@@ -5,7 +5,7 @@ export function lastReply(items: ChatItem[]): string | null {
   for (let i = items.length - 1; i >= 0; i--) {
     const it = items[i];
     if (!it) continue;
-    if (it.kind === 'agent' && it.text.trim()) return it.text.trim();
+    if (it.kind === 'agent' && !it.shortened && it.text.trim()) return it.text.trim();
     if (it.kind === 'hub' && it.direction !== 'report') return null;
     if (it.kind === 'user') return null;
   }
@@ -21,7 +21,7 @@ export function renderTranscript(items: ChatItem[], titleOf: (id: string) => str
         out.push(`[user] ${it.text}`);
         break;
       case 'agent':
-        out.push(`[agent] ${it.text}`);
+        out.push(`[agent${it.shortened ? ' (shortened by Claude Code)' : ''}] ${it.text}`);
         break;
       case 'thought':
         break;

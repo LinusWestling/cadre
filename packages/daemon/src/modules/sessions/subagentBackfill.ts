@@ -47,11 +47,11 @@ export async function backfillSubagents(entries: Entry[], deps: BackfillDeps): P
     const items = file ? await deps.history.items(file, s.id, s.worktreePath) : null;
     if (!items) continue;
     const reports = new Set(
-      e.items.filter((i) => i.kind === 'agent').map((i) => (i as { text: string }).text.trim()),
+      e.items.flatMap((i) => (i.kind === 'agent' && !i.shortened ? [i.text.trim()] : [])),
     );
     for (const it of items) {
       if (e.index.has(it.id)) continue;
-      if (it.kind === 'agent' && reports.has(it.text.trim())) continue;
+      if (it.kind === 'agent' && !it.shortened && reports.has(it.text.trim())) continue;
       deps.append(e, it);
     }
   }

@@ -27,3 +27,26 @@ describe('transcript lines', () => {
     ]);
   });
 });
+
+describe('Claude Code shortened messages', () => {
+  const thinking = (text: string, marker?: unknown) =>
+    JSON.stringify({
+      type: 'assistant',
+      uuid: 'progress',
+      ...(marker === undefined ? {} : { staysIfReplyIsCut: marker }),
+      message: { content: [{ type: 'thinking', thinking: text }] },
+    });
+
+  it('reads a marked summary as visible agent text and ignores empty thinking', () => {
+    expect(parseTranscriptLine(thinking('The first check passed.', true))).toEqual([
+      expect.objectContaining({ kind: 'agent', text: 'The first check passed.', shortened: true }),
+    ]);
+    expect(parseTranscriptLine(thinking('  ', true))).toEqual([]);
+  });
+
+  it.each([undefined, false, 'true', 1, null])('keeps thinking folded with marker %s', (marker) => {
+    expect(parseTranscriptLine(thinking('Check the sample.', marker))).toEqual([
+      expect.objectContaining({ kind: 'thought', text: 'Check the sample.' }),
+    ]);
+  });
+});

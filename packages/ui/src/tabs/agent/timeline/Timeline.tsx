@@ -2,6 +2,7 @@ import type { ChatItem, FileChange, ProviderId, SessionSummary, ToolCall } from 
 import { type ReactNode, useMemo } from 'react';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
+import { AgentMessage } from '../../../domains/sessions/components/AgentMessage.tsx';
 import { ChatImages } from '../../../domains/sessions/components/ChatImages.tsx';
 import { Markdown } from '../../../domains/sessions/components/Markdown.tsx';
 import { PendingSends } from '../../../domains/sessions/components/PendingSends.tsx';
@@ -206,7 +207,7 @@ function DefaultItem({
     case 'agent':
       return (
         <div className="ag-bubble ag-agent" data-testid="msg-agent" title={timeLabel(it.at).full}>
-          <Markdown text={it.text} rel={rel} sessionId={sessionId} />
+          <AgentMessage item={it} rel={rel} sessionId={sessionId} />
           {it.streaming && <span className="caret" />}
         </div>
       );
