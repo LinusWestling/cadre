@@ -125,7 +125,7 @@ export function draftBackend(
   chosen: BackendId | undefined,
 ): AgentBackendInfo | undefined {
   return (
-    agents?.find((a) => a.backend === chosen && a.installed) ??
+    agents?.find((a) => a.provider === provider && a.backend === chosen && a.installed) ??
     agents?.find((a) => a.backend === providerStatus(provider, agents).backend)
   );
 }

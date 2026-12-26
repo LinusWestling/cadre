@@ -12,7 +12,7 @@ Phone-only navigation and adapters around the same domain data/components used o
 | `PhoneGate.tsx` | Install, pairing, word confirmation, offline and revoked pages; device/host helpers. |
 | `SessionList.tsx` | The sessions page: provider login notices, Needs you, Working, Finished, Archived; project and usage in its header. Repository tasks stay visible without chats. Active pins open a linked live parent or task details. Archived tasks have their own section with restore and confirmed permanent deletion. |
 | `NeedsYou.tsx` | Requests at the top of the sessions page, answered there or opened (questions, plans, spawn requests). |
-| `NewSession.tsx` | Message first; chips for the project and workspace, agent and model, and approval mode. |
+| `NewSession.tsx` | Checks the selected backend with `backendReady` before launch, including a remembered backend. Offers project, workspace, agent, model and approval mode choices. |
 | `Attachments.tsx` | `useAttachments`, `AttachButton`, `AttachedImages`: images for a message (rules in `domains/sessions/images.ts`). |
 | `ProfilePage.tsx` | Settings allowed on device, notifications and unpair action. |
 | `PhoneHeader.tsx` | Shared phone `BackButton`. |
@@ -26,7 +26,7 @@ Phone-only navigation and adapters around the same domain data/components used o
 | Claude prompts | `NativeAsk` in the sessions domain shows Claude’s choices and a bounded prompt with keys and a text field for unrecognized dialogs. `native.answer` targets the current prompt only. |
 | `chat/AskPanel.tsx` | The open permission request or question, in the composer's place. |
 | `chat/Agents.tsx` | The agents at work for this chat, over the message box, with a short time line each; a tap opens an agent's chat. |
-| `chat/Composer.tsx` | Message box with attach, send/stop, contextual `/task` suggestions, verification drafts and the model and mode chips. |
+| `chat/Composer.tsx` | Message box with attach, send/stop, contextual `/task` suggestions, verification drafts and the model and mode chips. Failed sends restore text from the current stored draft, including after a permission panel replaced the composer. |
 | `chat/items.tsx` | Transcript items: messages, `Steps` (finished work in one line), reports, notes, stale card. |
 | `chat/useTranscriptScroll.ts` | `useTranscriptScroll`: preserves bottom-following behavior. |
 | `chat/chat.css` | Phone transcript, request panel and composer styles. The composer, the agents board and their chips float over the transcript in `.pfloat`, on `--ph-glass`. |

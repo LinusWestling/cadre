@@ -1,16 +1,18 @@
 import type { ChatItem, PermissionRequest, SessionSummary, SpawnRequest } from '@aieditor/shared';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FakeApi, flush } from '../../../test/support/fakeApi.ts';
-import { ApiError } from '../../api/client.ts';
+import { ApiError, PausedError } from '../../api/client.ts';
 import {
   attentionStores,
   KEPT_CHATS,
   permissionStore,
+  sendStore,
   sessionStore,
   spawnStore,
   transcriptError,
   transcriptStores,
 } from './data.ts';
+import { SEND_TIMEOUT_MS } from './logic.ts';
 
 const ses = (id: string, createdAt: string, o: Partial<SessionSummary> = {}) =>
   ({ id, repoId: 'r', createdAt, title: id, state: 'idle', ...o }) as SessionSummary;
@@ -137,6 +139,118 @@ const visit = async (d: ReturnType<typeof daemon>, id: string) => {
   await flush();
   off();
 };
+
+describe('session sends', () => {
+  const landed = (text: string, clientSendId: string | undefined): ChatItem => ({
+    kind: 'user',
+    id: 'landed',
+    at: '2026-01-01T00:00:00Z',
+    source: 'desktop',
+    text,
+    ...(clientSendId ? { clientSendId } : {}),
+  });
+
+  it('keeps an in-flight send through a view change and releases the transcript after confirmation', async () => {
+    const d = daemon();
+    d.api.answer('session.prompt', () => null);
+    const chat = sendStore(d.api, 's');
+    const leave = chat.subscribe(() => {});
+    await flush();
+    const result = chat.send('hello');
+    const [pending] = chat.getSnapshot().pending;
+    leave();
+    expect(d.api.followed).toEqual(['s']);
+
+    const terminal = sendStore(d.api, 's');
+    expect(terminal.getSnapshot().pending).toEqual([pending]);
+    expect(sendStore(d.api, 'other').getSnapshot().pending).toEqual([]);
+    const leaveTerminal = terminal.subscribe(() => {});
+    leaveTerminal();
+
+    d.put('s', landed('hello', pending?.clientSendId));
+    await expect(result).resolves.toBe(true);
+    expect(terminal.getSnapshot().pending).toEqual([]);
+    expect(d.api.followed).toEqual([]);
+  });
+
+  it('settles an error after the view leaves and keeps the failed send for the next view', async () => {
+    const d = daemon();
+    let reject!: (e: Error) => void;
+    d.api.answer('session.prompt', () => new Promise((_resolve, fail) => (reject = fail)));
+    const chat = sendStore(d.api, 's');
+    const leave = chat.subscribe(() => {});
+    await flush();
+    const result = chat.send('recover this');
+    leave();
+    reject(new ApiError({ code: 'agent_failed', message: 'Refused' }));
+    await expect(result).resolves.toBe(false);
+    expect(d.api.followed).toEqual([]);
+    expect(sendStore(d.api, 's').getSnapshot().failed).toMatchObject([
+      { text: 'recover this', reason: 'error' },
+    ]);
+  });
+
+  it('still times out after leaving the view, and remains pending while the phone is paused', async () => {
+    const d = daemon();
+    d.api.answer('session.prompt', () => null);
+    const chat = sendStore(d.api, 's');
+    const leave = chat.subscribe(() => {});
+    await flush();
+    vi.useFakeTimers();
+    try {
+      const result = chat.send('wait for me');
+      leave();
+      d.api.setState('paused');
+      await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS * 2);
+      expect(chat.getSnapshot().pending).toHaveLength(1);
+      d.api.setState('open');
+      await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS);
+      await expect(result).resolves.toBe(false);
+      expect(chat.getSnapshot().failed).toMatchObject([{ reason: 'timeout' }]);
+      expect(d.api.followed).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('confirms a send on return when the phone missed the RPC answer and transcript item', async () => {
+    const d = daemon();
+    d.api.answer('session.prompt', ({ text, clientSendId }) => {
+      d.api.setState('paused');
+      d.put('s', landed(text, clientSendId), false);
+      throw new PausedError();
+    });
+    const chat = sendStore(d.api, 's');
+    const leave = chat.subscribe(() => {});
+    await flush();
+    const result = chat.send('landed while away');
+    leave();
+    await flush();
+    expect(chat.getSnapshot().pending).toHaveLength(1);
+    d.api.setState('open');
+    await expect(result).resolves.toBe(true);
+    expect(d.api.followed).toEqual([]);
+  });
+
+  it('finishes catch-up and sends once when the last view leaves before the transcript is current', async () => {
+    const d = daemon();
+    d.api.answer('session.prompt', ({ text, clientSendId }) => {
+      d.put('s', landed(text, clientSendId));
+      return null;
+    });
+    await visit(d, 's');
+    d.hold = true;
+    const chat = sendStore(d.api, 's');
+    const leave = chat.subscribe(() => {});
+    const result = chat.send('after catch-up');
+    leave();
+    expect(d.api.callsOf('session.prompt')).toBe(0);
+    await d.release();
+    await expect(result).resolves.toBe(true);
+    expect(d.api.callsOf('session.prompt')).toBe(1);
+    expect(d.api.followed).toEqual([]);
+  });
+});
 
 describe('kept transcripts', () => {
   it('shows a chat that was left at once, then folds in what it missed', async () => {

@@ -6,10 +6,12 @@ import {
   newDraftKey,
   readDraft,
   readDraftImages,
+  recoverDraft,
   rememberDraftRepo,
   switchDraft,
   unsentDraftRepo,
   watchDraftImages,
+  watchDraftRecovery,
   writeDraft,
   writeDraftImages,
 } from './composerDraft.ts';
@@ -59,6 +61,39 @@ describe('composer drafts', () => {
       moved: false,
     });
     expect(readDraft('new:r1', s)).toBe('typed in r1');
+  });
+});
+
+describe('recovering a failed send', () => {
+  it('merges with the replacement composer before its newer text reaches storage', () => {
+    const s = mem();
+    writeDraft('chat', 'last saved', s);
+    const leave = watchDraftRecovery(
+      'chat',
+      () => '',
+      () => {},
+    );
+    let shown = 'typing after reopening';
+    const leaveReplacement = watchDraftRecovery(
+      'chat',
+      () => shown,
+      (next) => (shown = next),
+    );
+    leave();
+    try {
+      expect(recoverDraft('chat', 'failed message', s)).toBeUndefined();
+      expect(shown).toBe('typing after reopening\nfailed message');
+      expect(readDraft('chat', s)).toBe(shown);
+    } finally {
+      leaveReplacement();
+    }
+  });
+
+  it('restores text to storage while the composer is away', () => {
+    const s = mem();
+    writeDraft('chat', 'newer draft', s);
+    expect(recoverDraft('chat', 'failed message', s)).toBe('newer draft\nfailed message');
+    expect(readDraft('chat', s)).toBe('newer draft\nfailed message');
   });
 });
 

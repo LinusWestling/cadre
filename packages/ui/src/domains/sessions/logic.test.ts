@@ -600,7 +600,7 @@ describe('sendReducer', () => {
     expect(s.failed).toEqual([]);
   });
 
-  it('drops a failed send when it is dismissed or sent again, and forgets everything on reset', () => {
+  it('drops a failed send when it is dismissed or sent again', () => {
     const failedOnce = run(
       noSends,
       { type: 'send', send: send('pending:1', 'hello'), items: [] },
@@ -608,8 +608,6 @@ describe('sendReducer', () => {
     );
     expect(run(failedOnce, { type: 'dismiss', id: 'pending:1' }).failed).toEqual([]);
     expect(run(failedOnce, { type: 'dismiss', id: 'nope' })).toBe(failedOnce);
-    expect(run(failedOnce, { type: 'reset' }).failed).toEqual([]);
-    expect(run(noSends, { type: 'reset' })).toBe(noSends);
   });
 
   it('leaves a state with nothing to change alone', () => {

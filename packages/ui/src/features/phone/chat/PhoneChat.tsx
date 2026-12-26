@@ -36,7 +36,7 @@ import {
 import { cleanLine, statusText } from '../../../domains/sessions/list.ts';
 import { isBusy, type PromptImage, worktreeLabel } from '../../../domains/sessions/logic.ts';
 import { canTrack, taskFor, taskUpdateKey } from '../../../domains/sessions/task.ts';
-import { groupTimeline, orderItems, type Part } from '../../../domains/sessions/timeline.ts';
+import { groupTimeline, orderItems, type Part, withoutAsked } from '../../../domains/sessions/timeline.ts';
 import { useUsage } from '../../../domains/usage/data.ts';
 import { actionText, orbShape, usagePill } from '../../../domains/usage/statusbar.ts';
 import { useApp } from '../../../state/app.tsx';
@@ -128,8 +128,6 @@ function OpenChat({
 
   // Same turns, folds and agents as the desktop (domains/sessions); queued messages come after the live turn.
   const lanes = useLanes(sessions, s.id);
-  const { main, pending } = useMemo(() => orderItems(linkAgentCalls(items, lanes)), [items, lanes]);
-  const blocks = useMemo(() => groupTimeline(main), [main]);
   const { streamRef, contentRef, onScroll, onExpand, jumpToLatest, following } = useTranscriptScroll(true);
   const floatRef = useFloatSpace();
 
@@ -144,6 +142,13 @@ function OpenChat({
   );
   const mine = known.filter((p) => p.sessionId === s.id || subagents.has(p.sessionId));
   const ask = mine[0];
+  // The phone shows one card at a time. Leave all other commands and edit diffs in the transcript.
+  const shown = why ? undefined : ask;
+  const { main, pending } = useMemo(
+    () => orderItems(withoutAsked(linkAgentCalls(items, lanes), shown ? [shown] : [])),
+    [items, lanes, shown],
+  );
+  const blocks = useMemo(() => groupTimeline(main), [main]);
   const now = useNow(60_000, lanes.length > 0);
   // Not before the chat is there: which agents are the newest depends on its turns.
   const board = useMemo(

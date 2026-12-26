@@ -9,12 +9,14 @@ import type {
   SessionSummary,
   SpawnRequest,
 } from '@aieditor/shared';
-import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
+import { useMemo, useRef, useSyncExternalStore } from 'react';
 import { attempt, useAction } from '../../api/action.ts';
-import { ApiError, PausedError } from '../../api/client.ts';
+import { ApiError } from '../../api/client.ts';
+import { useApiContext } from '../../api/context.ts';
 import {
   createLiveStore,
   createLiveValue,
+  type LiveApi,
   liveFamily,
   useLiveList,
   useLiveStore,
@@ -24,7 +26,7 @@ import { useApp } from '../../state/app.tsx';
 import { useSettings } from '../settings/data.ts';
 import { type LaneSession, laneSessions } from './lanes.ts';
 import { autoResumeText } from './list.ts';
-import { canRetrySend, noSends, type PromptImage, SendDeadlines, sendReducer } from './logic.ts';
+import { transcriptSends } from './sends.ts';
 
 /**
  * Live session data, one shared store each: every session of every repository, a session's transcript,
@@ -275,134 +277,16 @@ export function useSaveTask(sessionId: string) {
   );
 }
 
-/**
- * Sending in a chat: the message shows at once as pending and is confirmed by the item the daemon appends
- * to the transcript (which usually arrives before session.prompt answers). It fails on an RPC error, when
- * nothing confirms it within SEND_TIMEOUT_MS, or when the socket drops: the pending item goes away, the
- * text comes back to the composer (`send` resolves false) and the chat shows the failed send with Retry.
- * A phone that only put the app away fails nothing: the transcript says what became of the send on return.
- * Desktop and phone both use this; the state machine itself is `sendReducer` in logic.ts.
- */
+/** An optimistic send belongs to the session, even while no chat or terminal view is open. */
+export const sendStore = (api: LiveApi, sessionId: string) =>
+  transcriptSends(api, sessionId, transcriptStores(api, sessionId));
+
 export function useSend(sessionId: string) {
-  const { api } = useApp();
-  const { items } = useTranscript(sessionId);
-  const [state, dispatch] = useReducer(sendReducer, noSends);
-  const itemsRef = useRef(items);
-  itemsRef.current = items;
-  // The transcript is the confirmation, folded in while rendering: a pending item is never drawn in the same
-  // frame as the real one it became.
-  const shown = useMemo(() => sendReducer(state, { type: 'items', items }), [state, items]);
-  const shownRef = useRef(shown);
-  shownRef.current = shown;
-  /** Who waits for the outcome of which send (the composer puts the text back when it resolves false). */
-  const waiters = useRef(new Map<string, (ok: boolean) => void>());
-  /** Sends that wait for the transcript to be up to date; one that fails meanwhile never goes out. */
-  const held = useRef(new Set<string>());
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: clear another session's sends when it changes
-  useEffect(() => dispatch({ type: 'reset' }), [sessionId]);
-
-  // No time to confirm a send while the app was away.
-  const deadlines = useMemo(
-    () =>
-      new SendDeadlines(
-        () => !api.paused && api.state === 'open',
-        (id) => dispatch({ type: 'failed', id, reason: 'timeout' }),
-      ),
-    [api],
-  );
-  useEffect(() => deadlines.sync(shown.pending), [deadlines, shown.pending]);
-  useEffect(() => () => deadlines.sync([]), [deadlines]);
-
-  // A dropped socket can neither confirm a send nor answer its RPC. After a pause the transcript still can.
-  useEffect(
-    () =>
-      api.onState(() => {
-        if (api.state === 'open') deadlines.restart();
-        else if (api.state === 'offline' || api.state === 'unauthorized') {
-          held.current.clear();
-          dispatch({ type: 'offline' });
-        }
-      }),
-    [api, deadlines],
-  );
-
-  // Settle the waiters of sends that are no longer pending: confirmed, or failed.
-  useEffect(() => {
-    for (const [id, done] of waiters.current) {
-      if (shown.pending.some((p) => p.id === id)) continue;
-      waiters.current.delete(id);
-      done(!shown.failed.some((f) => f.id === id));
-    }
-  }, [shown]);
-
-  const send = useCallback(
-    (text: string, images?: PromptImage[]): Promise<boolean> => {
-      const clientSendId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-        byte.toString(16).padStart(2, '0'),
-      ).join('');
-      const id = `pending:${clientSendId}`;
-      const settled = new Promise<boolean>((resolve) => waiters.current.set(id, resolve));
-      const message = {
-        id,
-        clientSendId,
-        text,
-        ...(api.role ? { source: api.role } : {}),
-        at: new Date().toISOString(),
-        ...(images?.length ? { images } : {}),
-      };
-      const prompt = () => {
-        if (api.state !== 'open') {
-          dispatch({ type: 'failed', id, reason: 'error' });
-          return;
-        }
-        void api
-          .call('session.prompt', { sessionId, clientSendId, text, ...(images?.length ? { images } : {}) })
-          .catch((e) => {
-            // Put away before the answer: it may well have arrived, the transcript or the deadline tells.
-            if (!(e instanceof PausedError))
-              dispatch({ type: 'failed', id, reason: e instanceof ApiError ? 'error' : 'offline' });
-          });
-      };
-      const store = transcriptStores(api, sessionId);
-      const current = store.whenCurrent();
-      dispatch({
-        type: 'send',
-        send: { ...message, ...(current ? { held: true } : {}) },
-        items: itemsRef.current,
-      });
-      if (!current) prompt();
-      else {
-        // The chat shows kept items and the ones it missed are on their way. One of those can have the same text, and
-        // must not pass for this message: it goes out once they are in.
-        held.current.add(id);
-        void current.then(() => {
-          if (!held.current.delete(id)) return;
-          const snapshot = store.getSnapshot();
-          if (snapshot.error || !snapshot.loaded || api.state !== 'open') {
-            dispatch({ type: 'failed', id, reason: 'error' });
-            return;
-          }
-          dispatch({ type: 'release', id, items: snapshot.data });
-          prompt();
-        });
-      }
-      return settled;
-    },
-    [api, sessionId],
-  );
-  const retry = useCallback(
-    (id: string) => {
-      const failed = shownRef.current.failed.find((f) => f.id === id);
-      if (!failed || !canRetrySend(failed)) return;
-      dispatch({ type: 'dismiss', id });
-      void send(failed.text, failed.images);
-    },
-    [send],
-  );
-  const dismiss = useCallback((id: string) => dispatch({ type: 'dismiss', id }), []);
-
-  return { pending: shown.pending, failed: shown.failed, send, retry, dismiss };
+  const { api } = useApiContext();
+  const store = sendStore(api, sessionId);
+  const { pending, failed } = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const { send, retry, dismiss } = store;
+  return { pending, failed, send, retry, dismiss };
 }
 
 /** The same array while no sub-agent changed: the session list is new on every event of every session. */

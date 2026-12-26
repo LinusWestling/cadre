@@ -16,7 +16,7 @@ import {
   rememberBackend,
   rememberPick,
 } from '../../domains/agents/picks.ts';
-import { providerStatus } from '../../domains/agents/providerStatus.ts';
+import { backendReady, providerStatus } from '../../domains/agents/providerStatus.ts';
 import { MODES, resolveDraftMode } from '../../domains/sessions/logic.ts';
 import { useDefaultMode, useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
@@ -79,7 +79,7 @@ export function NewSession({ nav, preset }: { nav: PhoneNav; preset?: DraftPrese
   const folder = repo?.kind === 'folder';
   const [ownCopy, setOwnCopy] = useState(true);
   const own = !folder && ownCopy;
-  const st = providerStatus(provider, agents);
+  const st = backendReady(info);
   const blocked = !repo
     ? 'Choose a project first'
     : agents && !st.ok
@@ -90,7 +90,7 @@ export function NewSession({ nav, preset }: { nav: PhoneNav; preset?: DraftPrese
 
   const [start, busy] = useAction(async () => {
     const task = prompt.trim();
-    if (!repo || !info || !task || att.reading) return;
+    if (!repo || !info || blocked || !task || att.reading) return;
     const base = {
       repoId: repo.id,
       provider,

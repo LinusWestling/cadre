@@ -404,6 +404,11 @@ describe('withoutAsked', () => {
     expect(withoutAsked(items, [asks(items[1] as ChatItem, 'npm test')])).toEqual([items[0]]);
     expect(withoutAsked(items, [])).toBe(items);
   });
+  it('keeps other queued commands when only one approval card is visible', () => {
+    const shown = tool('execute', 'awaiting-permission');
+    const queued = tool('execute', 'awaiting-permission');
+    expect(withoutAsked([shown, queued], [asks(shown, 'npm test')])).toEqual([queued]);
+  });
   it('keeps an edit that waits: its diff is in the row', () => {
     const items = [tool('edit', 'awaiting-permission')];
     expect(withoutAsked(items, [asks(items[0] as ChatItem)])).toBe(items);
