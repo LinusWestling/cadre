@@ -21,6 +21,14 @@ describe('updateChip', () => {
     });
   });
 
+  it('says that the restart waits for idle, and stays clickable to cancel it', () => {
+    expect(updateChip({ state: 'downloaded', version: '1.2.3' }, true)).toMatchObject({
+      label: 'Restarts when idle',
+      busy: false,
+    });
+    expect(updateChip({ state: 'downloaded', installing: true }, true)?.label).toBe('Updating…');
+  });
+
   it('offers a one-click update when the download is ready', () => {
     expect(updateChip({ state: 'downloaded', version: '1.2.3' })).toMatchObject({
       label: 'Update',

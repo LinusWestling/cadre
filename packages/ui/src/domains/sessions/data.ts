@@ -104,7 +104,12 @@ export function useTaskArchive() {
   const { api, toast } = useApp();
   const [toggle, busy] = useAction(async (repoId: string, revision: number, restore: boolean) => {
     await api.call(restore ? 'session.restoreTask' : 'session.archiveTask', { repoId, revision });
-    toast(restore ? 'Task restored' : 'Task archived', 'info');
+    toast(
+      restore ? 'Task restored' : 'Task archived',
+      'info',
+      // An archived task keeps its revision, so this names the same one.
+      restore ? undefined : { label: 'Undo', run: () => void toggle(repoId, revision, true) },
+    );
     return true;
   });
   return {

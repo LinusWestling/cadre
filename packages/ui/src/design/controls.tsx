@@ -26,6 +26,17 @@ export function Toggle({ on, onChange, label, disabled, size, testId }: ChoicePr
   );
 }
 
+/** Under a switch whose save failed: refused and back where it was, or without an answer. */
+export function SwitchFailed({ failed }: { failed: 'refused' | 'unconfirmed' | undefined }) {
+  return failed ? (
+    <span className="warn-t xs" role="alert" data-testid="switch-failed">
+      {failed === 'refused'
+        ? 'Could not save. Switched back.'
+        : 'No answer from the computer. Check this switch once you are connected.'}
+    </span>
+  ) : null;
+}
+
 /** Checkbox in the wireframe look (`.chk`), keyboard operable. */
 export function Checkbox({ on, onChange, label, disabled, testId }: ChoiceProps) {
   return (

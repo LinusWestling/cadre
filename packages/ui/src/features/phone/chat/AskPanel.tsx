@@ -45,7 +45,7 @@ function Permission({
   behind: React.ReactNode;
   onDeniedWithNote: () => void;
 }) {
-  const { answer, busy } = usePermissionAnswer(req);
+  const state = usePermissionAnswer(req);
   const { command, cwd } = req.detail;
   const { why, what } = askParts(req);
   const where = [
@@ -65,13 +65,7 @@ function Permission({
         </div>
       ))}
       {what && <code className="pcode">{what}</code>}
-      <PermissionButtons
-        req={req}
-        answer={answer}
-        busy={busy}
-        layout="stack"
-        onDenyWithNote={onDeniedWithNote}
-      />
+      <PermissionButtons req={req} state={state} layout="stack" onDenyWithNote={onDeniedWithNote} />
     </section>
   );
 }

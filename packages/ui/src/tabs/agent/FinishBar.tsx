@@ -212,6 +212,7 @@ function TaskActions({
           type="button"
           className="btn sm"
           disabled={disabled || starting || !pick.status.ok}
+          aria-busy={starting}
           title={
             pick.status.ok
               ? 'Start an independent review in a new chat in this checkout'
@@ -219,7 +220,7 @@ function TaskActions({
           }
           onClick={() => void start()}
         >
-          Ask {PROVIDERS[pick.provider].label} to review
+          {starting ? 'Starting review…' : `Ask ${PROVIDERS[pick.provider].label} to review`}
         </button>
       )}
       {finished && target && (
@@ -227,9 +228,10 @@ function TaskActions({
           type="button"
           className="btn sm"
           disabled={disabled}
+          aria-busy={busy}
           onClick={() => setConfirm(task.revision)}
         >
-          Merge into <span className="ell">{target.branch}</span>…
+          {busy ? 'Merging' : 'Merge'} into <span className="ell">{target.branch}</span>…
         </button>
       )}
       {target && confirm === task.revision && finished && (

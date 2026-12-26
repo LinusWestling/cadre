@@ -36,6 +36,7 @@ All other exports below are internal to their tab.
 | `scope.ts` | Which sidebar repository groups are folded, and keeping that (the groups: `domains/sessions/repoGroups.ts`); `scope.test.ts` covers it. |
 | `draftRepo.ts` | Pure draft repository choices/busy ids; `draftRepo.test.ts` covers them. |
 | `composerDraft.ts` | Per-session draft storage, switching and recovery. Failed text merges into the current composer, including text that has yet to reach storage. |
+| `draftSends.ts` | `useDraftSends`: a failed message together with its copy in the composer. Retry takes the untouched copy out of the box; sending from the box clears the failed row of the text that was in it. |
 | `useSessions.ts` | Session-list hook adapter. |
 | `useStickToBottom.ts` | Transcript scroll pinning. |
 | `agent.css` | Agent tab, chat, composer and sidebar styles. |
@@ -57,7 +58,7 @@ All other exports below are internal to their tab.
 | `sidebar/SidebarHead.tsx` | Search, fold all, per-repository session creation and CLI resume. |
 | `sidebar/RowParts.tsx` | Recent command, inline approval, child history and finished-fold rows. |
 | `sidebar/ArchiveActions.tsx` | Archive/unarchive/delete actions for session rows/groups. |
-| `sidebar/useAttentionOrder.ts` | Shared desktop tree and rail ordering with pointer stability. |
+| `sidebar/useAttentionOrder.ts` | Shared desktop tree and rail ordering: repositories by name, parent sessions by importance, with pointer stability. |
 | `sidebar/useSidebarState.ts` | Repository and child folds, temporary search folds, archive and deletion selection. Children start collapsed and explicit expansions persist. |
 | `sidebar/layout.ts` | Width/collapse parsing and bounds; `layout.test.ts` covers them. |
 
@@ -88,7 +89,7 @@ All other exports below are internal to their tab.
 | `PromptModal.tsx` | Small named-input confirmation (for example branch creation). |
 | `ShortcutsModal.tsx` | Review keyboard shortcut reference. |
 | `EmptyState.tsx` | Clean/no-selection/no-repository empty states. |
-| `useGit.ts` | Typed Git RPC facade and operation result handling. |
+| `useGit.ts` | Typed Git RPC facade and operation result handling. `remoteOps`: the one fetch, pull or push under way per repository, whoever started it. |
 | `useReviewFiles.ts` | Derives selected diff/file queries and refreshes after filesystem changes. |
 | `useReviewActions.ts` | Stage/unstage/discard, commit/sync, branch, stash and merge actions. |
 | `useReviewKeys.ts` | Keyboard navigation/actions and command-palette commands. |

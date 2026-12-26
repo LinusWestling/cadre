@@ -1019,6 +1019,9 @@ a.btn.disabled {
   color: var(--text);
   isolation: isolate;
 }
+.sx-row.leaving {
+  opacity: 0.55;
+}
 .sx-row.kid {
   padding: 8px 9px;
 }
@@ -1317,6 +1320,9 @@ button.sx-count:hover,
   flex-wrap: wrap;
   gap: 5px;
   margin-top: 6px;
+}
+.sx-ask > [role='alert'] {
+  flex-basis: 100%;
 }
 .sx-ask button {
   min-height: 28px;

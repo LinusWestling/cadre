@@ -1,6 +1,7 @@
 import type { Connector } from '@aieditor/shared';
-import { useEffect, useState } from 'react';
-import { IconButton, Toggle } from '../../design/controls.tsx';
+import { type ReactNode, useEffect, useState } from 'react';
+import { useSavedSwitch } from '../../api/savedSwitch.ts';
+import { IconButton, SwitchFailed, Toggle } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty, SettingsGroup } from '../../design/layout.tsx';
@@ -38,6 +39,28 @@ function State({ on, check }: { on: boolean; check?: CheckState }) {
   );
 }
 
+/** The on/off switch of a connector and what stands next to it, where a failed save is said. */
+function ConnectorSwitch({
+  c,
+  save,
+  children,
+}: {
+  c: Connector;
+  save: (on: boolean) => Promise<unknown>;
+  children: ReactNode;
+}) {
+  const { on, flip, failed } = useSavedSwitch(`connector:${c.name}`, c.enabled, save);
+  return (
+    <>
+      <Toggle on={on} onChange={flip} label={`Use ${c.name} in new sessions`} size="s" />
+      <div className="cn-row-main">
+        {children}
+        <SwitchFailed failed={failed} />
+      </div>
+    </>
+  );
+}
+
 /** Settings → Connectors: MCP servers connected once here and handed to every agent, whatever the harness. */
 export function ConnectorsSettings() {
   const { connectors, error, save, saving, setEnabled, remove, removing } = useConnectors();
@@ -72,20 +95,14 @@ export function ConnectorsSettings() {
             const check = checks[c.name];
             return (
               <div key={c.name} className="settings-row" data-testid="connector-row">
-                <Toggle
-                  on={c.enabled}
-                  onChange={(on) => void setEnabled(c.name, on)}
-                  label={`Use ${c.name} in new sessions`}
-                  size="s"
-                />
-                <div className="cn-row-main">
+                <ConnectorSwitch c={c} save={(on) => setEnabled(c.name, on)}>
                   <b className="sm">{c.name}</b>
                   <span className="t3 xs ell" title={connectorDetail(c)}>
                     {connectorKind(c)} · <span className="mono">{connectorDetail(c)}</span>
                   </span>
                   <State on={c.enabled} check={check} />
                   {check && check !== 'testing' && !check.ok && <CheckResult check={check} />}
-                </div>
+                </ConnectorSwitch>
                 <button
                   type="button"
                   className="btn sm"

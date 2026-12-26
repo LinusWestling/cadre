@@ -1,7 +1,20 @@
 import { Fragment } from 'react';
 import { Icon } from '../../../design/Icon.tsx';
-import { canRetrySend, type FailedSend, type PendingSend, type PromptImage } from '../logic.ts';
+import {
+  canRetrySend,
+  type FailedDraft,
+  type FailedSend,
+  type PendingSend,
+  type PromptImage,
+} from '../logic.ts';
 import { UserMessageText } from './UserMessageText.tsx';
+
+/** Retry sends the message as it was, so it is not offered once its copy in the box was edited. */
+const NOT_SENT: Record<FailedDraft, string> = {
+  back: 'Message not sent. Your text is back in the box.',
+  edited: 'Message not sent. Your edited text is in the box.',
+  empty: 'Message not sent. Try again.',
+};
 
 /** The images of a message still on its way: the bytes are here, so there is no signed URL to fetch yet. */
 function LocalImages({ images }: { images: PromptImage[] }) {
@@ -27,6 +40,7 @@ export function PendingSends({
   failed,
   onRetry,
   onDismiss,
+  draftOf,
   knownSkills,
   phone = false,
 }: {
@@ -36,6 +50,8 @@ export function PendingSends({
   onRetry: (id: string) => void;
   /** Hide the error (its text is in the composer). */
   onDismiss: (id: string) => void;
+  /** What the composer holds of a failed message. Without it the row does not say where the text is. */
+  draftOf?: ((id: string) => FailedDraft) | undefined;
   knownSkills?: ReadonlySet<string> | undefined;
   phone?: boolean;
 }) {
@@ -70,10 +86,12 @@ export function PendingSends({
           <Icon name="warn" size="s" />
           {canRetrySend(f) ? (
             <>
-              Message not sent. Try again.
-              <button type="button" className="btn sm" onClick={() => onRetry(f.id)}>
-                Retry
-              </button>
+              {NOT_SENT[draftOf?.(f.id) ?? 'empty']}
+              {draftOf?.(f.id) !== 'edited' && (
+                <button type="button" className="btn sm" onClick={() => onRetry(f.id)}>
+                  Retry
+                </button>
+              )}
             </>
           ) : (
             'Delivery unconfirmed. Check the conversation before sending again.'

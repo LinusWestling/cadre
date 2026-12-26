@@ -47,6 +47,23 @@ export function writeDraft(key: string | undefined, text: string, s: DraftStorag
   unsaved.set(key, text);
 }
 
+const textWatchers = new Set<() => void>();
+
+/** The text in a composer changed (typed, sent, recovered). */
+export function draftTextChanged(): void {
+  for (const f of textWatchers) f();
+}
+
+/** Be told when a draft's text or images change. */
+export function watchDrafts(f: () => void): () => void {
+  textWatchers.add(f);
+  const offImages = watchDraftImages(f);
+  return () => {
+    textWatchers.delete(f);
+    offImages();
+  };
+}
+
 const openDrafts = new Map<string, { read: () => string; show: (text: string) => void }>();
 
 /** A mounted composer may have newer text than its last write to storage. */
@@ -56,6 +73,17 @@ export function watchDraftRecovery(key: string, read: () => string, show: (text:
   return () => {
     if (openDrafts.get(key) === reader) openDrafts.delete(key);
   };
+}
+
+/** What the composer shows now, or what is kept for it while it is not on screen. */
+export function currentDraft(key: string, s: DraftStorage | null = local()): string {
+  return openDrafts.get(key)?.read() ?? readDraft(key, s);
+}
+
+/** Put another text in the composer, on screen or kept. */
+export function replaceDraft(key: string, text: string, s: DraftStorage | null = local()): void {
+  writeDraft(key, text, s);
+  openDrafts.get(key)?.show(text);
 }
 
 /** Restore a failed message. Returns the text if no visible composer received it. */

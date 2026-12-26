@@ -39,6 +39,29 @@ button.task-pin .rn-d {
 }
 .task-ring circle + circle {
   stroke: var(--ac);
+  transition: stroke-dasharray 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* The ring is turned to start at the top; its check stands upright and stays. */
+.task-check {
+  stroke: var(--ac);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  transform: rotate(90deg);
+  transform-origin: 12px 12px;
+}
+.task-check.draw {
+  animation: task-check 200ms 160ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+@keyframes task-check {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-ring circle + circle {
+    transition: none;
+  }
 }
 .task-head {
   flex: none;

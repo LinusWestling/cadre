@@ -72,7 +72,7 @@ function AskCard({
   now: number;
   onOpen: () => void;
 }) {
-  const { answer, busy } = usePermissionAnswer(req);
+  const state = usePermissionAnswer(req);
   const { why, what } = askParts(req);
   return (
     <div className="pneed" data-testid="ph-need">
@@ -84,7 +84,7 @@ function AskCard({
         <span className="pneed-l">{why || askTitle(req)}</span>
       </button>
       {what && <code className="pcode">{what}</code>}
-      <PermissionButtons req={req} answer={answer} busy={busy} layout="stack" short />
+      <PermissionButtons req={req} state={state} layout="stack" short />
     </div>
   );
 }

@@ -11,6 +11,8 @@ import { attempt, useAction } from '../../api/action.ts';
 import { createLiveValue, useLiveValue } from '../../api/live.ts';
 import { useApp } from '../../state/app.tsx';
 
+type BackendSettings = NonNullable<Settings['backends'][BackendId]>;
+
 /** The computer's settings, one shared store kept current by `settings.changed`. */
 export const settingsStore = createLiveValue({
   method: 'settings.get',
@@ -34,6 +36,30 @@ export function usePromptProposals() {
   return { proposals: value ?? [], error, respond, busy };
 }
 
+/**
+ * Edits of one backend's settings, one at a time. The daemon replaces the whole backend entry, so each edit is
+ * built from what the edit before it left (`read`), never from what a control showed when it was clicked.
+ */
+export function createBackendEdits() {
+  const last = new Map<BackendId, Promise<void>>();
+  return (
+    id: BackendId,
+    change: Partial<BackendSettings>,
+    read: () => BackendSettings | undefined,
+    save: (backends: Record<string, BackendSettings>) => Promise<void>,
+  ): Promise<void> => {
+    const edit = (last.get(id) ?? Promise.resolve()).then(() =>
+      save({ [id]: { enabled: true, ...read(), ...change } }),
+    );
+    last.set(
+      id,
+      edit.catch(() => {}),
+    );
+    return edit;
+  };
+}
+const editBackend = createBackendEdits();
+
 /** App settings with a `patch` that shows the daemon's validation errors as a toast and resolves to success. */
 export function useSettings(): {
   settings: Settings | undefined;
@@ -41,6 +67,8 @@ export function useSettings(): {
     p: Record<string, unknown>,
     expectedPrompts?: MethodParams<'settings.set'>['expectedPrompts'],
   ) => Promise<boolean>;
+  /** Change one backend's settings after the edits before it. Rejects when it was not saved. */
+  saveBackend: (id: BackendId, change: Partial<BackendSettings>) => Promise<void>;
 } {
   const { api, toast } = useApp();
   const { value, set } = useLiveValue(settingsStore);
@@ -52,7 +80,17 @@ export function useSettings(): {
     },
     [api, toast, set],
   );
-  return { settings: value, patch };
+  const saveBackend = useCallback(
+    (id: BackendId, change: Partial<BackendSettings>) =>
+      editBackend(
+        id,
+        change,
+        () => settingsStore(api).getSnapshot().data?.backends[id],
+        async (backends) => set(await api.call('settings.set', { patch: { backends } })),
+      ),
+    [api, set],
+  );
+  return { settings: value, patch, saveBackend };
 }
 
 const FALLBACK: Parameters<typeof resolveDefaultMode>[0] = {

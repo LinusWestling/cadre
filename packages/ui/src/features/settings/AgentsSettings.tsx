@@ -9,7 +9,9 @@ import {
   type ProviderId,
 } from '@aieditor/shared';
 import { useState } from 'react';
-import { Checkbox, Toggle } from '../../design/controls.tsx';
+import { attempt } from '../../api/action.ts';
+import { useSavedSwitch } from '../../api/savedSwitch.ts';
+import { Checkbox, SwitchFailed, Toggle } from '../../design/controls.tsx';
 import { Avatar, Icon } from '../../design/Icon.tsx';
 import { Disclosure, SettingsGroup } from '../../design/layout.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
@@ -21,6 +23,7 @@ import { modelChoices } from '../../domains/agents/launch.ts';
 import { visibleModels } from '../../domains/agents/logic.ts';
 import { useHiddenModels } from '../../domains/agents/modelPrefs.ts';
 import { useSettings } from '../../domains/settings/data.ts';
+import { useApp } from '../../state/app.tsx';
 import { overlays } from '../../state/overlays.ts';
 import { connectionLabel, providerConnection } from './connections.ts';
 import { BACKEND_LABEL } from './modeTable.ts';
@@ -34,7 +37,7 @@ function Harness({
   info: AgentBackendInfo | undefined;
   connect: ReturnType<typeof useConnect>;
 }) {
-  const { settings, patch } = useSettings();
+  const { settings, saveBackend } = useSettings();
   const [modelsOpen, setModelsOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const cfg = settings?.backends[id];
@@ -44,8 +47,9 @@ function Harness({
   const name = BACKEND_LABEL[id]?.name ?? HARNESSES[id].name;
   const model = cfg?.defaultModel ?? '';
   const effort = cfg?.defaultEffort ?? '';
-  const save = (change: Partial<NonNullable<typeof cfg>>) =>
-    patch({ backends: { [id]: { enabled, ...cfg, ...change } } });
+  const { toast } = useApp();
+  const save = (change: Partial<NonNullable<typeof cfg>>) => attempt(() => saveBackend(id, change), toast);
+  const use = useSavedSwitch(`backend:${id}`, enabled, (on) => saveBackend(id, { enabled: on }));
 
   return (
     <div className="stack gap-2" data-testid={`backend-${id}`}>
@@ -58,13 +62,9 @@ function Harness({
         <div className="grow">
           <b>Use this backend</b>
           <div className="t3 xs">Show {name} in the composer.</div>
+          <SwitchFailed failed={use.failed} />
         </div>
-        <Toggle
-          on={enabled}
-          disabled={!settings}
-          label={`Use backend ${name}`}
-          onChange={(on) => void save({ enabled: on })}
-        />
+        <Toggle on={use.on} disabled={!settings} label={`Use backend ${name}`} onChange={use.flip} />
       </div>
       <label className="row wrap">
         <span className="grow">Default model</span>

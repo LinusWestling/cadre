@@ -1,5 +1,5 @@
-import { useAction } from '../../api/action.ts';
-import { Toggle } from '../../design/controls.tsx';
+import { useSavedSwitch } from '../../api/savedSwitch.ts';
+import { SwitchFailed, Toggle } from '../../design/controls.tsx';
 import { useApp } from '../../state/app.tsx';
 import { useSettings } from './data.ts';
 
@@ -16,8 +16,10 @@ export function KimiAgentApproval({
 }) {
   const { api } = useApp();
   const { settings } = useSettings();
-  const on = settings?.hub.kimiAgentApproval === true;
-  const [set, busy] = useAction((enabled: boolean) => api.call('hub.kimiAgentApproval.set', { enabled }));
+  const saved = settings?.hub.kimiAgentApproval === true;
+  const { on, flip, failed } = useSavedSwitch('hub.kimiAgentApproval', saved, (enabled) =>
+    api.call('hub.kimiAgentApproval.set', { enabled }),
+  );
   return (
     <div className={className} data-testid={testId}>
       <span className="stack grow" style={{ gap: 2 }}>
@@ -26,13 +28,9 @@ export function KimiAgentApproval({
           An orchestrating session may start Kimi and answer its permission requests without asking you.
           Kimi&apos;s terms allow interactive personal use only, so this can get the account suspended.
         </span>
+        <SwitchFailed failed={failed} />
       </span>
-      <Toggle
-        on={on}
-        onChange={(v) => void set(v)}
-        label="Let agents approve Kimi"
-        disabled={!settings || busy}
-      />
+      <Toggle on={on} onChange={flip} label="Let agents approve Kimi" disabled={!settings} />
     </div>
   );
 }

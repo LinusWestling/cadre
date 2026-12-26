@@ -34,13 +34,8 @@ export function useAttentionOrder(
   const unlock = () => setLocked(false);
   const groups = useMemo(() => {
     if (!locked) return natural;
-    const previous = committed.current;
-    const byRepo = new Map(previous.map((group) => [group.g.repoId, group]));
-    return mergeOrder(
-      previous.map(({ g }) => g.repoId),
-      natural,
-      ({ g }) => g.repoId,
-    ).map((group) => ({
+    const byRepo = new Map(committed.current.map((group) => [group.g.repoId, group]));
+    return natural.map((group) => ({
       ...group,
       foldRank: byRepo.get(group.g.repoId)?.foldRank ?? group.foldRank,
       tree: {

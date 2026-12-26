@@ -1,33 +1,55 @@
 import type { PermissionRequest } from '@aieditor/shared';
-import { useState } from 'react';
-import { toastError } from '../../../api/action.ts';
+import { useRef, useState } from 'react';
+import { PausedError } from '../../../api/client.ts';
 import { useApp } from '../../../state/app.tsx';
 import { permissionActions, phoneAnswers } from '../logic.ts';
+import { ANSWER_FAILED, answeringLabel, createAnswerGuard, type SentAnswer } from '../permissionAnswer.ts';
+
+const guard = createAnswerGuard();
+
+export interface PermissionAnswer {
+  answer: (optionId: string | undefined, note?: boolean) => Promise<boolean>;
+  /** The answer on its way, or taken and waiting for the request to leave. */
+  sent: SentAnswer | null;
+  failed: boolean;
+}
 
 /**
- * Answer a permission request (permission.respond). `busy` stays set after a successful answer: the request
+ * Answer a permission request (permission.respond). `sent` stays set after a successful answer: the request
  * leaves the list and its card unmounts, so a second click can't send another answer meanwhile. `answer`
- * resolves true once the daemon took it.
+ * resolves true once the daemon took it. A failure is said on the request itself (PermissionButtons).
  */
-export function usePermissionAnswer(req: PermissionRequest): {
-  answer: (optionId: string | undefined, note?: boolean) => Promise<boolean>;
-  busy: boolean;
-} {
-  const { api, toast } = useApp();
-  const [busy, setBusy] = useState(false);
+export function usePermissionAnswer(req: PermissionRequest): PermissionAnswer {
+  const { api } = useApp();
+  const [sent, setSent] = useState<SentAnswer | null>(null);
+  const [failed, setFailed] = useState(false);
+  const inFlight = useRef(false);
   const answer = async (optionId: string | undefined, note = false) => {
-    if (!optionId || busy) return false;
-    setBusy(true);
+    if (!optionId || inFlight.current || !guard.allows(req.id)) return false;
+    inFlight.current = true;
+    setSent({ optionId, note });
+    setFailed(false);
     try {
       await api.call('permission.respond', { requestId: req.id, optionId, ...(note ? { note } : {}) });
+      guard.answered(req.id);
       return true;
     } catch (e) {
-      toastError(e, toast);
-      setBusy(false);
+      inFlight.current = false;
+      setSent(null);
+      setFailed(!(e instanceof PausedError));
       return false;
     }
   };
-  return { answer, busy };
+  return { answer, sent, failed };
+}
+
+/** Said where the request is, so it is clear which one still waits. */
+export function AnswerFailed({ failed }: { failed: boolean }) {
+  return failed ? (
+    <div className="warn-t sm" role="alert" data-testid="answer-failed">
+      {ANSWER_FAILED}
+    </div>
+  ) : null;
 }
 
 /**
@@ -38,16 +60,17 @@ export function usePermissionAnswer(req: PermissionRequest): {
  */
 export function PermissionButtons({
   req,
-  answer,
-  busy,
+  state,
+  locked = false,
   layout,
   hints = true,
   short = false,
   onDenyWithNote,
 }: {
   req: PermissionRequest;
-  answer: (optionId: string | undefined, note?: boolean) => Promise<boolean>;
-  busy: boolean;
+  state: PermissionAnswer;
+  /** The buttons are shown but do not answer yet. */
+  locked?: boolean;
   layout: 'inline' | 'stack';
   /** Show the ⌘⏎ / ⌘⌫ key hints (inline layout). */
   hints?: boolean;
@@ -56,7 +79,10 @@ export function PermissionButtons({
   /** Deny, then let the user tell the agent why. */
   onDenyWithNote?: (() => void) | undefined;
 }) {
-  const { actions } = permissionActions(req);
+  const { actions, plan } = permissionActions(req);
+  const { answer, sent, failed } = state;
+  const busy = locked || !!sent;
+  const chosen = (optionId: string, note = false) => sent?.optionId === optionId && sent.note === note;
   // Only a denial that went through: after an error the request is still open.
   const denyWithNote = async (optionId: string) => {
     if (await answer(optionId, true)) onDenyWithNote?.();
@@ -69,20 +95,23 @@ export function PermissionButtons({
         type="button"
         key={a.optionId}
         disabled={busy}
+        aria-busy={chosen(a.optionId)}
         className={`btn lg ${cls}`}
         onClick={() => answer(a.optionId)}
       >
-        {a.label}
+        {chosen(a.optionId) ? answeringLabel(a, plan) : a.label}
       </button>
     );
     if (!deny)
       return (
         <div className="pa">
+          <AnswerFailed failed={failed} />
           {rest.map((a) => big(a, a.primary ? 'block pri' : a.quiet ? 'block ghost' : 'block'))}
         </div>
       );
     return (
       <div className="pa">
+        <AnswerFailed failed={failed} />
         <div className="pa-pair">{pair.map((a) => big(a, a.primary ? 'pri' : ''))}</div>
         {!short && (
           <div className="pa-more">
@@ -91,9 +120,10 @@ export function PermissionButtons({
                 type="button"
                 className="btn lg ghost"
                 disabled={busy}
+                aria-busy={chosen(deny.optionId, true)}
                 onClick={() => denyWithNote(deny.optionId)}
               >
-                Deny and say why
+                {chosen(deny.optionId, true) ? 'Denying…' : 'Deny and say why'}
               </button>
             )}
             {rest.map((a) => big(a, 'ghost'))}
@@ -108,10 +138,11 @@ export function PermissionButtons({
       type="button"
       className={`btn${a.primary ? ' pri' : a.quiet ? ' ghost' : ''}`}
       disabled={busy}
+      aria-busy={chosen(a.optionId)}
       onClick={() => answer(a.optionId)}
     >
-      {a.label}
-      {hints && a.key && (
+      {chosen(a.optionId) ? answeringLabel(a, plan) : a.label}
+      {hints && a.key && !chosen(a.optionId) && (
         <>
           {' '}
           <span className="k">{a.key}</span>
@@ -121,7 +152,7 @@ export function PermissionButtons({
   );
   const deny = actions.filter((a) => a.side === 'deny');
   const withNote = onDenyWithNote ? deny.find((a) => a.denyOnce) : undefined;
-  return (
+  const row = (
     <div className="acts">
       {actions.filter((a) => a.side === 'allow').map(button)}
       <span className="sp" />
@@ -130,12 +161,19 @@ export function PermissionButtons({
           type="button"
           className="btn ghost"
           disabled={busy}
+          aria-busy={chosen(withNote.optionId, true)}
           onClick={() => denyWithNote(withNote.optionId)}
         >
-          Deny with note…
+          {chosen(withNote.optionId, true) ? 'Denying…' : 'Deny with note…'}
         </button>
       )}
       {deny.map(button)}
     </div>
+  );
+  return (
+    <>
+      <AnswerFailed failed={failed} />
+      {row}
+    </>
   );
 }

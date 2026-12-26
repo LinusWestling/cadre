@@ -58,6 +58,15 @@ html[data-theme=light] .btn{border-radius:999px}
 .btn:disabled:hover{background:var(--btn)}
 .btn.ghost:disabled:hover{background:transparent;color:var(--text-2)}
 .btn.pri:disabled:hover{background:var(--ac)}
+/* Contact: a button gives on press-down and settles on release. Busy: the pressed button stays lit and says what
+   it is doing (`aria-busy` plus a label ending in "…"), whatever its disabled look. */
+:is(.btn,.send,.stopb,.tog,.ib,.sx-ask button){transition:scale 140ms cubic-bezier(.2,.8,.2,1),filter 140ms}
+@media (hover:hover){:is(.btn:not(.ghost),.stopb,.sx-ask button):hover:enabled:not(:active){filter:brightness(1.14)}}
+:is(.btn,.send,.stopb,.tog,.ib,.sx-ask button):active:enabled{scale:.97;filter:brightness(.8);transition-duration:30ms}
+:is(.btn.ghost,.ib):active:enabled{background:var(--sel);filter:none}
+:is(.btn,.stopb,.sx-ask button)[aria-busy=true]:disabled{opacity:1;filter:none;cursor:progress}
+:is(.btn:not(.pri,.fillb),.stopb,.sx-ask button)[aria-busy=true]:disabled{border-color:var(--ac-line);color:var(--ac-text)}
+@media (prefers-reduced-motion:reduce){:is(.btn,.send,.stopb,.tog,.ib,.sx-ask button){transition:none}:is(.btn,.send,.stopb,.tog,.ib,.sx-ask button):active:enabled{scale:none}}
 .chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 var(--s2);border-radius:999px;font-size:var(--t-xs);background:var(--btn);border:var(--btn-bd);white-space:nowrap;color:var(--text-2);flex:none}
 html[data-theme=light] .chip{background:#fff;box-shadow:0 1px 2px #1a1f4d14,0 3px 8px -4px #1a1f4d26}
 .chip.ac{background:var(--ac-soft);border:1px solid var(--ac-line);color:var(--ac-text)}
@@ -279,6 +288,7 @@ html[data-theme=dark]{--us-bg:#0b0e12}html[data-theme=light]{--us-bg:#fff}
 .send{border:0;background:var(--ac);color:var(--ac-ink)}
 .send.off{background:var(--line-2);color:var(--text-3);cursor:default}
 .stopb{background:var(--btn);border:var(--btn-bd)}
+.stopb.stopping{width:auto;padding:0 var(--s3);border-radius:17px;font-size:var(--t-sm);font-weight:500}
 .stopb i{width:10px;height:10px;border-radius:2px;background:var(--text)}
 
 /* ---------- overlays ---------- */

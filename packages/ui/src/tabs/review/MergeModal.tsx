@@ -64,12 +64,13 @@ export function MergeModal({
           </button>
           <button
             type="button"
-            className={`btn pri${canMerge ? '' : ' dis'}`}
+            className={`btn pri${canMerge || busy ? '' : ' dis'}`}
+            aria-busy={busy}
             disabled={!canMerge}
             onClick={() => void merge()}
             data-testid="merge-confirm"
           >
-            Merge
+            {busy ? 'Merging…' : 'Merge'}
           </button>
         </>
       }

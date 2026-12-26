@@ -42,7 +42,7 @@ function compare(a: Attention, b: Attention): number {
   );
 }
 
-/** Rank each row with its descendants, then order repository boxes and their roots. */
+/** Rank each row with its descendants and order the roots within each repository. Repositories keep their name order. */
 export function orderByAttention(
   sessions: SessionSummary[],
   repos: RecentRepo[],
@@ -90,7 +90,6 @@ export function orderByAttention(
       rank: tree.roots[0] ? rank(tree.roots[0]).rank : 3,
     };
   });
-  groups.sort((a, b) => a.rank - b.rank || a.g.name.localeCompare(b.g.name));
   return { groups, ranks };
 }
 

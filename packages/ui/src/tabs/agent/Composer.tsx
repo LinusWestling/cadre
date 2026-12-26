@@ -36,6 +36,7 @@ import { verificationDraft } from '../../domains/sessions/task.ts';
 import {
   clearSentDraft,
   DRAFT_SAVE_MS,
+  draftTextChanged,
   readDraft,
   readDraftImages,
   recoverDraft,
@@ -97,6 +98,8 @@ export const Composer = forwardRef<
     attach?: boolean;
     onSend: (text: string, images?: ComposerImage[]) => Promise<boolean> | boolean;
     onStop?: () => void;
+    /** Stop was pressed and the agent has not stopped yet. */
+    stopping?: boolean;
     onMode: (m: ApprovalMode) => void;
   }
 >(function Composer(p, ref) {
@@ -152,8 +155,13 @@ export const Composer = forwardRef<
   }, []);
   useLayoutEffect(() => {
     if (p.keepDraftUntilSent) return;
+    // A retry that settled while this tab was hidden wrote only the kept draft.
+    const stored = readDraft(draftKey);
+    if (stored !== latest.current) showRecoveredDraft(stored);
     return watchDraftRecovery(draftKey, () => latest.current, showRecoveredDraft);
   }, [draftKey, p.keepDraftUntilSent, showRecoveredDraft]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tell the failed-send rows about text changes
+  useEffect(draftTextChanged, [text]);
   // What the floating menus are placed next to: the skills by the whole composer, the modes by their pill.
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [modeBox, setModeBox] = useState<HTMLSpanElement | null>(null);
@@ -437,7 +445,7 @@ export const Composer = forwardRef<
               }
             } else if (e.key === 'Escape' && p.working && p.onStop) {
               e.preventDefault();
-              p.onStop();
+              if (!p.stopping && !e.repeat) p.onStop();
             } else if (e.key === 'Escape' && !unsent && p.onEscapeEmpty) {
               e.preventDefault();
               p.onEscapeEmpty();
@@ -534,13 +542,15 @@ export const Composer = forwardRef<
           (composerButton(p.working, text, !!p.onStop) === 'stop' ? (
             <button
               type="button"
-              className="stopb"
-              aria-label="Stop"
-              title="Stop (esc)"
+              className={`stopb${p.stopping ? ' stopping' : ''}`}
+              aria-label={p.stopping ? undefined : 'Stop'}
+              aria-busy={p.stopping}
+              disabled={p.stopping}
+              title={p.stopping ? undefined : 'Stop (esc)'}
               onClick={p.onStop}
               data-testid="stop"
             >
-              <i />
+              {p.stopping ? 'Stopping…' : <i />}
             </button>
           ) : (
             <button

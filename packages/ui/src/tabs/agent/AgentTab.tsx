@@ -11,6 +11,7 @@ import { useMedia } from '../../design/hooks/useMedia.ts';
 import { useAgentList } from '../../domains/agents/data.ts';
 import type { DraftPreset } from '../../domains/agents/picks.ts';
 import { deletionSet, liveInSubtree } from '../../domains/sessions/archive.ts';
+import { archivedText, eachUntilError, undoSet } from '../../domains/sessions/archiving.ts';
 import type { LaneReveal } from '../../domains/sessions/components/AgentLanes.tsx';
 import { TaskHeader } from '../../domains/sessions/components/TaskHeader.tsx';
 import { usePermissions } from '../../domains/sessions/data.ts';
@@ -214,26 +215,36 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   // Archive: stops the CLI but keeps the chat. A running session asks first.
   const [archiving, setArchiving] = useState<{ sessions: SessionSummary[]; title: string } | null>(null);
   const cancelArchive = useCallback(() => setArchiving(null), []);
+  const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
   const doArchive = async (targets: SessionSummary[]) => {
-    try {
-      for (const t of targets) await api.call('session.archive', { sessionId: t.id, archived: true });
-      if (targets.length > 1) toast(`Archived ${targets.length} sessions`, 'info');
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    }
+    const ids = targets.map((t) => t.id);
+    if (ids.every((id) => leaving.has(id))) return;
+    setLeaving((cur) => new Set([...cur, ...ids]));
+    const before = allRef.current;
+    const { done, error } = await eachUntilError(targets, (t) =>
+      api.call('session.archive', { sessionId: t.id, archived: true }),
+    );
+    setLeaving((cur) => new Set([...cur].filter((id) => !ids.includes(id))));
+    toast(
+      archivedText(targets, done.length, error),
+      error ? 'error' : 'info',
+      done.length
+        ? { label: 'Undo', run: () => void unarchiveAll(undoSet(before, allRef.current, done)) }
+        : undefined,
+    );
   };
   const archiveOne = (s: SessionSummary) => {
     if (liveInSubtree(all, s).length > 0) setArchiving({ sessions: [s], title: `“${s.title}”` });
     else void doArchive([s]);
   };
   const archiveFinished = (_parent: SessionSummary, kids: SessionSummary[]) => void doArchive(kids);
-  const unarchive = async (s: SessionSummary) => {
-    try {
-      await api.call('session.archive', { sessionId: s.id, archived: false });
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    }
+  const unarchiveAll = async (ids: string[]) => {
+    const { error } = await eachUntilError(ids, (sessionId) =>
+      api.call('session.archive', { sessionId, archived: false }),
+    );
+    if (error) toast(error, 'error');
   };
+  const unarchive = (s: SessionSummary) => void unarchiveAll([s.id]);
   const confirmArchive = () => {
     const a = archiving;
     setArchiving(null);
@@ -307,6 +318,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
       onArchive={archiveOne}
       onUnarchive={unarchive}
       onArchiveFinished={archiveFinished}
+      leaving={leaving}
       onDelete={askDelete}
     />
   );

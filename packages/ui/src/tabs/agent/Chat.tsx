@@ -42,6 +42,7 @@ import {
 import { claimPermissions, laneBoard, linkAgentCalls, ownSubagents } from '../../domains/sessions/lanes.ts';
 import { agentParts } from '../../domains/sessions/list.ts';
 import { isBusy, isQuestionRequest, toolCalls, worktreeLabel } from '../../domains/sessions/logic.ts';
+import { useStopping } from '../../domains/sessions/stopping.ts';
 import { canTrack, checkEvidence, taskFor, taskRepo, taskUpdateKey } from '../../domains/sessions/task.ts';
 import { makeRel, withoutAsked } from '../../domains/sessions/timeline.ts';
 import { useMarkSessionOpened } from '../../domains/sessions/visits.ts';
@@ -50,6 +51,7 @@ import { useUsageInspector } from '../../domains/usage/useUsageInspector.ts';
 import { useApp } from '../../state/app.tsx';
 import { openInReview } from '../../state/reviewLink.ts';
 import { Composer, type ComposerHandle, type ComposerImage } from './Composer.tsx';
+import { useDraftSends } from './draftSends.ts';
 import { CrashCard, LoginCard, RateCard } from './Failures.tsx';
 import { FinishBar, useFinishBar } from './FinishBar.tsx';
 import { readyTaskResult, reviewTarget, taskCheckout, taskContext } from './finishBarState.ts';
@@ -130,6 +132,7 @@ export function Chat({
   const taskArchive = useTaskArchive();
   const actions = useSessionActions(s.id);
   const sends = useSend(s.id);
+  const draftSends = useDraftSends(s.id, sends);
   const composer = useRef<ComposerHandle>(null);
   const label = PROVIDERS[s.provider].label;
   const files = useMemo(() => changedFiles(items), [items]);
@@ -196,11 +199,11 @@ export function Chat({
   // Optimistic: the message is in the chat at once and `send` only resolves false when it did not go out.
   const send = async (text: string, images?: ComposerImage[]) => {
     pinned.pin();
-    const ok = await sends.send(text, images);
+    const ok = await draftSends.send(text, images);
     if (ok) onSent?.(text);
     return ok;
   };
-  const stop = () => void actions.cancel();
+  const { stopping, stop } = useStopping(s.id, isBusy(s.state), actions.cancel);
 
   const isChild = s.origin === 'subagent';
   const loginNeeded = s.state === 'login-needed';
@@ -456,7 +459,8 @@ export function Chat({
                 sends={{
                   pending: sends.pending,
                   failed: sends.failed,
-                  onRetry: sends.retry,
+                  onRetry: draftSends.retry,
+                  draftOf: draftSends.draftOf,
                   onDismiss: sends.dismiss,
                 }}
                 tools={{
@@ -567,6 +571,7 @@ export function Chat({
           info={info}
           provider={s.provider}
           working={working && !isChild}
+          stopping={stopping}
           disabled={!!controlLock}
           controlsLocked={controlLock}
           picker={<ModelControl s={s} info={info} lockedReason={controlLock} onStartNew={onStartNew} />}

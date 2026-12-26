@@ -16,10 +16,23 @@ import './task.css';
 // The adjacent text declares the progress to assistive technology.
 export function TaskRing({ task }: { task: SessionTask }) {
   const { count, total } = taskStatus(task);
+  const complete = total > 0 && count === total;
+  // Only a ring that was seen unfinished draws its check. One that opens finished has it already.
+  const [unfinishedOnce, setUnfinishedOnce] = useState(!complete);
+  if (!complete && !unfinishedOnce) setUnfinishedOnce(true);
   return (
     <svg viewBox="0 0 24 24" className="task-ring" aria-hidden="true">
       <circle cx="12" cy="12" r="9" />
-      <circle cx="12" cy="12" r="9" pathLength={total} strokeDasharray={`${count} ${total}`} />
+      <circle cx="12" cy="12" r="9" pathLength={1} strokeDasharray={`${total ? count / total : 0} 1`} />
+      {complete && (
+        <path
+          className={unfinishedOnce ? 'task-check draw' : 'task-check'}
+          d="M8 12.3l2.8 2.8L16.2 9.4"
+          pathLength={1}
+          // Drawn once: a tab that is shown again would start the animation over.
+          onAnimationEnd={() => setUnfinishedOnce(false)}
+        />
+      )}
     </svg>
   );
 }
