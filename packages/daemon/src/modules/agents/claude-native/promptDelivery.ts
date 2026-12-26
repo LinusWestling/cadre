@@ -148,7 +148,6 @@ export class PromptDelivery {
       interrupt:
         hooks?.whileWorking === 'interrupt' &&
         this.#host.state() === 'running' &&
-        !this.#host.compacting() &&
         !this.#interrupting &&
         !isSideQuestion(clean),
     };
@@ -172,11 +171,11 @@ export class PromptDelivery {
   }
 
   sendNow(itemId: string): void {
-    if (this.#interrupting || this.#host.state() !== 'running' || this.#host.compacting()) return;
+    if (this.#interrupting || this.#host.state() !== 'running') return;
     const held = [...this.#held].find((h) => h.delivery?.itemId === itemId);
     if (held) {
       held.interrupt = true;
-    } else if (this.#inClaude(itemId)) {
+    } else if (!this.#host.compacting() && this.#inClaude(itemId)) {
       this.#sendQueued = itemId;
       // If the head is already waiting, it sees the flag. Otherwise wake the delivery chain.
       void this.#serialize(() => this.#prepare({ dropped: false }, false)).catch(() => {});
@@ -218,6 +217,13 @@ export class PromptDelivery {
           this.#interrupting = false;
         }
         continue;
+      }
+      // During compaction Claude can still accept plain text in its live queue. Never Esc
+      // the compactor. If the input is unavailable, keep the interrupt for when work resumes.
+      if (host.compacting() && held.interrupt && !waitForTurn && state === 'running') {
+        const screen = await host.screen.state();
+        if (!host.compacting()) continue;
+        if (host.state() === 'running' && !host.gate.check(screen, Date.now())) break;
       }
       if (state === 'waiting' || host.compacting() || host.gate.dialogTools.size) {
         await sleep(100);
