@@ -89,6 +89,27 @@ describe('recovering a failed send', () => {
     }
   });
 
+  it('keeps new typing when the tab hides and its storage write fails', () => {
+    const s = mem();
+    const key = 'hidden-chat';
+    writeDraft(key, 'old', s);
+    const blocked = {
+      ...s,
+      setItem: () => {
+        throw new Error('quota exceeded');
+      },
+    };
+    writeDraft(key, 'second', blocked);
+    expect(recoverDraft(key, 'first', blocked)).toBe('second\nfirst');
+    expect(readDraft(key, blocked)).toBe('second\nfirst');
+    writeDraft(key, 'saved again', s);
+    expect(readDraft(key, s)).toBe('saved again');
+    clearDraft(key, null);
+    expect(readDraft(key, s)).toBe('');
+    clearDraft(key, s);
+    expect(readDraft(key, s)).toBe('');
+  });
+
   it('restores text to storage while the composer is away', () => {
     const s = mem();
     writeDraft('chat', 'newer draft', s);

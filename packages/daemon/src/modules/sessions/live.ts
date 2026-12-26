@@ -159,7 +159,11 @@ export class LiveSessionRegistry implements SessionRegistry {
         ),
       item: (e, op, item) => this.#item(e, op, item),
       update: (e, patch) => this.#update(e, patch),
-      closed: (e) => {
+      closeSignedOut: (e, live) => {
+        // Another operation may have detached this CLI and started its close already.
+        if (e.live !== live) return;
+        e.live = undefined;
+        void this.#closeCli(live).catch((err) => deps.log.warn('close failed', { error: String(err) }));
         this.#settleTools(e);
         this.#stopSubagents(e);
       },

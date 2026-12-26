@@ -255,6 +255,31 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
     expect(users(reg.items(s.id))).toMatchObject([{ text: 'hello', delivery: 'queued' }]);
   });
 
+  it('waits at shutdown for a CLI detached after a sign-out', async () => {
+    const { reg, fb, create } = await rig();
+    const s = await create();
+    await reg.waitFor(s.id, ['idle']);
+    const live = fb.lives[0]!;
+    live.reply = () => Promise.reject(failure('signed out', { code: 'auth-expired' }));
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const close = vi.spyOn(live, 'close').mockReturnValue(pending);
+    await reg.prompt(s.id, 'keep this', 'desktop');
+    await reg.waitFor(s.id, ['login-needed'], { timeoutMs: 2000 });
+    await eventually(() => close.mock.calls.length === 1);
+    const stopping = reg.stopAll();
+    try {
+      expect(await Promise.race([stopping.then(() => 'stopped'), tick()])).toBeUndefined();
+    } finally {
+      release();
+      await stopping;
+    }
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(reg.get(s.id)?.state).toBe('login-needed');
+  });
+
   it('waits for the CLI an archive is already closing', async () => {
     const { reg, fb, create } = await rig();
     const s = await create();

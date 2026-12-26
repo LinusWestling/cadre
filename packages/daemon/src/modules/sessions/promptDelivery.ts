@@ -40,8 +40,8 @@ export interface DeliveryHost {
   log: Logger;
   item(e: Entry, op: 'append' | 'replace', item: ChatItem): void;
   update(e: Entry, patch: Partial<SessionSummary>): void;
-  /** The session's CLI was closed here: its open tool calls and own sub-agents ended with it. */
-  closed(e: Entry): void;
+  /** The registry owns detaching and draining this CLI, including during shutdown. */
+  closeSignedOut(e: Entry, live: BackendSession): void;
   save(e: Entry, immediate?: boolean): Promise<boolean> | undefined;
   usage(e: Entry, raw: unknown): void;
   claimSlot(e: Entry): void;
@@ -597,11 +597,7 @@ export class PromptDelivery {
   /** An ACP agent that lost its login: the next start uses the new one, what is still in this CLI waits for it. */
   #closeSignedOut(e: Entry, live: BackendSession): void {
     this.#signedOut.add(live);
-    if (e.live === live) {
-      e.live = undefined;
-      this.#host.closed(e);
-    }
-    void live.close().catch(() => {});
+    this.#host.closeSignedOut(e, live);
   }
 
   /** Record what the backend knows about a queued message. */

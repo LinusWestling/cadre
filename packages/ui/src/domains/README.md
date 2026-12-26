@@ -36,7 +36,8 @@ Agent settings, onboarding and the composer use the shared provider and harness 
 `sessions/sends.ts` owns optimistic messages for each transcript. Desktop chat, the native terminal view and
 phone chat all read that state through `useSend` in `sessions/data.ts`. An outstanding send keeps its transcript
 subscription until a transcript item confirms it or the send fails, including while switching views. A phone
-pause keeps it pending until reconnect. Failed messages stay with the kept transcript and can be retried from
-any chat view. The composer owns the draft and restores failed text into the latest draft for that session.
+pause keeps it pending until reconnect. Failed messages stay with the kept transcript. Retry is available only for a refused
+request or a message still held locally. After a timeout or a disconnect during delivery, check the chat first
+because the message may have arrived. The composer restores failed text into the latest draft for that session.
 
 Adding a domain: create `domains/<name>/` with `data.ts` and/or `logic.ts` (+ test), add a row here.

@@ -11,6 +11,8 @@ export interface DraftStorage {
 }
 
 const PREFIX = 'composer-draft:';
+// A hidden composer can lose its watcher before a failed send settles. Keep writes that storage refused.
+const unsaved = new Map<string, string>();
 
 function local(): DraftStorage | null {
   try {
@@ -21,20 +23,28 @@ function local(): DraftStorage | null {
 }
 
 export function readDraft(key: string | undefined, s: DraftStorage | null = local()): string {
-  if (!key || !s) return '';
+  if (!key) return '';
+  const pending = unsaved.get(key);
+  if (pending !== undefined) return pending;
   try {
-    return s.getItem(PREFIX + key) ?? '';
+    return s?.getItem(PREFIX + key) ?? '';
   } catch {
     return '';
   }
 }
 
 export function writeDraft(key: string | undefined, text: string, s: DraftStorage | null = local()): void {
-  if (!key || !s) return;
-  try {
-    if (text) s.setItem(PREFIX + key, text);
-    else s.removeItem(PREFIX + key);
-  } catch {}
+  if (!key) return;
+  if (s) {
+    try {
+      if (text) s.setItem(PREFIX + key, text);
+      else s.removeItem(PREFIX + key);
+      unsaved.delete(key);
+      return;
+    } catch {}
+  }
+  // An empty value must also mask a stale draft when storage or removeItem is unavailable.
+  unsaved.set(key, text);
 }
 
 const openDrafts = new Map<string, { read: () => string; show: (text: string) => void }>();
