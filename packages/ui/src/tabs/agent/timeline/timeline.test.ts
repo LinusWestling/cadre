@@ -130,6 +130,31 @@ describe('groupTimeline', () => {
     },
   );
 
+  it('shows a saved shortened message between tool runs and folds other thinking', () => {
+    const progress: ChatItem = {
+      kind: 'agent',
+      id: 'progress',
+      at,
+      text: 'The sample is ready.',
+      shortened: true,
+    };
+    const thought: ChatItem = { kind: 'thought', id: 'thought', at, text: 'Check the sample.' };
+    const firstCall = tool('read');
+    const nextCall = tool('search');
+    const reply = agent(progress.text);
+    const saved: ChatItem[] = JSON.parse(
+      JSON.stringify([user('Check the sample'), firstCall, thought, progress, nextCall, reply]),
+    );
+    const [, turn] = groupTimeline(orderItems(saved).main);
+    if (turn?.t !== 'turn') throw new Error('no turn');
+    expect(turn.parts.map((p) => (p.t === 'item' ? p.item : p.items))).toEqual([
+      [firstCall, thought],
+      progress,
+      [nextCall],
+      reply,
+    ]);
+  });
+
   it('collapses even one finished call', () => {
     const [, turn] = groupTimeline([user('x'), tool('edit'), agent('done')]);
     if (turn?.t !== 'turn') throw new Error('no turn');

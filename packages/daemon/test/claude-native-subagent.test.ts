@@ -35,6 +35,29 @@ describe('sub-agent transcript', () => {
     expect(new Set(items.map((i) => i.id)).size).toBe(items.length);
   });
 
+  it('preserves a shortened message between tool runs in rebuilt chat', () => {
+    const record = (uuid: string, block: object, staysIfReplyIsCut?: boolean) =>
+      JSON.stringify({
+        type: 'assistant',
+        uuid,
+        isSidechain: true,
+        staysIfReplyIsCut,
+        message: { content: [block] },
+      });
+    const text = [
+      record('read', { type: 'tool_use', id: 'read', name: 'Read', input: { file_path: '/repo/sample' } }),
+      record('thought', { type: 'thinking', thinking: 'Check the sample.' }),
+      record('progress', { type: 'thinking', thinking: 'The first check passed.' }, true),
+      record('search', { type: 'tool_use', id: 'search', name: 'Grep', input: { pattern: 'sample' } }),
+    ].join('\n');
+    expect(buildSubagentItems(text, 'child', '/repo')).toMatchObject([
+      { kind: 'tool', id: 'tool:read' },
+      { kind: 'thought', id: 'thought:0' },
+      { kind: 'agent', id: 'progress:0', text: 'The first check passed.', shortened: true },
+      { kind: 'tool', id: 'tool:search' },
+    ]);
+  });
+
   it('reads the model and effort it really runs at; Claude Code’s own stand-in replies say nothing', () => {
     const rec = (uuid: string, model: string, effort?: string) =>
       JSON.stringify({

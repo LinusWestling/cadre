@@ -173,7 +173,7 @@ export function Chat({
     (inFolder || finish?.outcome === 'Finished') &&
     firstTaskResult(
       s.state,
-      items.some((item) => item.kind === 'agent' && !item.streaming && !!item.text.trim()),
+      items.some((item) => item.kind === 'agent' && !item.shortened && !item.streaming && !!item.text.trim()),
       firstFiles,
       result.readOnly,
     );

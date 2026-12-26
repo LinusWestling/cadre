@@ -589,6 +589,8 @@ export type ChatItem =
       at: string;
       text: string;
       streaming?: boolean;
+      /** The CLI saved a shortened version of this in-turn message. */
+      shortened?: true;
       /** Model id that wrote this reply, when the backend knows it (the turn header shows it). */
       model?: string;
     }

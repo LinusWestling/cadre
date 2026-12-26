@@ -415,7 +415,7 @@ export class LiveSessionRegistry implements SessionRegistry {
           (working || ownError);
         // ACP streams cumulative text. Ignore old replies replayed by a starting session.
         if (
-          (item.kind === 'agent' && (e.live || mayPause)) ||
+          (item.kind === 'agent' && !item.shortened && (e.live || mayPause)) ||
           (item.kind === 'system' && item.level === 'error' && (item.code !== 'limit' || mayPause))
         ) {
           const hit = parseUsageLimit(item.text);

@@ -53,7 +53,7 @@ export function orderItems(rawItems: ChatItem[]): { main: ChatItem[]; pending: U
     if (it.kind === 'user' && (it.delivery === 'queued' || it.delivery === 'not-sent')) pending.push(it);
     else if (it.kind === 'user' && it.delivery === 'unconfirmed') unconfirmed.push(it);
     else if (it.kind === 'user' && it.delivery === 'sent' && it.sentAt) moved.push(it);
-    else if (it.kind === 'agent') appendAgent(main, it);
+    else if (it.kind === 'agent' && !it.shortened) appendAgent(main, it);
     else main.push(it);
   }
   for (const u of moved) {
@@ -88,7 +88,8 @@ export function repairItems(items: ChatItem[]): ChatItem[] {
   for (const it of sorted) {
     if (it.kind === 'user' || it.kind === 'tool' || it.kind === 'hub') recent.clear();
     if (it.kind === 'agent' || it.kind === 'thought') {
-      const key = `${it.kind}\n${it.text}`;
+      const kind = it.kind === 'agent' && it.shortened ? 'shortened' : it.kind;
+      const key = `${kind}\n${it.text}`;
       const t = Date.parse(it.at);
       const prev = recent.get(key);
       if (prev !== undefined && Math.abs(t - prev) <= ECHO_MS) continue;

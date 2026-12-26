@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import path from 'node:path';
-import { CLAUDE_MODEL_ALIASES } from '@aieditor/shared';
+import { type ChatItem, CLAUDE_MODEL_ALIASES } from '@aieditor/shared';
 
 /**
  * Best-effort reader for Claude Code's transcript JSONL (research §2). The format is internal
@@ -15,7 +15,7 @@ import { CLAUDE_MODEL_ALIASES } from '@aieditor/shared';
  */
 
 export type TranscriptEntry =
-  | { kind: 'agent'; id: string; at: string; text: string; model?: string }
+  | Extract<ChatItem, { kind: 'agent' }>
   | { kind: 'thought'; id: string; at: string; text: string; model?: string };
 
 /** Parse one JSONL line. Returns [] for anything we don't understand. */
@@ -47,7 +47,13 @@ export function parseTranscriptLine(line: string, o: { sidechain?: boolean } = {
     if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
       out.push({ kind: 'agent', id: `${base}:${i}`, at, text: block.text, ...model });
     } else if (block.type === 'thinking' && typeof block.thinking === 'string' && block.thinking.trim()) {
-      out.push({ kind: 'thought', id: `${base}:${i}`, at, text: block.thinking, ...model });
+      const entry = { id: `${base}:${i}`, at, text: block.thinking, ...model };
+      // Claude Code stores some mid-turn messages as shortened thinking blocks with this marker.
+      out.push(
+        r.staysIfReplyIsCut === true
+          ? { kind: 'agent', ...entry, shortened: true }
+          : { kind: 'thought', ...entry },
+      );
     }
   });
   return out;
