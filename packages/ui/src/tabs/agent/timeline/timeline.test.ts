@@ -109,6 +109,27 @@ describe('groupTimeline', () => {
     expect(turn.parts.map((p) => (p.t === 'fold' ? 'fold' : p.item.kind))).toEqual(['agent', 'fold', 'tool']);
   });
 
+  it.each(['running', 'completed'] as const)(
+    'shows complete replies on both sides of tool activity (%s), even when their text matches',
+    (status) => {
+      const text = 'The sample is ready.\n\n- Item one\n- Item two\n\nBoth checks passed.';
+      const first = agent(text);
+      const second = agent(text);
+      const calls = [tool('read'), tool('execute', status)];
+      const items = [user('Check the sample'), first, ...calls, second, tool('search', status)];
+      // Live items and a reloaded transcript go through the same shared view model.
+      const source = status === 'running' ? items : (JSON.parse(JSON.stringify(items)) as ChatItem[]);
+      const [, turn] = groupTimeline(orderItems(source).main);
+      if (turn?.t !== 'turn') throw new Error('no turn');
+      expect(turn.parts.map((p) => (p.t === 'item' ? p.item : p.items))).toEqual([
+        first,
+        calls,
+        second,
+        items.slice(-1),
+      ]);
+    },
+  );
+
   it('collapses even one finished call', () => {
     const [, turn] = groupTimeline([user('x'), tool('edit'), agent('done')]);
     if (turn?.t !== 'turn') throw new Error('no turn');
