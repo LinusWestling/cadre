@@ -91,6 +91,24 @@ describe('check-boundaries', () => {
     ]);
   });
 
+  it('checks Vite source-root imports and query suffixes, and keeps Node out of browser code', () => {
+    const root = fixture({
+      [`${U}/tabs/a/A.tsx`]: "import '/src/features/phone/Panel?raw'; import 'node:fs';",
+      [`${U}/features/phone/Panel.tsx`]: '',
+      [`${U}/state/read.test.ts`]: "import 'node:fs';",
+      [`${U}/api/loader.ts`]: "import '../state/app.tsx?raw';",
+      [`${U}/state/app.tsx`]: '',
+      'packages/daemon/src/main.ts':
+        "import '@aieditor/shared/src/index.ts'; import '@aieditor/shared/version';",
+    });
+    expect(edges(root)).toEqual([
+      'packages/daemon/src/main.ts -> @aieditor/shared/src/index.ts (workspace-import)',
+      `${U}/api/loader.ts -> ${U}/state/app.tsx (api-imports-up)`,
+      `${U}/tabs/a/A.tsx -> node:fs (ui-imports-node)`,
+      `${U}/tabs/a/A.tsx -> ${U}/features/phone/Panel.tsx (screen-imports-screen)`,
+    ]);
+  });
+
   it('flags a daemon module importing another module internal file', () => {
     const root = fixture({
       [`${M}/sessions/x.ts`]: "import { y } from '../agents/claude-native/subagent.ts';",

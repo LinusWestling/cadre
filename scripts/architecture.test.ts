@@ -20,6 +20,12 @@ describe('architecture map', () => {
     expect(paths.filter((path) => !existsSync(join(root, path)))).toEqual([]);
   });
 
+  it.each(['docs/ARCHITECTURE.md', 'docs/architecture-review.md'])('resolves local links from %s', (file) => {
+    const paths = [...read(file).matchAll(/\]\(([^)#:\s]+)(?:#[^)]*)?\)/g)].map((match) => match[1]);
+    expect(paths.length).toBeGreaterThan(0);
+    expect(paths.filter((path) => !existsSync(join(root, 'docs', path)))).toEqual([]);
+  });
+
   it('documents each daemon module once and keeps the contract list resolvable', () => {
     const area = 'packages/daemon/src/modules';
     const guide = read(`${area}/README.md`);

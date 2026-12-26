@@ -83,8 +83,8 @@ the other files listed in `modules/README.md` as contracts (`agents/backend.ts`,
 
 ## Dependency direction
 
-- Source code crosses a workspace boundary through the public `@aieditor/shared` exports only. The Node-only
-  `@aieditor/shared/version` entry stays out of UI source. Desktop packages the daemon as a separate process.
+- Source code crosses a workspace boundary through the public `@aieditor/shared` exports only. Keep Node built-ins and
+  `@aieditor/shared/version` out of browser code. Desktop packages the daemon as a separate process.
 - UI code imports down this list. Each layer may use the lower ones. `main.tsx` selects the app at startup.
 
   | Layer, highest first | Owns |

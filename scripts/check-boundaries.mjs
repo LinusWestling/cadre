@@ -3,18 +3,17 @@
 // Fails on any violation missing from scripts/boundaries-allowlist.json and on allowlist entries that no
 // longer occur, so the allowlist only shrinks. Biome also checks UI/shared imports while editing.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { isBuiltin } from 'node:module';
 import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { parseSync, Visitor } from 'rolldown/utils';
 
-const WORKSPACES = [
-  'packages/shared',
-  'packages/daemon',
-  'packages/mock-agent',
-  'packages/ui',
-  'apps/desktop',
-];
+// The root manifest enumerates concrete paths. Fail loudly if it starts using glob patterns.
+const WORKSPACES = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).workspaces;
+if (!WORKSPACES.every((w) => /^(packages|apps)\/[\w-]+$/.test(w))) {
+  throw new Error('Update the boundary checker to resolve the new workspace layout.');
+}
 const DAEMON_MODULES = 'packages/daemon/src/modules';
 const UI_SRC = 'packages/ui/src';
 
@@ -123,8 +122,10 @@ function uiScreen(parts) {
 /** Rule broken by the edge `from -> to` (both repo-relative); null when allowed. `to` may be a bare package. */
 export function ruleFor(from, to, { bare = false, typeOnly = false } = {}) {
   const workspace = WORKSPACES.find((w) => from.startsWith(`${w}/src/`));
+  if (bare && workspace === 'packages/ui' && !TEST.test(from) && isBuiltin(to)) return 'ui-imports-node';
   if (bare && to.startsWith('@aieditor/')) {
-    if (workspace === 'packages/shared' || packageName(to) !== '@aieditor/shared') return 'workspace-import';
+    if (workspace === 'packages/shared' || !['@aieditor/shared', '@aieditor/shared/version'].includes(to))
+      return 'workspace-import';
     if (workspace === 'packages/ui' && to === '@aieditor/shared/version') return 'ui-imports-node-version';
   }
   if (!bare && WORKSPACES.some((w) => w !== workspace && to.startsWith(`${w}/`))) return 'workspace-import';
@@ -174,9 +175,15 @@ export function findViolations(root) {
   const seen = new Map();
   for (const from of files) {
     for (const [spec, typeOnly] of imports(readFileSync(join(root, from), 'utf8'), from)) {
-      const bare = !spec.startsWith('.');
-      if (bare && spec.startsWith('/')) continue;
-      const to = bare ? spec : resolveRelative(from, spec, exists);
+      // Vite resolves /src from the UI root. Loader queries do not change who owns the file.
+      const path = spec.replace(/[?#].*$/, '');
+      const uiRoot = from.startsWith(`${UI_SRC}/`) && path.startsWith('/src/');
+      const bare = !path.startsWith('.') && !uiRoot;
+      const to = uiRoot
+        ? resolveRelative(`${UI_SRC}/main.tsx`, path.slice('/src/'.length), exists)
+        : bare
+          ? path
+          : resolveRelative(from, path, exists);
       const rule = ruleFor(from, to, { bare, typeOnly });
       if (rule) seen.set(key({ from, to, rule }), { from, to, rule });
     }
