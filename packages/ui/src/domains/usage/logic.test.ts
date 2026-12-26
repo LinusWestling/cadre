@@ -1,19 +1,10 @@
-import type {
-  AgentBackendInfo,
-  BackendId,
-  ChatItem,
-  ProviderId,
-  ProviderUsage,
-  SessionSummary,
-} from '@aieditor/shared';
+import type { AgentBackendInfo, BackendId, ChatItem, ProviderId, ProviderUsage } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import {
   compactWindows,
   installedUsageRows,
-  otherProviderAlert,
   planProgress,
   planStepText,
-  selectUsageProvider,
   usageWindowText,
   withLastReading,
 } from './logic.ts';
@@ -51,53 +42,11 @@ function usage(provider: ProviderId, over: Partial<ProviderUsage> = {}): Provide
   };
 }
 
-function session(provider: ProviderId, updatedAt: string): SessionSummary {
-  return {
-    id: `${provider}-${updatedAt}`,
-    repoId: 'r',
-    worktreePath: '/repo',
-    provider,
-    backend: backendFor[provider],
-    title: provider,
-    state: 'idle',
-    mode: 'ask',
-    origin: 'user',
-    depth: 0,
-    autoDelegate: false,
-    createdAt: updatedAt,
-    updatedAt,
-  };
-}
-
 const window = (id: string, usedPct: number | null, resetsAt?: string) => ({
   id,
   label: id,
   usedPct,
   ...(resetsAt ? { resetsAt } : {}),
-});
-
-describe('provider selection', () => {
-  it('follows the open session, then the most recently active session', () => {
-    const sessions = [
-      session('claude', '2026-12-09T10:00:00Z'),
-      session('codex', '2026-12-09T11:00:00Z'),
-      session('kimi', '2026-12-09T12:00:00Z'),
-    ];
-    expect(selectUsageProvider({ sessionId: sessions[0]!.id, sessions, usage: [] })).toBe('claude');
-    expect(selectUsageProvider({ sessions, usage: [], provider: 'claude' })).toBe('kimi');
-    expect(selectUsageProvider({ sessionId: 'loading', sessions, usage: [], provider: 'codex' })).toBe(
-      'codex',
-    );
-  });
-
-  it('uses recent usage only when there are no sessions', () => {
-    const usageList = [
-      usage('claude', { updatedAt: '2026-12-09T10:00:00Z' }),
-      usage('codex', { updatedAt: '2026-12-09T11:00:00Z' }),
-    ];
-    expect(selectUsageProvider({ sessions: [], usage: usageList })).toBe('codex');
-    expect(selectUsageProvider({ sessions: [], usage: [] })).toBe('claude');
-  });
 });
 
 describe('compact windows', () => {
@@ -182,7 +131,7 @@ describe('installed provider rows', () => {
     expect(rows.map((r) => r.provider)).toEqual(['kimi', 'codex', 'claude']);
   });
 
-  it('retains every installed harness and alerts only for another provider over threshold', () => {
+  it('retains every installed harness and marks a provider over threshold', () => {
     const agents = [
       agent('claude'),
       agent('claude', { backend: 'claude-acp', login: { status: 'signed-out', method: null } }),
@@ -191,8 +140,7 @@ describe('installed provider rows', () => {
     ];
     const rows = installedUsageRows(agents, [usage('codex', { windows: [window('weekly', 92)] })], 90);
     expect(rows.find((r) => r.provider === 'claude')?.backends).toHaveLength(2);
-    expect(otherProviderAlert(rows, 'claude')?.provider).toBe('codex');
-    expect(otherProviderAlert(rows, 'codex')).toBeUndefined();
+    expect(rows.find((r) => r.provider === 'codex')?.urgency).toBe('warning');
   });
 });
 

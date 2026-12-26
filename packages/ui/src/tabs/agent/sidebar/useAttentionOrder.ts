@@ -14,18 +14,18 @@ export function useAttentionOrder(
   const { active, archived: archivedTasks } = useRepoTasks();
   const pins = useMemo(() => taskPins(sessions, active), [sessions, active]);
   const spawns = useSpawnRequests();
-  const { natural, ranks } = useMemo(() => {
-    const requests = spawns
+  const { natural, ranks, spawnApprovals } = useMemo(() => {
+    const spawnApprovals = spawns
       .filter((p) => p.state !== 'queued')
       .map((p) => ({ sessionId: p.parentSessionId, createdAt: p.createdAt }));
     const { groups, ranks } = orderByAttention(
       sessions,
       repos,
-      [...perms, ...requests],
+      [...perms, ...spawnApprovals],
       visits,
       new Set(pins.keys()),
     );
-    return { natural: groups.map((group) => ({ ...group, foldRank: group.rank })), ranks };
+    return { spawnApprovals, natural: groups.map((group) => ({ ...group, foldRank: group.rank })), ranks };
   }, [sessions, repos, perms, spawns, visits, pins]);
   const [locked, setLocked] = useState(false);
   const committed = useRef(natural);
@@ -62,6 +62,7 @@ export function useAttentionOrder(
     groups,
     pins,
     archivedTasks,
+    spawnApprovals,
     ranks,
     pointer: { onPointerEnter: hold, onPointerMove: hold, onPointerLeave: unlock },
   };

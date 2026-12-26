@@ -2,7 +2,8 @@
 
 Use [AGENTS.md](../AGENTS.md) to find the owner of a change and §2 to trace how it crosses processes.
 [Decisions](DECISIONS.md) explain the tradeoffs. The [December architecture review](architecture-review.md)
-records the observed failures, changes and remaining risks. Treat [wireframes](wireframes/) as design references.
+records the observed failures, changes and remaining risks. The [UI kit](../packages/ui/src/design/README.md)
+documents the current components and design tokens.
 
 ## 1. Process model
 

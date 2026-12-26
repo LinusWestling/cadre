@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampSide, parseCollapsed, parseSideWidth, SIDE_DEFAULT } from './layout.ts';
+import { clampSide, parseExpanded, parseSideWidth, SIDE_DEFAULT } from './layout.ts';
 
 describe('sidebar width', () => {
   it('clamps the width', () => {
@@ -8,10 +8,10 @@ describe('sidebar width', () => {
 });
 
 describe('stored sidebar prefs', () => {
-  it('reads folded parents, ignoring garbage', () => {
-    expect([...parseCollapsed('["a",1,"b"]')]).toEqual(['a', 'b']);
-    expect(parseCollapsed('{}').size).toBe(0);
-    expect(parseCollapsed('not json').size).toBe(0);
+  it('reads expanded parents, ignoring garbage', () => {
+    expect([...parseExpanded('["a",1,"b"]')]).toEqual(['a', 'b']);
+    expect(parseExpanded('{}').size).toBe(0);
+    expect(parseExpanded('not json').size).toBe(0);
   });
   it('reads the width clamped, with the default for missing or bad values', () => {
     expect(parseSideWidth('300')).toBe(300);

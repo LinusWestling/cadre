@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closesOnPick, filterModelGroup, menuSide, visibleModels } from './logic.ts';
+import { closesOnPick, filterModelGroup, menuBounds, menuSide, visibleModels } from './logic.ts';
 
 const opus = { id: 'opus-4', label: 'Opus' };
 const sonnet = { id: 'sonnet-4', label: 'Sonnet' };
@@ -57,5 +57,19 @@ describe('menuSide', () => {
   it('never asks for more height than the side it picked has', () => {
     const side = menuSide({ chipTop: 250, chipBottom: 274, composerTop: 200, clipTop: 60, clipBottom: 400 });
     expect(side).toEqual({ above: true, maxHeight: 126 });
+  });
+});
+
+describe('model menu inside a resizable chat panel', () => {
+  it('aligns with the trigger while the panel has room', () => {
+    expect(menuBounds(168, 81, 950)).toEqual({ left: 0, width: 300 });
+  });
+
+  it('slides left of the trigger when an inspector narrows the chat', () => {
+    expect(menuBounds(168, 81, 444)).toEqual({ left: -32, width: 300 });
+  });
+
+  it('narrows the menu when both edges would clip', () => {
+    expect(menuBounds(168, 81, 351)).toEqual({ left: -79, width: 254 });
   });
 });

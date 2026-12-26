@@ -11,18 +11,18 @@ export function ActivityView({
   shape,
   elapsed,
   onToggle,
+  usage,
   subs,
-  onSwitch,
   now,
 }: {
   activity: Activity;
   shape: OrbShape;
   elapsed: string;
   onToggle: () => void;
+  usage?: { expanded: boolean; controls?: string; popup?: 'dialog' };
   subs:
     | { active: number; total: number; needs: boolean; onClick: (() => void) | undefined; hint: string }
     | undefined;
-  onSwitch: (() => void) | undefined;
   now: number;
 }) {
   const paused = a.kind === 'paused';
@@ -36,6 +36,10 @@ export function ActivityView({
         className="sb-main"
         onClick={onToggle}
         aria-live="polite"
+        aria-expanded={usage?.expanded}
+        aria-controls={usage?.controls}
+        aria-haspopup={usage?.popup}
+        title={usage ? text : undefined}
         data-testid="status-text"
       >
         <Orb shape={shape} className={`sb-orb ${a.kind}`} />
@@ -43,11 +47,6 @@ export function ActivityView({
         {a.kind === 'working' && a.detail && <span className="sb-dim sb-cut">· {a.detail}</span>}
         {a.kind === 'working' && elapsed && <span className="sb-dim sb-el">{elapsed}</span>}
       </button>
-      {paused && onSwitch && (
-        <button type="button" className="sb-chip" onClick={onSwitch}>
-          Switch agent
-        </button>
-      )}
       {subs && (
         <button
           type="button"

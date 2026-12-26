@@ -46,6 +46,7 @@ import { canTrack, checkEvidence, taskFor, taskRepo, taskUpdateKey } from '../..
 import { makeRel, withoutAsked } from '../../domains/sessions/timeline.ts';
 import { useMarkSessionOpened } from '../../domains/sessions/visits.ts';
 import { UsageStrip } from '../../domains/usage/UsageStrip.tsx';
+import { useUsageInspector } from '../../domains/usage/useUsageInspector.ts';
 import { useApp } from '../../state/app.tsx';
 import { openInReview } from '../../state/reviewLink.ts';
 import { Composer, type ComposerHandle, type ComposerImage } from './Composer.tsx';
@@ -124,6 +125,7 @@ export function Chat({
   const [revert, setRevert] = useState<{ call: ToolCall; change: FileChange } | null>(null);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const [tracking, setTracking] = useState(false);
+  const usage = useUsageInspector(taskView, true);
   const task = taskFor(s, taskSessions);
   const taskArchive = useTaskArchive();
   const actions = useSessionActions(s.id);
@@ -331,8 +333,8 @@ export function Chat({
   // The agent and model are shown once, in the composer; the header only says where the session works.
   // A worktree is named after its branch, which the branch button next to it says.
   const meta = [inFolder ? 'folder' : inWt ? 'separate worktree' : 'main checkout'];
-  return (
-    <section className="panel grow rel" data-testid="chat">
+  const chat = (
+    <section ref={usage.panel} className="panel grow rel" data-testid="chat">
       <div className="col grow ag-main rel task-thread">
         <div className="ph ag-ph">
           {back && (
@@ -528,8 +530,8 @@ export function Chat({
         )}
         {finish && <FinishBar bar={finish} firstResult={firstResult} />}
         <UsageStrip
-          sessionId={s.id}
-          provider={s.provider}
+          session={s}
+          inspector={usage}
           items={items}
           files={finish ? 0 : files.n}
           perms={ownPerms}
@@ -596,6 +598,12 @@ export function Chat({
         )}
       </div>
     </section>
+  );
+  return (
+    <>
+      {chat}
+      <div ref={usage.overlayHost} className="usage-overlay-host" />
+    </>
   );
 }
 

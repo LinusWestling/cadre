@@ -20,14 +20,12 @@ import { useSettings } from '../settings/data.ts';
 import { INSTALL } from './AgentConnect.tsx';
 import { useModels } from './data.ts';
 import { agentChip, effortLabel, effortName } from './effort.ts';
-import { closesOnPick, filterModelGroup, menuSide } from './logic.ts';
+import { closesOnPick, filterModelGroup, menuBounds, menuSide } from './logic.ts';
 import { useHiddenModels } from './modelPrefs.ts';
 import { providerStatus } from './providerStatus.ts';
 import './ModelPicker.css';
 
 const IDS = Object.keys(PROVIDERS) as ProviderId[];
-/** Width of the desktop menu (ModelPicker.css .ag-model-pop). */
-const MENU_W = 300;
 
 const BACKEND_NAME: Partial<Record<BackendId, string>> = {
   'claude-native': 'Native CLI',
@@ -147,38 +145,42 @@ export function ModelPicker({
     top?: string;
     bottom?: string;
     left?: number;
-    right?: number;
+    width?: number;
     maxHeight?: number;
   }>({});
 
-  // Open above the whole composer, not over its text, and stay inside the window.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `ref` is usePopover's stable ref; run on open only
+  // The inspector and sidebar can resize the panel independently of the window.
   useLayoutEffect(() => {
-    if (!open || presentation === 'sheet') return;
-    const me = ref.current?.getBoundingClientRect();
-    if (!me) return;
-    const top = ref.current?.closest('.cmp')?.getBoundingClientRect().top ?? me.top;
-    // The panel clips what leaves it: the room is what is left inside it, not inside the window.
-    const clip = ref.current?.closest('.panel')?.getBoundingClientRect();
-    const side = menuSide({
-      chipTop: me.top,
-      chipBottom: me.bottom,
-      composerTop: top,
-      clipTop: clip?.top ?? 0,
-      clipBottom: clip?.bottom ?? window.innerHeight,
-    });
-    setPlace({
-      ...(side.above
-        ? { bottom: `calc(100% + ${Math.max(0, me.top - top) + 6}px)` }
-        : { top: 'calc(100% + 6px)', bottom: 'auto' }),
-      // Opens rightward from the chip when it fits (the draft's chip sits on the left), else leftward.
-      ...(me.left + MENU_W + 8 <= window.innerWidth
-        ? { left: 0 }
-        : { right: Math.min(0, me.right - MENU_W - 8) }),
-      maxHeight: side.maxHeight,
-    });
+    const chip = ref.current;
+    if (!open || presentation === 'sheet' || !chip) return;
+    const panel = chip.closest('.panel');
+    const composer = chip.closest('.cmp');
+    const placeMenu = () => {
+      const me = chip.getBoundingClientRect();
+      const top = composer?.getBoundingClientRect().top ?? me.top;
+      const clip = panel?.getBoundingClientRect();
+      const side = menuSide({
+        chipTop: me.top,
+        chipBottom: me.bottom,
+        composerTop: top,
+        clipTop: clip?.top ?? 0,
+        clipBottom: clip?.bottom ?? window.innerHeight,
+      });
+      setPlace({
+        ...(side.above
+          ? { bottom: `calc(100% + ${Math.max(0, me.top - top) + 6}px)` }
+          : { top: 'calc(100% + 6px)', bottom: 'auto' }),
+        ...menuBounds(me.left, clip?.left ?? 0, clip?.right ?? window.innerWidth),
+        maxHeight: side.maxHeight,
+      });
+    };
+    placeMenu();
     search.current?.focus();
-  }, [open]);
+    const observer = new ResizeObserver(placeMenu);
+    if (panel) observer.observe(panel);
+    if (composer) observer.observe(composer);
+    return () => observer.disconnect();
+  }, [open, presentation, ref]);
 
   const close = () => {
     setOpen(false);

@@ -31,7 +31,11 @@ export function ModePill({
     <button
       type="button"
       className={`mode${mode === 'yolo' ? ' yolo' : ''}${lockedReason ? ' ag-locked' : ''}`}
-      title={lockedReason ?? 'Approval mode for this session (⇧⇥)'}
+      title={
+        lockedReason ??
+        (mode === 'yolo' ? 'Yolo · no tool approvals (⇧⇥)' : 'Approval mode for this session (⇧⇥)')
+      }
+      aria-label={mode === 'yolo' && !pending ? 'Yolo · no tool approvals' : undefined}
       onClick={onClick}
       data-testid="mode-pill"
       aria-haspopup="menu"
@@ -40,11 +44,10 @@ export function ModePill({
       aria-busy={pending}
     >
       <Icon name={MODES[mode].icon} size="s" />
-      {pending
-        ? 'Switching…'
-        : mode === 'yolo'
-          ? `${MODES[mode].label} · no tool approvals`
-          : MODES[mode].label}
+      <span>
+        {pending ? 'Switching…' : MODES[mode].label}
+        {!pending && mode === 'yolo' && <span className="ag-mode-detail"> · no tool approvals</span>}
+      </span>
       <Icon name={lockedReason ? 'lock' : 'cd'} size="s" />
     </button>
   );

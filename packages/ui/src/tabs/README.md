@@ -20,7 +20,7 @@ All other exports below are internal to their tab.
 | `AgentTab.tsx` | Session selection/repository switching, drafts, archive/close/resume and native-vs-chat composition. |
 | `FinishBar.tsx`, `finishBarState.ts`, `TaskActions.tsx` | Desktop turn outcome and checkout diff, local checks, review, Preview, merge and GitHub pull requests. |
 | `Chat.tsx` | Existing-session transcript, approvals, failures, composer, session menu with separate Archive task and Archive chat actions, and shared task inspector (dialog when narrow). |
-| `Composer.tsx` | Prompt/images, send/stop and model/effort/mode controls. The session domain tracks sends across desktop chat and native terminal views. |
+| `Composer.tsx` | Single toolbar for attachments, skills, model, effort, approval mode and send/stop. The text area reflows when an inspector opens. The session domain tracks sends across desktop chat and native terminal views. |
 | `DraftChat.tsx` | New-session UI before the first prompt creates a session. |
 | `DraftRepoPicker.tsx` | Repository/worktree choice for a draft. |
 | `SessionTree.tsx` | Repository-grouped session sidebar, repository task cards with hover and keyboard archive controls, a separate Archived tasks list with confirmed single and bulk deletion and narrow rail host; re-exports `SessionRail`. |
@@ -51,12 +51,14 @@ All other exports below are internal to their tab.
 | `hub/AutoDelegate.tsx` | Auto-delegate control and spawn-limit interactions. |
 | `hub/ChildBreadcrumb.tsx` | Parent/child session navigation. |
 | `sidebar/SessionRail.tsx` | Full session tree/rail composition and row actions. |
+| `sidebar/RepositoryGroup.tsx` | Framed repository with a sticky header, approval shortcut, draft and pinned task. |
+| `sidebar/ArchiveDock.tsx` | Archived chat and task drawers with counts scoped to the current search. |
 | `sidebar/SessionRow.tsx` | One session card: title, status, children, limits, permission and context actions. |
-| `sidebar/SidebarHead.tsx` | Sidebar title, repository scope and new-session actions. |
+| `sidebar/SidebarHead.tsx` | Search, fold all, per-repository session creation and CLI resume. |
 | `sidebar/RowParts.tsx` | Recent command, inline approval, child history and finished-fold rows. |
 | `sidebar/ArchiveActions.tsx` | Archive/unarchive/delete actions for session rows/groups. |
 | `sidebar/useAttentionOrder.ts` | Shared desktop tree and rail ordering with pointer stability. |
-| `sidebar/useSidebarState.ts` | Derived tree, expanded rows, archiving and deletion selection state. |
+| `sidebar/useSidebarState.ts` | Repository and child folds, temporary search folds, archive and deletion selection. Children start collapsed and explicit expansions persist. |
 | `sidebar/layout.ts` | Width/collapse parsing and bounds; `layout.test.ts` covers them. |
 
 ## `review/`

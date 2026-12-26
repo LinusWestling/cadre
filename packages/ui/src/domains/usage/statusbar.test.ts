@@ -218,6 +218,9 @@ describe('activity', () => {
       text: 'Login needed',
     });
   });
+  it('keeps restored chats paused before the first usage snapshot arrives', () => {
+    expect(deriveActivity({ ...base, state: 'paused' })).toEqual({ kind: 'paused' });
+  });
   it('limit and approval win over the working state', () => {
     expect(
       deriveActivity({ ...base, state: 'running', limitHit: { windowId: 'session', resetsAt: 'x' } }),

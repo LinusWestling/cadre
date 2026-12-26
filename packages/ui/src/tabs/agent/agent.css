@@ -159,6 +159,7 @@ button.opt.ag-off {
 }
 /* The composer draws its chips on a layer under the textarea, which then shows only its caret. */
 .ag-cmp-field {
+  margin: var(--s3) var(--s4) 10px;
   position: relative;
   min-width: 0;
 }
@@ -222,10 +223,12 @@ button.opt.ag-off {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
-  padding: 6px 8px 0;
+  padding: var(--s3) var(--s4) 0;
 }
 .ag-attach img {
   height: 48px;
+  max-width: 100%;
+  object-fit: contain;
   border-radius: 6px;
   display: block;
 }
@@ -631,23 +634,59 @@ details.ag-thought > summary::-webkit-details-marker {
   min-width: 0;
 }
 .cmp.ag-cmp textarea {
+  field-sizing: content;
+  min-height: 44px;
   max-height: 40vh;
   overflow-y: auto;
 }
-.cmp.ag-cmp .ft {
+.ag-cmp-tools,
+.ag-cmp-commands {
+  display: flex;
+  align-items: center;
+}
+.ag-cmp-tools {
+  flex: 1;
   min-width: 0;
   flex-wrap: wrap;
-  row-gap: 4px;
+  gap: var(--s1) var(--s1h);
 }
-.cmp.ag-cmp .ft > * {
-  min-width: 0;
+.ag-cmp-commands {
+  gap: 2px;
 }
-.ag-cmp-agent {
-  max-width: 220px;
-  min-width: 0;
+.ag-cmp-commands::after {
+  content: '';
+  height: var(--s4);
+  margin-left: var(--s1h);
+  border-left: 1px solid var(--line-2);
 }
-.pill.ag-cmp-agent {
-  height: 26px;
+.ag-cmp-tools .btn.icon.sm {
+  width: 28px;
+  height: 28px;
+}
+.ag-cmp-tools .mode,
+.ag-cmp-tools .pill.ag-cmp-agent {
+  height: 28px;
+  padding-inline: var(--s2);
+  font-size: var(--t-sm);
+}
+.ag-cmp-tools .ag-cmp-agent .ell {
+  font-size: inherit;
+}
+.ag-cmp-tools .ag-cmp-agent {
+  max-width: min(260px, 100%);
+}
+@container composer (max-width: 600px) {
+  .ag-cmp-tools {
+    column-gap: var(--s1);
+  }
+  .ag-cmp-commands::after,
+  .ag-mode-detail {
+    display: none;
+  }
+  .ag-cmp-tools .mode,
+  .ag-cmp-tools .pill.ag-cmp-agent {
+    padding-inline: var(--s1h);
+  }
 }
 .pill.ag-cmp-agent.fixed {
   cursor: default;
@@ -797,6 +836,7 @@ a.btn.disabled {
   min-height: 0;
 }
 .panel.side.sx {
+  container: sidebar / inline-size;
   width: 100%;
   flex: 1;
 }
@@ -836,68 +876,82 @@ a.btn.disabled {
 .sx-head {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 14px 10px 8px 18px;
+  gap: var(--s1h);
+  padding: var(--s3);
   flex: none;
 }
 .sx-h {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 4px;
-  margin-left: -4px;
   color: var(--text);
-  font-size: var(--t-md);
-  font-weight: 500;
+  font-size: var(--t-lg);
+  font-weight: 600;
+}
+.sx-new {
+  display: flex;
+  background: var(--btn);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r1);
 }
 .sx-hb {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  display: grid;
-  place-items: center;
-  color: var(--text-3);
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  padding: 0 var(--s2);
+  height: 28px;
+  color: var(--text);
+  font-size: var(--t-sm);
+  font-weight: 500;
   background: none;
   border: 0;
-  cursor: pointer;
-  padding: 0;
+  border-radius: var(--r1) 0 0 var(--r1);
 }
-.sx-hb:hover {
+.sx-hb + .sx-hb {
+  border-radius: 0 var(--r1) var(--r1) 0;
+  border-left: 1px solid var(--line-2);
+  padding-inline: var(--s1h);
+}
+.sx-hb:hover, .sx-hb[aria-expanded=true] {
   background: var(--hover);
-  color: var(--text);
 }
-.sx-hb.on {
-  background: var(--sel);
-  color: var(--text);
+@container sidebar (max-width: 290px) {
+  .sx-new-label {display: none;}
+}
+.sx-search {
+  flex: none;
+  padding: 0 var(--s3) var(--s3);
+}
+.sx-search > .btn.icon {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  background: var(--btn);
+}
+.sx-search > .btn.icon:hover {
+  border-color: var(--line-2);
+  background: var(--hover);
 }
 .sx-hb:focus-visible,
 .sx-ib:focus-visible,
 .sx-count:focus-visible,
-button.sx:focus-visible,
+.sx-notice:focus-visible,
 .sx-ask button:focus-visible,
 .sx-fin button:focus-visible,
 .sx-hist button:focus-visible,
-.sx-archived-h:focus-visible {
+.sx-rg-count:focus-visible {
   outline: 2px solid var(--ac);
   outline-offset: 1px;
-}
-/* Keyboard focus on a row: a quiet dashed line, so it never reads as the selection or a running state. */
-button.sx:focus-visible {
-  outline: 1px dashed var(--text-3);
-  outline-offset: -3px;
 }
 .sx-q {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 0 10px 6px;
-  padding: 0 8px;
-  height: 28px;
+  min-width: 0;
+  padding: 0 4px 0 9px;
+  height: 32px;
   border-radius: 8px;
   background: var(--sunk);
   border: 1px solid var(--line);
   color: var(--text-3);
-  flex: none;
+  flex: 1;
 }
 .sx-q:focus-within {
   border-color: var(--ac-line);
@@ -916,137 +970,202 @@ button.sx:focus-visible {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 8px 12px;
+  padding: 2px 10px 12px;
+  scroll-padding-block: 48px 8px;
   scrollbar-width: thin;
+  container: sessions / inline-size;
+}
+.sx-node {
+  position: relative;
 }
 .sx-node + .sx-node {
-  margin-top: 1px;
+  margin-top: 8px;
+}
+.sx-node.folded {
+  padding-bottom: 5px;
+}
+.sx-node.multi {
+  padding-bottom: 9px;
+}
+.sx-node.folded::before,
+.sx-node.multi::after {
+  content: '';
+  position: absolute;
+  inset: auto 9px 0;
+  height: 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 0 0 var(--r1) var(--r1);
+  background: color-mix(in srgb, var(--text-2) 12%, var(--glass));
+}
+.sx-node.multi::before {
+  inset-inline: 17px;
+}
+.sx-node.multi::after {
+  bottom: 4px;
+  background: color-mix(in srgb, var(--text-2) 8%, var(--glass));
 }
 .sx-row {
+  --tone: var(--text-3);
+  --status-text: var(--text-2);
+  --fill: 4%;
+  --edge: 28%;
   position: relative;
-  border-radius: 9px;
+  z-index: 1;
   min-width: 0;
-}
-.sx-row:hover {
-  background: var(--hover);
-}
-/* The open session: the only row with a solid fill and an edge. */
-.sx-row.on {
-  background: var(--sel);
-  box-shadow: var(--sel-ring);
-}
-.sx-row.on .sx-t {
+  padding: 10px 11px 9px;
+  border: 1px solid color-mix(in srgb, var(--tone) var(--edge), var(--glass));
+  border-radius: var(--r1);
+  background: color-mix(in srgb, var(--tone) var(--fill), var(--glass));
   color: var(--text);
-  font-weight: 500;
-}
-html[data-theme='light'] .sx-row.on {
-  background: var(--sel);
-  box-shadow: var(--sel-ring);
-}
-button.sx {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  width: 100%;
-  padding: 8px 10px;
-  margin: 0;
-  background: none;
-  border: 0;
-  border-radius: inherit;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  min-width: 0;
-}
-.sx-l1 {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-}
-.sx-l2 {
-  display: flex;
-  min-width: 0;
-  padding-left: 17px;
-}
-/* The lamp column: the dot sits on the title's first line; the lines under it start at the title's edge. */
-.sx-l1 .sx-dot {
-  margin-top: 5px;
-}
-.sx-row.kid button.sx {
-  padding: 7px 10px 7px 8px;
+  isolation: isolate;
 }
 .sx-row.kid {
-  border-radius: 8px;
+  padding: 8px 9px;
 }
-.sx-t {
+.sx-row.t-run {
+  --tone: var(--run);
+  --status-text: var(--run-text);
+  --fill: 10%;
+  --edge: 35%;
+}
+.sx-row.t-need {
+  --tone: var(--warn);
+  --status-text: var(--warn);
+  --fill: 12%;
+  --edge: 44%;
+}
+.sx-row.t-bad {
+  --tone: var(--bad);
+  --status-text: var(--bad);
+  --fill: 9%;
+  --edge: 35%;
+}
+.sx-row.t-ready {
+  --tone: var(--ok);
+  --fill: 8%;
+  --edge: 34%;
+}
+.sx-row:has(.sx-pick:hover) {
+  background: color-mix(in srgb, var(--tone) calc(var(--fill) + 4%), var(--glass));
+}
+.sx-row.on {
+  --edge: 62%;
+}
+.sx-row.on::before {
+  content: '';
+  position: absolute;
+  inset: 9px auto 9px -1px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--ac);
+  pointer-events: none;
+}
+.sx-l1 {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.sx-pick {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
   font-size: var(--t-md);
   font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  /* The title truncates first (it shrinks 1000x faster than the tag); room is kept for the dot and the time. */
-  flex: 0 1000 auto;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  text-align: left;
   min-width: 0;
-  max-width: calc(100% - 78px);
+  cursor: pointer;
 }
-.sx-row.kid .sx-t {
-  max-width: calc(100% - 66px);
+.sx-pick::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r1);
 }
-.sx-t.dim {
-  color: var(--text-2);
+.sx-pick:focus-visible {
+  outline: 0;
 }
-.sx-row.kid .sx-t {
-  font-weight:400;
+.sx-pick:focus-visible::after {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
 }
-
-.sx-l1 {
-  container-type: inline-size;
-}
-/* The model tag never truncates: the effort wraps to a clipped second line when short of room, and the whole
-   tag goes when even the model does not fit (the title tooltip keeps it). */
-.sx-ag {
-  font-size: var(--t-xs);
-  line-height: 16px;
-  color: var(--text-3);
-  display: flex;
-  flex: none;
-}
-.sx-ag > span {
-  white-space: pre;
-}
-/* Model and effort always show: beside the title when the row is wide enough, else on a line of their own. */
-button.sx {
-  container: sx / inline-size;
-}
-.sx-ag-ln {
-  display: none;
-  padding-left: 16px;
-}
-.sx-row.kid .sx-ag-ln {
-  padding-left: 0;
-}
-@container sx (max-width: 330px) {
-  .sx-ag-in {
-    display: none;
-  }
-  .sx-ag-ln {
-    display: flex;
-  }
+.sx-row.on .sx-pick {
+  font-weight: 600;
 }
 .sx-r {
-  margin-left: auto;
   flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--t-xs);
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-}
-.sx-row.kid:has(.sx-kind.agent) .sx-t {
+  min-width: 48px;
   color: var(--text-2);
+  font-size: var(--t-xs);
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.sx-row:has(.sx-delete) .sx-r {
+  min-width: 72px;
+}
+.sx-meta,
+.sx-l2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 8px;
+  min-width: 0;
+  margin-top: 3px;
+}
+.sx-meta {
+  justify-content: space-between;
+}
+.sx-ag {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--t-sm);
+  color: var(--text-2);
+  line-height: 18px;
+}
+.sx-state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  color: var(--status-text);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  line-height: 18px;
+}
+.sx-detail {
+  flex: 1 1 98px;
+  min-width: 0;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--line-2);
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+  font-size: var(--t-sm);
+  line-height: 17px;
+}
+@container sessions (max-width: 280px) {
+  .sx-detail {
+    flex-basis: 100%;
+    padding-inline-start: 19px;
+    border: 0;
+  }
+}
+@media (forced-colors: active) {
+  .sx-row.on {
+    border-color: Highlight;
+  }
+  .sx-pick:focus-visible::after {
+    outline-color: Highlight;
+  }
 }
 .sx-dot {
   width: 8px;
@@ -1072,18 +1191,6 @@ button.sx {
 .sx-dot.done {
   opacity: 0.6;
 }
-.sx-st {
-  font-size: var(--t-sm);
-  color: var(--text-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.sx-st.need,
-.sx-st.bad {
-  color: var(--text-2);
-}
 .sx-cmd {
   font: 12px/1.5 var(--font);
   color: var(--text-3);
@@ -1108,33 +1215,26 @@ button.sx {
   margin-right: 7px;
   vertical-align: 1px;
 }
-@keyframes sx-breathe {
-  50% {
-    opacity: 0.25;
-  }
-}
 @keyframes sx-in {
   from {
     opacity: 0;
     transform: translateY(-3px);
   }
 }
-.sx-row:has(.sx-count) .sx-l2 {
-  padding-right: 52px;
-}
 .sx-acts {
   position: absolute;
-  right: 6px;
-  top: 6px;
-  display: none;
-  gap: 1px;
+  inset: 7px 8px auto auto;
+  display: flex;
+  opacity: 0;
+  pointer-events: none;
 }
 .sx-row:hover .sx-acts,
-.sx-row:has(.sx-acts :focus-visible) .sx-acts {
-  display: flex;
+.sx-row:focus-within .sx-acts {
+  opacity: 1;
+  pointer-events: auto;
 }
-.sx-row:hover .sx-r,
-.sx-row:has(.sx-acts :focus-visible) .sx-r {
+.sx-row:has(.sx-acts):hover .sx-r,
+.sx-row:has(.sx-acts):focus-within .sx-r {
   visibility: hidden;
 }
 .sx-ib {
@@ -1143,82 +1243,105 @@ button.sx {
   border-radius: 6px;
   display: grid;
   place-items: center;
-  color: var(--text-3);
+  color: var(--text-2);
   background: none;
   border: 0;
   padding: 0;
   cursor: pointer;
 }
 .sx-ib:hover {
-  background: var(--sel);
+  background: var(--hover);
   color: var(--text);
 }
-.sx-count {
-  position: absolute;
-  right: 8px;
-  bottom: 7px;
+.sx-count,
+.sx-notice {
   display: inline-flex;
   align-items: center;
-  gap: 1px;
-  height: 18px;
-  padding: 0 7px 0 3px;
-  border: 0;
-  border-radius: 9px;
-  background: var(--hover);
+  gap: 4px;
+  min-height: 26px;
+  padding: 2px 6px;
   color: var(--text-2);
-  font-size: 11px;
+  font: inherit;
+  font-size: var(--t-sm);
   font-variant-numeric: tabular-nums;
+}
+button.sx-count,
+.sx-notice {
+  position: relative;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--btn);
   cursor: pointer;
 }
-.sx-count:hover {
-  background: var(--sel);
+button.sx-count:hover,
+.sx-count[aria-expanded='true'] {
+  border-color: var(--tone);
+  background: var(--hover);
   color: var(--text);
 }
-.sx-count.need {
+.sx-count.act {
+  color: var(--run-text);
+}
+.sx-count.need,
+.sx-notice {
   color: var(--warn);
 }
-.sx-count svg {
-  width: 12px;
-  height: 12px;
-  transition: transform 0.15s;
+.sx-count.current {
+  box-shadow: inset 3px 0 var(--ac);
 }
-.sx-count[aria-expanded='false'] svg {
-  transform: rotate(-90deg);
+.sx-notice {
+  max-width: 100%;
+  margin-top: 6px;
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+  text-align: left;
+}
+.sx-notice:hover {
+  border-color: var(--warn);
 }
 .sx-kids {
-  margin: 2px 0 8px 17px;
-  padding-left: 6px;
-  border-left: 1px solid var(--line-2);
+  margin: 4px 0 0 8px;
+  padding: 3px 0 0 8px;
+  border-inline-start: 1px solid var(--line-2);
+}
+.sx-kids[hidden] {
+  display: none;
 }
 .sx-kids .sx-kids {
-  margin: 0 0 2px 10px;
+  margin-inline-start: 3px;
+  padding-inline-start: 5px;
 }
 .sx-ask {
+  position: relative;
   display: flex;
-  gap: 14px;
-  padding: 0 10px 8px 8px;
-  font-size: var(--t-sm);
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
 }
 .sx-ask button {
-  background: none;
-  border: 0;
-  padding: 0;
-  color: var(--text-2);
-  cursor: pointer;
-  font: inherit;
-}
-.sx-ask button:hover {
+  min-height: 28px;
+  padding: 2px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--btn);
   color: var(--text);
+  font: inherit;
+  font-size: var(--t-sm);
+  cursor: pointer;
+}
+.sx-ask button:hover:not(:disabled) {
+  border-color: var(--tone);
 }
 .sx-ask button.go {
-  color: var(--warn);
-  font-weight: 500;
+  color: var(--status-text);
+}
+.sx-ask button:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 .sx-hist {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 3px 10px 8px 8px;
+  position: relative;
+  margin-top: 6px;
   animation: sx-in 0.15s ease-out;
 }
 .sx-hist button {
@@ -1284,43 +1407,57 @@ button.sx {
 .sx-fin button:hover {
   color: var(--text);
 }
-.sx-archived {
-  margin-top: 10px;
-}
-.sx-archived-h {
+.sx-dock {
+  order: 2;
+  flex: none;
   display: flex;
+  padding: var(--s1h) var(--s2);
+  border-top: 1px solid var(--line);
   align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  padding: 8px 10px 6px;
-  background: none;
-  border: 0;
-  border-radius: 8px;
-  color: var(--text-3);
-  font: inherit;
-  font-size: var(--t-sm);
-  cursor: pointer;
+  gap: var(--s1);
 }
-.sx-archived-h:hover {
+.sx-dock::before {
+  content: '';
+  order: 1;
+  height: var(--s4);
+  border-left: 1px solid var(--line-2);
+}
+.sx-dock button:last-child { order: 2; }
+.sx-dock .btn {
+  flex: 1;
+  padding: 0 var(--s1);
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+}
+.sx-dock .rn {
+  background: var(--hover);
+  border-radius: var(--s1);
+  min-width: 19px;
+  padding-inline: var(--s1);
+  text-align: center;
+}
+.sx-dock .btn[aria-expanded=true] {
+  background: var(--sel);
+  color: var(--text);
+}
+.sx-archive {
+  flex: none;
+  order: 1;
+  max-height: 48%;
+  padding: var(--s2) var(--s3) var(--s3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--line-2);
+  background: var(--sunk);
+  container: sessions / inline-size;
+}
+.sx-archive > p {
+  padding: var(--s3) 0;
   color: var(--text-2);
 }
-/* Heading row: the toggle, then Select / Delete all (or the selection's actions). */
-.sx-archived-r {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.task-selection-row > .repo-task-pin {
-  flex: 1;
-  min-width: 0;
-}
-.task-selection {
-  justify-content: flex-end;
-  margin-bottom: var(--s1);
-}
-.sx-archived-r .sx-archived-h {
-  flex: 1;
-  min-width: 0;
+.sx-archive .sx-archived-a {
+  margin-bottom: var(--s2);
+  flex-wrap: wrap;
 }
 .sx-archived-a {
   display: flex;
@@ -1419,52 +1556,6 @@ button.mode.ag-wt:hover {
   background: var(--hover);
 }
 
-/* Activity at a glance: running rows carry an accent bar and full-contrast text, finished ones recede, needs-you is amber. */
-button.sx {
-  padding: 10px 12px;
-  gap: 3px;
-}
-.sx-row.kid button.sx {
-  padding: 9px 10px 9px 10px;
-}
-.sx-t {
-  white-space: normal;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-  max-width: calc(100% - 70px);
-  line-height: 1.3;
-}
-.sx-l1 {
-  align-items: flex-start;
-}
-.sx-r {
-  line-height: 18px;
-}
-.sx-l2 {
-  flex-direction: column;
-  gap: 1px;
-}
-/* State lives in the lamp (.sx-dot) alone: no edge bar, no row tint, no coloured status text. */
-.sx-row.kid:not(.on):hover {
-  background: var(--hover);
-}
-.sx-row.t-run .sx-t,
-.sx-row.t-need .sx-t {
-  color: var(--text);
-  font-weight: 500;
-}
-.sx-dot.ok {
-  background: var(--ok);
-}
-.sx-dot.run {
-  animation: sx-breathe 1.8s ease-in-out infinite;
-}
-.sx-st.run {
-  color: var(--text-2);
-}
 .sx-cmd {
   display: flex;
   gap: 6px;
@@ -1508,46 +1599,71 @@ button.sx {
   color: var(--text-3);
   opacity: 0.8;
 }
-.sx-count.act {
-  background: var(--run-soft);
-  color: var(--run-text);
-}
-
-/* All repositories: one outlined box per repository holding its heading (with a + for a new session there)
-   and every session and sub-session in it */
 .sx-rg {
-  margin: 4px 4px 0;
-  padding: 0 3px;
+  position: relative;
+  margin-top: 4px;
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--r2);
   background: var(--sunk);
 }
+.sx-rg.current {
+  border-color: color-mix(in srgb, var(--text-2) 28%, var(--line-2));
+}
+.sx-rg.current.folded::before {
+  content: '';
+  position: absolute;
+  z-index: 4;
+  inset: 8px auto 8px -1px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--ac);
+  pointer-events: none;
+}
 .sx-rg + .sx-rg {
-  margin-top: 10px;
+  margin-top: 11px;
 }
 .sx-rgr {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   display: flex;
   align-items: center;
-  margin: 0 -3px;
-  border-radius: 9px;
-}
-/* Open: a divider under the heading and a little air above the box's bottom edge. */
-.sx-rgr:not(:last-child) {
-  margin-bottom: 3px;
+  gap: 4px;
+  min-height: 40px;
+  padding: 4px 6px;
   border-bottom: 1px solid var(--line-2);
-  border-radius: 9px 9px 0 0;
+  border-radius: var(--r2) var(--r2) 0 0;
+  background: var(--glass);
 }
-.sx-rg > :last-child:not(.sx-rgr) {
-  margin-bottom: 3px;
+.sx-rg.folded .sx-rgr {
+  border: 0;
+  border-radius: inherit;
+}
+.sx-rg-stack,
+.sx-rg-draft {
+  padding: 7px;
+}
+.sx-rg-draft + .sx-rg-stack {
+  padding-top: 0;
+}
+.sx-rg-stack[hidden] {
+  display: none;
+}
+.sx-rg-stack button.task-pin {
+  margin-bottom: 8px;
+  background: color-mix(in srgb, var(--p-cx) 8%, var(--glass));
+  border-color: color-mix(in srgb, var(--p-cx) 24%, var(--line));
+}
+.sx-rg-stack button.task-pin:hover {
+  border-color: var(--ac-line);
+}
+.sx-rg-stack .task-ring {
+  width: 18px;
+  height: 18px;
 }
 .sx-rg-new {
   flex: none;
-  margin-right: 4px;
-  color: var(--text-3);
-}
-.sx-rgr:hover .sx-rg-new,
-.sx-rg-new:focus-visible {
-  color: var(--text);
+  color: var(--text-2);
 }
 .sx-rgh {
   display: flex;
@@ -1555,15 +1671,23 @@ button.sx {
   gap: 6px;
   flex: 1;
   min-width: 0;
-  padding: 7px 8px 7px 10px;
-  background: none;
+  min-height: 31px;
+  padding: 3px;
   border: 0;
-  border-radius: inherit;
+  border-radius: var(--r1);
+  background: none;
   color: var(--text-2);
   font: inherit;
-  font-size: var(--t-sm);
   cursor: pointer;
   text-align: left;
+}
+.sx-rgh > .i,
+.sx-rg-icon {
+  flex: none;
+}
+.sx-rg-icon {
+  display: flex;
+  color: var(--ac-text);
 }
 .sx-rgh:hover {
   background: var(--hover);
@@ -1573,28 +1697,56 @@ button.sx {
   outline-offset: -2px;
 }
 .sx-rgh .n {
-  font-weight: 500;
-  color: var(--text);
   min-width: 0;
   overflow: hidden;
+  color: var(--text);
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sx-rgh .sp {
-  flex: 1;
-}
-.sx-rgh .c {
+.sx-rg-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 52%;
+  min-height: 25px;
+  padding: 2px 5px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
   color: var(--text-2);
-  text-align: right;
+  font: inherit;
+  font-size: var(--t-xs);
   font-variant-numeric: tabular-nums;
+  text-align: end;
 }
-.sx-rg.need,
+.sx-rg-count .i {
+  flex: none;
+}
+.sx-rg-count.need {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+button.sx-rg-count:hover {
+  border-color: var(--warn);
+  cursor: pointer;
+}
+.sx-rg-count.run {
+  color: var(--run-text);
+}
+@container sessions (max-width: 300px) {
+  .sx-rg-icon {
+    display: none;
+  }
+  .sx-rgr,
+  .sx-rg-stack,
+  .sx-rg-draft {
+    padding-inline: 5px;
+  }
+}
 .sx-rail-group.need {
   border-color: var(--warn-line);
-}
-.sx-rg.need .sx-rgh .n,
-.sx-rg.need .sx-rgh .c {
-  color: var(--warn);
 }
 .sx-rail-group {
   display: flex;
@@ -1705,16 +1857,10 @@ button.sx {
   align-items: center;
   flex-wrap: wrap;
   gap: var(--s1) var(--s2);
-  margin: calc(var(--s3) * -1) calc(var(--s3) * -1) 0 calc(var(--s4) * -1);
   padding: var(--s2) var(--s3) var(--s2) var(--s4);
   border-bottom: 1px solid var(--line);
   border-radius: var(--r3) var(--r3) 0 0;
   background: var(--hover);
-}
-/* Under attached images the strip no longer reaches the composer's top edge: it must not cover them. */
-.cmp.ag-cmp .ag-attach + .ag-cmp-hd {
-  margin-top: 0;
-  border-radius: 0;
 }
 .ag-cmp-where {
   color: var(--text-3);
@@ -1729,7 +1875,8 @@ button.mode.ag-wt.need {
   color: var(--ac-text);
 }
 .ag-send-hint {
-  white-space: nowrap;
+  padding: 0 var(--s4) var(--s2);
+  overflow-wrap: anywhere;
 }
 /* The way back from a sub-agent's transcript: first in the header, never squeezed out by the title. */
 .ag-back {

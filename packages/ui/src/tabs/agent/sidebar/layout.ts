@@ -1,9 +1,9 @@
 import { APP_NAME } from '@aieditor/shared';
 
-/* Which parents the user folded (their sub-sessions hidden), kept per session across restarts. */
-export const COLLAPSED_KEY = `${APP_NAME}.sessions.collapsed`;
-/** The stored list of folded parents; anything unreadable is an empty set. */
-export function parseCollapsed(raw: string): Set<string> {
+/* Which parents the user expanded, kept per session across restarts. */
+export const EXPANDED_KEY = `${APP_NAME}.sessions.expanded`;
+/** The stored list of expanded parents; anything unreadable is an empty set. */
+export function parseExpanded(raw: string): Set<string> {
   try {
     const v = JSON.parse(raw) as unknown;
     return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);

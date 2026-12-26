@@ -1,31 +1,18 @@
 import {
   type AgentBackendInfo,
-  APP_NAME,
   type BackendId,
   PROVIDERS,
   type ProviderId,
   type ProviderUsage,
 } from '@aieditor/shared';
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
-import { useAction } from '../../api/action.ts';
-import { IconButton } from '../../design/controls.tsx';
+import type { ReactNode } from 'react';
 import { Dot } from '../../design/Dot.tsx';
 import { Avatar, Icon } from '../../design/Icon.tsx';
 import { Meter } from '../../design/Meter.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { overlays } from '../../state/overlays.ts';
-import { useAgents } from '../agents/data.ts';
-import { useUsage } from './data.ts';
-import {
-  fmtAgo,
-  fmtMoney,
-  fmtResetAt,
-  fmtTokens,
-  orderWindows,
-  quotaReadingLabel,
-  roundPct,
-} from './format.ts';
-import { type InstalledUsageRow, installedUsageRows, type PlanProgress } from './logic.ts';
+import { fmtMoney, fmtResetAt, fmtTokens, orderWindows, quotaReadingLabel, roundPct } from './format.ts';
+import type { InstalledUsageRow, PlanProgress } from './logic.ts';
 import { type CacheInfo, fmtCache, fmtTtl, meterTone } from './statusbar.ts';
 
 const BACKEND_NAMES: Partial<Record<BackendId, string>> = {
@@ -35,11 +22,11 @@ const BACKEND_NAMES: Partial<Record<BackendId, string>> = {
   'gemini-cli-acp': 'Gemini CLI',
 };
 
-function backendName(info: AgentBackendInfo): string {
+export function backendName(info: AgentBackendInfo): string {
   return BACKEND_NAMES[info.backend] ?? info.backend.replace(/-acp$/, '');
 }
 
-function loginLine(info: AgentBackendInfo): string {
+export function loginLine(info: AgentBackendInfo): string {
   const { status, plan } = info.login;
   if (status === 'signed-in') return plan ? `Signed in · ${plan}` : 'Signed in';
   if (status === 'expired') return 'Login expired · Needs sign-in';
@@ -47,7 +34,7 @@ function loginLine(info: AgentBackendInfo): string {
   return 'Sign-in status unknown';
 }
 
-function Spend({ u }: { u: ProviderUsage | undefined }) {
+export function UsageSpend({ u }: { u: ProviderUsage | undefined }) {
   if (!u?.spend) return null;
   const parts = [
     u.spend.session !== undefined && `${fmtMoney(u.spend.session, u.spend.currency)} this session`,
@@ -111,7 +98,7 @@ function InstalledProviderRow({ row, warnPct }: { row: InstalledUsageRow; warnPc
           <div className="t3 sm">Plan usage unavailable</div>
         )}
       </div>
-      <Spend u={u} />
+      <UsageSpend u={u} />
       {u?.limitHit?.message && <div className="out mono xs t2 pre-wrap">{u.limitHit.message}</div>}
     </section>
   );
@@ -168,7 +155,7 @@ function SessionContext({
   );
 }
 
-/** The same installed-provider detail list on desktop and phone. */
+/** Installed-provider details in the phone usage sheet. */
 export function UsageDetails({
   rows,
   activeProvider,
@@ -230,105 +217,26 @@ export function UsageDetails({
   );
 }
 
-/** Desktop's upward popover; phone renders UsageDetails in its bottom sheet. */
-export function UsagePanel({
-  activeProvider,
-  sessionId,
-  onClose,
-  plan,
-  cache,
-  reread,
-  onCompact,
-  onHandoff,
-}: {
-  activeProvider: ProviderId;
-  sessionId?: string;
-  onClose: () => void;
-  plan?: PlanProgress | undefined;
-  cache?: CacheInfo | null;
-  /** The cold-and-big warning is active: Compact is the suggested action. */
-  reread?: { tokens: number } | null;
-  onCompact?: (() => void) | undefined;
-  onHandoff?: (() => void) | undefined;
-}) {
-  const { usage, settings, refresh } = useUsage();
-  const { agents } = useAgents();
-  const [reload, busy] = useAction(refresh);
-  const warnPct = settings?.usageWarnPct ?? 90;
-  const rows = installedUsageRows(agents, usage, warnPct);
-  const newest = usage
-    .map((u) => u.updatedAt)
-    .sort()
-    .pop();
-  // The panel opens upward from the strip: never taller than the room above it.
-  const ref = useRef<HTMLDivElement>(null);
-  const [maxH, setMaxH] = useState<number | undefined>();
-  useLayoutEffect(() => {
-    const fit = () => {
-      const parent = ref.current?.parentElement;
-      if (parent) setMaxH(Math.max(200, parent.getBoundingClientRect().top - 64));
-    };
-    fit();
-    window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
-  }, []);
+export function UsagePlan({ plan }: { plan: PlanProgress }) {
   return (
-    <div ref={ref} className="pop us-panel" style={{ maxHeight: maxH }} data-testid="usage-panel">
-      <div className="row">
-        <b>Plan usage</b>
-        <span className="t3 xs">installed agents{newest ? ` · updated ${fmtAgo(newest)}` : ''}</span>
-        <span className="sp" />
-        <IconButton
-          icon="refresh"
-          label="Refresh"
-          size="s"
-          ghost
-          disabled={busy}
-          onClick={() => void reload()}
-        />
-        <IconButton icon="cd" label="Close" size="s" ghost onClick={onClose} />
+    <div className="sb-plan" data-testid="plan-steps">
+      <div className="row xs t3">
+        <b className="t2">Plan</b>
+        <span>
+          <RollingNumber value={`${plan.done}/${plan.total}`} /> done
+        </span>
       </div>
-      {plan && (
-        <div className="sb-plan" data-testid="plan-steps">
-          <div className="row xs t3">
-            <b className="t2">Plan</b>
-            <span>
-              <RollingNumber value={`${plan.done}/${plan.total}`} /> done
+      <ol>
+        {plan.entries.map((entry, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: plan steps have no ids and are replaced as a whole
+          <li key={index} className={entry.status}>
+            <span className="mk" aria-hidden="true">
+              {entry.status === 'completed' ? '✓' : entry.status === 'in_progress' ? '›' : '·'}
             </span>
-          </div>
-          <ol>
-            {plan.entries.map((entry, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: plan steps have no ids and are replaced as a whole
-              <li key={index} className={entry.status}>
-                <span className="mk" aria-hidden="true">
-                  {entry.status === 'completed' ? '✓' : entry.status === 'in_progress' ? '›' : '·'}
-                </span>
-                {entry.status === 'in_progress' ? (entry.activeForm ?? entry.content) : entry.content}
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
-      <UsageDetails
-        rows={rows}
-        activeProvider={activeProvider}
-        sessionId={sessionId}
-        warnPct={warnPct}
-        cache={cache}
-        onCompact={onCompact}
-        compactPrimary={!!reread}
-        onHandoff={onHandoff}
-        onNavigate={onClose}
-        footer={
-          <div className="row xs t2">
-            Warning at {warnPct}% of any window
-            <span className="sp" />
-            <span className="t3">
-              {APP_NAME} reads these numbers from the CLIs; it never sees your tokens.
-            </span>
-          </div>
-        }
-      />
+            {entry.status === 'in_progress' ? (entry.activeForm ?? entry.content) : entry.content}
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }

@@ -39,6 +39,7 @@ import {
 import { useMarkSessionOpened } from '../../../domains/sessions/visits.ts';
 import { XtermView } from '../../../domains/terminal/XtermView.tsx';
 import { UsageStrip } from '../../../domains/usage/UsageStrip.tsx';
+import { useUsageInspector } from '../../../domains/usage/useUsageInspector.ts';
 import { useApp } from '../../../state/app.tsx';
 import { Composer, type ComposerHandle, type ComposerImage } from '../Composer.tsx';
 import { FinishBar, useFinishBar } from '../FinishBar.tsx';
@@ -60,6 +61,7 @@ export function NativeSessionView({
   modeControl,
   info,
   headerExtra,
+  taskView,
   onSelect,
   onStartNew,
 }: {
@@ -70,12 +72,14 @@ export function NativeSessionView({
   modeControl?: ReactNode;
   /** The Chat toggle (W3). */
   headerExtra?: ReactNode;
+  taskView: Parameters<typeof useUsageInspector>[0];
   /** agents.list entry for claude-native (the composer's agent pill). */
   info?: AgentBackendInfo | undefined;
   onSelect?: (sessionId: string) => void;
   onStartNew: (preset: DraftPreset) => void;
 }) {
   const { api, conn, setTab } = useApp();
+  const usage = useUsageInspector(taskView);
   const desktop = api.role === 'desktop';
   const [hidden, setHidden] = usePref(HIDE_KEY, false, (raw) => raw === '1' || raw === 'true');
   const { items, loaded } = useTranscript(s.id);
@@ -194,7 +198,7 @@ export function NativeSessionView({
         )}
         {finish && <FinishBar bar={finish} />}
         <div className="native-usage">
-          <UsageStrip sessionId={s.id} provider="claude" items={items} onSelect={onSelect} />
+          <UsageStrip session={s} inspector={usage} items={items} perms={perms} onSelect={onSelect} />
         </div>
         <RelaunchNotice s={s} />
         <div className="native-sends">
@@ -238,6 +242,7 @@ export function NativeSessionView({
           />
         )}
       </section>
+      <div ref={usage.overlayHost} className="usage-overlay-host" />
       {hidden && desktop ? (
         <button
           type="button"
