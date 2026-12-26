@@ -14,7 +14,6 @@ import {
   lampOf,
   matchesFilter,
   parentActivity,
-  showsCounter,
   statusText,
   subCounts,
   toneOf,
@@ -91,32 +90,15 @@ describe('subCounts', () => {
   });
 });
 
-describe('showsCounter', () => {
-  const main = mk('p');
-  const sub = mk('h', { parentId: 'p', origin: 'hub' });
-  const agent = (parentId: string, state: SessionSummary['state']) =>
-    mk(`agent-of-${parentId}`, { parentId, origin: 'subagent', state });
-  const counts = (list: SessionSummary[], id: string, perms?: Set<string>) =>
-    subCounts(buildTree(list), id, perms);
-  it('a main session with only sub-agents has no counter, also while they run', () => {
-    const c = counts([main, agent('p', 'running')], 'p');
-    expect(c.active).toBe(1);
-    expect(showsCounter(main, c, false)).toBe(false);
-  });
-  it('a sub-session has one while its sub-agents run, its parent because of the sub-session', () => {
-    const list = [main, sub, agent('h', 'running')];
-    expect(showsCounter(sub, counts(list, 'h'), false)).toBe(true);
-    expect(showsCounter(main, counts(list, 'p'), true)).toBe(true);
-  });
-  it('a sub-session listed at the top, as its parent is archived, keeps its counter', () => {
-    const list = [sub, agent('h', 'running')];
-    expect(buildTree(list).roots.map((s) => s.id)).toEqual(['h']);
-    expect(showsCounter(sub, counts(list, 'h'), false)).toBe(true);
-  });
-  it('a sub-session without running sub-agents has none, unless one needs the user', () => {
-    const list = [sub, agent('h', 'done')];
-    expect(showsCounter(sub, counts(list, 'h'), false)).toBe(false);
-    expect(showsCounter(sub, counts(list, 'h', new Set(['agent-of-h'])), false)).toBe(true);
+describe('subCounts', () => {
+  it('counts completed and running lanes under a sub-session even when its parent is archived', () => {
+    const sub = mk('h', { parentId: 'p', origin: 'hub' });
+    const running = mk('r', { parentId: 'h', origin: 'subagent', state: 'running' });
+    const done = mk('d', { parentId: 'h', origin: 'subagent', state: 'done' });
+    const tree = buildTree([sub, running, done]);
+    expect(tree.roots.map((s) => s.id)).toEqual(['h']);
+    expect(subCounts(tree, 'h')).toMatchObject({ active: 1, total: 2, needs: false });
+    expect(subCounts(tree, 'h', new Set(['r'])).needs).toBe(true);
   });
 });
 

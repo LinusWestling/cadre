@@ -1,7 +1,9 @@
 import type { PermissionRequest, SessionSummary } from '@aieditor/shared';
+import { useState } from 'react';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
 import { isLive } from '../../../domains/sessions/archive.ts';
 import { usePermissionAnswer } from '../../../domains/sessions/components/PermissionButtons.tsx';
+import { useSessionActions } from '../../../domains/sessions/data.ts';
 import { elapsedShort, formatAgo } from '../../../domains/sessions/list.ts';
 import { permissionActions } from '../../../domains/sessions/logic.ts';
 
@@ -38,7 +40,7 @@ export function InlineAsk({ ask, onOpen }: { ask: PermissionRequest; onOpen: () 
     <span className="sx-ask" data-testid="inline-ask">
       {allowKey && (
         <button type="button" className="go" disabled={busy} onClick={() => answer(allowKey)}>
-          Allow
+          Allow once
         </button>
       )}
       {denyKey && (
@@ -48,6 +50,27 @@ export function InlineAsk({ ask, onOpen }: { ask: PermissionRequest; onOpen: () 
       )}
       <button type="button" onClick={onOpen}>
         Open
+      </button>
+    </span>
+  );
+}
+
+export function RetrySession({ id }: { id: string }) {
+  const { retry } = useSessionActions(id);
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await retry();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <span className="sx-ask">
+      <button type="button" className="go" disabled={busy} onClick={() => void run()}>
+        {busy ? 'Retrying…' : 'Retry'}
       </button>
     </span>
   );

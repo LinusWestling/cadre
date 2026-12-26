@@ -128,6 +128,7 @@ describe('attention ordering', () => {
     expect(attentionCounts({ ...counts, needs: 1, ready: 0 })).toBe('1 needs you');
     expect(attentionCounts({ ...counts, needs: 0 })).toBe('1 ready');
     expect(attentionCounts({ ...counts, needs: 0, ready: 0 })).toBe('1 working');
+    expect(attentionCounts({ ...counts, needs: 0, ready: 0, paused: 1 })).toBe('1 paused');
     expect(attentionCounts({ ...counts, needs: 0, ready: 0, running: 0 })).toBe('5 sessions');
   });
 

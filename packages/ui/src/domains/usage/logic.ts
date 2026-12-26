@@ -5,7 +5,6 @@ import {
   PROVIDERS,
   type ProviderId,
   type ProviderUsage,
-  type SessionSummary,
   type UsageWindow,
 } from '@aieditor/shared';
 
@@ -25,28 +24,6 @@ const time = (iso: string | undefined) => {
   const value = iso ? Date.parse(iso) : Number.NaN;
   return Number.isNaN(value) ? 0 : value;
 };
-
-/** The open session wins; without one, use the provider of the most recently active session. */
-export function selectUsageProvider({
-  sessionId,
-  provider,
-  sessions,
-  usage,
-}: {
-  sessionId?: string | undefined;
-  provider?: ProviderId | undefined;
-  sessions: readonly SessionSummary[];
-  usage: readonly ProviderUsage[];
-}): ProviderId {
-  const open = sessionId ? sessions.find((s) => s.id === sessionId) : undefined;
-  if (open) return open.provider;
-  if (sessionId && provider) return provider;
-  const recent = [...sessions].sort((a, b) => time(b.updatedAt) - time(a.updatedAt))[0];
-  if (recent) return recent.provider;
-  if (provider) return provider;
-  const reported = [...usage].sort((a, b) => time(b.updatedAt) - time(a.updatedAt))[0];
-  return reported?.provider ?? providerIds()[0]!;
-}
 
 /**
  * A reading that is only old is shown with its last number until the window resets, marked `stale`. The daemon
@@ -117,16 +94,6 @@ export function installedUsageRows(
         (a.resetsAt ? time(a.resetsAt) : Number.POSITIVE_INFINITY) -
           (b.resetsAt ? time(b.resetsAt) : Number.POSITIVE_INFINITY),
     );
-}
-
-/** At most one quiet warning for another provider; sign-in prompts stay in the expanded list. */
-export function otherProviderAlert(
-  rows: readonly InstalledUsageRow[],
-  activeProvider: ProviderId,
-): InstalledUsageRow | undefined {
-  return rows.find(
-    (row) => row.provider !== activeProvider && (row.urgency === 'limit' || row.urgency === 'warning'),
-  );
 }
 
 export interface PlanProgress {

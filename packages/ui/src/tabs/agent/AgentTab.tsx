@@ -345,6 +345,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
             <>
               <NativeSessionView
                 s={cur}
+                taskView={taskView}
                 sessions={repoSessions}
                 info={byBackend.get(cur.backend)}
                 headerExtra={x.headerExtra}

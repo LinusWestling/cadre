@@ -1,5 +1,5 @@
 import type { SessionSummary } from '@aieditor/shared';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { usePref } from '../../../design/hooks/usePref.ts';
 import { finishedRows } from '../../../domains/sessions/lanes.ts';
 import {
@@ -9,10 +9,7 @@ import {
   groupOpen,
 } from '../../../domains/sessions/logic.ts';
 import { readRepoFolds, writeRepoFolds } from '../scope.ts';
-import { COLLAPSED_KEY, parseCollapsed } from './layout.ts';
-
-/** The Archived group's id in the fold record. */
-const ARCHIVED = 'archived';
+import { EXPANDED_KEY, parseExpanded } from './layout.ts';
 
 /** Stored "folded" choices (per repository) as folds. */
 const repoFoldsOf = (stored: Readonly<Record<string, boolean>>): GroupFolds =>
@@ -21,7 +18,7 @@ const repoFoldsOf = (stored: Readonly<Record<string, boolean>>): GroupFolds =>
   );
 
 /**
- * What the user opened and closed in the sessions sidebar: folded repository groups and folded parents
+ * What the user opened and closed in the sessions sidebar: folded repository groups and expanded parents
  * (both kept across restarts), unfolded "finished" groups, the archived section and the filter. Every group
  * follows one rule: a click decides, a session selected from elsewhere reveals its groups once and never
  * locks them open.
@@ -33,11 +30,9 @@ export function useSidebarState(selected: string | null, byId: ReadonlyMap<strin
     const repo = new Set<string>();
     const parents = new Set<string>();
     const finished = new Set<string>();
-    const archived = new Set<string>();
     const s = selected ? byId.get(selected) : undefined;
     if (s) {
-      if (s.archived) archived.add(ARCHIVED);
-      else repo.add(s.repoId);
+      if (!s.archived) repo.add(s.repoId);
       const all = [...byId.values()];
       let a: SessionSummary | undefined = s;
       while (a) {
@@ -52,7 +47,7 @@ export function useSidebarState(selected: string | null, byId: ReadonlyMap<strin
         a = parent;
       }
     }
-    return { repo, parents, finished, archived };
+    return { repo, parents, finished, archived: !!s?.archived };
   }, [selected, byId]);
 
   /* repository groups (choice kept per repo across restarts; reveals are not stored) */
@@ -60,31 +55,43 @@ export function useSidebarState(selected: string | null, byId: ReadonlyMap<strin
   useEffect(() => {
     setRepoFolds((cur) => groupFoldsOnSelect(cur, holding.repo, selected));
   }, [holding, selected]);
-  const toggleGroup = (id: string, shown: boolean) => {
-    setRepoFolds((cur) => groupFoldsOnToggle(cur, id, shown, holding.repo, selected));
-    writeRepoFolds({ ...readRepoFolds(), [id]: shown });
+  const [filterFolds, setFilterFolds] = useState<GroupFolds>({});
+  const foldGroups = (ids: string[], folded: boolean) => {
+    const update = (cur: GroupFolds) =>
+      ids.reduce((next, id) => groupFoldsOnToggle(next, id, folded, holding.repo, selected), cur);
+    if (q) return setFilterFolds(update);
+    setRepoFolds(update);
+    writeRepoFolds({ ...readRepoFolds(), ...Object.fromEntries(ids.map((id) => [id, folded])) });
   };
 
-  /* folded parents (choice kept per session across restarts) */
-  const [rawCollapsed, setRawCollapsed] = usePref(COLLAPSED_KEY, '[]');
+  /* expanded parents (only explicit expansions are stored) */
+  const [rawExpanded, setRawExpanded] = usePref(EXPANDED_KEY, '[]');
   const [kidFolds, setKidFolds] = useState<GroupFolds>(() =>
-    Object.fromEntries(
-      [...parseCollapsed(rawCollapsed)].map((id) => [id, { open: false, revealedFor: null }]),
-    ),
+    Object.fromEntries([...parseExpanded(rawExpanded)].map((id) => [id, { open: true, revealedFor: null }])),
   );
   useEffect(() => {
     setKidFolds((cur) => groupFoldsOnSelect(cur, holding.parents, selected));
   }, [holding, selected]);
-  const kidsOpen = (id: string) => groupOpen(kidFolds, id, true);
+  const [closedInFilter, setClosedInFilter] = useState<ReadonlySet<string>>(() => new Set());
+  const kidsOpen = (id: string) => (q ? !closedInFilter.has(id) : groupOpen(kidFolds, id, false));
   const toggleKids = (id: string, open?: boolean) => {
-    const shown = groupOpen(kidFolds, id, true);
+    const shown = kidsOpen(id);
     const want = open ?? !shown;
     if (want === shown) return;
+    if (q) {
+      setClosedInFilter((cur) => {
+        const next = new Set(cur);
+        if (want) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+      return;
+    }
     setKidFolds((cur) => groupFoldsOnToggle(cur, id, shown, holding.parents, selected));
-    const next = parseCollapsed(rawCollapsed);
-    if (want) next.delete(id);
-    else next.add(id);
-    setRawCollapsed(JSON.stringify([...next]));
+    const next = parseExpanded(rawExpanded);
+    if (want) next.add(id);
+    else next.delete(id);
+    setRawExpanded(JSON.stringify([...next]));
   };
 
   /* unfolded "finished" groups, per parent */
@@ -92,19 +99,15 @@ export function useSidebarState(selected: string | null, byId: ReadonlyMap<strin
   useEffect(() => {
     setFinFolds((cur) => groupFoldsOnSelect(cur, holding.finished, selected));
   }, [holding, selected]);
-  const finOpen = (id: string) => groupOpen(finFolds, id, false);
+  const finOpen = (id: string) => groupOpen(finFolds, id, true);
   const toggleFinished = (id: string) =>
-    setFinFolds((cur) => groupFoldsOnToggle(cur, id, groupOpen(cur, id, false), holding.finished, selected));
+    setFinFolds((cur) => groupFoldsOnToggle(cur, id, groupOpen(cur, id, true), holding.finished, selected));
 
-  /* archived section */
-  const [archFolds, setArchFolds] = useState<GroupFolds>({});
+  const [archive, setArchive] = useState<'chats' | 'tasks' | null>(null);
+  const selectedArchive = holding.archived ? selected : null;
   useEffect(() => {
-    setArchFolds((cur) => groupFoldsOnSelect(cur, holding.archived, selected));
-  }, [holding, selected]);
-  const toggleArchived = () =>
-    setArchFolds((cur) =>
-      groupFoldsOnToggle(cur, ARCHIVED, groupOpen(cur, ARCHIVED, false), holding.archived, selected),
-    );
+    if (selectedArchive) setArchive('chats');
+  }, [selectedArchive]);
   /** Archived sessions ticked for deletion; null when not selecting. */
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
   const togglePick = (id: string) =>
@@ -116,32 +119,35 @@ export function useSidebarState(selected: string | null, byId: ReadonlyMap<strin
     });
 
   /* filter */
-  const [filterOpen, setFilterOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const q = filterOpen ? query.trim().toLowerCase() : '';
-  const searchBtn = useRef<HTMLButtonElement>(null);
-  const closeFilter = () => {
-    setFilterOpen(false);
-    setQuery('');
-    searchBtn.current?.focus();
+  const [query, setFilterQuery] = useState('');
+  const q = query.trim().toLowerCase();
+  const setQuery = (text: string) => {
+    if (text.trim().toLowerCase() !== q) {
+      setClosedInFilter(new Set());
+      setFilterFolds({});
+      setPicked(null);
+    }
+    setFilterQuery(text);
   };
 
   return {
-    repoFolds,
-    toggleGroup,
+    repoFolds: q ? filterFolds : repoFolds,
+    foldGroups,
     /** Does this parent's row show its children? */
     kidsOpen,
     toggleKids,
     /** Does this parent's "finished" fold show its sessions? */
     finOpen,
     toggleFinished,
-    /** The Archived group shows its rows; the heading toggles it whatever is selected. */
-    archivedOpen: groupOpen(archFolds, ARCHIVED, false),
-    toggleArchived,
+    archive,
+    setArchive: (section: typeof archive) => {
+      setPicked(null);
+      setArchive(section);
+    },
     picked,
     setPicked,
     togglePick,
-    filter: { open: filterOpen, setOpen: setFilterOpen, query, setQuery, close: closeFilter, searchBtn },
+    filter: { query, setQuery, close: () => setQuery('') },
     /** The active filter text, lower-cased; '' when the filter is closed or empty. */
     q,
   };

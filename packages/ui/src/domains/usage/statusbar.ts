@@ -237,7 +237,8 @@ export function deriveActivity(o: {
   filesChanged: number;
 }): Activity {
   const { state } = o;
-  if (o.limitHit) return { kind: 'paused', ...(o.limitHit.resetsAt ? { until: o.limitHit.resetsAt } : {}) };
+  if (state === 'paused' || o.limitHit)
+    return { kind: 'paused', ...(o.limitHit?.resetsAt ? { until: o.limitHit.resetsAt } : {}) };
   if (o.approval || state === 'waiting') {
     // What it asks is on the request's own card, right above.
     return { kind: 'approval', text: 'Waiting for your approval' };

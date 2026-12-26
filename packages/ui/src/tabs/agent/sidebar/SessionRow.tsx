@@ -1,28 +1,27 @@
 import type { AgentBackendInfo, BackendId, PermissionRequest, SessionSummary } from '@aieditor/shared';
+import { useId, useRef } from 'react';
 import { Icon } from '../../../design/Icon.tsx';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
 import { turnFinished } from '../../../domains/sessions/attention.ts';
 import { finishedRows } from '../../../domains/sessions/lanes.ts';
 import {
-  agentLabel,
   agentParts,
   below,
   countTitle,
   filesChangedText,
   formatAgo,
   keeps,
-  lampOf,
   matchesFilter,
   parentActivity,
   permissionLine,
-  showsCounter,
   statusText,
   subCounts,
   type Tone,
   type Tree,
   toneOf,
 } from '../../../domains/sessions/list.ts';
-import { ChildHistory, FinishedFold, InlineAsk, RowCommand } from './RowParts.tsx';
+import { isQuestionRequest } from '../../../domains/sessions/logic.ts';
+import { ChildHistory, FinishedFold, InlineAsk, RetrySession, RowCommand } from './RowParts.tsx';
 
 /** What every row reads from the sidebar: the data, the user's folds and filter, and what a row can do. */
 export interface RowEnv {
@@ -34,7 +33,12 @@ export interface RowEnv {
   ranks: ReadonlyMap<string, { rank: number }>;
   byBackend: ReadonlyMap<BackendId, AgentBackendInfo>;
   selected: string | null;
+  /** Permissions anchored to the row that represents their session. */
   perms: PermissionRequest[];
+  /** Original permission owners, required to offer inline answers. */
+  requests: ReadonlyMap<string, PermissionRequest>;
+  /** Tool and spawn approvals in arrival order. Only tool requests support inline answers. */
+  approvals: readonly Pick<PermissionRequest, 'sessionId' | 'createdAt'>[];
   permSet: ReadonlySet<string>;
   byId: ReadonlyMap<string, SessionSummary>;
   autoResumes: ReadonlyMap<string, string>;
@@ -76,6 +80,35 @@ const NO_COUNTS: ReturnType<typeof subCounts> = {
   stoppingKinds: '',
 };
 
+function cardStatus(
+  s: SessionSummary,
+  tone: Tone,
+  perm: PermissionRequest | undefined,
+  rank: number | undefined,
+) {
+  if (s.archived) return { tone: 'idle', label: 'Archived', icon: 'archive' };
+  if (perm)
+    return isQuestionRequest(perm)
+      ? { tone: 'need', label: 'Question', icon: 'help' }
+      : { tone: 'need', label: 'Needs approval', icon: 'shield' };
+  if (
+    s.state === 'error' ||
+    s.state === 'stopped' ||
+    ((s.state === 'idle' || s.state === 'done') && s.statusLine === 'stopped')
+  )
+    return {
+      tone: 'bad',
+      label: 'Stopped',
+      icon: 'stop',
+      canRetry: !s.parentId && (s.state === 'error' || s.state === 'stopped'),
+    };
+  if (s.state === 'paused') return { tone: 'need', label: 'Paused', icon: 'clock' };
+  if (tone === 'need') return { tone: 'need', label: 'Needs you', icon: 'warn' };
+  if (tone === 'run') return { tone: 'run', label: 'Active', icon: 'play' };
+  if (rank === 1) return { tone: 'ready', label: 'Ready', icon: 'check' };
+  return { tone: 'idle', label: 'Inactive', icon: 'commit' };
+}
+
 /** One session at any depth in the tree, with its visible children below it. */
 export function SessionRow({
   env,
@@ -101,11 +134,16 @@ export function SessionRow({
   const all = t.kids.get(s.id) ?? [];
   // Everything at work below the row: its sub-sessions and the sub-agents without a row of their own.
   const counts = inArchive ? NO_COUNTS : subCounts(env.everyTree, s.id, permSet);
-  const folds = !inArchive && below(t, s.id).length > 0;
+  const descendants = inArchive ? [] : below(t, s.id);
+  const folds = descendants.length > 0;
+  const pickRef = useRef<HTMLButtonElement>(null);
+  const kidsId = useId();
+  const metaId = useId();
+  const statusId = useId();
   const fin = inArchive || s.archived ? [] : finishedRows(env.every, s.id);
   const finSet = new Set(fin.map((c) => c.id));
   const finOpen = q !== '' || env.finOpen(s.id);
-  const foldedKids = q === '' && !env.kidsOpen(s.id);
+  const foldedKids = folds && !env.kidsOpen(s.id);
   const selfMatch = matchesFilter(s, q);
   const shownKids = foldedKids
     ? []
@@ -117,18 +155,33 @@ export function SessionRow({
   const pa = inArchive ? null : parentActivity(s, counts);
   const tone: Tone = waiting ? 'need' : (pa?.tone ?? toneOf(s, waiting));
   const sub = statusText(s, waiting, parent);
-  // Across repositories an archived session says where it came from (live ones sit under their heading).
-  if (s.archived) sub.text = `Archived · ${env.repoName.get(s.repoId) ?? 'unknown repository'}`;
   const rank = env.ranks.get(s.id)?.rank;
-  const lamp = rank === 1 ? 'ok' : rank === 0 && tone !== 'bad' ? 'need' : lampOf(tone, !!s.archived);
+  const spawn = !s.archived && waiting && !perm;
+  const status = spawn
+    ? { tone: 'need', label: 'Needs approval', icon: 'shield', canRetry: false }
+    : cardStatus(s, tone, perm, rank);
   const on = s.id === selected;
-  const modelsFor = (session: SessionSummary) => env.byBackend.get(session.backend)?.models;
-  const tag = agentLabel(s, modelsFor(s));
-  const parts = agentParts(s, modelsFor(s));
+  const hiddenSelection = foldedKids && descendants.some((c) => c.id === selected);
+  const hiddenIds = new Set(foldedKids ? descendants.map((c) => c.id) : []);
+  const hiddenApprovals = new Set(
+    env.approvals.filter((p) => hiddenIds.has(p.sessionId)).map((p) => p.sessionId),
+  );
+  const approvalId = hiddenApprovals.values().next().value;
+  const backend = env.byBackend.get(s.backend);
+  const parts = agentParts(s, backend?.models);
+  const effort = parts.effort ?? backend?.defaultEffort;
   const kind =
     s.agentType && !['general-purpose', 'Sub-agent'].includes(s.agentType) ? s.agentType : undefined;
   const title = [s.title, env.tags.get(s.id), kind].filter(Boolean).join(' · ');
-  const ask = kid && perm && perm.detail.tool !== 'switch_mode' ? perm : undefined;
+  const request = perm && env.requests.get(perm.id);
+  const ask =
+    !s.archived &&
+    (kid || on) &&
+    request?.sessionId === s.id &&
+    request.detail.tool !== 'switch_mode' &&
+    !isQuestionRequest(request)
+      ? request
+      : undefined;
   const hist = on && kid ? (s.recent ?? []).slice(0, -1).reverse().slice(0, 4) : [];
   const more = on && kid ? Math.max(0, (s.toolCount ?? 0) - 1 - hist.length) : 0;
   const open = (x: number, y: number) => env.openMenu(s, fin, x, y);
@@ -141,95 +194,151 @@ export function SessionRow({
   const roomy = !s.archived && (tone === 'run' || tone === 'need' || on);
   const shown = perm ? [] : (s.recent ?? []).slice(-(roomy ? 2 : 1)).reverse();
   const second = (() => {
+    if (s.archived) return env.repoName.get(s.repoId) ?? 'Unknown repository';
     const resume = env.autoResumes.get(s.id);
-    if (resume) return <span className="sx-st need">{resume}</span>;
-    if (pa && !perm) return <span className={`sx-st ${pa.tone === 'need' ? 'need' : 'run'}`}>{pa.text}</span>;
-    if (s.statusLine === 'stopping') return <span className="sx-st">{sub.text}</span>;
-    if (perm) {
-      const line = permissionLine(perm, on);
-      return (
-        <span className="sx-st" title={line}>
-          {line}
-        </span>
-      );
-    }
-    if (!s.archived && env.handoffs.has(s.id) && turnFinished(s) && tone === '')
-      return <span className="sx-st">Handed off · {filesChangedText(s.changes?.files)}</span>;
-    if (!s.archived && turnFinished(s) && (!s.statusLine || /^(done|idle|your turn)$/i.test(s.statusLine)))
-      return <span className="sx-st">{filesChangedText(s.changes?.files)}</span>;
-    if ((kid || tone === 'run') && shown.length > 0 && !s.archived)
+    if (resume) return resume;
+    if (spawn) return 'Start a sub-session';
+    if (pa && !perm) return pa.text;
+    if (s.statusLine === 'stopping') return sub.text;
+    if (perm) return permissionLine(perm, false);
+    if (status.tone === 'bad') return sub.text.toLowerCase() === 'stopped' ? null : sub.text;
+    if (env.handoffs.has(s.id) && turnFinished(s) && tone === '')
+      return `Handed off · ${filesChangedText(s.changes?.files)}`;
+    if (s.state === 'idle' && !s.statusLine && !s.inactiveAt && !s.changes?.files)
+      return 'Ready for a prompt';
+    if (turnFinished(s) && (!s.statusLine || /^(done|idle|your turn)$/i.test(s.statusLine)))
+      return filesChangedText(s.changes?.files);
+    if ((kid || tone === 'run') && shown.length > 0)
       return shown.map((c, i) => <RowCommand key={c.id} s={s} c={c} prev={i > 0} now={now} />);
-    return <span className={`sx-st ${sub.cls}`}>{sub.text}</span>;
+    return sub.text.toLowerCase() === status.label.toLowerCase() ? null : sub.text;
   })();
   const showFold = fin.length > 0 && !foldedKids && q === '';
 
   return (
-    <div className="sx-node" role="none">
-      <div
-        className={`sx-row${kid ? ' kid' : ''}${on ? ' on' : ''}${tone ? ` t-${tone}` : s.archived ? '' : ' t-idle'}`}
-        role="none"
-      >
-        <button
-          type="button"
-          role="treeitem"
-          aria-level={depth + 1}
-          aria-selected={picking ? isPicked : on}
-          aria-expanded={folds ? !foldedKids : undefined}
-          className="sx"
-          onClick={select}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            open(e.clientX, e.clientY);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
-              const r = e.currentTarget.getBoundingClientRect();
+    <div
+      className={`sx-node${foldedKids ? ' folded' : ''}${foldedKids && descendants.length > 1 ? ' multi' : ''}`}
+      role="none"
+    >
+      <div className={`sx-row t-${status.tone}${kid ? ' kid' : ''}${on ? ' on' : ''}`} role="none">
+        <div className="sx-l1">
+          <button
+            type="button"
+            role="treeitem"
+            aria-level={depth + 1}
+            aria-selected={picking ? isPicked : on}
+            aria-expanded={folds ? !foldedKids : undefined}
+            aria-controls={folds ? kidsId : undefined}
+            aria-describedby={`${metaId} ${statusId}`}
+            className="sx-pick"
+            ref={pickRef}
+            onClick={select}
+            onContextMenu={(e) => {
               e.preventDefault();
-              open(r.left + 24, r.bottom);
-            } else if (e.key === 'Delete' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-              e.preventDefault();
-              if (picking) env.togglePick(s.id);
-              else archiveToggle();
-            } else if (e.key === 'ArrowRight' && folds && foldedKids) {
-              e.preventDefault();
-              env.toggleKids(s.id, true);
-            } else if (e.key === 'ArrowLeft' && folds && !foldedKids) {
-              e.preventDefault();
-              env.toggleKids(s.id, false);
-            }
-          }}
-          aria-keyshortcuts="Delete"
-          data-testid="session-row"
-          data-picked={picking ? String(isPicked) : undefined}
-          data-archived={s.archived ? 'true' : undefined}
-          data-child={kid ? 'true' : undefined}
-        >
-          <span className="sx-l1">
+              open(e.clientX, e.clientY);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                const r = e.currentTarget.getBoundingClientRect();
+                e.preventDefault();
+                open(r.left + 24, r.bottom);
+              } else if (e.key === 'Delete' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                e.preventDefault();
+                if (picking) env.togglePick(s.id);
+                else archiveToggle();
+              } else if (e.key === 'ArrowRight' && folds && foldedKids) {
+                e.preventDefault();
+                env.toggleKids(s.id, true);
+              } else if (e.key === 'ArrowLeft' && folds && !foldedKids) {
+                e.preventDefault();
+                env.toggleKids(s.id, false);
+              }
+            }}
+            aria-keyshortcuts={folds ? 'Delete ArrowLeft ArrowRight' : 'Delete'}
+            data-testid="session-row"
+            data-picked={picking ? String(isPicked) : undefined}
+            data-archived={s.archived ? 'true' : undefined}
+            data-child={kid ? 'true' : undefined}
+            title={title}
+          >
             {picking && <span className={`chk${isPicked ? ' on' : ''}`} aria-hidden="true" />}
-            {/* The one state lamp: every row has it in the same column, and nothing else on the row is coloured. */}
-            <i className={`sx-dot ${lamp}`} />
-            <span className="sx-t" title={title}>
-              {s.title}
-            </span>
-            <span className="sx-ag sx-ag-in" title={tag}>
-              <span>{parts.model}</span>
-              {parts.effort && <span className="e"> · {parts.effort}</span>}
-            </span>
-            <span className="sx-r">{formatAgo(s.updatedAt, now)}</span>
-          </span>
-          {/* Too narrow for the tag beside the title: it gets its own line (CSS picks one), never cut. */}
-          <span className="sx-ag sx-ag-ln" aria-hidden="true">
+            {s.title}
+          </button>
+          <span className="sx-r">{formatAgo(s.updatedAt, now)}</span>
+        </div>
+        <div className="sx-meta">
+          <span className="sx-ag" id={metaId}>
             <span>{parts.model}</span>
-            {parts.effort && <span className="e"> · {parts.effort}</span>}
+            <span className="sx-effort">
+              <span aria-hidden="true"> · </span>
+              {effort ? (
+                <>
+                  <span className="vh">Effort </span>
+                  {effort}
+                </>
+              ) : backend && !backend.efforts?.length ? (
+                'No effort setting'
+              ) : (
+                'Default effort'
+              )}
+            </span>
           </span>
-          <span className="sx-l2">{second}</span>
-        </button>
+          {!s.archived &&
+            (counts.total > 0 ? (
+              <button
+                type="button"
+                className={`sx-count${counts.needs ? ' need' : counts.active > 0 ? ' act' : ''}${hiddenSelection ? ' current' : ''}`}
+                title={countTitle(counts.active, counts.total, counts.kinds)}
+                aria-label={`${folds ? (foldedKids ? 'Expand children' : 'Collapse children') : 'Open the chat'} for ${s.title}, ${countTitle(counts.active, counts.total, counts.kinds)}${hiddenSelection ? ', contains selected session' : ''}`}
+                aria-expanded={folds ? !foldedKids : undefined}
+                aria-controls={folds ? kidsId : undefined}
+                data-testid={folds ? 'subs-toggle' : 'subs-open'}
+                onClick={() => (folds ? env.toggleKids(s.id) : env.onSelect(s.id))}
+              >
+                <Icon name="hub" size="s" />
+                <span data-testid="subs-count">
+                  <RollingNumber value={counts.total} />
+                </span>
+                <span>{counts.total === 1 ? 'sub' : 'subs'}</span>
+                {folds && <Icon name={foldedKids ? 'cr' : 'cd'} size="s" />}
+              </button>
+            ) : (
+              <span className="sx-count">
+                <Icon name="hub" size="s" />
+                <span data-testid="subs-count">0 subs</span>
+              </span>
+            ))}
+        </div>
+        <div className="sx-l2" id={statusId}>
+          <span className="sx-state">
+            <Icon name={status.icon} size="s" />
+            {status.label}
+          </span>
+          {second && <span className="sx-detail">{second}</span>}
+        </div>
+        {approvalId && (
+          <button
+            type="button"
+            className="sx-notice"
+            onClick={() => {
+              pickRef.current?.focus();
+              env.toggleKids(s.id, true);
+              env.onSelect(approvalId);
+            }}
+          >
+            <Icon name="shield" size="s" />
+            {hiddenApprovals.size} {hiddenApprovals.size === 1 ? 'sub needs' : 'subs need'} approval
+            <Icon name="cr" size="s" />
+          </button>
+        )}
+        {ask && <InlineAsk key={ask.id} ask={ask} onOpen={select} />}
+        {on && status.canRetry && <RetrySession id={s.id} />}
+        {hist.length > 0 && <ChildHistory hist={hist} more={more} now={now} onOpen={select} />}
         {!picking && (
           <span className="sx-acts">
             {s.archived && (
               <button
                 type="button"
-                className="sx-ib"
+                className="sx-ib sx-delete"
                 title="Delete permanently"
                 aria-label={`Delete ${s.title} permanently`}
                 data-testid="session-delete"
@@ -264,28 +373,10 @@ export function SessionRow({
             </button>
           </span>
         )}
-        {showsCounter(s, counts, folds) && (
-          <button
-            type="button"
-            className={`sx-count${counts.needs ? ' need' : counts.active > 0 ? ' act' : ''}`}
-            title={countTitle(counts.active, counts.total, counts.kinds)}
-            aria-label={`${folds ? (foldedKids ? 'Expand children' : 'Collapse children') : 'Open the chat'}, ${countTitle(counts.active, counts.total, counts.kinds)}`}
-            aria-expanded={folds ? !foldedKids : undefined}
-            data-testid={folds ? 'subs-toggle' : 'subs-open'}
-            onClick={() => (folds ? env.toggleKids(s.id) : env.onSelect(s.id))}
-          >
-            <Icon name={folds ? 'cd' : 'agent'} size="s" />
-            <span data-testid="subs-count">
-              <RollingNumber value={`${counts.active}/${counts.total}`} />
-            </span>
-          </button>
-        )}
-        {ask && <InlineAsk ask={ask} onOpen={select} />}
-        {hist.length > 0 && <ChildHistory hist={hist} more={more} now={now} onOpen={select} />}
       </div>
-      {(shownKids.length > 0 || showFold) && (
+      {(folds || shownKids.length > 0 || showFold) && (
         // biome-ignore lint/a11y/useSemanticElements: tree group, not a form fieldset
-        <div className="sx-kids" role="group">
+        <div className="sx-kids" role="group" id={kidsId} hidden={foldedKids}>
           {shownKids.map((c) => (
             <SessionRow
               key={c.id}

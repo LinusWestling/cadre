@@ -78,9 +78,14 @@ export function orderByAttention(
       return ar.rank === 2 && br.rank === 2 ? a.createdAt.localeCompare(b.createdAt) : compare(ar, br);
     });
     const counts: [number, number, number, number] = [0, 0, 0, 0];
-    for (const s of tree.roots) counts[rank(s).rank] += 1;
+    let paused = 0;
+    for (const s of tree.roots) {
+      const bucket = rank(s).rank;
+      counts[bucket] += 1;
+      if (bucket === 2 && s.state === 'paused') paused++;
+    }
     return {
-      g: { ...g, total: tree.roots.length, needs: counts[0], ready: counts[1], running: counts[2] },
+      g: { ...g, total: tree.roots.length, needs: counts[0], ready: counts[1], running: counts[2], paused },
       tree,
       rank: tree.roots[0] ? rank(tree.roots[0]).rank : 3,
     };
@@ -93,11 +98,13 @@ export function attentionCounts({
   needs,
   ready,
   running,
+  paused = 0,
   total,
 }: {
   needs: number;
   ready: number;
   running: number;
+  paused?: number;
   total: number;
 }): string {
   const attention = [
@@ -106,6 +113,8 @@ export function attentionCounts({
   ]
     .filter(Boolean)
     .join(' · ');
+  if (!attention && paused > 0)
+    return running > paused ? `${running - paused} working · ${paused} paused` : `${paused} paused`;
   return attention || (running > 0 ? `${running} working` : `${total} session${total === 1 ? '' : 's'}`);
 }
 

@@ -244,13 +244,15 @@ export const Composer = forwardRef<
     m.style.height = `${el.clientHeight}px`;
     m.scrollTop = el.scrollTop;
   };
-  // Grow with the text (up to ~40% of the window), back to one line after sending.
+  // Native field sizing reflows when an inspector opens. Older browsers resize on edits.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the text changes
   useLayoutEffect(() => {
     const el = ta.current;
     if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, Math.max(120, window.innerHeight * 0.4))}px`;
+    if (!globalThis.CSS?.supports('field-sizing', 'content')) {
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight}px`;
+    }
     if (nextCaret.current !== null && document.activeElement === el) {
       el.setSelectionRange(nextCaret.current, nextCaret.current);
     }
@@ -333,6 +335,7 @@ export const Composer = forwardRef<
         void addFiles([...e.dataTransfer.files]);
       }}
     >
+      {p.header && <div className="ag-cmp-hd">{p.header}</div>}
       {imgs.length > 0 && (
         <div className="ag-attach" data-testid="attachments">
           {imgs.map((im, i) => (
@@ -356,7 +359,6 @@ export const Composer = forwardRef<
           ))}
         </div>
       )}
-      {p.header && <div className="ag-cmp-hd">{p.header}</div>}
       {imgErr && <div className="xs t2 ag-attach-err">{imgErr}</div>}
       {slashItems && box && (
         <SlashMenu
@@ -443,91 +445,101 @@ export const Composer = forwardRef<
           }}
         />
       </div>
-      <div className="ft">
-        {p.attach ? (
-          <>
-            <input
-              ref={fileIn}
-              type="file"
-              accept={IMAGE_TYPES.join(',')}
-              multiple
-              hidden
-              onChange={(e) => {
-                void addFiles([...(e.target.files ?? [])]);
-                e.target.value = '';
-              }}
-            />
+      {p.blocked && (
+        <span className="xs t3 ag-send-hint" role="status">
+          {p.blocked}
+        </span>
+      )}
+      <fieldset className="ft" aria-label="Message controls">
+        <div className="ag-cmp-tools">
+          <span className="ag-cmp-commands">
+            {p.attach ? (
+              <>
+                <input
+                  ref={fileIn}
+                  type="file"
+                  accept={IMAGE_TYPES.join(',')}
+                  multiple
+                  hidden
+                  onChange={(e) => {
+                    void addFiles([...(e.target.files ?? [])]);
+                    e.target.value = '';
+                  }}
+                />
+                <IconButton
+                  icon="clip"
+                  label="Attach image"
+                  size="s"
+                  ghost
+                  disabled={!!p.controlsLocked}
+                  className={p.controlsLocked ? 'ag-locked' : undefined}
+                  title={p.controlsLocked ?? 'Attach image'}
+                  data-testid="attach"
+                  onClick={() => fileIn.current?.click()}
+                />
+              </>
+            ) : (
+              <span
+                className="btn icon sm ghost ag-attach-off ag-locked"
+                title={p.controlsLocked ?? 'Attachments are not available in this composer'}
+              >
+                <Icon name="clip" size="s" />
+              </span>
+            )}
             <IconButton
-              icon="clip"
-              label="Attach image"
+              icon="slash"
+              label="Skills"
+              title={p.controlsLocked ?? 'Skills (type / in the box)'}
               size="s"
               ghost
               disabled={!!p.controlsLocked}
               className={p.controlsLocked ? 'ag-locked' : undefined}
-              title={p.controlsLocked ?? 'Attach image'}
-              data-testid="attach"
-              onClick={() => fileIn.current?.click()}
-            />
-          </>
-        ) : (
-          <span
-            className="btn icon sm ghost ag-attach-off ag-locked"
-            title={p.controlsLocked ?? 'Attachments are not available in this composer'}
-          >
-            <Icon name="clip" size="s" />
-          </span>
-        )}
-        <IconButton
-          icon="slash"
-          label="Skills"
-          title={p.controlsLocked ?? 'Skills (type / in the box)'}
-          size="s"
-          ghost
-          disabled={!!p.controlsLocked}
-          className={p.controlsLocked ? 'ag-locked' : undefined}
-          data-testid="slash-btn"
-          // Keep the text: a `/` goes in at the caret (as its own word) and the menu opens there.
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
-            setSlashOff(null);
-            const el = ta.current;
-            const from = el ? el.selectionStart : text.length;
-            const to = el ? el.selectionEnd : text.length;
-            edit(insertSlash(text, from, to));
-          }}
-        />
-        {p.picker}
-        <span ref={setModeBox} className="row">
-          <ModePill
-            mode={p.mode}
-            pending={p.modePending}
-            lockedReason={p.controlsLocked}
-            open={modeOpen}
-            onClick={() => setModeOpen((o) => !o)}
-          />
-          {modeOpen && modeBox && !p.controlsLocked && (
-            <ModeMenu
-              anchor={modeBox}
-              cur={p.mode}
-              info={p.info}
-              provider={p.provider}
-              onPick={(m) => {
-                setModeOpen(false);
-                p.onMode(m);
+              data-testid="slash-btn"
+              // Keep the text: a `/` goes in at the caret (as its own word) and the menu opens there.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setSlashOff(null);
+                const el = ta.current;
+                const from = el ? el.selectionStart : text.length;
+                const to = el ? el.selectionEnd : text.length;
+                edit(insertSlash(text, from, to));
               }}
-              onClose={() => setModeOpen(false)}
             />
-          )}
-        </span>
-        <span className="sp" />
-        {p.blocked && (
-          <span className="xs t3 ag-send-hint" role="status">
-            {p.blocked}
           </span>
-        )}
+          {p.picker}
+          <span ref={setModeBox} className="row">
+            <ModePill
+              mode={p.mode}
+              pending={p.modePending}
+              lockedReason={p.controlsLocked}
+              open={modeOpen}
+              onClick={() => setModeOpen((o) => !o)}
+            />
+            {modeOpen && modeBox && !p.controlsLocked && (
+              <ModeMenu
+                anchor={modeBox}
+                cur={p.mode}
+                info={p.info}
+                provider={p.provider}
+                onPick={(m) => {
+                  setModeOpen(false);
+                  p.onMode(m);
+                }}
+                onClose={() => setModeOpen(false)}
+              />
+            )}
+          </span>
+        </div>
         {p.action ??
           (composerButton(p.working, text, !!p.onStop) === 'stop' ? (
-            <button type="button" className="stopb" title="Stop (esc)" onClick={p.onStop} data-testid="stop">
+            <button
+              type="button"
+              className="stopb"
+              aria-label="Stop"
+              title="Stop (esc)"
+              onClick={p.onStop}
+              data-testid="stop"
+            >
               <i />
             </button>
           ) : (
@@ -535,6 +547,7 @@ export const Composer = forwardRef<
               type="button"
               className={`send${text.trim() && !p.disabled && !p.blocked && !p.modePending ? '' : ' off'}`}
               disabled={p.disabled || !!p.blocked || p.modePending || !text.trim()}
+              aria-label="Send"
               title={p.blocked ?? p.controlsLocked ?? 'Send (⏎)'}
               onClick={send}
               data-testid="send"
@@ -542,7 +555,7 @@ export const Composer = forwardRef<
               <Icon name="send" size="s" />
             </button>
           ))}
-      </div>
+      </fieldset>
     </div>
   );
 });
