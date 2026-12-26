@@ -310,6 +310,71 @@ describe('Claude native sends during work', () => {
     expect(r.pty.written).toEqual(['\x1b']);
   });
 
+  it.each(['desktop', 'device'] as const)(
+    'hands %s follow-ups to Claude during auto-compaction',
+    async (from) => {
+      const r = await rig();
+      await submit(r, 'long turn');
+      await r.session.onHook({ hook_event_name: 'PreCompact' }, signal());
+      r.pty.emit(tui({ above: ['✻ Compacting conversation…'] }));
+      let delivered = 0;
+      const sent = r.session.prompt('change course', from, {
+        itemId: 'message',
+        whileWorking: 'interrupt',
+        onStart: () => delivered++,
+      });
+      await until(() => r.pty.written.includes('\r'), 1000);
+      expect(escapes(r)).toEqual([]);
+      expect(delivered).toBe(0);
+      await r.session.onHook({ hook_event_name: 'PostCompact' }, signal());
+      await submit(r, 'change course');
+      await sent;
+      expect(delivered).toBe(1);
+      expect(r.pty.written.filter((w) => w.includes('change course'))).toHaveLength(1);
+      expect(userTexts(r)).toEqual(['long turn']);
+    },
+  );
+
+  it('keeps the interrupt through a blocked input and the final compaction redraw', async () => {
+    const r = await rig();
+    await submit(r, 'long turn');
+    await r.session.onHook({ hook_event_name: 'PreCompact' }, signal());
+    r.pty.emit(tui({ input: 'unfinished draft' }));
+    const sent = r.session.prompt('change course', 'desktop', {
+      itemId: 'message',
+      whileWorking: 'interrupt',
+    });
+    await tick(200);
+    expect(r.pty.written).toEqual([]);
+    r.pty.emit(tui({ above: ['✻ Compacting conversation…'] }));
+    await r.session.onHook({ hook_event_name: 'PostCompact' }, signal());
+    await tick(200);
+    expect(r.pty.written).toEqual([]);
+    r.pty.onWrite = (data) => {
+      if (data === '\x1b') r.pty.emit(tui({ above: [INTERRUPTED] }));
+      if (data === '\r') void submit(r, 'change course');
+    };
+    r.pty.emit(working());
+    await sent;
+    expect(escapes(r)).toEqual(['\x1b']);
+  });
+
+  it('honors wait mode during compaction until Send now advances the message', async () => {
+    const r = await rig();
+    await submit(r, 'long turn');
+    await r.session.onHook({ hook_event_name: 'PreCompact' }, signal());
+    r.pty.emit(tui({ above: ['✻ Compacting conversation…'] }));
+    const sent = r.session.prompt('change course', 'device', { itemId: 'message', whileWorking: 'queue' });
+    await tick(200);
+    expect(r.pty.written).toEqual([]);
+    r.session.sendNow('message');
+    await until(() => r.pty.written.includes('\r'), 1000);
+    await r.session.onHook({ hook_event_name: 'PostCompact' }, signal());
+    await submit(r, 'change course');
+    await sent;
+    expect(escapes(r)).toEqual([]);
+  });
+
   it('leaves compacting and an idle screen alone', async () => {
     const r = await rig();
     await submit(r, 'long turn');

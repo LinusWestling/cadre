@@ -357,13 +357,9 @@ export class NativeSession implements BackendSession, HookTarget {
   async #interruptForPrompt(shouldSend: () => boolean): Promise<boolean | undefined> {
     const screen = await this.#screen.state();
     const rows = this.#screen.rows();
-    if (
-      !shouldSend() ||
-      this.#state !== 'running' ||
-      this.#compacting ||
-      rows.some((row) => /^\s*[✢✳✶✻✽·]\s+Compacting\b/i.test(row.text))
-    )
-      return;
+    if (!shouldSend() || this.#state !== 'running' || this.#compacting) return;
+    // PostCompact can arrive before the first redraw of the resumed turn.
+    if (rows.some((row) => /^\s*[✢✳✶✻✽·]\s+Compacting\b/i.test(row.text))) return false;
     const block = this.gate.check(screen, Date.now());
     if (block === 'screen-unknown' || block === 'typing') return false;
     if (block) return;
