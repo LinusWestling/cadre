@@ -1,11 +1,11 @@
 import { APP_NAME } from '@aieditor/shared';
 import { Icon } from '../design/Icon.tsx';
 import { Popover } from '../design/Popover.tsx';
-import { SETTINGS_SECTIONS } from '../domains/settings/sections.ts';
 import { ThemeControl } from '../domains/settings/ThemeControl.tsx';
 import { useApp } from '../state/app.tsx';
 import { desktop, hint } from '../state/desktop.ts';
 import { overlays } from '../state/overlays.ts';
+import { SETTINGS_SECTIONS } from '../state/settingsSections.ts';
 import { useUpdate } from '../state/update.ts';
 
 export function ProfileMenu({ onClose }: { onClose: () => void }) {

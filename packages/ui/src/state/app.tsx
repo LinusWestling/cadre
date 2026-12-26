@@ -1,10 +1,21 @@
 import { APP_NAME, type RecentRepo, type RepoInfo, type ThemePref } from '@aieditor/shared';
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { ApiClient, type ConnState, readToken } from '../api/client.ts';
+import { ApiContext } from '../api/context.ts';
 import { watchForeground } from '../api/foreground.ts';
 import { clampAccentHue, getAccentHue, getAccentOff, setAccentHue, setAccentOff } from './accentHue.ts';
 import { type Checkout, followPath, samePath, showIn, viewOf } from './checkout.ts';
 import { type Labelled, repoLabel } from './repoLabel.ts';
+import { watchRepositories } from './repositories.ts';
 import { getThemePref, setThemePref } from './theme.ts';
 import { afterExpiry, type Toast, type ToastAction, toastMs } from './toast.ts';
 
@@ -73,41 +84,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [api]);
 
-  // The known workspaces, for the switcher and for naming repositories in the session list.
-  useEffect(() => {
-    if (conn !== 'open') return;
-    let live = true;
-    const load = () =>
-      api.call('repo.recent', {}).then(
-        (r) => live && setRepos(r),
-        () => {},
-      );
-    void load();
-    const offs = [api.on('repo.updated', () => void load()), api.on('repo.forgotten', () => void load())];
-    return () => {
-      live = false;
-      for (const off of offs) off();
-    };
-  }, [api, conn]);
-
-  // Restore the last repo once connected.
+  // The open connection owns the list subscription. A manual selection wins over a late restore.
+  const selected = useRef(false);
   useEffect(() => {
     if (conn === 'unauthorized') setRestoring(false);
-    if (conn !== 'open' || repo) return;
-    const last = localStorage.getItem(LAST_REPO);
-    api
-      .call('repo.recent', {})
-      .then((known) => {
-        const recent = known.filter((r) => !r.hidden);
-        const pick = recent.find((r) => r.id === last) ?? recent[0];
-        return pick ? api.call('repo.get', { repoId: pick.id }) : null;
-      })
-      .then((r) => r && setRepoState(r))
-      .catch(() => {})
-      .finally(() => setRestoring(false));
-  }, [api, conn, repo]);
+    if (conn !== 'open') return;
+    return watchRepositories(
+      api,
+      setRepos,
+      localStorage.getItem(LAST_REPO),
+      selected.current
+        ? undefined
+        : (r) => {
+            if (!selected.current && r) {
+              selected.current = true;
+              setRepoState(r);
+            }
+            setRestoring(false);
+          },
+    );
+  }, [api, conn]);
 
   const setRepo = useCallback((r: RepoInfo | null) => {
+    selected.current = true;
+    setRestoring(false);
     setRepoState(r);
     setCheckout(null);
     if (r) localStorage.setItem(LAST_REPO, r.id);
@@ -200,7 +200,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     toast,
     toastMsg,
   };
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  const connection = useMemo(() => ({ api, conn, toast }), [api, conn, toast]);
+  return (
+    <ApiContext.Provider value={connection}>
+      <Ctx.Provider value={value}>{children}</Ctx.Provider>
+    </ApiContext.Provider>
+  );
 }
 
 /** What Code review and Preview show (see `checkout.ts`). */

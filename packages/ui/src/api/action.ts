@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
-import { useApp } from '../state/app.tsx';
 import { PausedError } from './client.ts';
+import { useApiContext } from './context.ts';
 
 export type Attempt<R> = { ok: true; value: R } | { ok: false; error: Error };
 
@@ -29,7 +29,7 @@ export async function attempt<R>(fn: () => Promise<R>, toast: ShowToast): Promis
 export function useAction<A extends unknown[], R>(
   fn: (...args: A) => Promise<R>,
 ): [run: (...args: A) => Promise<R | undefined>, busy: boolean] {
-  const { toast } = useApp();
+  const { toast } = useApiContext();
   const fnRef = useRef(fn);
   fnRef.current = fn;
   const toastRef = useRef(toast);

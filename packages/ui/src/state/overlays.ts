@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
-/** Which full-window page or overlay the shell shows besides the three tabs. W7 owns it. */
-import { type SettingsSection, settingsSection, settingsUrl } from '../domains/settings/sections.ts';
+/** Which full-window page or overlay the shell shows besides the three tabs. */
+import { type SettingsSection, settingsSection, settingsUrl } from './settingsSections.ts';
 
 export interface Overlays {
   settings: SettingsSection | null;

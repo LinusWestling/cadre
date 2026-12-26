@@ -1,7 +1,7 @@
 import type { EventMap, EventTopic, MethodName, MethodParams, MethodResult } from '@aieditor/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useApp } from '../state/app.tsx';
 import { ApiError, PausedError } from './client.ts';
+import { useApiContext } from './context.ts';
 
 export interface RpcState<T> {
   data: T | undefined;
@@ -15,7 +15,7 @@ export function useRpc<M extends MethodName>(
   method: M,
   params: MethodParams<M> | null,
 ): RpcState<MethodResult<M>> {
-  const { api, conn } = useApp();
+  const { api, conn } = useApiContext();
   const [state, setState] = useState<{
     data?: MethodResult<M>;
     error?: Error;
@@ -58,7 +58,7 @@ export function useRpc<M extends MethodName>(
 
 /** Subscribe to a daemon event topic for the component's lifetime. */
 export function useEvent<T extends EventTopic>(topic: T, cb: (data: EventMap[T]) => void): void {
-  const { api } = useApp();
+  const { api } = useApiContext();
   const ref = useRef(cb);
   ref.current = cb;
   useEffect(() => api.on(topic, (d) => ref.current(d)), [api, topic]);

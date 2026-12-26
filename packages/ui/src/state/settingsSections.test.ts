@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SETTINGS_GROUPS, SETTINGS_SECTIONS, settingsSection, settingsUrl } from './sections.ts';
+import { SETTINGS_GROUPS, SETTINGS_SECTIONS, settingsSection, settingsUrl } from './settingsSections.ts';
 
 describe('Settings deep links', () => {
   it('round-trips every section and preserves other URL parameters and fragments', () => {
