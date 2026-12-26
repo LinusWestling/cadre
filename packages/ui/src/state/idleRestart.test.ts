@@ -26,6 +26,19 @@ describe('restart when idle', () => {
     expect(restart).not.toHaveBeenCalled();
   });
 
+  it('a look from a cancelled plan does not act for the next one', async () => {
+    const restart = vi.fn();
+    idleRestart.set(true);
+    let answer = (_: boolean) => {};
+    const look = restartIfIdle(() => new Promise((r) => (answer = r)), restart);
+    idleRestart.set(false);
+    idleRestart.set(true);
+    answer(false);
+    await look;
+    expect(restart).not.toHaveBeenCalled();
+    expect(idleRestart.get()).toBe(true);
+  });
+
   it('waits when the sessions could not be read', async () => {
     const restart = vi.fn();
     idleRestart.set(true);

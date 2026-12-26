@@ -5,7 +5,8 @@ export const ANSWER_GUARD_MS = 400;
 
 /**
  * Keeps a double click or a held key from also answering the request that slides into the answered one's place.
- * The first request is never delayed, and neither is another try at the same one.
+ * The first request is never delayed, and neither is another try at the same one. Every other request waits, also
+ * one that was already in view: in a list it moves up under the pointer when the answered one leaves.
  */
 export function createAnswerGuard(now: () => number = Date.now) {
   let last: { id: string; at: number } | null = null;

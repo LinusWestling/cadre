@@ -570,13 +570,22 @@ export function sendReducer(state: SendState, action: SendAction): SendState {
   }
 }
 
+/** Where a failed message stands in the composer text as lines of its own, else -1: `do not X` is not a copy of `X`. */
+function copyAt(text: string, failed: string): number {
+  for (let at = text.lastIndexOf(failed); at >= 0; at = at ? text.lastIndexOf(failed, at - 1) : -1) {
+    const end = at + failed.length;
+    if ((at === 0 || text[at - 1] === '\n') && (end === text.length || text[end] === '\n')) return at;
+  }
+  return -1;
+}
+
 /**
  * The composer text after a send failed: what the user typed meanwhile stays, and the message that did not
  * go out comes back below it (with an empty box it simply comes back).
  */
 export function restoreDraft(current: string, failed: string): string {
   if (!current.trim()) return failed;
-  return current.includes(failed) ? current : `${current}\n${failed}`;
+  return copyAt(current, failed) >= 0 ? current : `${current}\n${failed}`;
 }
 
 /** What the composer holds of a failed message: its text and pictures as they came back, another text, or nothing. */
@@ -588,13 +597,14 @@ export function failedDraft(
   images: readonly PromptImage[],
 ): FailedDraft {
   if (!text.trim() && !images.length) return 'empty';
-  const whole = text.includes(failed.text) && (failed.images ?? []).every((image) => images.includes(image));
+  const whole =
+    copyAt(text, failed.text) >= 0 && (failed.images ?? []).every((image) => images.includes(image));
   return whole ? 'back' : 'edited';
 }
 
 /** The composer text without the untouched copy of a failed message, keeping what was typed around it. */
 export function withoutFailed(text: string, failed: string): string {
-  const at = text.lastIndexOf(failed);
+  const at = copyAt(text, failed);
   if (at < 0) return text;
   return [text.slice(0, at).replace(/\n$/, ''), text.slice(at + failed.length).replace(/^\n/, '')]
     .filter(Boolean)

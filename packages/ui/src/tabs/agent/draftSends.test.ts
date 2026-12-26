@@ -9,7 +9,7 @@ import {
   withoutFailed,
 } from '../../domains/sessions/logic.ts';
 import { clearDraft, readDraft, readDraftImages, writeDraft, writeDraftImages } from './composerDraft.ts';
-import { retryFromDraft } from './draftSends.ts';
+import { followDraft, replacedBySend, retryFromDraft } from './draftSends.ts';
 
 const image = { mimeType: 'image/png' as const, data: 'AA' };
 const failed = (extra: Partial<FailedSend> = {}): FailedSend =>
@@ -23,6 +23,29 @@ describe('a failed message and its copy in the composer', () => {
     expect(failedDraft(failed(), 'run the unit tests', [])).toBe('edited');
     expect(failedDraft(failed(), ' ', [])).toBe('empty');
     expect(failedDraft(failed({ images: [image] }), 'run the tests', [])).toBe('edited');
+  });
+
+  it('does not take words inside another sentence for the message', () => {
+    expect(failedDraft(failed(), 'do not run the tests', [])).toBe('edited');
+    expect(withoutFailed('do not run the tests', 'run the tests')).toBe('do not run the tests');
+    expect(withoutFailed('run the tests\ndo not run the tests', 'run the tests')).toBe(
+      'do not run the tests',
+    );
+  });
+
+  it('another message typed after the box was cleared leaves the failed one alone', () => {
+    const f = failed({ id: 'follow' });
+    const at = (text: string) => {
+      writeDraft('chat', text);
+      return followDraft('chat', f);
+    };
+    expect(at('run the tests')).toBe('back');
+    expect(at('run the unit tests')).toBe('edited');
+    expect(replacedBySend([f], ['edited'])).toEqual([f]);
+    expect(at('')).toBe('empty');
+    expect(at('something else')).toBe('empty');
+    expect(replacedBySend([f], ['empty'])).toEqual([]);
+    expect(at('run the tests')).toBe('back');
   });
 
   it('takes only its own text out', () => {

@@ -5,23 +5,26 @@ import { ReviewBar } from './ReviewBar.tsx';
 import { createRemoteOps, type RemoteOp } from './useGit.ts';
 
 describe('fetch, pull and push', () => {
-  it('runs one at a time per repository, whoever starts it', async () => {
+  it('runs one at a time per repository, and a later one waits instead of being dropped', async () => {
     const ops = createRemoteOps();
     let done = (_: string) => {};
     const pull = ops.run('r1', 'git.pull', () => new Promise<string>((r) => (done = r)));
-    const again = vi.fn(async () => 'no');
-    expect(await ops.run('r1', 'git.push', again)).toBeUndefined();
+    const again = vi.fn(async () => 'pushed');
+    const push = ops.run('r1', 'git.push', again);
+    await Promise.resolve();
     expect(again).not.toHaveBeenCalled();
     expect(ops.of('r1')).toBe('git.pull');
     expect(await ops.run('r2', 'git.fetch', async () => 'other')).toBe('other');
     done('ok');
     expect(await pull).toBe('ok');
+    expect(await push).toBe('pushed');
     expect(ops.of('r1')).toBeUndefined();
   });
 
   it('is free again after a failure', async () => {
     const ops = createRemoteOps();
     await expect(ops.run('r1', 'git.push', () => Promise.reject(new Error('x')))).rejects.toThrow('x');
+    expect(await ops.run('r1', 'git.fetch', async () => 'next')).toBe('next');
     expect(ops.of('r1')).toBeUndefined();
   });
 

@@ -26,11 +26,13 @@ export function Toggle({ on, onChange, label, disabled, size, testId }: ChoicePr
   );
 }
 
-/** Under a switch whose save failed: it is back where it was. */
-export function SwitchFailed({ failed }: { failed: boolean }) {
+/** Under a switch whose save failed: refused and back where it was, or without an answer. */
+export function SwitchFailed({ failed }: { failed: 'refused' | 'unconfirmed' | undefined }) {
   return failed ? (
     <span className="warn-t xs" role="alert" data-testid="switch-failed">
-      Could not save. Switched back.
+      {failed === 'refused'
+        ? 'Could not save. Switched back.'
+        : 'No answer from the computer. Check this switch once you are connected.'}
     </span>
   ) : null;
 }

@@ -12,6 +12,7 @@ import {
   useSpawnRequests,
 } from '../../domains/sessions/data.ts';
 import { formatAgo } from '../../domains/sessions/list.ts';
+import { taskPinKey } from '../../domains/sessions/task.ts';
 import { useUsage } from '../../domains/usage/data.ts';
 import { highestWindow } from '../../domains/usage/logic.ts';
 import { meterTone } from '../../domains/usage/statusbar.ts';
@@ -85,7 +86,7 @@ export function SessionList({ nav }: { nav: PhoneNav }) {
           <LoginNotices />
           {pins.active.map(({ repoId, task, chatId }) => (
             <RepoTaskPin
-              key={`${repoId}:${task.revision}`}
+              key={taskPinKey(repoId, task)}
               phone
               repoId={repoId}
               task={task}

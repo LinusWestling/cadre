@@ -10,7 +10,7 @@ screen markup. Domain hooks in `domains/<domain>/data.ts` are the normal consume
 | `foreground.ts` | `watchForeground`: page visibility and network events → `pause()`/`wake()`; mounted by `state/app.tsx`. |
 | `live.ts` | `LiveStore`, `liveFamily`, `useLiveStore`; `createLiveStore`/`useLiveList` and `createLiveValue`/`useLiveValue` for snapshot + event state. |
 | `action.ts` | `useAction`: busy state and error toast for screen mutations; `attempt`, `toastError` (silent for `PausedError`); `Attempt` result type. |
-| `savedSwitch.ts` | `useSavedSwitch`: a switch that moves at once, saves one choice at a time and goes back when the save fails (`SwitchFailed` in the kit says so). |
+| `savedSwitch.ts` | `useSavedSwitch`: a switch that moves at once, saves one choice at a time per setting (also when it is closed and opened again) and goes back when the save fails (`SwitchFailed` in the kit says so). |
 | `hooks.ts` | `useRpc` for request/reload state (passing null disables it and drops its last result), `useEvent` for subscriptions, `isNotImplemented`. |
 | `latest.ts` | `latest()` request gate: only the newest overlapping request may publish its result. |
 | `live.test.ts`, `client.test.ts`, `foreground.test.ts`, `action.test.ts`, `latest.test.ts` | Connection, race, live-reducer and mutation tests. |

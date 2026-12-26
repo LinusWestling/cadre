@@ -1,5 +1,10 @@
 import type { SessionSummary } from '@aieditor/shared';
-import { below, buildTree } from './list.ts';
+import { buildTree, type Tree } from './list.ts';
+
+/** Everything below `id`. The daemon also reaches what sits under a session archived before. */
+function under(tree: Tree, id: string): SessionSummary[] {
+  return (tree.kids.get(id) ?? []).flatMap((c) => [c, ...under(tree, c.id)]);
+}
 
 /**
  * What an archive takes along, parents first. The daemon also archives every session below a target, but
@@ -7,8 +12,19 @@ import { below, buildTree } from './list.ts';
  */
 export function archiveSet(all: SessionSummary[], targets: SessionSummary[]): string[] {
   const tree = buildTree(all);
-  const ids = targets.flatMap((t) => [t, ...below(tree, t.id)]).filter((s) => !s.archived);
+  const ids = targets.flatMap((t) => [t, ...under(tree, t.id)]).filter((s) => !s.archived);
   return [...new Set(ids.map((s) => s.id))];
+}
+
+/**
+ * What Undo restores: what was taken when the archive began, and what came up below it while it ran
+ * and was archived too. `before` is the list from when it began, `now` the one at Undo.
+ */
+export function undoSet(before: SessionSummary[], now: SessionSummary[], done: SessionSummary[]): string[] {
+  const known = new Set(before.map((s) => s.id));
+  const tree = buildTree(now);
+  const late = done.flatMap((t) => under(tree, t.id)).filter((s) => s.archived && !known.has(s.id));
+  return [...new Set([...archiveSet(before, done), ...late.map((s) => s.id)])];
 }
 
 /** Call `one` for each id in order and stop at the first failure, so what went is known. */

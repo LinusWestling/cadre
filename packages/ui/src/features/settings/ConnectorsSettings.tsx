@@ -49,7 +49,7 @@ function ConnectorSwitch({
   save: (on: boolean) => Promise<unknown>;
   children: ReactNode;
 }) {
-  const { on, flip, failed } = useSavedSwitch(c.enabled, save);
+  const { on, flip, failed } = useSavedSwitch(`connector:${c.name}`, c.enabled, save);
   return (
     <>
       <Toggle on={on} onChange={flip} label={`Use ${c.name} in new sessions`} size="s" />

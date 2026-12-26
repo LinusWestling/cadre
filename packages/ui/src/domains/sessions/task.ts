@@ -243,6 +243,9 @@ export function taskRows(sessions: SessionSummary[]): SessionSummary[] {
   });
 }
 
+/** A pin's React key. Not its revision: an edit would redraw it and lose the ring's last step. */
+export const taskPinKey = (repoId: string, task: SessionTask): string => `${repoId}:${task.title}`;
+
 /** Pin to one active checkout when possible, otherwise keep the repository visible by itself. */
 export function taskPins(rows: SessionSummary[], active: RepoTaskSnapshot['active']) {
   const targets = new Map(

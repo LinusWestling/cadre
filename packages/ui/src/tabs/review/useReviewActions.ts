@@ -134,6 +134,11 @@ export function useReviewActions(
     });
   };
 
+  // A second click before the toolbar shows the first one is not another request.
+  const fromToolbar = (fn: () => Promise<unknown>) => {
+    if (!remoteOps.of(repoId)) void act(fn);
+  };
+
   return {
     busy,
     remote,
@@ -142,9 +147,9 @@ export function useReviewActions(
     stage,
     unstage,
     stageAll,
-    fetch: () => void act(() => run('git.fetch')),
-    pull: () => void act(() => run('git.pull')),
-    push: () => void act(() => run('git.push', { setUpstream: !!head?.branch && !head.upstream })),
+    fetch: () => fromToolbar(() => run('git.fetch')),
+    pull: () => fromToolbar(() => run('git.pull')),
+    push: () => fromToolbar(() => run('git.push', { setUpstream: !!head?.branch && !head.upstream })),
     commit,
     discard,
     /** Stage / unstage one hunk; discarding asks first through `askDiscard`. */

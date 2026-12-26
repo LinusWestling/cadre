@@ -1,38 +1,43 @@
 import { describe, expect, it } from 'vitest';
-import { createSavedSwitch } from './savedSwitch.ts';
+import { ApiError, PausedError } from './client.ts';
+import { createSavedSwitch, savedSwitch } from './savedSwitch.ts';
 
-function rig() {
-  const saves: Array<{ on: boolean; done: () => void; fail: () => void }> = [];
-  const store = createSavedSwitch(
-    (on) =>
-      new Promise<void>((done, reject) => saves.push({ on, done, fail: () => reject(new Error('no')) })),
-  );
-  return { saves, store };
+function rig(store = createSavedSwitch()) {
+  const saves: Array<{ on: boolean; done: () => void; fail: (e?: Error) => void }> = [];
+  const save = (on: boolean) =>
+    new Promise<void>((done, reject) =>
+      saves.push({
+        on,
+        done,
+        fail: (e = new ApiError({ code: 'bad_request', message: 'no' })) => reject(e),
+      }),
+    );
+  return { saves, store, flip: (on: boolean) => void store.flip(on, save) };
 }
 const settle = () => new Promise((r) => setTimeout(r));
 
 describe('saved switch', () => {
   it('moves before the save is done and follows the saved value after', async () => {
-    const { saves, store } = rig();
-    void store.flip(true);
-    expect(store.getSnapshot()).toEqual({ want: true, failed: false });
+    const { saves, store, flip } = rig();
+    flip(true);
+    expect(store.getSnapshot()).toEqual({ want: true });
     saves[0]!.done();
     await settle();
-    expect(store.getSnapshot()).toEqual({ failed: false });
+    expect(store.getSnapshot()).toEqual({});
   });
 
   it('goes back and says so when the save fails', async () => {
-    const { saves, store } = rig();
-    void store.flip(true);
+    const { saves, store, flip } = rig();
+    flip(true);
     saves[0]!.fail();
     await settle();
-    expect(store.getSnapshot()).toEqual({ failed: true });
+    expect(store.getSnapshot()).toEqual({ failed: 'refused' });
   });
 
   it('saves quick flips one at a time and ends on the last', async () => {
-    const { saves, store } = rig();
-    void store.flip(true);
-    void store.flip(false);
+    const { saves, store, flip } = rig();
+    flip(true);
+    flip(false);
     expect(saves.map((s) => s.on)).toEqual([true]);
     saves[0]!.done();
     await settle();
@@ -40,6 +45,43 @@ describe('saved switch', () => {
     expect(store.getSnapshot().want).toBe(false);
     saves[1]!.done();
     await settle();
-    expect(store.getSnapshot()).toEqual({ failed: false });
+    expect(store.getSnapshot()).toEqual({});
+  });
+
+  it('does not claim a lost answer was a refusal, and says nothing when the phone was put away', async () => {
+    const { saves, store, flip } = rig();
+    flip(true);
+    saves[0]!.fail(new Error('disconnected'));
+    await settle();
+    expect(store.getSnapshot()).toEqual({ failed: 'unconfirmed' });
+    flip(true);
+    saves[1]!.fail(new PausedError());
+    await settle();
+    expect(store.getSnapshot()).toEqual({});
+  });
+
+  it('a switch closed and opened again joins the saves under way, so the last choice wins', async () => {
+    const { saves, store, flip } = rig(savedSwitch('test'));
+    const close = store.subscribe(() => {});
+    flip(false);
+    flip(true);
+    close();
+    const again = savedSwitch('test');
+    expect(again.getSnapshot().want).toBe(true);
+    flip(false);
+    saves[0]!.done();
+    await settle();
+    expect(saves.map((s) => s.on)).toEqual([false]);
+    expect(again.getSnapshot()).toEqual({});
+  });
+
+  it('says a failure once', async () => {
+    const { saves, store, flip } = rig();
+    const close = store.subscribe(() => {});
+    flip(true);
+    saves[0]!.fail();
+    await settle();
+    close();
+    expect(store.getSnapshot()).toEqual({});
   });
 });

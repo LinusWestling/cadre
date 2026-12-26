@@ -17,7 +17,7 @@ export function KimiAgentApproval({
   const { api } = useApp();
   const { settings } = useSettings();
   const saved = settings?.hub.kimiAgentApproval === true;
-  const { on, flip, failed } = useSavedSwitch(saved, (enabled) =>
+  const { on, flip, failed } = useSavedSwitch('hub.kimiAgentApproval', saved, (enabled) =>
     api.call('hub.kimiAgentApproval.set', { enabled }),
   );
   return (

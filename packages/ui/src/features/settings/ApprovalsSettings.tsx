@@ -1,11 +1,13 @@
 import { APP_NAME, APPROVAL_MODES, type ApprovalMode } from '@aieditor/shared';
 import { useState } from 'react';
+import { attempt } from '../../api/action.ts';
 import { Disclosure, SettingsGroup } from '../../design/layout.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
 import { useAgentStatus } from '../../domains/agents/data.ts';
 import { MODES } from '../../domains/sessions/logic.ts';
 import { useSettings } from '../../domains/settings/data.ts';
 import { KimiAgentApproval } from '../../domains/settings/KimiAgentApproval.tsx';
+import { useApp } from '../../state/app.tsx';
 import { approvalRows } from './modeTable.ts';
 
 const ACCEPT_EDITS_EXCEPTIONS = [
@@ -65,7 +67,8 @@ function ModeComparison({ rows }: { rows: ReturnType<typeof approvalRows> }) {
 
 /** App-wide default plus a default per backend, mapped to each CLI's own mode (D9, D34). */
 export function ApprovalsSettings() {
-  const { settings, patch } = useSettings();
+  const { toast } = useApp();
+  const { settings, patch, saveBackend } = useSettings();
   const { agents } = useAgentStatus();
   // A Yolo default skips the per-session warning for every session it applies to. Confirm it here once.
   const [yoloAsk, setYoloAsk] = useState<{ who: string; save: () => Promise<boolean> } | null>(null);
@@ -94,11 +97,7 @@ export function ApprovalsSettings() {
         onChange={(e) => {
           const mode = (e.currentTarget.value || undefined) as ApprovalMode | undefined;
           choose(mode, name, () =>
-            patch({
-              backends: {
-                [backend]: { ...(settings.backends[backend] ?? { enabled: true }), defaultMode: mode },
-              },
-            }),
+            attempt(() => saveBackend(backend, { defaultMode: mode }), toast).then((r) => r.ok),
           );
         }}
       >

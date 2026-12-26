@@ -9,6 +9,7 @@ import {
   type ProviderId,
 } from '@aieditor/shared';
 import { useState } from 'react';
+import { attempt } from '../../api/action.ts';
 import { useSavedSwitch } from '../../api/savedSwitch.ts';
 import { Checkbox, SwitchFailed, Toggle } from '../../design/controls.tsx';
 import { Avatar, Icon } from '../../design/Icon.tsx';
@@ -22,6 +23,7 @@ import { modelChoices } from '../../domains/agents/launch.ts';
 import { visibleModels } from '../../domains/agents/logic.ts';
 import { useHiddenModels } from '../../domains/agents/modelPrefs.ts';
 import { useSettings } from '../../domains/settings/data.ts';
+import { useApp } from '../../state/app.tsx';
 import { overlays } from '../../state/overlays.ts';
 import { connectionLabel, providerConnection } from './connections.ts';
 import { BACKEND_LABEL } from './modeTable.ts';
@@ -35,7 +37,7 @@ function Harness({
   info: AgentBackendInfo | undefined;
   connect: ReturnType<typeof useConnect>;
 }) {
-  const { settings, patch, save: saveOrThrow } = useSettings();
+  const { settings, saveBackend } = useSettings();
   const [modelsOpen, setModelsOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const cfg = settings?.backends[id];
@@ -45,11 +47,9 @@ function Harness({
   const name = BACKEND_LABEL[id]?.name ?? HARNESSES[id].name;
   const model = cfg?.defaultModel ?? '';
   const effort = cfg?.defaultEffort ?? '';
-  const changed = (change: Partial<NonNullable<typeof cfg>>) => ({
-    backends: { [id]: { enabled, ...cfg, ...change } },
-  });
-  const save = (change: Partial<NonNullable<typeof cfg>>) => patch(changed(change));
-  const use = useSavedSwitch(enabled, (on) => saveOrThrow(changed({ enabled: on })));
+  const { toast } = useApp();
+  const save = (change: Partial<NonNullable<typeof cfg>>) => attempt(() => saveBackend(id, change), toast);
+  const use = useSavedSwitch(`backend:${id}`, enabled, (on) => saveBackend(id, { enabled: on }));
 
   return (
     <div className="stack gap-2" data-testid={`backend-${id}`}>

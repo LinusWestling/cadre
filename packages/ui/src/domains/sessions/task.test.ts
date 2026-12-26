@@ -15,6 +15,7 @@ import {
   taskFor,
   taskMilestone,
   taskParents,
+  taskPinKey,
   taskPins,
   taskRevision,
   taskRows,
@@ -375,4 +376,10 @@ describe('repository task actions', () => {
       'Task reopened',
     );
   });
+});
+
+it('keeps a pin in place while its task is edited, so the ring can draw its last step', () => {
+  const task = { title: 'Ship it', revision: 1 } as SessionTask;
+  expect(taskPinKey('r1', { ...task, revision: 2 })).toBe(taskPinKey('r1', task));
+  expect(taskPinKey('r1', { ...task, title: 'Next' })).not.toBe(taskPinKey('r1', task));
 });

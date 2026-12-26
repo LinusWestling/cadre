@@ -11,7 +11,7 @@ import { useMedia } from '../../design/hooks/useMedia.ts';
 import { useAgentList } from '../../domains/agents/data.ts';
 import type { DraftPreset } from '../../domains/agents/picks.ts';
 import { deletionSet, liveInSubtree } from '../../domains/sessions/archive.ts';
-import { archivedText, archiveSet, eachUntilError } from '../../domains/sessions/archiving.ts';
+import { archivedText, eachUntilError, undoSet } from '../../domains/sessions/archiving.ts';
 import type { LaneReveal } from '../../domains/sessions/components/AgentLanes.tsx';
 import { TaskHeader } from '../../domains/sessions/components/TaskHeader.tsx';
 import { usePermissions } from '../../domains/sessions/data.ts';
@@ -220,16 +220,17 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     const ids = targets.map((t) => t.id);
     if (ids.every((id) => leaving.has(id))) return;
     setLeaving((cur) => new Set([...cur, ...ids]));
-    const taken = new Map(targets.map((t) => [t.id, archiveSet(allRef.current, [t])]));
+    const before = allRef.current;
     const { done, error } = await eachUntilError(targets, (t) =>
       api.call('session.archive', { sessionId: t.id, archived: true }),
     );
     setLeaving((cur) => new Set([...cur].filter((id) => !ids.includes(id))));
-    const back = [...new Set(done.flatMap((t) => taken.get(t.id) ?? [t.id]))];
     toast(
       archivedText(targets, done.length, error),
       error ? 'error' : 'info',
-      done.length ? { label: 'Undo', run: () => void unarchiveAll(back) } : undefined,
+      done.length
+        ? { label: 'Undo', run: () => void unarchiveAll(undoSet(before, allRef.current, done)) }
+        : undefined,
     );
   };
   const archiveOne = (s: SessionSummary) => {
