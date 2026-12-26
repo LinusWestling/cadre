@@ -208,7 +208,7 @@ export function turnStartedAt(items: readonly ChatItem[]): number | undefined {
 
 /** "Finished: smallest, but no smooth curves": the first line of an agent's last reply, without Markdown marks. */
 export function lastWords(items: readonly ChatItem[]): string {
-  const it = items.findLast((x) => x.kind === 'agent' && x.text.trim() !== '');
+  const it = items.findLast((x) => x.kind === 'agent' && !x.shortened && x.text.trim() !== '');
   const line =
     it?.kind === 'agent'
       ? (it.text

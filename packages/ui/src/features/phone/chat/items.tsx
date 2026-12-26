@@ -1,8 +1,8 @@
 import { type ChatItem, formatTool, type ToolCall } from '@aieditor/shared';
 import { memo, useState } from 'react';
 import { Icon } from '../../../design/Icon.tsx';
+import { AgentMessage } from '../../../domains/sessions/components/AgentMessage.tsx';
 import { ChatImages } from '../../../domains/sessions/components/ChatImages.tsx';
-
 import { Markdown } from '../../../domains/sessions/components/Markdown.tsx';
 import { UserMessageStatus, useUnsent } from '../../../domains/sessions/components/UserMessageStatus.tsx';
 import { UserMessageText } from '../../../domains/sessions/components/UserMessageText.tsx';
@@ -108,7 +108,7 @@ export const Item = memo(function Item({
     case 'agent':
       return (
         <div className="msg">
-          <Markdown text={it.text} sessionId={sessionId} />
+          <AgentMessage item={it} sessionId={sessionId} />
         </div>
       );
     case 'thought':

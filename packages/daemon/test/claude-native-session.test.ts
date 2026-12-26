@@ -976,6 +976,37 @@ describe('approvals go through the hook reply, never keystrokes (rule 8)', () =>
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it('keeps shortened progress separate from the Stop fallback even when the words match', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'cn-shortened-'));
+    const file = path.join(dir, 't.jsonl');
+    const text = 'The sample is ready.';
+    writeFileSync(
+      file,
+      `${JSON.stringify({
+        type: 'assistant',
+        uuid: 'progress',
+        staysIfReplyIsCut: true,
+        message: { content: [{ type: 'thinking', thinking: text }] },
+      })}\n`,
+    );
+    try {
+      const r = await rig();
+      await start(r.session);
+      await r.session.onHook(
+        { hook_event_name: 'UserPromptSubmit', prompt: 'Check the sample.', transcript_path: file },
+        signal(),
+      );
+      await r.session.onHook({ hook_event_name: 'Stop', last_assistant_message: text }, signal());
+      const replies = r.sinkLog.items.flatMap(({ item }) => (item.kind === 'agent' ? [item] : []));
+      expect(replies.map((item) => [item.text, item.shortened])).toEqual([
+        [text, true],
+        [text, undefined],
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('Stop withdraws stale cards', async () => {
     const r = await rig();
     await start(r.session);
