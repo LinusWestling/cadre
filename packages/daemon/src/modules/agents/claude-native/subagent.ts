@@ -159,8 +159,7 @@ export function buildSubagentItems(text: string, sessionId: string, cwd: string)
     if (!line.trim()) continue;
     for (const e of parseSubagentLine(line)) {
       if (e.kind === 'agent') {
-        const { model: _m, ...rest } = e;
-        items.push({ ...rest, ...(e.model ? { model: e.model } : {}) });
+        items.push(e);
       } else if (e.kind === 'thought') {
         const { model: _m, ...rest } = e;
         items.push(rest);

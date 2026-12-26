@@ -45,6 +45,10 @@ export class MainTranscript {
       // Only replies written since this launch (a resume re-reads older ones).
       if (e.model && Date.parse(e.at) >= this.#launchedAt) o.noteModel(e.model);
       if (e.kind === 'agent') {
+        if (e.shortened) {
+          sink.item('append', e.model ? { ...e, model: modelAlias(e.model) } : e);
+          return;
+        }
         this.#agentTextThisTurn = true;
         // Already shown from Stop's last_assistant_message (the transcript lagged behind the hook).
         const shown = this.#fallbackTexts.get(e.text.trim());

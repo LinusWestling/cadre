@@ -157,8 +157,8 @@ export class SubagentSessions {
       child.sink.item('append', item);
       return;
     }
-    child.seen.add(e.text.trim());
-    const shown = child.fallbacks.get(e.text.trim());
+    if (!e.shortened) child.seen.add(e.text.trim());
+    const shown = e.shortened ? undefined : child.fallbacks.get(e.text.trim());
     if (shown) {
       // Already shown from SubagentStop (the file lagged behind the hook): same reply, same item.
       child.fallbacks.delete(e.text.trim());
