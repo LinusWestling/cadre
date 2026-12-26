@@ -1,7 +1,7 @@
 import type { EventMap, EventTopic, MethodName, MethodParams, MethodResult } from '@aieditor/shared';
 import { useSyncExternalStore } from 'react';
-import { useApp } from '../state/app.tsx';
 import { type ApiClient, ApiError } from './client.ts';
+import { useApiContext } from './context.ts';
 
 /**
  * "Fetch a snapshot over RPC, then follow events", written once. A store is shared by every component that
@@ -482,7 +482,7 @@ export function createLiveStore<M extends MethodName, T>(spec: LiveListSpec<M, T
 
 /** Read a live list; `key` picks the store of a keyed family, `null` reads nothing. */
 export function useLiveList<T>(family: LiveFamily<T[]>, key: string | null = ''): LiveList<T> {
-  const { api } = useApp();
+  const { api } = useApiContext();
   const store = key === null ? null : family(api, key);
   const snap = useLiveStore<T[]>(store, EMPTY_LIST);
   return {
@@ -531,7 +531,7 @@ export function createLiveValue<M extends MethodName>(
 }
 
 export function useLiveValue<V>(family: LiveFamily<V | undefined>): LiveValue<V> {
-  const { api } = useApp();
+  const { api } = useApiContext();
   const store = family(api);
   const snap = useLiveStore(store, store.getSnapshot());
   return {

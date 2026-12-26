@@ -1,4 +1,4 @@
-import type { PromptImage } from '../../domains/sessions/logic.ts';
+import { type PromptImage, restoreDraft } from '../../domains/sessions/logic.ts';
 
 /**
  * Unsent composer text, kept per conversation (a session id, or `new:<repoId>` for the new-session draft) so
@@ -11,6 +11,8 @@ export interface DraftStorage {
 }
 
 const PREFIX = 'composer-draft:';
+// A hidden composer can lose its watcher before a failed send settles. Keep writes that storage refused.
+const unsaved = new Map<string, string>();
 
 function local(): DraftStorage | null {
   try {
@@ -21,20 +23,52 @@ function local(): DraftStorage | null {
 }
 
 export function readDraft(key: string | undefined, s: DraftStorage | null = local()): string {
-  if (!key || !s) return '';
+  if (!key) return '';
+  const pending = unsaved.get(key);
+  if (pending !== undefined) return pending;
   try {
-    return s.getItem(PREFIX + key) ?? '';
+    return s?.getItem(PREFIX + key) ?? '';
   } catch {
     return '';
   }
 }
 
 export function writeDraft(key: string | undefined, text: string, s: DraftStorage | null = local()): void {
-  if (!key || !s) return;
-  try {
-    if (text) s.setItem(PREFIX + key, text);
-    else s.removeItem(PREFIX + key);
-  } catch {}
+  if (!key) return;
+  if (s) {
+    try {
+      if (text) s.setItem(PREFIX + key, text);
+      else s.removeItem(PREFIX + key);
+      unsaved.delete(key);
+      return;
+    } catch {}
+  }
+  // An empty value must also mask a stale draft when storage or removeItem is unavailable.
+  unsaved.set(key, text);
+}
+
+const openDrafts = new Map<string, { read: () => string; show: (text: string) => void }>();
+
+/** A mounted composer may have newer text than its last write to storage. */
+export function watchDraftRecovery(key: string, read: () => string, show: (text: string) => void) {
+  const reader = { read, show };
+  openDrafts.set(key, reader);
+  return () => {
+    if (openDrafts.get(key) === reader) openDrafts.delete(key);
+  };
+}
+
+/** Restore a failed message. Returns the text if no visible composer received it. */
+export function recoverDraft(
+  key: string,
+  failed: string,
+  s: DraftStorage | null = local(),
+): string | undefined {
+  const open = openDrafts.get(key);
+  const next = restoreDraft(open?.read() ?? readDraft(key, s), failed);
+  writeDraft(key, next, s);
+  if (!open) return next;
+  open.show(next);
 }
 
 /**

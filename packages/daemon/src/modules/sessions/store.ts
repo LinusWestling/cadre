@@ -132,6 +132,12 @@ export class SessionStore {
     return this.#entries.get(id);
   }
 
+  require(sessionId: string): Entry {
+    const e = this.get(sessionId);
+    if (!e) return fail('not_found', 'no such session');
+    return e;
+  }
+
   all(): Entry[] {
     return [...this.#entries.values()];
   }

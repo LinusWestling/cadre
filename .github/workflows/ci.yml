@@ -26,7 +26,7 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
-      - run: npm run check:boundaries --if-present
+      - run: npm run check:boundaries
 
   # Terminals are native code of their own on Windows (ConPTY): a crash there ends the daemon (issue #60).
   windows-terminals:

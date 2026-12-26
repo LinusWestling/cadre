@@ -1,6 +1,6 @@
 import type { AgentBackendInfo, SessionSummary, SessionTask } from '@aieditor/shared';
 import { type ReactNode, type Ref, useEffect, useImperativeHandle, useRef } from 'react';
-import { usePref } from '../../../design/hooks/usePref.ts';
+import { readPref, usePref } from '../../../design/hooks/usePref.ts';
 import { Icon } from '../../../design/Icon.tsx';
 import { ModelControl } from '../../../domains/agents/ModelControl.tsx';
 import type { DraftPreset } from '../../../domains/agents/picks.ts';
@@ -44,10 +44,8 @@ export function Composer({
   children?: ReactNode;
 }) {
   // Stored, so an unsent message survives the reload after an update on the computer.
-  const [text, setText] = usePref(`phoneDraft.${s.id}`, '');
-  // The box may have been typed into while a send was on its way out (usePref's setter takes a value).
-  const typed = useRef(text);
-  typed.current = text;
+  const draftKey = `phoneDraft.${s.id}`;
+  const [text, setText] = usePref(draftKey, '');
   const att = useAttachments(s.id);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -55,9 +53,7 @@ export function Composer({
   }, [why]);
   useImperativeHandle(controller, () => ({
     verify: (criterion) => {
-      const next = verificationDraft(typed.current, criterion);
-      typed.current = next;
-      setText(next);
+      setText(verificationDraft(readPref(draftKey, ''), criterion));
       box.current?.focus();
     },
   }));
@@ -74,7 +70,8 @@ export function Composer({
     setText('');
     att.setImages(() => []);
     if (await onSend(t, images)) return;
-    setText(restoreDraft(typed.current, t));
+    // The box may have been replaced by a question or a new chat view while the send was pending.
+    setText(restoreDraft(readPref(draftKey, ''), t));
     att.setImages((cur) => (cur.length ? cur : images));
   };
   return (

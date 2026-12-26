@@ -235,6 +235,73 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
     expect(fb.lives).toHaveLength(1);
   });
 
+  it('does not start a CLI after shutdown begins during connector loading', async () => {
+    const { reg, fb, create } = await rig();
+    let releaseConnectors!: () => void;
+    const connectors = new Promise<[]>((resolve) => {
+      releaseConnectors = () => resolve([]);
+    });
+    const readConnectors = vi.fn(() => connectors);
+    reg.setMcpServers(readConnectors);
+    const s = await create('hello');
+    await eventually(() => readConnectors.mock.calls.length === 1);
+
+    const stopping = reg.stopAll();
+    releaseConnectors();
+    await stopping;
+
+    expect(fb.starts).toHaveLength(0);
+    expect(reg.get(s.id)?.state).toBe('stopped');
+    expect(users(reg.items(s.id))).toMatchObject([{ text: 'hello', delivery: 'queued' }]);
+  });
+
+  it('waits at shutdown for a CLI detached after a sign-out', async () => {
+    const { reg, fb, create } = await rig();
+    const s = await create();
+    await reg.waitFor(s.id, ['idle']);
+    const live = fb.lives[0]!;
+    live.reply = () => Promise.reject(failure('signed out', { code: 'auth-expired' }));
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const close = vi.spyOn(live, 'close').mockReturnValue(pending);
+    await reg.prompt(s.id, 'keep this', 'desktop');
+    await reg.waitFor(s.id, ['login-needed'], { timeoutMs: 2000 });
+    await eventually(() => close.mock.calls.length === 1);
+    const stopping = reg.stopAll();
+    try {
+      expect(await Promise.race([stopping.then(() => 'stopped'), tick()])).toBeUndefined();
+    } finally {
+      release();
+      await stopping;
+    }
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(reg.get(s.id)?.state).toBe('login-needed');
+  });
+
+  it('waits for the CLI an archive is already closing', async () => {
+    const { reg, fb, create } = await rig();
+    const s = await create();
+    await reg.waitFor(s.id, ['idle']);
+    let releaseClose!: () => void;
+    const close = new Promise<void>((resolve) => {
+      releaseClose = resolve;
+    });
+    const closing = vi.spyOn(fb.lives[0]!, 'close').mockReturnValue(close);
+    const archiving = reg.archive(s.id, true);
+    await eventually(() => closing.mock.calls.length === 1);
+
+    const stopping = reg.stopAll();
+    try {
+      expect(await Promise.race([stopping.then(() => 'stopped'), tick()])).toBeUndefined();
+    } finally {
+      releaseClose();
+      await Promise.all([archiving, stopping]);
+    }
+    expect(closing).toHaveBeenCalledTimes(1);
+  });
+
   it('archive during a start closes the late CLI once and keeps the session archived', async () => {
     const { reg, fb, create } = await rig();
     const start = fb.hold();
@@ -400,16 +467,23 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
     expect(reg.items(s.id)).toHaveLength(before);
   });
 
-  it('close during a start closes the late CLI once', async () => {
+  it('waits at shutdown for a CLI that was still starting when its session was removed', async () => {
     const { reg, fb, create } = await rig();
     const start = fb.hold();
     const s = await create('hello');
-    await tick();
+    await eventually(() => fb.starts.length === 1);
     await reg.close(s.id);
-    start.release();
-    await eventually(() => fb.lives[0]?.closes === 1);
-    expect(fb.lives[0]?.prompts).toEqual([]);
     expect(reg.get(s.id)).toBeUndefined();
+
+    const stopping = reg.stopAll();
+    try {
+      expect(await Promise.race([stopping.then(() => 'stopped'), tick()])).toBeUndefined();
+    } finally {
+      start.release();
+      await stopping;
+    }
+    expect(fb.lives[0]?.closes).toBe(1);
+    expect(fb.lives[0]?.prompts).toEqual([]);
   });
 
   it('close clears the pending stop deadline', async () => {

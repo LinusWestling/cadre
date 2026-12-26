@@ -36,6 +36,79 @@ describe('check-boundaries', () => {
     expect(importSpecifiers(src).sort()).toEqual(['./a.ts', './b', './c.js', './d.css', './e']);
   });
 
+  it('reads syntax, including inline imports and CommonJS, without matching strings or comments', () => {
+    const source = [
+      "// import('comment')",
+      `const s = "import('string')"; export { x } from './x';`,
+      "type T = import('./t').T; import B = require('./b');",
+      "require('./c'); import(`./lazy`);",
+    ].join('\n');
+    expect(importSpecifiers(source).sort()).toEqual(['./b', './c', './lazy', './t', './x']);
+  });
+
+  it('keeps API below state, state below domains and the bootstrap above screens', () => {
+    const root = fixture({
+      [`${U}/api/hooks.ts`]: "import '../state/app';",
+      [`${U}/state/app.tsx`]: "import '../domains/git/data'; import '../api/hooks';",
+      [`${U}/domains/git/data.ts`]: "import '../../state/app';",
+      [`${U}/tabs/a/A.tsx`]: "import '../../main';",
+      [`${U}/main.tsx`]: "import './tabs/a/A';",
+    });
+    expect(edges(root)).toEqual([
+      `${U}/api/hooks.ts -> ${U}/state/app.tsx (api-imports-up)`,
+      `${U}/state/app.tsx -> ${U}/domains/git/data.ts (state-imports-domain)`,
+      `${U}/tabs/a/A.tsx -> ${U}/main.tsx (ui-imports-bootstrap)`,
+    ]);
+  });
+
+  it('keeps design imports of shared type-only, including named re-exports', () => {
+    const root = fixture({
+      [`${U}/design/types.ts`]:
+        "import type { X } from '@aieditor/shared'; export { type Y } from '@aieditor/shared';",
+      [`${U}/design/value.ts`]: "import { type X, y } from '@aieditor/shared';",
+    });
+    expect(edges(root)).toEqual([`${U}/design/value.ts -> @aieditor/shared (design-imports-shared-value)`]);
+  });
+
+  it('checks workspace imports in every source tree and isolates test helpers', () => {
+    const root = fixture({
+      'apps/desktop/src/preload.cts': "require('@aieditor/daemon/private');",
+      'packages/daemon/src/server/ws.ts': "import '../../../ui/src/main'; import '../modules/git/ops.ts';",
+      'packages/daemon/src/core/log.ts': "import '../../test/support/tmp';",
+      'packages/mock-agent/src/cli.ts': "import '@aieditor/ui';",
+      'packages/shared/src/a.ts': "export * from '@aieditor/daemon';",
+      [`${U}/main.tsx`]: "import '@aieditor/shared'; import '@aieditor/shared/version';",
+      [`${U}/api/a.test.ts`]: "import '../../test/support/fakeApi';",
+    });
+    expect(edges(root)).toEqual([
+      'apps/desktop/src/preload.cts -> @aieditor/daemon/private (workspace-import)',
+      'packages/daemon/src/core/log.ts -> packages/daemon/test/support/tmp (production-imports-test)',
+      `packages/daemon/src/server/ws.ts -> ${M}/git/ops.ts (daemon-module-internal)`,
+      `packages/daemon/src/server/ws.ts -> ${U}/main.tsx (workspace-import)`,
+      'packages/mock-agent/src/cli.ts -> @aieditor/ui (workspace-import)',
+      'packages/shared/src/a.ts -> @aieditor/daemon (workspace-import)',
+      `${U}/main.tsx -> @aieditor/shared/version (ui-imports-node-version)`,
+    ]);
+  });
+
+  it('checks Vite source-root imports and query suffixes, and keeps Node out of browser code', () => {
+    const root = fixture({
+      [`${U}/tabs/a/A.tsx`]: "import '/src/features/phone/Panel?raw'; import 'node:fs';",
+      [`${U}/features/phone/Panel.tsx`]: '',
+      [`${U}/state/read.test.ts`]: "import 'node:fs';",
+      [`${U}/api/loader.ts`]: "import '../state/app.tsx?raw';",
+      [`${U}/state/app.tsx`]: '',
+      'packages/daemon/src/main.ts':
+        "import '@aieditor/shared/src/index.ts'; import '@aieditor/shared/version';",
+    });
+    expect(edges(root)).toEqual([
+      'packages/daemon/src/main.ts -> @aieditor/shared/src/index.ts (workspace-import)',
+      `${U}/api/loader.ts -> ${U}/state/app.tsx (api-imports-up)`,
+      `${U}/tabs/a/A.tsx -> node:fs (ui-imports-node)`,
+      `${U}/tabs/a/A.tsx -> ${U}/features/phone/Panel.tsx (screen-imports-screen)`,
+    ]);
+  });
+
   it('flags a daemon module importing another module internal file', () => {
     const root = fixture({
       [`${M}/sessions/x.ts`]: "import { y } from '../agents/claude-native/subagent.ts';",

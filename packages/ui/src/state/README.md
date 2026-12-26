@@ -6,6 +6,8 @@ in `domains/`; component-local state stays with the component. Import directly f
 | File | Public entry points / owns |
 |---|---|
 | `app.tsx` | `AppProvider`, `useApp`, `useAppOptional`, `RepoOverride`; one `ApiClient`, connection, active repo/tab/theme, workspace labels and toasts (`toast(text, level?, action?)`: `action` adds one button, e.g. "Open chat"). |
+| `repositories.ts` | `watchRepositories` shares one list between startup and the switcher. Connection cleanup cancels stale replies. An explicit selection takes precedence over startup. |
+| `settingsSections.ts` | Settings navigation groups, section IDs and URL round trips used by overlays, the profile menu and Settings. |
 | `toast.ts` | `Toast`, `ToastAction`, pure `toastMs` (how long one stays) and `afterExpiry` (a toast's timer removes that toast only); `toast.test.ts`. |
 | `overlays.ts` | `overlays`, `useOverlays`: settings/pairing/palette/quit/update/onboarding visibility and URL history; `runCommand` for app commands. |
 | `desktop.ts` | `desktop` preload bridge, `isMac`, `hint`; re-exports `DesktopBridge` and `UpdateEvent`. |

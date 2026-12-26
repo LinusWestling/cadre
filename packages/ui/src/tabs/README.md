@@ -20,7 +20,7 @@ All other exports below are internal to their tab.
 | `AgentTab.tsx` | Session selection/repository switching, drafts, archive/close/resume and native-vs-chat composition. |
 | `FinishBar.tsx`, `finishBarState.ts`, `TaskActions.tsx` | Desktop turn outcome and checkout diff, local checks, review, Preview, merge and GitHub pull requests. |
 | `Chat.tsx` | Existing-session transcript, approvals, failures, composer, session menu with separate Archive task and Archive chat actions, and shared task inspector (dialog when narrow). |
-| `Composer.tsx` | Prompt/images, optimistic send/stop, model/effort/mode controls and draft persistence. |
+| `Composer.tsx` | Prompt/images, send/stop and model/effort/mode controls. The session domain tracks sends across desktop chat and native terminal views. |
 | `DraftChat.tsx` | New-session UI before the first prompt creates a session. |
 | `DraftRepoPicker.tsx` | Repository/worktree choice for a draft. |
 | `SessionTree.tsx` | Repository-grouped session sidebar, repository task cards with hover and keyboard archive controls, a separate Archived tasks list with confirmed single and bulk deletion and narrow rail host; re-exports `SessionRail`. |
@@ -35,7 +35,7 @@ All other exports below are internal to their tab.
 | `RelaunchNotice.tsx`, `relaunchNotice.ts` | Pending backend relaunch display and pure message text; `relaunchNotice.test.ts` covers it. |
 | `scope.ts` | Which sidebar repository groups are folded, and keeping that (the groups: `domains/sessions/repoGroups.ts`); `scope.test.ts` covers it. |
 | `draftRepo.ts` | Pure draft repository choices/busy ids; `draftRepo.test.ts` covers them. |
-| `composerDraft.ts` | Per-session draft storage/switching; `composerDraft.test.ts` covers it. |
+| `composerDraft.ts` | Per-session draft storage, switching and recovery. Failed text merges into the current composer, including text that has yet to reach storage. |
 | `useSessions.ts` | Session-list hook adapter. |
 | `useStickToBottom.ts` | Transcript scroll pinning. |
 | `agent.css` | Agent tab, chat, composer and sidebar styles. |

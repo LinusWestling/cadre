@@ -6,6 +6,7 @@ screen markup. Domain hooks in `domains/<domain>/data.ts` are the normal consume
 | File | Public entry points / purpose |
 |---|---|
 | `client.ts` | `ApiClient` (`call`, `on`, `onState`, `follow`, `pause`/`wake`, reconnect/pairing), `ApiError`, `PausedError`, token helpers and connection timing. |
+| `context.ts` | `AppProvider` supplies the client, connection status and error toast through `ApiContext`. API hooks use `useApiContext` and stay independent of app state. |
 | `foreground.ts` | `watchForeground`: page visibility and network events → `pause()`/`wake()`; mounted by `state/app.tsx`. |
 | `live.ts` | `LiveStore`, `liveFamily`, `useLiveStore`; `createLiveStore`/`useLiveList` and `createLiveValue`/`useLiveValue` for snapshot + event state. |
 | `action.ts` | `useAction`: busy state and error toast for screen mutations; `attempt`, `toastError` (silent for `PausedError`); `Attempt` result type. |

@@ -25,7 +25,7 @@ import {
   rememberMode,
   rememberPick,
 } from '../../domains/agents/picks.ts';
-import { providerStatus } from '../../domains/agents/providerStatus.ts';
+import { backendReady, providerStatus } from '../../domains/agents/providerStatus.ts';
 import { recordFirstTask, useFirstTask } from '../../domains/onboarding/data.ts';
 import { readyForProvider, STARTER_TASK, setupReady } from '../../domains/onboarding/logic.ts';
 import { resolveDraftMode } from '../../domains/sessions/logic.ts';
@@ -110,7 +110,7 @@ export function DraftChat({
         )
       : draftBackend(p, available, chosen[p]);
   const info = infoFor(provider);
-  const usable = desktop ? !!info : !!info && providerStatus(provider, available).ok;
+  const usable = desktop ? !!info : backendReady(info).ok;
   const last = useMemo(() => lastPickFor(provider), [provider]);
   const { hidden } = useHiddenModels(provider, info?.backend);
   const defaults = draftDefaults(last, info, settings, hidden);

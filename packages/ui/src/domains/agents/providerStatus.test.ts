@@ -56,6 +56,13 @@ describe('backendReady (the backend a new session is sent to)', () => {
     });
   });
 
+  it('ignores a stale backend choice belonging to a different provider', () => {
+    const other = { ...claude('signed-in'), provider: 'codex' as const, backend: 'codex-acp' as const };
+    const selected = draftBackend('claude', [other, claude('signed-out')], other.backend);
+    expect(selected?.backend).toBe('claude-native');
+    expect(backendReady(selected).ok).toBe(false);
+  });
+
   it('follows the rule of providerStatus for one backend', () => {
     expect(backendReady(claude('signed-in')).ok).toBe(true);
     expect(backendReady(claude('unknown')).ok).toBe(true);

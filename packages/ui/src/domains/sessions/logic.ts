@@ -485,9 +485,7 @@ export type SendAction =
   /** The socket dropped: nothing in flight can be confirmed any more. */
   | { type: 'offline' }
   /** The user is done with a failed send (Retry sends it again). */
-  | { type: 'dismiss'; id: string }
-  /** Another session's chat took over this state. */
-  | { type: 'reset' };
+  | { type: 'dismiss'; id: string };
 
 export const noSends: SendState = { pending: [], failed: [], seen: [] };
 
@@ -566,8 +564,6 @@ export function sendReducer(state: SendState, action: SendAction): SendState {
       return state.failed.some((f) => f.id === action.id)
         ? { ...state, failed: state.failed.filter((f) => f.id !== action.id) }
         : state;
-    case 'reset':
-      return state.pending.length || state.failed.length ? { ...state, pending: [], failed: [] } : state;
   }
 }
 

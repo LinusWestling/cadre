@@ -1,11 +1,19 @@
-// Import-boundary checker (AGENTS.md "Dependency direction"). Plain Node, no dependencies.
+// Import-boundary checker (AGENTS.md "Dependency direction").
 //   node scripts/check-boundaries.mjs [repoRoot]
 // Fails on any violation missing from scripts/boundaries-allowlist.json and on allowlist entries that no
-// longer occur, so the allowlist only shrinks. Package direction (shared/ui) is Biome's job, not this one.
+// longer occur, so the allowlist only shrinks. Biome also checks UI/shared imports while editing.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { isBuiltin } from 'node:module';
 import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { parseSync, Visitor } from 'rolldown/utils';
+
+// The root manifest enumerates concrete paths. Fail loudly if it starts using glob patterns.
+const WORKSPACES = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).workspaces;
+if (!WORKSPACES.every((w) => /^(packages|apps)\/[\w-]+$/.test(w))) {
+  throw new Error('Update the boundary checker to resolve the new workspace layout.');
+}
 const DAEMON_MODULES = 'packages/daemon/src/modules';
 const UI_SRC = 'packages/ui/src';
 
@@ -19,9 +27,9 @@ export const DAEMON_CONTRACTS = new Set([
   'sessions/registry.ts',
 ]);
 
-const SOURCE = /\.(?:ts|tsx|mts|cts|js|mjs|jsx)$/;
+const SOURCE = /\.(?:ts|tsx|mts|cts|js|mjs|cjs|jsx)$/;
 const TEST = /\.test\.[cm]?[jt]sx?$/;
-const CANDIDATE_EXT = ['.ts', '.tsx', '.mts', '.js', '.mjs', '.jsx'];
+const CANDIDATE_EXT = ['.ts', '.tsx', '.mts', '.cts', '.cjs', '.js', '.mjs', '.jsx'];
 const DESIGN_PACKAGES = new Set(['react', 'react-dom', '@aieditor/shared']);
 
 const toPosix = (p) => p.split(sep).join('/');
@@ -35,20 +43,55 @@ function walk(dir) {
   });
 }
 
-const IMPORT_PATTERNS = [
-  // import x from '…', import type { X } from '…', export * from '…', export { a } from '…'
-  /^\s*(?:import|export)\b[^;]*?\bfrom\s*['"]([^'"]+)['"]/gm,
-  // import '…' (side effect)
-  /^\s*import\s*['"]([^'"]+)['"]/gm,
-  // import('…')
-  /\bimport\(\s*['"]([^'"]+)['"]\s*\)/g,
-];
+// Use the build's parser so strings, comments and formatting cannot invent or hide dependencies.
+// A runtime import takes precedence if the same module also supplies types.
+function imports(source, file) {
+  const { program, errors } = parseSync(file, source);
+  if (errors.length) throw new Error(`${file}: ${errors[0].message}`);
+  const out = new Map();
+  function add(node, typeOnly = false) {
+    const spec =
+      node?.type === 'TemplateLiteral' && !node.expressions.length
+        ? node.quasis[0].value.cooked
+        : node?.value;
+    if (typeof spec === 'string') out.set(spec, typeOnly && out.get(spec) !== false);
+  }
+  new Visitor({
+    ImportDeclaration(n) {
+      add(
+        n.source,
+        n.importKind === 'type' ||
+          (n.specifiers.length > 0 && n.specifiers.every((s) => s.importKind === 'type')),
+      );
+    },
+    ExportNamedDeclaration(n) {
+      add(
+        n.source,
+        n.exportKind === 'type' ||
+          (n.specifiers.length > 0 && n.specifiers.every((s) => s.exportKind === 'type')),
+      );
+    },
+    ExportAllDeclaration(n) {
+      add(n.source, n.exportKind === 'type');
+    },
+    ImportExpression(n) {
+      add(n.source);
+    },
+    TSImportType(n) {
+      add(n.source, true);
+    },
+    TSExternalModuleReference(n) {
+      add(n.expression);
+    },
+    CallExpression(n) {
+      if (n.callee.type === 'Identifier' && n.callee.name === 'require') add(n.arguments[0]);
+    },
+  }).visit(program);
+  return out;
+}
 
-/** Module specifiers a source file imports or re-exports (static, side-effect and dynamic). */
 export function importSpecifiers(source) {
-  const out = new Set();
-  for (const re of IMPORT_PATTERNS) for (const m of source.matchAll(re)) out.add(m[1]);
-  return [...out];
+  return [...imports(source, 'source.ts').keys()];
 }
 
 /** Resolves a relative specifier to a repo-relative file: extensionless, `.js`→`.ts` and directory/index. */
@@ -77,11 +120,21 @@ function uiScreen(parts) {
 }
 
 /** Rule broken by the edge `from -> to` (both repo-relative); null when allowed. `to` may be a bare package. */
-export function ruleFor(from, to, { bare = false } = {}) {
-  if (from.startsWith(`${DAEMON_MODULES}/`) && !bare) {
-    const f = from.slice(DAEMON_MODULES.length + 1);
-    if (!f.includes('/')) return null; // modules/index.ts is the composition root
-    if (!to.startsWith(`${DAEMON_MODULES}/`)) return null;
+export function ruleFor(from, to, { bare = false, typeOnly = false } = {}) {
+  const workspace = WORKSPACES.find((w) => from.startsWith(`${w}/src/`));
+  if (bare && workspace === 'packages/ui' && !TEST.test(from) && isBuiltin(to)) return 'ui-imports-node';
+  if (bare && to.startsWith('@aieditor/')) {
+    if (workspace === 'packages/shared' || !['@aieditor/shared', '@aieditor/shared/version'].includes(to))
+      return 'workspace-import';
+    if (workspace === 'packages/ui' && to === '@aieditor/shared/version') return 'ui-imports-node-version';
+  }
+  if (!bare && WORKSPACES.some((w) => w !== workspace && to.startsWith(`${w}/`))) return 'workspace-import';
+  if (!bare && !TEST.test(from) && (TEST.test(to) || to.startsWith(`${workspace}/test/`))) {
+    return 'production-imports-test';
+  }
+  if (workspace === 'packages/daemon' && !bare && to.startsWith(`${DAEMON_MODULES}/`)) {
+    if (from === 'packages/daemon/src/daemon.ts' || from === `${DAEMON_MODULES}/index.ts`) return null;
+    const f = from.startsWith(`${DAEMON_MODULES}/`) ? from.slice(DAEMON_MODULES.length + 1) : '';
     const t = to.slice(DAEMON_MODULES.length + 1);
     if (t.split('/')[0] === f.split('/')[0]) return null;
     const entry = /^[^/]+\/index\.[cm]?[jt]sx?$/.test(t) || DAEMON_CONTRACTS.has(t);
@@ -91,15 +144,19 @@ export function ruleFor(from, to, { bare = false } = {}) {
   const fp = from.slice(UI_SRC.length + 1).split('/');
   const area = fp[0];
   if (bare) {
+    if (area === 'design' && packageName(to) === '@aieditor/shared' && !typeOnly)
+      return 'design-imports-shared-value';
     if (area !== 'design' || DESIGN_PACKAGES.has(packageName(to))) return null;
     return TEST.test(from) && packageName(to) === 'vitest' ? null : 'design-imports-package';
   }
   if (!to.startsWith(`${UI_SRC}/`)) return null;
   const tp = to.slice(UI_SRC.length + 1).split('/');
   const target = tp[0];
+  if (target === 'main.tsx') return 'ui-imports-bootstrap';
+  if (area === 'state' && target === 'domains') return 'state-imports-domain';
   const screenAreas = ['tabs', 'features', 'shell'];
   if (area === 'design') return target === 'design' ? null : 'design-imports-app';
-  if (area === 'api') return ['domains', ...screenAreas].includes(target) ? 'api-imports-up' : null;
+  if (area === 'api') return ['state', 'domains', ...screenAreas].includes(target) ? 'api-imports-up' : null;
   if (area === 'domains') return screenAreas.includes(target) ? 'domain-imports-screen' : null;
   if (area === 'state') return screenAreas.includes(target) ? 'state-imports-screen' : null;
   const fromScreen = uiScreen(fp);
@@ -111,19 +168,23 @@ export function ruleFor(from, to, { bare = false } = {}) {
 
 /** Every boundary violation under `root`, sorted, as `{ from, to, rule }` with repo-relative paths. */
 export function findViolations(root) {
-  const files = [...walk(join(root, DAEMON_MODULES)), ...walk(join(root, UI_SRC))].map((f) =>
-    toPosix(relative(root, f)),
-  );
+  const files = WORKSPACES.flatMap((w) => walk(join(root, w, 'src'))).map((f) => toPosix(relative(root, f)));
   const known = new Set(files);
   const exists = (rel) =>
     known.has(rel) || (existsSync(join(root, rel)) && statSync(join(root, rel)).isFile());
   const seen = new Map();
   for (const from of files) {
-    for (const spec of importSpecifiers(readFileSync(join(root, from), 'utf8'))) {
-      const bare = !spec.startsWith('.');
-      if (bare && spec.startsWith('/')) continue;
-      const to = bare ? spec : resolveRelative(from, spec, exists);
-      const rule = ruleFor(from, to, { bare });
+    for (const [spec, typeOnly] of imports(readFileSync(join(root, from), 'utf8'), from)) {
+      // Vite resolves /src from the UI root. Loader queries do not change who owns the file.
+      const path = spec.replace(/[?#].*$/, '');
+      const uiRoot = from.startsWith(`${UI_SRC}/`) && path.startsWith('/src/');
+      const bare = !path.startsWith('.') && !uiRoot;
+      const to = uiRoot
+        ? resolveRelative(`${UI_SRC}/main.tsx`, path.slice('/src/'.length), exists)
+        : bare
+          ? path
+          : resolveRelative(from, path, exists);
+      const rule = ruleFor(from, to, { bare, typeOnly });
       if (rule) seen.set(key({ from, to, rule }), { from, to, rule });
     }
   }

@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { FileChoice } from './ConflictParts.tsx';
 import { ConflictView } from './ConflictView.tsx';
 
-vi.mock('../../state/app.tsx', () => ({ useApp: () => ({ repo: { id: 'r' }, toast: () => {} }) }));
+vi.mock('../../state/app.tsx', () => ({ useApp: () => ({ repo: { id: 'r' } }) }));
+vi.mock('../../api/context.ts', () => ({ useApiContext: () => ({ toast: () => {} }) }));
 vi.mock('../../api/hooks.ts', () => ({
   useRpc: () => ({ data: [], error: undefined, loading: false, reload: () => {} }),
   useEvent: () => {},

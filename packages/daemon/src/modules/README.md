@@ -57,8 +57,11 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   `SessionRegistry` (sole publisher of session/tool/permission events), hub envelopes and provider-slot helpers.
 - **Files:** `live.ts` registry lifecycle/backend sink, including when a wait starts; `store.ts` persisted sessions; `timeline.ts` chat items
   and their in-memory revisions (`SessionRegistry.transcript`: `session.get` with `since` answers only what changed);
-  `approvals.ts` permission queue; `promptDelivery.ts`, `guidance.ts`, `longPrompt.ts` prompt paths; `repoTasks.ts` repository identity, task edits, manual archive and restore, offer preservation on progress updates and migration; `backendCatalog.ts` probes/models;
+  `approvals.ts` permission queue; `promptDelivery.ts`, `guidance.ts`, `longPrompt.ts` prompt paths;
+  `sessionTasks.ts` coordinates task offers, edits, archive, restoration, chat links and publication through the single write queue in `store.ts`.
+  `repoTasks.ts` owns repository identity, revision and merge rules, file shape and migration. `backendCatalog.ts` probes/models;
   `revertEdit.ts` edit reversal; `subagentBackfill.ts` CLI child backfill; `waiters.ts` hub waits;
+  `autoResume.ts` top-level usage-limit timers;
   `deleteArchived.ts` deletion; `chatFiles.ts`, `localFiles.ts`, `images.ts` signed file/image access.
   `memoryGuard.ts` memory policy (sleep idle, stop leftovers, restart over the stop limit); `agentProcesses.ts`
   what each agent holds and stopping what a closed CLI left (`agent-processes.json` survives a crash);
@@ -70,6 +73,11 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   and PTY screen before Esc, then waits for the turn to end. In queue mode Claude takes plain text at a step boundary
   and slash commands at a turn boundary. ACP follow-ups that cannot steer wait for the turn. `session.unsent send` advances the
   existing queue in order, and explicit Stop drops queued prompts.
+- **Process lifecycle (D14):** The registry tracks CLI starts and closes through shutdown, including work whose
+  session was removed or whose CLI handle was detached. It rechecks for shutdown, closure or cancellation after
+  reading connector settings, before issuing hub credentials or invoking the backend.
+- **Usage recovery (D55):** The session registry persists top-level usage pauses and their resume times. Parents resume two
+  minutes after reset while the app is open (`settings.autoResumeParents`, on by default).
 - **Events:** `session.created/updated/removed/item/tasksChanged`, `toolcall.updated`, `permission.requested/resolved`;
   publishes `hub.message` for hub delivery.
 - **Talks to:** **agents** contracts/env/edit patch/subagent history, **worktrees**, **git**, **settings**, **usage**
@@ -95,9 +103,12 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Entry / public:** `hub/index.ts` → `registerHub({ worktrees, usage })` returning `HubRuntime`; `SHIM_PATH`,
   `HUB_TOKEN_ENV`. Tool schemas are public from `packages/shared/src/hubTools.ts`.
 - **Files:** `service.ts` tool dispatch (including `offer_task`, nonblocking creation or scope suggestions owned by sessions); `taskTools.ts` revision-checked task updates; `mcp.ts` MCP protocol; `http.ts`, `shim.ts`, `connections.ts`, `tokens.ts`
-  transports/identity; `queries.ts`, `transcript.ts` reads; `spawns.ts`, `policy.ts`, `firstTurn.ts` lifecycle;
+  transports/identity; `queries.ts`, `transcript.ts` reads; `spawns.ts`, `policy.ts` spawn queues and admission;
+  `firstTurn.ts` verifies the first turn and coordinates one relaunch, failure marking and stall notices;
   `reports.ts`, `wait.ts` coordination; `limitOverrides.ts`, `limitResumes.ts` limits; `recoveryGate.ts` (one recovery dispatch at a time); `restartResumes.ts`
   interrupted standalone sessions and hub trees; `loginResumes.ts` sessions waiting for a login (D101); `inactivity.ts` children without work for 15 minutes (D102); `usageNotices.ts` account notices; `guide.ts` `app_guide`; `error.ts` tool errors.
+- **Usage recovery (D50, D75):** The hub resumes paused children after a fresh usage reading shows room, or
+  three minutes past the reset when no reading can come and no usage report shows the limit is still active.
 - **RPCs:** `hub.spawn.list/respond`, `hub.loginDone`, `hub.autoDelegate.set`, `hub.handoff`, `hub.limitRaise.respond`,
   `hub.limitOverride.list/reset`.
 - **Events:** `hub.spawnRequested/spawnResolved`, `hub.limitOverride.updated/removed`; **sessions** publishes
@@ -145,7 +156,9 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   private MiniMax PTY.
 
 ### `remote`
-- **Owns:** Tailscale/Cloudflare processes, pairing/device tokens, per-device notification preferences, VAPID keys/subscriptions, native APNs registrations and push notifications.
+- **Owns:** Tailscale/Cloudflare processes, pairing/device tokens, per-device notification preferences, VAPID
+  keys/subscriptions, native APNs registrations and push notifications. Tunnels retry with backoff; the daemon
+  opens and connects Tailscale once per run when it is down (D78).
 - **Entry / public:** `remote/index.ts` → `registerRemote`, `mockRunner`, `manifest`, `isPushEndpoint`.
 - **Files:** `service.ts` remote state; `provider.ts`, `proc.ts` provider/process contracts;
   `tailscale.ts`, `cloudflare.ts`, `serve-supervisor.ts` tunnels; `devices.ts`, `words.ts` pairing;
@@ -213,56 +226,8 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 updates for phones; `auth.ts` Origin policy, device authority and pairing hello.
 
 Runtime edges without construction imports: hub → `sessions.setHubLauncher` / `setHubLimitReader`; usage →
-`sessions.setUsageListener`; remote → `auth.devices`. Sessions' sub-agent backfill reads Claude files through
-`SubagentHistory`, passed by `daemon.ts` as `LiveRegistryDeps.subagentHistory`.
-
-`live.ts` stays one file because lifecycle, backend sink, sub-agent children and approval routing share entries through
-`#update`/`#item`; splitting along those lines would only add a callback host.
-One folder per domain. `<module>/index.ts` is the entry point: it exports `register<Module>(router, ctx, opts?)`,
-which adds the RPC handlers (tables in `packages/shared/src/methods/<domain>.ts`), subscribes to events and pushes
-cleanup onto `ctx.onStop`. Everything else in the folder is internal unless listed under "Contract files".
-
-Composition: `daemon.ts` builds `DaemonContext` (config, bus, log, `repos`, `settings`, `sessions`, `auth`, `remote`,
-`httpRoutes`, `onStart`/`onStop`). `modules/index.ts` registers every module once, in order, and constructs the
-cross-module services (one `WorktreeService`, the `TerminalService` from `registerTerminal`) and passes them as
-arguments. Those two files are the only places that construct module implementations; there are no service lookups.
-
-| Module | Owns | Entry point (`index.ts`) | Contract files other modules may import |
-|---|---|---|---|
-| `repos` | repo registry, recent list, repo ids | `registerRepos`; re-exports `RepoRegistry`, `repoIdFor` | — |
-| `git` | git commands, status, diff, refs, history, merge, watcher | `registerGit`; `readHead` | `runner.ts` (`runGit`, `git`, `GitError`) |
-| `fs` | light-editor file reads/writes (confined to the repo) | `registerFs` | — |
-| `worktrees` | worktree create/list/remove, the one `git worktree list` read | `createWorktreeService`, `registerWorktrees`, `listCheckouts`/`Checkout` | — |
-| `sessions` | session registry and provider concurrency enforcement, chat timeline, approvals queue, prompt delivery, revert, chat file authorization and streaming, deleting archived sessions (`deleteArchived.ts`), the memory guard (`memoryGuard.ts`, `agentProcesses.ts`, `processLedger.ts`: closes idle agents, stops processes a closed CLI left behind, restarts a working agent over the stop limit), timed parent resume after a usage limit (`autoResume.ts`) | `registerSessions({ newWorktree })` | `registry.ts` (SessionRegistry; single publisher of `session.*` events) |
-| `agents` | agent backends: `acp/` (generic ACP client + per-CLI profiles, including MiniMax Code), `claude-native/` (PTY + hooks) | `registerAgents({ terminals })` (installs backends, native hook route, `native.attention`); `subagentHistory` (Claude's sub-agent files) | `backend.ts` (AgentBackend), `launch.ts` (`resolveLaunch`, `launcherFor`), `env.ts` (`agentEnv`), `editPatch.ts` |
-| `hub` | hub MCP server + stdio shim, spawn approval and concurrency queues, session limit questions and overrides, agent-to-agent messages, child resume after a fresh quota reading, or 3 minutes past the reset time when none can come (`limitResumes.ts`), first-turn verification of spawned children (`firstTurn.ts`: one relaunch, failed-to-start marking, stall notices), the built-in app guide (`guide.ts`, `app_guide` tool) | `registerHub({ worktrees })` → `HubRuntime`; `SHIM_PATH`, `HUB_TOKEN_ENV` | — |
-| `usage` | per-provider usage readers and store, Claude status-line shim | `registerUsage`, `stopUsage`; `UsageStore`, `readAcpUsage`, `claudeStatusLineSetting`, `ensureShim` | — |
-| `preview` | outputs feed, signed file URLs | `registerPreview`, `walkFiles` | — |
-| `devserver` | run configs, dev-server processes, detected servers, isolated preview proxy | `registerDevServer({ agentProcesses })`, `childEnv` | — |
-| `terminal` | node-pty terminals (desktop only) | `registerTerminal` → TerminalService; `spawnPty`, `ptyEnv`, `Pty`, `TerminalHost` | — |
-| `remote` | tailscale/cloudflared tunnel (started again with backoff when it fails or stops; Tailscale is opened and connected once per run when it is not up, D78), pairing, device tokens, push on turn completion and approval requests | `registerRemote` | — |
-| `skills` | shared skills, instructions, Claude plugins | `registerSkills`; `claudePlugins`, `pluginMcpServers` | — |
-| `knowledge` | agent knowledge view: skills, instructions, memory | `registerKnowledge({ connectors })` | — |
-| `connectors` | `connectors.json`: MCP servers the user connected, handed to every session whatever the harness | `registerConnectors` → `Connectors` | — |
-| `settings` | `settings.json` (validated, one writer) | `registerSettings`; `SettingsStore` | — |
-
-Shared infrastructure lives in `../core/`: `config.ts` (`isPackaged`), `paths.ts` (`resolveInside`, `homeDir`,
-`claudeConfigDir`), `jsonFile.ts` (atomic serialized writes), `signing.ts`, `events.ts` (bus), `router.ts`, `log.ts`, `shellPath.ts` (the user's PATH in an installed app).
-
-Run-time edges that are not imports: hub → `sessions.setHubLauncher` and `sessions.setHubLimitReader`, usage → `sessions.setUsageListener`, connectors → `sessions.setMcpServers`,
-remote → `auth.devices`.
-
-Sessions persists top-level usage pauses and their resume times in the session store. Parents resume two minutes
-after reset while the app is open (`settings.autoResumeParents`, on by default). The hub resumes its children once
-a new usage reading shows room.
-
-No cross-module internal imports are left: expose what another module needs from the owner's `index.ts` or a
-contract file. Example: sessions' sub-agent backfill reads Claude's files through `SubagentHistory`, which
-`agents/index.ts` exports and `daemon.ts` passes into the session registry (`LiveRegistryDeps.subagentHistory`).
-
-`sessions/live.ts` (~990 lines) stays one file: the waiters (`waiters.ts`) were its last piece with its own state.
-The rest (lifecycle, backend sink, sub-agent children, approval routing) shares the entries through `#update`/`#item`,
-so splitting it would only add a callback host.
+`sessions.setUsageListener`; connectors → `sessions.setMcpServers`; remote → `auth.devices`. Sessions' sub-agent
+backfill reads Claude files through `SubagentHistory`, passed by `daemon.ts` as `LiveRegistryDeps.subagentHistory`.
 
 Adding a module: create `<name>/index.ts` with `register<Name>`, add its RPC table in shared, call it from
 `modules/index.ts`, stop children in `ctx.onStop`, and add a section above.

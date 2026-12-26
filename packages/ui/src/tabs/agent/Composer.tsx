@@ -2,6 +2,7 @@ import type { AgentBackendInfo, ApprovalMode, ProviderId, SessionTask } from '@a
 import {
   forwardRef,
   type ReactNode,
+  useCallback,
   useEffect,
   useId,
   useImperativeHandle,
@@ -15,7 +16,7 @@ import { IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { composerButton } from '../../domains/sessions/composer.ts';
 import { fitImages, IMAGE_TYPES, pickImages, readImage } from '../../domains/sessions/images.ts';
-import { type PromptImage, restoreDraft } from '../../domains/sessions/logic.ts';
+import type { PromptImage } from '../../domains/sessions/logic.ts';
 import {
   applySkill,
   backspaceToken,
@@ -37,8 +38,10 @@ import {
   DRAFT_SAVE_MS,
   readDraft,
   readDraftImages,
+  recoverDraft,
   switchDraft,
   watchDraftImages,
+  watchDraftRecovery,
   writeDraft,
   writeDraftImages,
 } from './composerDraft.ts';
@@ -124,7 +127,7 @@ export const Composer = forwardRef<
     saveTimer.current = setTimeout(flush, DRAFT_SAVE_MS);
   }, [text]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once; flush reads refs
-  useEffect(() => {
+  useLayoutEffect(() => {
     window.addEventListener('pagehide', flush);
     return () => {
       window.removeEventListener('pagehide', flush);
@@ -142,6 +145,15 @@ export const Composer = forwardRef<
     latest.current = next.text;
     setText(next.text);
   }, [draftKey]);
+  const showRecoveredDraft = useCallback((next: string) => {
+    latest.current = next;
+    setText(next);
+    setCaret(next.length);
+  }, []);
+  useLayoutEffect(() => {
+    if (p.keepDraftUntilSent) return;
+    return watchDraftRecovery(draftKey, () => latest.current, showRecoveredDraft);
+  }, [draftKey, p.keepDraftUntilSent, showRecoveredDraft]);
   // What the floating menus are placed next to: the skills by the whole composer, the modes by their pill.
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [modeBox, setModeBox] = useState<HTMLSpanElement | null>(null);
@@ -301,14 +313,11 @@ export const Composer = forwardRef<
           return;
         }
         if (ok !== false) return;
-        const shown = d === draft.current;
-        const next = restoreDraft(shown ? latest.current : readDraft(d.key), t);
-        writeDraft(d.key, next);
+        const kept = recoverDraft(d.key, t);
         if (images) writeDraftImages(d.key, [...images, ...readDraftImages(d.key)]);
-        if (!shown) return;
-        latest.current = next;
-        setText(next);
-        setCaret(next.length);
+        if (d !== draft.current) return;
+        // A hidden Agent tab retains its composer state after its effects disconnect.
+        if (kept !== undefined) showRecoveredDraft(kept);
         ta.current?.focus();
       });
   };
