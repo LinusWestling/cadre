@@ -170,7 +170,7 @@ export interface SessionRegistry {
   unsent(sessionId: string, itemId: string, action: 'send' | 'discard'): Promise<void>;
 
   /* ---- lifecycle (D14) ---- */
-  /** Stop every CLI this registry started. Called from daemon stop. */
+  /** Prevent new CLI starts, wait for in-flight starts and closes, then flush session state. */
   stopAll(): Promise<void>;
 }
 
