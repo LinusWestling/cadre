@@ -2,6 +2,12 @@
 
 <!-- What changes for the user, and why. -->
 
+## Ownership and regression risk
+
+<!-- Which module or domain owns the change? Which other consumers could it affect?
+For async work, what happens on switch, reconnect, cancellation or shutdown?
+Name the regression test and any paths you could not verify with mocks. -->
+
 ## Checks
 
 - [ ] `npm run typecheck`, `npm test`, `npm run lint`, `npm run check:boundaries` pass

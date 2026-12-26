@@ -148,19 +148,24 @@ If a message has unconfirmed delivery, check the transcript before sending it ag
 
 ## Develop
 
-Needs Node 24+ and Git. Read [AGENTS.md](AGENTS.md) before changing code.
+Use Node 24+ and Git. Start with the [contributor guide and file map](AGENTS.md) and the
+[architecture and ownership rules](docs/ARCHITECTURE.md). The [decision log](docs/DECISIONS.md) records why those
+choices were made. The nearest area README maps the files you will change.
 
 ```bash
 npm ci
-npm run dev        # daemon + Vite UI at http://localhost:5173
-npm run app        # the packaged desktop app, built from this checkout
-npm run typecheck && npm run lint && npm test && npm run check:boundaries    # the gate (CI runs the same)
-npm run qa:serve   # seeded demo repo with mock agents, for clicking through the UI
+npm run build -w @aieditor/shared
+npm run lint && npm run typecheck && npm test && npm run check:boundaries
 ```
 
-Layout: `packages/shared` (API types, `APP_NAME`), `packages/daemon` (Node service), `packages/ui` (React), `apps/desktop` (Electron). The product name lives only in `packages/shared/src/app.ts`.
+For QA, use `npm run qa:serve` or `npm run qa:desktop`. Both use a seeded repository and
+[mock agents](packages/mock-agent/README.md). Tests and debugging use mocked or recorded responses.
+`npm run dev` starts the daemon and Vite. `npm run app` builds and opens the packaged desktop app.
+Those commands can use installed agent accounts.
 
-Docs: `docs/` holds the architecture, the decisions (D1…) and background research notes. Screenshots and wireframes are not kept in the repo.
+The Electron shell starts the daemon. The daemon owns sessions, repositories and processes. Desktop and phone
+share one React app. All three use [shared contracts](packages/shared/src/README.md). The product name lives in
+`packages/shared/src/app.ts`.
 
 Working on Cadre in Cadre: open this folder (the one with `package.json`) as the repository, not its parent, so agents see the git history.
 
