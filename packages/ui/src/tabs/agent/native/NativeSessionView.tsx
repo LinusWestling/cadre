@@ -36,12 +36,14 @@ import {
   toolCalls,
   worktreeLabel,
 } from '../../../domains/sessions/logic.ts';
+import { useStopping } from '../../../domains/sessions/stopping.ts';
 import { useMarkSessionOpened } from '../../../domains/sessions/visits.ts';
 import { XtermView } from '../../../domains/terminal/XtermView.tsx';
 import { UsageStrip } from '../../../domains/usage/UsageStrip.tsx';
 import { useUsageInspector } from '../../../domains/usage/useUsageInspector.ts';
 import { useApp } from '../../../state/app.tsx';
 import { Composer, type ComposerHandle, type ComposerImage } from '../Composer.tsx';
+import { useDraftSends } from '../draftSends.ts';
 import { FinishBar, useFinishBar } from '../FinishBar.tsx';
 import { YoloConfirm } from '../Modes.tsx';
 import { RelaunchNotice } from '../RelaunchNotice.tsx';
@@ -86,6 +88,7 @@ export function NativeSessionView({
   useMarkSessionOpened(s.id, s.inactiveAt);
   const actions = useSessionActions(s.id);
   const sends = useSend(s.id);
+  const draftSends = useDraftSends(s.id, sends);
   const { finish, worktrees } = useFinishBar(s, sessions, items, loaded && !sends.pending.length);
   const controlLock = sessionControlLock(s);
   const attention = useAttention(s.id);
@@ -96,8 +99,8 @@ export function NativeSessionView({
     termHost.current?.querySelector<HTMLTextAreaElement>('.xterm-helper-textarea')?.focus();
   // Optimistic, like the chat view: the message shows at once above the composer and is confirmed by the
   // item the daemon appends; a send that does not go out comes back into the box and stays here with Retry.
-  const send = (text: string, images?: ComposerImage[]) => sends.send(text, images);
-  const stop = () => void actions.cancel();
+  const send = (text: string, images?: ComposerImage[]) => draftSends.send(text, images);
+  const { stopping, stop } = useStopping(s.id, isBusy(s.state), actions.cancel);
   const setMode = async (m: ApprovalMode, confirmYolo = false) => {
     if (m === 'yolo' && !confirmYolo) return setYoloAsk(true);
     if (await actions.setMode(m, { confirmYolo })) rememberMode(s.provider, m);
@@ -205,7 +208,8 @@ export function NativeSessionView({
           <PendingSends
             pending={sends.pending}
             failed={sends.failed}
-            onRetry={sends.retry}
+            onRetry={draftSends.retry}
+            draftOf={draftSends.draftOf}
             onDismiss={sends.dismiss}
           />
         </div>
@@ -221,6 +225,7 @@ export function NativeSessionView({
           info={info}
           provider="claude"
           working={isBusy(s.state)}
+          stopping={stopping}
           disabled={!!controlLock}
           controlsLocked={controlLock}
           picker={<ModelControl s={s} info={info} lockedReason={controlLock} onStartNew={onStartNew} />}

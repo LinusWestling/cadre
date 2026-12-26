@@ -12,7 +12,7 @@ const connectorsStore = createLiveValue({
   on: { 'connectors.changed': (list) => list },
 });
 
-/** The connectors with save / turn on and off / remove. Errors are toasted; each resolves to the new list. */
+/** The connectors with save / turn on and off / remove. Each resolves to the new list; errors are toasted, except by `setEnabled`. */
 export function useConnectors() {
   const { api } = useApp();
   const { value, error, set } = useLiveValue(connectorsStore);
@@ -23,9 +23,9 @@ export function useConnectors() {
   const [save, saving] = useAction(async (d: ConnectorDraft, replaces?: string) =>
     keep(await api.call('connectors.save', toSaveParams(d, replaces))),
   );
-  const [setEnabled] = useAction(async (name: string, enabled: boolean) =>
-    keep(await api.call('connectors.setEnabled', { name, enabled })),
-  );
+  /** Rejects when it was not saved: the switch itself says so. */
+  const setEnabled = async (name: string, enabled: boolean) =>
+    keep(await api.call('connectors.setEnabled', { name, enabled }));
   const [remove, removing] = useAction(async (name: string) =>
     keep(await api.call('connectors.remove', { name })),
   );

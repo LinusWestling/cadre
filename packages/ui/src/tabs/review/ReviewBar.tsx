@@ -4,6 +4,7 @@ import { IconButton, Segmented } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Menu, type MenuItem } from '../../design/Popover.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
+import type { RemoteOp } from './useGit.ts';
 import type { ReviewCmd } from './util.ts';
 
 export type View = 'split' | 'uni' | 'edit';
@@ -32,6 +33,7 @@ export function ReviewBar({
   narrow,
   status,
   busy,
+  remote,
   onFetch,
   onPull,
   onPush,
@@ -47,6 +49,8 @@ export function ReviewBar({
   narrow: boolean;
   status: GitStatus | undefined;
   busy: boolean;
+  /** The one of the three under way: its button says so. */
+  remote?: RemoteOp | undefined;
   onFetch: () => void;
   onPull: () => void;
   onPush: () => void;
@@ -104,17 +108,19 @@ export function ReviewBar({
           className="btn sm ghost"
           onClick={onFetch}
           disabled={busy}
+          aria-busy={remote === 'git.fetch'}
           data-testid="fetch-btn"
           title="Fetch"
         >
           <Icon name="refresh" size="s" />
-          {narrow ? '' : 'Fetch'}
+          {remote === 'git.fetch' ? 'Fetching…' : narrow ? '' : 'Fetch'}
         </button>
         <button
           type="button"
           className="btn sm ghost"
           onClick={onPull}
           disabled={busy || !head?.upstream}
+          aria-busy={remote === 'git.pull'}
           data-testid="pull-btn"
           title={
             head?.upstream
@@ -125,18 +131,21 @@ export function ReviewBar({
           }
         >
           <Icon name="down" size="s" />
-          {(!narrow || behind > 0) && (
-            <span>
-              {narrow ? '' : 'Pull '}
-              {behind > 0 && <RollingNumber key={head?.branch} value={behind} />}
-            </span>
-          )}
+          {remote === 'git.pull'
+            ? 'Pulling…'
+            : (!narrow || behind > 0) && (
+                <span>
+                  {narrow ? '' : 'Pull '}
+                  {behind > 0 && <RollingNumber key={head?.branch} value={behind} />}
+                </span>
+              )}
         </button>
         <button
           type="button"
           className="btn sm"
           onClick={onPush}
           disabled={busy || !head?.branch || unborn}
+          aria-busy={remote === 'git.push'}
           data-testid="push-btn"
           title={
             unborn
@@ -147,10 +156,14 @@ export function ReviewBar({
           }
         >
           <Icon name="up" size="s" />
-          <span>
-            {noUpstream ? 'Publish ' : 'Push '}
-            {ahead > 0 && <RollingNumber key={head?.branch} value={ahead} />}
-          </span>
+          {remote === 'git.push' ? (
+            'Pushing…'
+          ) : (
+            <span>
+              {noUpstream ? 'Publish ' : 'Push '}
+              {ahead > 0 && <RollingNumber key={head?.branch} value={ahead} />}
+            </span>
+          )}
         </button>
         <IconButton
           icon="more"

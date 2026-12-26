@@ -2,7 +2,10 @@ import type { PermissionRequest, SessionSummary } from '@aieditor/shared';
 import { useState } from 'react';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
 import { isLive } from '../../../domains/sessions/archive.ts';
-import { usePermissionAnswer } from '../../../domains/sessions/components/PermissionButtons.tsx';
+import {
+  AnswerFailed,
+  usePermissionAnswer,
+} from '../../../domains/sessions/components/PermissionButtons.tsx';
 import { useSessionActions } from '../../../domains/sessions/data.ts';
 import { elapsedShort, formatAgo } from '../../../domains/sessions/list.ts';
 import { permissionActions } from '../../../domains/sessions/logic.ts';
@@ -34,23 +37,35 @@ export function RowCommand({
 
 /** Allow / Deny / Open on a sub-session row that waits for a permission (same option rule as the chat card). */
 export function InlineAsk({ ask, onOpen }: { ask: PermissionRequest; onOpen: () => void }) {
-  const { answer, busy } = usePermissionAnswer(ask);
+  const { answer, sent, failed } = usePermissionAnswer(ask);
   const { allowKey, denyKey } = permissionActions(ask);
   return (
     <span className="sx-ask" data-testid="inline-ask">
       {allowKey && (
-        <button type="button" className="go" disabled={busy} onClick={() => answer(allowKey)}>
-          Allow once
+        <button
+          type="button"
+          className="go"
+          disabled={!!sent}
+          aria-busy={sent?.optionId === allowKey}
+          onClick={() => answer(allowKey)}
+        >
+          {sent?.optionId === allowKey ? 'Allowing…' : 'Allow once'}
         </button>
       )}
       {denyKey && (
-        <button type="button" disabled={busy} onClick={() => answer(denyKey)}>
-          Deny
+        <button
+          type="button"
+          disabled={!!sent}
+          aria-busy={sent?.optionId === denyKey}
+          onClick={() => answer(denyKey)}
+        >
+          {sent?.optionId === denyKey ? 'Denying…' : 'Deny'}
         </button>
       )}
       <button type="button" onClick={onOpen}>
         Open
       </button>
+      <AnswerFailed failed={failed} />
     </span>
   );
 }

@@ -117,6 +117,42 @@ export interface RunOpts {
   successActions?: (r: GitOpResult) => ToastAction[];
 }
 
+export type RemoteOp = 'git.fetch' | 'git.pull' | 'git.push';
+const isRemote = (m: string): m is RemoteOp => m === 'git.fetch' || m === 'git.pull' || m === 'git.push';
+
+/**
+ * The fetch, pull or push under way per repository. Every caller goes through `run` (toolbar, commit and push, a
+ * toast's button), so they all show in the toolbar and none starts next to another.
+ */
+export const remoteOps = createRemoteOps();
+export function createRemoteOps() {
+  let ops: ReadonlyMap<string, RemoteOp> = new Map();
+  const subs = new Set<() => void>();
+  const set = (next: ReadonlyMap<string, RemoteOp>) => {
+    ops = next;
+    for (const f of subs) f();
+  };
+  return {
+    of: (repoId: string | undefined): RemoteOp | undefined => (repoId ? ops.get(repoId) : undefined),
+    subscribe(f: () => void) {
+      subs.add(f);
+      return () => {
+        subs.delete(f);
+      };
+    },
+    /** Undefined when another one is under way in this repository. */
+    async run<R>(repoId: string, op: RemoteOp, fn: () => Promise<R>): Promise<R | undefined> {
+      if (ops.has(repoId)) return undefined;
+      set(new Map(ops).set(repoId, op));
+      try {
+        return await fn();
+      } finally {
+        set(new Map([...ops].filter(([id]) => id !== repoId)));
+      }
+    },
+  };
+}
+
 /** Start a session in this checkout with a first message, and open its chat. */
 export function useAskAgent() {
   const { start, openChat } = useStartAsk();
@@ -146,10 +182,14 @@ export function useGit() {
       if (!repoId) return undefined;
       let r: GitOpResult;
       try {
-        r = (await api.call(
-          method as MethodName,
-          { repoId, ...params } as MethodParams<MethodName>,
-        )) as GitOpResult;
+        const call = () =>
+          api.call(
+            method as MethodName,
+            { repoId, ...params } as MethodParams<MethodName>,
+          ) as Promise<GitOpResult>;
+        const done = isRemote(method) ? await remoteOps.run(repoId, method, call) : await call();
+        if (!done) return undefined;
+        r = done;
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         pushToast({

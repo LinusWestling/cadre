@@ -46,20 +46,20 @@ export function PermissionCard({
   /** Deny, then let the user tell the agent why in the composer. */
   onDenyWithNote?: () => void;
 }) {
-  const { answer, busy } = usePermissionAnswer(req);
+  const state = usePermissionAnswer(req);
+  const { answer } = state;
   const { allowKey, denyKey } = permissionActions(req);
 
   useEffect(() => {
     if (!keys) return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        void answer(allowKey);
-      } else if (e.key === 'Backspace') {
-        e.preventDefault();
-        void answer(denyKey);
-      }
+      if (e.key !== 'Enter' && e.key !== 'Backspace') return;
+      e.preventDefault();
+      // A held key answers once, not every request that follows.
+      if (e.repeat) return;
+      if (e.key === 'Enter') void answer(allowKey);
+      else void answer(denyKey);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
@@ -80,7 +80,7 @@ export function PermissionCard({
         </div>
         <div className="bd stack gap-3">
           <div className="t2 sm">{req.title} Nothing has been changed yet; the plan is above.</div>
-          <PermissionButtons req={req} answer={answer} busy={busy} layout="inline" />
+          <PermissionButtons req={req} state={state} layout="inline" />
         </div>
       </div>
     );
@@ -117,13 +117,7 @@ export function PermissionCard({
           {command && requestReason(req) ? `“${requestReason(req)}” ` : ''}
           {what}
         </div>
-        <PermissionButtons
-          req={req}
-          answer={answer}
-          busy={busy}
-          layout="inline"
-          onDenyWithNote={onDenyWithNote}
-        />
+        <PermissionButtons req={req} state={state} layout="inline" onDenyWithNote={onDenyWithNote} />
       </div>
     </div>
   );

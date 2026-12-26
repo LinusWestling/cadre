@@ -215,7 +215,7 @@ const WHAT: Partial<Record<Perm['kind'], string>> = {
 };
 
 function Answer({ perm, armed }: { perm: Perm; armed: boolean }) {
-  const { answer, busy } = usePermissionAnswer(perm);
+  const state = usePermissionAnswer(perm);
   const what = perm.detail.command ?? perm.detail.url ?? perm.detail.paths?.join('\n') ?? perm.title;
   return (
     <>
@@ -226,7 +226,7 @@ function Answer({ perm, armed }: { perm: Perm; armed: boolean }) {
           In {perm.detail.cwd}
         </div>
       )}
-      <PermissionButtons req={perm} answer={answer} busy={busy || !armed} layout="inline" hints={false} />
+      <PermissionButtons req={perm} state={state} locked={!armed} layout="inline" hints={false} />
     </>
   );
 }

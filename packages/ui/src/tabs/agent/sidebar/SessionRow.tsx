@@ -64,6 +64,8 @@ export interface RowEnv {
   /** Archived sessions ticked for deletion; null when not selecting. */
   picked: ReadonlySet<string> | null;
   togglePick: (id: string) => void;
+  /** Sessions being archived now. */
+  leaving: ReadonlySet<string>;
   onArchiveFinished: (parent: SessionSummary, children: SessionSummary[]) => void;
   /** Open the row menu for `s` at a screen point. */
   openMenu: (s: SessionSummary, finished: SessionSummary[], x: number, y: number) => void;
@@ -158,9 +160,12 @@ export function SessionRow({
   const sub = statusText(s, waiting, parent);
   const rank = env.ranks.get(s.id)?.rank;
   const spawn = !s.archived && waiting && !perm;
-  const status = spawn
-    ? { tone: 'need', label: 'Needs approval', icon: 'shield', canRetry: false }
-    : cardStatus(s, tone, perm, rank);
+  const leaving = env.leaving.has(s.id) && !s.archived;
+  const status = leaving
+    ? { tone: 'idle', label: 'Archiving…', icon: 'archive', canRetry: false }
+    : spawn
+      ? { tone: 'need', label: 'Needs approval', icon: 'shield', canRetry: false }
+      : cardStatus(s, tone, perm, rank);
   const on = s.id === selected;
   const hiddenSelection = foldedKids && descendants.some((c) => c.id === selected);
   const hiddenIds = new Set(foldedKids ? descendants.map((c) => c.id) : []);
@@ -189,12 +194,15 @@ export function SessionRow({
   const picking = inArchive && env.picked !== null;
   const isPicked = picking && !!env.picked?.has(s.id);
   const select = () => (picking ? env.togglePick(s.id) : env.onSelect(s.id));
-  const archiveToggle = () => (s.archived ? env.onUnarchive(s) : env.onArchive(s));
+  const archiveToggle = () => {
+    if (!leaving) s.archived ? env.onUnarchive(s) : env.onArchive(s);
+  };
 
   // Running or selected rows show their last two commands (current with a timer, then the one before with its outcome).
   const roomy = !s.archived && (tone === 'run' || tone === 'need' || on);
   const shown = perm ? [] : (s.recent ?? []).slice(-(roomy ? 2 : 1)).reverse();
   const second = (() => {
+    if (leaving) return null;
     if (s.archived) return env.repoName.get(s.repoId) ?? 'Unknown repository';
     const resume = env.autoResumes.get(s.id);
     if (resume) return resume;
@@ -220,7 +228,10 @@ export function SessionRow({
       className={`sx-node${foldedKids ? ' folded' : ''}${foldedKids && descendants.length > 1 ? ' multi' : ''}`}
       role="none"
     >
-      <div className={`sx-row t-${status.tone}${kid ? ' kid' : ''}${on ? ' on' : ''}`} role="none">
+      <div
+        className={`sx-row t-${status.tone}${kid ? ' kid' : ''}${on ? ' on' : ''}${leaving ? ' leaving' : ''}`}
+        role="none"
+      >
         <div className="sx-l1">
           <button
             type="button"
@@ -333,7 +344,7 @@ export function SessionRow({
         {ask && <InlineAsk key={ask.id} ask={ask} onOpen={select} />}
         {on && status.canRetry && <RetrySession id={s.id} />}
         {hist.length > 0 && <ChildHistory hist={hist} more={more} now={now} onOpen={select} />}
-        {!picking && (
+        {!picking && !leaving && (
           <span className="sx-acts">
             {s.archived && (
               <button

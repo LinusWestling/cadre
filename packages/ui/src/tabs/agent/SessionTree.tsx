@@ -81,6 +81,7 @@ export function SessionTree({
   onArchive,
   onUnarchive,
   onArchiveFinished,
+  leaving,
   onDelete,
 }: {
   sessions: SessionSummary[];
@@ -103,6 +104,8 @@ export function SessionTree({
   onUnarchive: (s: SessionSummary) => void;
   /** Archive these finished children of `parent` in one go. */
   onArchiveFinished: (parent: SessionSummary, children: SessionSummary[]) => void;
+  /** Sessions being archived now. */
+  leaving: ReadonlySet<string>;
   /** Delete these archived sessions for good (the caller confirms). */
   onDelete: (ids: string[]) => void;
 }) {
@@ -238,6 +241,7 @@ export function SessionTree({
     onArchive,
     onUnarchive,
     onArchiveFinished,
+    leaving,
     onDelete,
     picked: ui.picked,
     togglePick: ui.togglePick,

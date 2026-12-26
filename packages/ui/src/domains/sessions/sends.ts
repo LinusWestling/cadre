@@ -130,11 +130,12 @@ function createSendStore(api: SendApi, sessionId: string, transcript: LiveStore<
     },
     getSnapshot: () => state,
     send,
-    retry(id: string) {
+    /** Sends a failed message again. Resolves like `send`; true when there is nothing to retry. */
+    retry(id: string): Promise<boolean> {
       const failed = state.failed.find((f) => f.id === id);
-      if (!failed || !canRetrySend(failed)) return;
+      if (!failed || !canRetrySend(failed)) return Promise.resolve(true);
       dismiss(id);
-      void send(failed.text, failed.images);
+      return send(failed.text, failed.images);
     },
     dismiss,
   };

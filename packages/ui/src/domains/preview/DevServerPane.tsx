@@ -79,6 +79,8 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
   }, [logs]);
 
+  const [doing, setDoing] = useState<{ kind: 'start' | 'stop' | 'restart'; id: string } | null>(null);
+  const doingRef = useRef(false);
   const [runAct] = useAction(async (kind: 'start' | 'stop' | 'restart', configId: string) => {
     if (kind !== 'start')
       await api.call('devserver.stop', {
@@ -88,8 +90,16 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
     if (kind !== 'stop') await api.call('devserver.start', { repoId, configId });
   });
   const act = (kind: 'start' | 'stop' | 'restart') => {
-    if (selId) void runAct(kind, selId).then(() => states.reload());
+    if (!selId || doingRef.current) return;
+    doingRef.current = true;
+    setDoing({ kind, id: selId });
+    void runAct(kind, selId).then(() => {
+      doingRef.current = false;
+      setDoing(null);
+      states.reload();
+    });
   };
+  const now = doing?.id === selId ? doing?.kind : undefined;
   const [saveConfigs] = useAction(async (next: DevServerConfig[]) => {
     await api.call('devserver.saveConfigs', { repoId, configs: next });
     configs.reload();
@@ -131,10 +141,12 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
               type="button"
               className="btn sm ghost"
               title={`Ends process ${det.pid}: ${det.command}`}
+              disabled={!!doing}
+              aria-busy={now === 'stop'}
               onClick={() => void act('stop')}
             >
               <Icon name="stop" size="s" />
-              Stop
+              {now === 'stop' ? 'Stopping…' : 'Stop'}
             </button>
           </>
         )}
@@ -150,21 +162,40 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
                     ? `crashed${state?.exitCode !== undefined ? ` (exit ${state.exitCode})` : ''}`
                     : 'stopped'}
             </span>
-            {status === 'running' || status === 'starting' ? (
+            {(status === 'running' || status === 'starting' || now === 'stop' || now === 'restart') &&
+            now !== 'start' ? (
               <>
-                <button type="button" className="btn sm ghost" onClick={() => void act('stop')}>
+                <button
+                  type="button"
+                  className="btn sm ghost"
+                  disabled={!!doing}
+                  aria-busy={now === 'stop'}
+                  onClick={() => void act('stop')}
+                >
                   <Icon name="stop" size="s" />
-                  Stop
+                  {now === 'stop' ? 'Stopping…' : 'Stop'}
                 </button>
-                <button type="button" className="btn sm ghost" onClick={() => void act('restart')}>
+                <button
+                  type="button"
+                  className="btn sm ghost"
+                  disabled={!!doing}
+                  aria-busy={now === 'restart'}
+                  onClick={() => void act('restart')}
+                >
                   <Icon name="refresh" size="s" />
-                  Restart
+                  {now === 'restart' ? 'Restarting…' : 'Restart'}
                 </button>
               </>
             ) : (
-              <button type="button" className="btn sm pri" onClick={() => void act('start')}>
+              <button
+                type="button"
+                className="btn sm pri"
+                disabled={!!doing}
+                aria-busy={now === 'start'}
+                onClick={() => void act('start')}
+              >
                 <Icon name="play" size="s" />
-                {status === 'crashed' ? 'Restart' : 'Start'}
+                {now === 'start' ? 'Starting…' : status === 'crashed' ? 'Restart' : 'Start'}
               </button>
             )}
           </>
@@ -261,9 +292,23 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
                 <span className="mono t3 xs">
                   {cfg.command} → port {cfg.port}
                 </span>
-                <button type="button" className="btn pri" onClick={() => void act('start')}>
+                <button
+                  type="button"
+                  className="btn pri"
+                  disabled={!!doing}
+                  aria-busy={!!now}
+                  onClick={() => void act('start')}
+                >
                   <Icon name="play" size="s" />
-                  {status === 'crashed' ? 'Restart' : 'Start'}
+                  {now
+                    ? now === 'stop'
+                      ? 'Stopping…'
+                      : now === 'restart'
+                        ? 'Restarting…'
+                        : 'Starting…'
+                    : status === 'crashed'
+                      ? 'Restart'
+                      : 'Start'}
                 </button>
               </>
             )}

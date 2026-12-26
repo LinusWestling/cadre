@@ -26,6 +26,15 @@ export function Toggle({ on, onChange, label, disabled, size, testId }: ChoicePr
   );
 }
 
+/** Under a switch whose save failed: it is back where it was. */
+export function SwitchFailed({ failed }: { failed: boolean }) {
+  return failed ? (
+    <span className="warn-t xs" role="alert" data-testid="switch-failed">
+      Could not save. Switched back.
+    </span>
+  ) : null;
+}
+
 /** Checkbox in the wireframe look (`.chk`), keyboard operable. */
 export function Checkbox({ on, onChange, label, disabled, testId }: ChoiceProps) {
   return (

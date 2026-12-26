@@ -9,7 +9,8 @@ import {
   type ProviderId,
 } from '@aieditor/shared';
 import { useState } from 'react';
-import { Checkbox, Toggle } from '../../design/controls.tsx';
+import { useSavedSwitch } from '../../api/savedSwitch.ts';
+import { Checkbox, SwitchFailed, Toggle } from '../../design/controls.tsx';
 import { Avatar, Icon } from '../../design/Icon.tsx';
 import { Disclosure, SettingsGroup } from '../../design/layout.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
@@ -34,7 +35,7 @@ function Harness({
   info: AgentBackendInfo | undefined;
   connect: ReturnType<typeof useConnect>;
 }) {
-  const { settings, patch } = useSettings();
+  const { settings, patch, save: saveOrThrow } = useSettings();
   const [modelsOpen, setModelsOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const cfg = settings?.backends[id];
@@ -44,8 +45,11 @@ function Harness({
   const name = BACKEND_LABEL[id]?.name ?? HARNESSES[id].name;
   const model = cfg?.defaultModel ?? '';
   const effort = cfg?.defaultEffort ?? '';
-  const save = (change: Partial<NonNullable<typeof cfg>>) =>
-    patch({ backends: { [id]: { enabled, ...cfg, ...change } } });
+  const changed = (change: Partial<NonNullable<typeof cfg>>) => ({
+    backends: { [id]: { enabled, ...cfg, ...change } },
+  });
+  const save = (change: Partial<NonNullable<typeof cfg>>) => patch(changed(change));
+  const use = useSavedSwitch(enabled, (on) => saveOrThrow(changed({ enabled: on })));
 
   return (
     <div className="stack gap-2" data-testid={`backend-${id}`}>
@@ -58,13 +62,9 @@ function Harness({
         <div className="grow">
           <b>Use this backend</b>
           <div className="t3 xs">Show {name} in the composer.</div>
+          <SwitchFailed failed={use.failed} />
         </div>
-        <Toggle
-          on={enabled}
-          disabled={!settings}
-          label={`Use backend ${name}`}
-          onChange={(on) => void save({ enabled: on })}
-        />
+        <Toggle on={use.on} disabled={!settings} label={`Use backend ${name}`} onChange={use.flip} />
       </div>
       <label className="row wrap">
         <span className="grow">Default model</span>

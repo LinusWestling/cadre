@@ -1,6 +1,13 @@
 import type { PermissionRequest, RecentRepo, SessionSummary } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
-import { attentionCounts, mergeOrder, orderByAttention, pruneVisits, sessionAttention } from './attention.ts';
+import {
+  attentionCounts,
+  mergeOrder,
+  orderByAttention,
+  pruneVisits,
+  type SessionVisits,
+  sessionAttention,
+} from './attention.ts';
 import { filesChangedText, permissionLine } from './list.ts';
 
 const at = (second: number) => new Date(second * 1000).toISOString();
@@ -91,20 +98,41 @@ describe('attention ordering', () => {
     expect(sessionAttention(failed, { ...visits, opened: { seen: 11_000 } }).rank).toBe(3);
   });
 
-  it('sorts repositories by their best rank and name, regardless of timestamp across repositories', () => {
-    const sessions = [
-      session('quiet', { repoId: 'a' }),
-      session('need-z', { repoId: 'z', state: 'waiting', updatedAt: at(2) }),
-      session('need-b', { repoId: 'b', state: 'waiting', updatedAt: at(9) }),
-      session('ready', { repoId: 'c', state: 'done', inactiveAt: at(4) }),
-    ];
-    const repos = [repo('a', 'A'), repo('z', 'Z'), repo('b', 'B'), repo('c', 'C')];
-    expect(orderByAttention(sessions, repos, [], visits).groups.map(({ g }) => g.repoId)).toEqual([
-      'b',
-      'z',
-      'c',
-      'a',
-    ]);
+  it('keeps repositories in name order whatever their sessions are doing', () => {
+    const repos = [repo('z', 'zeta'), repo('b', 'Beta'), repo('c', 'core'), repo('a', 'alpha')];
+    const order = (patch: Record<string, Partial<SessionSummary>>, opened: SessionVisits = visits) =>
+      orderByAttention(
+        repos.map((r) => session(`in-${r.id}`, { repoId: r.id, ...patch[r.id] })),
+        repos,
+        [],
+        opened,
+      ).groups.map(({ g }) => g.name);
+    const byName = ['alpha', 'Beta', 'core', 'zeta'];
+    const busy: Record<string, Partial<SessionSummary>> = {
+      z: { state: 'waiting', waitingAt: at(2) },
+      c: { state: 'error', inactiveAt: at(4) },
+      b: { state: 'running' },
+    };
+    expect(order({})).toEqual(byName);
+    expect(order(busy)).toEqual(byName);
+    // Opening the failed chat lowers its rank. Its repository stays where it was.
+    expect(order(busy, { ...visits, opened: { 'in-c': 9000 } })).toEqual(byName);
+  });
+
+  it('orders only parent sessions by importance and leaves sub-sessions in creation order', () => {
+    const { groups } = orderByAttention(
+      [
+        session('quiet'),
+        session('parent', { createdAt: at(2) }),
+        session('first', { parentId: 'parent', createdAt: at(3) }),
+        session('urgent', { parentId: 'parent', createdAt: at(4), state: 'waiting', waitingAt: at(5) }),
+      ],
+      [repo('a', 'A')],
+      [],
+      visits,
+    );
+    expect(groups[0]?.tree.roots.map((s) => s.id)).toEqual(['parent', 'quiet']);
+    expect(groups[0]?.tree.kids.get('parent')?.map((s) => s.id)).toEqual(['first', 'urgent']);
   });
 
   it('requires a completion after the baseline or last visit and skips stopped and archived sessions', () => {

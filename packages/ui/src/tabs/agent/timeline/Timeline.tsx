@@ -9,7 +9,7 @@ import { PendingSends } from '../../../domains/sessions/components/PendingSends.
 import { SessionActivity } from '../../../domains/sessions/components/SessionActivity.tsx';
 import { UserMessageStatus } from '../../../domains/sessions/components/UserMessageStatus.tsx';
 import { UserMessageText } from '../../../domains/sessions/components/UserMessageText.tsx';
-import type { FailedSend, PendingSend } from '../../../domains/sessions/logic.ts';
+import type { FailedDraft, FailedSend, PendingSend } from '../../../domains/sessions/logic.ts';
 import { skillNames } from '../../../domains/sessions/slash.ts';
 import {
   groupTimeline,
@@ -76,6 +76,7 @@ export function Timeline({
   sends?: {
     pending: PendingSend[];
     failed: FailedSend[];
+    draftOf?: (id: string) => FailedDraft;
     onRetry: (id: string) => void;
     onDismiss: (id: string) => void;
   };

@@ -149,7 +149,7 @@ export function ActivityRail({
 
 /** A pending approval: the shared permission buttons (plan approval keeps the CLI's wording), no key hints. */
 function ApprovalCard({ p }: { p: PermissionRequest }) {
-  const { answer, busy } = usePermissionAnswer(p);
+  const state = usePermissionAnswer(p);
   const what = p.detail.command ?? p.detail.url ?? p.detail.paths?.join(', ') ?? p.detail.tool ?? '';
   return (
     <div className="tc ask native-approval" data-testid="native-approval">
@@ -160,7 +160,7 @@ function ApprovalCard({ p }: { p: PermissionRequest }) {
       </div>
       {what && <div className="cmd">{what}</div>}
       <div className="bd stack gap-1">
-        <PermissionButtons req={p} answer={answer} busy={busy} layout="inline" hints={false} />
+        <PermissionButtons req={p} state={state} layout="inline" hints={false} />
         <span className="t3 xs">answers Claude’s own prompt</span>
       </div>
     </div>

@@ -1,12 +1,12 @@
 import type { BranchHead, DiffHunk } from '@aieditor/shared';
-import { useRef, useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import { useAction } from '../../api/action.ts';
 import { baseName } from '../../domains/git/logic.ts';
 import { useApp } from '../../state/app.tsx';
 import type { CommitProgress } from './CommitBar.tsx';
 import type { DiscardTarget } from './DiscardModal.tsx';
 import { pushToast } from './gitToast.tsx';
-import type { useGit } from './useGit.ts';
+import { remoteOps, type useGit } from './useGit.ts';
 import { sendReviewCmd } from './util.ts';
 
 /** What "Discard hunk" names: its path, line counts and the function header git printed. */
@@ -37,7 +37,9 @@ export function useReviewActions(
   const bulkAction = bulk?.repoId === repoId ? bulk?.action : undefined;
   const [commitProgress, setCommitProgress] = useState<CommitProgress | null>(null);
   const commitInFlight = useRef(false);
-  const [act, busy] = useAction((fn: () => Promise<unknown>) => fn());
+  const [act, acting] = useAction((fn: () => Promise<unknown>) => fn());
+  const remote = useSyncExternalStore(remoteOps.subscribe, () => remoteOps.of(repoId));
+  const busy = acting || !!remote;
 
   const stage = (paths: string[]) => run('git.stage', { paths });
   const unstage = (paths: string[]) => run('git.unstage', { paths });
@@ -134,6 +136,7 @@ export function useReviewActions(
 
   return {
     busy,
+    remote,
     bulkAction,
     commitProgress,
     stage,

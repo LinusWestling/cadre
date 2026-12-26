@@ -41,6 +41,8 @@ export function useSettings(): {
     p: Record<string, unknown>,
     expectedPrompts?: MethodParams<'settings.set'>['expectedPrompts'],
   ) => Promise<boolean>;
+  /** Like `patch`, but rejects instead of showing a toast: for a control that says so itself. */
+  save: (p: Record<string, unknown>) => Promise<void>;
 } {
   const { api, toast } = useApp();
   const { value, set } = useLiveValue(settingsStore);
@@ -52,7 +54,11 @@ export function useSettings(): {
     },
     [api, toast, set],
   );
-  return { settings: value, patch };
+  const save = useCallback(
+    async (p: Record<string, unknown>) => set(await api.call('settings.set', { patch: p })),
+    [api, set],
+  );
+  return { settings: value, patch, save };
 }
 
 const FALLBACK: Parameters<typeof resolveDefaultMode>[0] = {

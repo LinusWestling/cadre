@@ -579,6 +579,28 @@ export function restoreDraft(current: string, failed: string): string {
   return current.includes(failed) ? current : `${current}\n${failed}`;
 }
 
+/** What the composer holds of a failed message: its text and pictures as they came back, another text, or nothing. */
+export type FailedDraft = 'back' | 'edited' | 'empty';
+
+export function failedDraft(
+  failed: Pick<PendingSend, 'text' | 'images'>,
+  text: string,
+  images: readonly PromptImage[],
+): FailedDraft {
+  if (!text.trim() && !images.length) return 'empty';
+  const whole = text.includes(failed.text) && (failed.images ?? []).every((image) => images.includes(image));
+  return whole ? 'back' : 'edited';
+}
+
+/** The composer text without the untouched copy of a failed message, keeping what was typed around it. */
+export function withoutFailed(text: string, failed: string): string {
+  const at = text.lastIndexOf(failed);
+  if (at < 0) return text;
+  return [text.slice(0, at).replace(/\n$/, ''), text.slice(at + failed.length).replace(/^\n/, '')]
+    .filter(Boolean)
+    .join('\n');
+}
+
 export function isQuestionRequest(req: PermissionRequest): boolean {
   return Boolean(req.questions || req.limitRaise);
 }

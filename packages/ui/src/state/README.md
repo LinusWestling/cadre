@@ -13,6 +13,7 @@ in `domains/`; component-local state stays with the component. Import directly f
 | `desktop.ts` | `desktop` preload bridge, `isMac`, `hint`; re-exports `DesktopBridge` and `UpdateEvent`. |
 | `update.ts` | `useUpdate`: live Electron update state and loopback-only QA simulation. |
 | `updateChip.ts` | Pure `updateChip` view model; `updateChip.test.ts` covers update states. |
+| `idleRestart.ts` | "Restart when idle": the plan the update chip shows, its cancel, and the check that restarts. |
 | `updateNotes.ts` | `parseUpdateNotes`, `updateCompareUrl`, `updateSummary`: per-version release notes for the update popover; `updateNotes.test.ts`. |
 | `theme.ts` | Theme preference persistence, DOM application and system-theme watching. |
 | `accentHue.ts` | Accent hue (the slider's HSL hue, default 179) and the "No accent" flag (`data-accent="none"`): persistence and DOM application; `accentHue.test.ts`. |

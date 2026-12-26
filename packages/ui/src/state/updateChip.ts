@@ -8,7 +8,7 @@ export interface UpdateChipView {
 }
 
 /** What the top-bar update chip shows; null until a check has something to report. */
-export function updateChip(u: UpdateEvent): UpdateChipView | null {
+export function updateChip(u: UpdateEvent, whenIdle = false): UpdateChipView | null {
   if (u.state === 'error')
     return {
       label: 'Update issue',
@@ -26,6 +26,13 @@ export function updateChip(u: UpdateEvent): UpdateChipView | null {
   if (u.state !== 'downloaded') return null;
   if (u.installing)
     return { label: 'Updating…', tone: 'ac', busy: true, title: 'Installing the update, then restarting' };
+  if (whenIdle)
+    return {
+      label: 'Restarts when idle',
+      tone: 'ac',
+      busy: false,
+      title: 'Installs the update once no session is running. Click to change',
+    };
   if (u.installError) return { label: 'Retry update', tone: 'bad', busy: false, title: u.installError };
   return {
     label: 'Update',

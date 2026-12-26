@@ -13,7 +13,8 @@ vi.mock('../../../design/hooks/usePref.ts', () => ({
 }));
 
 vi.mock('../../../domains/sessions/components/PermissionButtons.tsx', () => ({
-  usePermissionAnswer: () => ({ answer: vi.fn(), busy: false }),
+  usePermissionAnswer: () => ({ answer: vi.fn(), sent: null, failed: false }),
+  AnswerFailed: () => null,
 }));
 
 const at = '2026-12-26T14:00:00.000Z';
@@ -58,12 +59,14 @@ function Branch({
   expanded,
   requests = [],
   spawnId,
+  leaving,
 }: {
   every: SessionSummary[];
   selected?: string;
   expanded?: boolean;
   requests?: PermissionRequest[];
   spawnId?: string;
+  leaving?: string;
 }) {
   const byId = new Map(every.map((s) => [s.id, s]));
   const sidebar = useSidebarState(selected, byId);
@@ -98,6 +101,7 @@ function Branch({
     picked: null,
     togglePick: noop,
     onArchiveFinished: noop,
+    leaving: new Set(leaving ? [leaving] : []),
     openMenu: noop,
   };
   return createElement(SessionRow, {
@@ -111,6 +115,13 @@ function Branch({
 }
 
 describe('desktop session cards', () => {
+  it('says it is being archived and offers nothing else meanwhile', () => {
+    const html = renderToStaticMarkup(createElement(Branch, { every: [parent], leaving: parent.id }));
+    expect(html).toContain('Archiving…');
+    expect(html).toContain(' leaving"');
+    expect(html).not.toContain('data-testid="session-archive"');
+  });
+
   it('starts a branch collapsed with the full title, model, effort and both kinds of subs counted', () => {
     const html = renderToStaticMarkup(createElement(Branch, { every: [parent, child, lane] }));
     expect(html).toContain('class="sx-node folded"');

@@ -161,6 +161,7 @@ export function ReviewTab({
       narrow={compact}
       status={status}
       busy={actions.busy}
+      remote={actions.remote}
       onFetch={actions.fetch}
       onPull={actions.pull}
       onPush={actions.push}

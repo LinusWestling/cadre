@@ -12,6 +12,7 @@ import { useSetupCommand } from '../domains/agents/useConnect.ts';
 import { isBusy } from '../domains/sessions/logic.ts';
 import { useApp } from '../state/app.tsx';
 import { desktop } from '../state/desktop.ts';
+import { idleRestart, restartIfIdle, useIdleRestart } from '../state/idleRestart.ts';
 import { overlays, useOverlays } from '../state/overlays.ts';
 import { useUpdate } from '../state/update.ts';
 import { updateChip } from '../state/updateChip.ts';
@@ -158,8 +159,9 @@ export function QuitModal() {
 export function UpdateChip() {
   const u = useUpdate();
   const { api, toast } = useApp();
+  const whenIdle = useIdleRestart();
   const [openOrInstall, checkingSessions] = useAction(async () => {
-    if (u.state !== 'downloaded' || !desktop) {
+    if (u.state !== 'downloaded' || !desktop || whenIdle) {
       overlays.setUpdate(true);
       return;
     }
@@ -174,7 +176,7 @@ export function UpdateChip() {
   useEffect(() => {
     if (u.installError) toast(`Could not install the update: ${u.installError}`, 'error');
   }, [u.installError, toast]);
-  const chip = updateChip(u);
+  const chip = updateChip(u, whenIdle);
   if (!chip) return null;
   return (
     <button
@@ -197,8 +199,8 @@ export function UpdateChip() {
 export function UpdatePrompt() {
   const { update } = useOverlays();
   const u = useUpdate();
-  const { api, toast } = useApp();
-  const [idleRestart, setIdleRestart] = useState(false);
+  const { api } = useApp();
+  const whenIdle = useIdleRestart();
   const [busy, setBusy] = useState<{ sessions: number; dev: number } | null>(null);
 
   useEffect(() => {
@@ -211,18 +213,18 @@ export function UpdatePrompt() {
 
   // "Restart when idle": poll the sessions; restart once none is running.
   useEffect(() => {
-    if (!idleRestart) return;
-    const t = setInterval(async () => {
-      const s = await api.call('session.list', {}).catch(() => null);
-      if (s && !s.some((x) => isBusy(x.state))) {
-        clearInterval(t);
-        setIdleRestart(false);
-        overlays.setUpdate(true);
-        desktop?.restartForUpdate?.();
-      }
-    }, 3000);
+    if (!whenIdle) return;
+    const look = () =>
+      restartIfIdle(
+        async () => (await api.call('session.list', {})).some((s) => isBusy(s.state)),
+        () => {
+          overlays.setUpdate(true);
+          desktop?.restartForUpdate?.();
+        },
+      );
+    const t = setInterval(() => void look(), 3000);
     return () => clearInterval(t);
-  }, [idleRestart, api]);
+  }, [whenIdle, api]);
 
   const close = () => overlays.setUpdate(false);
   useEscape(close, update);
@@ -301,6 +303,7 @@ export function UpdatePrompt() {
       )}
       {ready && (
         <div className="card pad t2 xs">
+          {whenIdle && 'The app restarts once no session is running. '}
           Restarting stops {busy?.sessions ?? 0} running session{busy?.sessions === 1 ? '' : 's'} and any dev
           server. Sessions resume where the CLI supports it.
         </div>
@@ -311,14 +314,14 @@ export function UpdatePrompt() {
             <button
               type="button"
               className="btn pri"
-              disabled={idleRestart || u.installing}
+              disabled={u.installing}
               onClick={() => {
-                setIdleRestart(true);
-                toast('Will restart when no session is running');
+                idleRestart.set(!whenIdle);
                 close();
               }}
+              data-testid="update-when-idle"
             >
-              Restart when idle
+              {whenIdle ? 'Cancel restart' : 'Restart when idle'}
             </button>
             <button
               type="button"

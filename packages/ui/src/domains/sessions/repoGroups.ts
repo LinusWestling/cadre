@@ -4,7 +4,7 @@ import { isLive } from './archive.ts';
 import { sidebarAnchor, sidebarSessions } from './lanes.ts';
 import { buildTree, subCounts } from './list.ts';
 
-/** Repository membership and active totals shared by the phone and desktop. The desktop applies attention ordering separately. */
+/** Repository membership and active totals shared by the phone and desktop. Both keep this name order. The desktop orders the parent sessions inside each one. */
 export interface RepoGroup {
   repoId: string;
   name: string;
