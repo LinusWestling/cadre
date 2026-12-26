@@ -11,7 +11,7 @@ import {
 } from '../activity.ts';
 import { useTranscript } from '../data.ts';
 import { toolMeta } from '../logic.ts';
-import { type ToolItem, timeLabel } from '../timeline.ts';
+import { type ActivityItem, type ToolItem, timeLabel } from '../timeline.ts';
 import './sessionActivity.css';
 
 interface Context {
@@ -24,7 +24,7 @@ const sections: ActivityGroup[] = ['Needs review', 'In progress', 'Completed', '
 const icons = ['warn', 'clock', 'check', 'mail'];
 const count = (n: number, label: string) => n + ' ' + label + (n === 1 ? '' : 's');
 
-export function SessionActivity({ items, ...ctx }: Context & { items: ChatItem[] }) {
+export function SessionActivity({ items, ...ctx }: Context & { items: ActivityItem[] }) {
   const [view, setView] = useState<'groups' | 'errors' | 'history' | null>(null);
   const rows = activityRows(items, ctx.viewer);
   const failures = rows.flatMap((r) => r.calls.filter((i) => i.toolCall.status === 'failed'));
@@ -159,7 +159,7 @@ function SessionRow({
             ? count(row.calls.length, 'call')
             : messages
               ? count(messages, 'message')
-              : count(row.items.length, 'note')}
+              : count(row.items.length, 'thought')}
         </span>
         {row.duration && !row.live && <span className="sa-time">{row.duration}</span>}
       </button>
@@ -191,7 +191,7 @@ function ActivityDetail({
     ['Files', files],
     ['Tool calls', calls],
     ['Assignment', row.items.filter((e) => e.kind === 'hub' && e.direction === 'task')],
-    ['Notes', row.items.filter((e) => e.kind !== 'hub' && e.kind !== 'tool')],
+    ['Thinking', row.items.filter((e) => e.kind === 'thought')],
   ] as const;
   const tabs = groups.filter(([, a]) => a.length);
   const active = tabs.find(([name]) => name === selected) ?? tabs[0];

@@ -65,7 +65,7 @@ backend, so `antigravity-acp` and `gemini-cli-acp` are both Gemini with differen
 | `tests` | Interpolation tests: writes `test/interpolate.test.ts`, asks to run tests (Claude, Accept edits) | ag-perm, ph-chat, ph-approved, ph-push |
 | `a11y` | Chart accessibility: SVG title + desc in `TideChart.tsx` | ag-child, ag-report |
 | `readme` | README + screenshots (Kimi): `npm run dev` asks, fetch doesn't, README edit, output SVG | ag-usage-na, pv-outputs, pv-md |
-| `markdown` | Notes, reads, search, a shell run and an edit fold into one Finished row; the answer is GFM (headings, lists, table, code, link, raw HTML as text) | ag-chat |
+| `markdown` | Assistant messages stay in chat between collapsed runs of reads, search, thinking, shell and edits. The final answer uses GFM (headings, lists, table, code, link, raw HTML as text) | ag-chat |
 | `verify-curve` | Verify curve: fetch, compare script, `outputs/accuracy-report.csv` | ag-usage-api, pv-csv |
 | `revert` | Two edits to the same lines (revert of the first warns) | ag-revert |
 | `crash` | Edit, then the CLI dies mid-command (stderr + exit 1) | ag-crash |

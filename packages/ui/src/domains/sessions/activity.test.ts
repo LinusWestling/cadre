@@ -1,7 +1,7 @@
-import type { ChatItem, ToolKind } from '@aieditor/shared';
+import type { ToolKind } from '@aieditor/shared';
 import { expect, it } from 'vitest';
 import { activityLabel, activityRows, category } from './activity.ts';
-import { groupTimeline } from './timeline.ts';
+import { type ActivityItem, groupTimeline } from './timeline.ts';
 
 const at = '2026-01-01T10:00:00Z';
 const hub = (
@@ -9,8 +9,17 @@ const hub = (
   direction: 'message' | 'task' | 'report',
   fromSessionId: string,
   toSessionId: string,
-): ChatItem => ({ kind: 'hub', at, id, direction, fromSessionId, toSessionId, text: id, untrusted: true });
-const tool = (id: string, kind: ToolKind, childSessionId?: string): ChatItem => ({
+): ActivityItem => ({
+  kind: 'hub',
+  at,
+  id,
+  direction,
+  fromSessionId,
+  toSessionId,
+  text: id,
+  untrusted: true,
+});
+const tool = (id: string, kind: ToolKind, childSessionId?: string): ActivityItem => ({
   kind: 'tool',
   id,
   at,

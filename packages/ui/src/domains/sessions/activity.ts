@@ -1,10 +1,10 @@
 import type { ChatItem, SessionSummary } from '@aieditor/shared';
-import { elapsed, isFinished, type ToolItem } from './timeline.ts';
+import { type ActivityItem, elapsed, isFinished, type ToolItem } from './timeline.ts';
 
 export type ActivityGroup = 'Needs review' | 'In progress' | 'Completed' | 'Conversations';
 export interface ActivityRow {
   peer: string | undefined;
-  items: ChatItem[];
+  items: ActivityItem[];
   calls: ToolItem[];
   failed: number;
   stopped: number;
@@ -19,8 +19,8 @@ export function peerOf(item: ChatItem, viewer: string | undefined) {
 }
 
 /** Never assign a command to a child based on timing or a matching title. */
-export function activityRows(items: ChatItem[], viewer: string | undefined): ActivityRow[] {
-  const rows = new Map<string | undefined, ChatItem[]>();
+export function activityRows(items: ActivityItem[], viewer: string | undefined): ActivityRow[] {
+  const rows = new Map<string | undefined, ActivityItem[]>();
   for (const item of items) {
     const peer = peerOf(item, viewer);
     const bucket = rows.get(peer);
@@ -80,6 +80,6 @@ export function activityLabel(rows: ActivityRow[]) {
   return (
     [count(peers, 'agent'), count(calls, 'tool call') || count(messages, 'message')]
       .filter(Boolean)
-      .join(' · ') || 'Agent notes'
+      .join(' · ') || 'Thinking'
   );
 }

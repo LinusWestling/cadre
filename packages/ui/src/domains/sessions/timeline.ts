@@ -75,7 +75,8 @@ export function orderItems(rawItems: ChatItem[]): { main: ChatItem[]; pending: U
  * resume) or a late transcript line re-emits an old reply after the newest prompt. Older saved chats
  * contain such copies, so this repairs them on display.
  * - stable sort by `at` (ISO timestamps; equal or unparsable ones keep their arrival order);
- * - an agent/thought item with the same text as an earlier one within a few seconds is a copy.
+ * - within an uninterrupted stretch of prose, matching text within a few seconds may be a replay.
+ *   A prompt or tool call between replies makes the later reply a separate message.
  */
 export function repairItems(items: ChatItem[]): ChatItem[] {
   const sorted = items
@@ -85,8 +86,9 @@ export function repairItems(items: ChatItem[]): ChatItem[] {
   const out: ChatItem[] = [];
   const recent = new Map<string, number>();
   for (const it of sorted) {
+    if (it.kind === 'user' || it.kind === 'tool' || it.kind === 'hub') recent.clear();
     if (it.kind === 'agent' || it.kind === 'thought') {
-      const key = `${it.kind}\n${it.text.trim()}`;
+      const key = `${it.kind}\n${it.text}`;
       const t = Date.parse(it.at);
       const prev = recent.get(key);
       if (prev !== undefined && Math.abs(t - prev) <= ECHO_MS) continue;
@@ -114,7 +116,9 @@ export function withoutAsked(
 export type Part =
   | { t: 'item'; item: ChatItem }
   /** Session activity, including both sides of hub exchanges. */
-  | { t: 'fold'; id: string; items: ChatItem[]; calls: ToolCall[] };
+  | { t: 'fold'; id: string; items: ActivityItem[]; calls: ToolCall[] };
+
+export type ActivityItem = Extract<ChatItem, { kind: 'tool' | 'hub' | 'thought' }>;
 
 export type Block =
   | { t: 'user'; item: Extract<ChatItem, { kind: 'user' }> }
@@ -157,12 +161,12 @@ export function groupTimeline(items: ChatItem[]): Block[] {
 }
 
 function foldTurn(items: ChatItem[]): Part[] {
-  const foldable = (it: ChatItem): boolean =>
+  const foldable = (it: ChatItem): it is ActivityItem =>
     (it.kind === 'tool' && it.toolCall.status !== 'awaiting-permission') ||
     it.kind === 'hub' ||
     it.kind === 'thought';
   const parts: Part[] = [];
-  let run: ChatItem[] = [];
+  let run: ActivityItem[] = [];
   const end = () => {
     const calls = run.filter((x): x is ToolItem => x.kind === 'tool').map((x) => x.toolCall);
     if (run.length) {
