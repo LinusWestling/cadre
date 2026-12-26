@@ -442,7 +442,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       },
       toolCall: (call: ToolCall) =>
         this.#deps.bus.emit('toolcall.updated', { ...call, sessionId: e.summary.id }),
-      isYolo: () => e.summary.mode === 'yolo',
+      isYolo: () => this.#modeOwner(e).summary.mode === 'yolo',
       permission: (req) => this.#approvals.add({ ...req, sessionId: e.summary.id }),
       permissionGone: (requestId, outcome) => this.#approvals.gone(requestId, outcome),
       subSession: (childExternalId, title, extra) => this.#subSession(e, childExternalId, title, extra),
@@ -1273,6 +1273,17 @@ export class LiveSessionRegistry implements SessionRegistry {
     }
   }
 
+  /** The session whose CLI runs `e`: at any depth, the CLI's own sub-agents have no mode of their own. */
+  #modeOwner(e: Entry): Entry {
+    let owner = e;
+    while (owner.childExternalId && owner.summary.parentId) {
+      const parent = this.#store.get(owner.summary.parentId);
+      if (!parent) break;
+      owner = parent;
+    }
+    return owner;
+  }
+
   async setMode(
     sessionId: string,
     mode: ApprovalMode,
@@ -1293,10 +1304,8 @@ export class LiveSessionRegistry implements SessionRegistry {
     this.#update(e, { mode });
     if (mode === 'yolo') this.#system(e, 'warn', 'You switched this session to Yolo.', 'yolo-on');
     else if (prev === 'yolo') this.#system(e, 'info', 'You switched this session out of Yolo.', 'yolo-off');
-    for (const c of this.list({ parentId: sessionId })) {
-      const ce = this.#store.get(c.id);
-      if (ce?.childExternalId) this.#update(ce, { mode });
-    }
+    for (const c of this.#store.all())
+      if (c !== e && c.childExternalId && this.#modeOwner(c) === e) this.#update(c, { mode });
     return e.summary;
   }
 

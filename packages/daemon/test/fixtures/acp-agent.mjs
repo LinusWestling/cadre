@@ -185,6 +185,24 @@ async function prompt(params) {
     });
     return { stopReason: 'end_turn' };
   }
+  if (cmd === 'subsub') {
+    const running = { sessionUpdate: 'subagent_update', state: { state: 'running' } };
+    const idle = { sessionUpdate: 'subagent_update', state: { state: 'idle', stopReason: 'end_turn' } };
+    update(s, { ...running, sessionId: 'outer', title: 'Outer' });
+    update('outer', { ...running, sessionId: 'inner', title: 'Inner' });
+    const ok = await ask(
+      'inner',
+      { toolCallId: `i${Date.now()}`, title: 'npm test', kind: 'execute', rawInput: { command: 'npm test' } },
+      'shell',
+    );
+    update('inner', {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: ok ? 'allowed' : 'denied' },
+    });
+    update('outer', { ...idle, sessionId: 'inner' });
+    update(s, { ...idle, sessionId: 'outer' });
+    return { stopReason: 'end_turn' };
+  }
   if (cmd === 'slow') {
     for (let i = 0; i < 200 && !cancelled; i++) {
       update(s, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '.' } });

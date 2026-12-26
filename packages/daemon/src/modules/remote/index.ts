@@ -145,7 +145,7 @@ export function registerRemote(
     bus: ctx.bus,
     devices,
     sender: getNativeSender,
-    connectedDeviceIds: () => ctx.auth.connectedDeviceIds('session.updated'),
+    connectedDeviceIds: (topic) => ctx.auth.connectedDeviceIds(topic ?? 'session.updated'),
     log,
   });
   ctx.bus.onAny((topic) => {

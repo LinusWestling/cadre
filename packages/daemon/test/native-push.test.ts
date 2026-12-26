@@ -519,6 +519,92 @@ describe('ActivityKit push planning and delivery', () => {
     expect(pushes.at(-1)?.contentState.summary).toMatchObject({ working: 1, done: 0 });
   });
 
+  it('gives simultaneous summary changes the same saved or failed outcome', async () => {
+    const devices = await devicesWithPush(new EventBus());
+    const { deviceId } = devices.nativePushTargets()[0]!;
+    const both = [devices.setSummary(deviceId, true), devices.setSummary(deviceId, true)];
+    let settled = false;
+    void both[1]!.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    await Promise.all(both);
+    expect(devices.nativePushTargets()[0]?.registration.summary).toBe(true);
+  });
+
+  it('rings for a new question while the previous alert is still being sent', async () => {
+    const bus = new EventBus();
+    const devices = await devicesWithPush(bus);
+    const id = devices.nativePushTargets()[0]!.deviceId;
+    await devices.setSummary(id, true);
+    await devices.setNativeActivity(id, 'cadre-inbox', 'd'.repeat(64));
+    const pushes: NativeActivityPush[] = [];
+    let release = (): void => {};
+    let hold = true;
+    const live = new Set<string>();
+    const notifier = new NativeActivityNotifier({
+      bus,
+      devices,
+      sender: async () =>
+        ({
+          sendActivity: async (_r: unknown, push: NativeActivityPush) => {
+            pushes.push(push);
+            if (push.notify && hold)
+              await new Promise<void>((r) => {
+                release = r;
+              });
+            return { ok: true, status: 200, gone: false };
+          },
+        }) as unknown as NativePushSender,
+      // Follows the sessions, but not the questions.
+      connectedDeviceIds: (topic) => (topic ? new Set() : live),
+      log,
+    });
+    onTestFinished(() => notifier.dispose());
+    const now = new Date().toISOString();
+    const ask = (requestId: string) =>
+      bus.emit('permission.requested', {
+        id: requestId,
+        sessionId: 'a',
+        kind: 'question',
+        detail: {},
+        options: [],
+        createdAt: now,
+      } as unknown as PermissionRequest);
+    const answer = (requestId: string) =>
+      bus.emit('permission.resolved', {
+        sessionId: 'a',
+        requestId,
+        by: 'desktop',
+        outcome: 'selected',
+        optionId: 'ok',
+      });
+    const rings = () => pushes.filter((p) => p.notify).length;
+    bus.emit('session.created', {
+      id: 'a',
+      repoId: 'repo',
+      title: 'A',
+      state: 'running',
+      createdAt: now,
+      updatedAt: now,
+    } as SessionSummary);
+    await eventually(() => pushes.length === 1);
+    ask('one');
+    await eventually(() => rings() === 1);
+    answer('one');
+    ask('two');
+    hold = false;
+    release();
+    await eventually(() => rings() === 2);
+    answer('two');
+    live.add(id);
+    ask('three');
+    live.clear();
+    bus.emit('devices.changed', undefined as never);
+    await eventually(() => rings() === 3);
+  });
+
   it('keeps the summary mode when the phone registers again', async () => {
     const devices = await devicesWithPush(new EventBus());
     const { deviceId, registration } = devices.nativePushTargets()[0]!;

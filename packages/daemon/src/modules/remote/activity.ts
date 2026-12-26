@@ -26,11 +26,16 @@ import {
 import type { Devices, NativePushRegistration } from './devices.ts';
 import { approvalActions } from './notify.ts';
 
+const QUESTION_TOPICS = ['permission.requested', 'native.attention', 'hub.spawnRequested'] as const;
+
 interface ActivityDeps {
   bus: EventBus;
   devices: Devices;
   sender: () => Promise<NativePushSender>;
-  connectedDeviceIds: () => Set<string>;
+  /** Without a topic: the phones that follow the sessions themselves. */
+  connectedDeviceIds: (
+    topic?: 'permission.requested' | 'native.attention' | 'hub.spawnRequested',
+  ) => Set<string>;
   log: Logger;
   now?: () => number;
 }
@@ -149,6 +154,8 @@ export class NativeActivityNotifier {
   #dialogs = new Map<string, number>();
   #sent = new Map<string, { fingerprint: string; environment: NativePushRegistration['environment'] }>();
   #attention = new Set<string>();
+  /** Counts the times nothing waited: a late answer to an earlier push must not silence a new question. */
+  #periods = new Map<string, number>();
   #started = new Set<string>();
   #queues = new Map<string, Promise<void>>();
   /** Pending retries of an end, or of the summary push that has to ring. */
@@ -302,15 +309,16 @@ export class NativeActivityNotifier {
           this.#now(),
         );
         if (live.has(target.deviceId)) {
-          // The connected client already saw this transition. Do not ring again at handoff.
-          if (state?.kind === 'waiting') this.#attention.add(key);
-          else this.#attention.delete(key);
+          // A client that follows the questions already saw this one. Do not ring again at handoff.
+          if (state?.kind !== 'waiting') this.#quiet(key);
+          else if (QUESTION_TOPICS.every((topic) => this.#d.connectedDeviceIds(topic).has(target.deviceId)))
+            this.#attention.add(key);
           this.#sent.delete(key);
           this.#started.delete(key);
           continue;
         }
         // This update may be superseded by the next question before it is sent: that one still has to ring.
-        if (state?.kind !== 'waiting') this.#attention.delete(key);
+        if (state?.kind !== 'waiting') this.#quiet(key);
         const retry = this.#retries.get(key);
         if (retry) {
           if (
@@ -360,6 +368,12 @@ export class NativeActivityNotifier {
     }
   }
 
+  /** Nothing waits (any more): the next question rings. */
+  #quiet(key: string): void {
+    this.#attention.delete(key);
+    this.#periods.set(key, (this.#periods.get(key) ?? 0) + 1);
+  }
+
   #enqueue(
     deviceId: string,
     registration: NativePushRegistration,
@@ -405,7 +419,6 @@ export class NativeActivityNotifier {
     if (!state && !token) {
       this.#lastUpdate.delete(key);
       this.#sent.delete(key);
-      this.#attention.delete(key);
       this.#started.delete(key);
       return;
     }
@@ -493,7 +506,10 @@ export class NativeActivityNotifier {
         (event !== 'start' && registration.activities[sessionId] !== targetToken)
       )
         return;
+      const period = this.#periods.get(key);
       const result = await sender.sendActivity(registration, request);
+      // It rang, even if the phone's tokens were replaced meanwhile.
+      if (result.ok && request.notify && this.#periods.get(key) === period) this.#attention.add(key);
       if (this.#d.devices.get(deviceId)?.nativePush !== registration) return;
       if (result.revoked) {
         this.#lastUpdate.delete(key);
@@ -525,8 +541,6 @@ export class NativeActivityNotifier {
         });
         return;
       }
-      if (state?.summary && state.kind === 'waiting') this.#attention.add(key);
-      else this.#attention.delete(key);
       if (state && event !== 'end') {
         this.#lastUpdate.set(key, request.timestamp);
         this.#sent.set(key, { fingerprint, environment: registration.environment });

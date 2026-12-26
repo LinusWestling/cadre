@@ -90,6 +90,7 @@ export interface DeviceAuthorityDeps {
  * writes), revoke, and push subscriptions per device. Implements the WS hello's DeviceAuthority.
  */
 export class Devices implements DeviceAuthority {
+  #summaryWrites = new Map<string, Promise<void>>();
   #file: string;
   #deps: DeviceAuthorityDeps;
   #now: () => number;
@@ -340,8 +341,15 @@ export class Devices implements DeviceAuthority {
     const device = this.get(id);
     const registration = device?.nativePush;
     if (!device || !registration) return fail('conflict', 'Register native push first');
-    if (!!registration.summary === enabled) return;
-    await this.#replaceNative(device, { ...registration, summary: enabled, activities: {} });
+    // The same setting may still be on its way to disk: this caller shares that write's outcome.
+    if (!!registration.summary === enabled) return this.#summaryWrites.get(id);
+    const write = this.#replaceNative(device, { ...registration, summary: enabled, activities: {} });
+    this.#summaryWrites.set(id, write);
+    try {
+      await write;
+    } finally {
+      if (this.#summaryWrites.get(id) === write) this.#summaryWrites.delete(id);
+    }
   }
 
   async setNativeActivity(id: string, key: string | undefined, token: string | null): Promise<void> {
