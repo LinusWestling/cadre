@@ -1,7 +1,7 @@
 import { chmod, mkdir, readFile, realpath } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
-import type { DevServerState } from '@aieditor/shared';
+import type { DevServerLog, DevServerState } from '@aieditor/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { detectServers } from '../src/modules/devserver/detect.ts';
 import { registerDevServer } from '../src/modules/devserver/index.ts';
@@ -66,6 +66,7 @@ describe('device access', () => {
       'devserver.start',
       'devserver.stop',
       'devserver.logs',
+      'devserver.logTail',
     ]) {
       await expect(t.call(method, { repoId, configId: 'web' }, device)).resolves.toMatchObject({
         ok: false,
@@ -115,16 +116,18 @@ describe('devserver process races', () => {
       await eventually(async () => (await states()).some((s) => s.status === 'stopped'), {
         what: 'the run to finish',
       });
-      const chunks = t.events
-        .filter((e) => e.topic === 'devserver.log')
-        .map((e) => e.data as { chunk: string; reset?: boolean });
-      expect(chunks.filter((c) => c.reset)).toHaveLength(run);
+      const chunks = t.events.filter((e) => e.topic === 'devserver.log').map((e) => e.data as DevServerLog);
+      expect(new Set(chunks.map((c) => c.runId)).size).toBe(run);
+      const runId = chunks.at(-1)?.runId;
       const tail = chunks
-        .slice(chunks.findLastIndex((c) => c.reset))
+        .filter((c) => c.runId === runId)
         .map((c) => c.chunk)
         .join('');
       expect(tail).toContain('bundling\n');
       expect(tail).toContain('warning\n');
+      expect(await t.call('devserver.logTail', { repoId, configId: 'metro' })).toMatchObject({
+        result: { runId, end: tail.length, chunk: tail },
+      });
       expect(await t.call('devserver.logs', { repoId, configId: 'metro' })).toMatchObject({ result: tail });
     }
   });

@@ -42,6 +42,10 @@ it.skipIf(!chrome && !process.env.CI)(
       <script>
         onload = () => {
           document.links[0].click();
+          const first = location.hash;
+          document.querySelector('base').href = 'about:srcdoc#intro';
+          document.links[0].href = '#second';
+          document.links[0].click();
           const a = document.createElement('a');
           document.body.append(a);
           a.innerHTML = '<span>Change tab</span>';
@@ -51,9 +55,15 @@ it.skipIf(!chrome && !process.env.CI)(
             a.setAttribute('href', href);
             return a.firstChild.dispatchEvent(new MouseEvent('click', { bubbles:true, cancelable:true, composed:true }));
           });
+          a.onclick = event => {
+            if (event.defaultPrevented) return;
+            event.preventDefault();
+            a.textContent = 'handled';
+          };
+          a.click();
           const button = document.querySelector('button');
           button.click();
-          top.postMessage([location.hash, clicks, results, button.textContent, window.origin], '*');
+          top.postMessage([first, location.hash, clicks, results, a.textContent, button.textContent, window.origin], '*');
         };
       </script>`;
       expect(showChatHtml({ contentDocument: doc } as unknown as HTMLIFrameElement, html)).toBe(true);
@@ -84,7 +94,7 @@ it.skipIf(!chrome && !process.env.CI)(
         ],
         { timeout: 15000 },
       );
-      expect(stdout).toContain('["#details",3,[false,false,false],"working","null"]');
+      expect(stdout).toContain('["#details","#second",3,[false,false,false],"handled","working","null"]');
     } finally {
       vi.unstubAllGlobals();
       server.close();

@@ -289,7 +289,7 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
         </div>
       )}
 
-      {logKey && <DevServerLogs logKey={logKey} />}
+      {logKey && <DevServerLogs key={logKey} logKey={logKey} />}
 
       {editing && (
         <RunConfigModal

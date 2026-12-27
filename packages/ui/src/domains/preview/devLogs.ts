@@ -1,4 +1,5 @@
-import type { DevServerState } from '@aieditor/shared';
+import type { DevServerLog, DevServerState } from '@aieditor/shared';
+import { useState } from 'react';
 import { useApiContext } from '../../api/context.ts';
 import { liveFamily, useLiveStore } from '../../api/live.ts';
 
@@ -6,8 +7,11 @@ const LIMIT = 60_000;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping ANSI colour codes from process logs
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
 
-export function visibleLog(text: string): string {
-  const clean = text.replace(ANSI, '');
+type ClearPoint = Pick<DevServerLog, 'runId' | 'end'>;
+
+export function visibleLog(log: DevServerLog, cleared?: ClearPoint): string {
+  const hidden = cleared?.runId === log.runId ? Math.max(0, cleared.end - (log.end - log.chunk.length)) : 0;
+  const clean = log.chunk.slice(hidden).replace(ANSI, '');
   return clean.trim() ? clean : '';
 }
 
@@ -17,16 +21,20 @@ export function devLogKey(state: DevServerState | undefined): string | null {
   return owner ? JSON.stringify([owner.repoId, owner.configId]) : null;
 }
 
-export const devLogs = liveFamily<string>((api, key) => {
+const initial = { runId: '', end: 0, chunk: '' };
+
+export const devLogs = liveFamily<DevServerLog>((api, key) => {
   const [repoId, configId] = JSON.parse(key) as [string, string];
   return {
-    initial: '',
-    load: async () => (await api.call('devserver.logs', { repoId, configId, tail: 500 })).slice(-LIMIT),
+    initial,
+    load: () => api.call('devserver.logTail', { repoId, configId }),
     on: {
-      'devserver.log': (text, event) =>
-        event.repoId === repoId && event.configId === configId
-          ? ((event.reset ? '' : text) + event.chunk).slice(-LIMIT)
-          : text,
+      'devserver.log': (log, event) => {
+        if (event.repoId !== repoId || event.configId !== configId) return log;
+        const { runId, end, chunk } = event;
+        const previous = log.runId === runId ? log.chunk : '';
+        return { runId, end, chunk: (previous + chunk).slice(-LIMIT) };
+      },
     },
     // The daemon appends before emitting and reads this tail synchronously. On the same desktop
     // socket every chunk preceding the reply is already in its tail. Replaying would duplicate it.
@@ -34,11 +42,16 @@ export const devLogs = liveFamily<string>((api, key) => {
   };
 }, true);
 
-const empty = { data: '', loaded: false, loading: false, error: undefined };
+const empty = { data: initial, loaded: false, loading: false, error: undefined };
 
 export function useDevLogs(key: string) {
   const { api } = useApiContext();
   const store = devLogs(api, key);
-  const snapshot = useLiveStore(store, empty);
-  return { logs: visibleLog(snapshot.data), clear: () => store.set('') };
+  const { data } = useLiveStore(store, empty);
+  // Keep the user's boundary through a reconnect. A new process has a different runId.
+  const [cleared, setCleared] = useState<ClearPoint>();
+  return {
+    logs: visibleLog(data, cleared),
+    clear: () => setCleared({ runId: data.runId, end: data.end }),
+  };
 }

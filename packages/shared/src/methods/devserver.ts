@@ -1,6 +1,6 @@
 /** Dev servers (D11, D16). */
 import { z } from 'zod';
-import type { DevServerConfig, DevServerState } from '../domain/system.ts';
+import type { DevServerConfig, DevServerLog, DevServerState } from '../domain/system.ts';
 import { def } from './def.ts';
 import { repoId, repoOnly } from './schemas.ts';
 
@@ -35,6 +35,7 @@ export const devserverMethods = {
     z.object({ repoId, configId: z.string(), pid: z.number().int().positive().optional() }).strict(),
     'desktop',
   ),
+  'devserver.logTail': def<DevServerLog>()(z.object({ repoId, configId: z.string() }).strict(), 'desktop'),
   'devserver.logs': def<string>()(
     z.object({ repoId, configId: z.string(), tail: z.number().int().min(1).max(10_000).optional() }).strict(),
     'desktop',

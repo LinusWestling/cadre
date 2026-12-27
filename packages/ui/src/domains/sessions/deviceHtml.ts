@@ -60,14 +60,19 @@ export function showChatHtml(frame: HTMLIFrameElement, html: string): boolean {
 <script>for (const name of ['RTCPeerConnection','webkitRTCPeerConnection','mozRTCPeerConnection'])
   Object.defineProperty(window, name, {value: undefined, configurable: false, writable: false});
 addEventListener('click', event => {
+  if (event.defaultPrevented) return;
   const link = event.composedPath().find(node => node instanceof Element && node.matches('a, area'));
   if (!link) return;
   const href = link.getAttribute('href') ?? link.getAttribute('xlink:href');
   if (href === null) return;
-  const url = href.trim();
-  if (url.startsWith('#') && document.baseURI === 'about:srcdoc') return;
-  if (url.startsWith('about:srcdoc#') || /^javascript:/i.test(url)) return;
+  try {
+    const url = new URL(href, document.baseURI);
+    if (url.protocol === 'javascript:') return;
+    if (url.href.includes('#') && url.href.split('#')[0] === location.href.split('#')[0]) return;
+  } catch {
+    // Relative file links cannot resolve against about:srcdoc.
+  }
   event.preventDefault();
-}, true);</script>${withSrcdocBase(html)}`;
+});</script>${withSrcdocBase(html)}`;
   return true;
 }
