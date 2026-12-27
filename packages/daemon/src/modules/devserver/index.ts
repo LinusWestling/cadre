@@ -106,8 +106,11 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
   };
   const publish = (r: Run) => ctx.bus.emit('devserver.state', snapshot(r, false));
   const append = (r: Run, chunk: string) => {
+    // A previous process can still drain its pipes after a restart.
+    if (runs.get(key(r.repoId, r.config.id)) !== r) return;
+    const reset = r.logs.length === 0;
     r.logs = (r.logs + chunk).slice(-LOG_CAP);
-    ctx.bus.emit('devserver.log', { repoId: r.repoId, configId: r.config.id, chunk });
+    ctx.bus.emit('devserver.log', { repoId: r.repoId, configId: r.config.id, chunk, reset });
   };
 
   const allowedHosts = () => extraHosts;

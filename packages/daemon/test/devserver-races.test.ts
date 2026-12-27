@@ -105,6 +105,30 @@ afterEach(async () => {
 });
 
 describe('devserver process races', () => {
+  it('starts a new log exactly once per run and streams both output pipes', async () => {
+    const configs = [
+      { id: 'metro', name: 'Metro', port: await freePort(), command: 'echo bundling; echo warning >&2' },
+    ];
+    await t.call('devserver.saveConfigs', { repoId, configs });
+    for (let run = 1; run <= 2; run++) {
+      expect((await t.call('devserver.start', { repoId, configId: 'metro' })).ok).toBe(true);
+      await eventually(async () => (await states()).some((s) => s.status === 'stopped'), {
+        what: 'the run to finish',
+      });
+      const chunks = t.events
+        .filter((e) => e.topic === 'devserver.log')
+        .map((e) => e.data as { chunk: string; reset?: boolean });
+      expect(chunks.filter((c) => c.reset)).toHaveLength(run);
+      const tail = chunks
+        .slice(chunks.findLastIndex((c) => c.reset))
+        .map((c) => c.chunk)
+        .join('');
+      expect(tail).toContain('bundling\n');
+      expect(tail).toContain('warning\n');
+      expect(await t.call('devserver.logs', { repoId, configId: 'metro' })).toMatchObject({ result: tail });
+    }
+  });
+
   it('two concurrent starts of one config spawn once, and stop cleans that one up', async () => {
     const port = await freePort();
     // Never listens: the run stays "starting", the window where a second start used to slip through.

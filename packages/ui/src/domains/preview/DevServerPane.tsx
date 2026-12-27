@@ -1,16 +1,14 @@
 import type { DevServerConfig, DevServerState } from '@aieditor/shared';
 import { useEffect, useRef, useState } from 'react';
 import { useAction } from '../../api/action.ts';
-import { type RpcState, useEvent, useRpc } from '../../api/hooks.ts';
+import { type RpcState, useRpc } from '../../api/hooks.ts';
 import { IconButton, Segmented } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
 import { useApp } from '../../state/app.tsx';
+import { devLogKey, useDevLogs } from './devLogs.ts';
 import { RunConfigModal } from './RunConfigModal.tsx';
-
-// biome-ignore lint/suspicious/noControlCharactersInRegex: stripping ANSI colour codes from process logs
-const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
 
 /** pv-dev, pv-dev-stopped, pv-dev-config: run configs, live iframe on the isolated origin, logs. */
 export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }) {
@@ -21,9 +19,6 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
   const [editing, setEditing] = useState(false);
   const [phone, setPhone] = useState(false);
   const [frameKey, setFrameKey] = useState(0);
-  const [logs, setLogs] = useState('');
-  const [logFrom, setLogFrom] = useState(0);
-  const logRef = useRef<HTMLDivElement>(null);
 
   const list = configs.data ?? [];
   // Servers an agent or a terminal started in the repo: listed after the configured ones.
@@ -57,28 +52,7 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
     src.current = { k: srcKey, url: state.previewUrl };
   const frameSrc = state?.previewUrl ? src.current?.url : undefined;
 
-  useEvent('devserver.log', (l) => {
-    if (l.repoId === repoId && l.configId === cfg?.id) setLogs((cur) => (cur + l.chunk).slice(-60_000));
-  });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reload logs when the selected config changes
-  useEffect(() => {
-    setLogFrom(0);
-    if (!cfg || !repo) return setLogs('');
-    // A previous config's tail landing after the switch must not become this config's log text.
-    let live = true;
-    api.call('devserver.logs', { repoId, configId: cfg.id, tail: 500 }).then(
-      (t) => live && setLogs(t),
-      () => live && setLogs(''),
-    );
-    return () => {
-      live = false;
-    };
-  }, [api, repoId, cfg?.id]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: follow the tail when logs grow
-  useEffect(() => {
-    logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
-  }, [logs]);
-
+  const logKey = devLogKey(state);
   const [doing, setDoing] = useState<{ kind: 'start' | 'stop' | 'restart'; id: string } | null>(null);
   const doingRef = useRef(false);
   const [runAct] = useAction(async (kind: 'start' | 'stop' | 'restart', configId: string) => {
@@ -107,7 +81,6 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
     setEditing(false);
   });
 
-  const visibleLogs = logs.slice(logFrom).replace(ANSI, '');
   const running = status === 'running' && state?.previewUrl;
   const dot =
     status === 'running' ? 'run' : status === 'starting' ? 'wait' : status === 'crashed' ? 'err' : 'done';
@@ -316,22 +289,7 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
         </div>
       )}
 
-      <div className="pv-dev-logs">
-        <div className="row">
-          <span className="cap">Logs</span>
-          <span className="sp" />
-          <button type="button" className="btn sm ghost" onClick={() => setLogFrom(logs.length)}>
-            Clear
-          </button>
-        </div>
-        <div className="term" ref={logRef} data-testid="dev-logs">
-          {det ? (
-            <i>Its output goes to whoever started it (the agent's or terminal's log), not here.</i>
-          ) : (
-            visibleLogs || (status === 'stopped' ? <i>No output yet.</i> : null)
-          )}
-        </div>
-      </div>
+      {logKey && <DevServerLogs logKey={logKey} />}
 
       {editing && (
         <RunConfigModal
@@ -342,6 +300,31 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
         />
       )}
     </section>
+  );
+}
+
+function DevServerLogs({ logKey }: { logKey: string }) {
+  const logRef = useRef<HTMLDivElement>(null);
+  const { logs, clear } = useDevLogs(logKey);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: follow the tail when logs grow
+  useEffect(() => {
+    logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
+  }, [logs]);
+
+  if (!logs) return null;
+  return (
+    <div className="pv-dev-logs">
+      <div className="row">
+        <span className="cap">Logs</span>
+        <span className="sp" />
+        <button type="button" className="btn sm ghost" onClick={clear}>
+          Clear
+        </button>
+      </div>
+      <div className="term" ref={logRef} data-testid="dev-logs">
+        {logs}
+      </div>
+    </div>
   );
 }
 

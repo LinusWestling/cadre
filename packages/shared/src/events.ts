@@ -56,7 +56,8 @@ export interface EventMap {
   'preview.output': PreviewItem;
   'preview.changed': { repoIds: string[] };
   'devserver.state': DevServerState;
-  'devserver.log': { repoId: string; configId: string; chunk: string };
+  /** The first chunk of a new run replaces any output from the previous process. */
+  'devserver.log': { repoId: string; configId: string; chunk: string; reset?: boolean };
 
   'terminal.opened': TerminalInfo;
   'terminal.data': { terminalId: string; data: string };
