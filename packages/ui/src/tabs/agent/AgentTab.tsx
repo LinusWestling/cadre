@@ -29,22 +29,12 @@ import { NativeSwitch } from './native/NativeSwitch.tsx';
 import { ResumeDialog } from './Resume.tsx';
 import { SessionRail, SessionTree } from './SessionTree.tsx';
 import type { OpeningSend } from './sendLift.ts';
+import { type Selection, sessionSelection } from './sessionSelection.ts';
 import { taskViewFor } from './taskView.ts';
 import { backTarget, follow, stepBack, type Trail } from './trail.ts';
 import { useSessionList } from './useSessions.ts';
 
 const lastKey = (repoId: string) => `${APP_NAME}.session.${repoId}`;
-
-/** The session to open in a repository: the one last open there, else its newest top-level session. */
-function pickFor(repoId: string, all: SessionSummary[]): string | null {
-  const mine = all.filter((s) => s.repoId === repoId);
-  const last = readPref(lastKey(repoId), '');
-  return (
-    mine.find((s) => s.id === last)?.id ??
-    [...mine].filter((s) => !s.parentId).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]?.id ??
-    null
-  );
-}
 
 /**
  * Agent tab (W2): session tree, chat with tool cards and approvals, composer with approval modes,
@@ -63,14 +53,15 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const narrow = useMedia('(max-width: 1100px)');
   const [inspecting, setInspecting] = useState<string | null>(null);
   const [jump, setJump] = useState<{ id: string; item: string }>();
-  const [picked, setSelectedState] = useState<string | null>(null);
+  const [picked, setSelectedState] = useState<Selection | null>(null);
   // A selection that belongs to another repository (the user switched repository) is replaced at once, in
   // this render, so the old repository's chat is never shown under the new one.
-  const selected = useMemo(() => {
-    const own = all.find((s) => s.id === picked);
-    if (!repo || (own && own.repoId === repo.id)) return picked;
-    return loaded ? pickFor(repo.id, all) : null;
+  const choice = useMemo(() => {
+    if (!repo) return picked;
+    if (!loaded) return all.some((s) => s.id === picked?.id && s.repoId === repo.id) ? picked : null;
+    return sessionSelection(all, repo.id, picked, readPref(lastKey(repo.id), ''));
   }, [picked, all, repo, loaded]);
+  const selected = choice === 'draft' ? null : (choice?.id ?? null);
   const [resume, setResume] = useState(false);
 
   // New session = a draft: an empty chat, created only when the user sends. An empty draft is dropped when
@@ -156,7 +147,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
       if (id && lift) openingSend.current = { sessionId: id, lift };
       setInspecting(null);
       setJump(id && item ? { id, item } : undefined);
-      setSelectedState(id);
+      setSelectedState(id ? { id, archived: target?.archived } : null);
       setDraftActive(false);
       if (!draftUnsent) setDraftOpen(false);
       const repoId = target?.repoId ?? repo?.id;
@@ -194,10 +185,17 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     if (jump) setJump(undefined);
   }, [jump]);
 
-  // Keep the stored selection in step with what is shown (see `selected` above).
-  useEffect(() => {
-    if (loaded && selected !== picked) setSelectedState(selected);
-  }, [loaded, selected, picked]);
+  // Clear the sidebar selection in the archive render itself, then keep the draft active even
+  // when another chat is available or Undo restores the archived chat.
+  useLayoutEffect(() => {
+    if (!loaded) return;
+    if (choice === 'draft') {
+      setSelectedState(null);
+      if (!draftActive) openDraft();
+    } else if (choice?.id !== picked?.id || choice?.archived !== picked?.archived) {
+      setSelectedState(choice ? { id: choice.id, archived: choice.archived } : null);
+    }
+  }, [loaded, choice, picked, draftActive, openDraft]);
 
   // Code review and Preview show where this chat works. Runs again whenever this tab is shown, so a checkout picked
   // there by hand lasts until the user is back here.
