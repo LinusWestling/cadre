@@ -8,12 +8,16 @@ import type { Origin } from '../design/motion.ts';
 /** File-only session grants stay in memory and never register their directory as a workspace. */
 export type PreviewSelection = PreviewItem & { chatUrl?: string; selection?: { from: number; name: string } };
 
-let origin: Origin | null | undefined;
-export function previewOrigin() {
-  return origin;
-}
 type PreviewRequest = string | PreviewSelection;
-let pending: PreviewRequest | null = null;
+/** Identity distinguishes two clicks on the same path, even across a repository switch. */
+export type PreviewTicket = { target: PreviewRequest; origin: Origin | null | undefined };
+let pending: PreviewTicket | null = null;
+export function pendingPreview() {
+  return pending;
+}
+export function previewOrigin() {
+  return pending?.origin;
+}
 const subs = new Set<() => void>();
 
 /** Links written as `[label](preview:docs/x.html)` or `[label](preview:/abs/path/x.html)`. */
@@ -41,32 +45,32 @@ let revision = 0;
 export function beginPreviewLookup() {
   const started = ++revision;
   pending = null;
-  origin = undefined;
   return () => revision === started;
 }
 
 export function requestPreview(target: PreviewRequest, from?: Origin | null): void {
-  origin = from;
   revision++;
-  pending = typeof target === 'string' ? previewPath(target) : target;
+  pending = { target: typeof target === 'string' ? previewPath(target) : target, origin: from };
   for (const f of subs) f();
 }
 
 /** Keep waiting, but for a better-known path (the absolute form once located); no subscribers are woken. */
-export function replacePreview(p: string): void {
-  if (pending !== null) pending = p;
+export function replacePreview(p: string, expected = pending): PreviewTicket | null {
+  if (!pending || pending !== expected) return null;
+  pending = { ...pending, target: p };
+  return pending;
 }
 
 /** Take the waiting request, if any. */
-export function takePreview(): PreviewRequest | null {
-  const p = pending;
+export function takePreview(expected = pending): PreviewRequest | null {
+  if (!pending || pending !== expected) return null;
+  const p = pending.target;
   pending = null;
-  origin = undefined;
   return p;
 }
 
 export function peekPreview(): PreviewRequest | null {
-  return pending;
+  return pending?.target ?? null;
 }
 
 export function onPreviewRequest(f: () => void): () => void {

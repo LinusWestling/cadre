@@ -1,0 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+
+it('keeps Show files usable when the shell hides side panels at phone widths', () => {
+  const css = readFileSync(new URL('./preview.css', import.meta.url), 'utf8').replace(/\s/g, '');
+  const narrow = css.split('@media(max-width:700px){').at(-1);
+  expect(narrow).toContain('.pv-workspace:has(>.side){flex-direction:column}');
+  expect(narrow).toMatch(/\.pv-workspace>\.side\{[^}]*display:flex/);
+});

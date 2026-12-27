@@ -12,8 +12,8 @@ import {
   locateStep,
   onPreviewRequest,
   type PreviewSelection,
-  peekPreview,
-  previewOrigin,
+  type PreviewTicket,
+  pendingPreview,
   replacePreview,
   repoRelative,
   takePreview,
@@ -29,7 +29,7 @@ import { OutputsFeed } from './OutputsFeed.tsx';
 type View =
   | { t: 'outputs' }
   | { t: 'dev' }
-  | { t: 'file'; item: PreviewSelection; origin?: ReturnType<typeof previewOrigin> };
+  | { t: 'file'; item: PreviewSelection; origin?: PreviewTicket['origin'] };
 
 /** Preview tab: file list + agent outputs feed + viewers + dev server (W6). */
 export function PreviewTab() {
@@ -42,38 +42,38 @@ export function PreviewTab() {
   const titles = useMemo(() => new Map(sessions.map((s) => [s.id, s.title])), [sessions]);
   const items = list.data;
   // A `preview:` link from the chat: select that file once the list has it.
-  const [asked, setAsked] = useState(peekPreview);
+  const [ticket, setTicket] = useState(pendingPreview);
   useEffect(() => {
     // A link clicked while this tab was hidden (its listener was off) is still waiting: read it now.
-    setAsked((prev) => peekPreview() ?? prev);
-    return onPreviewRequest(() => setAsked(peekPreview()));
+    setTicket(pendingPreview());
+    return onPreviewRequest(() => setTicket(pendingPreview()));
   }, []);
-  const located = useRef<string | null>(null);
+  const located = useRef<PreviewTicket | null>(null);
   useEffect(() => {
-    if (!asked || !repo || peekPreview() !== asked) return;
-    const origin = previewOrigin();
+    if (!ticket || !repo || pendingPreview() !== ticket) return;
+    const { target: asked, origin } = ticket;
+    let waitingFor = ticket;
     if (typeof asked !== 'string') {
       if (asked.repoId === repo.id) {
         located.current = null;
         setView({ t: 'file', item: asked, origin });
-        takePreview();
-        setAsked(null);
+        takePreview(ticket);
+        setTicket(null);
       }
       return;
     }
     const done = (hit: PreviewItem | undefined, msg?: string) => {
+      if (takePreview(waitingFor) === null) return;
       located.current = null;
-      takePreview();
-      setAsked(null);
+      setTicket(null);
       if (hit) setView({ t: 'file', item: hit, origin });
       else if (msg) toast(msg, 'error');
     };
     const want = repoRelative(asked, repo.path);
     const hit = list.data?.find((i) => i.repoId === repo.id && i.path === want);
     if (hit) return done(hit);
-    if (located.current === `${asked}@${repo.id}`) return; // looked up here already / a switch is in flight
-    located.current = `${asked}@${repo.id}`;
-    let waitingFor = asked;
+    if (located.current === ticket) return; // looked up here already / a switch is in flight
+    located.current = ticket;
     // Explicit links can point at source files or files beyond the sidebar scan limit.
     const resolve = async () => {
       const exact = async (target: string) => {
@@ -81,34 +81,35 @@ export function PreviewTab() {
         return items.find((item) => item.path === target);
       };
       const direct = await exact(want);
-      if (peekPreview() !== asked) return;
+      if (pendingPreview() !== ticket) return;
       if (direct) return done(direct);
       const found = await api.call('preview.locate', { repoId: repo.id, path: want });
-      if (peekPreview() !== asked) return;
+      if (pendingPreview() !== ticket) return;
       const step = locateStep(found, repo.id);
       if (!found || step.do === 'missing') return done(undefined, `Couldn’t find ${want}`);
       if (step.do === 'here') {
         const relative = repoRelative(found.abs, repo.path);
         const item = relative === want ? undefined : await exact(relative);
-        if (peekPreview() === asked) done(item, `Couldn’t preview ${want}`);
+        done(item, `Couldn’t preview ${want}`);
         return;
       }
-      waitingFor = found.abs;
-      replacePreview(found.abs);
-      setAsked(found.abs);
-      located.current = `${found.abs}@${repo.id}`;
+      const redirect = replacePreview(found.abs, ticket);
+      if (!redirect) return;
+      waitingFor = redirect;
+      setTicket(redirect);
+      located.current = redirect;
       const r =
         step.do === 'switch-known'
           ? await api.call('repo.get', { repoId: step.repoId })
           : await api.call('repo.open', { path: step.folder });
-      if (peekPreview() !== found.abs) return;
+      if (pendingPreview() !== redirect) return;
       if (r.id === repo.id) return done(undefined, `Couldn’t preview ${want}`);
       showCheckout(r);
     };
     void resolve().catch((error: Error) => {
-      if (peekPreview() === waitingFor) done(undefined, error.message);
+      done(undefined, error.message);
     });
-  }, [asked, list.data, repo, api, showCheckout, toast]);
+  }, [ticket, list.data, repo, api, showCheckout, toast]);
   const outputs = (items ?? [])
     .filter((i) => i.origin === 'agent-output')
     .sort((a, b) => b.mtimeMs - a.mtimeMs);
@@ -127,7 +128,7 @@ export function PreviewTab() {
     );
 
   return (
-    <>
+    <div className="pv-workspace grow">
       {view.t === 'file' && view.origin !== undefined ? (
         <aside className="panel pv-rail" data-testid="preview-tab">
           <button
@@ -245,6 +246,6 @@ export function PreviewTab() {
       ) : (
         <FileViewer key={view.item.id} item={view.item} origin={view.origin} />
       )}
-    </>
+    </div>
   );
 }

@@ -69,3 +69,9 @@
 .pv-output>.card{overflow:hidden;cursor:pointer;text-align:left;padding:0;color:inherit;font:inherit;box-shadow:none}
 .pv-output-meta{padding:var(--s3);gap:4px}
 .pv-viewer-body{display:flex;flex-direction:column}
+
+.pv-workspace{display:flex;gap:var(--s3);min-height:0}
+@media(max-width:700px){
+  .pv-workspace:has(>.side){flex-direction:column}
+  .pv-workspace>.side{display:flex;width:auto;flex:0 0 min(38%,230px)}
+}

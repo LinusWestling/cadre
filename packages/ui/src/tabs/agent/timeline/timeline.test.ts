@@ -455,6 +455,14 @@ it('inspects just recorded edits from the clicked turn and keeps repeated edits 
     return { kind: 'tool' as const, id, at, toolCall };
   };
   const clicked = edit('b');
+  for (const delivery of ['queued', 'not-sent', 'discarded', 'sent'] as const) {
+    const delayed = { ...user('delayed'), delivery, sentAt: '2026-12-09T10:01:00.000Z' } as ChatItem;
+    const turn = [user('active'), edit('a'), delayed, clicked];
+    expect(editContext(turn, clicked.toolCall)).toMatchObject({
+      prompt: 'active',
+      edits: [{ callId: 'a' }, { callId: 'b' }],
+    });
+  }
   const items = [
     user('first'),
     edit('old'),

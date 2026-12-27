@@ -65,5 +65,7 @@ Pure helpers: `position.ts` (`belowAnchor`, `nearAnchor`, `atPoint`) places floa
 Use `useReveal` with a pointer's source rectangle on the real destination surface. Pass `null` for keyboard opens.
 An origin-aware `Modal` portals to the app window so a scrolling ancestor cannot clip the dialog.
 Call `useFoldMotion().prepare` before an explicit fold to animate a compact group without animating automatic tree changes.
-`motion.css` owns the shared timing and sheet, pending message, and menu entrances. Respect reduced motion in both CSS and Web Animations.
+`motion.css` owns shared timing, sheet and pending-message animation, and inline popover entrances.
+Anchored `Menu` and `PortalPopover` entrances use Web Animations in `Popover.tsx` with their own timing.
+Respect reduced motion in both CSS and Web Animations.
 `PairBridge` connects the computer and phone during word matching. Set `paired` only after confirmation.

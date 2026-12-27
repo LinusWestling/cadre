@@ -46,6 +46,17 @@ describe('agent outputs', () => {
       origin: 'agent-output',
       sessionId: 's1',
     });
+    // A same-length manual rewrite keeps credit and feed order, but invalidates a cached excerpt.
+    const original = listA.result.find((i) => i.path === 'shot.png');
+    const changedAt = new Date('2024-01-05T00:00:00Z');
+    await writeFile(path.join(root, 'shot.png'), 'new');
+    await utimes(path.join(root, 'shot.png'), changedAt, changedAt);
+    const fresh = (await call('preview.list', { repoId: ra.id })) as { result: PreviewItem[] };
+    expect(fresh.result.find((i) => i.path === 'shot.png')).toMatchObject({
+      size: 3,
+      mtimeMs: original?.mtimeMs,
+      fileMtimeMs: changedAt.getTime(),
+    });
     const listB = (await call('preview.list', { repoId: rb.id })) as { result: PreviewItem[] };
     expect(listB.result.some((i) => i.origin === 'agent-output')).toBe(false);
   });

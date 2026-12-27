@@ -55,6 +55,7 @@ export function registerPreview(router: Router, ctx: DaemonContext): void {
       kind: kindOf(o.path),
       size: st.size,
       mtimeMs: o.at,
+      fileMtimeMs: st.mtimeMs,
       sessionId: o.sessionId,
       origin: 'agent-output',
     };

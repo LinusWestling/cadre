@@ -1,7 +1,8 @@
 import type { ChatItem, FileChange, ToolCall } from '@aieditor/shared';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Modal } from '../../design/Modal.tsx';
 import type { Origin } from '../../design/motion.ts';
+import { orderItems } from '../../domains/sessions/timeline.ts';
 
 export interface Inspection {
   call: ToolCall;
@@ -9,7 +10,8 @@ export interface Inspection {
 }
 
 /** Only show the recorded edits in the turn with this call. Working tree actions stay in Code review. */
-export function editContext(items: ChatItem[], call: ToolCall) {
+export function editContext(raw: ChatItem[], call: ToolCall) {
+  const { main: items } = orderItems(raw);
   const at = items.findIndex(
     (i) => i.kind === 'tool' && i.toolCall.id === call.id && i.toolCall.sessionId === call.sessionId,
   );
@@ -51,7 +53,7 @@ export function InlineReview({
   onReview: (paths: string[]) => void;
   onClose: () => void;
 }) {
-  const { edits, prompt } = editContext(items, inspection.call);
+  const { edits, prompt } = useMemo(() => editContext(items, inspection.call), [items, inspection.call]);
   const [selected, select] = useState(() => edits.find((c) => c.callId === inspection.call.id)?.key);
   const current = edits.find((c) => c.key === selected);
   const lines = current?.patch?.split('\n', 2501) ?? [];

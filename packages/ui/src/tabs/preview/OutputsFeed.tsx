@@ -1,10 +1,10 @@
 import type { PreviewItem } from '@aieditor/shared';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { FileIcon } from '../../design/FileIcon.tsx';
 import { Empty } from '../../design/layout.tsx';
 import { SetupActions } from '../../domains/onboarding/SetupActions.tsx';
-import { useFetched, useSignedUrl } from '../../domains/preview/useSignedUrl.ts';
-import { excerptKey, outputSessionName } from './outputMeta.ts';
+import { useSignedUrl } from '../../domains/preview/useSignedUrl.ts';
+import { excerptKey, fetchExcerpt, outputSessionName } from './outputMeta.ts';
 
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -20,14 +20,23 @@ function ImageThumb({ item }: { item: PreviewItem }) {
 
 function Excerpt({ item }: { item: PreviewItem }) {
   const { url, error } = useSignedUrl(item.repoId, item.path);
-  const result = useFetched<string>(url, 'text');
+  const [text, setText] = useState<string>();
+  useEffect(() => {
+    if (!url) return;
+    const controller = new AbortController();
+    const update = (value: string) => {
+      if (!controller.signal.aborted) setText(value);
+    };
+    setText(undefined);
+    void fetchExcerpt(url, controller.signal).then(
+      (result) => update(result || 'Empty file'),
+      () => update('Couldn’t load excerpt'),
+    );
+    return () => controller.abort();
+  }, [url]);
   return (
     <pre className="pv-excerpt sm" aria-live="polite">
-      {error || result.error
-        ? 'Couldn’t load excerpt'
-        : result.data === undefined
-          ? 'Loading…'
-          : result.data.slice(0, 480) + (result.data.length > 480 ? '…' : '') || 'Empty file'}
+      {error ? 'Couldn’t load excerpt' : (text ?? 'Loading…')}
     </pre>
   );
 }

@@ -6,6 +6,7 @@ import {
   locateStep,
   PREVIEW_SCHEME,
   peekPreview,
+  pendingPreview,
   previewOrigin,
   previewPath,
   replacePreview,
@@ -89,4 +90,18 @@ it('keeps the click through path resolution and clears it on a competing request
   expect(previewOrigin()).toBeNull();
   beginPreviewLookup();
   expect(previewOrigin()).toBeUndefined();
+});
+
+it('ignores a stale pointer lookup when the same path is requested from the keyboard', () => {
+  requestPreview('foo', { left: 2, top: 2, width: 8, height: 8 });
+  const first = pendingPreview();
+  requestPreview('foo', null);
+  const second = pendingPreview();
+  expect(first).not.toBe(second);
+  expect(replacePreview('/stale/foo', first)).toBeNull();
+  expect(takePreview(first)).toBeNull();
+  expect(pendingPreview()).toEqual({ target: 'foo', origin: null });
+  const redirect = replacePreview('/repo/foo', second);
+  expect(takePreview(second)).toBeNull();
+  expect(takePreview(redirect)).toBe('/repo/foo');
 });
