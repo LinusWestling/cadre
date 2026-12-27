@@ -1,5 +1,5 @@
 import { APP_NAME, type GitStatus, type ProviderId, type SessionSummary } from '@aieditor/shared';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { readPref, writePref } from '../../design/hooks/usePref.ts';
 import { ConfirmModal } from '../../design/Modal.tsx';
 import { useApp } from '../../state/app.tsx';
@@ -28,6 +28,7 @@ import { NativeSessionView } from './native/NativeSessionView.tsx';
 import { NativeSwitch } from './native/NativeSwitch.tsx';
 import { ResumeDialog } from './Resume.tsx';
 import { SessionRail, SessionTree } from './SessionTree.tsx';
+import type { OpeningSend } from './sendLift.ts';
 import { taskViewFor } from './taskView.ts';
 import { backTarget, follow, stepBack, type Trail } from './trail.ts';
 import { useSessionList } from './useSessions.ts';
@@ -79,6 +80,13 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const [draftProv, setDraftProv] = useState<ProviderId>('claude');
   const [draftRepo, setDraftRepo] = useState<string | undefined>(undefined);
   const [draftKey, setDraftKey] = useState(0);
+  const openingSend = useRef<{ sessionId: string; lift: OpeningSend } | null>(null);
+  useLayoutEffect(
+    () => () => {
+      openingSend.current = null;
+    },
+    [],
+  );
   const [draftPreset, setDraftPreset] = useState<DraftPreset | undefined>(undefined);
   const [wantRepo, setWantRepo] = useState<{ id: string | null; n: number } | undefined>(undefined);
   /** A session another screen asked for that is not shown yet (see the SELECT_SESSION effect below). */
@@ -87,6 +95,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     (repoId?: string, preset?: DraftPreset) => {
       // A draft is a choice made by hand: a session still waited for must not take its place later.
       setWanted(null);
+      openingSend.current = null;
       // A repository's + names it; the general + clears an earlier pick, unless it leads back to an unsent draft.
       if (repoId || preset || !draftUnsent) setWantRepo({ id: repoId ?? null, n: Date.now() });
       setDraftPreset(preset);
@@ -101,6 +110,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   );
   const selectDraft = useCallback(() => {
     setWanted(null);
+    openingSend.current = null;
     setDraftActive(true);
   }, []);
   const openDraft = useCallback(() => startDraft(), [startDraft]);
@@ -128,8 +138,9 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const from = useRef<string | null>(null);
   from.current = draftActive ? null : selected;
   const go = useCallback(
-    async (id: string | null) => {
+    async (id: string | null, lift?: OpeningSend) => {
       setWanted(null);
+      openingSend.current = null;
       const target = id ? allRef.current.find((s) => s.id === id) : undefined;
       if (target && target.repoId !== repo?.id) {
         try {
@@ -141,6 +152,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
       }
       // Ignore callbacks from the outgoing chat even before React commits the selection.
       from.current = id;
+      if (id && lift) openingSend.current = { sessionId: id, lift };
       setInspecting(null);
       setSelectedState(id);
       setDraftActive(false);
@@ -158,10 +170,10 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     if (reveal) setReveal(undefined);
   }, [reveal]);
   const select = useCallback(
-    async (id: string | null, details = false) => {
+    async (id: string | null, details = false, lift?: OpeningSend) => {
       const target = id ? allRef.current.find((s) => s.id === id) : undefined;
       const at = from.current;
-      if (!(await go(id))) return;
+      if (!(await go(id, lift))) return;
       if (details && target) {
         if (target.backend === 'claude-native') writePref(`native-view:${target.id}`, 'chat');
         setInspecting(target.id);
@@ -271,6 +283,12 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     setDeleting({ ids, count, title: one ? `“${one.title}”` : `${count} archived chats` });
   };
   const cur = all.find((s) => s.id === selected);
+  const takeOpeningSend = () => {
+    const opening = openingSend.current;
+    if (!opening || opening.sessionId !== cur?.id) return undefined;
+    openingSend.current = null;
+    return opening.lift;
+  };
   const parent = cur?.parentId ? all.find((s) => s.id === cur.parentId) : undefined;
   const backTo = backTarget(trail, cur, all);
   const back = cur &&
@@ -350,6 +368,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
               reveal={reveal}
               headerExtra={x.headerExtra}
               aboveComposer={x.aboveComposer}
+              takeOpeningSend={takeOpeningSend}
               onStartNew={openDraftWith}
             />
           )}
@@ -396,6 +415,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
           onDelete={askDelete}
           back={back}
           reveal={reveal}
+          takeOpeningSend={takeOpeningSend}
           onStartNew={openDraftWith}
         />
       ) : null}
@@ -416,9 +436,9 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
               if (unsent) setDraftOpen(true);
             }}
             onDiscard={draftActive ? dropDraft : undefined}
-            onCreated={(n) => {
+            onCreated={(n, lift) => {
               dropDraft();
-              select(n.id);
+              void select(n.id, false, lift);
             }}
           />
         </div>

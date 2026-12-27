@@ -5,7 +5,7 @@ import {
   type SessionSummary,
   type WorktreeInfo,
 } from '@aieditor/shared';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { Dot } from '../../design/Dot.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
@@ -21,6 +21,7 @@ import { requestPreview } from '../../state/previewLink.ts';
 import { openInReview, selectSession } from '../../state/reviewLink.ts';
 import {
   canFinish,
+  checkRun,
   mergeTarget,
   newestOutput,
   resultStatus,
@@ -30,6 +31,7 @@ import {
   turnOutcome,
 } from './finishBarState.ts';
 import { TaskChecks, TaskPullRequest } from './TaskActions.tsx';
+import './finishEvidence.css';
 
 /** Share the branch lookup with the chat header. A session's repoId can be its parent checkout. */
 export function useFinishBar(
@@ -69,6 +71,20 @@ export function FinishBar({ bar, firstResult }: { bar: Bar; firstResult?: string
   const { trees, wt, task, session, outcome, previews } = bar;
   const { setTab } = useApp();
   const result = task.data;
+  const revision = result?.revision;
+  const checkState = result?.checks.state;
+  const [run, setRun] = useState<{ session: string; revision: string } | null>(null);
+  useEffect(() => {
+    setRun((previous) => {
+      if (!revision || !checkState) return null;
+      const nextRun = checkRun(
+        previous?.session === session.id ? previous.revision : null,
+        revision,
+        checkState,
+      );
+      return nextRun ? { session: session.id, revision: nextRun } : null;
+    });
+  }, [session.id, revision, checkState]);
   const status = resultStatus(outcome, result, task.loading);
   const error =
     trees.error?.message ??
@@ -83,7 +99,18 @@ export function FinishBar({ bar, firstResult }: { bar: Bar; firstResult?: string
           <Dot tone={status.tone} />
           {status.label}
           {result && (
-            <>
+            <span
+              className={
+                run?.session === session.id &&
+                run.revision === result.revision &&
+                result.checks.state === 'passed'
+                  ? 'finish-evidence reveal'
+                  : 'finish-evidence'
+              }
+              onAnimationEnd={(event) => {
+                if (event.target === event.currentTarget) setRun(null);
+              }}
+            >
               <RollingNumber value={filesChangedText(result.files)} />
               {result.files > 0 && (
                 <span className="ag-finish-lines">
@@ -97,7 +124,7 @@ export function FinishBar({ bar, firstResult }: { bar: Bar; firstResult?: string
                   )}
                 </span>
               )}
-            </>
+            </span>
           )}
         </div>
         {first && (

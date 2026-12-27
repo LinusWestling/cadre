@@ -15,6 +15,7 @@ import { attempt } from '../../api/action.ts';
 import { IconButton } from '../../design/controls.tsx';
 import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
+import type { Origin } from '../../design/motion.ts';
 import { Menu, type MenuItem } from '../../design/Popover.tsx';
 import { ProviderDot } from '../../design/ProviderDot.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
@@ -64,6 +65,7 @@ import { RelaunchNotice } from './RelaunchNotice.tsx';
 import { RevertModal } from './RevertModal.tsx';
 import { SessionBranch } from './SessionBranch.tsx';
 import { YoloTag } from './SessionTree.tsx';
+import { type OpeningSend, useSendLift } from './sendLift.ts';
 import { Timeline } from './timeline/Timeline.tsx';
 import { useStickToBottom } from './useStickToBottom.ts';
 
@@ -92,6 +94,7 @@ export function Chat({
   aboveComposer,
   onSent,
   onStartNew,
+  takeOpeningSend,
 }: {
   s: SessionSummary;
   parent: SessionSummary | undefined;
@@ -119,6 +122,7 @@ export function Chat({
   /** Claude native (W3): a slash command opens the TUI, where its output is. */
   onSent?: (text: string) => void;
   onStartNew: (preset: DraftPreset) => void;
+  takeOpeningSend?: (() => OpeningSend | undefined) | undefined;
 }) {
   const { api, toast, setTab, repo } = useApp();
   const { items, loaded } = useTranscript(s.id);
@@ -187,7 +191,14 @@ export function Chat({
     );
 
   // Stick to the bottom while new items stream in, unless the user scrolled up.
-  const pinned = useStickToBottom(s.id, [items, myPerms.length]);
+  const pinned = useStickToBottom(s.id, [items, myPerms.length, sends.pending]);
+  const lift = useSendLift(
+    pinned.scroller,
+    items.find((item) => item.kind === 'user'),
+    sends.failed,
+    s.archived,
+    takeOpeningSend,
+  );
 
   const setMode = async (m: ApprovalMode, confirmYolo = false) => {
     if (modePending) return;
@@ -200,9 +211,9 @@ export function Chat({
     setModePending(false);
   };
   // Optimistic: the message is in the chat at once and `send` only resolves false when it did not go out.
-  const send = async (text: string, images?: ComposerImage[]) => {
+  const send = async (text: string, images?: ComposerImage[], origin?: Origin) => {
     pinned.pin();
-    const ok = await draftSends.send(text, images);
+    const ok = await draftSends.send(text, images, lift(origin));
     if (ok) onSent?.(text);
     return ok;
   };
@@ -463,7 +474,13 @@ export function Chat({
                 sends={{
                   pending: sends.pending,
                   failed: sends.failed,
-                  onRetry: draftSends.retry,
+                  onRetry: (id) => {
+                    const origin =
+                      draftSends.draftOf(id) === 'back' ? composer.current?.sendOrigin() : undefined;
+                    pinned.pin();
+                    draftSends.retry(id, lift(origin));
+                  },
+                  measuredLift: true,
                   draftOf: draftSends.draftOf,
                   onDismiss: sends.dismiss,
                 }}
@@ -587,6 +604,7 @@ export function Chat({
           controlsLocked={controlLock}
           picker={<ModelControl s={s} info={info} lockedReason={controlLock} onStartNew={onStartNew} />}
           attach
+          measureSend
           onSend={send}
           onStop={stop}
           onMode={(m) => void setMode(m)}

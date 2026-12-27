@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { reducedMotion, revealFrames } from './motion.ts';
+import { markPointerOpen, reducedMotion, revealFrames } from './motion.ts';
 
 const card = { left: 25, top: 10, width: 100, height: 40 };
 it('starts at the clicked card and reveals the actual destination without stretching text', () => {
@@ -20,6 +20,33 @@ it('suppresses Web Animations in reduced motion and off the browser', () => {
   });
   try {
     expect(reducedMotion()).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('unfolds inline menus from their trigger only for pointer opens and cancels on unmount', () => {
+  const cancel = vi.fn();
+  const animate = vi.fn(() => ({ cancel }));
+  const pointer = vi.fn(() => false);
+  vi.stubGlobal('document', { documentElement: { hasAttribute: pointer } });
+  vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) });
+  const menu = {
+    previousElementSibling: { matches: () => true, getBoundingClientRect: () => card },
+    getBoundingClientRect: () => ({ ...card, width: 360 }),
+    animate,
+  } as unknown as HTMLElement;
+  try {
+    markPointerOpen(menu);
+    expect(animate).not.toHaveBeenCalled();
+    pointer.mockReturnValue(true);
+    const cleanup = markPointerOpen(menu);
+    expect(animate).toHaveBeenCalledWith(
+      revealFrames(card, { ...card, width: 360 }),
+      expect.objectContaining({ duration: 245 }),
+    );
+    cleanup?.();
+    expect(cancel).toHaveBeenCalledOnce();
   } finally {
     vi.unstubAllGlobals();
   }

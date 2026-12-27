@@ -10,6 +10,7 @@ import { useApp } from '../../state/app.tsx';
 import { overlays } from '../../state/overlays.ts';
 import { AgentSetup } from './AgentSetup.tsx';
 import { ProjectStep } from './ProjectStep.tsx';
+import { SetupAssembly } from './SetupAssembly.tsx';
 import './onboarding.css';
 
 export function SetupBar({ actions }: { actions: ReactNode }) {
@@ -78,17 +79,7 @@ function Welcome({ onStart }: { onStart: () => void }) {
         <p className="sm t3 mt-2">{ACCOUNT_NOTE}</p>
       </section>
       <aside className="panel setup-example stack gap-3">
-        <div className="setup-assembly" aria-hidden="true">
-          <span>
-            <Icon name="folder" size="l" />
-          </span>
-          <span>
-            <Icon name="agent" size="l" />
-          </span>
-          <span>
-            <Icon name="branch" size="l" />
-          </span>
-        </div>
+        <SetupAssembly stage="example" />
         <div className="row gap-3">
           <Glyph icon="read" size="l" />
           <div>

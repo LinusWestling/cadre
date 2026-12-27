@@ -1,11 +1,12 @@
 import type { SessionSummary } from '@aieditor/shared';
-import type { ReactNode } from 'react';
+import { type ReactNode, useLayoutEffect, useRef } from 'react';
 import { usePref } from '../../../design/hooks/usePref.ts';
 import { Icon } from '../../../design/Icon.tsx';
+import { reducedMotion, settle } from '../../../design/motion.ts';
 import { NativeAsk } from '../../../domains/sessions/components/NativeAttention.tsx';
 import { useAttention, useSessionActions } from '../../../domains/sessions/data.ts';
 import { useApp } from '../../../state/app.tsx';
-import { type NativeView, nativeLayout } from '../taskView.ts';
+import { type NativeView, nativeEntrance, nativeLayout } from '../taskView.ts';
 
 const KEY = 'native-view:';
 
@@ -37,10 +38,36 @@ export function NativeSwitch({
   const { view, taskDialog } = nativeLayout(picked, desktop, broken, taskOpen);
   const stop = () => void actions.cancel();
 
+  const control = useRef<HTMLButtonElement>(null);
+  const switching = useRef<NativeView | null>(null);
+  const switchTo = (next: NativeView) => {
+    switching.current = next;
+    pick(next);
+  };
+  // Only deliberate switches move. A forced terminal or a restored session opens in place.
+  useLayoutEffect(() => {
+    const requested = switching.current;
+    switching.current = null;
+    const target = control.current?.closest<HTMLElement>(
+      '[data-testid="native-session"],[data-testid="chat"]',
+    );
+    const transform = nativeEntrance(requested, view, broken);
+    if (!target || !transform || reducedMotion()) return;
+    const effect = target.animate(
+      [
+        { opacity: 0.55, transform },
+        { opacity: 1, transform: 'none' },
+      ],
+      { duration: 260, easing: settle },
+    );
+    return () => effect.cancel();
+  }, [view, broken]);
+
   const toggle = desktop && (
     <button
       type="button"
       className={`chip ag-chipbtn${view === 'terminal' ? ' on' : ''}`}
+      ref={control}
       data-testid="native-view-toggle"
       disabled={broken}
       title={
@@ -50,7 +77,7 @@ export function NativeSwitch({
             ? 'Show Claude’s own terminal'
             : 'Back to the chat'
       }
-      onClick={() => pick(view === 'chat' ? 'terminal' : 'chat')}
+      onClick={() => switchTo(view === 'chat' ? 'terminal' : 'chat')}
     >
       <Icon name={view === 'chat' ? 'term' : 'agent'} size="s" />
       {view === 'chat' ? 'Terminal' : 'Chat'}
@@ -67,7 +94,7 @@ export function NativeSwitch({
             inChat
             workingPath={s.worktreePath}
             attention={attention}
-            onTerminal={() => pick('terminal')}
+            onTerminal={() => switchTo('terminal')}
             onCancelQueued={stop}
           />
         ),

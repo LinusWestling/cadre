@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { excerptKey, fetchExcerpt, outputSessionName } from './outputMeta.ts';
+import { excerptKey, fetchExcerpt, outputSessionName, selectedExcerpt } from './outputMeta.ts';
 
 it('shows the chat title and uses plain language for a missing title', () => {
   expect(outputSessionName('  Make chart  ')).toBe('Make chart');
@@ -24,6 +24,9 @@ it('only peeks small Markdown outputs and invalidates the excerpt on project or 
   expect(excerptKey({ ...file, mtimeMs: 124 })).not.toBe(key);
   const rewritten = { ...file, fileMtimeMs: 222 };
   expect(excerptKey(rewritten)).not.toBe(key);
+  expect(selectedExcerpt([rewritten, file], key)).toBe(file);
+  expect(selectedExcerpt([rewritten], key)).toBeUndefined();
+  expect(selectedExcerpt([{ ...file, kind: 'html' }], undefined)).toBeUndefined();
   expect(excerptKey({ ...file, repoId: 'new' })).not.toBe(key);
 });
 

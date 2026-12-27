@@ -5,7 +5,16 @@ export const settle = 'cubic-bezier(.2,.8,.2,1)';
 
 /** Sample the input modality once. Subsequent clicks must not replay entrances. */
 export function markPointerOpen(node: HTMLElement | null) {
-  node?.classList.toggle('pointer-open', document.documentElement.hasAttribute('data-pointer'));
+  if (!node || reducedMotion() || !document.documentElement.hasAttribute('data-pointer')) return;
+  const trigger = node.previousElementSibling;
+  if (!trigger?.matches('button,[role="button"]') || !node.animate) {
+    node.classList.add('pointer-open');
+    return;
+  }
+  const frames = revealFrames(trigger.getBoundingClientRect(), node.getBoundingClientRect());
+  if (!frames.length) return;
+  const motion = node.animate(frames, { duration: 245, easing: settle });
+  return () => motion.cancel();
 }
 
 export function reducedMotion() {

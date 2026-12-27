@@ -18,14 +18,12 @@
  fieldset.seg>button.on{isolation:isolate;position:relative;background:none;box-shadow:none}
  fieldset.seg>button.on::before{content:'';position:absolute;inset:0;background:var(--tab-on);box-shadow:var(--tab-on-sh);z-index:-1;transform-origin:left center;border-radius:inherit;pointer-events:none}
  .send-lift{animation:surface-send .33s var(--settle) backwards;transform-origin:bottom right}
- .term-drawer.pointer-open{animation:surface-drawer .3s var(--settle)}
- .native-main,.native-rail,.pneed,.pjump,.ag-latest{animation:surface-rise .26s var(--settle)}
+ .pneed,.pjump,.ag-latest{animation:surface-rise .26s var(--settle)}
  .pair-bridge i:after{animation:surface-pass 1.8s linear infinite}
  .pair-bridge.paired span,.pair-bridge + .words>*{animation:surface-rise .32s var(--settle) backwards}
  .pair-bridge + .words>:nth-child(2){animation-delay:55ms}
  .pair-bridge + .words>:nth-child(3){animation-delay:110ms}
 }
-.pop.ask-stack{box-shadow:0 8px 0 -3px var(--pop-solid),0 9px 0 -3px var(--line-2),0 16px 0 -6px var(--pop-solid),0 17px 0 -6px var(--line-2),var(--pop-sh)}
 .pair-bridge{display:flex;align-items:center;color:var(--ac-text);gap:8px;width:min(100%,240px);margin:8px auto}
 .pair-bridge i{height:2px;flex:1;background:var(--line-2);overflow:hidden}
 .pair-bridge i:after{content:'';display:block;width:40%;height:100%;background:currentColor}

@@ -362,6 +362,18 @@ textarea.in.ag-ta {
   white-space: pre-wrap;
   max-width: 100%;
 }
+/* The transcript still lays out the real bubble while its visual copy crosses the scroll boundary. */
+.ag-bubble.me[data-send-flying] {
+  clip-path: inset(50%);
+}
+.ag-bubble.me.ag-send-flight {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 11;
+  max-width: none;
+  transform-origin: top left;
+  pointer-events: none;
+}
 .ag-ts {
   font-size: var(--t-xs);
   color: var(--text-3);

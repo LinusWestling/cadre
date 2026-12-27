@@ -6,10 +6,11 @@ import {
   type ProviderId,
   type SessionSummary,
 } from '@aieditor/shared';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { Segmented } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
+import type { Origin } from '../../design/motion.ts';
 import { StatusNote } from '../../design/StatusNote.tsx';
 import type { useAgentList } from '../../domains/agents/data.ts';
 import { clampEffort } from '../../domains/agents/effort.ts';
@@ -37,6 +38,7 @@ import { newDraftKey, rememberDraftRepo, unsentDraftRepo } from './composerDraft
 import { DraftRepoPicker } from './DraftRepoPicker.tsx';
 import { draftRepoId, promptArrived } from './draftRepo.ts';
 import { YoloConfirm } from './Modes.tsx';
+import { type OpeningSend, openingSend } from './sendLift.ts';
 
 const PROVIDER_IDS = Object.keys(PROVIDERS) as ProviderId[];
 
@@ -62,7 +64,7 @@ export function DraftChat({
   busyRepos: ReadonlySet<string>;
   /** The repository the new session will start in (for the sidebar's draft row). */
   onRepo?: ((repoId: string | undefined) => void) | undefined;
-  onCreated: (s: SessionSummary) => void;
+  onCreated: (s: SessionSummary, opening?: OpeningSend) => void;
   onProvider: (p: ProviderId) => void;
   onUnsent: (unsent: boolean) => void;
   /** Esc in the empty box. */
@@ -167,12 +169,21 @@ export function DraftChat({
   /** The session made by a try whose first prompt failed, by the settings it was made with. */
   const held = useRef<{ key: string; session: SessionSummary } | null>(null);
   const isFirstTask = !!repoId && first.repoId === repoId;
+  const submittedFrom = useRef<Origin | undefined>(undefined);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: discard the origin when the draft is hidden or moves checkout
+  useLayoutEffect(
+    () => () => {
+      submittedFrom.current = undefined;
+    },
+    [autoFocus, repoId],
+  );
 
   const branch = (inWindow ? repo.head.branch : null) ?? 'its current branch';
 
-  const [send, busy] = useAction(async (text: string, images?: ComposerImage[]) => {
+  const [send, busy] = useAction(async (text: string, images?: ComposerImage[], origin?: Origin) => {
     if (!repoId || !info || !usable) return false;
     setError('');
+    submittedFrom.current = origin;
     cancelStart.current = false;
     const separatePrompt = isFirstTask || !!images?.length;
     setStartStatus(separatePrompt ? 'creating' : undefined);
@@ -211,12 +222,14 @@ export function DraftChat({
       }
       rememberPick(provider, model, effort);
       if (isFirstTask) recordFirstTask(s.id, text.trim() === STARTER_TASK.text);
-      onCreated(s);
+      onCreated(s, origin && submittedFrom.current === origin ? openingSend(text, origin) : undefined);
       return true;
     } catch (e) {
       setStartStatus(undefined);
       setError((e as Error).message);
       throw e;
+    } finally {
+      submittedFrom.current = undefined;
     }
   });
   const workspace = folder
@@ -378,7 +391,8 @@ export function DraftChat({
               onUnsent={onUnsent}
               {...(onDiscard ? { onEscapeEmpty: onDiscard } : {})}
               onMode={(m) => (m === 'yolo' ? setYoloAsk(true) : chooseMode(m))}
-              onSend={async (text, images) => !busy && (await send(text, images)) === true}
+              measureSend
+              onSend={async (text, images, origin) => !busy && (await send(text, images, origin)) === true}
             />
           </div>
           {repoId && <p className="t2 sm ag-workspace-note">{workspace}</p>}

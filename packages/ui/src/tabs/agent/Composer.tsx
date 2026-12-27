@@ -14,6 +14,7 @@ import {
 } from 'react';
 import { IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
+import { type Origin, reducedMotion } from '../../design/motion.ts';
 import { composerButton } from '../../domains/sessions/composer.ts';
 import { fitImages, IMAGE_TYPES, pickImages, readImage } from '../../domains/sessions/images.ts';
 import type { PromptImage } from '../../domains/sessions/logic.ts';
@@ -56,6 +57,7 @@ export interface ComposerHandle {
   /** Replace the text (an example task), caret at the end. */
   fill: (text: string) => void;
   verify: (text: string) => void;
+  sendOrigin: () => Origin | undefined;
 }
 
 /**
@@ -96,7 +98,8 @@ export const Composer = forwardRef<
     onEscapeEmpty?: () => void;
     /** Set to let the user attach images (button, paste, drop); onSend then gets them as 2nd argument. */
     attach?: boolean;
-    onSend: (text: string, images?: ComposerImage[]) => Promise<boolean> | boolean;
+    measureSend?: boolean;
+    onSend: (text: string, images?: ComposerImage[], origin?: Origin) => Promise<boolean> | boolean;
     onStop?: () => void;
     /** Stop was pressed and the agent has not stopped yet. */
     stopping?: boolean;
@@ -232,7 +235,13 @@ export const Composer = forwardRef<
     const left = fit.error || (read.length < done.length ? 'That image could not be read' : '');
     if (left) setImgErr(left);
   };
+  const sendOrigin = () => {
+    if (reducedMotion()) return undefined;
+    const rect = ta.current?.getBoundingClientRect();
+    return rect?.width && rect.height ? rect : undefined;
+  };
   useImperativeHandle(ref, () => ({
+    sendOrigin,
     focus: (placeholder) => {
       if (placeholder) setPh(placeholder);
       ta.current?.focus();
@@ -289,6 +298,7 @@ export const Composer = forwardRef<
     setImgErr(over);
     if (over) return;
     const images = imgs.length ? imgs : undefined;
+    const origin = p.measureSend ? sendOrigin() : undefined;
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = null;
     const d = draft.current;
@@ -314,7 +324,7 @@ export const Composer = forwardRef<
       clearSent();
     }
     void Promise.resolve()
-      .then(() => p.onSend(t, images))
+      .then(() => p.onSend(t, images, origin))
       .then((ok) => {
         if (p.keepDraftUntilSent) {
           sendingDraft.current = false;

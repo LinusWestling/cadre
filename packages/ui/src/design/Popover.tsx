@@ -10,10 +10,14 @@ import {
 import { createPortal } from 'react-dom';
 import { useEscape } from './hooks/useEscape.ts';
 import { Icon } from './Icon.tsx';
-import { markPointerOpen, reducedMotion, settle } from './motion.ts';
+import { markPointerOpen, reducedMotion, revealFrames, settle } from './motion.ts';
 import { atPoint, belowAnchor, menuHeight, nearAnchor } from './position.ts';
 
-function useMenuEntrance(anchor: HTMLElement | null | undefined, visible: boolean) {
+function useMenuEntrance(
+  anchor: HTMLElement | null | undefined,
+  visible: boolean,
+  unfold?: 'open' | 'close',
+) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -27,6 +31,16 @@ function useMenuEntrance(anchor: HTMLElement | null | undefined, visible: boolea
       return;
     const a = anchor.getBoundingClientRect(),
       b = el.getBoundingClientRect();
+    if (unfold) {
+      const frames = revealFrames(a, b);
+      if (!frames.length) return;
+      const anim = el.animate(unfold === 'close' ? frames.reverse() : frames, {
+        duration: unfold === 'close' ? 260 : 460,
+        easing: settle,
+        fill: unfold === 'close' ? 'forwards' : 'none',
+      });
+      return () => anim.cancel();
+    }
     const x = Math.min(b.width, Math.max(0, a.left + a.width / 2 - b.left));
     const y = b.top >= a.top ? 0 : b.height;
     const origin = `${x}px ${y}px`;
@@ -38,7 +52,7 @@ function useMenuEntrance(anchor: HTMLElement | null | undefined, visible: boolea
       { duration: 245, easing: settle },
     );
     return () => anim.cancel();
-  }, [visible, anchor]);
+  }, [visible, anchor, unfold]);
   return ref;
 }
 
@@ -79,6 +93,7 @@ export function Popover({
  * Closes on outside click and Escape.
  */
 export function PortalPopover({
+  unfold,
   anchor,
   at,
   width,
@@ -89,6 +104,7 @@ export function PortalPopover({
   className,
   testId,
 }: {
+  unfold?: 'open' | 'close';
   anchor?: HTMLElement | null;
   at?: { x: number; y: number };
   width: number;
@@ -104,7 +120,7 @@ export function PortalPopover({
   testId?: string;
 }) {
   const [pos, setPos] = useState<CSSProperties | null>(null);
-  const ref = useMenuEntrance(anchor, !!pos);
+  const ref = useMenuEntrance(anchor, !!pos, unfold);
   // At a point the box is placed first and measured after, so its real height keeps it inside the window.
   const [height, setHeight] = useState(0);
   const host = appWindow();

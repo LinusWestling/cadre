@@ -81,6 +81,7 @@ export function Timeline({
     draftOf?: (id: string) => FailedDraft;
     onRetry: (id: string) => void;
     onDismiss: (id: string) => void;
+    measuredLift?: boolean;
   };
   /** Rendered after the last turn (permission cards, spawn requests). */
   children?: ReactNode;
@@ -160,7 +161,12 @@ function UserBubble({
   return (
     <div className={`ag-user${d === 'queued' || d === 'not-sent' ? ` ${d}` : ''}`} data-testid="msg-user">
       {sessionId && item.images?.length ? <ChatImages sessionId={sessionId} images={item.images} /> : null}
-      <div className="ag-bubble me" title={t.full}>
+      <div
+        className="ag-bubble me"
+        title={t.full}
+        data-client-send-id={item.clientSendId}
+        data-user-item-id={item.id}
+      >
         <UserMessageText text={item.text} knownSkills={knownSkills} />
       </div>
       {d === 'queued' || d === 'unconfirmed' || d === 'not-sent' ? (
