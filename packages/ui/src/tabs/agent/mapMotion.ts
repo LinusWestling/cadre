@@ -8,6 +8,22 @@ export function orbit(seed: Origin, core: Origin) {
   return `translate(${dx}px,${dy}px) scale(${seed.width / core.width}) rotate(-52deg)`;
 }
 
+// Unlike SVG, an already painted bitmap doesn't inherit token changes.
+export function watchMapTheme(root: HTMLElement, refresh: () => void) {
+  const observer = new MutationObserver(refresh);
+  observer.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-accent', 'style'] });
+  return observer;
+}
+
+// A cloned canvas is blank. On reversal replace the full bitmap, including
+// transparent pixels where the previous pose used to be.
+export function copyOrb(orb: HTMLCanvasElement, flight: HTMLCanvasElement) {
+  const context = flight.getContext('2d');
+  if (!context) return;
+  context.clearRect(0, 0, flight.width, flight.height);
+  context.drawImage(orb, 0, 0);
+}
+
 // Measure at rest, before starting the shared flight. Both panes have final
 // layout throughout. On quick reversals play the same animations backwards.
 export function useMapMotion(root: RefObject<HTMLDivElement | null>, open: boolean, available: boolean) {
@@ -55,8 +71,7 @@ export function useMapMotion(root: RefObject<HTMLDivElement | null>, open: boole
     // illustration only, leaving both scroll containers at their own offsets.
     const scene = el.getBoundingClientRect();
     const flight = orb.cloneNode(false) as HTMLCanvasElement;
-    // cloneNode copies attributes but leaves a canvas bitmap blank.
-    flight.getContext('2d')?.drawImage(orb, 0, 0);
+    copyOrb(orb, flight);
     flight.setAttribute('class', 'am-flight');
     Object.assign(flight.style, {
       left: `${core.left - scene.left}px`,

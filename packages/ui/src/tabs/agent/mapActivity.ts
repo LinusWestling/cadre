@@ -205,7 +205,8 @@ export function activity(
   if (status !== 'Working' || !items) return { visual: status };
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i];
-    if (item?.kind === 'user') break;
+    // The excerpt also includes messages still waiting to reach the agent.
+    if (item?.kind === 'user' && (!item.delivery || item.delivery === 'sent')) break;
     if (item?.kind !== 'tool' || item.toolCall.status !== 'running' || item.toolCall.endedAt) continue;
     const summary = recent?.find((c) => c.id === item.id);
     if (

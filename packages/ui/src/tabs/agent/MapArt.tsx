@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useRef } from 'react';
 import { type Activity, moving } from './mapActivity.ts';
+import { copyOrb, watchMapTheme } from './mapMotion.ts';
 import { paint } from './mapPaint.ts';
 import { blend, type Dot, initial, positions } from './mapParticles.ts';
 
@@ -89,6 +90,9 @@ export const Art = memo(function Art({ active, state, branch }: Props) {
       if (!visible || document.hidden) return;
       c.fillStyle = c.strokeStyle = getComputedStyle(canvas).color;
       draw(performance.now());
+      // The parent may reverse an in-flight close after this layout effect.
+      const flight = big && scene?.querySelector<HTMLCanvasElement>('.am-flight');
+      if (flight) copyOrb(canvas, flight);
     };
     change.current = (next) => {
       if (next === state) return;
@@ -105,8 +109,7 @@ export const Art = memo(function Art({ active, state, branch }: Props) {
       refresh();
     });
     viewport.observe(canvas);
-    const theme = new MutationObserver(refresh);
-    theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] });
+    const theme = watchMapTheme(document.documentElement, refresh);
     motion.addEventListener('change', refresh);
     document.addEventListener('visibilitychange', refresh);
     return () => {
