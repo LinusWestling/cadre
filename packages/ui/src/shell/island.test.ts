@@ -1,6 +1,6 @@
 import type { PermissionRequest, SessionSummary, SpawnRequest } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
-import { islandOf, justFinished, workingIds } from './island.ts';
+import { islandOf, islandPanelKey, justFinished, workingIds } from './island.ts';
 
 const session = (id: string, over: Partial<SessionSummary> = {}): SessionSummary =>
   ({
@@ -145,4 +145,13 @@ describe('justFinished', () => {
     ];
     expect(justFinished(before, now)).toEqual(['a']);
   });
+});
+
+it('disarms the open panel when the oldest request changes, even for the same session', () => {
+  const sessions = [session('s')];
+  const first = perm('a', 's'),
+    next = perm('b', 's');
+  const key = islandPanelKey(island({ sessions, perms: [first] }));
+  expect(islandPanelKey(island({ sessions, perms: [first, next] }))).toBe(key);
+  expect(islandPanelKey(island({ sessions, perms: [next] }))).not.toBe(key);
 });

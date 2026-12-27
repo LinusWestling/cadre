@@ -19,8 +19,8 @@ export interface PermissionAnswer {
  * leaves the list and its card unmounts, so a second click can't send another answer meanwhile. `answer`
  * resolves true once the daemon took it. A failure is said on the request itself (PermissionButtons).
  */
-export function usePermissionAnswer(req: PermissionRequest): PermissionAnswer {
-  const { api } = useApp();
+export function usePermissionAnswer(req: PermissionRequest, receipt = false): PermissionAnswer {
+  const { api, toast } = useApp();
   const [sent, setSent] = useState<SentAnswer | null>(null);
   const [failed, setFailed] = useState(false);
   const inFlight = useRef(false);
@@ -32,6 +32,7 @@ export function usePermissionAnswer(req: PermissionRequest): PermissionAnswer {
     try {
       await api.call('permission.respond', { requestId: req.id, optionId, ...(note ? { note } : {}) });
       guard.answered(req.id);
+      if (receipt) toast('Response sent');
       return true;
     } catch (e) {
       inFlight.current = false;

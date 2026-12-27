@@ -6,6 +6,7 @@ import { IconButton, Segmented } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
+import { useFoldMotion } from '../../design/motion.ts';
 import { useApp } from '../../state/app.tsx';
 import { devLogKey, useDevLogs } from './devLogs.ts';
 import { RunConfigModal } from './RunConfigModal.tsx';
@@ -305,25 +306,40 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
 
 function DevServerLogs({ logKey }: { logKey: string }) {
   const logRef = useRef<HTMLDivElement>(null);
+  const [folded, fold] = useState(false);
+  const motion = useFoldMotion(folded);
   const { logs, clear } = useDevLogs(logKey);
   // biome-ignore lint/correctness/useExhaustiveDependencies: follow the tail when logs grow
   useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
-  }, [logs]);
+  }, [logs, folded]);
 
   if (!logs) return null;
   return (
-    <div className="pv-dev-logs">
+    <div ref={motion.node} className="pv-dev-logs">
       <div className="row">
-        <span className="cap">Logs</span>
+        <button
+          type="button"
+          className="btn sm ghost"
+          aria-expanded={!folded}
+          onClick={(e) => {
+            motion.prepare(e);
+            fold(!folded);
+          }}
+        >
+          <Icon name={folded ? 'cr' : 'cd'} />
+          Logs
+        </button>
         <span className="sp" />
         <button type="button" className="btn sm ghost" onClick={clear}>
           Clear
         </button>
       </div>
-      <div className="term" ref={logRef} data-testid="dev-logs">
-        {logs}
-      </div>
+      {!folded && (
+        <div className="term" ref={logRef} data-testid="dev-logs">
+          {logs}
+        </div>
+      )}
     </div>
   );
 }

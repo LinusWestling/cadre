@@ -89,3 +89,13 @@
   .settings-compact-nav .ph { height: auto; min-height: 44px; flex-wrap: wrap; }
   .settings-compact-version .sets-ver { padding: 0; }
 }
+
+.theme-scene{display:grid;grid-template-columns: minmax(100px,32%) 1fr;border:1px solid var(--ac-edge);border-radius:var(--r3);overflow:hidden;background:var(--glass);animation:surface-rise 250ms var(--settle)}
+.theme-scene>div{display:grid;align-content:center;gap:14px;padding:clamp(10px,2vw,20px)}
+.theme-scene>div:first-child{background:var(--sunk);border-right:1px solid var(--line)}
+.theme-scene b,.theme-scene span{display:flex;align-items:center;gap:6px;font-size:var(--t-sm)}
+.theme-scene span{color:var(--ac-text);border-left:3px solid var(--ac);padding:6px;background:var(--sel)}
+.theme-scene i{height:6px;width:80%;background:var(--line-2);border-radius:8px}
+.theme-scene i+i{width:53%}
+.theme-scene>div+div span{justify-self:end;background:var(--pri);color:var(--pri-ink);border-radius:var(--r1);padding:5px 12px;border:0}
+@media(prefers-reduced-motion:no-preference){.theme-scene span{transition:background-color .12s,border-color .12s,color .12s}}

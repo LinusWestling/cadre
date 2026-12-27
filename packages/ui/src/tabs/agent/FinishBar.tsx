@@ -142,8 +142,11 @@ export function FinishBar({ bar, firstResult }: { bar: Bar; firstResult?: string
             type="button"
             className="btn sm"
             title={preview.path}
-            onClick={() => {
-              requestPreview(encodeURI(`${wt.path}/${preview.path}`));
+            onClick={(e) => {
+              requestPreview(
+                encodeURI(`${wt.path}/${preview.path}`),
+                e.detail ? e.currentTarget.getBoundingClientRect() : null,
+              );
               setTab('preview');
             }}
           >

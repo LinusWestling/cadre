@@ -19,6 +19,7 @@ import {
   repairItems,
   withoutAsked,
 } from '../../../domains/sessions/timeline.ts';
+import { editContext } from '../InlineReview.tsx';
 import { sameTitleTags } from '../SessionTree.tsx';
 import { editState } from '../ToolCard.tsx';
 
@@ -362,13 +363,13 @@ describe('chat order repair', () => {
     expect(orderItems([{ ...item, text: marker }]).main).toMatchObject([
       { kind: 'system', text: 'Opened "Account"' },
     ]);
-    expect(orderItems([{ ...item, text: marker + '\n\n**Done**' }]).main[1]).toMatchObject({
+    expect(orderItems([{ ...item, text: `${marker}\n\n**Done**` }]).main[1]).toMatchObject({
       text: '**Done**',
       streaming: true,
     });
     const literal = [
       u('p', 0, { text: marker }),
-      a('code', 1, '~~~\n' + marker + '\n~~~'),
+      a('code', 1, `~~~\n${marker}\n~~~`),
       a('broken', 2, partial),
     ];
     expect(orderItems(literal).main).toEqual(literal);
@@ -438,4 +439,44 @@ describe('withoutAsked', () => {
     const items = [tool('edit', 'awaiting-permission')];
     expect(withoutAsked(items, [asks(items[0] as ChatItem)])).toBe(items);
   });
+});
+
+it('inspects just recorded edits from the clicked turn and keeps repeated edits distinct', () => {
+  const edit = (id: string, status: ToolStatus = 'completed', sessionId = 's') => {
+    const toolCall: ToolCall = {
+      id,
+      sessionId,
+      kind: 'edit',
+      title: 'edit',
+      status,
+      startedAt: at,
+      changes: [{ path: 'app.ts', patch: '+added', additions: 1, deletions: 0, revertible: false }],
+    };
+    return { kind: 'tool' as const, id, at, toolCall };
+  };
+  const clicked = edit('b');
+  for (const delivery of ['queued', 'not-sent', 'discarded', 'sent'] as const) {
+    const delayed = { ...user('delayed'), delivery, sentAt: '2026-12-09T10:01:00.000Z' } as ChatItem;
+    const turn = [user('active'), edit('a'), delayed, clicked];
+    expect(editContext(turn, clicked.toolCall)).toMatchObject({
+      prompt: 'active',
+      edits: [{ callId: 'a' }, { callId: 'b' }],
+    });
+  }
+  const items = [
+    user('first'),
+    edit('old'),
+    user('second'),
+    edit('a'),
+    edit('missing', 'running'),
+    edit('other', 'completed', 'sub'),
+    clicked,
+    user('next'),
+    edit('new'),
+  ];
+  const { prompt, edits } = editContext(items, clicked.toolCall);
+  expect(prompt).toBe('second');
+  expect(edits.map((e) => e.callId)).toEqual(['a', 'b']);
+  expect(new Set(edits.map((e) => e.key)).size).toBe(2);
+  expect(editContext(items, edit('gone').toolCall)).toEqual({ prompt: '', edits: [] });
 });

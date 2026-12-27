@@ -23,7 +23,10 @@ export interface PreviewItem {
   path: string;
   kind: PreviewKind;
   size: number;
+  /** Feed timestamp for agent outputs, filesystem modification time otherwise. */
   mtimeMs: number;
+  /** Current filesystem modification time when the feed uses the agent's completion time. */
+  fileMtimeMs?: number;
   /** Set when an agent produced it (pv-outputs: agent outputs auto-surface). */
   sessionId?: string;
   origin: 'agent-output' | 'file';

@@ -65,7 +65,7 @@ export function PendingSends({
         const body = (
           <>
             {p.images?.length ? <LocalImages images={p.images} /> : null}
-            <div className={bubble} data-testid={`${id}-sending`}>
+            <div className={`${bubble} send-lift`} data-testid={`${id}-sending`}>
               <UserMessageText text={p.text} knownSkills={knownSkills} />
             </div>
             <span className={status} role="status">

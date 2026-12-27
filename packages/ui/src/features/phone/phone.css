@@ -107,6 +107,12 @@ html.phone-ui[data-theme="light"] .phone.app {
   z-index: 1;
   animation: ph-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+.ppage.over.from-row:not(.out,.tracking,.returning) {animation:ph-focus 280ms var(--settle)}
+@keyframes ph-focus{from{opacity:.55}}
+.ppage.over.tracking:not(.out){animation:none;transform:translateX(var(--back-offset,0px));box-shadow:-14px 0 42px #0002}
+.ppage.over.returning:not(.out){animation:none}
+@media(prefers-reduced-motion:no-preference){.ppage.over.returning:not(.out){transition:transform 200ms var(--settle)}}
+.ph-back{touch-action:pan-y}
 .ppage.out {
   z-index: 2;
   transform: translateX(100%);
@@ -120,7 +126,7 @@ html.phone-ui[data-theme="light"] .phone.app {
 }
 @keyframes ph-out {
   from {
-    transform: none;
+    transform: translateX(var(--back-offset,0px));
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -523,6 +529,7 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
 }
 
 /* What needs you: answered on the spot. */
+.pneeds[data-stacked=true]>.pneed:first-child{margin-bottom:6px;box-shadow:0 6px 0 -2px var(--ph-up2),0 11px 0 -4px var(--ph-line)}
 .pneeds {
   display: flex;
   flex-direction: column;

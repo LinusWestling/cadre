@@ -1,8 +1,10 @@
 import { type ReactNode, useId } from 'react';
+import { createPortal } from 'react-dom';
 import { IconButton } from './controls.tsx';
 import { useEscape } from './hooks/useEscape.ts';
 import { Icon } from './Icon.tsx';
 import { Glyph } from './layout.tsx';
+import { type Origin, useReveal } from './motion.ts';
 
 /** How the header glyph shows: a bare icon, or a 36px tile in the accent, warn or bad colour. */
 export type GlyphTone = 'plain' | 'accent' | 'warn' | 'bad';
@@ -17,6 +19,7 @@ export type GlyphTone = 'plain' | 'accent' | 'warn' | 'bad';
  */
 export function Modal({
   title,
+  origin,
   glyph,
   glyphTone = 'plain',
   lead,
@@ -33,6 +36,7 @@ export function Modal({
   testId = 'modal',
 }: {
   title: ReactNode;
+  origin?: Origin | null | undefined;
   glyph?: string;
   glyphTone?: GlyphTone;
   lead?: ReactNode;
@@ -50,9 +54,10 @@ export function Modal({
   testId?: string;
 }) {
   useEscape(onClose);
+  const reveal = useReveal(origin);
   const titleId = useId();
   const tone = danger ? 'bad' : glyphTone;
-  return (
+  const dialog = (
     <div
       className={top ? 'veil high' : 'veil'}
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
@@ -63,6 +68,7 @@ export function Modal({
       aria-label={bare && typeof title === 'string' ? title : undefined}
     >
       <div
+        ref={reveal}
         className={`modal w-${size}${className ? ` ${className}` : ''}`}
         style={width === undefined ? undefined : { width }}
       >
@@ -95,6 +101,9 @@ export function Modal({
       </div>
     </div>
   );
+  return origin !== undefined && typeof document !== 'undefined'
+    ? createPortal(dialog, document.querySelector('.win.app') ?? document.body)
+    : dialog;
 }
 
 /**

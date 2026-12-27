@@ -1985,3 +1985,18 @@ button.mode.ag-wt.need {
   text-overflow: ellipsis;
   font-size: var(--t-sm);
 }
+
+.sx-count[aria-expanded=true]>.i:last-child,.sx-rgh[aria-expanded=true]>.i:first-child{transform:rotate(90deg)}
+.ag-latest.btn{position:absolute;bottom:14px;left:50%;translate:-50% 0;background:var(--pop-solid);box-shadow:var(--pop-sh);z-index:2}
+.check-ring{height:18px;width:18px;stroke:var(--ok);stroke-width:2.5;stroke-linecap:round;fill:none;overflow:visible}
+.check-ring circle{transform:rotate(-90deg);transform-origin:center}
+@media(prefers-reduced-motion:no-preference){
+ .sx-count>.i:last-child,.sx-rgh>.i:first-child{transition:transform .21s var(--settle)}
+ .check-ring.finish>*{stroke-dasharray:1;animation:mark-complete .46s var(--settle) backwards}
+ .check-ring.finish path{animation-delay:.15s}
+ .check-ring.finish{animation:ring-complete .65s var(--settle)}
+ .ag-first-starter,.ag-draft-cmp{animation:surface-rise .32s var(--settle) backwards}
+ .ag-first-starter{animation-delay:80ms}
+}
+@keyframes mark-complete{from{stroke-dashoffset:1}}
+@keyframes ring-complete{0%{scale:.85}48%{scale:1.27}100%{scale:1}}

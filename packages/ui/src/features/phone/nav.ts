@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Origin } from '../../design/motion.ts';
 import type { DraftPreset } from '../../domains/agents/picks.ts';
 import { goToPage, openPage, type PageStack } from './logic.ts';
 
 export type Route =
   | { v: 'home' }
-  | { v: 'chat'; id: string; req?: string; task?: boolean }
+  | { v: 'chat'; id: string; req?: string; task?: boolean; from?: Origin | undefined }
   | { v: 'new'; preset?: DraftPreset }
   | { v: 'profile' };
 /** A page that is open: `key` keeps its state while it slides away. */
@@ -12,7 +13,7 @@ export type Page = Route & { key: number };
 
 export interface PhoneNav {
   /** Open a session's chat; `replace` puts it in the current page's place. */
-  chat(id: string, replace?: boolean): void;
+  chat(id: string, replace?: boolean, from?: Origin): void;
   task(id: string): void;
   newSession(preset?: DraftPreset): void;
   profile(): void;
@@ -102,11 +103,11 @@ export function usePages(): { pages: Page[]; leaving: Page | null; nav: PhoneNav
 
   const [nav] = useState<PhoneNav>(() => ({
     task: (id) => open({ v: 'chat', id, task: true }),
-    chat: (id, replace) => open({ v: 'chat', id }, replace),
+    chat: (id, replace, from) => open({ v: 'chat', id, from }, replace),
     newSession: (preset) => open({ v: 'new', ...(preset ? { preset } : {}) }),
     profile: () => open({ v: 'profile' }),
     back: () => {
-      if (now.current.at === 0) return;
+      if (now.current.at === 0 || slide.current) return;
       slide.current = true;
       history.back();
     },

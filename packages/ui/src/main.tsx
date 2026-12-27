@@ -5,6 +5,7 @@ import './design/tokens.css';
 import './design/components.css';
 import './design/app.css';
 import './design/settings.css';
+import './design/motion.css';
 import { hasDesktopToken } from './api/client.ts';
 import { PhoneApp } from './features/phone/PhoneApp.tsx';
 import { Shell } from './shell/Shell.tsx';
@@ -16,6 +17,21 @@ import { applyTheme, getThemePref, watchSystemTheme } from './state/theme.ts';
 import { shellKind, watchWindowControls } from './state/windowControls.ts';
 
 document.title = APP_NAME;
+// Pointer reveals have a physical origin. Shortcuts stay instant.
+document.addEventListener(
+  'keydown',
+  () => {
+    delete document.documentElement.dataset.pointer;
+  },
+  true,
+);
+document.addEventListener(
+  'pointerdown',
+  () => {
+    document.documentElement.dataset.pointer = '';
+  },
+  true,
+);
 const shell = shellKind(desktop?.platform);
 if (shell) document.documentElement.dataset.shell = shell;
 applyTheme(getThemePref());

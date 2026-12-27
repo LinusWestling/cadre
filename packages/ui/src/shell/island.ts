@@ -23,6 +23,11 @@ export type Island =
   | { state: 'done'; label: string; count: number; failed: boolean; sessions: SessionSummary[] }
   | { state: 'run'; label: string; count: number; sessions: SessionSummary[] };
 
+/** A replacement request needs its own explicit opening, even when the pill is still in "need". */
+export function islandPanelKey(island: Island | null) {
+  return island?.state === 'need' ? `need:${island.asks[0]?.id}` : island?.state;
+}
+
 export function islandOf({
   sessions,
   perms,

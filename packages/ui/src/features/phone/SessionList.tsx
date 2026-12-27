@@ -203,7 +203,18 @@ function Row({
   const kids = agentsText(agents);
   const tone = resume ? 'need' : line.cls;
   return (
-    <button type="button" className="pses" onClick={() => nav.chat(s.id)} data-testid="ph-session-row">
+    <button
+      type="button"
+      className="pses"
+      onClick={(e) =>
+        nav.chat(
+          s.id,
+          false,
+          e.detail ? e.currentTarget.querySelector('b')?.getBoundingClientRect() : undefined,
+        )
+      }
+      data-testid="ph-session-row"
+    >
       <span className={`dot ${rowDot(s, agents)}`} aria-hidden="true" />
       <span className="pses-b">
         <span className="pses-t">

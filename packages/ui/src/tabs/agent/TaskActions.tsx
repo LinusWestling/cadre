@@ -5,7 +5,7 @@ import { ChoiceRow } from '../../design/controls.tsx';
 import { Modal } from '../../design/Modal.tsx';
 import { usePullRequest } from '../../domains/git/data.ts';
 import { useApp } from '../../state/app.tsx';
-import { ciLabel } from './finishBarState.ts';
+import { checkRun, ciLabel } from './finishBarState.ts';
 
 interface ActionProps {
   repoId: string;
@@ -26,6 +26,10 @@ export function TaskChecks({
   const { api } = useApp();
   const [dialog, setDialog] = useState<{ revision: string; auto: boolean } | null>(null);
   const { checks, revision } = task;
+  const [lastRun, setRun] = useState<string | null>(null);
+  useEffect(() => {
+    setRun((previous) => checkRun(previous, revision, checks.state));
+  }, [checks.state, revision]);
   const running = checks.state === 'running';
   const [change, busy] = useAction(async (action: 'once' | 'enable' | 'disable' | 'cancel') => {
     try {
@@ -54,6 +58,19 @@ export function TaskChecks({
   return (
     <>
       <button type="button" className="btn sm" onClick={() => setDialog({ revision, auto: false })}>
+        {checks.state === 'passed' && (
+          <svg
+            aria-hidden="true"
+            className={lastRun === revision ? 'check-ring finish' : 'check-ring'}
+            viewBox="0 0 24 24"
+            onAnimationEnd={(e) => {
+              if (e.target === e.currentTarget) setRun(null);
+            }}
+          >
+            <circle cx="12" cy="12" r="9" pathLength={1} />
+            <path d="M8 12l3 3 5-6" pathLength={1} />
+          </svg>
+        )}
         {label}
         {checks.automatic && ' · Auto'}
       </button>

@@ -268,8 +268,8 @@ function PreviewLink({
       type="button"
       className="bare chat-file-link"
       title={`Open ${href.replace(PREVIEW_SCHEME, '')} in Preview`}
-      onClick={() => {
-        requestPreview(href);
+      onClick={(e) => {
+        requestPreview(href, e.detail ? e.currentTarget.getBoundingClientRect() : null);
         app?.setTab('preview');
       }}
     >

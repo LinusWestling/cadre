@@ -78,6 +78,17 @@ function Welcome({ onStart }: { onStart: () => void }) {
         <p className="sm t3 mt-2">{ACCOUNT_NOTE}</p>
       </section>
       <aside className="panel setup-example stack gap-3">
+        <div className="setup-assembly" aria-hidden="true">
+          <span>
+            <Icon name="folder" size="l" />
+          </span>
+          <span>
+            <Icon name="agent" size="l" />
+          </span>
+          <span>
+            <Icon name="branch" size="l" />
+          </span>
+        </div>
         <div className="row gap-3">
           <Glyph icon="read" size="l" />
           <div>

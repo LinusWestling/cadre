@@ -1,5 +1,9 @@
 import { type PermissionRequest, PROVIDERS, type SessionSummary, type SpawnRequest } from '@aieditor/shared';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Sheet } from '../../design/Sheet.tsx';
 import {
+  type PermissionAnswer,
   PermissionButtons,
   usePermissionAnswer,
 } from '../../domains/sessions/components/PermissionButtons.tsx';
@@ -24,7 +28,7 @@ export function NeedsYou({
 }) {
   const of = (id: string) => sessions.find((s) => s.id === id);
   return (
-    <div className="pneeds">
+    <div className="pneeds" data-stacked={asks.length + asking.length > 1}>
       {asks.map(({ req, session }) => {
         const s = of(session);
         if (!s) return null;
@@ -72,7 +76,8 @@ function AskCard({
   now: number;
   onOpen: () => void;
 }) {
-  const state = usePermissionAnswer(req);
+  const [review, show] = useState<HTMLElement | null>(null);
+  const state = usePermissionAnswer(req, true);
   const { why, what } = askParts(req);
   return (
     <div className="pneed" data-testid="ph-need">
@@ -84,9 +89,33 @@ function AskCard({
         <span className="pneed-l">{why || askTitle(req)}</span>
       </button>
       {what && <code className="pcode">{what}</code>}
-      <PermissionButtons req={req} state={state} layout="stack" short />
+      <button
+        type="button"
+        className="btn lg block"
+        onClick={(e) => show(e.currentTarget.closest<HTMLElement>('.ppage') ?? e.currentTarget.parentElement)}
+      >
+        Review request
+      </button>
+      {review &&
+        createPortal(
+          <Sheet title={s.title} onClose={() => show(null)} testId="ph-review">
+            <b>{why || askTitle(req)}</b>
+            {what && <code className="pcode">{what}</code>}
+            <Answer state={state} req={req} />
+          </Sheet>,
+          review,
+        )}
     </div>
   );
+}
+
+function Answer({ req, state }: { req: PermissionRequest; state: PermissionAnswer }) {
+  const [armed, arm] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => arm(true), 600);
+    return () => clearTimeout(timer);
+  }, []);
+  return <PermissionButtons req={req} state={state} locked={!armed} layout="stack" short />;
 }
 
 function OpenCard({

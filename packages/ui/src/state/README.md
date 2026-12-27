@@ -21,7 +21,7 @@ in `domains/`; component-local state stays with the component. Import directly f
 | `windowControls.ts` | `watchWindowControls`: sends the theme's colours for the native window buttons over the top bar (Windows, Linux) through the desktop bridge; pure `overlayColors`; the page and bridge can be passed in (`WindowControlsEnv`), which is how `windowControls.test.ts` covers the live path. |
 | `unsaved.ts` | `setUnsaved`, `useUnsaved`, `hasUnsavedWork`; stale-build reload and quit safety. |
 | `checkout.ts` | Pure: which checkout Code review and Preview show (`followPath`, `showIn`, `viewOf`); `app.tsx` holds it (`checkout`, `followChat`, `showCheckout`, `useView`). They follow the open chat into its own worktree; `checkout.test.ts`. |
-| `previewLink.ts` | `requestPreview`, `takePreview`, `peekPreview`, `onPreviewRequest`, path/location helpers for chat → Preview. |
+| `previewLink.ts` | `requestPreview`, `takePreview`, `pendingPreview`, `peekPreview`, `onPreviewRequest`, path/location helpers for chat → Preview. |
 | `reviewLink.ts` | `openInReview`, `takeReviewOpen`, `REVIEW_OPEN` for chat/worktree → Code review; `selectSession`, `takeSessionSelect`, `SELECT_SESSION` for any screen → a session on the Agent tab (kept until the tab reads it, so it works while that tab is hidden). |
 | `terminalLink.ts` | `runInTerminal`: acknowledged launch with the terminal ID or a launch failure. `showTerminal` and `hideTerminal` change drawer visibility. |
 | `repoLabel.ts` | `repoLabel`: unique workspace display names; `repoLabel.test.ts` covers collisions. |

@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { anchorPermissions, sidebarSessions } from '../../../domains/sessions/lanes.ts';
 import { buildTree } from '../../../domains/sessions/list.ts';
+import { directBranches } from '../AgentMap.tsx';
 import { RepositoryGroup } from './RepositoryGroup.tsx';
 import { type RowEnv, SessionRow } from './SessionRow.tsx';
 import { useSidebarState } from './useSidebarState.ts';
@@ -262,4 +263,11 @@ function ApprovalShortcut() {
 
 it('clears a nonmatching search and reveals the already-selected approval across both fold states', () => {
   expect(renderToStaticMarkup(createElement(ApprovalShortcut))).toBe('visible');
+});
+
+it('maps the session’s live hub children and sub-agents without archived or nested rows', () => {
+  const nested = makeSession('nested', { parentId: child.id });
+  expect(
+    directBranches([parent, child, lane, nested, { ...child, id: 'old', archived: true }], parent.id),
+  ).toEqual([child, lane]);
 });

@@ -12,6 +12,12 @@ import type { DotTone } from '../../design/Dot.tsx';
 import { samePath } from '../../state/checkout.ts';
 import type { ReviewOpen } from '../../state/reviewLink.ts';
 
+/** A newly opened task with saved green checks must not replay completion. */
+export function checkRun(previous: string | null, revision: string, state: GitTaskResult['checks']['state']) {
+  if (state === 'running') return revision;
+  return state === 'passed' && previous === revision ? previous : null;
+}
+
 export function canFinish(
   session: Pick<SessionSummary, 'archived' | 'origin' | 'state' | 'usagePause'>,
   pendingApproval: boolean,

@@ -60,3 +60,12 @@ markup for one of the things below, use the kit; if something is missing, add it
 | `useDragResize` | Panel resized by dragging a grip; commits once on release | `useDragResize({initial, clamp, onCommit, direction?, measure?}) → {size, setSize, dragging, handleProps}` |
 
 Pure helpers: `position.ts` (`belowAnchor`, `nearAnchor`, `atPoint`) places floating boxes inside the app window; `nearAnchor` flips a menu above its button and caps its height so it scrolls.
+
+## Spatial feedback
+Use `useReveal` with a pointer's source rectangle on the real destination surface. Pass `null` for keyboard opens.
+An origin-aware `Modal` portals to the app window so a scrolling ancestor cannot clip the dialog.
+Call `useFoldMotion().prepare` before an explicit fold to animate a compact group without animating automatic tree changes.
+`motion.css` owns shared timing, sheet and pending-message animation, and inline popover entrances.
+Anchored `Menu` and `PortalPopover` entrances use Web Animations in `Popover.tsx` with their own timing.
+Respect reduced motion in both CSS and Web Animations.
+`PairBridge` connects the computer and phone during word matching. Set `paired` only after confirmation.

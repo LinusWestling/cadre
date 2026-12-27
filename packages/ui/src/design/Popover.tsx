@@ -10,7 +10,37 @@ import {
 import { createPortal } from 'react-dom';
 import { useEscape } from './hooks/useEscape.ts';
 import { Icon } from './Icon.tsx';
+import { markPointerOpen, reducedMotion, settle } from './motion.ts';
 import { atPoint, belowAnchor, menuHeight, nearAnchor } from './position.ts';
+
+function useMenuEntrance(anchor: HTMLElement | null | undefined, visible: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (
+      !visible ||
+      !el?.animate ||
+      !anchor ||
+      reducedMotion() ||
+      !document.documentElement.hasAttribute('data-pointer')
+    )
+      return;
+    const a = anchor.getBoundingClientRect(),
+      b = el.getBoundingClientRect();
+    const x = Math.min(b.width, Math.max(0, a.left + a.width / 2 - b.left));
+    const y = b.top >= a.top ? 0 : b.height;
+    const origin = `${x}px ${y}px`;
+    const anim = el.animate(
+      [
+        { opacity: 0.25, transformOrigin: origin, transform: 'scale(.86,.64)' },
+        { opacity: 1, transformOrigin: origin, transform: 'scale(1,1)' },
+      ],
+      { duration: 245, easing: settle },
+    );
+    return () => anim.cancel();
+  }, [visible, anchor]);
+  return ref;
+}
 
 export { usePopover } from './hooks/usePopover.ts';
 
@@ -37,7 +67,7 @@ export function Popover({
 }) {
   const cls = ['pop inline', align, maxHeight ? 'limited' : '', className].filter(Boolean).join(' ');
   return (
-    <div className={cls} style={{ width, maxHeight }} data-testid={testId}>
+    <div ref={markPointerOpen} className={cls} style={{ width, maxHeight }} data-testid={testId}>
       {children}
     </div>
   );
@@ -73,8 +103,8 @@ export function PortalPopover({
   className?: string;
   testId?: string;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<CSSProperties | null>(null);
+  const ref = useMenuEntrance(anchor, !!pos);
   // At a point the box is placed first and measured after, so its real height keeps it inside the window.
   const [height, setHeight] = useState(0);
   const host = appWindow();
@@ -129,7 +159,7 @@ export function PortalPopover({
     };
     document.addEventListener('mousedown', down);
     return () => document.removeEventListener('mousedown', down);
-  }, [anchor, onClose]);
+  }, [anchor, onClose, ref]);
 
   if (!host || !pos) return null;
   return createPortal(
@@ -181,7 +211,7 @@ export function Menu({
   testId?: string;
 }) {
   const host = appWindow();
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useMenuEntrance(anchor, !!host);
   useEscape(onClose);
   useEffect(() => {
     const down = (e: MouseEvent) => {
@@ -206,7 +236,7 @@ export function Menu({
       document.removeEventListener('keydown', key);
       window.removeEventListener('blur', onClose);
     };
-  }, [anchor, onClose]);
+  }, [anchor, onClose, ref]);
   if (!host) return null;
   const h = host.getBoundingClientRect();
   const height = menuHeight(items.length, items.filter((it) => it.divider).length);

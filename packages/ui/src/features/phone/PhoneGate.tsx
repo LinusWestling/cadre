@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Glyph } from '../../design/layout.tsx';
+import { PairBridge } from '../../design/PairBridge.tsx';
 import { useApp } from '../../state/app.tsx';
 import { askForPush, enablePush, isStandalone, pushSupported } from './push.ts';
 
@@ -98,7 +99,8 @@ export function PairPage({ onPaired }: { onPaired: () => void }) {
       <div className="pcenter" data-testid="ph-confirm-wait">
         <div className="xl">Check your computer</div>
         <div className="t2 sm psub">These words should match:</div>
-        <div className="card pad pjc">
+        <div className="card pad pjc stack">
+          <PairBridge />
           <Words words={words} />
         </div>
         <div className="row pjc">
@@ -166,6 +168,7 @@ export function ConfirmPage({ onDone }: { onDone: () => void }) {
   };
   return (
     <div className="pcenter" data-testid="ph-confirm">
+      <PairBridge paired />
       <div className="xl">Paired</div>
       <div className="row pjc">
         <span className="ck">

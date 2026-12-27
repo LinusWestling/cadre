@@ -50,12 +50,14 @@ import { UsageStrip } from '../../domains/usage/UsageStrip.tsx';
 import { useUsageInspector } from '../../domains/usage/useUsageInspector.ts';
 import { useApp } from '../../state/app.tsx';
 import { openInReview } from '../../state/reviewLink.ts';
+import { AgentMap } from './AgentMap.tsx';
 import { Composer, type ComposerHandle, type ComposerImage } from './Composer.tsx';
 import { useDraftSends } from './draftSends.ts';
 import { CrashCard, LoginCard, RateCard } from './Failures.tsx';
 import { FinishBar, useFinishBar } from './FinishBar.tsx';
 import { readyTaskResult, reviewTarget, taskCheckout, taskContext } from './finishBarState.ts';
 import { AutoDelegateControl, ReportActions, reportedChildren, requestHandoff } from './hub/index.ts';
+import { InlineReview, type Inspection } from './InlineReview.tsx';
 import { YoloConfirm } from './Modes.tsx';
 import { PermissionCard } from './PermissionCard.tsx';
 import { RelaunchNotice } from './RelaunchNotice.tsx';
@@ -135,6 +137,7 @@ export function Chat({
   const draftSends = useDraftSends(s.id, sends);
   const composer = useRef<ComposerHandle>(null);
   const label = PROVIDERS[s.provider].label;
+  const [inspection, inspect] = useState<Inspection | null>(null);
   const files = useMemo(() => changedFiles(items), [items]);
   // The agent's own change is in the working tree: open that side, not a staged change of the same file.
   const review = (paths: string[]) => {
@@ -372,6 +375,7 @@ export function Chat({
             </span>
           )}
           <div className="ag-ph-act">
+            <AgentMap key={s.id} parent={s} sessions={sessions} perms={ownPerms} open={onSelect} />
             {!isChild && <AutoDelegateControl session={s} sessions={sessions} reported={reported} />}
             {!inFolder && <SessionBranch s={s} worktrees={worktrees} />}
             {!finish && !firstResult && files.n > 0 && (
@@ -430,7 +434,7 @@ export function Chat({
             finish?.previews.filter((p) => p.sessionId === s.id).length,
           )}
         />
-        <div className="fill">
+        <div className="fill rel">
           <div className="ag-scroll" ref={pinned.scroller} onScroll={pinned.onScroll}>
             <div className="stream ag-stream" ref={pinned.content}>
               {items.length === 0 && s.state === 'starting' && (
@@ -465,6 +469,7 @@ export function Chat({
                 }}
                 tools={{
                   inWorktree: inWt,
+                  onInspect: inspect,
                   onRevert: (call, change) => setRevert({ call, change }),
                   onOpenReview: (call) => review((call.changes ?? []).map((c) => c.path)),
                   onOpenChild: onSelect,
@@ -494,6 +499,12 @@ export function Chat({
               </Timeline>
             </div>
           </div>
+          {!pinned.following && (
+            <button type="button" className="btn sm ag-latest" onClick={pinned.pin}>
+              <Icon name="cd" size="s" />
+              Jump to latest
+            </button>
+          )}
         </div>
         {board && (
           <AgentLanes
@@ -590,6 +601,15 @@ export function Chat({
               setYoloAsk(false);
               void setMode('yolo', true);
             }}
+          />
+        )}
+        {inspection?.call.sessionId === s.id && (
+          <InlineReview
+            inspection={inspection}
+            items={items}
+            rel={rel}
+            onReview={review}
+            onClose={() => inspect(null)}
           />
         )}
         {revert && (

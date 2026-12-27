@@ -22,7 +22,7 @@ export function ChatFileLink(props: ChatFileLinkProps) {
 
 function OpenFileLink({ sessionId, path, children, previewHref }: ChatFileLinkProps) {
   const { api, repo, repos, checkout, showCheckout, setTab } = useApp();
-  const [openFile, busy] = useAction(async () => {
+  const [openFile, busy] = useAction(async (origin: DOMRect | null) => {
     const current = beginPreviewLookup();
     const roots = [checkout?.info, repo, ...repos].filter((r) => r != null);
     const item = await sessionFilePreview(api, sessionId, path, roots).catch((error) => {
@@ -32,7 +32,7 @@ function OpenFileLink({ sessionId, path, children, previewHref }: ChatFileLinkPr
     });
     if (!current()) return;
     if (!item && previewHref) {
-      requestPreview(previewHref);
+      requestPreview(previewHref, origin);
       setTab('preview');
       return;
     }
@@ -42,7 +42,7 @@ function OpenFileLink({ sessionId, path, children, previewHref }: ChatFileLinkPr
       if (!current()) return;
       showCheckout(target);
     }
-    requestPreview(item);
+    requestPreview(item, origin);
     setTab('preview');
   });
 
@@ -52,7 +52,7 @@ function OpenFileLink({ sessionId, path, children, previewHref }: ChatFileLinkPr
       className="bare chat-file-link"
       title={`Open ${path} in Preview`}
       disabled={busy}
-      onClick={() => void openFile()}
+      onClick={(e) => void openFile(e.detail ? e.currentTarget.getBoundingClientRect() : null)}
     >
       {children}
     </button>

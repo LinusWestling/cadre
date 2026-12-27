@@ -28,7 +28,9 @@ export function PaletteButton() {
       className="pill ghost desk"
       title="Command palette"
       data-testid="palette-btn"
-      onClick={() => overlays.setPalette(true)}
+      onClick={(e) =>
+        overlays.setPalette(true, e.detail ? e.currentTarget.getBoundingClientRect() : undefined)
+      }
     >
       <Icon name="search" size="s" />
       <span className="kbd">{hint('K')}</span>
@@ -303,7 +305,7 @@ function useCommands(status: GitStatus | undefined): Command[] {
 
 /** sh-palette: ⌘K. Everything is reachable without hunting through the UI. */
 export function CommandPalette({ status }: { status: GitStatus | undefined }) {
-  const { palette } = useOverlays();
+  const { palette, paletteOrigin } = useOverlays();
   const commands = useCommands(status);
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(0);
@@ -338,7 +340,15 @@ export function CommandPalette({ status }: { status: GitStatus | undefined }) {
   };
   if (!palette) return null;
   return (
-    <Modal title="Command palette" bare top width={620} onClose={close} testId="palette">
+    <Modal
+      origin={paletteOrigin}
+      title="Command palette"
+      bare
+      top
+      width={620}
+      onClose={close}
+      testId="palette"
+    >
       <div className="row pal-q">
         <Icon name="search" />
         <input

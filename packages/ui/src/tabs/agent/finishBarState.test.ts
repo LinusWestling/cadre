@@ -2,6 +2,7 @@ import type { ChatItem, GitTaskResult, PreviewItem, SessionSummary, WorktreeInfo
 import { describe, expect, it } from 'vitest';
 import {
   canFinish,
+  checkRun,
   ciLabel,
   mergeTarget,
   newestOutput,
@@ -163,4 +164,13 @@ describe('finish bar', () => {
     expect(newestOutput(previews, 'main', 'session')?.path).toBe('elsewhere.png');
     expect(newestOutput(previews, 'worktree', 'none')).toBeUndefined();
   });
+});
+
+it('shows completion only after a running check passes at the same revision', () => {
+  const run = checkRun(null, 'a', 'running');
+  expect(checkRun(run, 'a', 'passed')).toBe('a');
+  expect(checkRun(null, 'a', 'passed')).toBeNull();
+  expect(checkRun(run, 'b', 'passed')).toBeNull();
+  for (const state of ['cancelled', 'failed', 'stale', 'unrun'] as const)
+    expect(checkRun(run, 'a', state)).toBeNull();
 });
