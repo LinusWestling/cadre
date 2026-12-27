@@ -1,5 +1,5 @@
 import type { PreviewItem } from '@aieditor/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FileIcon } from '../../design/FileIcon.tsx';
 import { Empty } from '../../design/layout.tsx';
 import { SetupActions } from '../../domains/onboarding/SetupActions.tsx';
@@ -53,6 +53,7 @@ export function OutputsFeed({
 }) {
   const [peek, setPeek] = useState<string>();
   const selected = selectedExcerpt(items, peek);
+  const trigger = useRef<HTMLButtonElement>(null);
   return (
     <section className="panel grow rel" data-testid="preview-outputs">
       <div className="ph">
@@ -103,6 +104,7 @@ export function OutputsFeed({
                       <button
                         type="button"
                         className="btn sm pv-peek"
+                        ref={selected === i ? trigger : undefined}
                         aria-expanded={peek === key}
                         aria-label={`Peek at ${i.path}`}
                         onClick={() => setPeek(peek === key ? undefined : key)}
@@ -125,7 +127,14 @@ export function OutputsFeed({
               <button type="button" className="btn sm" onClick={() => open(selected)}>
                 Open
               </button>
-              <button type="button" className="btn sm ghost" onClick={() => setPeek(undefined)}>
+              <button
+                type="button"
+                className="btn sm ghost"
+                onClick={() => {
+                  trigger.current?.focus();
+                  setPeek(undefined);
+                }}
+              >
                 Close
               </button>
             </div>

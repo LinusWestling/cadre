@@ -19,7 +19,7 @@ import {
   type UserItem,
 } from '../../../domains/sessions/timeline.ts';
 import type { Inspection } from '../InlineReview.tsx';
-import { excerpt } from '../mapActivity.ts';
+import { orderedExcerpt } from '../mapActivity.ts';
 import { useSkills } from '../SlashMenu.tsx';
 import { ToolCard } from '../ToolCard.tsx';
 
@@ -93,9 +93,13 @@ export function Timeline({
 }) {
   const skills = useSkills();
   const knownSkills = useMemo(() => skillNames(skills, agent.provider), [skills, agent.provider]);
-  const { main, pending } = useMemo(() => orderItems(items), [items]);
+  const ordered = useMemo(() => orderItems(items), [items]);
+  const { main, pending } = ordered;
   const available = !!locate;
-  const recent = useMemo(() => new Set(available ? excerpt(items).map((i) => i.id) : []), [available, items]);
+  const recent = useMemo(
+    () => new Set(available ? orderedExcerpt(ordered).map((i) => i.id) : []),
+    [available, ordered],
+  );
   const blocks = useMemo(() => groupTimeline(main), [main]);
   // "Working · 5m 52s" lives in the status bar above the composer, not in the chat.
 

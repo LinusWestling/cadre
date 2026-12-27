@@ -241,14 +241,15 @@ const Graph = memo(
       (id: string, data: Snapshot) => setChildren((old) => new Map(old).set(id, data)),
       [],
     );
+    const leadItems = useMemo(() => excerpt(items), [items]);
     const snapshots = useMemo(() => {
-      const map = new Map<string, Snapshot>([[lead.id, { items: excerpt(items), failed: false }]]);
+      const map = new Map<string, Snapshot>([[lead.id, { items: leadItems, failed: false }]]);
       for (const { id } of watched) {
         const data = children.get(id);
         if (data) map.set(id, data);
       }
       return map;
-    }, [lead.id, items, children, watched]);
+    }, [lead.id, leadItems, children, watched]);
     const read = useRef(new Map<string, ChatItem>());
     const unseen = new Map<string, number>();
     for (const [id, data] of snapshots)

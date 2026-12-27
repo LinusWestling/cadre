@@ -59,8 +59,17 @@ describe('confirmedReceipt', () => {
     );
   });
 
+  it('recognises a second denial even when it is grouped with other choices', () => {
+    const shown = ask({
+      ...shell,
+      options: [...shell.options, { id: 'never', kind: 'reject_always', label: 'Never allow' }],
+    });
+    expect(confirmedReceipt(shown, shell.id, 'never')?.text).toBe('Denied · Build terrain explorer');
+  });
+
   it('keeps a plan approval in its own words', () => {
     const shown = ask(plan);
+    expect(confirmedReceipt(shown, plan.id, 'stop')?.text).toBe('No, keep planning · Build terrain explorer');
     expect(confirmedReceipt(shown, shown.perm?.id, 'go')?.text).toBe(
       'Yes, and auto-accept edits · Build terrain explorer',
     );

@@ -7,7 +7,7 @@ import { RollingNumber } from '../design/RollingNumber.tsx';
 import { PermissionButtons, usePermissionAnswer } from '../domains/sessions/components/PermissionButtons.tsx';
 import { usePermissions, useSessions, useSpawnRequests } from '../domains/sessions/data.ts';
 import { cleanLine } from '../domains/sessions/list.ts';
-import { isQuestionRequest, permissionActions } from '../domains/sessions/logic.ts';
+import { isQuestionRequest } from '../domains/sessions/logic.ts';
 import { useApp } from '../state/app.tsx';
 import { overlays } from '../state/overlays.ts';
 import { selectSession } from '../state/reviewLink.ts';
@@ -46,16 +46,16 @@ export function confirmedReceipt(
   note = false,
 ): Receipt | null {
   if (!answered.perm || front !== answered.perm.id) return null;
-  const { actions, plan } = permissionActions(answered.perm);
-  const action = actions.find((a) => a.optionId === optionId);
-  if (!action) return null;
-  const word = plan
-    ? action.label
-    : action.side === 'allow'
-      ? 'Allowed'
-      : note
-        ? 'Denied with a note'
-        : 'Denied';
+  const option = answered.perm.options.find((o) => o.id === optionId);
+  if (!option) return null;
+  const word =
+    answered.perm.detail.tool === 'switch_mode'
+      ? option.label
+      : option.kind.startsWith('allow_')
+        ? 'Allowed'
+        : note
+          ? 'Denied with a note'
+          : 'Denied';
   return { id: answered.id, text: `${word} · ${answered.session.title}` };
 }
 

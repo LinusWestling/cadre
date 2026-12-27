@@ -139,6 +139,20 @@ describe('agent map', () => {
     expect(unread([first], second)).toBe(0);
     expect(unread([first, second], first)).toBe(1);
   });
+  it('ignores late backfill after the read marker but counts a new item in the same millisecond', () => {
+    const sameTime: ChatItem = { ...second, id: 'simultaneous', text: 'Also new' };
+    expect(unread([second, first], second)).toBe(0);
+    expect(unread([second, first, sameTime], second)).toBe(1);
+  });
+  it('links only the surviving reply after transcript repair, including across the excerpt boundary', () => {
+    const echo: ChatItem = { ...first, id: 'echo', at: later };
+    const tail = Array.from({ length: 59 }, (_, i) => ({ ...second, id: String(i), text: String(i) }));
+    expect(excerpt([first, echo, ...tail]).map((i) => i.id)).toEqual([first.id, ...tail.map((i) => i.id)]);
+  });
+  it('links split browser status rows using their transcript IDs', () => {
+    const status: ChatItem = { ...first, text: '::browser-complete{title="Inspected the chart"}' };
+    expect(excerpt([status]).map((i) => i.id)).toEqual(['same:browser:0']);
+  });
   it('keeps queued delivery visible, excluding discarded prompts and private thoughts', () => {
     const prompt: ChatItem = {
       kind: 'user',
@@ -152,7 +166,9 @@ describe('agent map', () => {
     expect(
       excerpt([prompt, { ...prompt, delivery: 'discarded' }, { kind: 'thought', id: 't', at, text: '...' }]),
     ).toEqual([prompt]);
-    expect(excerpt(Array.from({ length: 200 }, () => first))).toHaveLength(60);
+    expect(
+      excerpt(Array.from({ length: 200 }, (_, i) => ({ ...first, id: String(i), text: String(i) }))),
+    ).toHaveLength(60);
   });
   it('aligns the centers of the strip seed and full orbit at different sizes', () => {
     expect(

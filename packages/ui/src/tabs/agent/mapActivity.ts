@@ -7,6 +7,7 @@ import {
 } from '@aieditor/shared';
 import type { LaneBoard } from '../../domains/sessions/lanes.ts';
 import { toneOf } from '../../domains/sessions/list.ts';
+import { orderItems } from '../../domains/sessions/timeline.ts';
 
 export function directBranches(sessions: SessionSummary[], lead: string, board?: LaneBoard) {
   // Agents can be put away automatically on completion. Keep their
@@ -53,20 +54,26 @@ export function visibleRequests(agents: SessionSummary[], perms: PermissionReque
   return perms.filter((p) => ids.has(p.sessionId)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
+// Repair echoes and split browser status rows before applying the cap. Every
+// feed link must use the same item ID as its destination in Timeline.
 export function excerpt(items: ChatItem[]) {
-  const recent: ChatItem[] = [];
-  for (let i = items.length - 1; i >= 0 && recent.length < 60; i--) {
-    const it = items[i];
+  return orderedExcerpt(orderItems(items));
+}
+
+export function orderedExcerpt({ main, pending }: ReturnType<typeof orderItems>) {
+  const recent: ChatItem[] = pending.slice(-60).reverse();
+  for (let i = main.length - 1; i >= 0 && recent.length < 60; i--) {
+    const it = main[i];
     if (
       !it ||
       it.kind === 'thought' ||
-      (it.kind === 'user' && it.delivery === 'discarded') ||
       (it.kind === 'system' && (it.code === 'yolo-on' || it.code === 'yolo-off'))
     )
       continue;
     recent.push(it);
   }
-  return recent.reverse();
+  // Chat pins queued messages below the turn. The feed's read marker follows time.
+  return recent.reverse().sort((a, b) => a.at.localeCompare(b.at));
 }
 
 export function words(it: ChatItem) {
@@ -139,7 +146,8 @@ export function merged(
 export function unread(items: ChatItem[], last: ChatItem | undefined) {
   if (!last) return 0;
   const index = items.findIndex((i) => i.id === last.id);
-  return index < 0 ? items.filter((i) => i.at > last.at).length : items.length - index - 1;
+  if (index < 0) return items.filter((i) => i.at > last.at).length;
+  return items.filter((item, i) => i > index && item.at >= last.at).length;
 }
 
 export function summary(agents: SessionSummary[], requests: PermissionRequest[]) {
