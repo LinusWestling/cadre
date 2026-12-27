@@ -4,7 +4,6 @@ import { Empty } from '../../../design/layout.tsx';
 import { useApp } from '../../../state/app.tsx';
 import { showChatHtml } from '../../sessions/deviceHtml.ts';
 import { useFetched } from '../useSignedUrl.ts';
-import { withSrcdocBase } from './srcdocBase.ts';
 import type { ViewerProps } from './types.ts';
 
 /** Elements whose relative URL points at another file of the repo (images, styles, media). */
@@ -88,8 +87,6 @@ async function withAssets(
   return `<!DOCTYPE html>${doc.documentElement.outerHTML}`;
 }
 
-const showPage = (frame: HTMLIFrameElement, html: string) => showChatHtml(frame, withSrcdocBase(html));
-
 /**
  * Static HTML preview in the daemon's isolated frame (`HTTP.chatHtmlFrame`, shared with the phone chat viewer):
  * the page runs in a `sandbox="allow-scripts"` child with an opaque origin and inherits that frame's CSP, so its
@@ -107,7 +104,8 @@ export function HtmlViewer({ url, item }: ViewerProps) {
   const loaded = useRef(false);
   // A changed file (same frame) replaces the page in place; the first page is written on load.
   useEffect(() => {
-    if (html != null && frame.current && loaded.current && !showPage(frame.current, html)) setFailed(true);
+    if (html != null && frame.current && loaded.current && !showChatHtml(frame.current, html))
+      setFailed(true);
   }, [html]);
   useEffect(() => {
     if (data == null || !repo) return;
@@ -150,7 +148,7 @@ export function HtmlViewer({ url, item }: ViewerProps) {
           src={HTTP.chatHtmlFrame}
           onLoad={(e) => {
             loaded.current = true;
-            if (!showPage(e.currentTarget, html)) setFailed(true);
+            if (!showChatHtml(e.currentTarget, html)) setFailed(true);
           }}
           data-testid="pv-html"
           className="pv-iframe"

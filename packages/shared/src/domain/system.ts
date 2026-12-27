@@ -39,6 +39,13 @@ export interface DevServerConfig {
   env?: Record<string, string>;
 }
 
+/** UTF-16 position after this chunk in one process's output, even after the retained tail rolls. */
+export interface DevServerLog {
+  runId: string;
+  end: number;
+  chunk: string;
+}
+
 export interface DevServerState {
   repoId: string;
   configId: string;

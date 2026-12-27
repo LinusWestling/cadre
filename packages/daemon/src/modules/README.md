@@ -140,7 +140,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   ticketed preview proxies. Running servers follow the selected folder and its direct ancestors up to three levels.
 - **Entry / public:** `devserver/index.ts` → `registerDevServer({ agentProcesses })`, `childEnv`.
 - **Files:** `runconfig.ts` config IO; `detect.ts` external server discovery; `proxy.ts` isolated origin/cookie proxy.
-- **RPCs:** `devserver.configs/saveConfigs/state/start/stop/logs`.
+- **RPCs:** `devserver.configs/saveConfigs/state/start/stop/logs/logTail`.
 - **Events:** `devserver.state/log`.
 - **Talks to:** **worktrees** checkout roots, **sessions** `agentProcesses` (a server an agent started outside the workspace
   is listed too), `ctx.repos`.

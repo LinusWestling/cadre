@@ -15,6 +15,7 @@ import type {
 import type { Connector } from './domain/connectors.ts';
 import type { GitStatus, RepoInfo } from './domain/git.ts';
 import type {
+  DevServerLog,
   DevServerState,
   NativeAttention,
   PairedDevice,
@@ -56,7 +57,7 @@ export interface EventMap {
   'preview.output': PreviewItem;
   'preview.changed': { repoIds: string[] };
   'devserver.state': DevServerState;
-  'devserver.log': { repoId: string; configId: string; chunk: string };
+  'devserver.log': DevServerLog & { repoId: string; configId: string };
 
   'terminal.opened': TerminalInfo;
   'terminal.data': { terminalId: string; data: string };

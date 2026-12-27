@@ -49,9 +49,9 @@
 .pv-dev-stage .devframe.pv-phone{max-width:375px;flex:0 0 375px}
 .pv-dev-url{height:24px;min-height:24px}
 .pv-dev-frame{flex:1;border:0;width:100%;background:var(--paper)}
-.pv-dev-logs{height:168px;flex:none;display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.pv-dev-logs{max-height:min(168px,35%);flex:none;display:flex;flex-direction:column;border-top:1px solid var(--line)}
 .pv-dev-logs>.row{height:34px;padding:0 var(--s4);flex:none}
-.pv-dev-logs>.term{padding-top:0;overflow:auto;white-space:pre-wrap}
+.pv-dev-logs>.term{flex:0 1 auto;padding-top:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 /* File list, outputs feed, viewer frame. */
 .pv-find-file{height:30px}
 .pv-find-file input{font-size:var(--t-sm)}

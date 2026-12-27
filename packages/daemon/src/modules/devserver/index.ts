@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import net from 'node:net';
 import { APP_ENV_PREFIX, DETECTED_PREFIX, type DevServerConfig, type DevServerState } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
@@ -43,6 +44,8 @@ interface Run {
   proc?: ChildProcess;
   exitCode?: number;
   logs: string;
+  runId: string;
+  end: number;
   proxy?: PreviewProxy;
   target: { host: string; port: number };
   stopping: boolean;
@@ -106,8 +109,17 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
   };
   const publish = (r: Run) => ctx.bus.emit('devserver.state', snapshot(r, false));
   const append = (r: Run, chunk: string) => {
+    // A previous process can still drain its pipes after a restart.
+    if (runs.get(key(r.repoId, r.config.id)) !== r) return;
+    r.end += chunk.length;
     r.logs = (r.logs + chunk).slice(-LOG_CAP);
-    ctx.bus.emit('devserver.log', { repoId: r.repoId, configId: r.config.id, chunk });
+    ctx.bus.emit('devserver.log', {
+      repoId: r.repoId,
+      configId: r.config.id,
+      chunk,
+      runId: r.runId,
+      end: r.end,
+    });
   };
 
   const allowedHosts = () => extraHosts;
@@ -266,6 +278,8 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
       config,
       status: 'starting',
       logs: '',
+      runId: randomUUID(),
+      end: 0,
       target: { host: '127.0.0.1', port: config.port },
       stopping: false,
       scope: `${repoId}/${configId}`,
@@ -441,6 +455,10 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
       return fail('conflict', 'Another server runs on that port now. Nothing was stopped.');
     await stop(r);
     return snapshot(r, true);
+  });
+  router.register('devserver.logTail', ({ repoId, configId }) => {
+    const run = runs.get(key(repoId, configId));
+    return { runId: run?.runId ?? '', end: run?.end ?? 0, chunk: run?.logs.slice(-60_000) ?? '' };
   });
   router.register('devserver.logs', async ({ repoId, configId, tail }) => {
     const logs = runs.get(key(repoId, configId))?.logs ?? '';

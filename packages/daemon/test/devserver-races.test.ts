@@ -1,7 +1,7 @@
 import { chmod, mkdir, readFile, realpath } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
-import type { DevServerState } from '@aieditor/shared';
+import type { DevServerLog, DevServerState } from '@aieditor/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { detectServers } from '../src/modules/devserver/detect.ts';
 import { registerDevServer } from '../src/modules/devserver/index.ts';
@@ -66,6 +66,7 @@ describe('device access', () => {
       'devserver.start',
       'devserver.stop',
       'devserver.logs',
+      'devserver.logTail',
     ]) {
       await expect(t.call(method, { repoId, configId: 'web' }, device)).resolves.toMatchObject({
         ok: false,
@@ -105,6 +106,32 @@ afterEach(async () => {
 });
 
 describe('devserver process races', () => {
+  it('starts a new log exactly once per run and streams both output pipes', async () => {
+    const configs = [
+      { id: 'metro', name: 'Metro', port: await freePort(), command: 'echo bundling; echo warning >&2' },
+    ];
+    await t.call('devserver.saveConfigs', { repoId, configs });
+    for (let run = 1; run <= 2; run++) {
+      expect((await t.call('devserver.start', { repoId, configId: 'metro' })).ok).toBe(true);
+      await eventually(async () => (await states()).some((s) => s.status === 'stopped'), {
+        what: 'the run to finish',
+      });
+      const chunks = t.events.filter((e) => e.topic === 'devserver.log').map((e) => e.data as DevServerLog);
+      expect(new Set(chunks.map((c) => c.runId)).size).toBe(run);
+      const runId = chunks.at(-1)?.runId;
+      const tail = chunks
+        .filter((c) => c.runId === runId)
+        .map((c) => c.chunk)
+        .join('');
+      expect(tail).toContain('bundling\n');
+      expect(tail).toContain('warning\n');
+      expect(await t.call('devserver.logTail', { repoId, configId: 'metro' })).toMatchObject({
+        result: { runId, end: tail.length, chunk: tail },
+      });
+      expect(await t.call('devserver.logs', { repoId, configId: 'metro' })).toMatchObject({ result: tail });
+    }
+  });
+
   it('two concurrent starts of one config spawn once, and stop cleans that one up', async () => {
     const port = await freePort();
     // Never listens: the run stays "starting", the window where a second start used to slip through.
