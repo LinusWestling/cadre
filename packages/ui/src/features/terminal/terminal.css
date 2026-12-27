@@ -10,7 +10,7 @@
 .term-drawer{position:relative;min-height:0}
 /* Smaller by default on short windows so the chat above keeps room; a dragged height wins. */
 .drawer.term-drawer{height:min(250px,30vh)}
-.term-resize{position:absolute;left:var(--s4);right:var(--s4);top:-5px;height:10px;cursor:ns-resize;z-index:2;border-radius:4px}
+.term-resize{position:absolute;left:var(--s4);right:var(--s4);top:0;height:9px;cursor:ns-resize;z-index:2;border-radius:4px}
 .term-resize::after{content:'';position:absolute;left:50%;top:3px;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--line-strong,var(--line));opacity:0;transition:opacity .15s}
 .term-resize:hover::after,.term-resize:focus-visible::after{opacity:1}
 .term-drawer .ph .seg{max-width:60%;overflow-x:auto;scrollbar-width:none}
@@ -22,3 +22,11 @@
 /* Light theme, Claude native terminal: stays dark like `.term.dark`. */
 html[data-theme=light] .xterm-host.xterm-dark{background:#14172a;border-radius:var(--r2, 10px);margin:0 var(--s3) var(--s2)}
 .xterm-host.xterm-dark .xterm-viewport{scrollbar-color:#3a3f5c transparent}
+
+/* Keep the terminal at its settled size while its frame enters and leaves. */
+.term-drawer-frame{overflow:clip;display:grid;grid-template-rows:0fr;flex:none;min-height:0;transition:grid-template-rows .3s cubic-bezier(.22,1,.36,1)}
+.term-drawer-frame.is-open{grid-template-rows:1fr}
+.term-drawer-slot{min-height:0;display:flex;flex-direction:column}
+
+@starting-style{.term-drawer-frame.is-open{grid-template-rows:0fr}}
+@media (prefers-reduced-motion:reduce){.term-drawer-frame{transition:none}}

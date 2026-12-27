@@ -7,10 +7,11 @@ import { useFocusReturn } from '../../design/hooks/useFocusReturn.ts';
 import { readPref, writePref } from '../../design/hooks/usePref.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
-import { markPointerOpen } from '../../design/motion.ts';
+import { reducedMotion } from '../../design/motion.ts';
 import { Menu } from '../../design/Popover.tsx';
 import { useApp } from '../../state/app.tsx';
 import type { TerminalRunDetail } from '../../state/terminalLink.ts';
+import { releaseAfterClose } from './drawer.ts';
 import './terminal.css';
 import { openShell as openPty } from '../../domains/terminal/logic.ts';
 import { measureGrid, XtermView } from '../../domains/terminal/XtermView.tsx';
@@ -65,6 +66,7 @@ export function TerminalDrawer() {
   const { api, repo, toast, conn } = useApp();
   const open = useDrawerOpen();
   useFocusReturn(open, '.term-drawer');
+  const [retained, retain] = useState(open);
   const [shells, setShells] = useState<TerminalInfo[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [checkouts, setCheckouts] = useState<Checkout[]>([]);
@@ -84,10 +86,6 @@ export function TerminalDrawer() {
   /** A run request is opening its own shell: the first-open effect must not add a default one. */
   const running = useRef(false);
   const root = useRef<HTMLDivElement>(null);
-  const mountDrawer = useCallback((el: HTMLDivElement | null) => {
-    root.current = el;
-    markPointerOpen(el);
-  }, []);
   /** The shells listed now, for requests to show one (they come from outside React). */
   const listed = useRef(shells);
   listed.current = shells;
@@ -245,7 +243,19 @@ export function TerminalDrawer() {
     });
   });
 
-  if (!desktop || !open || !repo) return null;
+  useEffect(() => {
+    if (open) {
+      retain(true);
+      root.current
+        ?.querySelector<HTMLTextAreaElement>('.xterm-helper-textarea')
+        ?.focus({ preventScroll: true });
+      return;
+    }
+    setPicking(null);
+    return releaseAfterClose(reducedMotion(), () => retain(false));
+  }, [open]);
+
+  if (!desktop || !repo || (!open && !retained)) return null;
   const current = shells.find((t) => t.id === active) ?? null;
   const labelFor = (t: TerminalInfo) => {
     const title = t.command ? t.title : null;
@@ -259,109 +269,113 @@ export function TerminalDrawer() {
   const close = (id: string) => api.call('terminal.close', { terminalId: id }).catch(() => {});
 
   return (
-    <div
-      ref={mountDrawer}
-      className="panel drawer term-drawer"
-      data-testid="terminal-drawer"
-      style={height ? { height } : undefined}
-    >
-      {/* biome-ignore lint/a11y/useSemanticElements: a draggable splitter, not a static rule */}
-      <div
-        className="term-resize"
-        role="separator"
-        aria-orientation="horizontal"
-        aria-label="Resize terminal"
-        aria-valuenow={height ?? 250}
-        aria-valuemin={120}
-        aria-valuemax={Math.round(window.innerHeight * 0.7)}
-        tabIndex={0}
-        title="Drag to resize"
-        {...resize.handleProps}
-        onKeyDown={(e) => {
-          if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-          e.preventDefault();
-          const el = e.currentTarget.parentElement as HTMLElement;
-          const h = clampHeight(el.offsetHeight + (e.key === 'ArrowUp' ? 24 : -24));
-          resize.setSize(h);
-          writePref(HEIGHT_KEY, h);
-        }}
-      />
-      <div className="ph">
-        <span className="seg" role="tablist">
-          {shells.map((t) => (
-            <span
-              key={t.id}
-              role="tab"
-              tabIndex={0}
-              aria-selected={t.id === active}
-              title={t.command ? t.title : t.cwd}
-              className={t.id === active ? 'on' : ''}
-              onClick={() => setActive(t.id)}
-              onKeyDown={(e) => e.key === 'Enter' && setActive(t.id)}
-            >
-              {labelFor(t)}
-              <button
-                type="button"
-                className="x"
-                title="Close this shell"
-                aria-label={`Close shell ${labelFor(t)}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  close(t.id);
-                }}
-                onKeyDown={(e) => e.stopPropagation()}
-              >
-                <Icon name="x" size="s" />
-              </button>
-            </span>
-          ))}
-        </span>
-        <IconButton
-          icon="plus"
-          label="New shell"
-          size="s"
-          ghost
-          data-testid="terminal-new"
-          onClick={(e) => {
-            const btn = e.currentTarget;
-            if (checkouts.length > 1) setPicking((p) => (p ? null : btn));
-            else void openShell(current?.cwd);
-          }}
-        />
-        {picking && (
-          <Menu
-            anchor={picking}
-            onClose={closePick}
-            items={checkouts.map((c) => ({
-              label: c.label,
-              icon: 'term',
-              run: () => void openShell(c.path),
-            }))}
-          />
-        )}
-        <span className="sp" />
-        <span
-          className="chip plain"
-          title="Shells run on this computer. The phone app does not show them."
-          data-testid="terminal-desktop-only"
+    <div className={`term-drawer-frame${open ? ' is-open' : ''}`} inert={!open}>
+      <div className="term-drawer-slot">
+        <div
+          ref={root}
+          className="panel drawer term-drawer"
+          data-testid="terminal-drawer"
+          style={height ? { height } : undefined}
         >
-          <Icon name="monitor" size="s" />
-          Not on phone
-        </span>
-        <IconButton
-          icon="cd"
-          label="Hide terminal"
-          title="Hide terminal (⌃`)"
-          size="s"
-          ghost
-          onClick={() => drawer.set(false)}
-        />
+          {/* biome-ignore lint/a11y/useSemanticElements: a draggable splitter, not a static rule */}
+          <div
+            className="term-resize"
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Resize terminal"
+            aria-valuenow={height ?? 250}
+            aria-valuemin={120}
+            aria-valuemax={Math.round(window.innerHeight * 0.7)}
+            tabIndex={0}
+            title="Drag to resize"
+            {...resize.handleProps}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+              e.preventDefault();
+              const el = e.currentTarget.parentElement as HTMLElement;
+              const h = clampHeight(el.offsetHeight + (e.key === 'ArrowUp' ? 24 : -24));
+              resize.setSize(h);
+              writePref(HEIGHT_KEY, h);
+            }}
+          />
+          <div className="ph">
+            <span className="seg" role="tablist">
+              {shells.map((t) => (
+                <span
+                  key={t.id}
+                  role="tab"
+                  tabIndex={0}
+                  aria-selected={t.id === active}
+                  title={t.command ? t.title : t.cwd}
+                  className={t.id === active ? 'on' : ''}
+                  onClick={() => setActive(t.id)}
+                  onKeyDown={(e) => e.key === 'Enter' && setActive(t.id)}
+                >
+                  {labelFor(t)}
+                  <button
+                    type="button"
+                    className="x"
+                    title="Close this shell"
+                    aria-label={`Close shell ${labelFor(t)}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      close(t.id);
+                    }}
+                    onKeyDown={(e) => e.stopPropagation()}
+                  >
+                    <Icon name="x" size="s" />
+                  </button>
+                </span>
+              ))}
+            </span>
+            <IconButton
+              icon="plus"
+              label="New shell"
+              size="s"
+              ghost
+              data-testid="terminal-new"
+              onClick={(e) => {
+                const btn = e.currentTarget;
+                if (checkouts.length > 1) setPicking((p) => (p ? null : btn));
+                else void openShell(current?.cwd);
+              }}
+            />
+            {picking && (
+              <Menu
+                anchor={picking}
+                onClose={closePick}
+                items={checkouts.map((c) => ({
+                  label: c.label,
+                  icon: 'term',
+                  run: () => void openShell(c.path),
+                }))}
+              />
+            )}
+            <span className="sp" />
+            <span
+              className="chip plain"
+              title="Shells run on this computer. The phone app does not show them."
+              data-testid="terminal-desktop-only"
+            >
+              <Icon name="monitor" size="s" />
+              Not on phone
+            </span>
+            <IconButton
+              icon="cd"
+              label="Hide terminal"
+              title="Hide terminal (⌃`)"
+              size="s"
+              ghost
+              onClick={() => drawer.set(false)}
+            />
+          </div>
+          {current ? (
+            <XtermView key={current.id} terminalId={current.id} autoFocus />
+          ) : (
+            <Empty>Starting a shell…</Empty>
+          )}
+        </div>
       </div>
-      {current ? (
-        <XtermView key={current.id} terminalId={current.id} autoFocus />
-      ) : (
-        <Empty>Starting a shell…</Empty>
-      )}
     </div>
   );
 }

@@ -71,12 +71,18 @@ function createSendStore(api: SendApi, sessionId: string, transcript: LiveStore<
     };
   }
 
-  function send(text: string, images?: PromptImage[]): Promise<boolean> {
+  function send(
+    text: string,
+    images?: PromptImage[],
+    onStart?: (clientSendId: string) => void,
+  ): Promise<boolean> {
     // Keep listening to the transcript through a chat switch, including any catch-up in flight.
     start();
     const clientSendId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
       byte.toString(16).padStart(2, '0'),
     ).join('');
+    // The local view can track this send even if its pending item never reaches the screen.
+    onStart?.(clientSendId);
     const id = `pending:${clientSendId}`;
     const settled = new Promise<boolean>((resolve) => waiters.set(id, resolve));
     const current = transcript.whenCurrent();
@@ -131,11 +137,11 @@ function createSendStore(api: SendApi, sessionId: string, transcript: LiveStore<
     getSnapshot: () => state,
     send,
     /** Sends a failed message again. Resolves like `send`; true when there is nothing to retry. */
-    retry(id: string): Promise<boolean> {
+    retry(id: string, onStart?: (clientSendId: string) => void): Promise<boolean> {
       const failed = state.failed.find((f) => f.id === id);
       if (!failed || !canRetrySend(failed)) return Promise.resolve(true);
       dismiss(id);
-      return send(failed.text, failed.images);
+      return send(failed.text, failed.images, onStart);
     },
     dismiss,
   };

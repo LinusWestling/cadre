@@ -68,16 +68,16 @@ export function useDraftSends(key: string, sends: Sends) {
   return {
     draftOf: (id: string): FailedDraft => states[failed.findIndex((f) => f.id === id)] ?? 'empty',
     retry: useCallback(
-      (id: string) => {
+      (id: string, onStart?: (clientSendId: string) => void) => {
         const f = failed.find((x) => x.id === id);
-        if (f) void retryFromDraft(key, f, retry);
+        if (f) void retryFromDraft(key, f, (id) => retry(id, onStart));
       },
       [key, failed, retry],
     ),
     // `states` is from before the box was emptied for this send.
-    send: (text: string, images?: PromptImage[]) => {
+    send: (text: string, images?: PromptImage[], onStart?: (clientSendId: string) => void) => {
       for (const f of replacedBySend(failed, states)) dismiss(f.id);
-      return send(text, images);
+      return send(text, images, onStart);
     },
   };
 }

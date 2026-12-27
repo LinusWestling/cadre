@@ -1,7 +1,7 @@
 import type { AgentBackendInfo, BackendId, PermissionRequest, SessionSummary } from '@aieditor/shared';
-import { useId, useRef } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 import { Icon } from '../../../design/Icon.tsx';
-import { useFoldMotion } from '../../../design/motion.ts';
+import { reducedMotion, settle, useFoldMotion } from '../../../design/motion.ts';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
 import { turnFinished } from '../../../domains/sessions/attention.ts';
 import { finishedRows } from '../../../domains/sessions/lanes.ts';
@@ -22,6 +22,7 @@ import {
   toneOf,
 } from '../../../domains/sessions/list.ts';
 import { isQuestionRequest } from '../../../domains/sessions/logic.ts';
+import { shouldAnimateChildren } from './childMotion.ts';
 import { ChildHistory, FinishedFold, InlineAsk, RetrySession, RowCommand } from './RowParts.tsx';
 
 /** What every row reads from the sidebar: the data, the user's folds and filter, and what a row can do. */
@@ -225,6 +226,30 @@ export function SessionRow({
   const showFold = fin.length > 0 && !foldedKids && q === '';
 
   const foldMotion = useFoldMotion(foldedKids);
+  const animateChildren = useRef(false);
+  useLayoutEffect(() => {
+    const animate = animateChildren.current;
+    animateChildren.current = false;
+    if (!animate || foldedKids || reducedMotion()) return;
+    const group = foldMotion.node.current?.querySelector<HTMLElement>(':scope > .sx-kids');
+    const effects = Array.from(group?.children ?? [])
+      .slice(0, 12)
+      .filter((child) => typeof (child as HTMLElement).animate === 'function')
+      .map((child, index) =>
+        (child as HTMLElement).animate(
+          [
+            { opacity: 0, transform: 'translate(-12px,-6px)' },
+            { opacity: 1, transform: 'translateY(0)' },
+          ],
+          { duration: 240, delay: Math.min(index, 6) * 35, easing: settle, fill: 'backwards' },
+        ),
+      );
+    return () => {
+      effects.forEach((effect) => {
+        effect.cancel();
+      });
+    };
+  }, [foldedKids, foldMotion.node]);
   return (
     <div
       ref={foldMotion.node}
@@ -309,6 +334,7 @@ export function SessionRow({
                 data-testid={folds ? 'subs-toggle' : 'subs-open'}
                 onClick={(e) => {
                   if (folds) {
+                    animateChildren.current = shouldAnimateChildren(foldedKids, e.detail);
                     foldMotion.prepare(e);
                     env.toggleKids(s.id);
                   } else env.onSelect(s.id);

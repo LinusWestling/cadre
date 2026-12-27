@@ -43,6 +43,7 @@ export function PendingSends({
   draftOf,
   knownSkills,
   phone = false,
+  measuredLift = false,
 }: {
   pending: PendingSend[];
   failed: FailedSend[];
@@ -54,6 +55,7 @@ export function PendingSends({
   draftOf?: ((id: string) => FailedDraft) | undefined;
   knownSkills?: ReadonlySet<string> | undefined;
   phone?: boolean;
+  measuredLift?: boolean;
 }) {
   if (!pending.length && !failed.length) return null;
   const bubble = phone ? 'msg me pending' : 'ag-bubble me';
@@ -65,7 +67,11 @@ export function PendingSends({
         const body = (
           <>
             {p.images?.length ? <LocalImages images={p.images} /> : null}
-            <div className={`${bubble} send-lift`} data-testid={`${id}-sending`}>
+            <div
+              className={measuredLift ? bubble : `${bubble} send-lift`}
+              data-client-send-id={measuredLift ? p.clientSendId : undefined}
+              data-testid={`${id}-sending`}
+            >
               <UserMessageText text={p.text} knownSkills={knownSkills} />
             </div>
             <span className={status} role="status">

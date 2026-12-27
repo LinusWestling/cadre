@@ -13,6 +13,10 @@ import { overlays } from '../state/overlays.ts';
 import { selectSession } from '../state/reviewLink.ts';
 import { type Island, type IslandAsk, islandOf, islandPanelKey, justFinished, workingIds } from './island.ts';
 
+type Receipt = { id: string; text: string };
+
+import './statusIsland.css';
+
 /** Sessions that ended their turn while this is mounted, until looked at. */
 function useFinished(sessions: SessionSummary[]): [ReadonlySet<string>, () => void] {
   const [finished, setFinished] = useState<ReadonlySet<string>>(() => new Set());
@@ -23,6 +27,36 @@ function useFinished(sessions: SessionSummary[]): [ReadonlySet<string>, () => vo
     if (now.length > 0) setFinished((cur) => new Set([...cur, ...now]));
   }, [sessions]);
   return [finished, () => setFinished(new Set())];
+}
+
+/** Long enough that a double click meant for the last request cannot answer this one. */
+const ARM_MS = 600;
+/** The cards behind the front one: queue depth only, at most two. */
+export const stackDepth = (count: number) => Math.min(2, Math.max(0, count - 1));
+
+/**
+ * The receipt for an answer the daemon confirmed, or null when it is not for the request on show. A late
+ * confirmation for a request that already left the front must never pass for the next one's answer, and an
+ * option the request does not offer is no answer at all.
+ */
+export function confirmedReceipt(
+  answered: IslandAsk,
+  front: string | undefined,
+  optionId: string,
+  note = false,
+): Receipt | null {
+  if (!answered.perm || front !== answered.perm.id) return null;
+  const option = answered.perm.options.find((o) => o.id === optionId);
+  if (!option) return null;
+  const word =
+    answered.perm.detail.tool === 'switch_mode'
+      ? option.label
+      : option.kind.startsWith('allow_')
+        ? 'Allowed'
+        : note
+          ? 'Denied with a note'
+          : 'Denied';
+  return { id: answered.id, text: `${word} · ${answered.session.title}` };
 }
 
 /**
@@ -37,7 +71,23 @@ export function StatusIsland() {
   const spawns = useSpawnRequests();
   const [finished, clearFinished] = useFinished(sessions);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const island = islandOf({ sessions, perms, spawns, finished });
+
+  const live = islandOf({ sessions, perms, spawns, finished });
+  const [leaving, setLeaving] = useState<{ island: Island; receipt: Receipt } | null>(null);
+  // The event removing a permission can beat its RPC reply. Pin the answering card through both.
+  const [pending, hold] = useState<Island | null>(null);
+  const island = leaving?.island ?? pending ?? live;
+  const visit = useRef(0);
+  const generation = visit.current;
+  useEffect(() => {
+    if (!leaving) return;
+    const folded = setTimeout(() => setAnchor(null), 260);
+    const done = setTimeout(() => setLeaving(null), 1250);
+    return () => {
+      clearTimeout(folded);
+      clearTimeout(done);
+    };
+  }, [leaving]);
   // Answered, or something else to say: an open panel does not turn into another one under the pointer.
   const state = islandPanelKey(island);
   const [opened, remember] = useState<string>();
@@ -52,8 +102,24 @@ export function StatusIsland() {
   }, [anchor]);
   if (!island) return null;
   const close = () => {
+    if (leaving) return;
+    visit.current++;
+    hold(null);
     setAnchor(null);
     if (island.state === 'done') clearFinished();
+  };
+  const front = island.state === 'need' ? island.asks[0] : undefined;
+  const depth = front ? stackDepth(island.count) : 0;
+  const answered: OnAnswer = async (request, option, note, response) => {
+    if (!front || pending || leaving) return;
+    hold(island);
+    const ok = await response;
+    // The resolution event may have removed the card before its reply. Never close a newer visit.
+    if (generation !== visit.current) return;
+    hold(null);
+    if (!ok) return;
+    const receipt = confirmedReceipt(front, request, option, note);
+    if (receipt) setLeaving({ island, receipt });
   };
   const tone =
     island.state === 'need' ? 'wait' : island.state === 'run' ? 'run' : island.failed ? 'err' : 'ok';
@@ -64,37 +130,54 @@ export function StatusIsland() {
         className="pill isl desk"
         data-state={island.state}
         data-testid="status-island"
-        title={island.label}
-        aria-label={island.label}
-        aria-expanded={anchor !== null}
+        title={leaving?.receipt.text ?? island.label}
+        aria-label={leaving?.receipt.text ?? island.label}
+        aria-expanded={anchor !== null && !leaving}
         aria-haspopup="dialog"
         onClick={(e) => {
+          if (leaving) return;
+          visit.current++;
           remember(state);
           if (anchor) close();
           else setAnchor(e.currentTarget);
         }}
       >
-        <Dot tone={tone} />
-        <span className="isl-t">{island.label}</span>
-        <span className="isl-n">
-          <RollingNumber value={island.count} />
-        </span>
+        {leaving ? (
+          <span className="row gap-1 ell isl-receipt" data-testid="status-island-receipt" role="status">
+            <Icon name="check" size="s" />
+            {leaving.receipt.text}
+          </span>
+        ) : (
+          <>
+            <Dot tone={tone} />
+            <span className="isl-t">{island.label}</span>
+            <span className="isl-n">
+              <RollingNumber value={island.count} />
+            </span>
+          </>
+        )}
       </button>
       <span className="vh" role="status">
         {island.state === 'need' ? island.label : ''}
       </span>
+
       {anchor && opened === state && (
         <PortalPopover
           anchor={anchor}
           align="right"
           width={360}
           onClose={close}
-          className={island.state === 'need' && island.count > 1 ? 'isl-pop ask-stack' : 'isl-pop'}
+          className={front ? 'isl-pop isl-stack' : 'isl-pop'}
+          {...(front ? { unfold: leaving ? ('close' as const) : ('open' as const) } : {})}
           testId="status-island-panel"
         >
-          <FocusBox of={island.state === 'need' ? (island.asks[0]?.id ?? '') : island.state}>
-            <Panel island={island} onClose={close} />
-          </FocusBox>
+          {depth > 0 && <div aria-hidden="true" className={depth === 2 ? 'isl-back two' : 'isl-back'} />}
+          <div inert={!!leaving}>
+            <FocusBox of={front?.id ?? island.state}>
+              <Panel island={island} onClose={close} onAnswered={answered} />
+              {depth > 0 && <div className="t3 xs mt-2">{island.count - 1} more after this one</div>}
+            </FocusBox>
+          </div>
         </PortalPopover>
       )}
     </>
@@ -115,7 +198,17 @@ function FocusBox({ of, children }: { of: string; children: ReactNode }) {
   );
 }
 
-function Panel({ island, onClose }: { island: Island; onClose: () => void }) {
+type OnAnswer = (request: string, option: string, note: boolean, response: Promise<boolean>) => void;
+
+function Panel({
+  island,
+  onClose,
+  onAnswered,
+}: {
+  island: Island;
+  onClose: () => void;
+  onAnswered: OnAnswer;
+}) {
   const { setTab } = useApp();
   const open = (id: string) => {
     onClose();
@@ -123,16 +216,12 @@ function Panel({ island, onClose }: { island: Island; onClose: () => void }) {
     selectSession(id);
     setTab('agent');
   };
-  if (island.state === 'need') {
+  const first = island.state === 'need' ? island.asks[0] : undefined;
+  if (first) {
     // One at a time, the oldest first: a list would move the next request under a second click.
-    const first = island.asks[0] as IslandAsk;
-    return (
-      <>
-        <Ask key={first.id} ask={first} onOpen={() => open(first.session.id)} />
-        {island.count > 1 && <div className="t3 xs">{island.count - 1} more after this one</div>}
-      </>
-    );
+    return <Ask key={first.id} ask={first} onOpen={() => open(first.session.id)} onAnswered={onAnswered} />;
   }
+  if (island.state === 'need') return null;
   return (
     <div className="stack isl-list">
       {island.sessions.map((s) => (
@@ -154,10 +243,7 @@ function Panel({ island, onClose }: { island: Island; onClose: () => void }) {
   );
 }
 
-/** Long enough that a double click meant for the last request cannot answer this one. */
-const ARM_MS = 600;
-
-function Ask({ ask, onOpen }: { ask: IslandAsk; onOpen: () => void }) {
+function Ask({ ask, onOpen, onAnswered }: { ask: IslandAsk; onOpen: () => void; onAnswered: OnAnswer }) {
   const { labelOf, repos, repo } = useApp();
   const [armed, setArmed] = useState(false);
   useEffect(() => {
@@ -180,7 +266,7 @@ function Ask({ ask, onOpen }: { ask: IslandAsk; onOpen: () => void }) {
         </div>
       </div>
       {perm && answerable(perm) ? (
-        <Answer perm={perm} armed={armed} />
+        <Answer perm={perm} armed={armed} onAnswered={onAnswered} />
       ) : (
         <div className="t2 sm">
           {ask.spawn
@@ -219,8 +305,8 @@ const WHAT: Partial<Record<Perm['kind'], string>> = {
   mcp: 'Wants to use a tool',
 };
 
-function Answer({ perm, armed }: { perm: Perm; armed: boolean }) {
-  const state = usePermissionAnswer(perm, true);
+function Answer({ perm, armed, onAnswered }: { perm: Perm; armed: boolean; onAnswered: OnAnswer }) {
+  const state = usePermissionAnswer(perm);
   const what = perm.detail.command ?? perm.detail.url ?? perm.detail.paths?.join('\n') ?? perm.title;
   return (
     <>
@@ -231,7 +317,20 @@ function Answer({ perm, armed }: { perm: Perm; armed: boolean }) {
           In {perm.detail.cwd}
         </div>
       )}
-      <PermissionButtons req={perm} state={state} locked={!armed} layout="inline" hints={false} />
+      <PermissionButtons
+        req={perm}
+        state={{
+          ...state,
+          answer: (id, note = false) => {
+            const response = state.answer(id, note);
+            if (id) onAnswered(perm.id, id, note, response);
+            return response;
+          },
+        }}
+        locked={!armed}
+        layout="inline"
+        hints={false}
+      />
     </>
   );
 }

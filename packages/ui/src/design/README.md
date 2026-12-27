@@ -4,6 +4,10 @@ Reusable components, hooks and CSS for desktop and phone. The kit imports nothin
 `react-dom` and `@aieditor/shared` types). Import from `design/index.ts` or the file itself. Before writing
 markup for one of the things below, use the kit; if something is missing, add it here instead of inlining it.
 
+The optional `PortalPopover` prop `unfold` reveals the panel from the anchor on pointer open.
+For a confirmed action, keep the same panel mounted and inert for 260 ms with `unfold="close"`.
+Keep action state independent of animation completion.
+
 ## CSS
 - `tokens.css` — colours, radii, spacing (`--s1` 4 · `--s1h` 6 · `--s2` 8 · `--s3` 12 · … `--s8` 32), type, provider hues (`--p-cl/cx/gm/km/mx`), `--ok`/`--cold`. Accent tokens derive from `--accent-h` (0–360), with theme-specific OKLCH lightness and chroma. Rules from D58: surfaces are flat (no gradients or glows), type sizes come from `--t-*` at weights 400/500/600, labels are sentence case, the accent colours borders, outlines, buttons, the active item and highlighted text, never a background or body text (D60); the two panel frames take `--ac-edge` and the composer takes it on focus; the tab bar, repository boxes and header rule are neutral (D68); the accent is the pure colour of the slider's hue (D66) and the diff's green and red never follow it; write every accent chroma as `calc(c*var(--ac-k))` so "No accent" (`--ac-k:0`) makes it neutral, and compact indicators use a single state dot (`.dot`, `.sx-dot`). Desktop session cards (D117) and usage cards pair a state tint and border with a written status. A separate accent edge marks the selected chat.
 - `components.css` — wireframe classes (`.btn .chip .pop .it .veil .modal .tog .chk .seg .dot .glyph .empty .ph` …) and the utilities below.

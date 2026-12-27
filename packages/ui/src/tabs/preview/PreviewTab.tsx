@@ -130,7 +130,10 @@ export function PreviewTab() {
   return (
     <div className="pv-workspace grow">
       {view.t === 'file' && view.origin !== undefined ? (
-        <aside className="panel pv-rail" data-testid="preview-tab">
+        <aside
+          className={view.origin ? 'panel pv-rail pointer-open' : 'panel pv-rail'}
+          data-testid="preview-tab"
+        >
           <button
             className="btn icon ghost"
             title="Return to Agent"

@@ -1,0 +1,10 @@
+/* Keep the back cards decorative and outside the front card's hit area. */
+.pop.isl-stack{overflow:visible;isolation:isolate}
+.isl-back{position:absolute;inset:auto 10px -9px;height:9px;pointer-events:none;border:1px solid var(--line-2);background:var(--pop-solid);border-radius:0 0 var(--r2) var(--r2)}
+.isl-back.two::before{content:'';position:absolute;inset:100% 9px auto;height:7px;background:inherit;border:inherit;border-radius:inherit}
+.isl-receipt{color:var(--ok);max-width:230px}
+@media (prefers-reduced-motion:no-preference){
+ .isl-back{animation:isl-deal .3s .15s var(--settle) backwards}
+ .isl-receipt{animation:surface-rise .22s var(--settle)}
+ @keyframes isl-deal{from{opacity:0;transform:translateY(-9px)}}
+}

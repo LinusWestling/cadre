@@ -174,3 +174,11 @@ it('shows completion only after a running check passes at the same revision', ()
   for (const state of ['cancelled', 'failed', 'stale', 'unrun'] as const)
     expect(checkRun(run, 'a', state)).toBeNull();
 });
+
+it('reveals evidence on a successful retry after a failed check', () => {
+  const running = checkRun(null, 'a', 'running');
+  const failed = checkRun(running, 'a', 'failed');
+  expect(checkRun(failed, 'a', 'passed')).toBeNull();
+  const retry = checkRun(failed, 'a', 'running');
+  expect(checkRun(retry, 'a', 'passed')).toBe('a');
+});

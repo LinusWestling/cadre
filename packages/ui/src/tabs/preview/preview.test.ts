@@ -7,3 +7,9 @@ it('keeps Show files usable when the shell hides side panels at phone widths', (
   expect(narrow).toContain('.pv-workspace:has(>.side){flex-direction:column}');
   expect(narrow).toMatch(/\.pv-workspace>\.side\{[^}]*display:flex/);
 });
+
+it('reserves one log viewport as lines arrive, leaving the folded height to its header', () => {
+  const css = readFileSync(new URL('./preview.css', import.meta.url), 'utf8').replace(/\s/g, '');
+  expect(css).toContain('.pv-dev-logs:has(>.term){height:min(168px,35%)}');
+  expect(css).toMatch(/\.pv-dev-logs>\.term\{[^}]*overflow:auto/);
+});

@@ -150,6 +150,29 @@ describe('session sends', () => {
     ...(clientSendId ? { clientSendId } : {}),
   });
 
+  it('exposes the send id before an immediate transcript confirmation removes the pending row', async () => {
+    const d = daemon();
+    const chat = sendStore(d.api, 's');
+    const leave = chat.subscribe(() => {});
+    await flush();
+    const started: string[] = [];
+    let matchedAtPrompt = false;
+    d.api.answer('session.prompt', ({ text, clientSendId }) => {
+      matchedAtPrompt = !!clientSendId && started[0] === clientSendId;
+      d.put('s', landed(text, clientSendId));
+      return null;
+    });
+    try {
+      const result = chat.send('hello', undefined, (id) => started.push(id));
+      expect(chat.getSnapshot().pending).toEqual([]);
+      await expect(result).resolves.toBe(true);
+      expect(started).toHaveLength(1);
+      expect(matchedAtPrompt).toBe(true);
+    } finally {
+      leave();
+    }
+  });
+
   it('keeps an in-flight send through a view change and releases the transcript after confirmation', async () => {
     const d = daemon();
     d.api.answer('session.prompt', () => null);

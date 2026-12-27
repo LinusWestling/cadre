@@ -5,6 +5,10 @@ export function excerptKey(item: PreviewItem) {
     ? JSON.stringify([item.repoId, item.id, item.path, item.mtimeMs, item.fileMtimeMs, item.size])
     : undefined;
 }
+/** Selection follows the same revision through sorting, never a different file at that index. */
+export function selectedExcerpt(items: PreviewItem[], key: string | undefined) {
+  return key ? items.find((item) => excerptKey(item) === key) : undefined;
+}
 export function outputSessionName(title: string | undefined): string {
   return title?.trim() || 'Unknown chat';
 }

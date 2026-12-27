@@ -32,6 +32,7 @@ import { useApp } from '../../state/app.tsx';
 import { hideTerminal } from '../../state/terminalLink.ts';
 
 import { SetupAccounts } from './SetupAccounts.tsx';
+import { SetupAssembly } from './SetupAssembly.tsx';
 import { SetupCommand } from './SetupCommand.tsx';
 
 export function AgentSetup({
@@ -204,6 +205,7 @@ export function AgentSetup({
 
   const content = (
     <div className="stack gap-3">
+      {!replay && <SetupAssembly stage={ready ? 'ready' : 'project'} />}
       {finishError && (
         <StatusNote tone="error" title="Couldn’t save setup">
           {finishError}

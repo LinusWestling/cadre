@@ -1,5 +1,5 @@
 import type { ChatItem, FileChange, ProviderId, SessionSummary, ToolCall } from '@aieditor/shared';
-import { type ReactNode, useMemo } from 'react';
+import { Fragment, type ReactNode, useMemo } from 'react';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
 import { AgentMessage } from '../../../domains/sessions/components/AgentMessage.tsx';
@@ -19,6 +19,7 @@ import {
   type UserItem,
 } from '../../../domains/sessions/timeline.ts';
 import type { Inspection } from '../InlineReview.tsx';
+import { orderedExcerpt } from '../mapActivity.ts';
 import { useSkills } from '../SlashMenu.tsx';
 import { ToolCard } from '../ToolCard.tsx';
 
@@ -48,6 +49,8 @@ export interface TimelineToolActions {
  * indicator. Items it should not render itself (failure cards, hub cards) go through `renderItem`.
  */
 export function Timeline({
+  locate,
+  target,
   items,
   agent,
   rel = (s) => s,
@@ -60,6 +63,8 @@ export function Timeline({
   sends,
   children,
 }: {
+  target?: string | undefined;
+  locate?: ((item: string) => void) | undefined;
   items: ChatItem[];
   agent: TimelineAgent;
   /** Display rewrite for paths (see `makeRel`). */
@@ -81,13 +86,20 @@ export function Timeline({
     draftOf?: (id: string) => FailedDraft;
     onRetry: (id: string) => void;
     onDismiss: (id: string) => void;
+    measuredLift?: boolean;
   };
   /** Rendered after the last turn (permission cards, spawn requests). */
   children?: ReactNode;
 }) {
   const skills = useSkills();
   const knownSkills = useMemo(() => skillNames(skills, agent.provider), [skills, agent.provider]);
-  const { main, pending } = useMemo(() => orderItems(items), [items]);
+  const ordered = useMemo(() => orderItems(items), [items]);
+  const { main, pending } = ordered;
+  const available = !!locate;
+  const recent = useMemo(
+    () => new Set(available ? orderedExcerpt(ordered).map((i) => i.id) : []),
+    [available, ordered],
+  );
   const blocks = useMemo(() => groupTimeline(main), [main]);
   // "Working · 5m 52s" lives in the status bar above the composer, not in the chat.
 
@@ -130,8 +142,21 @@ export function Timeline({
               agent={b.model ? { ...agent, model: agent.modelLabel?.(b.model) ?? b.model } : agent}
               at={b.at}
               live={b.last && working}
+              locate={locate}
+              parts={b.parts}
+              recent={recent}
             />
-            <div className="ag-turn-bd">{b.parts.map(part)}</div>
+            <div className="ag-turn-bd">
+              {b.parts.map((p) => (
+                <Fragment key={p.t === 'item' ? p.item.id : p.id}>
+                  {target &&
+                    (p.t === 'item' ? p.item.id === target : p.items.some((i) => i.id === target)) && (
+                      <span hidden data-map-target />
+                    )}
+                  {part(p)}
+                </Fragment>
+              ))}
+            </div>
           </section>
         ),
       )}
@@ -160,7 +185,12 @@ function UserBubble({
   return (
     <div className={`ag-user${d === 'queued' || d === 'not-sent' ? ` ${d}` : ''}`} data-testid="msg-user">
       {sessionId && item.images?.length ? <ChatImages sessionId={sessionId} images={item.images} /> : null}
-      <div className="ag-bubble me" title={t.full}>
+      <div
+        className="ag-bubble me"
+        title={t.full}
+        data-client-send-id={item.clientSendId}
+        data-user-item-id={item.id}
+      >
         <UserMessageText text={item.text} knownSkills={knownSkills} />
       </div>
       {d === 'queued' || d === 'unconfirmed' || d === 'not-sent' ? (
@@ -175,7 +205,23 @@ function UserBubble({
   );
 }
 
-function TurnHeader({ agent, at, live }: { agent: TimelineAgent; at: string; live: boolean }) {
+function TurnHeader({
+  agent,
+  at,
+  live,
+  locate,
+  parts,
+  recent,
+}: {
+  agent: TimelineAgent;
+  at: string;
+  live: boolean;
+  locate: ((item: string) => void) | undefined;
+  parts: Part[];
+  recent: Set<string>;
+}) {
+  const part =
+    locate && parts.find((p) => p.t === 'item' && p.item.kind === 'agent' && recent.has(p.item.id));
   const t = timeLabel(at);
   return (
     <div className="ag-turn-h">
@@ -183,6 +229,17 @@ function TurnHeader({ agent, at, live }: { agent: TimelineAgent; at: string; liv
       <b className="sm">{agent.label}</b>
       {agent.model && <span className="t3 xs ell">{agent.model}</span>}
       {live && <span className="dot run" title="Working" />}
+      {locate && part?.t === 'item' && (
+        <button
+          type="button"
+          className="bare am-locate"
+          title="Locate on agent map"
+          aria-label="Locate on agent map"
+          onClick={() => locate(part.item.id)}
+        >
+          <Icon name="hub" size="s" />
+        </button>
+      )}
       <span className="ag-ts" title={t.full}>
         {t.short}
       </span>

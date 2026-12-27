@@ -8,6 +8,7 @@ import { StatusNote } from '../../design/StatusNote.tsx';
 import { useProjectChoices } from '../../domains/onboarding/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { desktop } from '../../state/desktop.ts';
+import { SetupAssembly } from './SetupAssembly.tsx';
 
 export function ProjectStep({
   path,
@@ -108,6 +109,7 @@ export function ProjectStep({
           </>
         }
       >
+        <SetupAssembly stage="project" />
         <StatusNote tone="ok" title={opened.kind === 'folder' ? 'Folder ready' : 'Project ready'}>
           {opened.path}
         </StatusNote>

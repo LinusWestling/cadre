@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { nativeLayout, taskViewFor } from './taskView.ts';
+import { nativeEntrance, nativeLayout, taskViewFor } from './taskView.ts';
 
 it('ignores a previous chat’s late close and reopen after switching pins', () => {
   const active = { current: 'a' };
@@ -19,6 +19,14 @@ it('ignores a previous chat’s late close and reopen after switching pins', () 
   expect(b.expanded).toBe(true);
   b.setExpanded(false);
   expect(inspected).toBeNull();
+});
+
+it('moves back to chat after a toggle and skips restored, forced or interrupted switches', () => {
+  expect(nativeEntrance('chat', 'chat', false)).toBe('translateY(-12px)');
+  expect(nativeEntrance('terminal', 'terminal', false)).toBe('translateY(14px)');
+  expect(nativeEntrance(null, 'chat', false)).toBeNull();
+  expect(nativeEntrance('terminal', 'terminal', true)).toBeNull();
+  expect(nativeEntrance('terminal', 'chat', false)).toBeNull();
 });
 
 it('shows pinned details over the forced terminal when a native transcript breaks', () => {
