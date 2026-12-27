@@ -1,0 +1,186 @@
+import {
+  type ChatItem,
+  type PermissionRequest,
+  planProgress,
+  type SessionSummary,
+  type ToolCall,
+} from '@aieditor/shared';
+import type { LaneBoard } from '../../domains/sessions/lanes.ts';
+import { toneOf } from '../../domains/sessions/list.ts';
+
+export function directBranches(sessions: SessionSummary[], lead: string, board?: LaneBoard) {
+  // Agents can be put away automatically on completion. Keep their
+  // result for as long as the current turn's lane remains reviewable.
+  const recent = new Set(board?.lanes.map((l) => l.s.id));
+  return sessions.filter((s) => s.parentId === lead && (!s.archived || recent.has(s.id)));
+}
+
+export function phase(s: SessionSummary, waiting: boolean) {
+  const tone = toneOf(s, waiting);
+  if (waiting) return 'Needs you';
+  if (s.statusLine === 'stopping') return 'Stopping';
+  if (s.state === 'login-needed') return 'Sign in';
+  if (tone === 'bad') return 'Failed';
+  if (tone === 'need') return 'Needs you';
+  if (tone === 'run') return 'Working';
+  return s.state === 'done'
+    ? 'Done'
+    : s.state === 'idle'
+      ? 'Idle'
+      : s.state === 'paused'
+        ? 'Paused'
+        : 'Stopped';
+}
+
+export function tint(status: string) {
+  if (status === 'Failed') return 'failed';
+  if (['Needs you', 'Sign in', 'Paused'].includes(status)) return 'waiting';
+  return status === 'Working' ? 'working' : 'quiet';
+}
+
+// Keep the transcript fan-out within the same budget as the lane board. A focused
+// branch always gets a slot, even in a long-lived session with many past turns.
+export function readers(branches: SessionSummary[], selected: string, waiting: Set<string>) {
+  const rank = (s: SessionSummary) =>
+    s.id === selected ? 3 : waiting.has(s.id) ? 2 : toneOf(s, false) ? 1 : 0;
+  return [...branches]
+    .sort((a, b) => rank(b) - rank(a) || b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, 8);
+}
+
+export function visibleRequests(agents: SessionSummary[], perms: PermissionRequest[]) {
+  const ids = new Set(agents.map((s) => s.id));
+  return perms.filter((p) => ids.has(p.sessionId)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+export function excerpt(items: ChatItem[]) {
+  const recent: ChatItem[] = [];
+  for (let i = items.length - 1; i >= 0 && recent.length < 60; i--) {
+    const it = items[i];
+    if (
+      !it ||
+      it.kind === 'thought' ||
+      (it.kind === 'user' && it.delivery === 'discarded') ||
+      (it.kind === 'system' && (it.code === 'yolo-on' || it.code === 'yolo-off'))
+    )
+      continue;
+    recent.push(it);
+  }
+  return recent.reverse();
+}
+
+export function words(it: ChatItem) {
+  switch (it.kind) {
+    case 'tool':
+      return it.toolCall.title;
+    case 'plan': {
+      const p = planProgress(it.entries);
+      return p ? `Plan · ${p.done}/${p.total} ${p.step ?? ''}` : 'Plan updated';
+    }
+    case 'user':
+      return [
+        it.text,
+        ...(it.images ?? []).map((i) => i.name),
+        it.delivery && it.delivery !== 'sent' ? it.delivery : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+    default:
+      return it.text;
+  }
+}
+
+export type Snapshot = { items: ChatItem[]; failed: boolean };
+export type ActivityRow = { session: SessionSummary; item: ChatItem };
+
+export function merged(
+  agents: SessionSummary[],
+  snapshots: Map<string, Snapshot>,
+  filter: string,
+  requests: PermissionRequest[],
+) {
+  const events: ActivityRow[] = [];
+  for (const session of agents) {
+    if (filter && filter !== session.id) continue;
+    for (const item of snapshots.get(session.id)?.items ?? []) {
+      if (
+        item.kind === 'tool' &&
+        requests.some((p) => p.sessionId === session.id && p.toolCallId === item.toolCall.id)
+      )
+        continue;
+      // Hub exchanges appear on both sides. Prefer the sender's copy in
+      // the combined feed. deliverHubMessage assigns a different id to
+      // each copy and preserves the message timestamp and endpoints.
+      if (
+        item.kind === 'hub' &&
+        !filter &&
+        item.fromSessionId !== session.id &&
+        snapshots
+          .get(item.fromSessionId)
+          ?.items.some(
+            (i) =>
+              i.kind === 'hub' &&
+              i.at === item.at &&
+              i.direction === item.direction &&
+              i.fromSessionId === item.fromSessionId &&
+              i.toSessionId === item.toSessionId &&
+              i.text === item.text,
+          )
+      )
+        continue;
+      events.push({ session, item });
+    }
+  }
+  return events.sort((a, b) => a.item.at.localeCompare(b.item.at)).slice(-120);
+}
+
+// A streaming update replaces an item. Only a new id newer than the last read
+// event contributes to the badge, never a token, a replay or an older backfill.
+export function unread(items: ChatItem[], last: ChatItem | undefined) {
+  if (!last) return 0;
+  const index = items.findIndex((i) => i.id === last.id);
+  return index < 0 ? items.filter((i) => i.at > last.at).length : items.length - index - 1;
+}
+
+export function summary(agents: SessionSummary[], requests: PermissionRequest[]) {
+  const ask = requests[0];
+  const owner = agents.find((a) => a.id === ask?.sessionId);
+  if (owner && ask)
+    return `${owner === agents[0] ? 'Lead agent' : owner.title} ${ask.kind === 'question' ? 'has a question' : ask.kind === 'network' ? 'needs network access' : 'needs your approval'}.`;
+  const urgent = agents.find((s) => ['bad', 'need'].includes(toneOf(s, false)));
+  if (urgent) return `${urgent.title} · ${phase(urgent, false)}`;
+  const stopped = agents[0];
+  if (stopped?.state === 'stopped')
+    return stopped.statusLine ? `Lead agent stopped · ${stopped.statusLine}` : 'Lead agent stopped';
+  const active = agents.find((s) => toneOf(s, false) === 'run' && (s.plan?.step || s.statusLine));
+  if (active) {
+    const detail = active.plan?.step ?? active.statusLine;
+    if (detail && !['working', 'running', 'own sub-agent'].includes(detail)) return detail;
+    const running = agents.slice(1).filter((s) => toneOf(s, false) === 'run');
+    if (running.length > 1) return `${running.length} agents are working.`;
+    if (running[0]) return `${running[0].title} is working.`;
+    return 'Lead agent is working.';
+  }
+  return undefined;
+}
+
+// Keep previews inexpensive. The linked transcript owns full diffs and undo.
+export function toolExcerpt(t: ToolCall) {
+  const files = (t.changes ?? [])
+    .slice(0, 12)
+    .map((c) =>
+      [`${c.path} +${c.additions} −${c.deletions}${c.reverted ? ' · reverted' : ''}`, c.patch?.slice(0, 2400)]
+        .filter(Boolean)
+        .join('\n'),
+    );
+  return [
+    t.title,
+    t.status,
+    ...files,
+    ...(t.locations ?? []).slice(0, 12).map((l) => l.path),
+    t.output?.slice(-5000),
+  ]
+    .filter(Boolean)
+    .join('\n')
+    .slice(0, 8000);
+}

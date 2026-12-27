@@ -1,4 +1,4 @@
-import { type UIEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type UIEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /**
  * Keep a chat scrolled to the bottom while new items stream in, unless the user scrolled up. `scroller` goes
@@ -46,11 +46,23 @@ export function useStickToBottom(resetKey: string, deps: unknown[]) {
     follow(stick.current);
     lastTop.current = el.scrollTop;
   };
-  const pin = () => {
+  const pin = useCallback(() => {
     stick.current = true;
     follow(true);
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
+  }, []);
+  const reveal = (row: Element) => {
+    const el = scroller.current;
+    if (!el) return;
+    el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - 32;
+    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    lastTop.current = el.scrollTop;
+    follow(stick.current);
+    if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+      row.animate?.([{ backgroundColor: 'var(--sel)' }, { backgroundColor: 'transparent' }], {
+        duration: 900,
+      });
   };
-  return { scroller, content, onScroll, pin, following };
+  return { scroller, content, onScroll, pin, following, reveal };
 }

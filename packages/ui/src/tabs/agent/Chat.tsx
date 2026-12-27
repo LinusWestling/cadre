@@ -51,7 +51,7 @@ import { UsageStrip } from '../../domains/usage/UsageStrip.tsx';
 import { useUsageInspector } from '../../domains/usage/useUsageInspector.ts';
 import { useApp } from '../../state/app.tsx';
 import { openInReview } from '../../state/reviewLink.ts';
-import { AgentMap } from './AgentMap.tsx';
+import { AgentMap, useAgentView } from './AgentMap.tsx';
 import { Composer, type ComposerHandle, type ComposerImage } from './Composer.tsx';
 import { useDraftSends } from './draftSends.ts';
 import { CrashCard, LoginCard, RateCard } from './Failures.tsx';
@@ -59,7 +59,9 @@ import { FinishBar, useFinishBar } from './FinishBar.tsx';
 import { readyTaskResult, reviewTarget, taskCheckout, taskContext } from './finishBarState.ts';
 import { AutoDelegateControl, ReportActions, reportedChildren, requestHandoff } from './hub/index.ts';
 import { InlineReview, type Inspection } from './InlineReview.tsx';
+import { MapNotices } from './MapFeed.tsx';
 import { YoloConfirm } from './Modes.tsx';
+import { useMapJump } from './mapMotion.ts';
 import { PermissionCard } from './PermissionCard.tsx';
 import { RelaunchNotice } from './RelaunchNotice.tsx';
 import { RevertModal } from './RevertModal.tsx';
@@ -94,6 +96,8 @@ export function Chat({
   aboveComposer,
   onSent,
   onStartNew,
+  initialItem,
+  onMapOpen,
   takeOpeningSend,
 }: {
   s: SessionSummary;
@@ -122,6 +126,8 @@ export function Chat({
   /** Claude native (W3): a slash command opens the TUI, where its output is. */
   onSent?: (text: string) => void;
   onStartNew: (preset: DraftPreset) => void;
+  initialItem?: string | undefined;
+  onMapOpen: (id: string, item?: string) => void;
   takeOpeningSend?: (() => OpeningSend | undefined) | undefined;
 }) {
   const { api, toast, setTab, repo } = useApp();
@@ -168,6 +174,7 @@ export function Chat({
       loaded ? laneBoard(items, lanes, new Set(ownPerms.map((p) => p.sessionId)), shown, now) : undefined,
     [loaded, items, lanes, ownPerms, shown, now],
   );
+  const map = useAgentView(s, sessions, ownPerms, board);
   const myPerms = ownPerms.filter((p) => p.sessionId === s.id || agentTitle.has(p.sessionId));
   const rows = useMemo(() => withoutAsked(linked, myPerms), [linked, myPerms]);
   const showLane = (lane: string) => setShown({ lane, n: Date.now() });
@@ -192,11 +199,12 @@ export function Chat({
 
   // Stick to the bottom while new items stream in, unless the user scrolled up.
   const pinned = useStickToBottom(s.id, [items, myPerms.length, sends.pending]);
+  const { target, openActivity } = useMapJump(s.id, initialItem, onMapOpen, map, pinned, loaded);
   const lift = useSendLift(
     pinned.scroller,
     items.find((item) => item.kind === 'user'),
     sends.failed,
-    s.archived,
+    s.archived || map.active,
     takeOpeningSend,
   );
 
@@ -213,7 +221,7 @@ export function Chat({
   // Optimistic: the message is in the chat at once and `send` only resolves false when it did not go out.
   const send = async (text: string, images?: ComposerImage[], origin?: Origin) => {
     pinned.pin();
-    const ok = await draftSends.send(text, images, lift(origin));
+    const ok = await draftSends.send(text, images, map.active ? map.sending : lift(origin));
     if (ok) onSent?.(text);
     return ok;
   };
@@ -385,8 +393,8 @@ export function Chat({
               MOCK
             </span>
           )}
+          {map.controls}
           <div className="ag-ph-act">
-            <AgentMap key={s.id} parent={s} sessions={sessions} perms={ownPerms} open={onSelect} />
             {!isChild && <AutoDelegateControl session={s} sessions={sessions} reported={reported} />}
             {!inFolder && <SessionBranch s={s} worktrees={worktrees} />}
             {!finish && !firstResult && files.n > 0 && (
@@ -445,96 +453,116 @@ export function Chat({
             finish?.previews.filter((p) => p.sessionId === s.id).length,
           )}
         />
-        <div className="fill rel">
-          <div className="ag-scroll" ref={pinned.scroller} onScroll={pinned.onScroll}>
-            <div className="stream ag-stream" ref={pinned.content}>
-              {items.length === 0 && s.state === 'starting' && (
-                <div className="t3 sm ag-center">Starting {label}…</div>
-              )}
-              <Timeline
-                items={rows}
-                sessions={sessions}
-                sessionId={s.id}
-                onUnsent={(itemId, action) => {
-                  if (action === 'send') pinned.pin();
-                  void actions.unsent(itemId, action);
-                }}
-                agent={{
-                  provider: s.provider,
-                  label,
-                  model: s.model
-                    ? agentParts({ provider: s.provider, model: s.model }, models ?? undefined).model
-                    : undefined,
-                  modelLabel: (id) =>
-                    agentParts({ provider: s.provider, model: id }, models ?? undefined).model,
-                }}
-                rel={rel}
-                working={working && myPerms.length === 0 && spawnReqs.length === 0}
-                renderItem={renderItem}
-                sends={{
-                  pending: sends.pending,
-                  failed: sends.failed,
-                  onRetry: (id) => {
-                    const origin =
-                      draftSends.draftOf(id) === 'back' ? composer.current?.sendOrigin() : undefined;
-                    pinned.pin();
-                    draftSends.retry(id, lift(origin));
-                  },
-                  measuredLift: true,
-                  draftOf: draftSends.draftOf,
-                  onDismiss: sends.dismiss,
-                }}
-                tools={{
-                  inWorktree: inWt,
-                  onInspect: inspect,
-                  onRevert: (call, change) => setRevert({ call, change }),
-                  onOpenReview: (call) => review((call.changes ?? []).map((c) => c.path)),
-                  onOpenChild: onSelect,
-                }}
-              >
-                {myPerms.map((p, i) =>
-                  isQuestionRequest(p) ? (
-                    <QuestionCard key={p.id} req={p} provider={s.provider} keys={i === 0} />
-                  ) : (
-                    <PermissionCard
-                      key={p.id}
-                      req={p}
-                      provider={s.provider}
-                      cwdLabel={wtLabel(s, repoPath)}
-                      subagent={p.sessionId === s.id ? undefined : agentTitle.get(p.sessionId)}
-                      keys={i === 0}
-                      onDenyWithNote={
-                        isChild ? undefined : () => composer.current?.focus(`Tell ${label} why…`)
-                      }
-                    />
-                  ),
+        <AgentMap
+          view={map}
+          items={items}
+          open={openActivity}
+          extra={
+            <MapNotices
+              pending={sends.pending}
+              failed={!!sends.failed.length}
+              review={!!s.taskOffer || !!spawnReqs.length || myPerms.some((p) => !map.requests.includes(p))}
+              chat={() => {
+                map.chat();
+                pinned.pin();
+              }}
+            />
+          }
+        >
+          <div className="fill rel">
+            <div className="ag-scroll" ref={pinned.scroller} onScroll={pinned.onScroll}>
+              <div className="stream ag-stream" ref={pinned.content}>
+                {items.length === 0 && s.state === 'starting' && (
+                  <div className="t3 sm ag-center">Starting {label}…</div>
                 )}
-                <TaskUpdates key={s.id} updateKey={taskUpdateKey(items, sends.pending)} task={task} />
-                <ConnectorOffer sessionId={s.id} />
-                <TaskOffer session={s} task={task} />
-                <SpawnCards requests={spawnReqs} />
-              </Timeline>
+                <Timeline
+                  items={rows}
+                  target={target}
+                  locate={map.branches.length ? map.locate : undefined}
+                  sessions={sessions}
+                  sessionId={s.id}
+                  onUnsent={(itemId, action) => {
+                    if (action === 'send') pinned.pin();
+                    void actions.unsent(itemId, action);
+                  }}
+                  agent={{
+                    provider: s.provider,
+                    label,
+                    model: s.model
+                      ? agentParts({ provider: s.provider, model: s.model }, models ?? undefined).model
+                      : undefined,
+                    modelLabel: (id) =>
+                      agentParts({ provider: s.provider, model: id }, models ?? undefined).model,
+                  }}
+                  rel={rel}
+                  working={working && myPerms.length === 0 && spawnReqs.length === 0}
+                  renderItem={renderItem}
+                  sends={{
+                    pending: sends.pending,
+                    failed: sends.failed,
+                    onRetry: (id) => {
+                      const origin =
+                        draftSends.draftOf(id) === 'back' ? composer.current?.sendOrigin() : undefined;
+                      pinned.pin();
+                      draftSends.retry(id, lift(origin));
+                    },
+                    measuredLift: true,
+                    draftOf: draftSends.draftOf,
+                    onDismiss: sends.dismiss,
+                  }}
+                  tools={{
+                    inWorktree: inWt,
+                    onInspect: inspect,
+                    onRevert: (call, change) => setRevert({ call, change }),
+                    onOpenReview: (call) => review((call.changes ?? []).map((c) => c.path)),
+                    onOpenChild: onSelect,
+                  }}
+                >
+                  {myPerms.map((p, i) =>
+                    isQuestionRequest(p) ? (
+                      <QuestionCard key={p.id} req={p} provider={s.provider} keys={!map.active && i === 0} />
+                    ) : (
+                      <PermissionCard
+                        key={p.id}
+                        req={p}
+                        provider={s.provider}
+                        cwdLabel={wtLabel(s, repoPath)}
+                        subagent={p.sessionId === s.id ? undefined : agentTitle.get(p.sessionId)}
+                        keys={!map.active && i === 0}
+                        onDenyWithNote={
+                          isChild ? undefined : () => composer.current?.focus(`Tell ${label} why…`)
+                        }
+                      />
+                    ),
+                  )}
+                  <TaskUpdates key={s.id} updateKey={taskUpdateKey(items, sends.pending)} task={task} />
+                  <ConnectorOffer sessionId={s.id} />
+                  <TaskOffer session={s} task={task} />
+                  <SpawnCards requests={spawnReqs} />
+                </Timeline>
+              </div>
             </div>
+            {!pinned.following && (
+              <button type="button" className="btn sm ag-latest" onClick={pinned.pin}>
+                <Icon name="cd" size="s" />
+                Jump to latest
+              </button>
+            )}
           </div>
-          {!pinned.following && (
-            <button type="button" className="btn sm ag-latest" onClick={pinned.pin}>
-              <Icon name="cd" size="s" />
-              Jump to latest
-            </button>
+          {board && (
+            <AgentLanes
+              key={board.id}
+              compact={map.branches.length > 0}
+              board={board}
+              lead={s.model ? agentParts(s, models ?? undefined).model : label}
+              leadEffort={s.effort}
+              leadItems={items}
+              perms={ownPerms}
+              reveal={shown}
+              onOpen={onSelect}
+            />
           )}
-        </div>
-        {board && (
-          <AgentLanes
-            key={board.id}
-            board={board}
-            lead={s.model ? agentParts(s, models ?? undefined).model : label}
-            leadEffort={s.effort}
-            leadItems={items}
-            perms={ownPerms}
-            reveal={shown}
-            onOpen={onSelect}
-          />
-        )}
+        </AgentMap>
         <SessionLimits sessionId={s.id} />
         {aboveComposer}
         {firstResult && !finish && (
@@ -568,7 +596,10 @@ export function Chat({
           files={finish ? 0 : files.n}
           perms={ownPerms}
           onSelect={onSelect}
-          onLanes={showLane}
+          onLanes={(id) => {
+            map.chat();
+            showLane(id);
+          }}
         />
         {isChild && (
           <div className="t3 sm ag-subnote" data-testid="subagent-note">
@@ -593,7 +624,9 @@ export function Chat({
           draftKey={s.id}
           task={task}
           onTask={canTrack(s) ? () => (task ? taskView.setExpanded(true) : setTracking(true)) : undefined}
-          placeholder={placeholder}
+          placeholder={
+            map.active && !isChild && !loginNeeded && !crashed ? 'Message the lead agent…' : placeholder
+          }
           mode={s.mode}
           modePending={modePending}
           info={info}

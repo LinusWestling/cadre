@@ -62,6 +62,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const { agents, byBackend } = useAgentList();
   const narrow = useMedia('(max-width: 1100px)');
   const [inspecting, setInspecting] = useState<string | null>(null);
+  const [jump, setJump] = useState<{ id: string; item: string }>();
   const [picked, setSelectedState] = useState<string | null>(null);
   // A selection that belongs to another repository (the user switched repository) is replaced at once, in
   // this render, so the old repository's chat is never shown under the new one.
@@ -138,7 +139,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const from = useRef<string | null>(null);
   from.current = draftActive ? null : selected;
   const go = useCallback(
-    async (id: string | null, lift?: OpeningSend) => {
+    async (id: string | null, lift?: OpeningSend, item?: string) => {
       setWanted(null);
       openingSend.current = null;
       const target = id ? allRef.current.find((s) => s.id === id) : undefined;
@@ -154,6 +155,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
       from.current = id;
       if (id && lift) openingSend.current = { sessionId: id, lift };
       setInspecting(null);
+      setJump(id && item ? { id, item } : undefined);
       setSelectedState(id);
       setDraftActive(false);
       if (!draftUnsent) setDraftOpen(false);
@@ -170,10 +172,10 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     if (reveal) setReveal(undefined);
   }, [reveal]);
   const select = useCallback(
-    async (id: string | null, details = false, lift?: OpeningSend) => {
+    async (id: string | null, details = false, lift?: OpeningSend, item?: string) => {
       const target = id ? allRef.current.find((s) => s.id === id) : undefined;
       const at = from.current;
-      if (!(await go(id, lift))) return;
+      if (!(await go(id, lift, item))) return;
       if (details && target) {
         if (target.backend === 'claude-native') writePref(`native-view:${target.id}`, 'chat');
         setInspecting(target.id);
@@ -183,6 +185,14 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     },
     [go],
   );
+
+  const openActivity = useCallback(
+    (id: string, item?: string) => void select(id, false, undefined, item),
+    [select],
+  );
+  useEffect(() => {
+    if (jump) setJump(undefined);
+  }, [jump]);
 
   // Keep the stored selection in step with what is shown (see `selected` above).
   useEffect(() => {
@@ -352,6 +362,8 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
           taskOpen={taskView.expanded}
           chat={(x) => (
             <Chat
+              initialItem={jump?.id === cur.id ? jump.item : undefined}
+              onMapOpen={openActivity}
               s={cur}
               parent={parent}
               sessions={repoSessions}
@@ -399,6 +411,8 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
         />
       ) : cur ? (
         <Chat
+          initialItem={jump?.id === cur.id ? jump.item : undefined}
+          onMapOpen={openActivity}
           key={cur.id}
           s={cur}
           parent={parent}

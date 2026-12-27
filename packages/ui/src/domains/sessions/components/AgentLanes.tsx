@@ -50,7 +50,10 @@ export function AgentLanes({
   perms,
   reveal,
   onOpen,
+  compact = false,
 }: {
+  /** A persistent agent strip already shows the live sessions. */
+  compact?: boolean;
   board: LaneBoard;
   /** Name of the session that started them ("Opus 5.5"). */
   lead: string;
@@ -64,7 +67,7 @@ export function AgentLanes({
   const waiting = useMemo(() => new Set(perms.map((p) => p.sessionId)), [perms]);
   const live = lanes.some(({ s }) => isLive(s));
   const [picked, setPicked] = useState(() => openByHand.get(board.id));
-  const open = boardOpen(picked, lanes, waiting);
+  const open = boardOpen(picked, lanes, waiting, compact);
   const setOpen = (v: boolean) => {
     openByHand.set(board.id, v);
     setPicked(v);
