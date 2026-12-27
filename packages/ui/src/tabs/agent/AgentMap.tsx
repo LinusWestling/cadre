@@ -1,5 +1,5 @@
 import type { PermissionRequest, SessionSummary } from '@aieditor/shared';
-import { memo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { Modal } from '../../design/Modal.tsx';
 import type { Origin } from '../../design/motion.ts';
@@ -48,12 +48,18 @@ export function AgentMap({
 }) {
   const [source, setSource] = useState<Origin | null | undefined>();
   const [chosen, pick] = useState('');
-  const branches = directBranches(sessions, parent.id);
-  const waiting = (s: SessionSummary) => perms.some((p) => p.sessionId === s.id);
+  const branches = useMemo(() => directBranches(sessions, parent.id), [sessions, parent.id]);
+  const requests = useMemo(
+    () => (source === undefined ? null : new Set(perms.map((p) => p.sessionId))),
+    [perms, source],
+  );
+  const waiting = (s: SessionSummary) => requests?.has(s.id) ?? false;
   const selected =
-    branches.find((s) => s.id === chosen) ??
-    branches.find((s) => toneOf(s, waiting(s)) === 'need') ??
-    branches[0];
+    source === undefined
+      ? branches[0]
+      : (branches.find((s) => s.id === chosen) ??
+        branches.find((s) => toneOf(s, waiting(s)) === 'need') ??
+        branches[0]);
   if (!selected) {
     if (source !== undefined) setSource(undefined);
     return null;
