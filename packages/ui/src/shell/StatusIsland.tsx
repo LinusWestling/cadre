@@ -11,7 +11,7 @@ import { isQuestionRequest } from '../domains/sessions/logic.ts';
 import { useApp } from '../state/app.tsx';
 import { overlays } from '../state/overlays.ts';
 import { selectSession } from '../state/reviewLink.ts';
-import { type Island, type IslandAsk, islandOf, justFinished, workingIds } from './island.ts';
+import { type Island, type IslandAsk, islandOf, islandPanelKey, justFinished, workingIds } from './island.ts';
 
 /** Sessions that ended their turn while this is mounted, until looked at. */
 function useFinished(sessions: SessionSummary[]): [ReadonlySet<string>, () => void] {
@@ -39,7 +39,8 @@ export function StatusIsland() {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const island = islandOf({ sessions, perms, spawns, finished });
   // Answered, or something else to say: an open panel does not turn into another one under the pointer.
-  const state = island?.state;
+  const state = islandPanelKey(island);
+  const [opened, remember] = useState<string>();
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the state changes
   useEffect(() => setAnchor(null), [state]);
   // Closed while the focus was in it: back to the pill. A click elsewhere moves the focus itself.
@@ -67,7 +68,11 @@ export function StatusIsland() {
         aria-label={island.label}
         aria-expanded={anchor !== null}
         aria-haspopup="dialog"
-        onClick={(e) => (anchor ? close() : setAnchor(e.currentTarget))}
+        onClick={(e) => {
+          remember(state);
+          if (anchor) close();
+          else setAnchor(e.currentTarget);
+        }}
       >
         <Dot tone={tone} />
         <span className="isl-t">{island.label}</span>
@@ -78,13 +83,13 @@ export function StatusIsland() {
       <span className="vh" role="status">
         {island.state === 'need' ? island.label : ''}
       </span>
-      {anchor && (
+      {anchor && opened === state && (
         <PortalPopover
           anchor={anchor}
           align="right"
           width={360}
           onClose={close}
-          className="isl-pop"
+          className={island.state === 'need' && island.count > 1 ? 'isl-pop ask-stack' : 'isl-pop'}
           testId="status-island-panel"
         >
           <FocusBox of={island.state === 'need' ? (island.asks[0]?.id ?? '') : island.state}>
@@ -215,7 +220,7 @@ const WHAT: Partial<Record<Perm['kind'], string>> = {
 };
 
 function Answer({ perm, armed }: { perm: Perm; armed: boolean }) {
-  const state = usePermissionAnswer(perm);
+  const state = usePermissionAnswer(perm, true);
   const what = perm.detail.command ?? perm.detail.url ?? perm.detail.paths?.join('\n') ?? perm.title;
   return (
     <>

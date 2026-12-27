@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useLayoutEffect, useRef } from 'react';
+import { reducedMotion, settle } from '../../design/motion.ts';
 import { PhoneChat } from './chat/PhoneChat.tsx';
 import { NewSession } from './NewSession.tsx';
 import { type Page, usePages } from './nav.ts';
@@ -13,6 +14,27 @@ export function PhoneMain({ onUnpaired }: { onUnpaired: () => void }) {
   const { pages, leaving, nav } = usePages();
   const top = pages.at(-1) as Page;
 
+  const active = useRef<HTMLDivElement>(null);
+  const newest = useRef(0);
+  useLayoutEffect(() => {
+    const fresh = top.key > newest.current;
+    newest.current = Math.max(newest.current, top.key);
+    const el = active.current;
+    if (!el || top.v !== 'chat' || !fresh || !top.from || reducedMotion()) return;
+    const title = el.querySelector('h1.ttl');
+    if (!title?.animate) return;
+    el.classList.add('from-row');
+    const rect = title.getBoundingClientRect();
+    const x = top.from.left - rect.left,
+      y = top.from.top - rect.top;
+    title.animate(
+      [
+        { transform: `translate(${x}px,${y}px) scale(.9)`, transformOrigin: 'left center' },
+        { transform: 'none', transformOrigin: 'left center' },
+      ],
+      { duration: 335, easing: settle },
+    );
+  }, [top]);
   const body = (p: Page): ReactNode => {
     switch (p.v) {
       case 'chat':
@@ -34,7 +56,12 @@ export function PhoneMain({ onUnpaired }: { onUnpaired: () => void }) {
         <SessionList nav={nav} />
       </div>
       {over.map((p) => (
-        <div key={p.key} className={`ppage over${p === leaving ? ' out' : ''}`} inert={p === leaving}>
+        <div
+          ref={p === top ? active : null}
+          key={p.key}
+          className={`ppage over${p === leaving ? ' out' : ''}`}
+          inert={p === leaving}
+        >
           {body(p)}
         </div>
       ))}

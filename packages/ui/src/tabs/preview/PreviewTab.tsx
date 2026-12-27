@@ -13,6 +13,7 @@ import {
   onPreviewRequest,
   type PreviewSelection,
   peekPreview,
+  previewOrigin,
   replacePreview,
   repoRelative,
   takePreview,
@@ -25,11 +26,14 @@ import { FileViewer } from '../../domains/preview/FileViewer.tsx';
 import { useSessions } from '../../domains/sessions/data.ts';
 import { OutputsFeed } from './OutputsFeed.tsx';
 
-type View = { t: 'outputs' } | { t: 'dev' } | { t: 'file'; item: PreviewSelection };
+type View =
+  | { t: 'outputs' }
+  | { t: 'dev' }
+  | { t: 'file'; item: PreviewSelection; origin?: ReturnType<typeof previewOrigin> };
 
 /** Preview tab: file list + agent outputs feed + viewers + dev server (W6). */
 export function PreviewTab() {
-  const { api, repo, showCheckout, toast } = useApp();
+  const { api, repo, showCheckout, toast, setTab } = useApp();
   const list = usePreviewFiles(repo?.id);
   const states = useDevServers(repo?.id);
   const [view, setView] = useState<View>({ t: 'outputs' });
@@ -47,10 +51,11 @@ export function PreviewTab() {
   const located = useRef<string | null>(null);
   useEffect(() => {
     if (!asked || !repo || peekPreview() !== asked) return;
+    const origin = previewOrigin();
     if (typeof asked !== 'string') {
       if (asked.repoId === repo.id) {
         located.current = null;
-        setView({ t: 'file', item: asked });
+        setView({ t: 'file', item: asked, origin });
         takePreview();
         setAsked(null);
       }
@@ -60,7 +65,7 @@ export function PreviewTab() {
       located.current = null;
       takePreview();
       setAsked(null);
-      if (hit) setView({ t: 'file', item: hit });
+      if (hit) setView({ t: 'file', item: hit, origin });
       else if (msg) toast(msg, 'error');
     };
     const want = repoRelative(asked, repo.path);
@@ -123,89 +128,112 @@ export function PreviewTab() {
 
   return (
     <>
-      <aside className="panel side" data-testid="preview-tab">
-        <div className="ph">
-          <label className="in grow pv-find-file">
-            <Icon name="search" size="s" />
-            <input
-              value={find}
-              onChange={(e) => setFind(e.target.value)}
-              placeholder="Find a file…"
-              className="bare grow"
-            />
-          </label>
-        </div>
-        <div className="fill pv-scroll">
-          <div className="list" role="tree" onKeyDown={(e) => onTreeKeys(e, { follow: true })}>
-            <div
-              className={`frow${view.t === 'outputs' ? ' on' : ''}`}
-              onClick={() => setView({ t: 'outputs' })}
-              data-testid="nav-outputs"
-              role="treeitem"
-              tabIndex={0}
-              data-tree-row
-              data-tree-kind="file"
-              data-tree-id="@outputs"
-            >
-              <Icon name="agent" size="s" />
-              <b className="nm">Agent outputs</b>
-              {outputs.length > 0 && (
-                <span className="badge ac">
-                  <RollingNumber value={outputs.length} />
-                </span>
-              )}
-            </div>
-            <div
-              className={`frow${view.t === 'dev' ? ' on' : ''}`}
-              onClick={() => setView({ t: 'dev' })}
-              data-testid="nav-dev"
-              role="treeitem"
-              tabIndex={-1}
-              data-tree-row
-              data-tree-kind="file"
-              data-tree-id="@dev"
-            >
-              <Icon name="globe" size="s" />
-              <b className="nm">Dev server</b>
-              <Dot tone={running ? 'run' : crashed ? 'err' : 'done'} />
-            </div>
-            {list.loading && !list.data && <div className="t3 xs pv-list-note">Loading files…</div>}
-            <FileTree
-              scope="preview"
-              items={files}
-              cls={() => ''}
-              dots={false}
-              keys={false}
-              forceOpen={!!find}
-              selectedPath={view.t === 'file' ? view.item.path : null}
-              renderFile={(i, t) => (
-                <div
-                  className={`frow${view.t === 'file' && view.item.id === i.id ? ' on' : ''}`}
-                  style={{ paddingLeft: indent(t.depth) }}
-                  onClick={() => setView({ t: 'file', item: i })}
-                  title={i.path}
-                  data-testid="file-row"
-                  role="treeitem"
-                  tabIndex={t.tab ? 0 : -1}
-                  aria-current={view.t === 'file' && view.item.id === i.id ? 'true' : undefined}
-                  data-tree-row
-                  data-tree-kind="file"
-                  data-tree-id={i.path}
-                  data-tree-parent={t.parent ?? undefined}
-                >
-                  <FileIcon kind={i.kind} path={i.path} />
-                  <span className="nm">{baseName(i.path)}</span>
+      {view.t === 'file' && view.origin !== undefined ? (
+        <aside className="panel pv-rail" data-testid="preview-tab">
+          <button
+            className="btn icon ghost"
+            title="Return to Agent"
+            aria-label="Return to Agent"
+            type="button"
+            onClick={() => setTab('agent')}
+          >
+            <Icon name="cl" />
+          </button>
+          <button
+            className="btn icon ghost"
+            title="Show files"
+            aria-label="Show files"
+            type="button"
+            onClick={() => setView({ t: 'file', item: view.item })}
+          >
+            <Icon name="folder" />
+          </button>
+        </aside>
+      ) : (
+        <aside className="panel side" data-testid="preview-tab">
+          <div className="ph">
+            <label className="in grow pv-find-file">
+              <Icon name="search" size="s" />
+              <input
+                value={find}
+                onChange={(e) => setFind(e.target.value)}
+                placeholder="Find a file…"
+                className="bare grow"
+              />
+            </label>
+          </div>
+          <div className="fill pv-scroll">
+            <div className="list" role="tree" onKeyDown={(e) => onTreeKeys(e, { follow: true })}>
+              <div
+                className={`frow${view.t === 'outputs' ? ' on' : ''}`}
+                onClick={() => setView({ t: 'outputs' })}
+                data-testid="nav-outputs"
+                role="treeitem"
+                tabIndex={0}
+                data-tree-row
+                data-tree-kind="file"
+                data-tree-id="@outputs"
+              >
+                <Icon name="agent" size="s" />
+                <b className="nm">Agent outputs</b>
+                {outputs.length > 0 && (
+                  <span className="badge ac">
+                    <RollingNumber value={outputs.length} />
+                  </span>
+                )}
+              </div>
+              <div
+                className={`frow${view.t === 'dev' ? ' on' : ''}`}
+                onClick={() => setView({ t: 'dev' })}
+                data-testid="nav-dev"
+                role="treeitem"
+                tabIndex={-1}
+                data-tree-row
+                data-tree-kind="file"
+                data-tree-id="@dev"
+              >
+                <Icon name="globe" size="s" />
+                <b className="nm">Dev server</b>
+                <Dot tone={running ? 'run' : crashed ? 'err' : 'done'} />
+              </div>
+              {list.loading && !list.data && <div className="t3 xs pv-list-note">Loading files…</div>}
+              <FileTree
+                scope="preview"
+                items={files}
+                cls={() => ''}
+                dots={false}
+                keys={false}
+                forceOpen={!!find}
+                selectedPath={view.t === 'file' ? view.item.path : null}
+                renderFile={(i, t) => (
+                  <div
+                    className={`frow${view.t === 'file' && view.item.id === i.id ? ' on' : ''}`}
+                    style={{ paddingLeft: indent(t.depth) }}
+                    onClick={() => setView({ t: 'file', item: i })}
+                    title={i.path}
+                    data-testid="file-row"
+                    role="treeitem"
+                    tabIndex={t.tab ? 0 : -1}
+                    aria-current={view.t === 'file' && view.item.id === i.id ? 'true' : undefined}
+                    data-tree-row
+                    data-tree-kind="file"
+                    data-tree-id={i.path}
+                    data-tree-parent={t.parent ?? undefined}
+                  >
+                    <FileIcon kind={i.kind} path={i.path} />
+                    <span className="nm">{baseName(i.path)}</span>
+                  </div>
+                )}
+              />
+              {!list.loading && files.length === 0 && (
+                <div className="empty t3 sm pv-list-empty">
+                  {find ? 'No files match.' : 'No previewable files in this repository yet.'}
                 </div>
               )}
-            />
-            {!list.loading && files.length === 0 && (
-              <div className="empty t3 sm pv-list-empty">
-                {find ? 'No files match.' : 'No previewable files in this repository yet.'}
-              </div>
-            )}
+            </div>
           </div>
-        </div>
-      </aside>
+        </aside>
+      )}
       {view.t === 'outputs' ? (
         <OutputsFeed
           items={outputs}
@@ -215,7 +243,7 @@ export function PreviewTab() {
       ) : view.t === 'dev' ? (
         <DevServerPane states={states} />
       ) : (
-        <FileViewer key={view.item.id} item={view.item} />
+        <FileViewer key={view.item.id} item={view.item} origin={view.origin} />
       )}
     </>
   );

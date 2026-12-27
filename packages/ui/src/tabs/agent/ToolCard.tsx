@@ -1,8 +1,10 @@
 import type { FileChange, ToolCall } from '@aieditor/shared';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Icon } from '../../design/Icon.tsx';
+import { useFoldMotion } from '../../design/motion.ts';
 import { KindLabel } from '../../domains/sessions/components/KindLabel.tsx';
 import { toolMeta } from '../../domains/sessions/logic.ts';
+import type { Inspection } from './InlineReview.tsx';
 
 // The kind label is shared with the phone; re-exported for the old import path.
 export { KindLabel };
@@ -102,6 +104,7 @@ export function ToolCard({
   call,
   inWorktree,
   onRevert,
+  onInspect,
   onOpenReview,
   onOpenChild,
   rel = (s) => s,
@@ -110,12 +113,14 @@ export function ToolCard({
   /** Display rewrite for paths (repo-relative). */
   rel?: (s: string) => string;
   inWorktree: boolean;
+  onInspect?: ((i: Inspection) => void) | undefined;
   onRevert?: (call: ToolCall, change: FileChange) => void;
   onOpenReview?: () => void;
   onOpenChild?: (id: string) => void;
 }) {
   const live = call.status === 'running' || call.status === 'pending';
   const [expanded, setExpanded] = useState(false);
+  const fold = useFoldMotion(!expanded);
   const now = useTick(live);
   const changes = call.changes ?? [];
   let meta: ReactNode;
@@ -138,6 +143,17 @@ export function ToolCard({
     body = first.patch ? <DiffLines rows={patchRows(first.patch, 10)} /> : null;
     hov = (
       <>
+        {onInspect && call.status === 'completed' && changes.some((c) => c.patch) && (
+          <button
+            type="button"
+            className="btn sm ghost"
+            onClick={(e) =>
+              onInspect({ call, origin: e.detail ? e.currentTarget.getBoundingClientRect() : null })
+            }
+          >
+            Inspect
+          </button>
+        )}
         {revertable && onRevert && (
           <button type="button" className="btn sm ghost" onClick={() => onRevert(call, revertable)}>
             <Icon name="undo" size="s" />
@@ -173,7 +189,15 @@ export function ToolCard({
     }
     if (out) {
       hov = (
-        <button type="button" className="btn sm ghost" onClick={() => setExpanded((x) => !x)}>
+        <button
+          type="button"
+          className="btn sm ghost"
+          aria-expanded={expanded}
+          onClick={(e) => {
+            fold.prepare(e);
+            setExpanded((x) => !x);
+          }}
+        >
           {expanded ? 'Collapse' : 'Expand'}
         </button>
       );
@@ -204,7 +228,7 @@ export function ToolCard({
       : call.title,
   );
   return (
-    <div className={`tc${live ? ' live' : ''}`} data-testid="tool-card" data-kind={call.kind}>
+    <div ref={fold.node} className={`tc${live ? ' live' : ''}`} data-testid="tool-card" data-kind={call.kind}>
       <div className="h">
         {live && <span className="dot run" />}
         {call.status === 'awaiting-permission' && <span className="dot wait" />}

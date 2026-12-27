@@ -65,14 +65,29 @@ export function ThemeControl({ grouped = false }: { grouped?: boolean }) {
         {slider && <div className="settings-block">{slider}</div>}
       </SettingsGroup>
       <SettingsGroup title="Preview">
-        <div className="settings-row">
-          <div>
-            <b>Selected item</b>
-            <div className="t2 sm">Sample of your current settings.</div>
+        <div className="settings-block" aria-hidden="true">
+          <div className="theme-scene" key={theme}>
+            <div>
+              <b>
+                <Icon name="folder" /> Project
+              </b>
+              <span>
+                <Icon name="agent" /> Session
+              </span>
+              <i />
+              <i />
+            </div>
+            <div>
+              <b>
+                <Icon name="branch" /> Code review
+              </b>
+              <i />
+              <i />
+              <span>
+                <Icon name="check" /> Reviewed
+              </span>
+            </div>
           </div>
-          <span className="chip ac">
-            <Icon name="check" size="s" /> Selected
-          </span>
         </div>
       </SettingsGroup>
     </>

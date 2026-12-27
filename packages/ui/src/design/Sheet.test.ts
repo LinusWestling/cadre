@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sheetGesture } from './Sheet.tsx';
+import { pullDistance, sheetGesture } from './Sheet.tsx';
 
 describe('sheet handle', () => {
   it('treats a small movement as a tap', () => {
@@ -15,4 +15,10 @@ describe('sheet handle', () => {
     expect(sheetGesture(-70, 50)).toBe('drag');
     expect(sheetGesture(0, 20)).toBe('drag');
   });
+});
+
+it('tracks the handle with resistance and never pulls the sheet above its rest position', () => {
+  expect(pullDistance(-15, 300)).toBe(0);
+  expect(pullDistance(15, 300)).toBeGreaterThan(13);
+  expect(pullDistance(500, 300)).toBeLessThan(180);
 });

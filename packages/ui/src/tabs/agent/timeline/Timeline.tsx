@@ -18,6 +18,7 @@ import {
   timeLabel,
   type UserItem,
 } from '../../../domains/sessions/timeline.ts';
+import type { Inspection } from '../InlineReview.tsx';
 import { useSkills } from '../SlashMenu.tsx';
 import { ToolCard } from '../ToolCard.tsx';
 
@@ -35,6 +36,7 @@ export interface TimelineAgent {
 /** Tool card actions. All optional: a read-only timeline (a transcript viewer, W3's native view) omits them. */
 export interface TimelineToolActions {
   inWorktree?: boolean;
+  onInspect?: (i: Inspection) => void;
   onRevert?: (call: ToolCall, change: FileChange) => void;
   onOpenReview?: (call: ToolCall) => void;
   onOpenChild?: (sessionId: string) => void;
@@ -253,6 +255,7 @@ function DefaultItem({
     case 'tool':
       return (
         <ToolCard
+          onInspect={tools.onInspect}
           call={it.toolCall}
           rel={rel}
           inWorktree={tools.inWorktree ?? false}

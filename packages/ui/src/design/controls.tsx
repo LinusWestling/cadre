@@ -1,5 +1,6 @@
-import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
+import { type ButtonHTMLAttributes, type ReactNode, type Ref, useLayoutEffect, useRef } from 'react';
 import { Icon } from './Icon.tsx';
+import { reducedMotion, settle } from './motion.ts';
 
 interface ChoiceProps {
   on: boolean;
@@ -127,6 +128,31 @@ export function Segmented<T extends string>({
   className?: string;
   testId?: string;
 }) {
+  const source = useRef<DOMRect | null>(null);
+  const target = useRef<HTMLButtonElement>(null);
+  // Slide only the selected surface so label text never stretches.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: wait for the owner to commit the new selection
+  useLayoutEffect(() => {
+    const from = source.current,
+      button = target.current;
+    source.current = null;
+    if (
+      !from ||
+      !button?.animate ||
+      reducedMotion() ||
+      !document.documentElement.hasAttribute('data-pointer')
+    )
+      return;
+    const to = button.getBoundingClientRect();
+    if (!to.width || Math.abs(from.top - to.top) > 4) return;
+    const dx = from.left - to.left;
+    if (!dx) return;
+    const motion = button.animate(
+      [{ transform: `translateX(${dx}px) scaleX(${from.width / to.width})` }, { transform: 'none' }],
+      { pseudoElement: '::before', duration: 245, easing: settle },
+    );
+    return () => motion.cancel();
+  }, [value]);
   const cls = ['seg', size, className].filter(Boolean).join(' ');
   return (
     <fieldset aria-label={ariaLabel} className={cls} data-testid={testId}>
@@ -134,11 +160,16 @@ export function Segmented<T extends string>({
         <button
           type="button"
           key={o.value}
+          ref={value === o.value ? target : undefined}
           className={value === o.value ? 'on' : undefined}
           aria-pressed={value === o.value}
           disabled={o.disabled}
           title={o.title}
-          onClick={() => onChange(o.value)}
+          onClick={(e) => {
+            source.current =
+              e.detail && value !== o.value ? (target.current?.getBoundingClientRect() ?? null) : null;
+            onChange(o.value);
+          }}
           data-testid={o.testid}
         >
           {o.icon && <Icon name={o.icon} size="s" />}

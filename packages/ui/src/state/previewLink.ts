@@ -1,4 +1,5 @@
 import type { PreviewItem } from '@aieditor/shared';
+import type { Origin } from '../design/motion.ts';
 
 /**
  * Desktop "Open this file in Preview" requests from anywhere (a `preview:` link in agent text).
@@ -6,6 +7,11 @@ import type { PreviewItem } from '@aieditor/shared';
  */
 /** File-only session grants stay in memory and never register their directory as a workspace. */
 export type PreviewSelection = PreviewItem & { chatUrl?: string; selection?: { from: number; name: string } };
+
+let origin: Origin | null | undefined;
+export function previewOrigin() {
+  return origin;
+}
 type PreviewRequest = string | PreviewSelection;
 let pending: PreviewRequest | null = null;
 const subs = new Set<() => void>();
@@ -35,10 +41,12 @@ let revision = 0;
 export function beginPreviewLookup() {
   const started = ++revision;
   pending = null;
+  origin = undefined;
   return () => revision === started;
 }
 
-export function requestPreview(target: PreviewRequest): void {
+export function requestPreview(target: PreviewRequest, from?: Origin | null): void {
+  origin = from;
   revision++;
   pending = typeof target === 'string' ? previewPath(target) : target;
   for (const f of subs) f();
@@ -53,6 +61,7 @@ export function replacePreview(p: string): void {
 export function takePreview(): PreviewRequest | null {
   const p = pending;
   pending = null;
+  origin = undefined;
   return p;
 }
 

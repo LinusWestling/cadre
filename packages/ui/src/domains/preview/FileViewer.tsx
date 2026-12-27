@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useState } from 'react';
 import { IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
+import { type Origin, useReveal } from '../../design/motion.ts';
 import { useApp } from '../../state/app.tsx';
 import { desktop } from '../../state/desktop.ts';
 import type { PreviewSelection } from '../../state/previewLink.ts';
@@ -34,7 +35,8 @@ const VIEWERS: Partial<Record<PreviewItem['kind'], (p: ViewerProps) => ReactNode
 };
 
 /** One file: header bar (name, viewer tools, open externally / reveal) + the viewer for its kind. */
-export function FileViewer({ item }: { item: PreviewSelection }) {
+export function FileViewer({ item, origin }: { item: PreviewSelection; origin?: Origin | null | undefined }) {
+  const reveal = useReveal(origin, 450);
   const { repo } = useApp();
   const { url, error, refresh } = useSignedUrl(item.repoId, item.path, item.chatUrl);
   const [tools, setToolsState] = useState<ReactNode>(null);
@@ -45,7 +47,7 @@ export function FileViewer({ item }: { item: PreviewSelection }) {
   // The HTML viewer is a sandboxed frame: its selection is not readable here and keeps the default menu.
   const ask = useAskAi({ path: item.path });
   return (
-    <section className="panel grow rel" data-testid="preview-viewer" data-kind={item.kind}>
+    <section ref={reveal} className="panel grow rel" data-testid="preview-viewer" data-kind={item.kind}>
       <div className="ph">
         <span className="mono b ell">{item.path}</span>
         <span className="sp" />

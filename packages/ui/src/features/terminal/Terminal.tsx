@@ -7,6 +7,7 @@ import { useFocusReturn } from '../../design/hooks/useFocusReturn.ts';
 import { readPref, writePref } from '../../design/hooks/usePref.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
+import { markPointerOpen } from '../../design/motion.ts';
 import { Menu } from '../../design/Popover.tsx';
 import { useApp } from '../../state/app.tsx';
 import type { TerminalRunDetail } from '../../state/terminalLink.ts';
@@ -83,6 +84,10 @@ export function TerminalDrawer() {
   /** A run request is opening its own shell: the first-open effect must not add a default one. */
   const running = useRef(false);
   const root = useRef<HTMLDivElement>(null);
+  const mountDrawer = useCallback((el: HTMLDivElement | null) => {
+    root.current = el;
+    markPointerOpen(el);
+  }, []);
   /** The shells listed now, for requests to show one (they come from outside React). */
   const listed = useRef(shells);
   listed.current = shells;
@@ -255,7 +260,7 @@ export function TerminalDrawer() {
 
   return (
     <div
-      ref={root}
+      ref={mountDrawer}
       className="panel drawer term-drawer"
       data-testid="terminal-drawer"
       style={height ? { height } : undefined}

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  beginPreviewLookup,
   canOpenPreview,
   dirOf,
   locateStep,
   PREVIEW_SCHEME,
   peekPreview,
+  previewOrigin,
   previewPath,
   replacePreview,
   repoRelative,
@@ -71,4 +73,20 @@ describe('locating a file in another repository', () => {
   it('dirOf handles root files', () => {
     expect(dirOf('/a.png')).toBe('/');
   });
+});
+
+it('keeps the click through path resolution and clears it on a competing request, lookup or take', () => {
+  const origin = { left: 10, top: 15, width: 20, height: 30 };
+  requestPreview('foo', origin);
+  replacePreview('/repo/foo');
+  expect(previewOrigin()).toBe(origin);
+  expect(takePreview()).toBe('/repo/foo');
+  expect(previewOrigin()).toBeUndefined();
+  requestPreview('foo', origin);
+  requestPreview('bar');
+  expect(previewOrigin()).toBeUndefined();
+  requestPreview('bar', null);
+  expect(previewOrigin()).toBeNull();
+  beginPreviewLookup();
+  expect(previewOrigin()).toBeUndefined();
 });

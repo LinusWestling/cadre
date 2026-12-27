@@ -1,6 +1,7 @@
 import type { AgentBackendInfo, BackendId, PermissionRequest, SessionSummary } from '@aieditor/shared';
 import { useId, useRef } from 'react';
 import { Icon } from '../../../design/Icon.tsx';
+import { useFoldMotion } from '../../../design/motion.ts';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
 import { turnFinished } from '../../../domains/sessions/attention.ts';
 import { finishedRows } from '../../../domains/sessions/lanes.ts';
@@ -223,8 +224,10 @@ export function SessionRow({
   })();
   const showFold = fin.length > 0 && !foldedKids && q === '';
 
+  const foldMotion = useFoldMotion(foldedKids);
   return (
     <div
+      ref={foldMotion.node}
       className={`sx-node${foldedKids ? ' folded' : ''}${foldedKids && descendants.length > 1 ? ' multi' : ''}`}
       role="none"
     >
@@ -304,14 +307,19 @@ export function SessionRow({
                 aria-expanded={folds ? !foldedKids : undefined}
                 aria-controls={folds ? kidsId : undefined}
                 data-testid={folds ? 'subs-toggle' : 'subs-open'}
-                onClick={() => (folds ? env.toggleKids(s.id) : env.onSelect(s.id))}
+                onClick={(e) => {
+                  if (folds) {
+                    foldMotion.prepare(e);
+                    env.toggleKids(s.id);
+                  } else env.onSelect(s.id);
+                }}
               >
                 <Icon name="hub" size="s" />
                 <span data-testid="subs-count">
                   <RollingNumber value={counts.total} />
                 </span>
                 <span>{counts.total === 1 ? 'sub' : 'subs'}</span>
-                {folds && <Icon name={foldedKids ? 'cr' : 'cd'} size="s" />}
+                {folds && <Icon name="cr" size="s" />}
               </button>
             ) : (
               <span className="sx-count">

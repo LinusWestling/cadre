@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import type { Origin } from '../design/motion.ts';
 
 /** Which full-window page or overlay the shell shows besides the three tabs. */
 import { type SettingsSection, settingsSection, settingsUrl } from './settingsSections.ts';
@@ -9,6 +10,7 @@ export interface Overlays {
   expandPrompts: boolean;
   pairing: boolean;
   palette: boolean;
+  paletteOrigin?: Origin | undefined;
   quit: boolean;
   update: boolean;
   /** Onboarding opened again from Settings (the first run shows it on its own). */
@@ -54,7 +56,7 @@ export const overlays = {
   openPairing: () => showSettings('remote', 'pairing'),
   closePairing: () => set({ pairing: false }),
   closeSettings: () => showSettings(null),
-  setPalette: (open: boolean) => set({ palette: open }),
+  setPalette: (open: boolean, paletteOrigin?: Origin) => set({ palette: open, paletteOrigin }),
   setQuit: (open: boolean) => set({ quit: open, palette: false }),
   openOnboarding: () => {
     showSettings(null);

@@ -1,4 +1,4 @@
-import { type UIEvent, useEffect, useLayoutEffect, useRef } from 'react';
+import { type UIEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /**
  * Keep a chat scrolled to the bottom while new items stream in, unless the user scrolled up. `scroller` goes
@@ -9,6 +9,7 @@ import { type UIEvent, useEffect, useLayoutEffect, useRef } from 'react';
 export function useStickToBottom(resetKey: string, deps: unknown[]) {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const [following, follow] = useState(true);
   const stick = useRef(true);
   const lastTop = useRef(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-run on every transcript change
@@ -20,6 +21,7 @@ export function useStickToBottom(resetKey: string, deps: unknown[]) {
   useEffect(() => {
     if (key.current === resetKey) return;
     key.current = resetKey;
+    follow(true);
     stick.current = true;
   }, [resetKey]);
   // Content also grows without a new item (live output, card actions), and the chat gets shorter when
@@ -41,10 +43,14 @@ export function useStickToBottom(resetKey: string, deps: unknown[]) {
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     if (atBottom) stick.current = true;
     else if (el.scrollTop < lastTop.current) stick.current = false;
+    follow(stick.current);
     lastTop.current = el.scrollTop;
   };
   const pin = () => {
     stick.current = true;
+    follow(true);
+    const el = scroller.current;
+    if (el) el.scrollTop = el.scrollHeight;
   };
-  return { scroller, content, onScroll, pin };
+  return { scroller, content, onScroll, pin, following };
 }

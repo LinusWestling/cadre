@@ -4,6 +4,7 @@ import { useAction } from '../../api/action.ts';
 import { useEvent } from '../../api/hooks.ts';
 import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
+import { PairBridge } from '../../design/PairBridge.tsx';
 import { usePendingPairings, useRemoteStatus } from '../../domains/remote/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { TAILSCALE_PHONE_SETUP } from './logic.ts';
@@ -59,6 +60,7 @@ export function PairPanel({ onPaired }: { onPaired?: (name: string) => void }) {
   if (paired)
     return (
       <div className="stack rpair done" data-testid="pair-done">
+        <PairBridge paired />
         <div className="ck">
           <span className="ic ok">
             <Icon name="check" size="s" />
@@ -124,6 +126,7 @@ export function PairPanel({ onPaired }: { onPaired?: (name: string) => void }) {
                   <div className="t3 xs">
                     {p.deviceName} · {p.kind === 'installed-app' ? 'installed app' : 'browser'}
                   </div>
+                  <PairBridge />
                   <div className="words" data-testid="pair-words">
                     {p.words.map((w, i) => (
                       <span key={w + String(i)} className="w">

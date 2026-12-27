@@ -3,8 +3,8 @@ import { useState } from 'react';
 import { FileIcon } from '../../design/FileIcon.tsx';
 import { Empty } from '../../design/layout.tsx';
 import { SetupActions } from '../../domains/onboarding/SetupActions.tsx';
-import { useSignedUrl } from '../../domains/preview/useSignedUrl.ts';
-import { outputSessionName } from './outputMeta.ts';
+import { useFetched, useSignedUrl } from '../../domains/preview/useSignedUrl.ts';
+import { excerptKey, outputSessionName } from './outputMeta.ts';
 
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -18,6 +18,20 @@ function ImageThumb({ item }: { item: PreviewItem }) {
   );
 }
 
+function Excerpt({ item }: { item: PreviewItem }) {
+  const { url, error } = useSignedUrl(item.repoId, item.path);
+  const result = useFetched<string>(url, 'text');
+  return (
+    <pre className="pv-excerpt sm" aria-live="polite">
+      {error || result.error
+        ? 'Couldn’t load excerpt'
+        : result.data === undefined
+          ? 'Loading…'
+          : result.data.slice(0, 480) + (result.data.length > 480 ? '…' : '') || 'Empty file'}
+    </pre>
+  );
+}
+
 /** Files agents made here, newest first, with the chat that made them. */
 export function OutputsFeed({
   items,
@@ -28,6 +42,7 @@ export function OutputsFeed({
   sessionName: (id: string) => string | undefined;
   open: (i: PreviewItem) => void;
 }) {
+  const [peek, setPeek] = useState<string>();
   return (
     <section className="panel grow rel" data-testid="preview-outputs">
       <div className="ph">
@@ -46,33 +61,42 @@ export function OutputsFeed({
             {items.map((i) => {
               const madeAt = new Date(i.mtimeMs);
               const chat = outputSessionName(i.sessionId ? sessionName(i.sessionId) : undefined);
+              const key = excerptKey(i);
               return (
-                <button
-                  key={i.id}
-                  type="button"
-                  className="card"
-                  onClick={() => open(i)}
-                  data-testid="output-card"
-                >
-                  <span className="thumb">
-                    {i.kind === 'image' || i.kind === 'svg' ? (
-                      <ImageThumb key={i.mtimeMs} item={i} />
-                    ) : (
-                      <FileIcon kind={i.kind} path={i.path} size={40} />
-                    )}
-                  </span>
-                  <span className="stack pv-output-meta">
-                    <b className="mono sm ell" title={i.path}>
-                      {i.path}
-                    </b>
-                    <span className="t3 xs ell" title={chat}>
-                      {chat}
+                <div className="pv-output" key={key ?? i.id}>
+                  <button type="button" className="card" onClick={() => open(i)} data-testid="output-card">
+                    <span className="thumb">
+                      {i.kind === 'image' || i.kind === 'svg' ? (
+                        <ImageThumb key={i.mtimeMs} item={i} />
+                      ) : (
+                        <FileIcon kind={i.kind} path={i.path} size={40} />
+                      )}
                     </span>
-                    <time className="t3 xs" dateTime={madeAt.toISOString()}>
-                      {dateTime.format(madeAt)}
-                    </time>
-                  </span>
-                </button>
+                    <span className="stack pv-output-meta">
+                      <b className="mono sm ell" title={i.path}>
+                        {i.path}
+                      </b>
+                      <span className="t3 xs ell" title={chat}>
+                        {chat}
+                      </span>
+                      <time className="t3 xs" dateTime={madeAt.toISOString()}>
+                        {dateTime.format(madeAt)}
+                      </time>
+                    </span>
+                  </button>
+                  {key && (
+                    <button
+                      type="button"
+                      className="btn sm pv-peek"
+                      aria-expanded={peek === key}
+                      aria-label={`Peek at ${i.path}`}
+                      onClick={() => setPeek(peek === key ? undefined : key)}
+                    >
+                      {peek === key ? 'Fold' : 'Peek'}
+                    </button>
+                  )}
+                  {key && peek === key && <Excerpt item={i} />}
+                </div>
               );
             })}
           </div>

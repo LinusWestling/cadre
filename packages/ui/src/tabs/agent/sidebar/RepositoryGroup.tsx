@@ -1,6 +1,7 @@
 import { type ReactNode, useId } from 'react';
 import { IconButton } from '../../../design/controls.tsx';
 import { Icon } from '../../../design/Icon.tsx';
+import { useFoldMotion } from '../../../design/motion.ts';
 
 export function RepositoryGroup({
   name,
@@ -29,6 +30,7 @@ export function RepositoryGroup({
   draft: ReactNode;
   children?: ReactNode;
 }) {
+  const motion = useFoldMotion(folded);
   const contentId = useId();
   const summaryId = useId();
   const tally = (
@@ -39,6 +41,7 @@ export function RepositoryGroup({
   );
   return (
     <div
+      ref={motion.node}
       className={`sx-rg${current ? ' current' : ''}${folded && !draft ? ' folded' : ''}`}
       data-testid="repo-group"
     >
@@ -52,9 +55,12 @@ export function RepositoryGroup({
           aria-label={folded && current ? `${name}, contains selected session` : undefined}
           title={name}
           data-testid="repo-group-toggle"
-          onClick={onToggle}
+          onClick={(e) => {
+            motion.prepare(e);
+            onToggle();
+          }}
         >
-          <Icon name={folded ? 'cr' : 'cd'} size="s" />
+          <Icon name="cr" size="s" />
           <span className="sx-rg-icon">
             <Icon name={folder || folded ? 'folder' : 'branch'} />
           </span>
