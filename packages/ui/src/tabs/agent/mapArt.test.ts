@@ -1,6 +1,7 @@
 import type { ChatItem, ToolKind, ToolStatus } from '@aieditor/shared';
-import { describe, expect, it } from 'vitest';
-import { type Activity, activity, moving } from './mapActivity.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { type Activity, activity, excerpt, moving } from './mapActivity.ts';
+import { copyOrb, watchMapTheme } from './mapMotion.ts';
 import { blend, positions } from './mapParticles.ts';
 
 const tool = (kind: ToolKind, status: ToolStatus = 'running'): ChatItem => ({
@@ -21,6 +22,24 @@ describe('Agent map particle activity', () => {
     expect(activity('Working', [tool(kind)]).visual).toBe(visual);
     expect(moving(visual)).toBe(true);
   });
+  it.each(['queued', 'not-sent', 'unconfirmed'] as const)(
+    'keeps the active tool until the %s prompt is delivered',
+    (delivery) => {
+      const prompt = {
+        kind: 'user',
+        source: 'desktop',
+        id: 'next',
+        text: 'next step',
+        at: 'then',
+        delivery,
+      } as const;
+      const current = tool('execute');
+      expect(activity('Working', excerpt([current, prompt])).visual).toBe('Running');
+      expect(
+        activity('Working', excerpt([current, { ...prompt, delivery: 'sent', sentAt: 'then' }])).visual,
+      ).toBe('Working');
+    },
+  );
   it('keeps parallel work but discards a finished tool and a stale previous turn', () => {
     expect(activity('Working', [tool('edit'), tool('read', 'completed')])).toMatchObject({
       visual: 'Editing',
@@ -79,4 +98,44 @@ it.each(['Reading', 'Editing', 'Running'] as const)('animates %s separately from
   const points = positions(false, s, 0);
   expect(points).not.toEqual(positions(false, s, 1));
   expect(points).not.toEqual(positions(false, 'Working', 0));
+});
+
+describe('Agent map canvas refresh', () => {
+  it('replaces the whole flight bitmap on reversal, including the old transparent regions', () => {
+    const orb = {} as HTMLCanvasElement;
+    const ctx = { clearRect: vi.fn(), drawImage: vi.fn() };
+    const flight = { width: 440, height: 440, getContext: () => ctx } as unknown as HTMLCanvasElement;
+    copyOrb(orb, flight);
+    expect(ctx.clearRect).toHaveBeenCalledWith(0, 0, 440, 440);
+    expect(ctx.drawImage).toHaveBeenCalledWith(orb, 0, 0);
+    expect(ctx.clearRect).toHaveBeenCalledBefore(ctx.drawImage);
+  });
+  it('repaints unchanged activity on accent toggles and disconnects on cleanup', () => {
+    const refresh = vi.fn();
+    const disconnect = vi.fn();
+    const root = {} as HTMLElement;
+    let toggleAccent: () => void = () => {};
+    vi.stubGlobal(
+      'MutationObserver',
+      class {
+        disconnect = disconnect;
+        constructor(callback: () => void) {
+          this.observe = (node, options) => {
+            if (node === root && options.attributes && options.attributeFilter?.includes('data-accent'))
+              toggleAccent = callback;
+          };
+        }
+        observe: (node: Node, options: MutationObserverInit) => void;
+      },
+    );
+    try {
+      const observer = watchMapTheme(root, refresh);
+      toggleAccent();
+      expect(refresh).toHaveBeenCalledOnce();
+      observer.disconnect();
+      expect(disconnect).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
