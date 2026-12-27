@@ -14,12 +14,15 @@ import { Icon } from '../../design/Icon.tsx';
 import { useTranscript } from '../../domains/sessions/data.ts';
 import type { LaneBoard } from '../../domains/sessions/lanes.ts';
 import { statusText } from '../../domains/sessions/list.ts';
-import { Art, Core } from './MapArt.tsx';
+import { Art, Seed } from './MapArt.tsx';
 import { type FeedTarget, MapFeed, type OpenTranscript } from './MapFeed.tsx';
 import {
+  type Activity,
+  activity,
   directBranches,
   excerpt,
   merged,
+  moving,
   phase,
   readers,
   type Snapshot,
@@ -149,7 +152,23 @@ function Badge({ count }: { count: number | undefined }) {
   return count ? <span className="am-badge">{count} new</span> : null;
 }
 
+const symbols: Record<Activity, string> = {
+  Working: 'cloud',
+  Reading: 'file',
+  Editing: 'edit',
+  Running: 'term',
+  'Needs you': 'warn',
+  'Sign in': 'lock',
+  Stopping: 'clock',
+  Stopped: 'stop',
+  Idle: 'moon',
+  Paused: 'clock',
+  Failed: 'x',
+  Done: 'check',
+};
+
 function Node({
+  active,
   s,
   snapshot,
   status,
@@ -160,18 +179,20 @@ function Node({
 }: {
   s: SessionSummary;
   snapshot: Snapshot | undefined;
-  status: string;
+  status: ReturnType<typeof activity>;
+  active: boolean;
   selected: boolean;
   select: () => void;
   request: PermissionRequest | undefined;
   count: number | undefined;
 }) {
-  const tone = tint(status);
+  const { visual } = status;
+  const tone = moving(visual) ? 'working' : tint(visual);
   const last =
     snapshot?.items.findLast(
       (i) => i.kind === 'hub' && i.direction === 'report' && i.fromSessionId === s.id,
     ) ?? snapshot?.items.findLast((i) => i.kind === 'agent' && !!i.text.trim());
-  const tool = snapshot?.items.findLast((i) => i.kind === 'tool');
+  const tool = status.tool ?? snapshot?.items.findLast((i) => i.kind === 'tool')?.toolCall;
   const message =
     request?.title ??
     s.plan?.step ??
@@ -183,7 +204,7 @@ function Node({
         ? 'Work complete'
         : statusText(s, false).text);
   const evidence = [
-    request ? [request.kind, 'permission'].join(' ') : (tool?.toolCall.title ?? s.recent?.at(-1)?.title),
+    request ? [request.kind, 'permission'].join(' ') : (tool?.title ?? s.recent?.at(-1)?.title),
     s.plan?.total ? `${s.plan.done}/${s.plan.total} steps` : null,
     s.changes?.files ? `${s.changes.files} ${s.changes.files === 1 ? 'file' : 'files'}` : null,
   ]
@@ -193,17 +214,18 @@ function Node({
     <button
       type="button"
       className={`bare am-node ${tone}`}
+      data-activity={visual}
       aria-pressed={selected}
       data-agent={s.id}
       onClick={select}
     >
       <span className="row gap-2">
-        <Icon name={tone === 'waiting' ? 'lock' : tone === 'working' ? 'cloud' : 'layers'} />
+        <Icon name={symbols[visual]} />
         <b className="ell" title={s.title}>
           {s.title}
         </b>
         <Badge count={count} />
-        <Tag status={status} />
+        <Tag status={visual} />
       </span>
       <span className="am-message ell" title={message}>
         {message}
@@ -214,7 +236,7 @@ function Node({
           {evidence || `${PROVIDERS[s.provider].label} · ${s.toolCount ?? 0} tool calls`}
         </span>
       </span>
-      <Art tone={tone} />
+      <Art active={active} state={visual} branch={s.id} />
     </button>
   );
 }
@@ -271,6 +293,14 @@ const Graph = memo(
     );
     const state = (s: SessionSummary) => phase(s, waiting.has(s.id));
     const tones = new Map(agents.map((s) => [s.id, s.id === lead.id ? 'lead' : tint(state(s))]));
+    const nodes = branches.map((s) => {
+      const snapshot = snapshots.get(s.id);
+      return {
+        s,
+        snapshot,
+        status: activity(state(s), snapshot?.failed ? undefined : snapshot?.items, s.recent),
+      };
+    });
     const done = branches.filter((s) => state(s) === 'Done').length;
     const tools = agents.reduce((n, s) => n + (s.toolCount ?? 0), 0);
     const latest = snapshots.get(lead.id)?.items.findLast((i) => i.kind === 'agent');
@@ -304,21 +334,22 @@ const Graph = memo(
           <div className="am-viewport">
             <div className="am-graph" ref={graph}>
               <svg className="am-links" aria-hidden="true">
-                {branches.map((s) => (
-                  <g key={s.id} className={tones.get(s.id)}>
+                {nodes.map(({ s, status }) => (
+                  <g key={s.id} className={tones.get(s.id)} data-activity={status.visual}>
                     <path className="am-wire" pathLength="1" opacity={filter === s.id ? 1 : 0.6} />
-                    <path className="am-signal" data-signal={s.id} pathLength="1" />
+                    <path className="am-signal" opacity="0" data-signal={s.id} pathLength="1" />
                   </g>
                 ))}
               </svg>
               <button
                 type="button"
-                className="bare am-lead"
+                className={`bare am-lead ${tint(state(lead))}`}
+                data-activity={state(lead)}
                 data-agent={lead.id}
                 aria-pressed={filter === lead.id}
                 onClick={() => toggle(lead)}
               >
-                <Core />
+                <Art active={active} state={state(lead)} />
                 <span className="am-caption">
                   <b>Lead agent</b>
                   <Badge count={unseen.get(lead.id)} />
@@ -328,13 +359,14 @@ const Graph = memo(
                 </span>
               </button>
               <div className="am-stack">
-                {branches.map((s) => (
+                {nodes.map(({ s, status, snapshot }) => (
                   <Node
+                    active={active}
                     key={s.id}
                     s={s}
-                    status={state(s)}
+                    status={status}
                     request={requests.find((r) => r.sessionId === s.id)}
-                    snapshot={snapshots.get(s.id)}
+                    snapshot={snapshot}
                     selected={filter === s.id}
                     select={() => toggle(s)}
                     count={unseen.get(s.id)}
@@ -399,7 +431,7 @@ export function AgentMap({
         {branches.length > 0 && (
           <div className="am-strip">
             <button className="bare am-brand" type="button" onClick={() => view.enter('')}>
-              <Core small />
+              <Seed />
               {branches.length} {branches.length === 1 ? 'agent' : 'agents'}
             </button>
             {branches.slice(0, 4).map((s) => {

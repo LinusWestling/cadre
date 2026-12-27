@@ -35,7 +35,7 @@ html[data-theme=dark] .am-switch .on .i,.am-brand,.am-lead,.am-label{color:var(-
 .am-graph{position:relative;display:grid;grid-template-columns:29% 58%;align-items:center;justify-content:space-between;min-height:100%;padding:16px 4cqw 16px 3cqw}
 .am-links{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.25;pointer-events:none}
 .am-wire{stroke-dasharray:1}
-.am-signal{stroke-dasharray:.12 1;stroke-width:3;opacity:0}
+.am-signal{stroke-dasharray:.067 1;stroke-linecap:round;stroke-width:2.65}
 .am-lead{position:relative;text-align:center;min-width:0;justify-self:stretch;border-radius:50%}
 .am-core{display:block;width:100%;max-width:215px;margin:auto}
 .am-caption{position:absolute;inset:calc(100% + 9px) -18% auto;display:flex;align-items:center;flex-direction:column;gap:4px;color:var(--text);font-size:15px}
@@ -51,7 +51,7 @@ html[data-theme=dark] .am-switch .on .i,.am-brand,.am-lead,.am-label{color:var(-
 .am-dot{width:6px;height:6px;background:currentColor;border-radius:100%}
 .am-message,.am-evidence{color:var(--text-2);margin-right:25%}
 .am-evidence{font:11px/1.3 var(--mono);color:var(--text-3)}
-.am-art{position:absolute;right:5%;bottom:8%;width:22%;max-height:53%;opacity:.85}
+.am-art{position:absolute;height:61%;object-fit:contain;right:2.5%;bottom:3%;width:24%}
 .am-feed{min-width:0;display:flex;flex-direction:column;border-left:1px solid var(--line);background:color-mix(in srgb,var(--glass) 98%,var(--text))}
 .am-feed-head,.am-open{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding:11px 16px}
 .am-feed-head b{font-size:14px}
@@ -147,3 +147,10 @@ html[data-theme=dark] .am-switch .on .i,.am-brand,.am-lead,.am-label{color:var(-
 @media(prefers-reduced-motion:no-preference){
  .am-tool[open] pre{animation:surface-rise .18s var(--settle)}
 }
+
+.am-scene [data-activity=Idle],.am-scene [data-activity=Reading]{--ink:var(--cold)}
+.am-scene [data-activity=Running]{--ink:color-mix(in srgb,var(--ok) 38%,var(--cold))}
+.am-scene [data-activity=Done]{--ink:var(--ok)}
+.am-scene [data-activity=Stopped],.am-scene [data-activity=Stopping]{--ink:var(--text-2)}
+.am-scene .am-lead.working{--ink:var(--ac-text)}
+.am-core{color:var(--ink)}

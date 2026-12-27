@@ -38,7 +38,7 @@ export function useMapMotion(root: RefObject<HTMLDivElement | null>, open: boole
       return;
     }
     const seed = el.querySelector('.am-seed')?.getBoundingClientRect();
-    const orb = el.querySelector('.am-core');
+    const orb = el.querySelector<HTMLCanvasElement>('.am-core');
     const core = orb?.getBoundingClientRect();
     if (!seed?.width || !orb?.animate || !core?.width) return;
     const quick = seen.current;
@@ -54,7 +54,9 @@ export function useMapMotion(root: RefObject<HTMLDivElement | null>, open: boole
     // A scrollable graph clips the orb at the graph edge. Transfer the
     // illustration only, leaving both scroll containers at their own offsets.
     const scene = el.getBoundingClientRect();
-    const flight = orb.cloneNode(true) as SVGSVGElement;
+    const flight = orb.cloneNode(false) as HTMLCanvasElement;
+    // cloneNode copies attributes but leaves a canvas bitmap blank.
+    flight.getContext('2d')?.drawImage(orb, 0, 0);
     flight.setAttribute('class', 'am-flight');
     Object.assign(flight.style, {
       left: `${core.left - scene.left}px`,

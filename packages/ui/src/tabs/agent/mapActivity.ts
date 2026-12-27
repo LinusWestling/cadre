@@ -192,3 +192,42 @@ export function toolExcerpt(t: ToolCall) {
     .join('\n')
     .slice(0, 8000);
 }
+
+export type Phase = ReturnType<typeof phase>;
+export type Activity = Phase | 'Reading' | 'Editing' | 'Running';
+
+// Never infer work from command titles. Either source may observe completion first.
+export function activity(
+  status: Phase,
+  items?: ChatItem[],
+  recent?: SessionSummary['recent'],
+): { visual: Activity; tool?: ToolCall } {
+  if (status !== 'Working' || !items) return { visual: status };
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    if (item?.kind === 'user') break;
+    if (item?.kind !== 'tool' || item.toolCall.status !== 'running' || item.toolCall.endedAt) continue;
+    const summary = recent?.find((c) => c.id === item.id);
+    if (
+      summary &&
+      (summary.status === 'completed' || summary.status === 'cancelled' || summary.status === 'failed')
+    )
+      continue;
+    switch (item.toolCall.kind) {
+      case 'read':
+      case 'search':
+      case 'fetch':
+        return { visual: 'Reading', tool: item.toolCall };
+      case 'edit':
+      case 'move':
+      case 'delete':
+        return { visual: 'Editing', tool: item.toolCall };
+      case 'execute':
+        return { visual: 'Running', tool: item.toolCall };
+    }
+  }
+  return { visual: status };
+}
+export function moving(state: Activity) {
+  return state === 'Working' || state === 'Reading' || state === 'Editing' || state === 'Running';
+}

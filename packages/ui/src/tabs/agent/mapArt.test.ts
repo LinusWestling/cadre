@@ -1,0 +1,82 @@
+import type { ChatItem, ToolKind, ToolStatus } from '@aieditor/shared';
+import { describe, expect, it } from 'vitest';
+import { type Activity, activity, moving } from './mapActivity.ts';
+import { blend, positions } from './mapParticles.ts';
+
+const tool = (kind: ToolKind, status: ToolStatus = 'running'): ChatItem => ({
+  id: kind,
+  kind: 'tool',
+  at: 'now',
+  toolCall: { id: kind, sessionId: 'a', title: 'arbitrary', kind, status, startedAt: 'now' },
+});
+
+describe('Agent map particle activity', () => {
+  it.each([
+    ['read', 'Reading'],
+    ['search', 'Reading'],
+    ['edit', 'Editing'],
+    ['execute', 'Running'],
+    ['other', 'Working'],
+  ] as const)('uses the confirmed running %s tool', (kind, visual) => {
+    expect(activity('Working', [tool(kind)]).visual).toBe(visual);
+    expect(moving(visual)).toBe(true);
+  });
+  it('keeps parallel work but discards a finished tool and a stale previous turn', () => {
+    expect(activity('Working', [tool('edit'), tool('read', 'completed')])).toMatchObject({
+      visual: 'Editing',
+      tool: { id: 'edit' },
+    });
+    expect(
+      activity('Working', [
+        tool('edit'),
+        { kind: 'user', source: 'desktop', text: 'again', id: '2', at: 'now' },
+      ]).visual,
+    ).toBe('Working');
+    expect(activity('Working', [tool('edit', 'pending')]).visual).toBe('Working');
+    expect(
+      activity('Working', [tool('edit')], [{ id: 'edit', status: 'completed', at: 'now', title: 'edit' }])
+        .visual,
+    ).toBe('Working');
+  });
+  it.each(['Idle', 'Paused', 'Needs you', 'Sign in', 'Stopped', 'Stopping', 'Failed', 'Done'] as const)(
+    'keeps %s still despite stale work',
+    (s) => {
+      expect(activity(s, [tool('execute')]).visual).toBe(s);
+      expect(moving(s)).toBe(false);
+    },
+  );
+});
+
+describe.each([true, false])('Agent particles (lead %s)', (big) => {
+  const phases: Activity[] = [
+    'Idle',
+    'Paused',
+    'Needs you',
+    'Sign in',
+    'Stopped',
+    'Stopping',
+    'Failed',
+    'Done',
+  ];
+  it('gives each resting state a distinct nonempty shape', () => {
+    const shapes = phases.map((s) => positions(big, s, 0).filter((p) => p[3] > 0));
+    expect(shapes.every((shape) => shape.length > 40)).toBe(true);
+    expect(new Set(shapes.map((shape) => JSON.stringify(shape))).size).toBe(phases.length);
+  });
+  it('moves the working particles and resumes from an interrupted stop without jumping', () => {
+    const running = positions(big, 'Working', 1);
+    const next = positions(big, 'Working', 2);
+    expect(running).not.toEqual(next);
+    const stopped = positions(big, 'Stopped', 1);
+    const interrupted = blend(running, stopped, 0.45, big, 'Stopped');
+    expect(interrupted).not.toEqual(stopped);
+    expect(blend(interrupted, next, 0, big, 'Working')).toEqual(interrupted);
+    expect(blend(interrupted, next, 1, big, 'Working')).toEqual(next);
+    expect(interrupted.every((p) => p.every(Number.isFinite))).toBe(true);
+  });
+});
+it.each(['Reading', 'Editing', 'Running'] as const)('animates %s separately from normal work', (s) => {
+  const points = positions(false, s, 0);
+  expect(points).not.toEqual(positions(false, s, 1));
+  expect(points).not.toEqual(positions(false, 'Working', 0));
+});
