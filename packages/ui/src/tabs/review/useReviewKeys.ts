@@ -18,7 +18,7 @@ export interface ReviewKeyState {
   effView: View;
   compact: boolean;
   changeByPath: ReadonlyMap<string, ChangedFile>;
-  bulkAction: 'stage' | 'unstage' | undefined;
+  stageLocked: boolean;
   stage: (paths: string[]) => GitResult;
   unstage: (paths: string[]) => GitResult;
   setSel: (s: Selection | null | ((cur: Selection | null) => Selection | null)) => void;
@@ -62,15 +62,13 @@ export function useReviewKeys(state: ReviewKeyState) {
         if (n) k.setSel(n);
       };
       const stageSel = () => {
-        if (k.sidebar !== 'changes' || k.bulkAction) return;
+        if (k.sidebar !== 'changes' || k.stageLocked) return;
         const cur = k.sel;
         const s = stageStep(k.items, cur, k.changeByPath);
         if (!cur || !s) return;
-        const op = s.action === 'stage' ? k.stage(s.paths) : k.unstage(s.paths);
-        void op.then((result) => {
-          const next = s.next;
-          if (result?.ok && next) k.setSel((c) => (c?.path === cur.path ? next : c));
-        });
+        if (s.action === 'stage') void k.stage(s.paths);
+        else void k.unstage(s.paths);
+        if (s.next) k.setSel(s.next);
       };
       const handled = (fn: () => void) => {
         fn();

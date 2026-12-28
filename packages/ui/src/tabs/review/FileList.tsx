@@ -146,6 +146,7 @@ export function ChangesList({
   unstaged,
   sel,
   bulk,
+  locked,
   onSelect,
   onStage,
   onUnstage,
@@ -159,6 +160,7 @@ export function ChangesList({
   unstaged: ReadonlyMap<string, DiffResult> | undefined;
   sel: Selection | null;
   bulk: BulkStage | undefined;
+  locked?: boolean;
   onSelect: (s: Selection) => void;
   onStage: (paths: string[]) => void;
   onUnstage: (paths: string[]) => void;
@@ -181,7 +183,7 @@ export function ChangesList({
         tree={t}
         onSelect={() => onSelect({ path: it.path, side })}
         onToggle={
-          bulk
+          locked
             ? undefined
             : () => {
                 if (it.unstaged) onStage([it.path]);
@@ -194,7 +196,7 @@ export function ChangesList({
 
   return (
     <>
-      {(items.length > 0 || bulk) && (
+      {(items.length > 0 || (bulk && !locked)) && (
         <div className="grp stage-actions">
           <span className="cap">
             Staged · <RollingNumber value={counts.staged} />
@@ -204,7 +206,7 @@ export function ChangesList({
             type="button"
             className="btn sm ghost"
             data-testid="stage-all"
-            disabled={!!bulk || counts.unstaged + counts.untracked === 0}
+            disabled={locked || !!bulk || counts.unstaged + counts.untracked === 0}
             aria-busy={bulk === 'stage'}
             onClick={() => onBulk('stage')}
           >
@@ -214,7 +216,7 @@ export function ChangesList({
             type="button"
             className="btn sm ghost"
             data-testid="unstage-all"
-            disabled={!!bulk || counts.staged === 0}
+            disabled={locked || !!bulk || counts.staged === 0}
             aria-busy={bulk === 'unstage'}
             onClick={() => onBulk('unstage')}
           >
@@ -231,7 +233,7 @@ export function ChangesList({
           forceOpen={!!filter}
           renderFile={row}
           folderActions={(files) => {
-            if (bulk) return [];
+            if (locked) return [];
             const stage = files.filter((f) => f.unstaged).map((f) => f.path);
             const unstage = files.filter((f) => f.staged).flatMap((f) => stagedPaths(f.entry));
             return [

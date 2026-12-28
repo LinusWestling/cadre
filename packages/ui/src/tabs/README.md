@@ -95,6 +95,7 @@ All other exports below are internal to their tab.
 | `EmptyState.tsx` | Clean/no-selection/no-repository empty states. |
 | `useGit.ts` | Typed Git RPC facade and operation result handling. `remoteOps`: the one fetch, pull or push under way per repository, whoever started it. |
 | `useReviewFiles.ts` | Derives selected diff/file queries and refreshes after filesystem changes. |
+| `reviewWrites.ts` | Optimistic staging, commit drafts and ordered commit/push work per checkout. Reconciles Git replies with watcher updates. |
 | `useReviewActions.ts` | Stage/unstage/discard, commit/sync, branch, stash and merge actions. |
 | `useReviewKeys.ts` | Keyboard navigation/actions and command-palette commands. |
 | `useReviewPrefs.ts` | Per-repo/branch view, wrap and base preferences. |

@@ -1,10 +1,12 @@
 import type { GitOpResult, GitStatus, MethodName, MethodParams } from '@aieditor/shared';
 import { useCallback, useRef } from 'react';
 import { ApiError } from '../../api/client.ts';
+import { baseName } from '../../domains/git/logic.ts';
 import { type AskTarget, gitFailurePrompt } from '../../domains/sessions/askAi.ts';
 import { useStartAsk } from '../../domains/sessions/startAsk.ts';
 import { useApp } from '../../state/app.tsx';
 import { pushToast, type ToastAction } from './gitToast.tsx';
+import { reviewWrites } from './reviewWrites.ts';
 import { remoteOf, sendReviewCmd } from './util.ts';
 
 type OpMethod =
@@ -38,6 +40,13 @@ function successTitle(
   params?: Record<string, unknown>,
 ): string {
   switch (m) {
+    case 'git.stage':
+    case 'git.unstage': {
+      const verb = m === 'git.stage' ? 'Staged' : 'Unstaged';
+      const paths = params?.paths;
+      if (!Array.isArray(paths)) return `${verb} all changes`;
+      return paths.length === 1 ? `${verb} ${baseName(paths[0])}` : `${verb} ${paths.length} paths`;
+    }
     case 'git.fetch':
       return `Fetched ${remoteOf(status?.branch.upstream)}`;
     case 'git.commit': {
@@ -192,6 +201,15 @@ export function useGit() {
       opts: RunOpts = {},
     ): Promise<GitOpResult | undefined> => {
       if (!repoId) return undefined;
+      // Branch menus, keyboard commands and toast actions can outlive the review tab.
+      if (reviewWrites.blocks(repoId, method)) {
+        pushToast({
+          ok: false,
+          title: 'Git operation in progress',
+          output: 'Wait for staging or committing to finish, then try again.',
+        });
+        return undefined;
+      }
       let r: GitOpResult;
       try {
         const call = () =>

@@ -1,11 +1,11 @@
-import type { BranchHead, DiffHunk } from '@aieditor/shared';
-import { useRef, useState, useSyncExternalStore } from 'react';
+import type { DiffHunk, GitStatus } from '@aieditor/shared';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useAction } from '../../api/action.ts';
 import { baseName } from '../../domains/git/logic.ts';
 import { useApp } from '../../state/app.tsx';
-import type { CommitProgress } from './CommitBar.tsx';
 import type { DiscardTarget } from './DiscardModal.tsx';
 import { pushToast } from './gitToast.tsx';
+import { latestStatus, projectedStatus, reviewWrites } from './reviewWrites.ts';
 import { remoteOps, type useGit } from './useGit.ts';
 import { sendReviewCmd } from './util.ts';
 
@@ -21,46 +21,60 @@ export function hunkTarget(path: string, h: DiffHunk): DiscardTarget {
   };
 }
 
-/**
- * The review tab's git actions. `run` (useGit) shows every result; this adds the busy flag shared by
- * fetch / pull / push / commit, the bulk stage state, commit-then-push progress and discard with undo.
- * `onFilesChanged` is called when a file was written back outside git (undo).
- */
+export function useReviewIndex(live: GitStatus | undefined) {
+  const { repo } = useApp();
+  const id = repo?.id ?? '';
+  const state = useSyncExternalStore(reviewWrites.subscribe, () => reviewWrites.get(id));
+  const confirmed = live && live.repoId === id ? latestStatus(live, state.confirmed) : undefined;
+  useEffect(() => {
+    if (live && state.confirmed) reviewWrites.observed(live);
+  }, [live, state.confirmed]);
+  const { stages, progress } = state;
+  const status = useMemo(
+    () => confirmed && projectedStatus(confirmed, { stages, progress }),
+    [confirmed, stages, progress],
+  );
+  return { state, confirmed, status };
+}
+
+/** Run against the checkout captured at click time, even if the user switches repositories. */
 export function useReviewActions(
   run: ReturnType<typeof useGit>,
-  head: BranchHead | undefined,
+  index: ReturnType<typeof useReviewIndex>,
   onFilesChanged: () => void,
 ) {
   const { api, repo } = useApp();
   const repoId = repo?.id;
-  const [bulk, setBulk] = useState<{ repoId: string; action: 'stage' | 'unstage' } | null>(null);
-  const bulkAction = bulk?.repoId === repoId ? bulk?.action : undefined;
-  const [commitProgress, setCommitProgress] = useState<CommitProgress | null>(null);
-  const commitInFlight = useRef(false);
+  const { state, confirmed } = index;
+  const head = confirmed?.branch;
+  const bulkAction = state.stages.find((s) => !s.paths && !s.hunk)?.action;
+  const commitProgress = state.progress;
   const [act, acting] = useAction((fn: () => Promise<unknown>) => fn());
   const remote = useSyncExternalStore(remoteOps.subscribe, () => remoteOps.of(repoId));
-  const busy = acting || !!remote;
-
-  const stage = (paths: string[]) => run('git.stage', { paths });
-  const unstage = (paths: string[]) => run('git.unstage', { paths });
-  const stageAll = async (action: 'stage' | 'unstage') => {
-    if (!repoId || bulkAction) return;
-    const pending = { repoId, action };
-    setBulk(pending);
-    try {
-      await run(action === 'stage' ? 'git.stage' : 'git.unstage');
-    } finally {
-      setBulk((current) => (current === pending ? null : current));
-    }
+  const busy = acting || !!remote || !!commitProgress || state.stages.some((s) => s.hunk);
+  const change = (
+    action: 'stage' | 'unstage',
+    paths?: string[],
+    hunk?: { path: string; hunkIds: string[] },
+  ) => {
+    if (!repoId || paths?.length === 0) return Promise.resolve(undefined);
+    return reviewWrites.stage(repoId, { action, paths, hunk: !!hunk }, () =>
+      run(
+        action === 'stage' ? 'git.stage' : 'git.unstage',
+        hunk ? { hunks: [hunk] } : paths ? { paths } : {},
+        { toast: !hunk },
+      ),
+    );
   };
-
+  const stage = (paths: string[]) => change('stage', paths);
+  const unstage = (paths: string[]) => change('unstage', paths);
+  const stageAll = (action: 'stage' | 'unstage') => change(action);
   const commit = async (message: string, push: boolean): Promise<boolean> => {
-    if (busy || bulkAction || commitInFlight.current) return false;
-    commitInFlight.current = true;
-    setCommitProgress({ push, phase: 'commit' });
-    try {
-      const ok = await act(async () => {
-        const r = await run(
+    if (!confirmed || busy || remoteOps.of(repoId)) return false;
+    return reviewWrites.commit(
+      confirmed,
+      () =>
+        run(
           'git.commit',
           { message },
           {
@@ -78,19 +92,15 @@ export function useReviewActions(
               { label: 'View in history', run: () => sendReviewCmd('log') },
             ],
           },
-        );
-        if (!r?.ok) return false;
-        if (push) {
-          setCommitProgress({ push, phase: 'push' });
-          await run('git.push', { setUpstream: !r.status?.branch.upstream });
-        }
-        return true;
-      });
-      return ok === true;
-    } finally {
-      commitInFlight.current = false;
-      setCommitProgress(null);
-    }
+        ),
+      push ? (r) => run('git.push', { setUpstream: !r.status?.branch.upstream }) : undefined,
+      () =>
+        pushToast({
+          ok: false,
+          title: 'Commit canceled',
+          output: 'Staging failed or the checkout changed. Review the staged files before committing.',
+        }),
+    );
   };
 
   /**
@@ -141,6 +151,7 @@ export function useReviewActions(
 
   return {
     busy,
+    writing: state.stages.length > 0 || commitProgress?.phase === 'commit',
     remote,
     bulkAction,
     commitProgress,
@@ -154,8 +165,8 @@ export function useReviewActions(
     discard,
     /** Stage / unstage one hunk; discarding asks first through `askDiscard`. */
     hunkHandlers: (path: string, askDiscard: (t: DiscardTarget) => void) => ({
-      onStage: (h: DiffHunk) => void run('git.stage', { hunks: [{ path, hunkIds: [h.id] }] }),
-      onUnstage: (h: DiffHunk) => void run('git.unstage', { hunks: [{ path, hunkIds: [h.id] }] }),
+      onStage: (h: DiffHunk) => void change('stage', undefined, { path, hunkIds: [h.id] }),
+      onUnstage: (h: DiffHunk) => void change('unstage', undefined, { path, hunkIds: [h.id] }),
       onDiscard: (h: DiffHunk) => askDiscard(hunkTarget(path, h)),
     }),
   };

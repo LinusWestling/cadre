@@ -10,7 +10,7 @@ import { useBranches } from '../../domains/git/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { SELECT_SESSION } from '../../state/reviewLink.ts';
 import { aheadBehind, dirtyNote, type PickItem, pickerRows } from './branchPicker.ts';
-import { GitToasts, pushToast } from './gitToast.tsx';
+import { pushToast } from './gitToast.tsx';
 import { useGit } from './useGit.ts';
 import { REVIEW_CMD, type ReviewCmd, relTime } from './util.ts';
 
@@ -362,7 +362,6 @@ export function BranchPill({ head }: { head: BranchHead | undefined }) {
           </div>
         </Modal>
       )}
-      <GitToasts />
     </>
   );
 }
