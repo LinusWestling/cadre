@@ -1,6 +1,7 @@
 import type { PreviewItem } from '@aieditor/shared';
 import { useEffect, useRef, useState } from 'react';
 import { FileIcon } from '../../design/FileIcon.tsx';
+import { useEscape } from '../../design/hooks/useEscape.ts';
 import { Empty } from '../../design/layout.tsx';
 import { SetupActions } from '../../domains/onboarding/SetupActions.tsx';
 import { useSignedUrl } from '../../domains/preview/useSignedUrl.ts';
@@ -18,11 +19,14 @@ function ImageThumb({ item }: { item: PreviewItem }) {
   );
 }
 
-function Excerpt({ item }: { item: PreviewItem }) {
+function Excerpt({ item, onRetry }: { item: PreviewItem; onRetry: () => void }) {
   const { url, error } = useSignedUrl(item.repoId, item.path);
+
+  const [failed, fail] = useState(false);
   const [text, setText] = useState<string>();
   useEffect(() => {
     if (!url) return;
+    fail(false);
     const controller = new AbortController();
     const update = (value: string) => {
       if (!controller.signal.aborted) setText(value);
@@ -30,13 +34,21 @@ function Excerpt({ item }: { item: PreviewItem }) {
     setText(undefined);
     void fetchExcerpt(url, controller.signal).then(
       (result) => update(result || 'Empty file'),
-      () => update('Couldn’t load excerpt'),
+      () => {
+        if (!controller.signal.aborted) fail(true);
+      },
     );
     return () => controller.abort();
   }, [url]);
+  if (error || failed)
+    return (
+      <button type="button" className="btn sm" onClick={onRetry}>
+        Retry excerpt
+      </button>
+    );
   return (
     <pre className="pv-excerpt sm" aria-live="polite">
-      {error ? 'Couldn’t load excerpt' : (text ?? 'Loading…')}
+      {text ?? 'Loading…'}
     </pre>
   );
 }
@@ -44,18 +56,27 @@ function Excerpt({ item }: { item: PreviewItem }) {
 /** Files agents made here, newest first, with the chat that made them. */
 export function OutputsFeed({
   items,
+  loading,
   sessionName,
   open,
 }: {
   items: PreviewItem[];
+  loading: boolean;
   sessionName: (id: string) => string | undefined;
-  open: (i: PreviewItem) => void;
+  open: (i: PreviewItem, card?: HTMLElement) => void;
 }) {
+  const [attempt, retry] = useState(0);
   const [peek, setPeek] = useState<string>();
   const selected = selectedExcerpt(items, peek);
   const trigger = useRef<HTMLButtonElement>(null);
+  const selectedCard = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    trigger.current?.focus();
+    setPeek(undefined);
+  };
+  useEscape(close, !!selected);
   return (
-    <section className="panel grow rel" data-testid="preview-outputs">
+    <section tabIndex={-1} className="panel grow rel pv-feed" data-testid="preview-outputs">
       <div className="ph">
         <b>Agent outputs</b>
       </div>
@@ -64,7 +85,9 @@ export function OutputsFeed({
       </p>
       <div className="fill pv-output-split">
         <div className="fill pv-scroll">
-          {items.length === 0 ? (
+          {loading ? (
+            <Empty>Loading outputs…</Empty>
+          ) : items.length === 0 ? (
             <Empty icon="agent" title="No agent outputs yet" action={<SetupActions />}>
               Files an agent creates for Preview appear here.
             </Empty>
@@ -80,7 +103,14 @@ export function OutputsFeed({
                     data-peeking={(key && key === peek) || undefined}
                     key={key ?? i.id}
                   >
-                    <button type="button" className="card" onClick={() => open(i)} data-testid="output-card">
+                    <button
+                      type="button"
+                      className="card"
+                      data-output-id={i.id}
+                      ref={selected === i ? selectedCard : undefined}
+                      onClick={(event) => open(i, event.currentTarget)}
+                      data-testid="output-card"
+                    >
                       <span className="thumb">
                         {i.kind === 'image' || i.kind === 'svg' ? (
                           <ImageThumb key={i.mtimeMs} item={i} />
@@ -118,29 +148,32 @@ export function OutputsFeed({
             </div>
           )}
         </div>
-        {selected && (
-          <section className="pv-readout" aria-label="Output excerpt">
-            <div className="row gap-2">
-              <b className="mono sm ell grow" title={selected.path}>
-                {selected.path}
-              </b>
-              <button type="button" className="btn sm" onClick={() => open(selected)}>
-                Open
-              </button>
-              <button
-                type="button"
-                className="btn sm ghost"
-                onClick={() => {
-                  trigger.current?.focus();
-                  setPeek(undefined);
-                }}
-              >
-                Close
-              </button>
-            </div>
-            <Excerpt key={peek} item={selected} />
-          </section>
-        )}
+        <div className="pv-peek-slot" data-open={!!selected || undefined}>
+          {selected && (
+            <section className="pv-readout" aria-label="Output excerpt">
+              <div className="row gap-2">
+                <b className="mono sm ell grow" title={selected.path}>
+                  {selected.path}
+                </b>
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={() => open(selected, selectedCard.current ?? undefined)}
+                >
+                  Open
+                </button>
+                <button type="button" className="btn sm ghost" onClick={close}>
+                  Close
+                </button>
+              </div>
+              <Excerpt
+                key={JSON.stringify([peek, attempt])}
+                onRetry={() => retry((n) => n + 1)}
+                item={selected}
+              />
+            </section>
+          )}
+        </div>
       </div>
     </section>
   );

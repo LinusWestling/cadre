@@ -20,5 +20,9 @@ it('reserves no log area for an externally started Metro process or an empty wor
       }),
     );
     expect(html).not.toContain('pv-dev-logs');
+    expect(html).toContain('Tablet width');
+    expect(html).toContain('Phone width');
+    expect(html).toContain('Desktop width');
+    if (data.length) expect(html).toContain('dev-detected');
   }
 });

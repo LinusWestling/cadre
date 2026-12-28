@@ -1,6 +1,7 @@
 import type { PreviewItem } from '@aieditor/shared';
 import { type ReactNode, useCallback, useState } from 'react';
 import { IconButton } from '../../design/controls.tsx';
+import { useEscape } from '../../design/hooks/useEscape.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
 import { type Origin, useReveal } from '../../design/motion.ts';
@@ -35,8 +36,17 @@ const VIEWERS: Partial<Record<PreviewItem['kind'], (p: ViewerProps) => ReactNode
 };
 
 /** One file: header bar (name, viewer tools, open externally / reveal) + the viewer for its kind. */
-export function FileViewer({ item, origin }: { item: PreviewSelection; origin?: Origin | null | undefined }) {
-  const reveal = useReveal(origin, 450);
+export function FileViewer({
+  item,
+  origin,
+  onBack,
+}: {
+  onBack?: (() => void) | undefined;
+  item: PreviewSelection;
+  origin?: Origin | null | undefined;
+}) {
+  const reveal = useReveal(origin, onBack ? 380 : 450);
+  useEscape(() => onBack?.(), !!onBack);
   const { repo } = useApp();
   const { url, error, refresh } = useSignedUrl(item.repoId, item.path, item.chatUrl);
   const [tools, setToolsState] = useState<ReactNode>(null);
@@ -48,7 +58,19 @@ export function FileViewer({ item, origin }: { item: PreviewSelection; origin?: 
   const ask = useAskAi({ path: item.path });
   return (
     <section ref={reveal} className="panel grow rel" data-testid="preview-viewer" data-kind={item.kind}>
-      <div className="ph">
+      <div className="ph pv-viewer-ph">
+        {onBack && (
+          <button
+            type="button"
+            className="btn sm"
+            title="Back to outputs (Esc)"
+            aria-label="Back to outputs"
+            onClick={onBack}
+          >
+            <Icon name="cl" size="s" />
+            Outputs
+          </button>
+        )}
         <span className="mono b ell">{item.path}</span>
         <span className="sp" />
         {tools}

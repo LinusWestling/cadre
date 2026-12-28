@@ -7,7 +7,7 @@ it('shows the chat title and uses plain language for a missing title', () => {
   expect(outputSessionName(' ')).toBe('Unknown chat');
 });
 
-it('only peeks small Markdown outputs and invalidates the excerpt on project or file changes', () => {
+it('peeks bounded text sources and invalidates the excerpt on project or file changes', () => {
   const file = {
     id: 'a',
     path: 'x.md',
@@ -19,7 +19,12 @@ it('only peeks small Markdown outputs and invalidates the excerpt on project or 
   } as const;
   const key = excerptKey(file);
   expect(key).toBeTruthy();
-  expect(excerptKey({ ...file, kind: 'html' })).toBeUndefined();
+  for (const kind of ['html', 'csv', 'text'] as const) {
+    const source = { ...file, kind };
+    expect(excerptKey(source)).toBeTruthy();
+    expect(excerptKey({ ...source, size: 262145 })).toBeUndefined();
+  }
+  expect(excerptKey({ ...file, kind: 'image' })).toBeUndefined();
   expect(excerptKey({ ...file, size: 262145 })).toBeUndefined();
   expect(excerptKey({ ...file, mtimeMs: 124 })).not.toBe(key);
   const rewritten = { ...file, fileMtimeMs: 222 };

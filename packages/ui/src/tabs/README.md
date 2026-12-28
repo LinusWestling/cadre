@@ -112,6 +112,6 @@ All other exports below are internal to their tab.
 
 | Path | Purpose |
 |---|---|
-| `PreviewTab.tsx` | File search/tree, outputs/dev-server views, cross-repo `preview:` link location and viewer composition. |
-| `OutputsFeed.tsx` | Agent-written output feed, signed file opening and review links. |
+| `PreviewTab.tsx` | Resizable sources sidebar, output return focus, cross-repo `preview:` links and viewer composition. `navigation.ts` keeps the current page while browsing Files and computes card return geometry. |
+| `OutputsFeed.tsx` | Output cards, signed thumbnails, Peek and retry. `outputMeta.ts` limits source excerpts and invalidates changed revisions. |
 | `preview.css` | Preview file tree, outputs, viewer and dev-server styles. |
