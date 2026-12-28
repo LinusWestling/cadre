@@ -46,5 +46,10 @@
   },
   "allowScripts": {
     "node-pty@1.2.0-beta.19": true
+  },
+  "overrides": {
+    "tar@7": "8.2.3",
+    "minimatch@>=7 <11": "11.0.28",
+    "semver@7": "7.8.6"
   }
 }
