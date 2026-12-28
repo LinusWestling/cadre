@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { flySentBubble } from './sendLift.ts';
+import { animateOpening, flySentBubble } from './sendLift.ts';
 
 const origin = { left: 140, top: 420, width: 560, height: 40 };
 
@@ -125,4 +125,25 @@ describe('desktop composer lift', () => {
     expect(flySentBubble(h.scroller, origin, () => confirmed.node, end)).toBeNull();
     expect(h.append).toHaveBeenCalledOnce();
   });
+});
+
+it('continues the first send from the original clock and never replays after a slow start', () => {
+  const h = harness();
+  const animate = vi.fn(() => ({ cancel: vi.fn() }));
+  const bubble = Object.assign(h.bubble(450, 90).node, { animate });
+  const opening = { origin, startedAt: 0, text: 'hello', images: 0 };
+  animateOpening(bubble, opening);
+  expect(animate).toHaveBeenLastCalledWith(
+    expect.anything(),
+    expect.objectContaining({ duration: 340, delay: 0 }),
+  );
+  vi.mocked(performance.now).mockReturnValue(120);
+  animateOpening(bubble, opening);
+  expect(animate).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ delay: -120 }));
+  vi.mocked(performance.now).mockReturnValue(450);
+  animateOpening(bubble, opening);
+  h.reduce();
+  vi.mocked(performance.now).mockReturnValue(0);
+  animateOpening(bubble, opening);
+  expect(animate).toHaveBeenCalledTimes(2);
 });

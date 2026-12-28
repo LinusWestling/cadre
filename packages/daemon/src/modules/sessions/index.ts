@@ -18,7 +18,7 @@ import { mainTaskRepo } from './repoTasks.ts';
 
 export interface SessionsModuleOptions {
   /** A fresh worktree off the repo's main checkout, for session.create `worktree: 'new'` (the worktrees module). */
-  newWorktree: (repoId: string, branchHint: string) => Promise<string>;
+  newWorktree: (mainPath: string, branchHint: string) => Promise<string>;
 }
 
 export interface SessionsRuntime {
@@ -121,12 +121,13 @@ export function registerSessions(
   });
 
   router.register('session.create', async (p) => {
-    const repo = await ctx.repos.require(p.repoId);
+    const repo = await ctx.repos.requireLocation(p.repoId);
     let cwd: string;
     // A plain folder has no worktrees: its sessions work in the folder itself.
     const own = typeof p.worktree === 'object' && path.resolve(p.worktree.path) === repo.path;
     if (p.worktree === 'main' || (repo.kind === 'folder' && (p.worktree === 'new' || own))) cwd = repo.path;
-    else if (p.worktree === 'new') cwd = await opts.newWorktree(p.repoId, titleFrom(p.title ?? p.prompt));
+    else if (p.worktree === 'new')
+      cwd = await opts.newWorktree(repo.mainPath, titleFrom(p.title ?? p.prompt));
     else {
       const want = await realpath(path.resolve(p.worktree.path)).catch(() =>
         fail('not_found', 'no such worktree'),
@@ -185,13 +186,13 @@ export function registerSessions(
   router.register('session.revertEdit', (p) => reg.revertEdit(p.sessionId, p.toolCallId));
 
   router.register('session.external.list', async (p) => {
-    const repo = await ctx.repos.require(p.repoId);
+    const repo = await ctx.repos.requireLocation(p.repoId);
     const backend = reg.backend(p.backend) ?? fail('unsupported', 'backend not available');
     if (!backend.listExternal) return [];
     return backend.listExternal(repo.path);
   });
   router.register('session.resume', async (p) => {
-    const repo = await ctx.repos.require(p.repoId);
+    const repo = await ctx.repos.requireLocation(p.repoId);
     const backend = reg.backend(p.backend) ?? fail('unsupported', 'backend not available');
     const past = (await backend.listExternal?.(repo.path).catch(() => [])) ?? [];
     const title = past.find((s) => s.externalId === p.externalId)?.title;

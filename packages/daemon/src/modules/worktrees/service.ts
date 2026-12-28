@@ -68,14 +68,15 @@ export class WorktreeService {
 
   /** Main checkout path of a repo id (the id may name the main checkout or one of its worktrees). */
   async mainPathOf(repoId: string): Promise<string> {
-    const info = await this.#repos.require(repoId);
+    const info = await this.#repos.requireLocation(repoId);
     return info.mainPath;
   }
 
   async list(repoId: string): Promise<WorktreeInfo[]> {
     await this.#load();
-    if ((await this.#repos.require(repoId)).kind === 'folder') return [];
-    const main = await this.mainPathOf(repoId);
+    const repo = await this.#repos.requireLocation(repoId);
+    if (repo.kind === 'folder') return [];
+    const main = repo.mainPath;
     const entries = await listCheckouts(main);
     const out: WorktreeInfo[] = [];
     for (const [i, e] of entries.entries()) {
@@ -98,7 +99,7 @@ export class WorktreeService {
         info.changed = await countChanges(real);
         if (!info.isMain && tag?.baseBranch && e.branch) info.ahead = await countAhead(real, tag.baseBranch);
         // Make the checkout addressable by repo id (review it in cr-worktree) without adding it to "recent".
-        if (!info.isMain) await this.#repos.track(real).catch(() => undefined);
+        if (!info.isMain) await this.#repos.trackLocation(real).catch(() => undefined);
       }
       out.push(info);
     }
@@ -107,11 +108,11 @@ export class WorktreeService {
 
   /** `worktree.create`: a new branch in a new worktree, from `from` (default: the main checkout's HEAD). */
   async create(repoId: string, branch: string, from?: string): Promise<WorktreeInfo> {
-    if ((await this.#repos.require(repoId)).kind === 'folder')
-      fail('not_a_repo', 'A folder has no worktrees');
-    const main = await this.mainPathOf(repoId);
+    const repo = await this.#repos.requireLocation(repoId);
+    if (repo.kind === 'folder') fail('not_a_repo', 'A folder has no worktrees');
+    const main = repo.mainPath;
     const base = from ?? (await currentBranch(main));
-    const created = await this.#add(main, branch, from ?? 'HEAD', base);
+    const created = await this.#add(main, branch, from ?? 'HEAD', main, { baseBranch: base });
     const list = await this.list(repoId);
     return list.find((w) => w.path === created.path) ?? fail('internal', 'worktree vanished after create');
   }
@@ -128,8 +129,7 @@ export class WorktreeService {
     const main = await this.#mainOfCheckout(fromCheckout);
     const baseBranch = await currentBranch(fromCheckout);
     const branch = await this.uniqueBranch(main, `wt/${slugify(title)}`);
-    const r = await this.#add(fromCheckout, branch, 'HEAD', baseBranch, main);
-    await this.tag(r.path, { ...tag, baseBranch });
+    const r = await this.#add(fromCheckout, branch, 'HEAD', main, { ...tag, baseBranch });
     return { path: r.path, branch, baseBranch };
   }
 
@@ -224,12 +224,11 @@ export class WorktreeService {
     return path.join(base, dirForBranch(branch));
   }
 
-  async #add(cwd: string, branch: string, startPoint: string, baseBranch: string | null, main?: string) {
+  async #add(cwd: string, branch: string, startPoint: string, main: string, tag: Partial<WorktreeTag>) {
     // A worktree starts from a commit; git only says "invalid reference: HEAD".
     if (startPoint === 'HEAD' && (await runGit(cwd, ['rev-parse', '--verify', '-q', 'HEAD'])).exitCode !== 0)
       fail('conflict', NO_COMMITS);
-    const mainPath = main ?? (await this.#mainOfCheckout(cwd));
-    const dir = this.#dirFor(mainPath, branch);
+    const dir = this.#dirFor(main, branch);
     try {
       await git(cwd, ['worktree', 'add', '-b', branch, '--', dir, startPoint]);
     } catch (e) {
@@ -237,12 +236,12 @@ export class WorktreeService {
       throw e;
     }
     const real = await realpath(dir);
-    await this.tag(real, { baseBranch });
+    await this.tag(real, tag);
     return { path: real };
   }
 
   async #mainOfCheckout(checkout: string): Promise<string> {
-    const info = await this.#repos.inspect(checkout);
+    const info = await this.#repos.inspectLocation(checkout);
     return info.mainPath;
   }
 }

@@ -1,13 +1,36 @@
-import { type RefObject, useCallback, useLayoutEffect, useRef } from 'react';
+import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { type Origin, reducedMotion } from '../../design/motion.ts';
 import type { FailedSend } from '../../domains/sessions/logic.ts';
+
 import type { UserItem } from '../../domains/sessions/timeline.ts';
 
 const DURATION = 360;
 const ARRIVAL_WINDOW = 1000;
 
-export type OpeningSend = { origin: Origin; text: string; expiresAt: number };
-type Lift = { origin: Origin; clientSendId: string; expiresAt: number } | OpeningSend;
+export type OpeningSend = { origin: Origin | undefined; text: string; images: number; startedAt: number };
+
+/** The draft, opening chat and confirmed item share a single clock. A late reply never replays the lift. */
+export function animateOpening(bubble: HTMLElement, { origin, startedAt }: OpeningSend) {
+  const duration = 340;
+  const elapsed = Math.max(0, performance.now() - startedAt);
+  if (!origin || elapsed >= duration || reducedMotion() || !bubble.animate) return;
+  const rect = bubble.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const animation = bubble.animate(
+    [
+      {
+        transform: `translate(${origin.left - rect.left}px,${origin.top - rect.top}px) scale(.92)`,
+        transformOrigin: 'top left',
+        opacity: 0.68,
+      },
+      { transform: 'none', transformOrigin: 'top left', opacity: 1 },
+    ],
+    { duration, delay: elapsed ? -elapsed : 0, easing: 'cubic-bezier(.33,1,.67,1)' },
+  );
+  return () => animation.cancel();
+}
+
+type Lift = { origin: Origin; clientSendId: string; expiresAt: number };
 
 /**
  * Keep one visual bubble outside the clipped transcript while the real bubble owns layout and content.
@@ -91,17 +114,12 @@ export function flySentBubble(
 
 export function useSendLift(
   scroller: RefObject<HTMLDivElement | null>,
-  firstUser: UserItem | undefined,
   failed: FailedSend[],
   archived: boolean | undefined,
-  takeOpening: (() => OpeningSend | undefined) | undefined,
 ) {
   const request = useRef<Lift | undefined>(undefined);
   const flight = useRef<ReturnType<typeof flySentBubble>>(null);
-  const attempt = useRef<(() => void) | null>(null);
   const visible = useRef(false);
-  const take = useRef(takeOpening);
-  take.current = takeOpening;
 
   const stop = useCallback(() => {
     flight.current?.cancel();
@@ -111,55 +129,39 @@ export function useSendLift(
 
   useLayoutEffect(() => {
     visible.current = true;
-    // Defer the one-time transfer until the newly created chat is mounted and visible.
-    const frame = requestAnimationFrame(() => {
-      const opening = take.current?.();
-      if (!opening || request.current || reducedMotion()) return;
-      request.current = opening;
-      attempt.current?.();
-    });
     return () => {
       visible.current = false;
-      cancelAnimationFrame(frame);
       stop();
     };
   }, [stop]);
 
   useLayoutEffect(() => {
-    attempt.current = () => {
-      const lift = request.current;
-      const scroll = scroller.current;
-      if (!lift || !scroll) return;
-      const clientSendId = 'clientSendId' in lift ? lift.clientSendId : undefined;
-      if (
-        archived ||
-        reducedMotion() ||
-        (!flight.current && performance.now() >= lift.expiresAt) ||
-        (clientSendId && failed.some((send) => send.clientSendId === clientSendId))
-      ) {
-        stop();
-        return;
-      }
+    const lift = request.current;
+    const scroll = scroller.current;
+    if (!lift || !scroll) return;
+    const { clientSendId } = lift;
+    if (
+      archived ||
+      reducedMotion() ||
+      (!flight.current && performance.now() >= lift.expiresAt) ||
+      failed.some((send) => send.clientSendId === clientSendId)
+    ) {
+      stop();
+      return;
+    }
 
-      if (flight.current) {
-        flight.current.sync();
-        return;
-      }
+    if (flight.current) {
+      flight.current.sync();
+      return;
+    }
 
-      const selector = clientSendId
-        ? `[data-client-send-id="${CSS.escape(clientSendId)}"]`
-        : 'text' in lift && firstUser?.text === lift.text
-          ? `[data-user-item-id="${CSS.escape(firstUser.id)}"]`
-          : null;
-      if (!selector) return;
-      flight.current = flySentBubble(
-        scroll,
-        lift.origin,
-        () => scroll.querySelector<HTMLElement>(selector),
-        stop,
-      );
-    };
-    attempt.current();
+    const selector = `[data-client-send-id="${CSS.escape(clientSendId)}"]`;
+    flight.current = flySentBubble(
+      scroll,
+      lift.origin,
+      () => scroll.querySelector<HTMLElement>(selector),
+      stop,
+    );
   });
 
   return (origin?: Origin) =>
@@ -172,6 +174,26 @@ export function useSendLift(
       : undefined;
 }
 
-export function openingSend(text: string, origin: Origin): OpeningSend {
-  return { text, origin, expiresAt: performance.now() + ARRIVAL_WINDOW };
+export function useOpeningSend(
+  scroller: RefObject<HTMLDivElement | null>,
+  firstUser: UserItem | undefined,
+  loaded: boolean,
+  hidden: boolean | undefined,
+  initial: OpeningSend | undefined,
+) {
+  // Keep the new conversation at the top after confirmation so the bubble doesn't jump down
+  // to the usual bottom-aligned position for short transcripts.
+  const [startedHere] = useState(!!initial);
+  const [pending, setPending] = useState(initial);
+  useLayoutEffect(() => {
+    if (!pending || (!firstUser && !loaded && !hidden)) return;
+    if (firstUser?.text === pending.text && !hidden) {
+      const row = scroller.current?.querySelector<HTMLElement>(
+        `[data-user-item-id="${CSS.escape(firstUser.id)}"]`,
+      );
+      if (row) animateOpening(row, pending);
+    }
+    setPending(undefined);
+  }, [pending, firstUser, loaded, scroller, hidden]);
+  return { startedHere, opening: !firstUser && !loaded && !hidden ? pending : undefined };
 }

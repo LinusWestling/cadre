@@ -7,6 +7,16 @@ import { readJson, writeJson } from '../../core/jsonFile.ts';
 import { readHead } from '../git/index.ts';
 import { GitError, git } from '../git/runner.ts';
 
+type RepoLocation = Omit<RepoInfo, 'head'>;
+
+async function withHead(location: RepoLocation): Promise<RepoInfo> {
+  const head =
+    location.kind === 'folder'
+      ? { branch: null, oid: null, upstream: null, ahead: 0, behind: 0 }
+      : await readHead(location.path);
+  return { ...location, head };
+}
+
 const MAX_RECENT = 30;
 
 /** Stable id for a checkout: hash of its real path, so it survives restarts. */
@@ -70,10 +80,15 @@ export class RepoRegistry {
 
   /** Repo by id with fresh head info; not_found if unknown. */
   async require(repoId: string): Promise<RepoInfo> {
+    return withHead(await this.requireLocation(repoId));
+  }
+
+  /** Resolve and revalidate a registered checkout without enumerating its changed files. */
+  async requireLocation(repoId: string): Promise<RepoLocation> {
     const known = this.#recent.find((x) => x.id === repoId);
     const p = known?.path ?? this.#tracked.get(repoId);
     if (!p) return fail('not_found', 'unknown repository');
-    return this.inspect(p, known?.kind === 'folder');
+    return this.inspectLocation(p, known?.kind === 'folder');
   }
 
   /**
@@ -82,7 +97,11 @@ export class RepoRegistry {
    * client input.
    */
   async track(checkoutPath: string): Promise<RepoInfo> {
-    const info = await this.inspect(checkoutPath);
+    return withHead(await this.trackLocation(checkoutPath));
+  }
+
+  async trackLocation(checkoutPath: string): Promise<RepoLocation> {
+    const info = await this.inspectLocation(checkoutPath);
     this.#tracked.set(info.id, info.path);
     return info;
   }
@@ -100,6 +119,10 @@ export class RepoRegistry {
   }
 
   async inspect(dir: string, allowFolder = false): Promise<RepoInfo> {
+    return withHead(await this.inspectLocation(dir, allowFolder));
+  }
+
+  async inspectLocation(dir: string, allowFolder = false): Promise<RepoLocation> {
     let out: string;
     try {
       out = await git(dir, [
@@ -120,7 +143,6 @@ export class RepoRegistry {
         name: path.basename(real) || real,
         isWorktree: false,
         mainPath: real,
-        head: { branch: null, oid: null, upstream: null, ahead: 0, behind: 0 },
       };
     }
     const [top = dir, gitDir = '', commonDir = ''] = out.trim().split('\n');
@@ -134,7 +156,6 @@ export class RepoRegistry {
       name: path.basename(real),
       isWorktree,
       mainPath,
-      head: await readHead(real),
     };
   }
 }

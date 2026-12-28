@@ -12,7 +12,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 
 ### `repos`
 - **Owns:** persisted recent repo/folder registry, repo ids and nested-repository children.
-- **Entry / public:** `repos/index.ts` → `registerRepos`; `RepoRegistry`, `repoIdFor`.
+- **Entry / public:** `repos/index.ts` → `registerRepos`; `RepoRegistry`, `repoIdFor`. Use `requireLocation` for validated checkout paths and `require` when the caller also needs fresh branch information.
 - **Files:** `registry.ts` persistence/open/require/head; `children.ts` nested repo discovery.
 - **RPCs:** `repo.recent/open/get/children/forget`. First-run `repo.discover/init` belongs to **settings**.
 - **Events:** `repo.updated` on open; `repo.forgotten` when a project is taken off the lists (kept as `hidden`).

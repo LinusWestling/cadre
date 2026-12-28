@@ -1,7 +1,7 @@
 import type { ProviderId, SessionTask, SkillInfo } from '@aieditor/shared';
 import { useEffect, useRef } from 'react';
-import { useRpc } from '../../api/hooks.ts';
 import { PortalPopover } from '../../design/Popover.tsx';
+import { useSkills as useRepoSkills } from '../../domains/agents/knowledge/data.ts';
 import { skillInsert, TASK_COMMAND, TASK_DETAILS, taskSuggestions } from '../../domains/sessions/slash.ts';
 import { taskStatus } from '../../domains/sessions/task.ts';
 import { useSettings } from '../../domains/settings/data.ts';
@@ -13,7 +13,7 @@ export { skillInsert, slashMatches, slashQuery } from '../../domains/sessions/sl
 export function useSkills(): SkillInfo[] {
   const { repo } = useApp();
   const { settings } = useSettings();
-  const skills = useRpc('skills.list', repo ? { repoId: repo.id } : {}).data ?? [];
+  const skills = useRepoSkills(repo?.id).skills ?? [];
   if (settings?.prompts.taskCommand.enabled === false) return skills;
   return [TASK_COMMAND, ...skills.filter((s) => s.name !== 'task' || s.source === 'plugin')];
 }

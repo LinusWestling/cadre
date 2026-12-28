@@ -50,7 +50,7 @@ async function readContent(abs: string, rel: string): Promise<FileContent> {
  */
 export function registerFs(router: Router, ctx: DaemonContext): void {
   router.register('fs.list', async ({ repoId, dir }) => {
-    const repo = await ctx.repos.require(repoId);
+    const repo = await ctx.repos.requireLocation(repoId);
     const rel = dir === '' || dir === '.' ? '.' : dir;
     if (isGitInternal(rel)) fail('forbidden', '.git is not browsable');
     const abs = await resolveInside(repo.path, rel);
@@ -86,13 +86,13 @@ export function registerFs(router: Router, ctx: DaemonContext): void {
   });
 
   router.register('fs.read', async ({ repoId, path: rel }) => {
-    const repo = await ctx.repos.require(repoId);
+    const repo = await ctx.repos.requireLocation(repoId);
     if (isGitInternal(rel)) fail('forbidden', '.git is not readable');
     return readContent(await resolveInside(repo.path, rel), rel);
   });
 
   router.register('fs.write', async ({ repoId, path: rel, content, expectedMtimeMs }) => {
-    const repo = await ctx.repos.require(repoId);
+    const repo = await ctx.repos.requireLocation(repoId);
     if (isGitInternal(rel)) fail('forbidden', '.git is not writable');
     const abs = await resolveInside(repo.path, rel);
     const st = await stat(abs).catch(() => null);

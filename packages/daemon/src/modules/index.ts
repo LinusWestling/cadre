@@ -28,8 +28,7 @@ export function registerModules(router: Router, ctx: DaemonContext): { stopRemot
   const worktrees = createWorktreeService(ctx);
   registerWorktrees(router, ctx, worktrees);
   const sessions = registerSessions(router, ctx, {
-    newWorktree: async (repoId, hint) =>
-      (await worktrees.createForSession(await worktrees.mainPathOf(repoId), hint)).path,
+    newWorktree: async (mainPath, hint) => (await worktrees.createForSession(mainPath, hint)).path,
   });
   // Usage first: the hub shows its plan windows in list_agents.
   const usage = registerUsage(router, ctx);

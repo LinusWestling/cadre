@@ -38,7 +38,8 @@ import { newDraftKey, rememberDraftRepo, unsentDraftRepo } from './composerDraft
 import { DraftRepoPicker } from './DraftRepoPicker.tsx';
 import { draftRepoId, promptArrived } from './draftRepo.ts';
 import { YoloConfirm } from './Modes.tsx';
-import { type OpeningSend, openingSend } from './sendLift.ts';
+import { OpeningBubble } from './OpeningBubble.tsx';
+import type { OpeningSend } from './sendLift.ts';
 
 const PROVIDER_IDS = Object.keys(PROVIDERS) as ProviderId[];
 
@@ -51,6 +52,7 @@ export function DraftChat({
   agents,
   busyRepos,
   onRepo,
+  onStarting,
   onCreated,
   onProvider,
   onUnsent,
@@ -64,7 +66,8 @@ export function DraftChat({
   busyRepos: ReadonlySet<string>;
   /** The repository the new session will start in (for the sidebar's draft row). */
   onRepo?: ((repoId: string | undefined) => void) | undefined;
-  onCreated: (s: SessionSummary, opening?: OpeningSend) => void;
+  onStarting: () => void;
+  onCreated: (s: SessionSummary, opening: OpeningSend) => Promise<void>;
   onProvider: (p: ProviderId) => void;
   onUnsent: (unsent: boolean) => void;
   /** Esc in the empty box. */
@@ -169,6 +172,7 @@ export function DraftChat({
   /** The session made by a try whose first prompt failed, by the settings it was made with. */
   const held = useRef<{ key: string; session: SessionSummary } | null>(null);
   const isFirstTask = !!repoId && first.repoId === repoId;
+  const [opening, setOpening] = useState<OpeningSend>();
   const submittedFrom = useRef<Origin | undefined>(undefined);
   // biome-ignore lint/correctness/useExhaustiveDependencies: discard the origin when the draft is hidden or moves checkout
   useLayoutEffect(
@@ -182,7 +186,10 @@ export function DraftChat({
 
   const [send, busy] = useAction(async (text: string, images?: ComposerImage[], origin?: Origin) => {
     if (!repoId || !info || !usable) return false;
+    onStarting();
     setError('');
+    const preview = { origin, text, images: images?.length ?? 0, startedAt: performance.now() };
+    setOpening(preview);
     submittedFrom.current = origin;
     cancelStart.current = false;
     const separatePrompt = isFirstTask || !!images?.length;
@@ -222,13 +229,14 @@ export function DraftChat({
       }
       rememberPick(provider, model, effort);
       if (isFirstTask) recordFirstTask(s.id, text.trim() === STARTER_TASK.text);
-      onCreated(s, origin && submittedFrom.current === origin ? openingSend(text, origin) : undefined);
+      await onCreated(s, { ...preview, origin: submittedFrom.current });
       return true;
     } catch (e) {
       setStartStatus(undefined);
       setError((e as Error).message);
       throw e;
     } finally {
+      setOpening(undefined);
       submittedFrom.current = undefined;
     }
   });
@@ -247,7 +255,40 @@ export function DraftChat({
 
   return (
     <section className="panel grow ag-main ag-draft rel" data-testid="agent-tab">
-      <div className="ag-draft-body">
+      {busy && opening && (
+        <div className="ag-scroll ag-starting">
+          <div className="ph ag-ph">
+            <strong className="ell">{target?.name ?? 'New session'}</strong>
+          </div>
+          <div className="stream ag-stream">
+            <div className="ag-tl">
+              <OpeningBubble opening={opening} />
+              <div className="row gap-2 wrap">
+                <span className="t2 sm" role="status">
+                  {startStatus === 'canceling'
+                    ? `${APP_NAME} will stop the session as soon as it opens. Your draft stays here.`
+                    : startStatus === 'sending'
+                      ? 'Sending your task…'
+                      : 'Starting session…'}
+                </span>
+                {startStatus === 'creating' && (
+                  <button
+                    type="button"
+                    className="btn sm"
+                    onClick={() => {
+                      cancelStart.current = true;
+                      setStartStatus('canceling');
+                    }}
+                  >
+                    Cancel start
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      <div className="ag-draft-body" hidden={busy && !!opening}>
         <div className="ag-draft-col">
           <div className="stack gap-2">
             <h1 className="ag-draft-h">
@@ -266,36 +307,6 @@ export function DraftChat({
           {error && (
             <StatusNote tone="error" title="Your task wasn’t sent">
               Your draft is still here. {error}
-            </StatusNote>
-          )}
-          {busy && (
-            <StatusNote
-              tone="busy"
-              title={
-                startStatus === 'canceling'
-                  ? 'Canceling session start…'
-                  : startStatus === 'sending'
-                    ? 'Sending your task…'
-                    : 'Starting your task…'
-              }
-            >
-              {startStatus === 'canceling'
-                ? `${APP_NAME} will stop the session as soon as it opens. Your draft stays here.`
-                : workspace}
-              {startStatus === 'creating' && (
-                <div className="mt-2">
-                  <button
-                    type="button"
-                    className="btn sm"
-                    onClick={() => {
-                      cancelStart.current = true;
-                      setStartStatus('canceling');
-                    }}
-                  >
-                    Cancel start
-                  </button>
-                </div>
-              )}
             </StatusNote>
           )}
           {startStatus === 'canceled' && !busy && (

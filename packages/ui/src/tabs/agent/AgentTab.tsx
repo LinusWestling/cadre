@@ -14,7 +14,7 @@ import { deletionSet, liveInSubtree } from '../../domains/sessions/archive.ts';
 import { archivedText, eachUntilError, undoSet } from '../../domains/sessions/archiving.ts';
 import type { LaneReveal } from '../../domains/sessions/components/AgentLanes.tsx';
 import { TaskHeader } from '../../domains/sessions/components/TaskHeader.tsx';
-import { usePermissions } from '../../domains/sessions/data.ts';
+import { chatSwitch, usePermissions } from '../../domains/sessions/data.ts';
 import { isSubagent, sidebarAnchor } from '../../domains/sessions/lanes.ts';
 import { taskFor, taskRows } from '../../domains/sessions/task.ts';
 import { useSessionVisits } from '../../domains/sessions/visits.ts';
@@ -48,6 +48,10 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const repoSessions = useMemo(() => all.filter((s) => s.repoId === repo?.id), [all, repo?.id]);
   const allRef = useRef(all);
   allRef.current = all;
+  const switching = useMemo(() => chatSwitch(api), [api]);
+  const currentRepo = useRef(repo?.id);
+  currentRepo.current = repo?.id;
+  useLayoutEffect(() => switching.cancel, [switching]);
   const perms = usePermissions();
   const { agents, byBackend } = useAgentList();
   const narrow = useMedia('(max-width: 1100px)');
@@ -72,6 +76,8 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const [draftProv, setDraftProv] = useState<ProviderId>('claude');
   const [draftRepo, setDraftRepo] = useState<string | undefined>(undefined);
   const [draftKey, setDraftKey] = useState(0);
+  const activeDraft = useRef(draftKey);
+  activeDraft.current = draftKey;
   const openingSend = useRef<{ sessionId: string; lift: OpeningSend } | null>(null);
   useLayoutEffect(
     () => () => {
@@ -86,6 +92,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const startDraft = useCallback(
     (repoId?: string, preset?: DraftPreset) => {
       // A draft is a choice made by hand: a session still waited for must not take its place later.
+      switching.cancel();
       setWanted(null);
       openingSend.current = null;
       // A repository's + names it; the general + clears an earlier pick, unless it leads back to an unsent draft.
@@ -98,13 +105,14 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
       });
       setDraftActive(true);
     },
-    [draftUnsent],
+    [draftUnsent, switching],
   );
   const selectDraft = useCallback(() => {
+    switching.cancel();
     setWanted(null);
     openingSend.current = null;
     setDraftActive(true);
-  }, []);
+  }, [switching]);
   const openDraft = useCallback(() => startDraft(), [startDraft]);
   const lastDraftRequest = useRef(0);
   useEffect(() => {
@@ -134,10 +142,20 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
       setWanted(null);
       openingSend.current = null;
       const target = id ? allRef.current.find((s) => s.id === id) : undefined;
+      const current = switching.begin(id);
       if (target && target.repoId !== repo?.id) {
         try {
-          setRepo(await api.call('repo.get', { repoId: target.repoId }));
+          const next = await api.call('repo.get', { repoId: target.repoId });
+          if (!current()) return false;
+          const live = allRef.current.find((s) => s.id === id);
+          if (currentRepo.current !== repo?.id || !live || live.archived !== target.archived) {
+            switching.cancel();
+            return false;
+          }
+          setRepo(next);
         } catch (e) {
+          if (!current()) return false;
+          switching.cancel();
           toast((e as Error).message, 'error');
           return false;
         }
@@ -156,7 +174,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
         writePref(lastKey(repoId), sidebarAnchor(id, new Map(allRef.current.map((s) => [s.id, s]))));
       return true;
     },
-    [api, repo, setRepo, toast, draftUnsent],
+    [api, repo, setRepo, toast, draftUnsent, switching],
   );
   // The chat reads it when it opens; switching that chat to the terminal and back must not jump there again.
   useEffect(() => {
@@ -291,12 +309,11 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     setDeleting({ ids, count, title: one ? `“${one.title}”` : `${count} archived chats` });
   };
   const cur = all.find((s) => s.id === selected);
-  const takeOpeningSend = () => {
-    const opening = openingSend.current;
-    if (!opening || opening.sessionId !== cur?.id) return undefined;
-    openingSend.current = null;
-    return opening.lift;
-  };
+  const initialOpening =
+    openingSend.current && openingSend.current.sessionId === cur?.id ? openingSend.current.lift : undefined;
+  useLayoutEffect(() => {
+    if (initialOpening) openingSend.current = null;
+  }, [initialOpening]);
   const parent = cur?.parentId ? all.find((s) => s.id === cur.parentId) : undefined;
   const backTo = backTarget(trail, cur, all);
   const back = cur &&
@@ -313,6 +330,8 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const mountDraft = showDraft || (draftOpen && draftUnsent);
   const busyRepos = useMemo(() => busyRepoIds(all), [all]);
   const openChatId = showDraft ? null : selected;
+  // The chat's useSyncExternalStore subscription is active before the parent passive effect.
+  useEffect(() => switching.mounted(openChatId));
   const sidebar = useMemo(() => taskRows(all), [all]);
   const taskView = taskViewFor(openChatId, inspecting, from, setInspecting);
   const tree = narrow ? (
@@ -378,7 +397,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
               reveal={reveal}
               headerExtra={x.headerExtra}
               aboveComposer={x.aboveComposer}
-              takeOpeningSend={takeOpeningSend}
+              initialOpening={initialOpening}
               onStartNew={openDraftWith}
             />
           )}
@@ -427,7 +446,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
           onDelete={askDelete}
           back={back}
           reveal={reveal}
-          takeOpeningSend={takeOpeningSend}
+          initialOpening={initialOpening}
           onStartNew={openDraftWith}
         />
       ) : null}
@@ -448,9 +467,14 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
               if (unsent) setDraftOpen(true);
             }}
             onDiscard={draftActive ? dropDraft : undefined}
-            onCreated={(n, lift) => {
-              dropDraft();
-              void select(n.id, false, lift);
+            // In an empty workspace the draft was implicit. Pin it before session.created can
+            // auto-select the new chat while the first prompt is still being delivered.
+            onStarting={selectDraft}
+            onCreated={async (n, lift) => {
+              if (activeDraft.current !== draftKey) return;
+              // Keep the preview while a different repo opens. A later click takes precedence.
+              if (from.current === null && !switching.pending()) await select(n.id, false, lift);
+              if (activeDraft.current === draftKey) dropDraft();
             }}
           />
         </div>

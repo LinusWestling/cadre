@@ -37,7 +37,7 @@ export function registerGit(router: Router, ctx: DaemonContext): void {
   });
 
   const repoOf = async (repoId: string, watch = true) => {
-    const info = await ctx.repos.require(repoId);
+    const info = await ctx.repos.requireLocation(repoId);
     if (shutdown.signal.aborted) fail('conflict', 'The app is closing.');
     if (info.kind === 'folder') fail('not_a_repo', `${info.name} is a folder, not a git repository`);
     const repo = { id: info.id, path: info.path };

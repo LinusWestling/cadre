@@ -62,12 +62,13 @@ import { InlineReview, type Inspection } from './InlineReview.tsx';
 import { MapNotices } from './MapFeed.tsx';
 import { YoloConfirm } from './Modes.tsx';
 import { useMapJump } from './mapMotion.ts';
+import { OpeningBubble } from './OpeningBubble.tsx';
 import { PermissionCard } from './PermissionCard.tsx';
 import { RelaunchNotice } from './RelaunchNotice.tsx';
 import { RevertModal } from './RevertModal.tsx';
 import { SessionBranch } from './SessionBranch.tsx';
 import { YoloTag } from './SessionTree.tsx';
-import { type OpeningSend, useSendLift } from './sendLift.ts';
+import { type OpeningSend, useOpeningSend, useSendLift } from './sendLift.ts';
 import { Timeline } from './timeline/Timeline.tsx';
 import { useStickToBottom } from './useStickToBottom.ts';
 
@@ -98,7 +99,7 @@ export function Chat({
   onStartNew,
   initialItem,
   onMapOpen,
-  takeOpeningSend,
+  initialOpening,
 }: {
   s: SessionSummary;
   parent: SessionSummary | undefined;
@@ -128,7 +129,7 @@ export function Chat({
   onStartNew: (preset: DraftPreset) => void;
   initialItem?: string | undefined;
   onMapOpen: (id: string, item?: string) => void;
-  takeOpeningSend?: (() => OpeningSend | undefined) | undefined;
+  initialOpening?: OpeningSend | undefined;
 }) {
   const { api, toast, setTab, repo } = useApp();
   const { items, loaded } = useTranscript(s.id);
@@ -200,12 +201,13 @@ export function Chat({
   // Stick to the bottom while new items stream in, unless the user scrolled up.
   const pinned = useStickToBottom(s.id, [items, myPerms.length, sends.pending]);
   const { target, openActivity } = useMapJump(s.id, initialItem, onMapOpen, map, pinned, loaded);
-  const lift = useSendLift(
+  const lift = useSendLift(pinned.scroller, sends.failed, s.archived || map.active);
+  const { opening, startedHere } = useOpeningSend(
     pinned.scroller,
     items.find((item) => item.kind === 'user'),
-    sends.failed,
+    loaded,
     s.archived || map.active,
-    takeOpeningSend,
+    initialOpening,
   );
 
   const setMode = async (m: ApprovalMode, confirmYolo = false) => {
@@ -471,7 +473,16 @@ export function Chat({
         >
           <div className="fill rel">
             <div className="ag-scroll" ref={pinned.scroller} onScroll={pinned.onScroll}>
-              <div className="stream ag-stream" ref={pinned.content}>
+              <div
+                className="stream ag-stream"
+                data-started-here={startedHere || undefined}
+                ref={pinned.content}
+              >
+                {opening && (
+                  <div className="ag-tl">
+                    <OpeningBubble opening={opening} />
+                  </div>
+                )}
                 {items.length === 0 && s.state === 'starting' && (
                   <div className="t3 sm ag-center">Starting {label}…</div>
                 )}

@@ -53,6 +53,7 @@ export function childPermissions(deps: HubDeps, caller: SessionSummary): ChildPe
 
 export async function listSessions(deps: HubDeps, caller: SessionSummary) {
   const rows: HubSessionRow[] = [];
+  const label = worktreeLabels(deps);
   for (const s of deps.sessions.list({ repoId: caller.repoId })) {
     rows.push({
       session_id: s.id,
@@ -64,7 +65,7 @@ export async function listSessions(deps: HubDeps, caller: SessionSummary) {
       state: s.state,
       ...(s.parentId ? { parent_id: s.parentId } : {}),
       depth: s.depth,
-      worktree: await worktreeLabel(deps, s),
+      worktree: await label(s),
       ...(s.statusLine ? { status: s.statusLine } : {}),
       ...(s.usagePause?.resetsAt ? { resets_at: s.usagePause.resetsAt } : {}),
       ...loginNeeded(s),
@@ -221,10 +222,26 @@ export async function listAgents(
   };
 }
 
-async function worktreeLabel(deps: HubDeps, s: SessionSummary): Promise<string> {
-  const main = await deps.worktrees.mainPathOf(s.repoId).catch(() => null);
-  if (main && main === s.worktreePath) return 'main checkout';
-  return (await deps.worktrees.branchOf(s.worktreePath).catch(() => null)) ?? s.worktreePath;
+/**
+ * Worktree labels for one listing. Sessions often share a checkout, and every branch read starts git, so each
+ * repo and checkout is looked up once. Not kept between calls: a branch can change at any time.
+ */
+function worktreeLabels(deps: HubDeps) {
+  const mains = new Map<string, Promise<string | null>>();
+  const branches = new Map<string, Promise<string | null>>();
+  const once = (seen: typeof mains, key: string, read: (key: string) => Promise<string | null>) => {
+    let value = seen.get(key);
+    if (!value) {
+      value = read(key).catch(() => null);
+      seen.set(key, value);
+    }
+    return value;
+  };
+  return async (s: SessionSummary): Promise<string> => {
+    const main = await once(mains, s.repoId, (id) => deps.worktrees.mainPathOf(id));
+    if (main && main === s.worktreePath) return 'main checkout';
+    return (await once(branches, s.worktreePath, (p) => deps.worktrees.branchOf(p))) ?? s.worktreePath;
+  };
 }
 
 export function readSession(

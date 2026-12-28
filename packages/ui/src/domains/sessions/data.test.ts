@@ -4,6 +4,7 @@ import { FakeApi, flush } from '../../../test/support/fakeApi.ts';
 import { ApiError, PausedError } from '../../api/client.ts';
 import {
   attentionStores,
+  chatSwitch,
   KEPT_CHATS,
   permissionStore,
   sendStore,
@@ -562,5 +563,42 @@ describe('permission and spawn stores', () => {
     expect(store.getSnapshot().data.map((r) => (r as unknown as { task: string }).task)).toEqual(['a2', 'b']);
     api.emit('hub.spawnResolved', { requestId: 'r2' } as never);
     expect(ids(store.getSnapshot().data)).toEqual(['r1']);
+  });
+});
+
+describe('selecting a chat', () => {
+  it('starts the transcript immediately and hands the same live read to the mounted chat', async () => {
+    const d = daemon();
+    d.hold = true;
+    const selection = chatSwitch(d.api);
+    const current = selection.begin('s1');
+    expect(d.gets()).toEqual([{ sessionId: 's1' }]);
+    d.put('s1', item('a', 'during selection'));
+    const store = transcriptStores(d.api, 's1');
+    const leave = store.subscribe(() => {});
+    expect(selection.pending()).toBe(true);
+    selection.mounted('s1');
+    expect(selection.pending()).toBe(false);
+    await d.release();
+    expect(current()).toBe(true);
+    expect(d.gets()).toHaveLength(1);
+    expect(texts(store)).toEqual(['during selection']);
+    leave();
+    expect(d.api.followed).toEqual([]);
+  });
+
+  it('retires old reads on a faster click, a draft or leaving the tab', async () => {
+    const d = daemon();
+    d.hold = true;
+    const selection = chatSwitch(d.api);
+    const slow = selection.begin('slow');
+    const fast = selection.begin('fast');
+    selection.mounted('slow');
+    expect(slow()).toBe(false);
+    expect(d.api.followed).toEqual(['fast']);
+    selection.cancel();
+    await d.release();
+    expect(fast()).toBe(false);
+    expect(d.api.followed).toEqual([]);
   });
 });

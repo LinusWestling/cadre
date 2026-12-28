@@ -249,7 +249,7 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
   }
 
   async function findConfig(repoId: string, configId: string) {
-    const repo = await ctx.repos.require(repoId);
+    const repo = await ctx.repos.requireLocation(repoId);
     const config = (await readRunConfigs(repo.path)).find((c) => c.id === configId);
     if (!config) return fail('not_found', `no run configuration "${configId}"`);
     return { repo, config };
@@ -382,13 +382,13 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
   });
 
   router.register('devserver.configs', async ({ repoId }) =>
-    readRunConfigs((await ctx.repos.require(repoId)).path),
+    readRunConfigs((await ctx.repos.requireLocation(repoId)).path),
   );
   router.register('devserver.saveConfigs', async ({ repoId, configs }) =>
-    writeRunConfigs((await ctx.repos.require(repoId)).path, configs),
+    writeRunConfigs((await ctx.repos.requireLocation(repoId)).path, configs),
   );
   router.register('devserver.state', async ({ repoId }) => {
-    const repo = await ctx.repos.require(repoId);
+    const repo = await ctx.repos.requireLocation(repoId);
     const [configs, detected] = await Promise.all([readRunConfigs(repo.path), scan(repoId, repo.path)]);
     const configured = configs.map((c) => {
       const r = runs.get(key(repoId, c.id));
@@ -427,7 +427,7 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
       // Look again first: the port may belong to another process by now, and that one was not asked about.
       await scans.get(repoId)?.p;
       scans.delete(repoId);
-      await scan(repoId, (await ctx.repos.require(repoId)).path);
+      await scan(repoId, (await ctx.repos.requireLocation(repoId)).path);
       if (scans.get(repoId)?.failed)
         return fail('internal', 'Could not read which servers run. Nothing was stopped: try again.');
     }

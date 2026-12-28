@@ -22,6 +22,7 @@ import type { Inspection } from '../InlineReview.tsx';
 import { orderedExcerpt } from '../mapActivity.ts';
 import { useSkills } from '../SlashMenu.tsx';
 import { ToolCard } from '../ToolCard.tsx';
+import { useHistory } from './history.ts';
 
 /** Who speaks in the agent turns. */
 export interface TimelineAgent {
@@ -101,6 +102,7 @@ export function Timeline({
     [available, ordered],
   );
   const blocks = useMemo(() => groupTimeline(main), [main]);
+  const { timeline, offset } = useHistory(blocks.length, target);
   // "Working · 5m 52s" lives in the status bar above the composer, not in the chat.
 
   const one = (it: ChatItem): ReactNode => {
@@ -132,8 +134,8 @@ export function Timeline({
     );
 
   return (
-    <div className="ag-tl" data-testid="timeline">
-      {blocks.map((b) =>
+    <div ref={timeline} className="ag-tl" data-testid="timeline">
+      {(offset ? blocks.slice(offset) : blocks).map((b) =>
         b.t === 'user' ? (
           <UserBubble key={b.item.id} item={b.item} sessionId={sessionId} knownSkills={knownSkills} />
         ) : (
