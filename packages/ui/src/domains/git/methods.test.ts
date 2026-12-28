@@ -140,3 +140,12 @@ it.each([
   );
   expect(diffCall(state, 2, line, line.indexOf(name))?.from).toBe(decl.indexOf(name));
 });
+
+it('preserves generic type arguments as plain text in XML documentation', async () => {
+  const doc = `class Service {
+    /// <summary>Returns a <c>List<T></c> for <paramref name="key"/>.</summary>
+    public List<T> Get(string key) => new();
+  }`;
+  const { state } = await source('cs', doc);
+  expect(definitionAt(state, doc.indexOf('Get'))?.definition.description).toBe('Returns a List<T> for key.');
+});

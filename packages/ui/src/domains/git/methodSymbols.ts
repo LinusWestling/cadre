@@ -21,9 +21,12 @@ function description(doc: Text, line: number) {
     rows.unshift(s.replace(/^(?:\/{2,3}|\/\*+|\*\/?|#|--)/, '').replace(/\*\/$/, ''));
   }
   const raw = rows.join(' ');
+  // Both tooltip renderers use plain text. Unwrap known documentation elements
+  // only, so type parameters and comparisons retain their angle brackets.
   return (raw.match(/<summary>(.*?)<\/summary>/i)?.[1] ?? raw)
-    .replace(/<(?:see|paramref)\s+(?:cref|name)="([^"]+)"\s*\/>/g, '$1')
-    .replace(/<[^>]*>/g, '')
+    .replace(/<(?:see|paramref|typeparamref)\s+(?:cref|name)="([^"]+)"\s*\/>/g, '$1')
+    .replace(/<\/?(?:c|code)>/g, '')
+    .replace(/<\/?para>|<br\s*\/?>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 600);
