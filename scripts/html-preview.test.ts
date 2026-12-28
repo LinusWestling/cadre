@@ -20,7 +20,7 @@ const chrome = [
 ].find((p) => p && existsSync(p));
 
 // Only a browser exercises the inherited CSP and the implicit navigation after a link handler runs.
-// The macOS CI runner includes Chrome. Other local environments can point CHROME_BIN at Chromium.
+// The Linux CI runner includes Chrome. Other local environments can point CHROME_BIN at Chromium.
 it.skipIf(!chrome && !process.env.CI)(
   'keeps interactive HTML alive across link clicks in the isolated frame',
   async () => {
