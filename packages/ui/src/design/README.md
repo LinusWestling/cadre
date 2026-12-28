@@ -73,3 +73,5 @@ Call `useFoldMotion().prepare` before an explicit fold to animate a compact grou
 Anchored `Menu` and `PortalPopover` entrances use Web Animations in `Popover.tsx` with their own timing.
 Respect reduced motion in both CSS and Web Animations.
 `PairBridge` connects the computer and phone during word matching. Set `paired` only after confirmation.
+
+`SplitPane.tsx` provides useSplitPane and PaneGrip for resizable workspace panels. The grip supports pointer capture, arrows, Home/End and double-click reset. The host tracks its actual space and preserves the preferred size across temporary constraints.

@@ -83,7 +83,6 @@ export function ReviewMain({
   onAgent,
   onNewBranch,
   bar,
-  commitBar,
 }: {
   repo: RepoInfo;
   /** Shown before the path in a folder workspace, where several repositories share the tab. */
@@ -115,7 +114,6 @@ export function ReviewMain({
   onAgent: () => void;
   onNewBranch: () => void;
   bar: (title: ReactNode, extra: ReactNode) => ReactNode;
-  commitBar: ReactNode;
 }) {
   const { checkout } = useApp();
   const branch = status.branch.branch;
@@ -162,11 +160,7 @@ export function ReviewMain({
           ariaLabel="Diff side"
         />
       )}
-      {sidebar === 'base' && baseRef && branch && (
-        <span className="chip mono">
-          {baseRef}…{branch}
-        </span>
-      )}
+      {sidebar === 'base' && baseRef && branch && <span className="chip mono">{baseRef} → working tree</span>}
       {editing && dirty && (
         <span className="chip warn" data-testid="unsaved-chip">
           ● unsaved
@@ -275,6 +269,7 @@ export function ReviewMain({
         <div className="scroll">
           <DiffView
             source={local ?? disk}
+            review
             key={file.path}
             lookup={lookup}
             onDefinition={onDefinition}
@@ -315,7 +310,6 @@ export function ReviewMain({
       )}
       {bar(title, discard)}
       {body}
-      {commitBar}
       {ask.layer}
     </section>
   );

@@ -1,10 +1,11 @@
-import type { MethodParams } from '@aieditor/shared';
+import type { GitCommit, MethodParams } from '@aieditor/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../api/client.ts';
 import { useEvent, useRpc } from '../../api/hooks.ts';
 import { useApp } from '../../state/app.tsx';
 import { type Destination, importChecks, importDefinition } from './importDefinition.ts';
 import { pollPullRequest } from './logic.ts';
+import type { CommitPair } from './reviewDiffs.ts';
 import { type ImportTarget, SYMBOL_LIMIT } from './symbols.ts';
 
 /**
@@ -155,4 +156,49 @@ export function useBaseDiffList(base: string | null, revision: string) {
     last.current = revision;
   }, [base, revision, reload]);
   return query;
+}
+
+/** One log page at a time. Never append a late answer from another checkout or branch. */
+export function useCommitPages(active: boolean, head: string | null, all: boolean) {
+  const { repo } = useApp();
+  const repoId = repo?.id;
+  const key = JSON.stringify([repoId, head, all]);
+  const [pages, setPages] = useState<{ key: string; prior: GitCommit[]; skip: number }>({
+    key,
+    prior: [],
+    skip: 0,
+  });
+  if (key !== pages.key) setPages({ key, prior: [], skip: 0 });
+  const limit = 100;
+  const page = useRpc(
+    'git.log',
+    active && repoId && key === pages.key
+      ? {
+          repoId,
+          limit,
+          skip: pages.skip,
+          ...(all ? { all: true } : head ? { ref: head } : {}),
+        }
+      : null,
+  );
+  const commits = useMemo(() => {
+    const unique = new Map([...pages.prior, ...(page.data ?? [])].map((c) => [c.oid, c]));
+    return [...unique.values()];
+  }, [pages.prior, page.data]);
+  const more = page.data?.length === limit;
+  return {
+    commits,
+    loading: page.loading,
+    error: page.error,
+    retry: page.reload,
+    more,
+    next: () => {
+      if (more && !page.loading) setPages({ key, prior: commits, skip: pages.skip + limit });
+    },
+  };
+}
+
+export function useCommitFiles(compare: CommitPair | null) {
+  const { repo } = useApp();
+  return useRpc('git.diffList', repo && compare ? { repoId: repo.id, compare } : null);
 }

@@ -8,6 +8,8 @@ const ROWS: Array<[string, string]> = [
   ['C', 'Write the commit message'],
   [hint('⏎'), 'Commit (in the message box)'],
   ['Esc', 'Leave the message box'],
+  ['Shift-click', 'Compare from a second commit'],
+  ['X', 'Swap the two commits'],
   ['V', 'Split / unified diff'],
   ['W', 'Wrap long lines'],
   ['E', 'Edit the file / back to the diff'],

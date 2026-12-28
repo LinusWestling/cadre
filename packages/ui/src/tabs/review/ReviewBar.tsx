@@ -23,13 +23,52 @@ const MORE: ReadonlyArray<[icon: string, label: string, cmd: ReviewCmd]> = [
   ['cmd', 'Keyboard shortcuts', 'keys'],
 ];
 
-/** Toolbar over the diff: view switch + Fetch / Pull / Push + the ⋯ menu (cr-more). */
-export function ReviewBar({
+export function FileBar({
   title,
+  extra,
   view,
   onView,
   wrap,
   onWrap,
+  narrow,
+  readOnly,
+}: {
+  title: ReactNode;
+  extra?: ReactNode;
+  view: View;
+  onView: (view: View) => void;
+  wrap: boolean;
+  onWrap: () => void;
+  narrow: boolean;
+  readOnly?: boolean;
+}) {
+  const options = VIEWS.filter((v) => (!narrow || v.value !== 'split') && (!readOnly || v.value !== 'edit'));
+  return (
+    <div className="ph cr-filebar">
+      {title}
+      <span className="sp" />
+      {extra}
+      {options.length > 1 && (
+        <Segmented value={view} options={options} onChange={onView} ariaLabel="Diff view" />
+      )}
+      {view !== 'edit' && (
+        <button
+          type="button"
+          className={`btn sm ghost${wrap ? ' on' : ''}`}
+          aria-pressed={wrap}
+          title="Wrap long lines (W)"
+          onClick={onWrap}
+          data-testid="wrap-btn"
+        >
+          Wrap
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function ReviewBar({
+  children,
   narrow,
   status,
   busy,
@@ -38,26 +77,16 @@ export function ReviewBar({
   onPull,
   onPush,
   onCmd,
-  extra,
-  wrapBar,
 }: {
-  title: ReactNode;
-  view?: View | undefined;
-  onView?: ((v: View) => void) | undefined;
-  wrap?: boolean | undefined;
-  onWrap?: (() => void) | undefined;
+  children?: ReactNode;
   narrow: boolean;
   status: GitStatus | undefined;
   busy: boolean;
-  /** The one of the three under way: its button says so. */
-  remote?: RemoteOp | undefined;
+  remote?: RemoteOp;
   onFetch: () => void;
   onPull: () => void;
   onPush: () => void;
-  onCmd: (c: ReviewCmd) => void;
-  extra?: ReactNode;
-  /** Let the toolbar flow onto a second line instead of running out of its panel. */
-  wrapBar?: boolean;
+  onCmd: (cmd: ReviewCmd) => void;
 }) {
   const [moreAnchor, setMoreAnchor] = useState<HTMLButtonElement | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -78,30 +107,8 @@ export function ReviewBar({
   const noUpstream = !!head?.branch && !head.upstream;
   const unborn = !!head && head.oid === null && !!head.branch;
   return (
-    <div className={wrapBar ? 'ph review-bar wrapbar' : 'ph review-bar'}>
-      {title}
-      <span className="sp" />
-      {extra}
-      {view && onView && (
-        <Segmented
-          value={view}
-          options={narrow ? VIEWS.filter((v) => v.value !== 'split') : VIEWS}
-          onChange={onView}
-          ariaLabel="Diff view"
-        />
-      )}
-      {view && view !== 'edit' && onWrap && (
-        <button
-          type="button"
-          className={`btn sm ghost${wrap ? ' on' : ''}`}
-          aria-pressed={wrap}
-          title="Wrap long lines (W)"
-          onClick={onWrap}
-          data-testid="wrap-btn"
-        >
-          Wrap
-        </button>
-      )}
+    <div className="cr-bar">
+      {children}
       <span className="row review-remote">
         <button
           type="button"

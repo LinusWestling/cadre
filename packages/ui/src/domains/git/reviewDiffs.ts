@@ -1,6 +1,7 @@
 import type { GitDiffFile } from '@aieditor/shared';
 import type { ApiClient } from '../../api/client.ts';
 
+export type CommitPair = { from: string | null; to: string };
 export type DiffSide = 'unstaged' | 'staged' | 'base';
 export type DiffTarget = { side: DiffSide; path: string; oldPath?: string };
 export type DiffResult = GitDiffFile | Error | undefined;
@@ -14,7 +15,7 @@ const batchSize = 24;
 export function reviewDiffs(
   api: Pick<ApiClient, 'call'>,
   repoId: string,
-  base: string | null,
+  base: string | CommitPair | null,
   targets: DiffTarget[],
   publish: (batch: DiffBatch, priority: boolean) => void,
 ) {
@@ -37,7 +38,13 @@ export function reviewDiffs(
     try {
       const files = await api.call('git.diff', {
         repoId,
-        ...(side === 'staged' ? { staged: true } : side === 'base' ? { base: base! } : {}),
+        ...(side === 'staged'
+          ? { staged: true }
+          : side !== 'base'
+            ? {}
+            : typeof base === 'string'
+              ? { base }
+              : { compare: base! }),
         ...(paths.length === 1 ? { path: paths[0] } : { paths }),
       });
       const byPath = new Map(files.map((f) => [f.path, f]));

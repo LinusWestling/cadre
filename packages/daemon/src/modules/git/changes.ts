@@ -55,6 +55,7 @@ async function listUntracked(cwd: string, only?: string[]): Promise<string[]> {
 }
 
 export interface DiffQuery {
+  compare?: { from: string | null; to: string } | undefined;
   path?: string | undefined;
   paths?: string[] | undefined;
   staged?: boolean | undefined;
@@ -70,12 +71,33 @@ async function baseStart(cwd: string, base: string) {
   return mb.exitCode === 0 ? mb.stdout.trim() : base;
 }
 
+async function comparisonArgs(cwd: string, compare: { from: string | null; to: string }) {
+  const format = (await git(cwd, ['rev-parse', '--show-object-format'])).trim();
+  const length = format === 'sha256' ? 64 : 40;
+  for (const oid of [compare.from, compare.to]) {
+    if (!oid) continue;
+    if (oid.length !== length) fail('bad_request', 'Comparison endpoints must be full object IDs');
+    const type = (await git(cwd, ['cat-file', '-t', oid])).trim();
+    if (type !== 'commit') fail('bad_request', 'Comparison endpoints must be commits');
+  }
+  if (compare.from) return ['diff', compare.from, compare.to];
+  const parents = (await git(cwd, ['rev-list', '--parents', '-n', '1', compare.to])).trim().split(' ');
+  if (parents.length !== 1) fail('bad_request', 'An empty-tree comparison requires a root commit');
+  return ['diff-tree', '--root', '--no-commit-id', '-r', compare.to];
+}
+
 /** Preserve both sides of renames so a later targeted patch still detects the move. */
-export async function diffList(repo: RepoRef, base: string) {
-  const from = await baseStart(repo.path, base);
+export async function diffList(
+  repo: RepoRef,
+  q: { base: string } | { compare: { from: string | null; to: string } },
+) {
+  const args =
+    'compare' in q
+      ? await comparisonArgs(repo.path, q.compare)
+      : ['diff', await baseStart(repo.path, q.base)];
   const [raw, untracked] = await Promise.all([
-    git(repo.path, ['diff', ...DIFF_FLAGS, '--name-status', '-z', from, '--']),
-    listUntracked(repo.path),
+    git(repo.path, [...args, ...DIFF_FLAGS, '--name-status', '-z', '--']),
+    'compare' in q ? Promise.resolve([]) : listUntracked(repo.path),
   ]);
   const parts = raw.split('\0');
   const files: Pick<GitDiffFile, 'path' | 'oldPath' | 'status'>[] = [];
@@ -97,6 +119,10 @@ export async function readDiff(repo: RepoRef, q: DiffQuery): Promise<ParsedDiffF
   for (const rel of paths) await resolveInside(cwd, rel, 'entry');
   const literals = paths.map((p) => `:(literal)${p}`);
   const pathspec = literals.length ? ['--', ...literals] : [];
+  if (q.compare) {
+    const args = await comparisonArgs(cwd, q.compare);
+    return parseDiff(await git(cwd, [...args, '-p', ...DIFF_FLAGS, ...ctx, ...pathspec]));
+  }
   if (q.commit) {
     const parents = (await git(cwd, ['rev-list', '--parents', '-n', '1', q.commit])).trim().split(' ');
     const parent = parents[1];

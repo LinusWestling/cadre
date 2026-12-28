@@ -1,6 +1,11 @@
 import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { useMedia } from '../../design/hooks/useMedia.ts';
-import { type DiffResult, type DiffTarget, reviewDiffs } from '../../domains/git/reviewDiffs.ts';
+import {
+  type CommitPair,
+  type DiffResult,
+  type DiffTarget,
+  reviewDiffs,
+} from '../../domains/git/reviewDiffs.ts';
 import { useApp } from '../../state/app.tsx';
 
 export function useNarrow(maxWidth = 1080): boolean {
@@ -20,7 +25,7 @@ function empty(key: string) {
 export function useDiffSet(
   targets: DiffTarget[],
   selected: DiffTarget | null,
-  base: string | null,
+  base: string | CommitPair | null,
   sig: string,
   fsTick: number,
 ) {

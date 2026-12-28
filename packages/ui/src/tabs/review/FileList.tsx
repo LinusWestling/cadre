@@ -261,7 +261,7 @@ export function BaseList({
 }: {
   tree?: boolean;
   filter?: string;
-  base: string;
+  base: string | null;
   files: Pick<GitDiffFile, 'path' | 'status'>[] | undefined;
   diffs: ReadonlyMap<string, DiffResult>;
   sel: Selection | null;
@@ -289,11 +289,13 @@ export function BaseList({
   );
   return (
     <>
-      <div className="grp">
-        <span className="cap">
-          Changed since {base} · <RollingNumber value={sorted.length} />
-        </span>
-      </div>
+      {base && (
+        <div className="grp">
+          <span className="cap">
+            Changed since {base} · <RollingNumber value={sorted.length} />
+          </span>
+        </div>
+      )}
       {tree ? (
         <FileTree
           scope="base"

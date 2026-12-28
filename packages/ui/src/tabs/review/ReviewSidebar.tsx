@@ -1,17 +1,14 @@
 import type { GitStatus } from '@aieditor/shared';
-import { type ReactNode, useCallback, useState } from 'react';
+import type { ReactNode } from 'react';
 import { IconButton, Segmented } from '../../design/controls.tsx';
-import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { sendTreeCmd } from '../../domains/git/FileTree.tsx';
-import { BasePicker } from './BasePicker.tsx';
 import { FileBrowser } from './FileBrowser.tsx';
 import { BaseList, ChangesList } from './FileList.tsx';
 import type { Selection, Sidebar } from './selection.ts';
 import type { useReviewActions } from './useReviewActions.ts';
 import type { useReviewFiles } from './useReviewFiles.ts';
-import { sendReviewCmd } from './util.ts';
 
-const FILE_VIEWS = [
+export const FILE_VIEWS = [
   { value: 'tree', label: 'Tree', title: 'Folders as a tree', testid: 'view-tree' },
   { value: 'list', label: 'List', title: 'Flat list', testid: 'view-list' },
 ] as const;
@@ -22,11 +19,7 @@ export function ReviewSidebar({
   status,
   error,
   sidebar,
-  onSidebar,
   baseRef,
-  onPickBase,
-  baseOpen,
-  onBaseOpen,
   fileView,
   onFileView,
   filter,
@@ -43,11 +36,7 @@ export function ReviewSidebar({
   status: GitStatus;
   error: Error | undefined;
   sidebar: Sidebar;
-  onSidebar: (s: Sidebar) => void;
   baseRef: string | null;
-  onPickBase: (b: string) => void;
-  baseOpen: boolean;
-  onBaseOpen: (open: boolean) => void;
   fileView: 'tree' | 'list';
   onFileView: (v: 'tree' | 'list') => void;
   filter: string;
@@ -60,75 +49,11 @@ export function ReviewSidebar({
   onBrowse: (path: string) => void;
   commitBar: ReactNode;
 }) {
-  const [baseAnchor, setBaseAnchor] = useState<HTMLButtonElement | null>(null);
-  const closeBase = useCallback(() => onBaseOpen(false), [onBaseOpen]);
-  const head = status.branch;
   const changedCount = status.entries.length;
   const { fq } = files;
-  const tabs = [
-    {
-      value: 'changes',
-      label: (
-        <span>
-          Changes <RollingNumber key={status.repoId} value={changedCount} />
-        </span>
-      ),
-      testid: 'tab-changes',
-    },
-    {
-      value: 'base',
-      label: `vs ${baseRef ?? 'base'}`,
-      testid: 'tab-base',
-      disabled: !head.oid,
-      title: !head.oid
-        ? 'No commits yet: nothing to compare against'
-        : baseRef
-          ? `Everything since ${baseRef}`
-          : 'Choose a base branch',
-    },
-  ] as const;
-  const pickTab = (v: Sidebar) => {
-    if (v !== 'base') return onSidebar(v);
-    if (!baseRef) return sendReviewCmd('base');
-    onSidebar('base');
-    onSelect(null);
-  };
-
   return (
-    <aside className="panel side rel review-files" data-testid="review-files">
+    <aside className="panel rel review-files" data-testid="review-files">
       {picker}
-      <div className="ph wrapbar review-side-h">
-        <Segmented value={sidebar} options={tabs} onChange={pickTab} ariaLabel="Files to review" />
-        <span className="sp" />
-        <IconButton
-          icon="folder"
-          label="All files"
-          size="s"
-          ghost
-          className={sidebar === 'files' ? 'on' : undefined}
-          onClick={() => onSidebar(sidebar === 'files' ? 'changes' : 'files')}
-          data-testid="tab-files"
-        />
-        <IconButton
-          icon="branch"
-          label="Choose base branch"
-          size="s"
-          ghost
-          ref={setBaseAnchor}
-          onClick={() => onBaseOpen(!baseOpen)}
-          data-testid="base-btn"
-        />
-        {baseOpen && (
-          <BasePicker
-            anchor={baseAnchor}
-            current={head.branch}
-            chosen={baseRef}
-            upstream={head.upstream}
-            onPick={onPickBase}
-            onClose={closeBase}
-          />
-        )}
-      </div>
       <div className="fill">
         <div className="scroll">
           <div className="list flist">
