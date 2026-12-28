@@ -53,7 +53,7 @@ export function menuSide(o: {
   const outside = Math.max(above, below);
   const aboveChip = o.chipTop - MENU_GAP - o.clipTop - MENU_EDGE;
   if (outside < 300 && aboveChip > outside) {
-    return { above: true, maxHeight: Math.min(MENU_MAX, aboveChip), overlap: true };
+    return { above: true, maxHeight: Math.max(0, Math.min(MENU_MAX, aboveChip)), overlap: true };
   }
   const up = above >= MENU_MAX || above >= below;
   return { above: up, maxHeight: Math.max(0, Math.min(MENU_MAX, up ? above : below)) };

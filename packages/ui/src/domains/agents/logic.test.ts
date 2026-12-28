@@ -58,6 +58,10 @@ describe('menuSide', () => {
     const side = menuSide({ chipTop: 514, chipBottom: 542, composerTop: 118, clipTop: 0, clipBottom: 726 });
     expect(side).toEqual({ above: true, maxHeight: 480, overlap: true });
   });
+  it('keeps the height valid when even the trigger margins cannot fit', () => {
+    const side = menuSide({ chipTop: 70, chipBottom: 98, composerTop: 60, clipTop: 60, clipBottom: 100 });
+    expect(side.maxHeight).toBe(0);
+  });
   it('never asks for more height than the side it picked has', () => {
     const side = menuSide({ chipTop: 250, chipBottom: 274, composerTop: 200, clipTop: 60, clipBottom: 400 });
     expect(side).toEqual({ above: true, maxHeight: 176, overlap: true });
