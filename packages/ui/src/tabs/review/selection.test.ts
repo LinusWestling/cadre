@@ -1,6 +1,6 @@
 import type { GitFileState, GitStatusEntry } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
-import { changedFiles } from './changes.ts';
+import { changedFiles, changeTargets } from './changes.ts';
 import {
   filesStep,
   keepSelection,
@@ -147,4 +147,19 @@ describe('filesStep', () => {
     expect(filesStep(gone, { ...o, base: undefined })).toEqual({ do: 'pick', sel: null });
     expect(filesStep(gone, { ...o, sidebar: 'base', baseFiles: [] })).toEqual({ do: 'pick', sel: null });
   });
+});
+
+it('keeps the original path on the renamed side only, including intent-to-add renames', () => {
+  const files = changedFiles(
+    [
+      { ...entry('new.ts', 'unmodified', 'renamed'), origPath: 'old.ts' },
+      { ...entry('other.ts', 'renamed', 'modified'), origPath: 'first.ts' },
+    ],
+    '',
+  );
+  expect(changeTargets(files)).toEqual([
+    { side: 'unstaged', path: 'new.ts', oldPath: 'old.ts' },
+    { side: 'unstaged', path: 'other.ts' },
+    { side: 'staged', path: 'other.ts', oldPath: 'first.ts' },
+  ]);
 });

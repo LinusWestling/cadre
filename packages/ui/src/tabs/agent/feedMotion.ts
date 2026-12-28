@@ -91,9 +91,9 @@ export function useFeedMotion(pinned: ReturnType<typeof useStickToBottom>, activ
     if (!pinned.following) {
       if (Math.abs(shift) >= 0.5) el.scrollTop -= shift;
       after.scroll = el.scrollTop;
-      return;
     }
-    const reduce = reducedMotion();
+    // Keep badges active while reading history, without moving any rows.
+    const reduce = !pinned.following || reducedMotion();
     if (reduce) motion.current?.cancel();
     if (Math.abs(shift) >= 0.5 && !reduce && list.animate) {
       const current =

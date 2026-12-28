@@ -123,6 +123,21 @@ describe('agent map', () => {
       state(child, [run, { kind: 'user', id: 'later', at: later, source: 'desktop', text: 'Next' }]),
     ).toBeUndefined();
   });
+  it('ends a tool turn at delivery even when the prompt was queued before that tool started', () => {
+    const prompt = { kind: 'user', id: 'queued', at, source: 'desktop', text: 'Next' } as const;
+    const run = {
+      ...tool,
+      at: later,
+      toolCall: { ...tool.toolCall, startedAt: later, status: 'running' as const },
+    };
+    const state = (item: ChatItem) => {
+      const data = new Map([[child.id, snapshot(...excerpt([item, run]))]]);
+      return merged([child], data, '', []).find((r) => r.item.id === run.id)?.status;
+    };
+    expect(state({ ...prompt, delivery: 'queued' })).toBe('Running');
+    expect(state({ ...prompt, delivery: 'sent', sentAt: '2026-12-27T15:00:03.000Z' })).toBeUndefined();
+  });
+
   it('hides just the matching tool until its decision resolves', () => {
     const data = new Map([
       [lead.id, snapshot(tool)],

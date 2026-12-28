@@ -11,14 +11,17 @@ export interface ParsedDiffFile extends GitDiffFile {
 
 const HUNK_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/;
 
-const unquote = (p: string): string => {
-  if (!p.startsWith('"')) return p;
-  try {
-    return JSON.parse(p) as string;
-  } catch {
-    return p.slice(1, -1);
-  }
-};
+// Git uses C escapes even with core.quotepath=off. In that mode non-ASCII
+// text stays UTF-8 but control characters can still use octal escapes.
+const escapes: Record<string, string> = { a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r' };
+function unquote(p: string): string {
+  if (!p.startsWith('"') || !p.endsWith('"')) return p;
+  return p
+    .slice(1, -1)
+    .replace(/\\([0-7]{3}|.)/g, (_, code: string) =>
+      code.length === 3 ? String.fromCharCode(Number.parseInt(code, 8)) : (escapes[code] ?? code),
+    );
+}
 
 /** Parse the output of `git diff` (any mode). Pure, so it is unit-tested without git. */
 export function parseDiff(raw: string): ParsedDiffFile[] {
@@ -49,9 +52,9 @@ export function parseDiff(raw: string): ParsedDiffFile[] {
   for (const line of lines) {
     if (line.startsWith('diff --git ')) {
       closeFile();
-      const m = /^diff --git (?:"?a\/(.*?)"?) (?:"?b\/(.*?)"?)$/.exec(line);
+      const m = /^diff --git (?:"a\/(?:[^"\\]|\\.)*"|a\/.*?) ("?b\/.*)$/.exec(line);
       cur = {
-        path: unquote(m?.[2] ?? m?.[1] ?? ''),
+        path: unquote(m?.[1] ?? '').slice(2),
         status: 'modified',
         binary: false,
         additions: 0,
@@ -77,9 +80,11 @@ export function parseDiff(raw: string): ParsedDiffFile[] {
           cur.status = 'copied';
           cur.oldPath = unquote(line.slice(10));
         } else if (line.startsWith('copy to ')) cur.path = unquote(line.slice(8));
-        else if (line.startsWith('+++ b/')) cur.path = unquote(line.slice(6));
-        else if (line.startsWith('--- a/') && cur.status === 'deleted') cur.path = unquote(line.slice(6));
-        else if (line.startsWith('Binary files') || line.startsWith('GIT binary patch')) cur.binary = true;
+        else if (line.startsWith('+++ ') || (line.startsWith('--- ') && cur.status === 'deleted')) {
+          // A path containing spaces can have a trailing tab before the optional timestamp.
+          const name = unquote(line.slice(4).split('\t', 1)[0] ?? '');
+          if (name.startsWith('b/') || name.startsWith('a/')) cur.path = name.slice(2);
+        } else if (line.startsWith('Binary files') || line.startsWith('GIT binary patch')) cur.binary = true;
         continue;
       }
     }

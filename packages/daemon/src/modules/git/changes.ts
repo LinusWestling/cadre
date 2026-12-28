@@ -1,4 +1,4 @@
-import { stat } from 'node:fs/promises';
+import { lstat } from 'node:fs/promises';
 import path from 'node:path';
 import type { GitDiffFile, GitOpResult } from '@aieditor/shared';
 import { fail } from '../../core/errors.ts';
@@ -19,12 +19,14 @@ async function untrackedDiff(cwd: string, rel: string): Promise<ParsedDiffFile |
   const abs = path.join(cwd, rel);
   let size = 0;
   try {
-    const st = await stat(abs);
+    const st = await lstat(abs);
     if (!st.isFile()) return undefined;
     size = st.size;
   } catch {
     return undefined;
   }
+  // The untracked fallback can open worktree contents. Confine the whole path.
+  await resolveInside(cwd, rel);
   if (size > MAX_UNTRACKED_DIFF) {
     return {
       path: rel,
@@ -92,7 +94,7 @@ export async function readDiff(repo: RepoRef, q: DiffQuery): Promise<ParsedDiffF
   const cwd = repo.path;
   const ctx = [`-U${q.contextLines ?? 3}`];
   const paths = q.paths ?? (q.path ? [q.path] : []);
-  await confineAll(cwd, paths);
+  for (const rel of paths) await resolveInside(cwd, rel, 'entry');
   const literals = paths.map((p) => `:(literal)${p}`);
   const pathspec = literals.length ? ['--', ...literals] : [];
   if (q.commit) {

@@ -6,7 +6,7 @@ import type { DiffTarget } from '../../domains/git/reviewDiffs.ts';
 import { treeOrder } from '../../domains/git/tree.ts';
 import { useApp } from '../../state/app.tsx';
 import type { ReviewOpen } from '../../state/reviewLink.ts';
-import { changedFiles } from './changes.ts';
+import { changedFiles, changeTargets } from './changes.ts';
 import {
   keepSelection,
   type ReviewItem,
@@ -70,11 +70,7 @@ export function useReviewFiles(
     if (sidebar === 'base') {
       for (const { path, oldPath } of baseFiles ?? []) list.push({ side: 'base', path, oldPath });
     } else if (sidebar === 'changes') {
-      for (const c of all) {
-        if (c.path.endsWith('/')) continue;
-        if (c.unstaged) list.push({ side: 'unstaged', path: c.path });
-        if (c.staged) list.push({ side: 'staged', path: c.path, oldPath: c.entry.origPath });
-      }
+      return changeTargets(all);
     }
     return list;
   }, [status, repo?.id, sidebar, baseFiles, all]);

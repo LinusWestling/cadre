@@ -116,6 +116,70 @@ describe('git over the router', () => {
     });
   });
 
+  it('keeps an unstaged intent-to-add move as a rename when both names are requested', async () => {
+    const { repo, call } = await setup({ 'old.txt': 'first\nsecond\n' });
+    repo.git('mv', 'old.txt', 'new.txt');
+    repo.git('reset', '-q', 'HEAD', '--', 'old.txt', 'new.txt');
+    repo.git('add', '-N', 'new.txt');
+    expect(await call('git.status')).toMatchObject({
+      ok: true,
+      result: { entries: [{ path: 'new.txt', origPath: 'old.txt', worktree: 'renamed' }] },
+    });
+    expect(await call('git.diff', { paths: ['new.txt', 'old.txt'] })).toMatchObject({
+      ok: true,
+      result: [{ path: 'new.txt', oldPath: 'old.txt', status: 'renamed', hunks: [] }],
+    });
+  });
+
+  it('round-trips Git-quoted filenames through the base list and targeted patches', async () => {
+    const paths = ['tab\there', 'with"quote', 'back\\slash', 'name with spaces', 'control\x01'];
+    const { repo, call } = await setup(Object.fromEntries(paths.map((p) => [p, 'before\n'])));
+    for (const name of paths) await repo.write(name, 'after\n');
+    const expected = expect.arrayContaining(paths.map((path) => expect.objectContaining({ path })));
+    expect(await call('git.diffList', { base: 'main' })).toMatchObject({ ok: true, result: expected });
+    expect(await call('git.diff', { base: 'main', paths })).toMatchObject({ ok: true, result: expected });
+  });
+
+  it('reads tracked link metadata without exposing external files or traversing linked directories', async () => {
+    const { repo, call } = await setup();
+    const outside = await tempDir();
+    const secret = path.join(outside, 'secret');
+    await writeFile(secret, 'private data');
+    await symlink(secret, path.join(repo.dir, 'link'));
+    repo.git('add', 'link');
+    await repo.write('a.txt', 'modified\n');
+    const r = await call('git.diff', { base: 'main', paths: ['link', 'a.txt'] });
+    expect(r).toMatchObject({ ok: true, result: [{ path: 'a.txt' }, { path: 'link' }] });
+    expect(JSON.stringify(r)).not.toContain('private data');
+    await symlink(outside, path.join(repo.dir, 'out'));
+    expect(await call('git.diff', { path: 'out/secret' })).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
+    expect(await call('git.diff', { path: '..' })).toMatchObject({ ok: false });
+    expect(await call('git.diff', { path: secret })).toMatchObject({ ok: false });
+    await symlink(secret, path.join(repo.dir, 'untracked'));
+    expect(await call('git.diff', { path: 'untracked' })).toMatchObject({ ok: true, result: [] });
+    expect(await call('fs.read', { path: 'link' })).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
+  });
+
+  it('allows historical paths under a directory replaced by a file', async () => {
+    const { repo, call } = await setup({ 'tree/sub/leaf': 'old\n', ordinary: 'before\n' });
+    repo.git('rm', '-qr', 'tree');
+    await repo.write('tree', 'replacement\n');
+    await repo.write('ordinary', 'after\n');
+    repo.git('add', '.');
+    for (const query of [{ base: 'main' }, { staged: true }]) {
+      expect(await call('git.diff', { ...query, paths: ['tree/sub/leaf', 'ordinary'] })).toMatchObject({
+        ok: true,
+        result: [{ path: 'ordinary' }, { path: 'tree/sub/leaf', status: 'deleted' }],
+      });
+    }
+  });
+
   it('answers git.stage end to end and pushes a git.changed event right after', async () => {
     const { repo, call, waitFor } = await setup();
     await call('git.status'); // starts the watcher

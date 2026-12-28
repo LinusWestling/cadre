@@ -11,23 +11,14 @@ export function tabDirection(from: TabId | null, to: TabId | null) {
 /** Animate the mounted destination. No snapshot or delayed tab handoff. */
 export function useTabMotion(tab: TabId | null, pending: boolean) {
   const body = useRef<HTMLDivElement>(null);
-  const previous = useRef<TabId | null>(null);
+  const selected = useRef<TabId | null>(null);
+  const displayed = useRef<TabId | null>(null);
+  // TopBar changes selection immediately, even while a checkout is resolving.
   useLayoutEffect(() => {
-    // A worktree lookup temporarily hides both panels. Wait for the real destination.
-    if (pending && tab) return;
-    const from = previous.current;
-    previous.current = tab;
-    const direction = tabDirection(from, tab);
+    const from = selected.current;
+    selected.current = tab;
     const el = body.current;
-    if (!direction || !el?.animate || reducedMotion()) return;
-    const timing = { duration: 220, easing: settle };
-    const panel = el.animate(
-      [
-        { opacity: 0.45, transform: `translateX(${direction * 16}px)` },
-        { opacity: 1, transform: 'none' },
-      ],
-      timing,
-    );
+    if (!tabDirection(from, tab) || !el?.animate || reducedMotion()) return;
     const buttons = el.parentElement?.querySelectorAll<HTMLButtonElement>('.top .tabs > button');
     const old = from && buttons?.[TABS.indexOf(from)];
     const next = tab && buttons?.[TABS.indexOf(tab)];
@@ -40,13 +31,26 @@ export function useTabMotion(tab: TabId | null, pending: boolean) {
               },
               { transform: 'none' },
             ],
-            { ...timing, pseudoElement: '::before' },
+            { duration: 220, easing: settle, pseudoElement: '::before' },
           )
         : undefined;
-    return () => {
-      indicator?.cancel();
-      panel.cancel();
-    };
+    return () => indicator?.cancel();
+  }, [tab]);
+
+  useLayoutEffect(() => {
+    if (pending && tab) return;
+    const direction = tabDirection(displayed.current, tab);
+    displayed.current = tab;
+    const el = body.current;
+    if (!direction || !el?.animate || reducedMotion()) return;
+    const panel = el.animate(
+      [
+        { opacity: 0.45, transform: `translateX(${direction * 16}px)` },
+        { opacity: 1, transform: 'none' },
+      ],
+      { duration: 220, easing: settle },
+    );
+    return () => panel.cancel();
   }, [tab, pending]);
   return body;
 }

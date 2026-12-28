@@ -71,7 +71,8 @@ export function orderedExcerpt({ main, pending }: ReturnType<typeof orderItems>)
       (it.kind === 'system' && (it.code === 'yolo-on' || it.code === 'yolo-off'))
     )
       continue;
-    recent.push(it);
+    // Keep the delivery order that orderItems established when sorting feed events.
+    recent.push(it.kind === 'user' && it.delivery === 'sent' && it.sentAt ? { ...it, at: it.sentAt } : it);
   }
   // Chat pins queued messages below the turn. The feed's read marker follows time.
   return recent.reverse().sort((a, b) => a.at.localeCompare(b.at));
