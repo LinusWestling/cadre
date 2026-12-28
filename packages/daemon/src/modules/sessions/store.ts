@@ -367,7 +367,7 @@ export class SessionStore {
         if (e.firstPrompt) p.firstPrompt = e.firstPrompt;
         if (e.userTitle) p.userTitle = true;
         if (e.formerExternalIds?.length) p.formerExternalIds = e.formerExternalIds;
-        await writeJson(path.join(this.#dir, `${id}.json`), p);
+        await writeJson(path.join(this.#dir, `${id}.json`), p, 'compact');
         return true;
       })
       .catch((err) => {

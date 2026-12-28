@@ -6,7 +6,6 @@ import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
 import { reducedMotion, settle } from '../../design/motion.ts';
 import { PaneGrip, useSplitPane } from '../../design/SplitPane.tsx';
-import { DiffView } from '../../domains/git/DiffView.tsx';
 import { useCommitFiles } from '../../domains/git/data.ts';
 import { readDiffSelection } from '../../domains/git/diffSelection.ts';
 import { treeOrder } from '../../domains/git/tree.ts';
@@ -16,6 +15,7 @@ import { patchProgress, type Range, reverseEntry, reversePatch } from './compari
 import { BaseList } from './FileList.tsx';
 import { PromptModal } from './PromptModal.tsx';
 import { FileBar } from './ReviewBar.tsx';
+import { ReviewDiff } from './ReviewDiff.tsx';
 import { FILE_VIEWS } from './ReviewSidebar.tsx';
 import { useDiffSet } from './useDiffSet.ts';
 import type { useGit } from './useGit.ts';
@@ -337,8 +337,9 @@ export function LogView({ history: h, run, prefs, compact, picker, divider, onKe
               >
                 {error?.message ?? 'Git returned no patch for this file.'}
               </Empty>
-            ) : patch ? (
-              <DiffView
+            ) : patch && pair ? (
+              <ReviewDiff
+                comparison={pair}
                 key={path}
                 review
                 file={patch}

@@ -102,7 +102,7 @@ it.each(['swift', 'rs', 'go', 'cs', 'java'])(
   },
 );
 
-it('offers only the new side of a diff for navigation and preserves the exact call column', async () => {
+it('offers both sides of a diff for navigation with the correct line and column', async () => {
   const language = await languageFor('example.ts')?.load();
   if (!language) throw Error('missing grammar');
   const removed: DiffLine = { kind: 'del', text: 'old()', oldNo: 1 };
@@ -118,9 +118,9 @@ it('offers only the new side of a diff for navigation and preserves the exact ca
     ],
   };
   const seen: string[] = [];
-  diffSyntax(file, language, (line, col, text) => {
-    seen.push(`${line.newNo}:${col}:${text}`);
+  diffSyntax(file, language, (line, col, text, side) => {
+    seen.push(`${side}:${side === 'old' ? line.oldNo : line.newNo}:${col}:${text}`);
     return undefined;
   });
-  expect(seen).toEqual(['1:7:clear']);
+  expect(seen).toEqual(['old:1:0:old', 'new:1:7:clear']);
 });

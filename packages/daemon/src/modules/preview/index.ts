@@ -198,7 +198,7 @@ export function registerPreview(router: Router, ctx: DaemonContext): void {
   }
 
   router.register('preview.list', async ({ repoId, target }) => {
-    const repo = await ctx.repos.require(repoId);
+    const repo = await ctx.repos.requireLocation(repoId);
     await loaded;
     const result: PreviewItem[] = [];
     const seen = new Set<string>();
@@ -229,7 +229,7 @@ export function registerPreview(router: Router, ctx: DaemonContext): void {
   });
 
   router.register('preview.locate', async ({ repoId, path: asked }) => {
-    const repo = await ctx.repos.require(repoId);
+    const repo = await ctx.repos.requireLocation(repoId);
     const known = ctx.repos.recent().filter((r) => r.id !== repoId);
     const isFile = async (p: string) => (await stat(p).catch(() => null))?.isFile() ?? false;
     // The repository a file belongs to is its git toplevel, which may be nested inside `repo`.
@@ -254,7 +254,7 @@ export function registerPreview(router: Router, ctx: DaemonContext): void {
   });
 
   router.register('preview.url', async ({ repoId, path: rel }) => {
-    const repo = await ctx.repos.require(repoId);
+    const repo = await ctx.repos.requireLocation(repoId);
     const abs = await resolveInside(repo.path, rel);
     const st = await stat(abs).catch(() => null);
     if (!st?.isFile()) fail('not_found', 'not a file');

@@ -32,7 +32,7 @@ export function registerSkills(router: Router, ctx: DaemonContext): void {
   async function roots(repoId: string | undefined): Promise<ScanRoots> {
     const base = { home: homeDir(), claudeDir: claudeConfigDir() };
     if (!repoId) return base;
-    return { ...base, repoPath: (await ctx.repos.require(repoId)).path };
+    return { ...base, repoPath: (await ctx.repos.requireLocation(repoId)).path };
   }
 
   async function list(r: ScanRoots): Promise<SkillInfo[]> {
@@ -82,14 +82,14 @@ export function registerSkills(router: Router, ctx: DaemonContext): void {
   });
 
   router.register('skills.instructions', async ({ repoId }) => {
-    const repo = await ctx.repos.require(repoId);
+    const repo = await ctx.repos.requireLocation(repoId);
     const { files, digests } = await inspectInstructions(repo.path);
     for (const [file, d] of digests) shown.set(`${repoId}:${file}`, d);
     return files;
   });
 
   router.register('skills.instructions.fix', async ({ repoId, file }) => {
-    const repo = await ctx.repos.require(repoId);
+    const repo = await ctx.repos.requireLocation(repoId);
     await applyImportFix(repo.path, file, shown.get(`${repoId}:${file}`));
     shown.delete(`${repoId}:${file}`);
     const { files, digests } = await inspectInstructions(repo.path);

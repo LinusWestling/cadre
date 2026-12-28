@@ -73,10 +73,25 @@ export function usePullRequest(params: MethodParams<'git.pullRequest'> | null) {
   return state;
 }
 
-export function useImportLookup(repoId: string, path: string, draft?: (path: string) => string | undefined) {
+export type ReviewRevision = MethodParams<'git.reviewSource'>['revision'];
+
+function changesWithRepo(revision: ReviewRevision | undefined) {
+  return !!revision && !(typeof revision === 'object' && 'commit' in revision);
+}
+
+export function useImportLookup(
+  repoId: string,
+  path: string,
+  draft?: (path: string) => string | undefined,
+  source?: ReviewRevision,
+) {
   const { api, toast } = useApp();
   const read = useCallback(
     async (candidate: string) => {
+      if (source)
+        return (
+          (await api.call('git.reviewSource', { repoId, path: candidate, revision: source })) ?? undefined
+        );
       const text = draft?.(candidate);
       if (text !== undefined) return text;
       try {
@@ -87,13 +102,14 @@ export function useImportLookup(repoId: string, path: string, draft?: (path: str
         throw error;
       }
     },
-    [api, repoId, draft],
+    [api, repoId, draft, source],
   );
   const [revision, invalidate] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: invalidate cached colours when a dependency changes
   const checks = useMemo(
     () =>
       importChecks(path, async (file) => {
+        if (source) return read(file);
         // Automatic checks only read small files eligible for Preview in this checkout.
         const text = draft?.(file);
         if (text !== undefined) return text;
@@ -102,10 +118,13 @@ export function useImportLookup(repoId: string, path: string, draft?: (path: str
         if (!item) return;
         return item.size > SYMBOL_LIMIT ? '' : read(file);
       }),
-    [api, repoId, path, read, draft, revision],
+    [api, repoId, path, read, draft, revision, source],
   );
   useEvent('fs.changed', (e) => {
-    if (e.repoId === repoId && checks.touches(e.paths)) invalidate((r) => r + 1);
+    if (!source && e.repoId === repoId && checks.touches(e.paths)) invalidate((r) => r + 1);
+  });
+  useEvent('git.changed', (e) => {
+    if (e.repoId === repoId && changesWithRepo(source)) invalidate((r) => r + 1);
   });
   return useMemo(
     () => ({
@@ -132,17 +151,20 @@ export function useImportLookup(repoId: string, path: string, draft?: (path: str
   );
 }
 
-/** Only the selected diff can use the current checkout as a source of definitions. */
-export function useDiffSource(path?: string) {
+// The selected patch is readable immediately. Load only sources the symbol resolver can use.
+export function useDiffSource(path: string | undefined, revision?: ReviewRevision) {
   const { repo } = useApp();
-  const { data, reload } = useRpc(
-    'fs.read',
-    repo && path && /\.(?:[cm]?[jt]sx?|py[wi]?)$/i.test(path) ? { repoId: repo.id, path } : null,
-  );
-  useEvent('fs.changed', (event) => {
-    if (path && event.repoId === repo?.id && event.paths.includes(path)) reload();
+  const file = repo && path && /\.(?:[cm]?[jt]sx?|py[wi]?)$/i.test(path) ? { repoId: repo.id, path } : null;
+  const disk = useRpc('fs.read', !revision ? file : null);
+  const snapshot = useRpc('git.reviewSource', file && revision ? { ...file, revision } : null);
+  useEvent('fs.changed', (e) => {
+    if (!revision && file && e.repoId === file.repoId && e.paths.includes(file.path)) disk.reload();
   });
-  return data && !data.binary ? data.content : undefined;
+  useEvent('git.changed', (e) => {
+    if (file && e.repoId === file.repoId && changesWithRepo(revision)) snapshot.reload();
+  });
+  if (revision) return { text: snapshot.data ?? undefined, loading: snapshot.loading };
+  return { text: disk.data && !disk.data.binary ? disk.data.content : undefined, loading: disk.loading };
 }
 
 /** Read names first, so a base comparison can be navigated before patch generation. */

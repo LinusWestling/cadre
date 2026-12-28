@@ -2,6 +2,9 @@
 
 export type RepoId = string;
 
+/** Maximum source length (UTF-16 code units) for the editor and diff symbol index. */
+export const REVIEW_SOURCE_LIMIT = 180_000;
+
 export interface BranchHead {
   /** Branch name, or null when HEAD is detached. */
   branch: string | null;

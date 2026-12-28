@@ -12,7 +12,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 
 ### `repos`
 - **Owns:** persisted recent repo/folder registry, repo ids and nested-repository children.
-- **Entry / public:** `repos/index.ts` → `registerRepos`; `RepoRegistry`, `repoIdFor`.
+- **Entry / public:** `repos/index.ts` → `registerRepos`; `RepoRegistry`, `repoIdFor`. Use `requireLocation` for validated checkout paths and `require` when the caller also needs fresh branch information.
 - **Files:** `registry.ts` persistence/open/require/head; `children.ts` nested repo discovery.
 - **RPCs:** `repo.recent/open/get/children/forget`. First-run `repo.discover/init` belongs to **settings**.
 - **Events:** `repo.updated` on open; `repo.forgotten` when a project is taken off the lists (kept as `hidden`).
@@ -25,6 +25,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   log/show/stash; `merge.ts` merge/conflicts; `mergeBack.ts` guarded commits and merges;
   `action.ts` operation results; `changes.ts`, `checkoutStatus.ts`
   status/checkout helpers; `watcher.ts` external and write-triggered changes.
+- **Definition navigation** uses desktop-only `git.reviewSource` to read bounded text blobs from a commit, merge base, index, conflict base or stash without opening the working copy.
 - **Comparisons:** `git.diffList` and `git.diff` accept exact commit pairs; a null starting commit requires a root commit and compares against the empty tree.
 - **Task results:** `task.ts` compares the checkout with its base. `taskChecks.ts` owns check runs and checkout trust,
   `pullRequest.ts` owns GitHub operations, and `taskProcess.ts` runs their bounded commands.

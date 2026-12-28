@@ -13,6 +13,7 @@ import { useMemo, useRef, useSyncExternalStore } from 'react';
 import { attempt, useAction } from '../../api/action.ts';
 import { ApiError } from '../../api/client.ts';
 import { useApiContext } from '../../api/context.ts';
+import { latest } from '../../api/latest.ts';
 import {
   createLiveStore,
   createLiveValue,
@@ -156,6 +157,49 @@ export const transcriptStores = createLiveStore({
     dropOn: { 'session.removed': (e) => e.sessionId },
   },
 });
+
+/**
+ * Start following on an explicit click, in parallel with repo.get and before React mounts the chat.
+ * The mounted reader takes over this same request. Only the latest selection may move the workspace.
+ */
+export function chatSwitch(api: LiveApi) {
+  const gate = latest();
+  let visible = true;
+  let pending: { id: string; leave: () => void } | undefined;
+  function release() {
+    pending?.leave();
+    pending = undefined;
+  }
+  return {
+    show() {
+      visible = true;
+      return () => {
+        visible = false;
+        gate.cancel();
+        release();
+      };
+    },
+    begin(id: string | null) {
+      const current = gate.begin();
+      // A draft may finish while React Activity has disconnected the tab's effects.
+      // Keep the selection for its return without holding a hidden transcript reader.
+      if (!visible) return current;
+      if (id !== pending?.id) {
+        release();
+        if (id) pending = { id, leave: transcriptStores(api, id).subscribe(() => {}) };
+      }
+      return current;
+    },
+    pending: () => !!pending,
+    mounted(id: string | null) {
+      if (id === pending?.id) release();
+    },
+    cancel() {
+      gate.cancel();
+      release();
+    },
+  };
+}
 
 /** What a chat says instead of its transcript: a failed refresh does not take away what is already there. */
 export function transcriptError(items: ChatItem[], error: Error | undefined): Error | null {

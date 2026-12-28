@@ -1526,6 +1526,19 @@ button.sx-count:hover,
 }
 
 /* New-session draft and first-task guidance. */
+.stream.ag-stream[data-started-here] {
+  justify-content: flex-start;
+}
+.ag-draft-body[hidden] {
+  display: none;
+}
+.ag-starting .stream.ag-stream {
+  min-height: 0;
+}
+.ag-starting .ag-bubble.me {
+  max-height: 45vh;
+  overflow: auto;
+}
 .ag-draft-body {
   flex: 1;
   min-height: 0;

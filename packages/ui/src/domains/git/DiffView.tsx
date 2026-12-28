@@ -159,10 +159,16 @@ function HunkBar({
   );
 }
 
+export interface DiffNavigation {
+  path: string;
+  source: string;
+  lookup: ReturnType<typeof useImportLookup>;
+  open: (to: Destination) => void;
+}
+
 export function DiffView({
-  source,
-  lookup,
-  onDefinition,
+  before,
+  after,
   file,
   layout,
   mode,
@@ -172,9 +178,8 @@ export function DiffView({
   wrap = false,
   review = false,
 }: {
-  source?: string;
-  lookup?: ReturnType<typeof useImportLookup>;
-  onDefinition?: (to: Destination) => void;
+  before?: DiffNavigation | undefined;
+  after?: DiffNavigation | undefined;
   file: GitDiffFile;
   layout: DiffLayout;
   mode: HunkMode;
@@ -187,26 +192,43 @@ export function DiffView({
 }) {
   const [all, setAll] = useState(false);
   const language = useLanguage(!file.binary && file.hunks.length ? file.path : '');
+  const previousLanguage = useLanguage(file.oldPath && !file.binary ? file.oldPath : '');
+  const oldGrammar = previousLanguage ?? language;
+  const old = useMemo(
+    () => before?.source && oldGrammar && diffSource(before.source, oldGrammar),
+    [before?.source, oldGrammar],
+  );
+  const current = useMemo(
+    () => after?.source && language && diffSource(after.source, language),
+    [after?.source, language],
+  );
   const syntax = useMemo(() => {
-    if (!language) return;
-    if (!source || !onDefinition || !lookup) return diffSyntax(file, language);
-    const state = diffSource(source, language);
-    if (!state) return diffSyntax(file, language);
-    return diffSyntax(file, language, (line, col, text) => {
-      const target = line.newNo && diffCall(state, line.newNo, line.text, col);
-      if (target)
-        return (
-          <DiffCall
-            lookup={lookup}
-            key={`call-${col}`}
-            path={file.path}
-            target={target}
-            text={text}
-            open={onDefinition}
-          />
-        );
-    });
-  }, [file, language, source, onDefinition, lookup]);
+    const grammar = language ?? previousLanguage;
+    if (!grammar) return;
+    return diffSyntax(
+      file,
+      grammar,
+      (line, col, text, side) => {
+        const state = side === 'old' ? old : current;
+        const nav = side === 'old' ? before : after;
+        const number = side === 'old' ? line.oldNo : line.newNo;
+        if (!nav || !number || !state) return;
+        const target = diffCall(state, number, line.text, col);
+        if (target)
+          return (
+            <DiffCall
+              key={`${side}-${col}`}
+              path={nav.path}
+              lookup={nav.lookup}
+              target={target}
+              text={text}
+              open={nav.open}
+            />
+          );
+      },
+      previousLanguage,
+    );
+  }, [file, language, previousLanguage, before, after, old, current]);
   const { shown, truncated } = useMemo(() => shownHunks(file, all), [file, all]);
   const marks = useMemo(() => (review ? wordMarks(shown, pairLines) : undefined), [review, shown]);
   if (file.binary) {

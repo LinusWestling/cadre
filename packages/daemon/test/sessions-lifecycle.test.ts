@@ -691,6 +691,7 @@ describe('prompt delivery keeps every prompt with its images', () => {
       const json = await readFile(file, 'utf8');
       expect(json).not.toContain(PNG);
       const saved = JSON.parse(json);
+      expect(json).toBe(`${JSON.stringify(saved)}\n`);
       expect(saved.pendingPrompts[0].images).toEqual(users(saved.items)[0]?.images);
       if (format === 'legacy') delete saved.pendingPrompts[0].images;
       if (format === 'missing')

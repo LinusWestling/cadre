@@ -1,6 +1,7 @@
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
+import { reviewSource } from './changes.ts';
 import { commitTask, mergeInto } from './mergeBack.ts';
 import * as ops from './ops.ts';
 import { createPullRequest, pullRequest } from './pullRequest.ts';
@@ -37,7 +38,7 @@ export function registerGit(router: Router, ctx: DaemonContext): void {
   });
 
   const repoOf = async (repoId: string, watch = true) => {
-    const info = await ctx.repos.require(repoId);
+    const info = await ctx.repos.requireLocation(repoId);
     if (shutdown.signal.aborted) fail('conflict', 'The app is closing.');
     if (info.kind === 'folder') fail('not_a_repo', `${info.name} is a folder, not a git repository`);
     const repo = { id: info.id, path: info.path };
@@ -133,6 +134,9 @@ export function registerGit(router: Router, ctx: DaemonContext): void {
     read(async () => ops.activity(await repoOf(repoId), days)),
   );
   router.register('git.log', async ({ repoId, ...q }) => read(async () => ops.log(await repoOf(repoId), q)));
+  router.register('git.reviewSource', (p) =>
+    read(async () => reviewSource((await repoOf(p.repoId, false)).path, p)),
+  );
   router.register('git.show', async ({ repoId, ref, path }) => ops.showFile(await repoOf(repoId), ref, path));
   router.register('git.stash.list', async ({ repoId }) =>
     read(async () => ops.stashList(await repoOf(repoId))),

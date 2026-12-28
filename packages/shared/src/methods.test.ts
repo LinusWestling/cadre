@@ -17,13 +17,36 @@ describe('METHODS', () => {
 
   it('composes all of them', () => {
     expect(Object.keys(METHODS).sort()).toEqual([...names].sort());
-    expect(names).toHaveLength(147);
+    expect(names).toHaveLength(148);
   });
 });
 
 describe('method param bounds', () => {
   const ok = (m: keyof typeof METHODS, p: unknown) => METHODS[m].params.safeParse(p).success;
   const repoId = 'r1';
+
+  it('accepts a single desktop review source, never a free-form revision expression', () => {
+    const read = (revision: unknown) => ok('git.reviewSource', { repoId, path: 'src/a.ts', revision });
+    expect(METHODS['git.reviewSource'].access).toBe('desktop');
+    for (const source of [
+      'index',
+      'conflict-base',
+      { commit: 'a'.repeat(40) },
+      { commit: 'b'.repeat(64) },
+      { base: 'main' },
+      { stash: 0, parent: true },
+    ])
+      expect(read(source)).toBe(true);
+    for (const source of [
+      'HEAD^',
+      '-p',
+      { commit: 'main' },
+      { base: '--help' },
+      { base: 'main', stash: 0 },
+      { stash: -1, parent: false },
+    ])
+      expect(read(source)).toBe(false);
+  });
 
   it('lets devices list all tasks and address a single repository task version', () => {
     expect(METHODS['session.listTasks'].access).toBe('device');

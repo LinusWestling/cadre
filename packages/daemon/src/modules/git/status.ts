@@ -123,5 +123,15 @@ export async function markNestedRepos(cwd: string, entries: GitStatusEntry[]): P
 }
 
 export async function readHead(cwd: string): Promise<BranchHead> {
-  return (await readStatus(cwd, '')).branch;
+  // The branch headers are independent of untracked files and dirty submodules.
+  const raw = await git(cwd, [
+    '--no-optional-locks',
+    'status',
+    '--porcelain=v2',
+    '--branch',
+    '-z',
+    '--untracked-files=no',
+    '--ignore-submodules=all',
+  ]);
+  return parsePorcelainV2(raw, '').branch;
 }

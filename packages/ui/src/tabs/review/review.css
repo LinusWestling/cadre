@@ -238,3 +238,5 @@ html[data-theme=light] .cf-bar,html[data-theme=light] .cf-result{--cf-ours:#1f6f
 .commit-bar .in.ta{min-height:56px}
 .commit-bar textarea{all:unset;width:100%;min-height:40px;white-space:pre-wrap}
 .row.review-commit-actions{flex-wrap:wrap;row-gap:var(--s2);justify-content:flex-end}
+
+.review-definition{height:min(64vh,720px);min-height:0;overflow:hidden;border:1px solid var(--line);border-radius:var(--r2)}

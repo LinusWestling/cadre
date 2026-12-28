@@ -86,3 +86,11 @@ it('keeps edits and the cursor while upgrading immediate syntax colours to a ful
   expect(loaded.selection.main.head).toBe(doc + 6);
   expect(await calls(loaded)).toEqual(['run']);
 });
+
+it('resolves matching diff context to different documented methods on each side', () => {
+  const text = 'queue.clear()';
+  for (const label of ['before', 'after']) {
+    const state = diffSource(`const queue={\n/** ${label} */\nclear(){}\n}\n${text}`, javascript());
+    expect(state && diffCall(state, 5, text, 6)).toMatchObject({ description: label, line: 3 });
+  }
+});

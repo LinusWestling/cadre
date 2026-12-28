@@ -6,11 +6,11 @@ import { useEvent, useRpc } from '../../api/hooks.ts';
 import { IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
-import { CodeEditor } from '../../domains/git/CodeEditor.tsx';
+import { useImportLookup } from '../../domains/git/data.ts';
 import { baseName } from '../../domains/git/logic.ts';
 import { type AskTarget, conflictPrompt } from '../../domains/sessions/askAi.ts';
 import { useApp } from '../../state/app.tsx';
-import { Col, ConflictNote, FileChoice, Snippet } from './ConflictParts.tsx';
+import { Col, ConflictNote, FileChoice } from './ConflictParts.tsx';
 import {
   isTextConflict,
   type Loaded,
@@ -23,6 +23,7 @@ import {
 } from './conflict.ts';
 import { conflictMarks } from './conflictMarks.ts';
 import { pushToast } from './gitToast.tsx';
+import { DefinitionDialog, type DefinitionTarget, ReviewCode } from './ReviewDiff.tsx';
 import { useNarrow } from './useDiffSet.ts';
 import type { useGit } from './useGit.ts';
 
@@ -68,6 +69,9 @@ export function ConflictView({
   });
 
   const file = files?.find((f) => f.path === selPath);
+  const baseLookup = useImportLookup(repo?.id ?? '', file?.path ?? '', undefined, 'conflict-base');
+  const lookup = useImportLookup(repo?.id ?? '', file?.path ?? '');
+  const [definition, openDefinition] = useState<DefinitionTarget>();
   useEffect(() => {
     if (!files) return;
     if (!files.some((f) => f.path === selPath)) setSelPath(files[0]?.path ?? null);
@@ -96,6 +100,10 @@ export function ConflictView({
   const blocks = useMemo(() => parseConflicts(result), [result]);
   const idx = Math.min(cur, Math.max(0, blocks.length - 1));
   const block = blocks[idx];
+  const original = toLf(file?.base ?? block?.base?.join('\n') ?? '');
+  const snippet = block?.base?.join('\n');
+  const offset = snippet ? original.indexOf(snippet) : -1;
+  const baseLine = offset >= 0 ? original.slice(0, offset).split('\n').length : 1;
   const theirs = theirsName(status);
   const ours = status.branch.branch ?? 'HEAD';
   // The buttons inside the editor call the latest `take` (the editor keeps its extensions until it is rebuilt).
@@ -371,20 +379,25 @@ export function ConflictView({
                 >
                   {showBase && (
                     <Col title={<b className="sm">Before either change</b>}>
-                      <div className="scroll">
-                        <Snippet
-                          lines={(block?.base ?? toLf(file.base ?? '').split('\n')).map((text) => ({
-                            text,
-                            hit: false,
-                          }))}
-                          first={1}
-                          mark=""
+                      <div className="fill" data-testid="snippet">
+                        <ReviewCode
+                          version="conflict-base"
+                          path={file.path}
+                          value={original}
+                          docKey={`${file.path}:base:${rev}`}
+                          scrollToLine={baseLine}
+                          readOnly
+                          lookup={baseLookup}
+                          onImport={(to) => openDefinition({ ...to, version: 'conflict-base' })}
                         />
                       </div>
                     </Col>
                   )}
                   <div className="cf-col cf-result">
-                    <CodeEditor
+                    <ReviewCode
+                      version="worktree"
+                      lookup={lookup}
+                      onImport={(to) => openDefinition({ ...to, version: 'worktree' })}
                       docKey={`${file.path}:${rev}`}
                       value={result}
                       path={file.path}
@@ -399,6 +412,7 @@ export function ConflictView({
           </>
         )}
       </section>
+      {definition && <DefinitionDialog target={definition} onClose={() => openDefinition(undefined)} />}
     </>
   );
 }
