@@ -2,9 +2,8 @@
 // Covers the §W2 done list: prompt, streaming, tool calls, real edits, permission allow/deny in all
 // four modes, a sub-agent, cancel, resume, crash, expired login, rate limit (+ quota).
 import { execFileSync } from 'node:child_process';
-import { cp, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type {
   ApprovalMode,
   BackendId,
@@ -14,7 +13,8 @@ import type {
   SessionState,
 } from '@aieditor/shared';
 import { BACKEND_PROVIDER, envVar } from '@aieditor/shared';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { writeScenarioFiles } from '../../../scripts/qa-seed.mjs';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
 import { AcpBackend } from '../src/modules/agents/acp/backend.ts';
@@ -25,17 +25,8 @@ import { SettingsStore } from '../src/modules/settings/store.ts';
 import { eventually } from './support/eventually.ts';
 import { tempDir } from './support/tmp.ts';
 
-const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const log = createLogger('test', true);
 type AcpBackendId = keyof typeof ACP_PROFILES;
-
-let seed = '';
-beforeAll(async () => {
-  seed = await tempDir('w2-mock-seed-');
-  execFileSync(process.execPath, [path.join(ROOT, 'scripts/qa-seed.mjs'), '--out', seed], {
-    stdio: 'ignore',
-  });
-}, 60_000);
 
 interface Rig {
   reg: LiveSessionRegistry;
@@ -62,7 +53,7 @@ async function rig(
   } = {},
 ) {
   const cwd = await tempDir('w2-mock-repo-');
-  await cp(path.join(seed, 'tide-table'), cwd, { recursive: true });
+  writeScenarioFiles(cwd);
   const dataDir = opts.dataDir ?? (await tempDir('w2-mock-data-'));
   const stateDir = opts.stateDir ?? (await tempDir('w2-mock-state-'));
   const env: Record<string, string> = {
@@ -275,8 +266,8 @@ describe('W2 × W0 mock personas', () => {
   }, 30_000);
 
   it('a message sent during a step is queued, then marked sent when the CLI picks it up', async () => {
-    const r = await rig({ speed: '1', queue: true });
-    const id = await start(r, 'codex-acp', '#scenario:markdown', 'accept-edits');
+    const r = await rig({ speed: '0.1', queue: true });
+    const id = await start(r, 'codex-acp', '#scenario:long-output', 'accept-edits');
     const t0 = Date.now();
     while (!tools(r.reg.items(id)).some((c) => c.status === 'running')) {
       if (Date.now() - t0 > 15_000) throw new Error('no running step');
@@ -299,7 +290,7 @@ describe('W2 × W0 mock personas', () => {
   }, 40_000);
 
   it('Stop with a queued message: "You stopped this turn", the message is not sent, Send / Discard', async () => {
-    const r = await rig({ speed: '1', queue: true });
+    const r = await rig({ speed: '0.1', queue: true });
     const id = await start(r, 'codex-acp', '#scenario:long-output', 'accept-edits');
     const t0 = Date.now();
     while (!tools(r.reg.items(id)).some((c) => c.status === 'running' && c.output)) {
@@ -339,6 +330,8 @@ describe('W2 × W0 mock personas', () => {
     expect(systems(r.reg.items(id), 'stopped')).toHaveLength(1);
     expect(systems(r.reg.items(id), 'stop-forced')).toHaveLength(1);
     const before = agentText(r.reg.items(id));
+    // Only the first process needs to outlast the real Stop deadline.
+    r.env.MOCK_SPEED = '0';
     await r.reg.prompt(id, '#scenario:chat hello again', 'desktop');
     await eventually(() => r.reg.get(id)?.state === 'idle' && agentText(r.reg.items(id)) !== before, {
       timeoutMs: 15_000,
@@ -371,7 +364,7 @@ describe('W2 × W0 mock personas', () => {
   }, 30_000);
 
   it('cancel stops a long command mid-stream', async () => {
-    const r = await rig({ speed: '1' });
+    const r = await rig({ speed: '0.1' });
     const id = await start(r, 'codex-acp', '#scenario:long-output', 'accept-edits');
     const t0 = Date.now();
     while (!tools(r.reg.items(id)).some((c) => c.status === 'running' && c.output)) {
@@ -445,7 +438,7 @@ describe('W2 × W0 mock personas', () => {
   }, 30_000);
 
   it('still signed out after login + retry: the sign-in card is updated, not stacked', async () => {
-    const r = await rig({ speed: '1' });
+    const r = await rig({ speed: '0.1' });
     // The retried prompt carries the tag again, so the mock expires a second time (a CLI that still rejects).
     const id = await start(r, 'claude-acp', '#scenario:login-expired Draw the curve');
     await until(r.reg, id, ['login-needed']);
@@ -462,7 +455,7 @@ describe('W2 × W0 mock personas', () => {
   }, 60_000);
 
   it('login expires on the first prompt; after the terminal login the queued message is sent', async () => {
-    const r = await rig({ speed: '1' });
+    const r = await rig({ speed: '0.1' });
     const id = await start(r, 'claude-acp', '#scenario:login-expired-once Draw the curve');
     await until(r.reg, id, ['login-needed']);
     expect(r.reg.get(id)?.statusLine).toBe('login needed');

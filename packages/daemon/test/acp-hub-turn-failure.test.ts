@@ -1,12 +1,11 @@
 // A hub message is a prompt nobody awaits (AcpSession.deliverHubMessage). When that turn fails (usage
 // limit), the session must still leave `running`: the hub counts running children and refuses to archive.
-import { execFileSync } from 'node:child_process';
-import { cp, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { BackendId, SessionState } from '@aieditor/shared';
 import { envVar } from '@aieditor/shared';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { writeScenarioFiles } from '../../../scripts/qa-seed.mjs';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
 import { AcpBackend } from '../src/modules/agents/acp/backend.ts';
@@ -17,16 +16,7 @@ import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
 import { SettingsStore } from '../src/modules/settings/store.ts';
 import { tempDir } from './support/tmp.ts';
 
-const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const log = createLogger('test', true);
-
-let seed = '';
-beforeAll(async () => {
-  seed = await tempDir('hub-limit-seed-');
-  execFileSync(process.execPath, [path.join(ROOT, 'scripts/qa-seed.mjs'), '--out', seed], {
-    stdio: 'ignore',
-  });
-}, 60_000);
 
 const regs: LiveSessionRegistry[] = [];
 afterEach(async () => {
@@ -35,7 +25,7 @@ afterEach(async () => {
 
 async function rig() {
   const cwd = await tempDir('hub-limit-repo-');
-  await cp(path.join(seed, 'tide-table'), cwd, { recursive: true });
+  writeScenarioFiles(cwd);
   const dataDir = await tempDir('hub-limit-data-');
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? '',

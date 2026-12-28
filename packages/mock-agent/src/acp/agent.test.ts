@@ -1,33 +1,22 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
+import { writeScenarioFiles } from '../../../../scripts/qa-seed.mjs';
 import { RpcError } from '../jsonrpc.ts';
 import { MOCK_AGENT_CLI, startInProcess, startProcess } from '../testing.ts';
 
-let seedRoot: string;
-let seedRepo: string;
 const dirs: string[] = [];
 
-beforeAll(async () => {
-  const mod = (await import(path.resolve(__dirname, '../../../../scripts/qa-seed.mjs'))) as {
-    seed(out?: string): Promise<{ root: string; repo: string }>;
-  };
-  const s = await mod.seed();
-  seedRoot = s.root;
-  seedRepo = s.repo;
-}, 60_000);
-
 afterAll(() => {
-  for (const d of [seedRoot, ...dirs]) if (d) rmSync(d, { recursive: true, force: true });
+  for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 
-/** A private copy of the seed's work tree (files only), so edits don't leak between tests. */
 function checkout(): string {
   const d = mkdtempSync(path.join(os.tmpdir(), 'mock-agent-cwd-'));
   dirs.push(d);
-  cpSync(seedRepo, d, { recursive: true, filter: (src) => !src.includes(`${path.sep}.git`) });
+  writeScenarioFiles(d);
   return d;
 }
 

@@ -2,16 +2,16 @@
 // (launch, hook route, gate, transcript, approvals) end to end. The TUI logs every unsafe input it
 // sees (paste approving a dialog, `!`/`/` from a paste, draft + paste merges, cut keystrokes) to
 // MOCK_LOG; the daemon must never produce one.
-import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { cp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ApprovalMode, ChatItem, PermissionRequest, SessionState } from '@aieditor/shared';
 import { envVar } from '@aieditor/shared';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { writeScenarioFiles } from '../../../scripts/qa-seed.mjs';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
 import { ClaudeNativeBackend } from '../src/modules/agents/claude-native/backend.ts';
@@ -26,14 +26,6 @@ import { tempDir } from './support/tmp.ts';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const log = createLogger('test', true);
-
-let seed = '';
-beforeAll(async () => {
-  seed = await tempDir('w3-mock-seed-');
-  execFileSync(process.execPath, [path.join(ROOT, 'scripts/qa-seed.mjs'), '--out', seed], {
-    stdio: 'ignore',
-  });
-}, 60_000);
 
 interface Rig {
   reg: LiveSessionRegistry;
@@ -59,7 +51,7 @@ afterEach(async () => {
 
 async function rig(speed = '0'): Promise<Rig> {
   const cwd = await tempDir('w3-mock-repo-');
-  await cp(path.join(seed, 'tide-table'), cwd, { recursive: true });
+  writeScenarioFiles(cwd);
   const dir = await tempDir('w3-mock-data-');
   const gateLog = path.join(dir, 'gate.log');
   const bus = new EventBus();

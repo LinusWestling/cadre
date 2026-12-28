@@ -158,6 +158,12 @@ npm run build -w @aieditor/shared
 npm run lint && npm run typecheck && npm test && npm run check:boundaries
 ```
 
+The required CI check runs on Ubuntu. Separate jobs cover macOS processes and file paths, Windows
+terminals and Windows CLI launchers. A merge to `main` reuses a successful PR test run only for an
+identical Git tree. New tests get an isolated worker by default. Only the stateless UI tests listed
+in `vitest.config.ts` share workers. Run `npm test -- --project ui-logic --sequence.shuffle.files` to
+check those tests in a different order.
+
 For QA, use `npm run qa:serve` or `npm run qa:desktop`. Both use a seeded repository and
 [mock agents](packages/mock-agent/README.md). Tests and debugging use mocked or recorded responses.
 `npm run dev` starts the daemon and Vite. `npm run app` builds and opens the packaged desktop app.
