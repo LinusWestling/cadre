@@ -1,0 +1,4 @@
+/* Changed words inside a replaced line (DiffView `review`). Syntax colours show through. */
+[data-review] .ln mark{color:inherit;border-radius:3px;background:color-mix(in srgb,var(--add-mk) 24%,transparent)}
+[data-review] .ln.del mark{background:color-mix(in srgb,var(--del-mk) 24%,transparent)}
+[data-review] .hunk b{color:var(--text-2);font-weight:600}

@@ -68,11 +68,11 @@ All other exports below are internal to their tab.
 
 | Path | Purpose |
 |---|---|
-| `ReviewTab.tsx` | Coordinates changes/base/files views, selection, diffs, editor, history, actions and modals. |
+| `ReviewTab.tsx` | Coordinates changes, base, commits and files, sidebar sizing, selection, editor, actions and modals. |
 | `FolderReview.tsx` | Chooses a nested repository when the active workspace is a plain folder. |
-| `ReviewSidebar.tsx` | Changes/base/files navigation and filtering. |
+| `ReviewSidebar.tsx` | Changed files, branch comparisons and file browsing with filtering. |
 | `ReviewMain.tsx` | Diff/editor/conflict/history body plus `ReviewNotReady` loading/error states; marked text in the diff opens Ask AI (`domains/sessions/components/AskAi.tsx`). |
-| `ReviewBar.tsx` | Diff mode/wrap, sync operations and review commands. |
+| `ReviewBar.tsx` | Workspace commands and sync operations. FileBar owns per-file view and wrapping controls. |
 | `ReviewModals.tsx` | Modal dispatcher for stash, merge, shortcuts, branch creation and discard. |
 | `FileList.tsx` | `ChangesList` and `BaseList`, stage/discard rows and tri-state selection; `FileList.test.ts` covers behavior. |
 | `FileBrowser.tsx` | Repository file tree and file-open selection. |
@@ -81,7 +81,9 @@ All other exports below are internal to their tab.
 | `EditorPane.tsx` | File loading, draft/save/discard state, definition navigation with in-memory drafts and editor/conflict selection. |
 | `ConflictView.tsx`, `ConflictParts.tsx` | Conflict resolver: one editable result with both sides coloured and Keep buttons per conflict; the original (base) column on demand. Conflicts without text (deleted on one side, binary) are settled by keeping one side's file or deleting it; `ConflictView.test.ts` covers the states without an editor. |
 | `conflictMarks.ts` | CodeMirror extension for the resolver: line colours per side and the Keep buttons above each conflict. |
-| `LogView.tsx` | Commit history and commit-file diff selection. |
+| `LogView.tsx` | Read-only comparison, file selection, patch loading, swap animation and recovery. |
+| `CommitRail.tsx`, `CommitRange.tsx` | Commit history, search and endpoint selection by click, keyboard or drag. |
+| `useHistory.ts`, `comparison.ts` | Commit scope and selection, first-parent defaults, root comparisons and reversing a loaded patch without a new Git read. |
 | `CommitBar.tsx` | Commit/amend and commit+push progress/actions; `CommitBar.test.ts` covers it. |
 | `BranchPill.tsx` | Current branch/ahead-behind status and branch picker host. |
 | `BasePicker.tsx` | Base-branch comparison picker and default selection. |
@@ -104,12 +106,12 @@ All other exports below are internal to their tab.
 | `gitignore.ts` | Safe ignore-rule insertion; `gitignore.test.ts` covers it. |
 | `gitToast.tsx` | Global Git operation toast queue and host. |
 | `util.ts` | Review commands/events, time/state formatting and remote-name helper. |
-| `review.css` | Review, diff, history, editor and conflict styles. |
+| `review.css` | Review, diff, editor and conflict styles. `workspace.css` covers the responsive layout, history and motion. |
 
 ## `preview/`
 
 | Path | Purpose |
 |---|---|
-| `PreviewTab.tsx` | File search/tree, outputs/dev-server views, cross-repo `preview:` link location and viewer composition. |
-| `OutputsFeed.tsx` | Agent-written output feed, signed file opening and review links. |
+| `PreviewTab.tsx` | Resizable sources sidebar, output return focus, cross-repo `preview:` links and viewer composition. `navigation.ts` keeps the current page while browsing Files and computes card return geometry. |
+| `OutputsFeed.tsx` | Output cards, signed thumbnails, Peek and retry. `outputMeta.ts` limits source excerpts and invalidates changed revisions. |
 | `preview.css` | Preview file tree, outputs, viewer and dev-server styles. |

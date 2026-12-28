@@ -94,8 +94,8 @@ export function registerGit(router: Router, ctx: DaemonContext): void {
   router.register('git.status', async ({ repoId, peek }) =>
     read(async () => ops.fullStatus(await repoOf(repoId, !peek))),
   );
-  router.register('git.diffList', async ({ repoId, base }) =>
-    read(async () => ops.diffList(await repoOf(repoId), base)),
+  router.register('git.diffList', async ({ repoId, ...q }) =>
+    read(async () => ops.diffList(await repoOf(repoId), q)),
   );
   router.register('git.diff', async ({ repoId, ...q }) =>
     read(async () => ops.diffFiles(await repoOf(repoId), q)),

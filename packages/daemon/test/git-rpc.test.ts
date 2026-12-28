@@ -66,6 +66,109 @@ describe('git over the router', () => {
     }
   });
 
+  it('compares exact commit snapshots and rejects invalid comparisons', async () => {
+    const { repo, call } = await setup({ 'old.txt': 'hello\n' });
+    const root = repo.git('rev-parse', 'HEAD').trim();
+    repo.git('mv', 'old.txt', 'new.txt');
+    repo.git('commit', '-m', 'rename');
+    const next = repo.git('rev-parse', 'HEAD').trim();
+    await repo.write('untracked.txt', 'not in snapshot');
+    const compare = { from: root, to: next };
+    expect(await call('git.diffList', { compare })).toMatchObject({
+      ok: true,
+      result: [{ path: 'new.txt', oldPath: 'old.txt', status: 'renamed' }],
+    });
+    expect(await call('git.diff', { compare, paths: ['old.txt', 'new.txt'] })).toMatchObject({
+      ok: true,
+      result: [{ path: 'new.txt', oldPath: 'old.txt', status: 'renamed' }],
+    });
+    expect(await call('git.diffList', { compare: { from: next, to: root } })).toMatchObject({
+      ok: true,
+      result: [{ path: 'old.txt', oldPath: 'new.txt' }],
+    });
+    expect(await call('git.diffList', { compare: { from: root, to: root } })).toMatchObject({
+      ok: true,
+      result: [],
+    });
+    expect(await call('git.diff', { compare: { from: null, to: root } })).toMatchObject({
+      ok: true,
+      result: [{ path: 'old.txt', status: 'added' }],
+    });
+    expect(await call('git.diffList', { compare: { from: null, to: next } })).toMatchObject({ ok: false });
+    expect(await call('git.diff', { compare, staged: false })).toMatchObject({
+      ok: false,
+      error: { code: 'bad_request' },
+    });
+    expect(await call('git.diffList', { compare, base: 'main' })).toMatchObject({
+      ok: false,
+      error: { code: 'bad_request' },
+    });
+    expect(await call('git.diff', { compare: { from: null, to: 'HEAD' } })).toMatchObject({
+      ok: false,
+      error: { code: 'bad_request' },
+    });
+    expect(await call('git.diff', { compare }, device)).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
+  });
+
+  it('compares divergent branch tips directly and ignores later edits', async () => {
+    const { repo, call } = await setup({ 'note.txt': 'common\n' });
+    repo.git('switch', '-q', '-c', 'left');
+    await repo.write('note.txt', 'left\n');
+    repo.git('commit', '-am', 'left');
+    const from = repo.git('rev-parse', 'HEAD').trim();
+    repo.git('switch', '-q', 'main');
+    await repo.write('note.txt', 'right\n');
+    repo.git('commit', '-am', 'right');
+    const to = repo.git('rev-parse', 'HEAD').trim();
+    await repo.write('note.txt', 'worktree\n');
+    const compare = { from, to };
+    expect(await call('git.diffList', { compare })).toMatchObject({
+      ok: true,
+      result: [{ path: 'note.txt', status: 'modified' }],
+    });
+    expect(await call('git.diff', { compare, paths: ['note.txt'] })).toMatchObject({
+      ok: true,
+      result: [
+        {
+          path: 'note.txt',
+          hunks: [
+            {
+              lines: [
+                { kind: 'del', text: 'left' },
+                { kind: 'add', text: 'right' },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('compares a historical path even when its parent is now an external symlink', async () => {
+    const { repo, call } = await setup({ 'sub/a.txt': 'before\n' });
+    const from = repo.git('rev-parse', 'HEAD').trim();
+    await repo.write('sub/a.txt', 'after\n');
+    repo.git('commit', '-am', 'update nested file');
+    const compare = { from, to: repo.git('rev-parse', 'HEAD').trim() };
+    repo.git('rm', '-r', 'sub');
+    const outside = await tempDir();
+    await symlink(outside, path.join(repo.dir, 'sub'), 'junction');
+    expect(await call('git.diff', { compare, path: 'sub/a.txt' })).toMatchObject({
+      ok: true,
+      result: [{ path: 'sub/a.txt', additions: 1, deletions: 1 }],
+    });
+    expect(await call('git.diff', { path: 'sub/a.txt' })).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
+    for (const invalid of ['../outside', outside, 'sub/\0']) {
+      expect(await call('git.diff', { compare, path: invalid })).toMatchObject({ ok: false });
+    }
+  });
+
   it('rejects option-injection refs and unknown params', async () => {
     const { call } = await setup();
     expect(await call('git.checkout', { ref: '--orphan' })).toMatchObject({

@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { hint } from '../../state/desktop.ts';
@@ -7,17 +6,20 @@ export type CommitProgress = { push: boolean; phase: 'commit' | 'push' };
 
 /** Commit box under the file list (cr-diff). ⌘⏎ commits. "Commit & push" pushes right after. */
 export function CommitBar({
+  message: msg,
+  onMessage,
   stagedCount,
   busy,
   progress,
   onCommit,
 }: {
+  message: string;
+  onMessage: (value: string) => void;
   stagedCount: number;
   busy: boolean;
   progress?: CommitProgress | null;
   onCommit: (message: string, push: boolean) => Promise<boolean>;
 }) {
-  const [msg, setMsg] = useState('');
   const can = stagedCount > 0 && msg.trim().length > 0 && !busy && !progress;
   const progressLabel = progress?.phase === 'push' ? 'Pushing…' : progress ? 'Committing…' : undefined;
   const commitHelp =
@@ -29,7 +31,7 @@ export function CommitBar({
         : 'Write a commit message first');
   const go = async (push: boolean) => {
     if (!can) return;
-    if (await onCommit(msg.trim(), push)) setMsg((current) => (current === msg ? '' : current));
+    await onCommit(msg.trim(), push);
   };
   return (
     <div className="commit-bar">
@@ -39,7 +41,7 @@ export function CommitBar({
           value={msg}
           placeholder={stagedCount ? `Commit message (${hint('⏎')})` : 'Stage changes to commit'}
           aria-label="Commit message"
-          onChange={(e) => setMsg(e.target.value)}
+          onChange={(e) => onMessage(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
               e.preventDefault();

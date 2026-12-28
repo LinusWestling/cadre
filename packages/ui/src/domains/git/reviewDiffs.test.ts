@@ -92,3 +92,24 @@ it('bounds rapid clicks and gives the next available slot to the latest file', a
   expect(calls[2]?.params.path).toBe('d');
   queue.stop();
 });
+it('sends the same immutable endpoints for foreground and background reads', async () => {
+  const api = new FakeApi();
+  api.setState('open');
+  const compare = { from: 'a'.repeat(40), to: 'b'.repeat(40) };
+  const seen: MethodParams<'git.diff'>[] = [];
+  api.answer('git.diff', async (q) => {
+    seen.push(q);
+    return [];
+  });
+  const queue = reviewDiffs(
+    api,
+    'repo',
+    compare,
+    ['one', 'two'].map((path) => ({ path, side: 'base' })),
+    () => {},
+  );
+  queue.select({ path: 'two', side: 'base' });
+  await flush();
+  expect(seen).toEqual(['two', 'one'].map((path) => ({ repoId: 'repo', path, compare })));
+  queue.stop();
+});

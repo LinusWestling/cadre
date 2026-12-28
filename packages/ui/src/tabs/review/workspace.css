@@ -1,0 +1,94 @@
+.cr-workspace{display:flex;flex-direction:column;min-height:0;gap:var(--s2);container:review / inline-size}
+.cr-bar,.cr-context,.cr-range,.cr-end,.cr-slot-content,.cr-panels,.cr-subbar,.cr-commit,.cr-stack,.cr-file-list{display:flex;min-width:0}
+.cr-bar,.cr-context,.cr-range,.cr-end,.cr-slot-content,.cr-subbar,.cr-commit{align-items:center}
+.cr-bar,.cr-range,.cr-end,.cr-slot-content,.cr-context,.cr-subbar{gap:var(--s2)}
+.cr-bar{min-height:32px;flex:none}
+.cr-bar>.seg>button{max-width:13vw;overflow:hidden;text-overflow:ellipsis;display:block}
+.cr-bar>.seg>button:nth-child(2){max-width:110px}
+.cr-bar>.btn.icon:first-child svg{transform:scaleX(-1)}
+.cr-bar>.review-remote{margin-left:auto}
+.cr-range,.cr-context{flex:1}
+.cr-range{justify-content:center}
+.cr-end{flex:1;max-width:300px}
+.cr-slot.btn{flex:1;min-width:0;padding:0 var(--s2);gap:var(--s1)}
+.cr-slot-content{flex:1;pointer-events:none;background:transparent;border-radius:inherit}
+.cr-slot-content .ell{flex:1;text-align:left}
+.cr-slot-content .mono{font-size:var(--t-xs)}
+.cr-range>.btn.icon{z-index:1}
+.cr-results{min-width:0;margin:0;padding:0;border:0;overflow:auto;max-height:min(310px,55vh)}
+.cr-results>.it{display:flex;width:100%;text-align:left}
+.cr-panels{flex:1;min-height:0;position:relative}
+.cr-panels>aside{width:var(--rail-width);flex:none;container:rail / inline-size}
+.cr-panels>section{min-width:0;container:reader / inline-size}
+.cr-workspace[data-collapsed] .cr-panels>aside,.cr-workspace[data-collapsed] .cr-panels>.pane-grip{visibility:hidden;width:0;border-width:0;pointer-events:none}
+.cr-filebar.ph{flex-wrap:wrap;min-height:43px;height:auto;padding:6px var(--s3)}
+.cr-filebar>.ell{flex:1 1 124px}
+.cr-filebar>.sp,.cr-detail>.sp{flex:none}
+.cr-filebar>.chip{max-width:42%;overflow:hidden;text-overflow:ellipsis}
+.cr-detail{height:36px;border-bottom:1px solid var(--line);padding:0 var(--s3);flex:none}
+.cr-detail>.ell{flex:1}
+.cr-stack{flex:1;min-height:0;flex-direction:column}
+.cr-stack>.pane-grip{background:linear-gradient(transparent 46%,var(--line) 46%,var(--line) 56%,transparent 56%)}
+.cr-commits{position:relative;min-height:0;flex:1;overflow:auto;overscroll-behavior:contain}
+.cr-subbar{min-height:42px;padding:0 var(--s3);flex:none;border-bottom:1px solid var(--line)}
+.cr-commit{position:relative;height:48px;gap:0}
+.cr-commit:hover,.cr-commit:focus-within{background:var(--hover)}
+.cr-commit[data-end=to]{background:var(--tab-on)}
+.cr-commit[data-end=from]{background:var(--ac-soft)}
+.cr-connector{position:absolute;left:17px;width:2px;background:var(--ac);pointer-events:none;z-index:1}
+.cr-commits::before{content:'';position:absolute;left:17px;width:2px;inset-block:24px;background:var(--line-2)}
+.cr-commit>.cr-handle{display:grid;place-items:center;flex:none;width:36px;height:100%;touch-action:none;position:relative}
+.cr-commit[data-end] {z-index:2}
+.cr-commit[data-end]>.cr-handle{cursor:grab}
+.cr-commit[data-end]>.cr-handle:active{cursor:grabbing}
+.cr-dot{width:11px;height:11px;background:var(--pop-solid);border:2px solid var(--ac);border-radius:50%;flex:none;display:block}
+.cr-dot.solid{background:var(--ac)}
+.cr-commit:not([data-end]) .cr-dot{width:7px;height:7px;background:var(--text-3);border:0}
+.cr-commit:not([data-end]):hover .cr-dot{background:var(--ac)}
+.cr-commit-info.bare{flex:1;min-width:0;display:grid;gap:3px;font-size:var(--t-sm);height:100%;align-content:center}
+.cr-tag{color:var(--ac-text);padding-inline:var(--s3)}
+.cr-compare.btn{position:absolute;right:var(--s1);opacity:0;background:var(--pop-solid);font-size:var(--t-xs)}
+.cr-commit:is(:focus-within,:hover) .cr-compare{opacity:1}
+.cr-page{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;padding:6px;overflow-wrap:anywhere}
+.cr-file-list{min-height:0;flex-direction:column}
+.cr-tree{flex:1;min-height:0;overflow:auto}
+.cr-tree>.ffilter{flex:none}
+.cr-totals{white-space:nowrap}
+@container rail (max-width:300px){
+ .cr-totals{display:none}
+ .cr-subbar{padding:0 var(--s2);gap:var(--s1)}
+ .cr-subbar .seg>button{padding-inline:6px}
+}
+@container reader (max-width:490px){
+ .cr-filebar>.chip,.cr-detail>.t3{display:none}
+ .cr-filebar>.ell{flex-basis:100%}
+}
+@container review (max-width:990px){
+ .cr-bar>.seg>button{padding-inline:6px}
+ .cr-bar>.seg>button:nth-child(2){max-width:74px}
+ .cr-range,.cr-end,.cr-bar{gap:var(--s1)}
+ .cr-slot-content .ell{display:none}
+ .cr-slot.btn{max-width:116px}
+}
+@container review (max-width:810px){
+ .cr-bar{flex-wrap:wrap}
+ .cr-range{order:3;flex:1 0 100%}
+ .cr-slot.btn{max-width:none}
+ .cr-slot-content .ell{display:block}
+ .cr-context>.ell{display:none}
+}
+@container review (max-width:699px){
+ .cr-panels>aside{position:absolute;inset:0 auto 0 0;background:var(--pop-solid);z-index:4;box-shadow:0 12px 40px #0005}
+ .cr-panels>.pane-grip{display:none}
+ .cr-bar>.seg>button{max-width:25vw}
+}
+@media (prefers-reduced-motion:no-preference) {
+ .cr-workspace:not([data-dragging]) .cr-panels>aside{transition:width .23s var(--settle),opacity .16s ease}
+ .cr-workspace[data-collapsed]:not([data-dragging]) .cr-panels>aside{opacity:0;transition:width .23s var(--settle),opacity .16s ease,visibility 0s .23s}
+ .cr-stack:not([data-dragging]) .cr-file-list{transition:height .22s var(--settle)}
+ .cr-commit,.cr-dot{transition:background .15s ease}
+ .cr-connector{transition:height .2s var(--settle),top .2s var(--settle)}
+ .cr-commit[data-end] .cr-dot{animation:cr-land .23s var(--settle)}
+ .cr-commits,.cr-tree{animation:surface-rise .18s var(--settle)}
+ @keyframes cr-land{from{transform:scale(.6)}}
+}

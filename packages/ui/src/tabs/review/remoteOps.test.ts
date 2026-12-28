@@ -36,7 +36,6 @@ describe('fetch, pull and push', () => {
     const noop = () => {};
     const html = renderToStaticMarkup(
       createElement(ReviewBar, {
-        title: null,
         narrow: false,
         status: undefined,
         busy: true,

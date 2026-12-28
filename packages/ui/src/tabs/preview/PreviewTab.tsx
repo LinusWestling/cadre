@@ -1,23 +1,26 @@
 // biome-ignore-all lint/a11y/useSemanticElements: rows hold nested content, they are not native buttons
 import type { PreviewItem } from '@aieditor/shared';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { IconButton, Segmented } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
 import { FileIcon } from '../../design/FileIcon.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
+import { reducedMotion, settle } from '../../design/motion.ts';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
-import { FileTree, indent, onTreeKeys } from '../../domains/git/FileTree.tsx';
+import { PaneGrip, useSplitPane } from '../../design/SplitPane.tsx';
+import { FileTree, indent, onTreeKeys, sendTreeCmd } from '../../domains/git/FileTree.tsx';
 import { useApp } from '../../state/app.tsx';
 import {
   locateStep,
   onPreviewRequest,
-  type PreviewSelection,
   type PreviewTicket,
   pendingPreview,
   replacePreview,
   repoRelative,
   takePreview,
 } from '../../state/previewLink.ts';
+import { navigate, returnTransform, type Source, type View } from './navigation.ts';
 import './preview.css';
 import { baseName } from '../../domains/git/logic.ts';
 import { DevServerPane } from '../../domains/preview/DevServerPane.tsx';
@@ -26,17 +29,18 @@ import { FileViewer } from '../../domains/preview/FileViewer.tsx';
 import { useSessions } from '../../domains/sessions/data.ts';
 import { OutputsFeed } from './OutputsFeed.tsx';
 
-type View =
-  | { t: 'outputs' }
-  | { t: 'dev' }
-  | { t: 'file'; item: PreviewSelection; origin?: PreviewTicket['origin'] };
-
 /** Preview tab: file list + agent outputs feed + viewers + dev server (W6). */
 export function PreviewTab() {
   const { api, repo, showCheckout, toast, setTab } = useApp();
   const list = usePreviewFiles(repo?.id);
   const states = useDevServers(repo?.id);
   const [view, setView] = useState<View>({ t: 'outputs' });
+  const [source, setSource] = useState<Source>('outputs');
+  const [collapsed, collapse] = useState(false);
+  const pane = useSplitPane(270, 238, 440);
+  const [serverList, setServerList] = useState<HTMLDivElement | null>(null);
+  const workspace = useRef<HTMLDivElement | null>(null);
+  const returning = useRef<string | null>(null);
   const [find, setFind] = useState('');
   const { list: sessions } = useSessions();
   const titles = useMemo(() => new Map(sessions.map((s) => [s.id, s.title])), [sessions]);
@@ -56,6 +60,7 @@ export function PreviewTab() {
     if (typeof asked !== 'string') {
       if (asked.repoId === repo.id) {
         located.current = null;
+        setSource('files');
         setView({ t: 'file', item: asked, origin });
         takePreview(ticket);
         setTicket(null);
@@ -66,8 +71,10 @@ export function PreviewTab() {
       if (takePreview(waitingFor) === null) return;
       located.current = null;
       setTicket(null);
-      if (hit) setView({ t: 'file', item: hit, origin });
-      else if (msg) toast(msg, 'error');
+      if (hit) {
+        setSource('files');
+        setView({ t: 'file', item: hit, origin });
+      } else if (msg) toast(msg, 'error');
     };
     const want = repoRelative(asked, repo.path);
     const hit = list.data?.find((i) => i.repoId === repo.id && i.path === want);
@@ -110,15 +117,73 @@ export function PreviewTab() {
       done(undefined, error.message);
     });
   }, [ticket, list.data, repo, api, showCheckout, toast]);
-  const outputs = (items ?? [])
-    .filter((i) => i.origin === 'agent-output')
-    .sort((a, b) => b.mtimeMs - a.mtimeMs);
+  const outputs = useMemo(
+    () => (items ?? []).filter((i) => i.origin === 'agent-output').sort((a, b) => b.mtimeMs - a.mtimeMs),
+    [items],
+  );
   const files = useMemo(
     () => (items ?? []).filter((i) => !find || i.path.toLowerCase().includes(find.toLowerCase())),
     [items, find],
   );
   const running = states.data?.some((s) => s.status === 'running') ?? false;
   const crashed = states.data?.some((s) => s.status === 'crashed') ?? false;
+  const tone = running
+    ? 'run'
+    : states.data?.some((s) => s.status === 'starting')
+      ? 'wait'
+      : crashed
+        ? 'err'
+        : 'done';
+
+  const linked = view.t === 'file' && !view.output && view.origin !== undefined;
+  const rail = collapsed || linked;
+  // Once the user navigates locally, an outstanding cross-checkout lookup must not win.
+  const select = (next: Source) => {
+    takePreview();
+    setTicket(null);
+    setSource(next);
+    collapse(false);
+    setView((current) => navigate(current, next));
+  };
+  const open = (item: PreviewItem, output = false, card?: HTMLElement) => {
+    takePreview();
+    setTicket(null);
+    if (output) setSource('outputs');
+    setView({ t: 'file', item, output, origin: card?.getBoundingClientRect() });
+  };
+  const back = () => {
+    if (view.t !== 'file' || !view.output) return;
+    returning.current = view.item.id;
+    takePreview();
+    setTicket(null);
+    setSource('outputs');
+    setView({ t: 'outputs' });
+  };
+  useLayoutEffect(() => {
+    const id = returning.current;
+    returning.current = null;
+    if (id === null || view.t !== 'outputs') return;
+    const feed = workspace.current?.querySelector<HTMLElement>('.pv-feed');
+    const card = Array.from(feed?.querySelectorAll<HTMLButtonElement>('[data-output-id]') ?? []).find(
+      (b) => b.dataset.outputId === id,
+    );
+    if (!feed || !card) {
+      feed?.focus();
+      return;
+    }
+    card.scrollIntoView({ block: 'nearest' });
+    card.focus({ preventScroll: true });
+    const transform = returnTransform(feed.getBoundingClientRect(), card.getBoundingClientRect());
+    if (!transform || reducedMotion() || !card.animate) return;
+    const motion = card.animate(
+      [
+        { transform, opacity: 0.35, transformOrigin: 'top left' },
+        { transform: 'none', opacity: 1, transformOrigin: 'top left' },
+      ],
+      { duration: 320, easing: settle },
+    );
+    return () => motion.cancel();
+  }, [view]);
 
   if (!repo)
     return (
@@ -128,127 +193,197 @@ export function PreviewTab() {
     );
 
   return (
-    <div className="pv-workspace grow">
-      {view.t === 'file' && view.origin !== undefined ? (
+    <div className="pv-workspace grow" ref={pane.host} data-dragging={pane.dragging || undefined}>
+      {linked && view.t === 'file' ? (
         <aside
           className={view.origin ? 'panel pv-rail pointer-open' : 'panel pv-rail'}
           data-testid="preview-tab"
         >
-          <button
-            className="btn icon ghost"
-            title="Return to Agent"
-            aria-label="Return to Agent"
-            type="button"
-            onClick={() => setTab('agent')}
-          >
-            <Icon name="cl" />
-          </button>
-          <button
-            className="btn icon ghost"
-            title="Show files"
-            aria-label="Show files"
-            type="button"
-            onClick={() => setView({ t: 'file', item: view.item })}
-          >
-            <Icon name="folder" />
-          </button>
+          <IconButton icon="cl" label="Return to Agent" ghost onClick={() => setTab('agent')} />
+          <IconButton
+            icon="folder"
+            label="Show files"
+            ghost
+            onClick={() => {
+              collapse(false);
+              setView({ t: 'file', item: view.item });
+            }}
+          />
         </aside>
       ) : (
-        <aside className="panel side" data-testid="preview-tab">
-          <div className="ph">
-            <label className="in grow pv-find-file">
-              <Icon name="search" size="s" />
-              <input
-                value={find}
-                onChange={(e) => setFind(e.target.value)}
-                placeholder="Find a file…"
-                className="bare grow"
+        <aside
+          className={rail ? 'panel pv-rail' : 'panel side pv-sources'}
+          data-testid="preview-tab"
+          style={{ width: rail ? 46 : pane.size }}
+        >
+          {rail ? (
+            <>
+              <IconButton icon="cr" label="Show sidebar" ghost onClick={() => collapse(false)} />
+              <IconButton icon="agent" label="Outputs" ghost onClick={() => select('outputs')} />
+              <IconButton icon="folder" label="Files" ghost onClick={() => select('files')} />
+              <IconButton icon="globe" label="Dev server" ghost onClick={() => select('dev')} />
+              <Dot tone={tone} />
+            </>
+          ) : (
+            <>
+              <Segmented<Source>
+                className="pv-nav"
+                ariaLabel="Preview source"
+                value={source}
+                onChange={select}
+                options={[
+                  {
+                    value: 'outputs',
+                    label: (
+                      <>
+                        Outputs{' '}
+                        <span className="badge ac">
+                          <RollingNumber value={outputs.length} />
+                        </span>
+                      </>
+                    ),
+                    testid: 'nav-outputs',
+                  },
+                  { value: 'files', label: 'Files', testid: 'nav-files' },
+                  {
+                    value: 'dev',
+                    label: (
+                      <>
+                        Dev <Dot tone={tone} />
+                      </>
+                    ),
+                    testid: 'nav-dev',
+                  },
+                ]}
               />
-            </label>
-          </div>
-          <div className="fill pv-scroll">
-            <div className="list" role="tree" onKeyDown={(e) => onTreeKeys(e, { follow: true })}>
-              <div
-                className={`frow${view.t === 'outputs' ? ' on' : ''}`}
-                onClick={() => setView({ t: 'outputs' })}
-                data-testid="nav-outputs"
-                role="treeitem"
-                tabIndex={0}
-                data-tree-row
-                data-tree-kind="file"
-                data-tree-id="@outputs"
-              >
-                <Icon name="agent" size="s" />
-                <b className="nm">Agent outputs</b>
-                {outputs.length > 0 && (
-                  <span className="badge ac">
-                    <RollingNumber value={outputs.length} />
-                  </span>
+              {source === 'files' && (
+                <label className="in pv-find-file">
+                  <Icon name="search" size="s" />
+                  <input
+                    value={find}
+                    onChange={(e) => setFind(e.target.value)}
+                    placeholder="Find a file…"
+                    className="bare grow"
+                  />
+                </label>
+              )}
+              <div className="fill pv-scroll list pv-source-list" key={source}>
+                {source !== 'dev' && list.loading && !items && (
+                  <div className="t3 xs pv-list-note">Loading files…</div>
                 )}
-              </div>
-              <div
-                className={`frow${view.t === 'dev' ? ' on' : ''}`}
-                onClick={() => setView({ t: 'dev' })}
-                data-testid="nav-dev"
-                role="treeitem"
-                tabIndex={-1}
-                data-tree-row
-                data-tree-kind="file"
-                data-tree-id="@dev"
-              >
-                <Icon name="globe" size="s" />
-                <b className="nm">Dev server</b>
-                <Dot tone={running ? 'run' : crashed ? 'err' : 'done'} />
-              </div>
-              {list.loading && !list.data && <div className="t3 xs pv-list-note">Loading files…</div>}
-              <FileTree
-                scope="preview"
-                items={files}
-                cls={() => ''}
-                dots={false}
-                keys={false}
-                forceOpen={!!find}
-                selectedPath={view.t === 'file' ? view.item.path : null}
-                renderFile={(i, t) => (
-                  <div
-                    className={`frow${view.t === 'file' && view.item.id === i.id ? ' on' : ''}`}
-                    style={{ paddingLeft: indent(t.depth) }}
-                    onClick={() => setView({ t: 'file', item: i })}
-                    title={i.path}
-                    data-testid="file-row"
-                    role="treeitem"
-                    tabIndex={t.tab ? 0 : -1}
-                    aria-current={view.t === 'file' && view.item.id === i.id ? 'true' : undefined}
-                    data-tree-row
-                    data-tree-kind="file"
-                    data-tree-id={i.path}
-                    data-tree-parent={t.parent ?? undefined}
-                  >
-                    <FileIcon kind={i.kind} path={i.path} />
-                    <span className="nm">{baseName(i.path)}</span>
+                {source !== 'dev' && list.error && (
+                  <button type="button" className="btn sm" onClick={list.reload}>
+                    Retry loading files
+                  </button>
+                )}
+                {source === 'dev' ? (
+                  <div ref={setServerList} />
+                ) : source === 'outputs' ? (
+                  <>
+                    {outputs.map((i) => (
+                      <button
+                        type="button"
+                        className={`frow${view.t === 'file' && view.item.id === i.id ? ' on' : ''}`}
+                        key={i.id}
+                        title={i.path}
+                        onClick={() => open(i, true)}
+                      >
+                        <FileIcon kind={i.kind} path={i.path} />
+                        <span className="nm">{baseName(i.path)}</span>
+                      </button>
+                    ))}
+                    {!list.loading && !outputs.length && (
+                      <p className="t3 sm pv-list-note">No agent outputs yet.</p>
+                    )}
+                  </>
+                ) : (
+                  <div onKeyDown={(e) => onTreeKeys(e, { follow: true })} role="presentation">
+                    <FileTree
+                      scope="preview"
+                      items={files}
+                      cls={() => ''}
+                      dots={false}
+                      keys={false}
+                      forceOpen={!!find}
+                      selectedPath={view.t === 'file' ? view.item.path : null}
+                      renderFile={(i, t) => (
+                        <div
+                          className={`frow${view.t === 'file' && view.item.id === i.id ? ' on' : ''}`}
+                          style={{ paddingLeft: indent(t.depth) }}
+                          onClick={() => open(i)}
+                          title={i.path}
+                          data-testid="file-row"
+                          role="treeitem"
+                          tabIndex={t.tab ? 0 : -1}
+                          aria-current={view.t === 'file' && view.item.id === i.id ? 'true' : undefined}
+                          data-tree-row
+                          data-tree-kind="file"
+                          data-tree-id={i.path}
+                          data-tree-parent={t.parent ?? undefined}
+                        >
+                          <FileIcon kind={i.kind} path={i.path} />
+                          <span className="nm">{baseName(i.path)}</span>
+                        </div>
+                      )}
+                    />
+                    {!list.loading && files.length === 0 && (
+                      <div className="empty t3 sm pv-list-empty">
+                        {find ? 'No files match.' : 'No previewable files in this repository yet.'}
+                      </div>
+                    )}
                   </div>
                 )}
-              />
-              {!list.loading && files.length === 0 && (
-                <div className="empty t3 sm pv-list-empty">
-                  {find ? 'No files match.' : 'No previewable files in this repository yet.'}
-                </div>
-              )}
-            </div>
-          </div>
+              </div>
+              <div className="row pv-source-footer">
+                {source === 'files' && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn sm ghost"
+                      disabled={!!find}
+                      onClick={() => sendTreeCmd('collapse')}
+                    >
+                      Collapse all
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sm ghost"
+                      disabled={!!find}
+                      onClick={() => sendTreeCmd('expand')}
+                    >
+                      Expand all
+                    </button>
+                  </>
+                )}
+                <span className="sp" />
+                <IconButton icon="cl" label="Hide sidebar" size="s" ghost onClick={() => collapse(true)} />
+              </div>
+            </>
+          )}
         </aside>
       )}
-      {view.t === 'outputs' ? (
-        <OutputsFeed
-          items={outputs}
-          sessionName={(id) => titles.get(id)}
-          open={(i) => setView({ t: 'file', item: i })}
-        />
-      ) : view.t === 'dev' ? (
-        <DevServerPane states={states} />
-      ) : (
-        <FileViewer key={view.item.id} item={view.item} origin={view.origin} />
-      )}
+      {!rail && <PaneGrip pane={pane} label="Resize preview sidebar" />}
+      <div className="pv-page grow" ref={workspace}>
+        {(view.t === 'outputs' || (view.t === 'file' && view.output)) && (
+          <Activity mode={view.t === 'outputs' ? 'visible' : 'hidden'}>
+            <OutputsFeed
+              items={outputs}
+              loading={list.loading && !items}
+              sessionName={(id) => titles.get(id)}
+              open={(item, card) => open(item, true, card)}
+            />
+          </Activity>
+        )}
+        {view.t === 'dev' && <DevServerPane states={states} sidebar={serverList} />}
+        {view.t === 'file' && (
+          <FileViewer
+            key={view.item.id}
+            item={view.item}
+            origin={view.origin}
+            onBack={view.output ? back : undefined}
+          />
+        )}
+      </div>
     </div>
   );
 }

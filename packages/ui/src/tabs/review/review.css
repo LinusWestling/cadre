@@ -194,21 +194,6 @@ button.frow:hover:not(:disabled) {
 .base-list{max-height:260px;overflow:auto}
 .base-note{padding:var(--s2)}
 .bp-head{max-width:200px}
-/* history (LogView) */
-.frow.log-row{height:44px;gap:var(--s3)}
-.log-row .nm{min-width:60px}
-.log-dot{width:14px;display:flex;justify-content:center}
-.log-dot .dot.tip{background:var(--ac)}
-.log-ref{max-width:220px;overflow:hidden;text-overflow:ellipsis}
-.log-ref.s{max-width:110px}
-.log-by{width:150px;text-align:right;flex:none}
-.log-by.s{width:auto}
-.log-note{padding:var(--s3)}
-.row.log-more{justify-content:center;padding:var(--s3)}
-.log-rail{width:clamp(240px,28vw,360px)}
-.log-detail{padding:var(--s4)}
-.log-files{gap:2px}
-.log-diff{border:1px solid var(--line);border-radius:8px;overflow:auto;margin:4px 0 8px}
 .anywhere{overflow-wrap:anywhere}
 /* 3-way conflict resolver */
 .cf-side{width:240px}
@@ -241,7 +226,6 @@ html[data-theme=light] .cf-bar,html[data-theme=light] .cf-result{--cf-ours:#1f6f
 .editor-body{padding-top:var(--s2)}
 .row.editor-status{height:30px;padding:0 var(--s4);border-top:1px solid var(--line);flex:none;gap:var(--s4)}
 /* file column */
-.review-files{width:clamp(232px,27vw,268px)}
 .review-note{padding:var(--s2)}
 /* diff, commit box and small leftovers */
 .diff-meta{opacity:.7}

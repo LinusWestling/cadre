@@ -100,6 +100,7 @@ export function PortalPopover({
   fit,
   align = 'left',
   onClose,
+  onEscape,
   children,
   className,
   testId,
@@ -115,6 +116,7 @@ export function PortalPopover({
   fit?: number;
   align?: 'left' | 'right';
   onClose: () => void;
+  onEscape?: () => void;
   children: ReactNode;
   className?: string;
   testId?: string;
@@ -166,7 +168,7 @@ export function PortalPopover({
     if (at && pos) setHeight(ref.current?.offsetHeight ?? 0);
   });
 
-  useEscape(onClose);
+  useEscape(onEscape ?? onClose);
   useEffect(() => {
     const down = (e: MouseEvent) => {
       const t = e.target as Node;

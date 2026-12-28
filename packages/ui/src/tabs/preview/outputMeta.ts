@@ -1,8 +1,8 @@
 import type { PreviewItem } from '@aieditor/shared';
 export const MAX_EXCERPT_FILE_BYTES = 256 * 1024;
 export function excerptKey(item: PreviewItem) {
-  return item.kind === 'markdown' && item.size <= MAX_EXCERPT_FILE_BYTES
-    ? JSON.stringify([item.repoId, item.id, item.path, item.mtimeMs, item.fileMtimeMs, item.size])
+  return ['markdown', 'html', 'csv', 'text'].includes(item.kind) && item.size <= MAX_EXCERPT_FILE_BYTES
+    ? JSON.stringify([item.repoId, item.id, item.path, item.kind, item.mtimeMs, item.fileMtimeMs, item.size])
     : undefined;
 }
 /** Selection follows the same revision through sorting, never a different file at that index. */

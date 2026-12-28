@@ -20,6 +20,9 @@ import { gitRef, relPath, repoId, repoOnly } from './schemas.ts';
 
 const hunkSel = z.object({ path: relPath, hunkIds: z.array(z.string()).min(1) }).strict();
 
+const oid = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
+const compare = z.object({ from: oid.nullable(), to: oid }).strict();
+
 const revision = z.string().regex(/^[a-f0-9]{64}$/);
 const pullRequest = z.object({ repoId, branch: gitRef, github: z.string().min(3).max(256) }).strict();
 
@@ -47,7 +50,7 @@ export const gitMethods = {
   'git.status': def<GitStatus>()(z.object({ repoId, peek: z.boolean().optional() }).strict(), 'device'),
   /** List a base comparison without building every patch. */
   'git.diffList': def<Pick<GitDiffFile, 'path' | 'oldPath' | 'status'>[]>()(
-    z.object({ repoId, base: gitRef }).strict(),
+    z.union([z.object({ repoId, base: gitRef }).strict(), z.object({ repoId, compare }).strict()]),
     'desktop',
   ),
   'git.diff': def<GitDiffFile[]>()(
@@ -57,6 +60,7 @@ export const gitMethods = {
         path: relPath.optional(),
         /** Literal file groups for progressive review. Include both names of a rename. */
         paths: z.array(relPath).min(1).max(64).optional(),
+        compare: compare.optional(),
         staged: z.boolean().optional(),
         /** Diff vs a base ref (cr-vsbase). */
         base: gitRef.optional(),
@@ -65,7 +69,10 @@ export const gitMethods = {
         commit: gitRef.optional(),
       })
       .strict()
-      .refine((q) => !(q.path && q.paths)),
+      .refine((q) => !(q.path && q.paths))
+      .refine(
+        (q) => !q.compare || (q.base === undefined && q.commit === undefined && q.staged === undefined),
+      ),
     'desktop',
   ),
   'git.stage': def<GitOpResult>()(

@@ -1,0 +1,7 @@
+.pane-grip{position:relative;display:grid;place-items:center;flex:none;touch-action:none;user-select:none;outline-offset:-2px;z-index:2}
+.pane-grip[aria-orientation=vertical]{width:12px;cursor:col-resize}
+.pane-grip[aria-orientation=horizontal]{height:10px;cursor:row-resize}
+.pane-grip::after{content:'';border-radius:8px;background:var(--line-2);width:3px;height:32px}
+.pane-grip[aria-orientation=horizontal]::after{width:32px;height:3px}
+.pane-grip:is(:focus-visible,:hover,:active)::after{background:var(--ac)}
+@media(prefers-reduced-motion:no-preference){.pane-grip::after{transition:background .15s var(--settle)}}

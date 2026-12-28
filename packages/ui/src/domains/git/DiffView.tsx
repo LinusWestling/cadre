@@ -7,8 +7,10 @@ import type { useImportLookup } from './data.ts';
 import { highlight } from './highlight.tsx';
 import type { Destination } from './importDefinition.ts';
 import { useLanguage } from './languages.ts';
+import { markWords } from './markWords.tsx';
 import { diffCall, diffSource } from './navigation.ts';
 import { diffSyntax } from './staticSyntax.tsx';
+import { hunkRange, type Ranges, wordMarks } from './wordDiff.ts';
 
 export type DiffLayout = 'split' | 'uni';
 /** Which hunk actions to offer: unstaged (stage / discard), staged (unstage) or none (read-only). */
@@ -28,7 +30,9 @@ function Ln({
   no,
   cls,
   syntax,
+  marks,
 }: {
+  marks?: Ranges | undefined;
   syntax?: ReactNode;
   l: DiffLine | null;
   no?: number | undefined;
@@ -48,7 +52,13 @@ function Ln({
       <i>{no ?? ''}</i>
       <s>{mark(l.kind)}</s>
       <span title={l.text.length > 90 ? l.text : undefined}>
-        {l.kind === 'meta' ? <em className="diff-meta">{l.text}</em> : (syntax ?? highlight(l.text))}
+        {l.kind === 'meta' ? (
+          <em className="diff-meta">{l.text}</em>
+        ) : marks ? (
+          markWords(syntax ?? highlight(l.text), marks)
+        ) : (
+          (syntax ?? highlight(l.text))
+        )}
       </span>
     </div>
   );
@@ -78,16 +88,51 @@ export function pairLines(lines: DiffLine[]): Array<[DiffLine | null, DiffLine |
   return rows;
 }
 
+/** The hunks drawn before "show all": whole hunks until the line budget is used up. */
+function shownHunks(file: GitDiffFile, all: boolean) {
+  let budget = all ? Number.POSITIVE_INFINITY : MAX_LINES;
+  let truncated = false;
+  const shown: DiffHunk[] = [];
+  for (const h of file.hunks) {
+    if (budget <= 0) {
+      truncated = true;
+      break;
+    }
+    shown.push(h);
+    budget -= h.lines.length;
+  }
+  return { shown, truncated };
+}
+
 export interface HunkHandlers {
   onStage?: (hunk: DiffHunk) => void;
   onUnstage?: (hunk: DiffHunk) => void;
   onDiscard?: (hunk: DiffHunk) => void;
 }
 
-function HunkBar({ h, mode, on }: { h: DiffHunk; mode: HunkMode; on: HunkHandlers }) {
+function HunkBar({
+  h,
+  mode,
+  on,
+  review,
+}: {
+  h: DiffHunk;
+  mode: HunkMode;
+  on: HunkHandlers;
+  review: boolean;
+}) {
+  const range = review ? hunkRange(h) : undefined;
   return (
-    <div className="hunk" data-testid="hunk-bar">
-      <span className="ell">{hunkTitle(h)}</span>
+    <div className="hunk" data-testid="hunk-bar" title={range && (h.header || hunkTitle(h))}>
+      <span className="ell">
+        {range ? (
+          <>
+            <b>{range.where}</b> {range.context}
+          </>
+        ) : (
+          hunkTitle(h)
+        )}
+      </span>
       <span className="sp" />
       {mode === 'staged' && (
         <>
@@ -125,6 +170,7 @@ export function DiffView({
   leftLabel = 'base',
   rightLabel = 'working tree',
   wrap = false,
+  review = false,
 }: {
   source?: string;
   lookup?: ReturnType<typeof useImportLookup>;
@@ -136,6 +182,8 @@ export function DiffView({
   leftLabel?: string;
   rightLabel?: string;
   wrap?: boolean;
+  /** The review tab's reading aids: changed words marked, hunk ranges in plain English. */
+  review?: boolean;
 }) {
   const [all, setAll] = useState(false);
   const language = useLanguage(!file.binary && file.hunks.length ? file.path : '');
@@ -159,6 +207,8 @@ export function DiffView({
         );
     });
   }, [file, language, source, onDefinition, lookup]);
+  const { shown, truncated } = useMemo(() => shownHunks(file, all), [file, all]);
+  const marks = useMemo(() => (review ? wordMarks(shown, pairLines) : undefined), [review, shown]);
   if (file.binary) {
     return (
       <Empty testId="diff-binary">
@@ -175,19 +225,13 @@ export function DiffView({
       </Empty>
     );
   }
-  let budget = all ? Number.POSITIVE_INFINITY : MAX_LINES;
-  let truncated = false;
-  const shown: DiffHunk[] = [];
-  for (const h of file.hunks) {
-    if (budget <= 0) {
-      truncated = true;
-      break;
-    }
-    shown.push(h);
-    budget -= h.lines.length;
-  }
   return (
-    <div data-testid="diff-view" data-layout={layout} className={wrap ? 'pdiff' : undefined}>
+    <div
+      data-testid="diff-view"
+      data-layout={layout}
+      data-review={review || undefined}
+      className={wrap ? 'pdiff' : undefined}
+    >
       {layout === 'split' && (
         <div className="split xs t3 diff-sides">
           <div>{leftLabel}</div>
@@ -196,14 +240,24 @@ export function DiffView({
       )}
       {shown.map((h) => (
         <div key={h.id}>
-          <HunkBar h={h} mode={file.status === 'untracked' ? 'none' : mode} on={handlers} />
+          <HunkBar h={h} mode={file.status === 'untracked' ? 'none' : mode} on={handlers} review={review} />
           {layout === 'split' ? (
             <div className="split code rows">
               {pairLines(h.lines).map(([a, b], i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: stable row order
                 <Fragment key={i}>
-                  <Ln syntax={a && syntax?.get(a, 'old')} l={a} no={a?.oldNo} />
-                  <Ln syntax={b && syntax?.get(b, 'new')} l={b} no={b?.newNo} />
+                  <Ln
+                    syntax={a && syntax?.get(a, 'old')}
+                    marks={a ? marks?.get(a) : undefined}
+                    l={a}
+                    no={a?.oldNo}
+                  />
+                  <Ln
+                    syntax={b && syntax?.get(b, 'new')}
+                    marks={b ? marks?.get(b) : undefined}
+                    l={b}
+                    no={b?.newNo}
+                  />
                 </Fragment>
               ))}
             </div>
@@ -212,6 +266,7 @@ export function DiffView({
               {h.lines.map((l, i) => (
                 <Ln
                   syntax={syntax?.get(l)}
+                  marks={marks?.get(l)}
                   // biome-ignore lint/suspicious/noArrayIndexKey: stable row order
                   key={i}
                   l={l}

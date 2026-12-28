@@ -1,5 +1,6 @@
 import type { DevServerConfig, DevServerState } from '@aieditor/shared';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useAction } from '../../api/action.ts';
 import { type RpcState, useRpc } from '../../api/hooks.ts';
 import { IconButton, Segmented } from '../../design/controls.tsx';
@@ -8,17 +9,35 @@ import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
 import { useFoldMotion } from '../../design/motion.ts';
 import { useApp } from '../../state/app.tsx';
+import { DevFrame } from './DevFrame.tsx';
 import { devLogKey, useDevLogs } from './devLogs.ts';
 import { RunConfigModal } from './RunConfigModal.tsx';
+import { devices } from './viewport.ts';
+
+function serverTone(status: DevServerState['status'] | undefined) {
+  return status === 'running'
+    ? 'run'
+    : status === 'starting'
+      ? 'wait'
+      : status === 'crashed'
+        ? 'err'
+        : 'done';
+}
 
 /** pv-dev, pv-dev-stopped, pv-dev-config: run configs, live iframe on the isolated origin, logs. */
-export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }) {
+export function DevServerPane({
+  states,
+  sidebar,
+}: {
+  sidebar?: HTMLElement | null;
+  states: RpcState<DevServerState[]>;
+}) {
   const { api, repo } = useApp();
   const repoId = repo?.id ?? '';
   const configs = useRpc('devserver.configs', repo ? { repoId } : null);
   const [sel, setSel] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
-  const [phone, setPhone] = useState(false);
+  const [width, setWidth] = useState(0);
   const [frameKey, setFrameKey] = useState(0);
 
   const list = configs.data ?? [];
@@ -42,7 +61,7 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
   const src = useRef<{ k: string; url: string } | null>(null);
   const srcKey = `${selId}:${state?.pid}:${frameKey}`;
   // The ticket in what the tab already had may have run out: the first page opens with a fresh one.
-  const [before] = useState(states.data);
+  const [before, setBefore] = useState(states.data);
   const fresh = states.data !== before;
   const { reload } = states;
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the pane opens
@@ -51,7 +70,7 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
   }, []);
   if (fresh && state?.previewUrl && src.current?.k !== srcKey)
     src.current = { k: srcKey, url: state.previewUrl };
-  const frameSrc = state?.previewUrl ? src.current?.url : undefined;
+  const frameSrc = state?.previewUrl && src.current?.k === srcKey ? src.current.url : undefined;
 
   const logKey = devLogKey(state);
   const [doing, setDoing] = useState<{ kind: 'start' | 'stop' | 'restart'; id: string } | null>(null);
@@ -83,28 +102,47 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
   });
 
   const running = status === 'running' && state?.previewUrl;
-  const dot =
-    status === 'running' ? 'run' : status === 'starting' ? 'wait' : status === 'crashed' ? 'err' : 'done';
+  const dot = serverTone(status);
+  const servers: { value: string; label: string; title?: string; testid?: string }[] = [
+    ...list.map((c) => ({ value: c.id, label: `${c.name} :${c.port}` })),
+    ...found.map((s) => ({
+      value: s.configId,
+      label: `${serverLabel(s.detected?.command ?? '')} :${s.detected?.port}`,
+      title: `${s.detected?.managed ? 'Started in another workspace' : 'Started outside the app'}\n${s.detected?.command}\nin ${s.detected?.cwd}`,
+      testid: 'dev-detected',
+    })),
+  ];
 
   return (
     <section className="panel grow rel" data-testid="preview-dev" data-status={status}>
       <div className="ph pv-dev-ph">
-        {list.length + found.length > 0 && (
-          <Segmented
-            value={selId ?? ''}
-            onChange={setSel}
-            ariaLabel="Dev server"
-            options={[
-              ...list.map((c) => ({ value: c.id, label: `${c.name} :${c.port}` })),
-              ...found.map((s) => ({
-                value: s.configId,
-                label: `${serverLabel(s.detected?.command ?? '')} :${s.detected?.port}`,
-                title: `${s.detected?.managed ? 'Started in another workspace' : 'Started outside the app'}\n${s.detected?.command}\nin ${s.detected?.cwd}`,
-                testid: 'dev-detected',
-              })),
-            ]}
-          />
-        )}
+        {sidebar
+          ? createPortal(
+              <>
+                {servers.map((s) => (
+                  <button
+                    type="button"
+                    className={`frow${selId === s.value ? ' on' : ''}`}
+                    key={s.value}
+                    title={s.title ?? s.label}
+                    aria-pressed={selId === s.value}
+                    onClick={() => setSel(s.value)}
+                    data-testid={s.testid}
+                  >
+                    <Dot tone={serverTone(stateOf(s.value)?.status)} />
+                    <span className="nm">{s.label}</span>
+                  </button>
+                ))}
+                <p className="pv-list-note t3 xs">
+                  Servers started in this repository appear here automatically.
+                </p>
+              </>,
+              sidebar,
+            )
+          : servers.length > 0 && (
+              <Segmented value={selId ?? ''} onChange={setSel} ariaLabel="Dev server" options={servers} />
+            )}
+        {sidebar && <b className="ell">{servers.find((s) => s.value === selId)?.label}</b>}
         {det && (
           <>
             <Dot tone="run" />
@@ -176,13 +214,10 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
         )}
         <span className="sp" />
         <Segmented
-          value={phone ? 'phone' : 'desktop'}
-          onChange={(v) => setPhone(v === 'phone')}
+          value={devices.find((d) => d.width === width)?.value ?? 'custom'}
+          onChange={(value) => setWidth(devices.find((d) => d.value === value)?.width ?? 0)}
           ariaLabel="Preview width"
-          options={[
-            { value: 'desktop', label: null, icon: 'monitor', title: 'Desktop width' },
-            { value: 'phone', label: null, icon: 'phone', title: 'Phone width' },
-          ]}
+          options={devices}
         />
         <IconButton
           icon="gear"
@@ -195,40 +230,18 @@ export function DevServerPane({ states }: { states: RpcState<DevServerState[]> }
       </div>
 
       {running && frameSrc ? (
-        <div className="pv-dev-stage">
-          <div className={`devframe${phone ? ' pv-phone' : ''}`}>
-            <div className="devbar">
-              <IconButton
-                icon="cl"
-                label="Back to start"
-                size="s"
-                ghost
-                onClick={() => setFrameKey((k) => k + 1)}
-              />
-              <IconButton
-                icon="refresh"
-                label="Reload"
-                size="s"
-                ghost
-                onClick={() => setFrameKey((k) => k + 1)}
-              />
-              <div className="in grow pv-dev-url">
-                <span className="mono xs t2 ell">
-                  {state?.localUrl ?? new URL(state.previewUrl as string).origin}
-                </span>
-              </div>
-            </div>
-            <iframe
-              key={srcKey}
-              title="Dev server preview"
-              src={frameSrc}
-              sandbox="allow-scripts allow-forms allow-same-origin"
-              referrerPolicy="no-referrer"
-              data-testid="dev-frame"
-              className="pv-dev-frame"
-            />
-          </div>
-        </div>
+        <DevFrame
+          src={frameSrc}
+          frameKey={srcKey}
+          localUrl={state.localUrl ?? new URL(frameSrc).origin}
+          preferred={width}
+          onWidth={setWidth}
+          reload={() => {
+            setBefore(states.data);
+            setFrameKey((k) => k + 1);
+            reload();
+          }}
+        />
       ) : (
         <div className="fill">
           <Empty tone="t2" icon="globe" testId="dev-empty">
