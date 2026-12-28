@@ -34,7 +34,7 @@ function calleeName(call: Node) {
 
 function callDefinition(state: EditorState, from: number) {
   const match = definitionAt(state, from, 1);
-  if (!match || match.definition.from === from) return;
+  if (!match || (match.definition.from === from && !match.definition.imported)) return;
   if (match.definition.external) return;
   return match.definition;
 }
@@ -54,7 +54,9 @@ export function diffCall(state: EditorState, line: number, text: string, col: nu
   const row = state.doc.line(line);
   if (row.text !== text) return;
   const from = row.from + col;
-  let call = syntaxTree(state).resolveInner(from, 1).parent;
+  const node = syntaxTree(state).resolveInner(from, 1);
+  if (node.name === 'method' && node.from === from) return definitionAt(state, from, 1)?.definition;
+  let call = node.parent;
   if (call?.name === 'MemberExpression') call = call.parent;
   if (call?.name === 'InstantiationExpression') call = call.parent;
   if (call?.name !== 'CallExpression' || calleeName(call)?.from !== from) return;
@@ -68,7 +70,11 @@ export async function callMarks(
   lookup?: Pick<Lookup, 'verify'>,
 ) {
   const tree = syntaxTree(state);
-  if (state.doc.length > SYMBOL_LIMIT || tree.length !== state.doc.length || tree.topNode.name !== 'Script')
+  if (
+    state.doc.length > SYMBOL_LIMIT ||
+    tree.length !== state.doc.length ||
+    !['Script', 'Document'].includes(tree.topNode.name)
+  )
     return Decoration.none;
   const marks: Range<Decoration>[] = [];
   const checks: Promise<void>[] = [];
@@ -77,8 +83,8 @@ export async function callMarks(
       from,
       to,
       enter(ref) {
-        if (ref.name !== 'CallExpression') return;
-        const name = calleeName(ref.node);
+        const name =
+          ref.name === 'method' ? ref.node : ref.name === 'CallExpression' ? calleeName(ref.node) : undefined;
         if (!name || name.from >= to || name.to <= from) return;
         const target = callDefinition(state, name.from);
         if (!target) return;
