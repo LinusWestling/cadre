@@ -51,7 +51,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const switching = useMemo(() => chatSwitch(api), [api]);
   const currentRepo = useRef(repo?.id);
   currentRepo.current = repo?.id;
-  useLayoutEffect(() => switching.cancel, [switching]);
+  useLayoutEffect(() => switching.show(), [switching]);
   const perms = usePermissions();
   const { agents, byBackend } = useAgentList();
   const narrow = useMedia('(max-width: 1100px)');

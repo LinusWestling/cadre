@@ -587,6 +587,23 @@ describe('selecting a chat', () => {
     expect(d.api.followed).toEqual([]);
   });
 
+  it('preserves a selection made while hidden without retaining a reader', () => {
+    const d = daemon();
+    const selection = chatSwitch(d.api);
+    const hide = selection.show();
+    const old = selection.begin('old');
+    hide();
+    expect(old()).toBe(false);
+    const created = selection.begin('created');
+    expect(created()).toBe(true);
+    expect(d.api.followed).toEqual([]);
+    expect(d.gets()).toHaveLength(1);
+    const leave = selection.show();
+    selection.begin('next');
+    expect(d.api.followed).toEqual(['next']);
+    leave();
+  });
+
   it('retires old reads on a faster click, a draft or leaving the tab', async () => {
     const d = daemon();
     d.hold = true;

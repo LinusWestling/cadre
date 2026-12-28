@@ -164,14 +164,26 @@ export const transcriptStores = createLiveStore({
  */
 export function chatSwitch(api: LiveApi) {
   const gate = latest();
+  let visible = true;
   let pending: { id: string; leave: () => void } | undefined;
   function release() {
     pending?.leave();
     pending = undefined;
   }
   return {
+    show() {
+      visible = true;
+      return () => {
+        visible = false;
+        gate.cancel();
+        release();
+      };
+    },
     begin(id: string | null) {
       const current = gate.begin();
+      // A draft may finish while React Activity has disconnected the tab's effects.
+      // Keep the selection for its return without holding a hidden transcript reader.
+      if (!visible) return current;
       if (id !== pending?.id) {
         release();
         if (id) pending = { id, leave: transcriptStores(api, id).subscribe(() => {}) };
