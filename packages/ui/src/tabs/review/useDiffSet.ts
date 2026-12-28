@@ -38,7 +38,9 @@ export function useDiffSet(
   );
   const [state, setState] = useState(() => empty(key));
   const queue = useRef<ReturnType<typeof reviewDiffs> | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: key includes every target and its side.
+  // Re-selecting a commit creates a new pair object with the same endpoints. Both effects
+  // must use the same value key, or the new queue can be left without its first selection.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: key includes base and every target and its side.
   useEffect(() => {
     if (!repoId || conn !== 'open' || !targets.length) return;
     const load = reviewDiffs(api, repoId, base, targets, ({ side, results }, priority) => {
@@ -57,7 +59,7 @@ export function useDiffSet(
       load.stop();
       queue.current = null;
     };
-  }, [key, fsTick, api, repoId, conn, base]);
+  }, [key, fsTick, api, repoId, conn]);
   const path = selected?.path,
     side = selected?.side;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a fresh queue also needs its first selection.

@@ -48,6 +48,7 @@ export function ReviewTab({
   const run = useGit();
   const askAgent = useAskAgent();
   const pane = useSplitPane(320, 246, 468);
+  const [draft, setDraft] = useState<{ repoId: string; message: string }>();
   const [collapsed, collapse] = useState(false);
   const narrow = pane.available < 700;
   const compact = pane.available - (collapsed || narrow ? 0 : pane.size + 12) < 700;
@@ -190,10 +191,17 @@ export function ReviewTab({
 
   const commitBar = (
     <CommitBar
+      message={draft?.repoId === repo.id ? draft.message : ''}
+      onMessage={(message) => setDraft({ repoId: repo.id, message })}
       stagedCount={status.counts.staged}
       busy={actions.busy || !!actions.bulkAction}
       progress={actions.commitProgress}
-      onCommit={actions.commit}
+      onCommit={async (message, push) => {
+        const ok = await actions.commit(message, push);
+        // Keep a newer draft, including edits made while pushing or after changing repositories.
+        if (ok) setDraft((current) => (current === draft ? undefined : current));
+        return ok;
+      }}
     />
   );
   const section = log ? 'log' : sidebar;
