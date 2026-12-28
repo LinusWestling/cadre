@@ -168,7 +168,7 @@ export function ModelPicker({
       });
       setPlace({
         ...(side.above
-          ? { bottom: `calc(100% + ${Math.max(0, me.top - top) + 6}px)` }
+          ? { bottom: `calc(100% + ${(side.overlap ? 0 : Math.max(0, me.top - top)) + 6}px)` }
           : { top: 'calc(100% + 6px)', bottom: 'auto' }),
         ...menuBounds(me.left, clip?.left ?? 0, clip?.right ?? window.innerWidth),
         maxHeight: side.maxHeight,

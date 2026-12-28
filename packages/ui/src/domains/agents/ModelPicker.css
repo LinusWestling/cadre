@@ -27,6 +27,14 @@ button.ag-picker > span {
   max-width: calc(100vw - 16px);
   max-height: 480px;
   z-index: 30;
+  overflow-y: auto;
+}
+/* In very short panels let the footer scroll out of view before the list collapses. */
+.ag-model-pop .ag-ml-list {
+  min-height: 100px;
+}
+.ag-model-pop .ag-ml-effort {
+  flex: none;
 }
 .ag-model-sheet {
   display: flex;
