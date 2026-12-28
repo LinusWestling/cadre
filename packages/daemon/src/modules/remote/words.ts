@@ -21,9 +21,9 @@ export const WORDS: readonly string[] = (
   'quokka sequoia tamarind tropic vapor wombat almond badger cobra dove elm fig grape hawk ink jasper kelp'
 ).split(' ');
 
-/** Map random bytes to `n` words. */
+/** Each byte is already a uniform index into the 256-word list. */
 export function wordsFor(bytes: Uint8Array, n = 3): string[] {
   const out: string[] = [];
-  for (let i = 0; i < n; i++) out.push(WORDS[(bytes[i] ?? 0) % WORDS.length] as string);
+  for (let i = 0; i < n; i++) out.push(WORDS[bytes[i] ?? 0] as string);
   return out;
 }

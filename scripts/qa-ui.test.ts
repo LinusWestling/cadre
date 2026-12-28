@@ -4,7 +4,7 @@ import path from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // @ts-expect-error plain script without types
-import { qaUiEnv, stageUi } from './qa-ui.mjs';
+import { qaRequest, qaUiEnv, stageUi } from './qa-ui.mjs';
 
 let dir: string;
 beforeEach(() => {
@@ -48,4 +48,28 @@ describe('stageUi', () => {
     expect(qaUiEnv('X', '/ui', true)).toEqual({});
     expect(qaUiEnv('X', '/ui', false)).toEqual({ X_UI_DIR: '/ui' });
   });
+});
+
+it('waits for welcome, then matches only the current repository response', async () => {
+  const sent: unknown[] = [];
+  const ws = {
+    send: (data: string) => sent.push(JSON.parse(data)),
+    onmessage: null as null | ((e: { data: string }) => void),
+    onclose: null as null | (() => void),
+  };
+  const reply = (msg: unknown) => ws.onmessage?.({ data: JSON.stringify(msg) });
+  const hello = qaRequest(ws, { type: 'hello' });
+  reply({ type: 'res', id: 'hello' });
+  reply({ type: 'welcome' });
+  expect(await hello).toEqual({ type: 'welcome' });
+  const pending = qaRequest(ws, { type: 'req', id: 2 });
+  reply({ type: 'res', id: 1 });
+  reply({ type: 'event', id: 2 });
+  reply({ type: 'res', id: 2, ok: true });
+  expect(await pending).toEqual({ type: 'res', id: 2, ok: true });
+  expect(sent).toEqual([{ type: 'hello' }, { type: 'req', id: 2 }]);
+  expect(ws.onmessage).toBeNull();
+  const interrupted = qaRequest(ws, { type: 'req', id: 3 });
+  ws.onclose?.();
+  await expect(interrupted).rejects.toThrow('QA socket closed');
 });

@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { RollingNumber, rollParts } from './RollingNumber.tsx';
 
 /** The text a person (or a screen reader) gets: the markup without any tags. */
-const textOf = (html: string): string => html.replace(/<[^>]*>/g, '');
+const textOf = (html: string): string =>
+  Array.from(html.matchAll(/>([^<]+)</g), (match) => match[1]).join('');
 
 const VALUES = ['99', '100', '9 files', '1/4', '+1.2M', '\u221221', '$1.20', 'unknown', '', 0, 1234.5];
 

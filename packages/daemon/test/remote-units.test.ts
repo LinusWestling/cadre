@@ -19,7 +19,7 @@ import { isPushEndpoint, MockRemoteRefused, mockRunner } from '../src/modules/re
 import { approvalNote, PushNotifier } from '../src/modules/remote/notify.ts';
 import { CT_WARNING, servePids, serveTargets, TailscaleProvider } from '../src/modules/remote/tailscale.ts';
 import { encryptPayload, loadOrCreateVapid, vapidJwt, WebPushSender } from '../src/modules/remote/webpush.ts';
-import { WORDS } from '../src/modules/remote/words.ts';
+import { WORDS, wordsFor } from '../src/modules/remote/words.ts';
 import { HelloLimiter } from '../src/server/auth.ts';
 import { eventually } from './support/eventually.ts';
 import { tempDir } from './support/tmp.ts';
@@ -455,6 +455,12 @@ describe('device authority', () => {
     expect(new Set(WORDS).size).toBe(256);
     expect(WORDS).toHaveLength(256);
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it('maps every possible pairing byte to its own distinct word', () => {
+    const bytes = Uint8Array.from({ length: 256 }, (_, i) => i);
+    expect(wordsFor(bytes, bytes.length)).toEqual(WORDS);
+    expect(wordsFor(bytes)).toEqual(WORDS.slice(0, 3));
   });
 
   it('falls back to defaults when stored notification preferences are unreadable', async () => {
