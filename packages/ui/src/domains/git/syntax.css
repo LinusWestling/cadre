@@ -14,3 +14,5 @@ html[data-theme=light]{--cm-kw:#7a3bd6;--cm-str:#1d7a3c;--cm-num:#b35c00;--cm-fn
 .code-definition p{margin:var(--s1) 0;color:var(--text)}
 .ln .syn-call,.cm-content .syn-call,.cm-content .syn-call .syn-function{color:var(--cm-call)}
 .syn-call:hover{text-decoration:underline;text-underline-offset:3px}
+/* A hover card can cover the next line of a unified diff. Keep that line targetable. */
+.pop.code-definition{pointer-events:none}

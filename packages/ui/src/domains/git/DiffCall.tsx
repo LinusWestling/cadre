@@ -35,6 +35,7 @@ export function DiffCall({
     };
   }, [lookup, target]);
   const ref = useRef<HTMLSpanElement>(null);
+  const selectedBeforeClick = useRef(false);
   const [menu, setMenu] = useState<{ x: number; y: number }>();
   const [hover, setHover] = useState(false);
   const [info, setInfo] = useState<Definition & { path?: string }>();
@@ -56,16 +57,26 @@ export function DiffCall({
     if (target.imported) void lookup.resolve(target.imported, live, open);
     else open({ path, from: target.from, name: text });
   }
-  if (target.imported && !verified) return <span className="syn-function">{text}</span>;
+  // Colour only verified calls. A direct hover or jump can still resolve an import past
+  // the automatic verification budget for this file.
+  const resolved = !target.imported || verified || !!info;
   return (
     <>
       <span
         ref={ref}
-        className="syn-call"
+        className={resolved ? 'syn-call' : 'syn-function'}
         onMouseEnter={() => setHover(true)}
         onMouseLeave={() => setHover(false)}
+        onMouseDown={(event) => {
+          // WebKit selects a word between mouse-down and contextmenu. Only a pre-existing
+          // selection on this call belongs to the diff's Ask AI / Copy menu.
+          const selection = window.getSelection();
+          selectedBeforeClick.current =
+            !!selection && !selection.isCollapsed && selection.containsNode(event.currentTarget, true);
+        }}
         onContextMenu={(event) => {
-          if (window.getSelection()?.toString().trim()) return;
+          const selected = window.getSelection()?.toString().trim();
+          if (selectedBeforeClick.current && selected) return;
           event.preventDefault();
           setHover(false);
           setMenu({ x: event.clientX, y: event.clientY });

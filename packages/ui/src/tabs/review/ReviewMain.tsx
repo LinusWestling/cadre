@@ -3,8 +3,7 @@ import type { ReactNode } from 'react';
 import { Segmented } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
-import { DiffView, type HunkHandlers } from '../../domains/git/DiffView.tsx';
-import { useDiffSource, useImportLookup } from '../../domains/git/data.ts';
+import type { HunkHandlers } from '../../domains/git/DiffView.tsx';
 import { readDiffSelection } from '../../domains/git/diffSelection.ts';
 import type { Destination } from '../../domains/git/importDefinition.ts';
 import { WorktreeBanner } from '../../domains/git/WorktreeBanner.tsx';
@@ -13,10 +12,11 @@ import { useApp } from '../../state/app.tsx';
 import type { ChangedFile } from './changes.ts';
 import { DirPanel } from './DirPanel.tsx';
 import type { DiscardTarget } from './DiscardModal.tsx';
-import { EditorPane, useReviewDraft } from './EditorPane.tsx';
+import { EditorPane } from './EditorPane.tsx';
 import { EmptyState } from './EmptyState.tsx';
 import { FilePill } from './FilePill.tsx';
 import type { View } from './ReviewBar.tsx';
+import { ReviewDiff } from './ReviewDiff.tsx';
 import type { ReviewItem, Selection, Sidebar } from './selection.ts';
 import { sendReviewCmd } from './util.ts';
 
@@ -118,11 +118,6 @@ export function ReviewMain({
   const { checkout } = useApp();
   const branch = status.branch.branch;
   const editing = view === 'edit' || sidebar === 'files';
-  const diffPath = !editing && file && !file.binary && file.status !== 'deleted' ? file.path : undefined;
-  const draft = useReviewDraft(repo.id);
-  const local = diffPath ? draft(diffPath) : undefined;
-  const disk = useDiffSource(local === undefined ? diffPath : undefined);
-  const lookup = useImportLookup(repo.id, diffPath ?? '', draft);
   const editPath = sidebar === 'files' ? browsePath : sel?.path;
   const editable = editPath && !(file?.status === 'deleted' && sidebar !== 'files');
   // Marked text in the diff: right-click → Ask AI (the editor has its own, in EditorPane).
@@ -267,11 +262,16 @@ export function ReviewMain({
     return (
       <div className="fill review-diff" onContextMenu={ask.onContextMenu}>
         <div className="scroll">
-          <DiffView
-            source={local ?? disk}
+          <ReviewDiff
+            comparison={
+              sel.side === 'staged'
+                ? { head: status.branch.oid }
+                : sel.side === 'base' && baseRef
+                  ? { base: baseRef }
+                  : 'unstaged'
+            }
             review
             key={file.path}
-            lookup={lookup}
             onDefinition={onDefinition}
             file={file}
             layout={view === 'split' ? 'split' : 'uni'}

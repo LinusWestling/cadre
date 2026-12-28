@@ -135,6 +135,23 @@ export const gitMethods = {
       .strict(),
     'desktop',
   ),
+  /** Small text blobs for navigation. Index entries and historical paths never read the checkout. */
+  'git.reviewSource': def<string | null>()(
+    z
+      .object({
+        repoId,
+        path: relPath,
+        revision: z.union([
+          z.literal('index'),
+          z.literal('conflict-base'),
+          z.object({ commit: oid }).strict(),
+          z.object({ base: gitRef }).strict(),
+          z.object({ stash: z.number().int().nonnegative(), parent: z.boolean() }).strict(),
+        ]),
+      })
+      .strict(),
+    'desktop',
+  ),
   'git.show': def<FileContent>()(z.object({ repoId, ref: gitRef, path: relPath }).strict(), 'desktop'),
   'git.stash.list': def<GitStash[]>()(repoOnly, 'desktop'),
   'git.stash.push': def<GitOpResult>()(

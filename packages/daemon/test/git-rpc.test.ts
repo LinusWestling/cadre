@@ -53,6 +53,7 @@ describe('git over the router', () => {
       'git.checkout',
       'git.log',
       'git.show',
+      'git.reviewSource',
       'git.stash.list',
       'git.merge',
       'git.resolve',
@@ -64,6 +65,35 @@ describe('git over the router', () => {
       );
       expect(r, m).toMatchObject({ ok: false, error: { code: 'forbidden' } });
     }
+  });
+
+  it('reads bounded review sources from the index, commits, merge base and both sides of a stash', async () => {
+    const { repo, call } = await setup({
+      'f.ts': 'original',
+      'large.ts': 'x'.repeat(800_000),
+      'binary.ts': 'x\0y',
+    });
+    const root = repo.git('rev-parse', 'HEAD').trim();
+    repo.git('switch', '-q', '-c', 'other');
+    await repo.write('f.ts', 'other branch');
+    repo.git('commit', '-qam', 'other');
+    repo.git('switch', '-q', 'main');
+    await repo.write('f.ts', 'staged');
+    repo.git('add', 'f.ts');
+    await repo.write('f.ts', 'working');
+    const read = (revision: unknown, path = 'f.ts') => call('git.reviewSource', { path, revision });
+    expect(await read('index')).toMatchObject({ ok: true, result: 'staged' });
+    expect(await read({ commit: root })).toMatchObject({ ok: true, result: 'original' });
+    expect(await read({ base: 'other' })).toMatchObject({ ok: true, result: 'original' });
+    repo.git('stash', 'push', '-q');
+    await repo.write('f.ts', 'later');
+    expect(await read({ stash: 0, parent: false })).toMatchObject({ ok: true, result: 'working' });
+    expect(await read({ stash: 0, parent: true })).toMatchObject({ ok: true, result: 'original' });
+    for (const path of ['missing.ts', 'large.ts', 'binary.ts'])
+      expect(await read({ commit: root }, path)).toMatchObject({ ok: true, result: null });
+    for (const path of ['../f.ts', 'f.ts\nHEAD:f.ts'])
+      expect(await read('index', path)).toMatchObject({ ok: false });
+    expect(await read({ commit: 'HEAD' })).toMatchObject({ ok: false });
   });
 
   it('compares exact commit snapshots and rejects invalid comparisons', async () => {

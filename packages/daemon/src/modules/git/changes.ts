@@ -1,6 +1,6 @@
 import { lstat } from 'node:fs/promises';
 import path from 'node:path';
-import type { GitDiffFile, GitOpResult } from '@aieditor/shared';
+import { type GitDiffFile, type GitOpResult, type MethodParams, REVIEW_SOURCE_LIMIT } from '@aieditor/shared';
 import { fail } from '../../core/errors.ts';
 import { resolveInside, resolveRelative } from '../../core/paths.ts';
 import { act, opResult, type RepoRef } from './action.ts';
@@ -69,6 +69,28 @@ const DIFF_FLAGS = ['--no-color', '--no-ext-diff', '-M', '--src-prefix=a/', '--d
 async function baseStart(cwd: string, base: string) {
   const mb = await runGit(cwd, ['merge-base', base, 'HEAD']);
   return mb.exitCode === 0 ? mb.stdout.trim() : base;
+}
+
+// Resolve the same side as readDiff. Check the blob size first and pin that object for the
+// second read, even if the user stages something or pops the stash in the meantime.
+export async function reviewSource(cwd: string, { path: rel, revision }: MethodParams<'git.reviewSource'>) {
+  resolveRelative(cwd, rel);
+  if (/[\r\n]/.test(rel) || rel.split('/').includes('..')) fail('bad_request', 'Invalid source path');
+  const ref =
+    revision === 'index'
+      ? ':0'
+      : revision === 'conflict-base'
+        ? ':1'
+        : 'commit' in revision
+          ? revision.commit
+          : 'base' in revision
+            ? await baseStart(cwd, revision.base)
+            : `stash@{${revision.stash}}${revision.parent ? '^1' : ''}`;
+  const header = await git(cwd, ['cat-file', '--batch-check'], { input: `${ref}:${rel}\n` });
+  const match = /^([a-f0-9]+) blob (\d+)\n$/.exec(header);
+  if (!match?.[1] || Number(match[2]) > REVIEW_SOURCE_LIMIT * 4) return null;
+  const text = await git(cwd, ['cat-file', 'blob', match[1]]);
+  return text.includes('\0') || text.length > REVIEW_SOURCE_LIMIT ? null : text;
 }
 
 async function comparisonArgs(cwd: string, compare: { from: string | null; to: string }) {

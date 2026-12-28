@@ -1,7 +1,6 @@
 import type { ConflictFile } from '@aieditor/shared';
 import type { CSSProperties, ReactNode } from 'react';
 import { Empty } from '../../design/layout.tsx';
-import { highlight } from '../../domains/git/highlight.tsx';
 
 /**
  * An empty state of the resolver. `Empty` is placed absolutely, so it sits in a box of its own (`.fill`):
@@ -78,30 +77,6 @@ export function FileChoice({
         )
       }
     />
-  );
-}
-
-/** A few lines of one side of a conflict, the conflicting ones marked. */
-export function Snippet({
-  lines,
-  first,
-  mark,
-}: {
-  lines: Array<{ text: string; hit: boolean }>;
-  first: number;
-  mark: '+' | '';
-}) {
-  return (
-    <div className="code" data-testid="snippet">
-      {lines.map((l, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: static snippet
-        <div key={i} className={`ln ${l.hit ? 'add' : ''}`}>
-          <i>{first + i}</i>
-          <s>{l.hit ? mark : ''}</s>
-          <span>{highlight(l.text)}</span>
-        </div>
-      ))}
-    </div>
   );
 }
 

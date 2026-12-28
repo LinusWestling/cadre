@@ -1,6 +1,7 @@
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
+import { reviewSource } from './changes.ts';
 import { commitTask, mergeInto } from './mergeBack.ts';
 import * as ops from './ops.ts';
 import { createPullRequest, pullRequest } from './pullRequest.ts';
@@ -133,6 +134,9 @@ export function registerGit(router: Router, ctx: DaemonContext): void {
     read(async () => ops.activity(await repoOf(repoId), days)),
   );
   router.register('git.log', async ({ repoId, ...q }) => read(async () => ops.log(await repoOf(repoId), q)));
+  router.register('git.reviewSource', (p) =>
+    read(async () => reviewSource((await repoOf(p.repoId, false)).path, p)),
+  );
   router.register('git.show', async ({ repoId, ref, path }) => ops.showFile(await repoOf(repoId), ref, path));
   router.register('git.stash.list', async ({ repoId }) =>
     read(async () => ops.stashList(await repoOf(repoId))),

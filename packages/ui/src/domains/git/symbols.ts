@@ -1,3 +1,4 @@
+import { REVIEW_SOURCE_LIMIT } from '@aieditor/shared';
 import { syntaxTree } from '@codemirror/language';
 import type { EditorState, Text } from '@codemirror/state';
 
@@ -23,7 +24,7 @@ export interface Definition {
 }
 
 const indexes = new WeakMap<Tree, Index | null>();
-export const SYMBOL_LIMIT = 180_000;
+export const SYMBOL_LIMIT = REVIEW_SOURCE_LIMIT;
 const identifiers = new Set([
   'VariableName',
   'VariableDefinition',

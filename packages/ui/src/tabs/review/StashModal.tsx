@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import type { GitDiffFile } from '@aieditor/shared';
+import { useEffect, useRef, useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { useRpc } from '../../api/hooks.ts';
 import { Checkbox, IconButton } from '../../design/controls.tsx';
 import { Modal } from '../../design/Modal.tsx';
-import { DiffView } from '../../domains/git/DiffView.tsx';
 import { useApp } from '../../state/app.tsx';
+import { ReviewDiff } from './ReviewDiff.tsx';
 import type { useGit } from './useGit.ts';
 import { relTime } from './util.ts';
 
@@ -132,10 +133,7 @@ export function StashModal({
                   <div className="t3 sm stash-note">No tracked changes in this stash.</div>
                 )}
                 {diff?.map((f) => (
-                  <div key={f.path}>
-                    <div className="mono b sm stash-row">{f.path}</div>
-                    <DiffView file={f} layout="uni" mode="none" handlers={{}} />
-                  </div>
+                  <StashPatch key={f.path} file={f} index={s.index} />
                 ))}
               </div>
             )}
@@ -143,5 +141,35 @@ export function StashModal({
         ))}
       </div>
     </Modal>
+  );
+}
+
+// A stash can contain hundreds of patches. Start its two Git source reads only near the viewport.
+function StashPatch({ file, index }: { file: GitDiffFile; index: number }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [visible, show] = useState(typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (visible || !box.current) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) show(true);
+      },
+      { rootMargin: '200px' },
+    );
+    observer.observe(box.current);
+    return () => observer.disconnect();
+  }, [visible]);
+  return (
+    <div ref={box}>
+      <div className="mono b sm stash-row">{file.path}</div>
+      <ReviewDiff
+        comparison={{ stash: index }}
+        active={visible}
+        file={file}
+        layout="uni"
+        mode="none"
+        handlers={{}}
+      />
+    </div>
   );
 }

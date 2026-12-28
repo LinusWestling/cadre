@@ -84,7 +84,8 @@ export function CodeSnippet({ code, lang }: { code: string; lang?: string }) {
 export function diffSyntax(
   file: GitDiffFile,
   language: LanguageSupport,
-  renderCall?: (line: DiffLine, col: number, text: string) => ReactNode,
+  renderCall?: (line: DiffLine, col: number, text: string, side: 'old' | 'new') => ReactNode,
+  previousLanguage?: LanguageSupport,
 ) {
   const sides = { old: new Map<DiffLine, ReactNode>(), new: new Map<DiffLine, ReactNode>() };
   function get(line: DiffLine, side: 'old' | 'new' = line.kind === 'del' ? 'old' : 'new') {
@@ -105,11 +106,11 @@ export function diffSyntax(
       if (remaining < 0 || performance.now() >= deadline) return { get };
       const rows = syntaxLines(
         side.map((l) => l.text).join('\n'),
-        language,
-        version === 'new' && renderCall
+        version === 'old' ? (previousLanguage ?? language) : language,
+        renderCall
           ? (row, col, text) => {
               const line = side[row];
-              return line && renderCall(line, col, text);
+              return line && renderCall(line, col, text, version);
             }
           : undefined,
       );
