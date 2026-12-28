@@ -93,7 +93,17 @@ export function CommitRange({ history: h }: { history: History }) {
       />
       {slot('to', to)}
       {menu && (
-        <PortalPopover anchor={menu.anchor} width={370} fit={390} onClose={close} testId="commit-picker">
+        <PortalPopover
+          anchor={menu.anchor}
+          width={370}
+          fit={390}
+          onClose={close}
+          onEscape={() => {
+            menu.anchor.focus();
+            close();
+          }}
+          testId="commit-picker"
+        >
           <label className="in base-filter">
             <Icon name="search" size="s" />
             <input

@@ -83,8 +83,8 @@
  .cr-bar>.seg>button{max-width:25vw}
 }
 @media (prefers-reduced-motion:no-preference) {
- .cr-workspace:not([data-dragging]) .cr-panels>aside{transition:width .23s var(--settle),opacity .16s ease,visibility .23s}
- .cr-workspace[data-collapsed] .cr-panels>aside{opacity:0}
+ .cr-workspace:not([data-dragging]) .cr-panels>aside{transition:width .23s var(--settle),opacity .16s ease}
+ .cr-workspace[data-collapsed]:not([data-dragging]) .cr-panels>aside{opacity:0;transition:width .23s var(--settle),opacity .16s ease,visibility 0s .23s}
  .cr-stack:not([data-dragging]) .cr-file-list{transition:height .22s var(--settle)}
  .cr-commit,.cr-dot{transition:background .15s ease}
  .cr-connector{transition:height .2s var(--settle),top .2s var(--settle)}

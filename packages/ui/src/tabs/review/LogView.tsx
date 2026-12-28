@@ -12,7 +12,7 @@ import { readDiffSelection } from '../../domains/git/diffSelection.ts';
 import { treeOrder } from '../../domains/git/tree.ts';
 import { useAskAi } from '../../domains/sessions/components/AskAi.tsx';
 import { CommitRail } from './CommitRail.tsx';
-import { type Range, reverseEntry, reversePatch } from './comparison.ts';
+import { patchProgress, type Range, reverseEntry, reversePatch } from './comparison.ts';
 import { BaseList } from './FileList.tsx';
 import { PromptModal } from './PromptModal.tsx';
 import { FileBar } from './ReviewBar.tsx';
@@ -188,7 +188,7 @@ export function LogView({ history: h, run, prefs, compact, picker, divider, onKe
         ?.scrollIntoView({ block: 'nearest' });
   }, [path]);
   const error = list.error ?? (result instanceof Error ? result : null);
-  const progress = diff.base.size;
+  const progress = patchProgress(entries.length, diff.base.size, summary.counts.size);
   const pathMissing = selected && diff.base.has(selected.source) && !result;
   return (
     <>
@@ -209,11 +209,16 @@ export function LogView({ history: h, run, prefs, compact, picker, divider, onKe
               <span className="sm ell" aria-live="polite">
                 {list.data ? `${entries.length} files` : list.error ? 'Unavailable' : 'Files'}
               </span>
+              {progress.failed > 0 && (
+                <span className="bad-t xs" role="status" title={progress.label} aria-label={progress.label}>
+                  <Icon name="warn" size="s" /> {progress.failed}
+                </span>
+              )}
               {summary.counts.size > 0 && (
-                <span className="mono xs cr-totals" title={`${progress} of ${entries.length} patches read`}>
+                <span className="mono xs cr-totals" title={progress.label}>
                   <span className="add-t">+{summary.added}</span>{' '}
                   <span className="del-t">−{summary.removed}</span>
-                  {progress < entries.length ? ' …' : ''}
+                  {progress.incomplete ? ' …' : ''}
                 </span>
               )}
               <span className="sp" />

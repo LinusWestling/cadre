@@ -4,6 +4,15 @@ import path from 'node:path';
 import { envVar } from '@aieditor/shared';
 import { fail } from './errors.ts';
 
+/** Lexical containment for Git snapshot names only. Use resolveInside for any filesystem access. */
+export function resolveRelative(root: string, rel: string): string {
+  if (path.isAbsolute(rel) || rel.includes('\0'))
+    fail('bad_request', 'path must be relative to the repository');
+  const abs = path.resolve(root, rel);
+  if (!isWithin(root, abs)) fail('forbidden', 'path escapes the repository');
+  return abs;
+}
+
 /**
  * Resolve a client-supplied repo-relative path and confine it to `root`.
  * Rejects absolute paths, `..` escapes and symlinks that point outside the checkout.
@@ -14,10 +23,7 @@ export async function resolveInside(
   rel: string,
   mode: 'target' | 'entry' = 'target',
 ): Promise<string> {
-  if (path.isAbsolute(rel) || rel.includes('\0'))
-    fail('bad_request', 'path must be relative to the repository');
-  const abs = path.resolve(root, rel);
-  if (!isWithin(root, abs)) fail('forbidden', 'path escapes the repository');
+  const abs = resolveRelative(root, rel);
   // Resolve symlinks of the deepest existing ancestor.
   // Git can inspect a directory entry (including a symlink) without opening its target.
   // Never opt into this for a content read or write.

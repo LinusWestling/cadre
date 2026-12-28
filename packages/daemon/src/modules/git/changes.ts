@@ -2,7 +2,7 @@ import { lstat } from 'node:fs/promises';
 import path from 'node:path';
 import type { GitDiffFile, GitOpResult } from '@aieditor/shared';
 import { fail } from '../../core/errors.ts';
-import { resolveInside } from '../../core/paths.ts';
+import { resolveInside, resolveRelative } from '../../core/paths.ts';
 import { act, opResult, type RepoRef } from './action.ts';
 import { buildPatch, type ParsedDiffFile, parseDiff, stripRaw } from './diff.ts';
 import { hasHead } from './refs.ts';
@@ -116,7 +116,11 @@ export async function readDiff(repo: RepoRef, q: DiffQuery): Promise<ParsedDiffF
   const cwd = repo.path;
   const ctx = [`-U${q.contextLines ?? 3}`];
   const paths = q.paths ?? (q.path ? [q.path] : []);
-  for (const rel of paths) await resolveInside(cwd, rel, 'entry');
+  for (const rel of paths) {
+    // Exact comparisons use literal names in two trees. Their ancestors can differ on disk today.
+    if (q.compare) resolveRelative(cwd, rel);
+    else await resolveInside(cwd, rel, 'entry');
+  }
   const literals = paths.map((p) => `:(literal)${p}`);
   const pathspec = literals.length ? ['--', ...literals] : [];
   if (q.compare) {

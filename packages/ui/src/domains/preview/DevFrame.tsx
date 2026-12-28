@@ -58,7 +58,8 @@ export function DevFrame({
             className="pv-dev-frame"
           />
         </div>
-        {max > min && (
+        {/* Keep the capture target mounted until release, even if a resize removes all travel. */}
+        {(max > min || drag.dragging) && (
           <div
             role="slider"
             tabIndex={0}

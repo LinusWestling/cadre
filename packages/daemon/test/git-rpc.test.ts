@@ -147,6 +147,28 @@ describe('git over the router', () => {
     });
   });
 
+  it('compares a historical path even when its parent is now an external symlink', async () => {
+    const { repo, call } = await setup({ 'sub/a.txt': 'before\n' });
+    const from = repo.git('rev-parse', 'HEAD').trim();
+    await repo.write('sub/a.txt', 'after\n');
+    repo.git('commit', '-am', 'update nested file');
+    const compare = { from, to: repo.git('rev-parse', 'HEAD').trim() };
+    repo.git('rm', '-r', 'sub');
+    const outside = await tempDir();
+    await symlink(outside, path.join(repo.dir, 'sub'), 'junction');
+    expect(await call('git.diff', { compare, path: 'sub/a.txt' })).toMatchObject({
+      ok: true,
+      result: [{ path: 'sub/a.txt', additions: 1, deletions: 1 }],
+    });
+    expect(await call('git.diff', { path: 'sub/a.txt' })).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
+    for (const invalid of ['../outside', outside, 'sub/\0']) {
+      expect(await call('git.diff', { compare, path: invalid })).toMatchObject({ ok: false });
+    }
+  });
+
   it('rejects option-injection refs and unknown params', async () => {
     const { call } = await setup();
     expect(await call('git.checkout', { ref: '--orphan' })).toMatchObject({

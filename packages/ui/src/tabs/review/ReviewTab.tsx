@@ -61,11 +61,14 @@ export function ReviewTab({
   // A request from another tab to open files on a side (see openInReview).
   const [want, setWant] = useState<ReviewOpen | null>(takeReviewOpen);
   const [browse, setBrowse] = useState<string | Destination | null>(null);
-  const openDefinition = useCallback((target: Destination) => {
-    collapse(false);
-    setBrowse(target);
-    setSidebar('files');
-  }, []);
+  const openDefinition = useCallback(
+    (target: Destination) => {
+      collapse(narrow);
+      setBrowse(target);
+      setSidebar('files');
+    },
+    [narrow],
+  );
   const browsePath = typeof browse === 'string' ? browse : (browse?.path ?? null);
   const [modal, setModal] = useState<ReviewModal>(null);
   const [dirty, setDirty] = useState(false);
@@ -139,6 +142,7 @@ export function ReviewTab({
 
   useReviewKeys({
     active: screen === 'review',
+    revealSidebar: () => collapse(false),
     items,
     sel,
     sidebar,

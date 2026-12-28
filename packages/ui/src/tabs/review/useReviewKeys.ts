@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { REVIEW_OPEN } from '../../state/reviewLink.ts';
 import type { ChangedFile } from './changes.ts';
 import type { View } from './ReviewBar.tsx';
@@ -10,6 +11,7 @@ type GitResult = ReturnType<ReturnType<typeof useGit>>;
 
 export interface ReviewKeyState {
   active: boolean;
+  revealSidebar: () => void;
   items: readonly ReviewItem[];
   sel: Selection | null;
   sidebar: Sidebar;
@@ -74,6 +76,10 @@ export function useReviewKeys(state: ReviewKeyState) {
         fn();
         e.preventDefault();
       };
+      const focusSidebar = (el: HTMLElement) => {
+        flushSync(k.revealSidebar);
+        el.focus();
+      };
       switch (e.key) {
         case 'j':
           return handled(() => go(1));
@@ -92,7 +98,7 @@ export function useReviewKeys(state: ReviewKeyState) {
           return;
         case 'c': {
           const box = query('[data-testid=commit-message]');
-          if (box) return handled(() => box.focus());
+          if (box) return handled(() => focusSidebar(box));
           return;
         }
         case 'w':
@@ -115,7 +121,7 @@ export function useReviewKeys(state: ReviewKeyState) {
         }
         case '/': {
           const f = query<HTMLInputElement>('[data-testid=file-filter]');
-          if (f) return handled(() => f.focus());
+          if (f) return handled(() => focusSidebar(f));
           return;
         }
         case '?':

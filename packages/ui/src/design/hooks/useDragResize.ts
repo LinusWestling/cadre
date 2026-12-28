@@ -38,6 +38,7 @@ export function useDragResize({
       e.currentTarget.setPointerCapture(e.pointerId);
       const start = measure ? measure(e.currentTarget) : size;
       drag.current = { id: e.pointerId, origin: coordinate(e), start, last: start };
+      setSize(start);
       setDragging(true);
     },
     onPointerMove(e: PointerEvent) {

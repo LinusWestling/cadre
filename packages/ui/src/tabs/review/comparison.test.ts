@@ -1,6 +1,14 @@
 import type { GitCommit, GitDiffFile } from '@aieditor/shared';
 import { expect, it } from 'vitest';
-import { ends, matchCommit, pickEnd, reverseEntry, reversePatch, singleCommit } from './comparison.ts';
+import {
+  ends,
+  matchCommit,
+  patchProgress,
+  pickEnd,
+  reverseEntry,
+  reversePatch,
+  singleCommit,
+} from './comparison.ts';
 
 const commit = {
   oid: 'head',
@@ -64,4 +72,44 @@ it('reverses rename paths, coordinates, counts and missing-newline markers witho
   });
   expect(reversePatch(back)).toEqual(file);
   expect(reverseEntry({ path: 'a', status: 'added' }).status).toBe('deleted');
+});
+
+it('reverses a deletion larger than the JS argument limit followed by context', () => {
+  const size = 150000;
+  const lines: GitDiffFile['hunks'][number]['lines'] = Array.from({ length: size }, (_, i) => ({
+    kind: 'del',
+    oldNo: i + 1,
+    text: 'line',
+  }));
+  lines.push({ kind: 'context', oldNo: size + 1, newNo: 1, text: 'tail' });
+  const reversed = reversePatch({
+    path: 'large',
+    status: 'modified',
+    binary: false,
+    additions: 0,
+    deletions: size,
+    hunks: [
+      {
+        id: 'one',
+        header: '@@ -1,150001 +1 @@',
+        oldStart: 1,
+        oldLines: size + 1,
+        newStart: 1,
+        newLines: 1,
+        lines,
+      },
+    ],
+  });
+  expect(reversed.hunks[0]?.lines.at(-2)).toMatchObject({ kind: 'add', newNo: size });
+  expect(reversed.hunks[0]?.lines.at(-1)).toMatchObject({ kind: 'context', text: 'tail' });
+});
+
+it('keeps partial totals marked when another file failed or returned no patch', () => {
+  expect(patchProgress(2, 1, 1)).toMatchObject({ incomplete: true, failed: 0 });
+  expect(patchProgress(2, 2, 1)).toEqual({
+    incomplete: true,
+    failed: 1,
+    label: '1 of 2 patches read · 1 unavailable',
+  });
+  expect(patchProgress(2, 2, 2)).toMatchObject({ incomplete: false, failed: 0 });
 });

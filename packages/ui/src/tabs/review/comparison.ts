@@ -47,7 +47,7 @@ function reverseLines(lines: DiffLine[]) {
       continue;
     }
     if (l.kind === 'context') {
-      result.push(...added);
+      for (const line of added) result.push(line);
       added.length = 0;
     }
     meta = l.kind === 'del' ? added : result;
@@ -77,5 +77,14 @@ export function reversePatch(f: GitDiffFile): GitDiffFile {
       newLines: h.oldLines,
       lines: reverseLines(h.lines),
     })),
+  };
+}
+
+export function patchProgress(total: number, settled: number, read: number) {
+  const failed = settled - read;
+  return {
+    incomplete: read < total,
+    failed,
+    label: `${read} of ${total} patches read${failed ? ` · ${failed} unavailable` : ''}`,
   };
 }
