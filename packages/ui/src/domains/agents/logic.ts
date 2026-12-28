@@ -39,20 +39,22 @@ export function menuBounds(chipLeft: number, panelLeft: number, panelRight: numb
   return { left: x - chipLeft, width };
 }
 
-/**
- * Where the model menu opens: above the composer when it fits there or there is more room than below the
- * chip, otherwise below the chip. `maxHeight` is the room on that side, so the menu scrolls instead of being
- * cut off by the panel. All values are screen y-coordinates.
- */
+/** Prefer keeping the draft visible. All positions are screen y-coordinates. */
 export function menuSide(o: {
   chipTop: number;
   chipBottom: number;
   composerTop: number;
   clipTop: number;
   clipBottom: number;
-}): { above: boolean; maxHeight: number } {
+}): { above: boolean; maxHeight: number; overlap?: boolean } {
   const above = Math.min(o.chipTop, o.composerTop) - MENU_GAP - o.clipTop - MENU_EDGE;
   const below = o.clipBottom - o.chipBottom - MENU_GAP - MENU_EDGE;
+  // Reserve room for search, effort controls and several model rows before avoiding overlap.
+  const outside = Math.max(above, below);
+  const aboveChip = o.chipTop - MENU_GAP - o.clipTop - MENU_EDGE;
+  if (outside < 300 && aboveChip > outside) {
+    return { above: true, maxHeight: Math.min(MENU_MAX, aboveChip), overlap: true };
+  }
   const up = above >= MENU_MAX || above >= below;
   return { above: up, maxHeight: Math.max(0, Math.min(MENU_MAX, up ? above : below)) };
 }

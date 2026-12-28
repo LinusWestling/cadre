@@ -54,9 +54,13 @@ describe('menuSide', () => {
     const side = menuSide({ chipTop: 287, chipBottom: 311, composerTop: 203, clipTop: 62, clipBottom: 760 });
     expect(side).toEqual({ above: false, maxHeight: 435 });
   });
+  it('opens over a tall draft when search and effort would squeeze out the model list', () => {
+    const side = menuSide({ chipTop: 514, chipBottom: 542, composerTop: 118, clipTop: 0, clipBottom: 726 });
+    expect(side).toEqual({ above: true, maxHeight: 480, overlap: true });
+  });
   it('never asks for more height than the side it picked has', () => {
     const side = menuSide({ chipTop: 250, chipBottom: 274, composerTop: 200, clipTop: 60, clipBottom: 400 });
-    expect(side).toEqual({ above: true, maxHeight: 126 });
+    expect(side).toEqual({ above: true, maxHeight: 176, overlap: true });
   });
 });
 
