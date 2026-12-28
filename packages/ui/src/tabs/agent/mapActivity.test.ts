@@ -107,6 +107,37 @@ describe('agent map', () => {
     expect(merged([lead, child], data, child.id, []).map((r) => r.item)).toEqual([first]);
     expect(merged([lead], data, '', []).map((r) => r.item)).toEqual([second]);
   });
+  it('shows tool progress in place without reviving stale work', () => {
+    const run = { ...tool, toolCall: { ...tool.toolCall, status: 'running' as const } };
+    const state = (s: SessionSummary, items: ChatItem[]) =>
+      merged([s], new Map([[s.id, snapshot(...items)]]), '', [])[0]?.status;
+    expect(state(child, [run])).toBe('Running');
+    expect(state(child, [{ ...run, toolCall: { ...run.toolCall, status: 'completed' } }])).toBe('Done');
+    expect(
+      state({ ...child, recent: [{ id: run.id, title: 'Read file', mono: false, status: 'failed', at }] }, [
+        run,
+      ]),
+    ).toBe('Failed');
+    expect(state({ ...child, state: 'done' }, [run])).toBeUndefined();
+    expect(
+      state(child, [run, { kind: 'user', id: 'later', at: later, source: 'desktop', text: 'Next' }]),
+    ).toBeUndefined();
+  });
+  it('ends a tool turn at delivery even when the prompt was queued before that tool started', () => {
+    const prompt = { kind: 'user', id: 'queued', at, source: 'desktop', text: 'Next' } as const;
+    const run = {
+      ...tool,
+      at: later,
+      toolCall: { ...tool.toolCall, startedAt: later, status: 'running' as const },
+    };
+    const state = (item: ChatItem) => {
+      const data = new Map([[child.id, snapshot(...excerpt([item, run]))]]);
+      return merged([child], data, '', []).find((r) => r.item.id === run.id)?.status;
+    };
+    expect(state({ ...prompt, delivery: 'queued' })).toBe('Running');
+    expect(state({ ...prompt, delivery: 'sent', sentAt: '2026-12-27T15:00:03.000Z' })).toBeUndefined();
+  });
+
   it('hides just the matching tool until its decision resolves', () => {
     const data = new Map([
       [lead.id, snapshot(tool)],

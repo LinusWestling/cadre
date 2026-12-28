@@ -105,8 +105,14 @@ export function filesStep(
     return o.sidebar === 'changes' ? { do: 'pick', sel: changed } : { do: 'list', sidebar: 'changes' };
   if (o.sidebar !== 'base') return { do: 'list', sidebar: 'base' };
   if (!o.baseFiles) return { do: 'wait' };
-  const path = want.paths.find((p) => o.baseFiles?.some((f) => f.path === p));
-  return { do: 'pick', sel: path ? { path, side: 'base' } : null };
+  return { do: 'pick', sel: requestedBase(want.paths, o.baseFiles) };
+}
+
+/** The first patch read and the eventual selection must respect the same request order. */
+export function requestedBase(paths: string[], files: readonly { path: string }[]): Selection | null {
+  const available = new Set(files.map((file) => file.path));
+  const path = paths.find((p) => available.has(p));
+  return path ? { path, side: 'base' } : null;
 }
 
 /**

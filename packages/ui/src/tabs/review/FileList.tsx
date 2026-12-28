@@ -4,9 +4,14 @@ import { Icon } from '../../design/Icon.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { FileTree, indent } from '../../domains/git/FileTree.tsx';
 import { baseName, dirName } from '../../domains/git/logic.ts';
+import type { DiffResult } from '../../domains/git/reviewDiffs.ts';
 import { type ChangedFile, stagedPaths } from './changes.ts';
 import type { Selection, Side } from './selection.ts';
 import { stateClass, stateLetter } from './util.ts';
+
+function patch(result: DiffResult) {
+  return result instanceof Error ? undefined : result;
+}
 
 function Counts({ f }: { f: GitDiffFile | undefined }) {
   if (!f) return <span className="n" />;
@@ -150,8 +155,8 @@ export function ChangesList({
   filter?: string;
   items: ChangedFile[];
   counts: GitStatus['counts'];
-  staged: GitDiffFile[] | undefined;
-  unstaged: GitDiffFile[] | undefined;
+  staged: ReadonlyMap<string, DiffResult> | undefined;
+  unstaged: ReadonlyMap<string, DiffResult> | undefined;
   sel: Selection | null;
   bulk: BulkStage | undefined;
   onSelect: (s: Selection) => void;
@@ -159,8 +164,6 @@ export function ChangesList({
   onUnstage: (paths: string[]) => void;
   onBulk: (action: BulkStage) => void;
 }) {
-  const sd = new Map(staged?.map((f) => [f.path, f]));
-  const ud = new Map(unstaged?.map((f) => [f.path, f]));
   const row = (it: ChangedFile, t?: { depth: number; parent: string | null; tab: boolean }) => {
     const on = sel?.path === it.path && sel.side !== 'base';
     const side = on && sel.side === 'staged' && it.staged ? 'staged' : it.side;
@@ -171,7 +174,7 @@ export function ChangesList({
         name={baseName(it.path)}
         letter={it.letter}
         cls={it.cls}
-        diff={(side === 'staged' ? sd : ud).get(it.path)}
+        diff={patch((side === 'staged' ? staged : unstaged)?.get(it.path))}
         on={on}
         check={it.staged && it.unstaged ? 'mixed' : it.staged}
         title={it.entry.origPath ? `${it.entry.origPath} → ${it.path}` : it.path}
@@ -252,27 +255,32 @@ export function BaseList({
   filter = '',
   base,
   files,
+  diffs,
   sel,
   onSelect,
 }: {
   tree?: boolean;
   filter?: string;
   base: string;
-  files: GitDiffFile[] | undefined;
+  files: Pick<GitDiffFile, 'path' | 'status'>[] | undefined;
+  diffs: ReadonlyMap<string, DiffResult>;
   sel: Selection | null;
   onSelect: (s: Selection) => void;
 }) {
   const sorted = [...(files ?? [])]
     .filter((f) => !filter || f.path.toLowerCase().includes(filter))
     .sort((a, b) => a.path.localeCompare(b.path));
-  const row = (f: GitDiffFile, t?: { depth: number; parent: string | null; tab: boolean }) => (
+  const row = (
+    f: Pick<GitDiffFile, 'path' | 'status'>,
+    t?: { depth: number; parent: string | null; tab: boolean },
+  ) => (
     <Row
       path={f.path}
       side="base"
       name={baseName(f.path)}
       letter={stateLetter(f.status)}
       cls={stateClass(f.status)}
-      diff={f}
+      diff={patch(diffs.get(f.path))}
       on={sel?.path === f.path && sel.side === 'base'}
       title={f.path}
       tree={t}

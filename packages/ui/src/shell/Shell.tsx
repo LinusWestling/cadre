@@ -25,8 +25,7 @@ import { FolderReview } from '../tabs/review/FolderReview.tsx';
 import { ReviewTab } from '../tabs/review/ReviewTab.tsx';
 import { QuitModal, UpdateChip, UpdatePrompt } from './Prompts.tsx';
 import { TopBar } from './TopBar.tsx';
-
-const TABS = ['agent', 'review', 'preview'] as const;
+import { TABS, useTabMotion } from './tabMotion.ts';
 
 /** App frame: top bar + the active tab's body (or settings), plus the shell's overlays. */
 export function Shell() {
@@ -81,6 +80,7 @@ export function Shell() {
 
   // Never the main checkout in the place of the one still being looked up.
   const finding = pending && !firstRun && !settingsPage && tab !== 'agent';
+  const body = useTabMotion(firstRun || restoring || settingsPage ? null : tab, finding);
   const toast = toastMsg && (
     <div
       className={`toast app ${toastMsg.level}${toastMsg.action ? ' act' : ''}`}
@@ -133,7 +133,7 @@ export function Shell() {
         />
       )}
       {(!firstRun || settingsPage) && (
-        <div className="body">
+        <div className="body" ref={body}>
           {settingsPage && <SettingsPage remote={<RemoteSettings />} />}
           {!firstRun && !settingsPage && restoring && <div data-testid="restoring" />}
           {!firstRun &&

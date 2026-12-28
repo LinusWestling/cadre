@@ -68,7 +68,7 @@ export function ReviewTab({
   const prefs = useReviewPrefs(repoId, branchName);
   const { baseRef, fileView } = prefs;
   const effView = compact && prefs.view === 'split' ? 'uni' : prefs.view;
-  const files = useReviewFiles(status, { sidebar, baseRef, fileView, filter });
+  const files = useReviewFiles(status, { sidebar, baseRef, fileView, filter, sel, want });
   const { items, changeByPath, bumpFs } = files;
   const actions = useReviewActions(run, head, bumpFs);
 
@@ -81,7 +81,7 @@ export function ReviewTab({
   const setBase = prefs.setBase;
   const ready = !!status && status.repoId === repoId;
   const wtBase = checkout?.info?.id === repoId ? checkout?.base : undefined;
-  const baseFiles = files.base.files;
+  const baseFiles = files.baseFiles;
   useEffect(() => {
     if (!want) return;
     setScreen('review');
@@ -248,7 +248,8 @@ export function ReviewTab({
         items={items}
         sel={sel}
         onSelect={setSel}
-        file={files.fileOf(sel)}
+        file={files.file}
+        diffError={files.error}
         change={sel && sidebar === 'changes' ? changeByPath.get(sel.path) : undefined}
         baseRef={baseRef}
         view={sidebar === 'files' ? 'edit' : effView}

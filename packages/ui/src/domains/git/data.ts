@@ -143,3 +143,16 @@ export function useDiffSource(path?: string) {
   });
   return data && !data.binary ? data.content : undefined;
 }
+
+/** Read names first, so a base comparison can be navigated before patch generation. */
+export function useBaseDiffList(base: string | null, revision: string) {
+  const { repo } = useApp();
+  const query = useRpc('git.diffList', repo && base ? { repoId: repo.id, base } : null);
+  const last = useRef(revision);
+  const reload = query.reload;
+  useEffect(() => {
+    if (last.current !== revision && base) reload();
+    last.current = revision;
+  }, [base, revision, reload]);
+  return query;
+}

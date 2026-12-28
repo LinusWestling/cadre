@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { BranchHead, ConflictKind, GitFileState, GitStatus, GitStatusEntry } from '@aieditor/shared';
 import { git } from './runner.ts';
 
-const STATE: Record<string, GitFileState> = {
+export const STATE: Record<string, GitFileState> = {
   '.': 'unmodified',
   M: 'modified',
   T: 'typechange',

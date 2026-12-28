@@ -70,6 +70,7 @@ export function ReviewMain({
   view,
   wrap,
   loading,
+  diffError,
   dirty,
   destination,
   onDefinition,
@@ -101,6 +102,7 @@ export function ReviewMain({
   view: View;
   wrap: boolean;
   loading: boolean;
+  diffError?: Error;
   dirty: boolean;
   destination?: Destination;
   onDefinition: (target: Destination) => void;
@@ -233,6 +235,22 @@ export function ReviewMain({
         </div>
       );
     }
+    if (diffError)
+      return (
+        <div className="fill">
+          <Empty
+            icon="warn"
+            iconTone="bad"
+            action={
+              <button type="button" className="btn" onClick={onFilesChanged}>
+                Retry
+              </button>
+            }
+          >
+            {diffError.message}
+          </Empty>
+        </div>
+      );
     if (!sel || !file) {
       return (
         // The empty state is absolutely placed: keep it inside the body so it can't cover the
@@ -241,12 +259,12 @@ export function ReviewMain({
           <Empty>
             {sidebar === 'base' && !baseRef
               ? 'Pick a base branch.'
-              : items.length === 0
-                ? sidebar === 'base'
-                  ? `No changes since ${baseRef}.`
-                  : 'Nothing to show.'
-                : loading
-                  ? 'Loading…'
+              : loading
+                ? 'Loading…'
+                : items.length === 0
+                  ? sidebar === 'base'
+                    ? `No changes since ${baseRef}.`
+                    : 'Nothing to show.'
                   : 'Select a file to see its diff.'}
           </Empty>
         </div>

@@ -9,13 +9,19 @@ import { fail } from './errors.ts';
  * Rejects absolute paths, `..` escapes and symlinks that point outside the checkout.
  * Every module that touches files with a client path MUST go through this.
  */
-export async function resolveInside(root: string, rel: string): Promise<string> {
+export async function resolveInside(
+  root: string,
+  rel: string,
+  mode: 'target' | 'entry' = 'target',
+): Promise<string> {
   if (path.isAbsolute(rel) || rel.includes('\0'))
     fail('bad_request', 'path must be relative to the repository');
   const abs = path.resolve(root, rel);
   if (!isWithin(root, abs)) fail('forbidden', 'path escapes the repository');
   // Resolve symlinks of the deepest existing ancestor.
-  let probe = abs;
+  // Git can inspect a directory entry (including a symlink) without opening its target.
+  // Never opt into this for a content read or write.
+  let probe = mode === 'entry' && abs !== path.resolve(root) ? path.dirname(abs) : abs;
   for (;;) {
     try {
       const real = await realpath(probe);
@@ -23,7 +29,9 @@ export async function resolveInside(root: string, rel: string): Promise<string> 
       if (!isWithin(rootReal, real)) fail('forbidden', 'path escapes the repository');
       return abs;
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+      const code = (e as NodeJS.ErrnoException).code;
+      // A historical Git path may now have a regular file as an ancestor.
+      if (code !== 'ENOENT' && !(mode === 'entry' && code === 'ENOTDIR')) throw e;
       const up = path.dirname(probe);
       if (up === probe) return abs;
       probe = up;

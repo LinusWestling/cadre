@@ -389,6 +389,7 @@ const Graph = memo(
           </div>
         </div>
         <MapFeed
+          active={active}
           key={filter}
           agents={agents}
           events={events}

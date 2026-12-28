@@ -1,12 +1,13 @@
 import type { GitFileState, GitStatusEntry } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
-import { changedFiles } from './changes.ts';
+import { changedFiles, changeTargets } from './changes.ts';
 import {
   filesStep,
   keepSelection,
   openStep,
   type ReviewItem,
   requested,
+  requestedBase,
   stageStep,
   step,
 } from './selection.ts';
@@ -88,6 +89,10 @@ describe('stageStep', () => {
 });
 
 describe('requested', () => {
+  it('loads the first requested base file even when the sidebar is sorted differently', () => {
+    const files = [{ path: 'a.ts' }, { path: 'z.ts' }];
+    expect(requestedBase(['missing', 'z.ts', 'a.ts'], files)).toEqual({ path: 'z.ts', side: 'base' });
+  });
   it('prefers the requested side, else the side the first file has', () => {
     expect(requested({ paths: ['c.ts', 'b.ts'], side: 'unstaged' }, byPath)).toEqual({
       path: 'b.ts',
@@ -142,4 +147,19 @@ describe('filesStep', () => {
     expect(filesStep(gone, { ...o, base: undefined })).toEqual({ do: 'pick', sel: null });
     expect(filesStep(gone, { ...o, sidebar: 'base', baseFiles: [] })).toEqual({ do: 'pick', sel: null });
   });
+});
+
+it('keeps the original path on the renamed side only, including intent-to-add renames', () => {
+  const files = changedFiles(
+    [
+      { ...entry('new.ts', 'unmodified', 'renamed'), origPath: 'old.ts' },
+      { ...entry('other.ts', 'renamed', 'modified'), origPath: 'first.ts' },
+    ],
+    '',
+  );
+  expect(changeTargets(files)).toEqual([
+    { side: 'unstaged', path: 'new.ts', oldPath: 'old.ts' },
+    { side: 'unstaged', path: 'other.ts' },
+    { side: 'staged', path: 'other.ts', oldPath: 'first.ts' },
+  ]);
 });
