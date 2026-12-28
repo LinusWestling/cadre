@@ -129,6 +129,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     (repoId?: string, preset?: DraftPreset) => {
       // A draft is a choice made by hand: a session still waited for must not take its place later.
       switching.cancel();
+      setLoadingRepo(undefined);
       setWanted(null);
       openingSend.current = null;
       // A repository's + names it; the general + clears an earlier pick, unless it leads back to an unsent draft.
@@ -145,6 +146,8 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   );
   const selectDraft = useCallback(() => {
     switching.cancel();
+    // The draft can already be active beneath a pending repository preview.
+    setLoadingRepo(undefined);
     setWanted(null);
     openingSend.current = null;
     setDraftActive(true);

@@ -1,4 +1,4 @@
-import type { LanguageSupport } from '@codemirror/language';
+import type { LanguageSupport, StringStream } from '@codemirror/language';
 import { tags as t, tagHighlighter } from '@lezer/highlight';
 import { useEffect, useState } from 'react';
 import { fallback } from './fallback.ts';
@@ -67,11 +67,30 @@ registerMethods('lua', 'Lua', async () =>
   methodLanguage((await import('@codemirror/legacy-modes/mode/lua')).lua),
 );
 registerMethods('r', 'R', async () => methodLanguage((await import('@codemirror/legacy-modes/mode/r')).r));
+type PhpState = { tokenize: ((stream: StringStream, state: PhpState) => string) | null };
 registerMethods('php phtml', 'PHP', async () => {
   const { clike } = await import('@codemirror/legacy-modes/mode/clike');
   return methodLanguage(
     clike({
       name: 'php',
+      hooks: {
+        '#': (stream: StringStream) => {
+          if (stream.peek() === '[') return false;
+          stream.skipToEnd();
+          return 'comment';
+        },
+        '<': (stream: StringStream, state: PhpState) => {
+          const start = stream.match(/^<<[ \t]*(['"]?)([a-zA-Z_]\w*)\1\s*$/);
+          if (!start || typeof start === 'boolean') return false;
+          const end = new RegExp(`^\\s*${start[2]}(?!\\w)`);
+          state.tokenize = (line, next) => {
+            if (!line.string.slice(0, line.pos).trim() && line.match(end)) next.tokenize = null;
+            else line.skipToEnd();
+            return 'string';
+          };
+          return 'string';
+        },
+      },
       keywords: Object.fromEntries(
         'class namespace use interface public private protected static function return if else throw new foreach while echo try catch finally match abstract extends implements readonly yield'
           .split(' ')

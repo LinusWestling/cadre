@@ -149,3 +149,77 @@ it('preserves generic type arguments as plain text in XML documentation', async 
   const { state } = await source('cs', doc);
   expect(definitionAt(state, doc.indexOf('Get'))?.definition.description).toBe('Returns a List<T> for key.');
 });
+
+it('counts comparisons and nested generic calls independently when choosing an overload', async () => {
+  const doc = `class Sample {
+    void Run(bool a) {}
+    void Run(bool a, bool b) {}
+    void Test() {
+      Run(a < b, c > d);
+      Run(a<b, c>d);
+      Run(Check<Dictionary<K,V>, T>(a,b));
+    }
+  }`;
+  const { state } = await source('cs', doc);
+  for (const arg of ['a <', 'a<', 'Check']) {
+    const hit = definitionAt(state, doc.indexOf(`Run(${arg}`));
+    expect(hit?.definition.line).toBe(arg === 'Check' ? 2 : 3);
+  }
+});
+
+it('keeps receiver types local and gives parameters priority over static names', async () => {
+  const doc = `class A { public void Run() {} }
+class B { public static void Run() {} }
+class Test {
+  void F(A x) { x.Run(); }
+  void G(dynamic x) { x.Run(); }
+  void H(A B) { B.Run(); }
+  void I() { B.Run(); }
+  void J(dynamic B) { B.Run(); }
+  void K() { x.Run(); }
+  void L(A B) => B.Run();
+  void M() => B.Run();
+}`;
+  const { state } = await source('cs', doc);
+  expect([...doc.matchAll(/\.Run/g)].map((m) => definitionAt(state, m.index + 1)?.definition.line)).toEqual([
+    1,
+    undefined,
+    1,
+    2,
+    undefined,
+    undefined,
+    1,
+    2,
+  ]);
+});
+
+it('does not jump to a type with the same short name in a different namespace', async () => {
+  const doc = `namespace One { class A { void Run() {} void Test() { Run(); } } }
+ namespace Two { class Base { void Run() {} } class A : Base { void Test() { Run(); } } }`;
+  const { state } = await source('cs', doc);
+  expect(definitionAt(state, doc.indexOf('Run();'))?.definition.line).toBe(1);
+  expect(definitionAt(state, doc.lastIndexOf('Run();'))).toBeUndefined();
+});
+
+it('excludes PHP hash comments, heredocs and nowdocs while preserving attributes and later calls', async () => {
+  const doc = `<?php
+function run() {}
+# run()
+$x = <<<TXT
+run()
+TXT;
+$y = <<<'STR'
+run()
+  STR;
+#[Route("abc")]
+function useIt() { run(); }`;
+  const { state, support } = await source('php', doc);
+  const rows = syntaxLines(doc, support);
+  for (const line of [3, 5, 8]) {
+    const row = state.doc.line(line);
+    expect(definitionAt(state, row.from + row.text.indexOf('run'))).toBeUndefined();
+    expect(renderToStaticMarkup(rows?.[line - 1])).not.toContain('syn-function');
+  }
+  expect(renderToStaticMarkup(rows?.[9])).not.toContain('syn-comment');
+  expect(definitionAt(state, doc.lastIndexOf('run()'))?.definition.line).toBe(2);
+});

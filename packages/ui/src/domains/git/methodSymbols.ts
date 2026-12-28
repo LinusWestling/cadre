@@ -1,10 +1,11 @@
 import { REVIEW_SOURCE_LIMIT } from '@aieditor/shared';
 import { language, syntaxTree } from '@codemirror/language';
 import type { EditorState, Text } from '@codemirror/state';
+import { methodScopes, receiverType, type Scope } from './methodScopes.ts';
 import type { Definition } from './symbols.ts';
 
 type Method = Definition & { owner: string; arity: number; required: number };
-type Index = { definitions: Map<string, Method[]>; matches: Map<number, Definition> };
+type Index = { ambiguous: Set<string>; definitions: Map<string, Method[]>; matches: Map<number, Definition> };
 const indexes = new WeakMap<ReturnType<typeof syntaxTree>, Index | null>();
 const typed =
   /^(?:(?:public|private|internal|protected|static|abstract|async|virtual|override|sealed|extern|partial|readonly|unsafe|final|inline|const|suspend|open|export|unsigned|long|short|synchronized|native|mutating|ref)\s+)*(?:\w+(?:\.\w+)*(?:<[^;{}()]+>)?[?*&#[\]]*)$/;
@@ -32,6 +33,25 @@ function description(doc: Text, line: number) {
     .slice(0, 600);
 }
 
+function genericEnd(code: string, start: number) {
+  if (!/\w/.test(code[start - 1] ?? '')) return;
+  let depth = 1;
+  for (let i = start + 1; i < Math.min(start + 200, code.length); i++) {
+    const ch = code[i]!;
+    if (ch === '<') depth++;
+    else if (ch === '>') {
+      if (--depth) continue;
+      const after = code.slice(i + 1, i + 80);
+      if (
+        /^\s*\(/.test(after) ||
+        (/\b[A-Z]\w*$/.test(code.slice(Math.max(start - 80, 0), start)) && /^\??\s+\w+\s*[,)=]/.test(after))
+      )
+        return i;
+      return;
+    } else if (!/[\w.,?\s[\]]/.test(ch)) return;
+  }
+}
+
 // Delimiters in strings and comments were masked by the language lexer. Stop
 // at a budget even for an incomplete or generated signature.
 function parameters(code: string, at: number) {
@@ -52,28 +72,19 @@ function parameters(code: string, at: number) {
       }
       if (ch === ')') return { arity, required: arity - optional, end: i + 1 };
       part = i + 1;
-    } else if ('([{<'.includes(ch)) depth++;
-    else if (')]}>'.includes(ch) && depth) depth--;
+    } else if (ch === '<' && !depth) {
+      // Only skip a type argument list followed by a call, or a generic
+      // parameter type. Comparisons such as a < b, c > d are two arguments.
+      const end = genericEnd(code, i);
+      if (end !== undefined) i = end;
+    } else if ('([{'.includes(ch)) depth++;
+    else if (')]}'.includes(ch) && depth) depth--;
   }
 }
 
 function pick(list: Method[] | undefined, owner: string, arity: number) {
   const candidates = list?.filter((m) => m.owner === owner && arity >= m.required && arity <= m.arity);
   return candidates?.length === 1 ? candidates[0] : undefined;
-}
-
-/** Resolve only explicit, unambiguous types. No project execution or global name search. */
-function receiverTypes(code: string, mode: string | undefined) {
-  const types = new Map<string, string | undefined>();
-  function add(receiver: string, type: string) {
-    types.set(receiver, types.has(receiver) && types.get(receiver) !== type ? undefined : type);
-  }
-  for (const m of code.matchAll(/\b([A-Z]\w*)(?:<[^;(){}\n]{1,120}>)?\??\s+(\w+)\b/g)) add(m[2]!, m[1]!);
-  for (const m of code.matchAll(/\b(\w+)\s*(?::\s*|=\s*new\s+)([A-Z]\w*)/g)) add(m[1]!, m[2]!);
-  if (mode === 'go') {
-    for (const m of code.matchAll(/\bfunc\s*\((\w+)\s+\*?(\w+)\)/g)) add(m[1]!, m[2]!);
-  }
-  return types;
 }
 
 function build(state: EditorState): Index | null {
@@ -105,19 +116,13 @@ function build(state: EditorState): Index | null {
     owner: string;
     arity: number;
     receiver?: string | undefined;
+    scope: Scope;
   }[] = [];
-  const scopes: string[] = [];
-  const braces =
-    /\b(?:class|struct|interface|enum|record|object|trait|impl)\s+(?:class\s+|struct\s+)?(\w+)[^;{}]{0,256}\{|[{}]/g;
-  let brace = braces.exec(code);
+  const scopes = methodScopes(code, mode);
   for (const { from, to } of names) {
-    while (brace && brace.index < from) {
-      if (brace[0] === '}') scopes.pop();
-      else scopes.push(brace[1] ?? scopes.at(-1) ?? '');
-      brace = braces.exec(code);
-    }
+    const scope = scopes.at(from);
     const name = text.slice(from, to);
-    let owner = scopes.at(-1) ?? '';
+    let owner = scope.owner;
     const before = code.slice(Math.max(0, from - 320), from);
     const prefix = before
       .split(/[;{}\n]/)
@@ -161,6 +166,7 @@ function build(state: EditorState): Index | null {
     } else {
       const qualified = /(?:([\w$]+)\s*\??)?(?:\.|::|->)\s*$/.exec(before);
       calls.push({
+        scope,
         from,
         to,
         name,
@@ -170,13 +176,12 @@ function build(state: EditorState): Index | null {
       });
     }
   }
-  const types = receiverTypes(code, mode);
-  for (const { from, to, name, owner, arity, receiver } of calls) {
+  for (const { from, to, name, owner, arity, receiver, scope } of calls) {
     const local = !receiver || /^(?:this|self|\$this|Self)$/.test(receiver);
     let type: string | undefined = owner;
     if (!local) {
-      type = mode === 'sql' || /^[A-Z]/.test(receiver) ? receiver : types.get(receiver);
-      if (!type) continue;
+      type = mode === 'sql' ? receiver : receiverType(scope, receiver);
+      if (!type || scopes.ambiguous.has(type)) continue;
     }
     const found = pick(definitions.get(name), type, arity);
     if (found) matches.set(from, found);
@@ -197,7 +202,7 @@ function build(state: EditorState): Index | null {
       });
     }
   }
-  return { matches, definitions };
+  return { matches, definitions, ambiguous: scopes.ambiguous };
 }
 
 export function methods(state: EditorState) {
@@ -213,5 +218,7 @@ export function methods(state: EditorState) {
 }
 
 export function siblingMethod(state: EditorState, owner: string, name: string, arity: number) {
-  return pick(methods(state)?.definitions.get(name), owner, arity);
+  const index = methods(state);
+  if (!index || index.ambiguous.has(owner)) return;
+  return pick(index.definitions.get(name), owner, arity);
 }
