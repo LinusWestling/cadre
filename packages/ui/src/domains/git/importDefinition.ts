@@ -1,6 +1,7 @@
 import { ensureSyntaxTree } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { languageFor } from './languages.ts';
+import { siblingMethod } from './methodSymbols.ts';
 import { type Definition, type ImportTarget, namedExport, SYMBOL_LIMIT } from './symbols.ts';
 
 export interface Destination {
@@ -33,11 +34,20 @@ export function candidates(path: string, source: string) {
 
 export async function importDefinition(
   path: string,
-  { source, name, member, receiver }: ImportTarget,
+  { source, name, member, receiver, arity }: ImportTarget,
   read: (path: string) => Promise<string | undefined>,
   live: () => boolean,
 ): Promise<(Destination & Definition) | undefined> {
-  for (const file of candidates(path, source)) {
+  // Languages with one file per type commonly keep siblings together. Only
+  // try the exact filename, using the same revision and read budget as imports.
+  const ext = /\.(cs|java|kt|swift|dart|php|scala)$/i.exec(path)?.[0];
+  const files =
+    arity === undefined
+      ? candidates(path, source)
+      : ext && member && /^[A-Z]\w*$/.test(name)
+        ? [path.slice(0, path.lastIndexOf('/') + 1) + name + ext]
+        : [];
+  for (const file of files) {
     if (!live() || file === path) return;
     const content = await read(file);
     if (content === undefined) continue;
@@ -69,7 +79,10 @@ export async function importDefinition(
         if (!tree) return;
       }
     }
-    const target = namedExport(tree, state.doc, name, member, receiver);
+    const target =
+      arity !== undefined && member
+        ? siblingMethod(state.update({}).state, name, member, arity)
+        : namedExport(tree, state.doc, name, member, receiver);
     if (target) return { ...target, path: file, name: state.sliceDoc(target.from, target.to) };
     return;
   }

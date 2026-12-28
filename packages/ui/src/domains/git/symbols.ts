@@ -1,6 +1,7 @@
 import { REVIEW_SOURCE_LIMIT } from '@aieditor/shared';
 import { syntaxTree } from '@codemirror/language';
 import type { EditorState, Text } from '@codemirror/state';
+import { methods } from './methodSymbols.ts';
 
 type Tree = ReturnType<typeof syntaxTree>;
 type Node = Tree['topNode'];
@@ -12,6 +13,7 @@ export interface ImportTarget {
   name: string;
   member?: string;
   receiver?: 'instance' | 'static';
+  arity?: number;
 }
 export interface Definition {
   from: number;
@@ -336,6 +338,16 @@ function describe(doc: Text, entry: Binding): Definition {
 export function definitionAt(state: EditorState, pos: number, side: -1 | 0 | 1 = 0) {
   const tree = syntaxTree(state);
   let node = tree.resolveInner(pos, side);
+  if (tree.topNode.name === 'Document') {
+    if (!side && node.name !== 'method') {
+      node = tree.resolveInner(pos, -1);
+      if (node.name !== 'method') node = tree.resolveInner(pos, 1);
+    }
+    if (node.name !== 'method') return;
+    const definition = methods(state)?.matches.get(node.from);
+    if (definition) return { from: node.from, to: node.to, definition };
+    return;
+  }
   if (!side && !identifiers.has(node.name)) {
     node = tree.resolveInner(pos, -1);
     if (!identifiers.has(node.name)) node = tree.resolveInner(pos, 1);

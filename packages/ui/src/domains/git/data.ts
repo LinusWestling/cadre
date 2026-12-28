@@ -4,6 +4,7 @@ import { ApiError } from '../../api/client.ts';
 import { useEvent, useRpc } from '../../api/hooks.ts';
 import { useApp } from '../../state/app.tsx';
 import { type Destination, importChecks, importDefinition } from './importDefinition.ts';
+import { supportsDefinitions } from './languages.ts';
 import { pollPullRequest } from './logic.ts';
 import type { CommitPair } from './reviewDiffs.ts';
 import { type ImportTarget, SYMBOL_LIMIT } from './symbols.ts';
@@ -154,7 +155,7 @@ export function useImportLookup(
 // The selected patch is readable immediately. Load only sources the symbol resolver can use.
 export function useDiffSource(path: string | undefined, revision?: ReviewRevision) {
   const { repo } = useApp();
-  const file = repo && path && /\.(?:[cm]?[jt]sx?|py[wi]?)$/i.test(path) ? { repoId: repo.id, path } : null;
+  const file = repo && path && supportsDefinitions(path) ? { repoId: repo.id, path } : null;
   const disk = useRpc('fs.read', !revision ? file : null);
   const snapshot = useRpc('git.reviewSource', file && revision ? { ...file, revision } : null);
   useEvent('fs.changed', (e) => {

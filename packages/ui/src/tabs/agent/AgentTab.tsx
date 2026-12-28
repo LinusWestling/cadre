@@ -1,5 +1,14 @@
 import { APP_NAME, type GitStatus, type ProviderId, type SessionSummary } from '@aieditor/shared';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { readPref, writePref } from '../../design/hooks/usePref.ts';
 import { ConfirmModal } from '../../design/Modal.tsx';
 import { useApp } from '../../state/app.tsx';
@@ -28,11 +37,33 @@ import { NativeSessionView } from './native/NativeSessionView.tsx';
 import { NativeSwitch } from './native/NativeSwitch.tsx';
 import { ResumeDialog } from './Resume.tsx';
 import { SessionRail, SessionTree } from './SessionTree.tsx';
+import { SwitchingChat } from './SwitchingChat.tsx';
 import type { OpeningSend } from './sendLift.ts';
 import { type Selection, sessionSelection } from './sessionSelection.ts';
 import { taskViewFor } from './taskView.ts';
 import { backTarget, follow, stepBack, type Trail } from './trail.ts';
 import { useSessionList } from './useSessions.ts';
+
+// Keep the expensive list reconciliation (including visit reordering) interruptible.
+// Its own local interactions, e.g. typing a filter, are still synchronous.
+function SessionSidebar(props: {
+  children: ReactNode;
+  repo: string | undefined;
+  sessions: SessionSummary[];
+  leaving: ReadonlySet<string>;
+  draft: boolean;
+}) {
+  const prior = useDeferredValue(props);
+  // Changes that affect what the row actions do must take effect immediately.
+  if (
+    prior.repo !== props.repo ||
+    prior.sessions !== props.sessions ||
+    prior.leaving !== props.leaving ||
+    prior.draft !== props.draft
+  )
+    return props.children;
+  return prior.children;
+}
 
 const lastKey = (repoId: string) => `${APP_NAME}.session.${repoId}`;
 
@@ -49,6 +80,11 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const allRef = useRef(all);
   allRef.current = all;
   const switching = useMemo(() => chatSwitch(api), [api]);
+  const [loadingRepo, setLoadingRepo] = useState<{
+    target: SessionSummary;
+    from: string | undefined;
+    current: () => boolean;
+  }>();
   const currentRepo = useRef(repo?.id);
   currentRepo.current = repo?.id;
   useLayoutEffect(() => switching.show(), [switching]);
@@ -93,6 +129,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     (repoId?: string, preset?: DraftPreset) => {
       // A draft is a choice made by hand: a session still waited for must not take its place later.
       switching.cancel();
+      setLoadingRepo(undefined);
       setWanted(null);
       openingSend.current = null;
       // A repository's + names it; the general + clears an earlier pick, unless it leads back to an unsent draft.
@@ -109,6 +146,8 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   );
   const selectDraft = useCallback(() => {
     switching.cancel();
+    // The draft can already be active beneath a pending repository preview.
+    setLoadingRepo(undefined);
     setWanted(null);
     openingSend.current = null;
     setDraftActive(true);
@@ -129,8 +168,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     setDraftUnsent(false);
   }, []);
 
-  // Selecting a session of another repository moves the whole window to that repository (top bar, Code review,
-  // Preview, branch picker) before the session opens, so nothing shows the new chat under the old repository.
+  // Keep the destination read-only until the entire window switches repositories.
   // Opening a sub-agent's transcript remembers the session it was opened from, for its Back button; anything
   // else the user selects starts afresh. `reveal`: the lane to show again after Back.
   const [trail, setTrail] = useState<Trail>([]);
@@ -143,10 +181,14 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
       openingSend.current = null;
       const target = id ? allRef.current.find((s) => s.id === id) : undefined;
       const current = switching.begin(id);
+      setLoadingRepo(
+        target && target.repoId !== repo?.id && !lift ? { target, from: repo?.id, current } : undefined,
+      );
       if (target && target.repoId !== repo?.id) {
         try {
           const next = await api.call('repo.get', { repoId: target.repoId });
           if (!current()) return false;
+          setLoadingRepo(undefined);
           const live = allRef.current.find((s) => s.id === id);
           if (currentRepo.current !== repo?.id || !live || live.archived !== target.archived) {
             switching.cancel();
@@ -155,6 +197,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
           setRepo(next);
         } catch (e) {
           if (!current()) return false;
+          setLoadingRepo(undefined);
           switching.cancel();
           toast((e as Error).message, 'error');
           return false;
@@ -329,6 +372,15 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const showDraft = draftActive || (loaded && !cur);
   const mountDraft = showDraft || (draftOpen && draftUnsent);
   const busyRepos = useMemo(() => busyRepoIds(all), [all]);
+  const pending =
+    loadingRepo?.current() && loadingRepo.from === repo?.id
+      ? all.find(
+          (s) =>
+            s.id === loadingRepo.target.id &&
+            s.repoId === loadingRepo.target.repoId &&
+            s.archived === loadingRepo.target.archived,
+        )
+      : undefined;
   const openChatId = showDraft ? null : selected;
   // The chat's useSyncExternalStore subscription is active before the parent passive effect.
   useEffect(() => switching.mounted(openChatId));
@@ -337,9 +389,11 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const tree = narrow ? (
     <SessionRail
       visits={visits}
+      onPress={switching.press}
+      onCancelPress={switching.abandon}
       sessions={sidebar}
       onTask={(id) => void select(id, true)}
-      selected={openChatId}
+      selected={pending?.id ?? openChatId}
       perms={perms}
       onSelect={select}
       onNew={openDraft}
@@ -349,12 +403,16 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
       sessions={sidebar}
       onTask={(id) => void select(id, true)}
       visits={visits}
+      onPress={switching.press}
+      onCancelPress={switching.abandon}
       byBackend={byBackend}
-      selected={openChatId}
+      selected={pending?.id ?? openChatId}
       perms={perms}
       onSelect={select}
       draft={
-        draftOpen || showDraft ? { provider: draftProv, repoId: draftRepo, selected: showDraft } : undefined
+        draftOpen || showDraft
+          ? { provider: draftProv, repoId: draftRepo, selected: showDraft && !pending }
+          : undefined
       }
       onNew={openDraft}
       onNewIn={openDraftIn}
@@ -370,8 +428,12 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
 
   return (
     <>
-      {tree}
-      {showDraft ? null : cur && cur.backend === 'claude-native' && !cur.parentId ? (
+      <SessionSidebar repo={repo?.id} sessions={all} leaving={leaving} draft={draftUnsent}>
+        {tree}
+      </SessionSidebar>
+      {pending ? (
+        <SwitchingChat key={pending.id} session={pending} />
+      ) : showDraft ? null : cur && cur.backend === 'claude-native' && !cur.parentId ? (
         // Claude native mode (W3): a chat from Claude's transcript + hooks by default; its TUI on a toggle.
         <NativeSwitch
           key={cur.id}
@@ -451,7 +513,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
         />
       ) : null}
       {mountDraft && (
-        <div style={{ display: showDraft ? 'contents' : 'none' }}>
+        <div style={{ display: showDraft && !pending ? 'contents' : 'none' }}>
           <DraftChat
             key={draftKey}
             agents={agents}
@@ -459,7 +521,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
             onRepo={setDraftRepo}
             wantRepo={wantRepo}
             preset={draftPreset}
-            autoFocus={showDraft}
+            autoFocus={showDraft && !pending}
             onProvider={setDraftProv}
             onUnsent={(unsent) => {
               setDraftUnsent(unsent);

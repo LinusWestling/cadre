@@ -24,6 +24,8 @@ export function SessionRail({
   selected: open,
   perms,
   onSelect,
+  onPress,
+  onCancelPress,
   onTask,
   onNew,
 }: {
@@ -32,6 +34,8 @@ export function SessionRail({
   selected: string | null;
   perms: PermissionRequest[];
   onSelect: (id: string) => void;
+  onPress: (id: string) => void;
+  onCancelPress: () => void;
   onTask: (id: string) => void;
   onNew: () => void;
 }) {
@@ -78,6 +82,11 @@ export function SessionRail({
                   key={s.id}
                   className={`ib${s.id === selected ? ' on' : ''}`}
                   title={`${g.name} · ${s.title}${status}`}
+                  onPointerDown={(e) => {
+                    if (s.id !== selected && e.button === 0 && e.isPrimary) onPress(s.id);
+                  }}
+                  onPointerCancel={onCancelPress}
+                  onPointerLeave={onCancelPress}
                   onClick={() => onSelect(s.id)}
                 >
                   <Avatar provider={s.provider} />

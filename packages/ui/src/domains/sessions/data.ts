@@ -165,7 +165,15 @@ export const transcriptStores = createLiveStore({
 export function chatSwitch(api: LiveApi) {
   const gate = latest();
   let visible = true;
-  let pending: { id: string; leave: () => void } | undefined;
+  const read = (id: string) => ({ id, leave: transcriptStores(api, id).subscribe(() => {}) });
+  let pending: ReturnType<typeof read> | undefined;
+  let pressed: typeof pending;
+  let timer: ReturnType<typeof setTimeout>;
+  function abandon() {
+    clearTimeout(timer);
+    pressed?.leave();
+    pressed = undefined;
+  }
   function release() {
     pending?.leave();
     pending = undefined;
@@ -175,10 +183,20 @@ export function chatSwitch(api: LiveApi) {
       visible = true;
       return () => {
         visible = false;
+        abandon();
         gate.cancel();
         release();
       };
     },
+    // Overlap the desktop press with the round trip. A drag or cancelled press
+    // must not change the selection, including a repository switch in flight.
+    press(id: string) {
+      abandon();
+      if (!visible || pending?.id === id) return;
+      pressed = read(id);
+      timer = setTimeout(abandon, 1500);
+    },
+    abandon,
     begin(id: string | null) {
       const current = gate.begin();
       // A draft may finish while React Activity has disconnected the tab's effects.
@@ -186,8 +204,10 @@ export function chatSwitch(api: LiveApi) {
       if (!visible) return current;
       if (id !== pending?.id) {
         release();
-        if (id) pending = { id, leave: transcriptStores(api, id).subscribe(() => {}) };
+        if (id) pending = pressed?.id === id ? pressed : read(id);
       }
+      if (pending === pressed) pressed = undefined;
+      abandon();
       return current;
     },
     pending: () => !!pending,
@@ -195,6 +215,7 @@ export function chatSwitch(api: LiveApi) {
       if (id === pending?.id) release();
     },
     cancel() {
+      abandon();
       gate.cancel();
       release();
     },
