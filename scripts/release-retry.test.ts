@@ -14,8 +14,9 @@ const failedRelease = {
 };
 const starved = { name: 'build (macos)', conclusion: 'cancelled', steps: [] };
 
-// Exercise the workflow's shell with recorded job shapes. The shell function handles every gh call.
-function retry(jobs: unknown[], run = failedRelease) {
+// Exercise the workflow's shell with recorded job shapes. The shell functions handle every gh call and
+// count sleeps instead of waiting. The release reads as in progress until `completesAt` slept seconds.
+function retry(jobs: unknown[], run = failedRelease, completesAt = 0) {
   return execFileSync(
     'bash',
     [
@@ -23,9 +24,12 @@ function retry(jobs: unknown[], run = failedRelease) {
       'pipefail',
       '-c',
       `
+    slept=0
+    sleep() { slept=$((slept + $1)); }
     gh() {
       case "$*" in
-        "api repos/org/repo/actions/runs/42") echo "$RELEASE" ;;
+        "api repos/org/repo/actions/runs/42")
+          if ((slept >= COMPLETES_AT)); then echo "$RELEASE"; else echo "$IN_PROGRESS"; fi ;;
         "api repos/org/repo/actions/runs/42/attempts/1/jobs") echo "$JOBS" ;;
         "run rerun "*) echo "$*" ;;
         *) exit 2 ;;
@@ -41,6 +45,8 @@ function retry(jobs: unknown[], run = failedRelease) {
         RUN: '42',
         ATTEMPT: '1',
         RELEASE: JSON.stringify(run),
+        IN_PROGRESS: JSON.stringify({ ...run, status: 'in_progress', conclusion: null }),
+        COMPLETES_AT: String(completesAt),
         JOBS: JSON.stringify({ jobs }),
       },
     },
@@ -64,4 +70,14 @@ shellTest('leaves completed steps, real failures, manual cancellations and stale
   expect(retry([starved], { ...failedRelease, conclusion: 'cancelled' })).toBe('');
   expect(retry([starved], { ...failedRelease, run_attempt: 2 })).toBe('');
   expect(retry([starved], { ...failedRelease, path: '.github/workflows/ci.yml' })).toBe('');
+});
+
+shellTest('retries a release that completes during the final wait', () => {
+  expect(retry([starved], failedRelease, 20)).toBe('run rerun 42 --failed --repo org/repo');
+});
+
+shellTest('fails visibly when the release never completes', () => {
+  expect(() => retry([starved], failedRelease, 1000)).toThrow(
+    expect.objectContaining({ status: 1, stdout: expect.stringContaining('::error::') }),
+  );
 });

@@ -39,14 +39,19 @@ jobs:
         run: |
           [[ "$RUN" =~ ^[0-9]+$ && "$ATTEMPT" =~ ^[12]$ ]] || exit 1
           # An explicit dispatch can arrive while the last job is still finishing.
-          for delay in 1 2 4 8 16; do
+          # Wait before each read so the last wait is always followed by a fresh status.
+          for delay in 0 1 2 4 8 16; do
+            sleep "$delay"
             run=$(gh api "repos/$REPO/actions/runs/$RUN")
             jq -e --argjson attempt "$ATTEMPT" '
               .path == ".github/workflows/release.yml" and .run_attempt == $attempt
             ' <<< "$run" >/dev/null || exit 0
             if jq -e '.status == "completed"' <<< "$run" >/dev/null; then break; fi
-            sleep "$delay"
           done
+          if ! jq -e '.status == "completed"' <<< "$run" >/dev/null; then
+            echo "::error::Release run $RUN attempt $ATTEMPT is still not completed. Rerun this workflow when it is."
+            exit 1
+          fi
           jq -e '.conclusion == "failure"' <<< "$run" >/dev/null || exit 0
           jobs=$(gh api "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs")
           if jq -e '

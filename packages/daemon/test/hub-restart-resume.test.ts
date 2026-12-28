@@ -333,12 +333,16 @@ describe('hub recovery after an app restart', () => {
     const second = await boot(dataDir);
     const pending = second.hold();
     const prompting = second.sessions.prompt(child.id, 'my own message', 'desktop');
-    await daemonStarted(second);
-    await advanceUntil(() => second.start.mock.calls.length, { what: 'the user launch' });
-    await vi.advanceTimersByTimeAsync(1500);
-    expect(second.start).toHaveBeenCalledTimes(1);
-    pending.release();
-    await prompting;
+    try {
+      await daemonStarted(second);
+      await advanceUntil(() => second.start.mock.calls.length, { what: 'the user launch' });
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(second.start).toHaveBeenCalledTimes(1);
+    } finally {
+      // Teardown waits for the held start, so a failed assertion must release it too.
+      pending.release();
+      await prompting;
+    }
     await vi.advanceTimersByTimeAsync(1300);
     expect(hubTexts(second.sessions, child.id).some((text) => text.includes('The app restarted'))).toBe(
       false,
