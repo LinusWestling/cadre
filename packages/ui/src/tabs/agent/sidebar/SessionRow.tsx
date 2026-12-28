@@ -58,6 +58,8 @@ export interface RowEnv {
   toggleKids: (id: string, open?: boolean) => void;
   toggleFinished: (id: string) => void;
   onSelect: (id: string) => void;
+  onPress: (id: string) => void;
+  onCancelPress: () => void;
   reviewApproval: (id: string) => void;
   onArchive: (s: SessionSummary) => void;
   onUnarchive: (s: SessionSummary) => void;
@@ -145,7 +147,7 @@ export function SessionRow({
   const kidsId = useId();
   const metaId = useId();
   const statusId = useId();
-  const fin = inArchive || s.archived ? [] : finishedRows(env.every, s.id);
+  const fin = inArchive || s.archived || !all.length ? [] : finishedRows(env.every, s.id);
   const finSet = new Set(fin.map((c) => c.id));
   const finOpen = q !== '' || env.finOpen(s.id);
   const foldedKids = folds && !env.kidsOpen(s.id);
@@ -271,6 +273,11 @@ export function SessionRow({
             aria-describedby={`${metaId} ${statusId}`}
             className="sx-pick"
             ref={pickRef}
+            onPointerDown={(e) => {
+              if (!picking && !on && e.button === 0 && e.isPrimary) env.onPress(s.id);
+            }}
+            onPointerCancel={env.onCancelPress}
+            onPointerLeave={env.onCancelPress}
             onClick={select}
             onContextMenu={(e) => {
               e.preventDefault();

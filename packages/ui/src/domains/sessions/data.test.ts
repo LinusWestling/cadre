@@ -567,6 +567,44 @@ describe('permission and spawn stores', () => {
 });
 
 describe('selecting a chat', () => {
+  it('starts on press, shares the read with the click and releases a cancelled press', async () => {
+    const d = daemon();
+    const selection = chatSwitch(d.api);
+    const hide = selection.show();
+    const current = selection.begin('first');
+    selection.press('other');
+    expect(current()).toBe(true);
+    expect(d.api.followed).toContain('other');
+    selection.abandon();
+    expect(d.api.followed).toEqual(['first']);
+    selection.press('second');
+    expect(d.gets()).toHaveLength(3);
+    selection.begin('second');
+    selection.abandon();
+    expect(d.gets()).toHaveLength(3);
+    expect(d.api.followed).toEqual(['second']);
+    selection.press('third');
+    hide();
+    expect(d.api.followed).toEqual([]);
+    await flush();
+  });
+
+  it('expires a press without a click and never treats it as a new selection', () => {
+    vi.useFakeTimers();
+    try {
+      const d = daemon();
+      const selection = chatSwitch(d.api);
+      selection.press('a');
+      selection.press('b');
+      expect(d.api.followed).toEqual(['b']);
+      expect(selection.pending()).toBe(false);
+      vi.advanceTimersByTime(2000);
+      expect(d.api.followed).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('starts the transcript immediately and hands the same live read to the mounted chat', async () => {
     const d = daemon();
     d.hold = true;

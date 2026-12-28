@@ -73,6 +73,8 @@ export function SessionTree({
   perms: requests,
   draft,
   onSelect,
+  onPress,
+  onCancelPress,
   onTask,
   onNew,
   onNewIn,
@@ -92,6 +94,8 @@ export function SessionTree({
   /** A new-session draft (no session exists until the user sends). */
   draft?: { provider: ProviderId; repoId?: string | undefined; selected: boolean } | undefined;
   onSelect: (id: string) => void;
+  onPress: (id: string) => void;
+  onCancelPress: () => void;
   onTask: (id: string) => void;
   onNew: () => void;
   /** The + on a repository heading (All repositories): a new session in that repository. */
@@ -238,6 +242,8 @@ export function SessionTree({
     toggleKids: ui.toggleKids,
     toggleFinished: ui.toggleFinished,
     onSelect,
+    onPress,
+    onCancelPress,
     onArchive,
     onUnarchive,
     onArchiveFinished,

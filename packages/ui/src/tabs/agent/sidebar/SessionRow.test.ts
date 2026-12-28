@@ -95,6 +95,8 @@ function Branch({
     toggleKids: sidebar.toggleKids,
     toggleFinished: sidebar.toggleFinished,
     onSelect: noop,
+    onPress: noop,
+    onCancelPress: noop,
     reviewApproval: noop,
     onArchive: noop,
     onUnarchive: noop,
