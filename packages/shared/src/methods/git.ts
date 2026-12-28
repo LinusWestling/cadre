@@ -45,11 +45,18 @@ export const gitMethods = {
   ),
   /** `peek`: a one-off look (a badge for another checkout) that does not start watching it. */
   'git.status': def<GitStatus>()(z.object({ repoId, peek: z.boolean().optional() }).strict(), 'device'),
+  /** List a base comparison without building every patch. */
+  'git.diffList': def<Pick<GitDiffFile, 'path' | 'oldPath' | 'status'>[]>()(
+    z.object({ repoId, base: gitRef }).strict(),
+    'desktop',
+  ),
   'git.diff': def<GitDiffFile[]>()(
     z
       .object({
         repoId,
         path: relPath.optional(),
+        /** Literal file groups for progressive review. Include both names of a rename. */
+        paths: z.array(relPath).min(1).max(64).optional(),
         staged: z.boolean().optional(),
         /** Diff vs a base ref (cr-vsbase). */
         base: gitRef.optional(),
@@ -57,7 +64,8 @@ export const gitMethods = {
         /** Diff of one commit (or `stash@{n}`) against its first parent (cr-log, cr-stash). */
         commit: gitRef.optional(),
       })
-      .strict(),
+      .strict()
+      .refine((q) => !(q.path && q.paths)),
     'desktop',
   ),
   'git.stage': def<GitOpResult>()(

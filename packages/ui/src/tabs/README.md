@@ -20,7 +20,7 @@ All other exports below are internal to their tab.
 | `AgentTab.tsx` | Session selection/repository switching, drafts, archive/close/resume and native-vs-chat composition. |
 | `FinishBar.tsx`, `finishBarState.ts`, `TaskActions.tsx` | Desktop turn outcome and checkout diff, local checks, review, Preview, merge and GitHub pull requests. |
 | `Chat.tsx` | Existing-session transcript, approvals, failures, composer, session menu with separate Archive task and Archive chat actions, and shared task inspector (dialog when narrow). |
-| `AgentMap.tsx`, `MapFeed.tsx`, `MapArt.tsx`, `mapActivity.ts`, `mapMotion.ts` | Desktop Chat and Agent map share a composer. `mapParticles.ts` defines the lead and branch shapes, and `mapPaint.ts` draws them while visible. Only confirmed running tools change the working animation. The map follows direct branches, merges recent activity, exposes pending decisions and links to the source turn or activity group. |
+| `AgentMap.tsx`, `MapFeed.tsx`, `MapArt.tsx`, `mapActivity.ts`, `mapMotion.ts` | Desktop Chat and Agent map share a composer. `mapParticles.ts` defines the lead and branch shapes, and `mapPaint.ts` draws them while visible. Only confirmed running tools change the working animation. `feedMotion.ts` keeps a visible row anchored as activity arrives and marks new entries. The map follows direct branches, merges recent activity, exposes pending decisions and links to the source turn or activity group. |
 | `Composer.tsx` | Single toolbar for attachments, skills, model, effort, approval mode and send/stop. The text area reflows when an inspector opens. The session domain tracks sends across desktop chat and native terminal views. |
 | `DraftChat.tsx` | New-session UI before the first prompt creates a session. |
 | `DraftRepoPicker.tsx` | Repository/worktree choice for a draft. |
@@ -96,7 +96,7 @@ All other exports below are internal to their tab.
 | `useReviewActions.ts` | Stage/unstage/discard, commit/sync, branch, stash and merge actions. |
 | `useReviewKeys.ts` | Keyboard navigation/actions and command-palette commands. |
 | `useReviewPrefs.ts` | Per-repo/branch view, wrap and base preferences. |
-| `useDiffSet.ts` | Diff request batching/state and narrow/compact media queries. |
+| `useDiffSet.ts` | Prioritizes the selected patch, keeps the remaining batches loading through `domains/git/reviewDiffs.ts`, and owns narrow/compact media queries. |
 | `selection.ts` | Pure selection/navigation model; `selection.test.ts` covers it. |
 | `changes.ts` | Changed-file filtering/grouping and staged path handling. |
 | `branchPicker.ts` | Pure branch picker rows/validation; `branchPicker.test.ts` covers it. |

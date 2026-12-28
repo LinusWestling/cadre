@@ -1,10 +1,20 @@
-import type { GitDiffFile, GitStatus } from '@aieditor/shared';
+import type { GitStatus } from '@aieditor/shared';
 import { useMemo, useState } from 'react';
 import { useEvent } from '../../api/hooks.ts';
+import { useBaseDiffList } from '../../domains/git/data.ts';
+import type { DiffTarget } from '../../domains/git/reviewDiffs.ts';
 import { treeOrder } from '../../domains/git/tree.ts';
 import { useApp } from '../../state/app.tsx';
+import type { ReviewOpen } from '../../state/reviewLink.ts';
 import { changedFiles } from './changes.ts';
-import type { ReviewItem, Selection, Sidebar } from './selection.ts';
+import {
+  keepSelection,
+  type ReviewItem,
+  requested,
+  requestedBase,
+  type Selection,
+  type Sidebar,
+} from './selection.ts';
 import { useDiffSet } from './useDiffSet.ts';
 import { stateClass, stateLetter } from './util.ts';
 
@@ -15,28 +25,35 @@ import { stateClass, stateLetter } from './util.ts';
  */
 export function useReviewFiles(
   status: GitStatus | undefined,
-  o: { sidebar: Sidebar; baseRef: string | null; fileView: 'tree' | 'list'; filter: string },
+  o: {
+    sidebar: Sidebar;
+    baseRef: string | null;
+    fileView: 'tree' | 'list';
+    filter: string;
+    sel: Selection | null;
+    want: ReviewOpen | null;
+  },
 ) {
   const { repo } = useApp();
   const [fsTick, setFsTick] = useState(0);
   const bumpFs = () => setFsTick((t) => t + 1);
   useEvent('fs.changed', (e) => e.repoId === repo?.id && bumpFs());
 
-  const sig = status
-    ? `${status.branch.oid}|${status.entries.map((e) => `${e.path}:${e.index}${e.worktree}`).join(',')}|${fsTick}`
-    : '';
-  const hasChanges = !!status && !status.clean;
-  const unstaged = useDiffSet(hasChanges ? {} : null, sig);
-  const staged = useDiffSet(hasChanges ? { staged: true } : null, sig);
-  const base = useDiffSet(o.sidebar === 'base' && o.baseRef ? { base: o.baseRef } : null, sig);
-
+  const sig = useMemo(
+    () => JSON.stringify([status?.branch.oid, status?.entries]),
+    [status?.branch.oid, status?.entries],
+  );
+  const compare = o.sidebar === 'base' ? o.baseRef : null;
+  const base = useBaseDiffList(compare, `${fsTick}:${sig}`);
+  const baseFiles = base.data;
+  const all = useMemo(() => changedFiles(status?.entries ?? [], ''), [status?.entries]);
   const fq = o.sidebar === 'changes' ? o.filter.trim().toLowerCase() : '';
-  const changes = useMemo(() => changedFiles(status?.entries ?? [], fq), [status?.entries, fq]);
+  const changes = useMemo(() => (fq ? all.filter((f) => f.path.toLowerCase().includes(fq)) : all), [all, fq]);
   const changeByPath = useMemo(() => new Map(changes.map((item) => [item.path, item])), [changes]);
   const { sidebar, fileView } = o;
   const items = useMemo((): readonly ReviewItem[] => {
     if (sidebar !== 'base') return fileView === 'tree' ? treeOrder(changes) : changes;
-    const files = [...(base.files ?? [])];
+    const files = [...(baseFiles ?? [])];
     const ordered =
       fileView === 'tree' ? treeOrder(files) : files.sort((a, b) => a.path.localeCompare(b.path));
     return ordered.map((f) => ({
@@ -45,26 +62,42 @@ export function useReviewFiles(
       letter: stateLetter(f.status),
       cls: stateClass(f.status),
     }));
-  }, [sidebar, base.files, changes, fileView]);
+  }, [sidebar, baseFiles, changes, fileView]);
 
-  /** The diff of the selected file on its side. */
-  const fileOf = (sel: Selection | null): GitDiffFile | undefined =>
-    sel
-      ? (sel.side === 'base' ? base.files : sel.side === 'staged' ? staged.files : unstaged.files)?.find(
-          (f) => f.path === sel.path,
-        )
-      : undefined;
+  const targets = useMemo(() => {
+    const list: DiffTarget[] = [];
+    if (!status || status.repoId !== repo?.id || status.operation || status.counts.conflicted) return list;
+    if (sidebar === 'base') {
+      for (const { path, oldPath } of baseFiles ?? []) list.push({ side: 'base', path, oldPath });
+    } else if (sidebar === 'changes') {
+      for (const c of all) {
+        if (c.path.endsWith('/')) continue;
+        if (c.unstaged) list.push({ side: 'unstaged', path: c.path });
+        if (c.staged) list.push({ side: 'staged', path: c.path, oldPath: c.entry.origPath });
+      }
+    }
+    return list;
+  }, [status, repo?.id, sidebar, baseFiles, all]);
 
+  // A cross-tab request is available before the selection effect runs.
+  const want = o.want && 'paths' in o.want ? o.want : null;
+  const wanted =
+    want && (sidebar === 'changes' ? requested(want, changeByPath) : requestedBase(want.paths, items));
+  const selected = wanted ?? keepSelection(items, o.sel, sidebar, changeByPath);
+  const diffs = useDiffSet(targets, selected, compare, sig, fsTick);
+  const result = o.sel ? diffs[o.sel.side].get(o.sel.path) : undefined;
   return {
-    unstaged,
-    staged,
-    base,
+    staged: diffs.staged,
+    unstaged: diffs.unstaged,
+    baseFiles,
+    baseDiffs: diffs.base,
     fq,
     changes,
     changeByPath,
     items,
-    fileOf,
-    loading: unstaged.loading || staged.loading || base.loading,
+    file: result instanceof Error ? undefined : result,
+    error: result instanceof Error ? result : base.error,
+    loading: !!(compare && base.loading) || !!(o.sel && !diffs[o.sel.side].has(o.sel.path)),
     bumpFs,
   };
 }

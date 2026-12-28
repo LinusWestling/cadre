@@ -7,6 +7,7 @@ import { act, opResult, type RepoRef } from './action.ts';
 import { buildPatch, type ParsedDiffFile, parseDiff, stripRaw } from './diff.ts';
 import { hasHead } from './refs.ts';
 import { type GitRunResult, git, runGit } from './runner.ts';
+import { STATE } from './status.ts';
 
 const MAX_UNTRACKED_DIFF = 1_000_000;
 
@@ -44,15 +45,16 @@ async function untrackedDiff(cwd: string, rel: string): Promise<ParsedDiffFile |
   return f;
 }
 
-async function listUntracked(cwd: string, only?: string): Promise<string[]> {
+async function listUntracked(cwd: string, only?: string[]): Promise<string[]> {
   const args = ['ls-files', '--others', '--exclude-standard', '-z'];
-  if (only) args.push('--', only);
+  if (only?.length) args.push('--', ...only);
   const out = await git(cwd, args);
   return out.split('\0').filter(Boolean);
 }
 
 export interface DiffQuery {
   path?: string | undefined;
+  paths?: string[] | undefined;
   staged?: boolean | undefined;
   base?: string | undefined;
   contextLines?: number | undefined;
@@ -61,14 +63,38 @@ export interface DiffQuery {
 
 const DIFF_FLAGS = ['--no-color', '--no-ext-diff', '-M', '--src-prefix=a/', '--dst-prefix=b/'];
 
+async function baseStart(cwd: string, base: string) {
+  const mb = await runGit(cwd, ['merge-base', base, 'HEAD']);
+  return mb.exitCode === 0 ? mb.stdout.trim() : base;
+}
+
+/** Preserve both sides of renames so a later targeted patch still detects the move. */
+export async function diffList(repo: RepoRef, base: string) {
+  const from = await baseStart(repo.path, base);
+  const [raw, untracked] = await Promise.all([
+    git(repo.path, ['diff', ...DIFF_FLAGS, '--name-status', '-z', from, '--']),
+    listUntracked(repo.path),
+  ]);
+  const parts = raw.split('\0');
+  const files: Pick<GitDiffFile, 'path' | 'oldPath' | 'status'>[] = [];
+  for (let i = 0; i < parts.length; ) {
+    const code = parts[i++]?.[0];
+    if (!code) break;
+    const oldPath = code === 'R' || code === 'C' ? parts[i++] : undefined;
+    const path = parts[i++];
+    if (path) files.push({ path, status: STATE[code] ?? 'modified', ...(oldPath ? { oldPath } : {}) });
+  }
+  for (const path of untracked) if (!path.endsWith('/')) files.push({ path, status: 'untracked' });
+  return files;
+}
+
 export async function readDiff(repo: RepoRef, q: DiffQuery): Promise<ParsedDiffFile[]> {
   const cwd = repo.path;
   const ctx = [`-U${q.contextLines ?? 3}`];
-  const pathspec: string[] = [];
-  if (q.path) {
-    await resolveInside(cwd, q.path);
-    pathspec.push('--', q.path);
-  }
+  const paths = q.paths ?? (q.path ? [q.path] : []);
+  await confineAll(cwd, paths);
+  const literals = paths.map((p) => `:(literal)${p}`);
+  const pathspec = literals.length ? ['--', ...literals] : [];
   if (q.commit) {
     const parents = (await git(cwd, ['rev-list', '--parents', '-n', '1', q.commit])).trim().split(' ');
     const parent = parents[1];
@@ -88,23 +114,26 @@ export async function readDiff(repo: RepoRef, q: DiffQuery): Promise<ParsedDiffF
     return parseDiff(out);
   }
   if (q.base) {
-    const mb = await runGit(cwd, ['merge-base', q.base, 'HEAD']);
-    const from = mb.exitCode === 0 ? mb.stdout.trim() : q.base;
+    const from = await baseStart(cwd, q.base);
     // Everything since the base, so new files nobody has added yet count too (an agent's fresh work).
     return withUntracked(
       cwd,
-      q.path,
+      literals,
       parseDiff(await git(cwd, ['diff', ...DIFF_FLAGS, ...ctx, from, ...pathspec])),
     );
   }
   if (q.staged) {
     return parseDiff(await git(cwd, ['diff', '--cached', ...DIFF_FLAGS, ...ctx, ...pathspec]));
   }
-  return withUntracked(cwd, q.path, parseDiff(await git(cwd, ['diff', ...DIFF_FLAGS, ...ctx, ...pathspec])));
+  return withUntracked(
+    cwd,
+    literals,
+    parseDiff(await git(cwd, ['diff', ...DIFF_FLAGS, ...ctx, ...pathspec])),
+  );
 }
 
-async function withUntracked(cwd: string, path: string | undefined, files: ParsedDiffFile[]) {
-  for (const rel of await listUntracked(cwd, path)) {
+async function withUntracked(cwd: string, paths: string[], files: ParsedDiffFile[]) {
+  for (const rel of await listUntracked(cwd, paths)) {
     const f = await untrackedDiff(cwd, rel);
     if (f) files.push(f);
   }

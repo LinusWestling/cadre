@@ -41,6 +41,7 @@ describe('git over the router', () => {
     expect(await call('git.status', {}, device)).toMatchObject({ ok: true });
     for (const m of [
       'git.diff',
+      'git.diffList',
       'git.stage',
       'git.unstage',
       'git.discard',
@@ -77,6 +78,42 @@ describe('git over the router', () => {
       error: { code: 'bad_request' },
     });
     expect(await call('git.stage', { evil: 1 })).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+  });
+
+  it('lists base paths before reading patches and confines literal review batches', async () => {
+    const { repo, call } = await setup({ 'old name.txt': 'hello\n', 'a.txt': 'initial\n' });
+    repo.git('mv', 'old name.txt', 'renamed.txt');
+    await repo.write('a.txt', 'changed\n');
+    await repo.write('a[1].txt', 'literal\n');
+    await repo.write('a1.txt', 'other\n');
+    expect(await call('git.diffList', { base: 'main' })).toMatchObject({
+      ok: true,
+      result: expect.arrayContaining([
+        { path: 'renamed.txt', oldPath: 'old name.txt', status: 'renamed' },
+        { path: 'a.txt', status: 'modified' },
+        { path: 'a[1].txt', status: 'untracked' },
+      ]),
+    });
+    expect(await call('git.diff', { paths: ['a.txt', 'a[1].txt'] })).toMatchObject({
+      ok: true,
+      result: [{ path: 'a.txt' }, { path: 'a[1].txt' }],
+    });
+    expect(await call('git.diff', { base: 'main', paths: ['old name.txt', 'renamed.txt'] })).toMatchObject({
+      ok: true,
+      result: [{ path: 'renamed.txt', oldPath: 'old name.txt', status: 'renamed' }],
+    });
+    expect(await call('git.diff', { paths: ['../escape'] })).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
+    expect(await call('git.diff', { paths: [] })).toMatchObject({
+      ok: false,
+      error: { code: 'bad_request' },
+    });
+    expect(await call('git.diff', { paths: ['a.txt'], path: 'a1.txt' })).toMatchObject({
+      ok: false,
+      error: { code: 'bad_request' },
+    });
   });
 
   it('answers git.stage end to end and pushes a git.changed event right after', async () => {

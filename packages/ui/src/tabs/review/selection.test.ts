@@ -7,6 +7,7 @@ import {
   openStep,
   type ReviewItem,
   requested,
+  requestedBase,
   stageStep,
   step,
 } from './selection.ts';
@@ -88,6 +89,10 @@ describe('stageStep', () => {
 });
 
 describe('requested', () => {
+  it('loads the first requested base file even when the sidebar is sorted differently', () => {
+    const files = [{ path: 'a.ts' }, { path: 'z.ts' }];
+    expect(requestedBase(['missing', 'z.ts', 'a.ts'], files)).toEqual({ path: 'z.ts', side: 'base' });
+  });
   it('prefers the requested side, else the side the first file has', () => {
     expect(requested({ paths: ['c.ts', 'b.ts'], side: 'unstaged' }, byPath)).toEqual({
       path: 'b.ts',

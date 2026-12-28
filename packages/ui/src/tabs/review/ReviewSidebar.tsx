@@ -198,8 +198,8 @@ export function ReviewSidebar({
                   items={files.changes}
                   counts={status.counts}
                   bulk={actions.bulkAction}
-                  staged={files.staged.files}
-                  unstaged={files.unstaged.files}
+                  staged={files.staged}
+                  unstaged={files.unstaged}
                   sel={sel}
                   onSelect={onSelect}
                   onStage={(p) => void actions.stage(p)}
@@ -213,7 +213,8 @@ export function ReviewSidebar({
                 tree={fileView === 'tree'}
                 filter={fq}
                 base={baseRef}
-                files={files.base.files}
+                files={files.baseFiles}
+                diffs={files.baseDiffs}
                 sel={sel}
                 onSelect={onSelect}
               />

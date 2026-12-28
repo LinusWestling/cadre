@@ -1,43 +1,63 @@
-import type { GitDiffFile } from '@aieditor/shared';
-import { useEffect, useState } from 'react';
+import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { useMedia } from '../../design/hooks/useMedia.ts';
+import { type DiffResult, type DiffTarget, reviewDiffs } from '../../domains/git/reviewDiffs.ts';
 import { useApp } from '../../state/app.tsx';
 
-/** Window narrower than the wireframes' wide layout (sh-narrow-review): collapse the tree, force unified. */
 export function useNarrow(maxWidth = 1080): boolean {
   return useMedia(`(max-width: ${maxWidth}px)`);
 }
 
-export interface DiffQueryParams {
-  staged?: boolean;
-  base?: string;
-  commit?: string;
-  path?: string;
+function empty(key: string) {
+  return {
+    key,
+    staged: new Map<string, DiffResult>(),
+    unstaged: new Map<string, DiffResult>(),
+    base: new Map<string, DiffResult>(),
+  };
 }
 
-/** Load `git.diff` for a query and reload whenever `sig` changes (status or file-change signature). */
-export function useDiffSet(query: DiffQueryParams | null, sig: string) {
+/** Selection changes only reprioritize the active load. New revisions and hidden tabs retire it. */
+export function useDiffSet(
+  targets: DiffTarget[],
+  selected: DiffTarget | null,
+  base: string | null,
+  sig: string,
+  fsTick: number,
+) {
   const { api, conn, repo } = useApp();
-  const [state, setState] = useState<{ files?: GitDiffFile[]; error?: Error; loading: boolean }>({
-    loading: !!query,
-  });
-  const key = query === null || !repo ? null : JSON.stringify(query);
   const repoId = repo?.id;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for query; sig forces a reload.
+  // Keep the visible patch during content-only refreshes in the same checkout.
+  const key = useMemo(
+    () => JSON.stringify([repoId, base, sig, conn, targets]),
+    [repoId, base, sig, conn, targets],
+  );
+  const [state, setState] = useState(() => empty(key));
+  const queue = useRef<ReturnType<typeof reviewDiffs> | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: key includes every target and its side.
   useEffect(() => {
-    if (key === null || conn !== 'open' || !repoId) {
-      setState({ loading: false });
-      return;
-    }
-    let live = true;
-    setState((s) => ({ ...s, loading: true }));
-    api.call('git.diff', { repoId, ...JSON.parse(key) }).then(
-      (files) => live && setState({ files, loading: false }),
-      (error: Error) => live && setState({ error, loading: false }),
-    );
+    if (!repoId || conn !== 'open' || !targets.length) return;
+    const load = reviewDiffs(api, repoId, base, targets, ({ side, results }, priority) => {
+      const commit = () =>
+        setState((old) => {
+          const current = old.key === key ? old : empty(key);
+          const files = new Map(current[side]);
+          for (const [path, f] of results) files.set(path, f);
+          return { ...current, [side]: files };
+        });
+      if (priority) commit();
+      else startTransition(commit);
+    });
+    queue.current = load;
     return () => {
-      live = false;
+      load.stop();
+      queue.current = null;
     };
-  }, [api, conn, repoId, key, sig]);
-  return state;
+  }, [key, fsTick, api, repoId, conn, base]);
+  const path = selected?.path,
+    side = selected?.side;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a fresh queue also needs its first selection.
+  useEffect(() => {
+    queue.current?.select(path && side ? { path, side } : null);
+  }, [key, fsTick, path, side, api]);
+  return state.key === key ? state : empty(key);
 }
