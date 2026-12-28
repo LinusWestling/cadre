@@ -14,6 +14,9 @@ concurrency:
 
 jobs:
   check:
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -26,11 +29,28 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run check:boundaries
-      - run: npm test
+      - id: source
+        name: Identify the checked-out tree
+        run: echo "tree=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
+      - id: previous
+        name: Check for successful PR tests of this merge
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-tree.mjs >> "$GITHUB_OUTPUT"
+      - name: Test tree ${{ steps.source.outputs.tree }}
+        if: steps.previous.outputs.tested == ''
+        run: npm test
+      - name: Link the matching PR run
+        if: steps.previous.outputs.tested != ''
+        env:
+          PR_RUN: ${{ steps.previous.outputs.tested }}
+        run: echo "Tests passed on [the identical PR tree]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$PR_RUN)." >> "$GITHUB_STEP_SUMMARY"
 
   # Exercise Darwin's PTY helper, process discovery, filesystem aliases and the native mock CLI.
+  # Use a separate pool from the capacity-limited arm64 release runners.
   macos-native:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v6
