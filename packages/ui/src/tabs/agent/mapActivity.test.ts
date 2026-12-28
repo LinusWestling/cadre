@@ -107,6 +107,22 @@ describe('agent map', () => {
     expect(merged([lead, child], data, child.id, []).map((r) => r.item)).toEqual([first]);
     expect(merged([lead], data, '', []).map((r) => r.item)).toEqual([second]);
   });
+  it('shows tool progress in place without reviving stale work', () => {
+    const run = { ...tool, toolCall: { ...tool.toolCall, status: 'running' as const } };
+    const state = (s: SessionSummary, items: ChatItem[]) =>
+      merged([s], new Map([[s.id, snapshot(...items)]]), '', [])[0]?.status;
+    expect(state(child, [run])).toBe('Running');
+    expect(state(child, [{ ...run, toolCall: { ...run.toolCall, status: 'completed' } }])).toBe('Done');
+    expect(
+      state({ ...child, recent: [{ id: run.id, title: 'Read file', mono: false, status: 'failed', at }] }, [
+        run,
+      ]),
+    ).toBe('Failed');
+    expect(state({ ...child, state: 'done' }, [run])).toBeUndefined();
+    expect(
+      state(child, [run, { kind: 'user', id: 'later', at: later, source: 'desktop', text: 'Next' }]),
+    ).toBeUndefined();
+  });
   it('hides just the matching tool until its decision resolves', () => {
     const data = new Map([
       [lead.id, snapshot(tool)],

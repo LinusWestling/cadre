@@ -9,6 +9,7 @@ import {
 import type { PendingSend } from '../../domains/sessions/logic.ts';
 import { isQuestionRequest, requestReason } from '../../domains/sessions/logic.ts';
 import { timeLabel } from '../../domains/sessions/timeline.ts';
+import { useFeedMotion } from './feedMotion.ts';
 import { type ActivityRow, toolExcerpt, words } from './mapActivity.ts';
 import { useStickToBottom } from './useStickToBottom.ts';
 
@@ -40,7 +41,7 @@ function Decision({ req, open }: { req: PermissionRequest; open: OpenTranscript 
   );
 }
 
-function Content({ item }: { item: ChatItem }) {
+function Content({ item, status }: { item: ChatItem; status?: string }) {
   if (item.kind === 'tool') {
     const t = item.toolCall;
     return (
@@ -48,7 +49,11 @@ function Content({ item }: { item: ChatItem }) {
         <summary>
           <Icon name={t.changes?.length ? 'file' : 'term'} size="s" />
           <span className="ell">{t.title}</span>
-          {t.status === 'failed' && <span className="warn-t">Failed</span>}
+          {status && (
+            <span className="am-tool-state" data-state={status}>
+              {status}
+            </span>
+          )}
           {t.changes?.length === 1 && t.changes[0] && (
             <span>
               +{t.changes[0].additions} −{t.changes[0].deletions}
@@ -82,6 +87,7 @@ function Content({ item }: { item: ChatItem }) {
 const Entry = memo(function Entry({
   session,
   item,
+  status,
   request,
   lead,
   tone,
@@ -89,6 +95,7 @@ const Entry = memo(function Entry({
 }: {
   session: SessionSummary;
   item?: ChatItem;
+  status?: string;
   request?: PermissionRequest;
   lead: boolean;
   tone: string;
@@ -100,6 +107,8 @@ const Entry = memo(function Entry({
   return (
     <div
       className={`am-entry ${tone}`}
+      data-at={item?.at}
+      data-owner={session.id}
       data-item={item?.id}
       data-ask={request?.id}
       data-send={lead && item?.kind === 'user' ? item.clientSendId : undefined}
@@ -114,16 +123,20 @@ const Entry = memo(function Entry({
         onClick={() => open(session.id, item?.id)}
       >
         <b className="ell">{user ? (lead ? 'You' : `You · ${name}`) : name}</b>
+        <span className="am-new" aria-hidden="true">
+          New
+        </span>
         <time title={time.full}>{time.short}</time>
         <Icon name="ext" size="s" />
       </button>
-      {item && <Content item={item} />}
+      {item && <Content item={item} status={status} />}
       {request && <Decision req={request} open={open} />}
     </div>
   );
 });
 
 export function MapFeed({
+  active,
   agents,
   events,
   requests,
@@ -137,6 +150,7 @@ export function MapFeed({
   limited,
   failed,
 }: {
+  active: boolean;
   agents: SessionSummary[];
   events: ActivityRow[];
   requests: PermissionRequest[];
@@ -153,6 +167,7 @@ export function MapFeed({
   const pinned = useStickToBottom(filter, [events, requests.length, extra]);
   const lead = agents[0]?.id;
   const current = agents.find((a) => a.id === filter);
+  const motion = useFeedMotion(pinned, active);
   const last = useRef<FeedTarget | undefined>(undefined);
   useLayoutEffect(() => {
     if (!attention || attention === last.current) return;
@@ -160,6 +175,7 @@ export function MapFeed({
       `[data-${attention.kind}="${CSS.escape(attention.id)}"]`,
     );
     if (!target) return;
+    motion.cancel();
     last.current = attention;
     if (attention.kind === 'send') pinned.pin();
     else pinned.reveal(target);
@@ -171,7 +187,7 @@ export function MapFeed({
         ],
         { duration: 340, easing: settle },
       );
-  }, [attention, pinned]);
+  }, [attention, pinned, motion]);
   const count = Array.from(unseen.values()).reduce((a, b) => a + b, 0);
   return (
     <aside className="am-feed" aria-label="Agent activity">
@@ -194,43 +210,46 @@ export function MapFeed({
         </button>
       )}
       <div className="fill rel">
-        <div className="ag-scroll" ref={pinned.scroller} onScroll={pinned.onScroll}>
+        <div className="ag-scroll" ref={pinned.scroller} onScroll={motion.onScroll}>
           <div className="am-events" ref={pinned.content}>
-            {limited && (
-              <div className="sm t2">
-                Showing eight recent or active agents. Select any agent for its activity.
-              </div>
-            )}
-            {failed && (
-              <div className="sm warn-t">Some activity couldn’t load. Open the transcript to check.</div>
-            )}
-            {!events.length && !requests.length && <div className="sm t2">Waiting for activity…</div>}
-            {events.map(({ session, item }) => (
-              <Entry
-                key={JSON.stringify([session.id, item.id])}
-                session={session}
-                item={item}
-                lead={session.id === lead}
-                tone={tones.get(session.id) ?? ''}
-                open={open}
-              />
-            ))}
-            {requests.map((req) => {
-              const session = agents.find((s) => s.id === req.sessionId);
-              return (
-                session && (
-                  <Entry
-                    key={req.id}
-                    session={session}
-                    request={req}
-                    lead={session.id === lead}
-                    tone="waiting"
-                    open={open}
-                  />
-                )
-              );
-            })}
-            {extra}
+            <div className="am-flow" ref={motion.flow}>
+              {limited && (
+                <div className="sm t2">
+                  Showing eight recent or active agents. Select any agent for its activity.
+                </div>
+              )}
+              {failed && (
+                <div className="sm warn-t">Some activity couldn’t load. Open the transcript to check.</div>
+              )}
+              {!events.length && !requests.length && <div className="sm t2">Waiting for activity…</div>}
+              {events.map(({ session, item, status }) => (
+                <Entry
+                  key={JSON.stringify([session.id, item.id])}
+                  session={session}
+                  item={item}
+                  status={status}
+                  lead={session.id === lead}
+                  tone={tones.get(session.id) ?? ''}
+                  open={open}
+                />
+              ))}
+              {requests.map((req) => {
+                const session = agents.find((s) => s.id === req.sessionId);
+                return (
+                  session && (
+                    <Entry
+                      key={req.id}
+                      session={session}
+                      request={req}
+                      lead={session.id === lead}
+                      tone="waiting"
+                      open={open}
+                    />
+                  )
+                );
+              })}
+              {extra}
+            </div>
           </div>
         </div>
         {!pinned.following && (

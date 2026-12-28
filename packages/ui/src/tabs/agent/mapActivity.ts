@@ -5,6 +5,7 @@ import {
   type SessionSummary,
   type ToolCall,
 } from '@aieditor/shared';
+import { isLive } from '../../domains/sessions/archive.ts';
 import type { LaneBoard } from '../../domains/sessions/lanes.ts';
 import { toneOf } from '../../domains/sessions/list.ts';
 import { orderItems } from '../../domains/sessions/timeline.ts';
@@ -98,7 +99,29 @@ export function words(it: ChatItem) {
 }
 
 export type Snapshot = { items: ChatItem[]; failed: boolean };
-export type ActivityRow = { session: SessionSummary; item: ChatItem };
+export type ActivityRow = { session: SessionSummary; item: ChatItem; status?: string };
+
+const toolLabels = {
+  pending: 'Queued',
+  'awaiting-permission': 'Waiting',
+  running: 'Running',
+  completed: 'Done',
+  failed: 'Failed',
+  cancelled: 'Cancelled',
+};
+
+// Tool and session events can arrive in either order. Never revive work from
+// an earlier turn while the session's summary catches up.
+function toolLabel(session: SessionSummary, item: Extract<ChatItem, { kind: 'tool' }>, current: boolean) {
+  const tool = item.toolCall;
+  if (tool.status === 'failed' || tool.status === 'completed' || tool.status === 'cancelled')
+    return toolLabels[tool.status];
+  const recent = session.recent?.find((c) => c.id === item.id)?.status;
+  if (recent === 'completed' || recent === 'cancelled' || recent === 'failed') return toolLabels[recent];
+  if (!current || tool.endedAt || session.archived || session.statusLine === 'stopping') return undefined;
+  if (!isLive(session)) return undefined;
+  return toolLabels[tool.status];
+}
 
 export function merged(
   agents: SessionSummary[],
@@ -109,7 +132,12 @@ export function merged(
   const events: ActivityRow[] = [];
   for (const session of agents) {
     if (filter && filter !== session.id) continue;
-    for (const item of snapshots.get(session.id)?.items ?? []) {
+    const snapshot = snapshots.get(session.id);
+    if (!snapshot) continue;
+    const turn = snapshot.items.findLastIndex(
+      (i) => i.kind === 'user' && (!i.delivery || i.delivery === 'sent'),
+    );
+    for (const [index, item] of snapshot.items.entries()) {
       if (
         item.kind === 'tool' &&
         requests.some((p) => p.sessionId === session.id && p.toolCallId === item.toolCall.id)
@@ -135,7 +163,9 @@ export function merged(
           )
       )
         continue;
-      events.push({ session, item });
+      const status =
+        item.kind === 'tool' ? toolLabel(session, item, !snapshot.failed && index > turn) : undefined;
+      events.push({ session, item, status });
     }
   }
   return events.sort((a, b) => a.item.at.localeCompare(b.item.at)).slice(-120);
@@ -181,13 +211,7 @@ export function toolExcerpt(t: ToolCall) {
         .filter(Boolean)
         .join('\n'),
     );
-  return [
-    t.title,
-    t.status,
-    ...files,
-    ...(t.locations ?? []).slice(0, 12).map((l) => l.path),
-    t.output?.slice(-5000),
-  ]
+  return [t.title, ...files, ...(t.locations ?? []).slice(0, 12).map((l) => l.path), t.output?.slice(-5000)]
     .filter(Boolean)
     .join('\n')
     .slice(0, 8000);
