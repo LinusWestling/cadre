@@ -33,7 +33,7 @@ function decodeEntities(text: string): string {
 function plainText(note: string): string[] {
   return decodeEntities(
     note
-      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<!--[\s\S]*?-->/g, ' ')
       .replace(/<br\s*\/?>/gi, '\n')
       .replace(/<li\b[^>]*>/gi, '\n- ')
       .replace(/<\/(?:div|h[1-6]|li|p)>/gi, '\n')

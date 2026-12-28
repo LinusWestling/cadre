@@ -294,9 +294,13 @@ describe('static source guard', () => {
   }
   const stripComments = (src: string) =>
     src
-      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<!--[\s\S]*?-->/g, ' ')
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
+
+  it('keeps identifiers separated when ignoring comments', () => {
+    expect(stripComments('one<!-- note -->two')).toBe('one two');
+  });
 
   it('only packages/shared/src/app.ts names the product (comments and @scope/ imports aside)', () => {
     const roots = [

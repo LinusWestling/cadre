@@ -25,6 +25,7 @@ import { stateClass, stateLetter } from './util.ts';
  */
 export function useReviewFiles(
   status: GitStatus | undefined,
+  confirmed: GitStatus | undefined,
   o: {
     sidebar: Sidebar;
     baseRef: string | null;
@@ -40,13 +41,17 @@ export function useReviewFiles(
   useEvent('fs.changed', (e) => e.repoId === repo?.id && bumpFs());
 
   const sig = useMemo(
-    () => JSON.stringify([status?.branch.oid, status?.entries]),
-    [status?.branch.oid, status?.entries],
+    () => JSON.stringify([confirmed?.branch.oid, confirmed?.entries]),
+    [confirmed?.branch.oid, confirmed?.entries],
   );
   const compare = o.sidebar === 'base' ? o.baseRef : null;
   const base = useBaseDiffList(compare, `${fsTick}:${sig}`);
   const baseFiles = base.data;
-  const all = useMemo(() => changedFiles(status?.entries ?? [], ''), [status?.entries]);
+  const source = useMemo(() => changedFiles(confirmed?.entries ?? [], ''), [confirmed?.entries]);
+  const all = useMemo(
+    () => (status?.entries === confirmed?.entries ? source : changedFiles(status?.entries ?? [], '')),
+    [status?.entries, confirmed?.entries, source],
+  );
   const fq = o.sidebar === 'changes' ? o.filter.trim().toLowerCase() : '';
   const changes = useMemo(() => (fq ? all.filter((f) => f.path.toLowerCase().includes(fq)) : all), [all, fq]);
   const changeByPath = useMemo(() => new Map(changes.map((item) => [item.path, item])), [changes]);
@@ -64,25 +69,35 @@ export function useReviewFiles(
     }));
   }, [sidebar, baseFiles, changes, fileView]);
 
+  // Never query a predicted index. Keep the last real patch visible until
+  // the write returns, then load the new side from the confirmed revision.
   const targets = useMemo(() => {
     const list: DiffTarget[] = [];
-    if (!status || status.repoId !== repo?.id || status.operation || status.counts.conflicted) return list;
+    if (!confirmed || confirmed.repoId !== repo?.id || confirmed.operation || confirmed.counts.conflicted)
+      return list;
     if (sidebar === 'base') {
       for (const { path, oldPath } of baseFiles ?? []) list.push({ side: 'base', path, oldPath });
     } else if (sidebar === 'changes') {
-      return changeTargets(all);
+      return changeTargets(source);
     }
     return list;
-  }, [status, repo?.id, sidebar, baseFiles, all]);
+  }, [confirmed, repo?.id, sidebar, baseFiles, source]);
 
   // A cross-tab request is available before the selection effect runs.
   const want = o.want && 'paths' in o.want ? o.want : null;
   const wanted =
     want && (sidebar === 'changes' ? requested(want, changeByPath) : requestedBase(want.paths, items));
   const selected = wanted ?? keepSelection(items, o.sel, sidebar, changeByPath);
-  const diffs = useDiffSet(targets, selected, compare, sig, fsTick);
-  const result = o.sel ? diffs[o.sel.side].get(o.sel.path) : undefined;
+  const diskSide = (sel: Selection | null) => {
+    if (!sel || sel.side === 'base' || source === all) return sel;
+    const entry = source.find((c) => c.path === sel.path);
+    return entry && !entry[sel.side] ? { path: sel.path, side: entry.side } : sel;
+  };
+  const diffs = useDiffSet(targets, diskSide(selected), compare, sig, fsTick);
+  const displaySel = diskSide(o.sel);
+  const result = displaySel ? diffs[displaySel.side].get(displaySel.path) : undefined;
   return {
+    displaySel,
     staged: diffs.staged,
     unstaged: diffs.unstaged,
     baseFiles,
@@ -93,7 +108,7 @@ export function useReviewFiles(
     items,
     file: result instanceof Error ? undefined : result,
     error: result instanceof Error ? result : base.error,
-    loading: !!(compare && base.loading) || !!(o.sel && !diffs[o.sel.side].has(o.sel.path)),
+    loading: !!(compare && base.loading) || !!(displaySel && !diffs[displaySel.side].has(displaySel.path)),
     bumpFs,
   };
 }

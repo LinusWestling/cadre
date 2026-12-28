@@ -72,6 +72,8 @@ export function ReviewMain({
   loading,
   diffError,
   dirty,
+  committing,
+  writing,
   destination,
   onDefinition,
   onDirty,
@@ -103,6 +105,8 @@ export function ReviewMain({
   loading: boolean;
   diffError?: Error;
   dirty: boolean;
+  committing: boolean;
+  writing: boolean;
   destination?: Destination;
   onDefinition: (target: Destination) => void;
   onDirty: (dirty: boolean) => void;
@@ -165,7 +169,7 @@ export function ReviewMain({
   );
 
   const discard =
-    sel?.side === 'unstaged' && file && !editing ? (
+    sel?.side === 'unstaged' && file && !editing && !writing ? (
       <button
         type="button"
         className="btn sm ghost danger"
@@ -201,6 +205,12 @@ export function ReviewMain({
       );
     }
     if (status.clean && sidebar === 'changes') {
+      if (committing)
+        return (
+          <div className="fill">
+            <Empty>Committing changes…</Empty>
+          </div>
+        );
       return (
         <div className="fill">
           <EmptyState
@@ -275,7 +285,15 @@ export function ReviewMain({
             onDefinition={onDefinition}
             file={file}
             layout={view === 'split' ? 'split' : 'uni'}
-            mode={sel.side === 'unstaged' ? 'unstaged' : sel.side === 'staged' ? 'staged' : 'none'}
+            mode={
+              writing
+                ? 'none'
+                : sel.side === 'unstaged'
+                  ? 'unstaged'
+                  : sel.side === 'staged'
+                    ? 'staged'
+                    : 'none'
+            }
             handlers={hunkHandlers(file.path)}
             wrap={wrap}
             leftLabel={sidebar === 'base' ? `${baseRef} · base` : sel.side === 'staged' ? 'HEAD' : 'index'}

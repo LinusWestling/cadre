@@ -15,7 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_NAME, APP_ENV_PREFIX as PREFIX } from '../packages/shared/src/app.ts';
 import { seed } from './qa-seed.mjs';
-import { qaUiEnv, stageUi } from './qa-ui.mjs';
+import { qaRequest, qaUiEnv, stageUi } from './qa-ui.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -152,21 +152,10 @@ async function openRepos(base, tok, paths) {
     ws.onopen = resolve;
     ws.onerror = () => reject(new Error('could not open /ws'));
   });
-  const pending = new Map();
+  await qaRequest(ws, { type: 'hello', protocol: 1, token: tok });
   let id = 0;
-  ws.onmessage = (ev) => {
-    const msg = JSON.parse(String(ev.data));
-    if (msg.type === 'welcome') pending.get('hello')?.(msg);
-    if (msg.type === 'res') pending.get(msg.id)?.(msg);
-  };
-  const welcome = new Promise((r) => pending.set('hello', r));
-  ws.send(JSON.stringify({ type: 'hello', protocol: 1, token: tok }));
-  await welcome;
   for (const p of paths) {
-    const rid = ++id;
-    const res = new Promise((r) => pending.set(rid, r));
-    ws.send(JSON.stringify({ type: 'req', id: rid, method: 'repo.open', params: { path: p } }));
-    const r = await res;
+    const r = await qaRequest(ws, { type: 'req', id: ++id, method: 'repo.open', params: { path: p } });
     if (!r.ok) console.error(`qa: repo.open ${p} failed: ${r.error?.message}`);
     await new Promise((t) => setTimeout(t, 5)); // distinct lastOpenedAt
   }

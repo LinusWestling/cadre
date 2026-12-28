@@ -19,8 +19,9 @@ import { ReviewSidebar } from './ReviewSidebar.tsx';
 import { filesStep, keepSelection, openStep, type Selection, type Sidebar } from './selection.ts';
 import { useHistory } from './useHistory.ts';
 import './workspace.css';
+import { reviewWrites } from './reviewWrites.ts';
 import { useAskAgent, useGit } from './useGit.ts';
-import { useReviewActions } from './useReviewActions.ts';
+import { useReviewActions, useReviewIndex } from './useReviewActions.ts';
 import { useReviewFiles } from './useReviewFiles.ts';
 import { useReviewCommands, useReviewKeys } from './useReviewKeys.ts';
 import { useReviewPrefs } from './useReviewPrefs.ts';
@@ -33,7 +34,7 @@ import './review.css';
  * and the light editor.
  */
 export function ReviewTab({
-  status,
+  status: live,
   error,
   reload,
   picker,
@@ -48,7 +49,8 @@ export function ReviewTab({
   const run = useGit();
   const askAgent = useAskAgent();
   const pane = useSplitPane(320, 246, 468);
-  const [draft, setDraft] = useState<{ repoId: string; message: string }>();
+  const index = useReviewIndex(live);
+  const { status, confirmed } = index;
   const [collapsed, collapse] = useState(false);
   const narrow = pane.available < 700;
   const compact = pane.available - (collapsed || narrow ? 0 : pane.size + 12) < 700;
@@ -83,7 +85,7 @@ export function ReviewTab({
   const effView = compact && prefs.view === 'split' ? 'uni' : prefs.view;
   const log = screen === 'log';
   const history = useHistory(log, repoId, head?.oid ?? null);
-  const files = useReviewFiles(status, {
+  const files = useReviewFiles(status, confirmed, {
     sidebar: log ? 'files' : sidebar,
     baseRef,
     fileView,
@@ -92,13 +94,13 @@ export function ReviewTab({
     want,
   });
   const { items, changeByPath, bumpFs } = files;
-  const actions = useReviewActions(run, head, bumpFs);
+  const actions = useReviewActions(run, index, bumpFs);
 
   useEffect(() => {
-    if (log) return;
+    if (log || (dirty && sidebar === 'changes')) return;
     const next = keepSelection(items, sel, sidebar, changeByPath);
     if (next !== sel) setSel(next);
-  }, [items, sel, sidebar, changeByPath, log]);
+  }, [items, sel, sidebar, changeByPath, log, dirty]);
 
   // Open what another tab asked for once the Changes list shows it.
   const setBase = prefs.setBase;
@@ -149,7 +151,7 @@ export function ReviewTab({
     effView,
     compact,
     changeByPath,
-    bulkAction: actions.bulkAction,
+    stageLocked: actions.commitProgress?.phase === 'commit',
     stage: actions.stage,
     unstage: actions.unstage,
     setSel,
@@ -195,17 +197,12 @@ export function ReviewTab({
 
   const commitBar = (
     <CommitBar
-      message={draft?.repoId === repo.id ? draft.message : ''}
-      onMessage={(message) => setDraft({ repoId: repo.id, message })}
+      message={index.state.message}
+      onMessage={(message) => reviewWrites.edit(repo.id, message)}
       stagedCount={status.counts.staged}
-      busy={actions.busy || !!actions.bulkAction}
+      busy={actions.busy}
       progress={actions.commitProgress}
-      onCommit={async (message, push) => {
-        const ok = await actions.commit(message, push);
-        // Keep a newer draft, including edits made while pushing or after changing repositories.
-        if (ok) setDraft((current) => (current === draft ? undefined : current));
-        return ok;
-      }}
+      onCommit={actions.commit}
     />
   );
   const section = log ? 'log' : sidebar;
@@ -233,7 +230,7 @@ export function ReviewTab({
       <ReviewBar
         narrow={pane.available < 1120}
         status={status}
-        busy={actions.busy}
+        busy={actions.busy || actions.writing}
         remote={actions.remote}
         onFetch={actions.fetch}
         onPull={actions.pull}
@@ -345,7 +342,9 @@ export function ReviewTab({
               narrow={narrow}
               sidebar={sidebar}
               items={items}
-              sel={sel}
+              sel={files.displaySel}
+              committing={actions.commitProgress?.phase === 'commit'}
+              writing={actions.writing}
               onSelect={setSel}
               file={files.file}
               diffError={files.error}

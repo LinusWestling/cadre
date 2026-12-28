@@ -95,7 +95,13 @@ export function ReviewSidebar({
             )}
             {sidebar === 'changes' && (
               <>
-                {status.clean && <div className="t3 sm review-note">Working tree clean</div>}
+                {status.clean && (
+                  <div className="t3 sm review-note">
+                    {actions.commitProgress?.phase === 'commit'
+                      ? 'Committing changes…'
+                      : 'Working tree clean'}
+                  </div>
+                )}
                 {(changedCount >= 5 || filter) && (
                   <input
                     className="ffilter"
@@ -122,6 +128,7 @@ export function ReviewSidebar({
                   filter={fq}
                   items={files.changes}
                   counts={status.counts}
+                  locked={actions.commitProgress?.phase === 'commit'}
                   bulk={actions.bulkAction}
                   staged={files.staged}
                   unstaged={files.unstaged}

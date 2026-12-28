@@ -29,3 +29,28 @@ it.each([
   keydown({ key, preventDefault: vi.fn() });
   expect(events).toEqual(['show', 'focus']);
 });
+
+it('advances to the next file immediately when staging with the keyboard', () => {
+  const listener = vi.fn();
+  vi.stubGlobal('window', { addEventListener: listener });
+  vi.stubGlobal('document', { querySelector: () => null });
+  const stage = vi.fn(() => new Promise<undefined>(() => {}));
+  const setSel = vi.fn();
+  const items = [
+    { path: 'a', side: 'unstaged' },
+    { path: 'b', side: 'unstaged' },
+  ];
+  useReviewKeys({
+    active: true,
+    sidebar: 'changes',
+    items,
+    sel: items[0],
+    changeByPath: new Map(items.map((item) => [item.path, { ...item, unstaged: true }])),
+    stage,
+    setSel,
+  } as unknown as ReviewKeyState);
+  const keydown = listener.mock.calls.find(([type]) => type === 'keydown')?.[1];
+  keydown({ key: 's', preventDefault: vi.fn() });
+  expect(stage).toHaveBeenCalledWith(['a']);
+  expect(setSel).toHaveBeenCalledWith(items[1]);
+});

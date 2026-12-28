@@ -32,3 +32,19 @@ export function stageUi(dist, uiDir, token) {
 
 /** Electron hands its window the token itself, so a desktop run keeps the plain UI. */
 export const qaUiEnv = (prefix, uiDir, desktop) => (desktop ? {} : { [`${prefix}_UI_DIR`]: uiDir });
+
+/** The QA launcher sends one request at a time. Only its matching reply can advance the seed sequence. */
+export function qaRequest(ws, request) {
+  return new Promise((resolve, reject) => {
+    ws.onclose = () => reject(new Error('QA socket closed before the reply'));
+    ws.onmessage = (event) => {
+      const msg = JSON.parse(String(event.data));
+      if (request.type === 'hello' ? msg.type !== 'welcome' : msg.type !== 'res' || msg.id !== request.id)
+        return;
+      ws.onmessage = null;
+      ws.onclose = null;
+      resolve(msg);
+    };
+    ws.send(JSON.stringify(request));
+  });
+}

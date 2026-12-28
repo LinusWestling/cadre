@@ -97,3 +97,9 @@ describe('updateSummary', () => {
     expect(updateSummary(undefined, undefined)).toBe('Downloaded in the background');
   });
 });
+
+it('separates text on either side of an HTML comment without losing the next item', () => {
+  expect(parseUpdateNotes([{ version: '1', note: '- Before<!-- hidden -->after\n- Two' }])).toEqual([
+    { version: '1', items: [{ text: 'Before after' }, { text: 'Two' }] },
+  ]);
+});

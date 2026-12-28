@@ -59,10 +59,12 @@ export function TopBar({ status, home }: { status: GitStatus | undefined; home: 
           </button>
           {switcher.open && !pill.locked && <RepoSwitcher onClose={() => switcher.setOpen(false)} />}
         </div>
-        {/* BranchPill hosts the git toasts; on the Agent tab they are mounted on their own. */}
-        {onAgent ? (
-          <>
-            {!chatPath && repo && repo.kind !== 'folder' && head && (
+        <GitToasts />
+        {onAgent
+          ? !chatPath &&
+            repo &&
+            repo.kind !== 'folder' &&
+            head && (
               <span
                 className="pill ghost mono desk"
                 title={`The main checkout is on ${head.branch ?? 'a detached HEAD'}`}
@@ -73,12 +75,8 @@ export function TopBar({ status, home }: { status: GitStatus | undefined; home: 
                   {head.branch ?? `detached ${head.oid?.slice(0, 7) ?? ''}`}
                 </span>
               </span>
-            )}
-            <GitToasts />
-          </>
-        ) : (
-          repo && repo.kind !== 'folder' && <BranchPill head={head} />
-        )}
+            )
+          : repo && repo.kind !== 'folder' && <BranchPill head={head} />}
       </div>
       <div className="tabs" role="tablist">
         {tabs.map(([id, label, icon, badge]) => (
