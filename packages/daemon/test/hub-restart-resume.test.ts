@@ -1,17 +1,31 @@
 import type { ProviderUsage } from '@aieditor/shared';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerHub } from '../src/modules/hub/index.ts';
 import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
 import { testContext } from './support/context.ts';
-import { eventually } from './support/eventually.ts';
 import { fakeBackend } from './support/fakeBackend.ts';
 import { tempDir } from './support/tmp.ts';
 
 const cleanups: Array<() => Promise<void>> = [];
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+});
 afterEach(async () => {
+  vi.useRealTimers();
   for (const cleanup of cleanups.splice(0)) await cleanup();
   vi.restoreAllMocks();
 });
+
+// Only the recovery clock is virtual. Let the real store finish its async writes between ticks.
+async function advanceUntil(
+  ready: () => unknown,
+  { what, timeoutMs = 5000 }: { what: string; timeoutMs?: number },
+) {
+  for (let elapsed = 0; !ready(); elapsed += 25) {
+    if (elapsed >= timeoutMs) throw new Error(`Timed out waiting for ${what}`);
+    await vi.advanceTimersByTimeAsync(25);
+  }
+}
 
 function usage(limitHit?: ProviderUsage['limitHit']): ProviderUsage {
   const at = new Date(Date.now() + 1000).toISOString();
@@ -32,7 +46,7 @@ async function boot(dataDir: string, account: ProviderUsage[] = [], restartRetry
   const { ctx, router, bus, settings } = await testContext({ dataDir });
   const sessions = new LiveSessionRegistry({ dataDir, settings, log: ctx.log, bus });
   await sessions.load();
-  const { backend, lives } = fakeBackend();
+  const { backend, lives, hold } = fakeBackend();
   const probe = backend.probe;
   backend.probe = async () => {
     const info = await probe();
@@ -62,7 +76,7 @@ async function boot(dataDir: string, account: ProviderUsage[] = [], restartRetry
       ...(restartRetryMs ? { restartRetryMs } : {}),
     },
   );
-  const rig = { ctx, bus, sessions, service, lives, start };
+  const rig = { ctx, bus, sessions, service, lives, start, hold };
   cleanups.push(async () => {
     await service.dispose();
     await sessions.stopAll();
@@ -111,7 +125,7 @@ describe('hub recovery after an app restart', () => {
 
     const second = await boot(dataDir);
     await daemonStarted(second);
-    await eventually(() => second.lives[0]?.prompts.length, {
+    await advanceUntil(() => second.lives[0]?.prompts.length, {
       what: 'standalone continuation',
       timeoutMs: 3500,
     });
@@ -140,7 +154,7 @@ describe('hub recovery after an app restart', () => {
     const second = await boot(dataDir, [], [50]);
     second.start.mockRejectedValueOnce(new Error('launch refused'));
     await daemonStarted(second);
-    await eventually(() => second.lives[0]?.prompts.length, { what: 'standalone retry' });
+    await advanceUntil(() => second.lives[0]?.prompts.length, { what: 'standalone retry' });
     expect(second.start).toHaveBeenCalledTimes(2);
     expect(second.lives[0]?.prompts).toHaveLength(1);
     expect(second.sessions.get(session.id)?.interruptedAt).toBeUndefined();
@@ -157,14 +171,14 @@ describe('hub recovery after an app restart', () => {
 
     const second = await boot(dataDir);
     await daemonStarted(second);
-    await eventually(
+    await advanceUntil(
       () =>
         hubTexts(second.sessions, child.id).some((text) =>
           text.includes('The app restarted and interrupted'),
         ),
       { what: 'the child restart prompt' },
     );
-    await eventually(
+    await advanceUntil(
       () =>
         hubTexts(second.sessions, parent.id).some((text) => text.includes('resumed after the app restarted')),
       { what: 'the parent resume notice' },
@@ -187,7 +201,7 @@ describe('hub recovery after an app restart', () => {
     const second = await boot(dataDir);
     await daemonStarted(second);
     second.bus.emit('usage.updated', usage());
-    await eventually(() => second.sessions.get(child.id)?.state === 'running', {
+    await advanceUntil(() => second.sessions.get(child.id)?.state === 'running', {
       what: 'the usage-paused child to resume',
     });
     expect(hubTexts(second.sessions, child.id).join('\n')).toContain('usage limit has reset');
@@ -206,7 +220,7 @@ describe('hub recovery after an app restart', () => {
       usage({ windowId: 'session', resetsAt: reset, message: 'limit reached' }),
     ]);
     await daemonStarted(second);
-    await eventually(() => second.sessions.get(child.id)?.state === 'paused', {
+    await advanceUntil(() => second.sessions.get(child.id)?.state === 'paused', {
       what: 'the limited child to pause',
     });
     expect(second.sessions.get(child.id)?.usagePause).toMatchObject({ windowId: 'session', resetsAt: reset });
@@ -222,7 +236,7 @@ describe('hub recovery after an app restart', () => {
 
     const second = await boot(dataDir);
     await daemonStarted(second);
-    await eventually(() => second.sessions.get(child.id)?.state === 'running', {
+    await advanceUntil(() => second.sessions.get(child.id)?.state === 'running', {
       what: 'the interrupted child to resume',
     });
     await second.sessions.cancel(child.id);
@@ -233,7 +247,7 @@ describe('hub recovery after an app restart', () => {
 
     const third = await boot(dataDir);
     await daemonStarted(third);
-    await new Promise((resolve) => setTimeout(resolve, 1200));
+    await vi.advanceTimersByTimeAsync(1200);
     expect(third.start.mock.calls.some(([opts]) => opts.sessionId === child.id)).toBe(false);
     expect(third.sessions.get(child.id)?.interruptedAt).toBeUndefined();
   });
@@ -257,7 +271,7 @@ describe('hub recovery after an app restart', () => {
     const third = await boot(dataDir);
     await daemonStarted(third);
     third.bus.emit('usage.updated', usage());
-    await new Promise((resolve) => setTimeout(resolve, 1300));
+    await vi.advanceTimersByTimeAsync(1300);
     expect(third.start.mock.calls.some(([opts]) => opts.sessionId === child.id)).toBe(false);
     expect(third.sessions.get(child.id)?.state).toBe('stopped');
   });
@@ -274,9 +288,9 @@ describe('hub recovery after an app restart', () => {
       throw new Error('launch refused');
     });
     await daemonStarted(second);
-    await eventually(() => second.sessions.get(child.id)?.state === 'error', { what: 'the failed start' });
+    await advanceUntil(() => second.sessions.get(child.id)?.state === 'error', { what: 'the failed start' });
     expect(second.sessions.get(child.id)?.interruptedAt).toEqual(expect.any(String));
-    await eventually(() => second.sessions.get(child.id)?.state === 'running', {
+    await advanceUntil(() => second.sessions.get(child.id)?.state === 'running', {
       what: 'the second recovery attempt',
       timeoutMs: 5000,
     });
@@ -298,12 +312,12 @@ describe('hub recovery after an app restart', () => {
 
     const second = await boot(dataDir);
     await daemonStarted(second);
-    await eventually(
+    await advanceUntil(
       () =>
         hubTexts(second.sessions, parent.id).some((text) => text.includes('resumed after the app restarted')),
       { what: 'the recorded resume notice' },
     );
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await vi.advanceTimersByTimeAsync(200);
     expect(second.sessions.get(parent.id)?.state).toBe('stopped');
     expect(second.start.mock.calls.some(([opts]) => opts.sessionId === parent.id)).toBe(false);
     expect(second.sessions.get(child.id)?.state).toBe('running');
@@ -317,15 +331,15 @@ describe('hub recovery after an app restart', () => {
     await first.service.dispose();
 
     const second = await boot(dataDir);
-    const original = second.start.getMockImplementation();
-    second.start.mockImplementationOnce(async (opts, sink) => {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      return (original as NonNullable<typeof original>)(opts, sink);
-    });
+    const pending = second.hold();
     const prompting = second.sessions.prompt(child.id, 'my own message', 'desktop');
     await daemonStarted(second);
+    await advanceUntil(() => second.start.mock.calls.length, { what: 'the user launch' });
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(second.start).toHaveBeenCalledTimes(1);
+    pending.release();
     await prompting;
-    await new Promise((resolve) => setTimeout(resolve, 1300));
+    await vi.advanceTimersByTimeAsync(1300);
     expect(hubTexts(second.sessions, child.id).some((text) => text.includes('The app restarted'))).toBe(
       false,
     );
@@ -347,16 +361,16 @@ describe('hub recovery after an app restart', () => {
       return (original as NonNullable<typeof original>)(opts, sink);
     });
     await daemonStarted(second);
-    await eventually(() => second.sessions.get(child.id)?.state === 'running', {
+    await advanceUntil(() => second.sessions.get(child.id)?.state === 'running', {
       what: 'the child to resume',
       timeoutMs: 8000,
     });
-    await eventually(
+    await advanceUntil(
       () =>
         hubTexts(second.sessions, parent.id).some((text) => text.includes('resumed after the app restarted')),
       { what: 'the recorded notice' },
     );
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await vi.advanceTimersByTimeAsync(300);
     expect(second.start.mock.calls.filter(([opts]) => opts.sessionId === parent.id)).toHaveLength(1);
   });
 });

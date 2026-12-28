@@ -1,6 +1,6 @@
 // Claude native: queued effort switches are worded as effort switches, and a prompt Claude queued
 // during a turn that was then interrupted (Esc / Stop) cannot swallow a later identical terminal prompt.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
 import { ClaudeNativeBackend } from '../src/modules/agents/claude-native/backend.ts';
@@ -30,6 +30,7 @@ interface Rig {
 
 const rigs: Rig[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   for (const r of rigs.splice(0)) await r.session.close();
 });
 
@@ -234,6 +235,7 @@ describe('Claude native sends during work', () => {
   });
 
   it('interrupts once the user has stopped typing in the terminal', async () => {
+    vi.useFakeTimers();
     const r = await rig();
     await submit(r, 'long turn');
     r.pty.emit(working());
@@ -243,8 +245,9 @@ describe('Claude native sends during work', () => {
     };
     r.session.gate.lastKeyboardAt = Date.now();
     const sent = r.session.prompt('correction', 'desktop', { itemId: 'x', whileWorking: 'interrupt' });
-    await tick(700);
+    await vi.advanceTimersByTimeAsync(700);
     expect(escapes(r)).toEqual([]);
+    await vi.advanceTimersByTimeAsync(2000);
     await sent;
     expect(escapes(r)).toEqual(['\x1b']);
   });
@@ -273,15 +276,18 @@ describe('Claude native sends during work', () => {
   });
 
   it('holds a prompt after an unconfirmed interrupt and sends it at natural turn end', async () => {
+    vi.useFakeTimers();
     const r = await rig();
     await submit(r, 'long turn');
     r.pty.emit(working());
     const sent = r.session.prompt('/delegate', 'desktop', { itemId: 'first', whileWorking: 'interrupt' });
-    await until(() => escapes(r).length === 1);
-    await tick(3100);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(escapes(r)).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(3100);
     expect(r.pty.written).toEqual(['\x1b']);
     r.pty.emit(tui());
     await stop(r);
+    await vi.advanceTimersByTimeAsync(500);
     await sent;
     expect(r.pty.written.at(-1)).toBe('\r');
   });

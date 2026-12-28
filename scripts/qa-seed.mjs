@@ -136,6 +136,18 @@ function commit(dir, msg, files, who = 'maya', hours = 3) {
   git(dir, ['commit', '-q', '-m', msg], who);
 }
 
+// Only the files read or edited by the mock scenarios. Each caller owns its scratch directory.
+export function writeScenarioFiles(dir) {
+  write(dir, 'package.json', pkg('0.3.0'));
+  write(dir, 'README.md', README_WORK);
+  write(dir, 'src/api/stations.ts', STATIONS_V3);
+  write(dir, 'src/ui/StationSearch.tsx', SEARCH_TSX);
+  write(dir, 'src/chart/TideChart.tsx', CHART_WORK);
+  write(dir, 'src/lib/interpolate.ts', INTERPOLATE_WORK);
+  write(dir, 'test/interpolate.test.ts', INTERPOLATE_TEST);
+  write(dir, 'outputs/accuracy-report.csv', ACCURACY_CSV);
+}
+
 /* ------------------------------------------------------------------ build */
 
 function build(P, port) {
@@ -286,14 +298,10 @@ function build(P, port) {
 
   // Dirty work tree on feat/tide-chart (cr-diff, cr-unified, hunk staging, cr-discard, cr-editor, cr-committed)
   write(R, 'src/chart/TideChart.tsx', CHART_V2.replace(CHART_IMPORT, CHART_IMPORT_NEW)); // staged hunk
-  write(R, 'README.md', `${README_V2}\n## Chart\nThe chart shows today's curve for the selected station.\n`);
+  write(R, 'README.md', README_WORK);
   git(R, ['mv', 'docs/notes.md', 'docs/tide-notes.md']); // rename (staged)
   git(R, ['add', 'src/chart/TideChart.tsx', 'README.md']);
-  write(
-    R,
-    'src/chart/TideChart.tsx',
-    CHART_V2.replace(CHART_IMPORT, CHART_IMPORT_NEW).replace(CHART_AXIS, CHART_AXIS_NEW),
-  ); // + unstaged hunk
+  write(R, 'src/chart/TideChart.tsx', CHART_WORK); // + unstaged hunk
   write(R, 'src/lib/interpolate.ts', INTERPOLATE_WORK); // two unstaged hunks
   rmSync(path.join(R, 'src/legacy/linearChart.ts')); // unstaged deletion
   write(R, 'public/chart-mock.png', png(1440, 900, chartPixel(1))); // binary change
@@ -1117,6 +1125,9 @@ const TIDE_THEORY_PAGES = [
 ];
 
 /* ------------------------------------------------------------------ main */
+
+const CHART_WORK = CHART_V2.replace(CHART_IMPORT, CHART_IMPORT_NEW).replace(CHART_AXIS, CHART_AXIS_NEW);
+const README_WORK = `${README_V2}\n## Chart\nThe chart shows today's curve for the selected station.\n`;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   seed(opt('--out'))
