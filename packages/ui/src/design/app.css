@@ -24,6 +24,10 @@ button.pill.ghost{border-color:transparent}
 .tabs>button{all:unset;height:30px;display:flex;align-items:center;gap:7px;padding:0 var(--s4);border-radius:9px;font-weight:500;font-size:var(--t-md);color:var(--text-2);white-space:nowrap;cursor:pointer}
 html[data-theme=light] .tabs>button{border-radius:999px}
 .tabs>button.on{background:var(--tab-on);color:var(--tab-on-tx);box-shadow:var(--tab-on-sh)}
+@media(prefers-reduced-motion:no-preference){
+ .top .tabs>button.on{position:relative;isolation:isolate;background:none;box-shadow:none}
+ .top .tabs>button.on::before{content:'';position:absolute;inset:0;background:var(--tab-on);box-shadow:var(--tab-on-sh);border-radius:inherit;pointer-events:none;z-index:-1;transform-origin:left center}
+}
 .tabs>button:focus-visible,.pill:focus-visible,.btn:focus-visible,.it:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
 :where(button,[role=button],[role=tab],[role=treeitem],[role=menuitem],[role=switch],[role=checkbox],[role=option],a[href],summary):focus-visible{outline:2px solid var(--ac);outline-offset:1px}
 .seg>button:focus-visible{outline:2px solid var(--ac);outline-offset:-2px}
