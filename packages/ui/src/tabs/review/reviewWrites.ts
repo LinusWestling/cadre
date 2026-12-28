@@ -51,12 +51,12 @@ export function projectedStatus(status: GitStatus, state: Pick<State, 'stages' |
   }
   const entries: GitStatusEntry[] = [];
   const counts = { staged: 0, unstaged: 0, untracked: 0, conflicted: 0 };
-  for (const original of status.entries) {
+  const append = (original: GitStatusEntry) => {
     const action = byPath.get(original.path) ?? all;
     let e = action ? apply(original, action) : original;
-    if (!e) continue;
+    if (!e) return;
     if (committing && e.index !== 'unmodified' && e.index !== 'untracked') {
-      if (e.worktree === 'unmodified') continue;
+      if (e.worktree === 'unmodified') return;
       e = { path: e.path, index: 'unmodified', worktree: e.worktree };
     }
     entries.push(e);
@@ -65,6 +65,19 @@ export function projectedStatus(status: GitStatus, state: Pick<State, 'stages' |
       if (e.index !== 'unmodified') counts.staged++;
       if (e.worktree !== 'unmodified') counts.unstaged++;
     }
+  };
+  for (const original of status.entries) {
+    // Resetting a rename touches both paths. A quick second click on either
+    // path must only affect that path, just as a subsequent git add would.
+    const { index, worktree, path, origPath } = original;
+    if (
+      index === 'renamed' &&
+      origPath &&
+      ((byPath.get(origPath) ?? all) === 'unstage' || (byPath.get(path) ?? all) === 'unstage')
+    ) {
+      append({ path: origPath, index: 'unmodified', worktree: 'deleted' });
+      if (worktree !== 'deleted') append({ path, index: 'untracked', worktree: 'untracked' });
+    } else append(original);
   }
   return { ...status, entries, counts, clean: !entries.length };
 }
@@ -74,7 +87,8 @@ function stagedSet(status: GitStatus) {
   const paths = new Set<string>();
   for (const e of status.entries) {
     if (e.index === 'unmodified' || e.index === 'untracked') continue;
-    paths.add(e.path);
+    // Untracked repositories have a trailing slash until git add records a gitlink.
+    paths.add(e.nestedRepo ? e.path.replace(/\/$/, '') : e.path);
     if (e.index === 'renamed' && e.origPath) paths.add(e.origPath);
   }
   return paths;

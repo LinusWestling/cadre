@@ -182,3 +182,58 @@ it('protects the checkout from branch changes and early pushes during a queued c
   expect(writes.blocks('repo', 'git.checkout')).toBe(false);
   expect(writes.blocks('repo', 'git.push')).toBe(false);
 });
+
+it('projects both paths of an unstaged rename before a rapid restage', async () => {
+  const { writes, get, hold, commit } = setup();
+  const rename = {
+    ...base,
+    entries: [{ ...entry('new', 'renamed', 'unmodified'), origPath: 'old' }],
+    counts: { ...base.counts, unstaged: 0, untracked: 0 },
+  };
+  const reset = writes.stage('repo', { action: 'unstage', paths: ['new', 'old'] }, () => hold.promise);
+  const split = projectedStatus(rename, get());
+  expect(split.entries).toEqual([
+    entry('old', 'unmodified', 'deleted'),
+    entry('new', 'untracked', 'untracked'),
+  ]);
+  expect(split.counts).toEqual({ staged: 0, unstaged: 1, untracked: 1, conflicted: 0 });
+  const add = deferred();
+  const again = writes.stage('repo', { action: 'stage', paths: ['new'] }, () => add.promise);
+  const after = projectedStatus(rename, get());
+  expect(after.entries).toEqual([entry('old', 'unmodified', 'deleted'), entry('new', 'added', 'unmodified')]);
+  const done = writes.commit(rename, commit);
+  hold.resolve(result({ ...split, at: '2' }));
+  await reset;
+  add.resolve(result({ ...after, at: '3' }));
+  await again;
+  expect(await done).toBe(true);
+});
+
+it.each([true, false])(
+  'accepts a nested repository recorded by Git without a slash (bulk %s)',
+  async (bulk) => {
+    const { writes, hold, commit } = setup();
+    const nested = {
+      ...base,
+      entries: [{ ...entry('nested/', 'untracked', 'untracked'), nestedRepo: true }],
+      counts: { ...base.counts, unstaged: 0, staged: 0 },
+    };
+    const pending = writes.stage(
+      'repo',
+      { action: 'stage', paths: bulk ? undefined : ['nested/'] },
+      () => hold.promise,
+    );
+    const queued = writes.commit(nested, commit);
+    hold.resolve(
+      result({
+        ...nested,
+        at: '2',
+        entries: [{ ...entry('nested', 'added', 'unmodified'), submodule: true }],
+        counts: { ...nested.counts, untracked: 0, staged: 1 },
+      }),
+    );
+    await pending;
+    expect(await queued).toBe(true);
+    expect(commit).toHaveBeenCalledOnce();
+  },
+);
