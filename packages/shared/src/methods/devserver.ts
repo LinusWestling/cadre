@@ -32,7 +32,14 @@ export const devserverMethods = {
   'devserver.start': def<DevServerState>()(z.object({ repoId, configId: z.string() }).strict(), 'desktop'),
   /** `pid`: the detected server the user saw. Refused when another process has its port by now. */
   'devserver.stop': def<DevServerState>()(
-    z.object({ repoId, configId: z.string(), pid: z.number().int().positive().optional() }).strict(),
+    z
+      .object({
+        repoId,
+        configId: z.string(),
+        pid: z.number().int().positive().optional(),
+        instanceId: z.string().uuid().optional(),
+      })
+      .strict(),
     'desktop',
   ),
   'devserver.logTail': def<DevServerLog>()(z.object({ repoId, configId: z.string() }).strict(), 'desktop'),

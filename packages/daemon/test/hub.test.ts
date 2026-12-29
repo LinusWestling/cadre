@@ -189,6 +189,8 @@ describe('hub MCP server through the stdio shim', () => {
       expect.objectContaining({ session_id: parent.id, you: true, worktree: 'main checkout' }),
     ]);
     const guide = await mcp.tool('app_guide', {});
+    expect(init.result).toMatchObject({ instructions: expect.stringContaining('dev_preview') });
+    expect(guide.data.guide).toContain('.cadre/run.json');
     expect(guide.data.guide).toContain('taskOffer');
     expect((await mcp.tool('list_model', {})).data.model_guide).toContain('effort');
     expect(guide.data.guide).toContain('No scheduler');
@@ -218,6 +220,8 @@ describe('hub MCP server through the stdio shim', () => {
     });
     for (const input of [
       { url: 'http://localhost' },
+      { command: 'npm run dev' },
+      { configId: 'web', start: true },
       { steps: [{ action: 'eval', script: 'alert(1)' }] },
       { steps: [{ action: 'type', selector: 'input' }] },
     ]) {

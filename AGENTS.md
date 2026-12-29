@@ -162,8 +162,9 @@ in the app's Preview tab before anything else:
 - Link it in your reply with its absolute path: `[Open the wireframe](preview:/abs/path/wireframe.html)`.
 - HTML files run their inline scripts in an isolated frame (no storage, no network, no access to the app). A page
   that loads scripts from files or needs a server goes through a dev server: start it from inside the checkout as
-  a background task that keeps running, and say it is under Preview → Dev server. On Windows servers are not detected: add a run configuration to
-  `.cadre/run.json` and ask the user to press Start there.
+  a background task that keeps running, and say it is under Preview → Dev server. Use `dev_preview` on the visible page.
+  On Windows use a loopback listener in this checkout. If Windows blocks discovery, stop your own background
+  server, add a run configuration to `.cadre/run.json` and ask the user to press Start there.
 - Do not open a browser window or send the user to a `localhost` address when Preview can show it.
 
 ## Commands and workflow

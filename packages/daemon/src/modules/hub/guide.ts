@@ -1,4 +1,4 @@
-import { APP_NAME } from '@aieditor/shared';
+import { APP_NAME, REPO_CONFIG_DIR } from '@aieditor/shared';
 
 /**
  * The built-in user guide an agent reads through the `app_guide` hub tool, so it can answer
@@ -95,6 +95,17 @@ Every session gets the hub MCP server. Through it an agent can:
   conflict resolution, history. A light file editor.
 
 ## Preview tab
+- Use ${APP_NAME} Preview → Dev server first for web work. Reuse a running server or inspect the project scripts
+  and ${REPO_CONFIG_DIR}/run.json. Start the appropriate command yourself with normal shell permissions as a background
+  task in this checkout. Keep it alive, bind to loopback, disable browser launch and verify the actual port.
+  On Windows, for a project with an npm dev script, a PowerShell example is
+  $env:BROWSER='none'; Start-Process npm.cmd -ArgumentList 'run','dev' -WorkingDirectory $PWD.Path -WindowStyle Hidden
+  Wait for HTTP readiness and the next Preview refresh. Do not start a duplicate or switch to Chrome on failure.
+- If discovery is blocked, stop your own background process before using a managed config. Preserve existing
+  entries in ${REPO_CONFIG_DIR}/run.json. Example for Vite (use the project's actual command and port):
+  {"version":1,"configs":[{"id":"web","name":"Web","command":"npm run dev -- --port 5173 --strictPort","port":5173}]}
+  Optional cwd is relative to the checkout. Ask the user to select it in Preview → Dev server and press Start.
+  Only the desktop can launch a managed config. Saving it or calling dev_preview does not run commands.
 - With Preview → Dev server visible in the desktop app, call dev_preview with {} for page text and CSS selectors.
   Only a server running in the calling session's checkout is eligible. Pass ordered steps and optionally screenshot:
   {"steps":[{"action":"type","selector":"#name","text":"Sam"},{"action":"click","selector":"#save"},
@@ -105,8 +116,8 @@ Every session gets the hub MCP server. Through it an agent can:
 - Run configs for dev servers (start, stop, logs), an isolated preview proxy, and an outputs feed of files agents
   produced.
 - A web server an agent or a terminal started is listed by itself, in a git repository and in a plain folder alike:
-  any HTTP server that runs inside the folder, or that one of its sessions started and still holds. One outside the
-  folder takes about 20 seconds longer, and is missed if it was detached from the agent at once. Not on Windows.
+  on Windows use a loopback listener in the checkout with a readable working directory. On macOS and Linux
+  a server outside the folder that an agent still holds can also appear after about 20 seconds.
 - A link written as [label](preview:/absolute/path/file.html) in a reply opens that file in the Preview tab.
 
 ## Terminal

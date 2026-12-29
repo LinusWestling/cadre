@@ -64,6 +64,8 @@ export interface DevServerState {
    * (its `configId` is `detected:<port>`). It can be previewed and stopped, not started.
    */
   detected?: {
+    /** One external listener instance. A replacement can reuse both port and PID. */
+    instanceId?: string;
     port: number;
     pid: number;
     command: string;

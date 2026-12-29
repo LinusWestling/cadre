@@ -134,6 +134,18 @@ describe('agent preview access', () => {
     );
   });
 
+  it('rechecks a detected listener before handing its origin to the desktop', async () => {
+    const cwd = await realpath(repoDir);
+    const caller = await t.sessions.create({ repoId, cwd, provider: 'codex' });
+    const server = { pid: 51, name: 'node', port: 4321, host: '127.0.0.1', command: 'node dev', cwd };
+    vi.mocked(detectServers)
+      .mockResolvedValueOnce([server])
+      .mockResolvedValueOnce([{ ...server, cwd: path.dirname(cwd) }]);
+    await states();
+    await expect(dev.interact(caller, {})).rejects.toThrow('Preview changed');
+    expect(preview).not.toHaveBeenCalled();
+  });
+
   it('rejects concurrent edits and cancels pending steps on session removal or shutdown', async () => {
     const cwd = await realpath(repoDir);
     const caller = await t.sessions.create({ repoId, cwd, provider: 'codex' });
@@ -149,6 +161,7 @@ describe('agent preview access', () => {
     );
     const first = expect(dev.interact(caller, {})).rejects.toThrow('cancelled');
     await expect(dev.interact(caller, {})).rejects.toThrow('Another agent');
+    await eventually(() => preview.mock.calls.length === 1, { what: 'desktop preview request' });
     t.bus.emit('session.removed', { sessionId: caller.id });
     await first;
     const archived = expect(dev.interact({ ...caller, id: 'archive' }, {})).rejects.toThrow('cancelled');
@@ -267,7 +280,12 @@ describe('devserver process races', () => {
     const dir = await realpath(await tempDir());
     const folder = (await t.repos.open(dir, true)).id;
     expect((await t.call('devserver.state', { repoId: folder })).ok).toBe(true);
-    expect(detectServers).toHaveBeenCalledWith([dir], expect.anything(), new Map([[77, 'then']]));
+    expect(detectServers).toHaveBeenCalledWith(
+      [dir],
+      expect.anything(),
+      new Map([[77, 'then']]),
+      expect.any(AbortSignal),
+    );
   });
 
   it('stops only the detected server the user saw, not the one that has its port now', async () => {
@@ -286,6 +304,77 @@ describe('devserver process races', () => {
     } finally {
       kill.mockRestore();
     }
+  });
+
+  it('keeps the proxy if the OS refuses Stop', async () => {
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => {
+      throw Object.assign(new Error('denied'), { code: 'EPERM' });
+    });
+    try {
+      vi.mocked(detectServers).mockResolvedValue([
+        { pid: 51, name: 'node', port: 4321, host: '127.0.0.1', command: 'node dev', cwd: repoDir },
+      ]);
+      const [shown] = await states();
+      expect(
+        await t.call('devserver.stop', { repoId, configId: shown?.configId, pid: shown?.pid }),
+      ).toMatchObject({ ok: false, error: { code: 'internal' } });
+      expect((await states())[0]?.detected?.instanceId).toBe(shown?.detected?.instanceId);
+    } finally {
+      kill.mockRestore();
+    }
+  });
+
+  it('rejects Stop after PID reuse and retires the old proxy', async () => {
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    try {
+      const server = {
+        pid: 999_001,
+        name: 'node',
+        port: 4321,
+        host: '127.0.0.1',
+        command: 'node dev',
+        cwd: repoDir,
+      };
+      const proxy = fakeProxy(50_000);
+      vi.mocked(startPreviewProxy).mockResolvedValueOnce(proxy);
+      vi.mocked(detectServers)
+        .mockResolvedValueOnce([{ ...server, started: '100' }])
+        .mockResolvedValue([{ ...server, started: '200' }]);
+      const [shown] = await states();
+      expect(
+        await t.call('devserver.stop', { repoId, configId: shown?.configId, pid: shown?.pid }),
+      ).toMatchObject({ ok: false, error: { code: 'conflict' } });
+      expect(kill).not.toHaveBeenCalled();
+      expect(proxy.close).toHaveBeenCalledOnce();
+      // Even if the daemon already refreshed its list, a delayed Stop from the old UI must fail.
+      vi.mocked(startPreviewProxy).mockResolvedValueOnce(fakeProxy(50_001));
+      const [replacement] = await states();
+      expect(replacement?.detected?.instanceId).not.toBe(shown?.detected?.instanceId);
+      const old = {
+        repoId,
+        configId: shown?.configId,
+        pid: shown?.pid,
+        instanceId: shown?.detected?.instanceId,
+      };
+      expect(await t.call('devserver.stop', old)).toMatchObject({ ok: false, error: { code: 'conflict' } });
+      expect(kill).not.toHaveBeenCalled();
+      expect(
+        (await t.call('devserver.stop', { ...old, instanceId: replacement?.detected?.instanceId })).ok,
+      ).toBe(true);
+      expect(kill).toHaveBeenCalledWith(server.pid, 'SIGTERM');
+    } finally {
+      kill.mockRestore();
+    }
+  });
+
+  it('explains how to use a managed server when discovery fails', async () => {
+    const caller = await t.sessions.create({ repoId, cwd: await realpath(repoDir), provider: 'codex' });
+    vi.mocked(detectServers).mockRejectedValue(new Error('private details'));
+    await states();
+    await expect(dev.interact(caller, {})).rejects.toThrow(
+      'discovery failed. See app_guide for .cadre/run.json',
+    );
+    expect(preview).not.toHaveBeenCalled();
   });
 
   it('does not call a server stopped when the process list could not be read', async () => {
@@ -318,6 +407,7 @@ describe('devserver process races', () => {
     await new Promise((r) => setTimeout(r, 100));
     expect(detectServers).toHaveBeenCalledTimes(1);
     await stopDaemon();
+    expect(vi.mocked(detectServers).mock.calls[0]?.[3]?.aborted).toBe(true);
     finish();
     expect(await Promise.all([first, second])).toEqual([[], []]);
     expect(startPreviewProxy).not.toHaveBeenCalled();
