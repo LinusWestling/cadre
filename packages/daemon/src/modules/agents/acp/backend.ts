@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -434,6 +434,15 @@ export class AcpBackend implements AgentBackend {
 
   async start(opts: BackendStartOptions, sink: BackendSink): Promise<BackendSession> {
     const launch = await this.launch();
+    // spawn reports ENOENT for both a missing program and a removed working directory.
+    const folder = await stat(opts.cwd).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+      throw error;
+    });
+    if (!folder?.isDirectory())
+      throw new Error(
+        `The working folder is missing. Restore ${opts.cwd} and retry, or start a new chat in an existing checkout.`,
+      );
     const native = nativeMode(this.profile, opts.mode);
     const env: Record<string, string> = {
       ...opts.env,
