@@ -69,6 +69,7 @@ import { RevertModal } from './RevertModal.tsx';
 import { SessionBranch } from './SessionBranch.tsx';
 import { YoloTag } from './SessionTree.tsx';
 import { type OpeningSend, useOpeningSend, useSendLift } from './sendLift.ts';
+import { TranscriptStatus } from './TranscriptStatus.tsx';
 import { Timeline } from './timeline/Timeline.tsx';
 import { useStickToBottom } from './useStickToBottom.ts';
 
@@ -132,7 +133,7 @@ export function Chat({
   initialOpening?: OpeningSend | undefined;
 }) {
   const { api, toast, setTab, repo } = useApp();
-  const { items, loaded } = useTranscript(s.id);
+  const { items, loaded, error } = useTranscript(s.id);
   const { result } = useFirstTask();
   useMarkSessionOpened(s.id, s.inactiveAt);
   const [yoloAsk, setYoloAsk] = useState(false);
@@ -234,6 +235,7 @@ export function Chat({
   const crashed = s.state === 'error';
   const controlLock = sessionControlLock(s);
   const working = isBusy(s.state);
+  const starting = s.state === 'starting' ? label : undefined;
   const placeholder = isChild
     ? `${label}’s own sub-agent: message its parent instead`
     : loginNeeded
@@ -483,8 +485,8 @@ export function Chat({
                     <OpeningBubble opening={opening} />
                   </div>
                 )}
-                {items.length === 0 && s.state === 'starting' && (
-                  <div className="t3 sm ag-center">Starting {label}…</div>
+                {(error || (!items.length && !opening && !sends.pending.length && !sends.failed.length)) && (
+                  <TranscriptStatus loaded={loaded} error={error} starting={starting} />
                 )}
                 <Timeline
                   items={rows}
