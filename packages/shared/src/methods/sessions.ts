@@ -145,6 +145,7 @@ export const sessionMethods = {
    * resend the prompt that failed or was queued (ag-crash, ag-login, ag-rate "Retry now").
    */
   'session.retry': def<SessionSummary>()(z.object({ sessionId }).strict(), 'device'),
+  /** Compatibility for cancelling drafts. Closes the CLI and archives the chat. */
   'session.close': def<null>()(z.object({ sessionId }).strict(), 'device'),
   /**
    * Archive (stop the CLI, keep the chat, list it under Archived) or unarchive a session.
@@ -157,8 +158,8 @@ export const sessionMethods = {
    * were removed, and the CLIs that could not erase their own copy.
    */
   'session.delete': def<{ deleted: number; keptBy: BackendId[] }>()(
-    z.object({ sessionIds: z.array(sessionId).min(1).max(5000) }).strict(),
-    'device',
+    z.object({ sessionIds: z.array(sessionId).min(1).max(5000), confirm: z.literal(true) }).strict(),
+    'desktop',
   ),
   'session.setMode': def<SessionSummary>()(
     /** Switching to yolo needs `confirmYolo: true` (ag-yolo-confirm): enforced in the daemon. */

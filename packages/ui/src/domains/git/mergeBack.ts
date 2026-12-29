@@ -1,5 +1,10 @@
 import type { GitOpResult, WorktreeInfo } from '@aieditor/shared';
 import type { ApiClient } from '../../api/client.ts';
+import { samePath } from '../../state/checkout.ts';
+
+export function hasChat(path: string, chats: readonly { worktreePath: string }[]) {
+  return chats.some((s) => samePath(path, s.worktreePath));
+}
 
 export interface MergeBackResult {
   /** The checkout the branch was merged into (its repo id): open Code review there next. */

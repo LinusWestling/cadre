@@ -42,7 +42,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Talks to:** `ctx.repos`, `core/paths.ts`.
 
 ### `worktrees`
-- **Owns:** the one worktree service and the one `git worktree list` reader; create/list/remove and session checkouts.
+- **Owns:** the one worktree service and the one `git worktree list` reader; create/list/remove and session checkouts. `chatCheckouts.ts` protects linked worktrees with Git locks until the last saved chat is deleted, including archived chats.
 - **Entry / public:** `worktrees/index.ts` → `createWorktreeService`, `registerWorktrees`, `listCheckouts`, `Checkout`,
   `WorktreeService` type.
 - **Files:** `service.ts` lifecycle and persisted ownership; `checkouts.ts` checkout discovery.
@@ -75,6 +75,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   and PTY screen before Esc, then waits for the turn to end. In queue mode Claude takes plain text at a step boundary
   and slash commands at a turn boundary. ACP follow-ups that cannot steer wait for the turn. `session.unsent send` advances the
   existing queue in order, and explicit Stop drops queued prompts.
+- **Chat lifetime:** `session.close` archives. Only the confirmed desktop `session.delete` action permanently removes a fully archived chat tree.
 - **Process lifecycle (D14):** The registry tracks CLI starts and closes through shutdown, including work whose
   session was removed or whose CLI handle was detached. It rechecks for shutdown, closure or cancellation after
   reading connector settings, before issuing hub credentials or invoking the backend.
@@ -142,8 +143,8 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   ticketed preview proxies. Running servers follow the selected folder and its direct ancestors up to three levels.
 - **Entry / public:** `devserver/index.ts` → `registerDevServer({ agentProcesses, preview })` returns `interact` for the hub. Only live proxies for servers running inside the calling checkout qualify. `../previewPort.ts` carries a bounded request to the desktop and cancels it on disconnect. Also exports `childEnv`.
 - **Files:** `runconfig.ts` config IO; `detect.ts` external server discovery with `windows.ts` for Windows listener directories; `proxy.ts` isolated origin/cookie proxy.
-- **RPCs:** `devserver.configs/saveConfigs/state/start/stop/logs/logTail`.
-- **Events:** `devserver.state/log`.
+- **RPCs:** `devserver.configs/saveConfigs/state/start/stop/logs/logTail/takeOver`.
+- **Events:** `devserver.state/log` and desktop-only `devserver.activity` (request identity and phase, never typed text). Managed snapshots and known-proxy tickets skip external discovery. Agent ownership and stop still require a fresh external check.
 - **Talks to:** **worktrees** checkout roots, **sessions** `agentProcesses` (a server an agent started outside the workspace
   is listed too), `ctx.repos`.
 

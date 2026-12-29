@@ -64,8 +64,10 @@ export interface SessionRegistry {
     clientSendId?: string,
   ): Promise<void>;
   cancel(sessionId: string): Promise<void>;
-  /** Stop the CLI and remove the session (its children too). */
-  close(sessionId: string): Promise<void>;
+  /** Protect a linked checkout before its agent can run git cleanup. */
+  setCheckoutGuard(guard: (dir: string) => Promise<void>): void;
+  /** Reserve and remove only a fully archived tree. Returns the ids actually removed. */
+  removeArchived(sessionId: string): Promise<string[]>;
   /** Running CLIs with a known process id (memory guard). */
   processes(): { session: SessionSummary; pid: number }[];
   /** Close an idle session's CLI to free memory; the chat stays and the next message resumes it. */

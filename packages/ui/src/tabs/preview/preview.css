@@ -129,3 +129,34 @@
   .pv-workspace>.pv-sources{width:100%!important;margin-bottom:var(--s2)}
   .pv-workspace>.side{display:flex;width:auto;flex:0 0 min(38%,230px)}
 }
+
+/* The document viewport stays clear of toolbar activity and capture feedback. */
+.pv-workspace[data-split]{flex:0 1 43%;min-width:360px}
+.pv-runtime{padding:var(--s2);background:var(--pop-solid);color:var(--text-2)}
+.pv-card,.pv-activity{flex:none;flex-wrap:wrap;border-top:1px solid var(--line);padding:var(--s2) var(--s3)}
+.pv-card{margin-inline:var(--s3);border:1px solid var(--line-2);border-radius:var(--r2);background:var(--sunk)}
+.pv-card>.grow{flex-basis:140px}
+.pv-activity{background:var(--sunk)}
+.pv-dev-ph{gap:var(--s1h);padding-inline:var(--s3)}
+.pv-dev-ph>.seg{min-width:0}
+.pv-dev-ph>.pv-dev-det{max-width:14ch}
+.pv-device .devbar{white-space:nowrap;container-type:inline-size}
+.pv-dev-url{min-width:0}
+.pv-device .devbar>.row{flex:none}
+@container (max-width:365px){.devbar>.mono{display:none}}
+.pv-wait{position:absolute;inset:36px 0 0;background:var(--pop-solid);align-items:center;justify-content:center;text-align:center;padding:var(--s4);overflow:auto}
+.pv-progress{position:absolute;inset:0 0 auto;height:2px;overflow:hidden;pointer-events:none;z-index:1}
+.devframe>.pv-progress{top:34px}
+.pv-progress:after{content:'';display:block;width:36%;height:100%;background:var(--ac)}
+.pv-target{z-index:10}
+.pv-target>div{position:absolute;border:2px solid var(--ac);box-shadow:0 0 0 1px var(--ac-ink);border-radius:var(--r1)}
+.pv-target span{position:absolute;top:50%;left:50%;font-size:var(--t-lg);color:var(--ac);-webkit-text-stroke:1px var(--ac-ink);transform:rotate(-135deg);line-height:1}
+.pv-target .pv-click:after{content:'';position:absolute;inset:-5px;border:2px solid var(--ac);border-radius:50%}
+@media (prefers-reduced-motion:no-preference){
+ .pv-progress:after{animation:pv-load 1.2s ease-in-out infinite alternate}
+ .pv-target span{animation:pv-point .16s var(--settle)}
+ .pv-target .pv-click:after{animation:pv-tap .16s .1s both}
+}
+@keyframes pv-load{from{transform:translateX(-20%)}to{transform:translateX(195%)}}
+@keyframes pv-point{from{transform:translate(24px,16px) rotate(-135deg);opacity:0}}
+@keyframes pv-tap{from{transform:scale(.3);opacity:0}to{transform:scale(1.3);opacity:1}}

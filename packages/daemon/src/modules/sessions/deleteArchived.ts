@@ -1,7 +1,7 @@
 import type { BackendId } from '@aieditor/shared';
 import type { SessionRegistry } from './registry.ts';
 
-type Reg = Pick<SessionRegistry, 'list' | 'get' | 'close' | 'backend' | 'externalIds' | 'erasing'>;
+type Reg = Pick<SessionRegistry, 'list' | 'removeArchived' | 'backend' | 'externalIds' | 'erasing'>;
 
 /**
  * Delete archived sessions for good (session.delete): chat, images and pastes, with their children, and then
@@ -13,18 +13,13 @@ export async function deleteArchived(
   reg: Reg,
   ids: readonly string[],
 ): Promise<{ deleted: number; keptBy: BackendId[] }> {
-  const all = reg.list();
-  const activeBelow = (id: string): boolean =>
-    all.some((c) => c.parentId === id && (!c.archived || activeBelow(c.id)));
-  const before = all.map((s) => ({ s, external: reg.externalIds(s.id) }));
+  const before = reg.list().map((s) => ({ s, external: reg.externalIds(s.id) }));
+  const removedIds = new Set<string>();
   for (const id of ids) {
-    const s = reg.get(id);
-    if (!s?.archived || activeBelow(id)) continue;
-    await reg.close(id);
+    for (const removed of await reg.removeArchived(id)) removedIds.add(removed);
   }
   const left = reg.list();
-  const leftIds = new Set(left.map((s) => s.id));
-  const removed = before.filter(({ s }) => !leftIds.has(s.id));
+  const removed = before.filter(({ s }) => removedIds.has(s.id));
 
   // Two chats can continue the same conversation (resumed twice): it stays as long as one of them does.
   const inUse = new Set(left.flatMap((s) => reg.externalIds(s.id)));

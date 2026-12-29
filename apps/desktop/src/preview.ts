@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { PreviewCommand, PreviewReply, PreviewResult, PreviewStep } from '@aieditor/shared';
+import { notifyFrame, showTarget } from './previewFeedback.ts';
 import { previewBounds, previewPage } from './previewPage.ts';
 
 type Request = Extract<PreviewCommand, { type: 'preview' }>;
@@ -17,20 +18,50 @@ export async function drivePreview(
     if (signal.aborted || wc.isDestroyed()) throw new PreviewError('Preview closed or request cancelled.');
     if (Date.now() >= expires) throw new PreviewError('Preview timed out. Inspect before retrying.');
   }
-  async function bounds() {
-    check();
-    const zoom = wc.getZoomFactor();
-    const view = (await wc.mainFrame.executeJavaScript(
-      `(${previewBounds.toString()})(${zoom})`,
-    )) as ReturnType<typeof previewBounds>;
-    check();
-    if (typeof view === 'string') throw new PreviewError(view);
-    if (!origins.includes(view.origin))
-      throw new PreviewError('Select a Preview server running in this checkout.');
-    if (wc.getZoomFactor() !== zoom) throw new PreviewError(changed);
-    return view;
+  async function bounds(wait = false): Promise<Exclude<ReturnType<typeof previewBounds>, string>> {
+    const until = Math.min(expires - 200, Date.now() + 6500);
+    for (;;) {
+      check();
+      const zoom = wc.getZoomFactor();
+      const view = (await wc.mainFrame.executeJavaScript(
+        `(${previewBounds.toString()})(${zoom})`,
+      )) as ReturnType<typeof previewBounds>;
+      check();
+      if (typeof view === 'string') {
+        if (
+          wait &&
+          // With multiple eligible servers the user must select one before a request.
+          // Never queue an action for whichever server becomes visible next.
+          origins.length === 1 &&
+          Date.now() < until &&
+          (view === 'Loading preview' ||
+            view.startsWith('Open Preview') ||
+            view.startsWith('Preview is hidden'))
+        ) {
+          await delay(80, undefined, { signal });
+          continue;
+        }
+        throw new PreviewError(
+          view === 'Loading preview' ? 'Preview is still loading. Wait for Ready.' : view,
+        );
+      }
+      if (!origins.includes(view.origin))
+        throw new PreviewError('Select a Preview server running in this checkout.');
+      if (wc.getZoomFactor() !== zoom) throw new PreviewError(changed);
+      return view;
+    }
   }
-  const start = await bounds();
+  const start = await bounds(true);
+  async function progress(action: string, index?: number) {
+    check();
+    const args = JSON.stringify([
+      start.origin,
+      'dev-preview-progress',
+      { action, index, total: input.steps?.length },
+    ]);
+    await wc.mainFrame.executeJavaScript(`(${notifyFrame.toString()})(...${args})`);
+  }
+  await progress('inspect');
   const frames = wc.mainFrame.frames.filter((f) => f.origin === start.origin);
   const [target] = frames;
   if (!target) throw new PreviewError('Preview frame is not ready. Wait for the page to load.');
@@ -41,10 +72,11 @@ export async function drivePreview(
     if (frame.detached || frame.origin !== start.origin || frame.parent !== wc.mainFrame)
       throw new PreviewError(changed);
   }
-  async function run(step?: PreviewStep) {
+  async function run(step?: PreviewStep, measure = false) {
     if ((await bounds()).origin !== start.origin) throw new PreviewError(changed);
     verify();
-    const args = JSON.stringify([start.origin, expires, step]);
+    const action = measure && step?.action === 'type' ? { ...step, text: '' } : step;
+    const args = JSON.stringify([start.origin, expires, action, measure]);
     const result = (await frame.executeJavaScript(`(${previewPage.toString()})(...${args})`)) as ReturnType<
       typeof previewPage
     >;
@@ -53,9 +85,19 @@ export async function drivePreview(
     return result;
   }
   for (const [index, step] of (input.steps ?? []).entries()) {
+    await progress(step.action, index + 1);
     const until = Date.now() + 3000;
     for (;;) {
-      const result = await run(step);
+      let result = await run(step, true);
+      if (result?.mark) {
+        const { left, top, width, height } = result.mark;
+        if ([left, top, width, height].every((n) => Number.isFinite(n) && Math.abs(n) < 1e6)) {
+          const args = JSON.stringify([start.origin, { left, top, width, height }, step.action === 'click']);
+          await wc.mainFrame.executeJavaScript(`(${showTarget.toString()})(...${args})`);
+        }
+        // Recheck the live frame, selector and hit target after feedback. Never replay a completed step.
+        result = await run(step);
+      }
       if (result?.done) break;
       if (!result?.missing || Date.now() >= until)
         throw new PreviewError(`Step ${index + 1}: no visible match. Inspect before retrying.`);
@@ -72,6 +114,7 @@ export async function drivePreview(
     })),
   };
   if (input.screenshot) {
+    await progress('capture');
     const before = await bounds();
     verify();
     if (before.origin !== start.origin) throw new PreviewError(changed);

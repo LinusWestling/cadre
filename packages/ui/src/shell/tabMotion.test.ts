@@ -1,7 +1,12 @@
 import { useLayoutEffect, useRef } from 'react';
 import { expect, it, vi } from 'vitest';
-import { TABS, tabDirection, useTabMotion } from './tabMotion.ts';
+import { TABS, tabDirection, useTabMotion, visitedTabs } from './tabMotion.ts';
 
+it('keeps a split preview mounted after closing the split', () => {
+  const visited = visitedTabs(new Set(['agent']), 'agent', true);
+  expect(visited.has('preview')).toBe(true);
+  expect(visitedTabs(visited, 'agent', false)).toBe(visited);
+});
 it('enters each workspace from the side of its tab in all six directions', () => {
   for (const [i, from] of TABS.entries()) {
     for (const [j, to] of TABS.entries()) expect(tabDirection(from, to)).toBe(i === j ? 0 : i < j ? 1 : -1);

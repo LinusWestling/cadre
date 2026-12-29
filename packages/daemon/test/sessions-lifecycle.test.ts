@@ -51,6 +51,15 @@ afterEach(() => {
 });
 
 describe('session lifecycle: starts racing shutdown, archive and close', () => {
+  it('deduplicates concurrent and late retries before storing the same phone images twice', async () => {
+    const { reg, create } = await rig();
+    const s = await create();
+    const retry = () => reg.prompt(s.id, 'fix', 'device', [IMG], false, 'a'.repeat(32));
+    await Promise.all([retry(), retry()]);
+    await retry();
+    expect(users(reg.items(s.id))).toHaveLength(1);
+    await reg.stopAll();
+  });
   it('enforces provider slots across racing user starts and retries until an archive frees a slot', async () => {
     const { reg, create, settings } = await rig();
     await settings.patch({ providerConcurrency: { codex: 1 } });
@@ -796,6 +805,22 @@ describe('deleteArchived (session.delete)', () => {
     await reg.stopAll();
   });
 
+  it('cannot reopen a child after confirmed deletion of its tree begins', async () => {
+    const { reg, dataDir, create } = await rig();
+    const parent = await create();
+    const child = await reg.create({
+      repoId: 'r',
+      cwd: dataDir,
+      provider: 'codex',
+      backend: 'codex-acp',
+      parentId: parent.id,
+    });
+    await reg.archive(parent.id, true);
+    const removing = deleteArchived(reg, [parent.id]);
+    await expect(reg.archive(child.id, false)).rejects.toMatchObject({ code: 'conflict' });
+    await expect(removing).resolves.toMatchObject({ deleted: 2 });
+    await reg.stopAll();
+  });
   it('keeps an archived session that still has an active child', async () => {
     const { reg, dataDir, create } = await rig();
     const parent = await create();

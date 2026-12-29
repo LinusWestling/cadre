@@ -96,7 +96,9 @@ export interface DevServerModuleOptions {
  */
 export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevServerModuleOptions) {
   const signer = new Signer();
-  let active: { origins: string[]; controller: AbortController } | undefined;
+  let active:
+    | { requestId: string; repoId: string; origins: string[]; controller: AbortController }
+    | undefined;
   function cancelPreview(proxy: PreviewProxy) {
     if (active?.origins.includes(proxy.origin)) active.controller.abort();
   }
@@ -152,10 +154,10 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
     return [...new Set([repoPath, ...wt.map((c) => c.path)])];
   }
 
-  function scan(repoId: string, repoPath: string, fresh = false): Promise<Found[]> {
+  function scan(repoId: string, repoPath: string, fresh = false): Scan {
     const cached = scans.get(repoId);
     if (!fresh && cached && (cached.at === undefined || Date.now() - cached.at < DETECT_CACHE_MS))
-      return cached.p;
+      return cached;
     const entry: Scan = { p: Promise.resolve([]) };
     entry.p = (async () => {
       // Stop and agent access need a snapshot taken after the request. Queue it
@@ -216,7 +218,7 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
       entry.at = Date.now();
     };
     entry.p.then(done, done);
-    return entry.p;
+    return entry;
   }
 
   async function foundSnapshot(f: Found): Promise<DevServerState> {
@@ -433,9 +435,30 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
   router.register('devserver.saveConfigs', async ({ repoId, configs }) =>
     writeRunConfigs((await ctx.repos.requireLocation(repoId)).path, configs),
   );
-  router.register('devserver.state', async ({ repoId }) => {
+  router.register('devserver.takeOver', ({ repoId, requestId }) => {
+    if (active?.repoId === repoId && active.requestId === requestId) active.controller.abort();
+    return null;
+  });
+  router.register('devserver.state', async ({ repoId, scope }) => {
     const repo = await ctx.repos.requireLocation(repoId);
-    const [configs, detected] = await Promise.all([readRunConfigs(repo.path), scan(repoId, repo.path)]);
+    if (scope === 'external') {
+      const selected = scan(repoId, repo.path);
+      const detected = await selected.p;
+      if (selected.failed)
+        return fail(
+          'internal',
+          'Could not discover external servers. Check process permissions or add a run configuration.',
+        );
+      return Promise.all(detected.map(foundSnapshot));
+    }
+    const [configs, detected] = await Promise.all([
+      readRunConfigs(repo.path),
+      scope === 'managed'
+        ? []
+        : scope === 'known'
+          ? [...found.values()].filter((f) => f.repoId === repoId && f.proxy)
+          : scan(repoId, repo.path).p,
+    ]);
     const configured = configs.map((c) => {
       const r = runs.get(key(repoId, c.id));
       return r ? snapshot(r, true) : ({ repoId, configId: c.id, status: 'stopped' } satisfies DevServerState);
@@ -471,8 +494,9 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
   router.register('devserver.stop', async ({ repoId, configId, pid, instanceId }) => {
     if (configId.startsWith(DETECTED_PREFIX)) {
       // Look again first: the port may belong to another process by now, and that one was not asked about.
-      await scan(repoId, (await ctx.repos.requireLocation(repoId)).path, true);
-      if (scans.get(repoId)?.failed)
+      const selected = scan(repoId, (await ctx.repos.requireLocation(repoId)).path, true);
+      await selected.p;
+      if (selected.failed)
         return fail('internal', 'Could not read which servers run. Nothing was stopped: try again.');
     }
     const f = found.get(key(repoId, configId));
@@ -523,33 +547,22 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
     // Discovery also lists ancestors and sibling worktrees. Never grant control based on that alone.
     // A linked checkout has its own Preview id even when its chat belongs to the main project.
     const checkout = repoIdFor(caller.worktreePath);
-    const origins: string[] = [];
-    for (const run of runs.values()) {
-      if (
-        run.repoId === checkout &&
-        run.status === 'running' &&
-        !run.stopping &&
-        run.proxy &&
-        isWithin(caller.worktreePath, run.cwd)
-      )
-        origins.push(run.proxy.origin);
-    }
-    const managedCount = origins.length;
-    for (const f of found.values()) {
-      if (f.repoId === checkout && f.proxy && f.server.cwd && isWithin(caller.worktreePath, f.server.cwd))
-        origins.push(f.proxy.origin);
-    }
-    if (!origins.length)
-      return fail(
-        'not_found',
-        scans.get(checkout)?.failed
-          ? `Background server discovery failed. See app_guide for ${REPO_CONFIG_DIR}/run.json and use Start in Preview → Dev server.`
-          : 'Open Preview → Dev server in this checkout. Start the project server here with your shell and wait for HTTP readiness and the next refresh. See app_guide for setup.',
-      );
     if (active) return fail('conflict', 'Another agent is using the preview.');
     const controller = new AbortController();
     const cancel = AbortSignal.any([controller.signal, ...(signal ? [signal] : [])]);
-    active = { origins, controller };
+    const origins: string[] = [];
+    const configs: string[] = [];
+    const requestId = randomUUID();
+    active = { origins, controller, requestId, repoId: checkout };
+    const notify = (phase: 'finding' | 'acting' | 'finished' | 'failed') =>
+      ctx.bus.emit('devserver.activity', {
+        provider: caller.provider,
+        repoId: checkout,
+        sessionId: caller.id,
+        requestId,
+        phase,
+        configs: [...configs],
+      });
     const off = ctx.bus.onAny((topic, data) => {
       if (topic === 'session.updated') {
         const session = data as SessionSummary;
@@ -562,13 +575,89 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
       if (topic === 'session.removed' && (data as { sessionId: string }).sessionId === caller.id)
         controller.abort();
     });
+    let finished = false;
     try {
-      // A replacement may have taken a detected port since the desktop poll.
-      // Retiring any selected proxy during the refresh cancels this request.
-      if (origins.length > managedCount) await scan(checkout, caller.worktreePath, true);
+      notify('finding');
+      const candidates = [...runs.values()].filter(
+        (r) => r.repoId === checkout && !r.stopping && isWithin(caller.worktreePath, r.cwd),
+      );
+      const starting = candidates.filter((r) => r.status === 'starting');
+      if (starting.length && !candidates.some((r) => r.status === 'running') && !cancel.aborted) {
+        // Wait only on these process instances. A later restart cannot inherit this request.
+        await new Promise<void>((resolve) => {
+          const done = () => {
+            clearTimeout(timer);
+            cancel.removeEventListener('abort', done);
+            unsubscribe();
+            resolve();
+          };
+          const timer = setTimeout(done, 4000);
+          const unsubscribe = ctx.bus.onAny((topic) => {
+            if (topic === 'devserver.state' && starting.some((r) => r.status !== 'starting')) done();
+          });
+          cancel.addEventListener('abort', done, { once: true });
+        });
+      }
+      for (const run of candidates) {
+        if (
+          runs.get(key(checkout, run.config.id)) === run &&
+          run.status === 'running' &&
+          !run.stopping &&
+          run.proxy
+        ) {
+          origins.push(run.proxy.origin);
+          configs.push(run.config.id);
+        }
+      }
+      const eligible = (f: Found) =>
+        f.repoId === checkout && !!f.server.cwd && isWithin(caller.worktreePath, f.server.cwd);
+      const known = [...found.values()].filter((f) => eligible(f) && f.proxy);
+      // Pin the displayed identities before refreshing. A replacement cancels, never retargets.
+      for (const f of known)
+        if (f.proxy) {
+          origins.push(f.proxy.origin);
+          configs.push(`${DETECTED_PREFIX}${f.server.port}`);
+        }
       if (cancel.aborted) return fail('conflict', 'Preview changed or request cancelled. Inspect again.');
-      return await opts.preview(origins, input, cancel);
+      if (known.length === 0 && !origins.length && starting.length)
+        return fail(
+          'conflict',
+          starting.some((r) => r.status === 'starting')
+            ? 'The server is still starting. Wait for Ready or check the logs.'
+            : 'Server startup interrupted. Check Preview logs.',
+        );
+      let discovery: Scan | undefined;
+      if (known.length) await scan(checkout, caller.worktreePath, true).p;
+      else if (!origins.length) {
+        // A request can precede the first poll. Only discover a registered checkout here.
+        const location = await ctx.repos.requireLocation(checkout).catch(() => null);
+        if (location && !cancel.aborted) {
+          discovery = scan(checkout, location.path, true);
+          const fresh = await discovery.p;
+          for (const f of fresh.filter(eligible)) {
+            if (cancel.aborted) break;
+            const proxy = await foundProxy(f);
+            if (!proxy || found.get(key(checkout, `${DETECTED_PREFIX}${f.server.port}`)) !== f)
+              return fail('conflict', 'Preview changed. Inspect again.');
+            origins.push(proxy.origin);
+            configs.push(`${DETECTED_PREFIX}${f.server.port}`);
+          }
+        }
+      }
+      if (cancel.aborted) return fail('conflict', 'Preview changed or request cancelled. Inspect again.');
+      if (!origins.length)
+        return fail(
+          'not_found',
+          discovery?.failed
+            ? `Background server discovery failed. See app_guide for ${REPO_CONFIG_DIR}/run.json and use Start in Preview → Dev server.`
+            : 'Open Preview → Dev server in this checkout. Start the project server here and wait for HTTP readiness.',
+        );
+      notify('acting');
+      const result = await opts.preview(origins, input, cancel);
+      finished = true;
+      return result;
     } finally {
+      notify(finished ? 'finished' : 'failed');
       off();
       active = undefined;
     }

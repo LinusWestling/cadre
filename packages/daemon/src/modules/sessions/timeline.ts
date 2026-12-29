@@ -16,6 +16,8 @@ export interface Timeline {
   items: ChatItem[];
   index: Map<string, number>;
   revisions: Revisions;
+  /** Keep only the id once the message has aged out, so a phone retry cannot run it again. */
+  prunedSendIds?: string[];
 }
 
 /** Which items changed when, so a client can ask for only what is new to it. In memory only, never saved. */
@@ -82,7 +84,13 @@ export function putItem(t: Timeline, item: ChatItem): 'append' | 'replace' {
   t.items.push(item);
   t.index.set(item.id, t.items.length - 1);
   if (t.items.length > MAX_ITEMS) {
-    for (const old of t.items.splice(0, t.items.length - MAX_ITEMS)) t.revisions.byId.delete(old.id);
+    for (const old of t.items.splice(0, t.items.length - MAX_ITEMS)) {
+      t.revisions.byId.delete(old.id);
+      if (old.kind === 'user' && old.clientSendId) {
+        t.prunedSendIds ??= [];
+        t.prunedSendIds.push(old.clientSendId);
+      }
+    }
     t.revisions.droppedAt = t.revisions.last;
     t.index = indexItems(t.items);
   }

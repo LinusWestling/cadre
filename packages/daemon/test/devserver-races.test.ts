@@ -66,6 +66,7 @@ const states = async () => {
 describe('device access', () => {
   it('rejects dev-server RPCs from a paired device', async () => {
     for (const method of [
+      'devserver.takeOver',
       'devserver.configs',
       'devserver.state',
       'devserver.start',
@@ -112,6 +113,71 @@ afterEach(async () => {
 });
 
 describe('agent preview access', () => {
+  it('discovers the caller’s server on demand before the first desktop poll', async () => {
+    const cwd = await realpath(repoDir);
+    const caller = await t.sessions.create({ repoId, cwd, provider: 'codex' });
+    vi.mocked(detectServers).mockResolvedValue([
+      { pid: 51, name: 'node', port: 4321, host: '127.0.0.1', command: 'node dev', cwd },
+    ]);
+    await expect(dev.interact(caller, {})).resolves.toMatchObject({ text: 'Demo' });
+    expect(detectServers).toHaveBeenCalledOnce();
+  });
+  it('reads managed state independently of external discovery', async () => {
+    const result = await t.call('devserver.state', { repoId, scope: 'managed' });
+    expect(result).toMatchObject({ ok: true, result: [] });
+    expect(detectServers).not.toHaveBeenCalled();
+  });
+  it('lets the desktop take over only its current request, without sharing inputs', async () => {
+    const cwd = await realpath(repoDir);
+    const caller = await t.sessions.create({ repoId, cwd, provider: 'codex' });
+    vi.mocked(detectServers).mockResolvedValue([
+      { pid: 51, name: 'node', port: 4321, host: '127.0.0.1', command: 'node dev', cwd },
+    ]);
+    preview.mockImplementation(
+      (_origins, _input, signal) =>
+        new Promise((_, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true });
+        }),
+    );
+    const response = expect(
+      dev.interact(caller, { steps: [{ action: 'type', selector: '#login', text: 'private' }] }),
+    ).rejects.toThrow('cancelled');
+    await eventually(() => preview.mock.calls.length === 1, { what: 'agent interaction' });
+    const activity = () => t.events.filter((e) => e.topic === 'devserver.activity').map((e) => e.data);
+    const { requestId } = activity().at(-1) as { requestId: string };
+    expect(activity().at(-1)).toMatchObject({ phase: 'acting', configs: ['detected:4321'] });
+    expect(JSON.stringify(activity())).not.toContain('private');
+    await t.call('devserver.takeOver', { repoId: 'other', requestId });
+    expect(preview.mock.calls[0]?.[2].aborted).toBe(false);
+    await t.call('devserver.takeOver', { repoId, requestId });
+    await response;
+    expect(activity().at(-1)).toMatchObject({ phase: 'failed' });
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'waits for the managed launch already in progress, and refreshes tickets without a scan',
+    async () => {
+      const cwd = await realpath(repoDir);
+      const caller = await t.sessions.create({ repoId, cwd, provider: 'codex' });
+      const port = await freePort();
+      const configs = [
+        {
+          id: 'web',
+          name: 'web',
+          port,
+          command: `exec node -e "setTimeout(()=>require('net').createServer().listen(${port},'127.0.0.1'),200)"`,
+        },
+      ];
+      await t.call('devserver.saveConfigs', { repoId, configs });
+      const started = await t.call('devserver.start', { repoId, configId: 'web' });
+      expect(started).toMatchObject({ ok: true, result: { status: 'starting' } });
+      await expect(dev.interact(caller, {})).resolves.toMatchObject({ text: 'Demo' });
+      const refreshed = await t.call('devserver.state', { repoId, scope: 'known' });
+      expect(refreshed).toMatchObject({ ok: true, result: [{ previewUrl: expect.any(String) }] });
+      expect(detectServers).not.toHaveBeenCalled();
+    },
+  );
+
   it('only offers the live checkout proxy, even for a chat owned by the main project', async () => {
     const root = await realpath(repoDir);
     const caller = await t.sessions.create({ repoId: 'parent', cwd: root, provider: 'codex' });
@@ -436,6 +502,23 @@ describe('devserver process races', () => {
     }
   });
 
+  it('keeps an external scan failure when an agent requests a fresh scan', async () => {
+    const caller = await t.sessions.create({ repoId, cwd: await realpath(repoDir), provider: 'codex' });
+    let reject!: (e: Error) => void;
+    vi.mocked(detectServers).mockImplementationOnce(
+      () =>
+        new Promise((_, no) => {
+          reject = no;
+        }),
+    );
+    const poll = t.call('devserver.state', { repoId, scope: 'external' });
+    await eventually(() => !!reject);
+    const agent = dev.interact(caller, {}).catch(() => null);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    reject(new Error('process list failed'));
+    await agent;
+    expect(await poll).toMatchObject({ ok: false, error: { code: 'internal' } });
+  });
   it('explains how to use a managed server when discovery fails', async () => {
     const caller = await t.sessions.create({ repoId, cwd: await realpath(repoDir), provider: 'codex' });
     vi.mocked(detectServers).mockRejectedValue(new Error('private details'));

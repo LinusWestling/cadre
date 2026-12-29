@@ -73,6 +73,31 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('keeps large image sends below a one MiB message limit on a supporting phone socket', async () => {
+  socket().onmessage?.({
+    data: JSON.stringify({ type: 'welcome', role: 'device', app: {}, requestParts: true }),
+  });
+  const params = {
+    sessionId: 's',
+    text: '🔎'.repeat(100000) + 'a' + '🔎'.repeat(100000),
+    images: Array.from({ length: 5 }, () => ({ mimeType: 'image/jpeg' as const, data: 'a'.repeat(510000) })),
+  };
+  const call = api.call('session.prompt', params);
+  await Promise.resolve();
+  const parts = socket().sent.filter((f) => f.type === 'part') as unknown as {
+    data: string;
+    more: boolean;
+  }[];
+  expect(parts.length).toBeGreaterThan(2);
+  expect(parts.every((p) => !/[\uD800-\uDBFF]$/.test(p.data))).toBe(true);
+  expect(parts.every((p, i) => JSON.stringify(p).length < 1048576 && p.more === i < parts.length - 1)).toBe(
+    true,
+  );
+  const req = JSON.parse(parts.map((p) => p.data).join(''));
+  socket().onmessage?.({ data: JSON.stringify({ type: 'res', id: req.id, ok: true, result: null }) });
+  await call;
+  expect(req.params).toEqual(params);
+});
 describe('reconnect', () => {
   it('replaces a socket that never finishes the handshake', async () => {
     await vi.advanceTimersByTimeAsync(HANDSHAKE_TIMEOUT_MS + 1000);

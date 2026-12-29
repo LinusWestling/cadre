@@ -1,7 +1,7 @@
 import type { WorktreeInfo } from '@aieditor/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { ApiClient } from '../../api/client.ts';
-import { mergeBack } from './mergeBack.ts';
+import { hasChat, mergeBack } from './mergeBack.ts';
 
 const source: WorktreeInfo = {
   path: '/task',
@@ -32,6 +32,11 @@ const task = {
 const into = { branch: { branch: 'main' } };
 
 describe('confirmed task merge', () => {
+  it('retains the worktree of a saved chat after merging', () => {
+    const chats = [{ worktreePath: source.path, archived: true }];
+    expect(hasChat(source.path + '/', chats)).toBe(true);
+    expect(hasChat(target.path, chats)).toBe(false);
+  });
   it('refuses a stale confirmation before staging, committing or merging', async () => {
     const call = vi.fn().mockResolvedValueOnce(task).mockResolvedValueOnce(into);
     await expect(mergeBack({ call } as unknown as ApiClient, source, [target], 'old')).rejects.toThrow(

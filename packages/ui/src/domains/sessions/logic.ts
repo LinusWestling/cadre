@@ -455,7 +455,9 @@ export interface PendingSend {
   at: string;
   images?: PromptImage[];
   source?: 'desktop' | 'device';
-  /** Not given to the daemon yet (the transcript is still catching up), so no item can confirm it. */
+  /** Reuses an earlier attempt's id. Its original confirmation can arrive during catch-up. */
+  resubmitted?: boolean;
+  /** Waiting for the transcript. No deadline until the RPC goes out. */
   held?: boolean;
 }
 
@@ -466,7 +468,7 @@ export interface FailedSend extends PendingSend {
 
 /** Only a refused request or a send still held locally is known not to have landed. */
 export function canRetrySend(send: FailedSend): boolean {
-  return send.held === true || send.reason === 'error';
+  return !send.resubmitted && (send.held === true || send.reason === 'error');
 }
 
 export interface SendState {
@@ -507,7 +509,7 @@ function confirm(state: SendState, items: ChatItem[]): SendState {
     seen.add(it.id);
     if (it.kind !== 'user') continue;
     const matches = (p: PendingSend) =>
-      !p.held &&
+      (!p.held || p.resubmitted === true) &&
       p.clientSendId === it.clientSendId &&
       p.text === it.text &&
       (!p.source || p.source === it.source) &&

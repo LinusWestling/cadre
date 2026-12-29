@@ -68,6 +68,22 @@ afterEach(() => {
 });
 
 describe('ACP backend regressions', () => {
+  it('distinguishes a removed worktree from a missing executable on resume', async () => {
+    const { sink } = recordingSink();
+    await expect(
+      backend().start(
+        {
+          sessionId: 'old',
+          cwd: `${process.cwd()}/removed-worktree-for-test`,
+          mode: 'accept-edits',
+          hub: null,
+          env: {},
+          resumeExternalId: 'old',
+        },
+        sink,
+      ),
+    ).rejects.toThrow(/working folder.*restore/i);
+  });
   it('rejects a hub delivery when the adapter only emits a limit notice and internal error', async () => {
     const { sink } = recordingSink();
     const live = await backend().start(

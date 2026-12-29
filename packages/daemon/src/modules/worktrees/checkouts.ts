@@ -7,6 +7,7 @@ export interface Checkout {
   /** Short branch name, or null when detached. */
   branch: string | null;
   locked: boolean;
+  lockReason?: string;
   bare: boolean;
   prunable: boolean;
 }
@@ -24,8 +25,10 @@ export function parseWorktreePorcelain(out: string): Checkout[] {
     if (!cur) continue;
     if (line.startsWith('HEAD ')) cur.head = line.slice(5);
     else if (line.startsWith('branch ')) cur.branch = line.slice(7).replace(/^refs\/heads\//, '');
-    else if (line === 'locked' || line.startsWith('locked ')) cur.locked = true;
-    else if (line === 'bare') cur.bare = true;
+    else if (line === 'locked' || line.startsWith('locked ')) {
+      cur.locked = true;
+      if (line.length > 7) cur.lockReason = line.slice(7);
+    } else if (line === 'bare') cur.bare = true;
     else if (line === 'prunable' || line.startsWith('prunable ')) cur.prunable = true;
   }
   return entries;

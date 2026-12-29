@@ -105,8 +105,15 @@ it('keeps both lists usable with no chats and only removes deleted chat links', 
   await reg.updateRepoTask(id, 0, fields);
   await reg.archiveTask(repoId, 1);
   await reg.updateRepoTask(id, 2, fields);
-  await reg.archive(id, true);
-  expect(await call('session.delete', { sessionIds: [id] }, device)).toMatchObject({
+  expect(await call('session.close', { sessionId: id }, device)).toMatchObject({ ok: true });
+  expect(reg.get(id)?.archived).toBe(true);
+  expect(await call('session.delete', { sessionIds: [id] })).toMatchObject({ ok: false });
+  expect(await call('session.delete', { sessionIds: [id], confirm: true }, device)).toMatchObject({
+    ok: false,
+    error: { code: 'forbidden' },
+  });
+  expect(reg.get(id)?.archived).toBe(true);
+  expect(await call('session.delete', { sessionIds: [id], confirm: true })).toMatchObject({
     ok: true,
     result: { deleted: 1 },
   });

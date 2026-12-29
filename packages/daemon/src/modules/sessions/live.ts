@@ -123,6 +123,7 @@ export class LiveSessionRegistry implements SessionRegistry {
   #approvals: Approvals;
   #hubLimitFor?: HubLimitFor;
   #hub: ((s: SessionSummary) => HubLaunch | null) | null = null;
+  #guardCheckout?: (dir: string) => Promise<void>;
   #mcpServers: (() => Promise<McpServerLaunch[]>) | null = null;
   #usage: ((s: SessionSummary, raw: unknown) => void) | null = null;
   readonly #providerUsage = new Map<ProviderId, ProviderUsage>();
@@ -618,6 +619,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (this.#stopping) fail('conflict', 'the app is shutting down');
     this.#assertSlot(req.provider, req.origin === 'hub', req.parentId);
     const parent = req.parentId ? this.#store.require(req.parentId) : undefined;
+    if (parent?.closing) fail('conflict', 'The parent chat is closing.');
     if (req.resumeExternalId && this.#erasing.has(`${backendId}:${req.resumeExternalId}`))
       fail('conflict', 'This conversation is being deleted');
     const t = now();
@@ -749,6 +751,8 @@ export class LiveSessionRegistry implements SessionRegistry {
     });
     const stopped = () => e.closing || this.#stopping || signal?.aborted;
     try {
+      if (this.#guardCheckout) await this.#guardCheckout(e.summary.worktreePath);
+      if (stopped()) return;
       const mcpServers = (await this.#mcpServers?.()) ?? [];
       if (stopped()) return;
       const hub = this.#hub?.(e.summary) ?? null;
@@ -808,6 +812,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     clientSendId?: string,
   ): Promise<void> {
     const e = this.#store.require(sessionId);
+    if (e.closing && e.summary.archived) fail('conflict', 'This chat is being deleted.');
     const mode = background ? undefined : this.#deps.settings.get().whileWorking;
     const whileWorking = this.#canInterrupt(e) ? mode : mode && 'queue';
     const stop = e.promptStop;
@@ -853,6 +858,21 @@ export class LiveSessionRegistry implements SessionRegistry {
     background = false,
   ): Promise<void> {
     if (e.childExternalId) fail('unsupported', 'a sub-agent cannot be prompted; message its parent');
+    // Serialized with the previous append. A lost phone acknowledgement must not run a turn twice.
+    if (clientSendId) {
+      if (e.prunedSendIds?.includes(clientSendId)) return;
+      const existing = e.items.find((item) => item.kind === 'user' && item.clientSendId === clientSendId);
+      if (existing?.kind === 'user') {
+        if (
+          existing.source !== from ||
+          existing.text !== text ||
+          (existing.images?.length ?? 0) !== (images?.length ?? 0)
+        )
+          fail('conflict', 'This message ID is already in use.');
+        this.#deps.bus.emit('session.item', { sessionId: e.summary.id, op: 'replace', item: existing });
+        return;
+      }
+    }
     if (!stopped()) {
       // Refuse before closing a stale CLI or writing attachments. Delivery checks again after awaits.
       if (!providerSlotInUse(e.summary) && (e.live || e.summary.state === 'paused'))
@@ -939,6 +959,7 @@ export class LiveSessionRegistry implements SessionRegistry {
   /** session.retry: restart a stopped / crashed / signed-out session and resend the pending prompt. */
   async retry(sessionId: string, reason?: 'restart'): Promise<SessionSummary> {
     const e = this.#store.require(sessionId);
+    if (e.closing && e.summary.archived) fail('conflict', 'This chat is being deleted.');
     if (e.childExternalId) fail('unsupported', 'sub-agents are resumed with their parent');
     // One at a time: a second caller gets the first one's result, unless Stop called that one off.
     while (e.retrying) {
@@ -1189,6 +1210,25 @@ export class LiveSessionRegistry implements SessionRegistry {
     };
   }
 
+  async removeArchived(sessionId: string): Promise<string[]> {
+    // Reserve the entire tree before task unlinking or file cleanup can yield to an unarchive.
+    const root = this.#store.get(sessionId);
+    if (!root) return [];
+    const tree = [root];
+    for (const entry of tree) {
+      if (!entry.summary.archived || entry.closing || entry.acceptingPrompt || entry.starting) return [];
+      for (const child of this.#store.all())
+        if (child.summary.parentId === entry.summary.id) tree.push(child);
+    }
+    for (const entry of tree) entry.closing = true;
+    try {
+      await this.close(sessionId);
+      return tree.map((e) => e.summary.id).filter((id) => !this.#store.get(id));
+    } finally {
+      for (const entry of tree) if (this.#store.get(entry.summary.id)) entry.closing = false;
+    }
+  }
+
   async close(sessionId: string): Promise<void> {
     const e = this.#store.require(sessionId);
     // Before any await: a start that settles meanwhile closes its own CLI (#start).
@@ -1219,6 +1259,7 @@ export class LiveSessionRegistry implements SessionRegistry {
 
   async archive(sessionId: string, archived: boolean): Promise<SessionSummary> {
     const e = this.#store.require(sessionId);
+    if (e.closing && e.summary.archived) fail('conflict', 'This chat is being deleted.');
     if (!archived) {
       if (!e.summary.archived) return e.summary;
       const { archived: _drop, ...rest } = e.summary;
@@ -1555,6 +1596,9 @@ export class LiveSessionRegistry implements SessionRegistry {
     this.#hub = fn;
   }
 
+  setCheckoutGuard(guard: (dir: string) => Promise<void>) {
+    this.#guardCheckout = guard;
+  }
   setMcpServers(fn: () => Promise<McpServerLaunch[]>): void {
     this.#mcpServers = fn;
   }

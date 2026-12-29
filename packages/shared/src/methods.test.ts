@@ -17,7 +17,7 @@ describe('METHODS', () => {
 
   it('composes all of them', () => {
     expect(Object.keys(METHODS).sort()).toEqual([...names].sort());
-    expect(names).toHaveLength(149);
+    expect(names).toHaveLength(150);
   });
 });
 
@@ -138,6 +138,16 @@ describe('method param bounds', () => {
     expect(ok('terminal.resize', { terminalId: 't', cols: 1000, rows: 500 })).toBe(true);
     expect(ok('terminal.resize', { terminalId: 't', cols: 1001, rows: 24 })).toBe(false);
     expect(ok('terminal.resize', { terminalId: 't', cols: 80, rows: 501 })).toBe(false);
+  });
+
+  it('limits preview takeover to a specific desktop request and bounds discovery scopes', () => {
+    expect(METHODS['devserver.takeOver'].access).toBe('desktop');
+    expect(ok('devserver.takeOver', { repoId })).toBe(false);
+    expect(ok('devserver.takeOver', { repoId, requestId: 'old' })).toBe(false);
+    expect(ok('devserver.takeOver', { repoId, requestId: crypto.randomUUID() })).toBe(true);
+    for (const scope of ['known', 'managed', 'external'])
+      expect(ok('devserver.state', { repoId, scope })).toBe(true);
+    expect(ok('devserver.state', { repoId, scope: 'elsewhere' })).toBe(false);
   });
 
   it('requires a positive integer devserver.logs tail', () => {

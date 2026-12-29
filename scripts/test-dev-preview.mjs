@@ -4,9 +4,16 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { app, BrowserWindow, nativeImage } from 'electron';
 import { drivePreview } from '../apps/desktop/dist/preview.js';
+import { observePreview } from '../apps/desktop/dist/previewFeedback.js';
 
 async function serve(body) {
-  const server = createServer((_req, res) => res.writeHead(200, { 'Content-Type': 'text/html' }).end(body));
+  const server = createServer((req, res) =>
+    res
+      .writeHead(req.url.startsWith('/abort') ? 204 : req.url.startsWith('/failed') ? 503 : 200, {
+        'Content-Type': 'text/html',
+      })
+      .end(body),
+  );
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   return `http://127.0.0.1:${server.address().port}`;
@@ -32,6 +39,7 @@ async function test() {
     webPreferences: { backgroundThrottling: false, partition: 'preview-test' },
   });
   const wc = win.webContents;
+  observePreview(wc);
   await win.loadURL(shell);
   const run = (input, origins = [origin]) =>
     drivePreview(
@@ -42,7 +50,17 @@ async function test() {
   await assert.rejects(run({}, [shell]), /this checkout/i);
   await run({});
   await wc.executeJavaScript('document.body.firstChild.style.pointerEvents="none"');
+  await wc.executeJavaScript(`
+    const frame=document.querySelector('iframe');
+    window.progress=[];
+    frame.addEventListener('dev-preview-progress',e=>window.progress.push(e.detail));
+    frame.dataset.phase='loading';
+
+  `);
+  await assert.rejects(run({}, [origin, shell]), /still loading/);
+  await wc.executeJavaScript("frame.dataset.phase='ready'");
   const page = await run({});
+  assert.equal(await wc.executeJavaScript("document.querySelector('iframe').dataset.phase"), 'ready');
   assert.equal(await wc.executeJavaScript('document.body.firstChild.style.pointerEvents'), 'none');
   assert.equal(page.controls.find((c) => c.label === 'Name').selector, '#title');
   assert.equal(page.controls.find((c) => c.label === 'Other').selector, '#nested > button:nth-child(2)');
@@ -57,6 +75,11 @@ async function test() {
     screenshot: true,
   });
   assert(after.text.includes(text));
+  const progress = await wc.executeJavaScript('window.progress');
+  assert(progress.some((p) => p.action === 'click' && p.index === 2 && p.total === 3));
+  assert(progress.some((p) => p.action === 'capture'));
+  assert(!JSON.stringify(progress).includes(text));
+  assert.equal(await wc.executeJavaScript("document.querySelectorAll('.pv-target').length"), 0);
   assert(!after.text.includes('Outside preview'));
   // Clipping the fractional edge inward can remove a DIP at non-integer scales.
   const checkAspect = (jpeg) => {
@@ -81,6 +104,48 @@ async function test() {
   wc.setZoomFactor(1.25);
   const zoomed = await run({ screenshot: true });
   checkAspect(zoomed.jpeg);
+  // A takeover while waiting must prevent the pending click.
+  const controller = new AbortController();
+  const stopped = drivePreview(
+    wc,
+    {
+      type: 'preview',
+      id: 'cancel',
+      origins: [origin],
+      expires: Date.now() + 5000,
+      input: {
+        steps: [
+          { action: 'wait', selector: '#not-present' },
+          { action: 'click', selector },
+        ],
+      },
+    },
+    controller.signal,
+  );
+  setTimeout(() => controller.abort(), 100);
+  await assert.rejects(stopped, /abort|cancel/i);
+  await wc.executeJavaScript(`
+    window.documents=[];
+    frame.addEventListener('dev-preview-document',e=>documents.push(e.detail));
+    frame.addEventListener('load',()=>documents.push({phase:'load'}));
+    frame.src='${origin}/abort';
+  `);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const aborted = await wc.executeJavaScript('window.documents');
+  assert.equal(aborted.at(-1)?.phase, 'ready', JSON.stringify(aborted));
+  await wc.executeJavaScript(`
+    window.documents=[];
+    frame.src='${origin}/failed?private=secret';
+  `);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const signals = await wc.executeJavaScript('window.documents');
+  assert(
+    signals.some((s) => s.phase === 'failed' && s.status === 503),
+    JSON.stringify(signals),
+  );
+  assert(!JSON.stringify(signals).includes('secret'));
+  // No active React listener consumed this hidden document.
+  assert.equal(await wc.executeJavaScript('frame.pendingDocument?.status'), 503);
   const pending = run({
     steps: [
       { action: 'wait', selector: '#never' },
@@ -89,7 +154,14 @@ async function test() {
   });
   setTimeout(() => wc.executeJavaScript('document.querySelector("iframe").remove()'), 150);
   await assert.rejects(pending, /preview/i);
-  await assert.rejects(run({}), /Open Preview/);
+  await assert.rejects(
+    drivePreview(
+      wc,
+      { type: 'preview', id: '2', origins: [origin], input: {}, expires: Date.now() + 500 },
+      new AbortController().signal,
+    ),
+    /Open Preview/,
+  );
   win.destroy();
   console.log('Dev server preview passed');
 }

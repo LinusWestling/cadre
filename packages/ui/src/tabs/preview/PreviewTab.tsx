@@ -1,6 +1,6 @@
 // biome-ignore-all lint/a11y/useSemanticElements: rows hold nested content, they are not native buttons
 import type { PreviewItem } from '@aieditor/shared';
-import { Activity, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Activity, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { IconButton, Segmented } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
 import { FileIcon } from '../../design/FileIcon.tsx';
@@ -26,13 +26,16 @@ import { baseName } from '../../domains/git/logic.ts';
 import { DevServerPane } from '../../domains/preview/DevServerPane.tsx';
 import { useDevServers, usePreviewFiles } from '../../domains/preview/data.ts';
 import { FileViewer } from '../../domains/preview/FileViewer.tsx';
+import { type OpenServer, PreviewDock } from '../../domains/preview/workspace.ts';
 import { useSessions } from '../../domains/sessions/data.ts';
 import { OutputsFeed } from './OutputsFeed.tsx';
 
 /** Preview tab: file list + agent outputs feed + viewers + dev server (W6). */
 export function PreviewTab() {
   const { api, repo, showCheckout, toast, setTab } = useApp();
-  const list = usePreviewFiles(repo?.id);
+  const dock = useContext(PreviewDock);
+  const split = dock?.split;
+  const list = usePreviewFiles(split ? undefined : repo?.id);
   const states = useDevServers(repo?.id);
   const [view, setView] = useState<View>({ t: 'outputs' });
   const [source, setSource] = useState<Source>('outputs');
@@ -52,6 +55,18 @@ export function PreviewTab() {
     setTicket(pendingPreview());
     return onPreviewRequest(() => setTicket(pendingPreview()));
   }, []);
+  const accepted = useRef<OpenServer>(undefined);
+  const [serverRequest, requestServer] = useState<OpenServer>();
+  useLayoutEffect(() => {
+    const request = dock?.request;
+    if (!request || request === accepted.current || request.repoId !== repo?.id) return;
+    accepted.current = request;
+    if (pendingPreview()) return;
+    setTicket(null);
+    setSource('dev');
+    setView({ t: 'dev' });
+    requestServer(request);
+  }, [dock?.request, repo?.id]);
   const located = useRef<PreviewTicket | null>(null);
   useEffect(() => {
     if (!ticket || !repo || pendingPreview() !== ticket) return;
@@ -141,6 +156,7 @@ export function PreviewTab() {
   const select = (next: Source) => {
     takePreview();
     setTicket(null);
+    requestServer(undefined);
     setSource(next);
     collapse(false);
     setView((current) => navigate(current, next));
@@ -193,8 +209,13 @@ export function PreviewTab() {
     );
 
   return (
-    <div className="pv-workspace grow" ref={pane.host} data-dragging={pane.dragging || undefined}>
-      {linked && view.t === 'file' ? (
+    <div
+      className="pv-workspace grow"
+      data-split={split || undefined}
+      ref={pane.host}
+      data-dragging={pane.dragging || undefined}
+    >
+      {split ? null : linked && view.t === 'file' ? (
         <aside
           className={view.origin ? 'panel pv-rail pointer-open' : 'panel pv-rail'}
           data-testid="preview-tab"
@@ -362,7 +383,7 @@ export function PreviewTab() {
           )}
         </aside>
       )}
-      {!rail && <PaneGrip pane={pane} label="Resize preview sidebar" />}
+      {!split && !rail && <PaneGrip pane={pane} label="Resize preview sidebar" />}
       <div className="pv-page grow" ref={workspace}>
         {(view.t === 'outputs' || (view.t === 'file' && view.output)) && (
           <Activity mode={view.t === 'outputs' ? 'visible' : 'hidden'}>
@@ -374,7 +395,9 @@ export function PreviewTab() {
             />
           </Activity>
         )}
-        {view.t === 'dev' && <DevServerPane states={states} sidebar={serverList} />}
+        {view.t === 'dev' && (
+          <DevServerPane states={states} sidebar={split ? null : serverList} request={serverRequest} />
+        )}
         {view.t === 'file' && (
           <FileViewer
             key={view.item.id}

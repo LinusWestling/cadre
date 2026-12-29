@@ -32,7 +32,7 @@ async function rig(reply?: Reply) {
       backend: 'codex-acp',
       ...(prompt ? { prompt } : {}),
     });
-  return { reg, fb, create };
+  return { reg, fb, create, dataDir, settings };
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 10));
@@ -48,6 +48,32 @@ const userItem = (items: ChatItem[], text: string) =>
   items.find((i): i is Extract<ChatItem, { kind: 'user' }> => i.kind === 'user' && i.text === text);
 
 describe('prompt queue edge cases', () => {
+  it('recognizes a pruned phone send after a restart without launching another turn', async () => {
+    const { reg, fb, create, dataDir, settings } = await rig();
+    const chat = await create();
+    await reg.waitFor(chat.id, ['idle'], { timeoutMs: 2000 });
+    const id = 'b'.repeat(32);
+    await reg.prompt(chat.id, 'photo', 'device', undefined, false, id);
+    const live = fb.lives[0] as FakeLive;
+    for (let i = 0; i < 5001; i++)
+      live.sink.item('append', { kind: 'agent', id: String(i), text: 'x', at: chat.createdAt });
+    expect(userItem(reg.items(chat.id), 'photo')).toBeUndefined();
+    await reg.stopAll();
+    const next = new LiveSessionRegistry({
+      dataDir,
+      settings,
+      bus: new EventBus(),
+      log: createLogger('test', true),
+    });
+    await next.load();
+    const mock = fakeBackend();
+    next.registerBackend(mock.backend);
+    await next.prompt(chat.id, 'photo', 'device', undefined, false, id);
+    expect(mock.starts).toHaveLength(0);
+    expect(userItem(next.items(chat.id), 'photo')).toBeUndefined();
+    await next.stopAll();
+  });
+
   it('a prompt queued behind one that found the user signed out waits for sign-in instead of being dropped', async () => {
     const { reg, fb, create } = await rig();
     const s = await create();

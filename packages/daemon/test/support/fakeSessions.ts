@@ -151,6 +151,17 @@ export class FakeSessionRegistry implements SessionRegistry {
   async haltForMemory(): Promise<boolean | 'superseded'> {
     return false;
   }
+  async removeArchived(sessionId: string) {
+    const root = this.get(sessionId);
+    if (!root) return [];
+    const tree = [root];
+    for (const chat of tree) {
+      if (!chat.archived) return [];
+      tree.push(...this.list({ parentId: chat.id }));
+    }
+    await this.close(sessionId);
+    return tree.map((s) => s.id);
+  }
   async close(sessionId: string): Promise<void> {
     for (const child of this.list({ parentId: sessionId })) await this.close(child.id);
     const e = this.#entry(sessionId);
@@ -341,6 +352,7 @@ export class FakeSessionRegistry implements SessionRegistry {
   setUsageListener(): void {}
   /** The connectors reader, as the connectors module set it. */
   mcpServers: (() => Promise<McpServerLaunch[]>) | null = null;
+  setCheckoutGuard(_guard: (dir: string) => Promise<void>) {}
   setMcpServers(fn: () => Promise<McpServerLaunch[]>): void {
     this.mcpServers = fn;
   }

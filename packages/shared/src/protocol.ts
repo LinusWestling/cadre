@@ -48,6 +48,8 @@ export interface ServerWelcome {
   protocol: number;
   role: ClientRole;
   app: AppInfo;
+  /** Supports consecutive request parts and deduplicated clientSendId retries. */
+  requestParts?: boolean;
   deviceId?: string;
   /** Only in the welcome that completes pairing. The device stores it; the daemon keeps a hash. */
   deviceToken?: string;
@@ -85,7 +87,9 @@ export interface EventFrame<T extends EventTopic = EventTopic> {
   seq: number;
 }
 
-export type ClientFrame = ClientHello | RpcRequest;
+// One contiguous request per authenticated socket, never continued after a reconnect.
+export const REQUEST_PART_CHARS = 192 * 1024;
+export type ClientFrame = ClientHello | RpcRequest | { type: 'part'; data: string; more: boolean };
 export type ServerFrame = ServerWelcome | ServerPairing | RpcResponse | EventFrame;
 
 /** WebSocket close codes used by the daemon. */

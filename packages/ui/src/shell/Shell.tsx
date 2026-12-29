@@ -6,6 +6,7 @@ import { Modal } from '../design/Modal.tsx';
 import { LoginNotices } from '../domains/agents/LoginNotices.tsx';
 import { chooseSetupAgent } from '../domains/onboarding/data.ts';
 import { needsSetup } from '../domains/onboarding/logic.ts';
+import { PreviewDock, usePreviewDock } from '../domains/preview/workspace.ts';
 import { useSettings } from '../domains/settings/data.ts';
 import { AgentSetup } from '../features/onboarding/AgentSetup.tsx';
 import { Onboarding, SetupBar } from '../features/onboarding/Onboarding.tsx';
@@ -25,7 +26,7 @@ import { FolderReview } from '../tabs/review/FolderReview.tsx';
 import { ReviewTab } from '../tabs/review/ReviewTab.tsx';
 import { QuitModal, UpdateChip, UpdatePrompt } from './Prompts.tsx';
 import { TopBar } from './TopBar.tsx';
-import { TABS, useTabMotion } from './tabMotion.ts';
+import { TABS, useTabMotion, visitedTabs } from './tabMotion.ts';
 
 /** App frame: top bar + the active tab's body (or settings), plus the shell's overlays. */
 export function Shell() {
@@ -62,8 +63,10 @@ export function Shell() {
     setChangingProject(false);
     overlays.closeOnboarding();
   };
+  const dock = usePreviewDock(pending ? undefined : view?.id);
   const [visited, setVisited] = useState<ReadonlySet<string>>(() => new Set([tab]));
-  if (!visited.has(tab)) setVisited(new Set([...visited, tab]));
+  const mounted = visitedTabs(visited, tab, dock.split);
+  if (mounted !== visited) setVisited(mounted);
   useEffect(() => setStatus(statusRpc.data), [statusRpc.data]);
   useEvent('git.changed', (s) => s.repoId === view?.id && setStatus(s));
   useGlobalShortcuts();
@@ -133,38 +136,46 @@ export function Shell() {
         />
       )}
       {(!firstRun || settingsPage) && (
-        <div className="body" ref={body}>
-          {settingsPage && <SettingsPage remote={<RemoteSettings />} />}
-          {!firstRun && !settingsPage && restoring && <div data-testid="restoring" />}
-          {!firstRun &&
-            !restoring &&
-            TABS.filter((t) => visited.has(t)).map((t) => (
-              // A tab that was opened stays mounted while another one shows: its selection, scroll position,
-              // open file and loaded page are there on return. Hidden, its effects (key handlers, timers) are off.
-              <Activity
-                key={t}
-                mode={!settingsPage && tab === t && !(finding && t !== 'agent') ? 'visible' : 'hidden'}
-              >
-                {t === 'agent' && <AgentTab status={status} draftRequest={draftRequest} />}
-                {t === 'review' && (
-                  <RepoOverride repo={view}>
-                    {view?.kind === 'folder' ? (
-                      <FolderReview />
-                    ) : (
-                      <ReviewTab status={status} error={statusRpc.error} reload={statusRpc.reload} />
-                    )}
-                  </RepoOverride>
-                )}
-                {/* Keyed: a kept Preview must not show one repository's file with another's actions. */}
-                {t === 'preview' && (
-                  <RepoOverride repo={view}>
-                    <PreviewTab key={view?.id ?? 'none'} />
-                  </RepoOverride>
-                )}
-              </Activity>
-            ))}
-          {finding && <div className="panel grow" data-testid="finding-checkout" />}
-        </div>
+        <PreviewDock.Provider value={dock}>
+          <div className="body" ref={body}>
+            {settingsPage && <SettingsPage remote={<RemoteSettings />} />}
+            {!firstRun && !settingsPage && restoring && <div data-testid="restoring" />}
+            {!firstRun &&
+              !restoring &&
+              TABS.filter((t) => mounted.has(t)).map((t) => (
+                // A tab that was opened stays mounted while another one shows: its selection, scroll position,
+                // open file and loaded page are there on return. Hidden, its effects (key handlers, timers) are off.
+                <Activity
+                  key={t}
+                  mode={
+                    !settingsPage &&
+                    (tab === t || (t === 'preview' && dock.split)) &&
+                    !(finding && t !== 'agent')
+                      ? 'visible'
+                      : 'hidden'
+                  }
+                >
+                  {t === 'agent' && <AgentTab status={status} draftRequest={draftRequest} />}
+                  {t === 'review' && (
+                    <RepoOverride repo={view}>
+                      {view?.kind === 'folder' ? (
+                        <FolderReview />
+                      ) : (
+                        <ReviewTab status={status} error={statusRpc.error} reload={statusRpc.reload} />
+                      )}
+                    </RepoOverride>
+                  )}
+                  {/* Keyed: a kept Preview must not show one repository's file with another's actions. */}
+                  {t === 'preview' && (
+                    <RepoOverride repo={view}>
+                      <PreviewTab key={view?.id ?? 'none'} />
+                    </RepoOverride>
+                  )}
+                </Activity>
+              ))}
+            {finding && <div className="panel grow" data-testid="finding-checkout" />}
+          </div>
+        </PreviewDock.Provider>
       )}
       {replay && changingProject && (
         <Modal title="Change project" size="xl" closeButton onClose={() => setChangingProject(false)}>

@@ -1040,6 +1040,42 @@ describe('hub HTTP endpoint', () => {
 });
 
 describe('worktree methods', () => {
+  it('pins a shared checkout until its last chat is permanently deleted', async () => {
+    const r = await rig();
+    const { path: cwd } = (await r.call('worktree.create', { repoId: r.repoId, branch: 'wt/safe' })) as {
+      path: string;
+    };
+    const chats = await Promise.all([r.session({ cwd }), r.session({ cwd })]);
+    for (const chat of chats) r.ctx.bus.emit('session.created', chat);
+    const remove = () =>
+      r.call('worktree.remove', { repoId: r.repoId, path: cwd, force: true, deleteBranch: true });
+    await expect(remove()).rejects.toMatchObject({ code: 'conflict' });
+    const locked = () => r.repo.git('worktree', 'list', '--porcelain').includes('locked ');
+    await eventually(locked);
+    for (const chat of chats) await r.sessions.archive(chat.id, true);
+    for (const chat of chats) {
+      await expect(remove()).rejects.toMatchObject({ code: 'conflict' });
+      expect(() => r.repo.git('worktree', 'remove', '--force', cwd)).toThrow(/locked/);
+      await r.sessions.close(chat.id);
+      r.ctx.bus.emit('session.removed', { sessionId: chat.id });
+    }
+    await eventually(() => !locked());
+    expect(await remove()).toMatchObject({ ok: true });
+  });
+  it('leaves a user lock intact after the last chat goes', async () => {
+    const r = await rig();
+    const { path: cwd } = (await r.call('worktree.create', { repoId: r.repoId, branch: 'wt/mine' })) as {
+      path: string;
+    };
+    r.repo.git('worktree', 'lock', '--reason', 'user lock', cwd);
+    const chat = await r.session({ cwd });
+    r.ctx.bus.emit('session.created', chat);
+    await r.sessions.close(chat.id);
+    r.ctx.bus.emit('session.removed', { sessionId: chat.id });
+    for (const stop of r.ctx.onStop) await stop();
+    expect(r.repo.git('worktree', 'list', '--porcelain')).toContain('locked user lock');
+  });
+
   it('create, list (with repo id for review), remove with branch', async () => {
     const r = await rig();
     const wt = (await r.call('worktree.create', { repoId: r.repoId, branch: 'wt/chart-a11y' })) as Record<

@@ -10,7 +10,7 @@ import {
   sendReducer,
 } from './logic.ts';
 
-type SendApi = LiveApi & Partial<Pick<ApiClient, 'paused' | 'role'>>;
+type SendApi = LiveApi & Partial<Pick<ApiClient, 'paused' | 'role' | 'requestParts'>>;
 const stores = new WeakMap<LiveStore<ChatItem[]>, ReturnType<typeof createSendStore>>();
 
 /** Chat and terminal presentations share sends for as long as their transcript store lives. */
@@ -76,14 +76,28 @@ function createSendStore(api: SendApi, sessionId: string, transcript: LiveStore<
     images?: PromptImage[],
     onStart?: (clientSendId: string) => void,
   ): Promise<boolean> {
-    // Keep listening to the transcript through a chat switch, including any catch-up in flight.
+    // The phone restores the original attachment objects. Only an explicit resubmission
+    // of that unchanged draft on a deduplicating daemon may reuse the send id.
+    const retry =
+      api.requestParts && images?.length
+        ? state.failed.find(
+            (f) =>
+              !canRetrySend(f) &&
+              f.text === text &&
+              f.images?.length === images.length &&
+              images.every((im, i) => im === f.images?.[i]),
+          )
+        : undefined;
+    if (retry) dispatch({ type: 'dismiss', id: retry.id });
+    // Dismiss can release the last reader. Keep listening even through a chat switch.
     start();
-    const clientSendId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    const attemptId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
       byte.toString(16).padStart(2, '0'),
     ).join('');
+    const clientSendId = retry?.clientSendId ?? attemptId;
     // The local view can track this send even if its pending item never reaches the screen.
     onStart?.(clientSendId);
-    const id = `pending:${clientSendId}`;
+    const id = `pending:${attemptId}`;
     const settled = new Promise<boolean>((resolve) => waiters.set(id, resolve));
     const current = transcript.whenCurrent();
     const pictureParams = images?.length ? { images } : {};
@@ -97,6 +111,7 @@ function createSendStore(api: SendApi, sessionId: string, transcript: LiveStore<
         at: new Date().toISOString(),
         ...pictureParams,
         ...(current ? { held: true } : {}),
+        ...(retry ? { resubmitted: true } : {}),
       },
       items: transcript.getSnapshot().data,
     });
@@ -116,7 +131,7 @@ function createSendStore(api: SendApi, sessionId: string, transcript: LiveStore<
         const snapshot = transcript.getSnapshot();
         if (snapshot.error || !snapshot.loaded || api.state !== 'open') return fail('error');
         dispatch({ type: 'release', id, items: snapshot.data });
-        prompt();
+        if (state.pending.some((p) => p.id === id)) prompt();
       });
     }
     return settled;

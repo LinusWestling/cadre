@@ -1,5 +1,5 @@
-import type { DevServerConfig, DevServerState } from '@aieditor/shared';
-import { useEffect, useRef, useState } from 'react';
+import { type DevServerConfig, type DevServerState, PROVIDERS } from '@aieditor/shared';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAction } from '../../api/action.ts';
 import { type RpcState, useRpc } from '../../api/hooks.ts';
@@ -13,6 +13,7 @@ import { DevFrame } from './DevFrame.tsx';
 import { devLogKey, useDevLogs } from './devLogs.ts';
 import { RunConfigModal } from './RunConfigModal.tsx';
 import { devices } from './viewport.ts';
+import { type OpenServer, PreviewDock } from './workspace.ts';
 
 function serverTone(status: DevServerState['status'] | undefined) {
   return status === 'running'
@@ -28,14 +29,27 @@ function serverTone(status: DevServerState['status'] | undefined) {
 export function DevServerPane({
   states,
   sidebar,
+  request,
 }: {
+  request?: OpenServer | undefined;
   sidebar?: HTMLElement | null;
   states: RpcState<DevServerState[]>;
 }) {
   const { api, repo } = useApp();
   const repoId = repo?.id ?? '';
   const configs = useRpc('devserver.configs', repo ? { repoId } : null);
-  const [sel, setSel] = useState<string | null>(null);
+  const dock = useContext(PreviewDock);
+  const [sel, setSel] = useState<string | null>(request?.configId ?? null);
+  const [progress, setProgress] = useState<{ requestId: string; label: string }>();
+  const activity = dock?.activity;
+  const active = activity?.phase === 'acting' || activity?.phase === 'finding';
+  const [takeOver, takingOver] = useAction(async (requestId: string) =>
+    api.call('devserver.takeOver', { repoId, requestId }),
+  );
+  const currentStep = progress && progress.requestId === activity?.requestId ? progress.label : undefined;
+  useEffect(() => {
+    if (request) setSel(request.configId ?? null);
+  }, [request]);
   const [editing, setEditing] = useState(false);
   const [width, setWidth] = useState(0);
   const [frameKey, setFrameKey] = useState(0);
@@ -46,7 +60,10 @@ export function DevServerPane({
   const stateOf = (id: string) => states.data?.find((s) => s.configId === id);
   // Nothing picked yet: something that is running beats a stopped configuration.
   const pick =
-    (sel && (list.some((c) => c.id === sel) || found.some((s) => s.configId === sel)) ? sel : null) ??
+    (sel &&
+    (list.some((c) => c.id === sel) || found.some((s) => s.configId === sel) || request?.configId === sel)
+      ? sel
+      : null) ??
     list.find((c) => stateOf(c.id)?.status === 'running')?.id ??
     found[0]?.configId ??
     list[0]?.id;
@@ -57,21 +74,27 @@ export function DevServerPane({
   const status = state?.status ?? 'stopped';
   const selId = state?.configId ?? cfg?.id;
 
-  // A reload mints a new ticket URL; the frame keeps the one it opened with until it is reloaded.
-  const src = useRef<{ k: string; url: string } | null>(null);
+  // The pane can reopen long after the previous single-use ticket expired. A ticket
+  // refresh reads known proxies only. Background polls never navigate a mounted frame.
   const srcKey = `${selId}:${state?.pid}:${det?.instanceId}:${frameKey}`;
-  // The ticket in what the tab already had may have run out: the first page opens with a fresh one.
+  const src = useRef<{ key: string; url: string }>(undefined);
   const [before, setBefore] = useState(states.data);
-  const fresh = states.data !== before;
-  const { reload } = states;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the pane opens
-  useEffect(() => {
-    if (before) reload();
-  }, []);
-  if (fresh && state?.previewUrl && src.current?.k !== srcKey)
-    src.current = { k: srcKey, url: state.previewUrl };
-  const frameSrc = state?.previewUrl && src.current?.k === srcKey ? src.current.url : undefined;
-
+  const needTicket = !!state?.previewUrl && before === states.data && src.current?.key !== srcKey;
+  const tickets = useRpc('devserver.state', needTicket ? { repoId, scope: 'known' } : null);
+  const ticket = needTicket
+    ? tickets.data?.find(
+        (s) => s.configId === selId && s.pid === state?.pid && s.detected?.instanceId === det?.instanceId,
+      )?.previewUrl
+    : state?.previewUrl;
+  if (ticket && src.current?.key !== srcKey) src.current = { key: srcKey, url: ticket };
+  const frameSrc = src.current?.key === srcKey ? src.current.url : undefined;
+  const choose = (id: string) => {
+    setBefore(states.data);
+    setSel(id);
+  };
+  const discovering =
+    (!state || status === 'stopped') && ((!configs.data && configs.loading) || states.loading);
+  const error = configs.error ?? states.error ?? tickets.error;
   const logKey = devLogKey(state);
   const [doing, setDoing] = useState<{ kind: 'start' | 'stop' | 'restart'; id: string } | null>(null);
   const doingRef = useRef(false);
@@ -126,7 +149,7 @@ export function DevServerPane({
                     key={s.value}
                     title={s.title ?? s.label}
                     aria-pressed={selId === s.value}
-                    onClick={() => setSel(s.value)}
+                    onClick={() => choose(s.value)}
                     data-testid={s.testid}
                   >
                     <Dot tone={serverTone(stateOf(s.value)?.status)} />
@@ -140,14 +163,14 @@ export function DevServerPane({
               sidebar,
             )
           : servers.length > 0 && (
-              <Segmented value={selId ?? ''} onChange={setSel} ariaLabel="Dev server" options={servers} />
+              <Segmented value={selId ?? ''} onChange={choose} ariaLabel="Dev server" options={servers} />
             )}
         {sidebar && <b className="ell">{servers.find((s) => s.value === selId)?.label}</b>}
         {det && (
           <>
             <Dot tone="run" />
             <span className="t2 xs ell pv-dev-det" title={det.command}>
-              running · {det.managed ? 'started in another workspace' : 'started outside the app'}
+              {det.managed ? 'Another workspace' : 'External'}
             </span>
             <button
               type="button"
@@ -227,25 +250,96 @@ export function DevServerPane({
           onClick={() => setEditing(true)}
           data-testid="dev-config-open"
         />
+        {dock?.split && (
+          <>
+            <button
+              type="button"
+              className="btn sm ghost"
+              onClick={() => {
+                if (request) dock.open({ ...request, configId: selId }, true);
+              }}
+            >
+              Expand
+            </button>
+            <IconButton icon="x" size="s" label="Close split preview" ghost onClick={dock.close} />
+          </>
+        )}
       </div>
 
+      {active && activity && (
+        <div className="pv-activity row gap-2 xs" role="status">
+          <Dot tone="run" />
+          <b>{PROVIDERS[activity.provider].label}</b>
+          <span className="grow ell">
+            {activity.phase === 'finding'
+              ? 'Checking server…'
+              : selId && !activity.configs.includes(selId)
+                ? 'Select the agent’s server'
+                : currentStep || 'Waiting for page…'}
+          </span>
+          <button
+            type="button"
+            className="btn sm ghost"
+            disabled={takingOver}
+            onClick={() => void takeOver(activity.requestId)}
+          >
+            Take over
+          </button>
+        </div>
+      )}
+      {error && (
+        <div className="pv-activity row gap-2 xs">
+          <Dot tone="warn" />
+          <span className="grow">{error.message}</span>
+          <button
+            type="button"
+            className="btn sm"
+            onClick={() => {
+              states.reload();
+              configs.reload();
+              tickets.reload();
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {running && frameSrc ? (
         <DevFrame
           src={frameSrc}
-          frameKey={srcKey}
+          key={srcKey}
+          onStep={(label) => {
+            if (activity) setProgress({ requestId: activity.requestId, label });
+          }}
+          captured={
+            activity?.phase === 'finished' && currentStep === 'Taking screenshot'
+              ? activity.requestId
+              : undefined
+          }
           localUrl={state.localUrl ?? new URL(frameSrc).origin}
           preferred={width}
           onWidth={setWidth}
           reload={() => {
             setBefore(states.data);
             setFrameKey((k) => k + 1);
-            reload();
           }}
         />
       ) : (
         <div className="fill">
           <Empty tone="t2" icon="globe" testId="dev-empty">
-            {det ? (
+            {discovering ? (
+              <>
+                <div className="pv-progress" aria-hidden="true" />
+                <b>Looking for development servers…</b>
+              </>
+            ) : !state && sel && request?.configId === sel ? (
+              <>
+                <b>Requested server unavailable</b>
+                <button type="button" className="btn sm" onClick={states.reload}>
+                  Look again
+                </button>
+              </>
+            ) : det ? (
               <>
                 <b>Opening :{det.port}…</b>
                 <span className="mono t3 xs">{det.command}</span>
@@ -264,8 +358,9 @@ export function DevServerPane({
               </>
             ) : status === 'starting' || status === 'running' ? (
               <>
+                <div className="pv-progress" aria-hidden="true" />
                 <b>
-                  {status === 'running' ? 'Opening' : 'Starting'} “{cfg.name}”…
+                  {status === 'running' ? 'Connecting to' : 'Starting'} “{cfg.name}”…
                 </b>
                 <span className="mono t3 xs">
                   {status === 'running' ? `port ${cfg.port}` : `waiting for port ${cfg.port}`}
@@ -303,7 +398,9 @@ export function DevServerPane({
         </div>
       )}
 
-      {logKey && <DevServerLogs key={logKey} logKey={logKey} />}
+      {logKey && (
+        <DevServerLogs key={logKey} logKey={logKey} crashed={status === 'crashed'} request={request} />
+      )}
 
       {editing && (
         <RunConfigModal
@@ -317,9 +414,20 @@ export function DevServerPane({
   );
 }
 
-function DevServerLogs({ logKey }: { logKey: string }) {
+function DevServerLogs({
+  logKey,
+  crashed,
+  request,
+}: {
+  logKey: string;
+  crashed: boolean;
+  request: OpenServer | undefined;
+}) {
   const logRef = useRef<HTMLDivElement>(null);
-  const [folded, fold] = useState(false);
+  const [folded, fold] = useState(!crashed && !request?.logs);
+  useEffect(() => {
+    if (crashed || request?.logs) fold(false);
+  }, [crashed, request]);
   const motion = useFoldMotion(folded);
   const { logs, clear } = useDevLogs(logKey);
   // biome-ignore lint/correctness/useExhaustiveDependencies: follow the tail when logs grow

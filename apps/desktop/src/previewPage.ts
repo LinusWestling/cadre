@@ -11,6 +11,8 @@ export function previewBounds(zoom: number) {
   if (frames.length !== 1) return 'Multiple preview frames are open. Show one Dev server.';
   if (!frame.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
     return 'Preview is hidden. Bring Dev server into view.';
+  if (frame.dataset.phase === 'failed') return 'Preview failed to load. Retry the connection.';
+  if (frame.dataset.phase && frame.dataset.phase !== 'ready') return 'Loading preview';
   const clipped = 'Preview is clipped or too small. Enlarge the panel and try again.';
   const covered = 'Preview is covered. Dismiss overlays or finish resizing before retrying.';
   const { left, top, right, bottom } = frame.getBoundingClientRect();
@@ -69,7 +71,7 @@ export function previewBounds(zoom: number) {
   return { origin: new URL(frame.src).origin, rect, displayScale: devicePixelRatio / zoom };
 }
 
-export function previewPage(origin: string, expires: number, step?: PreviewStep) {
+export function previewPage(origin: string, expires: number, step?: PreviewStep, measure = false) {
   if (location.origin !== origin || Date.now() >= expires) return { error: 'Preview changed or expired.' };
   const visible = (el: Element) =>
     el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.getClientRects().length > 0;
@@ -91,6 +93,7 @@ export function previewPage(origin: string, expires: number, step?: PreviewStep)
     const r = el.getBoundingClientRect();
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     if (!hit || !el.contains(hit)) return { error: 'The selected control is covered.' };
+    if (measure) return { mark: { left: r.left, top: r.top, width: r.width, height: r.height } };
     if (step.action === 'click') {
       el.click();
     } else {

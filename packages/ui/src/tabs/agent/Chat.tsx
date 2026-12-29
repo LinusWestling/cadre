@@ -25,6 +25,7 @@ import { type DraftPreset, rememberMode } from '../../domains/agents/picks.ts';
 import { ConnectorOffer } from '../../domains/connectors/ConnectorOffer.tsx';
 import { useFirstTask } from '../../domains/onboarding/data.ts';
 import { firstTaskResult } from '../../domains/onboarding/logic.ts';
+import { PreviewCard } from '../../domains/preview/PreviewCard.tsx';
 import { AgentLanes, type LaneReveal } from '../../domains/sessions/components/AgentLanes.tsx';
 import { QuestionCard } from '../../domains/sessions/components/QuestionCard.tsx';
 import { SessionLimits } from '../../domains/sessions/components/SessionLimits.tsx';
@@ -147,6 +148,7 @@ export function Chat({
   const actions = useSessionActions(s.id);
   const sends = useSend(s.id);
   const draftSends = useDraftSends(s.id, sends);
+  const [previewCard, showPreviewCard] = useState(false);
   const composer = useRef<ComposerHandle>(null);
   const label = PROVIDERS[s.provider].label;
   const [inspection, inspect] = useState<Inspection | null>(null);
@@ -421,6 +423,14 @@ export function Chat({
               </button>
             )}
             <IconButton
+              ghost
+              icon="globe"
+              label="Development preview"
+              size="s"
+              aria-pressed={previewCard}
+              onClick={() => showPreviewCard((v) => !v)}
+            />
+            <IconButton
               icon="more"
               label="Session menu"
               ghost
@@ -601,6 +611,7 @@ export function Chat({
             )}
           </div>
         )}
+        <PreviewCard session={s} expanded={previewCard} onClose={() => showPreviewCard(false)} />
         {finish && <FinishBar bar={finish} firstResult={firstResult} />}
         <UsageStrip
           session={s}
