@@ -154,10 +154,14 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
 
   function scan(repoId: string, repoPath: string, fresh = false): Promise<Found[]> {
     const cached = scans.get(repoId);
-    if (cached && (cached.at === undefined || (!fresh && Date.now() - cached.at < DETECT_CACHE_MS)))
+    if (!fresh && cached && (cached.at === undefined || Date.now() - cached.at < DETECT_CACHE_MS))
       return cached.p;
     const entry: Scan = { p: Promise.resolve([]) };
     entry.p = (async () => {
+      // Stop and agent access need a snapshot taken after the request. Queue it
+      // behind the older poll so that poll cannot overwrite the new ownership.
+      if (cached && cached.at === undefined) await cached.p;
+      if (stopped) return [];
       // Our own processes and the dev servers this tab started are listed already.
       const ours = { pids: new Set([process.pid]), ports: new Set<number>() };
       for (const r of runs.values()) {
@@ -465,22 +469,14 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
     return snapshot(r, true);
   });
   router.register('devserver.stop', async ({ repoId, configId, pid, instanceId }) => {
-    const previous = found.get(key(repoId, configId));
     if (configId.startsWith(DETECTED_PREFIX)) {
       // Look again first: the port may belong to another process by now, and that one was not asked about.
-      await scans.get(repoId)?.p;
-      scans.delete(repoId);
-      await scan(repoId, (await ctx.repos.requireLocation(repoId)).path);
+      await scan(repoId, (await ctx.repos.requireLocation(repoId)).path, true);
       if (scans.get(repoId)?.failed)
         return fail('internal', 'Could not read which servers run. Nothing was stopped: try again.');
     }
     const f = found.get(key(repoId, configId));
-    if (
-      f &&
-      ((pid !== undefined && pid !== f.server.pid) ||
-        (instanceId !== undefined && instanceId !== f.scope) ||
-        (previous && previous !== f))
-    )
+    if (f && ((pid !== undefined && pid !== f.server.pid) || instanceId !== f.scope))
       return fail('conflict', 'Another server runs on that port now. Nothing was stopped.');
     if (f) {
       // The user pressed Stop on it: end that process (the one listening, not whoever launched it).

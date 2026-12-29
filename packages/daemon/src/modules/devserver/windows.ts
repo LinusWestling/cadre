@@ -58,21 +58,30 @@ public static class ListenerDirectory {
   }
 }
 '@
+if (![ListenerDirectory]::Cwd($PID)) { throw 'Directory lookup unavailable' }
 $session = (Get-Process -Id $PID).SessionId
+# Compare native StartTime ticks on both sides of the snapshot. CIM CreationDate
+# loses precision during conversion, so it cannot reliably identify the same process.
+$birth = @{}
+Get-Process | ForEach-Object {
+  if ($_.SessionId -eq $session -and $_.StartTime) {
+    $birth[[int]$_.Id] = $_.StartTime.ToUniversalTime().Ticks
+  }
+}
 $processes = @{}
-Get-CimInstance Win32_Process -Filter "SessionId=$session" -Property ProcessId,Name,CommandLine,CreationDate | ForEach-Object {
+Get-CimInstance Win32_Process -Filter "SessionId=$session" -Property ProcessId,Name,CommandLine | ForEach-Object {
   if ($_.CommandLine) { $processes[[int]$_.ProcessId] = $_ }
 }
 $rows = foreach ($socket in Get-NetTCPConnection -State Listen) {
-  $owner = $processes[[int]$socket.OwningProcess]
-  if (!$owner -or $socket.LocalAddress -notin '127.0.0.1','0.0.0.0','::1','::') { continue }
-  $cwd = [ListenerDirectory]::Cwd($owner.ProcessId)
+  $id = [int]$socket.OwningProcess
+  $owner = $processes[$id]
+  if (!$owner -or !$birth[$id] -or $socket.LocalAddress -notin '127.0.0.1','0.0.0.0','::1','::') { continue }
+  $cwd = [ListenerDirectory]::Cwd($id)
   if (!$cwd) { continue }
-  $current = Get-Process -Id $owner.ProcessId -ErrorAction SilentlyContinue
-  if (!$current -or !$current.StartTime -or !$owner.CreationDate) { continue }
-  # CIM timestamps have microsecond precision, Process.StartTime uses 100 ns ticks.
+  $current = Get-Process -Id $id -ErrorAction SilentlyContinue
+  if (!$current -or !$current.StartTime) { continue }
   $started = $current.StartTime.ToUniversalTime().Ticks
-  if ([Math]::Abs($started - $owner.CreationDate.ToUniversalTime().Ticks) -ge 10) { continue }
+  if ($started -ne $birth[$id]) { continue }
   [pscustomobject]@{pid=$owner.ProcessId; name=$owner.Name; command=$owner.CommandLine; cwd=$cwd;
     started=[string]$started; address=$socket.LocalAddress; port=$socket.LocalPort}
 }

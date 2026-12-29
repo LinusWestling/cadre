@@ -66,7 +66,7 @@ async function test() {
   checkAspect(after.jpeg);
   const capture = wc.capturePage;
   wc.capturePage = () => capture.call(wc, { x: 0, y: 0, width: 100, height: 100 });
-  await assert.rejects(run({ screenshot: true }), /capture size/);
+  await assert.rejects(run({ screenshot: true }), /capture size.*actions may have completed.*without steps/i);
   wc.capturePage = capture;
   await wc.executeJavaScript(
     'document.body.insertAdjacentHTML("beforeend",\'<div style="position:fixed;left:40px;top:80px;pointer-events:none">secret</div>\')',

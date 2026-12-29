@@ -86,7 +86,9 @@ export async function drivePreview(
       width === Math.ceil(before.rect.width * factor - 1e-4) &&
       height === Math.ceil(before.rect.height * factor - 1e-4);
     if (!matches(1) && !matches(before.displayScale))
-      throw new PreviewError('Preview capture size changed. Retry without a screenshot.');
+      throw new PreviewError(
+        'Preview capture size changed. Actions may have completed. Inspect again without steps or a screenshot before retrying any action.',
+      );
     const scale = Math.min(1, 1440 / width, 1440 / height);
     result.jpeg = (scale < 1 ? image.resize({ width: Math.round(width * scale) }) : image)
       .toJPEG(82)

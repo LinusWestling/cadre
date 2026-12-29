@@ -6,10 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { detectServers } from '../src/modules/devserver/detect.ts';
 import { registerDevServer } from '../src/modules/devserver/index.ts';
 import { type PreviewProxy, startPreviewProxy } from '../src/modules/devserver/proxy.ts';
+import { stopWindowsListener } from '../src/modules/devserver/windows.ts';
 import { device, type TestContext, testContext } from './support/context.ts';
 import { eventually } from './support/eventually.ts';
 import { emptyRepo } from './support/git.ts';
 import { tempDir } from './support/tmp.ts';
+
+vi.mock('../src/modules/devserver/windows.ts', () => ({ stopWindowsListener: vi.fn(async () => {}) }));
 
 // The seams: no lsof in these tests, and the proxy factory can be slowed down or made to fail.
 vi.mock('../src/modules/devserver/proxy.ts', async (importOriginal) => {
@@ -144,6 +147,34 @@ describe('agent preview access', () => {
     await states();
     await expect(dev.interact(caller, {})).rejects.toThrow('Preview changed');
     expect(preview).not.toHaveBeenCalled();
+  });
+
+  it('waits for an older poll and then rechecks ownership before previewing', async () => {
+    const cwd = await realpath(repoDir);
+    const caller = await t.sessions.create({ repoId, cwd, provider: 'codex' });
+    const server = { pid: 51, name: 'node', port: 4321, host: '127.0.0.1', command: 'node dev', cwd };
+    let release = () => {};
+    const pending = new Promise<(typeof server)[]>((resolve) => {
+      release = () => resolve([server]);
+    });
+    vi.mocked(detectServers)
+      .mockResolvedValueOnce([server])
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce([{ ...server, cwd: path.dirname(cwd) }]);
+    await states();
+    const now = Date.now;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + 2000);
+    try {
+      const poll = states();
+      await eventually(() => vi.mocked(detectServers).mock.calls.length === 2, { what: 'pending poll' });
+      const request = expect(dev.interact(caller, {})).rejects.toThrow('Preview changed');
+      release();
+      await Promise.all([poll, request]);
+      expect(detectServers).toHaveBeenCalledTimes(3);
+      expect(preview).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('rejects concurrent edits and cancels pending steps on session removal or shutdown', async () => {
@@ -296,10 +327,24 @@ describe('devserver process races', () => {
       vi.mocked(detectServers).mockResolvedValue([{ ...server, pid: 999_001 }]);
       const [shown] = await states();
       vi.mocked(detectServers).mockResolvedValue([{ ...server, pid: 999_002 }]);
-      const stop = { repoId, configId: shown?.configId, pid: shown?.pid };
+      const stop = {
+        repoId,
+        configId: shown?.configId,
+        pid: shown?.pid,
+        instanceId: shown?.detected?.instanceId,
+      };
       expect(await t.call('devserver.stop', stop)).toMatchObject({ ok: false, error: { code: 'conflict' } });
       expect(kill).not.toHaveBeenCalled();
-      expect((await t.call('devserver.stop', { ...stop, pid: 999_002 })).ok).toBe(true);
+      const [replacement] = await states();
+      expect(
+        (
+          await t.call('devserver.stop', {
+            ...stop,
+            pid: 999_002,
+            instanceId: replacement?.detected?.instanceId,
+          })
+        ).ok,
+      ).toBe(true);
       expect(kill).toHaveBeenCalledWith(999_002, 'SIGTERM');
     } finally {
       kill.mockRestore();
@@ -316,7 +361,12 @@ describe('devserver process races', () => {
       ]);
       const [shown] = await states();
       expect(
-        await t.call('devserver.stop', { repoId, configId: shown?.configId, pid: shown?.pid }),
+        await t.call('devserver.stop', {
+          repoId,
+          configId: shown?.configId,
+          pid: shown?.pid,
+          instanceId: shown?.detected?.instanceId,
+        }),
       ).toMatchObject({ ok: false, error: { code: 'internal' } });
       expect((await states())[0]?.detected?.instanceId).toBe(shown?.detected?.instanceId);
     } finally {
@@ -342,7 +392,12 @@ describe('devserver process races', () => {
         .mockResolvedValue([{ ...server, started: '200' }]);
       const [shown] = await states();
       expect(
-        await t.call('devserver.stop', { repoId, configId: shown?.configId, pid: shown?.pid }),
+        await t.call('devserver.stop', {
+          repoId,
+          configId: shown?.configId,
+          pid: shown?.pid,
+          instanceId: shown?.detected?.instanceId,
+        }),
       ).toMatchObject({ ok: false, error: { code: 'conflict' } });
       expect(kill).not.toHaveBeenCalled();
       expect(proxy.close).toHaveBeenCalledOnce();
@@ -356,12 +411,26 @@ describe('devserver process races', () => {
         pid: shown?.pid,
         instanceId: shown?.detected?.instanceId,
       };
+      expect(await t.call('devserver.stop', { repoId, configId: old.configId, pid: old.pid })).toMatchObject({
+        ok: false,
+        error: { code: 'conflict' },
+      });
       expect(await t.call('devserver.stop', old)).toMatchObject({ ok: false, error: { code: 'conflict' } });
       expect(kill).not.toHaveBeenCalled();
       expect(
         (await t.call('devserver.stop', { ...old, instanceId: replacement?.detected?.instanceId })).ok,
       ).toBe(true);
-      expect(kill).toHaveBeenCalledWith(server.pid, 'SIGTERM');
+      if (process.platform === 'win32') {
+        expect(stopWindowsListener).toHaveBeenCalledExactlyOnceWith(
+          server.pid,
+          '200',
+          expect.any(AbortSignal),
+        );
+        expect(kill).not.toHaveBeenCalled();
+      } else {
+        expect(stopWindowsListener).not.toHaveBeenCalled();
+        expect(kill).toHaveBeenCalledWith(server.pid, 'SIGTERM');
+      }
     } finally {
       kill.mockRestore();
     }
