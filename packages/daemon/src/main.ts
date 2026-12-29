@@ -3,6 +3,7 @@ import { configFromEnv, isPackaged } from './core/config.ts';
 import { createLogger, daemonLogFile, describeError } from './core/log.ts';
 import { adoptShellPath } from './core/shellPath.ts';
 import { startDaemon } from './daemon.ts';
+import { previewPort } from './previewPort.ts';
 
 /**
  * Entry point. Started by the Electron shell as a utility process (D14: it lives exactly as
@@ -29,6 +30,7 @@ process.on('uncaughtException', (error) =>
   crashLog.error('uncaught exception (the daemon keeps running)', describeError(error)),
 );
 const daemon = await startDaemon(config, {
+  preview: parentPort ? previewPort(parentPort) : undefined,
   keepAwake: (on) => parentPort?.postMessage({ type: 'keepAwake', on } satisfies KeepAwakeMessage),
   openAtLogin: (on) => parentPort?.postMessage({ type: 'openAtLogin', on } satisfies OpenAtLoginMessage),
 }).catch((error: unknown) => {

@@ -1,7 +1,7 @@
 import { chmod, mkdir, readFile, realpath } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
-import type { DevServerLog, DevServerState } from '@aieditor/shared';
+import type { DevServerLog, DevServerState, PreviewDriver } from '@aieditor/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { detectServers } from '../src/modules/devserver/detect.ts';
 import { registerDevServer } from '../src/modules/devserver/index.ts';
@@ -44,6 +44,8 @@ const fakeProxy = (port: number): PreviewProxy & { close: ReturnType<typeof vi.f
   close: vi.fn(async () => {}),
 });
 
+let dev: ReturnType<typeof registerDevServer>;
+const preview = vi.fn<PreviewDriver>();
 let t: TestContext;
 let repoDir: string;
 let repoId: string;
@@ -78,7 +80,8 @@ describe('device access', () => {
 
 beforeEach(async () => {
   t = await testContext();
-  registerDevServer(t.router, t.ctx, { agentProcesses: () => new Map([[77, 'then']]) });
+  preview.mockReset().mockResolvedValue({ text: 'Demo', controls: [] });
+  dev = registerDevServer(t.router, t.ctx, { preview, agentProcesses: () => new Map([[77, 'then']]) });
   const repo = await emptyRepo();
   repoDir = repo.dir;
   repoId = (await t.repos.open(repo.dir)).id;
@@ -103,6 +106,59 @@ afterEach(async () => {
   );
   vi.mocked(detectServers).mockReset();
   vi.mocked(detectServers).mockResolvedValue([]);
+});
+
+describe('agent preview access', () => {
+  it('only offers the live checkout proxy, even for a chat owned by the main project', async () => {
+    const root = await realpath(repoDir);
+    const caller = await t.sessions.create({ repoId: 'parent', cwd: root, provider: 'codex' });
+    await expect(dev.interact(caller, {})).rejects.toThrow('Open Preview');
+    const listener = { pid: 51, name: 'node', port: 4321, host: '127.0.0.1', command: 'node dev', cwd: root };
+    vi.mocked(detectServers).mockResolvedValue([
+      listener,
+      { ...listener, port: 4322, cwd: path.dirname(root) },
+    ]);
+    vi.mocked(startPreviewProxy)
+      .mockResolvedValueOnce(fakeProxy(51000))
+      .mockResolvedValueOnce(fakeProxy(51001));
+    await states();
+    await expect(dev.interact({ ...caller, worktreePath: path.dirname(root) }, {})).rejects.toThrow(
+      'Open Preview',
+    );
+    expect(preview).not.toHaveBeenCalled();
+    await expect(dev.interact(caller, { screenshot: true })).resolves.toMatchObject({ text: 'Demo' });
+    expect(preview).toHaveBeenCalledWith(
+      ['http://127.0.0.1:51000'],
+      { screenshot: true },
+      expect.any(AbortSignal),
+    );
+  });
+
+  it('rejects concurrent edits and cancels pending steps on session removal or shutdown', async () => {
+    const cwd = await realpath(repoDir);
+    const caller = await t.sessions.create({ repoId, cwd, provider: 'codex' });
+    vi.mocked(detectServers).mockResolvedValue([
+      { pid: 51, name: 'node', port: 4321, host: '127.0.0.1', command: 'node dev', cwd },
+    ]);
+    await states();
+    preview.mockImplementation(
+      (_origins, _input, signal) =>
+        new Promise((_, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true });
+        }),
+    );
+    const first = expect(dev.interact(caller, {})).rejects.toThrow('cancelled');
+    await expect(dev.interact(caller, {})).rejects.toThrow('Another agent');
+    t.bus.emit('session.removed', { sessionId: caller.id });
+    await first;
+    const archived = expect(dev.interact({ ...caller, id: 'archive' }, {})).rejects.toThrow('cancelled');
+    t.bus.emit('session.updated', { ...caller, id: 'archive', archived: true });
+    await archived;
+    await expect(dev.interact({ ...caller, archived: true }, {})).rejects.toThrow('no longer active');
+    const second = expect(dev.interact({ ...caller, id: 'next' }, {})).rejects.toThrow('cancelled');
+    await stopDaemon();
+    await second;
+  });
 });
 
 describe('devserver process races', () => {

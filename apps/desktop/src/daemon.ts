@@ -6,8 +6,10 @@ import { APP_NAME, envVar } from '@aieditor/shared';
 import { app, dialog, utilityProcess } from 'electron';
 import type { KeepAwake } from './keepAwake.ts';
 import type { OpenAtLogin } from './loginItem.ts';
+import { attachPreview } from './preview.ts';
 import { shutdownProcess } from './shutdown.ts';
 import { DaemonSupervisor, describeExitCode } from './supervisor.ts';
+import { currentWindow } from './window.ts';
 
 /**
  * The daemon utility process: fork, restart after a crash, and shutdown. This module is its only owner (D14):
@@ -71,6 +73,7 @@ export function startDaemon(opts: {
         [envVar('PORT')]: String(port),
       },
     });
+    attachPreview(child, currentWindow);
     child.on('message', (m: { type?: string; on?: boolean }) => {
       if (m?.type === 'keepAwake') opts.keepAwake.set(m.on === true);
       if (m?.type === 'openAtLogin') opts.openAtLogin.set(m.on === true);

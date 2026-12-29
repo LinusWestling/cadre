@@ -1,3 +1,4 @@
+import type { PreviewDriver } from '@aieditor/shared';
 import type { DaemonContext } from '../core/context.ts';
 import type { Router } from '../core/router.ts';
 import { registerAgents } from './agents/index.ts';
@@ -21,7 +22,11 @@ import { createWorktreeService, registerWorktrees } from './worktrees/index.ts';
  * Every module is listed here once, by the scaffold. Workstreams implement their module's
  * register function and never need to edit this file (keeps parallel merges conflict-free).
  */
-export function registerModules(router: Router, ctx: DaemonContext): { stopRemote: () => Promise<void> } {
+export function registerModules(
+  router: Router,
+  ctx: DaemonContext,
+  preview?: PreviewDriver,
+): { stopRemote: () => Promise<void> } {
   registerRepos(router, ctx);
   registerGit(router, ctx);
   registerFs(router, ctx);
@@ -33,13 +38,14 @@ export function registerModules(router: Router, ctx: DaemonContext): { stopRemot
   // Usage first: the hub shows its plan windows in list_agents.
   const usage = registerUsage(router, ctx);
   const connectors = registerConnectors(router, ctx);
+  const devServer = registerDevServer(router, ctx, { agentProcesses: sessions.agentProcesses, preview });
   const hub = registerHub(router, ctx, {
+    devPreview: devServer.interact,
     proposeConnector: connectors.propose,
     worktrees,
     usage: () => usage.snapshot(),
   });
   registerPreview(router, ctx);
-  registerDevServer(router, ctx, { agentProcesses: sessions.agentProcesses });
   const terminals = registerTerminal(router, ctx);
   registerAgents(router, ctx, { terminals });
   const stopRemote = registerRemote(router, ctx, { agentMayAnswer: (r) => hub.service.agentMayAnswer(r) });

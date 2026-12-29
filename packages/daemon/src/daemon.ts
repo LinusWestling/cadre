@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
-import { APP_NAME, type EventMap, PROTOCOL_VERSION } from '@aieditor/shared';
+import { APP_NAME, type EventMap, PROTOCOL_VERSION, type PreviewDriver } from '@aieditor/shared';
 import type { DaemonConfig } from './core/config.ts';
 import type { DaemonContext } from './core/context.ts';
 import { EventBus } from './core/events.ts';
@@ -25,6 +25,7 @@ export interface RunningDaemon {
 
 /** What the process hosting the daemon (the Electron shell) wants to hear about. */
 export interface DaemonHost {
+  preview?: PreviewDriver;
   /** Remote access started needing, or stopped needing, an awake computer (D47). */
   keepAwake(on: boolean): void;
   /** Whether the app should open when the user logs in: remote access is switched on (D78). */
@@ -88,7 +89,7 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
 
   const router = new Router(log.child('rpc'));
   router.register('app.info', (_p, caller) => appInfo(caller.role));
-  const { stopRemote } = registerModules(router, ctx);
+  const { stopRemote } = registerModules(router, ctx, host?.preview);
 
   const appInfo = (role: 'desktop' | 'device') => ({
     name: APP_NAME,

@@ -20,7 +20,7 @@ workspace code. Domain data and wire contracts live here; product behavior stays
 | `events.ts` | `EventMap`, `EventTopic`, `DESKTOP_ONLY_TOPICS`; every daemon → client event payload. |
 | `protocol.ts` | WebSocket frames, close codes, HTTP route constants, `PROTOCOL_VERSION`. |
 | `methods.ts` | Composes all RPC tables into `METHODS`; derives `MethodName`, params and result types. |
-| `hubTools.ts` | `HUB_TOOLS`, input/result schemas and JSON-Schema conversion shared by the daemon hub and mock agent. |
+| `hubTools.ts` | `HUB_TOOLS`, input/result schemas and JSON-Schema conversion shared by the daemon hub and mock agent. Also defines the private desktop preview command and reply. |
 | `version.ts` | Release-tag lookup for Node entry points and packaging; separate package export. |
 | `methods.test.ts` | Checks RPC composition, validation and access contracts. |
 | `hubTools.test.ts` | Checks hub tool names and schemas. |
