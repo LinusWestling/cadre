@@ -45,6 +45,7 @@ const recent = (at: string) => Date.now() - Date.parse(at) < 24 * 60 * 60_000;
 export interface Persisted {
   summary: SessionSummary;
   items: ChatItem[];
+  prunedSendIds?: string[];
   /** Prompts waiting for the CLI, oldest first; sent in order when it runs. */
   pendingPrompts?: PendingPrompt[];
   /** Direct messages refused by the CLI and reports awaiting Claude's hook, with sender attribution. */
@@ -352,6 +353,7 @@ export class SessionStore {
         const p: Persisted = {
           summary: e.unmigratedTask ? { ...summary, task: e.unmigratedTask } : summary,
           items: e.items,
+          ...(e.prunedSendIds?.length ? { prunedSendIds: e.prunedSendIds } : {}),
         };
         if (e.pendingPrompts?.length)
           p.pendingPrompts = e.pendingPrompts.map(({ text, source, itemId, images, background }) => ({

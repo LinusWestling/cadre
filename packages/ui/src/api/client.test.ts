@@ -79,7 +79,7 @@ it('keeps large image sends below a one MiB message limit on a supporting phone 
   });
   const params = {
     sessionId: 's',
-    text: '🔎',
+    text: '🔎'.repeat(100000) + 'a' + '🔎'.repeat(100000),
     images: Array.from({ length: 5 }, () => ({ mimeType: 'image/jpeg' as const, data: 'a'.repeat(510000) })),
   };
   const call = api.call('session.prompt', params);
@@ -89,6 +89,7 @@ it('keeps large image sends below a one MiB message limit on a supporting phone 
     more: boolean;
   }[];
   expect(parts.length).toBeGreaterThan(2);
+  expect(parts.every((p) => !/[\uD800-\uDBFF]$/.test(p.data))).toBe(true);
   expect(parts.every((p, i) => JSON.stringify(p).length < 1048576 && p.more === i < parts.length - 1)).toBe(
     true,
   );

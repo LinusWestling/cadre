@@ -805,6 +805,22 @@ describe('deleteArchived (session.delete)', () => {
     await reg.stopAll();
   });
 
+  it('cannot reopen a child after confirmed deletion of its tree begins', async () => {
+    const { reg, dataDir, create } = await rig();
+    const parent = await create();
+    const child = await reg.create({
+      repoId: 'r',
+      cwd: dataDir,
+      provider: 'codex',
+      backend: 'codex-acp',
+      parentId: parent.id,
+    });
+    await reg.archive(parent.id, true);
+    const removing = deleteArchived(reg, [parent.id]);
+    await expect(reg.archive(child.id, false)).rejects.toMatchObject({ code: 'conflict' });
+    await expect(removing).resolves.toMatchObject({ deleted: 2 });
+    await reg.stopAll();
+  });
   it('keeps an archived session that still has an active child', async () => {
     const { reg, dataDir, create } = await rig();
     const parent = await create();

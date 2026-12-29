@@ -340,7 +340,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const [deleting, setDeleting] = useState<{ ids: string[]; count: number; title: string } | null>(null);
   const cancelDelete = useCallback(() => setDeleting(null), []);
   const [runDelete, deleteBusy] = useAction((ids: string[]) =>
-    deleteChats(cancelDelete, () => api.call('session.delete', { sessionIds: ids }), toast),
+    deleteChats(cancelDelete, () => api.call('session.delete', { sessionIds: ids, confirm: true }), toast),
   );
   const askDelete = (ids: string[]) => {
     if (deleteBusy) return toast('Still deleting archived chats. Try again once deletion finishes.', 'info');

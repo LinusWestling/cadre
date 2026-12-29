@@ -8,7 +8,11 @@ import { observePreview } from '../apps/desktop/dist/previewFeedback.js';
 
 async function serve(body) {
   const server = createServer((req, res) =>
-    res.writeHead(req.url.startsWith('/failed') ? 503 : 200, { 'Content-Type': 'text/html' }).end(body),
+    res
+      .writeHead(req.url.startsWith('/abort') ? 204 : req.url.startsWith('/failed') ? 503 : 200, {
+        'Content-Type': 'text/html',
+      })
+      .end(body),
   );
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -51,9 +55,10 @@ async function test() {
     window.progress=[];
     frame.addEventListener('dev-preview-progress',e=>window.progress.push(e.detail));
     frame.dataset.phase='loading';
-    setTimeout(()=>frame.dataset.phase='ready',220);
+
   `);
   await assert.rejects(run({}, [origin, shell]), /still loading/);
+  await wc.executeJavaScript("frame.dataset.phase='ready'");
   const page = await run({});
   assert.equal(await wc.executeJavaScript("document.querySelector('iframe').dataset.phase"), 'ready');
   assert.equal(await wc.executeJavaScript('document.body.firstChild.style.pointerEvents'), 'none');
@@ -122,6 +127,14 @@ async function test() {
   await wc.executeJavaScript(`
     window.documents=[];
     frame.addEventListener('dev-preview-document',e=>documents.push(e.detail));
+    frame.addEventListener('load',()=>documents.push({phase:'load'}));
+    frame.src='${origin}/abort';
+  `);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const aborted = await wc.executeJavaScript('window.documents');
+  assert.equal(aborted.at(-1)?.phase, 'ready', JSON.stringify(aborted));
+  await wc.executeJavaScript(`
+    window.documents=[];
     frame.src='${origin}/failed?private=secret';
   `);
   await new Promise((resolve) => setTimeout(resolve, 300));
@@ -131,6 +144,8 @@ async function test() {
     JSON.stringify(signals),
   );
   assert(!JSON.stringify(signals).includes('secret'));
+  // No active React listener consumed this hidden document.
+  assert.equal(await wc.executeJavaScript('frame.pendingDocument?.status'), 503);
   const pending = run({
     steps: [
       { action: 'wait', selector: '#never' },

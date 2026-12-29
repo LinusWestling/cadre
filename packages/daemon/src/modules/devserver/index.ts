@@ -154,10 +154,10 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
     return [...new Set([repoPath, ...wt.map((c) => c.path)])];
   }
 
-  function scan(repoId: string, repoPath: string, fresh = false): Promise<Found[]> {
+  function scan(repoId: string, repoPath: string, fresh = false): Scan {
     const cached = scans.get(repoId);
     if (!fresh && cached && (cached.at === undefined || Date.now() - cached.at < DETECT_CACHE_MS))
-      return cached.p;
+      return cached;
     const entry: Scan = { p: Promise.resolve([]) };
     entry.p = (async () => {
       // Stop and agent access need a snapshot taken after the request. Queue it
@@ -218,7 +218,7 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
       entry.at = Date.now();
     };
     entry.p.then(done, done);
-    return entry.p;
+    return entry;
   }
 
   async function foundSnapshot(f: Found): Promise<DevServerState> {
@@ -442,8 +442,9 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
   router.register('devserver.state', async ({ repoId, scope }) => {
     const repo = await ctx.repos.requireLocation(repoId);
     if (scope === 'external') {
-      const detected = await scan(repoId, repo.path);
-      if (scans.get(repoId)?.failed)
+      const selected = scan(repoId, repo.path);
+      const detected = await selected.p;
+      if (selected.failed)
         return fail(
           'internal',
           'Could not discover external servers. Check process permissions or add a run configuration.',
@@ -456,7 +457,7 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
         ? []
         : scope === 'known'
           ? [...found.values()].filter((f) => f.repoId === repoId && f.proxy)
-          : scan(repoId, repo.path),
+          : scan(repoId, repo.path).p,
     ]);
     const configured = configs.map((c) => {
       const r = runs.get(key(repoId, c.id));
@@ -493,8 +494,9 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
   router.register('devserver.stop', async ({ repoId, configId, pid, instanceId }) => {
     if (configId.startsWith(DETECTED_PREFIX)) {
       // Look again first: the port may belong to another process by now, and that one was not asked about.
-      await scan(repoId, (await ctx.repos.requireLocation(repoId)).path, true);
-      if (scans.get(repoId)?.failed)
+      const selected = scan(repoId, (await ctx.repos.requireLocation(repoId)).path, true);
+      await selected.p;
+      if (selected.failed)
         return fail('internal', 'Could not read which servers run. Nothing was stopped: try again.');
     }
     const f = found.get(key(repoId, configId));
@@ -624,12 +626,14 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
             ? 'The server is still starting. Wait for Ready or check the logs.'
             : 'Server startup interrupted. Check Preview logs.',
         );
-      if (known.length) await scan(checkout, caller.worktreePath, true);
+      let discovery: Scan | undefined;
+      if (known.length) await scan(checkout, caller.worktreePath, true).p;
       else if (!origins.length) {
         // A request can precede the first poll. Only discover a registered checkout here.
         const location = await ctx.repos.requireLocation(checkout).catch(() => null);
         if (location && !cancel.aborted) {
-          const fresh = await scan(checkout, location.path, true);
+          discovery = scan(checkout, location.path, true);
+          const fresh = await discovery.p;
           for (const f of fresh.filter(eligible)) {
             if (cancel.aborted) break;
             const proxy = await foundProxy(f);
@@ -644,7 +648,7 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
       if (!origins.length)
         return fail(
           'not_found',
-          scans.get(checkout)?.failed
+          discovery?.failed
             ? `Background server discovery failed. See app_guide for ${REPO_CONFIG_DIR}/run.json and use Start in Preview → Dev server.`
             : 'Open Preview → Dev server in this checkout. Start the project server here and wait for HTTP readiness.',
         );

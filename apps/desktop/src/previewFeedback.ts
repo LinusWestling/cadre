@@ -5,7 +5,12 @@ import type { WebContents } from 'electron';
 // URLs with credentials or console messages cross into the toolbar.
 export function notifyFrame(origin: string, event: string, detail: unknown) {
   const frame = document.querySelector<HTMLIFrameElement>('iframe[data-testid="dev-frame"]');
-  if (frame && new URL(frame.src).origin === origin) frame.dispatchEvent(new CustomEvent(event, { detail }));
+  if (!frame || new URL(frame.src).origin !== origin) return;
+  // React disconnects layout effects in a hidden Activity while the iframe keeps loading.
+  // Leave the last navigation on that exact frame until its listener or load handler consumes it.
+  if (event === 'dev-preview-document' && !['runtime', 'path'].includes((detail as { phase: string }).phase))
+    Object.assign(frame, { pendingDocument: detail });
+  frame.dispatchEvent(new CustomEvent(event, { detail }));
 }
 
 export function observePreview(wc: WebContents) {
@@ -20,20 +25,37 @@ export function observePreview(wc: WebContents) {
     ]);
     void wc.mainFrame.executeJavaScript(`(${notifyFrame.toString()})(...${args})`).catch(() => {});
   }
+  const navigating = new Set<number>();
   wc.on('did-start-navigation', (event) => {
-    if (!event.isMainFrame && !event.isSameDocument && event.frame?.parent === wc.mainFrame)
+    if (!event.isMainFrame && !event.isSameDocument && event.frame?.parent === wc.mainFrame) {
+      navigating.add(event.frame.frameTreeNodeId);
       report(event.url, 'connecting');
+    }
   });
   const direct = (pid: number, routing: number) =>
-    wc.mainFrame.frames.some((f) => f.processId === pid && f.routingId === routing);
+    wc.mainFrame.frames.find((f) => f.processId === pid && f.routingId === routing);
   wc.on('did-frame-navigate', (_event, url, code, _text, main, pid, routing) => {
-    if (!main && direct(pid, routing)) report(url, code >= 400 ? 'failed' : 'loading', code);
+    const frame = !main && direct(pid, routing);
+    if (!frame) return;
+    navigating.delete(frame.frameTreeNodeId);
+    report(url, code >= 400 ? 'failed' : 'loading', code);
   });
   wc.on('did-navigate-in-page', (_event, url, main, pid, routing) => {
     if (!main && direct(pid, routing)) report(url, 'path');
   });
   wc.on('did-fail-load', (_event, code, _message, url, main, pid, routing) => {
-    if (!main && code !== -3 && direct(pid, routing)) report(url, 'failed');
+    const frame = !main && direct(pid, routing);
+    if (!frame || code === -3) return;
+    navigating.delete(frame.frameTreeNodeId);
+    report(url, 'failed');
+  });
+  // An aborted navigation (including HTTP 204) may keep the old document without firing load.
+  // Wait until all replacement navigations settle before restoring the retained page.
+  wc.on('did-stop-loading', () => {
+    if (wc.isDestroyed() || wc.isLoading()) return;
+    for (const frame of wc.mainFrame.frames)
+      if (navigating.has(frame.frameTreeNodeId)) report(frame.url, 'ready');
+    navigating.clear();
   });
   wc.on('console-message', (event) => {
     if (event.level === 'error' && event.frame?.parent === wc.mainFrame && /^Uncaught\b/.test(event.message))

@@ -452,9 +452,13 @@ export class ApiClient {
         continue;
       }
       // Mobile relays can impose a smaller per-message limit than the daemon.
-      for (let i = 0; i < frame.length; i += REQUEST_PART_CHARS) {
-        const end = i + REQUEST_PART_CHARS;
+      for (let i = 0; i < frame.length; ) {
+        let end = Math.min(frame.length, i + REQUEST_PART_CHARS);
+        // Keep surrogate pairs together so each part's UTF-8 byte count adds up to the request size.
+        const last = frame.charCodeAt(end - 1);
+        if (end < frame.length && last >= 0xd800 && last <= 0xdbff) end--;
         ws.send(JSON.stringify({ type: 'part', data: frame.slice(i, end), more: end < frame.length }));
+        i = end;
       }
     }
   }

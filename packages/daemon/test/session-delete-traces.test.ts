@@ -6,6 +6,8 @@ import { ClaudeStatusLineWatcher, claudeDropDir } from '../src/modules/usage/cla
 import { createWorktreeService, registerWorktrees } from '../src/modules/worktrees/index.ts';
 import { testContext } from './support/context.ts';
 import { eventually } from './support/eventually.ts';
+import { newRepo } from './support/git.ts';
+import { tempDir } from './support/tmp.ts';
 
 const readJson = async (file: string) => JSON.parse(await readFile(file, 'utf8'));
 const gone = (file: string) =>
@@ -15,6 +17,18 @@ const gone = (file: string) =>
   );
 
 describe('a deleted chat leaves nothing behind', () => {
+  it('protects archived chats restored at startup before any agent resumes', async () => {
+    const { ctx, router, sessions } = await testContext();
+    const repo = await newRepo();
+    const cwd = path.join(await tempDir(), 'checkout');
+    repo.git('worktree', 'add', '-qb', 'saved', cwd);
+    const chat = await sessions.create({ repoId: 'r', cwd, provider: 'codex' });
+    await sessions.archive(chat.id, true);
+    registerWorktrees(router, ctx, createWorktreeService(ctx));
+    await eventually(() => repo.git('worktree', 'list', '--porcelain').includes('locked '));
+    for (const stop of ctx.onStop) await stop();
+    expect(repo.git('worktree', 'list', '--porcelain')).toContain('locked ');
+  });
   it('goes from the preview list and the worktree labels, and leaves those of other chats', async () => {
     const { ctx, router } = await testContext();
     const dir = ctx.config.dataDir;

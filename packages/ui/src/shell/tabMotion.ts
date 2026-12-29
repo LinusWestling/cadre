@@ -4,6 +4,13 @@ import type { TabId } from '../state/app.tsx';
 
 export const TABS = ['agent', 'review', 'preview'] as const;
 
+export function visitedTabs(visited: ReadonlySet<string>, tab: TabId, split: boolean) {
+  if (visited.has(tab) && (!split || visited.has('preview'))) return visited;
+  const next = new Set(visited).add(tab);
+  if (split) next.add('preview');
+  return next;
+}
+
 export function tabDirection(from: TabId | null, to: TabId | null) {
   return from && to ? Math.sign(TABS.indexOf(to) - TABS.indexOf(from)) : 0;
 }

@@ -7,6 +7,8 @@ import { Icon } from '../../design/Icon.tsx';
 import { Modal } from '../../design/Modal.tsx';
 import { Popover } from '../../design/Popover.tsx';
 import { useBranches } from '../../domains/git/data.ts';
+import { hasChat } from '../../domains/git/mergeBack.ts';
+import { useSessions } from '../../domains/sessions/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { pushToast } from './gitToast.tsx';
 import type { useGit } from './useGit.ts';
@@ -33,11 +35,13 @@ export function MergeModal({
   const pick = usePopover();
 
   const chosen = branches.find((b) => b.name === from);
+  const chats = useSessions();
+  const kept = chosen?.worktreePath && (!chats.loaded || hasChat(chosen.worktreePath, chats.list));
 
   const [merge, busy] = useAction(async () => {
     if (!from || !repo) return;
     const r = await run('git.merge', { ref: from });
-    if (r?.ok && removeWt && chosen?.worktreePath) {
+    if (r?.ok && removeWt && !kept && chosen?.worktreePath) {
       try {
         await api.call('worktree.remove', { repoId: repo.id, path: chosen.worktreePath });
       } catch (e) {
@@ -142,11 +146,15 @@ export function MergeModal({
           )}
         </div>
       )}
-      {chosen?.worktreePath && (
-        <div className="row sm">
-          <Checkbox on={removeWt} onChange={setRemoveWt} label="Remove the worktree after a clean merge" />
-          Remove the worktree after a clean merge
-        </div>
+      {kept ? (
+        <div className="t3 xs">The worktree will stay available for saved chats.</div>
+      ) : (
+        chosen?.worktreePath && (
+          <div className="row sm">
+            <Checkbox on={removeWt} onChange={setRemoveWt} label="Remove the worktree after a clean merge" />
+            Remove the worktree after a clean merge
+          </div>
+        )
       )}
       <div className="t3 xs">
         Uncommitted changes stay where they are. If they touch the same files, Git stops and tells you.

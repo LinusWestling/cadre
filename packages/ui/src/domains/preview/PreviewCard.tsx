@@ -7,7 +7,7 @@ import { useView } from '../../state/app.tsx';
 import { samePath } from '../../state/checkout.ts';
 import { useDevServers } from './data.ts';
 import { devLogKey } from './devLogs.ts';
-import { PreviewDock, previewServer } from './workspace.ts';
+import { cardTrigger, PreviewDock, previewServer } from './workspace.ts';
 
 export function PreviewCard({
   session,
@@ -22,7 +22,7 @@ export function PreviewCard({
   const { repo, pending } = useView();
   const repoId = !pending && repo && samePath(repo.path, session.worktreePath) ? repo.id : undefined;
   const [auto, setAuto] = usePref<boolean>('preview.autoOpen', false, (v) => v === 'true');
-  const activity = dock?.activity?.sessionId === session.id ? dock.activity : undefined;
+  const request = dock?.activity?.sessionId === session.id ? dock.activity : undefined;
   const launch = session.recent?.find(
     (t) =>
       t.status === 'running' &&
@@ -30,9 +30,10 @@ export function PreviewCard({
         t.title,
       ),
   );
-  const [dismissed, dismiss] = useState<string>();
-  const trigger = activity?.requestId ?? launch?.id;
-  const show = expanded || (!!trigger && trigger !== dismissed);
+  const [dismissed, dismiss] = useState<{ requestId: string | undefined; launchId: string | undefined }>();
+  const trigger = cardTrigger(request, launch?.id, dismissed);
+  const activity = trigger === 'launch' ? undefined : request;
+  const show = expanded || !!trigger;
   const servers = useDevServers(show && !dock?.split ? repoId : undefined);
   const server = previewServer(servers.data, activity);
   const { reload } = servers;
@@ -101,7 +102,7 @@ export function PreviewCard({
         icon="x"
         label="Dismiss preview card"
         onClick={() => {
-          dismiss(trigger);
+          dismiss({ requestId: request?.requestId, launchId });
           onClose();
         }}
       />

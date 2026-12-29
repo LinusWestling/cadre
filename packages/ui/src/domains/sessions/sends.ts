@@ -76,8 +76,6 @@ function createSendStore(api: SendApi, sessionId: string, transcript: LiveStore<
     images?: PromptImage[],
     onStart?: (clientSendId: string) => void,
   ): Promise<boolean> {
-    // Keep listening to the transcript through a chat switch, including any catch-up in flight.
-    start();
     // The phone restores the original attachment objects. Only an explicit resubmission
     // of that unchanged draft on a deduplicating daemon may reuse the send id.
     const retry =
@@ -91,6 +89,8 @@ function createSendStore(api: SendApi, sessionId: string, transcript: LiveStore<
           )
         : undefined;
     if (retry) dispatch({ type: 'dismiss', id: retry.id });
+    // Dismiss can release the last reader. Keep listening even through a chat switch.
+    start();
     const attemptId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
       byte.toString(16).padStart(2, '0'),
     ).join('');
@@ -110,7 +110,8 @@ function createSendStore(api: SendApi, sessionId: string, transcript: LiveStore<
         ...(api.role ? { source: api.role } : {}),
         at: new Date().toISOString(),
         ...pictureParams,
-        ...(current && !retry ? { held: true } : {}),
+        ...(current ? { held: true } : {}),
+        ...(retry ? { resubmitted: true } : {}),
       },
       items: transcript.getSnapshot().data,
     });
@@ -129,8 +130,8 @@ function createSendStore(api: SendApi, sessionId: string, transcript: LiveStore<
         if (!state.pending.some((p) => p.id === id)) return;
         const snapshot = transcript.getSnapshot();
         if (snapshot.error || !snapshot.loaded || api.state !== 'open') return fail('error');
-        if (!retry) dispatch({ type: 'release', id, items: snapshot.data });
-        prompt();
+        dispatch({ type: 'release', id, items: snapshot.data });
+        if (state.pending.some((p) => p.id === id)) prompt();
       });
     }
     return settled;

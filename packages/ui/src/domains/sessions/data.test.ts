@@ -142,6 +142,33 @@ const visit = async (d: ReturnType<typeof daemon>, id: string) => {
 };
 
 describe('session sends', () => {
+  it('holds a phone image retry through slow catch-up and accepts a late original', async () => {
+    const d = daemon();
+    Object.assign(d.api, { role: 'device', requestParts: true });
+    let id: string | undefined;
+    d.api.answer('session.prompt', ({ clientSendId }) => {
+      id = clientSendId;
+      throw new Error('dropped');
+    });
+    const chat = sendStore(d.api, 's');
+    const off = chat.subscribe(() => {});
+    await flush();
+    const images = [{ mimeType: 'image/jpeg' as const, data: 'a' }];
+    await chat.send('photo', images);
+    off();
+    d.hold = true;
+    const retry = chat.send('photo', images);
+    expect(chat.getSnapshot().pending[0]?.held).toBe(true);
+    d.put(
+      's',
+      { ...landed('photo', id), source: 'device', images: [{ mimeType: 'image/jpeg' }] } as ChatItem,
+      false,
+    );
+    await d.release();
+    await expect(retry).resolves.toBe(true);
+    expect(d.api.callsOf('session.prompt')).toBe(1);
+  });
+
   it('reuses the phone id only for an explicitly resubmitted unchanged image draft', async () => {
     const d = daemon();
     Object.assign(d.api, { role: 'device', requestParts: true });

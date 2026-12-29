@@ -44,6 +44,7 @@ export class WorktreeService {
   #file: string;
   #tags: Record<string, WorktreeTag> = {};
   #loaded: Promise<void> | null = null;
+  #inUse: (dir: string) => boolean;
   #sessionTitle: (sessionId: string) => string | undefined;
 
   constructor(opts: {
@@ -51,11 +52,13 @@ export class WorktreeService {
     dataDir: string;
     /** `sibling` or an absolute folder (Settings.worktreeRoot). */
     worktreeRoot: () => string;
+    inUse?: (dir: string) => boolean;
     sessionTitle?: (sessionId: string) => string | undefined;
   }) {
     this.#repos = opts.repos;
     this.#root = opts.worktreeRoot;
     this.#file = path.join(opts.dataDir, 'worktrees.json');
+    this.#inUse = opts.inUse ?? (() => false);
     this.#sessionTitle = opts.sessionTitle ?? (() => undefined);
   }
 
@@ -195,6 +198,11 @@ export class WorktreeService {
     // Only linked worktrees of this repo, never the main checkout or an arbitrary folder.
     if (!entry) return fail('not_found', 'not a worktree of this repository');
     if (entry.isMain) return fail('forbidden', 'the main checkout cannot be removed');
+    if (this.#inUse(entry.path))
+      return fail(
+        'conflict',
+        'A saved chat uses this worktree. Delete the archived chat in the app to release it.',
+      );
     const args = ['worktree', 'remove', ...(force ? ['--force'] : []), entry.path];
     const r = await runGit(main, args);
     let result: GitOpResult = { ok: r.exitCode === 0, ...r };

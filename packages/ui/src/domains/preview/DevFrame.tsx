@@ -13,6 +13,12 @@ import {
 } from './frameStatus.ts';
 import { frameBounds, widthKey } from './viewport.ts';
 
+function takeDocument(target: HTMLIFrameElement & { pendingDocument?: DocumentSignal }) {
+  const signal = target.pendingDocument;
+  delete target.pendingDocument;
+  return signal;
+}
+
 export function DevFrame({
   src,
   localUrl,
@@ -51,8 +57,11 @@ export function DevFrame({
   useLayoutEffect(() => {
     const target = frame.current;
     if (!target) return;
-    const update = (e: Event) =>
-      setPage((old) => documentChange(old, (e as CustomEvent<DocumentSignal>).detail, Date.now()));
+    const update = (e?: Event) => {
+      const signal = takeDocument(target) ?? (e as CustomEvent<DocumentSignal> | undefined)?.detail;
+      if (signal) setPage((old) => documentChange(old, signal, Date.now()));
+    };
+    update();
     const step = (e: Event) => reportStep(activityLabel((e as CustomEvent<StepNotice>).detail));
     target.addEventListener('dev-preview-document', update);
     target.addEventListener('dev-preview-progress', step);
@@ -107,7 +116,16 @@ export function DevFrame({
             <iframe
               ref={frame}
               data-phase={page.phase}
-              onLoad={() => setPage((old) => documentChange(old, { phase: 'ready' }, Date.now()))}
+              onLoad={(e) => {
+                const signal = takeDocument(e.currentTarget);
+                setPage((old) =>
+                  documentChange(
+                    signal ? documentChange(old, signal, Date.now()) : old,
+                    { phase: 'ready' },
+                    Date.now(),
+                  ),
+                );
+              }}
               onError={() => setPage((old) => documentChange(old, { phase: 'failed' }, Date.now()))}
               title="Dev server preview"
               src={src}

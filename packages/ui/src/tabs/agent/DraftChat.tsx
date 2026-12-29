@@ -217,7 +217,7 @@ export function DraftChat({
           : await api.call('session.create', { ...base, prompt: text });
       const deliver = got ? !promptArrived(got.items) : separatePrompt;
       if (cancelStart.current) {
-        await api.call('session.close', { sessionId: s.id });
+        await api.call('session.archive', { sessionId: s.id, archived: true });
         setStartStatus('canceled');
         return false;
       }

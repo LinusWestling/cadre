@@ -26,7 +26,7 @@ import { FolderReview } from '../tabs/review/FolderReview.tsx';
 import { ReviewTab } from '../tabs/review/ReviewTab.tsx';
 import { QuitModal, UpdateChip, UpdatePrompt } from './Prompts.tsx';
 import { TopBar } from './TopBar.tsx';
-import { TABS, useTabMotion } from './tabMotion.ts';
+import { TABS, useTabMotion, visitedTabs } from './tabMotion.ts';
 
 /** App frame: top bar + the active tab's body (or settings), plus the shell's overlays. */
 export function Shell() {
@@ -65,7 +65,8 @@ export function Shell() {
   };
   const dock = usePreviewDock(pending ? undefined : view?.id);
   const [visited, setVisited] = useState<ReadonlySet<string>>(() => new Set([tab]));
-  if (!visited.has(tab)) setVisited(new Set([...visited, tab]));
+  const mounted = visitedTabs(visited, tab, dock.split);
+  if (mounted !== visited) setVisited(mounted);
   useEffect(() => setStatus(statusRpc.data), [statusRpc.data]);
   useEvent('git.changed', (s) => s.repoId === view?.id && setStatus(s));
   useGlobalShortcuts();
@@ -141,7 +142,7 @@ export function Shell() {
             {!firstRun && !settingsPage && restoring && <div data-testid="restoring" />}
             {!firstRun &&
               !restoring &&
-              TABS.filter((t) => visited.has(t) || (t === 'preview' && dock.split)).map((t) => (
+              TABS.filter((t) => mounted.has(t)).map((t) => (
                 // A tab that was opened stays mounted while another one shows: its selection, scroll position,
                 // open file and loaded page are there on return. Hidden, its effects (key handlers, timers) are off.
                 <Activity

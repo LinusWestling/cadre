@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { activityLabel, documentChange, initialPage, pageLabel } from './frameStatus.ts';
-import { previewServer } from './workspace.ts';
+import { cardTrigger, previewServer } from './workspace.ts';
 
 it('separates the HTTP response, slow document load, ready state and subsequent navigation', () => {
   const start = initialPage(100);
@@ -37,6 +37,11 @@ it('opens only the server identified for the agent when two are available', () =
     repoId: 'repo',
     configs: ['mine'],
   };
+  const finished = { ...activity, phase: 'finished' as const };
+  const dismissed = { requestId: 'one', launchId: 'old' };
+  expect(cardTrigger(finished, 'old', dismissed)).toBeUndefined();
+  expect(cardTrigger(finished, 'new', dismissed)).toBe('launch');
+  expect(cardTrigger({ ...activity, requestId: 'two' }, 'old', dismissed)).toBe('request');
   expect(previewServer(states, activity)).toBe(states[1]);
   expect(previewServer(states.slice(0, 1), activity)).toBeUndefined();
 });

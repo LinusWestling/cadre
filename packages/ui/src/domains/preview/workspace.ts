@@ -13,6 +13,17 @@ export interface OpenServer {
   logs: boolean;
 }
 
+export function cardTrigger(
+  activity: Activity | undefined,
+  launchId: string | undefined,
+  dismissed?: { requestId: string | undefined; launchId: string | undefined },
+) {
+  const freshRequest = activity && activity.requestId !== dismissed?.requestId;
+  if (freshRequest && (activity.phase === 'acting' || activity.phase === 'finding')) return 'request';
+  if (launchId && launchId !== dismissed?.launchId) return 'launch';
+  return freshRequest ? 'request' : undefined;
+}
+
 export function previewServer(states: DevServerState[] | undefined, activity: Activity | undefined) {
   const wanted = activity?.configs ?? [];
   const eligible = states?.filter((s) => !wanted.length || wanted.includes(s.configId));

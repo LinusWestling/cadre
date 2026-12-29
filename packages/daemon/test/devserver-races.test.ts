@@ -502,6 +502,23 @@ describe('devserver process races', () => {
     }
   });
 
+  it('keeps an external scan failure when an agent requests a fresh scan', async () => {
+    const caller = await t.sessions.create({ repoId, cwd: await realpath(repoDir), provider: 'codex' });
+    let reject!: (e: Error) => void;
+    vi.mocked(detectServers).mockImplementationOnce(
+      () =>
+        new Promise((_, no) => {
+          reject = no;
+        }),
+    );
+    const poll = t.call('devserver.state', { repoId, scope: 'external' });
+    await eventually(() => !!reject);
+    const agent = dev.interact(caller, {}).catch(() => null);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    reject(new Error('process list failed'));
+    await agent;
+    expect(await poll).toMatchObject({ ok: false, error: { code: 'internal' } });
+  });
   it('explains how to use a managed server when discovery fails', async () => {
     const caller = await t.sessions.create({ repoId, cwd: await realpath(repoDir), provider: 'codex' });
     vi.mocked(detectServers).mockRejectedValue(new Error('private details'));

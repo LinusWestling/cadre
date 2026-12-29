@@ -159,7 +159,7 @@ export function registerSessions(
     return null;
   });
   router.register('session.close', async (p) => {
-    await reg.close(p.sessionId);
+    await reg.archive(p.sessionId, true);
     return null;
   });
   router.register('session.retry', (p) => reg.retry(p.sessionId));
