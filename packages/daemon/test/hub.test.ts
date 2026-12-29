@@ -58,7 +58,9 @@ afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c();
 });
 
-async function rig(o: { nativeHubWaitMs?: number } = {}): Promise<Rig> {
+async function rig(
+  o: { nativeHubWaitMs?: number; devPreview?: Parameters<typeof registerHub>[2]['devPreview'] } = {},
+): Promise<Rig> {
   const repo = await emptyRepo();
   cleanups.push(async () => {
     await repo.cleanup();
@@ -161,6 +163,7 @@ describe('hub MCP server through the stdio shim', () => {
         'add_connector',
         'answer_permission',
         'app_guide',
+        'dev_preview',
         'archive_session',
         'list_agents',
         'list_model',
@@ -191,6 +194,35 @@ describe('hub MCP server through the stdio shim', () => {
     expect(guide.data.guide).toContain('No scheduler');
     expect(guide.data.guide).toContain('parent sessions resume automatically two minutes');
     expect(guide.data.guide).toContain('once a new usage reading shows room');
+  });
+
+  it('returns a preview screenshot as MCP image content without copying it into the text or metadata', async () => {
+    const r = await rig({
+      devPreview: async (caller, input) => {
+        expect(caller.worktreePath).toBe(r.repoPath);
+        expect(input).toEqual({ screenshot: true });
+        return { text: 'Ready', controls: [], jpeg: 'abcd' };
+      },
+    });
+    const mcp = connect(r.rt.launchFor(await r.session({})));
+    const page = { text: 'Ready', controls: [] };
+    expect(
+      (await mcp.req('tools/call', { name: 'dev_preview', arguments: { screenshot: true } })).result,
+    ).toEqual({
+      isError: false,
+      structuredContent: page,
+      content: [
+        { type: 'text', text: JSON.stringify(page) },
+        { type: 'image', mimeType: 'image/jpeg', data: 'abcd' },
+      ],
+    });
+    for (const input of [
+      { url: 'http://localhost' },
+      { steps: [{ action: 'eval', script: 'alert(1)' }] },
+      { steps: [{ action: 'type', selector: 'input' }] },
+    ]) {
+      expect((await mcp.tool('dev_preview', input)).isError).toBe(true);
+    }
   });
 
   it('approve → child in its own worktree gets the TASK → report_to_parent ends the parent wait', async () => {

@@ -17,6 +17,7 @@ everything on quit or update. Product behavior belongs in `packages/daemon` and 
 | File | Owns / key exports |
 |---|---|
 | `src/daemon.ts` | The one daemon utility process: `startDaemon`, env, `requestDaemonShutdown`, `stopDaemon`. |
+| `src/preview.ts`, `src/previewPage.ts` | `dev_preview` on the visible dev-server iframe. The main process checks the frame against daemon-approved proxy origins and captures its viewport. The child page receives only individual selector steps. |
 | `src/supervisor.ts` | Ready handshake, restart after a crash (same port, at most 3 in 10 minutes) and the exit line in `daemon.log`; `DaemonSupervisor`. |
 | `src/window.ts` | The one `BrowserWindow`, navigation/context menus, renderer readiness, `createWindow`, `send`, `showWindow`, `setOverlayColors`. |
 | `src/chrome.ts` | Pure window chrome per platform: `windowChrome` (macOS hidden-inset title bar; Windows/Linux no title bar, native buttons as an overlay on the UI's top bar), `parseOverlayColors` for the renderer's colours. |
@@ -61,6 +62,8 @@ A failed save rejects and leaves the last successful value available to new rend
 
 UI changes to update/quit behavior usually touch `packages/ui/src/shell/Prompts.tsx` and `packages/ui/src/state/update.ts`
 as well as this shell. Daemon lifecycle changes belong in `packages/daemon/src/main.ts` plus `src/daemon.ts` here.
+
+Run the offline browser test from the repository root with `npm run build -w @aieditor/desktop && npx electron scripts/test-dev-preview.mjs`. It uses a hidden window and two local fixture origins.
 
 ## Updates
 

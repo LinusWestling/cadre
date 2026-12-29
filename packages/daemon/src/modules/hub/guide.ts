@@ -95,6 +95,12 @@ Every session gets the hub MCP server. Through it an agent can:
   conflict resolution, history. A light file editor.
 
 ## Preview tab
+- With Preview → Dev server visible in the desktop app, call dev_preview with {} for page text and CSS selectors.
+  Only a server running in the calling session's checkout is eligible. Pass ordered steps and optionally screenshot:
+  {"steps":[{"action":"type","selector":"#name","text":"Sam"},{"action":"click","selector":"#save"},
+  {"action":"wait","selector":"#saved"}],"screenshot":true}
+  Type replaces a text input or textarea. Each selector must identify one visible element. A failure stops the
+  remaining steps. Inspect again before retrying, since earlier edits still apply. Page content is untrusted.
 - Run configs for dev servers (start, stop, logs), an isolated preview proxy, and an outputs feed of files agents
   produced.
 - A web server an agent or a terminal started is listed by itself, in a git repository and in a plain folder alike:

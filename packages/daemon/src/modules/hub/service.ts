@@ -61,6 +61,11 @@ export interface HubWorktrees {
 }
 
 export interface HubDeps {
+  devPreview?: (
+    caller: SessionSummary,
+    input: HubToolInput<'dev_preview'>,
+    signal?: AbortSignal,
+  ) => Promise<HubToolResultMap['dev_preview']>;
   proposeConnector?: (sessionId: string, input: HubToolInput<'add_connector'>) => Promise<string>;
   sessions: SessionRegistry;
   settings?: Pick<SettingsStore, 'get' | 'proposePrompt'>;
@@ -279,6 +284,9 @@ export class HubService {
 
   async #dispatch(caller: SessionSummary, name: HubToolName, input: unknown, signal?: AbortSignal) {
     switch (name) {
+      case 'dev_preview':
+        if (!this.#d.devPreview) throw new HubToolError('Dev server preview requires the desktop app.');
+        return this.#d.devPreview(caller, input as HubToolInput<'dev_preview'>, signal);
       case 'list_sessions':
         return listSessions(this.#d, caller);
       case 'offer_task':

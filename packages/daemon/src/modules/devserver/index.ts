@@ -1,12 +1,21 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import net from 'node:net';
-import { APP_ENV_PREFIX, DETECTED_PREFIX, type DevServerConfig, type DevServerState } from '@aieditor/shared';
+import {
+  APP_ENV_PREFIX,
+  DETECTED_PREFIX,
+  type DevServerConfig,
+  type DevServerState,
+  type HubToolInput,
+  type PreviewDriver,
+  type SessionSummary,
+} from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
-import { resolveInside } from '../../core/paths.ts';
+import { isWithin, resolveInside } from '../../core/paths.ts';
 import type { Router } from '../../core/router.ts';
 import { Signer } from '../../core/signing.ts';
+import { repoIdFor } from '../repos/index.ts';
 import { listCheckouts } from '../worktrees/index.ts';
 import { type DetectedServer, detectServers, inside } from './detect.ts';
 import { type PreviewProxy, startPreviewProxy, TICKET_PARAM, TICKET_TTL_MS } from './proxy.ts';
@@ -73,6 +82,7 @@ const probe = (host: string, port: number) =>
   });
 
 export interface DevServerModuleOptions {
+  preview?: PreviewDriver;
   /** The processes the agents of this workspace hold, pid → start time (the sessions module). */
   agentProcesses: (repoId: string) => ReadonlyMap<number, string>;
 }
@@ -82,8 +92,17 @@ export interface DevServerModuleOptions {
  * preview proxy per running config. Nothing starts without an explicit `devserver.start`, and
  * every child is killed when the daemon stops (D14).
  */
-export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevServerModuleOptions): void {
+export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevServerModuleOptions) {
   const signer = new Signer();
+  let active: { origins: string[]; controller: AbortController } | undefined;
+  function cancelPreview(proxy: PreviewProxy) {
+    if (active?.origins.includes(proxy.origin)) active.controller.abort();
+  }
+  function retire(proxy?: PreviewProxy) {
+    if (!proxy) return;
+    cancelPreview(proxy);
+    return proxy.close();
+  }
   const runs = new Map<string, Run>();
   /** A start in progress per key, reserved before its first await so a second start joins it. */
   const starts = new Map<string, Promise<Run>>();
@@ -163,13 +182,13 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
         const prev = found.get(k);
         if (prev && prev.server.pid === server.pid) prev.server = server;
         else {
-          void prev?.proxy?.close();
+          void retire(prev?.proxy);
           found.set(k, { repoId, server, scope: `${repoId}/${DETECTED_PREFIX}${server.port}` });
         }
       }
       for (const [k, f] of found) {
         if (f.repoId !== repoId || live.has(k)) continue;
-        void f.proxy?.close();
+        void retire(f.proxy);
         found.delete(k);
       }
       return [...found.values()].filter((f) => f.repoId === repoId);
@@ -308,7 +327,7 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
       r.exitCode = code ?? undefined;
       r.status = r.stopping || code === 0 ? 'stopped' : 'crashed';
       append(r, `\nProcess exited (${signal ?? `code ${code}`})\n`);
-      void r.proxy?.close();
+      void retire(r.proxy);
       r.proxy = undefined;
       publish(r);
     });
@@ -356,6 +375,7 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
 
   async function stop(r: Run): Promise<void> {
     r.stopping = true;
+    if (r.proxy) cancelPreview(r.proxy);
     await killTree(r);
     if (r.status === 'starting' || r.status === 'running') {
       r.status = 'stopped';
@@ -365,6 +385,7 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
 
   ctx.onStop.push(async () => {
     stopped = true;
+    active?.controller.abort();
     // A start in flight would otherwise spawn after this list was read.
     await Promise.allSettled([...starts.values()]);
     await Promise.all([...runs.values()].map((r) => stop(r)));
@@ -441,7 +462,7 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
       } catch {
         /* already gone */
       }
-      void f.proxy?.close();
+      void retire(f.proxy);
       found.delete(key(repoId, configId));
       scans.delete(repoId);
       const s: DevServerState = { repoId, configId, status: 'stopped' };
@@ -464,4 +485,58 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
     const logs = runs.get(key(repoId, configId))?.logs ?? '';
     return tail ? logs.split('\n').slice(-tail).join('\n') : logs;
   });
+
+  const unavailable = (session: SessionSummary) =>
+    session.archived || ['done', 'stopped', 'error', 'paused', 'login-needed'].includes(session.state);
+
+  async function interact(caller: SessionSummary, input: HubToolInput<'dev_preview'>, signal?: AbortSignal) {
+    if (!opts.preview || stopped) return fail('conflict', 'Dev server preview requires the desktop app.');
+    if (unavailable(caller)) return fail('forbidden', 'This session is no longer active.');
+    // Discovery also lists ancestors and sibling worktrees. Never grant control based on that alone.
+    // A linked checkout has its own Preview id even when its chat belongs to the main project.
+    const checkout = repoIdFor(caller.worktreePath);
+    const origins: string[] = [];
+    for (const run of runs.values()) {
+      if (
+        run.repoId === checkout &&
+        run.status === 'running' &&
+        !run.stopping &&
+        run.proxy &&
+        isWithin(caller.worktreePath, run.cwd)
+      )
+        origins.push(run.proxy.origin);
+    }
+    for (const f of found.values()) {
+      if (f.repoId === checkout && f.proxy && f.server.cwd && isWithin(caller.worktreePath, f.server.cwd))
+        origins.push(f.proxy.origin);
+    }
+    if (!origins.length)
+      return fail(
+        'not_found',
+        'Open Preview → Dev server in the desktop app with a server running in this checkout.',
+      );
+    if (active) return fail('conflict', 'Another agent is using the preview.');
+    const controller = new AbortController();
+    const cancel = AbortSignal.any([controller.signal, ...(signal ? [signal] : [])]);
+    active = { origins, controller };
+    const off = ctx.bus.onAny((topic, data) => {
+      if (topic === 'session.updated') {
+        const session = data as SessionSummary;
+        if (
+          session.id === caller.id &&
+          (unavailable(session) || session.worktreePath !== caller.worktreePath)
+        )
+          controller.abort();
+      }
+      if (topic === 'session.removed' && (data as { sessionId: string }).sessionId === caller.id)
+        controller.abort();
+    });
+    try {
+      return await opts.preview(origins, input, cancel);
+    } finally {
+      off();
+      active = undefined;
+    }
+  }
+  return { interact };
 }

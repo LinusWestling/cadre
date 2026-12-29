@@ -1,0 +1,134 @@
+/// <reference lib="dom" />
+// biome-ignore-all lint/performance/useDomNodeTextContent: Only rendered text belongs in the agent response.
+import type { PreviewStep } from '@aieditor/shared';
+
+// These functions are serialized into separate Chromium frames. Keep them self-contained.
+// Only the trusted top page measures the iframe. Never accept coordinates from the website.
+export function previewBounds(zoom: number) {
+  const frames = document.querySelectorAll<HTMLIFrameElement>('iframe[data-testid="dev-frame"]');
+  const frame = frames[0];
+  if (
+    frames.length !== 1 ||
+    !frame ||
+    !frame.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+  )
+    return null;
+  const { left, top, right, bottom } = frame.getBoundingClientRect();
+  const x = Math.ceil(left),
+    y = Math.ceil(top);
+  const width = Math.floor(right) - x,
+    height = Math.floor(bottom) - y;
+  if (width < 2 || height < 2 || x < 0 || y < 0 || right > innerWidth || bottom > innerHeight) return null;
+  // Reject clipped views and overlays (including pointer-transparent toasts).
+  // Sample the edges away from the rounded corners of the device bezel.
+  const cx = x + width / 2,
+    cy = y + height / 2;
+  for (const [px, py] of [
+    [cx, cy],
+    [x + 1, cy],
+    [x + width - 1, cy],
+    [cx, y + 1],
+    [cx, y + height - 1],
+  ] as const) {
+    if (document.elementFromPoint(px, py) !== frame) return null;
+  }
+  for (const other of Array.from(document.body.querySelectorAll('*'))) {
+    if (other.contains(frame) || !other.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+      continue;
+    const rect = other.getBoundingClientRect();
+    if (
+      rect.left < x + width &&
+      rect.right > x &&
+      rect.top < y + height &&
+      rect.bottom > y &&
+      rect.width &&
+      rect.height
+    )
+      return null;
+  }
+  // capturePage receives device-independent pixels, while DOM measurements use CSS pixels.
+  const rect = {
+    x: Math.ceil(left * zoom),
+    y: Math.ceil(top * zoom),
+    width: Math.floor(right * zoom) - Math.ceil(left * zoom),
+    height: Math.floor(bottom * zoom) - Math.ceil(top * zoom),
+  };
+  if (rect.width < 2 || rect.height < 2) return null;
+  return { origin: new URL(frame.src).origin, rect };
+}
+
+export function previewPage(origin: string, expires: number, step?: PreviewStep) {
+  if (location.origin !== origin || Date.now() >= expires) return { error: 'Preview changed or expired.' };
+  const visible = (el: Element) =>
+    el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.getClientRects().length > 0;
+  if (step) {
+    let matches: Element[];
+    try {
+      matches = Array.from(document.querySelectorAll(step.selector)).filter(visible);
+    } catch {
+      return { error: 'Invalid CSS selector.' };
+    }
+    const el = matches[0];
+    if (!el) return { missing: true };
+    if (matches.length !== 1 || !(el instanceof HTMLElement))
+      return { error: 'Select one visible HTML element.' };
+    if (step.action === 'wait') return { done: true };
+    if (el.matches(':disabled,[aria-disabled=true]') || el.closest('[inert]'))
+      return { error: 'Control is disabled.' };
+    el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    if (!hit || !el.contains(hit)) return { error: 'The selected control is covered.' };
+    if (step.action === 'click') {
+      el.click();
+    } else {
+      if (
+        !(
+          el instanceof HTMLTextAreaElement ||
+          (el instanceof HTMLInputElement &&
+            ['text', 'email', 'url', 'tel', 'search', 'number'].includes(el.type))
+        ) ||
+        el.readOnly
+      )
+        return { error: 'Choose an editable text input or textarea.' };
+      el.focus();
+      // Bypass framework instance trackers so controlled inputs receive the edit.
+      const proto =
+        el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, step.text);
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: step.text }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    return { done: true };
+  }
+  const controls = [];
+  for (const el of Array.from(
+    document.querySelectorAll<HTMLElement>('button,a[href],input,textarea,select,[role=button]'),
+  )) {
+    if (!visible(el)) continue;
+    let node: Element | null = el;
+    const parts: string[] = [];
+    while (node && node !== document.body) {
+      if (node.id && document.querySelectorAll(`#${CSS.escape(node.id)}`).length === 1) {
+        parts.unshift(`#${CSS.escape(node.id)}`);
+        break;
+      }
+      const index = node.parentElement ? Array.from(node.parentElement.children).indexOf(node) + 1 : 1;
+      parts.unshift(`${node.localName}:nth-child(${index})`);
+      node = node.parentElement;
+    }
+    const selector = parts.join(' > ');
+    if (selector.length > 512) continue;
+    const label = (
+      el.getAttribute('aria-label') ||
+      el.getAttribute('placeholder') ||
+      el.innerText ||
+      el.localName
+    )
+      .trim()
+      .slice(0, 100);
+    controls.push({ selector, label });
+    if (controls.length >= 50) break;
+  }
+  return { text: document.body.innerText.slice(0, 4000), controls };
+}

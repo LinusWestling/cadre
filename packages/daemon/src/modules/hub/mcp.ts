@@ -5,6 +5,7 @@ import {
   HUB_TOOLS,
   hubToolJsonSchema,
   isHubToolName,
+  type PreviewResult,
 } from '@aieditor/shared';
 import { RpcFailure } from '../../core/errors.ts';
 import type { Logger } from '../../core/log.ts';
@@ -80,6 +81,17 @@ export async function handleMcpMessage(
       if (!isHubToolName(name)) return err(m.id, -32602, `unknown tool ${name}`);
       try {
         const result = await hub.callTool(callerId, name, m.params?.arguments ?? {}, signal);
+        if (name === 'dev_preview') {
+          const { jpeg, ...page } = result as PreviewResult;
+          return ok({
+            content: [
+              { type: 'text', text: JSON.stringify(page) },
+              ...(jpeg ? [{ type: 'image', data: jpeg, mimeType: 'image/jpeg' }] : []),
+            ],
+            structuredContent: page,
+            isError: false,
+          });
+        }
         return ok({
           content: [{ type: 'text', text: JSON.stringify(result) }],
           structuredContent: result,
