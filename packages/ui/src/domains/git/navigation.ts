@@ -78,19 +78,20 @@ export function useDiffParser(source: string | undefined, grammar: LanguageSuppo
 }
 
 /** Never use a working-copy offset for a changed or removed line from a different revision. */
-export function diffCall(state: EditorState, line: number, text: string, col: number) {
+export function diffDefinition(state: EditorState, line: number, text: string, col: number) {
   if (line < 1 || line > state.doc.lines) return;
   const row = state.doc.line(line);
   if (row.text !== text) return;
   const from = row.from + col;
+  const match = definitionAt(state, from, 1);
+  if (!match || match.from !== from || match.definition.external) return;
   const node = syntaxTree(state).resolveInner(from, 1);
-  if (syntaxTree(state).topNode.name === 'Document' && node.from === from)
-    return definitionAt(state, from, 1)?.definition;
+  if (node.name === 'method' || match.definition.kind) return match.definition;
   let call = node.parent;
   if (call?.name === 'MemberExpression') call = call.parent;
   if (call?.name === 'InstantiationExpression') call = call.parent;
-  if (call?.name !== 'CallExpression' || calleeName(call)?.from !== from) return;
-  return callDefinition(state, from);
+  if (call?.name === 'CallExpression' && calleeName(call)?.from === from) return match.definition;
+  return { ...match.definition, kind: node.name.startsWith('Type') ? ('type' as const) : ('value' as const) };
 }
 
 /** Mark the callee only, never the receiver, arguments or unrelated names in strings. */

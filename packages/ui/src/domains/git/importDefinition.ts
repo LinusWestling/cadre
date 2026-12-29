@@ -1,3 +1,4 @@
+import { reviewTypeExtensions } from '@aieditor/shared';
 import { ensureSyntaxTree } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { languageFor } from './languages.ts';
@@ -21,6 +22,7 @@ export function candidates(path: string, source: string) {
   }
   if (!parts.length || parts.includes('.git') || parts.includes('node_modules')) return [];
   const base = parts.join('/');
+  if (/\.py[wi]?$/i.test(path)) return [`${base}.py`, `${base}/__init__.py`, `${base}.pyi`];
   // TypeScript projects commonly write the emitted .js extension in source imports.
   if (/\.[cm]?jsx?$/.test(base)) {
     const ts = base.replace(/j(sx?)$/, 't$1');
@@ -42,18 +44,25 @@ export async function importDefinition(
 ): Promise<(Destination & Definition) | undefined> {
   let files = candidates(path, source);
   if (arity !== undefined || typeOnly) {
-    const ext = /\.(cs|java|kt|swift|dart|php|scala)$/i.exec(path)?.[0];
-    if (!ext || (!member && !typeOnly) || !/^[A-Z]\w*$/.test(name) || !live()) return;
-    const filename = name + ext;
-    const sibling = path.slice(0, path.lastIndexOf('/') + 1) + filename;
-    files = [sibling];
-    if (ext === '.cs' && typePaths) {
-      const paths = await typePaths();
-      const hits = paths.filter((p) => p === filename || p.endsWith(`/${filename}`));
-      if (paths.length && !hits.includes(sibling)) {
-        if (hits.length !== 1) return;
-        files = hits;
-      }
+    const extensions = reviewTypeExtensions(path);
+    if (!extensions.length || (!member && !typeOnly) || !/^[A-Z]\w*$/.test(name) || !live()) return;
+    const dir = path.slice(0, path.lastIndexOf('/') + 1);
+    const paths = await typePaths?.();
+    if (!paths?.length) files = extensions.map((ext) => `${dir}${name}.${ext}`);
+    else {
+      const names = new Set([name]);
+      if (extensions.some((ext) => ['rs', 'go', 'dart'].includes(ext)))
+        names.add(name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase());
+      const hits = paths.filter((candidate) => {
+        const dot = candidate.lastIndexOf('.');
+        return (
+          names.has(candidate.slice(candidate.lastIndexOf('/') + 1, dot)) &&
+          extensions.includes(candidate.slice(dot + 1).toLowerCase())
+        );
+      });
+      const nearby = hits.filter((p) => p.slice(0, p.lastIndexOf('/') + 1) === dir);
+      files = nearby.length ? nearby : hits;
+      if (files.length !== 1) return;
     }
   }
   for (const file of files) {
@@ -109,6 +118,7 @@ export function importChecks(
   read: (file: string) => Promise<string | undefined>,
   list?: () => Promise<string[]>,
 ) {
+  const extensions = reviewTypeExtensions(path);
   let pending = 0;
   const listeners = new Set<() => void>();
   function change(delta: number) {
@@ -137,11 +147,13 @@ export function importChecks(
     },
     loading: () => pending > 0,
     touches(paths: string[]) {
-      return paths.some((p) => files.has(p) || (path.endsWith('.cs') && p.endsWith('.cs')));
+      return paths.some(
+        (p) => files.has(p) || extensions.includes(p.slice(p.lastIndexOf('.') + 1).toLowerCase()),
+      );
     },
     async resolve(target: ImportTarget, fresh: typeof read, live: () => boolean, jump: boolean) {
       // A hover may join an in-flight check. Jumps always revalidate offsets.
-      const cached = !jump && path.endsWith('.cs') && checks.get(JSON.stringify(target));
+      const cached = !jump && checks.get(JSON.stringify(target));
       if (cached) {
         const found = await cached;
         if (!live()) return;

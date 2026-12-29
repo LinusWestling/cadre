@@ -10,12 +10,14 @@ export function DiffCall({
   lookup,
   target,
   text,
+  name,
   open,
 }: {
   path: string;
   lookup: ReturnType<typeof useImportLookup>;
   target: Definition;
   text: string;
+  name: string;
   open: (to: Destination) => void;
 }) {
   const [jumps] = useState(latest);
@@ -61,7 +63,7 @@ export function DiffCall({
   function jump() {
     const live = jumps.begin();
     if (target.imported) void lookup.resolve(target.imported, live, open);
-    else open({ path, from: target.from, name: text });
+    else open({ path, from: target.from, name });
   }
   // Colour only verified calls. A direct hover or jump can still resolve an import past
   // the automatic verification budget for this file.

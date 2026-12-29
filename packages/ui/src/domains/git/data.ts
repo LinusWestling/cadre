@@ -121,7 +121,7 @@ export function useImportLookup(
           if (!item) return;
           return item.size > SYMBOL_LIMIT ? '' : read(file);
         },
-        () => api.call('git.reviewTypePaths', { repoId, revision: source ?? 'worktree' }),
+        () => api.call('git.reviewTypePaths', { repoId, path, revision: source ?? 'worktree' }),
       ),
     [api, repoId, path, read, draft, revision, source],
   );

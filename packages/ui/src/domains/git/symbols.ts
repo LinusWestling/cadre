@@ -86,6 +86,12 @@ function binding(id: Node): Binding | undefined {
       owner = nearest(declaration.parent, owners) ?? undefined;
       if (!owner) return;
       break;
+    case 'ImportStatement': {
+      const keyword = declaration.getChild('import');
+      if (!keyword || !declaration.getChild('from') || id.from < keyword.to || id.nextSibling?.name === 'as')
+        return;
+      break;
+    }
     case 'ImportGroup':
       if (id.name !== 'VariableDefinition' || !declaration.parent) return;
       declaration = declaration.parent;
@@ -171,6 +177,20 @@ function ownedMember(table: Index, owner: Node, name: string, receiver?: ImportT
 }
 
 function importTarget(doc: Text, { declaration, id }: Binding): ImportTarget | undefined {
+  if (declaration.name === 'ImportStatement') {
+    // Resolve direct Python imports within the repository, without executing
+    // package code or consulting the machine's installed packages.
+    const module = /^from\s+(\.{0,16})(\w+(?:\.\w+)*)\s+import\b/.exec(
+      doc.sliceString(declaration.from, Math.min(declaration.to, declaration.from + 512)),
+    );
+    if (!module) return;
+    const parents = Math.max(0, module[1]!.length - 1);
+    const original = id.prevSibling?.name === 'as' ? id.prevSibling.prevSibling : id;
+    return {
+      source: (parents ? '../'.repeat(parents) : './') + module[2]!.replaceAll('.', '/'),
+      name: text(doc, original),
+    };
+  }
   if (declaration.name !== 'ImportDeclaration') return;
   const source = text(doc, declaration.getChild('String')).slice(1, -1);
   if (!/^\.{1,2}\//.test(source)) return;
@@ -249,7 +269,11 @@ function member(table: Index, doc: Text, node: Node, name: string): Definition |
   let target = referenceBinding(table, doc, constructed ?? receiver);
   if (!target) return;
   const { entry } = target;
-  if (entry.declaration.name !== 'ImportDeclaration' && !owners.has(entry.declaration.name)) {
+  if (
+    entry.declaration.name !== 'ImportDeclaration' &&
+    entry.declaration.name !== 'ImportStatement' &&
+    !owners.has(entry.declaration.name)
+  ) {
     const { type, value } = bindingValue(entry);
     const constructedClass =
       entry.declaration.name === 'AssignStatement' && value?.name === 'CallExpression'
@@ -408,6 +432,8 @@ export function namedExport(
       referenceBinding(table, doc, defaultValue.getChild('VariableDefinition'))?.entry)
     : table.get(localName ?? name)?.find(({ declaration, owner, scope }) => {
         if (owner || scope.name !== 'Script' || declaration.name === 'ImportDeclaration') return false;
+        if (['ClassDefinition', 'FunctionDefinition', 'AssignStatement'].includes(declaration.name))
+          return true;
         const parent = declaration.parent;
         return (
           localName !== undefined || (parent?.name === 'ExportDeclaration' && !parent.getChild('default'))

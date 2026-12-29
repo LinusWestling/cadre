@@ -8,7 +8,7 @@ import { highlight } from './highlight.tsx';
 import type { Destination } from './importDefinition.ts';
 import { useLanguage } from './languages.ts';
 import { markWords } from './markWords.tsx';
-import { diffCall, useDiffParser } from './navigation.ts';
+import { diffDefinition, useDiffParser } from './navigation.ts';
 import { diffSyntax } from './staticSyntax.tsx';
 import { hunkRange, type Ranges, wordMarks } from './wordDiff.ts';
 
@@ -222,7 +222,7 @@ export function DiffView({
         const nav = side === 'old' ? before : after;
         const number = side === 'old' ? line.oldNo : line.newNo;
         if (!nav || !number || !state) return;
-        const target = diffCall(state, number, line.text, col);
+        const target = diffDefinition(state, number, line.text, col);
         if (target)
           return (
             <DiffCall
@@ -231,6 +231,7 @@ export function DiffView({
               lookup={nav.lookup}
               target={target}
               text={text}
+              name={state.sliceDoc(target.from, target.to)}
               open={nav.open}
             />
           );

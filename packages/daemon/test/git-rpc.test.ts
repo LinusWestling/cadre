@@ -1,4 +1,4 @@
-import { mkdir, readFile, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { EventMap, EventTopic } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
@@ -68,14 +68,47 @@ describe('git over the router', () => {
     }
   });
 
-  it('lists C# type files from the exact review side, including untracked worktree files', async () => {
-    const { repo, call } = await setup({ 'Old.cs': 'class Old {}', 'other.txt': 'other' });
+  it('lists matching type files from the exact review side, including untracked worktree files', async () => {
+    const { repo, call } = await setup({
+      'Old.cs': 'class Old {}',
+      'api/Store.java': 'interface Store {}',
+      'api/Reader.hpp': 'class Reader {};',
+      'other.txt': 'other',
+    });
     repo.git('mv', 'Old.cs', 'New.cs');
     await repo.write('Extra.cs', 'class Extra {}');
-    const paths = (revision: unknown) => call('git.reviewTypePaths', { revision });
+    const paths = (revision: unknown) => call('git.reviewTypePaths', { revision, path: 'Page.cs' });
+    expect(
+      await call('git.reviewTypePaths', { revision: { base: 'main' }, path: 'Page.java' }),
+    ).toMatchObject({ ok: true, result: ['api/Store.java'] });
+    expect(await call('git.reviewTypePaths', { revision: 'worktree', path: 'reader.cpp' })).toMatchObject({
+      ok: true,
+      result: ['api/Reader.hpp'],
+    });
+    expect(await call('git.reviewTypePaths', { revision: 'worktree', path: 'a.*' })).toMatchObject({
+      ok: true,
+      result: [],
+    });
     expect(await paths({ base: 'main' })).toMatchObject({ ok: true, result: ['Old.cs'] });
     expect(await paths('index')).toMatchObject({ ok: true, result: ['New.cs'] });
     expect(await paths('worktree')).toMatchObject({ ok: true, result: ['Extra.cs', 'New.cs'] });
+  });
+
+  it('omits unstaged deletions and only lists the requested index stage', async () => {
+    const { repo, call } = await setup({ 'api/Store.java': 'original', 'Page.java': 'same' });
+    const paths = (revision: string) => call('git.reviewTypePaths', { path: 'Page.java', revision });
+    await rename(path.join(repo.dir, 'api/Store.java'), path.join(repo.dir, 'Store.java'));
+    expect(await paths('worktree')).toMatchObject({ ok: true, result: ['Store.java', 'Page.java'] });
+    await rename(path.join(repo.dir, 'Store.java'), path.join(repo.dir, 'api/Store.java'));
+    repo.git('switch', '-qc', 'other');
+    await repo.write('api/Store.java', 'theirs');
+    repo.git('commit', '-qam', 'theirs');
+    repo.git('switch', '-q', 'main');
+    await repo.write('api/Store.java', 'ours');
+    repo.git('commit', '-qam', 'ours');
+    expect(() => repo.git('merge', 'other')).toThrow();
+    expect(await paths('index')).toMatchObject({ ok: true, result: ['Page.java'] });
+    expect(await paths('conflict-base')).toMatchObject({ ok: true, result: ['api/Store.java'] });
   });
 
   it('reads bounded review sources from the index, commits, merge base and both sides of a stash', async () => {

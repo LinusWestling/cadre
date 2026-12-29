@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { importDefinition } from './importDefinition.ts';
 import { languageFor, supportsDefinitions } from './languages.ts';
-import { callMarks, diffCall, diffSource } from './navigation.ts';
+import { callMarks, diffDefinition, diffSource } from './navigation.ts';
 import { syntaxLines } from './staticSyntax.tsx';
 import { definitionAt } from './symbols.ts';
 
@@ -41,7 +41,7 @@ it.each([
     );
     const col = line.indexOf('Calculate');
     const from = doc.lastIndexOf('Calculate');
-    expect(diffCall(state, state.doc.lines, line, col)).toMatchObject({
+    expect(diffDefinition(state, state.doc.lines, line, col)).toMatchObject({
       line: 1,
       from: decl.indexOf('Calculate'),
     });
@@ -77,7 +77,7 @@ class Another { public static void SaveAsync(int n, object t) {} }`;
   expect(at('Another.SaveAsync')?.line).toBe(16);
   expect(at('// SaveAsync')).toBeUndefined();
   expect(at('"SaveAsync')).toBeUndefined();
-  expect(diffCall(state, 10, '        this.SaveAsync<int>(2, token);', 13)).toBeUndefined();
+  expect(diffDefinition(state, 10, '        this.SaveAsync<int>(2, token);', 13)).toBeUndefined();
   const next = state.update({
     changes: { from: doc.indexOf('SaveAsync'), to: doc.indexOf('SaveAsync') + 9, insert: 'PushAsync' },
   }).state;
@@ -138,7 +138,7 @@ it.each([
   expect(renderToStaticMarkup(syntaxLines(line, support)?.[0])).toContain(
     `class="syn-function">${name}</span>`,
   );
-  expect(diffCall(state, 2, line, line.indexOf(name))?.from).toBe(decl.indexOf(name));
+  expect(diffDefinition(state, 2, line, line.indexOf(name))?.from).toBe(decl.indexOf(name));
 });
 
 it('preserves generic type arguments as plain text in XML documentation', async () => {

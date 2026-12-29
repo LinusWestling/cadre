@@ -28,8 +28,8 @@ describe('method param bounds', () => {
   it('restricts type paths to a desktop review revision or the working tree', () => {
     expect(METHODS['git.reviewTypePaths'].access).toBe('desktop');
     for (const revision of ['worktree', 'index', { base: 'main' }])
-      expect(ok('git.reviewTypePaths', { repoId, revision })).toBe(true);
-    expect(ok('git.reviewTypePaths', { repoId, revision: 'HEAD^' })).toBe(false);
+      expect(ok('git.reviewTypePaths', { repoId, path: 'src/Page.kt', revision })).toBe(true);
+    expect(ok('git.reviewTypePaths', { repoId, path: 'src/Page.kt', revision: 'HEAD^' })).toBe(false);
   });
 
   it('accepts a single desktop review source, never a free-form revision expression', () => {

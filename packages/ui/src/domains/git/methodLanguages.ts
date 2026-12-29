@@ -13,9 +13,19 @@ export function methodLanguage<S>(parser: StreamParser<S>) {
       tokenTable: { ...parser.tokenTable, method: tags.function(tags.variableName) },
       token(stream, state) {
         const kind = parser.token(stream, state);
+        // The SQL lexer styles @variables as special strings.
+        if (parser.name === 'sql' && /^@\w+$/.test(stream.current()) && !kind?.includes('comment'))
+          return 'variableName';
         if (kind && /comment|string|regexp/.test(kind)) return kind;
         const word = stream.current();
+        // Swift emits the dot and the member as one token. Leave the name
+        // for the next scan so its offsets match the declaration and jump.
+        if (parser.name === 'swift' && /^\.\w+$/.test(word) && stream.match(/^\s*\(/, false)) {
+          stream.backUp(word.length - 1);
+          return 'punctuation';
+        }
         if (parser.name === 'shell' || parser.name === 'powershell') {
+          if (parser.name === 'shell' && /^\w+$/.test(word) && stream.peek() === '=') return 'variableName';
           if (
             /^[\w-]+$/.test(word) &&
             kind !== 'keyword' &&

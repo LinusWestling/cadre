@@ -6,6 +6,7 @@ import {
   type MethodParams,
   REPO_CONFIG_DIR,
   REVIEW_SOURCE_LIMIT,
+  reviewTypeExtensions,
 } from '@aieditor/shared';
 import { fail } from '../../core/errors.ts';
 import { resolveInside, resolveRelative } from '../../core/paths.ts';
@@ -93,23 +94,36 @@ async function reviewRef(cwd: string, revision: MethodParams<'git.reviewSource'>
 // An incomplete list cannot establish uniqueness, so fall back to sibling lookup.
 export async function reviewTypePaths(
   cwd: string,
-  revision: MethodParams<'git.reviewTypePaths'>['revision'],
+  { revision, path }: MethodParams<'git.reviewTypePaths'>,
   signal: AbortSignal,
 ) {
+  const extensions = reviewTypeExtensions(path);
+  if (!extensions.length) return [];
+  const patterns = extensions.map((ext) => `:(icase)*.${ext}`);
   const args =
     revision === 'worktree'
-      ? ['ls-files', '-co', '--exclude-standard', '-z', '--', '*.cs']
+      ? ['ls-files', '-codt', '--exclude-standard', '-z', '--', ...patterns]
       : revision === 'index' || revision === 'conflict-base'
-        ? ['ls-files', '-z', '--', '*.cs']
+        ? ['ls-files', '--stage', '-z', '--', ...patterns]
         : ['ls-tree', '-rz', '--name-only', await reviewRef(cwd, revision), '--'];
-  const paths = (await git(cwd, args, { signal }))
-    .split('\0')
-    .filter(
-      (p) =>
-        p.endsWith('.cs') &&
-        !/[\r\n\\]/.test(p) &&
-        !p.split('/').some((part) => ['bin', 'obj', 'node_modules', '.git', REPO_CONFIG_DIR].includes(part)),
-    );
+  let entries = (await git(cwd, args, { signal })).split('\0');
+  if (revision === 'worktree') {
+    // -t tags deleted files R alongside their cached H entries.
+    const deleted = new Set(entries.filter((s) => s.startsWith('R ')).map((s) => s.slice(2)));
+    entries = entries.map((s) => s.slice(2)).filter((p) => !deleted.has(p));
+  } else if (revision === 'index' || revision === 'conflict-base') {
+    const stage = revision === 'index' ? '0' : '1';
+    entries = entries.flatMap((entry) => {
+      const tab = entry.indexOf('\t');
+      return tab > 0 && entry[tab - 1] === stage ? [entry.slice(tab + 1)] : [];
+    });
+  }
+  const paths = entries.filter(
+    (p) =>
+      extensions.includes(p.slice(p.lastIndexOf('.') + 1).toLowerCase()) &&
+      !/[\r\n\\]/.test(p) &&
+      !p.split('/').some((part) => ['bin', 'obj', 'node_modules', '.git', REPO_CONFIG_DIR].includes(part)),
+  );
   return paths.length > 25000 || paths.join('').length > 2000000 ? [] : [...new Set(paths)];
 }
 

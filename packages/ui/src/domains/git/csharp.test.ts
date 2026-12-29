@@ -2,7 +2,7 @@ import type { DiffLine, GitDiffFile } from '@aieditor/shared';
 import { expect, it, vi } from 'vitest';
 import { importChecks, importDefinition } from './importDefinition.ts';
 import { languageFor } from './languages.ts';
-import { diffCall, diffParser, diffSource } from './navigation.ts';
+import { diffDefinition, diffParser, diffSource } from './navigation.ts';
 import { diffSyntax } from './staticSyntax.tsx';
 import { definitionAt } from './symbols.ts';
 
@@ -28,8 +28,8 @@ it('resolves implemented types, parameters and locals in source and matching dif
     const pos = source.lastIndexOf(name);
     const line = state.doc.lineAt(pos);
     expect(definitionAt(state, pos + 1)?.definition.signature, name).toBe(signature);
-    expect(diffCall(state, line.number, line.text, pos - line.from)?.signature).toBe(signature);
-    expect(diffCall(state, line.number, `${line.text} `, pos - line.from)).toBeUndefined();
+    expect(diffDefinition(state, line.number, line.text, pos - line.from)?.signature).toBe(signature);
+    expect(diffDefinition(state, line.number, `${line.text} `, pos - line.from)).toBeUndefined();
   }
 });
 
@@ -162,7 +162,7 @@ it('uses the full source for both sides past the fragment budget, preserving off
   const syntax = diffSyntax(
     file,
     cs,
-    (row, col, _, side) => diffCall(states[side], 7, row.text, col)?.signature,
+    (row, col, _, side) => diffDefinition(states[side], 7, row.text, col)?.signature,
     undefined,
     states,
   );

@@ -143,7 +143,7 @@ export const gitMethods = {
     'desktop',
   ),
   'git.reviewTypePaths': def<string[]>()(
-    z.object({ repoId, revision: z.union([reviewRevision, z.literal('worktree')]) }).strict(),
+    z.object({ repoId, path: relPath, revision: z.union([reviewRevision, z.literal('worktree')]) }).strict(),
     'desktop',
   ),
   /** Small text blobs for navigation. Index entries and historical paths never read the checkout. */

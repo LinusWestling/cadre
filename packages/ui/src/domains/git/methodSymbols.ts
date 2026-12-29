@@ -1,8 +1,8 @@
 import { REVIEW_SOURCE_LIMIT } from '@aieditor/shared';
 import { language, syntaxTree } from '@codemirror/language';
 import type { EditorState, Text } from '@codemirror/state';
-import { csharpBindings } from './csharp.ts';
 import { methodScopes, receiverType, type Scope } from './methodScopes.ts';
+import { sourceBindings } from './sourceBindings.ts';
 import type { Definition } from './symbols.ts';
 
 type Method = Definition & { owner: string; arity: number; required: number };
@@ -106,8 +106,7 @@ function build(state: EditorState): Index | null {
     enter({ name, from, to }) {
       const method = name === 'method';
       if (method) methodCount++;
-      if (method || (mode === 'csharp' && (name.startsWith('variableName') || name === 'typeName')))
-        names.push({ from, to, method });
+      if (method || name.startsWith('variableName') || name === 'typeName') names.push({ from, to, method });
       if (/^(comment|string|regexp)/.test(name)) {
         masked.fill(' ', from, to);
         // An argument consisting only of a string still counts.
@@ -128,12 +127,12 @@ function build(state: EditorState): Index | null {
     receiver?: string | undefined;
     scope: Scope;
   }[] = [];
-  const cs = mode === 'csharp' ? csharpBindings(doc, code, matches, description) : undefined;
-  const scopes = methodScopes(code, mode, cs?.bind);
+  const symbols = sourceBindings(mode ?? '', doc, code, matches, description);
+  const scopes = methodScopes(code, mode, symbols.bind);
   for (const { from, to, method } of names) {
     const scope = scopes.at(from);
     if (!method) {
-      cs?.reference(scope, from, to, scopes.ambiguous);
+      symbols.reference(scope, from, to, scopes.ambiguous);
       continue;
     }
     const name = text.slice(from, to);
@@ -143,7 +142,8 @@ function build(state: EditorState): Index | null {
       .split(/[;{}\n]/)
       .at(-1)!
       .trim()
-      .replace(/^(?:\[.+?\]\s*)+/, '');
+      .replace(/^(?:\[.+?\]\s*)+/, '')
+      .replace(/^(?:public|private|protected)\s*:\s*/, '');
     const assignment = /^\s*<-\s*function/.exec(code.slice(to, to + 64));
     const args =
       parameters(code, to + (assignment?.[0].length ?? 0)) ??
@@ -154,14 +154,16 @@ function build(state: EditorState): Index | null {
     if (sql) owner = /(\w+)\.$/.exec(prefix)?.[1] ?? '';
     const go = mode === 'go' && /^func\s*\(\w+\s+\*?(\w+)\)$/.exec(prefix);
     if (go) owner = go[1]!;
+    const goInterface = mode === 'go' && scope.contract && !prefix;
     const declaration = shell
       ? /\bfunction$/i.test(prefix) || tail.startsWith('{')
-      : sql ||
+      : goInterface ||
+        sql ||
         assignment ||
         explicit.test(prefix) ||
         (!nonTypes.test(prefix) &&
           typed.test(prefix) &&
-          /^(?:\{|=>|;|where\b|throws\b|const\b|noexcept\b)/.test(tail));
+          /^(?:\{|=>|=\s*0|;|where\b|throws\b|const\b|noexcept\b)/.test(tail));
     if (declaration) {
       const row = doc.lineAt(from);
       const method: Method = {
@@ -202,7 +204,20 @@ function build(state: EditorState): Index | null {
     if (found) matches.set(from, found);
     else if (
       !local &&
-      ['csharp', 'java', 'kotlin', 'swift', 'dart', 'php', 'scala'].includes(mode ?? '') &&
+      [
+        'csharp',
+        'java',
+        'kotlin',
+        'swift',
+        'dart',
+        'php',
+        'scala',
+        'cpp',
+        'objectivecpp',
+        'objectivec',
+        'rust',
+        'go',
+      ].includes(mode ?? '') &&
       type !== owner &&
       /^[A-Z]\w*$/.test(type) &&
       !definitions.get(name)?.some((m) => m.owner === type)
@@ -217,7 +232,7 @@ function build(state: EditorState): Index | null {
       });
     }
   }
-  return { types: cs?.types, matches, definitions, ambiguous: scopes.ambiguous };
+  return { types: symbols.types, matches, definitions, ambiguous: scopes.ambiguous };
 }
 
 export function methods(state: EditorState) {

@@ -135,7 +135,7 @@ export function registerGit(router: Router, ctx: DaemonContext): void {
   );
   router.register('git.log', async ({ repoId, ...q }) => read(async () => ops.log(await repoOf(repoId), q)));
   router.register('git.reviewTypePaths', (p) =>
-    read(async () => reviewTypePaths((await repoOf(p.repoId, false)).path, p.revision, shutdown.signal)),
+    read(async () => reviewTypePaths((await repoOf(p.repoId, false)).path, p, shutdown.signal)),
   );
   router.register('git.reviewSource', (p) =>
     read(async () => reviewSource((await repoOf(p.repoId, false)).path, p)),

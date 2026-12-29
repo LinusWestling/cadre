@@ -29,7 +29,7 @@ export function syntaxLines(
     if (!tree) return;
   }
   const offset = parsed?.start ?? 0;
-  const csharp = language.language.name === 'csharp' && !!renderCall;
+  const references = !!renderCall && (!!parsed || tree.topNode.name === 'Document');
   const rows: ReactNode[][] = [[]];
   let at = 0;
   let spans = 0;
@@ -41,7 +41,7 @@ export function syntaxLines(
       if (stop > at) {
         const part = source.slice(at, stop);
         const call =
-          style === 'syn-function' || (csharp && (style === 'identifier' || style === 'syn-type'))
+          style === 'syn-function' || (references && (style === 'identifier' || style === 'syn-type'))
             ? renderCall?.(rows.length - 1, at - lineStart, part)
             : undefined;
         rows[rows.length - 1]?.push(
@@ -66,7 +66,7 @@ export function syntaxLines(
   }
   highlightTree(
     tree,
-    csharp ? [colours, names] : colours,
+    references ? [colours, names] : colours,
     (from, to, style) => {
       if (++spans > MAX_SPANS) return;
       append(from - offset);
@@ -112,14 +112,7 @@ export function diffSyntax(
     const state = sources?.[side];
     const grammar = side === 'old' ? (previousLanguage ?? language) : language;
     const number = side === 'old' ? line.oldNo : line.newNo;
-    if (
-      state &&
-      grammar.language.name === 'csharp' &&
-      number &&
-      number > 0 &&
-      number <= state.doc.lines &&
-      !rendered.has(line)
-    ) {
+    if (state && number && number > 0 && number <= state.doc.lines && !rendered.has(line)) {
       const row = state.doc.line(number);
       if (row.text === line.text) {
         rendered.set(
@@ -141,17 +134,23 @@ export function diffSyntax(
     lines -= hunk.lines.length;
     for (const version of ['old', 'new'] as const) {
       const grammar = version === 'old' ? (previousLanguage ?? language) : language;
-      if (sources?.[version] && grammar.language.name === 'csharp') continue;
+      const state = sources?.[version];
       const side = hunk.lines.filter(
         (l) => l.kind !== 'meta' && l.kind !== (version === 'old' ? 'add' : 'del'),
       );
       if (!side.length) continue;
+      // A stale row can use fragment colours but never the new source's offsets.
+      const needsFragment = (line: DiffLine) => {
+        const n = version === 'old' ? line.oldNo : line.newNo;
+        return !state || !n || n < 1 || n > state.doc.lines || state.doc.line(n).text !== line.text;
+      };
+      if (state && !side.some(needsFragment)) continue;
       for (const l of side) remaining -= l.text.length + 1;
       if (remaining < 0 || performance.now() >= deadline) return { get };
       const rows = syntaxLines(
         side.map((l) => l.text).join('\n'),
         grammar,
-        renderCall
+        !state && renderCall
           ? (row, col, text) => {
               const line = side[row];
               return line && renderCall(line, col, text, version);
@@ -160,7 +159,7 @@ export function diffSyntax(
       );
       if (rows)
         side.forEach((l, i) => {
-          if (l.text) sides[version].set(l, rows[i]);
+          if (l.text && needsFragment(l)) sides[version].set(l, rows[i]);
         });
     }
   }
