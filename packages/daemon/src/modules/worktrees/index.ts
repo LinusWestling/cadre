@@ -1,6 +1,7 @@
+import { sessionNeedsCheckout } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
 import type { Router } from '../../core/router.ts';
-import { checkoutKey, guardChatCheckouts } from './chatCheckouts.ts';
+import { checkoutKey, releaseChatLocks, replacementCheckout } from './chatCheckouts.ts';
 import { WorktreeService } from './service.ts';
 
 export { type Checkout, listCheckouts } from './checkouts.ts';
@@ -15,7 +16,11 @@ export function createWorktreeService(ctx: DaemonContext): WorktreeService {
     repos: ctx.repos,
     dataDir: ctx.config.dataDir,
     worktreeRoot: () => ctx.settings.get().worktreeRoot,
-    inUse: (dir) => ctx.sessions.list().some((s) => checkoutKey(s.worktreePath) === checkoutKey(dir)),
+    inUse: (dir) =>
+      ctx.sessions
+        .list()
+        .some((s) => sessionNeedsCheckout(s) && checkoutKey(s.worktreePath) === checkoutKey(dir)),
+    saved: (dir) => ctx.sessions.list().some((s) => checkoutKey(s.worktreePath) === checkoutKey(dir)),
     sessionTitle: (id) => ctx.sessions.get(id)?.title,
   });
 }
@@ -26,7 +31,9 @@ export function createWorktreeService(ctx: DaemonContext): WorktreeService {
  * (guarded git.commit in the worktree, git.merge in the parent checkout).
  */
 export function registerWorktrees(router: Router, ctx: DaemonContext, wt: WorktreeService): void {
-  guardChatCheckouts(ctx);
+  const migration = releaseChatLocks(ctx);
+  ctx.onStop.push(() => migration);
+  ctx.sessions.setCheckoutRecovery((chat, stopped) => replacementCheckout(ctx, wt, chat, stopped));
   ctx.bus.onAny((topic, data) => {
     if (topic !== 'session.removed') return;
     void wt
@@ -36,6 +43,7 @@ export function registerWorktrees(router: Router, ctx: DaemonContext, wt: Worktr
   router.register('worktree.list', ({ repoId }) => wt.list(repoId));
   router.register('worktree.create', ({ repoId, branch, from }) => wt.create(repoId, branch, from));
   router.register('worktree.remove', async ({ repoId, path, force, deleteBranch }) => {
+    await migration;
     const r = await wt.remove(repoId, path, force, deleteBranch);
     ctx.bus.emit('repo.updated', await ctx.repos.require(repoId));
     return r;

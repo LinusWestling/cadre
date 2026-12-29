@@ -162,7 +162,7 @@ export function registerSessions(
     await reg.archive(p.sessionId, true);
     return null;
   });
-  router.register('session.retry', (p) => reg.retry(p.sessionId));
+  router.register('session.retry', (p) => reg.retry(p.sessionId, 'user'));
   router.register('session.archive', (p) => reg.archive(p.sessionId, p.archived));
   router.register('session.delete', (p) => deleteArchived(reg, p.sessionIds));
   router.register('agents.models', (p) => reg.models(p.backend, p.refresh ?? false));

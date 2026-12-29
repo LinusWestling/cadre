@@ -1,9 +1,17 @@
-import type { GitOpResult, WorktreeInfo } from '@aieditor/shared';
+import {
+  type GitOpResult,
+  type SessionSummary,
+  sessionNeedsCheckout,
+  type WorktreeInfo,
+} from '@aieditor/shared';
 import type { ApiClient } from '../../api/client.ts';
 import { samePath } from '../../state/checkout.ts';
 
-export function hasChat(path: string, chats: readonly { worktreePath: string }[]) {
-  return chats.some((s) => samePath(path, s.worktreePath));
+export function checkoutBusy(
+  path: string,
+  chats: readonly Pick<SessionSummary, 'worktreePath' | 'state' | 'archived' | 'background'>[],
+) {
+  return chats.some((s) => sessionNeedsCheckout(s) && samePath(path, s.worktreePath));
 }
 
 export interface MergeBackResult {

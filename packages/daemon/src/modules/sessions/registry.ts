@@ -64,8 +64,8 @@ export interface SessionRegistry {
     clientSendId?: string,
   ): Promise<void>;
   cancel(sessionId: string): Promise<void>;
-  /** Protect a linked checkout before its agent can run git cleanup. */
-  setCheckoutGuard(guard: (dir: string) => Promise<void>): void;
+  /** On explicit user input only, replace a linked checkout that has been cleaned up. */
+  setCheckoutRecovery(recover: CheckoutRecovery): void;
   /** Reserve and remove only a fully archived tree. Returns the ids actually removed. */
   removeArchived(sessionId: string): Promise<string[]>;
   /** Running CLIs with a known process id (memory guard). */
@@ -117,7 +117,7 @@ export interface SessionRegistry {
   /** Send the timed continuation to a top-level session still paused on its usage limit. */
   resumeParentAfterLimit(id: string): Promise<void>;
   /** Restart a stopped / crashed / signed-out session and resend its pending prompt (session.retry). */
-  retry(sessionId: string, reason?: 'restart'): Promise<SessionSummary>;
+  retry(sessionId: string, reason?: 'restart' | 'user'): Promise<SessionSummary>;
   /** Undo one agent edit from its inline diff card (ag-revert). Conflicts answer `conflict`. */
   revertEdit(sessionId: string, toolCallId: string): Promise<GitOpResult>;
   /** Resolve when the session reaches one of `states` (hub `wait`). Rejects on timeout or abort. */
@@ -176,6 +176,7 @@ export interface SessionRegistry {
   stopAll(): Promise<void>;
 }
 
+export type CheckoutRecovery = (chat: SessionSummary, stopped: () => boolean) => Promise<string | undefined>;
 export type PromptSource = 'desktop' | 'device';
 export type PromptImage = { mimeType: ChatImage['mimeType']; data: string };
 

@@ -1,7 +1,9 @@
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { APP_NAME } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import { registerPreview } from '../src/modules/preview/index.ts';
+import { repoIdFor } from '../src/modules/repos/index.ts';
 import { ClaudeStatusLineWatcher, claudeDropDir } from '../src/modules/usage/claude-watcher.ts';
 import { createWorktreeService, registerWorktrees } from '../src/modules/worktrees/index.ts';
 import { testContext } from './support/context.ts';
@@ -17,17 +19,19 @@ const gone = (file: string) =>
   );
 
 describe('a deleted chat leaves nothing behind', () => {
-  it('protects archived chats restored at startup before any agent resumes', async () => {
+  it('releases a previous version’s checkout lock without deleting its archived chat', async () => {
     const { ctx, router, sessions } = await testContext();
     const repo = await newRepo();
     const cwd = path.join(await tempDir(), 'checkout');
     repo.git('worktree', 'add', '-qb', 'saved', cwd);
     const chat = await sessions.create({ repoId: 'r', cwd, provider: 'codex' });
     await sessions.archive(chat.id, true);
+    const reason = `${APP_NAME} saved chat (${repoIdFor(ctx.config.dataDir)}). Do not unlock or remove. Delete archived chats in ${APP_NAME} to release.`;
+    repo.git('worktree', 'lock', '--reason', reason, cwd);
     registerWorktrees(router, ctx, createWorktreeService(ctx));
-    await eventually(() => repo.git('worktree', 'list', '--porcelain').includes('locked '));
     for (const stop of ctx.onStop) await stop();
-    expect(repo.git('worktree', 'list', '--porcelain')).toContain('locked ');
+    expect(repo.git('worktree', 'list', '--porcelain')).not.toContain('locked ');
+    expect(sessions.get(chat.id)?.archived).toBe(true);
   });
   it('goes from the preview list and the worktree labels, and leaves those of other chats', async () => {
     const { ctx, router } = await testContext();

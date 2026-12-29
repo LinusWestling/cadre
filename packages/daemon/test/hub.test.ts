@@ -1040,27 +1040,25 @@ describe('hub HTTP endpoint', () => {
 });
 
 describe('worktree methods', () => {
-  it('pins a shared checkout until its last chat is permanently deleted', async () => {
+  it('keeps saved chats when cleaning up a finished checkout and refuses while another chat is working', async () => {
     const r = await rig();
     const { path: cwd } = (await r.call('worktree.create', { repoId: r.repoId, branch: 'wt/safe' })) as {
       path: string;
     };
-    const chats = await Promise.all([r.session({ cwd }), r.session({ cwd })]);
-    for (const chat of chats) r.ctx.bus.emit('session.created', chat);
+    const saved = await r.session({ cwd, prompt: 'keep this context' });
+    const other = await r.session({ cwd });
+    await r.sessions.archive(saved.id, true);
+    for (const chat of [saved, other]) r.ctx.bus.emit('session.created', chat);
     const remove = () =>
       r.call('worktree.remove', { repoId: r.repoId, path: cwd, force: true, deleteBranch: true });
+    r.sessions.setState(other.id, 'running');
     await expect(remove()).rejects.toMatchObject({ code: 'conflict' });
-    const locked = () => r.repo.git('worktree', 'list', '--porcelain').includes('locked ');
-    await eventually(locked);
-    for (const chat of chats) await r.sessions.archive(chat.id, true);
-    for (const chat of chats) {
-      await expect(remove()).rejects.toMatchObject({ code: 'conflict' });
-      expect(() => r.repo.git('worktree', 'remove', '--force', cwd)).toThrow(/locked/);
-      await r.sessions.close(chat.id);
-      r.ctx.bus.emit('session.removed', { sessionId: chat.id });
-    }
-    await eventually(() => !locked());
+    r.sessions.setState(other.id, 'idle');
     expect(await remove()).toMatchObject({ ok: true });
+    expect(r.sessions.get(other.id)).toBeDefined();
+    expect(r.sessions.get(saved.id)?.archived).toBe(true);
+    expect(r.sessions.items(saved.id)).toContainEqual(expect.objectContaining({ text: 'keep this context' }));
+    expect(r.events.some((e) => e.topic === 'session.removed')).toBe(false);
   });
   it('leaves a user lock intact after the last chat goes', async () => {
     const r = await rig();

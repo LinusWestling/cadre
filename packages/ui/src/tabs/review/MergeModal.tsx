@@ -7,7 +7,7 @@ import { Icon } from '../../design/Icon.tsx';
 import { Modal } from '../../design/Modal.tsx';
 import { Popover } from '../../design/Popover.tsx';
 import { useBranches } from '../../domains/git/data.ts';
-import { hasChat } from '../../domains/git/mergeBack.ts';
+import { checkoutBusy } from '../../domains/git/mergeBack.ts';
 import { useSessions } from '../../domains/sessions/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { pushToast } from './gitToast.tsx';
@@ -36,7 +36,7 @@ export function MergeModal({
 
   const chosen = branches.find((b) => b.name === from);
   const chats = useSessions();
-  const kept = chosen?.worktreePath && (!chats.loaded || hasChat(chosen.worktreePath, chats.list));
+  const kept = chosen?.worktreePath && (!chats.loaded || checkoutBusy(chosen.worktreePath, chats.list));
 
   const [merge, busy] = useAction(async () => {
     if (!from || !repo) return;
@@ -147,7 +147,7 @@ export function MergeModal({
         </div>
       )}
       {kept ? (
-        <div className="t3 xs">The worktree will stay available for saved chats.</div>
+        <div className="t3 xs">The worktree stays while an agent is using it.</div>
       ) : (
         chosen?.worktreePath && (
           <div className="row sm">

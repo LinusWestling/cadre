@@ -47,6 +47,7 @@ import { removeImages } from './images.ts';
 import { removePastes } from './longPrompt.ts';
 import { PromptDelivery } from './promptDelivery.ts';
 import {
+  type CheckoutRecovery,
   type CreateSessionRequest,
   type HubDelivery,
   type HubDeliveryResult,
@@ -123,7 +124,7 @@ export class LiveSessionRegistry implements SessionRegistry {
   #approvals: Approvals;
   #hubLimitFor?: HubLimitFor;
   #hub: ((s: SessionSummary) => HubLaunch | null) | null = null;
-  #guardCheckout?: (dir: string) => Promise<void>;
+  #recoverCheckout?: CheckoutRecovery;
   #mcpServers: (() => Promise<McpServerLaunch[]>) | null = null;
   #usage: ((s: SessionSummary, raw: unknown) => void) | null = null;
   readonly #providerUsage = new Map<ProviderId, ProviderUsage>();
@@ -751,8 +752,6 @@ export class LiveSessionRegistry implements SessionRegistry {
     });
     const stopped = () => e.closing || this.#stopping || signal?.aborted;
     try {
-      if (this.#guardCheckout) await this.#guardCheckout(e.summary.worktreePath);
-      if (stopped()) return;
       const mcpServers = (await this.#mcpServers?.()) ?? [];
       if (stopped()) return;
       const hub = this.#hub?.(e.summary) ?? null;
@@ -877,6 +876,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       // Refuse before closing a stale CLI or writing attachments. Delivery checks again after awaits.
       if (!providerSlotInUse(e.summary) && (e.live || e.summary.state === 'paused'))
         this.#assertRestartSlot(e.summary);
+      if (!background && this.#recoverCheckout) await this.#prepareCheckout(e, stopped);
       e.inputAt = Date.now();
       e.hubStop = undefined;
       // A capacity conflict leaves the message unsent. Delivery keeps and retries other startup failures.
@@ -900,6 +900,33 @@ export class LiveSessionRegistry implements SessionRegistry {
       recorded,
       clientSendId,
     });
+  }
+
+  /** A CLI can still be idle in a directory Git has removed. Retire that process before
+   * the normal pending-prompt path resumes the same conversation in the new checkout. */
+  async #prepareCheckout(e: Entry, cancelled: () => boolean) {
+    const recover = this.#recoverCheckout;
+    if (!recover || e.childExternalId) return;
+    // The idle event can reach the user just before the start promise settles.
+    if (e.starting && e.live) await e.starting;
+    if (e.starting || ['running', 'waiting'].includes(e.summary.state)) return;
+    const stopped = () => this.#stopping || !!e.closing || cancelled();
+    e.recoveringCheckout ??= this.#trackProcessOperation(async () => {
+      if (stopped()) return;
+      const dir = await recover(e.summary, stopped);
+      if (!dir) return;
+      // If Stop or Archive won during git add, retain the new checkout but never start an agent.
+      const old = e.live;
+      e.live = undefined;
+      e.limitLive = undefined;
+      this.#update(e, { worktreePath: dir });
+      this.#system(e, 'info', `The previous worktree was removed. Continuing in a fresh checkout at ${dir}.`);
+      await Promise.all([this.#store.save(e, true), this.#closeCli(old)]);
+    }).finally(() => {
+      e.recoveringCheckout = undefined;
+    });
+    await e.recoveringCheckout;
+    if (stopped()) fail('conflict', 'The chat was stopped while preparing its checkout.');
   }
 
   /** A message for an agent in the middle of a turn; false (and nothing sent) when it is not. Never wakes one. */
@@ -952,12 +979,16 @@ export class LiveSessionRegistry implements SessionRegistry {
   async unsent(sessionId: string, itemId: string, action: 'send' | 'discard'): Promise<void> {
     const e = this.#store.require(sessionId);
     // As for any message after a limit or a sign-out: that CLI may sit in a dialog.
-    if (action === 'send') await this.#freshCli(e);
+    if (action === 'send') {
+      const stop = e.promptStop;
+      await this.#prepareCheckout(e, () => stop !== e.promptStop);
+      await this.#freshCli(e);
+    }
     await this.#delivery.unsent(e, itemId, action);
   }
 
   /** session.retry: restart a stopped / crashed / signed-out session and resend the pending prompt. */
-  async retry(sessionId: string, reason?: 'restart'): Promise<SessionSummary> {
+  async retry(sessionId: string, reason?: 'restart' | 'user'): Promise<SessionSummary> {
     const e = this.#store.require(sessionId);
     if (e.closing && e.summary.archived) fail('conflict', 'This chat is being deleted.');
     if (e.childExternalId) fail('unsupported', 'sub-agents are resumed with their parent');
@@ -968,15 +999,17 @@ export class LiveSessionRegistry implements SessionRegistry {
     }
     // Stop or Archive calls a start under way off again (#blockHub).
     const stop = new AbortController();
-    const done = this.#retry(e, stop, reason === 'restart').finally(() => {
+    const done = this.#retry(e, stop, reason).finally(() => {
       e.retrying = undefined;
     });
     e.retrying = { done, stop };
     return done;
   }
 
-  async #retry(e: Entry, stop: AbortController, restart: boolean): Promise<SessionSummary> {
+  async #retry(e: Entry, stop: AbortController, reason?: 'restart' | 'user'): Promise<SessionSummary> {
     e.hubStop = stop;
+    const restart = reason === 'restart';
+    if (reason === 'user') await this.#prepareCheckout(e, () => stop.signal.aborted);
     const neededLogin = e.summary.state === 'login-needed' || Boolean(e.loginUnfinished);
     e.loginRetry = neededLogin;
     e.loginUnfinished = neededLogin;
@@ -1216,7 +1249,14 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (!root) return [];
     const tree = [root];
     for (const entry of tree) {
-      if (!entry.summary.archived || entry.closing || entry.acceptingPrompt || entry.starting) return [];
+      if (
+        !entry.summary.archived ||
+        entry.closing ||
+        entry.acceptingPrompt ||
+        entry.recoveringCheckout ||
+        entry.starting
+      )
+        return [];
       for (const child of this.#store.all())
         if (child.summary.parentId === entry.summary.id) tree.push(child);
     }
@@ -1269,6 +1309,10 @@ export class LiveSessionRegistry implements SessionRegistry {
       return e.summary;
     }
     this.#blockHub(e, 'Session is archived');
+    if (e.recoveringCheckout) {
+      e.promptStop = (e.promptStop ?? 0) + 1;
+      await e.recoveringCheckout.catch(() => {});
+    }
     if (e.summary.autoResumeAt) this.#update(e, { autoResumeAt: undefined });
     await this.#archiveChildren(sessionId);
     if (e.summary.archived) return e.summary;
@@ -1596,8 +1640,8 @@ export class LiveSessionRegistry implements SessionRegistry {
     this.#hub = fn;
   }
 
-  setCheckoutGuard(guard: (dir: string) => Promise<void>) {
-    this.#guardCheckout = guard;
+  setCheckoutRecovery(recover: CheckoutRecovery) {
+    this.#recoverCheckout = recover;
   }
   setMcpServers(fn: () => Promise<McpServerLaunch[]>): void {
     this.#mcpServers = fn;

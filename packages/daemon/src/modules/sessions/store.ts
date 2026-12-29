@@ -90,6 +90,7 @@ export interface Entry extends Omit<Persisted, 'pendingPrompt' | 'items'>, Timel
   limitLive?: BackendSession;
   /** That restart in progress: later messages wait for it too, so they keep their order. */
   freshening?: Promise<void>;
+  recoveringCheckout?: Promise<void> | undefined;
   /** Being started again after it waited for a login: a quit now leaves it waiting, not stopped. */
   loginRetry?: boolean;
   /** Its turn was cut off by an expired login, and the CLI could not start after it: the next retry goes on with it. */
