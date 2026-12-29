@@ -117,6 +117,7 @@ export function previewPage(origin: string, expires: number, step?: PreviewStep)
       parts.unshift(`${node.localName}:nth-child(${index})`);
       node = node.parentElement;
     }
+    if (node === document.body) parts.unshift('body');
     const selector = parts.join(' > ');
     if (selector.length > 512) continue;
     const label = (

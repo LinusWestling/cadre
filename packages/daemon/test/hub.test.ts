@@ -221,7 +221,10 @@ describe('hub MCP server through the stdio shim', () => {
       { steps: [{ action: 'eval', script: 'alert(1)' }] },
       { steps: [{ action: 'type', selector: 'input' }] },
     ]) {
-      expect((await mcp.tool('dev_preview', input)).isError).toBe(true);
+      expect(await mcp.tool('dev_preview', input)).toMatchObject({
+        isError: true,
+        text: expect.stringMatching(/^invalid arguments:/),
+      });
     }
   });
 

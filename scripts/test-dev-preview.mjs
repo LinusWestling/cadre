@@ -14,6 +14,7 @@ async function serve(body) {
 
 async function test() {
   const origin = await serve(`<input id="title" placeholder="Name"><button>Go</button><output></output>
+  <div id="nested"><span>Other controls</span><button>Other</button></div>
   <script>
     let value;
     document.querySelector('input').oninput=e=>value=e.target.value;
@@ -40,6 +41,8 @@ async function test() {
     );
   await assert.rejects(run({}, [shell]), /preview/i);
   const page = await run({});
+  assert.equal(page.controls.find((c) => c.label === 'Name').selector, '#title');
+  assert.equal(page.controls.find((c) => c.label === 'Other').selector, '#nested > button:nth-child(2)');
   const selector = page.controls.find((c) => c.label === 'Go').selector;
   const text = 'Hello "world" (`); //';
   const after = await run({
