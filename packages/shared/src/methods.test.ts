@@ -17,13 +17,20 @@ describe('METHODS', () => {
 
   it('composes all of them', () => {
     expect(Object.keys(METHODS).sort()).toEqual([...names].sort());
-    expect(names).toHaveLength(148);
+    expect(names).toHaveLength(149);
   });
 });
 
 describe('method param bounds', () => {
   const ok = (m: keyof typeof METHODS, p: unknown) => METHODS[m].params.safeParse(p).success;
   const repoId = 'r1';
+
+  it('restricts type paths to a desktop review revision or the working tree', () => {
+    expect(METHODS['git.reviewTypePaths'].access).toBe('desktop');
+    for (const revision of ['worktree', 'index', { base: 'main' }])
+      expect(ok('git.reviewTypePaths', { repoId, path: 'src/Page.kt', revision })).toBe(true);
+    expect(ok('git.reviewTypePaths', { repoId, path: 'src/Page.kt', revision: 'HEAD^' })).toBe(false);
+  });
 
   it('accepts a single desktop review source, never a free-form revision expression', () => {
     const read = (revision: unknown) => ok('git.reviewSource', { repoId, path: 'src/a.ts', revision });

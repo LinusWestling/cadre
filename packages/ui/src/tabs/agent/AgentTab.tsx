@@ -10,6 +10,7 @@ import {
   useState,
 } from 'react';
 import { readPref, writePref } from '../../design/hooks/usePref.ts';
+import { Empty } from '../../design/layout.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
 import { useApp } from '../../state/app.tsx';
 import { SELECT_SESSION, takeSessionSelect } from '../../state/reviewLink.ts';
@@ -511,7 +512,13 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
           initialOpening={initialOpening}
           onStartNew={openDraftWith}
         />
-      ) : null}
+      ) : (
+        <section className="panel grow rel" aria-busy="true">
+          <Empty>
+            <span role="status">Loading sessions…</span>
+          </Empty>
+        </section>
+      )}
       {mountDraft && (
         <div style={{ display: showDraft && !pending ? 'contents' : 'none' }}>
           <DraftChat

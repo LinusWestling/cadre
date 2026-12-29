@@ -1,11 +1,18 @@
 import { REVIEW_SOURCE_LIMIT } from '@aieditor/shared';
 import { language, syntaxTree } from '@codemirror/language';
 import type { EditorState, Text } from '@codemirror/state';
+import { genericEnd } from './declarations.ts';
 import { methodScopes, receiverType, type Scope } from './methodScopes.ts';
+import { sourceBindings } from './sourceBindings.ts';
 import type { Definition } from './symbols.ts';
 
 type Method = Definition & { owner: string; arity: number; required: number };
-type Index = { ambiguous: Set<string>; definitions: Map<string, Method[]>; matches: Map<number, Definition> };
+type Index = {
+  types: Map<string, Definition> | undefined;
+  ambiguous: Set<string>;
+  definitions: Map<string, Method[]>;
+  matches: Map<number, Definition>;
+};
 const indexes = new WeakMap<ReturnType<typeof syntaxTree>, Index | null>();
 const typed =
   /^(?:(?:public|private|internal|protected|static|abstract|async|virtual|override|sealed|extern|partial|readonly|unsafe|final|inline|const|suspend|open|export|unsigned|long|short|synchronized|native|mutating|ref)\s+)*(?:\w+(?:\.\w+)*(?:<[^;{}()]+>)?[?*&#[\]]*)$/;
@@ -33,25 +40,6 @@ function description(doc: Text, line: number) {
     .slice(0, 600);
 }
 
-function genericEnd(code: string, start: number) {
-  if (!/\w/.test(code[start - 1] ?? '')) return;
-  let depth = 1;
-  for (let i = start + 1; i < Math.min(start + 200, code.length); i++) {
-    const ch = code[i]!;
-    if (ch === '<') depth++;
-    else if (ch === '>') {
-      if (--depth) continue;
-      const after = code.slice(i + 1, i + 80);
-      if (
-        /^\s*\(/.test(after) ||
-        (/\b[A-Z]\w*$/.test(code.slice(Math.max(start - 80, 0), start)) && /^\??\s+\w+\s*[,)=]/.test(after))
-      )
-        return i;
-      return;
-    } else if (!/[\w.,?\s[\]]/.test(ch)) return;
-  }
-}
-
 // Delimiters in strings and comments were masked by the language lexer. Stop
 // at a budget even for an incomplete or generated signature.
 function parameters(code: string, at: number) {
@@ -73,8 +61,8 @@ function parameters(code: string, at: number) {
       if (ch === ')') return { arity, required: arity - optional, end: i + 1 };
       part = i + 1;
     } else if (ch === '<' && !depth) {
-      // Only skip a type argument list followed by a call, or a generic
-      // parameter type. Comparisons such as a < b, c > d are two arguments.
+      // Skip generic calls, member access and parameter types. Comparisons
+      // such as a < b, c > d are two arguments.
       const end = genericEnd(code, i);
       if (end !== undefined) i = end;
     } else if ('([{'.includes(ch)) depth++;
@@ -94,10 +82,13 @@ function build(state: EditorState): Index | null {
   const text = doc.toString();
   // Source positions are UTF-16 offsets, including when a string contains emoji.
   const masked = text.split('');
-  const names: { from: number; to: number }[] = [];
+  const names: { from: number; to: number; method: boolean }[] = [];
+  let methodCount = 0;
   syntaxTree(state).iterate({
     enter({ name, from, to }) {
-      if (name === 'method') names.push({ from, to });
+      const method = name === 'method';
+      if (method) methodCount++;
+      if (method || name.startsWith('variableName') || name === 'typeName') names.push({ from, to, method });
       if (/^(comment|string|regexp)/.test(name)) {
         masked.fill(' ', from, to);
         // An argument consisting only of a string still counts.
@@ -105,7 +96,7 @@ function build(state: EditorState): Index | null {
       }
     },
   });
-  if (names.length > 3000) return null;
+  if (methodCount > 3000) return null;
   const code = masked.join('');
   const definitions = new Map<string, Method[]>();
   const matches = new Map<number, Definition>();
@@ -118,9 +109,14 @@ function build(state: EditorState): Index | null {
     receiver?: string | undefined;
     scope: Scope;
   }[] = [];
-  const scopes = methodScopes(code, mode);
-  for (const { from, to } of names) {
+  const symbols = sourceBindings(mode ?? '', doc, code, matches, description);
+  const scopes = methodScopes(code, mode, symbols.bind);
+  for (const { from, to, method } of names) {
     const scope = scopes.at(from);
+    if (!method) {
+      symbols.reference(scope, from, to, scopes.ambiguous);
+      continue;
+    }
     const name = text.slice(from, to);
     let owner = scope.owner;
     const before = code.slice(Math.max(0, from - 320), from);
@@ -128,7 +124,8 @@ function build(state: EditorState): Index | null {
       .split(/[;{}\n]/)
       .at(-1)!
       .trim()
-      .replace(/^(?:\[.+?\]\s*)+/, '');
+      .replace(/^(?:\[.+?\]\s*)+/, '')
+      .replace(/^(?:public|private|protected)\s*:\s*/, '');
     const assignment = /^\s*<-\s*function/.exec(code.slice(to, to + 64));
     const args =
       parameters(code, to + (assignment?.[0].length ?? 0)) ??
@@ -139,14 +136,16 @@ function build(state: EditorState): Index | null {
     if (sql) owner = /(\w+)\.$/.exec(prefix)?.[1] ?? '';
     const go = mode === 'go' && /^func\s*\(\w+\s+\*?(\w+)\)$/.exec(prefix);
     if (go) owner = go[1]!;
+    const goInterface = mode === 'go' && scope.contract && !prefix;
     const declaration = shell
       ? /\bfunction$/i.test(prefix) || tail.startsWith('{')
-      : sql ||
+      : goInterface ||
+        sql ||
         assignment ||
         explicit.test(prefix) ||
         (!nonTypes.test(prefix) &&
           typed.test(prefix) &&
-          /^(?:\{|=>|;|where\b|throws\b|const\b|noexcept\b)/.test(tail));
+          /^(?:\{|=>|=\s*0|;|where\b|throws\b|const\b|noexcept\b)/.test(tail));
     if (declaration) {
       const row = doc.lineAt(from);
       const method: Method = {
@@ -187,7 +186,20 @@ function build(state: EditorState): Index | null {
     if (found) matches.set(from, found);
     else if (
       !local &&
-      ['csharp', 'java', 'kotlin', 'swift', 'dart', 'php', 'scala'].includes(mode ?? '') &&
+      [
+        'csharp',
+        'java',
+        'kotlin',
+        'swift',
+        'dart',
+        'php',
+        'scala',
+        'cpp',
+        'objectivecpp',
+        'objectivec',
+        'rust',
+        'go',
+      ].includes(mode ?? '') &&
       type !== owner &&
       /^[A-Z]\w*$/.test(type) &&
       !definitions.get(name)?.some((m) => m.owner === type)
@@ -202,7 +214,7 @@ function build(state: EditorState): Index | null {
       });
     }
   }
-  return { matches, definitions, ambiguous: scopes.ambiguous };
+  return { types: symbols.types, matches, definitions, ambiguous: scopes.ambiguous };
 }
 
 export function methods(state: EditorState) {

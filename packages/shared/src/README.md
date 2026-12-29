@@ -53,7 +53,7 @@ owning table, then register its handler in the matching daemon module. `methods.
 | `schemas.ts` | Shared strict schemas for ids, paths, refs, providers, backends and modes. |
 | `app.ts` | `appMethods`: app information and event subscription. |
 | `repos.ts` | `repoMethods`: recent/open/get/children/forget and first-run discovery/init. |
-| `git.ts` | `gitMethods`: status, diff, staging, commits, refs, sync, stash, merge and conflicts. |
+| `git.ts` | `gitMethods`: status, diff, review sources and type paths, staging, commits, refs, sync, stash, merge and conflicts. |
 | `worktrees.ts` | `worktreeMethods`: list/create/remove. |
 | `fs.ts` | `fsMethods`: confined list/read/write. |
 | `sessions.ts` | `sessionMethods`: agent/model catalogs, session lifecycle, repository task snapshots, revision-checked edits, manual archive, restore and confirmed deletion of archived task versions, offer responses by ID and confirmed deletion, prompts, images, modes and resume. |

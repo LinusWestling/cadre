@@ -109,7 +109,8 @@ export const Composer = forwardRef<
   const ownKey = useId();
   const draftKey = p.draftKey ?? ownKey;
   const [text, setText] = useState(() => readDraft(draftKey));
-  const imgs = useSyncExternalStore(watchDraftImages, () => readDraftImages(draftKey));
+  const snapshot = () => readDraftImages(draftKey);
+  const imgs = useSyncExternalStore(watchDraftImages, snapshot, snapshot);
   const onUnsent = p.onUnsent;
   const unsent = text.length > 0 || imgs.length > 0;
   // biome-ignore lint/correctness/useExhaustiveDependencies: report changes only
@@ -171,7 +172,7 @@ export const Composer = forwardRef<
   const [modeOpen, setModeOpen] = useState(false);
   // A `/word` at the caret (start of the box or after a space) lists the skills this agent can use
   // (esc hides it until the text changes). Picked skills show as chips drawn behind the textarea.
-  const skills = useSkills();
+  const skills = useSkills(!p.controlsLocked);
   const [caret, setCaret] = useState(() => text.length);
   const trig = slashTrigger(text, caret);
   const [slashOff, setSlashOff] = useState<string | null>(null);

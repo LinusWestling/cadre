@@ -1,6 +1,13 @@
 import { lstat } from 'node:fs/promises';
 import path from 'node:path';
-import { type GitDiffFile, type GitOpResult, type MethodParams, REVIEW_SOURCE_LIMIT } from '@aieditor/shared';
+import {
+  type GitDiffFile,
+  type GitOpResult,
+  type MethodParams,
+  REPO_CONFIG_DIR,
+  REVIEW_SOURCE_LIMIT,
+  reviewTypeExtensions,
+} from '@aieditor/shared';
 import { fail } from '../../core/errors.ts';
 import { resolveInside, resolveRelative } from '../../core/paths.ts';
 import { act, opResult, type RepoRef } from './action.ts';
@@ -71,21 +78,61 @@ async function baseStart(cwd: string, base: string) {
   return mb.exitCode === 0 ? mb.stdout.trim() : base;
 }
 
+async function reviewRef(cwd: string, revision: MethodParams<'git.reviewSource'>['revision']) {
+  return revision === 'index'
+    ? ':0'
+    : revision === 'conflict-base'
+      ? ':1'
+      : 'commit' in revision
+        ? revision.commit
+        : 'base' in revision
+          ? await baseStart(cwd, revision.base)
+          : `stash@{${revision.stash}}${revision.parent ? '^1' : ''}`;
+}
+
+// One filename listing per active source side, never a repository-wide content scan.
+// An incomplete list cannot establish uniqueness, so fall back to sibling lookup.
+export async function reviewTypePaths(
+  cwd: string,
+  { revision, path }: MethodParams<'git.reviewTypePaths'>,
+  signal: AbortSignal,
+) {
+  const extensions = reviewTypeExtensions(path);
+  if (!extensions.length) return [];
+  const patterns = extensions.map((ext) => `:(icase)*.${ext}`);
+  const args =
+    revision === 'worktree'
+      ? ['ls-files', '-codt', '--exclude-standard', '-z', '--', ...patterns]
+      : revision === 'index' || revision === 'conflict-base'
+        ? ['ls-files', '--stage', '-z', '--', ...patterns]
+        : ['ls-tree', '-rz', '--name-only', await reviewRef(cwd, revision), '--'];
+  let entries = (await git(cwd, args, { signal })).split('\0');
+  if (revision === 'worktree') {
+    // -t tags deleted files R alongside their cached H entries.
+    const deleted = new Set(entries.filter((s) => s.startsWith('R ')).map((s) => s.slice(2)));
+    entries = entries.map((s) => s.slice(2)).filter((p) => !deleted.has(p));
+  } else if (revision === 'index' || revision === 'conflict-base') {
+    const stage = revision === 'index' ? '0' : '1';
+    entries = entries.flatMap((entry) => {
+      const tab = entry.indexOf('\t');
+      return tab > 0 && entry[tab - 1] === stage ? [entry.slice(tab + 1)] : [];
+    });
+  }
+  const paths = entries.filter(
+    (p) =>
+      extensions.includes(p.slice(p.lastIndexOf('.') + 1).toLowerCase()) &&
+      !/[\r\n\\]/.test(p) &&
+      !p.split('/').some((part) => ['bin', 'obj', 'node_modules', '.git', REPO_CONFIG_DIR].includes(part)),
+  );
+  return paths.length > 25000 || paths.join('').length > 2000000 ? [] : [...new Set(paths)];
+}
+
 // Resolve the same side as readDiff. Check the blob size first and pin that object for the
 // second read, even if the user stages something or pops the stash in the meantime.
 export async function reviewSource(cwd: string, { path: rel, revision }: MethodParams<'git.reviewSource'>) {
   resolveRelative(cwd, rel);
   if (/[\r\n]/.test(rel) || rel.split('/').includes('..')) fail('bad_request', 'Invalid source path');
-  const ref =
-    revision === 'index'
-      ? ':0'
-      : revision === 'conflict-base'
-        ? ':1'
-        : 'commit' in revision
-          ? revision.commit
-          : 'base' in revision
-            ? await baseStart(cwd, revision.base)
-            : `stash@{${revision.stash}}${revision.parent ? '^1' : ''}`;
+  const ref = await reviewRef(cwd, revision);
   const header = await git(cwd, ['cat-file', '--batch-check'], { input: `${ref}:${rel}\n` });
   const match = /^([a-f0-9]+) blob (\d+)\n$/.exec(header);
   if (!match?.[1] || Number(match[2]) > REVIEW_SOURCE_LIMIT * 4) return null;

@@ -5,6 +5,27 @@ export type RepoId = string;
 /** Maximum source length (UTF-16 code units) for the editor and diff symbol index. */
 export const REVIEW_SOURCE_LIMIT = 180_000;
 
+// Type-based lookup may cross source/header or script extensions within
+// the same language. Only these fixed suffixes are used in Git pathspecs.
+const typeFiles = [
+  ['cs', 'csx'],
+  ['java'],
+  ['kt', 'kts'],
+  ['scala', 'sc'],
+  ['swift'],
+  ['dart'],
+  ['php', 'phtml'],
+  ['rs'],
+  ['go'],
+  ['c', 'h'],
+  ['cpp', 'cc', 'cxx', 'hpp', 'hh', 'hxx', 'h'],
+  ['m', 'mm', 'h'],
+];
+export function reviewTypeExtensions(path: string) {
+  const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase();
+  return typeFiles.find((group) => group.includes(ext)) ?? [];
+}
+
 export interface BranchHead {
   /** Branch name, or null when HEAD is detached. */
   branch: string | null;

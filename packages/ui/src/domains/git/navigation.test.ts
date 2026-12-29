@@ -4,7 +4,7 @@ import { syntaxTree } from '@codemirror/language';
 import { Compartment, EditorState } from '@codemirror/state';
 import { expect, it } from 'vitest';
 import { fallback } from './fallback.ts';
-import { callMarks, diffCall, diffSource } from './navigation.ts';
+import { callMarks, diffDefinition, diffSource } from './navigation.ts';
 
 async function calls(state: EditorState, imports = false, from = 0) {
   const values: string[] = [];
@@ -57,10 +57,10 @@ it('marks Python method calls on a known receiver', async () => {
 it('resolves calls outside the visible hunk only for matching lines in the working copy', () => {
   const text = '  queue.clear()';
   const state = EditorState.create({ doc: `const queue={ clear(){} }\n${text}`, extensions: javascript() });
-  expect(diffCall(state, 2, text, 8)?.line).toBe(1);
-  expect(diffCall(state, 2, text, 2)).toBeUndefined();
-  expect(diffCall(state, 2, '  other.clear()', 8)).toBeUndefined();
-  expect(diffCall(state, 3, text, 8)).toBeUndefined();
+  expect(diffDefinition(state, 2, text, 8)?.line).toBe(1);
+  expect(diffDefinition(state, 2, text, 2)).toMatchObject({ kind: 'value', line: 1, from: 6 });
+  expect(diffDefinition(state, 2, '  other.clear()', 8)).toBeUndefined();
+  expect(diffDefinition(state, 3, text, 8)).toBeUndefined();
 });
 
 it('finds a declaration outside the initial parser viewport in a diff', () => {
@@ -69,7 +69,7 @@ it('finds a declaration outside the initial parser viewport in a diff', () => {
     `${text}\n${'// more context\n'.repeat(350)}const queue={clear(){}}`,
     javascript(),
   );
-  expect(state && diffCall(state, 1, text, 6)?.line).toBe(352);
+  expect(state && diffDefinition(state, 1, text, 6)?.line).toBe(352);
 });
 
 it('keeps edits and the cursor while upgrading immediate syntax colours to a full parser', async () => {
@@ -91,6 +91,6 @@ it('resolves matching diff context to different documented methods on each side'
   const text = 'queue.clear()';
   for (const label of ['before', 'after']) {
     const state = diffSource(`const queue={\n/** ${label} */\nclear(){}\n}\n${text}`, javascript());
-    expect(state && diffCall(state, 5, text, 6)).toMatchObject({ description: label, line: 3 });
+    expect(state && diffDefinition(state, 5, text, 6)).toMatchObject({ description: label, line: 3 });
   }
 });

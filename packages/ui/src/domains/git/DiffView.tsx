@@ -8,7 +8,7 @@ import { highlight } from './highlight.tsx';
 import type { Destination } from './importDefinition.ts';
 import { useLanguage } from './languages.ts';
 import { markWords } from './markWords.tsx';
-import { diffCall, diffSource } from './navigation.ts';
+import { diffDefinition, useDiffParser } from './navigation.ts';
 import { diffSyntax } from './staticSyntax.tsx';
 import { hunkRange, type Ranges, wordMarks } from './wordDiff.ts';
 
@@ -115,11 +115,13 @@ function HunkBar({
   mode,
   on,
   review,
+  loading,
 }: {
   h: DiffHunk;
   mode: HunkMode;
   on: HunkHandlers;
   review: boolean;
+  loading: boolean;
 }) {
   const range = review ? hunkRange(h) : undefined;
   return (
@@ -134,6 +136,11 @@ function HunkBar({
         )}
       </span>
       <span className="sp" />
+      {loading && (
+        <span className="t3 xs" role="status">
+          Loading definitions…
+        </span>
+      )}
       {mode === 'staged' && (
         <>
           <span className="chip ac diff-chip">
@@ -177,6 +184,7 @@ export function DiffView({
   rightLabel = 'working tree',
   wrap = false,
   review = false,
+  loadingDefinitions = false,
 }: {
   before?: DiffNavigation | undefined;
   after?: DiffNavigation | undefined;
@@ -189,19 +197,20 @@ export function DiffView({
   wrap?: boolean;
   /** The review tab's reading aids: changed words marked, hunk ranges in plain English. */
   review?: boolean;
+  loadingDefinitions?: boolean;
 }) {
   const [all, setAll] = useState(false);
-  const language = useLanguage(!file.binary && file.hunks.length ? file.path : '');
-  const previousLanguage = useLanguage(file.oldPath && !file.binary ? file.oldPath : '');
-  const oldGrammar = previousLanguage ?? language;
-  const old = useMemo(
-    () => before?.source && oldGrammar && diffSource(before.source, oldGrammar),
-    [before?.source, oldGrammar],
+  const { support: language, loading: loadingLanguage } = useLanguage(
+    !file.binary && file.hunks.length ? file.path : '',
   );
-  const current = useMemo(
-    () => after?.source && language && diffSource(after.source, language),
-    [after?.source, language],
+  const { support: previousLanguage, loading: loadingPrevious } = useLanguage(
+    file.oldPath && !file.binary ? file.oldPath : '',
   );
+  const oldGrammar = loadingPrevious ? undefined : (previousLanguage ?? language);
+  const waitingForGrammar =
+    (!!after && loadingLanguage) || (!!before && (loadingPrevious || (!previousLanguage && loadingLanguage)));
+  const { state: old, loading: parsingOld } = useDiffParser(before?.source, oldGrammar);
+  const { state: current, loading: parsingNew } = useDiffParser(after?.source, language);
   const syntax = useMemo(() => {
     const grammar = language ?? previousLanguage;
     if (!grammar) return;
@@ -213,7 +222,7 @@ export function DiffView({
         const nav = side === 'old' ? before : after;
         const number = side === 'old' ? line.oldNo : line.newNo;
         if (!nav || !number || !state) return;
-        const target = diffCall(state, number, line.text, col);
+        const target = diffDefinition(state, number, line.text, col);
         if (target)
           return (
             <DiffCall
@@ -222,11 +231,13 @@ export function DiffView({
               lookup={nav.lookup}
               target={target}
               text={text}
+              name={state.sliceDoc(target.from, target.to)}
               open={nav.open}
             />
           );
       },
       previousLanguage,
+      { old, new: current },
     );
   }, [file, language, previousLanguage, before, after, old, current]);
   const { shown, truncated } = useMemo(() => shownHunks(file, all), [file, all]);
@@ -262,7 +273,13 @@ export function DiffView({
       )}
       {shown.map((h) => (
         <div key={h.id}>
-          <HunkBar h={h} mode={file.status === 'untracked' ? 'none' : mode} on={handlers} review={review} />
+          <HunkBar
+            loading={h === shown[0] && (loadingDefinitions || waitingForGrammar || parsingOld || parsingNew)}
+            h={h}
+            mode={file.status === 'untracked' ? 'none' : mode}
+            on={handlers}
+            review={review}
+          />
           {layout === 'split' ? (
             <div className="split code rows">
               {pairLines(h.lines).map(([a, b], i) => (

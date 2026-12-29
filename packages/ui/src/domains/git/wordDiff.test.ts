@@ -93,6 +93,10 @@ it('adds reading aids in both layouts only for the review tab', () => {
     expect(html).toContain('title="@@ -12,6 +12,9 @@ function seat() {"');
     expect(html.match(/<mark>/g)).toHaveLength(2);
     expect(html).toContain('Stage hunk');
+    expect(html).not.toContain('Loading definitions');
+    const pending = renderToStaticMarkup(createElement(DiffView, { ...props, loadingDefinitions: true }));
+    expect(pending).toContain('role="status">Loading definitions…');
+    expect(pending).toContain('Stage hunk');
     const plain = renderToStaticMarkup(createElement(DiffView, props));
     expect(plain).not.toContain('<mark>');
     expect(plain).toContain('@@ −12,6 +12,9 @@');

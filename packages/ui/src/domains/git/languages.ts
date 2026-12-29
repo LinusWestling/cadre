@@ -126,7 +126,7 @@ export function languageFor(path: string) {
 /** Static views can show the original text while the grammar loads. */
 export function useLanguage(path: string) {
   const entry = languageFor(path);
-  const [ready, setReady] = useState<{ entry: typeof entry; support: LanguageSupport }>();
+  const [ready, setReady] = useState<{ entry: typeof entry; support?: LanguageSupport }>();
   useEffect(() => {
     if (!entry) return;
     let live = true;
@@ -134,13 +134,16 @@ export function useLanguage(path: string) {
       (support) => {
         if (live) setReady({ entry, support });
       },
-      () => {},
+      () => {
+        if (live) setReady({ entry });
+      },
     );
     return () => {
       live = false;
     };
   }, [entry]);
-  return ready && ready.entry === entry ? ready.support : undefined;
+  const current = ready?.entry === entry;
+  return { support: current ? ready?.support : undefined, loading: !!entry && !current };
 }
 
 export const colours = tagHighlighter([

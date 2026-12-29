@@ -1,4 +1,4 @@
-import { type ComponentProps, useCallback, useMemo, useState } from 'react';
+import { type ComponentProps, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { Modal } from '../../design/Modal.tsx';
 import { CodeEditor } from '../../domains/git/CodeEditor.tsx';
 import { type DiffNavigation, DiffView } from '../../domains/git/DiffView.tsx';
@@ -77,16 +77,17 @@ function useNavigation(
   source: Source | undefined,
   open: (to: DefinitionTarget) => void,
   onDefinition?: (to: Destination) => void,
-): DiffNavigation | undefined {
+) {
   const path = source?.path;
   const version = source?.version;
   const revision = version === 'worktree' ? undefined : version;
   const draft = useReviewDraft(repoId);
   const local = path && version === 'worktree' ? draft(path) : undefined;
-  const { text } = useDiffSource(local === undefined ? path : undefined, revision);
+  const { text, loading } = useDiffSource(local === undefined ? path : undefined, revision);
   const content = local ?? text;
   const lookup = useImportLookup(repoId, path ?? '', version === 'worktree' ? draft : undefined, revision);
-  return useMemo(() => {
+  const checking = useSyncExternalStore(lookup.subscribe, lookup.loading, lookup.loading);
+  const navigation = useMemo<DiffNavigation | undefined>(() => {
     if (!path || !version || !content) return;
     return {
       path,
@@ -98,6 +99,7 @@ function useNavigation(
       },
     };
   }, [path, version, content, lookup, open, onDefinition]);
+  return { navigation, loading: loading || checking };
 }
 
 type Props = Omit<ComponentProps<typeof DiffView>, 'before' | 'after'> & {
@@ -128,7 +130,12 @@ function Patch({ comparison, onDefinition, repoId, active = true, ...props }: Pr
   const right = useNavigation(repoId, active ? after : undefined, open, onDefinition);
   return (
     <>
-      <DiffView {...props} before={left} after={right} />
+      <DiffView
+        {...props}
+        before={left.navigation}
+        after={right.navigation}
+        loadingDefinitions={left.loading || right.loading}
+      />
       {target && <DefinitionDialog target={target} onClose={close} />}
     </>
   );

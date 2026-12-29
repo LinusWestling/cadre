@@ -10,6 +10,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from '@codemirror/view';
+import { useEffect, useMemo, useState } from 'react';
 import { latest } from '../../api/latest.ts';
 import type { useImportLookup } from './data.ts';
 import { type Definition, definitionAt, SYMBOL_LIMIT } from './symbols.ts';
@@ -39,28 +40,58 @@ function callDefinition(state: EditorState, from: number) {
   return match.definition;
 }
 
-// A standalone state initially parses around 3k characters. A diff has no EditorView to
-// finish parsing in the background, so give it a bounded pass and publish that tree.
-export function diffSource(source: string, language: LanguageSupport) {
+// A standalone state has no EditorView to finish parsing in the background.
+// Resume the same parse after a slow frame, never publish a partial tree.
+export function diffParser(source: string, language: LanguageSupport) {
   if (source.length > SYMBOL_LIMIT) return;
   const state = EditorState.create({ doc: source, extensions: language });
-  if (!ensureSyntaxTree(state, state.doc.length, 20)) return;
-  return state.update({}).state;
+  return (budget: number) =>
+    ensureSyntaxTree(state, state.doc.length, budget) ? state.update({}).state : undefined;
+}
+
+export function diffSource(source: string, language: LanguageSupport) {
+  return diffParser(source, language)?.(20);
+}
+
+export function useDiffParser(source: string | undefined, grammar: LanguageSupport | undefined) {
+  const job = useMemo(() => {
+    if (!source || !grammar) return;
+    const advance = diffParser(source, grammar);
+    if (advance) return { advance, ready: advance(8) };
+  }, [source, grammar]);
+  const [finished, setFinished] = useState<{ job: typeof job; state: EditorState | undefined }>();
+  useEffect(() => {
+    if (!job || job.ready) return;
+    let attempts = 0;
+    const step = () => {
+      const state = job.advance(8);
+      if (state || ++attempts >= 16) setFinished({ job, state });
+      else timer = setTimeout(step, 0);
+    };
+    let timer = setTimeout(step, 0);
+    return () => clearTimeout(timer);
+  }, [job]);
+  return {
+    state: job?.ready ?? (finished?.job === job ? finished?.state : undefined),
+    loading: !!job && !job.ready && finished?.job !== job,
+  };
 }
 
 /** Never use a working-copy offset for a changed or removed line from a different revision. */
-export function diffCall(state: EditorState, line: number, text: string, col: number) {
+export function diffDefinition(state: EditorState, line: number, text: string, col: number) {
   if (line < 1 || line > state.doc.lines) return;
   const row = state.doc.line(line);
   if (row.text !== text) return;
   const from = row.from + col;
+  const match = definitionAt(state, from, 1);
+  if (!match || match.from !== from || match.definition.external) return;
   const node = syntaxTree(state).resolveInner(from, 1);
-  if (node.name === 'method' && node.from === from) return definitionAt(state, from, 1)?.definition;
+  if (node.name === 'method' || match.definition.kind) return match.definition;
   let call = node.parent;
   if (call?.name === 'MemberExpression') call = call.parent;
   if (call?.name === 'InstantiationExpression') call = call.parent;
-  if (call?.name !== 'CallExpression' || calleeName(call)?.from !== from) return;
-  return callDefinition(state, from);
+  if (call?.name === 'CallExpression' && calleeName(call)?.from === from) return match.definition;
+  return { ...match.definition, kind: node.name.startsWith('Type') ? ('type' as const) : ('value' as const) };
 }
 
 /** Mark the callee only, never the receiver, arguments or unrelated names in strings. */
@@ -189,7 +220,7 @@ export function navigation(jump: (target: Definition) => void, current: () => Lo
           const found = await lookup.resolve(definition.imported, live);
           if (!live()) return null;
           if (found) return tooltip(from, to, found, found.path);
-          if (definition.imported.member) return null;
+          if (definition.imported.member || definition.imported.typeOnly) return null;
         }
         return tooltip(from, to, definition);
       },

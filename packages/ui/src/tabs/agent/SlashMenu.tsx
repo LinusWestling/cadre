@@ -10,10 +10,11 @@ import { useApp } from '../../state/app.tsx';
 export { skillInsert, slashMatches, slashQuery } from '../../domains/sessions/slash.ts';
 
 /** The skills list for the open repo, shared by the composer and its menu. */
-export function useSkills(): SkillInfo[] {
+export function useSkills(active = true): SkillInfo[] {
   const { repo } = useApp();
   const { settings } = useSettings();
-  const skills = useRepoSkills(repo?.id).skills ?? [];
+  const skills = useRepoSkills(repo?.id, active).skills ?? [];
+  if (!active) return [];
   if (settings?.prompts.taskCommand.enabled === false) return skills;
   return [TASK_COMMAND, ...skills.filter((s) => s.name !== 'task' || s.source === 'plugin')];
 }

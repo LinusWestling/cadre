@@ -1,7 +1,8 @@
-import { ensureSyntaxTree } from '@codemirror/language';
+import { reviewTypeExtensions } from '@aieditor/shared';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { languageFor } from './languages.ts';
-import { siblingMethod } from './methodSymbols.ts';
+import { methods, siblingMethod } from './methodSymbols.ts';
 import { type Definition, type ImportTarget, namedExport, SYMBOL_LIMIT } from './symbols.ts';
 
 export interface Destination {
@@ -21,6 +22,7 @@ export function candidates(path: string, source: string) {
   }
   if (!parts.length || parts.includes('.git') || parts.includes('node_modules')) return [];
   const base = parts.join('/');
+  if (/\.py[wi]?$/i.test(path)) return [`${base}.py`, `${base}/__init__.py`, `${base}.pyi`];
   // TypeScript projects commonly write the emitted .js extension in source imports.
   if (/\.[cm]?jsx?$/.test(base)) {
     const ts = base.replace(/j(sx?)$/, 't$1');
@@ -32,21 +34,46 @@ export function candidates(path: string, source: string) {
   );
 }
 
+// Keep each dependency parse off the critical path after the first short pass.
+// Only automatic checks share jobs. A cancelled hover or jump owns its own work.
+async function parseImported(state: EditorState, live: () => boolean) {
+  for (let pass = 0; pass <= 16 && live(); pass++) {
+    if (ensureSyntaxTree(state, state.doc.length, 8)) return state.update({}).state;
+    if (pass < 16 && live()) await new Promise((resume) => setTimeout(resume, 0));
+  }
+}
+
 export async function importDefinition(
   path: string,
-  { source, name, member, receiver, arity }: ImportTarget,
+  { source, name, member, receiver, arity, typeOnly }: ImportTarget,
   read: (path: string) => Promise<string | undefined>,
   live: () => boolean,
+  typePaths?: () => Promise<string[]>,
+  parsed?: Map<string, ReturnType<typeof parseImported>>,
 ): Promise<(Destination & Definition) | undefined> {
-  // Languages with one file per type commonly keep siblings together. Only
-  // try the exact filename, using the same revision and read budget as imports.
-  const ext = /\.(cs|java|kt|swift|dart|php|scala)$/i.exec(path)?.[0];
-  const files =
-    arity === undefined
-      ? candidates(path, source)
-      : ext && member && /^[A-Z]\w*$/.test(name)
-        ? [path.slice(0, path.lastIndexOf('/') + 1) + name + ext]
-        : [];
+  let files = candidates(path, source);
+  if (arity !== undefined || typeOnly) {
+    const extensions = reviewTypeExtensions(path);
+    if (!extensions.length || (!member && !typeOnly) || !/^[A-Z]\w*$/.test(name) || !live()) return;
+    const dir = path.slice(0, path.lastIndexOf('/') + 1);
+    const paths = await typePaths?.();
+    if (!paths?.length) files = extensions.map((ext) => `${dir}${name}.${ext}`);
+    else {
+      const names = new Set([name]);
+      if (extensions.some((ext) => ['rs', 'go', 'dart'].includes(ext)))
+        names.add(name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase());
+      const hits = paths.filter((candidate) => {
+        const dot = candidate.lastIndexOf('.');
+        return (
+          names.has(candidate.slice(candidate.lastIndexOf('/') + 1, dot)) &&
+          extensions.includes(candidate.slice(dot + 1).toLowerCase())
+        );
+      });
+      const nearby = hits.filter((p) => p.slice(0, p.lastIndexOf('/') + 1) === dir);
+      files = nearby.length ? nearby : hits;
+      if (files.length !== 1) return;
+    }
+  }
   for (const file of files) {
     if (!live() || file === path) return;
     const content = await read(file);
@@ -54,9 +81,14 @@ export async function importDefinition(
     if (!live() || content.length > SYMBOL_LIMIT) return;
     const support = await languageFor(file)?.load();
     if (!support || !live()) return;
-    let state = EditorState.create({ doc: content, extensions: [support] });
-    let tree = ensureSyntaxTree(state, state.doc.length, 30);
-    if (!tree) return;
+    let job = parsed?.get(file);
+    if (!job) {
+      job = parseImported(EditorState.create({ doc: content, extensions: [support] }), live);
+      parsed?.set(file, job);
+    }
+    let state = await job;
+    if (!state || !live()) return;
+    let tree = syntaxTree(state);
     // Lezer can recover an anonymous class as a declaration followed by a separate block.
     // Parse it as a class expression for member lookup, preserving original source offsets.
     if (name === 'default' && member) {
@@ -75,23 +107,43 @@ export async function importDefinition(
             { from: block.to, insert: ')' },
           ],
         }).state;
-        tree = ensureSyntaxTree(state, state.doc.length, 30);
-        if (!tree) return;
+        state = await parseImported(state, live);
+        if (!state || !live()) return;
+        tree = syntaxTree(state);
       }
     }
-    const target =
-      arity !== undefined && member
-        ? siblingMethod(state.update({}).state, name, member, arity)
-        : namedExport(tree, state.doc, name, member, receiver);
+    let target: Definition | null | undefined;
+    if (typeOnly || (arity !== undefined && member)) {
+      if (arity !== undefined && member) target = siblingMethod(state, name, member, arity);
+      else {
+        const index = methods(state);
+        if (index && !index.ambiguous.has(name)) target = index.types?.get(name);
+      }
+    } else target = namedExport(tree, state.doc, name, member, receiver);
     if (target) return { ...target, path: file, name: state.sliceDoc(target.from, target.to) };
     return;
   }
 }
 
 /** One small, shared budget per open source file for checking colours. Explicit jumps stay independent. */
-export function importChecks(path: string, read: (file: string) => Promise<string | undefined>) {
+export function importChecks(
+  path: string,
+  read: (file: string) => Promise<string | undefined>,
+  list?: () => Promise<string[]>,
+) {
+  const extensions = reviewTypeExtensions(path);
+  let pending = 0;
+  const listeners = new Set<() => void>();
+  function change(delta: number) {
+    const wasLoading = pending > 0;
+    pending += delta;
+    if (wasLoading !== pending > 0) for (const notify of listeners) notify();
+  }
+  let paths: Promise<string[]> | undefined;
+  const typePaths = list ? () => (paths ??= list().catch(() => [])) : undefined;
   const files = new Map<string, Promise<string | undefined>>();
-  const checks = new Map<string, Promise<boolean>>();
+  const checks = new Map<string, ReturnType<typeof importDefinition>>();
+  const parsed = new Map<string, ReturnType<typeof parseImported>>();
   function once(file: string) {
     let result = files.get(file);
     if (!result) {
@@ -102,18 +154,38 @@ export function importChecks(path: string, read: (file: string) => Promise<strin
     return result;
   }
   return {
+    subscribe(notify: () => void) {
+      listeners.add(notify);
+      return () => listeners.delete(notify);
+    },
+    loading: () => pending > 0,
     touches(paths: string[]) {
-      return paths.some((p) => files.has(p));
+      return paths.some(
+        (p) => files.has(p) || extensions.includes(p.slice(p.lastIndexOf('.') + 1).toLowerCase()),
+      );
+    },
+    async resolve(target: ImportTarget, fresh: typeof read, live: () => boolean, jump: boolean) {
+      // A hover may join an in-flight check. Jumps always revalidate offsets.
+      const cached = !jump && checks.get(JSON.stringify(target));
+      if (cached) {
+        const found = await cached;
+        if (!live()) return;
+        if (found) return found;
+      }
+      return importDefinition(path, target, fresh, live, typePaths);
     },
     verify(target: ImportTarget) {
       const key = JSON.stringify(target);
       let result = checks.get(key);
       if (!result) {
         if (checks.size >= 24) return Promise.resolve(false);
-        result = importDefinition(path, target, once, () => true).then(Boolean, () => false);
+        result = importDefinition(path, target, once, () => true, typePaths, parsed)
+          .catch(() => undefined)
+          .finally(() => change(-1));
         checks.set(key, result);
+        change(1);
       }
-      return result;
+      return result.then(Boolean);
     },
   };
 }

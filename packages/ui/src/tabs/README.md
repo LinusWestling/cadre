@@ -18,6 +18,7 @@ All other exports below are internal to their tab.
 | Path | Purpose |
 |---|---|
 | `AgentTab.tsx` | Session selection/repository switching, drafts, archive/close/resume and native-vs-chat composition. |
+| `SwitchingChat.tsx`, `TranscriptStatus.tsx` | Read-only destination messages and composer while a repository opens, and shared transcript loading, empty and error states. |
 | `FinishBar.tsx`, `finishBarState.ts`, `TaskActions.tsx` | Desktop turn outcome and checkout diff, local checks, review, Preview, merge and GitHub pull requests. |
 | `Chat.tsx` | Existing-session transcript, approvals, failures, composer, session menu with separate Archive task and Archive chat actions, and shared task inspector (dialog when narrow). |
 | `AgentMap.tsx`, `MapFeed.tsx`, `MapArt.tsx`, `mapActivity.ts`, `mapMotion.ts` | Desktop Chat and Agent map share a composer. `mapParticles.ts` defines the lead and branch shapes, and `mapPaint.ts` draws them while visible. Only confirmed running tools change the working animation. `feedMotion.ts` keeps a visible row anchored as activity arrives and marks new entries. The map follows direct branches, merges recent activity, exposes pending decisions and links to the source turn or activity group. |
