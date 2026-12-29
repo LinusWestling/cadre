@@ -30,9 +30,16 @@ export const devserverMethods = {
   ),
   'devserver.state': def<DevServerState[]>()(repoOnly, 'desktop'),
   'devserver.start': def<DevServerState>()(z.object({ repoId, configId: z.string() }).strict(), 'desktop'),
-  /** `pid`: the detected server the user saw. Refused when another process has its port by now. */
+  /** External servers require the displayed instanceId. Managed configs use their own id. */
   'devserver.stop': def<DevServerState>()(
-    z.object({ repoId, configId: z.string(), pid: z.number().int().positive().optional() }).strict(),
+    z
+      .object({
+        repoId,
+        configId: z.string(),
+        pid: z.number().int().positive().optional(),
+        instanceId: z.string().uuid().optional(),
+      })
+      .strict(),
     'desktop',
   ),
   'devserver.logTail': def<DevServerLog>()(z.object({ repoId, configId: z.string() }).strict(), 'desktop'),

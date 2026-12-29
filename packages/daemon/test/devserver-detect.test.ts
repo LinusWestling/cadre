@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  answersHttp,
   detectServers,
   inside,
   isAgentProcess,
@@ -12,6 +13,7 @@ import {
   parseLsofListen,
   unescapeLsof,
 } from '../src/modules/devserver/detect.ts';
+import { stopWindowsListener, windowsListeners } from '../src/modules/devserver/windows.ts';
 import { eventually } from './support/eventually.ts';
 import { tempDir } from './support/tmp.ts';
 
@@ -82,31 +84,44 @@ describe('dev servers started outside the app', () => {
       k.once('error', reject);
     });
 
-  it.skipIf(process.platform === 'win32')(
-    'finds an HTTP server running inside the repo, and only that',
-    async () => {
-      const repo = realpathSync(mkdtempSync(path.join(tmpdir(), 'det-repo-')));
-      const other = realpathSync(mkdtempSync(path.join(tmpdir(), 'det-other-')));
-      const [mine, raw, elsewhere] = await Promise.all([
-        serve(repo, true),
-        serve(repo, false),
-        serve(other, true),
-      ]);
-      const found = await detectServers([repo], { pids: new Set([process.pid]), ports: new Set() });
-      const ports = found.map((f) => f.port);
-      expect(ports).toContain(mine);
-      expect(ports).not.toContain(raw); // not HTTP
-      expect(ports).not.toContain(elsewhere); // another folder
-      const f = found.find((x) => x.port === mine);
-      expect(f?.cwd).toBe(repo);
-      expect(f?.command).toContain('-e');
-      const skipped = await detectServers([repo], { pids: new Set(), ports: new Set([mine]) });
-      expect(skipped.map((x) => x.port)).not.toContain(mine);
-    },
-    20_000,
-  );
+  it('finds an HTTP server running inside the repo, and only that', async () => {
+    const repo = realpathSync(mkdtempSync(path.join(tmpdir(), 'det-repo-')));
+    const other = realpathSync(mkdtempSync(path.join(tmpdir(), 'det-other-')));
+    const [mine, raw, elsewhere] = await Promise.all([
+      serve(repo, true),
+      serve(repo, false),
+      serve(other, true),
+    ]);
+    if (process.platform === 'win32') {
+      const fixture = (await windowsListeners()).find((l) => l.pid === kids[0]?.pid);
+      expect(fixture?.cwd).toBe(realpathSync.native(repo));
+      expect(fixture?.port).toBe(mine);
+      if (!fixture) throw new Error('Missing Windows fixture');
+      expect(inside(fixture.cwd, [realpathSync.native(repo)])).toBe(true);
+      expect(isAgentProcess(fixture.name, fixture.command)).toBe(false);
+      expect(isDebugPort(fixture.command, mine)).toBe(false);
+      expect(await answersHttp(fixture.host, mine)).toBe(true);
+    }
+    const found = await detectServers([repo], { pids: new Set([process.pid]), ports: new Set() });
+    const ports = found.map((f) => f.port);
+    expect(ports).toContain(mine);
+    expect(ports).not.toContain(raw); // not HTTP
+    expect(ports).not.toContain(elsewhere); // another folder
+    const f = found.find((x) => x.port === mine);
+    expect(f?.cwd).toBe(realpathSync.native(repo));
+    expect(f?.command).toContain('-e');
+    const skipped = await detectServers([repo], { pids: new Set(), ports: new Set([mine]) });
+    expect(skipped.map((x) => x.port)).not.toContain(mine);
+    if (process.platform === 'win32') {
+      if (!f?.started || f.pid !== kids[0]?.pid) throw new Error('Expected the fixture process');
+      await expect(stopWindowsListener(f.pid, '1')).rejects.toThrow();
+      expect(kids[0]?.exitCode).toBeNull();
+      await stopWindowsListener(f.pid, f.started);
+      await eventually(() => kids[0]?.exitCode !== null, { what: 'the approved listener to exit' });
+    }
+  }, 40_000);
 
-  describe.skipIf(process.platform === 'win32')('servers that used to be missed', () => {
+  describe('servers that used to be missed', () => {
     const none = { pids: new Set<number>(), ports: new Set<number>() };
     const portsIn = async (root: string, agents?: Map<number, string>) =>
       (await detectServers([root], none, agents)).map((f) => f.port);
@@ -125,30 +140,34 @@ describe('dev servers started outside the app', () => {
       expect(fromChild).not.toContain(sibling);
       expect(await portsIn(project)).toContain(child);
       expect(await portsIn(path.join(nested, 'Sources'))).not.toContain(port);
-    }, 20_000);
+    }, 40_000);
 
     it('a folder with letters outside ASCII', async () => {
       const dir = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), 'det-'))), 'målning');
       mkdirSync(dir);
       const port = await serve(dir, true);
       expect(await portsIn(dir)).toContain(port);
-    }, 20_000);
+    }, 40_000);
 
-    it('a server an agent started outside the folder', async () => {
-      const repo = realpathSync(mkdtempSync(path.join(tmpdir(), 'det-repo-')));
-      const other = realpathSync(mkdtempSync(path.join(tmpdir(), 'det-other-')));
-      const port = await serve(other, true);
-      expect(await portsIn(repo)).not.toContain(port);
-      const pid = kids.at(-1)?.pid ?? 0;
-      const started = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
-        env: { ...process.env, LC_ALL: 'C' },
-        encoding: 'utf8',
-      });
-      const at = started.trim().replace(/\s+/g, ' ');
-      expect(await portsIn(repo, new Map([[pid, at]]))).toContain(port);
-      // Another process that was given the id of one the agent held.
-      expect(await portsIn(repo, new Map([[pid, 'Mon Jan 1 00:00:00 2024']]))).not.toContain(port);
-    }, 20_000);
+    it.skipIf(process.platform === 'win32')(
+      'a server an agent started outside the folder',
+      async () => {
+        const repo = realpathSync(mkdtempSync(path.join(tmpdir(), 'det-repo-')));
+        const other = realpathSync(mkdtempSync(path.join(tmpdir(), 'det-other-')));
+        const port = await serve(other, true);
+        expect(await portsIn(repo)).not.toContain(port);
+        const pid = kids.at(-1)?.pid ?? 0;
+        const started = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+          env: { ...process.env, LC_ALL: 'C' },
+          encoding: 'utf8',
+        });
+        const at = started.trim().replace(/\s+/g, ' ');
+        expect(await portsIn(repo, new Map([[pid, at]]))).toContain(port);
+        // Another process that was given the id of one the agent held.
+        expect(await portsIn(repo, new Map([[pid, 'Mon Jan 1 00:00:00 2024']]))).not.toContain(port);
+      },
+      40_000,
+    );
 
     it('a server whose first answer takes longer than a scan', async () => {
       const repo = realpathSync(mkdtempSync(path.join(tmpdir(), 'det-repo-')));
@@ -158,6 +177,6 @@ describe('dev servers started outside the app', () => {
         timeoutMs: 10_000,
         what: 'the slow server to be listed',
       });
-    }, 20_000);
+    }, 40_000);
   });
 });

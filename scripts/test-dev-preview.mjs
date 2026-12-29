@@ -25,7 +25,7 @@ async function test() {
     },50);
   </script>`);
   const shell = await serve(
-    `<div>Outside preview</div><div style="width:360px;height:220px;border-radius:9px;overflow:hidden"><iframe data-testid="dev-frame" sandbox="allow-forms allow-same-origin allow-scripts" src="${origin}" style="width:360px;height:220px;border:0"></iframe></div>`,
+    `<div style="position:fixed;inset:0;z-index:-1">Behind preview</div><div>Outside preview</div><div style="width:360px;height:220px;border-radius:9px;overflow:hidden"><iframe data-testid="dev-frame" sandbox="allow-forms allow-same-origin allow-scripts" src="${origin}" style="width:360px;height:220px;border:0"></iframe></div>`,
   );
   const win = new BrowserWindow({
     show: false,
@@ -39,8 +39,11 @@ async function test() {
       { type: 'preview', id: '1', origins, input, expires: Date.now() + 5000 },
       new AbortController().signal,
     );
-  await assert.rejects(run({}, [shell]), /preview/i);
+  await assert.rejects(run({}, [shell]), /this checkout/i);
+  await run({});
+  await wc.executeJavaScript('document.body.firstChild.style.pointerEvents="none"');
   const page = await run({});
+  assert.equal(await wc.executeJavaScript('document.body.firstChild.style.pointerEvents'), 'none');
   assert.equal(page.controls.find((c) => c.label === 'Name').selector, '#title');
   assert.equal(page.controls.find((c) => c.label === 'Other').selector, '#nested > button:nth-child(2)');
   const selector = page.controls.find((c) => c.label === 'Go').selector;
@@ -55,21 +58,29 @@ async function test() {
   });
   assert(after.text.includes(text));
   assert(!after.text.includes('Outside preview'));
-  assert.equal(
-    nativeImage.createFromBuffer(Buffer.from(after.jpeg, 'base64')).getAspectRatio().toFixed(2),
-    (360 / 220).toFixed(2),
-  );
+  // Clipping the fractional edge inward can remove a DIP at non-integer scales.
+  const checkAspect = (jpeg) => {
+    const image = nativeImage.createFromBuffer(Buffer.from(jpeg, 'base64'));
+    assert(Math.abs(image.getAspectRatio() - 360 / 220) < 0.02);
+  };
+  checkAspect(after.jpeg);
+  const capture = wc.capturePage;
+  wc.capturePage = () => capture.call(wc, { x: 0, y: 0, width: 100, height: 100 });
+  await assert.rejects(run({ screenshot: true }), /capture size.*actions may have completed.*without steps/i);
+  wc.capturePage = capture;
   await wc.executeJavaScript(
     'document.body.insertAdjacentHTML("beforeend",\'<div style="position:fixed;left:40px;top:80px;pointer-events:none">secret</div>\')',
   );
-  await assert.rejects(run({ screenshot: true }), /preview/i);
+  await assert.rejects(run({ screenshot: true }), /covered/i);
+  await wc.executeJavaScript('document.body.lastChild.style.pointerEvents="auto"');
+  await assert.rejects(run({}), /covered/i);
   await wc.executeJavaScript('document.body.lastChild.remove()');
+  await wc.executeJavaScript('document.querySelector("iframe").style.transform="translateX(-100px)"');
+  await assert.rejects(run({}), /clipped/i);
+  await wc.executeJavaScript('document.querySelector("iframe").style.transform=""');
   wc.setZoomFactor(1.25);
   const zoomed = await run({ screenshot: true });
-  assert.equal(
-    nativeImage.createFromBuffer(Buffer.from(zoomed.jpeg, 'base64')).getAspectRatio().toFixed(2),
-    (360 / 220).toFixed(2),
-  );
+  checkAspect(zoomed.jpeg);
   const pending = run({
     steps: [
       { action: 'wait', selector: '#never' },
@@ -78,6 +89,7 @@ async function test() {
   });
   setTimeout(() => wc.executeJavaScript('document.querySelector("iframe").remove()'), 150);
   await assert.rejects(pending, /preview/i);
+  await assert.rejects(run({}), /Open Preview/);
   win.destroy();
   console.log('Dev server preview passed');
 }

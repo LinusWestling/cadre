@@ -59,7 +59,7 @@ export function DevServerPane({
 
   // A reload mints a new ticket URL; the frame keeps the one it opened with until it is reloaded.
   const src = useRef<{ k: string; url: string } | null>(null);
-  const srcKey = `${selId}:${state?.pid}:${frameKey}`;
+  const srcKey = `${selId}:${state?.pid}:${det?.instanceId}:${frameKey}`;
   // The ticket in what the tab already had may have run out: the first page opens with a fresh one.
   const [before, setBefore] = useState(states.data);
   const fresh = states.data !== before;
@@ -79,7 +79,7 @@ export function DevServerPane({
     if (kind !== 'start')
       await api.call('devserver.stop', {
         ...(det?.managed ?? { repoId, configId }),
-        ...(det ? { pid: det.pid } : {}),
+        ...(det ? { pid: det.pid, instanceId: det.instanceId } : {}),
       });
     if (kind !== 'stop') await api.call('devserver.start', { repoId, configId });
   });

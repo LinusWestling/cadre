@@ -251,7 +251,16 @@ describe('preview files + dev server isolation', () => {
         );
 
         const exited = new Promise((r) => kid.once('exit', r));
-        expect((await rpc(d.url, 'devserver.stop', { repoId, configId: `detected:${port}` })).ok).toBe(true);
+        expect(
+          (
+            await rpc(d.url, 'devserver.stop', {
+              repoId,
+              configId: `detected:${port}`,
+              pid: found.pid,
+              instanceId: found.detected?.instanceId,
+            })
+          ).ok,
+        ).toBe(true);
         await exited;
         await eventually(async () => {
           const s = (await rpc(d.url, 'devserver.state', { repoId })).result as DevServerState[];

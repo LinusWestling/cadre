@@ -141,7 +141,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Owns:** `.cadre/run.json` configs, explicitly started processes/logs, detected external servers and isolated
   ticketed preview proxies. Running servers follow the selected folder and its direct ancestors up to three levels.
 - **Entry / public:** `devserver/index.ts` → `registerDevServer({ agentProcesses, preview })` returns `interact` for the hub. Only live proxies for servers running inside the calling checkout qualify. `../previewPort.ts` carries a bounded request to the desktop and cancels it on disconnect. Also exports `childEnv`.
-- **Files:** `runconfig.ts` config IO; `detect.ts` external server discovery; `proxy.ts` isolated origin/cookie proxy.
+- **Files:** `runconfig.ts` config IO; `detect.ts` external server discovery with `windows.ts` for Windows listener directories; `proxy.ts` isolated origin/cookie proxy.
 - **RPCs:** `devserver.configs/saveConfigs/state/start/stop/logs/logTail`.
 - **Events:** `devserver.state/log`.
 - **Talks to:** **worktrees** checkout roots, **sessions** `agentProcesses` (a server an agent started outside the workspace

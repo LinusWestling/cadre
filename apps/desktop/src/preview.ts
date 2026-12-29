@@ -3,7 +3,7 @@ import type { PreviewCommand, PreviewReply, PreviewResult, PreviewStep } from '@
 import { previewBounds, previewPage } from './previewPage.ts';
 
 type Request = Extract<PreviewCommand, { type: 'preview' }>;
-const changed = 'Open an unobstructed Preview → Dev server in this checkout. The preview may have changed.';
+const changed = 'Preview changed or reloaded. Inspect again before retrying any actions.';
 class PreviewError extends Error {}
 
 /** Never forward a raw exception, URL, ticket or page-supplied object to the hub. */
@@ -14,7 +14,8 @@ export async function drivePreview(
 ): Promise<PreviewResult> {
   const { origins, input, expires } = request;
   function check() {
-    if (signal.aborted || Date.now() >= expires || wc.isDestroyed()) throw new PreviewError(changed);
+    if (signal.aborted || wc.isDestroyed()) throw new PreviewError('Preview closed or request cancelled.');
+    if (Date.now() >= expires) throw new PreviewError('Preview timed out. Inspect before retrying.');
   }
   async function bounds() {
     check();
@@ -23,14 +24,17 @@ export async function drivePreview(
       `(${previewBounds.toString()})(${zoom})`,
     )) as ReturnType<typeof previewBounds>;
     check();
-    if (!view || !origins.includes(view.origin) || wc.getZoomFactor() !== zoom)
-      throw new PreviewError(changed);
+    if (typeof view === 'string') throw new PreviewError(view);
+    if (!origins.includes(view.origin))
+      throw new PreviewError('Select a Preview server running in this checkout.');
+    if (wc.getZoomFactor() !== zoom) throw new PreviewError(changed);
     return view;
   }
   const start = await bounds();
   const frames = wc.mainFrame.frames.filter((f) => f.origin === start.origin);
   const [target] = frames;
-  if (!target || frames.length !== 1) throw new PreviewError(changed);
+  if (!target) throw new PreviewError('Preview frame is not ready. Wait for the page to load.');
+  if (frames.length !== 1) throw new PreviewError('Multiple frames match the Preview server.');
   const frame = target;
   function verify() {
     check();
@@ -76,7 +80,15 @@ export async function drivePreview(
     verify();
     if (JSON.stringify(before) !== JSON.stringify(after) || image.isEmpty()) throw new PreviewError(changed);
     const { width, height } = image.getSize();
-    if (width !== before.rect.width || height !== before.rect.height) throw new PreviewError(changed);
+    // capturePage takes DIPs. Chromium can return an untagged bitmap in physical
+    // pixels on a scaled display. Both dimensions must match the same scale.
+    const matches = (factor: number) =>
+      width === Math.ceil(before.rect.width * factor - 1e-4) &&
+      height === Math.ceil(before.rect.height * factor - 1e-4);
+    if (!matches(1) && !matches(before.displayScale))
+      throw new PreviewError(
+        'Preview capture size changed. Actions may have completed. Inspect again without steps or a screenshot before retrying any action.',
+      );
     const scale = Math.min(1, 1440 / width, 1440 / height);
     result.jpeg = (scale < 1 ? image.resize({ width: Math.round(width * scale) }) : image)
       .toJPEG(82)
@@ -98,7 +110,8 @@ export function attachPreview(child: Electron.UtilityProcess, current: () => Ele
     let reply: PreviewReply;
     try {
       const window = current();
-      if (!window?.isVisible() || window.isMinimized()) throw new PreviewError(changed);
+      if (!window?.isVisible() || window.isMinimized())
+        throw new PreviewError('Restore the desktop window to use Preview.');
       const hidden = new AbortController();
       const cancel = () => hidden.abort();
       window.once('hide', cancel);

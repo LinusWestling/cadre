@@ -3,6 +3,7 @@ import { readlink, realpath } from 'node:fs/promises';
 import { request } from 'node:http';
 import path from 'node:path';
 import { projectParents } from '../../core/paths.ts';
+import { windowsListeners } from './windows.ts';
 
 /** A TCP port something is listening on, with the process that owns it. */
 export interface Listener {
@@ -15,6 +16,8 @@ export interface Listener {
 }
 
 export interface DetectedServer extends Listener {
+  /** Process birth time when available, to distinguish a reused listener PID. */
+  started?: string;
   /** Full command line, for the label. */
   command: string;
   /** The process's working directory: inside a root or up to three levels above the selected folder, unless an agent of the workspace started it. */
@@ -68,7 +71,6 @@ export function parseLsofListen(out: string): Listener[] {
 }
 
 async function listeners(): Promise<Listener[]> {
-  if (process.platform === 'win32') return [];
   return parseLsofListen(await run('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-Fpcn']));
 }
 
@@ -128,10 +130,10 @@ async function processes(pids: number[]): Promise<Map<number, Proc>> {
 const AGENT = /^(claude|codex|gemini|kimi|mcode|qwen|opencode|cursor-agent)(\.(js|mjs|exe))?$/i;
 export function isAgentProcess(name: string, command: string): boolean {
   if (AGENT.test(name)) return true;
-  const [first = '', second = ''] = command.split(/\s+/);
-  const base = (s: string) => path.basename(s);
+  const [first = '', second = ''] = command.match(/"[^"]*"|\S+/g) ?? [];
+  const base = (s: string) => path.win32.basename(s.replaceAll('"', ''));
   if (AGENT.test(base(first))) return true;
-  return /^node(js)?$|^bun$|^deno$/.test(base(first)) && AGENT.test(base(second));
+  return /^(node(js)?|bun|deno)(\.exe)?$/i.test(base(first)) && AGENT.test(base(second));
 }
 
 /**
@@ -139,7 +141,7 @@ export function isAgentProcess(name: string, command: string): boolean {
  * preview. Only that port: the same process may serve pages on another.
  */
 export function isDebugPort(command: string, port: number): boolean {
-  const words = command.split(/\s+/);
+  const words = command.replaceAll('"', '').split(/\s+/);
   const value = (flag: string): string | undefined => {
     const i = words.findIndex((w) => w === flag || w.startsWith(`${flag}=`));
     return i < 0 ? undefined : words[i] === flag ? words[i + 1] : words[i]?.slice(flag.length + 1);
@@ -158,7 +160,12 @@ export function isDebugPort(command: string, port: number): boolean {
 
 export function inside(dir: string, roots: string[]): boolean {
   // macOS may spell the same `å` as one character or as two. Elsewhere those are two different folders.
-  const same = (p: string) => (process.platform === 'darwin' ? p.normalize() : p);
+  const same = (p: string) =>
+    process.platform === 'darwin'
+      ? p.normalize()
+      : process.platform === 'win32'
+        ? path.resolve(p).toLowerCase()
+        : p;
   const d = same(dir);
   // Accept a listener in a direct ancestor of the selected folder. Never add that
   // ancestor as a search root, which would include unrelated sibling projects.
@@ -198,9 +205,9 @@ const FIRST_ANSWER_MS = 60_000;
  * many seconds: the question stays open past the scan that asked it, and a later scan lists the server.
  */
 const answers = new Map<string, true | Promise<boolean>>();
-const answerKey = (l: Listener) => `${l.pid} ${l.host} ${l.port}`;
+const answerKey = (l: DetectedServer) => `${l.started ?? ''} ${l.pid} ${l.host} ${l.port}`;
 
-async function isWebServer(l: Listener): Promise<boolean> {
+async function isWebServer(l: DetectedServer): Promise<boolean> {
   const k = answerKey(l);
   let a = answers.get(k);
   if (a === true) return true;
@@ -220,6 +227,19 @@ async function isWebServer(l: Listener): Promise<boolean> {
   return Promise.race([a, late]).finally(() => clearTimeout(timer));
 }
 
+async function unixListeners(skip: { pids: Set<number>; ports: Set<number> }): Promise<DetectedServer[]> {
+  const listening = await listeners();
+  const all = listening.filter((l) => !skip.pids.has(l.pid) && !skip.ports.has(l.port));
+  const pids = [...new Set(all.map((l) => l.pid))];
+  const [dirs, procs] = await Promise.all([cwds(pids), processes(pids)]);
+  return all.map((l) => ({
+    ...l,
+    command: procs.get(l.pid)?.command || l.name,
+    cwd: dirs.get(l.pid) ?? '',
+    started: procs.get(l.pid)?.started,
+  }));
+}
+
 /**
  * Web servers started outside the Dev server tab (an agent's `npm run dev`, a terminal): HTTP
  * listeners whose process runs inside one of `roots`, or is one of `agents` (what the workspace's agents started,
@@ -229,26 +249,21 @@ export async function detectServers(
   roots: string[],
   skip: { pids: Set<number>; ports: Set<number> },
   agents: ReadonlyMap<number, string> = new Map(),
+  signal?: AbortSignal,
 ): Promise<DetectedServer[]> {
   const realRoots = await Promise.all(roots.map((r) => realpath(r).catch(() => r)));
-  const listening = await listeners();
+  const listening = process.platform === 'win32' ? await windowsListeners(signal) : await unixListeners(skip);
   const open = new Set(listening.map(answerKey));
   for (const [k, a] of answers) if (a === true && !open.has(k)) answers.delete(k);
-  const all = listening.filter((l) => !skip.pids.has(l.pid) && !skip.ports.has(l.port));
-  const pids = [...new Set(all.map((l) => l.pid))];
-  const [dirs, procs] = await Promise.all([cwds(pids), processes(pids)]);
-  const candidates = all.filter((l) => {
-    const d = dirs.get(l.pid);
-    const proc = procs.get(l.pid);
-    const cmd = proc?.command ?? '';
-    // The same process, not a later one that was given its id.
-    const held = proc !== undefined && agents.get(l.pid) === proc.started;
-    const ours = held || (d !== undefined && inside(d, realRoots));
-    return ours && !isAgentProcess(l.name, cmd) && !isDebugPort(cmd, l.port);
+  const candidates = listening.filter((l) => {
+    if (skip.pids.has(l.pid) || skip.ports.has(l.port)) return false;
+    const held = l.started !== undefined && agents.get(l.pid) === l.started;
+    return (
+      (held || (l.cwd && inside(l.cwd, realRoots))) &&
+      !isAgentProcess(l.name, l.command) &&
+      !isDebugPort(l.command, l.port)
+    );
   });
   const http = await Promise.all(candidates.map(isWebServer));
-  return candidates
-    .filter((_, i) => http[i])
-    .map((l) => ({ ...l, command: procs.get(l.pid)?.command || l.name, cwd: dirs.get(l.pid) ?? '' }))
-    .sort((a, b) => a.port - b.port);
+  return candidates.filter((_, i) => http[i]).sort((a, b) => a.port - b.port);
 }

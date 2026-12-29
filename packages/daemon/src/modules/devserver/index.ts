@@ -8,6 +8,7 @@ import {
   type DevServerState,
   type HubToolInput,
   type PreviewDriver,
+  REPO_CONFIG_DIR,
   type SessionSummary,
 } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
@@ -20,11 +21,12 @@ import { listCheckouts } from '../worktrees/index.ts';
 import { type DetectedServer, detectServers, inside } from './detect.ts';
 import { type PreviewProxy, startPreviewProxy, TICKET_PARAM, TICKET_TTL_MS } from './proxy.ts';
 import { readRunConfigs, writeRunConfigs } from './runconfig.ts';
+import { stopWindowsListener } from './windows.ts';
 
 const LOG_CAP = 200_000;
 const READY_TIMEOUT_MS = 90_000;
 const KILL_GRACE_MS = 3_000;
-/** Detection runs lsof + ps: at most this often per repo, however many views ask. */
+/** Process discovery: at most this often per repo, however many views ask. */
 const DETECT_CACHE_MS = 1_500;
 
 /** A server something else started for the workspace (an agent's `npm run dev`), found by `detectServers`. */
@@ -110,6 +112,7 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
   const found = new Map<string, Found>();
   /** `at`: when it finished. A scan still running is joined, however long it takes. */
   const scans = new Map<string, Scan>();
+  const shutdown = new AbortController();
   let stopped = false;
   let detectWarned = false;
   const extraHosts = (process.env[`${APP_ENV_PREFIX}_PREVIEW_HOSTS`] ?? '').split(',').filter(Boolean);
@@ -149,11 +152,16 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
     return [...new Set([repoPath, ...wt.map((c) => c.path)])];
   }
 
-  function scan(repoId: string, repoPath: string): Promise<Found[]> {
+  function scan(repoId: string, repoPath: string, fresh = false): Promise<Found[]> {
     const cached = scans.get(repoId);
-    if (cached && (cached.at === undefined || Date.now() - cached.at < DETECT_CACHE_MS)) return cached.p;
+    if (!fresh && cached && (cached.at === undefined || Date.now() - cached.at < DETECT_CACHE_MS))
+      return cached.p;
     const entry: Scan = { p: Promise.resolve([]) };
     entry.p = (async () => {
+      // Stop and agent access need a snapshot taken after the request. Queue it
+      // behind the older poll so that poll cannot overwrite the new ownership.
+      if (cached && cached.at === undefined) await cached.p;
+      if (stopped) return [];
       // Our own processes and the dev servers this tab started are listed already.
       const ours = { pids: new Set([process.pid]), ports: new Set<number>() };
       for (const r of runs.values()) {
@@ -161,18 +169,21 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
         if (r.proxy) ours.ports.add(r.proxy.port);
       }
       for (const f of found.values()) if (f.proxy) ours.ports.add(f.proxy.port);
-      const servers = await detectServers(await roots(repoPath), ours, opts.agentProcesses(repoId)).catch(
-        (e: unknown) => {
-          entry.failed = true;
-          if (!detectWarned) {
-            detectWarned = true;
-            ctx.log.warn('dev server detection unavailable: servers started outside the app are not listed', {
-              error: e instanceof Error ? e.message : String(e),
-            });
-          }
-          return [];
-        },
-      );
+      const servers = await detectServers(
+        await roots(repoPath),
+        ours,
+        opts.agentProcesses(repoId),
+        shutdown.signal,
+      ).catch((e: unknown) => {
+        entry.failed = true;
+        if (!detectWarned) {
+          detectWarned = true;
+          ctx.log.warn('dev server detection unavailable: servers started outside the app are not listed', {
+            error: e instanceof Error ? e.message : String(e),
+          });
+        }
+        return [];
+      });
       // Shut down meanwhile: nobody would close a proxy made from here on.
       if (stopped) return [];
       const live = new Set<string>();
@@ -180,10 +191,17 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
         const k = key(repoId, `${DETECTED_PREFIX}${server.port}`);
         live.add(k);
         const prev = found.get(k);
-        if (prev && prev.server.pid === server.pid) prev.server = server;
+        if (
+          prev &&
+          prev.server.pid === server.pid &&
+          prev.server.started === server.started &&
+          prev.server.host === server.host &&
+          prev.server.cwd === server.cwd
+        )
+          prev.server = server;
         else {
           void retire(prev?.proxy);
-          found.set(k, { repoId, server, scope: `${repoId}/${DETECTED_PREFIX}${server.port}` });
+          found.set(k, { repoId, server, scope: randomUUID() });
         }
       }
       for (const [k, f] of found) {
@@ -208,7 +226,13 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
       configId: `${DETECTED_PREFIX}${server.port}`,
       status: 'running',
       pid: server.pid,
-      detected: { port: server.port, pid: server.pid, command: server.command, cwd: server.cwd },
+      detected: {
+        instanceId: f.scope,
+        port: server.port,
+        pid: server.pid,
+        command: server.command,
+        cwd: server.cwd,
+      },
     };
     // Same isolation as a configured server: the page is only ever shown through its own proxy origin.
     const proxy = await foundProxy(f);
@@ -385,6 +409,7 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
 
   ctx.onStop.push(async () => {
     stopped = true;
+    shutdown.abort();
     active?.controller.abort();
     // A start in flight would otherwise spawn after this list was read.
     await Promise.allSettled([...starts.values()]);
@@ -443,25 +468,28 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
     const r = await start(repoId, configId);
     return snapshot(r, true);
   });
-  router.register('devserver.stop', async ({ repoId, configId, pid }) => {
+  router.register('devserver.stop', async ({ repoId, configId, pid, instanceId }) => {
     if (configId.startsWith(DETECTED_PREFIX)) {
       // Look again first: the port may belong to another process by now, and that one was not asked about.
-      await scans.get(repoId)?.p;
-      scans.delete(repoId);
-      await scan(repoId, (await ctx.repos.requireLocation(repoId)).path);
+      await scan(repoId, (await ctx.repos.requireLocation(repoId)).path, true);
       if (scans.get(repoId)?.failed)
         return fail('internal', 'Could not read which servers run. Nothing was stopped: try again.');
     }
     const f = found.get(key(repoId, configId));
-    if (f && pid !== undefined && pid !== f.server.pid)
+    if (f && ((pid !== undefined && pid !== f.server.pid) || instanceId !== f.scope))
       return fail('conflict', 'Another server runs on that port now. Nothing was stopped.');
     if (f) {
       // The user pressed Stop on it: end that process (the one listening, not whoever launched it).
       try {
-        process.kill(f.server.pid, 'SIGTERM');
-      } catch {
-        /* already gone */
+        if (process.platform === 'win32' && f.server.started)
+          await stopWindowsListener(f.server.pid, f.server.started, shutdown.signal);
+        else process.kill(f.server.pid, 'SIGTERM');
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH')
+          return fail('internal', 'Could not stop the server. Check process permissions and try again.');
       }
+      if (found.get(key(repoId, configId)) !== f)
+        return fail('conflict', 'Server list changed while stopping. Refresh Preview.');
       void retire(f.proxy);
       found.delete(key(repoId, configId));
       scans.delete(repoId);
@@ -506,6 +534,7 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
       )
         origins.push(run.proxy.origin);
     }
+    const managedCount = origins.length;
     for (const f of found.values()) {
       if (f.repoId === checkout && f.proxy && f.server.cwd && isWithin(caller.worktreePath, f.server.cwd))
         origins.push(f.proxy.origin);
@@ -513,7 +542,9 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
     if (!origins.length)
       return fail(
         'not_found',
-        'Open Preview → Dev server in the desktop app with a server running in this checkout.',
+        scans.get(checkout)?.failed
+          ? `Background server discovery failed. See app_guide for ${REPO_CONFIG_DIR}/run.json and use Start in Preview → Dev server.`
+          : 'Open Preview → Dev server in this checkout. Start the project server here with your shell and wait for HTTP readiness and the next refresh. See app_guide for setup.',
       );
     if (active) return fail('conflict', 'Another agent is using the preview.');
     const controller = new AbortController();
@@ -532,6 +563,10 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
         controller.abort();
     });
     try {
+      // A replacement may have taken a detected port since the desktop poll.
+      // Retiring any selected proxy during the refresh cancels this request.
+      if (origins.length > managedCount) await scan(checkout, caller.worktreePath, true);
+      if (cancel.aborted) return fail('conflict', 'Preview changed or request cancelled. Inspect again.');
       return await opts.preview(origins, input, cancel);
     } finally {
       off();

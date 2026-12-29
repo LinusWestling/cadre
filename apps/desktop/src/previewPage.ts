@@ -7,18 +7,18 @@ import type { PreviewStep } from '@aieditor/shared';
 export function previewBounds(zoom: number) {
   const frames = document.querySelectorAll<HTMLIFrameElement>('iframe[data-testid="dev-frame"]');
   const frame = frames[0];
-  if (
-    frames.length !== 1 ||
-    !frame ||
-    !frame.checkVisibility({ opacityProperty: true, visibilityProperty: true })
-  )
-    return null;
+  if (!frame) return 'Open Preview → Dev server and select a running server.';
+  if (frames.length !== 1) return 'Multiple preview frames are open. Show one Dev server.';
+  if (!frame.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+    return 'Preview is hidden. Bring Dev server into view.';
+  const clipped = 'Preview is clipped or too small. Enlarge the panel and try again.';
+  const covered = 'Preview is covered. Dismiss overlays or finish resizing before retrying.';
   const { left, top, right, bottom } = frame.getBoundingClientRect();
   const x = Math.ceil(left),
     y = Math.ceil(top);
   const width = Math.floor(right) - x,
     height = Math.floor(bottom) - y;
-  if (width < 2 || height < 2 || x < 0 || y < 0 || right > innerWidth || bottom > innerHeight) return null;
+  if (width < 2 || height < 2 || x < 0 || y < 0 || right > innerWidth || bottom > innerHeight) return clipped;
   // Reject clipped views and overlays (including pointer-transparent toasts).
   // Sample the edges away from the rounded corners of the device bezel.
   const cx = x + width / 2,
@@ -30,21 +30,33 @@ export function previewBounds(zoom: number) {
     [cx, y + 1],
     [cx, y + height - 1],
   ] as const) {
-    if (document.elementFromPoint(px, py) !== frame) return null;
+    if (document.elementFromPoint(px, py) !== frame) return covered;
   }
   for (const other of Array.from(document.body.querySelectorAll('*'))) {
     if (other.contains(frame) || !other.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
       continue;
     const rect = other.getBoundingClientRect();
-    if (
-      rect.left < x + width &&
-      rect.right > x &&
-      rect.top < y + height &&
-      rect.bottom > y &&
-      rect.width &&
-      rect.height
-    )
-      return null;
+    const l = Math.max(x, rect.left),
+      r = Math.min(x + width, rect.right);
+    const t = Math.max(y, rect.top),
+      b = Math.min(y + height, rect.bottom);
+    if (l >= r || t >= b) continue;
+    // A backdrop can intersect the frame without covering it. Require positive evidence
+    // of paint order. Include pointer-transparent layers in this synchronous hit
+    // test, restoring their exact inline style before returning to the event loop.
+    const transparent = getComputedStyle(other).pointerEvents === 'none';
+    const original = other.getAttribute('style');
+    try {
+      if (transparent && (other instanceof HTMLElement || other instanceof SVGElement))
+        other.style.setProperty('pointer-events', 'auto', 'important');
+      const stack = document.elementsFromPoint((l + r) / 2, (t + b) / 2);
+      if (stack[0] !== frame || !stack.includes(other)) return covered;
+    } finally {
+      if (transparent) {
+        if (original === null) other.removeAttribute('style');
+        else other.setAttribute('style', original);
+      }
+    }
   }
   // capturePage receives device-independent pixels, while DOM measurements use CSS pixels.
   const rect = {
@@ -53,8 +65,8 @@ export function previewBounds(zoom: number) {
     width: Math.floor(right * zoom) - Math.ceil(left * zoom),
     height: Math.floor(bottom * zoom) - Math.ceil(top * zoom),
   };
-  if (rect.width < 2 || rect.height < 2) return null;
-  return { origin: new URL(frame.src).origin, rect };
+  if (rect.width < 2 || rect.height < 2) return clipped;
+  return { origin: new URL(frame.src).origin, rect, displayScale: devicePixelRatio / zoom };
 }
 
 export function previewPage(origin: string, expires: number, step?: PreviewStep) {

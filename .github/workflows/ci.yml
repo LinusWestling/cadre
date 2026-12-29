@@ -80,3 +80,9 @@ jobs:
       - run: npm ci
       - run: npm test -- packages/daemon/test/pty.test.ts
       - run: npm test -- packages/daemon/test/launch.test.ts -t "unwrapCmdShim"
+      - run: npm test -- packages/daemon/test/devserver-detect.test.ts packages/daemon/test/devserver-windows.test.ts
+      - run: npm test -- packages/daemon/test/devserver-races.test.ts -t "PID reuse|older poll"
+      - run: npm run build -w @aieditor/shared
+      - run: npm run build -w @aieditor/desktop
+      - run: npx --no-install electron scripts/test-dev-preview.mjs
+      - run: npx --no-install electron --force-device-scale-factor=1.25 scripts/test-dev-preview.mjs
