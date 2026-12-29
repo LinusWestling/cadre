@@ -91,27 +91,14 @@ function Colours({ value, edit, quick }: Controls) {
 
 function Material({ value, edit, quick }: Controls) {
   const id = useId();
-  const [collection, setCollection] = useState(skins.indexOf(value.skin) < 4 ? 'original' : 'new');
-  const choices = quick ? skins : collection === 'original' ? skins.slice(0, 4) : skins.slice(4);
   const level = value.levels[value.skin];
   return (
     <>
       <div className="look-label">
         <b>Skin</b>
-        {!quick && (
-          <Segmented
-            value={collection}
-            onChange={setCollection}
-            ariaLabel="Skin collection"
-            options={[
-              { value: 'original', label: 'Original' },
-              { value: 'new', label: 'New' },
-            ]}
-          />
-        )}
       </div>
       <div className="look-options">
-        {choices.map((skin) => (
+        {skins.map((skin) => (
           <button
             type="button"
             className="bare"
@@ -151,21 +138,9 @@ function Material({ value, edit, quick }: Controls) {
 }
 
 function Gallery({ value, edit }: { value: Appearance; edit: Edit }) {
-  const [filter, setFilter] = useState('all');
-  const choices = filter === 'all' ? skins : filter === 'original' ? skins.slice(0, 4) : skins.slice(4);
   return (
     <>
       <div className="look-label">
-        <Segmented
-          ariaLabel="Filter skins"
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: 'all', label: 'All' },
-            { value: 'original', label: 'Original' },
-            { value: 'new', label: 'New' },
-          ]}
-        />
         <Segmented
           ariaLabel="Gallery theme"
           value={value.theme}
@@ -178,7 +153,7 @@ function Gallery({ value, edit }: { value: Appearance; edit: Edit }) {
         />
       </div>
       <div className="look-gallery">
-        {choices.map((skin) => (
+        {skins.map((skin) => (
           <div key={skin}>
             <AppearancePreview value={{ ...value, skin }} components />
             <div className="look-label">
@@ -219,11 +194,9 @@ export function ThemeControl({ grouped = false }: { grouped?: boolean }) {
     await saveDraft(draft.patch, commitAppearance, dispatch);
     setBefore(false);
   });
-  const [revision, setRevision] = useState(0);
   function revert() {
     dispatch('revert');
     setBefore(false);
-    setRevision((n) => n + 1);
   }
   const control = { value, edit, quick };
   return (
@@ -286,7 +259,7 @@ export function ThemeControl({ grouped = false }: { grouped?: boolean }) {
           )}
           <div className="look-controls">
             {quick && <Thumbnail value={value} />}
-            <Material key={quick ? 'quick' : revision} {...control} />
+            <Material {...control} />
             <Colours {...control} />
             {!quick && (
               <div className="look-label">
@@ -320,14 +293,7 @@ export function ThemeControl({ grouped = false }: { grouped?: boolean }) {
                     : 'Apply appearance'}
             </button>
             {!quick && (
-              <button
-                type="button"
-                className="btn ghost"
-                onClick={() => {
-                  edit(defaults);
-                  setRevision((n) => n + 1);
-                }}
-              >
+              <button type="button" className="btn ghost" onClick={() => edit(defaults)}>
                 Restore defaults
               </button>
             )}
