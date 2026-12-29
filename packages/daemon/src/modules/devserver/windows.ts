@@ -7,7 +7,7 @@ import type { DetectedServer } from './detect.ts';
 // Win32_Process exposes the executable and arguments, neither proves where the
 // server runs. Read only the current directory from the listener's process
 // parameters. Skip inaccessible processes and unknown layouts, never guess a root.
-const snapshot = `
+export const snapshot = `
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 Add-Type -TypeDefinition @'
@@ -72,7 +72,8 @@ $processes = @{}
 Get-CimInstance Win32_Process -Filter "SessionId=$session" -Property ProcessId,Name,CommandLine | ForEach-Object {
   if ($_.CommandLine) { $processes[[int]$_.ProcessId] = $_ }
 }
-$rows = foreach ($socket in Get-NetTCPConnection -State Listen) {
+$sockets = @(Get-NetTCPConnection -State Listen)
+$rows = foreach ($socket in $sockets) {
   $id = [int]$socket.OwningProcess
   $owner = $processes[$id]
   if (!$owner -or !$birth[$id] -or $socket.LocalAddress -notin '127.0.0.1','0.0.0.0','::1','::') { continue }
@@ -82,8 +83,8 @@ $rows = foreach ($socket in Get-NetTCPConnection -State Listen) {
   if (!$current -or !$current.StartTime) { continue }
   $started = $current.StartTime.ToUniversalTime().Ticks
   if ($started -ne $birth[$id]) { continue }
-  [pscustomobject]@{pid=$owner.ProcessId; name=$owner.Name; command=$owner.CommandLine; cwd=$cwd;
-    started=[string]$started; address=$socket.LocalAddress; port=$socket.LocalPort}
+  [pscustomobject]@{pid=$id; name=[string]$owner.Name; command=[string]$owner.CommandLine; cwd=[string]$cwd;
+    started=[string]$started; address=[string]$socket.LocalAddress; port=[int]$socket.LocalPort}
 }
 ConvertTo-Json -Compress -InputObject @($rows)
 `;
@@ -113,7 +114,7 @@ export function parseWindowsListeners(output: string): DetectedServer[] {
   return [...seen.values()];
 }
 
-const powershell = path.join(
+export const powershell = path.join(
   process.env.SystemRoot ?? 'C:\\Windows',
   'System32',
   'WindowsPowerShell',

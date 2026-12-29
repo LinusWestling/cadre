@@ -12,7 +12,12 @@ import {
   parseLsofListen,
   unescapeLsof,
 } from '../src/modules/devserver/detect.ts';
-import { stopWindowsListener } from '../src/modules/devserver/windows.ts';
+import {
+  parseWindowsListeners,
+  powershell,
+  snapshot,
+  stopWindowsListener,
+} from '../src/modules/devserver/windows.ts';
 import { eventually } from './support/eventually.ts';
 import { tempDir } from './support/tmp.ts';
 
@@ -91,6 +96,36 @@ describe('dev servers started outside the app', () => {
       serve(repo, false),
       serve(other, true),
     ]);
+    if (process.platform === 'win32') {
+      const diagnostic = `
+if ($env:TEST_LISTENER_PID) {
+  $fixture = [int]$env:TEST_LISTENER_PID
+  $socket = $sockets | Where-Object OwningProcess -eq $fixture | Select-Object -First 1
+  $diag = [pscustomobject]@{process=$birth.ContainsKey($fixture); metadata=$processes.ContainsKey($fixture);
+    socket=[bool]$socket; loopback=($socket.LocalAddress -eq '127.0.0.1');
+    dir=([ListenerDirectory]::Cwd($fixture) -eq $env:TEST_LISTENER_DIR);
+    emitted=[bool]($rows | Where-Object pid -eq $fixture)}
+  [Console]::Error.WriteLine(($diag | ConvertTo-Json -Compress))
+}
+`;
+      const output = execFileSync(
+        powershell,
+        ['-NoProfile', '-NonInteractive', '-Command', snapshot + diagnostic],
+        {
+          env: {
+            ...process.env,
+            TEST_LISTENER_PID: String(kids[0]?.pid),
+            TEST_LISTENER_DIR: repo + path.sep,
+          },
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'inherit'],
+          timeout: 10000,
+        },
+      );
+      const fixture = parseWindowsListeners(output).find((l) => l.pid === kids[0]?.pid);
+      expect(fixture?.cwd).toBe(repo);
+      expect(fixture?.port).toBe(mine);
+    }
     const found = await detectServers([repo], { pids: new Set([process.pid]), ports: new Set() });
     const ports = found.map((f) => f.port);
     expect(ports).toContain(mine);
