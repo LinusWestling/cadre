@@ -45,12 +45,21 @@ export function methodScopes(
   const script = mode === 'ruby' || mode === 'lua';
   // Keep the two semicolons of a C-style for header with the loop scope.
   const loopHeader = /^\s*for\s*\(/;
+  // A for initializer declares locals inside the loop. Keep the condition
+  // and increment out of its comma-separated names.
+  function bindHeader(scope: Scope, part: string, begin: number, prefix: number) {
+    bind(scope, part, mode);
+    const end = prefix ? part.indexOf(';') : -1;
+    if (end < 0) return bindValues?.(scope, part, begin, true);
+    bindValues?.(scope, part.slice(prefix, end), begin + prefix, false);
+    bindValues?.(scope, part.slice(end + 1), begin + end + 1, false);
+  }
   let headerSemis = 0;
   const separators = script ? /[{};\n]/g : /[{};]/g;
   for (const token of code.matchAll(separators)) {
     const begin = start;
     const part = code.slice(start, token.index);
-    const loop = !script && loopHeader.test(part);
+    const loop = script ? 0 : (loopHeader.exec(part)?.[0].length ?? 0);
     if (loop && token[0] === ';' && headerSemis++ < 2) continue;
     headerSemis = 0;
     start = token.index + 1;
@@ -82,8 +91,7 @@ export function methodScopes(
         contract: goType?.[2] === 'interface',
       };
       if (loop) changes.push({ from: begin, scope: current });
-      bind(current, part, mode);
-      bindValues?.(current, part, begin, true);
+      bindHeader(current, part, begin, loop);
     } else {
       // A method with an expression body has parameters but no braces.
       // Scope its bindings to this statement. Skip abstract signatures.
@@ -93,8 +101,7 @@ export function methodScopes(
           parent: current,
           bindings: new Map<string, string | undefined>(),
         };
-        bind(scope, part, mode);
-        bindValues?.(scope, part, begin, true);
+        bindHeader(scope, part, begin, loop);
         changes.push({ from: begin, scope }, { from: start, scope: current });
       } else {
         const open = part.indexOf('(');

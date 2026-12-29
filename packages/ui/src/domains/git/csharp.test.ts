@@ -237,3 +237,72 @@ it('reports pending checks once until the last lookup settles, including read fa
   await checks.verify({ ...target, name: 'Other' });
   expect(updates).toEqual([true, false]);
 });
+
+it.each([
+  'int first, count;',
+  'int first = 1, count = 2;',
+  'int first = Read<Pair<int, int>>(1, 2), count = 3;',
+  'int first = a < b ? 1 : 0, count = 2;',
+  'Dictionary<int, string> first = new Dictionary<int, string>(), count = new();',
+])('binds later C# declarators after %s', (decl) => {
+  const text = `class Page { void Run() { ${decl} Save(first, count); } }`;
+  const state = diffSource(text, cs)!;
+  for (const name of ['first', 'count'])
+    expect(definitionAt(state, text.lastIndexOf(name))?.definition.from, name).toBe(text.indexOf(name));
+});
+
+it.each(['int count = 0', 'int first = Read(1, 2), count = 0'])(
+  'shadows a field only through the loop header and body for %s',
+  (init) => {
+    const text = `class Page {
+      int count;
+      void Run() {
+        for (${init}; count < 5; count++) { Save(count); }
+        Save(count);
+      }
+    }`;
+    const state = diffSource(text, cs)!;
+    const field = text.indexOf('count');
+    const local = text.indexOf('count =');
+    expect([...text.matchAll(/count/g)].map((m) => definitionAt(state, m.index)?.definition.from)).toEqual([
+      field,
+      local,
+      local,
+      local,
+      local,
+      field,
+    ]);
+  },
+);
+
+it('keeps an out var in its method without leaking bodyless parameters', () => {
+  const text = `abstract class Page {
+    int count;
+    abstract void Save(out int count);
+    void Run() { Save(out var count); Save(count); }
+    void Later() { Save(count); }
+  }`;
+  const state = diffSource(text, cs)!;
+  expect(definitionAt(state, text.indexOf('count); }'))?.definition.from).toBe(text.indexOf('count); Save'));
+  expect(definitionAt(state, text.lastIndexOf('count'))?.definition.from).toBe(text.indexOf('count'));
+});
+
+it('does not turn a generic argument or call argument into a local when scanning commas', () => {
+  const text = `class Page {
+    int Middle;
+    void Run() {
+      int first = Registry<A, Middle, C>.Value, second = Read(first, Middle, 1), count = 0;
+      Save(Middle, count);
+    }
+  }`;
+  const state = diffSource(text, cs)!;
+  expect(definitionAt(state, text.lastIndexOf('Middle'))?.definition.from).toBe(text.indexOf('Middle'));
+  expect(definitionAt(state, text.lastIndexOf('count'))?.definition.from).toBe(text.indexOf('count'));
+});
+
+it('carries the declared receiver type to the second variable', () => {
+  const text = `class Store { public void Save() {} }
+  class Page { void Run() { Store first = null, second = null; second.Save(); } }`;
+  const state = diffSource(text, cs)!;
+  expect(definitionAt(state, text.lastIndexOf('Save'))?.definition.from).toBe(text.indexOf('Save'));
+});

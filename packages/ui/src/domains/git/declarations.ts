@@ -25,14 +25,35 @@ type Value = {
   parameter?: boolean;
 };
 
+// A comparison such as a < b must not hide a later argument or declarator.
+export function genericEnd(code: string, start: number) {
+  if (!/\w/.test(code[start - 1] ?? '')) return;
+  let depth = 1;
+  for (let i = start + 1; i < Math.min(start + 200, code.length); i++) {
+    const ch = code[i]!;
+    if (ch === '<') depth++;
+    else if (ch === '>') {
+      if (--depth) continue;
+      const after = code.slice(i + 1, i + 80);
+      if (
+        /^\s*(?:\(|\.|::)/.test(after) ||
+        (/\b[A-Z]\w*$/.test(code.slice(Math.max(start - 80, 0), start)) && /^\??\s+\w+\s*[,)=]/.test(after))
+      )
+        return i;
+      return;
+    } else if (!/[\w.,?\s[\]]/.test(ch)) return;
+  }
+}
+
 // Look only at top-level commas. Arguments to calls and generic types can
 // contain their own commas, and literal contents are already masked.
 function* additionalNames(part: string, end: number) {
   let depth = 0;
   for (let i = end; i < part.length; i++) {
     const ch = part[i]!;
-    if ('([<'.includes(ch)) depth++;
-    else if (')]>'.includes(ch) && depth) depth--;
+    if (ch === '<' && !depth) i = genericEnd(part, i) ?? i;
+    else if ('(['.includes(ch)) depth++;
+    else if (')]'.includes(ch) && depth) depth--;
     else if (ch === ',' && !depth) {
       const next = /^\s*[*&]*(\w+)(?=\s*(?:[,=;]|$))/.exec(part.slice(i + 1));
       if (next) yield { name: next[1]!, from: i + 1 + next[0].length - next[1]!.length };

@@ -1,6 +1,7 @@
 import { REVIEW_SOURCE_LIMIT } from '@aieditor/shared';
 import { language, syntaxTree } from '@codemirror/language';
 import type { EditorState, Text } from '@codemirror/state';
+import { genericEnd } from './declarations.ts';
 import { methodScopes, receiverType, type Scope } from './methodScopes.ts';
 import { sourceBindings } from './sourceBindings.ts';
 import type { Definition } from './symbols.ts';
@@ -39,25 +40,6 @@ function description(doc: Text, line: number) {
     .slice(0, 600);
 }
 
-function genericEnd(code: string, start: number) {
-  if (!/\w/.test(code[start - 1] ?? '')) return;
-  let depth = 1;
-  for (let i = start + 1; i < Math.min(start + 200, code.length); i++) {
-    const ch = code[i]!;
-    if (ch === '<') depth++;
-    else if (ch === '>') {
-      if (--depth) continue;
-      const after = code.slice(i + 1, i + 80);
-      if (
-        /^\s*\(/.test(after) ||
-        (/\b[A-Z]\w*$/.test(code.slice(Math.max(start - 80, 0), start)) && /^\??\s+\w+\s*[,)=]/.test(after))
-      )
-        return i;
-      return;
-    } else if (!/[\w.,?\s[\]]/.test(ch)) return;
-  }
-}
-
 // Delimiters in strings and comments were masked by the language lexer. Stop
 // at a budget even for an incomplete or generated signature.
 function parameters(code: string, at: number) {
@@ -79,8 +61,8 @@ function parameters(code: string, at: number) {
       if (ch === ')') return { arity, required: arity - optional, end: i + 1 };
       part = i + 1;
     } else if (ch === '<' && !depth) {
-      // Only skip a type argument list followed by a call, or a generic
-      // parameter type. Comparisons such as a < b, c > d are two arguments.
+      // Skip generic calls, member access and parameter types. Comparisons
+      // such as a < b, c > d are two arguments.
       const end = genericEnd(code, i);
       if (end !== undefined) i = end;
     } else if ('([{'.includes(ch)) depth++;
