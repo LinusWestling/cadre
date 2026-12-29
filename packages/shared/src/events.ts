@@ -57,6 +57,14 @@ export interface EventMap {
   'preview.output': PreviewItem;
   'preview.changed': { repoIds: string[] };
   'devserver.state': DevServerState;
+  'devserver.activity': {
+    provider: SessionSummary['provider'];
+    repoId: string;
+    sessionId: string;
+    requestId: string;
+    phase: 'finding' | 'acting' | 'finished' | 'failed';
+    configs: string[];
+  };
   'devserver.log': DevServerLog & { repoId: string; configId: string };
 
   'terminal.opened': TerminalInfo;
@@ -82,6 +90,7 @@ export interface EventMap {
 export type EventTopic = keyof EventMap;
 
 export const DESKTOP_ONLY_TOPICS: ReadonlySet<EventTopic> = new Set<EventTopic>([
+  'devserver.activity',
   'terminal.opened',
   'terminal.data',
   'terminal.exit',

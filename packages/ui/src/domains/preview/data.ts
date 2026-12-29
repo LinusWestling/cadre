@@ -1,5 +1,5 @@
 import type { DevServerState } from '@aieditor/shared';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { type RpcState, useEvent, useRpc } from '../../api/hooks.ts';
 
 /** Nothing announces a server started outside the app: look again this often while shown. */
@@ -18,16 +18,34 @@ export function keepLooking(reload: () => void, loading: () => boolean): () => v
 
 /** The workspace's dev servers, configured and detected, kept current while the caller is on screen. */
 export function useDevServers(repoId: string | undefined): RpcState<DevServerState[]> {
-  const states = useRpc('devserver.state', repoId ? { repoId } : null);
-  const { reload } = states;
-  const loading = useRef(states.loading);
-  loading.current = states.loading;
-  // Events carry status only (no URLs/tickets); a transition reloads the state for fresh URLs.
+  const managed = useRpc('devserver.state', repoId ? { repoId, scope: 'managed' } : null);
+  const external = useRpc('devserver.state', repoId ? { repoId, scope: 'external' } : null);
+  const { reload: configured } = managed;
+  const { reload: discover } = external;
+  const reload = useCallback(() => {
+    configured();
+    discover();
+  }, [configured, discover]);
+  const loading = useRef(external.loading);
+  loading.current = managed.loading || external.loading;
   useEvent('devserver.state', (s) => {
     if (s.repoId === repoId) reload();
   });
+  useEvent('devserver.activity', (s) => {
+    if (s.repoId === repoId && s.phase === 'acting') reload();
+  });
   useEffect(() => (repoId ? keepLooking(reload, () => loading.current) : undefined), [repoId, reload]);
-  return states;
+  const data = useMemo(
+    () => (managed.data || external.data ? [...(managed.data ?? []), ...(external.data ?? [])] : undefined),
+    [managed.data, external.data],
+  );
+  return {
+    data,
+    reload,
+    error: managed.error ?? external.error,
+    // A routine refresh must not replace the empty state with a discovery animation.
+    loading: (managed.loading && !managed.data) || (external.loading && !external.data),
+  };
 }
 
 /** Previewable files in one checkout, refreshed when the daemon records a new output. */

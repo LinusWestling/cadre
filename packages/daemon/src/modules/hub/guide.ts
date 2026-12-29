@@ -106,7 +106,8 @@ Every session gets the hub MCP server. Through it an agent can:
   {"version":1,"configs":[{"id":"web","name":"Web","command":"npm run dev -- --port 5173 --strictPort","port":5173}]}
   Optional cwd is relative to the checkout. Ask the user to select it in Preview → Dev server and press Start.
   Only the desktop can launch a managed config. Saving it or calling dev_preview does not run commands.
-- With Preview → Dev server visible in the desktop app, call dev_preview with {} for page text and CSS selectors.
+- Call dev_preview with {} for page text and CSS selectors. The desktop chat offers Open Preview, with optional
+  auto-open for a single eligible server. The tool waits briefly for the visible dev-server page to load.
   Only a server running in the calling session's checkout is eligible. Pass ordered steps and optionally screenshot:
   {"steps":[{"action":"type","selector":"#name","text":"Sam"},{"action":"click","selector":"#save"},
   {"action":"wait","selector":"#saved"}],"screenshot":true}

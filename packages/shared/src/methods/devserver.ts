@@ -28,7 +28,11 @@ export const devserverMethods = {
       .strict(),
     'desktop',
   ),
-  'devserver.state': def<DevServerState[]>()(repoOnly, 'desktop'),
+  'devserver.state': def<DevServerState[]>()(
+    z.object({ repoId, scope: z.enum(['managed', 'external', 'known']).optional() }).strict(),
+    'desktop',
+  ),
+  'devserver.takeOver': def<null>()(z.object({ repoId, requestId: z.string().uuid() }).strict(), 'desktop'),
   'devserver.start': def<DevServerState>()(z.object({ repoId, configId: z.string() }).strict(), 'desktop'),
   /** External servers require the displayed instanceId. Managed configs use their own id. */
   'devserver.stop': def<DevServerState>()(

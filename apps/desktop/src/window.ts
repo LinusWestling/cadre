@@ -4,6 +4,7 @@ import { APP_NAME } from '@aieditor/shared';
 import { BrowserWindow, Menu, shell } from 'electron';
 import { hasControlsOverlay, parseOverlayColors, WINDOW_BACKGROUND, windowChrome } from './chrome.ts';
 import { isSameOrigin } from './navigation.ts';
+import { observePreview } from './previewFeedback.ts';
 
 /**
  * The app window: creation, navigation policy, context menu, and whether the renderer can answer a
@@ -109,6 +110,7 @@ export async function createWindow(opts: WindowOptions): Promise<void> {
     uiUnresponsive = false;
   });
   window.on('close', opts.onClose);
+  observePreview(window.webContents);
   installNavigationPolicy(window.webContents, opts.origin);
   installContextMenu(window.webContents);
   window.on('closed', () => {

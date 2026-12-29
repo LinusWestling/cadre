@@ -1,23 +1,66 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { IconButton } from '../../design/controls.tsx';
+import { Dot } from '../../design/Dot.tsx';
 import { useDragResize } from '../../design/hooks/useDragResize.ts';
+import { useNow } from '../../design/hooks/useNow.ts';
+import {
+  activityLabel,
+  type DocumentSignal,
+  documentChange,
+  initialPage,
+  pageLabel,
+  type StepNotice,
+} from './frameStatus.ts';
 import { frameBounds, widthKey } from './viewport.ts';
 
 export function DevFrame({
   src,
   localUrl,
-  frameKey,
+  onStep,
+  captured,
   preferred,
   onWidth,
   reload,
 }: {
   src: string;
   localUrl: string;
-  frameKey: string;
+  onStep: (label: string) => void;
+  captured: string | undefined;
   preferred: number;
   onWidth: (px: number) => void;
   reload: () => void;
 }) {
+  const reportStep = useEffectEvent(onStep);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [page, setPage] = useState(() => initialPage(Date.now()));
+  const waiting = page.phase === 'connecting' || page.phase === 'loading';
+  const now = useNow(500, waiting);
+  const seconds = Math.max(0, Math.floor((now - page.since) / 1000));
+  const failed = page.phase === 'failed' || page.phase === 'cancelled';
+  const [lastCapture, expire] = useState<string>();
+  useLayoutEffect(() => {
+    if (!captured) return;
+    const timer = setTimeout(() => expire(captured), 1200);
+    return () => clearTimeout(timer);
+  }, [captured]);
+  const label =
+    page.phase === 'ready' && captured && lastCapture !== captured
+      ? 'Screenshot captured'
+      : pageLabel(page, seconds);
+  const url = localUrl + (page.path === '/' ? '' : page.path);
+  useLayoutEffect(() => {
+    const target = frame.current;
+    if (!target) return;
+    const update = (e: Event) =>
+      setPage((old) => documentChange(old, (e as CustomEvent<DocumentSignal>).detail, Date.now()));
+    const step = (e: Event) => reportStep(activityLabel((e as CustomEvent<StepNotice>).detail));
+    target.addEventListener('dev-preview-document', update);
+    target.addEventListener('dev-preview-progress', step);
+    return () => {
+      target.removeEventListener('dev-preview-document', update);
+      target.removeEventListener('dev-preview-progress', step);
+    };
+  }, []);
   const stage = useRef<HTMLDivElement>(null);
   const [available, setAvailable] = useState(0);
   useLayoutEffect(() => {
@@ -40,23 +83,69 @@ export function DevFrame({
   return (
     <div ref={stage} className="pv-dev-stage" data-dragging={drag.dragging || undefined}>
       <div className="pv-device" style={{ width: preferred || drag.dragging ? width : '100%' }}>
-        <div className="devframe">
+        <div className="devframe rel" aria-busy={waiting}>
           <div className="devbar">
             <IconButton icon="refresh" label="Reload" size="s" ghost onClick={reload} />
             <div className="in grow pv-dev-url">
-              <span className="mono xs t2 ell">{localUrl}</span>
+              <span className="mono xs t2 ell" title={url}>
+                {url}
+              </span>
             </div>
-            <span className="mono t2 xs">{width} px</span>
+            <span className="row gap-1h xs t2" role="status">
+              <Dot tone={waiting ? 'wait' : failed ? 'err' : page.runtime ? 'warn' : 'ok'} />
+              {failed ? 'Not ready' : label}
+            </span>
+            <span className="mono t3 xs">{width} px</span>
           </div>
-          <iframe
-            key={frameKey}
-            title="Dev server preview"
-            src={src}
-            sandbox="allow-scripts allow-forms allow-same-origin"
-            referrerPolicy="no-referrer"
-            data-testid="dev-frame"
-            className="pv-dev-frame"
-          />
+          {page.runtime && page.phase === 'ready' && (
+            <div className="pv-runtime xs" role="alert">
+              Page script failed. Reload or check the server logs.
+            </div>
+          )}
+          {waiting && <div className="pv-progress" aria-hidden="true" />}
+          {page.phase !== 'cancelled' && (
+            <iframe
+              ref={frame}
+              data-phase={page.phase}
+              onLoad={() => setPage((old) => documentChange(old, { phase: 'ready' }, Date.now()))}
+              onError={() => setPage((old) => documentChange(old, { phase: 'failed' }, Date.now()))}
+              title="Dev server preview"
+              src={src}
+              sandbox="allow-scripts allow-forms allow-same-origin"
+              referrerPolicy="no-referrer"
+              data-testid="dev-frame"
+              className="pv-dev-frame"
+            />
+          )}
+          {(failed || (waiting && seconds >= 2)) && (
+            <div className="pv-wait col gap-3">
+              <Dot tone={failed ? 'err' : 'wait'} />
+              <b>{label}</b>
+              <span className="xs t2">
+                {failed
+                  ? 'Check the server or try connecting again.'
+                  : page.phase === 'connecting'
+                    ? `Waiting for ${localUrl}`
+                    : `Server responded · Waiting for the document · ${seconds}s`}
+              </span>
+              <div className="row gap-2">
+                {(failed || seconds >= 10) && (
+                  <button type="button" className="btn sm" onClick={reload}>
+                    Retry connection
+                  </button>
+                )}
+                {!failed && (
+                  <button
+                    type="button"
+                    className="btn sm ghost"
+                    onClick={() => setPage((old) => ({ ...old, phase: 'cancelled' }))}
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
         {/* Keep the capture target mounted until release, even if a resize removes all travel. */}
         {(max > min || drag.dragging) && (
