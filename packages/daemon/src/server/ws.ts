@@ -132,11 +132,33 @@ export class WsServer {
     const timer = setTimeout(() => ws.close(CLOSE.unauthorized, 'hello timeout'), HELLO_TIMEOUT_MS);
     let client: Client | null = null;
     let helloSeen = false;
+    const parts: string[] = [];
+    let bytes = 0;
+    ws.on('error', () => this.#deps.log.warn('WebSocket transport error', { role: client?.role }));
     ws.on('message', async (raw, isBinary) => {
       if (isBinary) return ws.close(CLOSE.protocol, 'binary frames not supported');
       let msg: Record<string, unknown>;
       try {
         msg = JSON.parse(raw.toString());
+        if (!msg || typeof msg !== 'object') throw new Error();
+        if (client && (msg.type === 'part' || parts.length)) {
+          if (
+            client.role !== 'device' ||
+            msg.type !== 'part' ||
+            typeof msg.data !== 'string' ||
+            typeof msg.more !== 'boolean' ||
+            parts.length >= 32
+          )
+            return ws.close(CLOSE.protocol, 'invalid request part');
+          bytes += Buffer.byteLength(msg.data);
+          if (bytes > MAX_FRAME) return ws.close(CLOSE.protocol, 'request too large');
+          parts.push(msg.data);
+          if (msg.more) return;
+          msg = JSON.parse(parts.join(''));
+          parts.length = 0;
+          bytes = 0;
+          if (msg?.type !== 'req') return ws.close(CLOSE.protocol, 'expected request');
+        }
       } catch {
         return ws.close(CLOSE.protocol, 'bad json');
       }
@@ -286,6 +308,7 @@ export class WsServer {
       protocol: PROTOCOL_VERSION,
       role,
       app: appInfo(role),
+      ...(role === 'device' ? { requestParts: true } : {}),
       ...(deviceId ? { deviceId } : {}),
       ...(deviceToken ? { deviceToken } : {}),
     });

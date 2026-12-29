@@ -142,6 +142,28 @@ const visit = async (d: ReturnType<typeof daemon>, id: string) => {
 };
 
 describe('session sends', () => {
+  it('reuses the phone id only for an explicitly resubmitted unchanged image draft', async () => {
+    const d = daemon();
+    Object.assign(d.api, { role: 'device', requestParts: true });
+    const ids: (string | undefined)[] = [];
+    d.api.answer('session.prompt', ({ clientSendId }) => {
+      ids.push(clientSendId);
+      throw new Error('dropped');
+    });
+    const chat = sendStore(d.api, 's');
+    const off = chat.subscribe(() => {});
+    await flush();
+    const images = [{ mimeType: 'image/jpeg' as const, data: 'a' }];
+    await chat.send('photo', images);
+    const previous = chat.getSnapshot().failed[0]?.id;
+    await chat.send('photo', [...images]);
+    expect(chat.getSnapshot().failed[0]?.id).not.toBe(previous);
+    await chat.send('edited', images);
+    expect(ids[0]).toBeTruthy();
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[0]);
+    off();
+  });
   const landed = (text: string, clientSendId: string | undefined): ChatItem => ({
     kind: 'user',
     id: 'landed',

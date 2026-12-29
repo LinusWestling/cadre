@@ -25,6 +25,10 @@ the data as it was when the store stopped following, not into what is shown: an 
 be newer than items still missing. At most `max` unread stores stay, `dropOn` names events that drop one, and
 `unauthorized` (unpaired, revoked) drops all. `whenCurrent()` resolves when a store has caught up.
 
+**Large device requests.** A welcome advertising `requestParts` lets the phone split large requests into
+ordered parts. One authenticated socket holds at most one incomplete request. Disconnect discards it.
+The complete request still passes through the usual size limit and method validation.
+
 **Subscription.** `events.subscribe` is sent once per tick, before the calls made in that tick, and only when it changed. A
 phone also sends `sessions`: the ones with a reader (`follow`, done by stores with `ofSession`). The desktop gets all.
 

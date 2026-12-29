@@ -51,6 +51,15 @@ afterEach(() => {
 });
 
 describe('session lifecycle: starts racing shutdown, archive and close', () => {
+  it('deduplicates concurrent and late retries before storing the same phone images twice', async () => {
+    const { reg, create } = await rig();
+    const s = await create();
+    const retry = () => reg.prompt(s.id, 'fix', 'device', [IMG], false, 'a'.repeat(32));
+    await Promise.all([retry(), retry()]);
+    await retry();
+    expect(users(reg.items(s.id))).toHaveLength(1);
+    await reg.stopAll();
+  });
   it('enforces provider slots across racing user starts and retries until an archive frees a slot', async () => {
     const { reg, create, settings } = await rig();
     await settings.patch({ providerConcurrency: { codex: 1 } });

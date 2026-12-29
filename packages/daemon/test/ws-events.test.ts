@@ -154,6 +154,31 @@ describe('events over the WebSocket', () => {
     };
     return { ws, bus, router, phone: () => join('phone'), desk: () => join(TEST_TOKEN) };
   }
+  it('dispatches a large phone prompt once, only after the last part on the same connection', async () => {
+    const { router, phone } = await server();
+    const seen = vi.fn();
+    router.register('session.prompt', (p) => {
+      seen(p);
+      return null;
+    });
+    const params = {
+      sessionId: 's',
+      text: 'fix',
+      images: Array.from({ length: 5 }, () => ({ mimeType: 'image/jpeg', data: 'A'.repeat(300000) })),
+    };
+    const request = JSON.stringify({ type: 'req', id: 74, method: 'session.prompt', params });
+    const first = await phone();
+    first.send({ type: 'part', data: request.slice(0, 100000), more: true });
+    first.close();
+    const next = await phone();
+    for (let i = 0; i < request.length; i += 100000)
+      next.send({ type: 'part', data: request.slice(i, i + 100000), more: i + 100000 < request.length });
+    expect(await next.next(1500)).toMatchObject({ id: 74, ok: true });
+    expect(seen).toHaveBeenCalledExactlyOnceWith(params);
+    next.send({ type: 'part', data: 'x'.repeat(100000), more: true });
+    next.send({ type: 'req', id: 75, method: 'session.prompt', params });
+    expect((await next.closed).code).toBe(4400);
+  });
   const data = (frames: Frame[]) => frames.filter((f) => f.type === 'event').map((f) => f.data);
 
   it('sends session.item and toolcall.updated of the listed sessions only, until the next subscribe', async () => {

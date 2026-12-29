@@ -853,6 +853,20 @@ export class LiveSessionRegistry implements SessionRegistry {
     background = false,
   ): Promise<void> {
     if (e.childExternalId) fail('unsupported', 'a sub-agent cannot be prompted; message its parent');
+    // Serialized with the previous append. A lost phone acknowledgement must not run a turn twice.
+    if (clientSendId) {
+      const existing = e.items.find((item) => item.kind === 'user' && item.clientSendId === clientSendId);
+      if (existing?.kind === 'user') {
+        if (
+          existing.source !== from ||
+          existing.text !== text ||
+          (existing.images?.length ?? 0) !== (images?.length ?? 0)
+        )
+          fail('conflict', 'This message ID is already in use.');
+        this.#deps.bus.emit('session.item', { sessionId: e.summary.id, op: 'replace', item: existing });
+        return;
+      }
+    }
     if (!stopped()) {
       // Refuse before closing a stale CLI or writing attachments. Delivery checks again after awaits.
       if (!providerSlotInUse(e.summary) && (e.live || e.summary.state === 'paused'))

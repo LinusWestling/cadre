@@ -7,6 +7,7 @@ import {
   type MethodParams,
   type MethodResult,
   PROTOCOL_VERSION,
+  REQUEST_PART_CHARS,
   type RpcError,
   type ServerFrame,
   WS_PATH,
@@ -68,6 +69,7 @@ export class ApiClient {
   state: ConnState = 'connecting';
   role: ClientRole | null = null;
   app: AppInfo | null = null;
+  requestParts = false;
 
   #ws: WebSocket | null = null;
   #nextId = 1;
@@ -397,6 +399,7 @@ export class ApiClient {
       this.#stopTimers();
       this.#refusals = 0;
       this.role = f.role;
+      this.requestParts = f.role === 'device' && f.requestParts === true;
       this.#startHeartbeat();
       this.app = f.app;
       this.#retry = 0;
@@ -443,7 +446,17 @@ export class ApiClient {
       this.#subscribed = subscription;
       ws.send(JSON.stringify({ type: 'req', id: this.#nextId++, method: 'events.subscribe', params }));
     }
-    for (const frame of this.#outbox.splice(0)) ws.send(frame);
+    for (const frame of this.#outbox.splice(0)) {
+      if (!this.requestParts || frame.length <= REQUEST_PART_CHARS) {
+        ws.send(frame);
+        continue;
+      }
+      // Mobile relays can impose a smaller per-message limit than the daemon.
+      for (let i = 0; i < frame.length; i += REQUEST_PART_CHARS) {
+        const end = i + REQUEST_PART_CHARS;
+        ws.send(JSON.stringify({ type: 'part', data: frame.slice(i, end), more: end < frame.length }));
+      }
+    }
   }
 
   #setState(s: ConnState): void {
