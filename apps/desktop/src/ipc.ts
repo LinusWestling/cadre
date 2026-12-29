@@ -1,6 +1,7 @@
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { dialog, ipcMain, shell } from 'electron';
+import type { AppearanceStore } from './appearance.ts';
 import type { Updater } from './updater.ts';
 
 /**
@@ -9,6 +10,7 @@ import type { Updater } from './updater.ts';
  */
 export interface IpcDeps {
   appVersion: string;
+  appearance: AppearanceStore;
   quit(): void;
   menuSubscribe(delta: number): void;
   /** The UI's colours for the native window buttons. Untrusted: the receiver checks it. */
@@ -46,6 +48,10 @@ export function registerIpc(d: IpcDeps): void {
   ipcMain.on('desktop:appVersion', (e) => {
     e.returnValue = d.appVersion;
   });
+  ipcMain.on('desktop:readAppearance', (e) => {
+    e.returnValue = d.appearance.readAppearance();
+  });
+  ipcMain.handle('desktop:saveAppearance', (_e, json: unknown) => d.appearance.saveAppearance(json));
   ipcMain.on('desktop:menu-subscribe', (_e, delta: number) => d.menuSubscribe(delta));
   ipcMain.on('desktop:titleBarOverlay', (_e, colors: unknown) => d.setOverlayColors(colors));
   ipcMain.handle('desktop:checkForUpdates', () => d.updater.check());

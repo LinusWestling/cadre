@@ -1,95 +1,339 @@
-import type { ThemePref } from '@aieditor/shared';
+import { type CSSProperties, useId, useReducer, useState } from 'react';
+import { useAction } from '../../api/action.ts';
 import { Segmented } from '../../design/controls.tsx';
 import { HueSlider } from '../../design/HueSlider.tsx';
 import { Icon } from '../../design/Icon.tsx';
-import { SettingsGroup } from '../../design/layout.tsx';
-import { DEFAULT_ACCENT_HUE } from '../../state/accentHue.ts';
 import { useApp } from '../../state/app.tsx';
+import {
+  type Appearance,
+  type AppearancePatch,
+  bases,
+  defaults,
+  mergeAppearance,
+  skins,
+} from '../../state/appearance.ts';
+import { AppearancePreview, styles, Thumbnail } from './AppearancePreview.tsx';
+import { cleanDraft, draftChanges, editDraft, saveDraft } from './appearanceEditor.ts';
+import './appearance.css';
 
-export function ThemeControl({ grouped = false }: { grouped?: boolean }) {
-  const { theme, setTheme, accentHue, setAccentHue, accentOff, setAccentOff } = useApp();
-  const row = grouped ? 'settings-row' : 'row gap-2';
-  const themeRow = (
-    <div className={row}>
-      <div className="grow">
-        <span className="sm">{grouped ? 'Color scheme' : 'Theme'}</span>
-        {grouped && <div className="t2 sm">System follows your computer.</div>}
+const hues = { Coral: 354, Orange: 23, Gold: 46, Mint: 151, Cyan: 179, Blue: 216, Iris: 256, Pink: 318 };
+type Edit = (patch: AppearancePatch) => void;
+type Controls = { value: Appearance; edit: Edit; quick: boolean };
+
+function Colours({ value, edit, quick }: Controls) {
+  const swatch = Object.entries(hues).find(([, h]) => h === value.hue)?.[0];
+  return (
+    <>
+      <div className="look-label">
+        <b>Colour scheme</b>
+        {!quick && (
+          <select
+            className="in"
+            aria-label="Base palette"
+            value={value.base}
+            onChange={(e) => edit({ base: e.target.value as Appearance['base'] })}
+          >
+            {bases.map((base) => (
+              <option key={base}>{base}</option>
+            ))}
+          </select>
+        )}
       </div>
-      <Segmented<ThemePref>
-        value={theme}
-        onChange={setTheme}
+      <Segmented
         ariaLabel="Theme"
+        value={value.theme}
+        onChange={(theme) => edit({ theme })}
         options={[
           { value: 'system', label: 'System' },
           { value: 'dark', label: 'Dark' },
           { value: 'light', label: 'Light' },
         ]}
       />
-    </div>
-  );
-  const accentRow = (
-    <div className={row}>
-      <div className="grow">
-        <span className="sm">Accent colour</span>
-        {grouped && <div className="t2 sm">Used for focus and selection.</div>}
+      <div className="look-label">
+        <b>Accent</b>
+        <span className="t2 sm">{value.off ? 'No accent' : (swatch ?? 'Custom')}</span>
       </div>
-      <Segmented<'on' | 'off'>
-        value={accentOff ? 'off' : 'on'}
-        onChange={(v) => setAccentOff(v === 'off')}
-        ariaLabel="Accent colour"
-        testId="accent-mode"
-        options={[
-          { value: 'on', label: 'Colour' },
-          { value: 'off', label: 'No accent' },
-        ]}
-      />
-    </div>
+      <div className="look-swatches" data-testid="accent-mode">
+        {Object.entries(hues).map(([name, hue]) => (
+          <button
+            type="button"
+            className="bare"
+            key={name}
+            title={name}
+            aria-label={name}
+            aria-pressed={!value.off && value.hue === hue}
+            onClick={() => edit({ hue, off: false })}
+          >
+            <span style={{ '--swatch': hue } as CSSProperties} />
+          </button>
+        ))}
+        <button
+          type="button"
+          className="bare"
+          title="No accent"
+          aria-label="No accent"
+          aria-pressed={value.off}
+          onClick={() => edit({ off: !value.off })}
+        >
+          <span className="look-none" />
+        </button>
+      </div>
+      {!quick && (
+        <HueSlider
+          value={value.hue}
+          defaultValue={defaults.hue}
+          onChange={(hue) => edit({ hue, off: false })}
+        />
+      )}
+    </>
   );
-  const slider = !accentOff && (
-    <HueSlider value={accentHue} defaultValue={DEFAULT_ACCENT_HUE} onChange={setAccentHue} />
-  );
+}
 
-  if (!grouped)
-    return (
-      <div className="stack">
-        {themeRow}
-        {accentRow}
-        {slider}
-      </div>
-    );
+function Material({ value, edit, quick }: Controls) {
+  const id = useId();
+  const [collection, setCollection] = useState(skins.indexOf(value.skin) < 4 ? 'original' : 'new');
+  const choices = quick ? skins : collection === 'original' ? skins.slice(0, 4) : skins.slice(4);
+  const level = value.levels[value.skin];
   return (
     <>
-      <SettingsGroup title="Theme">{themeRow}</SettingsGroup>
-      <SettingsGroup title="Accent">
-        {accentRow}
-        {slider && <div className="settings-block">{slider}</div>}
-      </SettingsGroup>
-      <SettingsGroup title="Preview">
-        <div className="settings-block" aria-hidden="true">
-          <div className="theme-scene" key={theme}>
-            <div>
-              <b>
-                <Icon name="folder" /> Project
-              </b>
-              <span>
-                <Icon name="agent" /> Session
-              </span>
-              <i />
-              <i />
+      <div className="look-label">
+        <b>Skin</b>
+        {!quick && (
+          <Segmented
+            value={collection}
+            onChange={setCollection}
+            ariaLabel="Skin collection"
+            options={[
+              { value: 'original', label: 'Original' },
+              { value: 'new', label: 'New' },
+            ]}
+          />
+        )}
+      </div>
+      <div className="look-options">
+        {choices.map((skin) => (
+          <button
+            type="button"
+            className="bare"
+            key={skin}
+            onClick={() => edit({ skin })}
+            aria-pressed={value.skin === skin}
+          >
+            {!quick && <Thumbnail value={{ ...value, skin }} />}
+            <span>
+              {styles[skin][0]}
+              {value.skin === skin && <Icon name="check" size="s" />}
+            </span>
+          </button>
+        ))}
+      </div>
+      {!quick && (
+        <>
+          <div className="look-label">
+            <label htmlFor={id}>{styles[value.skin][1]}</label>
+            <output htmlFor={id} className="sm t2 mono">
+              {level}%
+            </output>
+          </div>
+          <input
+            id={id}
+            className="look-level"
+            type="range"
+            min="0"
+            max="100"
+            value={level}
+            onChange={(e) => edit({ levels: { [value.skin]: e.currentTarget.valueAsNumber } })}
+          />
+        </>
+      )}
+    </>
+  );
+}
+
+function Gallery({ value, edit }: { value: Appearance; edit: Edit }) {
+  const [filter, setFilter] = useState('all');
+  const choices = filter === 'all' ? skins : filter === 'original' ? skins.slice(0, 4) : skins.slice(4);
+  return (
+    <>
+      <div className="look-label">
+        <Segmented
+          ariaLabel="Filter skins"
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: 'all', label: 'All' },
+            { value: 'original', label: 'Original' },
+            { value: 'new', label: 'New' },
+          ]}
+        />
+        <Segmented
+          ariaLabel="Gallery theme"
+          value={value.theme}
+          onChange={(theme) => edit({ theme })}
+          options={[
+            { value: 'system', label: 'System' },
+            { value: 'light', label: 'Light' },
+            { value: 'dark', label: 'Dark' },
+          ]}
+        />
+      </div>
+      <div className="look-gallery">
+        {choices.map((skin) => (
+          <div key={skin}>
+            <AppearancePreview value={{ ...value, skin }} components />
+            <div className="look-label">
+              <b>{styles[skin][0]}</b>
+              <button
+                type="button"
+                className="btn sm"
+                aria-label={`Customise ${styles[skin][0]}`}
+                onClick={() => edit({ skin })}
+              >
+                Customise
+              </button>
             </div>
-            <div>
-              <b>
-                <Icon name="branch" /> Code review
-              </b>
-              <i />
-              <i />
-              <span>
-                <Icon name="check" /> Reviewed
-              </span>
+            <div className="sm t2">{styles[skin][2]}</div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** Local drafts never change the active document. The provider owns a save after a menu closes. */
+export function ThemeControl({ grouped = false }: { grouped?: boolean }) {
+  const { appearance, commitAppearance } = useApp();
+  const [draft, dispatch] = useReducer(editDraft, cleanDraft);
+  const [view, setView] = useState(grouped ? 'studio' : 'quick');
+  const [before, setBefore] = useState(false);
+  const [scene, setScene] = useState('workspace');
+  const { result } = draft;
+  const quick = view === 'quick';
+  const value = mergeAppearance(appearance, draftChanges(draft));
+  const dirty = JSON.stringify(value) !== JSON.stringify(appearance);
+  const edit: Edit = (change) => {
+    dispatch({ edit: change });
+    setBefore(false);
+  };
+  const [apply, busy] = useAction(async () => {
+    await saveDraft(draft.patch, commitAppearance, dispatch);
+    setBefore(false);
+  });
+  const [revision, setRevision] = useState(0);
+  function revert() {
+    dispatch('revert');
+    setBefore(false);
+    setRevision((n) => n + 1);
+  }
+  const control = { value, edit, quick };
+  return (
+    <div className={`look${quick ? ' quick' : ''}`} data-testid="appearance">
+      <div className="look-label">
+        <Segmented
+          value={view}
+          onChange={setView}
+          ariaLabel="Appearance view"
+          options={[
+            ...(!grouped ? [{ value: 'quick', label: 'Quick' }] : []),
+            { value: 'studio', label: 'Studio' },
+            { value: 'gallery', label: 'Gallery' },
+          ]}
+        />
+        {view !== 'gallery' && (
+          <button type="button" className="btn ghost sm" disabled={busy || !dirty} onClick={revert}>
+            Revert
+          </button>
+        )}
+      </div>
+      {view === 'gallery' ? (
+        <Gallery
+          value={value}
+          edit={(change) => {
+            edit(change);
+            if (change.skin) setView('studio');
+          }}
+        />
+      ) : (
+        <div className="look-grid">
+          {!quick && (
+            <div className="look-preview">
+              <div className="look-label">
+                <Segmented
+                  ariaLabel="Preview content"
+                  value={scene}
+                  onChange={setScene}
+                  options={[
+                    { value: 'workspace', label: 'Workspace' },
+                    { value: 'parts', label: 'Components' },
+                  ]}
+                />
+                <Segmented
+                  ariaLabel="Compare appearance"
+                  value={before ? 'before' : 'after'}
+                  onChange={(v) => setBefore(v === 'before')}
+                  options={[
+                    { value: 'before', label: 'Before' },
+                    { value: 'after', label: 'After' },
+                  ]}
+                />
+              </div>
+              <AppearancePreview value={before ? appearance : value} components={scene === 'parts'} />
+              <div className="look-caption">
+                <b>{styles[(before ? appearance : value).skin][0]}</b>{' '}
+                {styles[(before ? appearance : value).skin][2]}
+              </div>
             </div>
+          )}
+          <div className="look-controls">
+            {quick && <Thumbnail value={value} />}
+            <Material key={quick ? 'quick' : revision} {...control} />
+            <Colours {...control} />
+            {!quick && (
+              <div className="look-label">
+                <b>Spacing</b>
+                <Segmented
+                  value={value.compact ? 'compact' : 'roomy'}
+                  onChange={(v) => edit({ compact: v === 'compact' })}
+                  ariaLabel="Spacing"
+                  options={[
+                    { value: 'roomy', label: 'Roomy' },
+                    { value: 'compact', label: 'Compact' },
+                  ]}
+                />
+              </div>
+            )}
+            <button
+              type="button"
+              className="btn pri block lg"
+              data-testid="apply-appearance"
+              onClick={() => void apply()}
+              disabled={busy || !dirty}
+              aria-busy={busy}
+              aria-live="polite"
+            >
+              {busy
+                ? 'Saving…'
+                : result === 'failed'
+                  ? 'Retry save'
+                  : !dirty && result === 'saved'
+                    ? 'Saved'
+                    : 'Apply appearance'}
+            </button>
+            {!quick && (
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => {
+                  edit(defaults);
+                  setRevision((n) => n + 1);
+                }}
+              >
+                Restore defaults
+              </button>
+            )}
           </div>
         </div>
-      </SettingsGroup>
-    </>
+      )}
+    </div>
   );
 }

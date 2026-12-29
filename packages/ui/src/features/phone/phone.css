@@ -1,24 +1,18 @@
 /* The companion PWA (D6, D92). The wireframe .phone frame becomes the whole screen. Phone sizes and surfaces are
    set once, as tokens on the shell: shared pieces (sheets, cards, pickers) follow them. */
 html.phone-ui {
-  --ph-bg: #08090d;
-  --ph-up: #14171e;
-  --ph-up2: #1d212a;
-  --ph-line: #ffffff14;
-  --ph-code: #00000052;
+  --ph-bg: var(--skin-base);
+  --ph-up: var(--skin-raised);
+  --ph-up2: var(--btn);
+  --ph-line: var(--line);
+  --ph-code: var(--code-bg);
   --ph-need: #231b10;
   --ph-need-tx: #e2d3b6;
-  --ph-btn: #ffffff17;
+  --ph-btn: var(--btn);
 }
 html.phone-ui[data-theme="light"] {
-  --ph-bg: #f5f6f9;
-  --ph-up: #ffffff;
-  --ph-up2: #e8eaf0;
-  --ph-line: #1a1f4d1a;
-  --ph-code: #1a1f4d0d;
   --ph-need: #fff1dc;
   --ph-need-tx: #6b4410;
-  --ph-btn: #1a1f4d12;
 }
 html.phone-ui,
 html.phone-ui body {
@@ -43,11 +37,11 @@ html.phone-ui body {
      (a browser tab, a WebView that is not edge to edge) still leaves the title room. */
   --ph-top: max(var(--ph-inset-t), 12px);
   /* The material of everything that floats over the transcript: near opaque, still see-through. */
-  --ph-glass: rgb(20 23 30 / 84%);
-  --ph-header-glass: rgb(8 9 13 / 80%);
-  --ph-glass-line: rgb(255 255 255 / 14%);
-  --ph-float-sh: 0 12px 32px rgb(0 0 0 / 32%), 0 2px 8px rgb(0 0 0 / 20%);
-  --ph-glass-blur: blur(24px) saturate(160%);
+  --ph-glass-blur: var(--skin-filter);
+  --ph-glass: var(--glass);
+  --ph-header-glass: var(--glass);
+  --ph-glass-line: var(--skin-edge);
+  --ph-float-sh: var(--skin-panel-shadow);
   /* A page header's height: the inset, the 44px row and its 8px padding. */
   --ph-head-h: calc(var(--ph-top) + 52px);
   position: fixed;
@@ -63,13 +57,7 @@ html.phone-ui body {
   -webkit-tap-highlight-color: transparent;
 }
 html[data-theme="dark"] .phone.app {
-  --text-3: #8b94a7;
-}
-html.phone-ui[data-theme="light"] .phone.app {
-  --ph-glass: rgb(255 255 255 / 86%);
-  --ph-header-glass: rgb(245 246 249 / 84%);
-  --ph-glass-line: rgb(26 31 77 / 12%);
-  --ph-float-sh: 0 12px 28px rgb(26 31 77 / 12%), 0 2px 6px rgb(26 31 77 / 6%);
+  --text-3: #a1aabc;
 }
 .phone.app[data-keyboard] {
   --ph-inset-b: 0px;
@@ -101,7 +89,7 @@ html.phone-ui[data-theme="light"] .phone.app {
   flex-direction: column;
   /* A page's own glass header must stay under the page that lies over it. */
   isolation: isolate;
-  background: var(--ph-bg);
+  background: var(--skin-pattern), linear-gradient(var(--glass),var(--glass)), var(--skin-wallpaper);
 }
 .ppage.over {
   z-index: 1;
@@ -155,7 +143,7 @@ html.phone-ui[data-theme="light"] .phone.app {
 }
 .phone.app button.btn {
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--r3);
   background: var(--ph-btn);
   font-size: var(--t-md);
   font-weight: 600;
@@ -250,7 +238,7 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
   height: 44px;
   padding: 0 14px;
   border: 0;
-  border-radius: 22px;
+  border-radius: var(--r3);
   background: var(--ph-up);
   box-shadow: none;
   color: var(--text-2);
@@ -301,7 +289,7 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
 .pcode {
   display: block;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: var(--r2);
   background: var(--ph-code);
   color: var(--text);
   font: 13px / 1.5 var(--mono);
@@ -369,7 +357,7 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
   height: 44px;
   padding: 0 14px;
   border: 0;
-  border-radius: 22px;
+  border-radius: var(--r3);
   background: var(--ph-up);
   color: var(--text-2);
   font-size: var(--t-sm);
@@ -540,7 +528,7 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
   flex-direction: column;
   gap: var(--s3);
   padding: var(--s4);
-  border-radius: 20px;
+  border-radius: var(--r3);
   background: var(--ph-need);
 }
 .phone.app .pneed-h {
@@ -608,7 +596,7 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
   height: 56px;
   padding: 0 6px 0 var(--s5);
   border: 1px solid var(--ph-glass-line);
-  border-radius: 28px;
+  border-radius: var(--r4);
   background: var(--ph-glass);
   box-shadow: var(--ph-float-sh);
   -webkit-backdrop-filter: var(--ph-glass-blur);
@@ -689,7 +677,7 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
   min-height: 60px;
   padding: 6px;
   border: 1px solid var(--ph-glass-line);
-  border-radius: 30px;
+  border-radius: var(--r4);
   background: var(--ph-glass);
   box-shadow: var(--ph-float-sh);
   -webkit-backdrop-filter: var(--ph-glass-blur);
@@ -698,7 +686,7 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
 .phone.app .pnew-go .btn {
   flex: 1;
   min-height: 48px;
-  border-radius: 24px;
+  border-radius: var(--r3);
   font-size: 17px;
 }
 .phone.app .pnew-go .pround.quiet {
@@ -718,7 +706,7 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
   display: block;
   width: 72px;
   height: 72px;
-  border-radius: 14px;
+  border-radius: var(--r3);
   object-fit: cover;
 }
 .phone.app .patts button {
@@ -748,7 +736,7 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
 }
 .phone .sheet {
   border: 0;
-  border-radius: 28px 28px 0 0;
+  border-radius: var(--r4) var(--r4) 0 0;
   background: color-mix(in srgb, var(--ph-up) 96%, transparent);
   padding-bottom: max(var(--s4), calc(var(--ph-inset-b) + var(--s2)));
 }
@@ -765,7 +753,7 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
   min-height: 52px;
   padding: var(--s3) var(--s2);
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--r3);
   background: transparent;
   align-content: center;
 }
@@ -810,7 +798,7 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
 .phone.app .seg > button.on {
   color: var(--tab-on-tx);
 }
-.phone.app .pbody .seg > * {
+.phone.app .pbody .seg:not(.look .seg) > * {
   height: 40px;
   padding-inline: 14px;
 }

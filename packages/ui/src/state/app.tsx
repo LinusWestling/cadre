@@ -12,11 +12,10 @@ import {
 import { ApiClient, type ConnState, readToken } from '../api/client.ts';
 import { ApiContext } from '../api/context.ts';
 import { watchForeground } from '../api/foreground.ts';
-import { clampAccentHue, getAccentHue, getAccentOff, setAccentHue, setAccentOff } from './accentHue.ts';
+import { type Appearance, type AppearancePatch, appearanceWriter, applyAppearance } from './appearance.ts';
 import { type Checkout, followPath, samePath, showIn, viewOf } from './checkout.ts';
 import { type Labelled, repoLabel } from './repoLabel.ts';
 import { watchRepositories } from './repositories.ts';
-import { getThemePref, setThemePref } from './theme.ts';
 import { afterExpiry, type Toast, type ToastAction, toastMs } from './toast.ts';
 
 export type { ToastAction } from './toast.ts';
@@ -45,11 +44,8 @@ interface AppState {
   setTab: (t: TabId) => void;
   theme: ThemePref;
   setTheme: (t: ThemePref) => void;
-  accentHue: number;
-  setAccentHue: (hue: number) => void;
-  /** "No accent colour": the interface stays neutral. */
-  accentOff: boolean;
-  setAccentOff: (off: boolean) => void;
+  appearance: Appearance;
+  commitAppearance: (next: AppearancePatch) => Promise<void>;
   /** `action` adds one button to the toast (e.g. "Open chat"); pressing it also closes the toast. */
   toast: (text: string, level?: 'info' | 'error', action?: ToastAction) => void;
   toastMsg: Toast | null;
@@ -59,7 +55,13 @@ const Ctx = createContext<AppState | null>(null);
 const LAST_REPO = `${APP_NAME}.lastRepo`;
 const LAST_TAB = `${APP_NAME}.tab`;
 
-export function AppProvider({ children }: { children: ReactNode }) {
+export function AppProvider({
+  children,
+  initialAppearance,
+}: {
+  children: ReactNode;
+  initialAppearance: Appearance;
+}) {
   const api = useMemo(() => new ApiClient(readToken()), []);
   const [conn, setConn] = useState<ConnState>(api.state);
   const [repo, setRepoState] = useState<RepoInfo | null>(null);
@@ -68,9 +70,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [restoring, setRestoring] = useState(true);
   const [tab, setTabState] = useState<TabId>(() => (localStorage.getItem(LAST_TAB) as TabId) || 'agent');
   const [repos, setRepos] = useState<RecentRepo[]>([]);
-  const [theme, setThemeState] = useState<ThemePref>(getThemePref);
-  const [accentHue, setAccentHueState] = useState<number>(getAccentHue);
-  const [accentOff, setAccentOffState] = useState<boolean>(getAccentOff);
+  const [appearance, setAppearance] = useState(initialAppearance);
+  const [commitAppearance] = useState(() =>
+    appearanceWriter(initialAppearance, (next) => {
+      applyAppearance(next);
+      setAppearance(next);
+    }),
+  );
   const [toastMsg, setToast] = useState<AppState['toastMsg']>(null);
 
   useEffect(() => {
@@ -150,19 +156,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setTabState(t);
     localStorage.setItem(LAST_TAB, t);
   }, []);
-  const setTheme = useCallback((t: ThemePref) => {
-    setThemePref(t);
-    setThemeState(t);
-  }, []);
-  const changeAccentHue = useCallback((hue: number) => {
-    const next = clampAccentHue(hue);
-    setAccentHue(next);
-    setAccentHueState(next);
-  }, []);
-  const changeAccentOff = useCallback((off: boolean) => {
-    setAccentOff(off);
-    setAccentOffState(off);
-  }, []);
   const toast = useCallback((text: string, level: 'info' | 'error' = 'info', action?: ToastAction) => {
     const act = action && {
       label: action.label,
@@ -177,6 +170,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const labelOf = useCallback((r: Labelled) => repoLabel(r, repos), [repos]);
+  const setTheme = useCallback(
+    (theme: ThemePref) => {
+      void commitAppearance({ theme }).catch(() => toast('Could not save the colour scheme.', 'error'));
+    },
+    [commitAppearance, toast],
+  );
   const value: AppState = {
     api,
     conn,
@@ -191,12 +190,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     labelOf,
     tab,
     setTab,
-    theme,
+    theme: appearance.theme,
     setTheme,
-    accentHue,
-    setAccentHue: changeAccentHue,
-    accentOff,
-    setAccentOff: changeAccentOff,
+    appearance,
+    commitAppearance,
     toast,
     toastMsg,
   };

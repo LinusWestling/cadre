@@ -20,27 +20,18 @@ export function getAccentHue(): number {
   }
 }
 
-/** Write the accent of a slider hue: its OKLCH hue, and the lightness and chroma each theme uses (tokens.css). */
-export function applyAccentHue(hue: number): void {
+// The same properties drive the app and each isolated preview.
+export function accentProperties(hue: number) {
   const tone = accentTone(clampAccentHue(hue));
-  const style = document.documentElement.style;
-  style.setProperty('--accent-h', String(tone.h));
-  style.setProperty('--ac-l-d', String(tone.dark.l));
-  style.setProperty('--ac-c-d', String(tone.dark.c));
-  style.setProperty('--ac-l-l', String(tone.light.l));
-  style.setProperty('--ac-c-l', String(tone.light.c));
-  style.setProperty('--ac-l-t', String(tone.text.l));
-  style.setProperty('--ac-c-t', String(tone.text.c));
-}
-
-export function setAccentHue(hue: number): void {
-  const next = clampAccentHue(hue);
-  try {
-    localStorage.setItem(KEY, String(next));
-  } catch {
-    // The in-memory theme still updates when storage is unavailable.
-  }
-  applyAccentHue(next);
+  return {
+    '--accent-h': tone.h,
+    '--ac-l-d': tone.dark.l,
+    '--ac-c-d': tone.dark.c,
+    '--ac-l-l': tone.light.l,
+    '--ac-c-l': tone.light.c,
+    '--ac-l-t': tone.text.l,
+    '--ac-c-t': tone.text.c,
+  };
 }
 
 const OFF_KEY = `${APP_NAME}.accentOff`;
@@ -62,14 +53,4 @@ export function getAccentOff(): boolean {
 export function applyAccentOff(off: boolean): void {
   if (off) document.documentElement.dataset.accent = 'none';
   else delete document.documentElement.dataset.accent;
-}
-
-export function setAccentOff(off: boolean): void {
-  try {
-    if (off) localStorage.setItem(OFF_KEY, '1');
-    else localStorage.removeItem(OFF_KEY);
-  } catch {
-    // The in-memory theme still updates when storage is unavailable.
-  }
-  applyAccentOff(off);
 }

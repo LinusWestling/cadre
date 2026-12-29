@@ -8,12 +8,7 @@ export function orbit(seed: Origin, core: Origin) {
   return `translate(${dx}px,${dy}px) scale(${seed.width / core.width}) rotate(-52deg)`;
 }
 
-// Unlike SVG, an already painted bitmap doesn't inherit token changes.
-export function watchMapTheme(root: HTMLElement, refresh: () => void) {
-  const observer = new MutationObserver(refresh);
-  observer.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-accent', 'style'] });
-  return observer;
-}
+export { observeTheme as watchMapTheme } from '../../state/theme.ts';
 
 // A cloned canvas is blank. On reversal replace the full bitmap, including
 // transparent pixels where the previous pose used to be.

@@ -3,6 +3,7 @@ import { Terminal as Xterm } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { useEffect, useRef } from 'react';
 import { useApp } from '../../state/app.tsx';
+import { observeTheme } from '../../state/theme.ts';
 import { FALLBACK_GRID, type Grid, ptyGrid } from './logic.ts';
 
 /**
@@ -103,11 +104,7 @@ export function XtermView({
     const raf = requestAnimationFrame(resize);
     if (autoFocus) term.focus();
 
-    // Follow the app theme and accent (data-theme and the hue custom property on <html>).
-    const mo = new MutationObserver(() => {
-      term.options.theme = xtermTheme(alwaysDark);
-    });
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] });
+    const mo = watchTerminalTheme(term.options, alwaysDark);
 
     return () => {
       cancelAnimationFrame(raf);
@@ -177,6 +174,12 @@ export function measureGrid(slot: Element | null | undefined): Grid {
 
 function cssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+export function watchTerminalTheme(options: Xterm['options'], alwaysDark?: boolean) {
+  return observeTheme(document.documentElement, () => {
+    options.theme = xtermTheme(alwaysDark);
+  });
 }
 
 function xtermTheme(alwaysDark = false) {

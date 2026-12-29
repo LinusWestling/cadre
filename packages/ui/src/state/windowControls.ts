@@ -1,5 +1,6 @@
 import type { TitleBarOverlayColors } from '@aieditor/shared';
 import { type DesktopBridge, desktop } from './desktop.ts';
+import { observeTheme } from './theme.ts';
 
 /**
  * `data-shell` on <html>: how the desktop window's own buttons sit on the top bar (design/app.css).
@@ -44,11 +45,7 @@ const pageEnv = (): WindowControlsEnv => ({
     return { background: css.getPropertyValue('--top-bg'), symbol: css.getPropertyValue('--text-2') };
   },
   observe: (changed) => {
-    const mo = new MutationObserver(changed);
-    mo.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['data-theme', 'data-accent', 'style'],
-    });
+    const mo = observeTheme(document.documentElement, changed);
     return () => mo.disconnect();
   },
 });

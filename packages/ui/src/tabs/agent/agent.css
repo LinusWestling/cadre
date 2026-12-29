@@ -148,7 +148,7 @@ button.opt.ag-off {
   color: var(--ac-text);
   background: color-mix(in srgb, var(--ac) 18%, transparent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--ac) 18%, transparent);
-  border-radius: 4px;
+  border-radius: var(--r1);
 }
 .ag-bubble.me .ag-skill-tok,
 .msg.me .ag-skill-tok {
@@ -229,7 +229,7 @@ button.opt.ag-off {
   height: 48px;
   max-width: 100%;
   object-fit: contain;
-  border-radius: 6px;
+  border-radius: var(--r1);
   display: block;
 }
 .ag-attach button {
@@ -238,7 +238,7 @@ button.opt.ag-off {
   right: -4px;
   width: 16px;
   height: 16px;
-  border-radius: 8px;
+  border-radius: var(--r2);
   line-height: 14px;
   padding: 0;
 }
@@ -358,7 +358,7 @@ textarea.in.ag-ta {
   background: var(--me);
   color: var(--me-tx);
   padding: 9px 14px;
-  border-radius: 16px 16px 5px 16px;
+  border-radius: var(--r3) var(--r3) var(--r1) var(--r3);
   white-space: pre-wrap;
   max-width: 100%;
 }
@@ -414,7 +414,7 @@ textarea.in.ag-ta {
   max-width: 100%;
   background: var(--hover);
   border: 1px solid var(--line);
-  border-radius: 5px 16px 16px 16px;
+  border-radius: min(5px,var(--r1)) var(--r3) var(--r3) var(--r3);
   padding: 10px 15px;
   color: var(--text);
 }
@@ -520,7 +520,7 @@ details.ag-thought > summary::-webkit-details-marker {
   font-size: 0.88em;
   background: var(--code-bg);
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: var(--r1);
   padding: 0.05em 0.35em;
   overflow-wrap: anywhere;
 }
@@ -792,7 +792,7 @@ details.ag-thought > summary::-webkit-details-marker {
   display: block;
   padding: 0;
   border: 1px solid var(--line, rgba(128, 128, 128, 0.3));
-  border-radius: 12px;
+  border-radius: var(--r2);
   overflow: hidden;
   background: var(--panel-2, transparent);
   cursor: zoom-in;
@@ -833,7 +833,7 @@ details.ag-thought > summary::-webkit-details-marker {
   min-height: 0;
   max-height: calc(100% - 56px);
   object-fit: contain;
-  border-radius: 8px;
+  border-radius: var(--r2);
 }
 a.btn.disabled {
   pointer-events: none;
@@ -959,7 +959,7 @@ a.btn.disabled {
   min-width: 0;
   padding: 0 4px 0 9px;
   height: 32px;
-  border-radius: 8px;
+  border-radius: var(--r2);
   background: var(--sunk);
   border: 1px solid var(--line);
   color: var(--text-3);
@@ -1255,7 +1255,7 @@ a.btn.disabled {
 .sx-ib {
   width: 24px;
   height: 24px;
-  border-radius: 6px;
+  border-radius: var(--r1);
   display: grid;
   place-items: center;
   color: var(--text-2);
@@ -1284,7 +1284,7 @@ button.sx-count,
 .sx-notice {
   position: relative;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--r1);
   background: var(--btn);
   cursor: pointer;
 }
@@ -1340,7 +1340,7 @@ button.sx-count:hover,
   min-height: 28px;
   padding: 2px 8px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--r1);
   background: var(--btn);
   color: var(--text);
   font: inherit;
@@ -1486,7 +1486,7 @@ button.sx-count:hover,
   padding: 3px 6px;
   background: none;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r1);
   color: var(--text-3);
   font: inherit;
   font-size: var(--t-xs);
@@ -1743,7 +1743,7 @@ button.mode.ag-wt:hover {
   min-height: 25px;
   padding: 2px 5px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--r1);
   background: none;
   color: var(--text-2);
   font: inherit;
@@ -2025,3 +2025,8 @@ button.mode.ag-wt.need {
 }
 @keyframes mark-complete{from{stroke-dashoffset:1}}
 @keyframes ring-complete{0%{scale:.85}48%{scale:1.27}100%{scale:1}}
+
+html[data-skin=paper] .ag-agent p {font-family:var(--skin-heading);font-size:1.13em;line-height:1.55}
+html[data-skin=neon] .sx-row.on {box-shadow:var(--skin-shadow)}
+html[data-density=compact] .sx-row {padding:6px 8px}
+html[data-density=compact] .ag-bubble {padding:6px 10px}

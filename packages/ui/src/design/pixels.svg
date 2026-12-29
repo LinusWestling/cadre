@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 80" shape-rendering="crispEdges">
+  <title>Pixel sunset</title>
+  <defs>
+    <linearGradient id="sunset" x2="0" y2="1"><stop stop-color="#201543"/><stop offset=".34" stop-color="#7947ac"/><stop offset=".54" stop-color="#f08588"/><stop offset=".75" stop-color="#ffbd78"/></linearGradient>
+    <pattern id="stars" width="27" height="18" patternUnits="userSpaceOnUse"><path fill="#ffdda5" d="M5 6h1v1H5zM20 14h1v1h-1zM14 4h.5v.5H14z"/></pattern>
+  </defs>
+  <path fill="url(#sunset)" d="M0 0h100v80H0z"/>
+  <path fill="url(#stars)" d="M0 0h100v30H0z"/>
+  <path fill="#ffdd97" d="M76 11h6v1h2v2h1v6h-1v2h-2v1h-6v-1h-2v-2h-1v-6h1v-2h2z"/>
+  <path fill="#874381" d="M0 29h5v-4h5v3h4v4h6v4h8v3h9v-6h6v-3h4v-3h6v3h6v5h6v3h10v-4h5v-3h6v-5h7v4h7v50H0z"/>
+  <path fill="#422960" d="M0 37h6v5h7v3h12v5h13v6h16v-8h8v-4h13v-3h13v-4h5v-3h7v46H0z"/>
+  <path fill="#191531" d="M0 50h6v7h6v5h8v4h8v4h16v3h22v-6h9v-4h6v-5h9v-3h5v-6h5v31H0z"/>
+</svg>

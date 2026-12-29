@@ -1,4 +1,5 @@
 import { APP_NAME } from '@aieditor/shared';
+import { useState } from 'react';
 import { Icon } from '../design/Icon.tsx';
 import { Popover } from '../design/Popover.tsx';
 import { ThemeControl } from '../domains/settings/ThemeControl.tsx';
@@ -11,74 +12,89 @@ import { useUpdate } from '../state/update.ts';
 export function ProfileMenu({ onClose }: { onClose: () => void }) {
   const { api } = useApp();
   const update = useUpdate();
+  const [quick, setQuick] = useState(false);
   const go = (action: () => void) => () => {
     onClose();
     action();
   };
   return (
-    <Popover align="right" width={286} className="acct" testId="profile-menu">
-      <div className="acct-sec acct-hd">
-        <Icon name="monitor" />
-        <div className="min0">
-          <b className="ell">{api.app?.hostname ?? 'This computer'}</b>
-          <div className="t3 xs">
-            {APP_NAME} {api.app?.version}
-          </div>
-        </div>
-      </div>
-
-      <div className="acct-sec acct-links">
-        {SETTINGS_SECTIONS.map(([id, icon, label]) => (
-          <button type="button" className="it" key={id} onClick={go(() => overlays.openSettings(id))}>
-            <Icon name={icon} size="s" />
-            <span className="grow">{label}</span>
-            <Icon name="cr" size="s" />
+    <Popover align="right" width={344} className="acct" testId="profile-menu">
+      {quick ? (
+        <div className="acct-sec">
+          <button type="button" className="it" onClick={() => setQuick(false)}>
+            <Icon name="cl" />
+            Back to profile
           </button>
-        ))}
-        <button type="button" className="it" onClick={go(overlays.openPairing)}>
-          <Icon name="qr" size="s" />
-          Pair device
-        </button>
-      </div>
+          <ThemeControl />
+        </div>
+      ) : (
+        <>
+          <div className="acct-sec acct-hd">
+            <Icon name="monitor" />
+            <div className="min0">
+              <b className="ell">{api.app?.hostname ?? 'This computer'}</b>
+              <div className="t3 xs">
+                {APP_NAME} {api.app?.version}
+              </div>
+            </div>
+          </div>
 
-      <div className="acct-sec acct-links">
-        <button
-          type="button"
-          className="it"
-          onClick={go(() => overlays.openSettings())}
-          data-testid="open-settings"
-        >
-          <Icon name="gear" size="s" />
-          <span className="grow">Settings</span>
-          <span className="kbd k">{hint(',')}</span>
-        </button>
-        <button
-          type="button"
-          className="it"
-          onClick={go(() => {
-            desktop?.checkForUpdates?.();
-            overlays.setUpdate(true);
-          })}
-        >
-          <Icon name="download" size="s" />
-          <span className="grow">Check for updates</span>
-          {update.state === 'downloaded' && <span className="chip ac">{update.version} ready</span>}
-        </button>
-        <button
-          type="button"
-          className="it"
-          onClick={go(() => overlays.setQuit(true))}
-          data-testid="quit-btn"
-          aria-label={`Quit ${APP_NAME}`}
-        >
-          <Icon name="power" size="s" />
-          <span className="grow">Quit {APP_NAME}</span>
-          <span className="kbd k">{hint('Q')}</span>
-        </button>
-      </div>
-      <div className="acct-sec">
-        <ThemeControl />
-      </div>
+          <div className="acct-sec acct-links">
+            <button type="button" className="it" onClick={() => setQuick(true)}>
+              <Icon name="sun" size="s" />
+              <span className="grow">Quick appearance</span>
+              <Icon name="cr" size="s" />
+            </button>
+            {SETTINGS_SECTIONS.map(([id, icon, label]) => (
+              <button type="button" className="it" key={id} onClick={go(() => overlays.openSettings(id))}>
+                <Icon name={icon} size="s" />
+                <span className="grow">{label}</span>
+                <Icon name="cr" size="s" />
+              </button>
+            ))}
+            <button type="button" className="it" onClick={go(overlays.openPairing)}>
+              <Icon name="qr" size="s" />
+              Pair device
+            </button>
+          </div>
+
+          <div className="acct-sec acct-links">
+            <button
+              type="button"
+              className="it"
+              onClick={go(() => overlays.openSettings())}
+              data-testid="open-settings"
+            >
+              <Icon name="gear" size="s" />
+              <span className="grow">Settings</span>
+              <span className="kbd k">{hint(',')}</span>
+            </button>
+            <button
+              type="button"
+              className="it"
+              onClick={go(() => {
+                desktop?.checkForUpdates?.();
+                overlays.setUpdate(true);
+              })}
+            >
+              <Icon name="download" size="s" />
+              <span className="grow">Check for updates</span>
+              {update.state === 'downloaded' && <span className="chip ac">{update.version} ready</span>}
+            </button>
+            <button
+              type="button"
+              className="it"
+              onClick={go(() => overlays.setQuit(true))}
+              data-testid="quit-btn"
+              aria-label={`Quit ${APP_NAME}`}
+            >
+              <Icon name="power" size="s" />
+              <span className="grow">Quit {APP_NAME}</span>
+              <span className="kbd k">{hint('Q')}</span>
+            </button>
+          </div>
+        </>
+      )}
     </Popover>
   );
 }

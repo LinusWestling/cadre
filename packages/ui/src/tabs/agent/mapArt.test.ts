@@ -1,5 +1,6 @@
 import type { ChatItem, ToolKind, ToolStatus } from '@aieditor/shared';
 import { describe, expect, it, vi } from 'vitest';
+import { themeObserver } from '../../../test/support/themeObserver.ts';
 import { type Activity, activity, excerpt, moving } from './mapActivity.ts';
 import { copyOrb, watchMapTheme } from './mapMotion.ts';
 import { blend, positions } from './mapParticles.ts';
@@ -110,32 +111,21 @@ describe('Agent map canvas refresh', () => {
     expect(ctx.drawImage).toHaveBeenCalledWith(orb, 0, 0);
     expect(ctx.clearRect).toHaveBeenCalledBefore(ctx.drawImage);
   });
-  it('repaints unchanged activity on accent toggles and disconnects on cleanup', () => {
-    const refresh = vi.fn();
-    const disconnect = vi.fn();
-    const root = {} as HTMLElement;
-    let toggleAccent: () => void = () => {};
-    vi.stubGlobal(
-      'MutationObserver',
-      class {
-        disconnect = disconnect;
-        constructor(callback: () => void) {
-          this.observe = (node, options) => {
-            if (node === root && options.attributes && options.attributeFilter?.includes('data-accent'))
-              toggleAccent = callback;
-          };
-        }
-        observe: (node: Node, options: MutationObserverInit) => void;
-      },
-    );
-    try {
-      const observer = watchMapTheme(root, refresh);
-      toggleAccent();
-      expect(refresh).toHaveBeenCalledOnce();
-      observer.disconnect();
-      expect(disconnect).toHaveBeenCalledOnce();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
+  it.each(['data-accent', 'data-skin', 'data-base'])(
+    'repaints unchanged activity on %s and disconnects on cleanup',
+    (attribute) => {
+      const refresh = vi.fn();
+      const notify = themeObserver();
+      try {
+        const observer = watchMapTheme(document.documentElement, refresh);
+        notify(attribute);
+        expect(refresh).toHaveBeenCalledOnce();
+        observer.disconnect();
+        notify(attribute);
+        expect(refresh).toHaveBeenCalledOnce();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 });

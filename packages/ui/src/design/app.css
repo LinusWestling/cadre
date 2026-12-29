@@ -16,13 +16,12 @@ html[data-shell=mac] .top>.l{padding-left:72px}
 /* The buttons take room from the right side only: its column never gets narrower than what it holds,
    the left side (repository and branch, which shorten with an ellipsis) gives way instead. */
 @media (min-width:701px){html[data-shell=overlay] .top{grid-template-columns:minmax(0,1fr) auto minmax(min-content,1fr)}}
-button.pill,button.btn,button.it,button.me-btn{border:0;text-align:left}
+button.it,button.me-btn{border:0;text-align:left}
 button.it{background:transparent;color:inherit;font:inherit;width:100%}
 button.it:hover{background:var(--hover)}
 button.pill{border:var(--btn-bd)}
 button.pill.ghost{border-color:transparent}
-.tabs>button{all:unset;height:30px;display:flex;align-items:center;gap:7px;padding:0 var(--s4);border-radius:9px;font-weight:500;font-size:var(--t-md);color:var(--text-2);white-space:nowrap;cursor:pointer}
-html[data-theme=light] .tabs>button{border-radius:999px}
+.tabs>button{all:unset;height:30px;display:flex;align-items:center;gap:7px;padding:0 var(--s4);border-radius:min(9px,var(--r1));font-weight:500;font-size:var(--t-md);color:var(--text-2);white-space:nowrap;cursor:pointer}
 .tabs>button.on{background:var(--tab-on);color:var(--tab-on-tx);box-shadow:var(--tab-on-sh)}
 @media(prefers-reduced-motion:no-preference){
  .top .tabs>button.on{position:relative;isolation:isolate;background:none;box-shadow:none}
@@ -31,8 +30,7 @@ html[data-theme=light] .tabs>button{border-radius:999px}
 .tabs>button:focus-visible,.pill:focus-visible,.btn:focus-visible,.it:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
 :where(button,[role=button],[role=tab],[role=treeitem],[role=menuitem],[role=switch],[role=checkbox],[role=option],a[href],summary):focus-visible{outline:2px solid var(--ac);outline-offset:1px}
 .seg>button:focus-visible{outline:2px solid var(--ac);outline-offset:-2px}
-.seg>button{all:unset;height:22px;display:flex;align-items:center;gap:5px;padding:0 10px;border-radius:calc(var(--r1) - 2px);font-size:var(--t-xs);font-weight:500;color:var(--text-2);white-space:nowrap;cursor:pointer}
-html[data-theme=light] .seg>button{border-radius:999px}
+.seg>button{all:unset;height:22px;display:flex;align-items:center;gap:5px;padding:0 10px;border-radius:max(0px,var(--r1) - 2px);font-size:var(--t-xs);font-weight:500;color:var(--text-2);white-space:nowrap;cursor:pointer}
 .seg>button.on{background:var(--tab-on);color:var(--tab-on-tx);box-shadow:var(--tab-on-sh)}
 .cmp textarea{all:unset;display:block;width:100%;min-height:22px;max-height:200px;color:var(--text);font-size:var(--t-md);white-space:pre-wrap;overflow:auto}
 .cmp textarea::placeholder{color:var(--text-3)}

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 800">
+  <title>Moonlit mountain range</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#45489a"/><stop offset=".34" stop-color="#a29be5"/>
+      <stop offset=".54" stop-color="#f2bfce"/><stop offset=".75" stop-color="#ffdfb4"/>
+    </linearGradient>
+    <pattern id="stars" width="157" height="121" patternUnits="userSpaceOnUse">
+      <path d="M37 33h2m69 60h1M140 47h2M90 73h1M42 67h1" stroke="#fff" opacity=".7" stroke-width="2"/>
+    </pattern>
+    <pattern id="trees" width="98" height="172" patternUnits="userSpaceOnUse">
+      <path fill="#20274d" d="M0 172l12-82 7 28 14-99 17 96 10-42 9 31L82 3l16 169"/>
+    </pattern>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1000v800H0z"/>
+  <path fill="url(#stars)" d="M0 0h1000v340H0z"/>
+  <circle cx="783" cy="170" r="68" fill="#ffe2cf" opacity=".18"/><circle cx="783" cy="170" r="49" fill="#fff1d9"/>
+  <path fill="#a28abf" d="M0 298l90-55 80 46 134-23 120 90 206-87 132 40 95-77 143 122v446H0z"/>
+  <path fill="#756fb1" d="M0 373l149-77 193 112 210-55 180 53 268-144v538H0z"/>
+  <path fill="#50578f" d="M0 304l242 150 140-16 214 120 124-96 120-15 160-80v433H0z"/>
+  <path fill="#333e71" d="M0 452l180 40 225 164 280-80 155-15 160-100v339H0z"/>
+  <path fill="url(#trees)" d="M0 527h1000v300H0z"/>
+</svg>

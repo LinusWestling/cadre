@@ -47,6 +47,10 @@ export interface DesktopBridge {
   /** Node's `process.platform`: 'darwin', 'win32', 'linux', … */
   platform: string;
   appVersion: string;
+  /** Latest successfully saved appearance, or null if unavailable. The UI validates its schema. */
+  readAppearance(): string | null;
+  /** Accepts a JSON object of at most 4 KiB (UTF-8). Rejects invalid input and failed writes. */
+  saveAppearance(json: string): Promise<void>;
   pickFolder(): Promise<string | null>;
   /** The real quit. Call it only after the UI's own confirm; main asks the UI first via `onMenu`. */
   quit(): void;
