@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
@@ -7,7 +8,7 @@ import type { DetectedServer } from './detect.ts';
 // Win32_Process exposes the executable and arguments, neither proves where the
 // server runs. Read only the current directory from the listener's process
 // parameters. Skip inaccessible processes and unknown layouts, never guess a root.
-export const snapshot = `
+const snapshot = `
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 Add-Type -TypeDefinition @'
@@ -114,7 +115,7 @@ export function parseWindowsListeners(output: string): DetectedServer[] {
   return [...seen.values()];
 }
 
-export const powershell = path.join(
+const powershell = path.join(
   process.env.SystemRoot ?? 'C:\\Windows',
   'System32',
   'WindowsPowerShell',
@@ -132,7 +133,20 @@ export async function windowsListeners(signal?: AbortSignal) {
   }).catch(() => {
     throw new Error('Windows could not read local server directories. Use a Preview run configuration.');
   });
-  return parseWindowsListeners(stdout);
+  // The process may inherit an 8.3 path (notably RUNNER~1 in TEMP), or start
+  // through a junction. Compare real directories on both sides of the boundary.
+  const listeners = parseWindowsListeners(stdout);
+  const dirs = new Map<string, string>();
+  await Promise.all(
+    [...new Set(listeners.map((l) => l.cwd))].map(async (cwd) => {
+      const dir = await realpath(cwd).catch(() => undefined);
+      if (dir) dirs.set(cwd, dir);
+    }),
+  );
+  return listeners.flatMap((l) => {
+    const cwd = dirs.get(l.cwd);
+    return cwd ? [{ ...l, cwd }] : [];
+  });
 }
 
 // Keep one Process handle open across the identity check and Kill. A cached PID

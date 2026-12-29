@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  answersHttp,
   detectServers,
   inside,
   isAgentProcess,
@@ -12,12 +13,7 @@ import {
   parseLsofListen,
   unescapeLsof,
 } from '../src/modules/devserver/detect.ts';
-import {
-  parseWindowsListeners,
-  powershell,
-  snapshot,
-  stopWindowsListener,
-} from '../src/modules/devserver/windows.ts';
+import { stopWindowsListener, windowsListeners } from '../src/modules/devserver/windows.ts';
 import { eventually } from './support/eventually.ts';
 import { tempDir } from './support/tmp.ts';
 
@@ -97,34 +93,14 @@ describe('dev servers started outside the app', () => {
       serve(other, true),
     ]);
     if (process.platform === 'win32') {
-      const diagnostic = `
-if ($env:TEST_LISTENER_PID) {
-  $fixture = [int]$env:TEST_LISTENER_PID
-  $socket = $sockets | Where-Object OwningProcess -eq $fixture | Select-Object -First 1
-  $diag = [pscustomobject]@{process=$birth.ContainsKey($fixture); metadata=$processes.ContainsKey($fixture);
-    socket=[bool]$socket; loopback=($socket.LocalAddress -eq '127.0.0.1');
-    dir=([ListenerDirectory]::Cwd($fixture) -eq $env:TEST_LISTENER_DIR);
-    emitted=[bool]($rows | Where-Object pid -eq $fixture)}
-  [Console]::Error.WriteLine(($diag | ConvertTo-Json -Compress))
-}
-`;
-      const output = execFileSync(
-        powershell,
-        ['-NoProfile', '-NonInteractive', '-Command', snapshot + diagnostic],
-        {
-          env: {
-            ...process.env,
-            TEST_LISTENER_PID: String(kids[0]?.pid),
-            TEST_LISTENER_DIR: repo + path.sep,
-          },
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'inherit'],
-          timeout: 10000,
-        },
-      );
-      const fixture = parseWindowsListeners(output).find((l) => l.pid === kids[0]?.pid);
-      expect(fixture?.cwd).toBe(repo);
+      const fixture = (await windowsListeners()).find((l) => l.pid === kids[0]?.pid);
+      expect(fixture?.cwd).toBe(realpathSync.native(repo));
       expect(fixture?.port).toBe(mine);
+      if (!fixture) throw new Error('Missing Windows fixture');
+      expect(inside(fixture.cwd, [realpathSync.native(repo)])).toBe(true);
+      expect(isAgentProcess(fixture.name, fixture.command)).toBe(false);
+      expect(isDebugPort(fixture.command, mine)).toBe(false);
+      expect(await answersHttp(fixture.host, mine)).toBe(true);
     }
     const found = await detectServers([repo], { pids: new Set([process.pid]), ports: new Set() });
     const ports = found.map((f) => f.port);
@@ -132,7 +108,7 @@ if ($env:TEST_LISTENER_PID) {
     expect(ports).not.toContain(raw); // not HTTP
     expect(ports).not.toContain(elsewhere); // another folder
     const f = found.find((x) => x.port === mine);
-    expect(f?.cwd).toBe(repo);
+    expect(f?.cwd).toBe(realpathSync.native(repo));
     expect(f?.command).toContain('-e');
     const skipped = await detectServers([repo], { pids: new Set(), ports: new Set([mine]) });
     expect(skipped.map((x) => x.port)).not.toContain(mine);
