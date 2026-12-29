@@ -2,7 +2,7 @@ import type { RepoInfo, SessionSummary } from '@aieditor/shared';
 import { useState } from 'react';
 import { useRpc } from '../../api/hooks.ts';
 import { Avatar, Icon } from '../../design/Icon.tsx';
-import { hasChat } from '../../domains/git/mergeBack.ts';
+import { checkoutBusy } from '../../domains/git/mergeBack.ts';
 import { useSessions } from '../../domains/sessions/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { useWorktreeActions, useWorktrees } from './worktrees.ts';
@@ -52,8 +52,8 @@ export function WorktreeBanner({ repo }: { repo: RepoInfo }) {
       <button type="button" className="btn sm ghost" onClick={() => openInReview(main?.repoId)}>
         Back to main checkout
       </button>
-      {hasChat(wt.path, chats.list) ? (
-        <span className="t3 xs">Kept for saved chats</span>
+      {checkoutBusy(wt.path, chats.list) ? (
+        <span className="t3 xs">Agent working</span>
       ) : confirm ? (
         <>
           <span className="sm bad-t">Delete {wt.branch} and its changes?</span>

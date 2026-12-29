@@ -42,13 +42,13 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Talks to:** `ctx.repos`, `core/paths.ts`.
 
 ### `worktrees`
-- **Owns:** the one worktree service and the one `git worktree list` reader; create/list/remove and session checkouts. `chatCheckouts.ts` protects linked worktrees with Git locks until the last saved chat is deleted, including archived chats.
+- **Owns:** the one worktree service and the one `git worktree list` reader; create/list/remove and session checkouts. A saved chat does not pin a finished worktree. `chatCheckouts.ts` releases legacy locks and creates a fresh checkout on explicit follow-up if Git cleanup removed the previous one.
 - **Entry / public:** `worktrees/index.ts` → `createWorktreeService`, `registerWorktrees`, `listCheckouts`, `Checkout`,
   `WorktreeService` type.
 - **Files:** `service.ts` lifecycle and persisted ownership; `checkouts.ts` checkout discovery.
 - **RPCs:** `worktree.list/create/remove`.
 - **Events:** `repo.updated` after remove.
-- **Talks to:** **git**, **repos**, `ctx.sessions` titles and `ctx.settings`; the same instance is passed to sessions/hub.
+- **Talks to:** **git**, **repos**, `ctx.sessions` checkout recovery and titles, and `ctx.settings`; the same instance is passed to sessions/hub.
 
 ### `sessions`
 - **Owns:** all live/archived sessions and provider slots, interruption/limit markers, chat timelines, prompt

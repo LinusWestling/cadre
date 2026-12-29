@@ -352,7 +352,7 @@ export class FakeSessionRegistry implements SessionRegistry {
   setUsageListener(): void {}
   /** The connectors reader, as the connectors module set it. */
   mcpServers: (() => Promise<McpServerLaunch[]>) | null = null;
-  setCheckoutGuard(_guard: (dir: string) => Promise<void>) {}
+  setCheckoutRecovery() {}
   setMcpServers(fn: () => Promise<McpServerLaunch[]>): void {
     this.mcpServers = fn;
   }

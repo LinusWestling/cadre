@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { GitOpResult, WorktreeInfo } from '@aieditor/shared';
@@ -44,6 +45,7 @@ export class WorktreeService {
   #file: string;
   #tags: Record<string, WorktreeTag> = {};
   #loaded: Promise<void> | null = null;
+  #saved: (dir: string) => boolean;
   #inUse: (dir: string) => boolean;
   #sessionTitle: (sessionId: string) => string | undefined;
 
@@ -52,12 +54,14 @@ export class WorktreeService {
     dataDir: string;
     /** `sibling` or an absolute folder (Settings.worktreeRoot). */
     worktreeRoot: () => string;
+    saved?: (dir: string) => boolean;
     inUse?: (dir: string) => boolean;
     sessionTitle?: (sessionId: string) => string | undefined;
   }) {
     this.#repos = opts.repos;
     this.#root = opts.worktreeRoot;
     this.#file = path.join(opts.dataDir, 'worktrees.json');
+    this.#saved = opts.saved ?? (() => false);
     this.#inUse = opts.inUse ?? (() => false);
     this.#sessionTitle = opts.sessionTitle ?? (() => undefined);
   }
@@ -201,7 +205,7 @@ export class WorktreeService {
     if (this.#inUse(entry.path))
       return fail(
         'conflict',
-        'A saved chat uses this worktree. Delete the archived chat in the app to release it.',
+        'An agent still has work in this checkout. Finish or stop that work before removing it.',
       );
     const args = ['worktree', 'remove', ...(force ? ['--force'] : []), entry.path];
     const r = await runGit(main, args);
@@ -236,7 +240,11 @@ export class WorktreeService {
     // A worktree starts from a commit; git only says "invalid reference: HEAD".
     if (startPoint === 'HEAD' && (await runGit(cwd, ['rev-parse', '--verify', '-q', 'HEAD'])).exitCode !== 0)
       fail('conflict', NO_COMMITS);
-    const dir = this.#dirFor(main, branch);
+    let dir = this.#dirFor(main, branch);
+    // Reusing a branch name is fine. Reusing an old chat's path would route its next turn
+    // into the new agent's checkout. Git still refuses an existing or dirty destination.
+    const parent = await realpath(path.dirname(dir)).catch(() => path.dirname(dir));
+    if (this.#saved(path.join(parent, path.basename(dir)))) dir += `-${randomUUID().slice(0, 8)}`;
     try {
       await git(cwd, ['worktree', 'add', '-b', branch, '--', dir, startPoint]);
     } catch (e) {

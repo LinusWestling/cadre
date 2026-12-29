@@ -249,6 +249,11 @@ export interface SessionSummary {
 /** States in which a session does nothing and does not go on by itself. */
 export const INACTIVE_STATES: readonly SessionState[] = ['idle', 'done', 'error', 'stopped'];
 
+/** Work that can continue on its own still needs its checkout. Saved history does not. */
+export function sessionNeedsCheckout(s: Pick<SessionSummary, 'state' | 'archived' | 'background'>) {
+  return !s.archived && (!INACTIVE_STATES.includes(s.state) || !!s.background);
+}
+
 /** An agent inactive for this long leaves the agent board; its parent is asked to archive it (D102). */
 export const INACTIVE_AFTER_MS = 15 * 60_000;
 
