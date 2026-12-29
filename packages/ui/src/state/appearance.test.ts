@@ -5,6 +5,7 @@ import {
   appearanceWriter,
   applyAppearance,
   defaults,
+  mergeAppearance,
   parseAppearance,
   readAppearance,
   saveAppearance,
@@ -94,7 +95,11 @@ it('publishes in click order and skips a rejected save when the next menu opens'
     .mockRejectedValueOnce(new Error('disk full'))
     .mockResolvedValue(undefined);
   const publish = vi.fn();
-  const write = appearanceWriter(defaults, publish, save);
+  const write = appearanceWriter(defaults, publish, async (value, patch) => {
+    const next = mergeAppearance(value, patch);
+    await save(next);
+    return next;
+  });
   const first = write({ skin: 'paper', hue: 284 });
   const second = write({ off: true });
   const last = write({ theme: 'light' });
@@ -128,4 +133,49 @@ it('sets scoped material, spacing and accent tokens and clears plain mode when c
   applyAppearance({ ...defaults, theme: 'dark' });
   expect(root.dataset).not.toHaveProperty('accent');
   expect(root.dataset).toMatchObject({ skin: 'opaque', density: 'roomy', theme: 'dark' });
+});
+
+it('merges per-skin strength edits submitted from different controls before either save finishes', async () => {
+  const publish = vi.fn();
+  const write = appearanceWriter(defaults, publish, async (value, patch) => mergeAppearance(value, patch));
+  await Promise.all([write({ levels: { frost: 11 } }), write({ levels: { neon: 94 } })]);
+  expect(publish).toHaveBeenLastCalledWith({
+    ...defaults,
+    levels: { ...defaults.levels, frost: 11, neon: 94 },
+  });
+});
+
+it('merges stale browser saves inside the same origin lock and isolates a failed write', async () => {
+  let stored: string | null = null;
+  let locked = false;
+  const request = vi.fn(async (_key: string, write: () => Promise<unknown>) => {
+    locked = true;
+    try {
+      return await write();
+    } finally {
+      locked = false;
+    }
+  });
+  vi.stubGlobal('navigator', { locks: { request } });
+  vi.stubGlobal('localStorage', {
+    getItem: () => {
+      expect(locked).toBe(true);
+      return stored;
+    },
+    setItem: (_key: string, value: string) => {
+      expect(locked).toBe(true);
+      if (JSON.parse(value).off) throw new Error('full');
+      stored = value;
+    },
+  });
+  const publish = vi.fn();
+  const a = appearanceWriter(defaults, publish);
+  const b = appearanceWriter(defaults, publish);
+  await a({ hue: 284 });
+  await expect(b({ off: true })).rejects.toThrow('full');
+  await b({ theme: 'light' });
+  expect(request.mock.calls.map(([key]) => key)).toEqual(Array(3).fill(`${APP_NAME}.appearance`));
+  expect(parseAppearance(stored)).toEqual({ ...defaults, hue: 284, theme: 'light' });
+  expect(publish).toHaveBeenLastCalledWith(parseAppearance(stored));
+  expect(publish).toHaveBeenCalledTimes(2);
 });

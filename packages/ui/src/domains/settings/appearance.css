@@ -96,6 +96,7 @@
 }
 @media (max-height:640px){.look .look-preview{position:static}}
 @media (pointer:coarse){
+ .look-swatches{grid-template-columns:repeat(auto-fit,minmax(44px,1fr))}
  .look .seg>button,.look-swatches button.bare,.look .btn,.look-level,.look .look-options button.bare{min-height:44px}
 }
 

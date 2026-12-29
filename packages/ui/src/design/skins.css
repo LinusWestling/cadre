@@ -157,4 +157,4 @@
 
 html[data-skin=blueprint] :is(.cmp,.settings-surface){border-style:dashed;border-color:var(--skin-edge)}
 
-html[data-skin=pixels] :is(.send,.stopb,.tog,.tog::after,.me-btn .face){border-radius:0}
+html[data-skin=pixels] :is(.send,.stopb,.tog,.me-btn .face),html[data-skin=pixels] .tog::after{border-radius:0}

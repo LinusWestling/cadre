@@ -1,15 +1,23 @@
-import { type CSSProperties, useId, useState } from 'react';
+import { type CSSProperties, useId, useReducer, useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { Segmented } from '../../design/controls.tsx';
 import { HueSlider } from '../../design/HueSlider.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { useApp } from '../../state/app.tsx';
-import { type Appearance, bases, defaults, skins } from '../../state/appearance.ts';
+import {
+  type Appearance,
+  type AppearancePatch,
+  bases,
+  defaults,
+  mergeAppearance,
+  skins,
+} from '../../state/appearance.ts';
 import { AppearancePreview, styles, Thumbnail } from './AppearancePreview.tsx';
+import { cleanDraft, draftChanges, editDraft, saveDraft } from './appearanceEditor.ts';
 import './appearance.css';
 
 const hues = { Coral: 354, Orange: 23, Gold: 46, Mint: 151, Cyan: 179, Blue: 216, Iris: 256, Pink: 318 };
-type Edit = (patch: Partial<Appearance>) => void;
+type Edit = (patch: AppearancePatch) => void;
 type Controls = { value: Appearance; edit: Edit; quick: boolean };
 
 function Colours({ value, edit, quick }: Controls) {
@@ -134,9 +142,7 @@ function Material({ value, edit, quick }: Controls) {
             min="0"
             max="100"
             value={level}
-            onChange={(e) =>
-              edit({ levels: { ...value.levels, [value.skin]: e.currentTarget.valueAsNumber } })
-            }
+            onChange={(e) => edit({ levels: { [value.skin]: e.currentTarget.valueAsNumber } })}
           />
         </>
       )}
@@ -197,35 +203,26 @@ function Gallery({ value, edit }: { value: Appearance; edit: Edit }) {
 /** Local drafts never change the active document. The provider owns a save after a menu closes. */
 export function ThemeControl({ grouped = false }: { grouped?: boolean }) {
   const { appearance, commitAppearance } = useApp();
-  const [patch, setPatch] = useState<Partial<Appearance>>({});
+  const [draft, dispatch] = useReducer(editDraft, cleanDraft);
   const [view, setView] = useState(grouped ? 'studio' : 'quick');
   const [before, setBefore] = useState(false);
   const [scene, setScene] = useState('workspace');
-  const [result, setResult] = useState<'failed' | 'saved' | null>(null);
+  const { result } = draft;
   const quick = view === 'quick';
-  const value = { ...appearance, ...patch };
+  const value = mergeAppearance(appearance, draftChanges(draft));
   const dirty = JSON.stringify(value) !== JSON.stringify(appearance);
   const edit: Edit = (change) => {
-    setPatch((old) => ({ ...old, ...change }));
+    dispatch({ edit: change });
     setBefore(false);
-    setResult(null);
   };
   const [apply, busy] = useAction(async () => {
-    try {
-      await commitAppearance(patch);
-    } catch {
-      setResult('failed');
-      throw new Error('Could not save appearance. Please try again.');
-    }
-    setPatch((current) => (current === patch ? {} : current));
+    await saveDraft(draft.patch, commitAppearance, dispatch);
     setBefore(false);
-    setResult('saved');
   });
   const [revision, setRevision] = useState(0);
   function revert() {
-    setPatch({});
+    dispatch('revert');
     setBefore(false);
-    setResult(null);
     setRevision((n) => n + 1);
   }
   const control = { value, edit, quick };
@@ -289,7 +286,7 @@ export function ThemeControl({ grouped = false }: { grouped?: boolean }) {
           )}
           <div className="look-controls">
             {quick && <Thumbnail value={value} />}
-            <Material key={revision} {...control} />
+            <Material key={quick ? 'quick' : revision} {...control} />
             <Colours {...control} />
             {!quick && (
               <div className="look-label">

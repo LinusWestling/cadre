@@ -12,7 +12,7 @@ import {
 import { ApiClient, type ConnState, readToken } from '../api/client.ts';
 import { ApiContext } from '../api/context.ts';
 import { watchForeground } from '../api/foreground.ts';
-import { type Appearance, appearanceWriter, applyAppearance } from './appearance.ts';
+import { type Appearance, type AppearancePatch, appearanceWriter, applyAppearance } from './appearance.ts';
 import { type Checkout, followPath, samePath, showIn, viewOf } from './checkout.ts';
 import { type Labelled, repoLabel } from './repoLabel.ts';
 import { watchRepositories } from './repositories.ts';
@@ -45,7 +45,7 @@ interface AppState {
   theme: ThemePref;
   setTheme: (t: ThemePref) => void;
   appearance: Appearance;
-  commitAppearance: (next: Partial<Appearance>) => Promise<void>;
+  commitAppearance: (next: AppearancePatch) => Promise<void>;
   /** `action` adds one button to the toast (e.g. "Open chat"); pressing it also closes the toast. */
   toast: (text: string, level?: 'info' | 'error', action?: ToastAction) => void;
   toastMsg: Toast | null;

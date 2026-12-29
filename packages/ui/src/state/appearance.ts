@@ -22,6 +22,14 @@ export interface Appearance {
   compact: boolean;
   levels: Record<Skin, number>;
 }
+export type AppearancePatch = Partial<Omit<Appearance, 'levels'>> & {
+  levels?: Partial<Appearance['levels']>;
+};
+
+export function mergeAppearance(value: Appearance, patch: AppearancePatch): Appearance {
+  return { ...value, ...patch, levels: { ...value.levels, ...patch.levels } };
+}
+
 export const defaults: Appearance = {
   theme: 'system',
   skin: 'opaque',
@@ -105,19 +113,36 @@ export function applyAppearance(a: Appearance) {
   applyTheme(a.theme);
 }
 
+// Read and write under the same origin-wide lock. Without Web Locks (e.g. insecure
+// origins), keep the localStorage read-modify-write synchronous to minimize the race.
+async function persistPatch(committed: Appearance, patch: AppearancePatch): Promise<Appearance> {
+  if (desktop) {
+    const next = mergeAppearance(committed, patch);
+    await saveAppearance(next);
+    return next;
+  }
+  const write = async () => {
+    const latest = parseAppearance(localStorage.getItem(key)) ?? committed;
+    const next = mergeAppearance(latest, patch);
+    await saveAppearance(next);
+    return next;
+  };
+  const locks = globalThis.navigator?.locks;
+  return locks ? locks.request(key, write) : write();
+}
+
 // A menu can unmount while its save is in flight. Merge subsequent commands into the
 // last confirmed appearance in submission order. A failed write must never leak into a later one.
 export function appearanceWriter(
   initial: Appearance,
   publish: (next: Appearance) => void,
-  save = saveAppearance,
+  persist = persistPatch,
 ) {
   let committed = initial;
   let pending = Promise.resolve();
-  return (patch: Partial<Appearance>) => {
+  return (patch: AppearancePatch) => {
     const write = pending.then(async () => {
-      const next = { ...committed, ...patch };
-      await save(next);
+      const next = await persist(committed, patch);
       committed = next;
       publish(next);
     });

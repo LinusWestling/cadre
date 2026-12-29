@@ -28,3 +28,13 @@ export function watchSystemTheme(): () => void {
   m.addEventListener('change', fn);
   return () => m.removeEventListener('change', fn);
 }
+
+/** Painted canvases and native controls cannot inherit CSS token changes. */
+export function observeTheme(root: HTMLElement, refresh: () => void) {
+  const observer = new MutationObserver(refresh);
+  observer.observe(root, {
+    attributes: true,
+    attributeFilter: ['data-theme', 'data-skin', 'data-base', 'data-accent', 'style'],
+  });
+  return observer;
+}
