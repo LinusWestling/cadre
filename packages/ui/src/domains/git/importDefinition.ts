@@ -1,5 +1,5 @@
 import { reviewTypeExtensions } from '@aieditor/shared';
-import { ensureSyntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { languageFor } from './languages.ts';
 import { methods, siblingMethod } from './methodSymbols.ts';
@@ -34,13 +34,22 @@ export function candidates(path: string, source: string) {
   );
 }
 
+// Keep each dependency parse off the critical path after the first short pass.
+// Only automatic checks share jobs. A cancelled hover or jump owns its own work.
+async function parseImported(state: EditorState, live: () => boolean) {
+  for (let pass = 0; pass <= 16 && live(); pass++) {
+    if (ensureSyntaxTree(state, state.doc.length, 8)) return state.update({}).state;
+    if (pass < 16 && live()) await new Promise((resume) => setTimeout(resume, 0));
+  }
+}
+
 export async function importDefinition(
   path: string,
   { source, name, member, receiver, arity, typeOnly }: ImportTarget,
   read: (path: string) => Promise<string | undefined>,
   live: () => boolean,
   typePaths?: () => Promise<string[]>,
-  parsed?: Map<string, EditorState>,
+  parsed?: Map<string, ReturnType<typeof parseImported>>,
 ): Promise<(Destination & Definition) | undefined> {
   let files = candidates(path, source);
   if (arity !== undefined || typeOnly) {
@@ -72,9 +81,14 @@ export async function importDefinition(
     if (!live() || content.length > SYMBOL_LIMIT) return;
     const support = await languageFor(file)?.load();
     if (!support || !live()) return;
-    let state = parsed?.get(file) ?? EditorState.create({ doc: content, extensions: [support] });
-    let tree = ensureSyntaxTree(state, state.doc.length, 30);
-    if (!tree) return;
+    let job = parsed?.get(file);
+    if (!job) {
+      job = parseImported(EditorState.create({ doc: content, extensions: [support] }), live);
+      parsed?.set(file, job);
+    }
+    let state = await job;
+    if (!state || !live()) return;
+    let tree = syntaxTree(state);
     // Lezer can recover an anonymous class as a declaration followed by a separate block.
     // Parse it as a class expression for member lookup, preserving original source offsets.
     if (name === 'default' && member) {
@@ -93,14 +107,13 @@ export async function importDefinition(
             { from: block.to, insert: ')' },
           ],
         }).state;
-        tree = ensureSyntaxTree(state, state.doc.length, 30);
-        if (!tree) return;
+        state = await parseImported(state, live);
+        if (!state || !live()) return;
+        tree = syntaxTree(state);
       }
     }
     let target: Definition | null | undefined;
     if (typeOnly || (arity !== undefined && member)) {
-      state = state.update({}).state;
-      parsed?.set(file, state);
       if (arity !== undefined && member) target = siblingMethod(state, name, member, arity);
       else {
         const index = methods(state);
@@ -130,7 +143,7 @@ export function importChecks(
   const typePaths = list ? () => (paths ??= list().catch(() => [])) : undefined;
   const files = new Map<string, Promise<string | undefined>>();
   const checks = new Map<string, ReturnType<typeof importDefinition>>();
-  const parsed = new Map<string, EditorState>();
+  const parsed = new Map<string, ReturnType<typeof parseImported>>();
   function once(file: string) {
     let result = files.get(file);
     if (!result) {
