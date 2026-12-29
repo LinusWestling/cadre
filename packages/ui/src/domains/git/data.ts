@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../api/client.ts';
 import { useEvent, useRpc } from '../../api/hooks.ts';
 import { useApp } from '../../state/app.tsx';
-import { type Destination, importChecks, importDefinition } from './importDefinition.ts';
+import { type Destination, importChecks } from './importDefinition.ts';
 import { supportsDefinitions } from './languages.ts';
 import { pollPullRequest } from './logic.ts';
 import type { CommitPair } from './reviewDiffs.ts';
@@ -109,16 +109,20 @@ export function useImportLookup(
   // biome-ignore lint/correctness/useExhaustiveDependencies: invalidate cached colours when a dependency changes
   const checks = useMemo(
     () =>
-      importChecks(path, async (file) => {
-        if (source) return read(file);
-        // Automatic checks only read small files eligible for Preview in this checkout.
-        const text = draft?.(file);
-        if (text !== undefined) return text;
-        const entries = await api.call('preview.list', { repoId, target: file });
-        const item = entries.find((e) => e.path === file);
-        if (!item) return;
-        return item.size > SYMBOL_LIMIT ? '' : read(file);
-      }),
+      importChecks(
+        path,
+        async (file) => {
+          if (source) return read(file);
+          // Automatic checks only read small files eligible for Preview in this checkout.
+          const text = draft?.(file);
+          if (text !== undefined) return text;
+          const entries = await api.call('preview.list', { repoId, target: file });
+          const item = entries.find((e) => e.path === file);
+          if (!item) return;
+          return item.size > SYMBOL_LIMIT ? '' : read(file);
+        },
+        () => api.call('git.reviewTypePaths', { repoId, revision: source ?? 'worktree' }),
+      ),
     [api, repoId, path, read, draft, revision, source],
   );
   useEvent('fs.changed', (e) => {
@@ -130,13 +134,15 @@ export function useImportLookup(
   return useMemo(
     () => ({
       verify: checks.verify,
+      subscribe: checks.subscribe,
+      loading: checks.loading,
       async resolve(
         target: ImportTarget,
         live: () => boolean,
         open?: (to: Destination) => void | Promise<void>,
       ) {
         try {
-          const found = await importDefinition(path, target, read, live);
+          const found = await checks.resolve(target, read, live, !!open);
           if (!live()) return;
           if (open) {
             if (found) await open(found);
@@ -148,7 +154,7 @@ export function useImportLookup(
         }
       },
     }),
-    [checks, path, read, toast],
+    [checks, read, toast],
   );
 }
 
@@ -164,8 +170,11 @@ export function useDiffSource(path: string | undefined, revision?: ReviewRevisio
   useEvent('git.changed', (e) => {
     if (file && e.repoId === file.repoId && changesWithRepo(revision)) snapshot.reload();
   });
-  if (revision) return { text: snapshot.data ?? undefined, loading: snapshot.loading };
-  return { text: disk.data && !disk.data.binary ? disk.data.content : undefined, loading: disk.loading };
+  if (revision) return { text: snapshot.data ?? undefined, loading: !!file && snapshot.loading };
+  return {
+    text: disk.data && !disk.data.binary ? disk.data.content : undefined,
+    loading: !!file && disk.loading,
+  };
 }
 
 /** Read names first, so a base comparison can be navigated before patch generation. */

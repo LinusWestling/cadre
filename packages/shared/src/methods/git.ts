@@ -21,6 +21,13 @@ import { gitRef, relPath, repoId, repoOnly } from './schemas.ts';
 const hunkSel = z.object({ path: relPath, hunkIds: z.array(z.string()).min(1) }).strict();
 
 const oid = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
+const reviewRevision = z.union([
+  z.literal('index'),
+  z.literal('conflict-base'),
+  z.object({ commit: oid }).strict(),
+  z.object({ base: gitRef }).strict(),
+  z.object({ stash: z.number().int().nonnegative(), parent: z.boolean() }).strict(),
+]);
 const compare = z.object({ from: oid.nullable(), to: oid }).strict();
 
 const revision = z.string().regex(/^[a-f0-9]{64}$/);
@@ -135,19 +142,17 @@ export const gitMethods = {
       .strict(),
     'desktop',
   ),
+  'git.reviewTypePaths': def<string[]>()(
+    z.object({ repoId, revision: z.union([reviewRevision, z.literal('worktree')]) }).strict(),
+    'desktop',
+  ),
   /** Small text blobs for navigation. Index entries and historical paths never read the checkout. */
   'git.reviewSource': def<string | null>()(
     z
       .object({
         repoId,
         path: relPath,
-        revision: z.union([
-          z.literal('index'),
-          z.literal('conflict-base'),
-          z.object({ commit: oid }).strict(),
-          z.object({ base: gitRef }).strict(),
-          z.object({ stash: z.number().int().nonnegative(), parent: z.boolean() }).strict(),
-        ]),
+        revision: reviewRevision,
       })
       .strict(),
     'desktop',

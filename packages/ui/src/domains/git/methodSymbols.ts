@@ -1,11 +1,17 @@
 import { REVIEW_SOURCE_LIMIT } from '@aieditor/shared';
 import { language, syntaxTree } from '@codemirror/language';
 import type { EditorState, Text } from '@codemirror/state';
+import { csharpBindings } from './csharp.ts';
 import { methodScopes, receiverType, type Scope } from './methodScopes.ts';
 import type { Definition } from './symbols.ts';
 
 type Method = Definition & { owner: string; arity: number; required: number };
-type Index = { ambiguous: Set<string>; definitions: Map<string, Method[]>; matches: Map<number, Definition> };
+type Index = {
+  types: Map<string, Definition> | undefined;
+  ambiguous: Set<string>;
+  definitions: Map<string, Method[]>;
+  matches: Map<number, Definition>;
+};
 const indexes = new WeakMap<ReturnType<typeof syntaxTree>, Index | null>();
 const typed =
   /^(?:(?:public|private|internal|protected|static|abstract|async|virtual|override|sealed|extern|partial|readonly|unsafe|final|inline|const|suspend|open|export|unsigned|long|short|synchronized|native|mutating|ref)\s+)*(?:\w+(?:\.\w+)*(?:<[^;{}()]+>)?[?*&#[\]]*)$/;
@@ -94,10 +100,14 @@ function build(state: EditorState): Index | null {
   const text = doc.toString();
   // Source positions are UTF-16 offsets, including when a string contains emoji.
   const masked = text.split('');
-  const names: { from: number; to: number }[] = [];
+  const names: { from: number; to: number; method: boolean }[] = [];
+  let methodCount = 0;
   syntaxTree(state).iterate({
     enter({ name, from, to }) {
-      if (name === 'method') names.push({ from, to });
+      const method = name === 'method';
+      if (method) methodCount++;
+      if (method || (mode === 'csharp' && (name.startsWith('variableName') || name === 'typeName')))
+        names.push({ from, to, method });
       if (/^(comment|string|regexp)/.test(name)) {
         masked.fill(' ', from, to);
         // An argument consisting only of a string still counts.
@@ -105,7 +115,7 @@ function build(state: EditorState): Index | null {
       }
     },
   });
-  if (names.length > 3000) return null;
+  if (methodCount > 3000) return null;
   const code = masked.join('');
   const definitions = new Map<string, Method[]>();
   const matches = new Map<number, Definition>();
@@ -118,9 +128,14 @@ function build(state: EditorState): Index | null {
     receiver?: string | undefined;
     scope: Scope;
   }[] = [];
-  const scopes = methodScopes(code, mode);
-  for (const { from, to } of names) {
+  const cs = mode === 'csharp' ? csharpBindings(doc, code, matches, description) : undefined;
+  const scopes = methodScopes(code, mode, cs?.bind);
+  for (const { from, to, method } of names) {
     const scope = scopes.at(from);
+    if (!method) {
+      cs?.reference(scope, from, to, scopes.ambiguous);
+      continue;
+    }
     const name = text.slice(from, to);
     let owner = scope.owner;
     const before = code.slice(Math.max(0, from - 320), from);
@@ -202,7 +217,7 @@ function build(state: EditorState): Index | null {
       });
     }
   }
-  return { matches, definitions, ambiguous: scopes.ambiguous };
+  return { types: cs?.types, matches, definitions, ambiguous: scopes.ambiguous };
 }
 
 export function methods(state: EditorState) {

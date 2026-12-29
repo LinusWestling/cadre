@@ -54,6 +54,7 @@ describe('git over the router', () => {
       'git.log',
       'git.show',
       'git.reviewSource',
+      'git.reviewTypePaths',
       'git.stash.list',
       'git.merge',
       'git.resolve',
@@ -65,6 +66,16 @@ describe('git over the router', () => {
       );
       expect(r, m).toMatchObject({ ok: false, error: { code: 'forbidden' } });
     }
+  });
+
+  it('lists C# type files from the exact review side, including untracked worktree files', async () => {
+    const { repo, call } = await setup({ 'Old.cs': 'class Old {}', 'other.txt': 'other' });
+    repo.git('mv', 'Old.cs', 'New.cs');
+    await repo.write('Extra.cs', 'class Extra {}');
+    const paths = (revision: unknown) => call('git.reviewTypePaths', { revision });
+    expect(await paths({ base: 'main' })).toMatchObject({ ok: true, result: ['Old.cs'] });
+    expect(await paths('index')).toMatchObject({ ok: true, result: ['New.cs'] });
+    expect(await paths('worktree')).toMatchObject({ ok: true, result: ['Extra.cs', 'New.cs'] });
   });
 
   it('reads bounded review sources from the index, commits, merge base and both sides of a stash', async () => {

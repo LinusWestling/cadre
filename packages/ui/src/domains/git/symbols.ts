@@ -14,8 +14,10 @@ export interface ImportTarget {
   member?: string;
   receiver?: 'instance' | 'static';
   arity?: number;
+  typeOnly?: boolean;
 }
 export interface Definition {
+  kind?: 'value' | 'type';
   from: number;
   to: number;
   signature: string;
@@ -339,11 +341,13 @@ export function definitionAt(state: EditorState, pos: number, side: -1 | 0 | 1 =
   const tree = syntaxTree(state);
   let node = tree.resolveInner(pos, side);
   if (tree.topNode.name === 'Document') {
-    if (!side && node.name !== 'method') {
+    const symbol = (name: string) =>
+      name === 'method' || name.startsWith('variableName') || name === 'typeName';
+    if (!side && !symbol(node.name)) {
       node = tree.resolveInner(pos, -1);
-      if (node.name !== 'method') node = tree.resolveInner(pos, 1);
+      if (!symbol(node.name)) node = tree.resolveInner(pos, 1);
     }
-    if (node.name !== 'method') return;
+    if (!symbol(node.name)) return;
     const definition = methods(state)?.matches.get(node.from);
     if (definition) return { from: node.from, to: node.to, definition };
     return;

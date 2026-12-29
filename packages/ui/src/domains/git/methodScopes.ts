@@ -30,7 +30,11 @@ export function receiverType(scope: Scope, receiver: string) {
   return /^[A-Z]/.test(receiver) ? receiver : undefined;
 }
 
-export function methodScopes(code: string, mode: string | undefined) {
+export function methodScopes(
+  code: string,
+  mode: string | undefined,
+  bindValues?: (scope: Scope, part: string, offset: number, nested: boolean) => void,
+) {
   const types = new Set<string>();
   const ambiguous = new Set<string>();
   const root: Scope = { owner: '', bindings: new Map() };
@@ -56,6 +60,7 @@ export function methodScopes(code: string, mode: string | undefined) {
       }
       current = { owner, parent: current, bindings: new Map() };
       bind(current, part, mode);
+      bindValues?.(current, part, begin, true);
     } else {
       // A method with an expression body has parameters but no braces.
       // Scope its bindings to this statement. Skip abstract signatures.
@@ -66,8 +71,10 @@ export function methodScopes(code: string, mode: string | undefined) {
           bindings: new Map<string, string | undefined>(),
         };
         bind(scope, part, mode);
+        bindValues?.(scope, part, begin, true);
         changes.push({ from: begin, scope }, { from: start, scope: current });
       } else {
+        bindValues?.(current, part, begin, false);
         const open = part.indexOf('(');
         bind(current, open === -1 ? part : part.slice(0, open), mode);
       }

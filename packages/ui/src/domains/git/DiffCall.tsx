@@ -38,17 +38,23 @@ export function DiffCall({
   const selectedBeforeClick = useRef(false);
   const [menu, setMenu] = useState<{ x: number; y: number }>();
   const [hover, setHover] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [info, setInfo] = useState<Definition & { path?: string }>();
   useEffect(() => {
     if (!hover) return;
     let active = true;
     const timer = setTimeout(async () => {
+      if (target.imported) setLoading(true);
       const found = target.imported && (await lookup.resolve(target.imported, () => active));
-      if (active) setInfo(target.imported ? found : target);
+      if (active) {
+        setLoading(false);
+        setInfo(target.imported ? found : target);
+      }
     }, 350);
     return () => {
       active = false;
       clearTimeout(timer);
+      setLoading(false);
       setInfo(undefined);
     };
   }, [hover, target, lookup]);
@@ -64,7 +70,15 @@ export function DiffCall({
     <>
       <span
         ref={ref}
-        className={resolved ? 'syn-call' : 'syn-function'}
+        className={
+          target.kind === 'value'
+            ? 'syn-reference'
+            : target.kind === 'type'
+              ? 'syn-reference syn-type'
+              : resolved
+                ? 'syn-call'
+                : 'syn-function'
+        }
         onMouseEnter={() => setHover(true)}
         onMouseLeave={() => setHover(false)}
         onMouseDown={(event) => {
@@ -92,7 +106,7 @@ export function DiffCall({
           items={[{ label: 'Go to Definition', run: jump }]}
         />
       )}
-      {hover && info && (
+      {hover && (info || loading) && (
         <PortalPopover
           anchor={ref.current}
           width={380}
@@ -100,11 +114,17 @@ export function DiffCall({
           onClose={() => setHover(false)}
           className="code-definition"
         >
-          <code>{info.signature}</code>
-          {info.description && <p>{info.description}</p>}
-          <span className="t3 xs">
-            {info.path ?? path}:{info.line} · Right-click to go to definition
-          </span>
+          {info ? (
+            <>
+              <code>{info.signature}</code>
+              {info.description && <p>{info.description}</p>}
+              <span className="t3 xs">
+                {info.path ?? path}:{info.line} · Right-click to go to definition
+              </span>
+            </>
+          ) : (
+            <span role="status">Loading definition…</span>
+          )}
         </PortalPopover>
       )}
     </>
