@@ -1543,10 +1543,10 @@ button.sx-count:hover,
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: clamp(24px, 7vh, 68px) var(--s6) var(--s6);
+  padding: var(--s6);
   display: flex;
   flex-wrap: wrap;
-  align-content: flex-start;
+  align-content: safe center;
   justify-content: center;
   gap: var(--s8) 48px;
 }
