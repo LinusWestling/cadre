@@ -14,6 +14,17 @@ describe('next release version', () => {
     expect(nextVersion(tags, '**Version:** `v1.0.0`')).toMatchObject({ version: '1.0.0' });
   });
 
+  it('resumes patch increments after a one-time major release', () => {
+    const releases = ['v0.2.105'];
+    const major = nextVersion(releases, 'Version: 1.0.0');
+    expect(major).toEqual({ version: '1.0.0', from: 'pr' });
+    releases.push(`v${major.version}`);
+    const patch = nextVersion(releases, undefined);
+    expect(patch).toEqual({ version: '1.0.1', from: 'patch' });
+    releases.push(`v${patch.version}`);
+    expect(nextVersion(releases, 'Fixes a bug.')).toEqual({ version: '1.0.2', from: 'patch' });
+  });
+
   it('ignores a suggestion that is not newer, and an empty template line', () => {
     expect(nextVersion(tags, 'Version: 0.1.4')).toEqual({ version: '0.1.11', from: 'ignored-not-newer' });
     expect(suggested('Version: \n(leave empty for the next patch)')).toBeNull();
