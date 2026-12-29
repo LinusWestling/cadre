@@ -47,7 +47,7 @@ const pageEnv = (): WindowControlsEnv => ({
     const mo = new MutationObserver(changed);
     mo.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ['data-theme', 'data-accent', 'style'],
+      attributeFilter: ['data-theme', 'data-skin', 'data-base', 'data-accent', 'style'],
     });
     return () => mo.disconnect();
   },

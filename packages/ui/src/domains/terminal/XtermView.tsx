@@ -107,7 +107,10 @@ export function XtermView({
     const mo = new MutationObserver(() => {
       term.options.theme = xtermTheme(alwaysDark);
     });
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] });
+    mo.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'data-skin', 'data-base', 'data-accent', 'style'],
+    });
 
     return () => {
       cancelAnimationFrame(raf);

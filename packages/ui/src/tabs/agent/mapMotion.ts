@@ -11,7 +11,10 @@ export function orbit(seed: Origin, core: Origin) {
 // Unlike SVG, an already painted bitmap doesn't inherit token changes.
 export function watchMapTheme(root: HTMLElement, refresh: () => void) {
   const observer = new MutationObserver(refresh);
-  observer.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-accent', 'style'] });
+  observer.observe(root, {
+    attributes: true,
+    attributeFilter: ['data-theme', 'data-skin', 'data-base', 'data-accent', 'style'],
+  });
   return observer;
 }
 

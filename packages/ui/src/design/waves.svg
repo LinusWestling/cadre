@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 800">
+  <title>Translucent ocean waves</title>
+  <defs>
+    <linearGradient id="sea" x2=".4" y2="1">
+      <stop stop-color="#092e62"/><stop offset=".5" stop-color="#20b4c6"/><stop offset="1" stop-color="#b0eace"/>
+    </linearGradient>
+    <path id="wave" d="M-50 -340C360 590 535 -550 1090 120V950H-50Z"/>
+  </defs>
+  <path fill="url(#sea)" d="M0 0h1000v800H0z"/>
+  <g fill-opacity=".52" stroke="#dcfff8" stroke-opacity=".7" stroke-width="3">
+    <use href="#wave" fill="#1b59c0"/><use href="#wave" y="120" fill="#a0f6ff"/>
+    <use href="#wave" y="240" fill="#4ac89b"/><use href="#wave" y="360" fill="#012967"/>
+    <use href="#wave" y="480" fill="#50f2e7"/><use href="#wave" y="600" fill="#0079b8"/>
+  </g>
+</svg>

@@ -15,8 +15,9 @@ in `domains/`; component-local state stays with the component. Import directly f
 | `updateChip.ts` | Pure `updateChip` view model; `updateChip.test.ts` covers update states. |
 | `idleRestart.ts` | "Restart when idle": the plan the update chip shows, its cancel, and the check that restarts. |
 | `updateNotes.ts` | `parseUpdateNotes`, `updateCompareUrl`, `updateSummary`: per-version release notes for the update popover; `updateNotes.test.ts`. |
-| `theme.ts` | Theme preference persistence, DOM application and system-theme watching. |
-| `accentHue.ts` | Accent hue (the slider's HSL hue, default 179) and the "No accent" flag (`data-accent="none"`): persistence and DOM application; `accentHue.test.ts`. |
+| `theme.ts` | Legacy theme lookup, DOM application and system-theme watching. |
+| `appearance.ts` | Validates and loads one appearance per device. The Electron user data directory survives port changes. Browser and phone use local storage. AppProvider commits in order and publishes only successful writes. |
+| `accentHue.ts` | Accent hue (the slider's HSL hue, default 179) and the "No accent" flag (`data-accent="none"`): legacy lookup and shared preview properties, tested in `accentHue.test.ts`. |
 | `accentTone.ts` | Pure: the slider hue as an OKLCH hue plus the strongest lightness/chroma each theme can show (`--accent-h`, `--ac-l-*`, `--ac-c-*`); `accentTone.test.ts`. |
 | `windowControls.ts` | `watchWindowControls`: sends the theme's colours for the native window buttons over the top bar (Windows, Linux) through the desktop bridge; pure `overlayColors`; the page and bridge can be passed in (`WindowControlsEnv`), which is how `windowControls.test.ts` covers the live path. |
 | `unsaved.ts` | `setUnsaved`, `useUnsaved`, `hasUnsavedWork`; stale-build reload and quit safety. |

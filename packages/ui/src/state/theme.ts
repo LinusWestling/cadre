@@ -5,8 +5,12 @@ const KEY = `${APP_NAME}.theme`;
 const media = () => window.matchMedia('(prefers-color-scheme: dark)');
 
 export function getThemePref(): ThemePref {
-  const v = localStorage.getItem(KEY);
-  return v === 'dark' || v === 'light' ? v : 'system';
+  try {
+    const v = localStorage.getItem(KEY);
+    return v === 'dark' || v === 'light' ? v : 'system';
+  } catch {
+    return 'system';
+  }
 }
 
 export function applyTheme(pref: ThemePref): void {
@@ -15,16 +19,12 @@ export function applyTheme(pref: ThemePref): void {
   document.documentElement.dataset.pref = pref;
 }
 
-export function setThemePref(pref: ThemePref): void {
-  if (pref === 'system') localStorage.removeItem(KEY);
-  else localStorage.setItem(KEY, pref);
-  applyTheme(pref);
-}
-
 /** Re-apply when the OS theme changes while on "System". */
 export function watchSystemTheme(): () => void {
   const m = media();
-  const fn = () => applyTheme(getThemePref());
+  const fn = () => {
+    if (document.documentElement.dataset.pref === 'system') applyTheme('system');
+  };
   m.addEventListener('change', fn);
   return () => m.removeEventListener('change', fn);
 }

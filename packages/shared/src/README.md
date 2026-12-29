@@ -31,7 +31,7 @@ workspace code. Domain data and wire contracts live here; product behavior stays
 |---|---|
 | `agents.ts` | Provider/backend ids, approval modes, backend/model metadata, sessions (including wait and completion timestamps), chat items, tool formatting. |
 | `approvals.ts` | Permissions, AskUserQuestion answers, spawn requests, hub messages and session-limit overrides. |
-| `desktop.ts` | `DesktopBridge`, `UpdateEvent` (including a newer version being fetched before restarting), `MenuEvent`, keep-awake IPC contract between Electron and the UI. |
+| `desktop.ts` | Electron bridge contracts for appearance, updates and menu events, plus daemon-to-Electron keep-awake and login messages. |
 | `git.ts` | Repositories, branches, status, diffs, history, stashes, conflicts, worktrees and editor file types. |
 | `harnesses.ts` | `HARNESSES` CLI capabilities plus install/login command helpers. |
 | `knowledge.ts` | Agent tools/MCP capabilities and memory entries/types. |

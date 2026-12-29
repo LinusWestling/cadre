@@ -11,6 +11,7 @@ import {
 } from '@aieditor/shared';
 import { versionFromGit } from '@aieditor/shared/version';
 import { app, dialog, powerMonitor, powerSaveBlocker } from 'electron';
+import { createAppearanceStore } from './appearance.ts';
 import { markQuitting, requestDaemonShutdown, startDaemon, stopDaemon } from './daemon.ts';
 import { registerIpc } from './ipc.ts';
 import { createKeepAwake } from './keepAwake.ts';
@@ -49,7 +50,6 @@ const updater = createUpdater(
     daemonStopped = true;
   },
 );
-registerIpc({ appVersion, quit: quitNow, menuSubscribe, setOverlayColors, updater });
 
 async function openWindow(): Promise<void> {
   const url = new URL(process.env[envVar('UI_URL')] ?? `http://127.0.0.1:${port}`);
@@ -67,6 +67,8 @@ for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, quitNow);
 powerMonitor.on('shutdown', confirmQuit);
 
 app.whenReady().then(async () => {
+  const appearance = await createAppearanceStore(app.getPath('userData'));
+  registerIpc({ appVersion, appearance, quit: quitNow, menuSubscribe, setOverlayColors, updater });
   installMenu({
     settings: () => {
       showWindow();

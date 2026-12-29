@@ -1,13 +1,11 @@
-import { APP_NAME } from '@aieditor/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  applyAccentHue,
+  accentProperties,
   clampAccentHue,
   DEFAULT_ACCENT_HUE,
   getAccentHue,
   parseAccentHue,
   parseAccentOff,
-  setAccentHue,
 } from './accentHue.ts';
 import { accentTone } from './accentTone.ts';
 
@@ -42,26 +40,12 @@ describe('accent hue', () => {
     expect(getAccentHue()).toBe(242);
   });
 
-  it('persists and applies a hue immediately', () => {
-    const setItem = vi.fn();
-    const setProperty = vi.fn();
-    vi.stubGlobal('localStorage', { setItem });
-    vi.stubGlobal('document', { documentElement: { style: { setProperty } } });
-
-    setAccentHue(280.4);
-
-    expect(setItem).toHaveBeenCalledWith(`${APP_NAME}.accentHue`, '280');
-    // The slider hue is an HSL hue; the token is its OKLCH hue.
-    expect(setProperty).toHaveBeenCalledWith('--accent-h', String(accentTone(280).h));
-  });
-
-  it('applies a hue to the root element', () => {
-    const setProperty = vi.fn();
-    vi.stubGlobal('document', { documentElement: { style: { setProperty } } });
-    applyAccentHue(DEFAULT_ACCENT_HUE);
-    const tone = accentTone(DEFAULT_ACCENT_HUE);
-    expect(setProperty).toHaveBeenCalledWith('--accent-h', String(tone.h));
-    expect(setProperty).toHaveBeenCalledWith('--ac-l-d', String(tone.dark.l));
-    expect(setProperty).toHaveBeenCalledWith('--ac-c-l', String(tone.light.c));
+  it('uses the converted hue and theme-specific tones for both preview and app', () => {
+    const tone = accentTone(280);
+    expect(accentProperties(280.4)).toMatchObject({
+      '--accent-h': tone.h,
+      '--ac-l-d': tone.dark.l,
+      '--ac-c-l': tone.light.c,
+    });
   });
 });
