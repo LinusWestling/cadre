@@ -3,7 +3,6 @@ import {
   APP_NAME,
   BACKEND_PROVIDER,
   type BackendId,
-  HARNESSES,
   PROVIDERS,
 } from '@aieditor/shared';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -14,8 +13,7 @@ import { SetupPanel } from '../../design/SetupPanel.tsx';
 import { StatusNote } from '../../design/StatusNote.tsx';
 import {
   checkSummary,
-  INSTALL_ARGV,
-  installScope,
+  installerFor,
   loginCommandFor,
   statusText,
 } from '../../domains/agents/connectLogic.ts';
@@ -53,7 +51,7 @@ export function AgentSetup({
   onClose?: () => void;
   dock?: ReactNode;
 }) {
-  const { repo, conn } = useApp();
+  const { api, repo, conn } = useApp();
   const { settings } = useSettings();
   const { agents, error, loading, recheck } = useAgents();
   const connect = useConnect(recheck, true);
@@ -95,8 +93,8 @@ export function AgentSetup({
       ? connect.wait
       : null;
   const active = !!connect.wait && !connect.wait.error && !connect.wait.stalled;
-  const argv = id && INSTALL_ARGV[id];
-  const installCommand = argv
+  const installer = id && installerFor(id, api.app?.platform);
+  const installCommand = installer?.argv
     ?.map((word) => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`))
     .join(' ');
   const ensureAgent = () => recommended ?? (id ? { backend: id, provider: BACKEND_PROVIDER[id] } : undefined);
@@ -264,9 +262,9 @@ export function AgentSetup({
           </div>
           {confirm && !ready ? (
             <>
-              <code className="card pad mono setup-path">{installCommand ?? HARNESSES[id].install.url}</code>
+              <code className="card pad mono setup-path">{installCommand ?? installer?.line}</code>
               <p className="sm t2">
-                {installScope(id)} Working directory <code>{repo?.path}</code>.
+                {installer?.scope} Working directory <code>{repo?.path}</code>.
               </p>
               <p className="sm t2">
                 After installation, choose Sign in when you’re ready. {APP_NAME} checks that the CLI is
@@ -278,7 +276,7 @@ export function AgentSetup({
               wait={wait}
               label={label}
               command={wait.kind === 'install' ? installCommand : login?.join(' ')}
-              needsNpm={argv?.[0] === 'npm'}
+              needsNpm={installer?.argv?.[0] === 'npm'}
               onStop={() => (wait.kind === 'install' ? setConfirmStop(true) : void connect.stopWaiting())}
               onCopy={(command) => connect.copy(command, 'Command')}
             />

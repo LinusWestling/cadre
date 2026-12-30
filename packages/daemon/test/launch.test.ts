@@ -110,6 +110,33 @@ describe('resolveLaunch: real CLIs', () => {
     ]);
   });
 
+  it.each([
+    ['muse-acp', '/usr/bin/env muse acp --verbose', ['muse']],
+    ['grok-acp', '/usr/bin/env grok agent stdio --verbose', ['grok']],
+    ['muse-acp', 'wrapper acp /opt/bin/muse acp --verbose', ['acp', '/opt/bin/muse']],
+    ['grok-acp', 'wrapper agent stdio grok agent stdio --verbose', ['agent', 'stdio', 'grok']],
+  ] as const)(
+    'removes only the %s server subcommand from a settings wrapper',
+    (id, commandOverride, prefix) => {
+      const launch = resolveLaunch(id, { env: { PATH: '' }, commandOverride });
+      expect(loginCommand(ACP_PROFILES[id], launch, [])).toEqual([
+        launch.command,
+        ...prefix,
+        '--verbose',
+        'login',
+      ]);
+    },
+  );
+
+  it('keeps the Muse mock wrapper’s acp subcommand for sign-in', () => {
+    const launch = resolveLaunch('muse-acp', { env: MOCK, packaged: false });
+    expect(loginCommand(ACP_PROFILES['muse-acp'], launch, [])).toEqual([
+      launch.command,
+      ...launch.args,
+      'login',
+    ]);
+  });
+
   it('resolves MiniMax Code from the official installer directory and launches mcode acp', async () => {
     const home = await tempDir();
     const bin = path.join(home, '.minimax-code', 'bin');

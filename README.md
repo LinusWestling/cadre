@@ -78,6 +78,8 @@ You need two things on the computer, then Cadre does the rest.
 
 **2. At least one agent CLI, installed and signed in.** Choose an agent in **Settings → Agents & models** or use the commands below. Open a new terminal after installing a CLI.
 
+For an npm-based installation, install [Node.js LTS](https://nodejs.org) first.
+
 | Agent | Install | Sign in |
 |---|---|---|
 | Claude Code | `npm install -g @anthropic-ai/claude-code` | `claude auth login` |

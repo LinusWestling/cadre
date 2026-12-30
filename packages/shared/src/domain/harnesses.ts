@@ -164,16 +164,32 @@ export function harnessLogin(
   id: BackendId,
   launch?: { command: string; args: string[] },
 ): string[] | undefined {
-  const l = HARNESSES[id].login;
+  const { login: l, launch: defaultLaunch } = HARNESSES[id];
   if (!l) return undefined;
   if ('argv' in l) return [...l.argv];
-  const base = launch ?? HARNESSES[id].launch;
+  const base = launch ?? defaultLaunch;
   const args = [...base.args];
-  // A Windows npm shim can put a script path before the ACP flags.
-  for (const flag of l.drop ?? []) {
-    // Subcommands must lead the argv. A wrapper may have its own 'acp' argument (the mock does).
-    const index = flag.startsWith('-') ? args.indexOf(flag) : args[0] === flag ? 0 : -1;
-    if (index >= 0) args.splice(index, 1);
+  const drop = l.drop ?? [];
+  if (drop[0]?.startsWith('-')) {
+    // A Windows npm shim can put a script path before the ACP flags.
+    for (const flag of drop) {
+      const index = args.indexOf(flag);
+      if (index >= 0) args.splice(index, 1);
+    }
+  } else if (drop.length) {
+    const matches = (start: number) => drop.every((word, i) => args[start + i] === word);
+    const isProvider = (word: string) =>
+      word
+        .split(/[/\\]/)
+        .at(-1)
+        ?.replace(/\.(exe|cmd|bat)$/i, '')
+        .toLowerCase() === defaultLaunch.command;
+    // Match the whole subcommand after the provider executable when a wrapper carries it.
+    const wrapped = isProvider(base.command)
+      ? -1
+      : args.findIndex((arg, i) => isProvider(arg) && matches(i + 1));
+    const start = wrapped + 1;
+    if (matches(start)) args.splice(start, drop.length);
   }
   return [base.command, ...args, ...l.launchArgs];
 }

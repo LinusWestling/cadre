@@ -9,8 +9,7 @@ import {
   checkSummary,
   closesPrevious,
   commandFailure,
-  INSTALL_ARGV,
-  INSTALL_BACKEND,
+  installerFor,
   loginCommandFor,
   loginUnconfirmed,
   STALL_MS,
@@ -251,9 +250,9 @@ export function useConnect(
       if (argv) void run(info, 'sign-in', argv);
     },
     install(info: Pick<AgentBackendInfo, 'backend' | 'provider'>) {
-      const argv = INSTALL_ARGV[info.backend];
+      const { argv, line } = installerFor(info.backend, api.app?.platform);
       if (argv && api.role === 'desktop') void run(info, 'install', argv);
-      else if (argv) void copy(INSTALL_BACKEND[info.backend], 'Install command');
+      else if (argv) void copy(line, 'Install command');
       else window.open(HARNESSES[info.backend].install.url, '_blank', 'noopener');
     },
     async stopWaiting() {

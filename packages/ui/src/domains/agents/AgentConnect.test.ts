@@ -6,7 +6,7 @@ import {
   commandFailure,
   connectHint,
   connectState,
-  installScope,
+  installerFor,
   loginCommandFor,
   loginUnconfirmed,
   snapshotOutcome,
@@ -99,9 +99,10 @@ it('reports distinct install failures without treating output as success', () =>
   expect(commandFailure('sign-in', 1, '')).toContain('exited with code 1');
 });
 
-it('describes npm and other installers separately', () => {
-  expect(installScope('claude-native')).toContain('npm installs the CLI globally');
-  expect(installScope('antigravity-acp')).toContain('provider’s installer');
+it('describes the installer selected for the daemon platform', () => {
+  expect(installerFor('mistral-acp', 'win32').scope).toContain('Install uv first');
+  expect(installerFor('mistral-acp', 'linux').scope).toContain('provider’s installer');
+  expect(installerFor('claude-native', 'win32').scope).toContain('npm installs the CLI globally');
 });
 
 describe('setup command watch', () => {

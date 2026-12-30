@@ -1,15 +1,14 @@
 import {
   type AgentBackendInfo,
+  type AppInfo,
   type BackendId,
   HARNESSES,
   harnessLogin,
   installArgv,
   installLine,
-  PROVIDERS,
   type ProviderId,
   type TerminalInfo,
 } from '@aieditor/shared';
-import { desktop } from '../../state/desktop.ts';
 
 /** What the person should do next for one backend. */
 export type ConnectState = 'ok' | 'missing' | 'signed-out' | 'expired' | 'unknown' | 'no-cli-login';
@@ -33,29 +32,22 @@ export function loginUnconfirmed(info: AgentBackendInfo, ended: boolean) {
   );
 }
 
-const windows = desktop?.platform === 'win32';
-const BACKEND_IDS = Object.keys(HARNESSES) as BackendId[];
-const perBackend = <T>(f: (id: BackendId) => T) =>
-  Object.fromEntries(BACKEND_IDS.map((id) => [id, f(id)])) as Record<BackendId, T>;
-
-/** What to run (or where to go) to get each backend, as one line (from the harness registry). */
-export const INSTALL_BACKEND: Record<BackendId, string> = perBackend((id) => installLine(id, windows));
-
-/** The install as argv for the terminal drawer; null where it is only a download page. */
-export const INSTALL_ARGV: Record<BackendId, string[] | null> = perBackend(
-  (id) => installArgv(id, windows) ?? null,
-);
-
-/** The provider's usual install: its first backend's (the Agent picker shows it). */
-export const INSTALL: Record<ProviderId, string> = Object.fromEntries(
-  (Object.keys(PROVIDERS) as ProviderId[]).map((p) => [
-    p,
-    INSTALL_BACKEND[PROVIDERS[p].backends[0] as BackendId],
-  ]),
-) as Record<ProviderId, string>;
+export function installerFor(backend: BackendId, platform: AppInfo['platform'] | undefined) {
+  const windows = platform === 'win32';
+  const argv = installArgv(backend, windows);
+  const scope =
+    argv?.[0] === 'uv'
+      ? 'This installs Vibe with uv. Install uv first if it is missing.'
+      : argv?.[0] === 'npm' && argv.includes('-g')
+        ? 'npm installs the CLI globally in your configured npm location.'
+        : 'This runs the provider’s installer on this computer.';
+  return { argv, line: installLine(backend, windows), scope };
+}
 
 /** Short backend names for the lists. */
-export const BACKEND_NAME: Record<BackendId, string> = perBackend((id) => HARNESSES[id].name);
+export const BACKEND_NAME = Object.fromEntries(
+  Object.entries(HARNESSES).map(([id, harness]) => [id, harness.name]),
+) as Record<BackendId, string>;
 
 export function loginCommandFor(info: AgentBackendInfo | undefined): string[] | undefined {
   return info?.loginCommand ?? (info ? harnessLogin(info.backend) : undefined);
@@ -187,14 +179,6 @@ export function commandFailure(kind: ConnectWait['kind'], code: number | null, o
   )
     return `${result} Check your internet connection and any proxy or registry settings, then retry.`;
   return `${result} Open the terminal for details, then try again.`;
-}
-
-export function installScope(backend: BackendId): string {
-  const argv = INSTALL_ARGV[backend];
-  if (argv?.[0] === 'uv') return 'This installs Vibe with uv. Install uv first if it is missing.';
-  return argv?.[0] === 'npm' && argv.includes('-g')
-    ? 'npm installs the CLI globally in your configured npm location.'
-    : 'This runs the provider’s installer on this computer.';
 }
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: PTY escape sequences and control characters
