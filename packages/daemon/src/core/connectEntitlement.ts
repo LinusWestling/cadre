@@ -38,7 +38,11 @@ function parse(value: unknown): ConnectEntitlement | null {
 }
 
 /** True while this record widens exactly this device. Unknown, malformed, early, expired or over-long records deny. */
-export function entitled(record: ConnectEntitlement | null, deviceId: string | undefined, now: number): boolean {
+export function entitled(
+  record: ConnectEntitlement | null,
+  deviceId: string | undefined,
+  now: number,
+): boolean {
   if (!record || !deviceId || record.deviceId !== deviceId) return false;
   if (record.issuedAt > now + CLOCK_SKEW_MS) return false;
   if (record.expiresAt <= now) return false;

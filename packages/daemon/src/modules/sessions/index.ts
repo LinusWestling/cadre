@@ -200,19 +200,20 @@ export function registerSessions(
           return !restricted() || (canConnectPrompt(session) && !reg.permissions(sessionId).length);
         }
       : undefined;
-    // Attachments and oversized messages do not fit this route yet. That is capacity, not authority, so it holds
-    // in both scopes until the transport carries them.
-    if (canDeliver && (p.images?.length || !fitsConnectPrompt(p.text, p.clientSendId)))
-      fail('unsupported', 'Send this from the desktop.');
+    // Attachments and oversized messages do not fit this route yet. That is capacity, not authority, so it binds
+    // an entitled caller too. A restricted caller keeps the reviewed `forbidden` answer it has always had.
+    const tooLarge = () => !!p.images?.length || !fitsConnectPrompt(p.text, p.clientSendId);
     if (
       canDeliver &&
       restricted() &&
       (!canDeliver() ||
+        tooLarge() ||
         !p.text.trim() ||
         p.text.trimStart().startsWith('/') ||
         Array.from(p.text).some((c) => c !== '\n' && c !== '\t' && /\p{Cc}/u.test(c)))
     )
       fail('forbidden', 'Send this message from the desktop.');
+    if (canDeliver && !restricted() && tooLarge()) fail('unsupported', 'Send this from the desktop.');
     await reg.prompt(sessionId, p.text, caller.role, p.images, false, p.clientSendId, canDeliver);
     return null;
   });

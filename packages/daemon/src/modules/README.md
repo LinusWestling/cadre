@@ -315,7 +315,8 @@ switch (`envVar('CONNECT_BETA')`) is set. The router, the subscription filter an
 per request, so an entitlement that expires or is withdrawn takes effect on a socket that stays open. Everything
 that applies to every device stays enforced: desktop-only methods and topics, device verification, revocation and
 the ACP mode-confirmation checks. Attachments and oversized prompts stay refused on the route in both scopes,
-because that is transport capacity rather than authority.
+because that is transport capacity rather than authority: an entitled caller is answered `unsupported`, while a
+restricted caller keeps the reviewed `forbidden` answer the phone and the relay tests already expect.
 
 `git.status` uses a read without a new watcher. `git.trackedDiff` returns a staged or unstaged diff up to
 256 KiB for a literal path, with external diff and text conversion disabled. No arbitrary revisions or untracked

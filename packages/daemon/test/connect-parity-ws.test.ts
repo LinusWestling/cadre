@@ -25,7 +25,8 @@ it('follows the desktop entitlement per request: topics, methods and the scope t
   let granted = false;
   ctx.auth.devices = {
     has: (id) => id === DEVICE,
-    verify: async (token, peer) => (token === TOKEN && peer === phoneIdentity.id ? { deviceId: DEVICE } : null),
+    verify: async (token, peer) =>
+      token === TOKEN && peer === phoneIdentity.id ? { deviceId: DEVICE } : null,
     pair: async () => null,
   };
   const server = new WsServer({
@@ -66,8 +67,7 @@ it('follows the desktop entitlement per request: topics, methods and the scope t
     privateKey: phoneIdentity.privateKey,
     peer: desktop.id,
     write: (data) => queueMicrotask(() => desktopChannel.receive(data.slice())),
-    ready: () =>
-      phone?.send(JSON.stringify({ type: 'hello', protocol: PROTOCOL_VERSION, token: TOKEN })),
+    ready: () => phone?.send(JSON.stringify({ type: 'hello', protocol: PROTOCOL_VERSION, token: TOKEN })),
     message: (json) => frames.push(JSON.parse(json) as Seen),
     close: () => {},
   });
