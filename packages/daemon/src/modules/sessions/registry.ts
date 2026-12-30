@@ -269,6 +269,14 @@ export function defaultBackend(provider: ProviderId): BackendId {
       return 'kimi-acp';
     case 'minimax':
       return 'minimax-acp';
+    case 'grok':
+      return 'grok-acp';
+    case 'muse':
+      return 'muse-acp';
+    case 'copilot':
+      return 'copilot-acp';
+    case 'mistral':
+      return 'mistral-acp';
   }
 }
 

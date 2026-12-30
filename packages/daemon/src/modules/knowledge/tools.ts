@@ -60,6 +60,10 @@ export const BUILTIN: Record<BackendId, BuiltinTool[]> = {
   'antigravity-acp': GEMINI,
   'kimi-acp': [],
   'minimax-acp': [],
+  'grok-acp': [],
+  'muse-acp': [],
+  'copilot-acp': [],
+  'mistral-acp': [],
 };
 
 type Json = Record<string, unknown>;

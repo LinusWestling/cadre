@@ -1,6 +1,6 @@
 import { lstat, readdir, readFile, readlink, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
-import type { SkillInfo } from '@aieditor/shared';
+import { PROVIDER_IDS, type SkillInfo } from '@aieditor/shared';
 import { parseSkillFile, toolList } from './frontmatter.ts';
 import { agentsSkillsDir } from './paths.ts';
 
@@ -170,11 +170,9 @@ async function readSkill(
   return info;
 }
 
-/** Codex, Gemini, Kimi and MiniMax read `.agents/skills` natively; Claude only through our link. */
+/** All current providers read `.agents/skills` directly except Claude, which uses our link. */
 export const linkedInto = (claude: ClaudeState): string[] =>
-  claude === 'linked'
-    ? ['claude', 'codex', 'gemini', 'kimi', 'minimax']
-    : ['codex', 'gemini', 'kimi', 'minimax'];
+  PROVIDER_IDS.filter((id) => id !== 'claude' || claude === 'linked');
 
 /** Mark names that exist both at user and repo level (collisions resolve differently per CLI). */
 export function markDuplicates(user: SkillInfo[], repo: SkillInfo[]): void {

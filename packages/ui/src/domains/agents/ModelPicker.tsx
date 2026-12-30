@@ -17,7 +17,7 @@ import { Sheet } from '../../design/Sheet.tsx';
 import { useApp } from '../../state/app.tsx';
 import { agentParts } from '../sessions/list.ts';
 import { useSettings } from '../settings/data.ts';
-import { INSTALL } from './AgentConnect.tsx';
+import { installerFor } from './connectLogic.ts';
 import { useModels } from './data.ts';
 import { agentChip, effortLabel, effortName } from './effort.ts';
 import { closesOnPick, filterModelGroup, menuBounds, menuSide } from './logic.ts';
@@ -326,7 +326,7 @@ function ProviderGroup({
   onBackend: ((p: ProviderId, backend: BackendId) => void) | undefined;
   onPick: (model: string | undefined) => void;
 }) {
-  const { toast } = useApp();
+  const { api, toast } = useApp();
   const [advanced, setAdvanced] = useState(false);
   const [collapsed, setCollapsed] = usePref(`agent.modelsCollapsed.${p}`, false, (s) => s === 'true');
   const { settings } = useSettings();
@@ -334,6 +334,8 @@ function ProviderGroup({
   const st = providerStatus(p, agents, settings);
   const off = agents !== null && !st.ok && selected === undefined;
   const models = useModels(off ? undefined : info);
+  const defaultBackend = PROVIDERS[p].backends[0];
+  const installCommand = off && defaultBackend ? installerFor(defaultBackend, api.app?.platform).line : '';
   const { label } = PROVIDERS[p];
   const shown = filterModelGroup(label, models ?? [], hidden, query);
   if (!shown) return null;
@@ -388,8 +390,8 @@ function ProviderGroup({
         testId={`agent-row-${p}`}
       >
         {off ? (
-          <div className="ag-ml-note mono ell" title={INSTALL[p]}>
-            {INSTALL[p]}
+          <div className="ag-ml-note mono ell" title={installCommand}>
+            {installCommand}
           </div>
         ) : models === null ? (
           <div className="ag-ml-note">Asking the CLI for its models…</div>

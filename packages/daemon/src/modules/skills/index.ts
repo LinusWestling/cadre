@@ -22,7 +22,7 @@ export { type ClaudePlugin, claudePlugins, pluginMcpServers } from './plugins.ts
 
 /**
  * Shared skills (D26, research/skills.md): `~/.agents/skills` and `<repo>/.agents/skills` are canonical;
- * Codex, Gemini, Kimi and MiniMax read them natively, only Claude gets one link per skill folder in `.claude/skills`.
+ * Only Claude needs a link per skill folder in `.claude/skills`.
  * Methods: skills.list/link/unlink, skills.instructions(.fix). Never writes any CLI's own config files.
  */
 export function registerSkills(router: Router, ctx: DaemonContext): void {

@@ -15,6 +15,10 @@ const CLI_LABEL: Record<BackendId, string> = {
   'gemini-cli-acp': 'Gemini CLI',
   'kimi-acp': 'Kimi Code',
   'minimax-acp': 'MiniMax Code',
+  'grok-acp': 'Grok Build',
+  'muse-acp': 'Muse Code',
+  'copilot-acp': 'GitHub Copilot',
+  'mistral-acp': 'Mistral Vibe',
 };
 
 /** Resume a past CLI session (session.external.list → session.resume). */

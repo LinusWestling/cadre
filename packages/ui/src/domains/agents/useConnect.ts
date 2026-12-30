@@ -9,9 +9,9 @@ import {
   checkSummary,
   closesPrevious,
   commandFailure,
-  INSTALL_ARGV,
-  INSTALL_BACKEND,
+  installerFor,
   loginCommandFor,
+  loginUnconfirmed,
   STALL_MS,
   snapshotOutcome,
 } from './connectLogic.ts';
@@ -137,12 +137,19 @@ export function useConnect(
       const list = await recheck().catch(() => []);
       if (!current() || (!ended && exiting)) return;
       const a = list.find((x) => x.backend === info.backend);
-      if (a?.installed && (kind === 'install' || a.login.status === 'signed-in')) {
+      const unconfirmed = kind === 'sign-in' && a && loginUnconfirmed(a, ended);
+      if (a?.installed && (kind === 'install' || a.login.status === 'signed-in' || unconfirmed)) {
         clear(watch);
         watches.delete(api);
         notify();
         if (!ended && watch.terminalId) void close(watch.terminalId);
-        toast(kind === 'install' ? `${label} installed` : `${label} signed in`);
+        toast(
+          kind === 'install'
+            ? `${label} installed`
+            : unconfirmed
+              ? `${label} finished sign-in. The CLI did not report account status.`
+              : `${label} signed in`,
+        );
         void refresh().catch(() => {});
         return;
       }
@@ -243,9 +250,9 @@ export function useConnect(
       if (argv) void run(info, 'sign-in', argv);
     },
     install(info: Pick<AgentBackendInfo, 'backend' | 'provider'>) {
-      const argv = INSTALL_ARGV[info.backend];
+      const { argv, line } = installerFor(info.backend, api.app?.platform);
       if (argv && api.role === 'desktop') void run(info, 'install', argv);
-      else if (argv) void copy(INSTALL_BACKEND[info.backend], 'Install command');
+      else if (argv) void copy(line, 'Install command');
       else window.open(HARNESSES[info.backend].install.url, '_blank', 'noopener');
     },
     async stopWaiting() {
