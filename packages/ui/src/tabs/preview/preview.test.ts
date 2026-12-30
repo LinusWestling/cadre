@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
+it('keeps the dev server panel visible from the first frame when opening split Preview', () => {
+  const css = readFileSync(new URL('./preview.css', import.meta.url), 'utf8').replace(/\s/g, '');
+  expect(css).not.toMatch(/\[data-testid=preview-dev\][^{]*\{[^}]*animation:surface-rise/);
+});
+
 it('keeps Show files usable when the shell hides side panels at phone widths', () => {
   const css = readFileSync(new URL('./preview.css', import.meta.url), 'utf8').replace(/\s/g, '');
   const narrow = css.split('@media(max-width:700px){').at(-1);

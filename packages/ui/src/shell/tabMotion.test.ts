@@ -25,7 +25,7 @@ vi.mock('react', () => ({ useLayoutEffect: vi.fn(), useRef: vi.fn() }));
 vi.mock('../design/motion.ts', () => ({ reducedMotion: () => false, settle: 'linear' }));
 
 it('moves the indicator once on selection and waits for checkout before revealing the panel', () => {
-  const panel = vi.fn(() => ({ cancel: vi.fn() }));
+  const panel = vi.fn((_frames: Keyframe[]) => ({ cancel: vi.fn() }));
   const indicator = vi.fn(() => ({ cancel: vi.fn() }));
   const buttons = TABS.map((_, i) => ({ offsetLeft: 80 * i, offsetWidth: 80, animate: indicator }));
   const el = { animate: panel, parentElement: { querySelectorAll: () => buttons } };
@@ -48,4 +48,6 @@ it('moves the indicator once on selection and waits for checkout before revealin
   render('review', false);
   expect(indicator).toHaveBeenCalledTimes(1);
   expect(panel).toHaveBeenCalledTimes(1);
+  // Fading the workspace briefly exposes the unblurred wallpaper through every panel.
+  expect(panel.mock.calls[0]?.[0]).toEqual([{ transform: 'translateX(16px)' }, { transform: 'none' }]);
 });
