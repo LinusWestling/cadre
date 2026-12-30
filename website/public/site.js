@@ -1,28 +1,3 @@
-const views = document.querySelectorAll('.switch button');
-for (const button of views) {
-  button.addEventListener('click', () => {
-    for (const view of views) {
-      const active = view === button;
-      view.setAttribute('aria-pressed', String(active));
-      document.getElementById(view.getAttribute('aria-controls')).hidden = !active;
-    }
-  });
-}
-const viewer = document.querySelector('#viewer');
-for (const trigger of document.querySelectorAll('.zoom')) {
-  trigger.addEventListener('click', () => {
-    const screen = trigger.querySelector('img');
-    const enlarged = viewer.querySelector('img');
-    enlarged.src = screen.src;
-    enlarged.alt = screen.alt;
-    viewer.showModal();
-    viewer.querySelector('div').scrollLeft = 0;
-  });
-}
-viewer?.addEventListener('click', (event) => {
-  if (event.target === viewer) viewer.close();
-});
-
 fetch('https://api.github.com/repos/LinusWestling/cadre/releases/latest')
   .then((response) => response.json())
   .then(({ tag_name: tag, assets }) => {

@@ -86,3 +86,4 @@ jobs:
       - run: npm run build -w @aieditor/desktop
       - run: npx --no-install electron scripts/test-dev-preview.mjs
       - run: npx --no-install electron --force-device-scale-factor=1.25 scripts/test-dev-preview.mjs
+      - run: npx --no-install electron scripts/test-website.mjs
