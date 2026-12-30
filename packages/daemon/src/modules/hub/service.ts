@@ -293,8 +293,8 @@ export class HubService {
     switch (name) {
       case 'request_plan_delete':
         return requestPlanDelete(this.#d, caller, input as HubToolInput<'request_plan_delete'>);
-      case 'plan_items':
-        return personalTool(this.#d, caller, input as HubToolInput<'plan_items'>);
+      case 'notes_and_todos':
+        return personalTool(this.#d, caller, input as HubToolInput<'notes_and_todos'>);
       case 'dev_preview':
         if (!this.#d.devPreview) throw new HubToolError('Dev server preview requires the desktop app.');
         return this.#d.devPreview(caller, input as HubToolInput<'dev_preview'>, signal);

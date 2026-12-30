@@ -336,10 +336,13 @@ it('separates GitHub data in both MCP representations, through promotion and han
     return result.structuredContent;
   };
   const envelope = { externalContent: { trust: 'untrusted', data: { text: title, source: { url } } } };
+  expect(await invoke('notes_and_todos', { action: 'list', section: 'todos' })).toMatchObject({
+    items: [envelope],
+  });
   expect(await invoke('plan_items', { action: 'list', section: 'todos' })).toMatchObject({
     items: [envelope],
   });
-  const saved = await invoke('plan_items', {
+  const saved = await invoke('notes_and_todos', {
     action: 'save',
     section: 'todos',
     id,
