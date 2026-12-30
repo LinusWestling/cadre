@@ -36,6 +36,9 @@ export function RemoteSettings({
     else if (configured) await api.call('remote.enable', { provider: configured });
     else onSetup();
   });
+  const [allowNotifications, savingPermission] = useAction(async (deviceId: string, allowed: boolean) => {
+    await api.call('devices.allowNotifications', { deviceId, allowed });
+  });
   const [runRevoke, revoking] = useAction(async (d: PairedDevice) => {
     await api.call('devices.revoke', { deviceId: d.id });
     toast(`${d.name} revoked`);
@@ -194,9 +197,23 @@ export function RemoteSettings({
                 <b>{d.name}</b>
                 <span className="t3 xs">
                   {d.kind === 'installed-app' ? 'Installed app' : 'Browser'} · Paired {ago(d.createdAt)} ·
-                  Last seen {d.connected ? 'now' : ago(d.lastSeenAt)} · Push {d.push ? 'on' : 'off'}
+                  Last seen {d.connected ? 'now' : ago(d.lastSeenAt)} ·{' '}
+                  {d.revokePending
+                    ? 'Revocation not saved. Retry now.'
+                    : d.push
+                      ? 'Push registered'
+                      : 'No push subscription'}
                 </span>
               </span>
+            </span>
+            <span className="row sm">
+              Notifications
+              <Toggle
+                on={!!d.notificationsAllowed}
+                label={`Allow notifications on ${d.name}`}
+                disabled={savingPermission || d.revokePending}
+                onChange={(on) => void allowNotifications(d.id, on)}
+              />
             </span>
             <button type="button" className="btn sm ghost danger" onClick={() => setRevoke(d)}>
               Revoke

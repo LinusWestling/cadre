@@ -159,7 +159,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   private MiniMax PTY.
 
 ### `remote`
-- **Owns:** Tailscale/Cloudflare processes, pairing/device tokens, per-device notification preferences, VAPID
+- **Owns:** Tailscale/Cloudflare processes, pairing/device tokens, desktop-only notification consent per device (off until granted, including legacy pairings), per-device notification preferences, VAPID
   keys/subscriptions, native APNs registrations and push notifications. Tunnels retry with backoff; the daemon
   opens and connects Tailscale once per run when it is down (D78).
 - **Entry / public:** `remote/index.ts` → `registerRemote`, `mockRunner`, `manifest`, `isPushEndpoint`.
