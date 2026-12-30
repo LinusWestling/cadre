@@ -151,6 +151,11 @@ export function PhoneApp() {
       {toastMsg && (
         <div className={`toast app ${toastMsg.level} ptoast`} role="status">
           {toastMsg.text}
+          {toastMsg.action && (
+            <button type="button" className="btn" onClick={toastMsg.action.run}>
+              {toastMsg.action.label}
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { PlanStore } from '../modules/plan/index.ts';
 import type { RepoRegistry } from '../modules/repos/index.ts';
 import type { SessionRegistry } from '../modules/sessions/registry.ts';
 import type { SettingsStore } from '../modules/settings/index.ts';
@@ -15,6 +16,7 @@ import type { Logger } from './log.ts';
 export type HttpRoute = (req: IncomingMessage, res: ServerResponse) => Promise<boolean> | boolean;
 
 export interface DaemonContext {
+  plan: PlanStore;
   config: DaemonConfig;
   bus: EventBus;
   log: Logger;

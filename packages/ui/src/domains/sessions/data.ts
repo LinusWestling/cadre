@@ -1,5 +1,6 @@
 import type {
   ApprovalMode,
+  BoardTask,
   ChatItem,
   MethodParams,
   NativeAttention,
@@ -8,6 +9,7 @@ import type {
   SessionLimitOverride,
   SessionSummary,
   SpawnRequest,
+  TaskBoard,
 } from '@aieditor/shared';
 import { useMemo, useRef, useSyncExternalStore } from 'react';
 import { attempt, useAction } from '../../api/action.ts';
@@ -83,9 +85,46 @@ export function useSessions(): {
 const repoTasks = createLiveValue({
   method: 'session.listTasks',
   params: {},
-  on: { 'session.tasksChanged': (tasks) => tasks },
+  on: {
+    'session.tasksChanged': (tasks, current) => {
+      // Every event includes every repository, so a lower board version means the snapshot is stale.
+      if (
+        current?.boards?.some(
+          (old) => old.version > (tasks.boards?.find((b) => b.repoId === old.repoId)?.version ?? -1),
+        )
+      )
+        return current;
+      return tasks;
+    },
+  },
 });
-const emptyTasks = { active: [], archived: [] };
+export function boardEvent(current: TaskBoard | null, snapshot: RepoTaskSnapshot): TaskBoard | null {
+  const layout = snapshot.boards?.find((b) => b.repoId === current?.repoId);
+  if (!current || !layout || layout.version <= current.version) return current;
+  const cards = (list: RepoTaskSnapshot['active']) =>
+    list.flatMap(({ repoId, task }) => (repoId === layout.repoId && task.id ? [task as BoardTask] : []));
+  return {
+    ...layout,
+    tasks: Object.fromEntries(cards(snapshot.active).map((t) => [t.id, t])),
+    archived: cards(snapshot.archived),
+  };
+}
+export const boardStores = liveFamily<TaskBoard | null>(
+  (api, repoId) => ({
+    initial: null,
+    load: () => api.call('session.board', { repoId }),
+    on: { 'session.tasksChanged': boardEvent },
+  }),
+  true,
+);
+export function useBoard(repoId: string) {
+  const { api } = useApp();
+  const store = boardStores(api, repoId);
+  const snap = useLiveStore(store, store.getSnapshot());
+  return { ...snap, reload: store.reload };
+}
+
+const emptyTasks: RepoTaskSnapshot = { active: [], archived: [] };
 
 export function useRepoTasks() {
   return useLiveValue(repoTasks).value ?? emptyTasks;
@@ -94,7 +133,7 @@ export function useRepoTasks() {
 export function useDeleteArchivedTasks() {
   const { api, toast } = useApp();
   return useAction(async (entries: RepoTaskSnapshot['archived']) => {
-    const tasks = entries.map(({ repoId, task }) => ({ repoId, revision: task.revision }));
+    const tasks = entries.map(({ repoId, task }) => ({ repoId, taskId: task.id, revision: task.revision }));
     await api.call('session.deleteArchivedTasks', { tasks, confirm: true });
     toast(tasks.length === 1 ? 'Archived task deleted' : 'Archived tasks deleted', 'info');
     return true;
@@ -103,20 +142,22 @@ export function useDeleteArchivedTasks() {
 
 export function useTaskArchive() {
   const { api, toast } = useApp();
-  const [toggle, busy] = useAction(async (repoId: string, revision: number, restore: boolean) => {
-    await api.call(restore ? 'session.restoreTask' : 'session.archiveTask', { repoId, revision });
-    toast(
-      restore ? 'Task restored' : 'Task archived',
-      'info',
-      // An archived task keeps its revision, so this names the same one.
-      restore ? undefined : { label: 'Undo', run: () => void toggle(repoId, revision, true) },
-    );
-    return true;
-  });
+  const [toggle, busy] = useAction(
+    async (repoId: string, revision: number, restore: boolean, taskId?: string) => {
+      await api.call(restore ? 'session.restoreTask' : 'session.archiveTask', { repoId, revision, taskId });
+      toast(
+        restore ? 'Task restored' : 'Task archived',
+        'info',
+        // An archived task keeps its revision, so this names the same one.
+        restore ? undefined : { label: 'Undo', run: () => void toggle(repoId, revision, true, taskId) },
+      );
+      return true;
+    },
+  );
   return {
     busy,
-    archive: (repoId: string, revision: number) => toggle(repoId, revision, false),
-    restore: (repoId: string, revision: number) => toggle(repoId, revision, true),
+    archive: (repoId: string, revision: number, taskId?: string) => toggle(repoId, revision, false, taskId),
+    restore: (repoId: string, revision: number, taskId?: string) => toggle(repoId, revision, true, taskId),
   };
 }
 
@@ -342,8 +383,17 @@ export function useDismissTaskOffer(sessionId: string) {
 
 export function useSaveTask(sessionId: string) {
   const { api } = useApp();
-  return useAction(({ title, revision, criteria, completed, offerId }: TaskEdit) =>
-    api.call('session.setTask', { sessionId, title, revision, criteria, completed, offerId }),
+  return useAction(
+    ({ title, revision, criteria, completed, offerId, taskId, id }: TaskEdit & { id?: string }) =>
+      api.call('session.setTask', {
+        sessionId,
+        title,
+        revision,
+        criteria,
+        completed,
+        offerId,
+        taskId: taskId ?? id,
+      }),
   );
 }
 

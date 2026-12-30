@@ -280,14 +280,15 @@ export function SessionTree({
   const visible = groups.flatMap(({ g, tree, foldRank }) => {
     const repoMatch = matches(g.name);
     const shown = tree.roots.filter((r) => repoMatch || keeps(tree, r, q));
-    const pin = pins.get(g.repoId);
-    const showPin = pin && (repoMatch || matches(pin.task.title) || shown.some((s) => s.id === pin.chatId));
-    if (q && !shown.length && !showPin) return [];
+    const shownPins = (pins.get(g.repoId) ?? []).filter(
+      (pin) => repoMatch || matches(pin.task.title) || shown.some((s) => s.id === pin.chatId),
+    );
+    if (q && !shown.length && !shownPins.length) return [];
     const folded = isFolded(g, ui.repoFolds, {
       current: repo?.id,
       defaultOpen: !!q || foldRank < 3 || g.total === 0,
     });
-    return [{ g, tree, shown, folded, pin: showPin ? pin : undefined }];
+    return [{ g, tree, shown, folded, shownPins }];
   });
 
   /* The unsent new-session row. It belongs to the repository it will start in: inside that group when it has one. */
@@ -339,9 +340,12 @@ export function SessionTree({
                     : 'Nothing matches'}
                 </div>
               )}
-              {visible.map(({ g, tree: t, folded, shown, pin }) => {
-                const chatId = pin?.chatId;
-                const sum = g.total ? attentionCounts(g) : '1 task';
+              {visible.map(({ g, tree: t, folded, shown, shownPins }) => {
+                const sum = g.total
+                  ? attentionCounts(g)
+                  : shownPins.length === 1
+                    ? '1 task'
+                    : `${shownPins.length} tasks`;
                 const approval = approvals.find((p) => {
                   const owner = byId.get(p.sessionId);
                   return owner?.repoId === g.repoId && !owner.archived;
@@ -365,14 +369,15 @@ export function SessionTree({
                     onNew={() => onNewIn(g.repoId)}
                     onReview={approval && (() => reviewApproval(approval.sessionId))}
                   >
-                    {pin && (
+                    {shownPins.map(({ chatId, ...pin }) => (
                       <RepoTaskPin
+                        key={pin.task.id ?? pin.task.revision}
                         repoId={pin.repoId}
                         task={pin.task}
                         archived={false}
                         onOpen={chatId ? () => onTask(chatId) : undefined}
                       />
-                    )}
+                    ))}
                     {shown.map((s) => row(t, s))}
                   </RepositoryGroup>
                 );

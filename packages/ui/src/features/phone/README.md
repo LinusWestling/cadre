@@ -60,3 +60,5 @@ guarantee. Keep the sheet title and close button outside the demo.
 Ship the UI and daemon together and reload the connected phone PWA to pick up the new shell and CSP.
 Smoke test over the paired HTTPS origin by tapping a PDF in an earlier assistant message, then a linked
 HTML file in the final reply. Switch views in the demo and close the sheet to return to the same chat.
+
+Sessions opens Notes on the phone stack. List and editor use `domains/plan/NotesView.tsx` and share the desktop draft and revision policy.

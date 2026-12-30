@@ -31,9 +31,10 @@ export const offerDrafts = {
   },
 };
 
-export function proposedTask({ title, criteria, revision }: Omit<Offer, 'id'>, task?: SessionTask) {
+export function proposedTask({ title, criteria, revision, taskId }: Omit<Offer, 'id'>, task?: SessionTask) {
   return {
     title,
+    taskId: taskId ?? task?.id,
     revision,
     completed: false,
     criteria: [...(task?.criteria ?? []), ...criteria.map((text) => ({ text, met: false, evidence: '' }))],
@@ -47,10 +48,17 @@ export const taskRepo = (s: SessionSummary) => s.taskRepoId ?? s.repoId;
 export function taskFor(s: SessionSummary, sessions: readonly SessionSummary[]) {
   if (!canTrack(s)) return;
   if (s.task || s.taskRevision !== undefined) return s.task;
-  return sessions.find((p) => taskRepo(p) === taskRepo(s) && canTrack(p) && p.task)?.task;
+  // Only legacy snapshots without stable identities used a repository-wide projection.
+  const peers = sessions.filter((p) => taskRepo(p) === taskRepo(s) && canTrack(p) && p.task);
+  if (!peers.some((p) => p.task?.id)) return peers[0]?.task;
 }
 
 export const taskRevision = (s: SessionSummary, task?: SessionTask) => task?.revision ?? s.taskRevision ?? 0;
+
+// A new, unbound draft has no saved card to overwrite. Other board edits can advance its base.
+export function currentDraft<T extends { revision: number }>(draft: T, revision: number, creating: boolean) {
+  return creating && draft.revision !== revision ? { ...draft, revision } : draft;
+}
 
 export function taskEditorState(
   draft: Pick<SessionTask, 'revision' | 'title' | 'criteria'>,
@@ -66,7 +74,9 @@ export function taskEditorState(
 export type TaskConfirmation = { action: 'remove' | 'finish'; snapshot: SessionTask };
 
 export function taskConfirmationAction(confirm: TaskConfirmation, current?: SessionTask) {
-  return confirm.snapshot.revision === current?.revision ? confirm.action : 'review';
+  return confirm.snapshot.id === current?.id && confirm.snapshot.revision === current?.revision
+    ? confirm.action
+    : 'review';
 }
 
 export type Criterion = SessionTask['criteria'][number];
@@ -91,7 +101,9 @@ export function criterionFocus(
   if (
     !row ||
     !saved ||
-    saved.revision !== before.revision + 1 ||
+    saved.id !== before.id ||
+    saved.revision <= before.revision ||
+    (!before.id && saved.revision !== before.revision + 1) ||
     next?.text !== row.text ||
     next.met === row.met
   )
@@ -105,8 +117,8 @@ export function taskStatus(task: Pick<SessionTask, 'criteria' | 'completed'>) {
   const verified = criteria.filter(({ criterion }) => criterion.met);
   const count = verified.length;
   const total = criteria.length;
-  const progress = `${count} of ${total} verified`;
-  const ready = open.length === 0;
+  const progress = total ? `${count} of ${total} verified` : 'No criteria';
+  const ready = total > 0 && open.length === 0;
   return {
     open,
     verified,
@@ -149,7 +161,7 @@ export function taskUpdateKey(items: readonly { id: string }[], pending: readonl
 }
 
 export function taskMilestone(before: SessionTask | undefined, task: SessionTask) {
-  if (!before || task.revision <= before.revision) return;
+  if (!before || before.id !== task.id || task.revision <= before.revision) return;
   if (task.completed) {
     if (!before.completed)
       return { label: 'Task completed', detail: 'Chats and evidence are still available.' };
@@ -181,13 +193,21 @@ export function taskUpdate(
   task: SessionTask | undefined,
   key: string,
 ): TaskUpdate {
-  if (previous && previous.task?.revision === task?.revision && previous.key === key) return previous;
+  if (
+    previous &&
+    previous.task?.id === task?.id &&
+    previous.task?.revision === task?.revision &&
+    previous.key === key
+  )
+    return previous;
   return { task, key, notice: task && taskMilestone(previous?.task, task) };
 }
 
 export function taskParents(task: SessionTask, byId: ReadonlyMap<string, SessionSummary>) {
   const parents = task.sessionIds.flatMap((id) => byId.get(id) ?? []);
-  const current = parents.findLast((s) => !s.archived) ?? parents.at(-1);
+  const current =
+    parents.findLast((s) => !s.archived && (!task.id || s.task?.id === task.id)) ??
+    (task.id ? undefined : parents.at(-1));
   return { parents, current };
 }
 
@@ -210,6 +230,14 @@ export function checkEvidence(s: SessionSummary, result: GitTaskResult | undefin
 
 /** Keep every actual chat in the list. Only the pin target carries task metadata for search and rendering. */
 export function taskRows(sessions: SessionSummary[]): SessionSummary[] {
+  if (sessions.some((s) => s.task?.id)) {
+    const byId = new Map(sessions.map((s) => [s.id, s]));
+    return sessions.map((s) => {
+      if (!s.task || taskParents(s.task, byId).current?.id === s.id) return s;
+      const { task: _, ...row } = s;
+      return row;
+    });
+  }
   const repos = new Map<string, SessionTask>();
   const revisions = new Map<string, number>();
   const fallback = new Map<string, SessionSummary>();
@@ -244,17 +272,19 @@ export function taskRows(sessions: SessionSummary[]): SessionSummary[] {
 }
 
 /** A pin's React key. Not its revision: an edit would redraw it and lose the ring's last step. */
-export const taskPinKey = (repoId: string, task: SessionTask): string => `${repoId}:${task.title}`;
+export const taskPinKey = (repoId: string, task: SessionTask): string => `${repoId}:${task.id ?? task.title}`;
 
 /** Pin to one active checkout when possible, otherwise keep the repository visible by itself. */
 export function taskPins(rows: SessionSummary[], active: RepoTaskSnapshot['active']) {
-  const targets = new Map(
-    rows.filter((s) => !s.archived && s.task && canTrack(s)).map((s) => [taskRepo(s), s]),
-  );
-  return new Map(
-    active.map(({ repoId, task }) => {
-      const target = targets.get(repoId);
-      return [target?.repoId ?? repoId, { repoId, task, chatId: target?.id }] as const;
-    }),
-  );
+  const byId = new Map(rows.filter((s) => !s.archived && canTrack(s)).map((s) => [s.id, s]));
+  const pins = new Map<string, Array<{ repoId: string; task: SessionTask; chatId?: string }>>();
+  for (const { repoId, task } of active) {
+    const target = taskParents(task, byId).current;
+    const chat = target && taskRepo(target) === repoId ? target : undefined;
+    const key = chat?.repoId ?? repoId;
+    const list = pins.get(key) ?? [];
+    list.push({ repoId, task, chatId: chat?.id });
+    pins.set(key, list);
+  }
+  return pins;
 }

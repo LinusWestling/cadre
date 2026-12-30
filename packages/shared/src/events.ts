@@ -2,6 +2,7 @@
  * Daemon → client events. Clients subscribe by topic (`events.subscribe`).
  * Topics in DESKTOP_ONLY_TOPICS are never sent to paired devices.
  */
+
 import type { PromptProposal } from './assistantPrompts.ts';
 import type { ChatItem, RepoTaskSnapshot, SessionSummary, ToolCall } from './domain/agents.ts';
 import type {
@@ -14,6 +15,7 @@ import type {
 } from './domain/approvals.ts';
 import type { Connector } from './domain/connectors.ts';
 import type { GitStatus, RepoInfo } from './domain/git.ts';
+import type { IssueSync, NoteSummary, PlanAccess, PlanChange, PlanTodo } from './domain/plan.ts';
 import type {
   DevServerLog,
   DevServerState,
@@ -27,8 +29,20 @@ import type {
 } from './domain/system.ts';
 import type { ProviderUsage } from './domain/usage.ts';
 import type { ConnectorProposal } from './hubTools.ts';
-
 export interface EventMap {
+  'plan.deleteRequested': {
+    section: 'todos' | 'notes' | 'board';
+    id: string;
+    revision: number;
+    repoId: string;
+    title: string;
+    session: string;
+    policy: number;
+  };
+  'plan.notes': PlanChange<NoteSummary>;
+  'plan.todos': PlanChange<PlanTodo>;
+  'plan.sync': IssueSync[];
+  'plan.access': PlanAccess;
   'repo.updated': RepoInfo;
   /** Taken off the project lists. */
   'repo.forgotten': { repoId: string };
@@ -90,6 +104,10 @@ export interface EventMap {
 export type EventTopic = keyof EventMap;
 
 export const DESKTOP_ONLY_TOPICS: ReadonlySet<EventTopic> = new Set<EventTopic>([
+  'plan.sync',
+  'plan.access',
+  'plan.deleteRequested',
+  'plan.todos',
   'devserver.activity',
   'terminal.opened',
   'terminal.data',

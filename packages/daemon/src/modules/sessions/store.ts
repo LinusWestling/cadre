@@ -9,18 +9,16 @@ import { type RepoRegistry, repoIdFor } from '../repos/index.ts';
 import { afterDiscard } from './guidance.ts';
 import { loadImages } from './images.ts';
 import type { PromptSource } from './registry.ts';
+import { mainTaskRepo, taskRepo, withTask } from './repoTasks.ts';
 import {
-  mainTaskRepo,
-  migrateTasks,
+  blankBoard,
+  linkedTask,
   type RepoTasks,
   type TaskChange,
-  taskData,
-  taskFile,
-  taskRepo,
   taskSnapshot,
   withoutArchivedTasks,
-  withTask,
-} from './repoTasks.ts';
+} from './taskBoard.ts';
+import { loadBoards, taskData } from './taskMigration.ts';
 import { findItem, newTimeline, putItem, systemItem, type Timeline } from './timeline.ts';
 
 const SAVE_DELAY = 400;
@@ -146,7 +144,7 @@ export class SessionStore {
 
   add(e: Entry): void {
     const record = this.#tasks?.get(taskRepo(e.summary));
-    if (record) e.summary = withTask(e.summary, record.current);
+    if (record) e.summary = this.#project(e.summary, record);
     this.#entries.set(e.summary.id, e);
   }
 
@@ -155,7 +153,11 @@ export class SessionStore {
   }
 
   #records() {
-    if (!this.#tasks) return fail('internal', 'Tasks are unavailable. Restore repo-tasks.json and restart.');
+    if (!this.#tasks)
+      return fail(
+        'internal',
+        'Tasks are unavailable. Restore repo-tasks.json from backup (repo-tasks.json.v1 before migration) and restart.',
+      );
     return this.#tasks;
   }
 
@@ -163,13 +165,28 @@ export class SessionStore {
     return taskSnapshot(this.#records());
   }
 
-  task(repo: string) {
-    const record = this.#records().get(repo)?.current;
-    return record && 'title' in record ? record : undefined;
+  board(repo: string) {
+    return this.#records().get(repo) ?? blankBoard(repo);
+  }
+  #project(s: SessionSummary, board: RepoTasks) {
+    let parent = s;
+    while (parent.parentId) {
+      const next = this.get(parent.parentId)?.summary;
+      if (!next || taskRepo(next) !== board.repoId) break;
+      parent = next;
+    }
+    const task = linkedTask(board, parent.id);
+    return withTask(s, task ?? { revision: board.version });
   }
 
   async deleteArchivedTasks(tasks: ParsedParams<'session.deleteArchivedTasks'>['tasks']) {
-    await this.#writeTasks(() => this.#commitTasks(withoutArchivedTasks(this.#records(), tasks)));
+    return this.#writeTasks(async () => {
+      await this.#commitTasks(withoutArchivedTasks(this.#records(), tasks));
+      const updated: SessionSummary[] = [];
+      for (const repo of new Set(tasks.map((t) => t.repoId)))
+        updated.push(...this.#refresh(repo, this.board(repo)));
+      return updated;
+    });
   }
 
   #writeTasks<T>(run: () => Promise<T>) {
@@ -190,21 +207,26 @@ export class SessionStore {
   saveTask(repo: string, change: TaskChange): Promise<SessionSummary[] | undefined> {
     return this.#writeTasks(async () => {
       const records = this.#records();
-      const previous = records.get(repo) ?? { current: { revision: 0 }, archived: [] };
-      const record = change(previous);
+      const previous = this.board(repo);
+      const record = change(structuredClone(previous));
       if (!record) return;
       const next = new Map(records).set(repo, record);
       await this.#commitTasks(next);
-      // A deleted chat may only affect archived links. Leave active offers and summaries alone.
-      if (previous.current === record.current) return [];
-      const updated: SessionSummary[] = [];
-      for (const e of this.#entries.values()) {
-        if (taskRepo(e.summary) !== repo) continue;
-        e.summary = withTask(e.summary, record.current);
-        updated.push(e.summary);
-      }
-      return updated;
+      return this.#refresh(repo, record);
     });
+  }
+  #refresh(repo: string, record: RepoTasks) {
+    const updated: SessionSummary[] = [];
+    for (const e of this.#entries.values()) {
+      if (taskRepo(e.summary) !== repo) continue;
+      const projected = this.#project(e.summary, record);
+      if (e.summary.taskRevision === projected.taskRevision && e.summary.task?.id === projected.task?.id)
+        continue;
+      if (e.summary.task?.id !== projected.task?.id) delete e.canOfferTask;
+      e.summary = projected;
+      updated.push(e.summary);
+    }
+    return updated;
   }
 
   /**
@@ -305,12 +327,10 @@ export class SessionStore {
       if (root !== s.repoId) s.taskRepoId = root;
     }
     try {
-      const saved = taskFile.parse(await readJson(this.#taskFile, {}));
-      const records = new Map(Object.entries(saved));
-      // Persist the import before removing the legacy copy from any chat.
-      const summaries = entries.map((e) => e.summary);
-      if (migrateTasks(records, summaries)) await writeJson(this.#taskFile, taskData(records));
-      this.#tasks = records;
+      this.#tasks = await loadBoards(
+        this.#taskFile,
+        entries.map((e) => e.summary),
+      );
     } catch (err) {
       // A damaged snapshot may contain deletions. Neither import nor expose old tasks until recovery.
       this.#log.error('repository tasks unavailable', { error: String(err) });
@@ -325,7 +345,7 @@ export class SessionStore {
     for (const e of entries) {
       const legacy = e.summary.task;
       const record = this.#tasks.get(taskRepo(e.summary));
-      if (record) e.summary = withTask(e.summary, record.current);
+      if (record) e.summary = this.#project(e.summary, record);
       if (legacy) this.save(e);
     }
   }

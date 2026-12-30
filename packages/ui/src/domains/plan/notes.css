@@ -1,0 +1,33 @@
+.plan-notes{display:flex;min-width:0;min-height:0;flex:1;container:notes / inline-size}
+.note-sidebar,.note-editor{display:flex;flex-direction:column;min-width:0;min-height:0;gap:14px;padding:16px}
+.note-sidebar{width:clamp(280px,30%,390px);border-right:1px solid var(--line-2)}
+.note-sidebar .plan-select{max-width:43%;flex:none}
+.note-list{overflow:auto;flex:1}
+.note-link{width:100%;max-width:100%;display:flex;flex-direction:column;gap:6px;color:var(--text);font:inherit;text-align:left;cursor:pointer;background:transparent;border:0;border-bottom:1px solid var(--line);padding:16px 12px}
+.note-link>.plan-row{width:100%}
+.note-link>.ell{max-width:100%}
+.note-link:hover{background:var(--hover)}
+.note-link[aria-current=true]{border-radius:var(--r1);box-shadow:var(--sel-ring);background:var(--ac-soft)}
+.note-link[aria-current=true] b{color:var(--ac-text)}
+.note-link .plan-tags:empty{display:none}
+.note-editor{flex:1;background:var(--sunk);padding:16px clamp(16px,4cqi,64px) 24px}
+.note-editor textarea{display:block;flex:1;width:100%;min-height:60px;resize:none;background:none;border:0;color:var(--text);font:inherit;font-size:var(--t-lg);line-height:1.65;outline:none;padding:8px 0}
+.note-editor textarea:focus-visible{box-shadow:inset 0 -1px var(--ac-line)}
+.note-editor>.plan-input{background:transparent;border-color:transparent;border-top-color:var(--line-2);border-radius:0;padding:12px 0 0}
+.note-error{color:var(--warn);display:grid;gap:8px;overflow:auto;max-height:42%;overflow-wrap:anywhere}
+.note-error pre{white-space:pre-wrap;overflow:auto;color:var(--text-2)}
+.plan-empty{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--text-2);padding:32px 8px}
+.plan-notes .btn.note-back{display:none}
+@container notes (max-width:610px){
+.note-sidebar{width:100%;border:0}
+.plan-notes[data-editing=true]>.note-sidebar,.plan-notes[data-editing=false]>.plan-empty{display:none}
+.plan-notes .btn.note-back{display:flex}
+}
+.plan-notes.mobile{flex-direction:column;height:100%;padding-top:var(--ph-top);padding-bottom:var(--ph-inset-b);font-size:1rem}
+.plan-notes.mobile>.note-head{padding-inline:10px}
+.plan-notes.mobile .note-sidebar{flex:1;width:100%;border:0}
+.plan-notes.mobile :is(.btn,input,select){min-height:44px}
+.plan-notes.mobile .btn.icon{min-width:44px}
+.plan-notes.mobile :is(input,textarea){font-size:max(16px,1rem)}
+.plan-notes.mobile .note-add{align-self:flex-end;padding:0 20px}
+.plan-notes.mobile .note-editor{padding:0 16px 12px}

@@ -1,4 +1,5 @@
 /** Git (D10). */
+
 import { z } from 'zod';
 import type {
   ConflictFile,
@@ -15,6 +16,7 @@ import type {
   GitTaskChecks,
   GitTaskResult,
 } from '../domain/git.ts';
+import { githubRepo, type PlanIssue } from '../domain/plan.ts';
 import { def } from './def.ts';
 import { gitRef, relPath, repoId, repoOnly } from './schemas.ts';
 
@@ -34,6 +36,19 @@ const revision = z.string().regex(/^[a-f0-9]{64}$/);
 const pullRequest = z.object({ repoId, branch: gitRef, github: z.string().min(3).max(256) }).strict();
 
 export const gitMethods = {
+  'git.issueSource': def<string | null>()(z.object({ repoId }).strict(), 'desktop'),
+  'git.cancelIssueSearch': def<null>()(z.strictObject({ searchId: z.uuid() }), 'desktop'),
+  'git.listIssues': def<{ issues: PlanIssue[]; more: boolean }>()(
+    z
+      .object({
+        searchId: z.uuid(),
+        github: githubRepo,
+        query: z.string().max(200),
+        limit: z.int().min(1).max(200),
+      })
+      .strict(),
+    'desktop',
+  ),
   'git.task': def<GitTaskResult>()(z.object({ repoId, base: gitRef.optional() }).strict(), 'desktop'),
   'git.taskChecks': def<GitTaskChecks>()(
     z.union([

@@ -1,5 +1,5 @@
 import { rm } from 'node:fs/promises';
-import { DEFAULT_PUSH_RELAY_URL, envVar, type RemoteStatus } from '@aieditor/shared';
+import { DEFAULT_PUSH_RELAY_URL, envVar, PROTOCOL_VERSION, type RemoteStatus } from '@aieditor/shared';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type RunningDaemon, startDaemon } from '../src/daemon.ts';
 import { FAKE_TS_HOST } from '../src/modules/remote/fake.ts';
@@ -45,7 +45,7 @@ describe('remote service with the mock CLIs (MOCK_REMOTE=1)', () => {
         sock.once('message', (raw) => resolve(JSON.parse(raw.toString())));
       });
     await new Promise((r) => sock.once('open', r));
-    sock.send(JSON.stringify({ type: 'hello', protocol: 1, token: 'x' }));
+    sock.send(JSON.stringify({ type: 'hello', protocol: PROTOCOL_VERSION, token: 'x' }));
     await next();
     let id = 0;
     const call = async (method: string, params: unknown = {}) => {

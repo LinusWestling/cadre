@@ -21,6 +21,7 @@ import { fsMethods } from './methods/fs.ts';
 import { gitMethods } from './methods/git.ts';
 import { hubMethods } from './methods/hub.ts';
 import { knowledgeMethods } from './methods/knowledge.ts';
+import { planMethods } from './methods/plan.ts';
 import { previewMethods } from './methods/preview.ts';
 import { remoteMethods } from './methods/remote.ts';
 import { repoMethods } from './methods/repos.ts';
@@ -35,6 +36,7 @@ export type { Access, MethodDef } from './methods/def.ts';
 
 export const METHODS = {
   ...appMethods,
+  ...planMethods,
   ...repoMethods,
   ...gitMethods,
   ...worktreeMethods,
