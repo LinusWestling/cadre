@@ -33,6 +33,8 @@ const FAILURE_MS = 1000;
 const MAX_FAILURE_MS = 30000;
 /** Rotate before a known expiry so a phone never joins a nearly spent grant. */
 const RENEW_MARGIN_MS = 60_000;
+/** A relay retires a pair at expiry, so a close around then is a rollover, not a failure. */
+const EXPIRY_TOLERANCE_MS = 2000;
 /** A suspended process resumes with a late timer. Treat that jump as a lost socket. */
 const WATCHDOG_MS = 30_000;
 
@@ -167,7 +169,11 @@ export function startConnect(
         session?.disconnected();
         raw.terminate();
         if (signal.aborted) return;
-        if (rotate || (openedAt > 0 && performance.now() - openedAt >= HEALTHY_MS)) {
+        // A grant shorter than the healthy threshold still rolls over promptly when the host
+        // says when it expires; only an unexplained close is a failure.
+        const expired =
+          Number.isSafeInteger(expiresAt) && Date.now() >= (expiresAt as number) - EXPIRY_TOLERANCE_MS;
+        if (rotate || expired || (openedAt > 0 && performance.now() - openedAt >= HEALTHY_MS)) {
           failures = 0;
           schedule(ROTATE_MS);
         } else backoff();

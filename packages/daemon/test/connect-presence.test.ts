@@ -70,6 +70,45 @@ it('rotates ahead of a known grant expiry', async () => {
   }
 });
 
+it('rolls over a short grant promptly instead of backing off', async () => {
+  const { generateIdentity } = await connectProtocol();
+  const [desktop, phone] = await Promise.all([generateIdentity(), generateIdentity()]);
+  const raws: RelaySocket[] = [];
+  let grant = 0;
+  const open = vi.fn(() => {
+    const raw = new RelaySocket();
+    raws.push(raw);
+    return raw as unknown as WebSocket;
+  });
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'],
+  });
+  const stop = startConnect(
+    {
+      credentials: async () => ({
+        grant: `grant-${++grant}`,
+        privateKey: desktop.privateKey,
+        peer: phone.id,
+        expiresAt: Date.now() + 3000,
+      }),
+    },
+    vi.fn(),
+    open,
+  );
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    raws[0]!.emit('open');
+    // Shorter than the healthy threshold, so nothing renews early and the relay retires it.
+    await vi.advanceTimersByTimeAsync(3000);
+    raws[0]!.emit('close');
+    await vi.advanceTimersByTimeAsync(250);
+    expect(open).toHaveBeenNthCalledWith(2, 'grant-2');
+  } finally {
+    stop();
+    vi.useRealTimers();
+  }
+});
+
 it('never replays queued frames onto the next socket', async () => {
   const { channel, generateIdentity } = await connectProtocol();
   const [desktop, phone] = await Promise.all([generateIdentity(), generateIdentity()]);
