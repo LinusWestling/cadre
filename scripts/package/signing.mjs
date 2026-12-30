@@ -8,7 +8,9 @@ const credentials = {
 export function signingKeys(platform, env) {
   const keys = credentials[platform];
   if (!keys) throw new Error('Unknown release platform');
-  if (env.REQUIRE_SIGNING !== 'true' && !keys.some((key) => env[key]?.trim())) return [];
+  const required =
+    env.REQUIRE_SIGNING === 'true' || env[`REQUIRE_${platform.toUpperCase()}_SIGNING`] === 'true';
+  if (!required && !keys.some((key) => env[key]?.trim())) return [];
   const missing = keys.filter((key) => !env[key]?.trim());
   if (missing.length) throw new Error(`Missing signing settings: ${missing.join(', ')}`);
   return keys;

@@ -81,12 +81,41 @@ Ordinary quit never installs an update.
 
 ## Release signing
 
-Configure GitHub Actions secrets in the release repository. Use a base64-encoded password-protected
-Developer ID Application PKCS#12 for `MAC_CSC_LINK` with `MAC_CSC_KEY_PASSWORD`, plus `APPLE_ID`,
-`APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` for notarization. Windows supports an exportable
-Authenticode certificate via `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD`. Hardware-backed keys need a
-signing service instead. Never commit certificate files.
+Test the **release** workflow on a **branch** to keep the installers as artifacts. A v-prefixed
+tag publishes a release, even on a manual run. Partial signing credentials fail the build.
+Set the repository variable `REQUIRE_MACOS_SIGNING=true` or `REQUIRE_WINDOWS_SIGNING=true`
+after verifying that platform. `REQUIRE_SIGNING=true` requires both direct downloads to be signed.
+Linux and the separate Microsoft Store workflow need none of these credentials.
 
-Run the release workflow manually to test artifacts without publishing. Partial credentials fail the job.
-After both platforms pass signature validation, set the repository variable `REQUIRE_SIGNING=true` to
-block unsigned releases even if credentials are removed. Linux is unaffected.
+### Apple
+
+Use a [Developer ID Application certificate](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/)
+with its private key. Export just that identity from Keychain Access to a password-protected
+PKCS#12 outside the checkout. Configure these GitHub Actions secrets in the release repository.
+Never commit certificates or put passwords in shell history.
+
+- `MAC_CSC_LINK` holds the base64 PKCS#12. Pipe it with `base64 < /path/to/identity.p12 | tr -d '\n' | gh secret set MAC_CSC_LINK`.
+- `MAC_CSC_KEY_PASSWORD` holds the export password.
+- `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` authorize notarization.
+
+The release job verifies the notarized app in the actual update ZIP, then submits the separately
+signed DMG to Apple and staples its ticket. Both must pass Gatekeeper for the expected team.
+Signed releases use only the ZIP in the update feed because stapling changes the DMG bytes.
+
+### Windows
+
+For direct downloads, supply an exportable Authenticode certificate as `WIN_CSC_LINK` (base64
+PKCS#12) and `WIN_CSC_KEY_PASSWORD`. Hardware-backed keys require a separate signing service.
+
+For [Microsoft Store distribution](https://learn.microsoft.com/en-us/windows/apps/publish/store-readiness-checklist),
+reserve the app in Partner Center and copy Product identity values into GitHub Actions **variables**.
+
+| Partner Center | Repository variable |
+| --- | --- |
+| Package/Identity/Name | `CADRE_WIN_STORE_IDENTITY_NAME` |
+| Package/Identity/Publisher | `CADRE_WIN_STORE_PUBLISHER` |
+| Package/Properties/PublisherDisplayName | `CADRE_WIN_STORE_PUBLISHER_DISPLAY_NAME` |
+
+Run **Windows Store package** on a vX.Y.Z tag containing that workflow. Download the artifact,
+extract its .appx and submit it in Partner Center for certification. The workflow never publishes.
+Microsoft signs the Store package. This does not sign the standalone GitHub installer.

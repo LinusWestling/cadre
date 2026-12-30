@@ -1,0 +1,69 @@
+# Prepare a submission for Partner Center. The Store signs the distributed package.
+name: Windows Store package
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/windows-store.yml
+      - scripts/package/builder-config.mjs
+      - scripts/package/package.mjs
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CADRE_WIN_STORE_IDENTITY_NAME: ${{ github.event_name == 'pull_request' && '12345.TestPackage' || vars.CADRE_WIN_STORE_IDENTITY_NAME }}
+      CADRE_WIN_STORE_PUBLISHER: ${{ github.event_name == 'pull_request' && 'CN=Test' || vars.CADRE_WIN_STORE_PUBLISHER }}
+      CADRE_WIN_STORE_PUBLISHER_DISPLAY_NAME: ${{ github.event_name == 'pull_request' && 'Example' || vars.CADRE_WIN_STORE_PUBLISHER_DISPLAY_NAME }}
+    steps:
+      - name: Select Store version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            echo "CADRE_BUILD_VERSION=1.2.3" >> "$GITHUB_ENV"
+          elif [[ "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "CADRE_BUILD_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          else
+            echo "::error::Select a vX.Y.Z release tag"
+            exit 1
+          fi
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build and verify Store package
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npm run package:win:store -- --store-release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $files = @(Get-ChildItem apps/desktop/release/*.appx)
+          if ($files.Count -ne 1) { throw "Expected one Store package" }
+          $zip = [IO.Compression.ZipFile]::OpenRead($files[0].FullName)
+          try {
+            $manifest = [xml]::new()
+            $manifest.Load($zip.GetEntry('AppxManifest.xml').Open())
+            $identity = $manifest.Package.Identity
+            if ($identity.Name -cne $env:CADRE_WIN_STORE_IDENTITY_NAME -or
+                $identity.Publisher -cne $env:CADRE_WIN_STORE_PUBLISHER -or
+                $manifest.Package.Properties.PublisherDisplayName -cne $env:CADRE_WIN_STORE_PUBLISHER_DISPLAY_NAME -or
+                $identity.Version -ne "$env:CADRE_BUILD_VERSION.0") {
+              throw "Store package identity or version mismatch"
+            }
+          } finally { $zip.Dispose() }
+      - uses: actions/upload-artifact@v6
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: store-${{ github.ref_name }}
+          path: apps/desktop/release/*.appx
+          if-no-files-found: error
+          retention-days: 14
