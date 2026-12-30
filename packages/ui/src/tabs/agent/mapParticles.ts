@@ -8,7 +8,7 @@ export const norm = (x: number) => {
   return u * u * (3 - 2 * u);
 };
 // One persistent index per particle. Branches use twelve rows of 27.
-export const initial = Array.from({ length: 640 }, (_, i) => {
+const initial = Array.from({ length: 640 }, (_, i) => {
   const h = 1 - (2 * (i + 0.5)) / 640,
     r = Math.sqrt(1 - h * h),
     angle = i * 2.399963,

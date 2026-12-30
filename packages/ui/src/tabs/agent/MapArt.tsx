@@ -1,28 +1,8 @@
 import { memo, useLayoutEffect, useRef } from 'react';
 import { type Activity, moving } from './mapActivity.ts';
-import { copyOrb, watchMapTheme } from './mapMotion.ts';
+import { watchMapTheme } from './mapMotion.ts';
 import { paint } from './mapPaint.ts';
-import { blend, type Dot, initial, positions } from './mapParticles.ts';
-
-// The chat affordance stays static, even when the map has been visited.
-export const Seed = memo(function Seed() {
-  return (
-    <svg className="am-seed" viewBox="-101 -101 202 202" aria-hidden="true">
-      <g fill="currentColor">
-        {initial
-          .filter((_, i) => i % 4 === 0)
-          .map(([x, y, z]) => (
-            <circle key={x} cx={x * 71} cy={y * 71} r={1.37 + z * 0.84} opacity={0.6 + z * 0.39} />
-          ))}
-      </g>
-      <g stroke="currentColor" fill="none">
-        <circle r="96" opacity=".23" />
-        <path d="M-91 -31A96 96 0 0 1 -42 -86M63 72A96 96 0 0 1 10 95" strokeWidth="2" />
-      </g>
-      <circle cx="60" cy="-75" r="3" fill="currentColor" />
-    </svg>
-  );
-});
+import { blend, type Dot, positions } from './mapParticles.ts';
 
 type Props = { active: boolean; state: Activity; branch?: string };
 export const Art = memo(function Art({ active, state, branch }: Props) {
@@ -53,12 +33,6 @@ export const Art = memo(function Art({ active, state, branch }: Props) {
     const draw = (now: number) => {
       frame = 0;
       if (!state || !visible || document.hidden) return;
-      // Keep the sphere aligned with the bitmap in the flying overlay.
-      if (big && last && scene?.classList.contains('am-moving')) {
-        last = now;
-        frame = requestAnimationFrame(draw);
-        return;
-      }
       const dt = last ? Math.min((now - last) / 1000, 0.065) : 0;
       // Bound drawing on high refresh rate displays.
       if (last && dt < 1 / 65) {
@@ -90,9 +64,6 @@ export const Art = memo(function Art({ active, state, branch }: Props) {
       if (!visible || document.hidden) return;
       c.fillStyle = c.strokeStyle = getComputedStyle(canvas).color;
       draw(performance.now());
-      // The parent may reverse an in-flight close after this layout effect.
-      const flight = big && scene?.querySelector<HTMLCanvasElement>('.am-flight');
-      if (flight) copyOrb(canvas, flight);
     };
     change.current = (next) => {
       if (next === state) return;

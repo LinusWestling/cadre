@@ -1,26 +1,10 @@
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { type Origin, reducedMotion, settle } from '../../design/motion.ts';
+import { reducedMotion, settle } from '../../design/motion.ts';
 import type { useStickToBottom } from './useStickToBottom.ts';
-
-export function orbit(seed: Origin, core: Origin) {
-  const dx = seed.left + seed.width / 2 - core.left - core.width / 2;
-  const dy = seed.top + seed.height / 2 - core.top - core.height / 2;
-  return `translate(${dx}px,${dy}px) scale(${seed.width / core.width}) rotate(-52deg)`;
-}
 
 export { observeTheme as watchMapTheme } from '../../state/theme.ts';
 
-// A cloned canvas is blank. On reversal replace the full bitmap, including
-// transparent pixels where the previous pose used to be.
-export function copyOrb(orb: HTMLCanvasElement, flight: HTMLCanvasElement) {
-  const context = flight.getContext('2d');
-  if (!context) return;
-  context.clearRect(0, 0, flight.width, flight.height);
-  context.drawImage(orb, 0, 0);
-}
-
-// Measure at rest, before starting the shared flight. Both panes have final
-// layout throughout. On quick reversals play the same animations backwards.
+// Both panes keep their layout so quick reversals can play the same animations backwards.
 export function useMapMotion(root: RefObject<HTMLDivElement | null>, open: boolean, available: boolean) {
   const active = useRef<Animation[]>([]);
   const previous = useRef(false);
@@ -30,7 +14,6 @@ export function useMapMotion(root: RefObject<HTMLDivElement | null>, open: boole
     if (!el) return;
     const finish = () => {
       el.classList.remove('am-moving');
-      el.querySelector('.am-flight')?.remove();
       for (const a of active.current) {
         a.onfinish = null;
         a.cancel();
@@ -48,10 +31,8 @@ export function useMapMotion(root: RefObject<HTMLDivElement | null>, open: boole
       for (const a of active.current) a.reverse();
       return;
     }
-    const seed = el.querySelector('.am-seed')?.getBoundingClientRect();
-    const orb = el.querySelector<HTMLCanvasElement>('.am-core');
-    const core = orb?.getBoundingClientRect();
-    if (!seed?.width || !orb?.animate || !core?.width) return;
+    const orb = el.querySelector('.am-core');
+    if (!orb?.animate) return;
     const quick = seen.current;
     seen.current = true;
     const duration = quick ? 320 : 600;
@@ -62,23 +43,9 @@ export function useMapMotion(root: RefObject<HTMLDivElement | null>, open: boole
       const a = node.animate(frames, { duration, direction: open ? 'normal' : 'reverse', fill: 'both' });
       active.current.push(a);
     };
-    // A scrollable graph clips the orb at the graph edge. Transfer the
-    // illustration only, leaving both scroll containers at their own offsets.
-    const scene = el.getBoundingClientRect();
-    const flight = orb.cloneNode(false) as HTMLCanvasElement;
-    copyOrb(orb, flight);
-    flight.setAttribute('class', 'am-flight');
-    Object.assign(flight.style, {
-      left: `${core.left - scene.left}px`,
-      top: `${core.top - scene.top}px`,
-      width: `${core.width}px`,
-      height: `${core.height}px`,
-    });
-    el.append(flight);
-    play(flight, [
-      { transform: orbit(seed, core), easing: settle },
-      { transform: 'none', offset: 0.94 },
-      { transform: 'none' },
+    play(orb, [
+      { opacity: 0, transform: 'scale(0.75) rotate(-52deg)', easing: settle },
+      { opacity: 1, transform: 'none' },
     ]);
     const pane = el.querySelector('.am-thread');
     if (pane)
