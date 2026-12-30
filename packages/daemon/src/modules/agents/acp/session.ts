@@ -133,6 +133,7 @@ export class AcpSession implements BackendSession {
       this.#log.warn('agent negotiated another ACP version', { v: this.#init.protocolVersion });
 
     const caps = this.#init.agentCapabilities;
+    this.#backend.noteMcpCapabilities(caps?.mcpCapabilities);
     const { servers: mcpServers, skipped } = acpMcpServers(
       this.#opts.hub,
       this.#opts.mcpServers,

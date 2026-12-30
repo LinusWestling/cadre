@@ -8,6 +8,7 @@ export interface Overlays {
   settings: SettingsSection | null;
   /** Open the prompts disclosure on arrival from the Agents or Help shortcut. */
   expandPrompts: boolean;
+  integrationDetail: string | null;
   pairing: boolean;
   palette: boolean;
   paletteOrigin?: Origin | undefined;
@@ -20,6 +21,7 @@ export interface Overlays {
 let state: Overlays = {
   settings: typeof window === 'undefined' ? null : settingsSection(window.location.search),
   expandPrompts: false,
+  integrationDetail: null,
   pairing: false,
   palette: false,
   quit: false,
@@ -33,11 +35,16 @@ function set(patch: Partial<Overlays>): void {
   for (const cb of subs) cb();
 }
 
-function showSettings(section: SettingsSection | null, target?: 'pairing' | 'prompts') {
+function showSettings(
+  section: SettingsSection | null,
+  target?: 'pairing' | 'prompts',
+  integrationDetail: string | null = null,
+) {
   const url = settingsUrl(new URL(window.location.href), section);
   if (url.href !== window.location.href) window.history.pushState(null, '', url);
   set({
     settings: section,
+    integrationDetail,
     pairing: target === 'pairing',
     expandPrompts: target === 'prompts',
     palette: false,
@@ -46,12 +53,18 @@ function showSettings(section: SettingsSection | null, target?: 'pairing' | 'pro
 
 if (typeof window !== 'undefined') {
   window.addEventListener('popstate', () => {
-    set({ settings: settingsSection(window.location.search), expandPrompts: false, pairing: false });
+    set({
+      settings: settingsSection(window.location.search),
+      expandPrompts: false,
+      pairing: false,
+      integrationDetail: null,
+    });
   });
 }
 
 export const overlays = {
   openSettings: (page: SettingsSection = 'agents') => showSettings(page),
+  openIntegrations: (name?: string) => showSettings('integrations', undefined, name ?? null),
   openPrompts: () => showSettings('knowledge', 'prompts'),
   openPairing: () => showSettings('remote', 'pairing'),
   closePairing: () => set({ pairing: false }),

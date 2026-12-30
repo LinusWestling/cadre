@@ -68,6 +68,8 @@ export function DraftChat({
   wantRepo,
   runDraft,
   preset,
+  integration,
+  onRegularDraft,
   autoFocus = true,
 }: {
   agents: ReturnType<typeof useAgentList>['agents'];
@@ -86,6 +88,8 @@ export function DraftChat({
   /** Another harness picked in a running chat's model menu. */
   runDraft?: ReturnType<typeof prepareDraft> | undefined;
   preset?: DraftPreset | undefined;
+  integration?: { key: string; service: string | undefined; repoId: string | undefined } | undefined;
+  onRegularDraft?: () => void;
   autoFocus?: boolean;
 }) {
   const { api, repo, repos } = useApp();
@@ -150,7 +154,9 @@ export function DraftChat({
   const [yoloAsk, setYoloAsk] = useState(false);
   // The repository it starts in: the window's unless picked here (the Agent tab spans every repository).
   // An unsent draft comes back with the project it was written for.
-  const [pickedRepo, setPickedRepo] = useState<string | null>(() => wantRepo?.id ?? unsentDraftRepo());
+  const [pickedRepo, setPickedRepo] = useState<string | null>(() =>
+    integration ? (integration.repoId ?? null) : (wantRepo?.id ?? unsentDraftRepo()),
+  );
   const [wt, setWt] = useState<boolean | null>(null);
   const pickRepo = (id: string | null) => {
     setPickedRepo(id);
@@ -160,15 +166,15 @@ export function DraftChat({
   // and that must not undo what was picked since.
   const asked = useRef(wantRepo?.n);
   useEffect(() => {
-    if (!wantRepo || asked.current === wantRepo.n) return;
+    if (integration || !wantRepo || asked.current === wantRepo.n) return;
     asked.current = wantRepo.n;
     setPickedRepo(wantRepo.id);
     setWt(null);
-  }, [wantRepo]);
+  }, [integration, wantRepo]);
   const repoId = runDraft
     ? repos.find((r) => r.id === runDraft.repoId && !r.hidden)?.id
     : draftRepoId(pickedRepo ?? first.repoId ?? null, repos);
-  const draftKey = runDraft?.key ?? newDraftKey(repoId);
+  const draftKey = runDraft?.key ?? integration?.key ?? newDraftKey(repoId);
   const [connections, setConnections] = useState(() => readDraftConnections(draftKey));
   // The composer's layout effect moves a draft to an empty destination before this runs.
   useLayoutEffect(() => setConnections(readDraftConnections(draftKey)), [draftKey]);
@@ -178,8 +184,8 @@ export function DraftChat({
   };
   const reposKnown = repos.length > 0;
   useEffect(() => {
-    if (reposKnown && !runDraft) rememberDraftRepo(repoId ?? null);
-  }, [repoId, reposKnown, runDraft]);
+    if (reposKnown && !integration && !runDraft) rememberDraftRepo(repoId ?? null);
+  }, [integration, repoId, reposKnown, runDraft]);
   useEffect(() => onRepo?.(repoId), [repoId, onRepo]);
   const target = repos.find((r) => r.id === repoId);
   const inWindow = !!repo && repo.id === repoId;
@@ -191,7 +197,7 @@ export function DraftChat({
   const cancelStart = useRef(false);
   /** The session made by a try whose first prompt failed, by the settings it was made with. */
   const held = useRef<{ key: string; session: SessionSummary } | null>(null);
-  const isFirstTask = !!repoId && first.repoId === repoId;
+  const isFirstTask = !integration && !runDraft && !!repoId && first.repoId === repoId;
   const [opening, setOpening] = useState<OpeningSend>();
   const submittedFrom = useRef<Origin | undefined>(undefined);
   // biome-ignore lint/correctness/useExhaustiveDependencies: discard the origin when the draft is hidden or moves checkout
@@ -315,6 +321,23 @@ export function DraftChat({
           )}
           {startStatus === 'canceled' && !busy && (
             <StatusNote title="Session start canceled">Your draft is ready to send when you are.</StatusNote>
+          )}
+          {integration && (
+            <div className="stack gap-2">
+              <StatusNote
+                title={integration.service ? `Connect ${integration.service}` : 'Connect an MCP server'}
+              >
+                Edit the setup request, then send it when you’re ready. Enter credentials in the setup review.
+              </StatusNote>
+              <div className="row gap-2 wrap">
+                <button type="button" className="btn sm" onClick={() => overlays.openIntegrations()}>
+                  Back to integrations
+                </button>
+                <button type="button" className="btn sm ghost" onClick={onRegularDraft}>
+                  Open task draft
+                </button>
+              </div>
+            </div>
           )}
           {runDraft && (
             <div className="stack gap-1">

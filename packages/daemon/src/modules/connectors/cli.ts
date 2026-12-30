@@ -55,7 +55,6 @@ async function main(args: string[]) {
       );
       const parsed = METHODS['connectors.save'].params.safeParse({
         connector,
-        replaces: command === 'replace' ? name : undefined,
       });
       if (!parsed.success) {
         const field = parsed.error.issues[0]?.path[1];
@@ -64,7 +63,7 @@ async function main(args: string[]) {
           field ? `Invalid connector field: ${String(field)}` : 'Invalid connector object.',
         );
       }
-      await file.save(parsed.data);
+      await file.save({ ...parsed.data, ...(command === 'replace' ? { replaces: name } : {}) });
       break;
     }
     case 'enable':

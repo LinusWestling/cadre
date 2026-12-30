@@ -8,6 +8,7 @@ import {
   type ProviderUsage,
   type SessionSummary,
   type Settings,
+  STARTER_TOUR,
   type WhileWorking,
 } from '@aieditor/shared';
 import { fail, RpcFailure } from '../../core/errors.ts';
@@ -356,8 +357,9 @@ export class PromptDelivery {
       },
     };
     const hold = (): HubPromptResult => {
+      if (msg.direction === 'task') to.heldHub = 'task';
+      else to.heldHub ??= true;
       this.note(to, body);
-      to.heldHub = true;
       return { ...login, delivered: false, queued: true };
     };
     // Its CLI may show its login screen, with the user in it: nothing typed now would arrive.
@@ -412,10 +414,13 @@ export class PromptDelivery {
       this.#host.claimSlot(to);
       if (nativeReport) return; // Queue outside the race: a Stop during persistence must not enqueue twice.
       const live = to.live;
+      const guidance = msg.direction === 'task' ? to.pluginGuidance : undefined;
+      if (guidance) delete to.pluginGuidance;
       handedOver = true;
       await live
-        .deliverHubMessage(body, msg.fromSessionId, signal)
+        .deliverHubMessage((guidance ?? '') + body, msg.fromSessionId, signal)
         .catch((error: Error & { failure?: ErrorClass }) => {
+          if (guidance && to.live === live) to.pluginGuidance = guidance;
           backendFailure = error.failure;
           if (error.failure?.code === 'auth-expired') this.#closeSignedOut(to, live);
           throw error;
@@ -617,7 +622,10 @@ export class PromptDelivery {
     const item = queuedId ? findItem(e, queuedId) : undefined;
     let waiting = item?.kind === 'user' && item.delivery === 'queued' ? queuedId : undefined;
     let advice: ReturnType<typeof promptGuidance> | undefined;
+    let accepted = false;
     const started = () => {
+      accepted = true;
+      guidance = undefined;
       // Queued commands can still be cancelled. Change offer eligibility only once the CLI takes the message.
       if (advice) {
         if (advice.replacesOffer && e.summary.taskOffer) this.#host.update(e, { taskOffer: undefined });
@@ -629,6 +637,12 @@ export class PromptDelivery {
       waiting = undefined;
     };
     const sideQuestion = !images?.length && live.isSideQuestion?.(text.trim()) === true;
+    const heldTask = !sideQuestion && e.heldHub === 'task' && !!e.notes?.length;
+    const regularPrompt =
+      queuedId && !prompt.background && !text.trimStart().startsWith('/') && text.trim() !== STARTER_TOUR;
+    let guidance = !sideQuestion && (heldTask || regularPrompt) ? e.pluginGuidance : undefined;
+    // A batch can dispatch several queued prompts before the first onStart arrives.
+    if (guidance) delete e.pluginGuidance;
     const notes = !sideQuestion && e.notes?.length ? `${e.notes.join('\n')}\n\n` : '';
     const taken = notes ? { notes: e.notes ?? [], hub: e.heldHub } : undefined;
     if (notes) {
@@ -646,7 +660,8 @@ export class PromptDelivery {
     const restoreNotes = () => {
       if (!taken) return;
       e.notes = [...taken.notes, ...(e.notes ?? [])];
-      e.heldHub ||= taken.hub;
+      if (taken.hub === 'task') e.heldHub = 'task';
+      else e.heldHub ??= taken.hub;
       this.#host.save(e);
     };
     let body = text;
@@ -670,7 +685,8 @@ export class PromptDelivery {
         this.#host.taskAdmin(e),
       );
     }
-    const result = live.prompt(notes + (advice?.prefix ?? '') + body, from, {
+    const prefix = heldTask ? (guidance ?? '') + notes : notes + (guidance ?? '');
+    const result = live.prompt(prefix + (advice?.prefix ?? '') + body, from, {
       onStart: started,
       images,
       itemId: queuedId,
@@ -686,13 +702,13 @@ export class PromptDelivery {
         }
       },
       (err: Error & { failure?: ErrorClass; cancelled?: boolean }) => {
-        if (err.cancelled && waiting) {
-          restoreNotes();
+        if (guidance && e.live === live) e.pluginGuidance = guidance;
+        if (err.cancelled) {
+          if (waiting || (heldTask && !accepted)) restoreNotes();
           // Stopped before the CLI ever saw it: say so and offer Send / Discard (never lose it silently).
-          this.#mark(e, waiting, 'not-sent');
+          if (waiting) this.#mark(e, waiting, 'not-sent');
           return;
         }
-        if (err.cancelled) return;
         const delivery =
           err instanceof RpcFailure
             ? (err.data as { gate?: string; delivery?: string } | undefined)

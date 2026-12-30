@@ -18,7 +18,12 @@ vi.mock('../../../state/app.tsx', () => ({
 }));
 
 vi.mock('../../../domains/connectors/data.ts', () => ({
-  useConnectors: () => ({ connectors: [{ name: 'posthog', enabled: true }] }),
+  useConnectors: () => ({
+    connectors: [
+      { name: 'posthog', enabled: true },
+      { name: 'bundled', enabled: true, plugin: { id: 'kit', revision: 'one' } },
+    ],
+  }),
 }));
 
 vi.mock('../../../domains/automations/data.ts', () => ({
@@ -45,6 +50,7 @@ describe('Automations', () => {
     expect(html).not.toContain('Read only');
     expect(html).toContain('value="visible" selected=""');
     expect(html).toContain('PostHog');
+    expect(html).not.toContain('bundled');
   });
 });
 

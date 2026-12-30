@@ -4,6 +4,7 @@ import {
   clearSentDraft,
   type DraftStorage,
   newDraftKey,
+  prepareIntegrationDraft,
   readDraft,
   readDraftConnections,
   readDraftImages,
@@ -212,6 +213,22 @@ describe('a kept draft that went out', () => {
   });
 });
 
+it('opens setup drafts independently and keeps unsent edits across another setup or task draft', () => {
+  const s = mem();
+  const ordinary = newDraftKey('repo');
+  writeDraft(ordinary, 'Develop my feature', s);
+  const generic = prepareIntegrationDraft(undefined, 'Connect a service', s);
+  writeDraft(generic, 'My edited request', s);
+  const service = prepareIntegrationDraft('Linear', 'Connect Linear', s);
+  expect(readDraft(service, s)).toBe('Connect Linear');
+  expect(prepareIntegrationDraft(undefined, 'A newer template', s)).toBe(generic);
+  expect(readDraft(generic, s)).toBe('My edited request');
+  expect(readDraft(ordinary, s)).toBe('Develop my feature');
+  expect(clearSentDraft(service, 'Connect Linear', s)).toBe(true);
+  expect(readDraft(generic, s)).toBe('My edited request');
+  expect(readDraft(ordinary, s)).toBe('Develop my feature');
+});
+
 it('keeps explicit MCP restrictions with the matching unsent draft across moves, switches and retries', () => {
   const s = mem();
   const a = newDraftKey('a'),
@@ -230,4 +247,22 @@ it('keeps explicit MCP restrictions with the matching unsent draft across moves,
   expect(readDraftConnections(a, s)).toBeUndefined();
   clearDraft(b, s);
   expect(readDraftConnections(b, s)).toBeUndefined();
+});
+
+it('keeps a restricted setup separate when another draft opens before its send settles', () => {
+  const s = mem();
+  const task = newDraftKey('repo');
+  writeDraft(task, 'Task', s);
+  writeDraftConnections(task, ['docs'], s);
+  const setup = prepareIntegrationDraft('Linear', 'Connect Linear', s);
+  writeDraftConnections(setup, [], s);
+  writeDraft('automation:one', 'Scheduled', s);
+  writeDraft(setup, 'Edited setup', s);
+  expect(clearSentDraft(setup, 'Connect Linear', s)).toBe(false);
+  expect(readDraftConnections(prepareIntegrationDraft('Linear', 'Default', s), s)).toEqual([]);
+  expect(clearSentDraft(setup, 'Edited setup', s)).toBe(true);
+  expect(readDraftConnections(setup, s)).toBeUndefined();
+  expect(readDraft(task, s)).toBe('Task');
+  expect(readDraftConnections(task, s)).toEqual(['docs']);
+  expect(readDraft('automation:one', s)).toBe('Scheduled');
 });

@@ -1,6 +1,6 @@
 /** What a harness knows: its tools and the saved memories. */
 import { z } from 'zod';
-import type { AgentToolsInfo, MemoryList } from '../domain/knowledge.ts';
+import type { AgentToolsInfo, McpImportDraft, MemoryList } from '../domain/knowledge.ts';
 import { MEMORY_TYPES } from '../domain/knowledge.ts';
 import { def } from './def.ts';
 import { backendId, repoId, repoOnly } from './schemas.ts';
@@ -17,6 +17,8 @@ export const knowledgeMethods = {
     z.object({ backend: backendId, repoId: repoId.optional() }).strict(),
     'desktop',
   ),
+  /** Read existing CLI configurations for desktop review. Never exposes credential values or raw arguments. */
+  'agents.mcpImport': def<McpImportDraft[]>()(z.object({ repoId: repoId.optional() }).strict(), 'desktop'),
   /** The memories agents saved for this repository (Claude Code's per-project memory store). */
   'memory.list': def<MemoryList>()(repoOnly, 'desktop'),
   /** Create (no id) or rewrite one memory; the store's MEMORY.md index is kept in step. */

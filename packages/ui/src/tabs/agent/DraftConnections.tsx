@@ -52,7 +52,7 @@ function ConnectionsPicker({
             className="btn"
             onClick={() => {
               close();
-              overlays.openSettings('connectors');
+              overlays.openIntegrations();
             }}
           >
             Manage

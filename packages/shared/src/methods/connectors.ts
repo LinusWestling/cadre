@@ -1,4 +1,4 @@
-/** Connectors: MCP servers the app adds to every agent session, whatever the harness. */
+/** Connectors: MCP servers available to chats and automation drafts. */
 import { z } from 'zod';
 import {
   CONNECTOR_NAME_RE,
@@ -6,10 +6,13 @@ import {
   type Connector,
   type ConnectorCheck,
 } from '../domain/connectors.ts';
+import { type InstalledPlugin, pluginSetup } from '../domain/plugins.ts';
 import type { ConnectorProposal } from '../hubTools.ts';
 import { def } from './def.ts';
 import { empty } from './schemas.ts';
 
+const revision = z.string().regex(/^[0-9a-f]{64}$/);
+const reviewedEdit = (p: { replaces?: string; revision?: string }) => !!p.replaces === !!p.revision;
 const name = z.string().regex(CONNECTOR_NAME_RE, 'use letters, digits, - and _ (max 64)');
 /** A value, or `null` to keep the value already stored under that name (the client never holds stored values). */
 const secrets = z.record(z.string().min(1).max(256), z.string().max(8192).nullable());
@@ -28,8 +31,12 @@ const connector = z
   .strict();
 
 export const connectorMethods = {
+  'plugins.list': def<InstalledPlugin[]>()(empty, 'desktop'),
+  'plugins.save': def<null>()(pluginSetup, 'desktop'),
+  'plugins.test': def<ConnectorCheck>()(pluginSetup, 'desktop'),
+  'plugins.remove': def<null>()(z.object({ id: name, revision: z.string().uuid() }).strict(), 'desktop'),
   'connectors.proposals': def<ConnectorProposal[]>()(empty, 'desktop'),
-  'connectors.respond': def<null>()(
+  'connectors.respond': def<Pick<Connector, 'name' | 'revision'> | null>()(
     z.object({ id: z.string().uuid(), connector: connector.optional() }).strict(),
     'desktop',
   ),
@@ -39,9 +46,12 @@ export const connectorMethods = {
     z
       .object({
         replaces: name.optional(),
+        revision: revision.optional(),
         connector,
+        reviewedEndpoints: z.array(name).max(32).optional(),
       })
-      .strict(),
+      .strict()
+      .refine(reviewedEdit, 'provide the reviewed revision when replacing a connector'),
     'desktop',
   ),
   /**
@@ -51,14 +61,21 @@ export const connectorMethods = {
    */
   'connectors.test': def<ConnectorCheck>()(
     z
-      .object({ name: name.optional(), connector: connector.optional(), replaces: name.optional() })
+      .object({
+        name: name.optional(),
+        connector: connector.optional(),
+        replaces: name.optional(),
+        revision: revision.optional(),
+        reviewedEndpoints: z.array(name).max(32).optional(),
+      })
       .strict()
-      .refine((p) => (p.name === undefined) !== (p.connector === undefined), 'give a name or a connector'),
+      .refine((p) => (p.name === undefined) !== (p.connector === undefined), 'give a name or a connector')
+      .refine((p) => reviewedEdit(p) && (!p.replaces || p.connector), 'provide a reviewed connector edit'),
     'desktop',
   ),
   'connectors.setEnabled': def<Connector[]>()(
-    z.object({ name, enabled: z.boolean(), automation: z.boolean().optional() }).strict(),
+    z.object({ name, revision, enabled: z.boolean(), automation: z.boolean().optional() }).strict(),
     'desktop',
   ),
-  'connectors.remove': def<Connector[]>()(z.object({ name }).strict(), 'desktop'),
+  'connectors.remove': def<Connector[]>()(z.object({ name, revision }).strict(), 'desktop'),
 } as const;

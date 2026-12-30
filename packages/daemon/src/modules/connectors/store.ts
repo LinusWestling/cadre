@@ -4,8 +4,10 @@ import {
   CONNECTOR_TRANSPORTS,
   type Connector,
   type ConnectorTransport,
+  connectorEndpoint,
   HUB_MCP_NAME,
   type ParsedParams,
+  type SessionSummary,
   setupCommandProblem,
 } from '@aieditor/shared';
 import { fail } from '../../core/errors.ts';
@@ -13,6 +15,9 @@ import type { McpServerLaunch } from '../agents/backend.ts';
 
 /** One connector as stored in `connectors.json`, with the values (API keys) the clients never see. */
 export interface StoredConnector {
+  /** Identity of a saved manual entry, renewed by add and replace. Older entries may omit it. */
+  generation?: string;
+  plugin?: Connector['plugin'];
   automation?: boolean;
   name: string;
   enabled: boolean;
@@ -35,6 +40,7 @@ const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 export function toPublic(c: StoredConnector): Connector {
   return {
     name: c.name,
+    ...(c.plugin ? { plugin: c.plugin } : {}),
     enabled: c.enabled,
     ...(c.automation ? { automation: true } : {}),
     transport: c.transport,
@@ -45,10 +51,14 @@ export function toPublic(c: StoredConnector): Connector {
 }
 
 /** What a CLI is started with: the enabled connectors, values included. */
-export function toLaunch(list: StoredConnector[]): McpServerLaunch[] {
+export function toLaunch(
+  list: StoredConnector[],
+  scope?: SessionSummary['connectorScope'],
+): McpServerLaunch[] {
   const out: McpServerLaunch[] = [];
   for (const c of list) {
-    if (!c.enabled) continue;
+    if (scope && !scope.names.includes(c.name)) continue;
+    if (scope?.automation ? c.plugin || !c.automation : !c.enabled) continue;
     // Saved by an older build: a setup line is never run at session start.
     if (c.transport === 'stdio' && c.command && setupCommandProblem([c.command, ...(c.args ?? [])])) continue;
     if (c.transport === 'stdio' && c.command)
@@ -56,6 +66,8 @@ export function toLaunch(list: StoredConnector[]): McpServerLaunch[] {
     else if (c.transport !== 'stdio' && c.url)
       out.push({ name: c.name, transport: c.transport, url: c.url, headers: c.headers });
   }
+  if (scope && out.length !== scope.names.length)
+    fail('forbidden', 'A selected integration is unavailable. Check Integrations.');
   return out;
 }
 
@@ -86,13 +98,25 @@ export function saveInto(
   list: StoredConnector[],
   input: ConnectorInput,
   replaces?: string,
+  reviewedEndpoints?: readonly string[],
 ): StoredConnector[] {
   const at = replaces === undefined ? -1 : list.findIndex((c) => c.name === replaces);
   if (replaces !== undefined && at < 0) fail('not_found', `No connector named ${replaces}`);
   const old = list[at];
+  if (old?.plugin) fail('conflict', 'Manage this server through its plugin.');
   if (sameName(input.name, HUB_MCP_NAME)) fail('bad_request', `${HUB_MCP_NAME} is the app’s own server`);
   if (list.some((c, i) => i !== at && sameName(c.name, input.name)))
     fail('conflict', `There is already a connector named ${input.name}`);
+  if (reviewedEndpoints) {
+    const endpoint = connectorEndpoint(input.url);
+    if (
+      endpoint &&
+      list.some(
+        (c, i) => i !== at && connectorEndpoint(c.url) === endpoint && !reviewedEndpoints.includes(c.name),
+      )
+    )
+      fail('conflict', 'This endpoint already exists. Return to Import and review the existing connection.');
+  }
   if (at < 0 && list.length >= MAX_CONNECTORS)
     fail('bad_request', `No more than ${MAX_CONNECTORS} connectors`);
 
@@ -131,8 +155,10 @@ export function saveInto(
     };
   }
   // A changed endpoint or credential requires a fresh automation grant.
-  if (old?.automation && isDeepStrictEqual(old, { ...next, enabled: old.enabled, automation: true }))
-    next.automation = true;
+  if (old?.automation) {
+    const { generation: _generation, automation: _automation, ...previous } = old;
+    if (isDeepStrictEqual(previous, { ...next, enabled: old.enabled })) next.automation = true;
+  }
   return at < 0 ? [...list, next] : list.map((c, i) => (i === at ? next : c));
 }
 
@@ -157,6 +183,7 @@ export function normalizeStored(raw: unknown): StoredConnector[] {
       ...(it.automation === true ? { automation: true } : {}),
       enabled: it.enabled !== false,
       transport,
+      ...(typeof it.generation === 'string' ? { generation: it.generation } : {}),
     };
     if (transport === 'stdio') {
       if (typeof it.command !== 'string' || !it.command) continue;

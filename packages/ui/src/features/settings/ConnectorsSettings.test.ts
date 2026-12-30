@@ -1,23 +1,35 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-import { ConnectorsSettings } from './ConnectorsSettings.tsx';
+import { IntegrationsSettings } from './IntegrationsSettings.tsx';
 
 const test = vi.fn();
 vi.mock('react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react')>()),
   useEffect: (mount: () => void) => mount(),
 }));
-vi.mock('../../api/savedSwitch.ts', () => ({ useSavedSwitch: () => ({ on: true }) }));
-vi.mock('./IssueAccess.tsx', () => ({ IssueAccess: () => null }));
+vi.mock('../../design/hooks/useEscape.ts', () => ({ useEscape: () => {} }));
+vi.mock('../../state/app.tsx', () => ({ useApp: () => ({ conn: 'open' }) }));
+vi.mock('../../api/context.ts', () => ({ useApiContext: () => ({ toast: vi.fn() }) }));
+vi.mock('../../state/overlays.ts', () => ({ useOverlays: () => ({ integrationDetail: 'files' }) }));
+vi.mock('../../domains/automations/data.ts', () => ({
+  useAutomations: () => ({ access: { github: false, sentry: false } }),
+}));
 vi.mock('../../domains/connectors/data.ts', () => ({
   useConnectors: () => ({
-    connectors: [{ name: 'files', transport: 'stdio', command: 'files', args: [], enabled: true }],
+    connectors: [
+      { name: 'files', transport: 'stdio', command: 'files', args: [], enabled: true, env: [], headers: [] },
+    ],
   }),
-  useConnectorChecks: () => ({ checks: {}, test }),
+  usePlugins: () => ({ value: [] }),
+  useStartConnectorSetup: () => vi.fn(),
+  useConnectorChecks: () => ({ checks: new Map(), test, observe: vi.fn() }),
 }));
-it('opening issue access does not launch a saved MCP command', () => {
-  const html = renderToStaticMarkup(createElement(ConnectorsSettings));
+it('opens issue access and both MCP grants without launching a saved MCP command', () => {
+  const html = renderToStaticMarkup(createElement(IntegrationsSettings, { onPreview: vi.fn() }));
+  expect(html).toContain('Issue polling');
+  expect(html).toContain('Use files in new sessions');
+  expect(html).toContain('Use files for automation drafts');
   expect(html).toContain('connector-row-test');
   expect(test).not.toHaveBeenCalled();
 });

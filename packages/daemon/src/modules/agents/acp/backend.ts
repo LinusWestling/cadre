@@ -129,6 +129,15 @@ export class AcpBackend implements AgentBackend {
   #deps: AcpDeps;
   /** Effort levels the agent advertised in its last session/new (probe or live session). */
   #effortInfo: EffortInfo | undefined;
+  #remoteMcpSupport: { http: boolean; sse: boolean } | undefined;
+
+  remoteMcpSupport() {
+    return this.#remoteMcpSupport;
+  }
+
+  noteMcpCapabilities(caps: { http?: boolean; sse?: boolean } | undefined) {
+    this.#remoteMcpSupport = { http: caps?.http === true, sse: caps?.sse === true };
+  }
 
   constructor(profile: AcpProfile, deps: AcpDeps) {
     this.id = profile.backend;

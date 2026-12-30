@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { envVar } from '@aieditor/shared';
+import { type Connector, envVar } from '@aieditor/shared';
 import { expect, it } from 'vitest';
 import { connectorFile } from '../src/modules/connectors/file.ts';
 import { registerConnectors } from '../src/modules/connectors/index.ts';
@@ -128,3 +128,28 @@ it('publishes while locked and reports a committed save even if cleanup fails', 
   expect(warnings).toHaveLength(1);
   expect(warnings[0]).toContain('connectors.json.lock');
 });
+
+it.each(['credential-only', 'identical'])(
+  'protects a %s CLI replacement from stale desktop tests, edits and removals',
+  async (kind) => {
+    const t = await testContext();
+    registerConnectors(t.router, t.ctx);
+    await run(t.dataDir, ['add'], JSON.stringify(local));
+    const listed = await t.call('connectors.list');
+    if (!listed.ok) throw new Error(listed.error.message);
+    const revision = (listed.result as Connector[])[0]?.revision;
+    expect(revision).toMatch(/^[0-9a-f]{64}$/);
+    // An old form must never resolve null against a new entry.
+    const replacement = kind === 'identical' ? local : { ...local, env: { API_KEY: 'replacement-key' } };
+    await run(t.dataDir, ['replace', local.name], JSON.stringify(replacement));
+    const edit = { replaces: local.name, revision, connector: { ...local, env: { API_KEY: null } } };
+    for (const [method, params] of [
+      ['connectors.test', edit],
+      ['connectors.save', edit],
+      ['connectors.remove', { name: local.name, revision }],
+    ] as const) {
+      expect(await t.call(method, params)).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    }
+    expect(await t.sessions.mcpServers?.()).toMatchObject([{ env: replacement.env }]);
+  },
+);

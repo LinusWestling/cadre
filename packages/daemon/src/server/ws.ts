@@ -5,6 +5,7 @@ import {
   type AppInfo,
   CLOSE,
   type ClientRole,
+  connectorSummary,
   DESKTOP_ONLY_TOPICS,
   type EventTopic,
   HELLO_TIMEOUT_MS,
@@ -322,8 +323,13 @@ export class WsServer {
       if (c.role !== 'desktop' && DESKTOP_ONLY_TOPICS.has(topic)) continue;
       if (!c.topics.has(topic) && !c.topics.has('*')) continue;
       if (sessionId !== null && c.sessions && !c.sessions.has(sessionId)) continue;
-      if (c.queue) c.queue.push(e);
-      else this.#sendEvent(c, e);
+      if (c.queue) {
+        c.queue.push(
+          e.topic === 'connectors.changed'
+            ? { topic: e.topic, seq: e.seq, data: e.data.map(connectorSummary) }
+            : e,
+        );
+      } else this.#sendEvent(c, e);
     }
   }
 

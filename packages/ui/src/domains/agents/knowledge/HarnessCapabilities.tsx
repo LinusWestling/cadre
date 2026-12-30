@@ -13,7 +13,9 @@ import { Disclosure } from '../../../design/layout.tsx';
 import { useApp } from '../../../state/app.tsx';
 import { desktop } from '../../../state/desktop.ts';
 import { overlays } from '../../../state/overlays.ts';
-import { callName, skillKey, useAgentTools, useSkills } from './data.ts';
+import { useConnectorChecks } from '../../connectors/data.ts';
+import { connectorHealth } from '../../connectors/health.ts';
+import { useAgentTools, useSkills } from './data.ts';
 
 const MCP_GROUPS: Array<[McpServerInfo['scope'][], string]> = [
   [['app'], `Added by ${APP_NAME}`],
@@ -59,6 +61,7 @@ function BuiltinTools({ tools }: { tools: BuiltinTool[] }) {
 
 /** The MCP servers grouped by where they come from. */
 function McpServers({ servers }: { servers: McpServerInfo[] }) {
+  const { checks } = useConnectorChecks();
   return (
     <>
       {MCP_GROUPS.map(([scopes, title]) => {
@@ -67,28 +70,36 @@ function McpServers({ servers }: { servers: McpServerInfo[] }) {
         return (
           <div key={title} className="stack" style={{ gap: 0 }}>
             <span className="kn-sub">{title}</span>
-            {rows.map((m) => (
-              <div
-                key={`${m.scope}:${m.name}`}
-                className="kn-line"
-                title={[
-                  m.name,
-                  m.detail,
-                  `${m.transport !== 'unknown' ? `${m.transport} · ` : ''}${m.source}`,
-                  m.disabled ? 'Turned off in the config' : '',
-                ]
-                  .filter(Boolean)
-                  .join('\n')}
-                data-testid="kn-mcp-row"
-              >
-                <Dot tone={m.disabled ? 'idle' : m.scope === 'cloud' ? 'cold' : 'ok'} />
-                <span className="mono sm ell" style={{ flex: '0 1 auto' }}>
-                  {m.name}
-                </span>
-                <span className="t3 xs ell grow">{m.detail ?? m.source}</span>
-                {m.disabled && <span className="t3 xs">off</span>}
-              </div>
-            ))}
+            {rows.map((m) => {
+              const check = m.scope === 'app' ? checks.get(m.name) : undefined;
+              const health = m.skipped
+                ? ({ label: 'Skipped', tone: 'warn' } as const)
+                : !m.disabled && !check
+                  ? ({ label: 'Configured', tone: 'idle' } as const)
+                  : connectorHealth(!m.disabled, check);
+              return (
+                <div
+                  key={`${m.scope}:${m.name}`}
+                  className="kn-line"
+                  title={[
+                    m.name,
+                    m.detail,
+                    `${m.transport !== 'unknown' ? `${m.transport} · ` : ''}${m.source}`,
+                    m.skipped ? 'The last detected harness did not support this transport' : '',
+                  ]
+                    .filter(Boolean)
+                    .join('\n')}
+                  data-testid="kn-mcp-row"
+                >
+                  <Dot tone={health.tone} />
+                  <span className="mono sm ell" style={{ flex: '0 1 auto' }}>
+                    {m.name}
+                  </span>
+                  <span className="t3 xs ell grow">{m.detail ?? m.source}</span>
+                  <span className="t3 xs">{health.label}</span>
+                </div>
+              );
+            })}
           </div>
         );
       })}
@@ -138,35 +149,26 @@ export function HarnessCapabilities({ backend }: { backend: BackendId }) {
             testId="kn-mcp"
           >
             <McpServers servers={t.mcp} />
-          </Disclosure>
-          <Disclosure
-            label="Skills it loads"
-            meta={skills ? String(mine.length) : '…'}
-            open={open === 'skills'}
-            onToggle={tog('skills')}
-            testId="kn-agent-skills"
-          >
-            {mine.length ? (
-              <div className="kn-chips">
-                {mine.map((s) => (
-                  <span key={skillKey(s)} className="kn-chip mono" title={s.description}>
-                    {provider === 'claude' ? callName(s) : s.name}
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <div className="t3 xs">No skills reach {label} yet.</div>
-            )}
+            <p className="t3 xs">
+              Connection tests check the server. An agent can skip a connection type it doesn’t support.
+            </p>
             <button
               type="button"
               className="btn sm ghost"
-              style={{ alignSelf: 'flex-start' }}
-              onClick={() => overlays.openSettings('knowledge')}
+              onClick={() => overlays.openSettings('integrations')}
             >
-              All skills
-              <Icon name="cr" size="s" />
+              Manage integrations <Icon name="cr" size="s" />
             </button>
           </Disclosure>
+          <button
+            type="button"
+            className="btn sm ghost"
+            onClick={() => overlays.openSettings('knowledge')}
+            data-testid="kn-agent-skills"
+          >
+            Skills &amp; guidance{skills ? ` · ${mine.length} linked` : ''}
+            <Icon name="cr" size="s" />
+          </button>
         </>
       )}
       {t && (

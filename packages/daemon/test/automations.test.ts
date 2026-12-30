@@ -2,6 +2,7 @@ import {
   type Automation,
   type AutomationInput,
   type AutomationState,
+  type Connector,
   DESKTOP_ONLY_TOPICS,
   nextAutomationTime,
 } from '@aieditor/shared';
@@ -44,6 +45,7 @@ async function setup(dir?: string) {
     if (!r.ok) throw Error(r.error.message);
     return r.result;
   };
+  const revision = async () => ((await ok('connectors.list')) as Connector[])[0]?.revision;
   const save = async (input: AutomationInput, existing?: Automation) =>
     (await ok('automations.save', { input, ...(existing ? { existing: ref(existing) } : {}) })) as Automation;
   const list = async () => (await ok('automations.list')) as AutomationState;
@@ -51,7 +53,7 @@ async function setup(dir?: string) {
     for (const fn of t.ctx.onStop.splice(0)) await fn();
   };
   stop.push(close);
-  return { ...t, readGitHub, ok, input, save, list, close };
+  return { ...t, revision, readGitHub, ok, input, save, list, close };
 }
 const ref = (j: Automation) => ({ id: j.id, revision: j.revision });
 it('rolls calendar schedules forward on the local calendar and intervals by elapsed time', () => {
@@ -174,14 +176,24 @@ it('keeps automation MCP access separate and rechecks on each launch', async () 
   });
   const input: AutomationInput = { ...t.input, source: { kind: 'mcp', name } };
   await expect(t.save(input)).rejects.toThrow('access is off');
-  await t.ok('connectors.setEnabled', { name, enabled: true, automation: true });
+  await t.ok('connectors.setEnabled', {
+    revision: await t.revision(),
+    name,
+    enabled: true,
+    automation: true,
+  });
   const j = await t.save(input);
   expect(await t.ok('automations.preview', ref(j))).toMatchObject({ context: 'MCP · posthog' });
   expect(await t.sessions.mcpServers?.()).toEqual([]);
   const scope = { automation: true, names: [name] };
   expect(await t.sessions.mcpServers?.(scope)).toMatchObject([{ name }]);
-  await t.ok('connectors.setEnabled', { name, enabled: false, automation: true });
-  await t.ok('connectors.setEnabled', { name, enabled: true });
+  await t.ok('connectors.setEnabled', {
+    revision: await t.revision(),
+    name,
+    enabled: false,
+    automation: true,
+  });
+  await t.ok('connectors.setEnabled', { revision: await t.revision(), name, enabled: true });
   await expect(t.sessions.mcpServers?.(scope)).rejects.toThrow('unavailable');
   expect(await t.sessions.mcpServers?.({ automation: false, names: [] })).toEqual([]);
   expect(await t.sessions.mcpServers?.()).toMatchObject([{ name }]);
@@ -203,11 +215,21 @@ it('keeps automation access for unchanged connections and drops it on replacemen
   const t = await setup();
   const connector = { name: 'metrics', transport: 'http', url: 'https://example.invalid/mcp', enabled: true };
   await t.ok('connectors.save', { connector });
-  await t.ok('connectors.setEnabled', { name: connector.name, enabled: true, automation: true });
-  await t.ok('connectors.save', { connector: { ...connector, enabled: false }, replaces: connector.name });
+  await t.ok('connectors.setEnabled', {
+    revision: await t.revision(),
+    name: connector.name,
+    enabled: true,
+    automation: true,
+  });
+  await t.ok('connectors.save', {
+    connector: { ...connector, enabled: false },
+    revision: await t.revision(),
+    replaces: connector.name,
+  });
   expect((await t.list()).access.mcp).toEqual(['metrics']);
   await t.ok('connectors.save', {
     connector: { ...connector, url: 'https://other.invalid/mcp' },
+    revision: await t.revision(),
     replaces: connector.name,
   });
   expect((await t.list()).access.mcp).toEqual([]);
