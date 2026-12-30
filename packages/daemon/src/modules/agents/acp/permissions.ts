@@ -8,13 +8,13 @@ import type { AcpPermissionOutcome, AcpPermissionParams } from './types.ts';
 
 const permKind = (call: AcpPermissionParams['toolCall'], cwd: string): PermissionKind => {
   const k = call.kind ?? '';
-  const title = (call.title ?? '').toLowerCase();
-  if (title.startsWith('mcp__') || title.includes(HUB_MCP_NAME)) return 'mcp';
   if (k === 'execute') return 'shell';
   if (k === 'fetch') return 'network';
   const outside = (call.locations ?? []).some((l) => path.isAbsolute(l.path) && !isWithin(cwd, l.path));
   if (outside) return 'outside-repo';
   if (k === 'edit' || k === 'delete' || k === 'move') return 'edit';
+  const title = (call.title ?? '').toLowerCase();
+  if (title.startsWith('mcp__') || title.includes(HUB_MCP_NAME)) return 'mcp';
   return 'other';
 };
 
@@ -59,14 +59,8 @@ export class AcpPermissions {
       if (!once) return Promise.resolve({ outcome: { outcome: 'cancelled' } });
       return Promise.resolve({ outcome: { outcome: 'selected', optionId: once.optionId } });
     }
-    // The agent asking before it calls aieditor's own hub tools is a second prompt for what the hub
-    // already asks about itself (spawn_session raises the spawn card, the rest only touch the user's
-    // own sessions). Say yes here so the user answers once.
-    if (known?.kind === 'hub' && known.title.toLowerCase().includes(HUB_MCP_NAME.toLowerCase())) {
-      const yes =
-        p.options?.find((o) => o.kind === 'allow_once') ?? p.options?.find((o) => o.kind === 'allow_always');
-      if (yes) return Promise.resolve({ outcome: { outcome: 'selected', optionId: yes.optionId } });
-    }
+    // ACP supplies no trusted link from this request to a specific operation authorized by the local hub.
+    // A hub-looking title or transcript entry still goes through the normal permission queue.
     t.awaitingPermission(toolCallId);
     const id = randomUUID();
     const req: Omit<PermissionRequest, 'sessionId'> = {

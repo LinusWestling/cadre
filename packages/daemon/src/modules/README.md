@@ -96,6 +96,11 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   `acp/codexHistory.ts` and `claude-native/deleteHistory.ts` erase a deleted chat from the CLI's own history (D112);
   `claude-native/` PTY session, hooks, transcripts, sub-agents, screen gate, relaunch and attention.
 - **RPCs:** `native.attention`, `native.answer` (current dialog only); session/model RPCs remain in **sessions**.
+- **ACP permissions:** Outside explicitly enabled Yolo, every ACP permission request goes through the approval
+  queue, including requests named after Cadre hub tools. ACP provides no authenticated binding between the request
+  and a specific hub operation. Connect clients may view the request and must use the desktop to answer it.
+  An adapter that asks for a real hub call can show an ACP card before the hub applies its own policy, including any
+  separate spawn approval. The authenticated loopback hub route still authorizes each operation independently.
 - **Events:** `native.attention`.
 - **Talks to:** **terminal** (`TerminalHost`), `ctx.settings`; registers backends into `ctx.sessions`.
 

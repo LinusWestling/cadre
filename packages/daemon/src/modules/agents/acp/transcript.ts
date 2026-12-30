@@ -282,8 +282,8 @@ export class Transcript {
 function mapKind(f: AcpToolCallFields): ToolKind {
   const k = f.kind ?? 'other';
   const title = (f.title ?? '').toLowerCase();
-  if (title.startsWith('mcp__') || title.includes('hub')) {
-    // hub tool calls come through as `other` with the MCP tool name in the title
+  if (k === 'other' && (title.startsWith('mcp__') || title.includes('hub'))) {
+    // Presentation only: some agents report MCP tool names in the title of an `other` call.
     if (
       /(list_sessions|read_session|spawn_session|send_message|wait|report_to_parent|archive_session|stop_session)/.test(
         title,

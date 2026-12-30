@@ -69,7 +69,9 @@ async function ask(sessionId, toolCall, kind) {
     sessionId,
     toolCall,
     options: [
-      { optionId: 'allow', name: 'Allow once', kind: 'allow_once' },
+      ...(process.env.FIXTURE_PERSISTENT_ALLOW_ONLY
+        ? []
+        : [{ optionId: 'allow', name: 'Allow once', kind: 'allow_once' }]),
       { optionId: 'always', name: 'Always allow', kind: 'allow_always' },
       { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
     ],
@@ -138,7 +140,7 @@ async function prompt(params) {
     const id = `s${nextId++}`;
     const tc = {
       toolCallId: id,
-      title: rest.join(' '),
+      title: process.env.FIXTURE_TOOL_TITLE ?? rest.join(' '),
       kind: cmd === 'shell' ? 'execute' : 'fetch',
       status: 'pending',
       rawInput: cmd === 'shell' ? { command: rest.join(' ') } : { url: rest[0] },

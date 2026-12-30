@@ -1,6 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { type ChatItem, HUB_MCP_NAME, type PermissionRequest } from '@aieditor/shared';
+import { type ChatItem, HUB_MCP_NAME } from '@aieditor/shared';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
@@ -122,31 +122,58 @@ describe('ACP sessions against the fixture agent', () => {
     expect(reg.permissions()).toEqual([]);
   });
 
-  it("answers the agent's own prompt for the hub's tools, so the user is asked once (by the hub), not twice", async () => {
-    const { reg, permission } = await make();
-    const s = await reg.create({
-      repoId: 'r',
-      cwd: repo.dir,
-      provider: 'codex',
-      backend: 'codex-acp',
-      mode: 'ask',
-    });
-    await waitIdle(reg, s.id);
-    const asked: PermissionRequest[] = [];
-    void permission().then((p) => asked.push(p));
-    await reg.prompt(s.id, `shell ${HUB_MCP_NAME}/spawn_session`, 'desktop');
-    await waitIdle(reg, s.id);
-    expect(asked).toEqual([]);
-    expect(reg.permissions()).toEqual([]);
-    expect(tool(reg.items(s.id))).toMatchObject({ kind: 'hub', status: 'completed' });
-    // Another server whose name merely contains "hub" still asks.
-    const other = permission();
-    await reg.prompt(s.id, 'shell github-hub/wait', 'desktop');
-    const p = await other;
-    expect(p.kind).toBe('shell');
-    await reg.respondPermission(p.id, 'deny', 'desktop');
-    await waitIdle(reg, s.id);
-  });
+  it.each([
+    { title: 'Read project notes', persistentOnly: false },
+    { title: `Read project notes about ${HUB_MCP_NAME} and wait for input`, persistentOnly: false },
+    { title: `mcp__${HUB_MCP_NAME}__spawn_session`, persistentOnly: false },
+    { title: `mcp__${HUB_MCP_NAME}__spawn_session`, persistentOnly: true },
+  ])(
+    'requires desktop approval for a Connect shell request titled "$title" (persistent only: $persistentOnly)',
+    async ({ title, persistentOnly }) => {
+      const { reg } = await make({
+        FIXTURE_TOOL_TITLE: title,
+        ...(persistentOnly ? { FIXTURE_PERSISTENT_ALLOW_ONLY: '1' } : {}),
+      });
+      const { ctx, router, call } = await testContext();
+      registerSessions(router, { ...ctx, sessions: reg }, { newWorktree: async () => '' });
+      const phone = { ...device, connect: new AbortController().signal };
+      try {
+        const s = await reg.create({
+          repoId: 'r',
+          cwd: repo.dir,
+          provider: 'codex',
+          backend: 'codex-acp',
+          mode: 'ask',
+        });
+        await waitIdle(reg, s.id);
+        expect(
+          await call('session.prompt', { sessionId: s.id, text: 'shell fixture-operation' }, phone),
+        ).toMatchObject({ ok: true });
+        // The fixture only simulates the shell result. The command is identical for every label.
+        const current = () => tool(reg.items(s.id));
+        await expect.poll(() => current()?.status).toBe('awaiting-permission');
+        expect(current()).toMatchObject({ kind: 'execute', title });
+        const [request] = reg.permissions(s.id);
+        expect(request).toMatchObject({ kind: 'shell', detail: { command: 'fixture-operation' } });
+        expect(request?.options.map((option) => option.kind)).toEqual([
+          ...(persistentOnly ? [] : ['allow_once']),
+          'allow_always',
+          'reject_once',
+        ]);
+        const reply = { requestId: request?.id, optionId: 'always' };
+        expect(await call('permission.respond', reply, phone)).toMatchObject({
+          ok: false,
+          error: { code: 'forbidden' },
+        });
+        expect(await call('permission.respond', { ...reply, optionId: 'deny' })).toMatchObject({ ok: true });
+        await waitIdle(reg, s.id);
+        expect(current()?.status).toBe('failed');
+        expect(reg.permissions(s.id)).toEqual([]);
+      } finally {
+        for (const stop of ctx.onStop) await stop();
+      }
+    },
+  );
 
   it('ask mode asks for edits; yolo needs confirmYolo and then asks nothing', async () => {
     const { reg, permission } = await make();

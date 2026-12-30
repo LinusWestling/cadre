@@ -1144,6 +1144,61 @@ describe('hub.handoff (D35)', () => {
 });
 
 describe('hub in the real daemon', () => {
+  it('lets an explicitly approved ACP call reach the authenticated hub for a separate spawn decision', async () => {
+    const { startDaemon } = await import('../src/daemon.ts');
+    const d = await startDaemon(testConfig(await tempDir()));
+    cleanups.push(() => d.stop());
+    const repo = await emptyRepo();
+    const { id: repoId, path: cwd } = await d.ctx.repos.open(repo.dir);
+    d.ctx.sessions.registerBackend(
+      new AcpBackend(ACP_PROFILES['claude-acp'], {
+        resolveLaunch: (b) => {
+          const launch = resolveLaunch(b, {
+            env: { ...process.env, [envVar('MOCK_AGENTS')]: '1', MOCK_SPEED: '0' },
+          });
+          return {
+            ...launch,
+            env: { ...launch.env, MOCK_STATE_DIR: path.join(d.ctx.config.dataDir, 'mock-state') },
+          };
+        },
+        log: d.ctx.log,
+        appVersion: 'test',
+      }),
+    );
+    const desk = await connectWs(d.url, { token: TEST_TOKEN });
+    cleanups.push(() => desk.close());
+    await desk.next();
+    await desk.call('events.subscribe', { topics: ['permission.requested', 'hub.spawnRequested'] });
+    const parent = await d.ctx.sessions.create({
+      repoId,
+      cwd,
+      provider: 'claude',
+      backend: 'claude-acp',
+      mode: 'ask',
+      prompt: '#scenario:hub-spawn',
+    });
+
+    const { data: request } = await desk.event('permission.requested');
+    expect(request).toMatchObject({
+      source: 'acp',
+      sessionId: parent.id,
+      title: 'Spawn: Verify curve (Gemini)',
+    });
+    expect(await desk.call('hub.spawn.list')).toMatchObject({ ok: true, result: [] });
+    const { id: requestId, options } = request as PermissionRequest;
+    const optionId = options.find((option) => option.kind === 'allow_once')?.id;
+    expect(await desk.call('permission.respond', { requestId, optionId })).toMatchObject({ ok: true });
+
+    const { data: spawn } = await desk.event('hub.spawnRequested');
+    expect(spawn).toMatchObject({ parentSessionId: parent.id, provider: 'gemini', title: 'Verify curve' });
+    expect(d.ctx.sessions.list({ parentId: parent.id })).toEqual([]);
+    expect(
+      await desk.call('hub.spawn.respond', { requestId: (spawn as SpawnRequest).id, approve: false }),
+    ).toMatchObject({ ok: true });
+    await d.ctx.sessions.waitFor(parent.id, ['idle'], { timeoutMs: 8_000 });
+    expect(d.ctx.sessions.list({ parentId: parent.id })).toEqual([]);
+  });
+
   // Starts a whole daemon and pairs a device: slow when the full suite runs beside it.
   it('lets a paired device answer the MCP question and refuses the session token on the user API', {
     timeout: 60_000,
