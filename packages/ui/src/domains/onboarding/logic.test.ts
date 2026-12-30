@@ -2,6 +2,7 @@ import type { AgentBackendInfo, BackendId, LoginStatus, ProviderId, Settings } f
 import { describe, expect, it } from 'vitest';
 import { projectOpenParams } from '../git/open.ts';
 import {
+  ACCOUNT_OPTIONS,
   firstTaskResult,
   needsSetup,
   readyForProvider,
@@ -26,6 +27,17 @@ const agent = (
 });
 
 describe('desktop setup', () => {
+  it.each(['grok', 'muse', 'copilot', 'mistral'] as const)(
+    'offers %s when ACP has no login check',
+    (provider) => {
+      const backend = `${provider}-acp` as const;
+      expect(ACCOUNT_OPTIONS.some((option) => option.id === backend)).toBe(true);
+      expect(setupReady(agent(provider, backend, 'unknown'))).toBe(true);
+      expect(setupReady(agent(provider, backend, 'signed-out'))).toBe(false);
+      expect(setupReady({ ...agent(provider, backend, 'unknown'), error: 'Cannot initialize' })).toBe(false);
+    },
+  );
+
   it('resumes with a saved project until setup is explicitly finished', () => {
     expect(needsSetup(true, false, false)).toBe(true);
     expect(needsSetup(true, false, true)).toBe(true);

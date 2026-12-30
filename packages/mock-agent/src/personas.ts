@@ -312,6 +312,36 @@ const minimax: Persona = {
   autoAllows: baseline,
 };
 
+function acpPersona(provider: 'grok' | 'muse' | 'copilot' | 'mistral', title: string): Persona {
+  const vibe = provider === 'mistral';
+  return {
+    provider,
+    backend: `${provider}-acp`,
+    agentInfo: { name: provider, title, version: '1.0.0' },
+    authMethods: [{ id: 'login', name: 'Sign in', type: 'terminal', args: ['--login'] }],
+    modes: vibe
+      ? [
+          { id: 'ask', name: 'Ask', description: 'Ask before changes', semantic: 'ask' },
+          { id: 'accept-edits', name: 'Accept edits', description: 'Allow edits', semantic: 'accept-edits' },
+          { id: 'auto-approve', name: 'Auto approve', description: 'Allow all', semantic: 'yolo' },
+        ]
+      : [{ id: 'default', name: 'Default', description: 'CLI permissions', semantic: 'ask' }],
+    defaultModeId: vibe ? 'ask' : 'default',
+    models: ['small', 'large'].map((size) => ({
+      value: `mock-${provider}-${size}`,
+      name: `${title} (${size})`,
+    })),
+    nestedSubagents: false,
+    flatSubagents: 'tool',
+    flatSubagentTool: 'Agent',
+    sessionCaps: { list: true, resume: true, close: true, delete: false },
+    mcp: { http: true, sse: false },
+    usage: 'tokens',
+    permission: { allowOnce: 'Allow once', allowAlways: 'Always allow', rejectOnce: 'Reject' },
+    autoAllows: baseline,
+  };
+}
+
 export const PERSONAS: Record<BackendId, Persona> = {
   'claude-acp': claude,
   // claude-native is driven by `mock-agent claude-tui`; over ACP it behaves like claude-acp.
@@ -321,6 +351,10 @@ export const PERSONAS: Record<BackendId, Persona> = {
   'antigravity-acp': antigravity,
   'kimi-acp': kimi,
   'minimax-acp': minimax,
+  'grok-acp': acpPersona('grok', 'Grok Build'),
+  'muse-acp': acpPersona('muse', 'Muse Code'),
+  'copilot-acp': acpPersona('copilot', 'GitHub Copilot'),
+  'mistral-acp': acpPersona('mistral', 'Mistral Vibe'),
 };
 
 const DEFAULT_BACKEND: Record<ProviderId, BackendId> = {
@@ -329,6 +363,10 @@ const DEFAULT_BACKEND: Record<ProviderId, BackendId> = {
   gemini: 'gemini-cli-acp',
   kimi: 'kimi-acp',
   minimax: 'minimax-acp',
+  grok: 'grok-acp',
+  muse: 'muse-acp',
+  copilot: 'copilot-acp',
+  mistral: 'mistral-acp',
 };
 
 export function personaFor(provider: string, backend?: string): Persona {

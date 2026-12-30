@@ -127,7 +127,8 @@ async function processes(pids: number[]): Promise<Map<number, Proc>> {
  * The coding agents themselves listen on loopback (Claude's IDE bridge answers HTTP), and they run
  * in the repo: never a dev server.
  */
-const AGENT = /^(claude|codex|gemini|kimi|mcode|qwen|opencode|cursor-agent)(\.(js|mjs|exe))?$/i;
+const AGENT =
+  /^(claude|codex|gemini|kimi|mcode|grok|muse|copilot|vibe-acp|qwen|opencode|cursor-agent)(\.(js|mjs|exe))?$/i;
 export function isAgentProcess(name: string, command: string): boolean {
   if (AGENT.test(name)) return true;
   const [first = '', second = ''] = command.match(/"[^"]*"|\S+/g) ?? [];

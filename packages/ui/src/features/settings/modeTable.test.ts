@@ -11,7 +11,10 @@ describe('approvalRows', () => {
     expect(rows.map((r) => r.backend)).toEqual(BACKEND_IDS);
     for (const row of rows) {
       expect(row.mapping.map((m) => m.mode)).toEqual(APPROVAL_MODES);
-      expect(row.effective).toBe('accept-edits');
+      if (['grok-acp', 'muse-acp', 'copilot-acp'].includes(row.backend)) {
+        expect(row.options).toEqual(['ask']);
+        expect(row.effective).toBe('ask');
+      } else expect(row.effective).toBe('accept-edits');
     }
   });
 

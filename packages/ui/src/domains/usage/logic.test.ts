@@ -15,6 +15,10 @@ const backendFor: Record<ProviderId, BackendId> = {
   gemini: 'gemini-cli-acp',
   kimi: 'kimi-acp',
   minimax: 'minimax-acp',
+  grok: 'grok-acp',
+  muse: 'muse-acp',
+  copilot: 'copilot-acp',
+  mistral: 'mistral-acp',
 };
 
 function agent(provider: ProviderId, over: Partial<AgentBackendInfo> = {}): AgentBackendInfo {

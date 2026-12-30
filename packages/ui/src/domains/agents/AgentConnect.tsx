@@ -3,14 +3,7 @@ import { useState } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
 import { useApp } from '../../state/app.tsx';
-import {
-  connectHint,
-  connectState,
-  INSTALL_ARGV,
-  INSTALL_BACKEND,
-  installScope,
-  loginCommandFor,
-} from './connectLogic.ts';
+import { connectHint, connectState, installerFor, loginCommandFor } from './connectLogic.ts';
 import type { useConnect } from './useConnect.ts';
 
 export {
@@ -18,9 +11,6 @@ export {
   checkSummary,
   connectHint,
   connectState,
-  INSTALL,
-  INSTALL_ARGV,
-  INSTALL_BACKEND,
   loginCommandFor,
   STALL_MS,
   statusText,
@@ -64,6 +54,7 @@ export function ConnectButtons({
   const { api, repo } = useApp();
   const [confirmInstall, setConfirmInstall] = useState(false);
   const state = connectState(info);
+  const installer = info && installerFor(info.backend, api.app?.platform);
   const wait = info && connect.wait?.backend === info.backend ? connect.wait : null;
   const blocked = !!connect.wait && !connect.wait.error && !connect.wait.stalled;
   const label = info ? PROVIDERS[info.provider].label : '';
@@ -77,13 +68,14 @@ export function ConnectButtons({
     <span className="row" style={{ gap: 4, flexShrink: 0 }}>
       {state === 'missing' &&
         info &&
+        installer &&
         (wait && !wait.stalled && !wait.error ? (
           waitingButton('Installing…')
-        ) : INSTALL_ARGV[info.backend] && api.role === 'desktop' ? (
+        ) : installer.argv && api.role === 'desktop' ? (
           <button
             type="button"
             className="btn sm pri"
-            title={`Runs ${INSTALL_BACKEND[info.backend]} in the terminal`}
+            title={`Runs ${installer.line} in the terminal`}
             disabled={blocked}
             onClick={() => setConfirmInstall(true)}
             data-testid="connect-install"
@@ -95,11 +87,11 @@ export function ConnectButtons({
           <button
             type="button"
             className="btn sm"
-            title={INSTALL_BACKEND[info.backend]}
+            title={installer.line}
             onClick={() => connect.install(info)}
           >
             <Icon name="copy" size="s" />
-            {INSTALL_ARGV[info.backend] ? 'Copy install command' : 'Download'}
+            {installer.argv ? 'Copy install command' : 'Download'}
           </button>
         ))}
       {(state === 'signed-out' || state === 'expired' || state === 'unknown') &&
@@ -140,15 +132,13 @@ export function ConnectButtons({
           {connect.checking ? 'Checking…' : 'Re-check all'}
         </button>
       )}
-      {wait?.error && info && (
+      {wait?.error && info && installer && (
         <button
           type="button"
           className="btn sm ghost"
           onClick={() =>
             connect.copy(
-              wait.kind === 'install'
-                ? INSTALL_BACKEND[info.backend]
-                : (loginCommandFor(info)?.join(' ') ?? ''),
+              wait.kind === 'install' ? installer.line : (loginCommandFor(info)?.join(' ') ?? ''),
               'Command',
             )
           }
@@ -156,14 +146,14 @@ export function ConnectButtons({
           Copy command
         </button>
       )}
-      {confirmInstall && info && (
+      {confirmInstall && info && installer && (
         <ConfirmModal
           title={`Install ${label}?`}
           glyph="download"
           body={
             <div className="stack gap-2">
-              <span>{installScope(info.backend)}</span>
-              <code className="mono sm">{INSTALL_BACKEND[info.backend]}</code>
+              <span>{installer.scope}</span>
+              <code className="mono sm">{installer.line}</code>
               <span className="t2 sm">
                 Working directory <code>{repo?.path ?? 'Open a project first'}</code>
               </span>

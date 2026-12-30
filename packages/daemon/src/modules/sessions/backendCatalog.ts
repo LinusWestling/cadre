@@ -214,9 +214,16 @@ export class BackendCatalog {
       fail('unsupported', `${backendId} is disabled in Settings → Agents & models`);
     const backend = this.#backends.get(backendId);
     if (!backend) return fail('unsupported', `backend ${backendId} is not available yet`);
-    const mode = req.mode ?? resolveDefaultMode(settings, backendId);
+    let mode = req.mode ?? resolveDefaultMode(settings, backendId);
     const row = backend.modes.find((m) => m.mode === mode);
-    if (row && row.native === null) fail('unsupported', row.note ?? `${backendId} has no ${mode} mode`);
+    if (row?.native === null) {
+      // An inherited default can be more permissive than this CLI supports. Explicit choices still fail.
+      const inherited =
+        (!req.mode || req.handoffFromId) &&
+        backend.modes.some((m) => m.mode === 'accept-edits' && m.native === null);
+      if (inherited && backend.modes.some((m) => m.mode === 'ask' && m.native)) mode = 'ask';
+      else fail('unsupported', row.note ?? `${backendId} has no ${mode} mode`);
+    }
     // An effort the agent never offered is refused up front; the settings default is only a preference.
     const levels = await this.effortLevels(backendId);
     if (req.effort && levels && !levels.includes(req.effort))

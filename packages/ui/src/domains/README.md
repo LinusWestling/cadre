@@ -30,7 +30,7 @@ lives in a screen, move it into its domain.
 | `terminal` | — | `logic.ts`: `ptyGrid`, `FALLBACK_GRID` (the size a shell is opened at), `openShell` (the open sequence: one `terminal.open` at the measured size, nothing typed) | `XtermView`, `measureGrid` (the grid a view will have, measured before its PTY exists) |
 | `onboarding` | `useProjectChoices` (project discovery, inspection and open), `useFirstTask` (chosen setup agent and the created session) | `logic.ts`: readiness, account-led recommendation and first-task results | `SetupActions` (empty Review and Preview recovery) |
 
-Agent settings, onboarding and the composer use the shared provider and harness registry, including MiniMax Code.
+Agent settings, onboarding and the composer use the shared provider and harness registry, including MiniMax Code, Grok Build, Muse Code, GitHub Copilot and Mistral Vibe.
 
 ### Session sends
 

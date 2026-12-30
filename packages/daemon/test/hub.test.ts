@@ -313,41 +313,43 @@ describe('hub MCP server through the stdio shim', () => {
     expect(r.sessions.delivered.at(-1)).toMatchObject({ direction: 'report', deliver: false });
   });
 
-  it('lists missing MiniMax Code and applies ordinary auto-delegation after it becomes available', async () => {
-    const r = await rig();
-    const home = await tempDir();
-    const env: NodeJS.ProcessEnv = { PATH: '', HOME: home };
-    r.sessions.registerBackend(
-      new AcpBackend(ACP_PROFILES['minimax-acp'], {
-        resolveLaunch: (b) => resolveLaunch(b, { env }),
-        log: r.ctx.log,
-        appVersion: 'test',
-        env: () => ({ PATH: process.env.PATH ?? '', HOME: home, MOCK_STATE_DIR: home }),
-      }),
-    );
-    const parent = await r.session({ autoDelegate: true });
-    const mcp = connect(r.rt.launchFor(parent));
-    const args = { provider: 'minimax', title: 'Review edits', task: 'Review changes', worktree: 'parent' };
-    const missing = await mcp.tool('list_agents', {});
-    expect(missing.data.providers).toContainEqual(
-      expect.objectContaining({
-        provider: 'minimax',
-        available: false,
-        backends: [
-          expect.objectContaining({ backend: 'minimax-acp', installed: false, note: 'not installed' }),
-        ],
-      }),
-    );
-    expect((await mcp.tool('spawn_session', args)).text).toContain('not installed');
-    env[envVar('MOCK_AGENTS')] = '1';
-    const started = await mcp.tool('spawn_session', args);
-    expect(started.data.status).toBe('started');
-    expect(r.sessions.get(started.data.session_id)).toMatchObject({
-      provider: 'minimax',
-      backend: 'minimax-acp',
-    });
-    expect(r.events.some((e) => e.topic === 'hub.spawnRequested')).toBe(false);
-  });
+  it.each(['minimax', 'grok', 'muse', 'copilot', 'mistral'] as const)(
+    'lists missing %s and applies ordinary auto-delegation after it becomes available',
+    async (provider) => {
+      const backend = `${provider}-acp` as const;
+      const r = await rig();
+      const home = await tempDir();
+      const env: NodeJS.ProcessEnv = { PATH: '', HOME: home };
+      r.sessions.registerBackend(
+        new AcpBackend(ACP_PROFILES[backend], {
+          resolveLaunch: (b) => resolveLaunch(b, { env }),
+          log: r.ctx.log,
+          appVersion: 'test',
+          env: () => ({ PATH: process.env.PATH ?? '', HOME: home, MOCK_STATE_DIR: home }),
+        }),
+      );
+      const parent = await r.session({ autoDelegate: true });
+      const mcp = connect(r.rt.launchFor(parent));
+      const args = { provider, title: 'Review edits', task: 'Review changes', worktree: 'parent' };
+      const missing = await mcp.tool('list_agents', {});
+      expect(missing.data.providers).toContainEqual(
+        expect.objectContaining({
+          provider,
+          available: false,
+          backends: [expect.objectContaining({ backend, installed: false, note: 'not installed' })],
+        }),
+      );
+      expect((await mcp.tool('spawn_session', args)).text).toContain('not installed');
+      env[envVar('MOCK_AGENTS')] = '1';
+      const started = await mcp.tool('spawn_session', args);
+      expect(started.data.status).toBe('started');
+      expect(r.sessions.get(started.data.session_id)).toMatchObject({
+        provider,
+        backend,
+      });
+      expect(r.events.some((e) => e.topic === 'hub.spawnRequested')).toBe(false);
+    },
+  );
 
   it('deny with a note reaches the agent', async () => {
     const r = await rig();

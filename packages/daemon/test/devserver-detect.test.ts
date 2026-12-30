@@ -47,6 +47,7 @@ describe('dev servers started outside the app', () => {
     expect(isAgentProcess('node', 'node /usr/local/bin/gemini --acp')).toBe(true);
     expect(isAgentProcess('codex', 'codex app-server')).toBe(true);
     expect(isAgentProcess('mcode', '/home/user/.minimax-code/bin/mcode acp')).toBe(true);
+    for (const cli of ['grok', 'muse', 'copilot', 'vibe-acp']) expect(isAgentProcess(cli, cli)).toBe(true);
     expect(isAgentProcess('node', 'node /repo/node_modules/.bin/vite')).toBe(false);
   });
 

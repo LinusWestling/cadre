@@ -6,6 +6,7 @@ import {
   type Settings,
   STARTER_TOUR,
 } from '@aieditor/shared';
+import { NO_LOGIN_CHECK } from '../agents/connectLogic.ts';
 import { backendReady } from '../agents/providerStatus.ts';
 
 export const ACCOUNT_OPTIONS = [
@@ -14,6 +15,10 @@ export const ACCOUNT_OPTIONS = [
   { id: 'antigravity-acp', label: 'Google account' },
   { id: 'kimi-acp', label: 'Kimi account' },
   { id: 'minimax-acp', label: 'MiniMax account' },
+  { id: 'grok-acp', label: 'Grok account' },
+  { id: 'muse-acp', label: 'Meta account · Muse Code' },
+  { id: 'copilot-acp', label: 'GitHub account' },
+  { id: 'mistral-acp', label: 'Mistral account' },
   { id: 'claude-acp', label: 'Anthropic API credit' },
   { id: 'gemini-cli-acp', label: 'Gemini API credit' },
 ] as const satisfies readonly { id: BackendId; label: string }[];
@@ -24,12 +29,9 @@ export function needsSetup(desktop: boolean, onboarded: boolean | undefined, has
   return desktop && (onboarded === false || (onboarded === undefined && !hasRepo));
 }
 
-/** Gemini CLI answers no sign-in check (it reads its API key from the environment): its login stays unknown. */
-const NO_LOGIN_CHECK: ReadonlySet<BackendId> = new Set(['gemini-cli-acp']);
-
 /** Strict readiness applies to both the setup badge and desktop draft. Other entry points may try an unconfirmed CLI. */
 export function setupReady(info?: AgentBackendInfo): boolean {
-  if (!info || !backendReady(info).ok) return false;
+  if (!info || info.error || !backendReady(info).ok) return false;
   const { status } = info.login;
   return status === 'signed-in' || (status === 'unknown' && NO_LOGIN_CHECK.has(info.backend));
 }

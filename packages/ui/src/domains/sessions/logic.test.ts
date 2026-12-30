@@ -188,6 +188,15 @@ describe('MODES', () => {
   });
 });
 
+it('falls back to Ask when the CLI cannot accept edits automatically', () => {
+  expect(
+    resolveDraftMode(null, undefined, 'accept-edits', [
+      { mode: 'ask', native: 'default' },
+      { mode: 'accept-edits', native: null },
+    ]),
+  ).toBe('ask');
+});
+
 describe('resolveDraftMode', () => {
   const modes: ModeMapping[] = [
     { mode: 'ask', native: 'default' },

@@ -48,6 +48,10 @@ const UNAVAILABLE: Record<ProviderId, string> = {
   gemini: 'Gemini reports token counts only, and none have arrived yet.',
   kimi: 'Kimi Code has not reported usage yet.',
   minimax: 'MiniMax Code has not reported plan limits or session context yet.',
+  grok: 'Grok Build has not reported usage yet.',
+  muse: 'Muse Code has not reported usage yet.',
+  copilot: 'GitHub Copilot has not reported usage yet.',
+  mistral: 'Mistral Vibe has not reported usage yet.',
 };
 
 /** Latest data of one source for one session (fields merge: a report only replaces what it carries). */
