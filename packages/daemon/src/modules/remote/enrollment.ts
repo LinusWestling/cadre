@@ -3,20 +3,22 @@ import { fail, RpcFailure } from '../../core/errors.ts';
 import { type ConnectSocket, startConnect } from '../../server/connect.ts';
 import type { Devices } from './devices.ts';
 
+type Grant = { grant: string; expiresAt: number };
+
 /** Explicit development host. No provider, endpoint, keys or grants from RPC. */
 export interface DesktopBetaHost {
   desktop: {
     account: string;
-    claim(route: string): boolean;
+    claim(route: string): boolean | Promise<boolean>;
     revoked(route: string): AbortSignal;
-    revoke(route: string): void;
-    grant(route: string, signal: AbortSignal): Promise<{ grant: string; expiresAt: number } | null>;
+    revoke(route: string): void | Promise<void>;
+    grant(route: string, signal: AbortSignal): Grant | null | Promise<Grant | null>;
   };
   vault: {
-    read(): Promise<string | null>;
-    write(value: string | null): Promise<void>;
+    read(): string | null | Promise<string | null>;
+    write(value: string | null): void | Promise<void>;
   };
-  open: NonNullable<Parameters<typeof startConnect>[2]>;
+  open?: Parameters<typeof startConnect>[2];
 }
 
 interface Link {
@@ -38,6 +40,7 @@ export class Enrollment {
   #socket?: ConnectSocket;
   #timer?: NodeJS.Timeout;
   #closed = false;
+  #closing?: Promise<void>;
   #blocked = false;
   #needsAccess = false;
   #writes = Promise.resolve();
@@ -54,32 +57,40 @@ export class Enrollment {
     this.#accept = accept;
   }
 
-  async load() {
-    try {
-      const data = await this.#host.vault.read();
-      if (!data || this.#closed) return;
-      const link: Link = JSON.parse(data);
-      const protocol = await connectProtocol();
-      if (
-        !protocol.validPin(link.peer) ||
-        protocol.identityId(Buffer.from(link.key, 'base64')) !== link.desktopId ||
-        link.peer === link.desktopId ||
-        typeof link.route !== 'string'
-      )
-        throw Error();
-      if (this.#closed) return;
-      this.#link = link;
-      // Do not resume a half-finished pairing or a removed phone after a crash.
-      if (
-        link.account !== this.#host.desktop.account ||
-        !this.#devices.pairedPeer(link.peer) ||
-        this.#host.desktop.revoked(link.route).aborted
-      )
-        await this.#remove();
-      else this.#start(link);
-    } catch {
-      this.#blocked = true;
-    }
+  load() {
+    this.#writes = this.#writes.then(async () => {
+      try {
+        await this.#restore();
+      } catch {
+        this.#blocked = true;
+      }
+    });
+    return this.#writes;
+  }
+
+  async #restore() {
+    if (this.#closed) return;
+    const data = await this.#host.vault.read();
+    if (!data || this.#closed) return;
+    const link: Link = JSON.parse(data);
+    const protocol = await connectProtocol();
+    if (
+      !protocol.validPin(link.peer) ||
+      protocol.identityId(Buffer.from(link.key, 'base64')) !== link.desktopId ||
+      link.peer === link.desktopId ||
+      typeof link.route !== 'string'
+    )
+      throw Error();
+    if (this.#closed) return;
+    this.#link = link;
+    // Do not resume a half-finished pairing or a removed phone after a crash.
+    if (
+      link.account !== this.#host.desktop.account ||
+      !this.#devices.pairedPeer(link.peer) ||
+      this.#host.desktop.revoked(link.route).aborted
+    )
+      await this.#remove();
+    else this.#start(link);
   }
 
   #status(): ConnectEnrollment {
@@ -106,7 +117,10 @@ export class Enrollment {
       .then(async () => {
         if (this.#closed) return fail('conflict', 'The app is closing.');
         if (expected && expected !== this.#link) return this.#status();
-        if (request.action === 'remove') await this.#remove();
+        if (request.action === 'remove') {
+          await this.#remove();
+          return this.#status();
+        }
         if (request.action === 'restart' && this.#link && !this.#blocked) {
           // A denied lookup has settled. Otherwise replace the transport so an
           // in-flight lookup cannot open a second socket after manual recovery.
@@ -123,7 +137,7 @@ export class Enrollment {
             return fail('bad_request', 'Invalid phone identity.');
           const { id, privateKey } = await protocol.generateIdentity();
           const { desktop, vault } = this.#host;
-          if (this.#closed || peer === id || this.#devices.pairedPeer(peer) || !desktop.claim(route))
+          if (this.#closed || peer === id || this.#devices.pairedPeer(peer) || !(await desktop.claim(route)))
             return fail('conflict', 'Ask this phone for a new invitation.');
           const link = {
             account: desktop.account,
@@ -132,16 +146,18 @@ export class Enrollment {
             desktopId: id,
             key: Buffer.from(privateKey).toString('base64'),
           };
+          this.#link = link;
+          this.#blocked = true;
           try {
-            await vault.write(JSON.stringify(link));
+            if (!this.#closed) await vault.write(JSON.stringify(link));
             if (this.#closed || desktop.revoked(route).aborted) throw Error();
-            this.#link = link;
+            this.#blocked = false;
             this.#start(link);
             this.#timer = setTimeout(() => {
               if (this.#link === link && !this.#devices.pairedPeer(peer)) this.#retire();
             }, 5 * 60_000).unref();
           } catch {
-            desktop.revoke(route);
+            await this.#remove();
             throw Error();
           }
         }
@@ -169,8 +185,9 @@ export class Enrollment {
     const stop: { (): void; restart?: () => void } = startConnect(
       {
         credentials: async (signal) => {
+          if (this.#blocked) return null;
           const lease = await desktop.grant(link.route, signal);
-          if (signal.aborted || revoked.aborted) return null;
+          if (signal.aborted || revoked.aborted || this.#blocked) return null;
           if (this.#needsAccess !== !lease) {
             this.#needsAccess = !lease;
             this.#changed();
@@ -230,9 +247,7 @@ export class Enrollment {
     this.#blocked = true;
     this.#disconnect();
     this.#devices.cancel(true);
-    void this.run({ action: 'remove' }, this.#link).catch(() => {
-      this.#blocked = true;
-    });
+    void this.run({ action: 'remove' }, this.#link).catch(() => {});
   }
 
   async #remove() {
@@ -241,25 +256,38 @@ export class Enrollment {
     this.#devices.cancel(true);
     const link = this.#link;
     this.#blocked = true;
-    if (link) {
-      this.#host.desktop.revoke(link.route);
-      const device = this.#devices.pairedPeer(link.peer);
-      if (device) await this.#devices.revoke(device);
+    try {
+      if (link) {
+        const { desktop } = this.#host;
+        try {
+          const device = this.#devices.pairedPeer(link.peer);
+          if (device) await this.#devices.revoke(device);
+        } finally {
+          if (link.account === desktop.account && !desktop.revoked(link.route).aborted)
+            await desktop.revoke(link.route);
+        }
+      }
+      // On shutdown the record can be cleaned on next boot, which checks the local device first.
+      if (!this.#closed) await this.#host.vault.write(null);
+      this.#link = undefined;
+      this.#blocked = false;
+      this.#needsAccess = false;
+    } finally {
+      this.#changed();
     }
-    await this.#host.vault.write(null);
-    this.#link = undefined;
-    this.#blocked = false;
-    this.#needsAccess = false;
   }
 
-  async close() {
+  close() {
+    if (this.#closing) return this.#closing;
     this.#closed = true;
     clearTimeout(this.#timer);
     this.#disconnect();
     this.#devices.cancel(true);
-    // A confirmed peer survives a client restart. A pending word check does not.
-    if (this.#link && (this.#blocked || !this.#devices.pairedPeer(this.#link.peer)))
-      this.#host.desktop.revoke(this.#link.route);
-    await this.#writes;
+    this.#closing = this.#writes.then(async () => {
+      // A confirmed peer survives a client restart. A pending word check does not.
+      if (this.#link && (this.#blocked || !this.#devices.pairedPeer(this.#link.peer)))
+        await this.#remove().catch(() => {});
+    });
+    return this.#closing;
   }
 }

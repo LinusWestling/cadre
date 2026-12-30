@@ -22,9 +22,11 @@ export function ConnectSetup({ data, reload }: ReturnType<typeof useConnectEnrol
   });
   if (!data) return null;
   return (
-    <SettingsGroup title={`${APP_NAME} Connect · local beta`}>
+    <SettingsGroup title={`${APP_NAME} Connect · private beta`}>
       <div className="settings-block stack gap-3">
-        <span className="t3 sm">Simulated account {data.account} · Only while this computer is awake.</span>
+        <span className="t3 sm">
+          The complimentary managed relay works while this computer is awake and online.
+        </span>
         {data.state === 'off' ? (
           <>
             <label className="stack gap-2 sm">
@@ -60,7 +62,7 @@ export function ConnectSetup({ data, reload }: ReturnType<typeof useConnectEnrol
             {data.state === 'paired' && <b>Phone paired</b>}
             {data.needsAccess && <span className="warn-t">Check your beta access, then reconnect.</span>}
             {data.state === 'unavailable' && (
-              <span className="warn-t">Check secure storage before pairing again.</span>
+              <span className="warn-t">Check beta access and secure storage before pairing again.</span>
             )}
             <div className="row">
               {(data.state === 'paired' || data.needsAccess) && (

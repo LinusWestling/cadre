@@ -60,6 +60,7 @@ export function startDaemon(opts: {
     childEnv[envVar('PACKAGED')] = '1';
     delete childEnv[envVar('MOCK_AGENTS')];
     delete childEnv[envVar('MOCK_REMOTE')];
+    delete childEnv[envVar('CONNECT_PRIVATE_BETA')];
   }
   const fork = (port: number) => {
     const child = utilityProcess.fork(entry, [], {

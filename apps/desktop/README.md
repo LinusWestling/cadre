@@ -30,7 +30,7 @@ everything on quit or update. Product behavior belongs in `packages/daemon` and 
 | `src/updater.ts` | Update support/feed policy, polling and `electron-updater` events; `createUpdater`. |
 | `src/install.ts` | Ordered update installation/recovery and macOS Squirrel staging; `createInstaller`, `squirrelStage`. |
 | `src/updateReplay.ts` | Prevents a replayed update state from overtaking a live event; `createUpdateReplayGate`. |
-| `src/connectVault.ts` | Development only. Seal and open the daemon’s Connect profile with Electron safeStorage over private utility IPC. Refuse unavailable or plaintext storage. |
+| `src/connectVault.ts` | Development only. Seal and open the daemon’s Connect account and pairing records with Electron safeStorage over private utility IPC. Requires protected storage. |
 | `src/keepAwake.ts` | The remote-access idle-sleep blocker; `createKeepAwake`. |
 | `src/loginItem.ts` | Opens the installed app at login while remote access is on (D78); `createOpenAtLogin`. |
 | `src/legacyData.ts` | One-time pre-rename user-data directory adoption; `adoptLegacyData`. |
@@ -42,6 +42,20 @@ Tests are colocated as `src/*.test.ts` for lifecycle, navigation, migration, app
 The UI's top bar is the title bar on every platform (`packages/ui/src/design/app.css`: drag region, room for the
 traffic lights or the overlay buttons). The UI sends the overlay's colours for its theme through
 `desktopBridge.setTitleBarOverlay` (`packages/ui/src/state/windowControls.ts`).
+
+## Private Connect beta
+
+After approval for live activation, set `CADRE_CONNECT_PRIVATE_BETA=1` when starting unpackaged Electron. This flag
+is off by default. The operator supplies a one-use desktop code in Electron’s user-data directory at
+`connect-beta-inbox/desktop-invite`. On macOS and Linux, use a directory owned by the current user with mode `0700`
+and a regular file owned by the current user with mode `0600`. The daemon checks the vault and unlinks the file
+before attempting redemption. Keep the invite out of shell arguments, environment variables, the renderer and
+backups. Windows invite-file provisioning needs an ACL-aware implementation.
+
+The operator can omit the file on subsequent launches. Electron safeStorage protects the account session and
+pairing key. A consumed code receives one attempt. A failed redemption requires a fresh code. Pairing is confirmed
+in the existing Connect settings by comparing words with the phone. For local verification, use the mocked account
+and Electron port tests linked from the daemon module guide.
 
 ## Appearance
 

@@ -102,7 +102,7 @@ export function registerRemote(
   });
   ctx.auth.devices = devices;
   const enrollment =
-    opts.beta && typeof opts.beta.host.open === 'function' && !isPackaged()
+    opts.beta && !isPackaged()
       ? new Enrollment(opts.beta.host, devices, opts.beta.accept, () => ctx.bus.emit('connect.changed', null))
       : undefined;
   const loaded = devices.load().then(() => enrollment?.load());

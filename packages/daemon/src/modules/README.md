@@ -275,19 +275,28 @@ children use `devserver/index.ts` `childEnv`, which drops them too.
 `DaemonHost.connect` accepts a previously provisioned host. For **local simulation only**, an unpackaged
 Electron harness can call `installLocalBeta({ desktop, open })` before importing daemon main. Supply the
 operator-approved desktop session and a loopback dialer. Main supplies the encrypted vault over the
-private utility port. In-process tests can inject `DaemonHost.beta` with a fake vault instead. The standard
-build installs neither session. Do not supply credentials or relay addresses via a renderer, QR, CLI
-argument or environment variable. Self-managed access works independently.
+private utility port. In-process tests can inject `DaemonHost.beta` with a fake vault instead.
+
+Unpackaged Electron can opt in to the complimentary managed relay with `CADRE_CONNECT_PRIVATE_BETA=1`.
+[`connectBeta.ts`](../connectBeta.ts) consumes the operator's one-use desktop code through the
+[private invite file](../../../../apps/desktop/README.md#private-connect-beta) and seals the account and session
+in `connect-beta-account.json` using Electron safeStorage. A boot with no account and no valid invite sends no
+request. [`betaAccount.ts`](../betaAccount.ts) authenticates desktop redemption, claim, grant and revoke at the fixed
+HTTPS beta API. A validated grant opens the existing WSS transport. Self-managed access works independently.
 
 `remote/enrollment.ts` owns the desktop link. Only the desktop can call `connect.enrollment` and subscribe
 to `connect.changed`. Copy the one-use invitation directly from the phone and check it before linking.
 The desktop generates its own Ed25519 key. Its QR shows only the public computer ID for the phone owner
 to verify in person. `pairing.start` with `connect: true` scopes the short-lived code to the invited peer.
-Local word confirmation is mandatory. Restart restores only a paired and still enrolled device. Removing
-the pairing retires the route, device token and sealed key. Start with a new invitation to rotate keys.
-A missing grant stops access without deleting trust. Reconnect after restoring membership. Test with
-`packages/daemon/test/connect-enrollment.test.ts` and backend `apps/connect/integration/enrollment.test.mjs`.
-Account authentication, native platform QA and independent review remain release blockers.
+Local word confirmation is mandatory. Restart restores only a paired and still enrolled device. Removal
+withdraws local device authority first. A transient revoke failure keeps the sealed route for retry. An invalid
+account session still permits local removal, though the relay may retain the route. An authenticated HTTP 410
+retires the pairing. Grant denial or timeout preserves local pairing. Reconnect after restoring beta access.
+Start with a new phone invitation to rotate pairing keys.
+
+Verify locally with `packages/daemon/test/beta-account.test.ts`, `packages/daemon/test/connect-beta-boot.test.ts`
+and `packages/daemon/test/connect-enrollment.test.ts`. Live activation, native platform QA and independent
+review remain pending.
 
 `server/connect.ts` owns the outbound socket, handshake, retry and shutdown. `server/ws.ts` admits a
 Connect caller only as a paired device. The device registry binds a separate token hash to the verified
