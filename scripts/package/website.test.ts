@@ -47,9 +47,8 @@ it('names the three featured CLIs in the hero and keeps the full list in the pop
   assert.isDefined(menu);
   const rest = page.replace(menu, '');
   assert.match(rest, /<button[^>]+popovertarget="providers"/);
-  const labels = [...menu.matchAll(/<li>([\s\S]*?)<\/li>/g)].map(([, row]) =>
-    row.replace(/<[^>]+>/g, '').trim(),
-  );
+  const labels = [...menu.matchAll(/<\/svg>([^<]+)<\/li>/g)].map(([, label]) => label.trim());
+  expect(labels).toHaveLength(menu.match(/<li>/g)?.length ?? 0);
   const expected = Object.values(PROVIDERS).map(({ label }) => label);
   assert.deepEqual(labels.sort(), expected.sort());
   assert.match(rest, /Run Claude Code, Codex, Gemini and more side by side/);
