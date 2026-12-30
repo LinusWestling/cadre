@@ -20,6 +20,7 @@ import { canTrack, taskRepo } from '../../domains/sessions/task.ts';
 import { useDefaultMode } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { selectSession } from '../../state/reviewLink.ts';
+import { openingPrompt } from './board.ts';
 
 type Props = {
   board: TaskBoard;
@@ -120,6 +121,7 @@ export function BoardChat({ board, task, repo, sessions, locked, close }: Props)
         </div>
       ) : (
         <StartChat
+          key={task.id}
           board={board}
           task={task}
           repo={repo}
@@ -199,12 +201,13 @@ function StartChat({
   const [mode, setMode] = useState<ApprovalMode | null>(null);
   const [checkout, setCheckout] = useState('main');
   const [model, setModel] = useState<string>();
-  const [prompt, write] = useState(() =>
-    [task.title, task.description, ...task.criteria.map((c) => `- ${c.text}`)].filter(Boolean).join('\n'),
-  );
+  const external = !!task.sourceUrl;
+  const [prompt, write] = useState(() => openingPrompt(task));
   const [send] = useState(() => crypto.randomUUID().replaceAll('-', ''));
   const configured = useDefaultMode(info?.backend);
-  const effectiveMode = resolveDraftMode(mode, undefined, backend ? configured : defaults.mode, info?.modes);
+  const effectiveMode = external
+    ? (mode ?? 'ask')
+    : resolveDraftMode(mode, undefined, backend ? configured : defaults.mode, info?.modes);
   const [ask, confirm] = useState(false);
   const [start, busy] = useAction(async () => {
     if (!info) return;
@@ -214,7 +217,7 @@ function StartChat({
       provider: info.provider,
       mode: effectiveMode,
       worktree: checkout === 'main' || checkout === 'new' ? checkout : { path: checkout },
-      title: task.title,
+      title: external ? 'GitHub issue' : task.title,
       prompt,
       model: (model ?? (!backend ? defaults.model : undefined)) || undefined,
       effort: !backend && model === undefined ? defaults.effort : undefined,
@@ -222,6 +225,7 @@ function StartChat({
         taskId: task.id,
         revision: task.revision,
         boardRevision: board.revision,
+        externalMode: external ? effectiveMode : undefined,
         clientSendId: send,
       },
     });
@@ -268,6 +272,11 @@ function StartChat({
           value={effectiveMode}
           onChange={(e) => setMode(e.target.value as ApprovalMode)}
         >
+          {external && !info?.modes.some((m) => m.mode === 'ask' && m.native !== null) && (
+            <option value="ask" disabled>
+              Choose permissions
+            </option>
+          )}
           {info?.modes
             .filter((m) => m.native !== null)
             .map((m) => (
@@ -295,6 +304,9 @@ function StartChat({
         </select>
       </div>
       <label className="stack gap-1">
+        {external && (
+          <span className="t2 sm">External GitHub issue · Review it and write your own instructions.</span>
+        )}
         Opening prompt
         <textarea
           className="in"
@@ -316,18 +328,32 @@ function StartChat({
         <button
           type="button"
           className="btn pri"
-          disabled={busy || locked || !backendReady(info).ok || !prompt.trim()}
-          onClick={() => (effectiveMode === 'yolo' ? confirm(true) : start())}
+          disabled={
+            busy ||
+            locked ||
+            !backendReady(info).ok ||
+            !prompt.trim() ||
+            (external &&
+              (prompt.trim() === task.title.trim() ||
+                !info?.modes.some((m) => m.mode === effectiveMode && m.native !== null)))
+          }
+          onClick={() =>
+            effectiveMode === 'yolo' || (external && effectiveMode !== 'ask') ? confirm(true) : start()
+          }
         >
           {busy ? 'Starting…' : 'Start and send'}
         </button>
       </div>
       {ask && (
         <ConfirmModal
-          title="Start in Yolo?"
-          body="This session can run tools without asking for permission."
+          title={'Start in ' + MODES[effectiveMode].label + '?'}
+          body={
+            effectiveMode === 'yolo'
+              ? 'This session can run tools without asking for permission.'
+              : 'You are changing permissions for a task from an external issue.'
+          }
           danger
-          confirmLabel="Start in Yolo"
+          confirmLabel={'Start in ' + MODES[effectiveMode].label}
           onCancel={() => confirm(false)}
           onConfirm={() => {
             confirm(false);

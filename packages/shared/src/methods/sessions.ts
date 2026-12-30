@@ -171,7 +171,12 @@ export const sessionMethods = {
       .object({
         repoId,
         taskStart: z
-          .strictObject({ ...card, boardRevision, clientSendId: z.string().regex(/^[0-9a-f]{32}$/) })
+          .strictObject({
+            ...card,
+            boardRevision,
+            externalMode: approvalMode.optional(),
+            clientSendId: z.string().regex(/^[0-9a-f]{32}$/),
+          })
           .optional(),
         provider: providerId,
         backend: backendId.optional(),

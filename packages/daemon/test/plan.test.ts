@@ -18,7 +18,7 @@ const source = { searchId: randomUUID(), github: 'acme/app', limit: 1, query: ''
 
 it('pairs phones with note metadata and body on demand, never to-dos or policy', async () => {
   const { ctx, router, events, call, dataDir } = await testContext();
-  registerPlan(router, ctx);
+  registerPlan(router, ctx, async () => []);
   const p = note();
   expect(await call('plan.saveNote', p, device)).toMatchObject({
     ok: true,
@@ -137,4 +137,18 @@ it('never overwrites corrupt personal data on startup', async () => {
   await writeFile(path, '{"bad":1}');
   await expect(testContext({ dataDir })).rejects.toThrow();
   expect(await readFile(path, 'utf8')).toBe('{"bad":1}');
+});
+
+it('exposes hidden formatting in issue titles and rejects mismatched manual import metadata', async () => {
+  const { ctx, router, call } = await testContext();
+  registerPlan(router, ctx, async () => []);
+  const row = issuePage(JSON.stringify([{ ...issue, title: 'Check\u202e \u200bthis\nissue' }]), source)
+    .issues[0]!;
+  expect(row.title).toBe('Check[U+202E] [U+200B]this issue');
+  const long = issuePage(JSON.stringify([{ ...issue, title: '\u200B'.repeat(160) }]), source);
+  expect(long.issues[0]?.title).toHaveLength(500);
+  expect(await call('plan.importIssues', { issues: [{ ...row, repo: 'other/repo' }] })).toMatchObject({
+    ok: false,
+  });
+  expect(ctx.plan.todos()).toEqual([]);
 });

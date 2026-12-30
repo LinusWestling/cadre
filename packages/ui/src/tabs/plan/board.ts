@@ -41,3 +41,9 @@ export function retryMove(task: BoardTask, board: Pick<TaskBoard, 'revision' | '
   if (!column || (previous.beforeId && !column.taskIds.includes(previous.beforeId))) return;
   return moveCard(task, column, board.revision, previous.beforeId);
 }
+
+export function openingPrompt(task: BoardTask) {
+  return task.sourceUrl
+    ? ''
+    : [task.title, task.description, ...task.criteria.map((c) => `- ${c.text}`)].filter(Boolean).join('\n');
+}

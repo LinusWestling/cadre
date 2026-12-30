@@ -20,13 +20,13 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 
 ### `plan`
 - **Owns** versioned personal notes, to-dos, import identities and agent access in the desktop data directory.
-- **Public** `plan/index.ts` exports registerPlan and PlanStore. Notes RPCs and metadata events are available to paired devices.
+- **Public** `plan/index.ts` exports registerPlan, PlanStore and pollImports. See [automatic imports](plan/README.md) for the read and commit contract, trust boundary and recovery. Notes RPCs and metadata events are available to paired devices.
 - **Writes** validate revisions inside a queue and publish only after atomic persistence. Promotion records its target before requesting an idempotent card from sessions. Git owns read-only issue lookup.
 - **Access** defaults to none per section, with a separate board level for each repository. Hub checks the daemon policy for each call. The grants govern Cadre tools. They do not sandbox processes with arbitrary filesystem access.
 
 ### `git`
 - **Owns:** Git argv execution, status/diff/refs/history/stash/merge/conflicts, serialized index writes and watchers.
-- **Entry / public:** `git/index.ts` → `registerGit`, `readHead`; contract `runner.ts` → `runGit`, `git`, `GitError`.
+- **Entry / public:** `git/index.ts` → `registerGit`, `readHead`, `recentIssues`; contract `runner.ts` → `runGit`, `git`, `GitError`.
 - **Files:** `ops.ts` RPC operations; `status.ts` HEAD/status; `diff.ts` diffs; `refs.ts` branches; `history.ts`
   log/show/stash; `merge.ts` merge/conflicts; `mergeBack.ts` guarded commits and merges;
   `action.ts` operation results; `changes.ts`, `checkoutStatus.ts`

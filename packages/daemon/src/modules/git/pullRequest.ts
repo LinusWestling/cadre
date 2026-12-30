@@ -1,4 +1,4 @@
-import type { GitPullRequest, ParsedParams } from '@aieditor/shared';
+import type { GitPullRequest, ParsedParams, PlanIssue } from '@aieditor/shared';
 import { planIssue } from '@aieditor/shared';
 import { fail } from '../../core/errors.ts';
 import type { RepoRef } from './action.ts';
@@ -162,8 +162,13 @@ export async function createPullRequest(
   return { number, url: pullUrl(p.github, number), head: snapshot.head, base: p.base, ci: 'unknown' };
 }
 
-export function issuePage(raw: string, { github, limit }: ParsedParams<'git.listIssues'>) {
-  const rows = json(raw);
+export function issuePage(
+  raw: string,
+  { github, limit }: Pick<ParsedParams<'git.listIssues'>, 'github' | 'limit'>,
+) {
+  return normalizeIssues(json(raw), github, limit);
+}
+function normalizeIssues(rows: unknown, github: string, limit: number) {
   if (!Array.isArray(rows)) return fail('git_failed', 'Could not read GitHub issues.');
   const issues = rows.slice(0, limit).map((row) => {
     if (
@@ -200,4 +205,69 @@ export async function listIssues(path: string, p: ParsedParams<'git.listIssues'>
   ];
   if (p.query) args.push('--search', p.query);
   return issuePage(await gh({ id: 'issues', path }, args, signal), p);
+}
+
+// Fetch only issue metadata. Search indexes can lag and the REST issues endpoint includes PRs and bodies.
+const recentIssuesQuery = `query($owner:String!, $name:String!, $cursor:String){
+ repository(owner:$owner,name:$name){
+   issues(states:[OPEN],first:50,orderBy:{field:CREATED_AT,direction:DESC},after:$cursor){
+     nodes{id number title url createdAt}
+     pageInfo{hasNextPage endCursor}
+   }
+ }
+}`;
+export async function recentIssues(
+  path: string,
+  github: string,
+  since: number,
+  signal: AbortSignal,
+  run = gh,
+) {
+  const [owner, name] = github.split('/');
+  const issues: PlanIssue[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 20; page++) {
+    signal.throwIfAborted();
+    const raw = await run(
+      { id: 'issues', path },
+      [
+        'api',
+        '--hostname',
+        'github.com',
+        'graphql',
+        '-f',
+        'query=' + recentIssuesQuery,
+        '-f',
+        'owner=' + owner,
+        '-f',
+        'name=' + name,
+        ...(cursor ? ['-f', 'cursor=' + cursor] : []),
+      ],
+      signal,
+    );
+    const result = json(raw);
+    const connection = result?.data?.repository?.issues;
+    const info = connection?.pageInfo;
+    if (
+      result?.errors?.length ||
+      !Array.isArray(connection?.nodes) ||
+      connection.nodes.length > 50 ||
+      typeof info?.hasNextPage !== 'boolean'
+    )
+      return fail('git_failed', 'Incomplete GitHub issue page.');
+    const rows = [];
+    let reached = false;
+    for (const node of connection.nodes) {
+      const time = Date.parse(node?.createdAt);
+      if (!Number.isFinite(time)) return fail('git_failed', 'Missing issue date.');
+      if (time < since) reached = true;
+      else rows.push(node);
+    }
+    issues.push(...normalizeIssues(rows, github, 50).issues);
+    if (reached || !info.hasNextPage) return issues;
+    if (typeof info.endCursor !== 'string' || !info.endCursor || info.endCursor === cursor)
+      return fail('git_failed', 'Invalid GitHub cursor.');
+    cursor = info.endCursor;
+  }
+  return fail('git_failed', 'Too many new GitHub issues.', { reason: 'window_limit' });
 }

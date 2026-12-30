@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import {
+  type IssueFeed,
+  issueFeed,
   type NoteSummary,
   type ParsedParams,
   type PlanAccess,
+  type PlanIssue,
   type PlanLevel,
   type PlanNote,
   type PlanSection,
@@ -13,6 +16,7 @@ import {
   planNote,
   planTodo,
   TASK_LIMITS,
+  unseenImports,
 } from '@aieditor/shared';
 import { z } from 'zod';
 import type { DaemonContext } from '../../core/context.ts';
@@ -22,7 +26,12 @@ import { readJson, writeJson } from '../../core/jsonFile.ts';
 
 const defaults: PlanAccess = { revision: 0, boards: {}, notes: 'none', todos: 'none' };
 const noteFile = z.object({ version: z.literal(1), rows: planNote.array() });
-const todoFile = z.object({ version: z.literal(1), rows: planTodo.array() });
+const todoFile = z.object({
+  version: z.literal(1),
+  rows: planTodo.array(),
+  feeds: issueFeed.array().default([]),
+  dismissed: z.record(z.string(), z.number()).default({}),
+});
 const policyFile = z.object({ version: z.literal(1), access: planAccess });
 function summary({ text, ...note }: PlanNote): NoteSummary {
   const [first, second] = text
@@ -40,6 +49,9 @@ function checked<T extends PlanNote>(rows: T[], p: PlanVersion): T {
   return item;
 }
 
+export function feedSince(feed: IssueFeed) {
+  return Math.max(feed.enabledAt, (feed.lastSync ?? 0) - 5 * 60_000);
+}
 export class PlanStore {
   readonly #path: string;
   readonly #bus: EventBus;
@@ -48,6 +60,8 @@ export class PlanStore {
     todos: [],
     access: defaults,
   };
+  #feeds: IssueFeed[] = [];
+  #dismissed: Record<string, number> = {};
   #tail = Promise.resolve();
   constructor(dir: string, bus: EventBus) {
     this.#path = path.join(dir, 'plan');
@@ -62,9 +76,12 @@ export class PlanStore {
       readJson(this.#file('todos'), { version: 1, rows: [] }),
       readJson(this.#file('access'), { version: 1, access: defaults }),
     ]);
+    const saved = todoFile.parse(todos);
+    this.#feeds = saved.feeds;
+    this.#dismissed = saved.dismissed;
     this.#data = {
       notes: noteFile.parse(notes).rows,
-      todos: todoFile.parse(todos).rows,
+      todos: saved.rows,
       access: policyFile.parse(policy).access,
     };
   }
@@ -126,14 +143,26 @@ export class PlanStore {
       )
       .map((x) => (section === 'notes' ? summary(x) : x));
   }
-  async #write(section: PlanSection, upsert: PlanTodo[], removed: string[] = []) {
+  async #write(section: PlanSection, upsert: PlanTodo[], removed: string[] = [], feeds = this.#feeds) {
     const ids = new Set([...removed, ...upsert.map((x) => x.id)]);
     const rows = [...this.#data[section].filter((x) => !ids.has(x.id)), ...upsert];
     const next = { ...this.#data, [section]: rows };
-    await writeJson(this.#file(section), { version: 1, rows }, 'compact');
+    if (section === 'todos') {
+      // Deletions within an overlapping read window must survive retries, including a manual import race.
+      const dismissed = { ...this.#dismissed };
+      if (removed.length && feeds.length) {
+        for (const row of this.todos())
+          if (row.source && ids.has(row.id)) dismissed[row.source.key] = Date.now();
+      }
+      for (const [key, at] of Object.entries(dismissed))
+        if (!feeds.some((f) => feedSince(f) <= at)) delete dismissed[key];
+      await writeJson(this.#file(section), { version: 1, rows, feeds, dismissed }, 'compact');
+      this.#feeds = feeds;
+      this.#dismissed = dismissed;
+    } else await writeJson(this.#file(section), { version: 1, rows }, 'compact');
     this.#data = next;
     if (section === 'notes') this.#bus.emit('plan.notes', { upsert: upsert.map(summary), removed });
-    else this.#bus.emit('plan.todos', { upsert, removed });
+    else if (upsert.length || removed.length) this.#bus.emit('plan.todos', { upsert, removed });
   }
   save(section: PlanSection, p: ParsedParams<'plan.saveNote'>, agent = false) {
     return this.#run(async () => {
@@ -176,13 +205,33 @@ export class PlanStore {
       return null;
     });
   }
-  importIssues({ issues }: ParsedParams<'plan.importIssues'>) {
+  get feeds() {
+    return this.#feeds;
+  }
+  configure(repo: string, enable: boolean) {
     return this.#run(async () => {
-      const keys = new Set(this.todos().map((x) => x.source?.key));
+      if (this.feeds.some((f) => f.repo === repo) === enable) return;
+      if (enable && this.feeds.length >= 10)
+        fail('bad_request', 'Automatic import supports up to 10 repositories.');
+      const feeds = this.feeds.filter((f) => f.repo !== repo);
+      if (enable) feeds.push({ repo, enabledAt: Date.now(), lastSync: null, added: 0 });
+      await this.#write('todos', [], [], feeds);
+    });
+  }
+  importIssues(
+    { issues }: { issues: PlanIssue[] },
+    sync?: { feed: IssueFeed; started: number; signal: AbortSignal },
+  ) {
+    return this.#run(async () => {
+      if (sync) {
+        sync.signal.throwIfAborted();
+        if (!this.feeds.includes(sync.feed) || issues.some((i) => i.repo !== sync.feed.repo))
+          return conflict();
+      }
+      const known = this.todos().map((x) => x.source?.key);
+      if (sync) known.push(...Object.keys(this.#dismissed));
       const added: PlanTodo[] = [];
-      for (const { title, ...source } of issues) {
-        if (keys.has(source.key)) continue;
-        keys.add(source.key);
+      for (const { title, ...source } of unseenImports(issues, known)) {
         const now = Date.now();
         added.push({
           id: randomUUID(),
@@ -195,7 +244,12 @@ export class PlanStore {
           archivedAt: null,
         });
       }
-      if (added.length) await this.#write('todos', added);
+      if (sync) {
+        const feeds = this.feeds.map((f) =>
+          f === sync.feed ? { ...f, lastSync: sync.started, added: added.length } : f,
+        );
+        await this.#write('todos', added, [], feeds);
+      } else if (added.length) await this.#write('todos', added);
       return { added: added.length, skipped: issues.length - added.length };
     });
   }

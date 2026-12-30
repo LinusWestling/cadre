@@ -47,3 +47,7 @@
 .plan-grant>div{display:flex;align-items:baseline;gap:10px}
 .plan-grant b{margin:0}
 }
+
+.plan-sync{display:grid;gap:var(--s2);padding:var(--s3);background:var(--sunk);border:1px solid var(--line);border-radius:var(--r2);overflow-wrap:anywhere}
+.plan-sync .grow{flex:1 1 12rem}
+.plan-sync .plan-row{padding-top:var(--s2);border-top:1px solid var(--line-2)}

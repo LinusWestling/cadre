@@ -15,7 +15,7 @@ import type {
 } from './domain/approvals.ts';
 import type { Connector } from './domain/connectors.ts';
 import type { GitStatus, RepoInfo } from './domain/git.ts';
-import type { NoteSummary, PlanAccess, PlanChange, PlanTodo } from './domain/plan.ts';
+import type { IssueSync, NoteSummary, PlanAccess, PlanChange, PlanTodo } from './domain/plan.ts';
 import type {
   DevServerLog,
   DevServerState,
@@ -41,6 +41,7 @@ export interface EventMap {
   };
   'plan.notes': PlanChange<NoteSummary>;
   'plan.todos': PlanChange<PlanTodo>;
+  'plan.sync': IssueSync[];
   'plan.access': PlanAccess;
   'repo.updated': RepoInfo;
   /** Taken off the project lists. */
@@ -103,6 +104,7 @@ export interface EventMap {
 export type EventTopic = keyof EventMap;
 
 export const DESKTOP_ONLY_TOPICS: ReadonlySet<EventTopic> = new Set<EventTopic>([
+  'plan.sync',
   'plan.access',
   'plan.deleteRequested',
   'plan.todos',

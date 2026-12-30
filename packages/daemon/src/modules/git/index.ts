@@ -187,3 +187,4 @@ export function registerGit(router: Router, ctx: DaemonContext): void {
     write(repoId, (r) => ops.resolve(r, path, content, remove, side)),
   );
 }
+export { recentIssues } from './pullRequest.ts';

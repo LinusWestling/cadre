@@ -1,4 +1,4 @@
-import type { NoteSummary, PlanTodo } from '@aieditor/shared';
+import type { IssueSync, NoteSummary, PlanTodo } from '@aieditor/shared';
 import { useEvent, useRpc } from '../../api/hooks.ts';
 import { createLiveValue, liveFamily, useLiveList, useLiveValue } from '../../api/live.ts';
 import { applyChange } from './logic.ts';
@@ -46,4 +46,16 @@ export function useNote(id: string | undefined) {
       result.reload();
   });
   return result;
+}
+
+export const syncStatus = liveFamily<IssueSync[] | undefined>(
+  (api) => ({
+    initial: undefined,
+    load: () => api.call('plan.syncStatus', {}),
+    on: { 'plan.sync': (_, value) => value },
+  }),
+  true,
+);
+export function useIssueSync() {
+  return useLiveValue(syncStatus);
 }

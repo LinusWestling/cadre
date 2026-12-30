@@ -2,7 +2,7 @@ import type { BoardColumn, BoardTask, TaskBoard } from '@aieditor/shared';
 import { expect, it } from 'vitest';
 import { FakeApi, flush } from '../../../test/support/fakeApi.ts';
 import { boardStores } from '../../domains/sessions/data.ts';
-import { dropBefore, moveCard, reorder, retryMove, stepCard } from './board.ts';
+import { dropBefore, moveCard, openingPrompt, reorder, retryMove, stepCard } from './board.ts';
 
 const task: BoardTask = {
   id: 'b',
@@ -80,4 +80,11 @@ it('only retries a move against a destination that still contains the selected n
   expect(retryMove(task, board, move)).toEqual({ ...move, boardRevision: 10 });
   expect(retryMove(task, { ...board, columns: [] }, move)).toBeUndefined();
   expect(retryMove(task, { ...board, columns: [{ ...col, taskIds: ['c'] }] }, move)).toBeUndefined();
+});
+
+it('keeps external card contents out of the opening prompt even for legacy links', () => {
+  expect(openingPrompt(task)).toBe('Two');
+  expect(
+    openingPrompt({ ...task, description: 'External', sourceUrl: 'https://github.com/acme/app/issues/1' }),
+  ).toBe('');
 });

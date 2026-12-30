@@ -16,7 +16,7 @@ import type {
   GitTaskChecks,
   GitTaskResult,
 } from '../domain/git.ts';
-import type { PlanIssue } from '../domain/plan.ts';
+import { githubRepo, type PlanIssue } from '../domain/plan.ts';
 import { def } from './def.ts';
 import { gitRef, relPath, repoId, repoOnly } from './schemas.ts';
 
@@ -42,10 +42,7 @@ export const gitMethods = {
     z
       .object({
         searchId: z.uuid(),
-        github: z
-          .string()
-          .max(200)
-          .regex(/^[\w-]+\/[\w.-]+$/),
+        github: githubRepo,
         query: z.string().max(200),
         limit: z.int().min(1).max(200),
       })

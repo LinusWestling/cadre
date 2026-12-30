@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {
+  githubRepo,
+  type IssueSync,
   type NoteSummary,
   type PlanAccess,
   type PlanNote,
@@ -34,6 +36,11 @@ export const planMethods = {
   'plan.saveTodo': def<PlanTodo>()(saveTodo, 'desktop'),
   'plan.archiveTodo': def<PlanTodo>()(archive, 'desktop'),
   'plan.deleteTodos': def<null>()(purge, 'desktop'),
+  'plan.syncStatus': def<IssueSync[]>()(empty, 'desktop'),
+  'plan.syncIssues': def<null>()(
+    z.strictObject({ repo: githubRepo, action: z.enum(['enable', 'disable', 'now']) }),
+    'desktop',
+  ),
   'plan.importIssues': def<{ added: number; skipped: number }>()(
     z.object({ issues: z.array(planIssue).min(1).max(500) }).strict(),
     'desktop',

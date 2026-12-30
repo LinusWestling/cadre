@@ -674,6 +674,22 @@ export class LiveSessionRegistry implements SessionRegistry {
       if (this.#stopping) fail('conflict', 'the app is shutting down');
     }
     if (req.taskStart) {
+      // The board owner checks the same immutable card ID and revision again inside bindNew.
+      const card = this.board(root).tasks[req.taskStart.taskId];
+      if (card?.sourceUrl) {
+        if (
+          req.taskStart.externalMode !== mode ||
+          req.mode !== mode ||
+          !req.prompt?.trim() ||
+          req.prompt.trim() === card.title.trim()
+        )
+          fail(
+            'forbidden',
+            'Review the external issue, write your own instructions and confirm permissions.',
+          );
+        summary.title = 'GitHub issue';
+        e.userTitle = true;
+      }
       summary.taskStartId = req.taskStart.clientSendId;
       this.#handoffs.add(summary);
       try {

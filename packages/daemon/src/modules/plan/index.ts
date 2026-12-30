@@ -1,13 +1,18 @@
 import type { DaemonContext } from '../../core/context.ts';
 import type { Router } from '../../core/router.ts';
 import { mainTaskRepo } from '../sessions/index.ts';
+import { type IssueReader, issueSync } from './sync.ts';
 
+export { pollImports } from './pollImports.ts';
 export { PlanStore } from './store.ts';
 
-export function registerPlan(router: Router, { plan, onStop, sessions, repos }: DaemonContext) {
+export function registerPlan(router: Router, ctx: DaemonContext, read: IssueReader) {
+  const { plan, sessions, repos } = ctx;
   const root = async (repoId: string) => mainTaskRepo(repoId, (await repos.requireLocation(repoId)).path);
   router.register('plan.boardRoot', (p) => root(p.repoId));
-  onStop.push(() => plan.drain());
+  const sync = issueSync(ctx, read);
+  router.register('plan.syncStatus', sync.status);
+  router.register('plan.syncIssues', sync.change);
   router.register('plan.access', () => plan.access);
   router.register('plan.setAccess', (p) => plan.setAccess(p));
   router.register('plan.listTodos', () => plan.todos());
