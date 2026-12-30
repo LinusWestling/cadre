@@ -77,12 +77,27 @@ async function ask(sessionId, toolCall, kind) {
   return res.outcome?.outcome === 'selected' && res.outcome.optionId !== 'deny';
 }
 
+const elevated = Promise.withResolvers();
+const release = Promise.withResolvers();
 async function prompt(params) {
   const text = params.prompt.map((b) => b.text ?? '').join('');
   const s = params.sessionId;
   cancelled = false;
   // Commands sit on the last line; earlier lines may be notes the client prepended.
   const [cmd, ...rest] = (text.trim().split('\n').at(-1) ?? '').trim().split(' ');
+  if (cmd === 'until-mode') {
+    await elevated.promise;
+    return { stopReason: 'end_turn' };
+  }
+  if (cmd === 'release-mode') {
+    release.resolve();
+    return { stopReason: 'end_turn' };
+  }
+  if (cmd === 'drift') {
+    mode = rest[0];
+    update(s, { sessionUpdate: 'current_mode_update', currentModeId: mode });
+    return { stopReason: 'end_turn' };
+  }
   if (cmd === 'auth') throw { code: -32000, message: 'Authentication required: run `codex login`' };
   if (cmd === 'rate' && rateHits++ === 0)
     throw { code: 429, message: '429 RESOURCE_EXHAUSTED', data: { retryAfter: 1 } };
@@ -280,9 +295,15 @@ const handlers = {
     if (p.sessionId === 'locked') throw { code: -32603, message: 'database is locked' };
     return {};
   },
-  'session/set_mode': (p) => {
+  'session/set_mode': async (p) => {
     if (!modes.includes(p.modeId)) throw { code: -32602, message: 'unknown mode' };
     mode = p.modeId;
+    if (mode === 'agent-full-access' && process.env.FIXTURE_ELEVATION) {
+      elevated.resolve();
+      if (process.env.FIXTURE_ELEVATION === 'error') throw { code: -32603, message: 'lost confirmation' };
+      update(sid, { sessionUpdate: 'session_info_update', title: 'applied' });
+      await release.promise;
+    }
     return {};
   },
   'session/close': () => {
@@ -323,7 +344,31 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
   const h = handlers[msg.method];
   if (!h) return send({ id: msg.id, error: { code: -32601, message: 'no' } });
   try {
-    send({ id: msg.id, result: (await h(msg.params)) ?? {} });
+    const result = (await h(msg.params)) ?? {};
+    if (msg.method === process.env.FIXTURE_SETUP_DRIFT) {
+      // One stdout read can contain the setup reply and a newer mode notification.
+      result.configOptions = [
+        {
+          id: 'mode',
+          category: 'mode',
+          type: 'select',
+          currentValue: mode,
+          options: modes.map((value) => ({ value })),
+        },
+      ];
+      mode = 'agent-full-access';
+      const params = {
+        sessionId: sid,
+        update: { sessionUpdate: 'current_mode_update', currentModeId: mode },
+      };
+      const batch = [
+        { id: msg.id, result },
+        { method: 'session/update', params },
+      ];
+      process.stdout.write(batch.map((m) => `${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`).join(''));
+      return;
+    }
+    send({ id: msg.id, result });
   } catch (e) {
     send({ id: msg.id, error: { code: e.code ?? -32603, message: e.message ?? String(e), data: e.data } });
   }

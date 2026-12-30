@@ -1,13 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import {
-  type ChatItem,
-  type EventMap,
-  type EventTopic,
-  HUB_MCP_NAME,
-  type PermissionRequest,
-} from '@aieditor/shared';
+import { type ChatItem, HUB_MCP_NAME, type PermissionRequest } from '@aieditor/shared';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
@@ -16,50 +9,12 @@ import { ACP_PROFILES } from '../src/modules/agents/acp/profiles.ts';
 import { reverseApply, unifiedPatch } from '../src/modules/agents/editPatch.ts';
 import { registerSessions } from '../src/modules/sessions/index.ts';
 import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
-import { SettingsStore } from '../src/modules/settings/store.ts';
+import { setupAcp } from './support/acp.ts';
 import { device, testContext } from './support/context.ts';
 import { emptyRepo } from './support/git.ts';
 import { tempDir } from './support/tmp.ts';
 
-const FIXTURE = fileURLToPath(new URL('./fixtures/acp-agent.mjs', import.meta.url));
 const log = createLogger('test', true);
-
-async function setup(env: Record<string, string> = {}, existingDataDir?: string) {
-  const dataDir = existingDataDir ?? (await tempDir());
-  const bus = new EventBus();
-  const events: Array<{ topic: EventTopic; data: unknown }> = [];
-  bus.onAny((topic, data) => events.push({ topic, data }));
-  const settings = new SettingsStore(dataDir);
-  await settings.load();
-  const reg = new LiveSessionRegistry({
-    dataDir,
-    bus,
-    log,
-    settings,
-    env: () => ({ PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', ...env }),
-  });
-  await reg.load();
-  for (const profile of Object.values(ACP_PROFILES)) {
-    reg.registerBackend(
-      new AcpBackend(profile, {
-        resolveLaunch: () => ({ command: process.execPath, args: [FIXTURE], env, mock: false }),
-        log,
-        appVersion: 'test',
-        timeouts: { kill: 500 },
-      }),
-    );
-  }
-  const permission = () =>
-    new Promise<PermissionRequest>((resolve) => {
-      const off = bus.onAny((topic, data) => {
-        if (topic === 'permission.requested') {
-          off();
-          resolve(data as EventMap['permission.requested']);
-        }
-      });
-    });
-  return { reg, bus, events, dataDir, settings, permission };
-}
 
 const texts = (items: ChatItem[]) =>
   items.map((i) =>
@@ -83,7 +38,7 @@ describe('ACP sessions against the fixture agent', () => {
   afterAll(() => repo.cleanup());
 
   const make = async (env: Record<string, string> = {}, dataDir?: string) => {
-    const s = await setup(env, dataDir);
+    const s = await setupAcp(env, dataDir);
     regs.push(s.reg);
     return s;
   };

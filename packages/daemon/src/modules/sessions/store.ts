@@ -72,6 +72,9 @@ export interface Entry extends Omit<Persisted, 'pendingPrompt' | 'items'>, Timel
   /** Keep an old chat's task on disk, hidden until the repository task file can be read again. */
   unmigratedTask?: SessionSummary['task'];
   acceptingPrompt?: Promise<void>;
+  /** Serialize changes and permanently invalidate older Connect turns, even after switching back. */
+  modeChange?: Promise<SessionSummary>;
+  modeRevision?: number;
   /** Bumped on explicit Stop, including while a message's attachments are being saved. */
   promptStop?: number;
   hubConnected?: boolean;

@@ -42,8 +42,8 @@ process.stdin.on('data', (chunk) => {
 `;
 const AUTH_SETTLE_MS = 987_654;
 
-function backend() {
-  return new AcpBackend(ACP_PROFILES['codex-acp'], {
+function backend(id: keyof typeof ACP_PROFILES = 'codex-acp') {
+  return new AcpBackend(ACP_PROFILES[id], {
     resolveLaunch: () => ({
       command: process.execPath,
       args: ['--input-type=module', '-e', AGENT_SCRIPT],
@@ -145,5 +145,118 @@ describe('ACP SessionConfig.setEffort', () => {
     const { c, sinkLog } = config('high');
     await c.setEffort('high');
     expect(sinkLog.info.at(-1)).toEqual({ effort: 'high' });
+  });
+});
+
+describe('effective ACP approval mode', () => {
+  const mode = (currentValue: string): AcpConfigOption => ({
+    id: 'mode',
+    category: 'mode',
+    type: 'select',
+    currentValue,
+    options: ['read-only', 'workspace-write', 'agent-full-access'].map((value) => ({ value })),
+  });
+  const permission = (currentValue: string): AcpConfigOption => ({
+    id: 'permissionMode',
+    type: 'select',
+    currentValue,
+    options: ['default', 'auto', 'bypassPermissions'].map((value) => ({ value })),
+  });
+  const config = (id: keyof typeof ACP_PROFILES = 'codex-acp') => {
+    const request = vi.fn();
+    const c = new SessionConfig(
+      backend(id),
+      { request } as unknown as JsonRpcPeer,
+      recordingSink().sink,
+      () => 's',
+    );
+    return { c, request };
+  };
+
+  it.each(
+    [
+      [],
+      [mode('agent-full-access')],
+      [mode('unknown')],
+      [mode('read-only'), mode('read-only')],
+      [{ ...mode('read-only'), type: 'unsupported' }],
+      [{ ...mode('read-only'), options: [] }],
+    ].map((options) => ({ options })),
+  )('invalidates configuration drift without falling back to the legacy mode (%#)', async ({ options }) => {
+    const { c } = config();
+    c.read({
+      configOptions: [mode('read-only')],
+      modes: { currentModeId: 'read-only', availableModes: [{ id: 'read-only', name: 'Ask' }] },
+    });
+    await c.setMode('ask', true);
+    expect(c.verifiedMode).toBe('ask');
+    c.update(options);
+    expect(c.verifiedMode).toBeUndefined();
+    c.update([mode('read-only')]);
+    expect(c.verifiedMode).toBeUndefined();
+  });
+
+  it('requires a confirming select result and invalidates a late reply after an elevated update', async () => {
+    const { c, request } = config();
+    c.read({ configOptions: [mode('workspace-write')] });
+    request.mockResolvedValueOnce({});
+    await c.setMode('ask', true);
+    expect(c.verifiedMode).toBeUndefined();
+    request.mockResolvedValueOnce({ configOptions: [mode('read-only')] });
+    const change = c.setMode('ask');
+    c.reportMode('agent-full-access');
+    c.reportMode('read-only');
+    await change;
+    expect(c.verifiedMode).toBeUndefined();
+    request.mockResolvedValueOnce({ configOptions: [mode('read-only')] });
+    await c.setMode('ask');
+    expect(c.verifiedMode).toBe('ask');
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not trust an ambiguous legacy acknowledgement or a conflicting notification', async () => {
+    const { c, request } = config();
+    c.read({ modes: { currentModeId: 'read-only', availableModes: [{ id: 'read-only', name: 'Ask' }] } });
+    request.mockResolvedValueOnce(null);
+    await c.setMode('ask', true);
+    expect(c.verifiedMode).toBeUndefined();
+    request.mockImplementationOnce(async () => {
+      c.reportMode('agent-full-access');
+      return {};
+    });
+    await c.setMode('ask');
+    expect(c.verifiedMode).toBeUndefined();
+  });
+
+  it('requires both the MiniMax session and process permission, even in Plan', async () => {
+    const { c, request } = config('minimax-acp');
+    const modes = {
+      currentModeId: 'plan',
+      availableModes: ['default', 'plan'].map((id) => ({ id, name: id })),
+    };
+    c.read({ modes });
+    await c.setMode('plan', true);
+    expect(c.verifiedMode).toBeUndefined();
+    c.read({ modes, configOptions: [permission('bypassPermissions')] });
+    request.mockResolvedValueOnce({ configOptions: [permission('default')] });
+    await c.setMode('plan', true);
+    expect(c.verifiedMode).toBe('plan');
+    c.update([permission('bypassPermissions')]);
+    expect(c.verifiedMode).toBeUndefined();
+    request.mockResolvedValueOnce({ configOptions: [permission('auto')] }).mockResolvedValueOnce({});
+    await c.setMode('accept-edits');
+    expect(c.verifiedMode).toBe('accept-edits');
+    c.reportMode('plan');
+    expect(c.verifiedMode).toBeUndefined();
+  });
+
+  it('checks the permission control in config replies to unrelated changes', async () => {
+    const { c, request } = config();
+    c.read({ configOptions: [mode('read-only'), effortOption('low')] });
+    await c.setMode('ask', true);
+    expect(c.verifiedMode).toBe('ask');
+    request.mockResolvedValueOnce({ configOptions: [mode('agent-full-access'), effortOption('high')] });
+    await c.setEffort('high');
+    expect(c.verifiedMode).toBeUndefined();
   });
 });

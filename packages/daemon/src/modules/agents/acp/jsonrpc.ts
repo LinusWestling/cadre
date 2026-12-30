@@ -48,11 +48,22 @@ export class JsonRpcPeer {
     this.#onNotification = h;
   }
 
-  request<T = unknown>(method: string, params: unknown): Promise<T> {
+  /** onResult runs inline before any subsequent notification in the same stdout chunk. */
+  request<T = unknown>(method: string, params: unknown, onResult?: () => void): Promise<T> {
     if (this.#closed) return Promise.reject(this.#closed);
     const id = this.#nextId++;
     return new Promise<T>((resolve, reject) => {
-      this.#pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+      this.#pending.set(id, {
+        resolve: (value) => {
+          try {
+            onResult?.();
+            resolve(value as T);
+          } catch (error) {
+            reject(error);
+          }
+        },
+        reject,
+      });
       this.#send({ jsonrpc: '2.0', id, method, params });
     });
   }

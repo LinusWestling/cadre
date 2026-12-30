@@ -234,6 +234,7 @@ export class PromptDelivery {
 
   /** The backend just started: send the prompts that waited for it, in order. False when there were none. */
   sendPending(e: Entry): boolean {
+    this.cancelConnect(e);
     const list = this.#take(e);
     this.#sendAll(e, list);
     return list.length > 0;
@@ -241,6 +242,7 @@ export class PromptDelivery {
 
   /** The CLI could not start: the messages that wait for it say so in the chat until they are sent. */
   startFailed(e: Entry): void {
+    this.cancelConnect(e, true);
     for (const p of e.pendingPrompts ?? []) {
       const it = p.itemId ? findItem(e, p.itemId) : undefined;
       if (it?.kind === 'user' && it.delivery !== 'queued')
@@ -266,6 +268,19 @@ export class PromptDelivery {
     e.pendingPrompts = rest.length ? rest : undefined;
     this.#host.save(e);
     this.#host.update(e, { state: 'idle', statusLine: 'stopped' });
+  }
+
+  /** A mode change or failed launch cancels only the pending remote sends. */
+  cancelConnect(e: Entry, failedStart = false): void {
+    const pending = e.pendingPrompts;
+    if (!pending?.length) return;
+    if (e.rate && pending[0]?.canDeliver && !pending[0].canDeliver()) this.cancelRetry(e);
+    const rest = e.pendingPrompts?.filter((p) => {
+      if (!p.canDeliver || (!failedStart && p.canDeliver())) return true;
+      if (p.itemId) this.#mark(e, p.itemId, 'not-sent');
+      return false;
+    });
+    e.pendingPrompts = rest?.length ? rest : undefined;
   }
 
   /** Stop also drops user messages waiting for a CLI to start or resume. */
@@ -612,10 +627,10 @@ export class PromptDelivery {
 
   /** Send a prompt to the live backend without awaiting the turn; failures land in the transcript. */
   #run(e: Entry, prompt: PendingPrompt, rate: RateRole, whileWorking?: WhileWorking): void {
-    const { text, source: from, itemId: queuedId, files: images } = prompt;
+    const { text, source: from, itemId: queuedId, files: images, canDeliver } = prompt;
     const live = e.live;
     if (!live) return;
-    if (prompt.canDeliver && !prompt.canDeliver()) {
+    if (canDeliver && !canDeliver()) {
       if (queuedId) this.#mark(e, queuedId, 'not-sent');
       return;
     }
@@ -676,7 +691,7 @@ export class PromptDelivery {
     }
     const result = live.prompt(notes + (advice?.prefix ?? '') + body, from, {
       onStart: started,
-      canDeliver: prompt.canDeliver,
+      canDeliver: canDeliver && (() => e.live === live && canDeliver()),
       images,
       itemId: queuedId,
       whileWorking,

@@ -117,6 +117,21 @@ async function start(r: Rig, backend: AcpBackendId, prompt: string, mode?: Appro
 }
 
 describe('W2 × W0 mock personas', () => {
+  it.each(Object.keys(ACP_PROFILES) as AcpBackendId[])(
+    '%s: admits a Connect prompt in the confirmed safe mode',
+    async (backend) => {
+      const r = await rig();
+      const id = await start(r, backend, '#scenario:chat hello', 'accept-edits');
+      await until(r.reg, id, ['idle']);
+      await r.reg.prompt(id, '#scenario:chat check', 'device', undefined, false, undefined, () => true);
+      await until(r.reg, id, ['idle']);
+      expect(r.reg.items(id).find((i) => i.kind === 'user' && i.source === 'device')).toMatchObject({
+        delivery: 'sent',
+      });
+    },
+    30_000,
+  );
+
   it('probes every persona: installed, mock, signed in, persona mode table', async () => {
     const { reg } = await rig();
     const infos = await reg.probeAll(true);

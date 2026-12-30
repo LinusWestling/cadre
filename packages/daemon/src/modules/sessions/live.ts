@@ -817,6 +817,19 @@ export class LiveSessionRegistry implements SessionRegistry {
     const whileWorking = this.#canInterrupt(e) ? mode : mode && 'queue';
     const stop = e.promptStop;
     const stopped = () => e.promptStop !== stop;
+    // A stopped session may start, but the live handle must confirm its mode before handoff.
+    // Bind this send to the current revision, including time spent waiting for earlier appends.
+    const revision = e.modeRevision;
+    const authorized = canDeliver
+      ? () =>
+          !e.modeChange &&
+          e.modeRevision === revision &&
+          !this.#stopping &&
+          !e.closing &&
+          (!e.live || e.live.verifiedMode === e.summary.mode) &&
+          canDeliver()
+      : undefined;
+    if (authorized && !authorized()) fail('forbidden', 'Send this message from the desktop.');
     const previous = e.acceptingPrompt;
     let recorded!: () => void;
     const inChat = new Promise<void>((resolve) => {
@@ -833,7 +846,7 @@ export class LiveSessionRegistry implements SessionRegistry {
         recorded,
         clientSendId,
         background,
-        canDeliver,
+        authorized,
       ),
     );
     // The next message waits until this one has its place in the chat, not for a CLI that has to start first.
@@ -1386,14 +1399,40 @@ export class LiveSessionRegistry implements SessionRegistry {
     const e = this.#store.require(sessionId);
     if (mode === 'yolo' && !opts.confirmYolo) fail('forbidden', 'switching to yolo needs confirmYolo');
     if (e.childExternalId) fail('unsupported', "a sub-agent follows its parent's mode");
+    // Close admission synchronously, before waiting for startup, the catalog or another switch.
+    const change = Promise.resolve(e.modeChange)
+      .catch(() => {})
+      .then(() => this.#applyMode(e, mode, opts));
+    e.modeChange = change;
+    e.modeRevision = (e.modeRevision ?? 0) + 1;
+    this.#delivery.cancelConnect(e);
+    try {
+      return await change;
+    } finally {
+      if (e.modeChange === change) delete e.modeChange;
+    }
+  }
+
+  async #applyMode(e: Entry, mode: ApprovalMode, opts: RelaunchOpts): Promise<SessionSummary> {
+    const info = await this.#catalog.info(e.summary.backend);
     // A starting backend already captured its launch mode. Wait until it can apply this change.
     if (e.starting) await e.starting;
-    if (e.summary.mode === mode && !(opts.force && e.summary.pendingRelaunch?.reason === 'mode'))
+    const live = e.live;
+    if (this.#stopping || e.closing || this.#store.get(e.summary.id) !== e)
+      fail('conflict', 'The session closed during the mode change.');
+    if (
+      e.summary.mode === mode &&
+      (!live || !('verifiedMode' in live) || live.verifiedMode === mode) &&
+      !(opts.force && e.summary.pendingRelaunch?.reason === 'mode')
+    )
       return e.summary;
-    const info = await this.#catalog.info(e.summary.backend);
     const row = info?.modes.find((m) => m.mode === mode);
     if (row && row.native === null) fail('unsupported', row.note ?? 'mode not available for this agent');
-    if (e.live) await e.live.setMode(mode, opts);
+    if (live) {
+      await live.setMode(mode, opts);
+      if (this.#stopping || e.closing || e.live !== live)
+        fail('conflict', 'The session closed during the mode change.');
+    }
     const prev = e.summary.mode;
     this.#update(e, { mode });
     if (mode === 'yolo') this.#system(e, 'warn', 'You switched this session to Yolo.', 'yolo-on');

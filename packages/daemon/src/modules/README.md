@@ -261,10 +261,14 @@ the final response and revocation notice.
 
 `shared/connectAccess.ts` restricts methods, events and sessions. The router and handlers enforce those
 limits independently of the phone's presentation. Session delivery rechecks authority after asynchronous
-startup and before a queued ACP turn can interrupt, steer or dispatch. A rejected queued prompt becomes
-`not-sent`. Pending Connect sends do not resume from disk. A turn already handed to an agent stays under the
-desktop's control. The desktop retains its normal session history. Native alerts for Connect are informational.
-Self-managed devices keep their existing APNs actions.
+startup and before a queued ACP turn can interrupt, steer or dispatch. Only a live ACP handle with a
+confirmed mode matching the safe session summary can receive a Connect prompt. The ACP configuration
+checks the advertised mode, its acknowledgement and any separate permission control. Missing or
+conflicting evidence and mode drift block delivery until a new confirmation. The registry serializes
+mode changes, blocks admission before the first wait and cancels older Connect turns even if the user
+switches back. A rejected queued prompt becomes `not-sent`. Pending Connect sends do not resume from disk.
+A turn already handed to an agent stays under the desktop's control. The desktop retains its normal session history.
+Native alerts for Connect are informational. Self-managed devices keep their existing APNs actions.
 
 `git.status` uses a read without a new watcher. `git.trackedDiff` returns a staged or unstaged diff up to
 256 KiB for a literal path, with external diff and text conversion disabled. No arbitrary revisions or untracked

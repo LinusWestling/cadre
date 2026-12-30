@@ -112,6 +112,10 @@ export class AcpSession implements BackendSession {
     return this.#proc.child.pid;
   }
 
+  get verifiedMode(): ApprovalMode | undefined {
+    return this.isAlive() && this.#init?.protocolVersion === 1 ? this.#config.verifiedMode : undefined;
+  }
+
   /** Advertised native mode ids (modes or mode config option), for the registry's checks. */
   get advertisedModes(): string[] {
     return this.#config.modes;
@@ -148,6 +152,13 @@ export class AcpSession implements BackendSession {
           'connector-skipped',
         ),
       );
+    // The peer reads a whole chunk before our await resumes. Keep notifications following
+    // the reply separate from load history, including when that history is muted.
+    const afterSetup: Array<[string, unknown]> = [];
+    const openSession = (method: string, params: object) =>
+      peer.request<AcpSessionSetup>(method, params, () => {
+        peer.onNotification((m, p) => afterSetup.push([m, p]));
+      });
     let setup: AcpSessionSetup;
     const resumeId = this.#opts.resumeExternalId;
     if (resumeId) {
@@ -163,20 +174,19 @@ export class AcpSession implements BackendSession {
       }
       if (this.#opts.replayHistory && caps?.loadSession) {
         this.#replaying = true;
-        setup = await peer.request<AcpSessionSetup>('session/load', params);
+        setup = await openSession('session/load', params);
       } else if (caps?.sessionCapabilities?.resume) {
-        setup = await peer.request<AcpSessionSetup>('session/resume', params);
+        setup = await openSession('session/resume', params);
       } else if (caps?.loadSession) {
         // Load replays history we already have: swallow the replay.
         this.#replaying = true;
         const mute = this.#root;
         this.#byAcp.delete(resumeId);
-        setup = await peer.request<AcpSessionSetup>('session/load', params);
+        setup = await openSession('session/load', params);
         this.#byAcp.set(resumeId, mute);
       } else {
         throw new RpcFailure('unsupported', 'this CLI cannot resume sessions');
       }
-      peer.onNotification((m, p) => this.#onNotification(m, p));
       // Codex includes the configured current model in its select options even if unavailable.
       // Its legacy list contains only catalog entries, with the reasoning effort in brackets.
       const catalog = setup.models?.availableModels;
@@ -191,13 +201,15 @@ export class AcpSession implements BackendSession {
       if (this.#opts.replayHistory && caps?.loadSession) this.#root.endTurn();
       this.#replaying = false;
     } else {
-      setup = await peer.request<AcpSessionSetup>('session/new', { cwd: this.#opts.cwd, mcpServers });
+      setup = await openSession('session/new', { cwd: this.#opts.cwd, mcpServers });
       if (!setup.sessionId) throw new Error('agent returned no sessionId');
       this.#acpId = setup.sessionId;
       this.#root = this.#transcript(setup.sessionId, this.#opts.sessionId, this.#sink);
     }
+    peer.onNotification((m, p) => this.#onNotification(m, p));
     this.#sink.externalId(this.#acpId);
     this.#config.read(setup);
+    for (const [method, params] of afterSetup) this.#onNotification(method, params);
     await this.#config.applyStart(this.#opts);
     // The registry moves the session to idle, or straight into its first prompt.
   }
@@ -251,15 +263,19 @@ export class AcpSession implements BackendSession {
     ];
   }
 
-  async #drain(): Promise<void> {
-    if (this.#steering || this.#closing) return;
-    // Any urgent turn can interrupt the active one. Recheck the whole queue before
-    // choosing an interrupt, steering or dispatch, including requeued steering fallbacks.
+  #dropRevoked() {
     this.#queue = this.#queue.filter((turn) => {
       if (!turn.canDeliver || turn.canDeliver()) return true;
       turn.reject(Object.assign(new Error('cancelled'), { cancelled: true }));
       return false;
     });
+  }
+
+  async #drain(): Promise<void> {
+    if (this.#steering || this.#closing) return;
+    // Any urgent turn can interrupt the active one. Recheck the whole queue before
+    // choosing an interrupt, steering or dispatch, including requeued steering fallbacks.
+    this.#dropRevoked();
     if (this.#busy) {
       const first = this.#queue[0];
       if (!first || !this.#canInterrupt()) return;
@@ -427,6 +443,7 @@ export class AcpSession implements BackendSession {
   }
 
   setMode(mode: ApprovalMode, init: boolean | RelaunchOpts = false): Promise<void> {
+    this.#dropRevoked();
     return this.#config.setMode(mode, init);
   }
 
@@ -583,12 +600,18 @@ export class AcpSession implements BackendSession {
       }
       case 'config_option_update': {
         const opts = (u as { configOptions?: AcpConfigOption[] }).configOptions;
-        if (opts && t === this.#root) this.#config.update(opts);
+        if (t === this.#root) {
+          this.#config.update(opts);
+          this.#dropRevoked();
+        }
         return;
       }
       case 'current_mode_update': {
         const native = (u as { currentModeId?: string }).currentModeId;
-        if (t === this.#root) this.#config.reportMode(native);
+        if (t === this.#root) {
+          this.#config.reportMode(native);
+          this.#dropRevoked();
+        }
         return;
       }
       case 'agent_message_chunk': {
