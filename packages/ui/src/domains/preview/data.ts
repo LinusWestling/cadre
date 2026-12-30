@@ -17,24 +17,27 @@ export function keepLooking(reload: () => void, loading: () => boolean): () => v
 }
 
 /** The workspace's dev servers, configured and detected, kept current while the caller is on screen. */
-export function useDevServers(repoId: string | undefined): RpcState<DevServerState[]> {
+export function useDevServers(repoId: string | undefined, scanExternal = true): RpcState<DevServerState[]> {
   const managed = useRpc('devserver.state', repoId ? { repoId, scope: 'managed' } : null);
-  const external = useRpc('devserver.state', repoId ? { repoId, scope: 'external' } : null);
+  const external = useRpc('devserver.state', repoId && scanExternal ? { repoId, scope: 'external' } : null);
   const { reload: configured } = managed;
   const { reload: discover } = external;
   const reload = useCallback(() => {
     configured();
     discover();
   }, [configured, discover]);
-  const loading = useRef(external.loading);
-  loading.current = managed.loading || external.loading;
+  const loading = useRef(false);
+  loading.current = managed.loading || (scanExternal && external.loading);
   useEvent('devserver.state', (s) => {
     if (s.repoId === repoId) reload();
   });
   useEvent('devserver.activity', (s) => {
     if (s.repoId === repoId && s.phase === 'acting') reload();
   });
-  useEffect(() => (repoId ? keepLooking(reload, () => loading.current) : undefined), [repoId, reload]);
+  useEffect(
+    () => (repoId && scanExternal ? keepLooking(reload, () => loading.current) : undefined),
+    [repoId, reload, scanExternal],
+  );
   const data = useMemo(
     () => (managed.data || external.data ? [...(managed.data ?? []), ...(external.data ?? [])] : undefined),
     [managed.data, external.data],
@@ -44,7 +47,7 @@ export function useDevServers(repoId: string | undefined): RpcState<DevServerSta
     reload,
     error: managed.error ?? external.error,
     // A routine refresh must not replace the empty state with a discovery animation.
-    loading: (managed.loading && !managed.data) || (external.loading && !external.data),
+    loading: (managed.loading && !managed.data) || (scanExternal && external.loading && !external.data),
   };
 }
 

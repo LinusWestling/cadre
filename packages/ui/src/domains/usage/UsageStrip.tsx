@@ -1,5 +1,5 @@
 import type { ChatItem, PermissionRequest, SessionSummary } from '@aieditor/shared';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { useNow } from '../../design/hooks/useNow.ts';
 import { useApp } from '../../state/app.tsx';
@@ -18,6 +18,7 @@ import {
   fmtElapsed,
   orbShape,
   rereadWarning,
+  stripActivity,
   turnStart,
   withChildren,
 } from './statusbar.ts';
@@ -30,15 +31,32 @@ interface Props {
   inspector: ReturnType<typeof useUsageInspector>;
   /** The session's transcript: the plan, the running tool and how long the last turn took come from it. */
   items: readonly ChatItem[];
-  /** Files the agent changed, for "Done in 12m · 9 files changed". */
-  files?: number;
+  result?: { outcome: 'Error' | 'Interrupted' | 'Finished'; showChecks: boolean } | null;
+  changes: (showChecks: boolean) => ReactNode;
+  preview?: ReactNode;
+  onApproval?: (() => void) | undefined;
+  onResume?: (() => void) | undefined;
+  firstResult?: string | false | null;
   /** Pending approvals (any session): this session’s, and sub-agents needing you count. */
   perms?: readonly PermissionRequest[];
   onSelect?: (id: string) => void;
   onLanes?: (id: string) => void;
 }
 
-export function UsageStrip({ session, inspector, items, files = 0, perms = [], onSelect, onLanes }: Props) {
+export function UsageStrip({
+  session,
+  inspector,
+  items,
+  result,
+  changes,
+  preview,
+  onApproval,
+  onResume,
+  firstResult,
+  perms = [],
+  onSelect,
+  onLanes,
+}: Props) {
   const snap = useUsage();
   const { agents } = useAgents();
   const { api } = useApp();
@@ -79,20 +97,23 @@ export function UsageStrip({ session, inspector, items, files = 0, perms = [], o
   const plan = useMemo(() => planProgress(items), [items]);
   const tree = useMemo(() => buildTree(snap.sessions), [snap.sessions]);
   const subs = useMemo(() => subCounts(tree, id, new Set(perms.map((p) => p.sessionId))), [tree, id, perms]);
-  const activity = withChildren(
-    deriveActivity({
-      state,
-      items,
-      statusLine: session.statusLine,
-      plan,
-      approval: perms.some((p) => p.sessionId === id),
-      limitHit: state === 'paused' && session.usagePause ? session.usagePause : usage?.limitHit,
-      filesChanged: files,
-    }),
-    subs,
+  const activity = stripActivity(
+    withChildren(
+      deriveActivity({
+        state,
+        items,
+        statusLine: session.statusLine,
+        plan,
+        approval: perms.some((p) => p.sessionId === id),
+        limitHit: state === 'paused' && session.usagePause ? session.usagePause : usage?.limitHit,
+        filesChanged: 0,
+      }),
+      subs,
+    ),
+    result,
+    !!onApproval,
+    warning === 'limit',
   );
-
-  if (!snap.loaded) return null;
   const handoffTarget =
     session.origin !== 'subagent' &&
     rows.find(
@@ -115,10 +136,6 @@ export function UsageStrip({ session, inspector, items, files = 0, perms = [], o
       ? () => {
           if (!compacting) void compact();
         }
-      : undefined;
-  const otherLimit =
-    warning !== 'limit'
-      ? rows.find((row) => row.provider !== provider && atPlanLimit(row.usage))?.provider
       : undefined;
   const toggle = () => onOpenChange(!open);
   const startedAt = working ? turnStart(items) : undefined;
@@ -145,31 +162,42 @@ export function UsageStrip({ session, inspector, items, files = 0, perms = [], o
         onRefresh={() => void refresh()}
         onHandoff={planHandoff}
         onCompact={compactChat}
+        warning={
+          warning &&
+          (warning !== dismissed || warning === 'limit') && (
+            <ChatUsageWarning
+              warning={warning}
+              provider={provider}
+              usage={usage}
+              context={context}
+              rereadTokens={reread?.tokens}
+              onDismiss={() => {
+                usageButton.current?.focus();
+                setDismissed(warning);
+              }}
+              onRefresh={() => void refresh(provider)}
+              refreshing={refreshing}
+              onCompact={compactChat}
+              onHandoff={planHandoff}
+            />
+          )
+        }
       />
       <div className="sb-wrap usage-chat-strip" data-testid="usage-strip" data-state={activity.kind}>
-        {warning && (warning !== dismissed || warning === 'limit') && (
-          <ChatUsageWarning
-            warning={warning}
-            provider={provider}
-            usage={usage}
-            context={context}
-            rereadTokens={reread?.tokens}
-            onDismiss={() => {
-              usageButton.current?.focus();
-              setDismissed(warning);
-            }}
-            onRefresh={() => void refresh(provider)}
-            refreshing={refreshing}
-            onCompact={compactChat}
-            onHandoff={planHandoff}
-          />
-        )}
         <div className="sb" data-tone={activity.kind}>
           <ActivityView
             activity={activity}
             shape={orbShape(activity, items, working ? session.statusLine : undefined)}
             elapsed={startedAt ? fmtElapsed(now - Date.parse(startedAt)) : ''}
             onToggle={toggle}
+            firstResult={firstResult}
+            action={
+              activity.kind === 'approval'
+                ? onApproval
+                : activity.kind === 'stopped' || activity.kind === 'failed'
+                  ? onResume
+                  : undefined
+            }
             usage={{
               expanded: open,
               controls: open ? panelId : undefined,
@@ -193,6 +221,9 @@ export function UsageStrip({ session, inspector, items, files = 0, perms = [], o
             }
             now={now}
           />
+          {changes(activity.kind === 'ready' && !!result?.showChecks)}
+          <span className="sp" />
+          {preview}
           <ChatUsageMeters
             provider={provider}
             usage={usage}
@@ -202,7 +233,7 @@ export function UsageStrip({ session, inspector, items, files = 0, perms = [], o
             working={working}
             warnPct={warnPct}
             now={now}
-            otherLimit={otherLimit}
+            warning={!!warning && warning !== dismissed && warning !== 'limit'}
             button={usageButton}
             open={open}
             wide={wide}

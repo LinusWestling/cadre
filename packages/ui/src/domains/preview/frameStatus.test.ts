@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { activityLabel, documentChange, initialPage, pageLabel } from './frameStatus.ts';
-import { cardTrigger, previewServer } from './workspace.ts';
+import { cardTrigger, liveShortcut, previewServer } from './workspace.ts';
 
 it('separates the HTTP response, slow document load, ready state and subsequent navigation', () => {
   const start = initialPage(100);
@@ -38,10 +38,18 @@ it('opens only the server identified for the agent when two are available', () =
     configs: ['mine'],
   };
   const finished = { ...activity, phase: 'finished' as const };
-  const dismissed = { requestId: 'one', launchId: 'old' };
-  expect(cardTrigger(finished, 'old', dismissed)).toBeUndefined();
-  expect(cardTrigger(finished, 'new', dismissed)).toBe('launch');
-  expect(cardTrigger({ ...activity, requestId: 'two' }, 'old', dismissed)).toBe('request');
+  expect(cardTrigger(finished, 'new')).toBe('launch');
+  expect(cardTrigger(activity, 'old')).toBe('request');
   expect(previewServer(states, activity)).toBe(states[1]);
   expect(previewServer(states.slice(0, 1), activity)).toBeUndefined();
+});
+
+it('clears the live shortcut on stop, crash, disconnect and checkout switch', () => {
+  const server = { repoId: 'repo', configId: 'dev', status: 'running' as const };
+  expect(liveShortcut(undefined, 'repo')).toBe(false);
+  expect(liveShortcut(server, 'repo')).toBe(true);
+  for (const status of ['stopped', 'starting', 'crashed'] as const)
+    expect(liveShortcut({ ...server, status }, 'repo')).toBe(false);
+  expect(liveShortcut(server, undefined)).toBe(false);
+  expect(liveShortcut(server, 'other')).toBe(false);
 });

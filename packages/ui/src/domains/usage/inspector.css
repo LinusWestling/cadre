@@ -211,9 +211,17 @@
 /* Activity and usage share the space immediately above the composer. */
 .usage-chat-strip .sb {
   gap: var(--s2);
-  min-height: 30px;
-  padding: 0 var(--s1) var(--s1);
+  height: 40px;
+  padding: 0 var(--s1);
 }
+.usage-chat-strip .sb-act {
+  flex: 0 1 auto;
+  min-width: 22px;
+}
+.usage-chat-strip .sb-orb.done {color:var(--ok)}
+.usage-chat-strip .sb[data-tone=approval] .sb-what {color:var(--warn)}
+.usage-chat-strip .sb[data-tone=paused] .sb-what,
+.usage-chat-strip .sb[data-tone=failed] .sb-what {color:var(--bad)}
 .usage-chat-strip .sb-main {
   gap: var(--s1h);
 }
@@ -225,8 +233,7 @@
   flex: none;
   gap: var(--s1);
 }
-.sb button.usage-metrics-toggle,
-.sb button.usage-other-limit {
+.sb button.usage-metrics-toggle {
   display: inline-flex;
   align-items: center;
   gap: var(--s1h);
@@ -234,16 +241,11 @@
   min-height: var(--ctl);
   padding: 0 var(--s1h);
 }
-.sb button.usage-metrics-toggle:hover,
-.sb button.usage-other-limit:hover {
+.sb button.usage-metrics-toggle:hover {
   background: var(--hover);
 }
 .sb button.usage-metrics-toggle[aria-expanded="true"] > .i {
   color: var(--ac-text);
-}
-.sb button.usage-other-limit {
-  color: var(--bad);
-  font-size: var(--t-xs);
 }
 .usage-metric {
   display: inline-flex;
@@ -305,20 +307,16 @@
 .usage-warning[data-tone="limit"] > svg {
   color: var(--bad);
 }
-@container sb (max-width: 650px) {
-  .usage-metric-reset {
-    display: none;
-  }
+@container sb (max-width: 920px) {
+  .usage-metric-reset, .usage-cache-metric, .usage-quota:nth-of-type(n + 2) {display: none;}
 }
-@container sb (max-width: 550px) {
-  .sb button.usage-other-limit {
-    display: none;
-  }
+@container sb (max-width: 680px) {
+  .usage-metric-label, .usage-chat-strip .sb-dots {display: none;}
+  .usage-chat-strip .sb, .usage-chat-strip .sb-act {gap:var(--s1);}
 }
-@container sb (max-width: 405px) {
-  .usage-metric-label,
-  .usage-cache-metric,
-  .usage-quota:nth-of-type(n + 2) {
-    display: none;
-  }
+@container sb (max-width: 490px) {
+  .usage-quota, .usage-chat-strip .sb-dim {display:none;}
+}
+@container sb (max-width: 410px) {
+  .usage-metric {display:none;}
 }

@@ -1916,45 +1916,57 @@ button.mode.ag-wt.need {
   flex: 0 1 auto;
 }
 
-.ag-finish {
-  display: flex;
-  flex-wrap: wrap;
+.ag-finish,
+.sb button.ag-review,
+.sb button.ag-more,
+.sb button.ag-check-status {
+  display: inline-flex;
+  flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--s2) var(--s4);
-  margin: 0 var(--s4) var(--s1);
-  padding: 10px var(--s4);
-  border: 1px solid var(--line-2);
+  gap: var(--s1h);
+  height: 28px;
   border-radius: var(--r1);
+}
+.ag-finish, .sb > button.ag-review {
+  gap: 0;
   background: var(--sunk);
+  border: 1px solid var(--line-2);
 }
-.ag-finish-title,
-.ag-finish-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--s2);
+.sb button.ag-review, .sb button.ag-check-status {
+  padding: 0 var(--s2);
+  font-size: var(--t-xs);
 }
-.ag-finish-title {
-  font-size: var(--t-md);
-  font-weight: 500;
-}
-.ag-finish-context {
+.sb > button.ag-review { gap: var(--s1h); }
+.sb .ag-finish button { height: 100%; }
+.sb .ag-finish button.ag-review { border-radius: var(--r1) 0 0 var(--r1); }
+.sb button.ag-more {
+  justify-content: center;
+  width: 28px;
+  border-left: 1px solid var(--line-2);
+  border-radius: 0 var(--r1) var(--r1) 0;
   color: var(--text-2);
+}
+.sb button.ag-review:hover, .sb button.ag-more:hover, .sb button.ag-more[aria-expanded=true],
+.sb button.ag-check-status:hover { background:var(--hover); }
+.sb button.ag-review:disabled { opacity:.6; cursor:default; }
+.sb button.ag-check-status {
+  min-width: 24px;
+  flex-shrink: 1;
+  padding: 0 var(--s1);
   font-size: var(--t-sm);
-  margin-top: var(--s1);
-  overflow-wrap: anywhere;
 }
-.ag-finish-actions {
-  min-width: 0;
-  max-width: 100%;
+.sb button.ag-check-status[data-tone=ok] { color:var(--ok); }
+.sb button.ag-check-status[data-tone=err], .sb button.ag-retry { color:var(--bad); }
+.ag-review-lines { display:inline-flex; gap:var(--s1h); }
+@container sb (max-width: 760px) {
+  .ag-review-lines {display:none;}
 }
-.ag-finish-actions > .btn {
-  max-width: 100%;
-  text-decoration: none;
+@container sb (max-width: 600px) {
+  .ag-review-label, .ag-review-unit {display:none;}
 }
-.ag-finish-lines {
-  font-variant-numeric: tabular-nums;
+@container sb (max-width: 380px) {
+  .sb button.ag-review {padding-inline:var(--s1);}
+  .ag-review > .i {display:none;}
 }
 .ag-result-detail {
   overflow-wrap: anywhere;
@@ -1970,7 +1982,7 @@ button.mode.ag-wt.need {
 .ag-result-log > div + div {
   margin-top: var(--s2);
 }
-.ag-finish .modal > .ft {
+.modal:has(.ag-result-detail) > .ft {
   flex-wrap: wrap;
 }
 

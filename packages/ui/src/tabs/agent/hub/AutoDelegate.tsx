@@ -1,6 +1,6 @@
 import type { SessionSummary } from '@aieditor/shared';
 import { attempt } from '../../../api/action.ts';
-import { IconButton, Segmented, Toggle } from '../../../design/controls.tsx';
+import { Segmented, Toggle } from '../../../design/controls.tsx';
 import { usePopover } from '../../../design/hooks/usePopover.ts';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
 import { Popover } from '../../../design/Popover.tsx';
@@ -18,13 +18,10 @@ import { liveHubChildren } from './useHub.ts';
 export function AutoDelegateControl({
   session,
   sessions,
-  menuButton,
   reported,
 }: {
   session: SessionSummary;
   sessions: SessionSummary[];
-  /** Also render the "…" session-menu button that opens the popover (chat header). */
-  menuButton?: boolean;
   /** Children that reported back (see reportedChildren); they no longer count as running. */
   reported?: ReadonlySet<string>;
 }) {
@@ -53,9 +50,6 @@ export function AutoDelegateControl({
             Auto-delegate · <RollingNumber value={`${running}/${limits.maxRunningChildren}`} />
           </span>
         </button>
-      )}
-      {menuButton && (
-        <IconButton icon="more" label="Session menu" ghost className="sm" onClick={pop.toggle} />
       )}
       {pop.open && (
         <Popover align="right" width={310} className="hub-auto-pop" testId="autodelegate-pop">
