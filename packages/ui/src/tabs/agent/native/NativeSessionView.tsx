@@ -15,6 +15,7 @@ import { Empty } from '../../../design/layout.tsx';
 import { useModels } from '../../../domains/agents/data.ts';
 import { ModelControl } from '../../../domains/agents/ModelControl.tsx';
 import { type DraftPreset, rememberMode } from '../../../domains/agents/picks.ts';
+import { ConnectorOffer } from '../../../domains/connectors/ConnectorOffer.tsx';
 import { NativeAsk } from '../../../domains/sessions/components/NativeAttention.tsx';
 import { PendingSends } from '../../../domains/sessions/components/PendingSends.tsx';
 import { QuestionCard } from '../../../domains/sessions/components/QuestionCard.tsx';
@@ -224,6 +225,7 @@ export function NativeSessionView({
             onDismiss={sends.dismiss}
           />
         </div>
+        {desktop && <ConnectorOffer sessionId={s.id} />}
         {canTrack(s) && <TaskOffer session={s} task={s.task} />}
         {tracking && (
           <TaskEditor

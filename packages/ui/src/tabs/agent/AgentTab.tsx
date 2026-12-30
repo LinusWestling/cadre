@@ -19,6 +19,11 @@ import { readPref, writePref } from '../../design/hooks/usePref.ts';
 import { Empty } from '../../design/layout.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
 import { useApp } from '../../state/app.tsx';
+import {
+  integrationDraftRequests,
+  onboardingDraftNeeded,
+  useIntegrationDraftRequest,
+} from '../../state/integrationDraft.ts';
 import { SELECT_SESSION, takeSessionSelect } from '../../state/reviewLink.ts';
 import './agent.css';
 import { useAction } from '../../api/action.ts';
@@ -35,7 +40,7 @@ import { sidebarAnchor } from '../../domains/sessions/lanes.ts';
 import { taskFor, taskRows } from '../../domains/sessions/task.ts';
 import { useSessionVisits } from '../../domains/sessions/visits.ts';
 import { Chat } from './Chat.tsx';
-import { clearDraft } from './composerDraft.ts';
+import { clearDraft, prepareIntegrationDraft } from './composerDraft.ts';
 import { DraftChat } from './DraftChat.tsx';
 import { archiveDeletion, deleteArchived } from './deleteChats.ts';
 import { busyRepoIds } from './draftRepo.ts';
@@ -120,7 +125,11 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const [draftRepo, setDraftRepo] = useState<string | undefined>(undefined);
   const [draftKey, setDraftKey] = useState(0);
   const activeDraft = useRef(draftKey);
-  activeDraft.current = draftKey;
+  const [integrationDraft, setIntegrationDraft] = useState<{
+    key: string;
+    service: string | undefined;
+    repoId: string | undefined;
+  }>();
   const openingSend = useRef<{ sessionId: string; lift: OpeningSend } | null>(null);
   useLayoutEffect(
     () => () => {
@@ -133,23 +142,25 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   /** A session another screen asked for that is not shown yet (see the SELECT_SESSION effect below). */
   const [wanted, setWanted] = useState<string | null>(null);
   const startDraft = useCallback(
-    (repoId?: string, preset?: DraftPreset) => {
+    (repoId?: string, preset?: DraftPreset, integration?: typeof integrationDraft) => {
       // A draft is a choice made by hand: a session still waited for must not take its place later.
       switching.cancel();
       setLoadingRepo(undefined);
       setWanted(null);
       openingSend.current = null;
       // A repository's + names it; the general + clears an earlier pick, unless it leads back to an unsent draft.
-      if (repoId || preset || !draftUnsent) setWantRepo({ id: repoId ?? null, n: Date.now() });
+      const differentDraft = integration?.key !== integrationDraft?.key;
+      if (differentDraft && !repoId && !preset) setWantRepo(undefined);
+      else if (repoId || preset || (!draftUnsent && !integration))
+        setWantRepo({ id: repoId ?? null, n: Date.now() });
       setDraftPreset(preset);
-      if (preset) setDraftUnsent(false);
-      setDraftOpen((open) => {
-        if (!open || preset) setDraftKey((k) => k + 1);
-        return true;
-      });
+      setIntegrationDraft(integration);
+      if (preset || differentDraft) setDraftUnsent(false);
+      if (!draftOpen || preset || differentDraft) setDraftKey(++activeDraft.current);
+      setDraftOpen(true);
       setDraftActive(true);
     },
-    [draftUnsent, switching],
+    [draftOpen, draftUnsent, integrationDraft?.key, switching],
   );
   const selectDraft = useCallback(() => {
     switching.cancel();
@@ -161,18 +172,29 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   }, [switching]);
   const openDraft = useCallback(() => startDraft(), [startDraft]);
   const lastDraftRequest = useRef(0);
-  useEffect(() => {
-    if (!draftRequest || lastDraftRequest.current === draftRequest) return;
-    lastDraftRequest.current = draftRequest;
-    openDraft();
-  }, [draftRequest, openDraft]);
+  const integrationRequest = useIntegrationDraftRequest();
+  useLayoutEffect(() => {
+    const normal = !!draftRequest && lastDraftRequest.current !== draftRequest;
+    if (draftRequest) lastDraftRequest.current = draftRequest;
+    if (onboardingDraftNeeded(normal, !!integrationDraft, !!integrationRequest)) openDraft();
+    if (!integrationRequest) return;
+    if (!integrationDraftRequests.take(integrationRequest)) return;
+    const { service, prompt } = integrationRequest;
+    const key =
+      integrationDraft?.service === service && integrationDraft
+        ? integrationDraft.key
+        : prepareIntegrationDraft(service, prompt);
+    startDraft(undefined, undefined, { key, service, repoId: repo?.id });
+  }, [draftRequest, integrationDraft, integrationRequest, openDraft, repo?.id, startDraft]);
   const openDraftWith = useCallback((preset: DraftPreset) => startDraft(undefined, preset), [startDraft]);
   /** The + on a repository heading (All repositories): a new session that starts in that repository. */
   const openDraftIn = useCallback((repoId: string) => startDraft(repoId), [startDraft]);
   const dropDraft = useCallback(() => {
+    setDraftKey(++activeDraft.current);
     setDraftOpen(false);
     setDraftActive(false);
     setDraftUnsent(false);
+    setIntegrationDraft(undefined);
   }, []);
 
   // Keep the destination read-only until the entire window switches repositories.
@@ -259,11 +281,11 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     if (!loaded) return;
     if (choice === 'draft') {
       setSelectedState(null);
-      if (!draftActive) openDraft();
+      if (!draftActive && !integrationRequest) openDraft();
     } else if (choice?.id !== picked?.id || choice?.archived !== picked?.archived) {
       setSelectedState(choice ? { id: choice.id, archived: choice.archived } : null);
     }
-  }, [loaded, choice, picked, draftActive, openDraft]);
+  }, [loaded, choice, picked, draftActive, integrationRequest, openDraft]);
 
   // Code review and Preview show where this chat works. Runs again whenever this tab is shown, so a checkout picked
   // there by hand lasts until the user is back here.
@@ -532,6 +554,8 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
             onRepo={setDraftRepo}
             wantRepo={wantRepo}
             preset={draftPreset}
+            integration={integrationDraft}
+            onRegularDraft={openDraft}
             autoFocus={showDraft && !pending}
             onProvider={setDraftProv}
             onUnsent={(unsent) => {

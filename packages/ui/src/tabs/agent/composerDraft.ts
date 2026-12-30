@@ -168,6 +168,17 @@ export function clearDraft(key: string, s: DraftStorage | null = local()): void 
 const DRAFT_REPO = 'new-session-repo';
 export const newDraftKey = (repoId: string | undefined): string => `new:${repoId ?? ''}`;
 
+/** Setup drafts use their own composer even when a normal draft uses the same repository. */
+export function prepareIntegrationDraft(
+  service: string | undefined,
+  prompt: string,
+  s: DraftStorage | null = local(),
+): string {
+  const key = `integration:${service ?? ''}`;
+  if (!readDraft(key, s) && !readDraftImages(key).length) writeDraft(key, prompt, s);
+  return key;
+}
+
 /** The project picked for the new-session draft, so an unsent one comes back where it was. */
 export function rememberDraftRepo(repoId: string | null, s: DraftStorage | null = local()): void {
   try {

@@ -14,6 +14,8 @@ export interface SecretRow {
   value: string;
   /** The daemon already stores a value under this name; an empty field keeps it. */
   kept: boolean;
+  /** Optional prefix used by a curated configuration. */
+  prefix?: string;
 }
 
 export interface ConnectorDraft {
@@ -155,7 +157,12 @@ export function toSaveParams(d: ConnectorDraft, replaces?: string): MethodParams
     const key = r.key.trim();
     if (!key) continue;
     const value = r.value.trim();
-    values[key] = r.kept && !value ? null : value;
+    values[key] =
+      r.kept && !value
+        ? null
+        : r.prefix && !value.toLowerCase().startsWith(r.prefix.toLowerCase())
+          ? r.prefix + value
+          : value;
   }
   const [command = '', ...args] = splitCommand(d.command);
   return {
@@ -267,7 +274,7 @@ export function pastedSetup(text: string): string | null {
 }
 
 /** What a row shows under the name: the command or the host, never a value. */
-export function connectorDetail(c: Connector): string {
+export function connectorDetail(c: Pick<Connector, 'transport' | 'url' | 'command' | 'args'>): string {
   if (c.transport === 'stdio') return joinCommand(c.command ?? '', c.args);
   try {
     return new URL(c.url ?? '').host;

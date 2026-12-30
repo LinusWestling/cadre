@@ -1,0 +1,32 @@
+.cn-settings { min-width: 0; }
+.cn-settings > .seg { align-self: flex-start; }
+.cn-heading { justify-content: space-between; }
+.cn-search { width: min(100%, 22rem); }
+.cn-search input { min-width: 0; flex: 1; }
+.cn-hero {
+  display: grid;
+  justify-items: center;
+  gap: var(--s3);
+  padding: clamp(var(--s4), 4vw, var(--s8));
+  text-align: center;
+}
+.cn-hero > * + *, .cn-tile > * + * { border-top: 0; }
+.cn-hero h3, .cn-hero p { margin: 0; }
+.cn-hero p { max-width: 44ch; color: var(--text-2); }
+.cn-hero .row { justify-content: center; }
+.cn-catalog {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: var(--s3);
+}
+.cn-tile { padding: var(--s4); overflow-wrap: anywhere; }
+.cn-entry {
+  width: 100%;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  text-align: start;
+}
+.cn-entry:hover, .cn-entry:focus-visible { background: var(--hover); }
+.cn-entry > .grow { flex-basis: min(9rem, 55%); }
+.cn-entry > .cn-state { margin-inline-start: auto; }

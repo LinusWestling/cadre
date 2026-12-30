@@ -11,7 +11,7 @@ import { useUpdate } from '../../state/update.ts';
 import { AgentsSettings } from './AgentsSettings.tsx';
 import { ApprovalsSettings } from './ApprovalsSettings.tsx';
 import { AutomationsSettings } from './AutomationsSettings.tsx';
-import { ConnectorsSettings } from './ConnectorsSettings.tsx';
+import { IntegrationsSettings } from './IntegrationsSettings.tsx';
 import { KnowledgeSettings } from './KnowledgeSettings.tsx';
 import { LimitsSettings } from './LimitsSettings.tsx';
 import { NotificationsSettings } from './NotificationsSettings.tsx';
@@ -52,7 +52,7 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
     limits: <LimitsSettings />,
     notifications: <NotificationsSettings />,
     knowledge: <KnowledgeSettings />,
-    connectors: <ConnectorsSettings />,
+    integrations: <IntegrationsSettings />,
     automations: <AutomationsSettings />,
     remote,
     faq: <PromptFaq />,
@@ -124,13 +124,15 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
         </div>
         <div ref={scroll} className="fill settings-scroll" data-testid="settings-scroll">
           <div className="settings-body" key={settings}>
-            <header className="settings-hd">
-              <span className="settings-path">
-                {page?.[4]} / {page?.[2]}
-              </span>
-              <h2>{page?.[2]}</h2>
-              <span className="t3 xs">{page?.[3]}</span>
-            </header>
+            {settings !== 'integrations' && (
+              <header className="settings-hd">
+                <span className="settings-path">
+                  {page?.[4]} / {page?.[2]}
+                </span>
+                <h2>{page?.[2]}</h2>
+                <span className="t3 xs">{page?.[3]}</span>
+              </header>
+            )}
             {body}
             <div className="settings-compact-version">{version}</div>
           </div>

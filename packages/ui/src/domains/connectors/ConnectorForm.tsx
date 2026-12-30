@@ -5,16 +5,11 @@ import { Dot } from '../../design/Dot.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Disclosure } from '../../design/layout.tsx';
 import { Modal } from '../../design/Modal.tsx';
+import type { Origin } from '../../design/motion.ts';
 import './connectors.css';
-import {
-  type ConnectorDraft,
-  checkSummary,
-  draftProblem,
-  draftWarning,
-  parseSnippet,
-  pastedSetup,
-  type SecretRow,
-} from './logic.ts';
+import { ConnectorPaste } from './ConnectorPaste.tsx';
+import { canSaveConnector } from './health.ts';
+import { type ConnectorDraft, checkSummary, draftProblem, draftWarning, type SecretRow } from './logic.ts';
 
 function Field({ label, help, children }: { label: string; help?: ReactNode; children: ReactNode }) {
   return (
@@ -47,23 +42,32 @@ export function CheckResult({ check }: { check: ConnectorCheck | 'testing' }) {
       data-ok={check.ok}
     >
       <Dot tone={check.ok ? 'ok' : 'warn'} />
-      <span className="cn-check-txt">
+      <div className="cn-check-txt">
         <b>{checkSummary(check)}</b>
         {check.hint && <span>{check.hint}</span>}
-        {check.ok && !!check.tools?.length && (
-          <span className="cn-tools">
-            {check.tools.slice(0, 12).join(', ')}
-            {check.tools.length > 12 ? ` and ${check.tools.length - 12} more` : ''}
-          </span>
-        )}
-      </span>
+        {check.ok && !!check.tools?.length && <ToolList tools={check.tools} />}
+      </div>
     </div>
+  );
+}
+
+function ToolList({ tools }: { tools: string[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Disclosure label="Available tools" meta={tools.length} open={open} onToggle={() => setOpen(!open)}>
+      <ul className="cn-tool-list mono">
+        {[...new Set(tools)].map((tool) => (
+          <li key={tool}>{tool}</li>
+        ))}
+      </ul>
+    </Disclosure>
   );
 }
 
 export function ConnectorForm({
   draft,
-  proposed = false,
+  source,
+  origin = null,
   editing,
   taken,
   busy,
@@ -72,22 +76,22 @@ export function ConnectorForm({
   onClose,
 }: {
   draft: ConnectorDraft;
-  proposed?: boolean;
+  source?: 'Agent proposal' | 'Cadre catalog';
+  origin?: Origin | null;
   /** The name of the connector being edited; absent when adding. */
   editing?: string;
   taken: readonly string[];
   busy: boolean;
   onTest: (d: ConnectorDraft) => Promise<ConnectorCheck>;
-  onSave: (d: ConnectorDraft) => void;
+  onSave: (d: ConnectorDraft, check: ConnectorCheck) => Promise<boolean | undefined>;
   onClose: () => void;
 }) {
   const formId = useId();
   const [d, setDraft] = useState(draft);
-  const [starting, setStarting] = useState(!editing && !proposed);
+  const [starting, setStarting] = useState(!editing && !source);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [snippet, setSnippet] = useState('');
-  const [help, setHelp] = useState(false);
   const [keys, setKeys] = useState(draft.secrets.length > 0);
-  const [setupNote, setSetupNote] = useState<string | null>(null);
   const generation = useRef(0);
   const [check, setCheck] = useState<ConnectorCheck | 'testing' | null>(null);
   // Any edit makes the last test result say nothing about what is in the form now.
@@ -95,6 +99,7 @@ export function ConnectorForm({
     generation.current++;
     setDraft(next);
     setCheck(null);
+    setSaveFailed(false);
   };
   const problem = draftProblem(d, taken);
   const warning = draftWarning(d);
@@ -118,129 +123,98 @@ export function ConnectorForm({
   const review = (next: ConnectorDraft) => {
     setD(next);
     setKeys(next.secrets.length > 0);
-    setSetupNote(null);
     setStarting(false);
   };
   const locked = busy || check === 'testing';
+  const saveable =
+    check && check !== 'testing' && canSaveConnector(check, web, !!d.secrets.length) ? check : undefined;
+  const needsSignIn = saveable && !saveable.ok;
+  const close = () => {
+    if (!busy) onClose();
+  };
+  if (starting) {
+    return (
+      <ConnectorPaste
+        draft={draft}
+        origin={origin}
+        snippet={snippet}
+        setSnippet={setSnippet}
+        review={review}
+        close={close}
+      />
+    );
+  }
   return (
     <Modal
-      title={editing ? `Edit ${editing}` : 'Add a connector'}
+      title={editing ? `Edit ${editing}` : 'Review setup'}
+      origin={origin}
+      className="cn-dialog"
       glyph="link"
       glyphTone="accent"
       size="l"
-      onClose={onClose}
+      onClose={close}
       testId="connector-form"
-      closeButton={!starting}
+      closeButton={!busy}
       footer={
-        starting ? (
-          <>
-            <button
-              type="button"
-              className="btn"
-              data-testid="connector-manual"
-              onClick={() => review({ ...draft, transport: 'http' })}
-            >
-              Enter manually
-            </button>
-            <span className="sp" />
-            <button type="button" className="btn" onClick={onClose}>
+        <>
+          {editing || source ? (
+            <button type="button" className="btn" disabled={busy} onClick={close}>
               Cancel
             </button>
-            <button
-              type="button"
-              className="btn pri"
-              disabled={!snippet.trim()}
-              data-testid="connector-review"
-              onClick={() => {
-                const next = parseSnippet(snippet);
-                if (next) review(next);
-                else
-                  setSetupNote(
-                    pastedSetup(snippet) ??
-                      'Couldn’t read this setup. Check the URL, command or JSON, or enter it manually.',
-                  );
-              }}
-            >
-              Review setup
+          ) : (
+            <button type="button" className="btn" disabled={locked} onClick={() => setStarting(true)}>
+              Back
             </button>
-          </>
-        ) : (
-          <>
-            {editing || proposed ? (
-              <button type="button" className="btn" onClick={onClose}>
-                Cancel
-              </button>
-            ) : (
-              <button type="button" className="btn" disabled={locked} onClick={() => setStarting(true)}>
-                Back
-              </button>
-            )}
-            <span className="sp" />
-            <button
-              type="button"
-              className="btn"
-              disabled={!!problem || locked}
-              onClick={() => void test()}
-              data-testid="connector-test"
-            >
-              Test connection
-            </button>
-            <button
-              type="submit"
-              form={formId}
-              className="btn pri"
-              disabled={locked || !!problem}
-              data-testid="connector-save"
-            >
-              {editing ? 'Save' : 'Add connector'}
-            </button>
-          </>
-        )
+          )}
+          <span className="sp" />
+          <button
+            type="button"
+            className="btn"
+            disabled={!!problem || locked}
+            onClick={() => void test()}
+            data-testid="connector-test"
+          >
+            {check === 'testing' ? 'Testing…' : check && !check.ok ? 'Retry test' : 'Test connection'}
+          </button>
+          <button
+            type="submit"
+            form={formId}
+            className="btn pri"
+            disabled={locked || !!problem || !saveable}
+            data-testid="connector-save"
+          >
+            {busy
+              ? 'Saving…'
+              : saveFailed
+                ? 'Retry save'
+                : needsSignIn
+                  ? 'Save for agent sign-in'
+                  : 'Save connection'}
+          </button>
+        </>
       }
     >
-      {starting ? (
-        <div className="stack gap-3">
-          <p className="m0 sm t2">Give all agents access to a service’s tools in new sessions.</p>
-          <Field label="MCP setup">
-            <textarea
-              className="in kn-ta mono"
-              rows={5}
-              spellCheck={false}
-              placeholder="Paste a server URL, command or JSON configuration"
-              value={snippet}
-              onChange={(e) => {
-                setSnippet(e.currentTarget.value);
-                setSetupNote(null);
-              }}
-              data-testid="connector-paste"
-            />
-          </Field>
-          {setupNote && (
-            <span className="sm warn-t" role="status" data-testid="connector-setup-note">
-              {setupNote}
-            </span>
-          )}
-          <Disclosure label="Where do I find this?" open={help} onToggle={() => setHelp(!help)}>
-            <p className="m0 t2 sm">
-              Look for MCP setup in the service’s documentation. Copy the server address, the full command or
-              the JSON block containing <code>mcpServers</code>.
-            </p>
-          </Disclosure>
-        </div>
-      ) : (
-        <form
-          id={formId}
-          className="stack gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!problem && !locked) onSave(d);
-          }}
-        >
-          {proposed && (
-            <p className="m0 sm t2">
-              Review the agent’s setup. Adding it gives all agents access in new sessions.
-            </p>
-          )}
+      <form
+        id={formId}
+        className="stack gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!problem && !locked && saveable) {
+            setSaveFailed(false);
+            void onSave(d, saveable).then((saved) => {
+              if (!saved) setSaveFailed(true);
+            });
+          }
+        }}
+      >
+        <fieldset className="cn-fields stack gap-3" disabled={busy}>
+          <div className="row gap-2">
+            <Icon name="link" />
+            <div className="stack">
+              <b>{d.name || 'Custom MCP server'}</b>
+              <span className="sm t2">{source ?? 'Manual setup'} · Available in new sessions</span>
+            </div>
+          </div>
           <Field label="Connector name" help="Use letters, numbers, hyphens or underscores.">
             <span className="in">
               <input
@@ -370,20 +344,31 @@ export function ConnectorForm({
           </Disclosure>
           {!web && (
             <span className="sm t2">
-              Testing or adding this connector runs the command on this computer. Only use commands you trust.
+              Testing this connector runs the command on this computer. Only use commands you trust.
             </span>
           )}
-          <section ref={result}>
-            {problem && (d.name || d.url || d.command || d.secrets.length > 0) ? (
-              <span className="xs t2" role="status" data-testid="connector-problem">
-                {problem}
-              </span>
-            ) : check ? (
-              <CheckResult check={check} />
-            ) : null}
-          </section>
-        </form>
-      )}
+        </fieldset>
+        {needsSignIn && (
+          <p className="m0 sm t2">
+            If this service uses OAuth, save the setup and sign in from a new agent session using your agent’s
+            MCP sign-in flow. The connection is still unverified.
+          </p>
+        )}
+        {saveFailed && (
+          <div className="cn-check bad" role="alert">
+            Couldn’t save the connection. Your setup is still here. Try saving again.
+          </div>
+        )}
+        <section ref={result}>
+          {problem && (d.name || d.url || d.command || d.secrets.length > 0) ? (
+            <span className="xs t2" role="status" data-testid="connector-problem">
+              {problem}
+            </span>
+          ) : check ? (
+            <CheckResult check={check} />
+          ) : null}
+        </section>
+      </form>
     </Modal>
   );
 }

@@ -1,8 +1,12 @@
 import type { Connector, ConnectorCheck } from '@aieditor/shared';
 import { useCallback, useSyncExternalStore } from 'react';
 import { useAction } from '../../api/action.ts';
+import type { LiveApi } from '../../api/live.ts';
 import { createLiveValue, useLiveValue } from '../../api/live.ts';
 import { useApp } from '../../state/app.tsx';
+import { integrationDraftRequests } from '../../state/integrationDraft.ts';
+import { overlays } from '../../state/overlays.ts';
+import { connectorSetupPrompt } from './catalog.ts';
 import { type ConnectorDraft, toSaveParams } from './logic.ts';
 
 /** The MCP servers connected in the app, kept current by `connectors.changed`. */
@@ -15,36 +19,19 @@ const connectorsStore = createLiveValue({
 /** The connectors with save / turn on and off / remove. Each resolves to the new list; errors are toasted, except by `setEnabled`. */
 export function useConnectors() {
   const { api } = useApp();
-  const { value, error, set } = useLiveValue(connectorsStore);
-  const keep = (list: Connector[]) => {
-    set(list);
-    return list;
-  };
+  const { value, error, reload, loading } = useLiveValue(connectorsStore);
   const [save, saving] = useAction(async (d: ConnectorDraft, replaces?: string) =>
-    keep(await api.call('connectors.save', toSaveParams(d, replaces))),
+    api.call('connectors.save', toSaveParams(d, replaces)),
   );
   /** Rejects when it was not saved: the switch itself says so. */
   const setEnabled = async (name: string, enabled: boolean) =>
-    keep(await api.call('connectors.setEnabled', { name, enabled }));
-  const [remove, removing] = useAction(async (name: string) =>
-    keep(await api.call('connectors.remove', { name })),
-  );
-  return { connectors: value, error, save, saving, setEnabled, remove, removing };
+    api.call('connectors.setEnabled', { name, enabled });
+  const [remove, removing] = useAction(async (name: string) => api.call('connectors.remove', { name }));
+  return { connectors: value, error, loading, reload, save, saving, setEnabled, remove, removing };
 }
 
 /** A test's state: running, or what it found. Kept for the app's lifetime, per connector name. */
 export type CheckState = 'testing' | ConnectorCheck;
-let checks: Readonly<Record<string, CheckState>> = {};
-const watchers = new Set<() => void>();
-const setCheck = (name: string, state: CheckState | null) => {
-  const { [name]: _old, ...rest } = checks;
-  checks = state ? { ...rest, [name]: state } : rest;
-  for (const w of watchers) w();
-};
-const watch = (w: () => void) => {
-  watchers.add(w);
-  return () => watchers.delete(w);
-};
 const failed = (e: unknown): ConnectorCheck => ({
   ok: false,
   kind: 'unreachable',
@@ -53,30 +40,113 @@ const failed = (e: unknown): ConnectorCheck => ({
   tools: null,
 });
 
-/**
- * Connection tests. `test(name)` tests a saved connector and keeps the result for its row; `testDraft` tests
- * a form before it is saved. Neither throws: a test that cannot run is a failed result.
- */
+/** A test can finish after a configuration change or reconnect. Only current results belong on the list. */
+export function createConnectorActivity(api: LiveApi) {
+  interface Receipt {
+    name: string;
+    check: ConnectorCheck;
+  }
+  let checks: ReadonlyMap<string, CheckState> = new Map();
+  const receipts = new Map<string, Receipt>();
+  const pending = new Map<string, Promise<ConnectorCheck>>();
+  const responding = new Map<string, string>();
+  let known: Map<string, string> | undefined;
+  const configOf = (list: Connector[]) => new Map(list.map((c) => [c.name, JSON.stringify(c)]));
+  const watchers = new Set<() => void>();
+  const publish = () => {
+    for (const watcher of watchers) watcher();
+  };
+  const reset = () => {
+    checks = new Map();
+    pending.clear();
+    known = undefined;
+    publish();
+  };
+  api.on('connectors.changed', (list) => {
+    const next = configOf(list);
+    const changed = new Set([...(known?.keys() ?? []), ...next.keys()]);
+    for (const name of changed) {
+      if (known?.get(name) === next.get(name)) changed.delete(name);
+    }
+    // A public snapshot can be identical after credentials changed. In that case recheck the enabled list.
+    if (!known || !changed.size) reset();
+    else {
+      checks = new Map([...checks].filter(([name]) => !changed.has(name)));
+      for (const name of changed) pending.delete(name);
+      publish();
+    }
+    known = next;
+  });
+  api.onState(reset);
+  api.on('session.removed', ({ sessionId }) => {
+    responding.delete(sessionId);
+    if (receipts.delete(sessionId)) publish();
+  });
+  const record = (name: string, result: ConnectorCheck) => {
+    pending.delete(name);
+    checks = new Map(checks).set(name, result);
+    publish();
+  };
+  return {
+    watch: (fn: () => void) => {
+      watchers.add(fn);
+      return () => watchers.delete(fn);
+    },
+    checks: () => checks,
+    receipt: (sessionId: string) => receipts.get(sessionId),
+    observe: (list: Connector[]) => {
+      known ??= configOf(list);
+    },
+    async respond(sessionId: string, id: string, setup?: { draft: ConnectorDraft; check: ConnectorCheck }) {
+      responding.set(sessionId, id);
+      try {
+        await api.call('connectors.respond', { id, ...(setup ? toSaveParams(setup.draft) : {}) });
+        if (setup && responding.get(sessionId) === id) {
+          receipts.set(sessionId, { name: setup.draft.name.trim(), check: setup.check });
+          publish();
+        }
+        return true;
+      } finally {
+        if (responding.get(sessionId) === id) responding.delete(sessionId);
+      }
+    },
+    test: (name: string): Promise<ConnectorCheck> => {
+      const current = pending.get(name);
+      if (current) return current;
+      const task = api.call('connectors.test', { name }).catch(failed);
+      pending.set(name, task);
+      checks = new Map(checks).set(name, 'testing');
+      publish();
+      void task.then((result) => {
+        if (pending.get(name) === task) record(name, result);
+      });
+      return task;
+    },
+  };
+}
+
+const activityByApi = new WeakMap<LiveApi, ReturnType<typeof createConnectorActivity>>();
+
+function useConnectorActivity() {
+  const { api } = useApp();
+  let activity = activityByApi.get(api);
+  if (!activity) {
+    activity = createConnectorActivity(api);
+    activityByApi.set(api, activity);
+  }
+  return activity;
+}
+
 export function useConnectorChecks() {
   const { api } = useApp();
-  const all = useSyncExternalStore(watch, () => checks);
-  const test = useCallback(
-    async (name: string) => {
-      setCheck(name, 'testing');
-      const result = await api.call('connectors.test', { name }).catch(failed);
-      setCheck(name, result);
-      return result;
-    },
-    [api],
-  );
+  const activity = useConnectorActivity();
+  const checks = useSyncExternalStore(activity.watch, activity.checks);
   const testDraft = useCallback(
     (d: ConnectorDraft, replaces?: string) =>
       api.call('connectors.test', toSaveParams(d, replaces)).catch(failed),
     [api],
   );
-  /** A result no longer says anything once the connector changed or is gone. */
-  const forget = useCallback((name: string) => setCheck(name, null), []);
-  return { checks: all, test, testDraft, forget };
+  return { checks, test: activity.test, testDraft, observe: activity.observe };
 }
 
 export const connectorProposalsStore = createLiveValue({
@@ -86,11 +156,20 @@ export const connectorProposalsStore = createLiveValue({
 });
 
 export function useConnectorProposal(sessionId: string) {
-  const { api, toast } = useApp();
+  const activity = useConnectorActivity();
   const { value } = useLiveValue(connectorProposalsStore);
-  const [respond, busy] = useAction(async (id: string, draft?: ConnectorDraft) => {
-    await api.call('connectors.respond', { id, ...(draft ? toSaveParams(draft) : {}) });
-    if (draft) toast(`${draft.name} added. Start a new session to use it.`);
-  });
-  return { proposal: value?.find((p) => p.sessionId === sessionId), respond, busy };
+  const receipt = useSyncExternalStore(activity.watch, () => activity.receipt(sessionId));
+  const [respond, busy] = useAction((id: string, setup?: { draft: ConnectorDraft; check: ConnectorCheck }) =>
+    activity.respond(sessionId, id, setup),
+  );
+  return { proposal: value?.find((p) => p.sessionId === sessionId), receipt, respond, busy };
+}
+
+export function useStartConnectorSetup() {
+  const { setTab } = useApp();
+  return (service?: string) => {
+    integrationDraftRequests.request({ service, prompt: connectorSetupPrompt(service) });
+    setTab('agent');
+    overlays.closeSettings();
+  };
 }

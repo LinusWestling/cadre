@@ -14,7 +14,7 @@ describe('Settings deep links', () => {
   it('groups the original deep links by task in navigation order', () => {
     expect(SETTINGS_GROUPS.map(({ label, sections }) => [label, sections.map(([id]) => id)])).toEqual([
       ['Agents', ['agents', 'approvals', 'limits']],
-      ['Tools & guidance', ['knowledge', 'connectors', 'automations']],
+      ['Tools & guidance', ['knowledge', 'integrations', 'automations']],
       ['Devices', ['remote', 'notifications']],
       ['Application', ['appearance', 'faq']],
     ]);
@@ -24,6 +24,10 @@ describe('Settings deep links', () => {
     expect(settingsSection('?settings=faq')).toBe('faq');
     expect(settingsSection('?settings=knowledge')).toBe('knowledge');
     expect(settingsSection('?settings=agents')).toBe('agents');
+  });
+
+  it('keeps the previous Connectors deep link', () => {
+    expect(settingsSection('?settings=connectors')).toBe('integrations');
   });
 
   it('ignores a missing or unknown section', () => {

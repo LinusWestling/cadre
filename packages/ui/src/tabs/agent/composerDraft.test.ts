@@ -4,6 +4,7 @@ import {
   clearSentDraft,
   type DraftStorage,
   newDraftKey,
+  prepareIntegrationDraft,
   readDraft,
   readDraftImages,
   recoverDraft,
@@ -208,4 +209,20 @@ describe('a kept draft that went out', () => {
     expect(clearSentDraft('new:r1', 'draft A', s)).toBe(false);
     expect(readDraft('new:r1', s)).toBe('draft B');
   });
+});
+
+it('opens setup drafts independently and keeps unsent edits across another setup or task draft', () => {
+  const s = mem();
+  const ordinary = newDraftKey('repo');
+  writeDraft(ordinary, 'Develop my feature', s);
+  const generic = prepareIntegrationDraft(undefined, 'Connect a service', s);
+  writeDraft(generic, 'My edited request', s);
+  const service = prepareIntegrationDraft('Linear', 'Connect Linear', s);
+  expect(readDraft(service, s)).toBe('Connect Linear');
+  expect(prepareIntegrationDraft(undefined, 'A newer template', s)).toBe(generic);
+  expect(readDraft(generic, s)).toBe('My edited request');
+  expect(readDraft(ordinary, s)).toBe('Develop my feature');
+  expect(clearSentDraft(service, 'Connect Linear', s)).toBe(true);
+  expect(readDraft(generic, s)).toBe('My edited request');
+  expect(readDraft(ordinary, s)).toBe('Develop my feature');
 });
