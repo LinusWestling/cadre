@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/mark.png" />
+    <link rel="preload" href="/geist.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/home.css" />
+    <title>How to use Claude Code and Codex in the same repository | Cadre</title>
+    <link rel="canonical" href="https://cadre.norrbits.com/guides/claude-code-and-codex/" />
+    <meta name="description" content="Give Claude Code a bug to fix and Codex a patch to review. Learn when to share a checkout, when to split the work and how to verify the result." />
+    <meta property="og:site_name" content="Cadre" />
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content="How to use Claude Code and Codex in the same repository | Cadre" />
+    <meta property="og:description" content="Give Claude Code a bug to fix and Codex a patch to review. Learn when to share a checkout, when to split the work and how to verify the result." />
+    <meta property="og:url" content="https://cadre.norrbits.com/guides/claude-code-and-codex/" />
+    <meta property="og:image" content="https://cadre.norrbits.com/social.png" />
+    <meta property="og:image:alt" content="Cadre desktop workspace with a release review open" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="How to use Claude Code and Codex in the same repository | Cadre" />
+    <meta name="twitter:description" content="Give Claude Code a bug to fix and Codex a patch to review. Learn when to share a checkout, when to split the work and how to verify the result." />
+    <meta name="twitter:image" content="https://cadre.norrbits.com/social.png" />
+    <link rel="stylesheet" href="/guides.css" />
+    <script defer src="/downloads.js"></script>
+  </head>
+  <body class="reader">
+    <header class="wide">
+      <a class="brand" href="/">
+        <svg aria-hidden="true" viewBox="0 0 32 32">
+          <path d="M16 5 5 25h22Z" stroke-width="3.5" opacity=".55" />
+          <g fill="currentColor" stroke="none">
+            <circle cx="16" cy="6" r="5.6" /><circle cx="5.8" cy="24.5" r="5.6" /><circle cx="26.2" cy="24.5" r="5.6" />
+          </g>
+        </svg>Cadre
+      </a>
+      <div class="right">
+        <a href="#contents">Guides</a>
+        <a class="source" href="https://github.com/LinusWestling/cadre">GitHub</a>
+        <a class="tiny" href="/#download">Download</a>
+      </div>
+    </header>
+    <main class="wide book">
+      <nav id="contents" aria-label="Docs and guides">
+          <a href="/docs/">Getting started</a>
+          <a href="/guides/claude-code-and-codex/" aria-current="page">Claude Code and Codex</a>
+          <a href="/features/git-worktrees/">Parallel Git worktrees</a>
+          <a href="/integrations/shared-mcp/">Shared MCP servers</a>
+          <a href="/features/mobile/">Mobile companion</a>
+          <a href="/compare/conductor/">Cadre and Conductor</a>
+      </nav>
+      <article>
+        <span class="kicker">Workflow guide</span>
+        <h1>Use Claude Code and Codex in <em>one repository.</em></h1>
+        <p class="summary">Two agents can work on the same bug without both editing the same files. Give one the implementation and the other a precise question about the resulting patch.</p>
+        <h2>Start with a bug you can measure</h2>
+        <p>Suppose a dashboard compares sales with the previous week. Going from 80 to 100 should show a 25% increase. Going from zero to 100 currently shows infinity. The product decision is to display a dash whenever the previous value is zero.</p>
+        <p>That last sentence matters. A reviewer who assumes the correct answer is 100% will flag the intended fix as a bug. Give both agents the same examples.</p>
+        <h2>Give Claude Code the change</h2>
+        <p>After <a href="/docs/#agents">connecting both CLIs</a>, open the repository in Cadre. Choose Claude Code and <strong>Real checkout</strong> on a clean feature branch. Check <code>git status --short</code> first. If you have other edits, start in a <a href="/features/git-worktrees/">separate worktree</a> instead.</p>
+        <blockquote>Find the weekly percentage calculation. Show a dash for a zero baseline, including zero to zero. Preserve 80 to 100 as +25% and 80 to 0 as −100%. Add regression tests, run the focused suite and leave the changes uncommitted for review.</blockquote>
+        <p>Wait for the edits to finish. In Code review, compare the changed files with the requested scope. If the patch also rewrites unrelated charts, separate that work before asking for review.</p>
+        <figure>
+          <a href="/staged.png"><img src="/staged.png" width="2560" height="1340" alt="Split diff with the calculation fix staged separately from another change" /></a>
+          <figcaption>Stage the relevant hunks and any new tests. The staged diff gives the reviewer a precise boundary.</figcaption>
+        </figure>
+        <h2>Give Codex the evidence</h2>
+        <p>Open a fresh Codex chat on the checkout containing the staged patch. Confirm the directory with <code>git rev-parse --show-toplevel</code>. A new worktree created from the last commit won’t contain the staged changes. If you used a separate checkout, open that folder as the project for review.</p>
+        <blockquote>Review git diff --cached without editing. Check zero to zero, zero to 100, 80 to 100 and 80 to zero. Trace the value from calculation to chart label. For each defect, give the file, line, input and actual result. Flag any case the tests miss.</blockquote>
+        <p>Check that <code>git diff --cached --stat</code> includes the tests. New, untracked test files are easy to miss. If the result is empty, check the checkout and staging area before treating a clean review as evidence.</p>
+        <h2>Make the final call</h2>
+        <p>Run the tests yourself, then open the branch in Preview. In particular, check that a zero current value still renders as −100%. A guard like <code>if (!current || !previous)</code> would accidentally hide that valid result. Commit only after the chart and tests agree.</p>
+        <p>For independent changes you can work concurrently. Give each writer a different branch and reserve a final review for the combined result.</p>
+        <p class="next">Next · <a href="/features/git-worktrees/">Run parallel coding agents with Git worktrees</a></p>
+      </article>
+    </main>
+    <footer class="wide">
+      <a href="/">Cadre</a><a href="/#download">Download</a><a href="https://github.com/LinusWestling/cadre/issues">Report an issue</a>
+    </footer>
+  </body>
+</html>

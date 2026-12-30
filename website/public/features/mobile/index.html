@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/mark.png" />
+    <link rel="preload" href="/geist.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/home.css" />
+    <title>Follow Claude Code and Codex from your phone | Cadre</title>
+    <link rel="canonical" href="https://cadre.norrbits.com/features/mobile/" />
+    <meta name="description" content="Pair the Cadre web app with your computer using Tailscale or Cloudflare Tunnel with Access. Answer agent questions and resume work on the go." />
+    <meta property="og:site_name" content="Cadre" />
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content="Follow Claude Code and Codex from your phone | Cadre" />
+    <meta property="og:description" content="Pair the Cadre web app with your computer using Tailscale or Cloudflare Tunnel with Access. Answer agent questions and resume work on the go." />
+    <meta property="og:url" content="https://cadre.norrbits.com/features/mobile/" />
+    <meta property="og:image" content="https://cadre.norrbits.com/social.png" />
+    <meta property="og:image:alt" content="Cadre desktop workspace with a release review open" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Follow Claude Code and Codex from your phone | Cadre" />
+    <meta name="twitter:description" content="Pair the Cadre web app with your computer using Tailscale or Cloudflare Tunnel with Access. Answer agent questions and resume work on the go." />
+    <meta name="twitter:image" content="https://cadre.norrbits.com/social.png" />
+    <link rel="stylesheet" href="/guides.css" />
+    <script defer src="/downloads.js"></script>
+  </head>
+  <body class="reader">
+    <header class="wide">
+      <a class="brand" href="/">
+        <svg aria-hidden="true" viewBox="0 0 32 32">
+          <path d="M16 5 5 25h22Z" stroke-width="3.5" opacity=".55" />
+          <g fill="currentColor" stroke="none">
+            <circle cx="16" cy="6" r="5.6" /><circle cx="5.8" cy="24.5" r="5.6" /><circle cx="26.2" cy="24.5" r="5.6" />
+          </g>
+        </svg>Cadre
+      </a>
+      <div class="right">
+        <a href="#contents">Guides</a>
+        <a class="source" href="https://github.com/LinusWestling/cadre">GitHub</a>
+        <a class="tiny" href="/#download">Download</a>
+      </div>
+    </header>
+    <main class="wide book">
+      <nav id="contents" aria-label="Docs and guides">
+          <a href="/docs/">Getting started</a>
+          <a href="/guides/claude-code-and-codex/">Claude Code and Codex</a>
+          <a href="/features/git-worktrees/">Parallel Git worktrees</a>
+          <a href="/integrations/shared-mcp/">Shared MCP servers</a>
+          <a href="/features/mobile/" aria-current="page">Mobile companion</a>
+          <a href="/compare/conductor/">Cadre and Conductor</a>
+      </nav>
+      <article>
+        <span class="kicker">Mobile companion</span>
+        <h1>Follow Claude Code and Codex from <em>your phone.</em></h1>
+        <p class="summary">An agent can spend twenty minutes waiting for a one-line answer. Pair your phone with Cadre to see which session needs you, read the question and reply while your computer keeps running the work.</p>
+        <h2>Choose how to reach your computer</h2>
+        <p>Open <strong>Settings → Remote &amp; devices</strong> on the desktop. Your agent CLIs, Git checkouts and development servers stay on that machine. Leave it awake, connected and running Cadre.</p>
+        <p><strong>Tailscale</strong> works well if you can join both devices to the same private network. Install Tailscale on the phone and computer, sign in to the same network and connect both before scanning the code.</p>
+        <p><strong>Cloudflare Tunnel with Access</strong> is an option if you manage a domain on Cloudflare. Follow the desktop setup for the tunnel and Access policy. Use the protected address and complete the Access sign-in on your phone.</p>
+        <h2>Pair the phone</h2>
+        <ol>
+          <li>Once remote access is on, choose <strong>Pair a device</strong>. Leave the desktop panel open while you pair.</li>
+          <li>Scan the install QR code, add Cadre to your Home Screen and launch it from there. Enter the expiring code shown on the desktop.</li>
+          <li>Compare the words on the two screens. Confirm on the desktop only if they match and you recognize the device. If the code expires, start again with a fresh one.</li>
+        </ol>
+        <figure>
+          <div class="phones">
+            <a href="/phone.png"><img src="/phone.png" width="786" height="1704" alt="Phone session list grouped by status" /></a>
+            <a href="/mobile.png"><img src="/mobile.png" width="786" height="1704" alt="An open release review conversation on the paired phone" /></a>
+          </div>
+          <figcaption>Start in the session list, then open a conversation to check the context before replying.</figcaption>
+        </figure>
+        <h2>Test the connection before leaving</h2>
+        <p>Switch off Wi-Fi on the phone briefly and reopen Cadre over mobile data. If you use Tailscale, check that it’s still connected. Open a familiar chat and compare its latest message with the desktop. This tests the route you’ll use away from home without sending a new prompt.</p>
+        <p>Look in <strong>Needs you</strong> for questions and requests. Check the project and proposed action before answering. If a change needs a full diff or a local test, leave it pending until you’re back at the desktop.</p>
+        <h2>When the phone goes offline</h2>
+        <p>Check whether the computer went to sleep, the private network disconnected or the Access session expired. Reconnect and check the transcript before sending the same message again. For a lost phone, choose <strong>Revoke</strong> beside it in Remote &amp; devices. Reconnecting that device will require a new pairing code.</p>
+        <p class="next">Next · <a href="/guides/claude-code-and-codex/">How to use Claude Code and Codex in the same repository</a></p>
+      </article>
+    </main>
+    <footer class="wide">
+      <a href="/">Cadre</a><a href="/#download">Download</a><a href="https://github.com/LinusWestling/cadre/issues">Report an issue</a>
+    </footer>
+  </body>
+</html>

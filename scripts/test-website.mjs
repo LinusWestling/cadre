@@ -1,16 +1,17 @@
 // Run the real homepage scripts in Chromium with local assets and deterministic media events.
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { app, BrowserWindow } from 'electron';
+import worker from '../website/worker.js';
 
 const read = (file) => readFileSync(new URL(`../website/public/${file}`, import.meta.url), 'utf8');
-const origin = 'https://website.test';
-const headers = new Headers();
+const headers = { 'Content-Type': 'text/html' };
 for (const line of read('_headers').trim().split('\n').slice(1)) {
   const split = line.indexOf(':');
-  headers.set(line.slice(0, split).trim(), line.slice(split + 1).trim());
+  headers[line.slice(0, split).trim()] = line.slice(split + 1).trim();
 }
-headers.set('Content-Type', 'text/html');
 
 const media = `
   window.matchMedia = () => ({ matches: false });
@@ -41,22 +42,56 @@ async function test() {
     webPreferences: { partition: 'website-test', backgroundThrottling: false },
   });
   const wc = win.webContents;
-  wc.session.protocol.handle('https', (request) => {
-    const url = new URL(request.url);
-    if (url.origin !== origin) return new Response(null, { status: 404 });
-    if (url.pathname === '/') return new Response(read('index.html'), { headers });
-    if (['/home.js', '/waves.js'].includes(url.pathname)) {
-      const setup = url.pathname === '/waves.js' ? media : '';
-      return new Response(setup + read(url.pathname.slice(1)), {
-        headers: { 'Content-Type': 'text/javascript' },
-      });
+  const beacon = Promise.withResolvers();
+  const server = createServer((req, res) => {
+    const { pathname } = new URL(req.url, origin);
+    if (pathname === '/download-click') {
+      beacon.resolve({ request: req, reply: res });
+      return;
     }
-    return new Response(null, { status: 404 });
+    if (pathname === '/docs/') return res.writeHead(200, headers).end(read('docs/index.html'));
+    if (pathname === '/') return res.writeHead(200, headers).end(read('index.html'));
+    if (['/home.js', '/waves.js', '/downloads.js'].includes(pathname)) {
+      const setup = pathname === '/waves.js' ? media : '';
+      return res.writeHead(200, { 'Content-Type': 'text/javascript' }).end(setup + read(pathname.slice(1)));
+    }
+    res.writeHead(404).end();
   });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  wc.session.webRequest.onBeforeRequest((details, done) =>
+    done({ cancel: !details.url.startsWith(`${origin}/`) }),
+  );
+  await win.loadURL(`${origin}/docs/?ignored`);
   await win.loadURL(origin);
   const run = (code) => wc.executeJavaScript(code);
   await run('const findElement = selector => document.querySelector(selector)');
   const click = (selector) => run(`findElement('${selector}').click()`);
+  await run(`
+    const link = findElement('a[data-os="win"]');
+    link.addEventListener('click', event => event.preventDefault());
+    link.click();
+  `);
+  const { request, reply } = await beacon.promise;
+  assert.equal(request.headers.referer, undefined);
+  assert.equal(request.headers['sec-fetch-mode'], 'cors');
+  assert.equal(request.headers.origin, origin);
+  assert.equal(request.headers['content-type'], 'application/json');
+  const body = await Array.fromAsync(request);
+  assert.deepEqual(JSON.parse(Buffer.concat(body).toString()), ['/docs/', 'win']);
+  // Model the HTTPS edge only after verifying the actual Origin sent over loopback.
+  const secure = origin.replace('http:', 'https:');
+  const response = await worker.fetch(
+    new Request(secure + request.url, {
+      method: request.method,
+      headers: { ...request.headers, origin: secure },
+      body: Buffer.concat(body),
+    }),
+  );
+  reply.writeHead(response.status).end();
+  assert.equal(response.status, 204);
+
   await click('.watch');
   assert.equal(await run('findElement("dialog").open'), true);
   assert.equal(await run('findElement(".shots img").getAttribute("src")'), '/workspace.png');
@@ -88,6 +123,7 @@ async function test() {
   assert.equal(await run('attempts'), 3);
   await run('visible(false); visible(true); rejectLate()');
   assert.equal(await label(), 'Pause Agent map');
+  server.close();
 }
 
 setTimeout(() => {
