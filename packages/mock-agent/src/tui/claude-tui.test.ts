@@ -32,6 +32,10 @@ const calls: HookCall[] = [];
 let permissionAnswer: 'allow' | 'deny' | 'none' = 'allow';
 beforeAll(async () => {
   server = createServer((req, res) => {
+    if (req.method !== 'POST' || req.url !== '/hooks/claude') {
+      res.writeHead(404).end();
+      return;
+    }
     let data = '';
     req.on('data', (d) => {
       data += d;
@@ -60,6 +64,13 @@ beforeAll(async () => {
 afterAll(() => {
   server.close();
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
+});
+
+it('ignores unrelated loopback health checks without recording a hook', async () => {
+  const count = calls.length;
+  const response = await fetch(new URL('/', hookUrl), { signal: AbortSignal.timeout(750) });
+  expect(response.status).toBe(404);
+  expect(calls).toHaveLength(count);
 });
 
 const EVENTS = [
