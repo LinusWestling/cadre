@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Toggle } from '../../design/controls.tsx';
 import { SettingsGroup } from '../../design/layout.tsx';
 import { ConfirmModal, Modal } from '../../design/Modal.tsx';
 import { useAutomations } from '../../domains/automations/data.ts';
+import { GitHubIssueSwitch } from '../../domains/automations/GitHubIssueSwitch.tsx';
 
 export function IssueAccess() {
   const { access, setAccess, busy, error, loading } = useAutomations();
@@ -22,12 +22,7 @@ export function IssueAccess() {
           <b>GitHub</b>
           <span className="t3 xs">Read open issues using the GitHub CLI.</span>
         </div>
-        <Toggle
-          label="Allow GitHub issue reads for automations"
-          on={access.github}
-          disabled={disabled}
-          onChange={(enabled) => void setAccess({ service: 'github', enabled })}
-        />
+        <GitHubIssueSwitch />
       </div>
       <div className="settings-row">
         <div className="stack grow">

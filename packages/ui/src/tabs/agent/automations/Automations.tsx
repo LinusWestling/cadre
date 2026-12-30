@@ -44,7 +44,7 @@ export function Automations({
   onContinue: (run: AutomationRun) => void;
   onIntegrations: () => void;
 }) {
-  const { jobs, runs, access, loading, error, busy, save, remove, preview } = useAutomations();
+  const { jobs, runs, access, loading, error, retry, busy, save, remove, preview } = useAutomations();
   const { repos, repo, labelOf } = useApp();
   const { connectors } = useConnectors();
   const visibleRepos = repos.filter((r) => !r.hidden);
@@ -121,7 +121,9 @@ export function Automations({
         startingDraft={origin.draft}
         repos={repoOptions}
         connectors={connectorNames}
-        access={access}
+        access={loading || error ? undefined : access}
+        accessError={error}
+        onRetry={retry}
         busy={busy || loading || !!error}
         saving={pending?.screen === origin && pending.kind === 'save'}
         onCancel={() => go(origin.back)}

@@ -26,11 +26,14 @@ vi.mock('../../../domains/connectors/data.ts', () => ({
   }),
 }));
 
+const status = { loading: false, error: null as string | null, github: false };
 vi.mock('../../../domains/automations/data.ts', () => ({
   useAutomations: () => ({
+    loading: status.loading,
+    error: status.error,
     jobs: [],
     runs: [],
-    access: { github: false, sentry: false, mcp: ['posthog'] },
+    access: { github: status.github, sentry: false, mcp: ['posthog'] },
   }),
 }));
 
@@ -100,4 +103,30 @@ it('renders collected issues in the latest run and shows only older runs in hist
   expect(html).toContain('Access off');
   expect(html).toContain('Continue in chat');
   expect(action).not.toHaveBeenCalled();
+});
+
+it('distinguishes checking, failed, disabled and enabled GitHub issue reads in the schedule editor', () => {
+  const render = () =>
+    renderToStaticMarkup(
+      createElement(Automations, { ...props, initial: { source: { kind: 'github', project: 'acme/shop' } } }),
+    );
+  try {
+    status.loading = true;
+    expect(render()).toContain('Checking access');
+    expect(render()).not.toContain('Access off');
+    status.loading = false;
+    status.error = 'Disconnected';
+    expect(render()).toContain('Disconnected');
+    expect(render()).not.toContain('Access off');
+    status.error = null;
+    expect(render()).toContain('aria-checked="false"');
+    status.github = true;
+    const enabled = render();
+    expect(enabled).toContain('aria-checked="true"');
+    expect(enabled).not.toContain('Access off');
+    expect(enabled).toMatch(/class="seg navigation"/);
+    expect(enabled).not.toMatch(/type="submit"[^>]*disabled/);
+  } finally {
+    Object.assign(status, { loading: false, error: null, github: false });
+  }
 });

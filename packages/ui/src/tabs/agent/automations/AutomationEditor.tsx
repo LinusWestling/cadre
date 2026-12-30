@@ -8,6 +8,7 @@ import {
 } from '@aieditor/shared';
 import { useCallback, useRef, useState } from 'react';
 import { ChoiceRow, Icon, IconButton, Menu, Segmented, useNow } from '../../../design/index.ts';
+import { GitHubIssueSwitch } from '../../../domains/automations/GitHubIssueSwitch.tsx';
 import {
   applyTemplate,
   changeScheduleKind,
@@ -74,6 +75,7 @@ function TemplateMenu({ onPick }: { onPick: (template: (typeof templates)[number
 }
 
 function EditorSchedule({
+  accessError,
   existing,
   schedule,
   enabled,
@@ -81,9 +83,10 @@ function EditorSchedule({
   onChange,
 }: {
   existing: Automation | undefined;
+  accessError: string | null;
   schedule: Schedule;
   enabled: boolean;
-  allowed: boolean;
+  allowed: boolean | undefined;
   onChange: (schedule: Schedule) => void;
 }) {
   const now = useNow(30_000);
@@ -91,7 +94,7 @@ function EditorSchedule({
     <section className="auto-tile">
       <Cap action={<Icon name="clock" />}>Schedule</Cap>
       <Segmented
-        className="auto-segments"
+        size="navigation"
         value={schedule.kind}
         ariaLabel="Schedule frequency"
         options={SCHEDULES}
@@ -171,27 +174,32 @@ function EditorSchedule({
           </>
         )}
       </div>
-      <Upcoming on={enabled} allowed={allowed} next={draftNextTime(schedule, now, existing)} now={now} />
+      {allowed === undefined ? (
+        <div className="auto-upcoming" role="status">
+          {accessError ? 'Access unavailable' : 'Checking access…'}
+        </div>
+      ) : (
+        <Upcoming on={enabled} allowed={allowed} next={draftNextTime(schedule, now, existing)} now={now} />
+      )}
     </section>
   );
 }
 
 function EditorSource({
   source,
-  access,
+  allowed,
   connectors,
   onChange,
   onIntegrations,
 }: {
   source: Source;
-  access: AutomationState['access'];
+  allowed: boolean | undefined;
   connectors: string[];
   onChange: (source: Source) => void;
   onIntegrations: () => void;
 }) {
   const names =
     source.kind === 'mcp' && source.name ? [...new Set([...connectors, source.name])] : connectors;
-  const allowed = sourceAvailable(source, access);
   return (
     <section className="auto-tile auto-settings">
       <Cap>Input</Cap>
@@ -252,13 +260,19 @@ function EditorSource({
           </Meta>
         </>
       )}
-      {!allowed && (
-        <div className="auto-access">
-          {source.kind === 'mcp' && !source.name ? 'Choose an MCP connection' : 'Access off'}
-          <button type="button" className="btn ghost sm" onClick={onIntegrations}>
-            Manage access
-          </button>
-        </div>
+      {source.kind === 'github' ? (
+        <Meta icon="link" label="Issue reads for all automations">
+          <GitHubIssueSwitch />
+        </Meta>
+      ) : (
+        allowed === false && (
+          <div className="auto-access">
+            {source.kind === 'mcp' && !source.name ? 'Choose an MCP connection' : 'Access off'}
+            <button type="button" className="btn ghost sm" onClick={onIntegrations}>
+              Manage access
+            </button>
+          </div>
+        )
       )}
     </section>
   );
@@ -270,6 +284,8 @@ export function AutomationEditor({
   repos,
   connectors,
   access,
+  accessError,
+  onRetry,
   busy,
   saving,
   onCancel,
@@ -280,7 +296,9 @@ export function AutomationEditor({
   existing: Automation | undefined;
   repos: { id: string; label: string }[];
   connectors: string[];
-  access: AutomationState['access'];
+  access: AutomationState['access'] | undefined;
+  accessError: string | null;
+  onRetry: () => void;
   busy: boolean;
   saving: boolean;
   onCancel: () => void;
@@ -294,7 +312,7 @@ export function AutomationEditor({
     setDraft((current) => ({ ...current, ...patch }));
   };
   const repoId = repos.some((repo) => repo.id === draft.repoId) ? draft.repoId : '';
-  const allowed = sourceAvailable(draft.source, access);
+  const allowed = access && sourceAvailable(draft.source, access);
   return (
     <form
       onSubmit={(e) => {
@@ -324,6 +342,14 @@ export function AutomationEditor({
           </button>
         </div>
       </div>
+      {accessError && (
+        <div className="auto-form-error" role="alert">
+          Could not check access. {accessError}{' '}
+          <button type="button" className="btn sm" onClick={onRetry}>
+            Retry
+          </button>
+        </div>
+      )}
       {problem && (
         <p className="auto-form-error" role="alert">
           {problem}
@@ -410,7 +436,7 @@ export function AutomationEditor({
             </section>
             <EditorSource
               source={draft.source}
-              access={access}
+              allowed={allowed}
               connectors={connectors}
               onChange={(source) =>
                 update({
@@ -423,6 +449,7 @@ export function AutomationEditor({
           </div>
           <div className="auto-stack">
             <EditorSchedule
+              accessError={accessError}
               existing={existing}
               schedule={draft.schedule}
               enabled={draft.enabled}

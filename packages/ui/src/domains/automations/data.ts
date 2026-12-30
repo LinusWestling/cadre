@@ -1,6 +1,6 @@
 import type { Automation, AutomationInput, MethodParams } from '@aieditor/shared';
 import { useAction } from '../../api/action.ts';
-import { createLiveValue, useLiveValue } from '../../api/live.ts';
+import { createLiveValue, type LiveApi, useLiveValue } from '../../api/live.ts';
 import { useApp } from '../../state/app.tsx';
 
 export const automationStore = createLiveValue({
@@ -8,10 +8,18 @@ export const automationStore = createLiveValue({
   params: {},
   on: { 'automations.changed': (state) => state },
 });
+export async function saveAccess(api: LiveApi, params: MethodParams<'automations.access'>) {
+  await api.call('automations.access', params);
+  const store = automationStore(api);
+  const expected = params.service === 'github' ? params.enabled : !!params.token;
+  // A successful write can outlive the connection that carried its change event.
+  if (store.getSnapshot().data?.access[params.service] !== expected) await store.reload();
+  return true;
+}
 const ref = ({ id, revision }: Automation) => ({ id, revision });
 export function useAutomations() {
   const { api } = useApp();
-  const { value, error, loaded } = useLiveValue(automationStore);
+  const { value, error, loaded, loading, reload } = useLiveValue(automationStore);
   const [save, saving] = useAction((input: AutomationInput, existing?: Automation) => {
     return api.call('automations.save', {
       input,
@@ -23,15 +31,15 @@ export function useAutomations() {
     return true;
   });
   const [preview, running] = useAction((job: Automation) => api.call('automations.preview', ref(job)));
-  const [setAccess, connecting] = useAction(async (params: MethodParams<'automations.access'>) => {
-    await api.call('automations.access', params);
-    return true;
-  });
+  const [setAccess, connecting] = useAction((params: MethodParams<'automations.access'>) =>
+    saveAccess(api, params),
+  );
   return {
     jobs: value?.jobs ?? [],
     runs: value?.runs ?? [],
     access: value?.access ?? { github: false, sentry: false, mcp: [] as string[] },
-    loading: !loaded && !error,
+    loading: loading || (!loaded && !error),
+    retry: () => void reload().catch(() => {}),
     error: error?.message ?? null,
     busy: saving || removing || running || connecting,
     save,
