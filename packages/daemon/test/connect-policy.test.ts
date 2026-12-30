@@ -235,9 +235,14 @@ it('keeps a bounded receipt for a large phone send and refuses oversized legacy 
     const send = (text: string, id?: string) =>
       call('session.prompt', { sessionId: s.id, text, clientSendId: id }, phone);
     const prompt = vi.spyOn(sessions, 'prompt');
-    expect(await send(text)).toMatchObject({ ok: false });
-    expect(await send('"'.repeat(140000))).toMatchObject({ ok: false });
-    expect(await send(`${text}x`, clientSendId)).toMatchObject({ ok: false });
+    // The reviewed answer for the default Connect caller, whatever the route cannot carry.
+    const refused = {
+      ok: false,
+      error: { code: 'forbidden', message: 'Send this message from the desktop.' },
+    };
+    expect(await send(text)).toMatchObject(refused);
+    expect(await send('"'.repeat(140000))).toMatchObject(refused);
+    expect(await send(`${text}x`, clientSendId)).toMatchObject(refused);
     expect(prompt).not.toHaveBeenCalled();
     expect(await send(text, clientSendId)).toMatchObject({ ok: true });
     const receipt = { kind: 'user' as const, id: 'u', at: 'now', clientSendId, source: 'device' as const };

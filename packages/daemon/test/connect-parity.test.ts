@@ -31,7 +31,10 @@ const connectDeniedCalls = [
   ['permission.respond', { requestId: 'r', optionId: 'o' }],
   ['permission.answer', { requestId: 'r', answers: {} }],
   ['native.attention', { sessionId: 's' }],
-  ['native.answer', { sessionId: 's', dialogId: '00000000-0000-4000-8000-000000000000', action: { option: 1 } }],
+  [
+    'native.answer',
+    { sessionId: 's', dialogId: '00000000-0000-4000-8000-000000000000', action: { option: 1 } },
+  ],
   ['push.subscribe', { endpoint: 'https://example.com/push', keys: { p256dh: 'a', auth: 'b' } }],
   ['fs.list', { repoId: 'r', dir: '' }],
 ] as const;
@@ -117,8 +120,18 @@ it('refuses an entitled caller that is revoked, unpaired or not a device', async
   const params = { sessionId: 's', mode: 'ask' };
   for (const caller of [
     { ...parity, connect: revoked.signal },
-    { role: 'device' as const, clientId: 'p', connect: new AbortController().signal, connectScope: () => 'parity' as const },
-    { role: 'desktop' as const, clientId: 'd', connect: new AbortController().signal, connectScope: () => 'parity' as const },
+    {
+      role: 'device' as const,
+      clientId: 'p',
+      connect: new AbortController().signal,
+      connectScope: () => 'parity' as const,
+    },
+    {
+      role: 'desktop' as const,
+      clientId: 'd',
+      connect: new AbortController().signal,
+      connectScope: () => 'parity' as const,
+    },
   ]) {
     expect(await router.dispatch('session.setMode', params, caller)).toMatchObject({
       ok: false,
@@ -130,7 +143,11 @@ it('refuses an entitled caller that is revoked, unpaired or not a device', async
 it('denies by default when no scope is supplied', async () => {
   const { router } = await testContext();
   expect(
-    await router.dispatch('session.setMode', { sessionId: 's', mode: 'ask' }, { ...device, connect: new AbortController().signal }),
+    await router.dispatch(
+      'session.setMode',
+      { sessionId: 's', mode: 'ask' },
+      { ...device, connect: new AbortController().signal },
+    ),
   ).toMatchObject({ ok: false, error: { code: 'forbidden' } });
 });
 
@@ -153,15 +170,17 @@ it('prompts any session for an entitled caller, and only eligible ones without a
       expect(await send(text, restricted)).toMatchObject({ ok: false, error: { code: 'forbidden' } });
     expect(prompt).not.toHaveBeenCalled();
     // Parity is what a self-managed device already does, elevated mode and all.
-    for (const text of ['hello', '/task delete', 'hello\x1b[A']) expect(await send(text)).toMatchObject({ ok: true });
+    for (const text of ['hello', '/task delete', 'hello\x1b[A'])
+      expect(await send(text)).toMatchObject({ ok: true });
     expect(prompt).toHaveBeenCalledTimes(3);
-    for (const text of ['hello', '/task delete']) expect(await send(text, device)).toMatchObject({ ok: true });
+    for (const text of ['hello', '/task delete'])
+      expect(await send(text, device)).toMatchObject({ ok: true });
   } finally {
     for (const stop of ctx.onStop) await stop();
   }
 });
 
-it('keeps route capacity limits in both scopes: attachments and oversized prompts', async () => {
+it('keeps route capacity limits in both scopes, with the reviewed answer for a restricted caller', async () => {
   const { sessions, ctx, router, call } = await testContext();
   registerSessions(router, ctx, { newWorktree: async () => '' });
   try {
@@ -174,12 +193,16 @@ it('keeps route capacity limits in both scopes: attachments and oversized prompt
       images: [{ mimeType: 'image/png', data: 'AAAA' }],
     };
     for (const params of [oversized, attached]) {
-      for (const caller of [restricted, parity]) {
-        expect(await call('session.prompt', params, caller)).toMatchObject({
-          ok: false,
-          error: { code: 'unsupported' },
-        });
-      }
+      // The answer a caller without an entitlement has always had: capacity is refused as part of the reviewed gate.
+      expect(await call('session.prompt', params, restricted)).toMatchObject({
+        ok: false,
+        error: { code: 'forbidden', message: 'Send this message from the desktop.' },
+      });
+      // An entitled caller passes the authority gate and is refused for capacity alone.
+      expect(await call('session.prompt', params, parity)).toMatchObject({
+        ok: false,
+        error: { code: 'unsupported', message: 'Send this from the desktop.' },
+      });
       // A self-managed device has no such limit: this is capacity, not authority.
       expect(await call('session.prompt', params, device)).toMatchObject({ ok: true });
     }

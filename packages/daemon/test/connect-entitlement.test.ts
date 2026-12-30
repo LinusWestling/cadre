@@ -49,7 +49,9 @@ describe('entitled', () => {
 
   it('denies expired, not-yet-valid and over-long records', () => {
     expect(entitled(record({ expiresAt: NOW }), DEVICE, NOW)).toBe(false);
-    expect(entitled(record({ issuedAt: NOW + 10 * 60_000, expiresAt: NOW + 20 * 60_000 }), DEVICE, NOW)).toBe(false);
+    expect(entitled(record({ issuedAt: NOW + 10 * 60_000, expiresAt: NOW + 20 * 60_000 }), DEVICE, NOW)).toBe(
+      false,
+    );
     expect(
       entitled(record({ issuedAt: NOW - 2 * ENTITLEMENT_MAX_MS, expiresAt: NOW + 60_000 }), DEVICE, NOW),
     ).toBe(false);
