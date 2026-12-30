@@ -12,7 +12,6 @@ html[data-theme=light] .win{box-shadow:0 0 0 1px #ffffff,0 30px 80px -30px #1a1f
 .top>.r{justify-content:flex-end}
 .top>.l>*{min-width:0;flex:0 1 auto}.top>.l .pill{flex:0 1 auto;max-width:100%;overflow:hidden}
 /* Narrow window: the three tabs keep their icons and badges, the words go. */
-@media (max-width:1000px){.top .tabs .tl{display:none}.top .tabs>*{padding-inline:var(--s3)}}
 .win.narrow .top>.l>.pill.mono{min-width:0;flex:0 1 auto;overflow:hidden}.win.narrow .top>.l>.pill.mono .ell{flex:0 1 auto;min-width:0}
 .toast .out{white-space:pre-wrap;overflow-wrap:anywhere}
 .lights{display:flex;gap:7px;margin-right:var(--s2)}

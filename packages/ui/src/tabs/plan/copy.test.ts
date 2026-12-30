@@ -19,3 +19,13 @@ it('keeps copying separate from opening a note or editing a to-do', () => {
   const todos = renderToStaticMarkup(createElement(TodoView, { actions: null, showBoard: vi.fn() }));
   expect(todos).toMatch(/Task<\/button><button[^>]+aria-label="Copy to-do"/);
 });
+
+it('offers an inline tag disclosure in Notes and To-do', () => {
+  for (const html of [
+    renderToStaticMarkup(createElement(NotesView)),
+    renderToStaticMarkup(createElement(TodoView, { actions: null, showBoard: vi.fn() })),
+  ]) {
+    expect(html).toMatch(/<button[^>]+aria-expanded="false"[^>]+aria-controls="[^"]+"[^>]*>.*?All tags/s);
+    expect(html).not.toContain('<select class="plan-select"');
+  }
+});

@@ -95,7 +95,7 @@ export function NotesView({ actions, mobile }: { actions?: HTMLElement | null; m
       )}
       {(!mobile || !target) && (
         <aside className="note-sidebar">
-          <div className="plan-row">
+          <Filter value={filter} items={active} onChange={filterBy}>
             <input
               className="plan-input"
               type="search"
@@ -105,8 +105,7 @@ export function NotesView({ actions, mobile }: { actions?: HTMLElement | null; m
               value={inputQuery}
               onChange={(e) => search(e.target.value)}
             />
-            <Filter value={filter} tags={active.flatMap((x) => x.tags)} onChange={filterBy} />
-          </div>
+          </Filter>
           <div className="note-list">
             {error || (query && searchResult.error) ? (
               <button

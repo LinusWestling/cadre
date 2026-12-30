@@ -3,7 +3,10 @@
 .plan-notice{background:var(--ac-soft);border-bottom:1px solid var(--line);padding:4px 16px;justify-content:center;color:var(--text-2);font-size:var(--t-sm)}
 .plan-toolbar{flex-wrap:wrap;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--line-2)}
 .plan-tools{flex-wrap:wrap;gap:var(--s2)}
-.plan-tools .seg>button,.plan-grant .seg>button{height:30px;font-size:var(--t-md);padding:0 12px;justify-content:center}
+.plan-tools .seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:min(306px,100%);gap:var(--s1);padding:var(--s1)}
+.plan-tools .seg>button{height:34px;min-width:0;padding:0;gap:var(--s2);font-size:var(--t-md);justify-content:center}
+.plan-tools .seg svg.i{width:16px;height:16px}
+.plan-grant .seg>button{height:30px;font-size:var(--t-md);padding:0 12px;justify-content:center}
 .plan-tools .seg>button.on,.plan-grant .seg>button.on{color:var(--ac-text)}
 .plan-tools .seg,.plan-grant .seg{min-inline-size:0}
 .plan-grant{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,285px);align-items:center;gap:16px;padding:18px 0;border-bottom:1px solid var(--line)}
@@ -36,7 +39,7 @@
 .plan-item{gap:9px;padding-left:4px}
 }
 @container plan (max-width:480px){
-.plan-tools .seg>button{padding:0 8px;font-size:var(--t-sm)}
+.plan-tools .seg>button{gap:var(--s1);font-size:var(--t-sm)}
 .plan-entry .btn.ghost{padding:0 6px}
 .plan-item{display:grid;grid-template-columns:18px minmax(0,1fr) auto;row-gap:4px}
 .plan-item .plan-tags{grid-area:2/2;max-width:100%;justify-content:start}
