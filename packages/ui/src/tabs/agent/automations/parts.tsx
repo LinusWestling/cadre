@@ -1,7 +1,7 @@
 import type { AutomationInput, AutomationRun } from '@aieditor/shared';
 import type { ComponentProps, ReactNode } from 'react';
 import { Dot, Icon } from '../../../design/index.ts';
-import { displayTime, issueSource, runTitle, sourceName } from './model.ts';
+import { connectorBrand, displayTime, issueSource, runTitle, sourceName } from './model.ts';
 
 const sourcePaths: Record<string, string> = {
   Sentry: 'M3 19h4a5 5 0 0 0-3-4l2-3a9 9 0 0 1 5 7h4A13 13 0 0 0 8 9l4-7 10 17h-4',
@@ -13,7 +13,7 @@ const sourcePaths: Record<string, string> = {
 };
 
 export function SourceIcon({ source }: { source: AutomationInput['source'] }) {
-  const name = sourceName(source);
+  const name = source.kind === 'mcp' ? (connectorBrand(source.name) ?? 'MCP') : sourceName(source);
   const path = Object.hasOwn(sourcePaths, name) ? sourcePaths[name] : undefined;
   return path ? (
     <svg className="i" viewBox="0 0 24 24" aria-hidden="true">
@@ -25,7 +25,7 @@ export function SourceIcon({ source }: { source: AutomationInput['source'] }) {
 }
 
 export function SourceMark({ source }: { source: AutomationInput['source'] }) {
-  const name = sourceName(source);
+  const name = source.kind === 'mcp' ? (connectorBrand(source.name) ?? 'MCP') : sourceName(source);
   return (
     <span className="auto-mark" data-brand={Object.hasOwn(sourcePaths, name) ? name : undefined}>
       <SourceIcon source={source} />

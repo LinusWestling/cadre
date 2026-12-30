@@ -80,12 +80,11 @@ export function registerAutomations(
       if (!old && data.jobs.length >= 100) fail('bad_request', 'Limit of 100 automations reached.');
       const problem = await check(data, input);
       if (input.enabled && problem) fail('bad_request', problem);
-      const same = old?.enabled && JSON.stringify(old.schedule) === JSON.stringify(input.schedule);
       const job = {
         ...input,
         id: old?.id ?? randomUUID(),
         revision: (old?.revision ?? 0) + 1,
-        nextAt: same ? old.nextAt : nextAutomationTime(input.schedule, Date.now()),
+        nextAt: nextAutomationTime(input.schedule, Date.now(), old),
       };
       await commit({
         ...data,
@@ -116,7 +115,7 @@ export function registerAutomations(
         if (stopped || active.has(job.id) || (!preview && (!job.enabled || job.nextAt > Date.now())))
           fail('conflict', 'Automation is no longer due or already running.');
         const problem = await check(data, job);
-        if (stopped) fail('conflict', 'Shutting down.');
+        if (stopped || !visible(job)) fail('conflict', 'Run canceled.');
         active.set(job.id, controller);
         return {
           job,
@@ -148,7 +147,7 @@ export function registerAutomations(
       }));
       return await serial(async (data) => {
         const current = requireJob(data, ref);
-        if (stopped || controller.signal.aborted) fail('conflict', 'Run canceled.');
+        if (stopped || controller.signal.aborted || !visible(current)) fail('conflict', 'Run canceled.');
         const error = 'error' in result ? result.error : await check(data, current);
         const run: AutomationRun = {
           id: randomUUID(),
@@ -207,6 +206,9 @@ export function registerAutomations(
     void tick();
   });
   const off = ctx.bus.onAny((topic) => {
+    if (topic === 'repo.forgotten') {
+      for (const job of cached?.jobs ?? []) if (!visible(job)) active.get(job.id)?.abort();
+    }
     if (topic === 'connectors.changed')
       void serial(async (data) => {
         ctx.bus.emit('automations.changed', await snapshot(data));

@@ -5,6 +5,7 @@ import {
   type DraftStorage,
   newDraftKey,
   readDraft,
+  readDraftConnections,
   readDraftImages,
   recoverDraft,
   rememberDraftRepo,
@@ -13,6 +14,7 @@ import {
   watchDraftImages,
   watchDraftRecovery,
   writeDraft,
+  writeDraftConnections,
   writeDraftImages,
 } from './composerDraft.ts';
 
@@ -208,4 +210,24 @@ describe('a kept draft that went out', () => {
     expect(clearSentDraft('new:r1', 'draft A', s)).toBe(false);
     expect(readDraft('new:r1', s)).toBe('draft B');
   });
+});
+
+it('keeps explicit MCP restrictions with the matching unsent draft across moves, switches and retries', () => {
+  const s = mem();
+  const a = newDraftKey('a'),
+    b = newDraftKey('b');
+  writeDraftConnections(a, [], s);
+  switchDraft(a, b, 'private', s);
+  expect(readDraftConnections(a, s)).toBeUndefined();
+  expect(readDraftConnections(b, s)).toEqual([]);
+  writeDraftConnections(a, ['docs'], s);
+  switchDraft(a, b, 'check docs', s);
+  expect(readDraftConnections(a, s)).toEqual(['docs']);
+  expect(readDraftConnections(b, s)).toEqual([]);
+  expect(clearSentDraft(a, 'stale', s)).toBe(false);
+  expect(readDraftConnections(a, s)).toEqual(['docs']);
+  expect(clearSentDraft(a, 'check docs', s)).toBe(true);
+  expect(readDraftConnections(a, s)).toBeUndefined();
+  clearDraft(b, s);
+  expect(readDraftConnections(b, s)).toBeUndefined();
 });

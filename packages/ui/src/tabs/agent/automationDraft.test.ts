@@ -1,6 +1,6 @@
 import type { AutomationRun, ChatItem, SessionSummary } from '@aieditor/shared';
 import { expect, it } from 'vitest';
-import { prepareDraft, scheduleFromChat } from './automationDraft.ts';
+import { prepareDraft, runSending, scheduleFromChat, sendRunDraft } from './automationDraft.ts';
 import { newDraftKey } from './composerDraft.ts';
 
 it('keeps scheduled drafts out of ordinary drafts and treats external context as data', () => {
@@ -32,4 +32,23 @@ it('uses the first user request and never copies agent output to a scheduled pro
     repoId: 'repo',
     prompt: 'Issue review',
   });
+});
+
+it('blocks repeat sends while the same automation draft opens a session, then allows retry', async () => {
+  const key = 'automation:one';
+  let finish!: (ok: boolean) => void;
+  const first = sendRunDraft(
+    key,
+    () =>
+      new Promise<boolean>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  expect(runSending(key)).toBe(true);
+  expect(await sendRunDraft(key, async () => true)).toBe(false);
+  expect(await sendRunDraft('automation:two', async () => true)).toBe(true);
+  finish(false);
+  expect(await first).toBe(false);
+  expect(runSending(key)).toBe(false);
+  expect(await sendRunDraft(key, async () => true)).toBe(true);
 });

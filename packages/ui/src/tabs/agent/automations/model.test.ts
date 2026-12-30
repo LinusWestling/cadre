@@ -9,6 +9,7 @@ import {
   finishOnOrigin,
   inVisibleRepos,
   runTitle,
+  sourceName,
   stepHours,
   templates,
 } from './model.ts';
@@ -30,6 +31,21 @@ describe('automation editor', () => {
       expect(preset.repoId).toBe('storefront');
       expect(preset.provider).toBe('claude');
     }
+  });
+
+  it('distinguishes multiple PostHog connections and requires a choice', () => {
+    const names = ['posthog-prod', 'posthog-test'];
+    expect(names.map((name) => sourceName({ kind: 'mcp', name }))).toEqual(names);
+    const draft = applyTemplate(automationDraft('store'), templates[1], names);
+    expect(draft.source).toEqual({ kind: 'mcp', name: '' });
+  });
+
+  it('keeps the existing deadline when editing a running interval', () => {
+    const schedule = changeScheduleKind(automationDraft('store').schedule, 'interval');
+    const saved = { ...automationDraft('store'), id: 'job', revision: 2, schedule, nextAt: 120000 };
+    expect(draftNextTime(schedule, 60000, saved)).toBe(saved.nextAt);
+    expect(draftNextTime({ ...schedule, hours: 2 }, 60000, saved)).toBe(7260000);
+    expect(draftNextTime(schedule, 60000, { ...saved, enabled: false })).toBe(21660000);
   });
 
   it('uses the shared clock calculation and handles empty or out-of-range hours', () => {

@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { PROVIDER_IDS } from './agents.ts';
 import { CONNECTOR_NAME_RE } from './connectors.ts';
-
 import { githubRepo } from './plan.ts';
 
 export const automationInput = z
@@ -52,7 +51,21 @@ export interface AutomationState {
 }
 
 /** Interval schedules use elapsed hours. Calendar schedules use the daemon's local clock. */
-export function nextAutomationTime(s: AutomationInput['schedule'], now: number): number {
+export function nextAutomationTime(
+  s: AutomationInput['schedule'],
+  now: number,
+  existing?: Automation,
+): number {
+  // Editing only the prompt or source must not move an active deadline.
+  if (existing?.enabled && existing.schedule.kind === s.kind) {
+    const old = existing.schedule;
+    if (
+      s.kind === 'interval'
+        ? old.hours === s.hours
+        : old.time === s.time && (s.kind === 'daily' || old.day === s.day)
+    )
+      return existing.nextAt;
+  }
   if (s.kind === 'interval') return now + s.hours * 3600000;
   const d = new Date(now);
   const h = Number(s.time.slice(0, 2)),

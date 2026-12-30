@@ -33,9 +33,15 @@ import { resolveDraftMode } from '../../domains/sessions/logic.ts';
 import { useDefaultMode, useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { overlays, useOverlays } from '../../state/overlays.ts';
-import type { prepareDraft } from './automationDraft.ts';
+import { type prepareDraft, sendRunDraft } from './automationDraft.ts';
 import { Composer, type ComposerHandle, type ComposerImage } from './Composer.tsx';
-import { newDraftKey, rememberDraftRepo, unsentDraftRepo } from './composerDraft.ts';
+import {
+  newDraftKey,
+  readDraftConnections,
+  rememberDraftRepo,
+  unsentDraftRepo,
+  writeDraftConnections,
+} from './composerDraft.ts';
 import { DraftConnections } from './DraftConnections.tsx';
 import { DraftRepoPicker } from './DraftRepoPicker.tsx';
 import { draftRepoId, promptArrived } from './draftRepo.ts';
@@ -87,7 +93,6 @@ export function DraftChat({
   const first = useFirstTask();
   const desktop = api.role === 'desktop';
   const { settings } = useSettings();
-  const [connections, setConnections] = useState<string[]>();
   const composer = useRef<ComposerHandle>(null);
   useEffect(() => {
     if (autoFocus && !onboarding) composer.current?.focus();
@@ -163,6 +168,14 @@ export function DraftChat({
   const repoId = runDraft
     ? repos.find((r) => r.id === runDraft.repoId && !r.hidden)?.id
     : draftRepoId(pickedRepo ?? first.repoId ?? null, repos);
+  const draftKey = runDraft?.key ?? newDraftKey(repoId);
+  const [connections, setConnections] = useState(() => readDraftConnections(draftKey));
+  // The composer's layout effect moves a draft to an empty destination before this runs.
+  useLayoutEffect(() => setConnections(readDraftConnections(draftKey)), [draftKey]);
+  const changeConnections = (names: string[] | undefined) => {
+    writeDraftConnections(draftKey, names);
+    setConnections(names);
+  };
   const reposKnown = repos.length > 0;
   useEffect(() => {
     if (reposKnown && !runDraft) rememberDraftRepo(repoId ?? null);
@@ -312,7 +325,7 @@ export function DraftChat({
           <div className="ag-draft-cmp">
             <Composer
               ref={composer}
-              draftKey={runDraft?.key ?? newDraftKey(repoId)}
+              draftKey={draftKey}
               placeholder="Describe the task…"
               mode={mode}
               info={info}
@@ -371,7 +384,7 @@ export function DraftChat({
                   ) : (
                     <>
                       <DraftRepoPicker repoId={repoId} onPick={pickRepo} />
-                      <DraftConnections names={connections} change={setConnections} />
+                      <DraftConnections names={connections} change={changeConnections} />
                     </>
                   )}
                   {!folder && repoId && (
@@ -399,10 +412,20 @@ export function DraftChat({
                       : undefined
               }
               onUnsent={onUnsent}
-              {...(onDiscard ? { onEscapeEmpty: onDiscard } : {})}
+              {...(onDiscard
+                ? {
+                    onEscapeEmpty: () => {
+                      if (!runDraft) changeConnections(undefined);
+                      onDiscard();
+                    },
+                  }
+                : {})}
               onMode={(m) => (m === 'yolo' ? setYoloAsk(true) : chooseMode(m))}
               measureSend
-              onSend={async (text, images, origin) => !busy && (await send(text, images, origin)) === true}
+              onSend={(text, images, origin) => {
+                const start = async () => !busy && (await send(text, images, origin)) === true;
+                return runDraft ? sendRunDraft(runDraft.key, start) : start();
+              }}
             />
           </div>
         </div>

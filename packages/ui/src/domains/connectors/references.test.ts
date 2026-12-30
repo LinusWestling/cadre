@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { integrationLinks } from './references.ts';
+import { integrationLinks, removeIntegrationLink } from './references.ts';
 
 it('labels exact supported resources without fetching them or exposing query strings in labels', () => {
   const gh = 'https://github.com/org/shop/issues/42';
@@ -13,4 +13,11 @@ it('labels exact supported resources without fetching them or exposing query str
   expect(
     integrationLinks('https://github.com.example.org/shop/store/pull/42 https://fakesentry.io/issues/9/'),
   ).toEqual([]);
+});
+
+it('removes exact URLs without damaging longer links or punctuation', () => {
+  const url = 'https://github.com/acme/app/issues/1';
+  expect(removeIntegrationLink(url + ', ' + url + '2 and (' + url + '). ' + url + '?x=3', url)).toBe(
+    ', ' + url + '2 and (). ' + url + '?x=3',
+  );
 });

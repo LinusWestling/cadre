@@ -35,3 +35,16 @@ export function prepareDraft(run: AutomationRun) {
     scope: { automation: true, names },
   };
 }
+
+// The composer can unmount while session.create is still waiting for a worktree.
+const sending = new Set<string>();
+export const runSending = (key: string) => sending.has(key);
+export async function sendRunDraft(key: string, send: () => Promise<boolean>) {
+  if (sending.has(key)) return false;
+  sending.add(key);
+  try {
+    return await send();
+  } finally {
+    sending.delete(key);
+  }
+}

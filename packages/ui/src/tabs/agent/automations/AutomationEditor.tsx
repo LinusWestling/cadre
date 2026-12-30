@@ -1,4 +1,5 @@
 import {
+  type Automation,
   type AutomationInput,
   type AutomationState,
   automationInput,
@@ -10,11 +11,11 @@ import { ChoiceRow, Icon, IconButton, Menu, Segmented, useNow } from '../../../d
 import {
   applyTemplate,
   changeScheduleKind,
-  connectorBrand,
   draftNextTime,
   issueSource,
   NOTIFICATIONS,
   sourceAvailable,
+  sourceName,
   sourceNames,
   stepHours,
   templates,
@@ -73,11 +74,13 @@ function TemplateMenu({ onPick }: { onPick: (template: (typeof templates)[number
 }
 
 function EditorSchedule({
+  existing,
   schedule,
   enabled,
   allowed,
   onChange,
 }: {
+  existing: Automation | undefined;
   schedule: Schedule;
   enabled: boolean;
   allowed: boolean;
@@ -168,7 +171,7 @@ function EditorSchedule({
           </>
         )}
       </div>
-      <Upcoming on={enabled} allowed={allowed} next={draftNextTime(schedule, now)} now={now} />
+      <Upcoming on={enabled} allowed={allowed} next={draftNextTime(schedule, now, existing)} now={now} />
     </section>
   );
 }
@@ -199,7 +202,7 @@ function EditorSource({
           onChange={(e) => {
             const kind = e.target.value as Source['kind'];
             if (kind === 'none') onChange({ kind });
-            else if (kind === 'mcp') onChange({ kind, name: access.mcp[0] ?? connectors[0] ?? '' });
+            else if (kind === 'mcp') onChange({ kind, name: connectors.length === 1 ? connectors[0]! : '' });
             else onChange({ kind, project: '' });
           }}
         >
@@ -242,7 +245,7 @@ function EditorSource({
               <option value="">Choose connection</option>
               {names.map((name) => (
                 <option key={name} value={name}>
-                  {connectorBrand(name) ?? name}
+                  {sourceName({ kind: 'mcp', name })}
                 </option>
               ))}
             </Pick>
@@ -274,7 +277,7 @@ export function AutomationEditor({
   onIntegrations,
 }: {
   startingDraft: AutomationInput;
-  existing: boolean;
+  existing: Automation | undefined;
   repos: { id: string; label: string }[];
   connectors: string[];
   access: AutomationState['access'];
@@ -420,6 +423,7 @@ export function AutomationEditor({
           </div>
           <div className="auto-stack">
             <EditorSchedule
+              existing={existing}
               schedule={draft.schedule}
               enabled={draft.enabled}
               allowed={allowed}

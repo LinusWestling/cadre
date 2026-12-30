@@ -37,7 +37,7 @@ import { sidebarAnchor } from '../../domains/sessions/lanes.ts';
 import { taskFor, taskRows } from '../../domains/sessions/task.ts';
 import { useSessionVisits } from '../../domains/sessions/visits.ts';
 import { overlays } from '../../state/overlays.ts';
-import { prepareDraft } from './automationDraft.ts';
+import { prepareDraft, runSending } from './automationDraft.ts';
 import { Automations } from './automations/Automations.tsx';
 import { Chat } from './Chat.tsx';
 import { clearDraft, currentDraft, writeDraft } from './composerDraft.ts';
@@ -421,6 +421,8 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     if (!repos.some((r) => r.id === run.job.repoId && !r.hidden))
       return toast('Reopen the repository to continue.', 'error');
     const draft = prepareDraft(run);
+    if (mountDraft && runDraft?.key === draft.key) return selectDraft();
+    if (runSending(draft.key)) return toast('This run is already starting.', 'info');
     if (!currentDraft(draft.key)) writeDraft(draft.key, draft.text);
     startDraft(run.job.repoId, { provider: run.job.provider }, draft);
   };

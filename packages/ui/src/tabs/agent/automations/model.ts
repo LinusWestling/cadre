@@ -22,9 +22,9 @@ export function connectorBrand(name: string) {
 }
 
 export function sourceName(source: Source) {
-  return source.kind === 'mcp'
-    ? (connectorBrand(source.name) ?? source.name) || 'MCP'
-    : sourceNames[source.kind];
+  if (source.kind !== 'mcp') return sourceNames[source.kind];
+  const brand = connectorBrand(source.name);
+  return brand && brand.toLowerCase() === source.name.toLowerCase() ? brand : source.name || 'MCP';
 }
 
 export function issueSource(source: Source): source is { kind: 'github' | 'sentry'; project: string } {
@@ -116,7 +116,7 @@ export function applyTemplate(
   connectors: string[],
 ) {
   const { name, prompt, source, kind } = template;
-  const posthog = connectors.find((connector) => connectorBrand(connector) === 'PostHog');
+  const posthog = connectors.filter((connector) => connectorBrand(connector) === 'PostHog');
   return {
     ...draft,
     name,
@@ -127,7 +127,10 @@ export function applyTemplate(
         : issueSource(source)
           ? ('findings' as const)
           : ('always' as const),
-    source: source.kind === 'mcp' && posthog ? { kind: 'mcp' as const, name: posthog } : source,
+    source:
+      source.kind === 'mcp'
+        ? { kind: 'mcp' as const, name: posthog.length === 1 ? posthog[0]! : '' }
+        : source,
     schedule: { kind, hours: 6, time: '08:00', day: 1 },
   };
 }
@@ -154,13 +157,13 @@ export function stepHours(hours: number, step: number) {
   return Math.min(720, Math.max(1, hours + step));
 }
 
-export function draftNextTime(schedule: Schedule, now: number) {
+export function draftNextTime(schedule: Schedule, now: number, existing?: Automation) {
   if (schedule.kind === 'interval') {
     if (!Number.isInteger(schedule.hours) || schedule.hours < 1 || schedule.hours > 720) return null;
   } else if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.time)) {
     return null;
   }
-  return nextAutomationTime(schedule, now);
+  return nextAutomationTime(schedule, now, existing);
 }
 
 const DAY_FORMAT = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });

@@ -1,8 +1,17 @@
+const linksInText = /https:\/\/[^\s<>()]+/gi;
+const trimPunctuation = (token: string) => token.replace(/[.,;:!?]+$/, '');
+
+export function removeIntegrationLink(text: string, url: string) {
+  return text.replace(linksInText, (token) =>
+    trimPunctuation(token) === url ? token.slice(url.length) : token,
+  );
+}
+
 /** The original link stays in the draft and is sent only with the message. No URL preview requests. */
 export function integrationLinks(text: string) {
   const links = new Map<string, string>();
-  for (const match of text.matchAll(/https:\/\/[^\s<>()]+/gi)) {
-    const raw = match[0].replace(/[.,;:!?]+$/, '');
+  for (const match of text.matchAll(linksInText)) {
+    const raw = trimPunctuation(match[0]);
     const url = URL.parse(raw);
     if (!url || url.username || url.password || url.port) continue;
     const host = url.hostname;

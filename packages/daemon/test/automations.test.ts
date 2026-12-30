@@ -134,7 +134,7 @@ it('reads Sentry pages with a cursor and saves sanitized errors', async () => {
   });
   expect(JSON.stringify(t.events)).not.toContain('secret');
 });
-it.each(['edit', 'revoke', 'stop'])(
+it.each(['edit', 'revoke', 'forget', 'stop'])(
   'prevents overlapping work and discards a late result on %s',
   async (interruption) => {
     const t = await setup();
@@ -142,7 +142,7 @@ it.each(['edit', 'revoke', 'stop'])(
     const pending = new Promise<Response>((resolve) => {
       finish = resolve;
     });
-    const fetcher = vi.fn(() => pending);
+    const fetcher = vi.fn((_url: URL, _init: RequestInit) => pending);
     vi.stubGlobal('fetch', fetcher);
     await t.ok('automations.access', { service: 'sentry', token: 'secret' });
     const job = await t.save({ ...t.input, source: { kind: 'sentry', project: 'acme/web' } });
@@ -154,9 +154,14 @@ it.each(['edit', 'revoke', 'stop'])(
     });
     if (interruption === 'edit') await t.save(t.input, job);
     if (interruption === 'revoke') await t.ok('automations.access', { service: 'sentry', token: null });
+    if (interruption === 'forget') {
+      await t.repos.forget(job.repoId);
+      t.bus.emit('repo.forgotten', { repoId: job.repoId });
+    }
     const stopping = interruption === 'stop' ? t.close() : undefined;
     finish(Response.json([{ shortId: 'D-10', title: 'Late' }]));
     await stopping;
+    if (interruption === 'forget') expect(fetcher.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
     expect(await first).toMatchObject({ ok: false });
     expect((await t.list()).runs).toEqual([]);
   },

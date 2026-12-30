@@ -115,7 +115,7 @@ export function Automations({
     }
     return (
       <AutomationEditor
-        existing={!!origin.existing}
+        existing={visibleJobs.find((job) => job.id === origin.existing?.id)}
         startingDraft={origin.draft}
         repos={repoOptions}
         connectors={connectorNames}

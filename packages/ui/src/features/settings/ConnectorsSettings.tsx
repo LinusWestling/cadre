@@ -1,5 +1,5 @@
 import type { Connector } from '@aieditor/shared';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useSavedSwitch } from '../../api/savedSwitch.ts';
 import { IconButton, SwitchFailed, Toggle } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
@@ -92,11 +92,7 @@ export function ConnectorsSettings() {
     </button>
   );
 
-  // Opening the page answers "does it work?" for each connector that is on, once per app run.
-  useEffect(() => {
-    for (const c of connectors ?? []) if (c.enabled && !(c.name in checks)) void test(c.name);
-  }, [connectors, test, checks]);
-
+  // Issue access shares this screen. Probe MCP only after an explicit Test or Save.
   return (
     <>
       <div className="stack" data-testid="connectors">
@@ -122,7 +118,7 @@ export function ConnectorsSettings() {
                   <span className="t3 xs ell" title={connectorDetail(c)}>
                     {connectorKind(c)} · <span className="mono">{connectorDetail(c)}</span>
                   </span>
-                  <State on={c.enabled} check={check} />
+                  <State on={c.enabled || !!c.automation} check={check} />
                   {check && check !== 'testing' && !check.ok && <CheckResult check={check} />}
                 </ConnectorSwitch>
                 <button

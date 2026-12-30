@@ -15,7 +15,7 @@ import {
 import { IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { type Origin, reducedMotion } from '../../design/motion.ts';
-import { integrationLinks } from '../../domains/connectors/references.ts';
+import { integrationLinks, removeIntegrationLink } from '../../domains/connectors/references.ts';
 import { composerButton } from '../../domains/sessions/composer.ts';
 import { fitImages, IMAGE_TYPES, pickImages, readImage } from '../../domains/sessions/images.ts';
 import type { PromptImage } from '../../domains/sessions/logic.ts';
@@ -363,7 +363,7 @@ export const Composer = forwardRef<
               title={'Remove ' + label}
               key={url}
               onClick={() => {
-                const next = text.replaceAll(url, '');
+                const next = removeIntegrationLink(text, url);
                 edit({ text: next, caret: next.length });
               }}
             >
