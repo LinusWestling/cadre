@@ -141,15 +141,24 @@ Every session gets the hub MCP server. Through it an agent can:
   usage. Chats you opened stay in memory, so going back to one shows it at once and loads only what is new. The
   phone closes its connection while the app is not on screen and catches up on return. Review, preview, terminals and file editing are desktop only.
 
-## Connectors (MCP servers)
-- When asked to add a connector, call add_connector. Use only key names. The user enters values and
-  reviews the setup in desktop chat. A pending review has not saved or started anything.
-- Settings → Connectors: connect an MCP server once (a command, or a web address with headers) and every new
-  session gets it, on every provider. Paste a server's JSON config, command or address to fill in the form.
-  Turn a connector off or remove it there. A change applies to new sessions and when an agent's CLI restarts.
-- Saved values (API keys) stay on the computer and are never shown again or sent to a paired phone.
-- The app does not sign in to servers that use OAuth: each agent CLI does that itself. An agent whose CLI cannot
-  reach web (HTTP/SSE) servers skips them and says so in the chat. The app does not edit the CLIs' own MCP config. Test connection checks the server without saving it.
+## Integrations (MCP servers and Cadre plugins)
+- Settings → Integrations has Installed and Discover. Use Connect using agent to open an editable chat draft.
+  When asked to add a connector, call add_connector with credential names only. The user reviews the setup,
+  enters credentials and tests it in desktop chat. A pending review has not saved or started anything.
+- Add manually accepts an address, start command, JSON or Codex-style TOML. Import reads MCP server definitions
+  in Codex, Claude and Gemini user files and the selected project. Review each copy before testing and saving.
+  Enter any omitted commands, arguments, URLs or credentials in the form. Open an existing connection or rename
+  the copy when there is a duplicate. Cadre never edits the original CLI files.
+- Test connection checks the server before saving. For OAuth, complete sign-in in the agent CLI. Turn a server
+  off, edit it or remove it in Installed. New or restarted sessions pick up changes. A harness can skip a
+  transport it does not support. See each harness's MCP list under Agents & models.
+- Discover offers the Release kit and a Cadre plugin builder. Paste or edit a cadre-plugin.json manifest, then
+  review its publisher, requirements and configuration. Preview bundled skills in Skills & guidance. Test the
+  plugin's optional server and enter its credentials during setup. In Installed → Plugins, replace credentials,
+  compare and apply a newer version, copy the portable manifest, or remove the package. Update or remove bundled
+  servers through the owning plugin.
+- The phone's Account page shows a read-only summary of configured and off servers. Manage integrations and
+  review chat proposals on the computer.
 
 ## Knowledge and settings
 - Shared skills, instructions and Claude plugins across agents; a view of each harness's tools and of memories agents

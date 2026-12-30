@@ -292,7 +292,7 @@ describe('connectors reach every harness', () => {
     expect(t.mcp.map((m) => [m.name, m.scope, m.detail, m.disabled ?? false])).toEqual([
       [HUB_MCP_NAME, 'app', undefined, false],
       ['magic', 'app', 'm.example', true],
-      ['files', 'app', 'npx some-server', false],
+      ['files', 'app', 'npx', false],
     ]);
   });
 

@@ -188,10 +188,10 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Talks to:** **git**, `ctx.repos`; **knowledge** reads its plugin exports.
 
 ### `knowledge`
-- **Owns:** read-only agent tool/harness capabilities and Claude project memory CRUD/share.
+- **Owns:** read-only agent tool/harness capabilities, sanitized CLI import drafts and Claude project memory CRUD/share.
 - **Entry / public:** `knowledge/index.ts` → `registerKnowledge`; no contract exports.
-- **Files:** `tools.ts` built-in/MCP/plugin tools; `memory.ts` memory files and sharing.
-- **RPCs:** `agents.tools`, `memory.list/save/delete/share`.
+- **Files:** `tools.ts` built-in/MCP/plugin tools, `configSources.ts` CLI configuration readers, `import.ts` sanitized discovery; `memory.ts` memory files and sharing.
+- **RPCs:** `agents.tools`, desktop-only `agents.mcpImport`, `memory.list/save/delete/share`.
 - **Events:** none.
 - **Talks to:** **skills** plugins, `ctx.repos`; the connector list is passed in from `modules/index.ts`.
 
@@ -206,7 +206,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   `file.ts` owns reads and atomic writes for both the daemon and `cli.ts` (`npm run connectors`). Writers hold
   `connectors.json.lock` across the read and update. Each agent launch reads the current file directly.
   The daemon watches the path across atomic replacements and publishes public changes to open settings views.
-- **RPCs:** `connectors.list` (device), `connectors.save/setEnabled/remove/test/proposals/respond` (desktop). `test` connects to one
+- **RPCs:** `connectors.list` (device sees summary metadata), `connectors.save/setEnabled/remove/test/proposals/respond` (desktop). `test` connects to one
   server as an agent would (`probe.ts`: MCP handshake and tool list; a command is started, then stopped, and any
   still running is killed on `ctx.onStop`) and answers with a `ConnectorCheck` in plain words (D69). A setup line
   (`setupCommandProblem` in shared: chained or installing commands) is refused on save and never launched (D72).

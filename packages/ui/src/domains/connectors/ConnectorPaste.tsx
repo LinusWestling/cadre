@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { Disclosure } from '../../design/layout.tsx';
 import { Modal } from '../../design/Modal.tsx';
@@ -8,6 +8,7 @@ import { type ConnectorDraft, parseSnippet, pastedSetup } from './logic.ts';
 const examples = {
   URL: 'https://mcp.context7.com/mcp',
   Command: 'npx -y @playwright/mcp@latest',
+  TOML: '[mcp_servers.context7]\nurl = "https://mcp.context7.com/mcp"',
   JSON: '{ "mcpServers": { "context7": { "url": "https://mcp.context7.com/mcp" } } }',
 };
 
@@ -18,6 +19,7 @@ export function ConnectorPaste({
   setSnippet,
   review,
   close,
+  actions,
 }: {
   draft: ConnectorDraft;
   origin: Origin | null;
@@ -25,6 +27,7 @@ export function ConnectorPaste({
   setSnippet: (text: string) => void;
   review: (draft: ConnectorDraft) => void;
   close: () => void;
+  actions?: ReactNode;
 }) {
   const [help, setHelp] = useState(false);
   const [setupNote, setSetupNote] = useState<string | null>(null);
@@ -64,7 +67,7 @@ export function ConnectorPaste({
               else
                 setSetupNote(
                   pastedSetup(snippet) ??
-                    'Couldn’t read this setup. Check the URL, command or JSON, or enter it manually.',
+                    'Couldn’t read this setup. Check the URL, command, JSON or TOML, or enter it manually.',
                 );
             }}
           >
@@ -75,7 +78,7 @@ export function ConnectorPaste({
     >
       <div className="stack gap-3">
         <p className="m0 sm t2">
-          Paste an MCP server address, command or JSON configuration. You’ll review it before saving.
+          Paste an MCP server address, command, JSON or TOML configuration. You’ll review it before saving.
         </p>
         <label className="cn-fld">
           <span className="cn-lbl">MCP setup</span>
@@ -83,7 +86,7 @@ export function ConnectorPaste({
             className="in kn-ta mono"
             rows={5}
             spellCheck={false}
-            placeholder="Paste a server URL, command or JSON configuration"
+            placeholder="Paste a server URL, command, JSON or TOML configuration"
             value={snippet}
             onChange={(e) => {
               setSnippet(e.currentTarget.value);
@@ -116,10 +119,11 @@ export function ConnectorPaste({
         <span className="row gap-2 sm t2">
           <Icon name="lock" size="s" /> Enter credentials in the review.
         </span>
+        {actions && <div className="row wrap gap-2">{actions}</div>}
         <Disclosure label="Where do I find this?" open={help} onToggle={() => setHelp(!help)}>
           <p className="m0 t2 sm">
             Look for MCP setup in the service’s documentation. Copy the server address, the full command or
-            the JSON block containing <code>mcpServers</code>.
+            the <code>mcpServers</code> JSON or <code>mcp_servers</code> TOML block.
           </p>
         </Disclosure>
       </div>

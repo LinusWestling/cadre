@@ -1,6 +1,7 @@
 import type { Connector, ConnectorCheck, ParsedParams } from '@aieditor/shared';
 import { useCallback, useSyncExternalStore } from 'react';
 import { useAction } from '../../api/action.ts';
+import { useRpc } from '../../api/hooks.ts';
 import type { LiveApi } from '../../api/live.ts';
 import { createLiveValue, useLiveValue } from '../../api/live.ts';
 import { useApp } from '../../state/app.tsx';
@@ -16,18 +17,31 @@ const connectorsStore = createLiveValue({
   on: { 'connectors.changed': (list) => list },
 });
 
+export function useConnectorList() {
+  const { value, error, reload, loading } = useLiveValue(connectorsStore);
+  return { connectors: value, error, reload, loading };
+}
+
+export function useMcpImports(repoId: string | undefined) {
+  return useRpc('agents.mcpImport', repoId ? { repoId } : {});
+}
+
 /** The connectors with save / turn on and off / remove. Each resolves to the new list; errors are toasted, except by `setEnabled`. */
 export function useConnectors() {
   const { api } = useApp();
-  const { value, error, reload, loading } = useLiveValue(connectorsStore);
-  const [save, saving] = useAction(async (d: ConnectorDraft, replaces?: string) =>
-    api.call('connectors.save', toSaveParams(d, replaces)),
+  const list = useConnectorList();
+  const [save, saving] = useAction(
+    async (d: ConnectorDraft, replaces?: string, reviewedEndpoints?: string[]) =>
+      api.call('connectors.save', {
+        ...toSaveParams(d, replaces),
+        ...(reviewedEndpoints ? { reviewedEndpoints } : {}),
+      }),
   );
   /** Rejects when it was not saved: the switch itself says so. */
   const setEnabled = async (name: string, enabled: boolean) =>
     api.call('connectors.setEnabled', { name, enabled });
   const [remove, removing] = useAction(async (name: string) => api.call('connectors.remove', { name }));
-  return { connectors: value, error, loading, reload, save, saving, setEnabled, remove, removing };
+  return { ...list, save, saving, setEnabled, remove, removing };
 }
 
 /** A test's state: running, or what it found. Kept for the app's lifetime, per connector name. */
@@ -142,8 +156,13 @@ export function useConnectorChecks() {
   const activity = useConnectorActivity();
   const checks = useSyncExternalStore(activity.watch, activity.checks);
   const testDraft = useCallback(
-    (d: ConnectorDraft, replaces?: string) =>
-      api.call('connectors.test', toSaveParams(d, replaces)).catch(failed),
+    (d: ConnectorDraft, replaces?: string, reviewedEndpoints?: string[]) =>
+      api
+        .call('connectors.test', {
+          ...toSaveParams(d, replaces),
+          ...(reviewedEndpoints ? { reviewedEndpoints } : {}),
+        })
+        .catch(failed),
     [api],
   );
   return { checks, test: activity.test, testDraft, observe: activity.observe };

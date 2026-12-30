@@ -30,11 +30,13 @@ import {
   IntegrationDetails,
   IntegrationHealth,
 } from './IntegrationDetails.tsx';
+import { IntegrationImport } from './IntegrationImport.tsx';
 import { PluginDialog } from './PluginDialog.tsx';
 import { PluginRows, PluginTile } from './PluginEntries.tsx';
 import './integrations.css';
 
 type Dialog =
+  | { kind: 'import' }
   | { kind: 'plugin'; review?: PluginReview }
   | { kind: 'details'; name: string }
   | { kind: 'catalog'; entry: CatalogEntry }
@@ -66,7 +68,7 @@ export function IntegrationsSettings({
   const error = connectorError ?? pluginError;
   const [retry, retrying] = useAction(() => Promise.all([reload(), reloadPlugins()]));
   const { checks, test, testDraft, observe } = useConnectorChecks();
-  const { conn, toast } = useApp();
+  const { conn, repo, toast } = useApp();
   const { integrationDetail } = useOverlays();
   const [page, setPage] = useState<'installed' | 'discover'>('installed');
   const [query, setQuery] = useState('');
@@ -97,13 +99,27 @@ export function IntegrationsSettings({
   };
   const usingAgent = useStartConnectorSetup();
   useEffect(() => {
-    if (!connectors || page !== 'installed' || conn !== 'open' || loading || saving || removing) return;
+    if (
+      !connectors ||
+      page !== 'installed' ||
+      conn !== 'open' ||
+      loading ||
+      saving ||
+      removing ||
+      dialog?.kind === 'import'
+    )
+      return;
     observe(connectors);
     for (const c of connectors) if (c.enabled && !checks.has(c.name)) void test(c.name);
-  }, [page, conn, loading, saving, removing, connectors, observe, checks, test]);
+  }, [page, conn, loading, saving, removing, connectors, observe, checks, test, dialog?.kind]);
   const add = (
     <button type="button" className="btn sm" onClick={manual} data-testid="connector-add">
       <Icon name="plus" size="s" /> Add manually
+    </button>
+  );
+  const importer = (
+    <button type="button" className="btn sm" onClick={() => setDialog({ kind: 'import' })}>
+      <Icon name="download" size="s" /> Import
     </button>
   );
   const firstUse = page === 'installed' && !!connectors && !!plugins && !total && !error;
@@ -148,7 +164,7 @@ export function IntegrationsSettings({
         <div className="cn-heading row wrap gap-2">
           <h2 className="grow">Integrations</h2>
           {!firstUse && (
-            <div className="row wrap gap-2">
+            <div className="row wrap gap-2 cn-heading-actions">
               {add}
               <ConnectUsingAgent onClick={() => usingAgent()} />
             </div>
@@ -156,15 +172,18 @@ export function IntegrationsSettings({
         </div>
         <span className="t3 xs">Connect tools to use across your agents.</span>
       </header>
-      <Segmented
-        ariaLabel="Integration pages"
-        value={page}
-        options={[
-          { value: 'installed', label: connectors && plugins ? `Installed ${total}` : 'Installed' },
-          { value: 'discover', label: 'Discover' },
-        ]}
-        onChange={switchPage}
-      />
+      <div className="row wrap gap-2 cn-navigation">
+        <Segmented
+          ariaLabel="Integration pages"
+          value={page}
+          options={[
+            { value: 'installed', label: connectors && plugins ? `Installed ${total}` : 'Installed' },
+            { value: 'discover', label: 'Discover' },
+          ]}
+          onChange={switchPage}
+        />
+        {importer}
+      </div>
       {error && (
         <StatusNote title="Couldn’t load installed integrations" tone="error">
           <div className="row wrap gap-2">
@@ -343,6 +362,35 @@ export function IntegrationsSettings({
           </button>
         </div>
       )}
+      {dialog?.kind === 'import' && (
+        <IntegrationImport
+          key={`${repo?.id ?? ''}:${conn}`}
+          repoId={repo?.id}
+          installed={conn === 'open' && !connectorError ? connectors : undefined}
+          saving={saving}
+          onExisting={(c) => {
+            if (!c.plugin) details(c.name);
+            else {
+              const plugin = plugins?.find((p) => p.manifest.id === c.plugin?.id);
+              if (plugin) pluginDetails(plugin);
+              else {
+                close();
+                switchPage('installed');
+                setFilter('plugins');
+              }
+            }
+          }}
+          onTest={(d, reviewed) => testDraft(d, undefined, reviewed)}
+          onSave={async (d, reviewed) => !!(await save(d, undefined, reviewed))}
+          onSaved={(name) => {
+            setFilter('all');
+            switchPage('installed');
+            details(name);
+            toast(`${name} saved. Running agents pick up changes when they restart.`);
+          }}
+          onClose={close}
+        />
+      )}
       {dialog?.kind === 'plugin' && (
         <PluginDialog
           initial={dialog.review}
@@ -389,6 +437,15 @@ export function IntegrationsSettings({
           {...(dialog.entry ? { source: 'Cadre catalog' } : {})}
           taken={installed.filter((c) => c.name !== dialog.editing?.name).map((c) => c.name)}
           busy={saving}
+          pasteActions={
+            !dialog.editing &&
+            !dialog.entry && (
+              <>
+                {importer}
+                {builder}
+              </>
+            )
+          }
           onClose={() => {
             if (dialog.editing) details(dialog.editing.name);
             else if (dialog.entry) setDialog({ kind: 'catalog', entry: dialog.entry });

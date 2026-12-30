@@ -1,8 +1,10 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { envVar, HUB_MCP_NAME } from '@aieditor/shared';
+import { type Connector, envVar, HUB_MCP_NAME } from '@aieditor/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { registerConnectors } from '../src/modules/connectors/index.ts';
+import { registerKnowledge } from '../src/modules/knowledge/index.ts';
 import {
   deleteMemory,
   listMemories,
@@ -12,6 +14,7 @@ import {
   shareMemory,
 } from '../src/modules/knowledge/memory.ts';
 import { agentTools, codexServersFromToml } from '../src/modules/knowledge/tools.ts';
+import { device, testContext } from './support/context.ts';
 
 let dir: string;
 let home: string;
@@ -195,5 +198,144 @@ describe('skills only Claude sees', () => {
       ['storefront', 'claude', undefined, 'Store screenshots', ['claude']],
       ['wrangler', 'plugin', 'cloudflare', 'Deploy', ['claude']],
     ]);
+  });
+});
+
+describe('agents.mcpImport', () => {
+  it('reads user and project configs without returning credentials, arguments or executable paths', async () => {
+    const t = await testContext({ dataDir: dir });
+    const project = await t.repos.open(repo, true);
+    const connectors = registerConnectors(t.router, t.ctx);
+    registerKnowledge(t.router, t.ctx, { connectors: connectors.list });
+    const plugin = {
+      schemaVersion: 1,
+      id: 'help-kit',
+      name: 'Help kit',
+      version: '1.0.0',
+      author: 'Team',
+      description: 'Docs helpers',
+      requires: [],
+      instructions: '',
+      skills: [],
+      mcpServers: [{ name: 'Docs', transport: 'http', url: 'https://docs.example/mcp' }],
+    };
+    expect(await t.call('plugins.save', { manifest: plugin })).toMatchObject({ ok: true });
+    const remote = `[mcp_servers.docs] # enabled in Codex
+url = 'https://DOCS.example/mcp/'
+bearer_token_env_var = "SECRET_ENV_NAME"
+[mcp_servers.docs.http_headers]
+X-API-Key = "PRIVATE-CODEX-HEADER"
+`;
+    mkdirSync(path.join(home, '.codex'));
+    writeFileSync(path.join(home, '.codex', 'config.toml'), remote);
+    mkdirSync(path.join(repo, '.codex'));
+    writeFileSync(
+      path.join(repo, '.codex', 'config.toml'),
+      `[mcp_servers.repo]
+command = 'LOCAL-PATH/PRIVATE-PROGRAM'
+args = [
+  '--token', # don't return command arguments
+  "PRIVATE-ARGUMENT"
+]
+enabled = false
+[mcp_servers.repo.env]
+TOKEN = 'PRIVATE-ENV'
+`,
+    );
+    writeFileSync(
+      path.join(home, '.claude.json'),
+      JSON.stringify({
+        projects: {
+          [project.path]: {
+            mcpServers: { local: { command: 'npx', args: ['--token', 'PRIVATE-CLAUDE-ARG'] } },
+            disabledMcpjsonServers: ['shared'],
+          },
+        },
+      }),
+    );
+    writeFileSync(
+      path.join(repo, '.mcp.json'),
+      JSON.stringify({
+        mcpServers: {
+          shared: {
+            type: 'sse',
+            url: 'https://user:PRIVATE-USERINFO@other.test/PRIVATE-PATH?k=PRIVATE-QUERY',
+          },
+        },
+      }),
+    );
+    mkdirSync(path.join(home, '.gemini'));
+    writeFileSync(
+      path.join(home, '.gemini', 'settings.json'),
+      JSON.stringify({
+        mcpServers: { user: { command: 'docs-server' } },
+      }),
+    );
+    mkdirSync(path.join(repo, '.gemini'));
+    writeFileSync(
+      path.join(repo, '.gemini', 'settings.json'),
+      JSON.stringify({
+        mcpServers: {
+          project: { httpUrl: 'https://gemini.test/api/mcp', headers: { Authorization: 'PRIVATE-GEMINI' } },
+        },
+      }),
+    );
+    const params = { repoId: project.id };
+    expect(await t.call('agents.mcpImport', params, device)).toMatchObject({ error: { code: 'forbidden' } });
+    const result = await t.call('agents.mcpImport', params);
+    expect(result).toMatchObject({
+      ok: true,
+      result: [
+        {
+          provider: 'codex',
+          scope: 'user',
+          name: 'docs',
+          url: 'https://docs.example/mcp/',
+          keys: ['X-API-Key', 'Authorization'],
+          matchingServers: ['Docs'],
+        },
+        { provider: 'codex', scope: 'repo', name: 'repo', enabled: false, keys: ['TOKEN'] },
+        { provider: 'claude', scope: 'repo', name: 'local', transport: 'stdio' },
+        { provider: 'claude', scope: 'repo', name: 'shared', transport: 'sse', enabled: false },
+        { provider: 'gemini', scope: 'user', name: 'user', command: 'docs-server' },
+        { provider: 'gemini', scope: 'repo', name: 'project', transport: 'http', keys: ['Authorization'] },
+      ],
+    });
+    expect(JSON.stringify(result)).not.toMatch(/PRIVATE-|SECRET_ENV_NAME|"args"/);
+    expect(await t.call('agents.mcpImport', {})).toMatchObject({
+      result: [{ name: 'docs' }, { name: 'user' }],
+    });
+    expect(await t.call('connectors.list')).toMatchObject({ result: [{ name: 'Docs' }] });
+    expect(readFileSync(path.join(home, '.codex', 'config.toml'), 'utf8')).toBe(remote);
+    const tools = await agentTools('claude-acp', project.path);
+    expect(JSON.stringify(tools)).not.toContain('PRIVATE-CLAUDE-ARG');
+  });
+
+  it('marks a remote Cadre connector skipped only when an unsupported transport is known', async () => {
+    const servers: Connector[] = [
+      {
+        name: 'http',
+        enabled: true,
+        transport: 'http',
+        url: 'https://example.test/mcp',
+        env: [],
+        headers: [],
+      },
+      {
+        name: 'sse',
+        enabled: false,
+        transport: 'sse',
+        url: 'https://example.test/sse',
+        env: [],
+        headers: [],
+      },
+    ];
+    expect((await agentTools('codex-acp', repo, servers)).mcp[1]?.skipped).toBeUndefined();
+    const tools = await agentTools('codex-acp', repo, servers, { http: false, sse: false });
+    expect(tools.mcp.slice(1)).toMatchObject([
+      { name: 'http', skipped: true },
+      { name: 'sse', disabled: true },
+    ]);
+    expect(tools.mcp[2]?.skipped).toBeUndefined();
   });
 });

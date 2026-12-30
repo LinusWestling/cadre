@@ -88,8 +88,8 @@ export function connectorFile(
     load: async (strict = true) => (await read(strict)).connectors,
     savePlugin: (setup: ParsedParams<'plugins.save'>) => change((state) => savePlugin(state, setup)),
     removePlugin: (params: ParsedParams<'plugins.remove'>) => change((state) => removePlugin(state, params)),
-    save: ({ connector, replaces }: ParsedParams<'connectors.save'>) =>
-      manual((l) => saveInto(l, connector, replaces)),
+    save: ({ connector, replaces, reviewedEndpoints }: ParsedParams<'connectors.save'>) =>
+      manual((l) => saveInto(l, connector, replaces, reviewedEndpoints)),
     setEnabled: ({ name, enabled }: ParsedParams<'connectors.setEnabled'>) =>
       manual((l) => {
         const c = existing(l, name);

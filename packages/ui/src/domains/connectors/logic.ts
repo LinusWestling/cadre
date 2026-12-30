@@ -5,6 +5,7 @@ import {
   type ConnectorProposal,
   type ConnectorTransport,
   type MethodParams,
+  readMcpToml,
   setupCommandProblem,
 } from '@aieditor/shared';
 
@@ -215,6 +216,34 @@ export function parseSnippet(text: string): ConnectorDraft | null {
       return null;
     }
     return { ...EMPTY_DRAFT, name: safeName(host), transport: 'http', url: t };
+  }
+  if (/^(?:#[^\n]*\n\s*)*\[\s*mcp_servers\s*\./.test(t)) {
+    const first = [...readMcpToml(t)].find(([, s]) => s.command || s.url);
+    if (!first) return null;
+    const [name, server] = first;
+    const local = !!server.command;
+    if (local && server.args === null) return null;
+    const values = local ? server.env : server.http_headers;
+    const keys = local
+      ? (server.env_vars ?? [])
+      : [
+          ...Object.keys(server.env_http_headers ?? {}),
+          ...(server.bearer_token_env_var ? ['Authorization'] : []),
+        ];
+    return {
+      ...EMPTY_DRAFT,
+      name: safeName(name),
+      enabled: server.enabled !== false,
+      transport: local ? 'stdio' : 'http',
+      command: server.command ? joinCommand(server.command, server.args ?? []) : '',
+      url: server.url ?? '',
+      secrets: [
+        ...rows(values),
+        ...[...new Set(keys)]
+          .filter((key) => !Object.hasOwn(values ?? {}, key))
+          .map((key) => ({ key, value: '', kept: false })),
+      ],
+    };
   }
   if (/^["{[]/.test(t)) {
     let json: unknown;

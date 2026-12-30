@@ -3,6 +3,7 @@ import {
   CONNECTOR_TRANSPORTS,
   type Connector,
   type ConnectorTransport,
+  connectorEndpoint,
   HUB_MCP_NAME,
   type ParsedParams,
   setupCommandProblem,
@@ -85,6 +86,7 @@ export function saveInto(
   list: StoredConnector[],
   input: ConnectorInput,
   replaces?: string,
+  reviewedEndpoints?: readonly string[],
 ): StoredConnector[] {
   const at = replaces === undefined ? -1 : list.findIndex((c) => c.name === replaces);
   if (replaces !== undefined && at < 0) fail('not_found', `No connector named ${replaces}`);
@@ -93,6 +95,16 @@ export function saveInto(
   if (sameName(input.name, HUB_MCP_NAME)) fail('bad_request', `${HUB_MCP_NAME} is the app’s own server`);
   if (list.some((c, i) => i !== at && sameName(c.name, input.name)))
     fail('conflict', `There is already a connector named ${input.name}`);
+  if (reviewedEndpoints) {
+    const endpoint = connectorEndpoint(input.url);
+    if (
+      endpoint &&
+      list.some(
+        (c, i) => i !== at && connectorEndpoint(c.url) === endpoint && !reviewedEndpoints.includes(c.name),
+      )
+    )
+      fail('conflict', 'This endpoint already exists. Return to Import and review the existing connection.');
+  }
   if (at < 0 && list.length >= MAX_CONNECTORS)
     fail('bad_request', `No more than ${MAX_CONNECTORS} connectors`);
 

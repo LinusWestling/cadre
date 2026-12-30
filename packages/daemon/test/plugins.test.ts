@@ -268,3 +268,27 @@ it('will not launch a stored credential after an out-of-band endpoint edit or ov
   });
   expect(await readFile(file, 'utf8')).toBe(moved);
 });
+
+it('rejects a plugin endpoint added after import review and keeps it when a reviewed copy is saved', async () => {
+  const t = await rig();
+  const file = connectorFile(t.dataDir);
+  expect(await t.call('plugins.save', { manifest, credential })).toMatchObject({ ok: true });
+  const connector = { ...manual, name: 'docs-copy', url: 'https://DOCS.example/MCP/' };
+  const draft = { connector, reviewedEndpoints: [] };
+  for (const action of ['save', 'test'])
+    expect(await t.call(`connectors.${action}`, draft)).toMatchObject({ error: { code: 'conflict' } });
+  expect((await file.load()).map((c) => c.name)).toEqual(['Docs']);
+  expect(await t.call('connectors.save', { ...draft, reviewedEndpoints: ['Docs'] })).toMatchObject({
+    ok: true,
+  });
+  expect(await t.list()).toMatchObject([{ manifest }]);
+  expect((await file.load()).map((c) => c.name)).toEqual(['docs-copy', 'Docs']);
+  expect(await t.call('connectors.list', {}, device)).toMatchObject({
+    result: [
+      { name: 'docs-copy', env: [], headers: [] },
+      { name: 'Docs', plugin: { id: 'help-kit' }, env: [], headers: [] },
+    ],
+  });
+  const phone = JSON.stringify(await t.call('connectors.list', {}, device));
+  expect(phone).not.toMatch(/docs\.example|DOCS\.example|Authorization/);
+});

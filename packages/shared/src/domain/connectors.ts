@@ -85,3 +85,22 @@ export interface Connector {
   /** Names of the request headers (http / sse) sent to the server. */
   headers: string[];
 }
+
+/** Identity of a remote endpoint for duplicate review, including HTTP/SSE aliases. */
+export function connectorEndpoint(value: string | undefined): string | undefined {
+  const url = value && URL.parse(value);
+  if (!url || !['http:', 'https:'].includes(url.protocol)) return undefined;
+  return (url.origin + url.pathname.replace(/\/+$/, '')).toLowerCase();
+}
+
+/** Phone metadata has no endpoint, command, argument or credential fields. */
+export function connectorSummary(c: Connector): Connector {
+  return {
+    name: c.name,
+    enabled: c.enabled,
+    transport: c.transport,
+    ...(c.plugin ? { plugin: c.plugin } : {}),
+    env: [],
+    headers: [],
+  };
+}

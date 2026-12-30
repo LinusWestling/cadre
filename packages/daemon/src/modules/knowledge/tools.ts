@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   type AgentToolsInfo,
@@ -8,9 +7,11 @@ import {
   type Connector,
   HUB_MCP_NAME,
   type McpServerInfo,
+  readMcpToml,
 } from '@aieditor/shared';
-import { claudeConfigDir, homeDir } from '../../core/paths.ts';
+import { claudeConfigDir } from '../../core/paths.ts';
 import { claudePlugins, pluginMcpServers } from '../skills/index.ts';
+import { type ConfigSource, claudeConfigs, cliConfigs, isObj, type Json } from './configSources.ts';
 
 /**
  * Built-in tools per CLI. No CLI lists them on request, so this is aieditor's table for the versions
@@ -62,49 +63,23 @@ export const BUILTIN: Record<BackendId, BuiltinTool[]> = {
   'minimax-acp': [],
 };
 
-type Json = Record<string, unknown>;
-const isObj = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
-
-async function readJson(file: string): Promise<Json | null> {
-  try {
-    const v = JSON.parse(await readFile(file, 'utf8')) as unknown;
-    return isObj(v) ? v : null;
-  } catch {
-    return null;
-  }
-}
-
-function transportOf(e: Json): McpServerInfo['transport'] {
+export function transportOf(e: Json, codex = false): McpServerInfo['transport'] {
   const t = e.type;
   if (t === 'stdio' || t === 'http' || t === 'sse') return t;
   if (typeof e.httpUrl === 'string') return 'http';
   // Claude always names the type of a URL server; Gemini's plain `url` is SSE (`httpUrl` is HTTP).
-  if (typeof e.url === 'string') return 'sse';
+  if (typeof e.url === 'string') return codex ? 'http' : 'sse';
   if (typeof e.command === 'string') return 'stdio';
   return 'unknown';
 }
 
-/** Server entries of an `mcpServers` map: names and transport only (never env, headers or args). */
-/** The command's program name or the URL's host: enough to tell servers apart, nothing secret. */
+/** Only the program name or the URL host. Config arguments may contain credentials. */
 function detailOf(e: Json): string | undefined {
   const url = typeof e.url === 'string' ? e.url : typeof e.httpUrl === 'string' ? e.httpUrl : undefined;
-  if (url) {
-    try {
-      return new URL(url.replace(/\$\{[^}]*\}/g, 'x')).host;
-    } catch {
-      return undefined;
-    }
-  }
+  if (url) return URL.parse(url)?.host;
   if (typeof e.command === 'string') {
-    const prog = path.basename(e.command);
-    // `npx some-server` / `uvx some-server`: the package says more than the runner.
-    const first = Array.isArray(e.args)
-      ? e.args.find((a) => typeof a === 'string' && !a.startsWith('-'))
-      : undefined;
-    return ['npx', 'uvx', 'bunx', 'pnpm', 'node', 'python', 'python3', 'deno'].includes(prog) &&
-      typeof first === 'string'
-      ? `${prog} ${path.basename(first)}`
-      : prog;
+    const program = path.basename(e.command);
+    if (/^[\w.-]+$/.test(program)) return program;
   }
   return undefined;
 }
@@ -114,49 +89,36 @@ function servers(
   source: string,
   scope: McpServerInfo['scope'],
   disabled: ReadonlySet<string> = new Set(),
+  codex = false,
 ): McpServerInfo[] {
   if (!isObj(map)) return [];
   return Object.entries(map)
     .filter(([, e]) => isObj(e))
     .map(([name, e]) => {
-      const d = detailOf(e as Json);
+      const d = codex ? undefined : detailOf(e as Json);
       return {
         name,
-        transport: transportOf(e as Json),
+        transport: transportOf(e as Json, codex),
         source,
         scope,
         ...(d ? { detail: d } : {}),
-        ...(disabled.has(name) || (e as Json).disabled === true ? { disabled: true } : {}),
+        ...(disabled.has(name) || (e as Json).disabled === true || (e as Json).enabled === false
+          ? { disabled: true }
+          : {}),
       };
     });
 }
 
-const tilde = (p: string, home: string) => (p.startsWith(home) ? `~${p.slice(home.length)}` : p);
+function fromSources(sources: ConfigSource[], files: string[], codex = false) {
+  files.push(...new Set(sources.map((source) => source.file)));
+  return sources.flatMap(({ servers: map, source, scope, disabled }) =>
+    servers(map, source, scope, disabled, codex),
+  );
+}
 
 async function claudeServers(repoPath: string | undefined, files: string[]): Promise<McpServerInfo[]> {
-  const home = homeDir();
-  // `.claude.json` sits in the config dir when CLAUDE_CONFIG_DIR moves it, else in the home folder.
-  const cfgFile = process.env.CLAUDE_CONFIG_DIR
-    ? path.join(claudeConfigDir(), '.claude.json')
-    : path.join(home, '.claude.json');
-  const cfg = await readJson(cfgFile);
-  const out: McpServerInfo[] = [];
-  if (cfg) {
-    files.push(cfgFile);
-    out.push(...servers(cfg.mcpServers, tilde(cfgFile, home), 'user'));
-  }
-  if (repoPath) {
-    const proj = isObj(cfg?.projects) ? (cfg.projects as Json)[repoPath] : undefined;
-    const p = isObj(proj) ? proj : {};
-    out.push(...servers(p.mcpServers, `${tilde(cfgFile, home)} · this repo`, 'repo'));
-    const off = new Set(Array.isArray(p.disabledMcpjsonServers) ? p.disabledMcpjsonServers.map(String) : []);
-    const mcpJson = path.join(repoPath, '.mcp.json');
-    const shared = await readJson(mcpJson);
-    if (shared) {
-      files.push(mcpJson);
-      out.push(...servers(shared.mcpServers, '.mcp.json', 'repo', off));
-    }
-  }
+  const { cfg, sources } = await claudeConfigs(repoPath);
+  const out = fromSources(sources, files);
   // Plugins that are turned on bring their own servers (Claude names them plugin:<plugin>:<server>).
   for (const pl of await claudePlugins(claudeConfigDir(), repoPath)) {
     for (const s of servers(await pluginMcpServers(pl), `plugin ${pl.name}`, 'plugin'))
@@ -185,62 +147,15 @@ async function claudeServers(repoPath: string | undefined, files: string[]): Pro
   return out;
 }
 
-/** `[mcp_servers.name]` tables of Codex's config.toml (a small reader: names, transport, enabled). */
+/** The public view of the same TOML tables used for import. */
 export function codexServersFromToml(toml: string, source: string): McpServerInfo[] {
-  const out: McpServerInfo[] = [];
-  let cur: McpServerInfo | null = null;
-  for (const raw of toml.split(/\r?\n/)) {
-    const line = raw.trim();
-    const head = /^\[([^\]]+)\]$/.exec(line);
-    if (head) {
-      const m = /^mcp_servers\.(?:"([^"]+)"|([A-Za-z0-9_-]+))$/.exec((head[1] ?? '').trim());
-      cur = m ? { name: (m[1] ?? m[2]) as string, transport: 'unknown', source, scope: 'user' } : null;
-      if (cur) out.push(cur);
-      continue;
-    }
-    if (!cur) continue;
-    if (/^command\s*=/.test(line)) cur.transport = 'stdio';
-    else if (/^url\s*=/.test(line)) cur.transport = 'http';
-    else if (/^enabled\s*=\s*false\b/.test(line)) cur.disabled = true;
-  }
-  return out;
-}
-
-async function codexServers(files: string[]): Promise<McpServerInfo[]> {
-  const home = homeDir();
-  const file = path.join(process.env.CODEX_HOME || path.join(home, '.codex'), 'config.toml');
-  try {
-    const text = await readFile(file, 'utf8');
-    files.push(file);
-    return codexServersFromToml(text, tilde(file, home));
-  } catch {
-    return [];
-  }
-}
-
-async function geminiServers(repoPath: string | undefined, files: string[]): Promise<McpServerInfo[]> {
-  const home = homeDir();
-  const out: McpServerInfo[] = [];
-  const user = path.join(home, '.gemini', 'settings.json');
-  const u = await readJson(user);
-  if (u) {
-    files.push(user);
-    out.push(...servers(u.mcpServers, tilde(user, home), 'user'));
-  }
-  if (repoPath) {
-    const repo = path.join(repoPath, '.gemini', 'settings.json');
-    const r = await readJson(repo);
-    if (r) {
-      files.push(repo);
-      out.push(...servers(r.mcpServers, '.gemini/settings.json', 'repo'));
-    }
-  }
-  return out;
+  return servers(Object.fromEntries(readMcpToml(toml)), source, 'user', undefined, true);
 }
 
 /** A connector from Settings: the app hands it to every harness. */
-function connectorInfo(c: Connector): McpServerInfo {
-  const d = detailOf({ command: c.command, args: c.args, url: c.url });
+function connectorInfo(c: Connector, supports?: RemoteMcpSupport): McpServerInfo {
+  const d = detailOf({ command: c.command, url: c.url });
+  const skipped = c.enabled && supports && c.transport !== 'stdio' && !supports[c.transport];
   return {
     name: c.name,
     transport: c.transport,
@@ -248,14 +163,18 @@ function connectorInfo(c: Connector): McpServerInfo {
     scope: 'app',
     ...(d ? { detail: d } : {}),
     ...(c.enabled ? {} : { disabled: true }),
+    ...(skipped ? { skipped: true } : {}),
   };
 }
+
+type RemoteMcpSupport = { http: boolean; sse: boolean };
 
 /** What one harness can use: built-ins from the table, MCP servers from its own config files. */
 export async function agentTools(
   backend: BackendId,
   repoPath: string | undefined,
   connectors: Connector[] = [],
+  supports?: RemoteMcpSupport,
 ): Promise<AgentToolsInfo> {
   const files: string[] = [];
   const hub: McpServerInfo = {
@@ -267,9 +186,9 @@ export async function agentTools(
   let mcp: McpServerInfo[] = [];
   let note: string | undefined;
   if (backend === 'claude-native' || backend === 'claude-acp') mcp = await claudeServers(repoPath, files);
-  else if (backend === 'codex-acp') mcp = await codexServers(files);
+  else if (backend === 'codex-acp') mcp = fromSources(await cliConfigs('codex', repoPath), files, true);
   else if (backend === 'gemini-cli-acp' || backend === 'antigravity-acp')
-    mcp = await geminiServers(repoPath, files);
+    mcp = fromSources(await cliConfigs('gemini', repoPath), files);
   else note = `${APP_NAME} does not read this CLI’s tool config yet.`;
   if (!BUILTIN[backend].length) note ??= 'Built-in tools are not listed for this CLI yet.';
   // A repo entry overrides a user entry of the same name (both CLIs resolve it that way).
@@ -281,7 +200,7 @@ export async function agentTools(
     builtin: BUILTIN[backend],
     mcp: [
       hub,
-      ...connectors.map(connectorInfo),
+      ...connectors.map((c) => connectorInfo(c, supports)),
       ...[...byName.values()].filter((s) => s.name !== HUB_MCP_NAME),
     ],
     configFiles: files,

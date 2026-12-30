@@ -2,6 +2,18 @@
 
 A `cadre-plugin.json` file describes one shareable package. A plugin can supply instructions, text skills and one optional MCP server. Installation applies to this computer. Only install packages from sources you trust. Publishers identify themselves and Cadre does not verify signatures.
 
+## Import a standalone server
+
+Open **Settings → Integrations → Import**. Cadre reads Codex `config.toml`, Claude `.claude.json` and
+`.mcp.json`, and Gemini `settings.json`, including the selected project's configuration when available.
+Discovery does not run commands or edit the original files. Open an existing setup or rename the copy
+when a name or endpoint matches an installed server, including one owned by a plugin.
+
+Review each copy, enter omitted values and select **Test connection** before saving. Discovered drafts
+omit saved credential values, arbitrary arguments, executable paths and URLs that may contain credentials.
+**Add manually** accepts an address, command, JSON or Codex-style TOML MCP table. New or restarted sessions
+receive enabled servers for supported transports. Phone Account shows their configured or off state.
+
 ## Install, edit and remove
 
 1. Open **Settings → Integrations → Discover → Plugins**. Review **Release kit** for a GitHub example, or select **Create a Cadre plugin** to edit the local template or paste a complete manifest.

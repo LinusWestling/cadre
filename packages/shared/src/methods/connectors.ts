@@ -45,6 +45,7 @@ export const connectorMethods = {
       .object({
         replaces: name.optional(),
         connector,
+        reviewedEndpoints: z.array(name).max(32).optional(),
       })
       .strict(),
     'desktop',
@@ -56,7 +57,12 @@ export const connectorMethods = {
    */
   'connectors.test': def<ConnectorCheck>()(
     z
-      .object({ name: name.optional(), connector: connector.optional(), replaces: name.optional() })
+      .object({
+        name: name.optional(),
+        connector: connector.optional(),
+        replaces: name.optional(),
+        reviewedEndpoints: z.array(name).max(32).optional(),
+      })
       .strict()
       .refine((p) => (p.name === undefined) !== (p.connector === undefined), 'give a name or a connector'),
     'desktop',

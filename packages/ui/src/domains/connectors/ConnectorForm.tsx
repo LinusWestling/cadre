@@ -67,6 +67,9 @@ function ToolList({ tools }: { tools: string[] }) {
 export function ConnectorForm({
   draft,
   source,
+  reviewNote,
+  pasteActions,
+  validate,
   origin = null,
   editing,
   taken,
@@ -76,7 +79,10 @@ export function ConnectorForm({
   onClose,
 }: {
   draft: ConnectorDraft;
-  source?: 'Agent proposal' | 'Cadre catalog';
+  source?: string;
+  reviewNote?: string;
+  pasteActions?: ReactNode;
+  validate?: (draft: ConnectorDraft) => string | null;
   origin?: Origin | null;
   /** The name of the connector being edited; absent when adding. */
   editing?: string;
@@ -101,7 +107,7 @@ export function ConnectorForm({
     setCheck(null);
     setSaveFailed(false);
   };
-  const problem = draftProblem(d, taken);
+  const problem = draftProblem(d, taken) ?? validate?.(d);
   const warning = draftWarning(d);
   const web = d.transport !== 'stdio';
   const what = web ? 'header' : 'variable';
@@ -141,6 +147,7 @@ export function ConnectorForm({
         setSnippet={setSnippet}
         review={review}
         close={close}
+        actions={pasteActions}
       />
     );
   }
@@ -215,6 +222,8 @@ export function ConnectorForm({
               <span className="sm t2">{source ?? 'Manual setup'} · Available in new sessions</span>
             </div>
           </div>
+          {reviewNote && <p className="m0 sm t2">{reviewNote}</p>}
+          {!d.enabled && !editing && <p className="m0 sm t2">This server will be saved turned off.</p>}
           <Field label="Connector name" help="Use letters, numbers, hyphens or underscores.">
             <span className="in">
               <input

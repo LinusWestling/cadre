@@ -272,3 +272,42 @@ describe('setup lines are not servers', () => {
     expect(draftProblem({ ...d, command: 'node server.js --flag "a && b"' })).toBeNull();
   });
 });
+
+it('reads Codex TOML with comments, multiline arguments and credential names', () => {
+  const draft = parseSnippet(`# user config
+[mcp_servers."Team Docs"] # local
+command = 'npx'
+args = [
+  '-y', # package follows
+  "@team/docs"
+]
+enabled = false
+env_vars = ["TEAM"]
+[mcp_servers."Team Docs".env]
+REGION = "test#one"
+`);
+  expect(draft).toMatchObject({
+    name: 'Team-Docs',
+    command: 'npx -y @team/docs',
+    transport: 'stdio',
+    enabled: false,
+    secrets: [
+      { key: 'REGION', value: 'test#one' },
+      { key: 'TEAM', value: '', kept: false },
+    ],
+  });
+  expect(
+    parseSnippet(`[mcp_servers.docs]
+url = "https://docs.test/mcp"
+http_headers = { "X-Test" = "value,with comma" }
+bearer_token_env_var = "LOCAL_TOKEN"
+`),
+  ).toMatchObject({
+    url: 'https://docs.test/mcp',
+    secrets: [
+      { key: 'X-Test', value: 'value,with comma' },
+      { key: 'Authorization', value: '', kept: false },
+    ],
+  });
+  expect(parseSnippet("[mcp_servers.docs]\ncommand = 'npx'\nargs = [1]")).toBeNull();
+});

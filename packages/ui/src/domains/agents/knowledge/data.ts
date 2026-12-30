@@ -9,7 +9,7 @@ import type {
   SkillInfo,
 } from '@aieditor/shared';
 import { useAction } from '../../../api/action.ts';
-import { useRpc } from '../../../api/hooks.ts';
+import { useEvent, useRpc } from '../../../api/hooks.ts';
 import {
   createLiveStore,
   type LiveFamily,
@@ -126,5 +126,7 @@ export function useMemory(repoId: string | undefined, active = true) {
 
 /** Repo-aware tools and configuration for a harness. */
 export function useAgentTools(backend: BackendId, repoId: string | undefined) {
-  return useRpc('agents.tools', { backend, ...(repoId ? { repoId } : {}) });
+  const tools = useRpc('agents.tools', { backend, ...(repoId ? { repoId } : {}) });
+  useEvent('connectors.changed', tools.reload);
+  return tools;
 }

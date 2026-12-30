@@ -66,6 +66,40 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
     for (const c of [desk, phone, again]) c.ws.close();
   });
 
+  it('sends only connector summary metadata to a paired phone, including live changes', async () => {
+    const { desk, phone } = await pairPhone('Integrations summary');
+    try {
+      await desk.call('events.subscribe', { topics: ['connectors.changed'] });
+      await phone.call('events.subscribe', { topics: ['connectors.changed'] });
+      const connector = {
+        name: 'phone-summary-test',
+        enabled: false,
+        transport: 'stdio',
+        command: 'my-server',
+        args: ['secret-argument'],
+        env: { TOKEN: 'secret-token' },
+      };
+      expect(await desk.call('connectors.save', { connector })).toMatchObject({ ok: true });
+      expect(await desk.event('connectors.changed')).toMatchObject({ data: [{ args: ['secret-argument'] }] });
+      const event = await phone.event('connectors.changed');
+      const list = await phone.call('connectors.list');
+      expect(event.data).toEqual(list.result);
+      expect(event.data).toContainEqual({
+        name: 'phone-summary-test',
+        enabled: false,
+        transport: 'stdio',
+        env: [],
+        headers: [],
+      });
+      expect(JSON.stringify(event)).not.toMatch(/secret-|my-server|TOKEN/);
+      expect(await phone.call('agents.mcpImport')).toMatchObject({ error: { code: 'forbidden' } });
+    } finally {
+      await desk.call('connectors.remove', { name: 'phone-summary-test' });
+      desk.close();
+      phone.close();
+    }
+  });
+
   it('validates, isolates and persists notification preferences per paired device', async () => {
     const a = await pairPhone('A');
     const b = await pairPhone('B');

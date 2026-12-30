@@ -3,7 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { unwatchFile, watchFile } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import type { Connector, ConnectorProposal, HubToolInput, InstalledPlugin } from '@aieditor/shared';
+import {
+  type Connector,
+  type ConnectorProposal,
+  connectorSummary,
+  type HubToolInput,
+  type InstalledPlugin,
+} from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
@@ -86,7 +92,10 @@ export function registerConnectors(router: Router, ctx: DaemonContext): Connecto
     return probeConnector(target);
   });
 
-  router.register('connectors.list', list);
+  router.register('connectors.list', async (_, caller) => {
+    const servers = await list();
+    return caller.role === 'device' ? servers.map(connectorSummary) : servers;
+  });
   router.register('connectors.save', (params) => file.save(params));
   router.register('connectors.setEnabled', (params) => file.setEnabled(params));
   router.register('connectors.remove', (params) => file.remove(params));
@@ -95,11 +104,11 @@ export function registerConnectors(router: Router, ctx: DaemonContext): Connecto
   ctx.onStop.push(() => {
     for (const child of probing) child.kill('SIGKILL');
   });
-  router.register('connectors.test', async ({ name, connector, replaces }) => {
+  router.register('connectors.test', async ({ name, connector, replaces, reviewedEndpoints }) => {
     const stored = await load();
     // A form's connector goes through the same checks as a save, and gets its kept values the same way.
     const target = connector
-      ? saveInto(stored, connector, replaces).find((c) => c.name === connector.name)
+      ? saveInto(stored, connector, replaces, reviewedEndpoints).find((c) => c.name === connector.name)
       : existing(stored, name as string);
     if (!target) return fail('not_found', 'No such connector');
     return probeConnector(target, {
