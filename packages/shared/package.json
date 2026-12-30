@@ -20,6 +20,12 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@libp2p/crypto": "5.2.2",
+    "@libp2p/interface": "3.5.0",
+    "@libp2p/noise": "17.0.16",
+    "@libp2p/peer-id": "6.0.20",
+    "@libp2p/utils": "7.4.9",
+    "uint8arraylist": "3.0.2",
     "zod": "^4.6.7"
   }
 }

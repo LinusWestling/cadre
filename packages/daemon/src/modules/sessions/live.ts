@@ -809,6 +809,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     images?: PromptImage[],
     background = false,
     clientSendId?: string,
+    canDeliver?: () => boolean,
   ): Promise<void> {
     const e = this.#store.require(sessionId);
     if (e.closing && e.summary.archived) fail('conflict', 'This chat is being deleted.');
@@ -822,7 +823,18 @@ export class LiveSessionRegistry implements SessionRegistry {
       recorded = resolve;
     });
     const next = Promise.resolve(previous).then(() =>
-      this.#acceptPrompt(e, text, from, images, whileWorking, stopped, recorded, clientSendId, background),
+      this.#acceptPrompt(
+        e,
+        text,
+        from,
+        images,
+        whileWorking,
+        stopped,
+        recorded,
+        clientSendId,
+        background,
+        canDeliver,
+      ),
     );
     // The next message waits until this one has its place in the chat, not for a CLI that has to start first.
     e.acceptingPrompt = Promise.race([inChat, next.catch(() => {})]);
@@ -855,7 +867,9 @@ export class LiveSessionRegistry implements SessionRegistry {
     recorded: () => void,
     clientSendId?: string,
     background = false,
+    canDeliver?: () => boolean,
   ): Promise<void> {
+    if (canDeliver && !canDeliver()) fail('forbidden', 'Send this message from the desktop.');
     if (e.childExternalId) fail('unsupported', 'a sub-agent cannot be prompted; message its parent');
     // Serialized with the previous append. A lost phone acknowledgement must not run a turn twice.
     if (clientSendId) {
@@ -898,6 +912,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       whileWorking: this.#canInterrupt(e) ? whileWorking : whileWorking && 'queue',
       stopped,
       recorded,
+      canDeliver,
       clientSendId,
     });
   }

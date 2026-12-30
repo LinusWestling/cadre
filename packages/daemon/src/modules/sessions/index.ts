@@ -1,6 +1,7 @@
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
-import { BACKEND_PROVIDER } from '@aieditor/shared';
+import { BACKEND_PROVIDER, canConnectPrompt } from '@aieditor/shared';
+import { connectTranscript } from '../../core/connectPolicy.ts';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
@@ -115,9 +116,12 @@ export function registerSessions(
     await reg.updateRepoTask(sessionId, revision, null);
     return null;
   });
-  router.register('session.get', (p) => {
+  router.register('session.get', (p, caller) => {
     const summary = reg.get(p.sessionId) ?? fail('not_found', 'no such session');
-    return { summary, ...reg.transcript(p.sessionId, p.since) };
+    const transcript = caller.connect
+      ? connectTranscript((since) => reg.transcript(p.sessionId, since), p.since)
+      : reg.transcript(p.sessionId, p.since);
+    return { summary, ...transcript };
   });
 
   router.register('session.create', async (p) => {
@@ -151,7 +155,28 @@ export function registerSessions(
   });
 
   router.register('session.prompt', async (p, caller) => {
-    await reg.prompt(p.sessionId, p.text, caller.role, p.images, false, p.clientSendId);
+    const signal = caller.connect;
+    const { sessionId } = p;
+    // The session, approval state and socket may all change while waiting for a CLI to start.
+    const canDeliver = signal
+      ? () => {
+          const session = reg.get(sessionId);
+          return (
+            !signal.aborted && !!session && canConnectPrompt(session) && !reg.permissions(sessionId).length
+          );
+        }
+      : undefined;
+    if (
+      canDeliver &&
+      (!canDeliver() ||
+        Buffer.byteLength(p.text) > 256 * 1024 ||
+        p.images?.length ||
+        !p.text.trim() ||
+        p.text.trimStart().startsWith('/') ||
+        Array.from(p.text).some((c) => c !== '\n' && c !== '\t' && /\p{Cc}/u.test(c)))
+    )
+      fail('forbidden', 'Send this message from the desktop.');
+    await reg.prompt(sessionId, p.text, caller.role, p.images, false, p.clientSendId, canDeliver);
     return null;
   });
   router.register('session.cancel', async (p) => {

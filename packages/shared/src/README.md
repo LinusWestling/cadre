@@ -84,3 +84,23 @@ itself, proven with App Attest (D120), then `push.native.register` sends the APN
 choice, optional ActivityKit push-to-start token, and a separate 32-byte AES key over its authenticated device
 connection. `push.native.activity` sets the push-to-start token when key is omitted, or adds or removes the update token for one activity key. These are device-only
 methods; alert plaintext never goes to the relay (D118).
+
+## Optional Connect channel (unreleased)
+
+`connectProtocol()` lazy-loads the same endpoint module on desktop and iPhone. The host supplies the
+local Ed25519 identity (libp2p private key protobuf), a trusted remote peer ID and separate WSS credentials.
+Exchange pins independently of the relay. Reject substitution, self-pairing, replay and unauthenticated
+application traffic. The relay transports ordered binary messages of up to 65,537 bytes. Each connection
+runs fresh noise-libp2p XX with prologue `cadre-connect/v1`. There is no plaintext fallback.
+
+`connectFrames.ts` carries a four-byte big-endian size followed by a flag and a UTF-8 array of up to 32
+v1 frames (4 MiB limit, 8 ms batch, 8 MiB queue). Flag 1 is standalone gzip for an explicitly eligible
+large Git status result. Requests, credentials, chat, approval and mixed batches use 0. No shared compression
+state. `connectText.ts` optionally replaces the last matching agent item's text prefix by its UTF-16
+length in a top-level `prefix` field. A new channel starts empty. A type `close` with an authenticated
+code ends a session. Outer closes convey no authority. The ordinary device hello, subscription, cursor,
+prompt and cancellation contracts run inside this stream. No customer setup or grant issuer is enabled.
+
+`connectAccess.ts` defines the closed set of methods, event topics and prompt-capable sessions. The desktop
+enforces it on every request. The phone also uses it to avoid unsupported requests and subscriptions.
+New methods, modes, topics and agent backends need explicit review to become available on Connect.

@@ -13,6 +13,7 @@ import { RepoRegistry } from './modules/repos/registry.ts';
 import { LiveSessionRegistry } from './modules/sessions/live.ts';
 import { SettingsStore } from './modules/settings/store.ts';
 import { ServerAuth } from './server/auth.ts';
+import { type ConnectHost, startConnect } from './server/connect.ts';
 import { createHttpHandler } from './server/http.ts';
 import { WsServer } from './server/ws.ts';
 
@@ -25,6 +26,8 @@ export interface RunningDaemon {
 
 /** What the process hosting the daemon (the Electron shell) wants to hear about. */
 export interface DaemonHost {
+  /** Unreleased. Only an explicit host integration can supply pinned peer credentials. */
+  connect?: ConnectHost;
   preview?: PreviewDriver;
   /** Remote access started needing, or stopped needing, an awake computer (D47). */
   keepAwake(on: boolean): void;
@@ -136,11 +139,13 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
     }
   }
 
+  const stopConnect = host?.connect ? startConnect(host.connect, (socket) => ws.connect(socket)) : undefined;
   return {
     port,
     url,
     ctx,
     stop: async () => {
+      stopConnect?.();
       // Session teardown can take longer than the desktop's shutdown deadline during an update.
       const remoteStopped = stopRemote().catch((e) =>
         log.warn('stopping remote access failed', { error: String(e) }),

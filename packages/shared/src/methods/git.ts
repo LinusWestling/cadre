@@ -34,6 +34,11 @@ const revision = z.string().regex(/^[a-f0-9]{64}$/);
 const pullRequest = z.object({ repoId, branch: gitRef, github: z.string().min(3).max(256) }).strict();
 
 export const gitMethods = {
+  /** Tracked changes in one file. No arbitrary revisions or untracked file reads. */
+  'git.trackedDiff': def<GitDiffFile[]>()(
+    z.strictObject({ repoId, path: relPath, staged: z.boolean() }),
+    'device',
+  ),
   'git.task': def<GitTaskResult>()(z.object({ repoId, base: gitRef.optional() }).strict(), 'desktop'),
   'git.taskChecks': def<GitTaskChecks>()(
     z.union([

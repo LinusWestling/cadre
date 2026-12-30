@@ -1,7 +1,7 @@
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
-import { reviewSource, reviewTypePaths } from './changes.ts';
+import { reviewSource, reviewTypePaths, trackedDiff } from './changes.ts';
 import { commitTask, mergeInto } from './mergeBack.ts';
 import * as ops from './ops.ts';
 import { createPullRequest, pullRequest } from './pullRequest.ts';
@@ -92,9 +92,13 @@ export function registerGit(router: Router, ctx: DaemonContext): void {
     }),
   );
 
-  router.register('git.status', async ({ repoId, peek }) =>
-    read(async () => ops.fullStatus(await repoOf(repoId, !peek))),
+  router.register('git.status', async ({ repoId, peek }, caller) =>
+    read(async () => ops.fullStatus(await repoOf(repoId, !peek && !caller.connect))),
   );
+  router.register('git.trackedDiff', async ({ repoId, path, staged }, caller) => {
+    if (!caller.connect) return fail('forbidden', 'This request requires Connect.');
+    return read(async () => trackedDiff(await repoOf(repoId, false), path, staged));
+  });
   router.register('git.diffList', async ({ repoId, ...q }) =>
     read(async () => ops.diffList(await repoOf(repoId), q)),
   );

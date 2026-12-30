@@ -122,6 +122,7 @@ export class PromptDelivery {
       whileWorking,
       stopped,
       recorded,
+      canDeliver,
       clientSendId,
       background,
     }: {
@@ -129,13 +130,14 @@ export class PromptDelivery {
       whileWorking?: WhileWorking;
       stopped?: () => boolean;
       recorded?: () => void;
+      canDeliver?: () => boolean;
       clientSendId?: string;
       background: boolean;
     },
   ): Promise<void> {
     const id = randomUUID();
     const saved = images?.length ? await saveImages(this.#host.dataDir, e.summary.id, images) : undefined;
-    const cancelled = stopped?.();
+    const cancelled = stopped?.() || (canDeliver && !canDeliver());
     if (!cancelled) {
       try {
         this.#host.claimSlot(e);
@@ -173,6 +175,7 @@ export class PromptDelivery {
       text,
       source: from,
       itemId: id,
+      ...(canDeliver ? { canDeliver } : {}),
       ...(background ? { background: true } : {}),
       ...(saved ? { files: saved.files, images: saved.refs } : {}),
     };
@@ -612,6 +615,10 @@ export class PromptDelivery {
     const { text, source: from, itemId: queuedId, files: images } = prompt;
     const live = e.live;
     if (!live) return;
+    if (prompt.canDeliver && !prompt.canDeliver()) {
+      if (queuedId) this.#mark(e, queuedId, 'not-sent');
+      return;
+    }
     const item = queuedId ? findItem(e, queuedId) : undefined;
     let waiting = item?.kind === 'user' && item.delivery === 'queued' ? queuedId : undefined;
     let advice: ReturnType<typeof promptGuidance> | undefined;

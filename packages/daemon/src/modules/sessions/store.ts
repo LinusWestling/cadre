@@ -27,6 +27,8 @@ const SAVE_DELAY = 400;
 
 /** A prompt that waits for the CLI: sent while it was starting or signed out, or failed (sign-in / limit / rate limit). */
 export interface PendingPrompt {
+  /** Bound to the live Connect socket and permission state. Never restore this queue after restart. */
+  canDeliver?: () => boolean;
   background?: boolean;
   text: string;
   source: PromptSource;
@@ -357,13 +359,15 @@ export class SessionStore {
           ...(e.prunedSendIds?.length ? { prunedSendIds: e.prunedSendIds } : {}),
         };
         if (e.pendingPrompts?.length)
-          p.pendingPrompts = e.pendingPrompts.map(({ text, source, itemId, images, background }) => ({
-            ...(background ? { background } : {}),
-            text,
-            source,
-            ...(images?.length ? { images } : {}),
-            ...(itemId ? { itemId } : {}),
-          }));
+          p.pendingPrompts = e.pendingPrompts
+            .filter((prompt) => !prompt.canDeliver)
+            .map(({ text, source, itemId, images, background }) => ({
+              ...(background ? { background } : {}),
+              text,
+              source,
+              ...(images?.length ? { images } : {}),
+              ...(itemId ? { itemId } : {}),
+            }));
         if (e.pendingHub?.length) p.pendingHub = e.pendingHub;
         if (e.notes?.length) p.notes = e.notes;
         if (e.heldHub) p.heldHub = true;

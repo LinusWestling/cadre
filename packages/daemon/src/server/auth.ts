@@ -11,6 +11,8 @@ export interface AuthResult {
 export interface PeerInfo {
   /** Rate-limit key: socket address plus any forwarded identity (behind a proxy every peer is loopback). */
   key: string;
+  /** Trusted adapter metadata. Never read from headers or a hello. */
+  connectPeer?: string;
   /** `Tailscale-User-Login` / `Cf-Access-Authenticated-User-Email`, logged only, never trusted alone. */
   identity?: string;
   userAgent?: string;
@@ -31,7 +33,7 @@ export interface PairingAttempt {
 export interface DeviceAuthority {
   /** Check whether a device that received a signed HTTP link is still paired. */
   has(deviceId: string): boolean;
-  verify(token: string): Promise<{ deviceId: string } | null>;
+  verify(token: string, connectPeer?: string): Promise<{ deviceId: string } | null>;
   pair(req: {
     code: string;
     deviceName: string;

@@ -241,6 +241,22 @@ async function withUntracked(cwd: string, paths: string[], files: ParsedDiffFile
   return files;
 }
 
+export async function trackedDiff(repo: RepoRef, rel: string, staged: boolean): Promise<GitDiffFile[]> {
+  await resolveInside(repo.path, rel, 'entry');
+  const raw = await git(repo.path, [
+    'diff',
+    ...(staged ? ['--cached'] : []),
+    ...DIFF_FLAGS,
+    '--no-textconv',
+    '--ignore-submodules=all',
+    '--',
+    `:(literal)${rel}`,
+  ]);
+  if (Buffer.byteLength(raw) > 256 * 1024)
+    return fail('unsupported', 'Open this large change on the desktop.');
+  return parseDiff(raw).map(stripRaw);
+}
+
 export async function diffFiles(repo: RepoRef, q: DiffQuery): Promise<GitDiffFile[]> {
   return (await readDiff(repo, q)).map(stripRaw);
 }

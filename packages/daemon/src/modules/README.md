@@ -242,3 +242,32 @@ mock agents, and `CADRE_DESKTOP_TOKEN` lets a holder talk to the daemon as the d
 inherits them. `agents/env.ts` (`agentEnv`) drops every `CADRE_*` var except `CADRE_HUB_TOKEN` and
 `CADRE_HOOK_TOKEN` (`AGENT_APP_ENV_VARS` in shared); `terminal/pty.ts` (`ptyEnv`) drops all of them. Dev-server
 children use `devserver/index.ts` `childEnv`, which drops them too.
+
+## Optional Connect transport (unreleased)
+
+`DaemonHost.connect` opts a trusted host into an outbound, pinned encrypted session. No shipped entry point
+supplies grants or keys. Do not source them from a renderer, CLI arguments, environment variables, QR links
+or the relay. The production integration still needs secure key provisioning, rotation and explicit opt-in.
+The existing self-managed access paths continue to use their normal protocol.
+
+`server/connect.ts` owns the outbound socket, handshake, retry and shutdown. `server/ws.ts` admits a
+Connect caller only as a paired device. The device registry binds a separate token hash to the verified
+phone peer ID. The normal desktop word comparison is required for every enrollment. Device revocation
+disconnects the phone and aborts its pending authorization. The relay can interrupt a socket but cannot
+assert an authenticated revocation. A final revocation notice can be lost when a socket breaks.
+
+`shared/connectAccess.ts` restricts methods, events and sessions. The router and handlers enforce those
+limits independently of the phone's presentation. Session delivery rechecks authority after asynchronous
+startup. Pending Connect sends do not resume from disk. A turn already handed to an agent stays under the
+desktop's control. The desktop retains its normal session history. Native alerts for Connect are informational.
+Self-managed devices keep their existing APNs actions.
+
+`git.status` uses a read without a new watcher. `git.trackedDiff` returns a staged or unstaged diff up to
+256 KiB for a literal path, with external diff and text conversion disabled. No arbitrary revisions or untracked
+contents. `core/connectPolicy.ts` keeps a 512 KiB history tail and marks individual items above 256 KiB for
+desktop viewing. A delta that cannot fit falls back to a bounded full snapshot. Other responses over 768 KiB
+return a size error. Optional isolated Git status compression is off by default.
+
+Use `packages/daemon/test/connect*.test.ts` with fake agents and `packages/shared/src/connect.test.ts`
+for transport and traffic checks. The backend Connect guide covers the loopback integration across checkouts.
+Do not enable the transport before independent security, interoperability and privacy review.

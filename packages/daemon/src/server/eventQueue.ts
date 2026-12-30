@@ -42,7 +42,9 @@ export class EventQueue {
   #timer: NodeJS.Timeout | undefined;
   #stopped = false;
 
-  constructor(send: (e: OutEvent) => void) {
+  readonly #maxHeld: number;
+  constructor(send: (e: OutEvent) => void, maxHeld = Infinity) {
+    this.#maxHeld = maxHeld;
     this.#send = send;
   }
 
@@ -54,6 +56,7 @@ export class EventQueue {
       this.#send(e);
     } else if (this.#timer) {
       this.#held.set(key, merge(this.#held.get(key), e));
+      if (this.#held.size >= this.#maxHeld) this.flush();
     } else {
       this.#send(e);
       this.#arm();

@@ -209,7 +209,9 @@ export function registerRemote(
   router.register('devices.unpairSelf', async (_p, caller) => {
     const id = caller.deviceId ?? fail('bad_request', 'Only a paired device can unpair itself');
     // Answer first, then close the socket (revoke drops it with 4410).
-    setTimeout(() => void devices.revoke(id), 50);
+    setTimeout(() => {
+      void devices.revoke(id).catch(() => log.error('Could not persist device removal before restart'));
+    }, 50);
     return null;
   });
 

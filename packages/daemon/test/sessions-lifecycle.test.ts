@@ -519,6 +519,29 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
 });
 
 describe('prompt delivery keeps every prompt with its images', () => {
+  it('rechecks Connect authority when the mock CLI starts after a disconnect', async () => {
+    const { reg, fb, create } = await rig();
+    const start = fb.hold();
+    const s = await create();
+    const connection = new AbortController();
+    try {
+      await eventually(() => fb.starts.length > 0);
+      await reg.prompt(s.id, 'held', 'device', undefined, false, undefined, () => !connection.signal.aborted);
+      connection.abort();
+      start.release();
+      await eventually(
+        () =>
+          !!fb.lives.length &&
+          (fb.lives[0]?.prompts.length || users(reg.items(s.id)).some((i) => i.delivery === 'not-sent')),
+      );
+      expect(fb.lives[0]?.prompts).toEqual([]);
+      expect(users(reg.items(s.id))).toMatchObject([{ text: 'held', delivery: 'not-sent' }]);
+    } finally {
+      start.release();
+      await reg.stopAll();
+    }
+  });
+
   it('Stop drops a message waiting for a CLI and one still being accepted', async () => {
     const { reg, fb, create } = await rig();
     const start = fb.hold();

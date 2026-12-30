@@ -44,6 +44,8 @@ export interface StoredDevice {
   kind: 'installed-app' | 'browser';
   /** SHA-256 of the device token, hex. The token itself is never stored. */
   tokenHash: string;
+  /** If present this token is never valid over a self-managed socket. */
+  connectPeer?: string;
   createdAt: string;
   lastSeenAt?: string;
   /** Forwarded identity at pairing time (Tailscale login / Access email), for display only. */
@@ -66,6 +68,8 @@ interface ActiveCode {
 
 interface Pending {
   info: PendingPairing;
+  registering?: StoredDevice;
+  connectPeer?: string;
   identity?: string;
   timer: NodeJS.Timeout;
   resolve: (v: { deviceId: string; token: string } | null) => void;
@@ -141,7 +145,7 @@ export class Devices implements DeviceAuthority {
   /** The desktop compared the words (ob-pair step 3). */
   async confirm(pairingId: string, accept: boolean): Promise<boolean> {
     const p = this.#pending.get(pairingId);
-    if (!p) return false;
+    if (!p || p.registering || this.#closed) return false;
     if (!accept) {
       this.#finish(pairingId, null, 'rejected');
       return true;
@@ -151,12 +155,28 @@ export class Devices implements DeviceAuthority {
       id: randomUUID(),
       name: p.info.deviceName,
       kind: p.info.kind,
-      tokenHash: sha256(token),
+      // A downgrade that only recognises the legacy token format must fail closed.
+      tokenHash: p.connectPeer ? `connect.${sha256(token)}` : sha256(token),
+      ...(p.connectPeer ? { connectPeer: p.connectPeer } : {}),
       createdAt: new Date(this.#now()).toISOString(),
       ...(p.identity ? { identity: p.identity } : {}),
     };
+    p.registering = device;
     this.#devices.push(device);
-    await this.#save();
+    try {
+      await this.#save(true);
+    } catch (error) {
+      this.#finish(pairingId, null, 'cancelled');
+      throw error;
+    }
+    if (!this.#pending.has(pairingId)) {
+      await this.#write;
+      return false;
+    }
+    if (!this.has(device.id)) {
+      this.#finish(pairingId, null, 'cancelled');
+      return false;
+    }
     this.#finish(pairingId, { deviceId: device.id, token }, 'paired');
     this.#changed();
     return true;
@@ -201,7 +221,13 @@ export class Devices implements DeviceAuthority {
     });
     const timer = setTimeout(() => this.#finish(pairingId, null, 'expired'), PAIRING.confirmTtlMs);
     timer.unref?.();
-    this.#pending.set(pairingId, { info, identity: req.peer.identity, timer, resolve });
+    this.#pending.set(pairingId, {
+      info,
+      identity: req.peer.identity,
+      connectPeer: req.peer.connectPeer,
+      timer,
+      resolve,
+    });
     this.#deps.bus.emit('pairing.pending', info);
     return {
       pairingId,
@@ -212,11 +238,12 @@ export class Devices implements DeviceAuthority {
     };
   }
 
-  async verify(token: string): Promise<{ deviceId: string } | null> {
+  async verify(token: string, connectPeer?: string): Promise<{ deviceId: string } | null> {
     const h = Buffer.from(sha256(token), 'hex');
     let found: StoredDevice | null = null;
     for (const d of this.#devices) {
-      const stored = Buffer.from(d.tokenHash, 'hex');
+      if (connectPeer !== d.connectPeer || d.tokenHash.startsWith('connect.') !== !!connectPeer) continue;
+      const stored = Buffer.from(connectPeer ? d.tokenHash.slice('connect.'.length) : d.tokenHash, 'hex');
       if (stored.length === h.length && timingSafeEqual(stored, h)) found = d;
     }
     if (!found) return null;
@@ -264,9 +291,13 @@ export class Devices implements DeviceAuthority {
     const before = this.#devices.length;
     this.#devices = this.#devices.filter((d) => d.id !== id);
     if (this.#devices.length === before) return false;
-    await this.#save();
     this.#deps.dropDevice(id);
-    this.#changed();
+    try {
+      // Retry the current registry, never a stale snapshot that could re-add another revoked device.
+      await this.#save(true).catch(() => this.#save(true));
+    } finally {
+      this.#changed();
+    }
     return true;
   }
 
@@ -279,9 +310,11 @@ export class Devices implements DeviceAuthority {
         deviceId: id,
         issues: stored.error.issues.map((i) => `${i.path.join('.')}: ${i.code}`),
       });
-      return notificationPreferencesSchema.parse({});
     }
-    return stored.data;
+    const prefs = stored.success ? stored.data : notificationPreferencesSchema.parse({});
+    // Lock Screen buttons use the direct answer path, which must never answer a Connect request.
+    if (device.connectPeer) prefs.standard.approvalOnLockScreen = false;
+    return prefs;
   }
 
   async setNotificationPreferences(
@@ -398,9 +431,9 @@ export class Devices implements DeviceAuthority {
     this.#changed();
   }
 
-  nativePushTargets(): Array<{ deviceId: string; registration: NativePushRegistration }> {
+  nativePushTargets(): Array<{ deviceId: string; registration: NativePushRegistration; connect: boolean }> {
     return this.#devices.flatMap((d) =>
-      d.nativePush ? [{ deviceId: d.id, registration: d.nativePush }] : [],
+      d.nativePush ? [{ deviceId: d.id, registration: d.nativePush, connect: !!d.connectPeer }] : [],
     );
   }
 
@@ -420,6 +453,10 @@ export class Devices implements DeviceAuthority {
     const p = this.#pending.get(pairingId);
     if (!p) return;
     this.#pending.delete(pairingId);
+    if (!value && p.registering) {
+      this.#devices = this.#devices.filter((d) => d !== p.registering);
+      void this.#save();
+    }
     clearTimeout(p.timer);
     p.resolve(value);
     this.#deps.bus.emit('pairing.resolved', { pairingId, outcome });

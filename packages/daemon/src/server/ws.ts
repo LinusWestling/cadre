@@ -8,16 +8,19 @@ import {
   DESKTOP_ONLY_TOPICS,
   type EventTopic,
   HELLO_TIMEOUT_MS,
+  isConnectTopic,
   PROTOCOL_VERSION,
   type ServerFrame,
   WS_PATH,
 } from '@aieditor/shared';
 import { type WebSocket, WebSocketServer } from 'ws';
+import { connectItem } from '../core/connectPolicy.ts';
 import type { EventBus } from '../core/events.ts';
 import type { Logger } from '../core/log.ts';
 import type { Router } from '../core/router.ts';
 import { secretEquals } from '../core/signing.ts';
 import { type PeerInfo, peerInfo, type ServerAuth } from './auth.ts';
+import { ConnectSocket } from './connect.ts';
 import { EventQueue, eventJson, type OutEvent } from './eventQueue.ts';
 
 const MAX_FRAME = 4 * 1024 * 1024;
@@ -29,7 +32,7 @@ const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\]):\d+$/;
 
 interface Client {
   id: string;
-  ws: WebSocket;
+  ws: WebSocket | ConnectSocket;
   role: ClientRole;
   deviceId?: string;
   topics: Set<string>;
@@ -59,7 +62,7 @@ function strings(list: unknown[]): string[] {
 }
 
 interface Conn {
-  ws: WebSocket;
+  ws: WebSocket | ConnectSocket;
   peer: PeerInfo;
   /** Host header was a loopback address (not reached through a remote provider). */
   loopback: boolean;
@@ -127,6 +130,11 @@ export class WsServer {
     this.#wss.handleUpgrade(req, socket, head, (ws) => this.#onConnection({ ws, ...conn }));
   }
 
+  /** A verified outbound Noise channel can never acquire loopback authority. */
+  connect(ws: ConnectSocket): void {
+    this.#onConnection({ ws, loopback: false, peer: { key: 'connect', connectPeer: ws.peer } });
+  }
+
   #onConnection(conn: Conn): void {
     const { ws } = conn;
     const timer = setTimeout(() => ws.close(CLOSE.unauthorized, 'hello timeout'), HELLO_TIMEOUT_MS);
@@ -134,8 +142,11 @@ export class WsServer {
     let helloSeen = false;
     const parts: string[] = [];
     let bytes = 0;
+    let inflight = 0;
+    const connect = ws instanceof ConnectSocket ? new AbortController() : undefined;
     ws.on('error', () => this.#deps.log.warn('WebSocket transport error', { role: client?.role }));
     ws.on('message', async (raw, isBinary) => {
+      if (ws.readyState !== ws.OPEN) return;
       if (isBinary) return ws.close(CLOSE.protocol, 'binary frames not supported');
       let msg: Record<string, unknown>;
       try {
@@ -168,6 +179,8 @@ export class WsServer {
         clearTimeout(timer);
         client = await this.#hello(conn, msg);
         if (client && ws.readyState === ws.OPEN) {
+          if (connect && (!client.deviceId || !this.#deps.auth.devices.has(client.deviceId)))
+            return ws.close(CLOSE.revoked);
           this.#clients.add(client);
           const joined = client;
           ws.on('pong', () => {
@@ -177,6 +190,11 @@ export class WsServer {
         }
         return;
       }
+      if (connect) {
+        client.alive = true;
+        if (!client.deviceId || !this.#deps.auth.devices.has(client.deviceId)) return ws.close(CLOSE.revoked);
+        if (!Number.isSafeInteger(msg.id) || inflight >= 32) return ws.close(CLOSE.protocol);
+      }
       if (msg.type !== 'req' || typeof msg.id !== 'number' || typeof msg.method !== 'string') return;
       if (msg.method === 'events.subscribe') {
         const { topics, sessions } = (msg.params ?? {}) as { topics?: unknown; sessions?: unknown };
@@ -184,9 +202,13 @@ export class WsServer {
           const role = client.role;
           const previous = client.topics;
           client.topics = new Set(
-            strings(topics).filter((t) => role === 'desktop' || !DESKTOP_ONLY_TOPICS.has(t as EventTopic)),
+            strings(topics).filter(
+              (t) =>
+                role === 'desktop' ||
+                (!DESKTOP_ONLY_TOPICS.has(t as EventTopic) && (!connect || isConnectTopic(t as EventTopic))),
+            ),
           );
-          client.sessions = Array.isArray(sessions) ? new Set(strings(sessions)) : null;
+          client.sessions = Array.isArray(sessions) ? new Set(strings(sessions)) : connect ? new Set() : null;
           if (client.deviceId && droppedQuestions(previous, client.topics))
             this.#deps.auth.devices.connected?.(client.deviceId, true);
         }
@@ -197,16 +219,24 @@ export class WsServer {
           result: { topics: [...client.topics] },
         });
       }
+      inflight++;
       const out = await this.#deps.router.dispatch(msg.method, msg.params, {
         role: client.role,
         clientId: client.id,
         deviceId: client.deviceId,
+        ...(connect ? { connect: connect.signal } : {}),
       });
+      inflight--;
       if (ws.readyState === ws.OPEN)
-        this.#respond(client, { type: 'res', id: msg.id, ...out } as ServerFrame);
+        this.#respond(
+          client,
+          { type: 'res', id: msg.id, ...out } as ServerFrame,
+          msg.method === 'git.status' && out.ok,
+        );
     });
     ws.on('close', () => {
       clearTimeout(timer);
+      connect?.abort();
       conn.abandon?.();
       if (!client) return;
       client.queue?.stop();
@@ -241,7 +271,7 @@ export class WsServer {
       // The desktop token is only valid from the loopback origin, never through a remote provider.
       if (conn.loopback && secretEquals(token, desktopToken)) role = 'desktop';
       else {
-        const d = await auth.devices.verify(token);
+        const d = await auth.devices.verify(token, peer.connectPeer);
         if (d) {
           role = 'device';
           deviceId = d.deviceId;
@@ -275,6 +305,10 @@ export class WsServer {
         log.warn('pairing with a wrong or expired code', { peer: peer.key, identity: peer.identity ?? null });
         return refuse(CLOSE.unauthorized, 'wrong or expired code');
       }
+      if (ws.readyState !== ws.OPEN) {
+        attempt.abandon();
+        return null;
+      }
       conn.abandon = attempt.abandon;
       this.#send(ws, {
         type: 'pairing',
@@ -302,7 +336,11 @@ export class WsServer {
       sessions: null,
       alive: true,
     };
-    if (role === 'device') client.queue = new EventQueue((e) => this.#sendEvent(client, e));
+    if (role === 'device')
+      client.queue = new EventQueue(
+        (e) => this.#sendEvent(client, e),
+        ws instanceof ConnectSocket ? 64 : undefined,
+      );
     this.#send(ws, {
       type: 'welcome',
       protocol: PROTOCOL_VERSION,
@@ -334,13 +372,26 @@ export class WsServer {
       c.ws.terminate();
       return;
     }
-    c.ws.send(eventJson(e));
+    const json = eventJson(e);
+    if (c.ws instanceof ConnectSocket) {
+      // A subscription may have changed while a coalesced item was waiting.
+      const id = filteredSession(e);
+      if (!c.topics.has(e.topic) || (id !== null && !c.sessions?.has(id))) return;
+      if (e.topic === 'session.item') {
+        const item = connectItem(e.data.item, Buffer.byteLength(json));
+        if (item !== e.data.item) {
+          c.ws.send(eventJson({ topic: e.topic, seq: e.seq, data: { ...e.data, item } }));
+          return;
+        }
+      }
+    }
+    c.ws.send(json);
   }
 
   /** Answer a request, after the events that came before the answer. */
-  #respond(c: Client, frame: ServerFrame): void {
+  #respond(c: Client, frame: ServerFrame, status = false): void {
     c.queue?.flush();
-    this.#send(c.ws, frame);
+    this.#send(c.ws, frame, status);
   }
 
   #pingAll(): void {
@@ -351,12 +402,24 @@ export class WsServer {
         continue;
       }
       c.alive = false;
-      if (c.ws.readyState === c.ws.OPEN) c.ws.ping();
+      // The phone's existing encrypted app.info heartbeat is the liveness proof on Connect.
+      if (!(c.ws instanceof ConnectSocket) && c.ws.readyState === c.ws.OPEN) c.ws.ping();
     }
   }
 
-  #send(ws: WebSocket, frame: ServerFrame): void {
-    ws.send(JSON.stringify(frame));
+  #send(ws: WebSocket | ConnectSocket, frame: ServerFrame, status = false): void {
+    const json = JSON.stringify(frame);
+    if (ws instanceof ConnectSocket && frame.type === 'res' && Buffer.byteLength(json) > 768 * 1024)
+      ws.send(
+        JSON.stringify({
+          type: 'res',
+          id: frame.id,
+          ok: false,
+          error: { code: 'unsupported', message: 'Open this large result on the desktop.' },
+        }),
+      );
+    else if (ws instanceof ConnectSocket) ws.send(json, status);
+    else ws.send(json);
   }
 
   /** Close a revoked device's connections at once (st-revoke). */
