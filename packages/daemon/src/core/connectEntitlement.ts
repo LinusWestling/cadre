@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { type ConnectScope, envVar } from '@aieditor/shared';
+import { isPackaged } from './config.ts';
 
 /** The only switch that lets a local entitlement widen a Connect caller. Off unless the owner sets it. */
 export const CONNECT_BETA_ENV = envVar('CONNECT_BETA');
@@ -12,7 +13,7 @@ const REFRESH_MS = 2_000;
 
 export interface ConnectEntitlement {
   version: 1;
-  /** Opaque account id of whoever issued the grant. Informational here: the desktop never calls out to check it. */
+  /** Must match the account restored by the trusted desktop host. */
   account: string;
   /** The one paired device this widens. */
   deviceId: string;
@@ -57,15 +58,18 @@ export function entitled(
  */
 export class ConnectEntitlements {
   readonly #file: string;
+  readonly #account: string | undefined;
   readonly #enabled: boolean;
   readonly #now: () => number;
   #record: ConnectEntitlement | null = null;
   #readAt = Number.NEGATIVE_INFINITY;
   #reading: Promise<void> | undefined;
 
-  constructor(opts: { dataDir: string; enabled?: boolean; now?: () => number }) {
+  constructor(opts: { dataDir: string; account: string | undefined; enabled?: boolean; now?: () => number }) {
     this.#file = path.join(opts.dataDir, ENTITLEMENT_FILE);
-    this.#enabled = opts.enabled ?? process.env[CONNECT_BETA_ENV] === '1';
+    this.#account = opts.account;
+    this.#enabled =
+      !isPackaged() && !!opts.account && (opts.enabled ?? process.env[CONNECT_BETA_ENV] === '1');
     this.#now = opts.now ?? Date.now;
   }
 
@@ -81,7 +85,7 @@ export class ConnectEntitlements {
   }
 
   scope(deviceId: string | undefined): ConnectScope {
-    if (!this.#enabled) return 'restricted';
+    if (!this.#enabled || this.#record?.account !== this.#account) return 'restricted';
     const now = this.#now();
     if (now < this.#readAt || now - this.#readAt >= REFRESH_MS) return 'restricted';
     return entitled(this.#record, deviceId, now) ? 'parity' : 'restricted';

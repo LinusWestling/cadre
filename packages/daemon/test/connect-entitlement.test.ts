@@ -32,6 +32,7 @@ async function issued(contents: unknown, opts: { enabled?: boolean; now?: () => 
     );
   const entitlements = new ConnectEntitlements({
     dataDir,
+    account: 'account-1',
     enabled: opts.enabled ?? true,
     now: opts.now ?? (() => NOW),
   });
@@ -71,16 +72,38 @@ describe('ConnectEntitlements', () => {
     await writeFile(path.join(dataDir, ENTITLEMENT_FILE), JSON.stringify(record()));
     try {
       process.env[CONNECT_BETA_ENV] = '1';
-      const on = new ConnectEntitlements({ dataDir, now: () => NOW });
+      const on = new ConnectEntitlements({ dataDir, account: 'account-1', now: () => NOW });
       await on.load();
       expect(on.scope(DEVICE)).toBe('parity');
       delete process.env[CONNECT_BETA_ENV];
-      const off = new ConnectEntitlements({ dataDir, now: () => NOW });
+      const off = new ConnectEntitlements({ dataDir, account: 'account-1', now: () => NOW });
       await off.load();
       expect(off.scope(DEVICE)).toBe('restricted');
     } finally {
       if (previous === undefined) delete process.env[CONNECT_BETA_ENV];
       else process.env[CONNECT_BETA_ENV] = previous;
+    }
+  });
+
+  it('rejects a matching device on a replacement or absent account, including packaged runs', async () => {
+    const { dataDir } = await issued(record());
+    for (const account of ['account-2', undefined]) {
+      const current = new ConnectEntitlements({ dataDir, account, enabled: true, now: () => NOW });
+      await current.load();
+      expect(current.scope(DEVICE)).toBe('restricted');
+    }
+    vi.stubEnv('CADRE_PACKAGED', '1');
+    try {
+      const packaged = new ConnectEntitlements({
+        dataDir,
+        account: 'account-1',
+        enabled: true,
+        now: () => NOW,
+      });
+      await packaged.load();
+      expect(packaged.scope(DEVICE)).toBe('restricted');
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 
