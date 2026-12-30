@@ -211,3 +211,9 @@ it('keeps a repository with an active task visible without counting it as a chat
     expect(orderByAttention(sessions, repos, [], visits).groups).toEqual([]);
   }
 });
+
+it('keeps a finished turn with background work in the active group', () => {
+  const s = session('d', { state: 'done', inactiveAt: at(4) });
+  expect(sessionAttention({ ...s, background: 1 }, visits).rank).toBe(2);
+  expect(sessionAttention(s, visits).rank).toBe(1);
+});

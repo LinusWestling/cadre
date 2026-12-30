@@ -216,6 +216,7 @@ export function SessionRow({
     if (s.statusLine === 'stopping') return sub.text;
     if (perm) return permissionLine(perm, false);
     if (status.tone === 'bad') return sub.text.toLowerCase() === 'stopped' ? null : sub.text;
+    if (s.background && turnFinished(s)) return sub.text;
     if (env.handoffs.has(s.id) && turnFinished(s) && tone === '')
       return `Handed off · ${filesChangedText(s.changes?.files)}`;
     if (s.state === 'idle' && !s.statusLine && !s.inactiveAt && !s.changes?.files)

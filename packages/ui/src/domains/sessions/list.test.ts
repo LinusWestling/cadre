@@ -272,3 +272,10 @@ describe('filter keeps', () => {
     expect(keeps(t, mk('p', { title: 'Parent' }), 'zzz')).toBe(false);
   });
 });
+
+it('shows pending background work on a finished session', () => {
+  const s = mk('d', { state: 'done', background: 2, statusLine: 'Done' });
+  expect(statusText(s, false).text).toBe('2 background tasks');
+  expect(toneOf(s, false)).toBe('run');
+  expect(toneOf(s, true)).toBe('need');
+});

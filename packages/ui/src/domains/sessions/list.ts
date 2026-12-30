@@ -177,10 +177,13 @@ export function keeps(t: Tree, s: SessionSummary, q: string): boolean {
 /** A row's tone: needs you, running, failed, or quiet (''). */
 export type Tone = 'run' | 'need' | 'bad' | '';
 
-export function toneOf(s: Pick<SessionSummary, 'state'>, waiting: boolean): Tone {
+export const backgroundLabel = (count: number) => `${count} background task${count === 1 ? '' : 's'}`;
+
+export function toneOf(s: Pick<SessionSummary, 'state' | 'background' | 'archived'>, waiting: boolean): Tone {
   if (waiting || s.state === 'waiting' || s.state === 'login-needed') return 'need';
   if (s.state === 'running' || s.state === 'starting') return 'run';
   if (s.state === 'error') return 'bad';
+  if (!s.archived && s.background && (s.state === 'done' || s.state === 'idle')) return 'run';
   return '';
 }
 
@@ -208,6 +211,8 @@ export function statusText(
   const ownWt = parent !== undefined && s.worktreePath !== parent.worktreePath;
   if (waiting) return { text: ownWt ? 'needs you · worktree' : 'needs you', cls: 'need' };
   if (s.state === 'error') return { text: s.statusLine ?? 'stopped', cls: 'bad' };
+  if (s.background && (s.state === 'done' || s.state === 'idle'))
+    return { text: backgroundLabel(s.background), cls: 'run' };
   const line = s.statusLine && s.statusLine !== 'own sub-agent' ? cleanLine(s.statusLine) : undefined;
   const text = line ?? (s.state === 'idle' ? 'Idle' : s.state === 'done' ? 'Done' : s.state);
   return { text, cls: s.state === 'waiting' ? 'need' : '' };

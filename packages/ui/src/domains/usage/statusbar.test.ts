@@ -324,3 +324,12 @@ describe('compact chat activity', () => {
     expect(stripActivity(done, { ...checks, outcome: 'Error' }).kind).toBe('failed');
   });
 });
+
+it('shows background work until the count clears without masking a waiting child', () => {
+  const done = { kind: 'done', text: 'Done in 53s' } as const;
+  const subs = { active: 0, waiting: 0, activeKinds: '' };
+  const activity = stripActivity(withChildren(done, subs, 1), { outcome: 'Finished', showChecks: true });
+  expect(activity).toEqual({ kind: 'working', text: '1 background task' });
+  expect(withChildren(done, { ...subs, active: 1, waiting: 1 }, 1).kind).toBe('approval');
+  expect(withChildren(done, subs, 0)).toBe(done);
+});
