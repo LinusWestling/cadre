@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { applyChange, matches, parseTodo, promotionCheckout, queueDelete } from './logic.ts';
+import { applyChange, matches, parseTodo, pollFrequency, promotionCheckout, queueDelete } from './logic.ts';
 
 it('keeps literal issue references, languages and Unicode tags intact', () => {
   expect(parseTodo('Check C# #184 #Före #före and #beta', ['ios', 'Beta'])).toEqual({
@@ -49,4 +49,14 @@ it('offers the main repository when a pending promotion lost its worktree', () =
   const item = { checkout: 'linked', target: 'main' };
   expect(promotionCheckout(item, [{ id: 'elsewhere' }, { id: 'main' }], 'elsewhere')).toBe('main');
   expect(promotionCheckout(item, [{ id: 'linked' }, { id: 'main' }])).toBe('linked');
+});
+
+it('shows custom import frequencies without rounding', () => {
+  expect([5, 60, 75, 120, 1440].map(pollFrequency)).toEqual([
+    'every 5 minutes',
+    'every hour',
+    'every 75 minutes',
+    'every 2 hours',
+    'every day',
+  ]);
 });

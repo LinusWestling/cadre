@@ -91,6 +91,7 @@ export function unseenImports<T extends { key: string }>(
     return true;
   });
 }
+export const GITHUB_POLL_MINUTES = { min: 5, max: 1440, default: 60 } as const;
 export const issueFeed = z.strictObject({
   repo: githubRepo,
   enabledAt: z.int().nonnegative(),

@@ -4,10 +4,14 @@ import { useAction } from '../../api/action.ts';
 import { ChoiceRow } from '../../design/controls.tsx';
 import { Modal } from '../../design/Modal.tsx';
 import { useIssueSource, useIssues } from '../../domains/git/data.ts';
-import { useIssueSync } from '../../domains/plan/data.ts';
+import { IssueSubscriptions } from '../../domains/plan/IssueSubscriptions.tsx';
+import { pollFrequency } from '../../domains/plan/logic.ts';
+import { useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
+import { overlays } from '../../state/overlays.ts';
 export function ImportIssues({ items, close }: { items: PlanTodo[]; close: () => void }) {
   const { api, repo, toast } = useApp();
+  const { settings } = useSettings();
   const source = useIssueSource(repo?.kind === 'repo' ? repo.id : undefined);
   const [override, change] = useState<string>();
   const [query, search] = useState('');
@@ -77,10 +81,31 @@ export function ImportIssues({ items, close }: { items: PlanTodo[]; close: () =>
             </button>
           </div>
         </form>
-        <AutomaticImports
-          github={request && data && !error && !loading ? request.github.toLowerCase() : undefined}
-          locked={busy}
-        />
+        <section className="plan-sync" aria-label="Automatic imports">
+          <div className="row wrap">
+            <b className="grow">Automatic imports</b>
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={busy}
+              onClick={() => {
+                close();
+                overlays.openSettings('automations');
+              }}
+            >
+              Setup &amp; schedule
+            </button>
+          </div>
+          <div className="t2 sm">
+            All new open issues go to global To-do
+            {settings ? ' ' + pollFrequency(settings.githubPollMinutes) : ''} while the desktop app runs.
+            Search filters only affect manual imports.
+          </div>
+          <IssueSubscriptions
+            github={request && data && !error && !loading ? request.github.toLowerCase() : undefined}
+            locked={busy}
+          />
+        </section>
         {!request ? (
           <span className="t2">Enter a GitHub repository to see open issues.</span>
         ) : error ? (
@@ -127,77 +152,5 @@ export function ImportIssues({ items, close }: { items: PlanTodo[]; close: () =>
         )}
       </div>
     </Modal>
-  );
-}
-
-function AutomaticImports({ github, locked }: { github?: string; locked: boolean }) {
-  const { api } = useApp();
-  const { value, error, reload } = useIssueSync();
-  const [change, pending] = useAction(async (repo: string, action: 'enable' | 'disable' | 'now') =>
-    api.call('plan.syncIssues', { repo, action }),
-  );
-  if (error)
-    return (
-      <button type="button" className="btn" onClick={() => void reload()}>
-        Retry loading automatic imports
-      </button>
-    );
-  if (!value) return <span role="status">Checking automatic imports…</span>;
-  const offer = github && !value.some((f) => f.repo === github);
-  if (!offer && !value.length) return null;
-  return (
-    <section className="plan-sync" aria-label="Automatic imports">
-      <b>Automatic imports</b>
-      <div className="t2 sm">
-        All new open issues go to global To-do every 15 minutes while the desktop app runs. Search filters
-        only affect manual imports.
-      </div>
-      {offer && github && (
-        <div className="plan-row wrap">
-          <span className="grow">{github}</span>
-          <button
-            type="button"
-            className="btn"
-            disabled={locked || pending}
-            onClick={() => change(github, 'enable')}
-          >
-            Enable
-          </button>
-        </div>
-      )}
-      {value.map((f) => (
-        <div key={f.repo} className="plan-row wrap">
-          <div className="grow">
-            <b>{f.repo}</b>
-            <div className="sm t2" role="status">
-              {f.busy
-                ? 'Syncing…'
-                : (f.error ??
-                  (f.lastSync
-                    ? 'Last sync ' + new Date(f.lastSync).toLocaleString() + ' · ' + f.added + ' added'
-                    : 'Waiting to sync'))}
-            </div>
-          </div>
-          <button
-            type="button"
-            className="btn"
-            disabled={locked || pending || f.busy}
-            aria-label={'Sync ' + f.repo + ' now'}
-            onClick={() => change(f.repo, 'now')}
-          >
-            {f.error ? 'Retry' : 'Sync now'}
-          </button>
-          <button
-            type="button"
-            className="btn ghost"
-            disabled={locked || pending}
-            aria-label={'Disable imports from ' + f.repo}
-            onClick={() => change(f.repo, 'disable')}
-          >
-            Disable
-          </button>
-        </div>
-      ))}
-    </section>
   );
 }

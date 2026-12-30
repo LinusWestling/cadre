@@ -14,7 +14,7 @@ describe('Settings deep links', () => {
   it('groups the original deep links by task in navigation order', () => {
     expect(SETTINGS_GROUPS.map(({ label, sections }) => [label, sections.map(([id]) => id)])).toEqual([
       ['Agents', ['agents', 'approvals', 'limits']],
-      ['Tools & guidance', ['knowledge', 'connectors']],
+      ['Tools & guidance', ['knowledge', 'connectors', 'automations']],
       ['Devices', ['remote', 'notifications']],
       ['Application', ['appearance', 'faq']],
     ]);

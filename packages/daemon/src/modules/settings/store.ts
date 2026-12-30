@@ -5,6 +5,7 @@ import {
   DEFAULT_APPROVAL_MODE,
   DEFAULT_PROMPTS,
   DEFAULT_PUSH_RELAY_URL,
+  GITHUB_POLL_MINUTES,
   HUB_LIMITS,
   type ParsedParams,
   PROMPT_KEYS,
@@ -32,6 +33,7 @@ export const DEFAULT_SETTINGS: Settings = {
   idleSleepMin: 30,
   memoryLimitMb: 2048,
   memoryStopMb: 6144,
+  githubPollMinutes: GITHUB_POLL_MINUTES.default,
   autoResumeParents: true,
   providerConcurrency: {},
   hub: {

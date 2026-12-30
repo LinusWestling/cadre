@@ -18,6 +18,13 @@ export const SETTINGS_SECTIONS = [
     'Tools & guidance',
   ],
   ['connectors', 'link', 'Connectors', 'Share tools from MCP servers with your agents.', 'Tools & guidance'],
+  [
+    'automations',
+    'bolt',
+    'Automations',
+    'Connect GitHub and schedule issue imports into Plan.',
+    'Tools & guidance',
+  ],
   ['remote', 'phone', 'Remote & devices', 'Connect another device to this computer.', 'Devices'],
   ['notifications', 'bell', 'Notifications', 'Get a push alert when your work needs attention.', 'Devices'],
   ['appearance', 'sun', 'Appearance', `Choose how ${APP_NAME} looks on this computer.`, 'Application'],
