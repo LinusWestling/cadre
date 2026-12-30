@@ -2,16 +2,27 @@
 
 ## Use GitHub imports
 
-In **Plan → To-do → Import from GitHub**, choose a repository, search if necessary and select **Enable** next to its name. Cadre uses the desktop's signed-in GitHub CLI for github.com. No repository admin rights, inbound listener, new token store or OS cron job are needed.
+Open **Settings → Automations** or choose **Setup & schedule** in **Plan → To-do → Import from GitHub**.
+
+1. Install the [GitHub CLI](https://cli.github.com/) on the desktop and run [`gh auth login --hostname github.com --web`](https://cli.github.com/manual/gh_auth_login) in a terminal.
+2. Enter `owner/repository` and select **Check access**. This performs a read-only issue lookup. A repository with no open issues can still connect.
+3. Choose **Enable imports**. You can also enable a repository in Plan after a successful manual search.
+4. Set the interval in minutes and choose **Save**. The setting applies to all enabled repositories on this installation, including ones added later. The default is one hour. Any whole number from 5 to 1,440 minutes is valid.
+
+No repository admin rights, inbound listener, new token store or OS cron job are needed.
 
 - Each subscription is off by default. Up to ten repositories can be enabled. Settings, last successful check and latest added count live on this installation.
-- Cadre checks immediately, every 15 minutes after a successful check and on daemon startup. **Sync now** checks early. The same dialog lists all subscriptions, even when the current repository changes.
+- Cadre checks immediately when enabled and on daemon startup. It counts the saved interval from the end of each successful check. **Sync now** checks early. Both Settings and Plan list all subscriptions, even when the current repository changes.
 - Only issues created since enabling and still open when checked qualify. Search filters apply to manual selection only. An issue opened and closed between checks may never appear. The clock on the desktop should be accurate.
 - New rows enter the global To-do list with a GitHub link and tag. Existing rows keep local edits, completion and promotion state. Closing a GitHub issue does not complete a to-do. Import never writes to GitHub, starts an agent, changes a grant or creates a board card.
 - **Disable** stops future checks and leaves existing items alone. Enabling again starts a fresh window. Use manual import for older issues or deliberately reimporting a deleted item.
-- On failure Cadre retains the previous checkpoint and retries after 30, 60 and then 120 minutes. Check GitHub CLI authentication and repository access, then use **Retry**. A scan is limited to 20 pages of 50. If the limit is reached before the time boundary, nothing is committed. Search for older items manually and re-enable to start fresh. Renames require reconfiguring the repository name.
+- On failure Cadre retains the previous checkpoint and retries after two, four and then eight times the configured interval. Check GitHub CLI authentication and repository access, then use **Retry**. A scan is limited to 20 pages of 50. If the limit is reached before the time boundary, nothing is committed. Search for older items manually and re-enable to start fresh. Renames require reconfiguring the repository name.
 
 A webhook would need a reachable receiver, authentication of deliveries, duplicate handling, and durable recovery while the desktop is offline. For low-frequency checks the local daemon can use existing outbound access. A future verified notification could wake the same reader via `run()` without writing directly to Plan.
+
+## Changing the schedule
+
+The settings owner persists `githubPollMinutes` through the desktop-only `settings.set` method. Missing or invalid stored values fall back to 60. On `settings.changed`, the subscription owner calls `job.setIntervalMs(minutes * 60_000)`. The job preserves its latest completion time and retry count. A shorter interval that has already elapsed triggers one check. An in-flight check finishes once and schedules its next attempt with the new delay. Changing unrelated settings leaves timers in place. The daemon removes its settings listener on shutdown.
 
 ## Reuse the import loop
 
@@ -53,4 +64,4 @@ Agent access defaults to None. A global To-do read grant can reveal imported tit
 
 ## Verification
 
-Run `npx vitest run packages/daemon/test/{issue-sync,plan,sessions-board}.test.ts packages/ui/src/domains/plan packages/ui/src/tabs/plan` from the workspace. The tests inject fake reads, clocks and agent backends. They cover delayed imports, overlap, deletion, restart, failure, cancellation, pagination, desktop permissions, tool envelopes and chat handoffs. No live model or GitHub account is required.
+Run `npx vitest run packages/daemon/test/{issue-sync,plan,sessions-board,settings-validate}.test.ts packages/ui/src/domains/plan packages/ui/src/tabs/plan` from the workspace. The tests inject fake reads, clocks and agent backends. They cover delayed imports, overlap, deletion, restart, failure, cancellation, pagination, desktop permissions, tool envelopes and chat handoffs. No live model or GitHub account is required.

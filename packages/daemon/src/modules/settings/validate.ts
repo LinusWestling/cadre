@@ -3,6 +3,7 @@ import {
   APPROVAL_MODES,
   BACKEND_IDS,
   EFFORT_ID_RE,
+  GITHUB_POLL_MINUTES,
   HUB_LIMITS,
   PROMPT_KEYS,
   PROMPT_TEXT_MAX,
@@ -94,6 +95,7 @@ const FULL = {
   idleSleepMin: z.number().int().min(0).max(1440),
   memoryLimitMb: z.number().int().min(0).max(65536),
   memoryStopMb: z.number().int().min(0).max(262144),
+  githubPollMinutes: z.int().min(GITHUB_POLL_MINUTES.min).max(GITHUB_POLL_MINUTES.max),
   autoResumeParents: z.boolean(),
   hub: z
     .object({

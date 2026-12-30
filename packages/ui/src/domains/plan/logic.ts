@@ -57,3 +57,9 @@ export function queueDelete(queue: DeleteRequest[], request: DeleteRequest) {
     return queue;
   return [...queue, request];
 }
+
+export function pollFrequency(minutes: number) {
+  if (minutes === 60) return 'every hour';
+  if (minutes === 1440) return 'every day';
+  return minutes % 60 ? 'every ' + minutes + ' minutes' : 'every ' + minutes / 60 + ' hours';
+}

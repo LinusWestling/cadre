@@ -10,6 +10,14 @@ export function pollImports<Batch>(options: {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let active: Promise<void> | undefined;
   let failures = 0;
+  let intervalMs = options.intervalMs;
+  let finishedAt = 0;
+  function schedule() {
+    clearTimeout(timer);
+    const remaining = finishedAt + intervalMs * 2 ** failures - Date.now();
+    timer = setTimeout(run, Math.max(0, remaining));
+    timer.unref();
+  }
   function run() {
     if (signal.aborted || active) return;
     clearTimeout(timer);
@@ -28,14 +36,20 @@ export function pollImports<Batch>(options: {
       .finally(() => {
         active = undefined;
         if (signal.aborted) return;
-        timer = setTimeout(run, options.intervalMs * 2 ** failures);
-        timer.unref();
+        finishedAt = Date.now();
+        schedule();
         options.changed();
       });
     options.changed();
   }
   return {
     run,
+    // Rebase an idle timer on the last completed attempt. Active work uses the new delay at completion.
+    setIntervalMs(next: number) {
+      if (signal.aborted || next === intervalMs) return;
+      intervalMs = next;
+      if (timer && !active) schedule();
+    },
     status: () => ({ busy: !!active, failed: failures > 0 }),
     async stop() {
       clearTimeout(timer);

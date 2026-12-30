@@ -4,6 +4,7 @@ import { recentIssues } from '../src/modules/git/pullRequest.ts';
 import { registerPlan } from '../src/modules/plan/index.ts';
 import { pollImports } from '../src/modules/plan/pollImports.ts';
 import type { IssueReader } from '../src/modules/plan/sync.ts';
+import { registerSettings } from '../src/modules/settings/index.ts';
 import { device, testContext } from './support/context.ts';
 import { eventually } from './support/eventually.ts';
 
@@ -19,6 +20,7 @@ function row(number: number) {
 }
 async function setup(read: IssueReader, dataDir?: string) {
   const t = await testContext({ dataDir });
+  registerSettings(t.router, t.ctx);
   registerPlan(t.router, t.ctx, read);
   const stop = async () => {
     for (const hook of t.ctx.onStop.splice(0)) await hook();
@@ -174,4 +176,69 @@ it('stops a large backlog at the page budget and reports recovery without moving
   expect(n).toBe(20);
   expect(plan.feeds[0]?.lastSync).toBeNull();
   expect(plan.todos()).toEqual([]);
+});
+
+it('defaults to hourly, reschedules sleeping jobs from the previous completion and persists for restart', async () => {
+  const read = vi.fn<IssueReader>(async () => []);
+  const t = await setup(read);
+  expect(t.settings.get().githubPollMinutes).toBe(60);
+  const change = (githubPollMinutes: number) => t.call('settings.set', { patch: { githubPollMinutes } });
+  vi.useFakeTimers();
+  try {
+    await t.change('enable');
+    await vi.advanceTimersByTimeAsync(0);
+    await t.plan.drain();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(30 * 60000);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(await change(45)).toMatchObject({ ok: true });
+    await vi.advanceTimersByTimeAsync(15 * 60000 - 1);
+    expect(read).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await t.plan.drain();
+    expect(read).toHaveBeenCalledTimes(2);
+    await t.stop();
+    const next = await setup(read, t.dataDir);
+    expect(next.settings.get().githubPollMinutes).toBe(45);
+    await vi.advanceTimersByTimeAsync(0);
+    await next.plan.drain();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(45 * 60000);
+    expect(read).toHaveBeenCalledTimes(4);
+    await next.stop();
+    await vi.advanceTimersByTimeAsync(90 * 60000);
+    expect(read).toHaveBeenCalledTimes(4);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it('changes the delay during an active read without cancelling it or overlapping jobs', async () => {
+  vi.useFakeTimers();
+  try {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const read = vi.fn(() => pending);
+    const job = pollImports({ intervalMs: 60000, read, commit: async () => {}, changed: () => {} });
+    job.run();
+    await vi.advanceTimersByTimeAsync(1);
+    job.setIntervalMs(1000);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(read).toHaveBeenCalledTimes(1);
+    release();
+    await vi.advanceTimersByTimeAsync(999);
+    expect(read).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(read).toHaveBeenCalledTimes(2);
+    job.setIntervalMs(5000);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(read).toHaveBeenCalledTimes(2);
+    job.setIntervalMs(1000);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(read).toHaveBeenCalledTimes(3);
+    await job.stop();
+  } finally {
+    vi.useRealTimers();
+  }
 });

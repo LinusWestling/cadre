@@ -11,7 +11,8 @@ export type IssueReader = (
   signal: AbortSignal,
 ) => Promise<PlanIssue[]>;
 
-export function issueSync({ config, plan, bus, onStop }: DaemonContext, read: IssueReader) {
+export function issueSync({ config, plan, bus, onStop, settings }: DaemonContext, read: IssueReader) {
+  const delay = () => settings.get().githubPollMinutes * 60_000;
   const jobs = new Map<string, ReturnType<typeof pollImports>>();
   let stopped = false;
   const overflow = new Set<string>();
@@ -37,7 +38,7 @@ export function issueSync({ config, plan, bus, onStop }: DaemonContext, read: Is
   function start(repo: string) {
     if (stopped || jobs.has(repo)) return;
     const job = pollImports({
-      intervalMs: 15 * 60_000,
+      intervalMs: delay(),
       changed,
       async read(signal) {
         const feed = plan.feeds.find((f) => f.repo === repo);
@@ -63,7 +64,11 @@ export function issueSync({ config, plan, bus, onStop }: DaemonContext, read: Is
     job.run();
   }
   for (const feed of plan.feeds) start(feed.repo);
+  const unsubscribe = bus.onAny((topic) => {
+    if (topic === 'settings.changed') for (const job of jobs.values()) job.setIntervalMs(delay());
+  });
   onStop.push(async () => {
+    unsubscribe();
     stopped = true;
     await Promise.all([...jobs.values()].map((job) => job.stop()));
     await plan.drain();
