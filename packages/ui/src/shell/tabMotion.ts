@@ -50,13 +50,11 @@ export function useTabMotion(tab: TabId | null, pending: boolean) {
     displayed.current = tab;
     const el = body.current;
     if (!direction || !el?.animate || reducedMotion()) return;
-    const panel = el.animate(
-      [
-        { opacity: 0.45, transform: `translateX(${direction * 16}px)` },
-        { opacity: 1, transform: 'none' },
-      ],
-      { duration: 220, easing: settle },
-    );
+    // Opacity on this ancestor cuts the panels' backdrop blur off from the wallpaper.
+    const panel = el.animate([{ transform: `translateX(${direction * 16}px)` }, { transform: 'none' }], {
+      duration: 220,
+      easing: settle,
+    });
     return () => panel.cancel();
   }, [tab, pending]);
   return body;

@@ -2,7 +2,7 @@ import type { ChatItem, ToolKind, ToolStatus } from '@aieditor/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { themeObserver } from '../../../test/support/themeObserver.ts';
 import { type Activity, activity, excerpt, moving } from './mapActivity.ts';
-import { copyOrb, watchMapTheme } from './mapMotion.ts';
+import { watchMapTheme } from './mapMotion.ts';
 import { blend, positions } from './mapParticles.ts';
 
 const tool = (kind: ToolKind, status: ToolStatus = 'running'): ChatItem => ({
@@ -102,15 +102,6 @@ it.each(['Reading', 'Editing', 'Running'] as const)('animates %s separately from
 });
 
 describe('Agent map canvas refresh', () => {
-  it('replaces the whole flight bitmap on reversal, including the old transparent regions', () => {
-    const orb = {} as HTMLCanvasElement;
-    const ctx = { clearRect: vi.fn(), drawImage: vi.fn() };
-    const flight = { width: 440, height: 440, getContext: () => ctx } as unknown as HTMLCanvasElement;
-    copyOrb(orb, flight);
-    expect(ctx.clearRect).toHaveBeenCalledWith(0, 0, 440, 440);
-    expect(ctx.drawImage).toHaveBeenCalledWith(orb, 0, 0);
-    expect(ctx.clearRect).toHaveBeenCalledBefore(ctx.drawImage);
-  });
   it.each(['data-accent', 'data-skin', 'data-base'])(
     'repaints unchanged activity on %s and disconnects on cleanup',
     (attribute) => {

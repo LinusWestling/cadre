@@ -14,7 +14,7 @@ import { Icon } from '../../design/Icon.tsx';
 import { useTranscript } from '../../domains/sessions/data.ts';
 import type { LaneBoard } from '../../domains/sessions/lanes.ts';
 import { statusText } from '../../domains/sessions/list.ts';
-import { Art, Seed } from './MapArt.tsx';
+import { Art } from './MapArt.tsx';
 import { type FeedTarget, MapFeed, type OpenTranscript } from './MapFeed.tsx';
 import {
   type Activity,
@@ -123,7 +123,6 @@ export function useAgentView(
       choose('');
       show({ kind: 'send', id });
     },
-    enter,
     chat,
     controls,
   };
@@ -423,44 +422,12 @@ export function AgentMap({
   extra: ReactNode;
   open: OpenTranscript;
 }) {
-  const { active, branches, requests } = view;
+  const { active, branches } = view;
   const root = useRef<HTMLDivElement>(null);
   useMapMotion(root, active, !!branches.length);
   return (
     <div className={`fill am-scene ${active ? 'am-on' : ''}`} ref={root}>
       <div className="am-thread col" inert={active}>
-        {branches.length > 0 && (
-          <div className="am-strip">
-            <button className="bare am-brand" type="button" onClick={() => view.enter('')}>
-              <Seed />
-              {branches.length} {branches.length === 1 ? 'agent' : 'agents'}
-            </button>
-            {branches.slice(0, 4).map((s) => {
-              const status = phase(
-                s,
-                requests.some((r) => r.sessionId === s.id),
-              );
-              return (
-                <button
-                  type="button"
-                  key={s.id}
-                  className={`btn sm am-chip ${tint(status)}`}
-                  title={`${s.title} · ${status}`}
-                  onClick={() => view.enter(s.id)}
-                >
-                  <Icon name="agent" size="s" />
-                  <span className="ell">{s.title}</span>
-                  <Tag status={status} />
-                </button>
-              );
-            })}
-            {branches.length > 4 && (
-              <button className="bare t2" type="button" onClick={() => view.enter('')}>
-                +{branches.length - 4}
-              </button>
-            )}
-          </div>
-        )}
         {children}
       </div>
       {branches.length > 0 && view.visited && <Graph view={view} items={items} extra={extra} open={open} />}

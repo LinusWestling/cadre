@@ -1,6 +1,9 @@
 import type { ChatItem, PermissionRequest, SessionSummary } from '@aieditor/shared';
+import { createElement, Fragment } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { laneBoard, laneSessions } from '../../domains/sessions/lanes.ts';
+import { AgentMap, useAgentView } from './AgentMap.tsx';
 import {
   directBranches,
   excerpt,
@@ -13,7 +16,6 @@ import {
   visibleRequests,
   words,
 } from './mapActivity.ts';
-import { orbit } from './mapMotion.ts';
 
 const at = '2026-12-27T15:00:00.000Z';
 const later = '2026-12-27T15:00:02.000Z';
@@ -68,7 +70,19 @@ const tool: ChatItem = {
 };
 const snapshot = (...items: ChatItem[]) => ({ items, failed: false });
 
+function Conversation() {
+  const view = useAgentView(lead, [lead, child], []);
+  const props = { view, items: [], extra: null, open: () => {}, children: 'Transcript' };
+  return createElement(Fragment, null, view.controls, createElement(AgentMap, props));
+}
+
 describe('agent map', () => {
+  it('keeps the view switch and starts chat directly with the transcript when a sub-agent is running', () => {
+    const html = renderToStaticMarkup(createElement(Conversation));
+    expect(html).toContain('>Chat</button>');
+    expect(html).toContain('>Agent map</button>');
+    expect(html).toContain('class="am-thread col">Transcript</div>');
+  });
   it.each(['subagent', 'hub'] as const)('keeps auto-archived %s results until the lane expires', (origin) => {
     const done: SessionSummary = { ...child, origin, archived: true, state: 'done', inactiveAt: at };
     const sessions = [lead, done];
@@ -200,11 +214,6 @@ describe('agent map', () => {
     expect(
       excerpt(Array.from({ length: 200 }, (_, i) => ({ ...first, id: String(i), text: String(i) }))),
     ).toHaveLength(60);
-  });
-  it('aligns the centers of the strip seed and full orbit at different sizes', () => {
-    expect(
-      orbit({ left: 145, top: 25, width: 20, height: 20 }, { left: 20, top: 125, width: 200, height: 200 }),
-    ).toBe('translate(35px,-190px) scale(0.1) rotate(-52deg)');
   });
 });
 

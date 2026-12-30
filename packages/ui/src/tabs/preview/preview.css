@@ -121,7 +121,7 @@
  .pv-workspace:not([data-dragging])>.panel{transition:width .26s var(--settle)}
  .pv-workspace:not([data-dragging]) .pv-dev-stage:not([data-dragging]) .pv-device{transition:width .32s var(--settle)}
  .pv-peek-slot{transition:width .28s var(--settle),height .28s var(--settle)}
- .pv-source-list,.pv-page>[data-testid=preview-dev]{animation:surface-rise .18s var(--settle)}
+ .pv-source-list{animation:surface-rise .18s var(--settle)}
 }
 @media(max-width:700px){
   .pv-workspace:has(>.side){flex-direction:column}
