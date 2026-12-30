@@ -3,8 +3,8 @@
 .board-actions{margin-left:auto}
 .board-actions select{width:auto;max-width:11em}
 .board-lanes{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(246px,1fr);flex:1;min-height:0;gap:var(--s3);padding:var(--s3);overflow-x:auto;overscroll-behavior:contain}
-.board-lane{border-radius:var(--r2);min-width:0;min-height:0;padding:0 var(--s2) var(--s2);overflow:auto;scrollbar-width:thin;background:color-mix(in srgb,var(--glass) 62%,var(--bg));border:1px solid var(--line);scroll-padding-top:54px}
-.board-lane header{position:sticky;top:0;z-index:1;min-height:48px;gap:var(--s2);padding-left:var(--s1h);background:inherit;overflow-wrap:anywhere}
+.board-lane{border-radius:var(--r2);min-width:0;min-height:0;padding:0 var(--s2) var(--s2);overflow:auto;scrollbar-width:thin;background:color-mix(in srgb,var(--glass) 35%,transparent);border:1px solid var(--line);scroll-padding-top:54px}
+.board-lane header{position:sticky;top:0;z-index:1;min-height:48px;gap:var(--s2);padding-left:var(--s1h);background:var(--pop-solid);overflow-wrap:anywhere}
 .board-symbol{width:13px;height:13px;border-radius:50%;border:1.5px solid var(--text-2);flex:none}
 .board-symbol.backlog{border-style:dashed}
 .board-symbol.progress{background:linear-gradient(to right,transparent 50%,var(--cold) 50%);border-color:var(--cold)}
