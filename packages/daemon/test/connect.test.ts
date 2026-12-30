@@ -193,7 +193,7 @@ it('does not open a socket for missing grants or late credentials after shutdown
 });
 
 it.each(['active', 'backoff'])(
-  'refreshes grants, resets backoff on ready and stops while %s',
+  'refreshes grants, rotates a healthy presence promptly and stops while %s',
   async (when) => {
     const { channel, generateIdentity } = await connectProtocol();
     const [desktop, phone] = await Promise.all([generateIdentity(), generateIdentity()]);
@@ -211,7 +211,11 @@ it.each(['active', 'backoff'])(
       raw.deliver = (data) => peer?.receive(data);
       return raw as unknown as WebSocket;
     });
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // Pin the jitter so the backoff arithmetic is exact.
+    const random = vi.spyOn(Math, 'random').mockReturnValue(1);
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'],
+    });
     const stop = startConnect({ credentials }, accept, open);
     try {
       await vi.advanceTimersByTimeAsync(0);
@@ -220,6 +224,7 @@ it.each(['active', 'backoff'])(
       first.emit('open');
       first.emit('close');
       first.emit('close');
+      // A presence that never became healthy is a failure, so it backs off.
       await vi.advanceTimersByTimeAsync(999);
       expect(credentials).toHaveBeenCalledOnce();
       await vi.advanceTimersByTimeAsync(1);
@@ -241,8 +246,10 @@ it.each(['active', 'backoff'])(
         message: vi.fn(),
       });
       await vi.waitFor(() => expect(accept).toHaveBeenCalledOnce());
+      await vi.advanceTimersByTimeAsync(6000);
       third.emit('close');
-      await vi.advanceTimersByTimeAsync(999);
+      // Ordinary idle rotation reconnects promptly instead of doubling the delay.
+      await vi.advanceTimersByTimeAsync(249);
       expect(credentials).toHaveBeenCalledTimes(3);
       await vi.advanceTimersByTimeAsync(1);
       expect(open).toHaveBeenNthCalledWith(4, 'grant-4');
@@ -257,6 +264,7 @@ it.each(['active', 'backoff'])(
     } finally {
       stop();
       peer?.close();
+      random.mockRestore();
       vi.useRealTimers();
     }
   },
