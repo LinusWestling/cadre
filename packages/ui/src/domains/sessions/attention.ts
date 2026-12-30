@@ -15,7 +15,8 @@ export function pruneVisits(visits: SessionVisits, ids: ReadonlySet<string>): Se
 }
 
 export const turnFinished = (s: Pick<SessionSummary, 'state'>) => s.state === 'idle' || s.state === 'done';
-export const isWorking = (s: SessionSummary) => isLive(s) || (s.state === 'paused' && !!s.usagePause);
+export const isWorking = (s: SessionSummary) =>
+  isLive(s) || (turnFinished(s) && !!s.background) || (s.state === 'paused' && !!s.usagePause);
 
 type Rank = 0 | 1 | 2 | 3;
 interface Attention {
@@ -29,9 +30,9 @@ export function sessionAttention(s: SessionSummary, visits: SessionVisits, reque
     // A failure asks for a look; once seen it no longer holds its project at the top.
     if (requestAt || s.state === 'waiting' || s.state === 'login-needed' || (s.state === 'error' && unseen))
       return { rank: 0, at: requestAt ?? s.loginNeededAt ?? s.waitingAt ?? s.inactiveAt ?? s.updatedAt };
+    if (isWorking(s)) return { rank: 2, at: s.createdAt };
     if (turnFinished(s) && s.statusLine !== 'stopped' && s.inactiveAt && unseen)
       return { rank: 1, at: s.inactiveAt };
-    if (isWorking(s)) return { rank: 2, at: s.createdAt };
   }
   return { rank: 3, at: s.inactiveAt ?? (turnFinished(s) ? s.updatedAt : '') };
 }

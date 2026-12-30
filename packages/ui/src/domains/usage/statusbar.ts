@@ -6,6 +6,7 @@ import {
   type SessionSummary,
 } from '@aieditor/shared';
 import type { OrbShape } from '../../design/orb.ts';
+import { backgroundLabel } from '../sessions/list.ts';
 import { roundPct } from './format.ts';
 import { highestWindow, type PlanProgress, planStepText } from './logic.ts';
 
@@ -272,8 +273,11 @@ export function deriveActivity(o: {
 export function withChildren(
   a: Activity,
   subs: { active: number; waiting: number; activeKinds: string } | null | undefined,
+  background = 0,
 ): Activity {
-  if (!subs || subs.active === 0 || (a.kind !== 'done' && a.kind !== 'ready')) return a;
+  if (a.kind !== 'done' && a.kind !== 'ready') return a;
+  if (!subs || subs.active === 0)
+    return background ? { kind: 'working', text: backgroundLabel(background) } : a;
   return subs.waiting > 0
     ? {
         kind: 'approval',

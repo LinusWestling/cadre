@@ -109,6 +109,7 @@ export function UsageStrip({
         filesChanged: 0,
       }),
       subs,
+      session.archived ? 0 : session.background,
     ),
     result,
     !!onApproval,
