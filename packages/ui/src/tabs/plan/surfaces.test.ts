@@ -14,7 +14,8 @@ it('keeps the desktop Plan skin visible through all three views', () => {
 
 it('gives each workspace and Plan mode an equal column independent of its label or badge', () => {
   const shell = readFileSync(new URL('../../design/app.css', import.meta.url), 'utf8');
-  const plan = readFileSync(new URL('plan.css', import.meta.url), 'utf8');
-  expect(shell).toContain('grid-template-columns:repeat(4,minmax(0,1fr))');
-  expect(plan).toContain('grid-template-columns:repeat(3,minmax(0,1fr))');
+  expect(shell).toMatch(
+    /\.top \.tabs,\.seg\.navigation,\.settings-body \.seg\{[^}]*grid-auto-columns:minmax\(0,1fr\)/,
+  );
+  expect(readFileSync(new URL('PlanTab.tsx', import.meta.url), 'utf8')).toContain('size="navigation"');
 });

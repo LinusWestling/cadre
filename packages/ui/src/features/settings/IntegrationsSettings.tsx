@@ -152,20 +152,7 @@ export function IntegrationsSettings({
 
   return (
     <div className="cn-settings stack gap-4" data-testid="connectors">
-      <header className="settings-hd">
-        <span className="settings-path">Tools &amp; guidance / Integrations</span>
-        <div className="cn-heading row wrap gap-2">
-          <h2 className="grow">Integrations</h2>
-          {!firstUse && (
-            <div className="row wrap gap-2 cn-heading-actions">
-              {add}
-              <ConnectUsingAgent onClick={() => usingAgent()} />
-            </div>
-          )}
-        </div>
-        <span className="t3 xs">Manage MCP connections, plugins and automation access.</span>
-      </header>
-      <div className="row wrap gap-2 cn-navigation">
+      <div className="settings-toolbar">
         <Segmented
           ariaLabel="Integration pages"
           value={page}
@@ -175,7 +162,15 @@ export function IntegrationsSettings({
           ]}
           onChange={switchPage}
         />
-        {importer}
+        <div className="row wrap gap-2">
+          {importer}
+          {!firstUse && (
+            <>
+              {add}
+              <ConnectUsingAgent onClick={() => usingAgent()} />
+            </>
+          )}
+        </div>
       </div>
       {error && (
         <StatusNote title="Couldn’t load installed integrations" tone="error">
@@ -205,7 +200,7 @@ export function IntegrationsSettings({
         </div>
       ) : (
         <>
-          <div className="row wrap gap-2 cn-filters">
+          <div className="settings-toolbar cn-filters">
             <label className="cn-search in">
               <Icon name="search" size="s" />
               <input
@@ -220,7 +215,6 @@ export function IntegrationsSettings({
               ariaLabel="Integration type"
               value={filter}
               onChange={setFilter}
-              size="s"
               options={[
                 { value: 'all', label: 'All' },
                 { value: 'servers', label: 'MCP servers' },

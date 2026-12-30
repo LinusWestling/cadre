@@ -51,3 +51,33 @@ describe('architecture map', () => {
     expect(JSON.parse(read('scripts/boundaries-allowlist.json'))).toEqual([]);
   });
 });
+
+describe('Settings composition', () => {
+  const ui = 'packages/ui/src';
+  it('centers every section in the shared, skin-aware Settings panel', () => {
+    const css = read(`${ui}/design/settings.css`);
+    expect(css).toMatch(/\.settings-body\s*\{[^}]*margin-inline:\s*auto/);
+    expect(css).not.toMatch(/\.settings-scroll\s*\{[^}]*background:/);
+    expect(read(`${ui}/features/settings/SettingsPage.tsx`)).not.toMatch(/settings\s*!==.*&&\s*\(\s*<header/);
+  });
+
+  it('reserves page layout for SettingsPage and group and switch markup for the design kit', () => {
+    for (const dir of ['features/settings', 'domains/settings', 'features/remote']) {
+      const area = `${ui}/${dir}`;
+      for (const name of readdirSync(join(root, area), { recursive: true, encoding: 'utf8' })) {
+        const path = `${area}/${name}`;
+        if (name.endsWith('.css')) {
+          expect(read(path), path).not.toMatch(
+            /\.(settings-body|settings-scroll|settings-hd|settings-path)\b/,
+          );
+        }
+        if (!name.endsWith('.tsx') || name.endsWith('.test.tsx')) continue;
+        const source = read(path);
+        if (name !== 'SettingsPage.tsx') {
+          expect(source, path).not.toMatch(/\bsettings-(body|scroll|hd|path)\b/);
+        }
+        expect(source, path).not.toMatch(/className=["'][^"']*\b(settings-group|seg)\b/);
+      }
+    }
+  });
+});

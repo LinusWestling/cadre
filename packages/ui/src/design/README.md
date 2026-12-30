@@ -14,7 +14,7 @@ Keep action state independent of animation completion.
 - `components.css` — wireframe classes (`.btn .chip .pop .it .veil .modal .tog .chk .seg .dot .glyph .empty .ph` …) and the utilities below.
   Buttons give on press-down and settle on release. A button that waits for its result gets `disabled`, `aria-busy` and a
   label ending in "…": the shared style keeps it lit. Do not add a busy style of your own.
-- `settings.css` — grouped settings surfaces, controls and responsive navigation.
+- `settings.css` — grouped settings surfaces, controls and responsive navigation. Use `.settings-toolbar` for rows of actions, search and segmented controls. The shared SettingsPage owns the heading, width and centering.
 - `app.css` — app-shell layout and the phone breakpoints.
 - Utilities: `.bare` (unstyled button), `.rel`, `.min0`, `.gap-1/-1h/-2/-3`, `.mt-2`, `.scroll`, `.scroll-x`, `.pre-wrap`, `.m0`, `.ttl.plain` (sans title in a mono card), `.glyph.l` (36px tile), `.modal.w-s/w-m/w-l/w-xl` (460/520/580/640 px; not `.xl`, which is a type size), `input.bare` (text cursor), `.veil.top`.
 - Inline `style` only for dynamic values (positions, `--v`, `--pc`).
@@ -39,7 +39,7 @@ Keep action state independent of animation completion.
 | `SwitchFailed` | controls.tsx | Under a switch whose save failed | `failed` |
 | `Checkbox` | controls.tsx | Wireframe checkbox (`.chk`) | `on`, `onChange`, `label`, `disabled?` |
 | `ChoiceRow` | controls.tsx | Selectable option row (`.choice`): radio or checkbox mark, label, description; the row is the button | `on`, `onClick`, `multi?`, `label`, `description?`, `trailing?`, `disabled?`, `testId?` |
-| `Segmented` | controls.tsx | One-of-n switch (`.seg`) | `value`, `options: {value, label, icon?, title?, testid?}[]`, `onChange`, `ariaLabel`, `size?` |
+| `Segmented` | controls.tsx | One-of-n switch (`.seg`). Use `size="navigation"` for equal-width view tabs. Settings gives all switches equal columns automatically. | `value`, `options: {value, label, icon?, title?, testid?}[]`, `onChange`, `ariaLabel`, `size?` |
 | `HueSlider` | HueSlider.tsx | Rainbow accent-hue slider with drag, arrow-key and reset controls | `value`, `defaultValue`, `onChange`, `label?` |
 | `IconButton` | controls.tsx | Icon-only button; `label` is required (aria-label + tooltip) | `icon`, `label`, `ghost?`, `size?: 's'`, `ref?`, button props |
 | `SettingsGroup` | layout.tsx | A settings section with a heading and one shared surface. Use `.settings-row` for label/control pairs and `.settings-block` for vertical content. | `title`, `children` |

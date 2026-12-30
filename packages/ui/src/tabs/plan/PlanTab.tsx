@@ -91,7 +91,7 @@ export function PlanTab() {
   const [dismissed, dismiss] = usePref(`${APP_NAME}.plan.notice`, false, (v) => v === 'true');
   const tools = (
     <div className="plan-tools">
-      <Segmented value={mode} options={modes} onChange={select} ariaLabel="Plan" />
+      <Segmented size="navigation" value={mode} options={modes} onChange={select} ariaLabel="Plan" />
       <button
         type="button"
         className="btn ghost"

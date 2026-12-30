@@ -137,16 +137,14 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
           />
         </div>
         <div ref={scroll} className="fill settings-scroll" data-testid="settings-scroll">
-          <div className="settings-body" key={settings}>
-            {settings !== 'integrations' && (
-              <header className="settings-hd">
-                <span className="settings-path">
-                  {page?.[4]} / {page?.[2]}
-                </span>
-                <h2>{page?.[2]}</h2>
-                <span className="t3 xs">{page?.[3]}</span>
-              </header>
-            )}
+          <div className="settings-body" data-section={settings} key={settings}>
+            <header className="settings-hd">
+              <span className="settings-path">
+                {page?.[4]} / {page?.[2]}
+              </span>
+              <h2>{page?.[2]}</h2>
+              <span className="t3 xs">{page?.[3]}</span>
+            </header>
             {body}
             <div className="settings-compact-version">{version}</div>
           </div>
