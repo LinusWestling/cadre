@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { RemoteProviderInfo, RemoteStatus } from '@aieditor/shared';
+import { PROTOCOL_VERSION } from '@aieditor/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { ProviderError, type RemoteProvider, type StartOptions } from '../src/modules/remote/provider.ts';
@@ -162,7 +163,7 @@ describe('websocket liveness', () => {
         sock.once('open', resolve);
         sock.once('error', reject);
       });
-      sock.send(JSON.stringify({ type: 'hello', protocol: 1, token: 'secret' }));
+      sock.send(JSON.stringify({ type: 'hello', protocol: PROTOCOL_VERSION, token: 'secret' }));
       await new Promise((resolve) => sock.once('message', resolve));
       return sock;
     };

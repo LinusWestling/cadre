@@ -64,7 +64,7 @@ export function RepoTaskPin({
   const { archive, restore, busy } = useTaskArchive();
   const action = archived ? 'Restore task' : 'Archive task';
   const toggle = async () => {
-    if (await (archived ? restore : archive)(repoId, task.revision)) setOpen(false);
+    if (await (archived ? restore : archive)(repoId, task.revision, task.id)) setOpen(false);
   };
   const Panel = phone ? Sheet : Modal;
   const details = open && taskStatus(task);
@@ -144,6 +144,7 @@ export function RepoTaskPin({
                   {name} · {taskRowText(task)}
                 </div>
                 <strong className="lg">{task.title}</strong>
+                {task.description && <div className="pre-wrap">{task.description}</div>}
               </div>
               {[...details.open, ...details.verified].map(({ criterion, index }) => (
                 <TaskCriterion key={`${index}-${criterion.text}`} criterion={criterion} phone={phone} />

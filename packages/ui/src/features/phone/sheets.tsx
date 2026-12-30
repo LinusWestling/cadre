@@ -336,7 +336,7 @@ export function SessionSheet({
           text="Keeps all chats in this repository"
           disabled={taskArchive.busy}
           onClick={async () => {
-            if (await taskArchive.archive(taskRepo(s), task.revision)) onClose();
+            if (await taskArchive.archive(taskRepo(s), task.revision, task.id)) onClose();
           }}
           testId="ph-archive-task"
         />
@@ -344,7 +344,7 @@ export function SessionSheet({
       {onTrack && (
         <SheetRow
           icon="check"
-          title="Create task manually"
+          title="Link or create task"
           text="Or send /task in chat to ask your agent"
           onClick={onTrack}
           testId="ph-track-task"

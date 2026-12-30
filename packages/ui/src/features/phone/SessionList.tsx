@@ -71,6 +71,9 @@ export function SessionList({ nav }: { nav: PhoneNav }) {
           </button>
         </div>
         <UsagePill onOpen={() => setSheet('usage')} />
+        <button type="button" className="pround" onClick={() => nav.notes()} aria-label="Notes">
+          <Icon name="notes" size="l" />
+        </button>
         <button
           type="button"
           className="pround"

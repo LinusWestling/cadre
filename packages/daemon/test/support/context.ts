@@ -4,6 +4,7 @@ import type { DaemonContext } from '../../src/core/context.ts';
 import { EventBus } from '../../src/core/events.ts';
 import { createLogger } from '../../src/core/log.ts';
 import { type CallerInfo, Router } from '../../src/core/router.ts';
+import { PlanStore } from '../../src/modules/plan/index.ts';
 import { RepoRegistry } from '../../src/modules/repos/registry.ts';
 import { SettingsStore } from '../../src/modules/settings/store.ts';
 import { ServerAuth } from '../../src/server/auth.ts';
@@ -54,10 +55,13 @@ export async function testContext(opts: { dataDir?: string } = {}): Promise<Test
   const log = createLogger('test', true);
   const bus = new EventBus();
   const repos = new RepoRegistry(dataDir);
+  const plan = new PlanStore(dataDir, bus);
+  await plan.load();
   const settings = new SettingsStore(dataDir);
   await Promise.all([repos.load(), settings.load()]);
   const sessions = new FakeSessionRegistry(bus);
   const ctx: DaemonContext = {
+    plan,
     config: testConfig(dataDir),
     bus,
     log,

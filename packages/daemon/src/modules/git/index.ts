@@ -4,9 +4,9 @@ import type { Router } from '../../core/router.ts';
 import { reviewSource, reviewTypePaths } from './changes.ts';
 import { commitTask, mergeInto } from './mergeBack.ts';
 import * as ops from './ops.ts';
-import { createPullRequest, pullRequest } from './pullRequest.ts';
+import { createPullRequest, listIssues, pullRequest } from './pullRequest.ts';
 import { GitError } from './runner.ts';
-import { checkoutSnapshot, taskResult } from './task.ts';
+import { checkoutSnapshot, githubOrigin, taskResult } from './task.ts';
 import { projectChecks } from './taskChecks.ts';
 import { RepoWatchers } from './watcher.ts';
 
@@ -78,6 +78,27 @@ export function registerGit(router: Router, ctx: DaemonContext): void {
     }),
   );
   router.register('git.taskChecks', (p) => read(async () => checks.change(await repoOf(p.repoId), p)));
+  router.register('git.issueSource', ({ repoId }) =>
+    read(async () => (await githubOrigin((await repoOf(repoId, false)).path)) ?? null),
+  );
+  const searches = new Map<string, AbortController>();
+  router.register('git.cancelIssueSearch', ({ searchId }, caller) => {
+    searches.get(caller.clientId + searchId)?.abort();
+    return null;
+  });
+  router.register('git.listIssues', async (p, caller) => {
+    const key = caller.clientId + p.searchId;
+    searches.get(key)?.abort();
+    const search = new AbortController();
+    searches.set(key, search);
+    try {
+      return await read(() =>
+        listIssues(ctx.config.dataDir, p, AbortSignal.any([shutdown.signal, search.signal])),
+      );
+    } finally {
+      if (searches.get(key) === search) searches.delete(key);
+    }
+  });
   router.register('git.pullRequest', (p) =>
     read(async () => pullRequest(await repoOf(p.repoId), p, shutdown.signal)),
   );
@@ -166,3 +187,4 @@ export function registerGit(router: Router, ctx: DaemonContext): void {
     write(repoId, (r) => ops.resolve(r, path, content, remove, side)),
   );
 }
+export { recentIssues } from './pullRequest.ts';

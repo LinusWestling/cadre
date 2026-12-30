@@ -36,6 +36,7 @@ export interface DeliveryHost {
   dataDir: string;
   prompts(): Settings['prompts'];
   tasksAvailable(): boolean;
+  taskAdmin(e: Entry): boolean;
   shared(e: Entry): boolean;
   log: Logger;
   item(e: Entry, op: 'append' | 'replace', item: ChatItem): void;
@@ -159,6 +160,7 @@ export class PromptDelivery {
       source: from,
       ...(text.trim() === '/task delete'
         ? {
+            deleteTaskId: e.summary.task?.id,
             deleteTaskRevision: e.summary.taskRevision ?? 0,
             deleteTaskRepoId: e.summary.taskRepoId ?? e.summary.repoId,
           }
@@ -665,6 +667,7 @@ export class PromptDelivery {
         first,
         this.#host.tasksAvailable() ? Boolean(e.summary.task) : undefined,
         first && this.#host.shared(e),
+        this.#host.taskAdmin(e),
       );
     }
     const result = live.prompt(notes + (advice?.prefix ?? '') + body, from, {

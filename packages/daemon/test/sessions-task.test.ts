@@ -37,7 +37,14 @@ describe('Track as task', () => {
 
   it('keeps the repository task through handoffs, restart, archive and closing the last chat', async () => {
     const { ctx, bus, dataDir, settings, router, call, events } = await testContext();
-    const deps = { dataDir, bus, settings, log: ctx.log, env: () => ({}) };
+    const deps = {
+      dataDir,
+      bus,
+      settings,
+      plan: { level: () => 'admin' as const },
+      log: ctx.log,
+      env: () => ({}),
+    };
     const reg = new LiveSessionRegistry(deps);
     await reg.load();
     reg.registerBackend(fakeBackend().backend);
@@ -53,7 +60,7 @@ describe('Track as task', () => {
       error: { code: 'bad_request' },
     });
     const saved = await call('session.setTask', { ...initial, title: ' Offline trails ' }, device);
-    const task = { ...fields, revision: 1, sessionIds: [original.id] };
+    const task = { ...fields, id: reg.getRepoTask(original.id)?.id, revision: 1, sessionIds: [original.id] };
     expect(saved).toMatchObject({ ok: true, result: { title: 'Investigation', task } });
     expect(events).toContainEqual({ topic: 'session.updated', data: expect.objectContaining({ task }) });
     expect(reg.items(original.id)).toHaveLength(0);
@@ -103,6 +110,7 @@ describe('Track as task', () => {
     await restored.load();
     expect(restored.get(original.id)?.task).toEqual({
       ...edited,
+      id: task.id,
       revision: 4,
       sessionIds: [original.id, next.id, latest.id],
     });
@@ -113,7 +121,13 @@ describe('Track as task', () => {
     });
     await restored.close(latest.id);
     const reopened = await restored.setTask({ ...edited, sessionId: next.id, revision: 6, completed: false });
-    expect(reopened.task).toEqual({ ...edited, completed: false, sessionIds: [next.id], revision: 7 });
+    expect(reopened.task).toEqual({
+      ...edited,
+      id: task.id,
+      completed: false,
+      sessionIds: [next.id],
+      revision: 7,
+    });
     await restored.close(next.id);
     await restored.stopAll();
     const empty = new LiveSessionRegistry(deps);
@@ -122,6 +136,7 @@ describe('Track as task', () => {
     expect(empty.list()).toEqual([]);
     expect((await empty.create(req)).task).toEqual({
       ...edited,
+      id: task.id,
       completed: false,
       sessionIds: [],
       revision: 8,
@@ -131,7 +146,14 @@ describe('Track as task', () => {
 
   it('shares task edits between parents, linked checkouts and delegated agents, independent of chat activity', async () => {
     const { ctx, bus, dataDir, settings, router, call, events } = await testContext();
-    const deps = { dataDir, bus, settings, log: ctx.log, env: () => ({}) };
+    const deps = {
+      dataDir,
+      bus,
+      settings,
+      plan: { level: () => 'admin' as const },
+      log: ctx.log,
+      env: () => ({}),
+    };
     const reg = new LiveSessionRegistry(deps);
     await reg.load();
     reg.registerBackend(fakeBackend().backend);
@@ -171,6 +193,7 @@ describe('Track as task', () => {
     expect(reg.get(child.id)?.task).toBeUndefined();
     await reg.updateRepoTask(child.id, 1, { ...fields, completed: true });
     expect(reg.getRepoTask(direct.id)).toEqual({
+      id: direct.task?.id,
       ...fields,
       completed: true,
       sessionIds: [first.id, other.id],
@@ -205,7 +228,12 @@ describe('Track as task', () => {
     expect(restored.get(child.id)?.taskRevision).toBe(3);
     await expect(restored.updateRepoTask(child.id, 0, fields)).rejects.toThrow(/changed/);
     await restored.updateRepoTask(child.id, 3, fields);
-    expect(restored.get(direct.id)?.task).toEqual({ ...fields, sessionIds: [other.id], revision: 4 });
+    expect(restored.get(direct.id)?.task).toEqual({
+      ...fields,
+      id: expect.any(String),
+      sessionIds: [other.id],
+      revision: 4,
+    });
     await expect(restored.updateRepoTask(direct.id, 2, null)).rejects.toThrow(/changed/);
     expect(restored.getRepoTask(first.id)?.revision).toBe(4);
     await restored.stopAll();
@@ -213,7 +241,13 @@ describe('Track as task', () => {
 
   it('keeps linked checkouts of sibling bare repositories separate on create and resume', async () => {
     const { ctx, bus, dataDir, settings, router, call } = await testContext();
-    const reg = new LiveSessionRegistry({ dataDir, bus, settings, log: ctx.log });
+    const reg = new LiveSessionRegistry({
+      dataDir,
+      bus,
+      settings,
+      plan: { level: () => 'admin' as const },
+      log: ctx.log,
+    });
     await reg.load();
     reg.registerBackend(fakeBackend().backend);
     ctx.sessions = reg;
@@ -278,21 +312,26 @@ describe('Track as task', () => {
         dataDir,
         bus,
         settings,
+        plan: { level: () => 'admin' as const },
         log: ctx.log,
         repos: removed ? repos : undefined,
       });
       await reg.load();
       reg.registerBackend(fakeBackend().backend);
       expect(reg.get(old.id)?.taskRepoId).toBe(main.id);
-      expect((await reg.create({ ...req, cwd: project.path })).task).toEqual(task);
-      expect(await readJson(path.join(dataDir, 'repo-tasks.json'), null)).toEqual({ [main.id]: task });
+      const migrated = (await reg.create({ ...req, cwd: project.path })).task;
+      expect(migrated).toEqual({ ...task, id: expect.any(String) });
+      expect(await readJson(path.join(dataDir, 'repo-tasks.json'), null)).toMatchObject({
+        format: 2,
+        boards: { [main.id]: { tasks: { [migrated?.id ?? '']: migrated } } },
+      });
       await reg.stopAll();
     },
   );
 
   it('merges old tasks once, preserving links, titles and evidence, without reviving deleted data', async () => {
     const { ctx, bus, dataDir, settings, sessions } = await testContext();
-    const deps = { dataDir, bus, settings, log: ctx.log };
+    const deps = { dataDir, bus, settings, plan: { level: () => 'admin' as const }, log: ctx.log };
     const req = { repoId: 'r', cwd: dataDir, provider: 'codex', backend: 'codex-acp' } as const;
     const a = await sessions.create(req);
     const b = await sessions.create({ ...req, cwd: path.join(dataDir, 'worktree') });
@@ -318,6 +357,7 @@ describe('Track as task', () => {
     const reg = new LiveSessionRegistry(deps);
     await reg.load();
     const merged = {
+      id: reg.getRepoTask(a.id)?.id,
       ...fields,
       title: 'Maps',
       mergedTitles: [fields.title],
@@ -346,7 +386,13 @@ describe('Track as task', () => {
 
   it('publishes only committed edits and links, and retries a failed deletion at the same revision', async () => {
     const { ctx, bus, dataDir, settings, router, call, events } = await testContext();
-    const reg = new LiveSessionRegistry({ dataDir, bus, settings, log: ctx.log });
+    const reg = new LiveSessionRegistry({
+      dataDir,
+      bus,
+      settings,
+      plan: { level: () => 'admin' as const },
+      log: ctx.log,
+    });
     await reg.load();
     reg.registerBackend(fakeBackend().backend);
     ctx.sessions = reg;
@@ -362,8 +408,11 @@ describe('Track as task', () => {
     ]);
     expect(saved).toMatchObject({ ok: true });
     expect(stale).toMatchObject({ ok: false, error: { code: 'conflict' } });
-    const task = { ...fields, revision: 1, sessionIds: [id] };
-    expect(await readJson(file, null)).toEqual({ r: task });
+    const task = { ...fields, id: reg.getRepoTask(id)?.id, revision: 1, sessionIds: [id] };
+    expect(await readJson(file, null)).toMatchObject({
+      format: 2,
+      boards: { r: { tasks: { [task.id ?? '']: task } } },
+    });
     // A directory in the way reliably makes the atomic rename fail, even with elevated permissions.
     await rename(file, `${file}.backup`);
     await mkdir(file);
@@ -374,7 +423,7 @@ describe('Track as task', () => {
       error: { code: 'internal' },
     });
     await expect(reg.archiveTask(req.repoId, 1)).rejects.toThrow(/save/);
-    expect(reg.listTasks()).toEqual({ active: [{ repoId: req.repoId, task }], archived: [] });
+    expect(reg.listTasks()).toMatchObject({ active: [{ repoId: req.repoId, task }], archived: [] });
     await expect(reg.updateRepoTask(id, 1, { ...fields, title: 'Lost' })).rejects.toThrow();
     await expect(reg.create({ ...req, handoffFromId: id })).rejects.toThrow();
     await expect(reg.close(id)).rejects.toThrow();
@@ -384,13 +433,21 @@ describe('Track as task', () => {
     await rmdir(file);
     await rename(`${file}.backup`, file);
     await expect(call('session.deleteTask', remove)).resolves.toMatchObject({ ok: true });
-    expect(await readJson(file, null)).toEqual({ r: { revision: 2 } });
+    expect(await readJson(file, null)).toMatchObject({
+      boards: { r: { version: 2, tasks: {}, archived: [task] } },
+    });
     await reg.stopAll();
   });
 
   it('serializes competing handoffs and closes against the latest committed task', async () => {
     const { ctx, bus, dataDir, settings } = await testContext();
-    const reg = new LiveSessionRegistry({ dataDir, bus, settings, log: ctx.log });
+    const reg = new LiveSessionRegistry({
+      dataDir,
+      bus,
+      settings,
+      plan: { level: () => 'admin' as const },
+      log: ctx.log,
+    });
     await reg.load();
     reg.registerBackend(fakeBackend().backend);
     const req = { repoId: 'r', cwd: dataDir, provider: 'codex', backend: 'codex-acp' } as const;
@@ -401,11 +458,14 @@ describe('Track as task', () => {
       reg.create({ ...req, handoffFromId: id }),
     ]);
     const file = path.join(dataDir, 'repo-tasks.json');
-    expect(await readJson(file, null)).toEqual({
-      r: { ...fields, revision: 3, sessionIds: [id, a.id, b.id] },
+    const key = reg.getRepoTask(id)?.id ?? '';
+    expect(await readJson(file, null)).toMatchObject({
+      boards: { r: { tasks: { [key]: { ...fields, revision: 3, sessionIds: [id, a.id, b.id] } } } },
     });
     await Promise.all([reg.close(a.id), reg.close(b.id)]);
-    expect(await readJson(file, null)).toEqual({ r: { ...fields, revision: 5, sessionIds: [id] } });
+    expect(await readJson(file, null)).toMatchObject({
+      boards: { r: { tasks: { [key]: { ...fields, revision: 5, sessionIds: [id] } } } },
+    });
     expect(reg.getRepoTask(id)?.revision).toBe(5);
     await reg.stopAll();
   });
@@ -414,7 +474,7 @@ describe('Track as task', () => {
     'keeps chats usable and suppresses legacy tasks until a damaged file is restored (%s)',
     async (damaged) => {
       const { ctx, bus, dataDir, settings, sessions } = await testContext();
-      const deps = { dataDir, bus, settings, log: ctx.log };
+      const deps = { dataDir, bus, settings, plan: { level: () => 'admin' as const }, log: ctx.log };
       const req = { repoId: 'r', cwd: dataDir, provider: 'codex', backend: 'codex-acp' } as const;
       const old = await sessions.create(req);
       const task = { ...fields, revision: 2, sessionIds: [old.id] };
@@ -468,7 +528,13 @@ describe('Track as task', () => {
         items: [],
       });
     }
-    const reg = new LiveSessionRegistry({ dataDir, bus, settings, log: ctx.log });
+    const reg = new LiveSessionRegistry({
+      dataDir,
+      bus,
+      settings,
+      plan: { level: () => 'admin' as const },
+      log: ctx.log,
+    });
     await reg.load();
     ctx.sessions = reg;
     registerSessions(router, ctx, { newWorktree: async () => dataDir });

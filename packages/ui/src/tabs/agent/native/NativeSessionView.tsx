@@ -19,6 +19,8 @@ import { NativeAsk } from '../../../domains/sessions/components/NativeAttention.
 import { PendingSends } from '../../../domains/sessions/components/PendingSends.tsx';
 import { QuestionCard } from '../../../domains/sessions/components/QuestionCard.tsx';
 import { SessionLimits } from '../../../domains/sessions/components/SessionLimits.tsx';
+import { TaskEditor } from '../../../domains/sessions/components/TaskEditor.tsx';
+import { TaskOffer } from '../../../domains/sessions/components/TaskOffer.tsx';
 import { sessionControlLock } from '../../../domains/sessions/composer.ts';
 import {
   useAttention,
@@ -37,6 +39,7 @@ import {
   worktreeLabel,
 } from '../../../domains/sessions/logic.ts';
 import { useStopping } from '../../../domains/sessions/stopping.ts';
+import { canTrack } from '../../../domains/sessions/task.ts';
 import { useMarkSessionOpened } from '../../../domains/sessions/visits.ts';
 import { XtermView } from '../../../domains/terminal/XtermView.tsx';
 import { UsageStrip } from '../../../domains/usage/UsageStrip.tsx';
@@ -82,6 +85,7 @@ export function NativeSessionView({
 }) {
   const { api, conn, setTab } = useApp();
   const usage = useUsageInspector(taskView);
+  const [tracking, setTracking] = useState(false);
   const desktop = api.role === 'desktop';
   const [hidden, setHidden] = usePref(HIDE_KEY, false, (raw) => raw === '1' || raw === 'true');
   const { items, loaded } = useTranscript(s.id);
@@ -220,7 +224,20 @@ export function NativeSessionView({
             onDismiss={sends.dismiss}
           />
         </div>
+        {canTrack(s) && <TaskOffer session={s} task={s.task} />}
+        {tracking && (
+          <TaskEditor
+            session={s}
+            task={s.task}
+            onClose={(saved) => {
+              setTracking(false);
+              if (saved) taskView.setExpanded(true);
+            }}
+          />
+        )}
         <Composer
+          task={s.task}
+          onTask={canTrack(s) ? () => (s.task ? taskView.setExpanded(true) : setTracking(true)) : undefined}
           ref={composer}
           draftKey={s.id}
           placeholder={
