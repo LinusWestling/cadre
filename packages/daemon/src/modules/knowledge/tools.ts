@@ -244,7 +244,7 @@ function connectorInfo(c: Connector): McpServerInfo {
   return {
     name: c.name,
     transport: c.transport,
-    source: `connected in ${APP_NAME}`,
+    source: c.plugin ? `${APP_NAME} plugin · ${c.plugin.id}` : `connected in ${APP_NAME}`,
     scope: 'app',
     ...(d ? { detail: d } : {}),
     ...(c.enabled ? {} : { disabled: true }),

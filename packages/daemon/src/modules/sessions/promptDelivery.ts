@@ -8,6 +8,7 @@ import {
   type ProviderUsage,
   type SessionSummary,
   type Settings,
+  STARTER_TOUR,
   type WhileWorking,
 } from '@aieditor/shared';
 import { fail, RpcFailure } from '../../core/errors.ts';
@@ -412,10 +413,13 @@ export class PromptDelivery {
       this.#host.claimSlot(to);
       if (nativeReport) return; // Queue outside the race: a Stop during persistence must not enqueue twice.
       const live = to.live;
+      const guidance = msg.direction === 'task' ? to.pluginGuidance : undefined;
+      if (guidance) delete to.pluginGuidance;
       handedOver = true;
       await live
-        .deliverHubMessage(body, msg.fromSessionId, signal)
+        .deliverHubMessage((guidance ?? '') + body, msg.fromSessionId, signal)
         .catch((error: Error & { failure?: ErrorClass }) => {
+          if (guidance && to.live === live) to.pluginGuidance = guidance;
           backendFailure = error.failure;
           if (error.failure?.code === 'auth-expired') this.#closeSignedOut(to, live);
           throw error;
@@ -618,6 +622,7 @@ export class PromptDelivery {
     let waiting = item?.kind === 'user' && item.delivery === 'queued' ? queuedId : undefined;
     let advice: ReturnType<typeof promptGuidance> | undefined;
     const started = () => {
+      guidance = undefined;
       // Queued commands can still be cancelled. Change offer eligibility only once the CLI takes the message.
       if (advice) {
         if (advice.replacesOffer && e.summary.taskOffer) this.#host.update(e, { taskOffer: undefined });
@@ -629,6 +634,16 @@ export class PromptDelivery {
       waiting = undefined;
     };
     const sideQuestion = !images?.length && live.isSideQuestion?.(text.trim()) === true;
+    let guidance =
+      queuedId &&
+      !prompt.background &&
+      !sideQuestion &&
+      !text.trimStart().startsWith('/') &&
+      text.trim() !== STARTER_TOUR
+        ? e.pluginGuidance
+        : undefined;
+    // A batch can dispatch several queued prompts before the first onStart arrives.
+    if (guidance) delete e.pluginGuidance;
     const notes = !sideQuestion && e.notes?.length ? `${e.notes.join('\n')}\n\n` : '';
     const taken = notes ? { notes: e.notes ?? [], hub: e.heldHub } : undefined;
     if (notes) {
@@ -670,7 +685,7 @@ export class PromptDelivery {
         this.#host.taskAdmin(e),
       );
     }
-    const result = live.prompt(notes + (advice?.prefix ?? '') + body, from, {
+    const result = live.prompt(notes + (guidance ?? '') + (advice?.prefix ?? '') + body, from, {
       onStart: started,
       images,
       itemId: queuedId,
@@ -686,6 +701,7 @@ export class PromptDelivery {
         }
       },
       (err: Error & { failure?: ErrorClass; cancelled?: boolean }) => {
+        if (guidance && e.live === live) e.pluginGuidance = guidance;
         if (err.cancelled && waiting) {
           restoreNotes();
           // Stopped before the CLI ever saw it: say so and offer Send / Discard (never lose it silently).

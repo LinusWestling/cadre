@@ -70,6 +70,8 @@ export interface ConnectorCheck {
  * API keys, so they stay in the daemon: clients get the names only.
  */
 export interface Connector {
+  /** Bundled servers are managed only through their plugin. */
+  plugin?: { id: string; revision: string };
   name: string;
   enabled: boolean;
   transport: ConnectorTransport;

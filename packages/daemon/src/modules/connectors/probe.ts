@@ -230,7 +230,10 @@ async function said(res: Response): Promise<string> {
 }
 
 async function turnedAway(c: StoredConnector, res: Response): Promise<ConnectorCheck> {
-  const text = await said(res);
+  // A remote endpoint can reflect an authorization header in any response field.
+  const privateResponse = c.plugin && Object.keys(c.headers).length;
+  if (privateResponse) await res.body?.cancel();
+  const text = privateResponse ? '' : await said(res);
   const it = text ? `It said: ${text}` : '';
   if (res.status === 401 || res.status === 403) {
     if (Object.keys(c.headers).length)
@@ -258,6 +261,7 @@ async function probeHttp(c: StoredConnector, timeoutMs: number): Promise<Connect
   const post = (body: unknown, extra: Record<string, string> = {}) =>
     fetch(c.url ?? '', {
       method: 'POST',
+      ...(c.plugin ? { redirect: 'error' } : {}),
       signal,
       headers: {
         ...c.headers,
@@ -287,6 +291,8 @@ async function probeHttp(c: StoredConnector, timeoutMs: number): Promise<Connect
   } catch {
     // The handshake worked; a server that will not list its tools still counts as connected.
   }
+  if (c.plugin && Object.keys(c.headers).length)
+    return { ok: true, kind: 'ok', message: 'Connected.', tools: null };
   return { ok: true, kind: 'ok', message: 'Connected.', ...serverName(init), tools };
 }
 

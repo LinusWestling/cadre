@@ -196,6 +196,9 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Talks to:** **skills** plugins, `ctx.repos`; the connector list is passed in from `modules/index.ts`.
 
 ### `connectors`
+- [Cadre plugins](connectors/README.md) use the same lock and file. `plugins.ts` owns the installed packages,
+  revision checks, bundled server projections and prompt text. Desktop RPCs `plugins.list/save/test/remove` and
+  `plugins.changed` expose public manifests. Session delivery takes guidance from the same launch snapshot.
 - **Owns:** `connectors.json` (mode 0600, one writer): the MCP servers the user connected in the app or locally by CLI, with their
   env/header values. Hands the enabled ones to every session at CLI start. Never writes a CLI's own config.
 - **Entry / public:** `connectors/index.ts` → `registerConnectors` → `Connectors` (`list()`, values left out, and `propose()` for agent drafts).
@@ -208,7 +211,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   still running is killed on `ctx.onStop`) and answers with a `ConnectorCheck` in plain words (D69). A setup line
   (`setupCommandProblem` in shared: chained or installing commands) is refused on save and never launched (D72).
 - **Events:** `connectors.changed` (names only), `connectors.proposals` (desktop only, in-memory chat reviews).
-- **Talks to:** `sessions.setMcpServers` (read at each start; backends map `McpServerLaunch` from
+- **Talks to:** `sessions.setIntegrations` (read at each start; backends map `McpServerLaunch` from
   `agents/backend.ts`: `agents/acp/mcpServers.ts`, `claude-native/settings.ts` `buildMcpConfig`); **knowledge**
   gets `list` from `modules/index.ts` for the tool list.
 
@@ -235,7 +238,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 updates for phones; `auth.ts` Origin policy, device authority and pairing hello.
 
 Runtime edges without construction imports: hub → `sessions.setHubLauncher` / `setHubLimitReader`; usage →
-`sessions.setUsageListener`; connectors → `sessions.setMcpServers`; remote → `auth.devices`. Sessions' sub-agent
+`sessions.setUsageListener`; connectors → `sessions.setIntegrations`; remote → `auth.devices`. Sessions' sub-agent
 backfill reads Claude files through `SubagentHistory`, passed by `daemon.ts` as `LiveRegistryDeps.subagentHistory`.
 
 Adding a module: create `<name>/index.ts` with `register<Name>`, add its RPC table in shared, call it from

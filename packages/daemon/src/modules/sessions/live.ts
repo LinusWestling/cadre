@@ -32,7 +32,6 @@ import type {
   BackendSession,
   BackendSink,
   HubLaunch,
-  McpServerLaunch,
   RelaunchOpts,
 } from '../agents/backend.ts';
 import { agentEnv } from '../agents/env.ts';
@@ -57,6 +56,7 @@ import {
   type PromptImage,
   type PromptSource,
   providerSlotInUse,
+  type ReadIntegrations,
   type SessionRegistry,
   taskEnvelope,
 } from './registry.ts';
@@ -126,7 +126,7 @@ export class LiveSessionRegistry implements SessionRegistry {
   #hubLimitFor?: HubLimitFor;
   #hub: ((s: SessionSummary) => HubLaunch | null) | null = null;
   #recoverCheckout?: CheckoutRecovery;
-  #mcpServers: (() => Promise<McpServerLaunch[]>) | null = null;
+  #integrations: ReadIntegrations | null = null;
   #usage: ((s: SessionSummary, raw: unknown) => void) | null = null;
   readonly #providerUsage = new Map<ProviderId, ProviderUsage>();
   #waiters = new StateWaiters((id) => this.get(id));
@@ -788,7 +788,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     });
     const stopped = () => e.closing || this.#stopping || signal?.aborted;
     try {
-      const mcpServers = (await this.#mcpServers?.()) ?? [];
+      const { mcpServers, guidance } = (await this.#integrations?.()) ?? { mcpServers: [], guidance: '' };
       if (stopped()) return;
       const hub = this.#hub?.(e.summary) ?? null;
       const live = await backend.start(
@@ -812,6 +812,7 @@ export class LiveSessionRegistry implements SessionRegistry {
         );
         return;
       }
+      e.pluginGuidance = guidance;
       e.hubConnected = Boolean(hub);
       e.live = live;
       if (e.summary.interruptedAt) this.#update(e, { interruptedAt: undefined });
@@ -1692,8 +1693,8 @@ export class LiveSessionRegistry implements SessionRegistry {
   setCheckoutRecovery(recover: CheckoutRecovery) {
     this.#recoverCheckout = recover;
   }
-  setMcpServers(fn: () => Promise<McpServerLaunch[]>): void {
-    this.#mcpServers = fn;
+  setIntegrations(fn: ReadIntegrations): void {
+    this.#integrations = fn;
   }
 
   setUsageListener(fn: (session: SessionSummary, raw: unknown) => void): void {

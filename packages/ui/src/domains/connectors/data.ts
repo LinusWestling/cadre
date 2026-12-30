@@ -1,4 +1,4 @@
-import type { Connector, ConnectorCheck } from '@aieditor/shared';
+import type { Connector, ConnectorCheck, ParsedParams } from '@aieditor/shared';
 import { useCallback, useSyncExternalStore } from 'react';
 import { useAction } from '../../api/action.ts';
 import type { LiveApi } from '../../api/live.ts';
@@ -172,4 +172,29 @@ export function useStartConnectorSetup() {
     setTab('agent');
     overlays.closeSettings();
   };
+}
+
+/** One desktop snapshot shared by Integrations and Skills & guidance. No credentials in the cache. */
+export const pluginsStore = createLiveValue({
+  method: 'plugins.list',
+  params: {},
+  on: { 'plugins.changed': (plugins) => plugins },
+});
+
+export function usePlugins() {
+  return useLiveValue(pluginsStore);
+}
+
+export function usePluginActions() {
+  const { api } = useApp();
+  const [save, saving] = useAction(async (setup: ParsedParams<'plugins.save'>) => {
+    await api.call('plugins.save', setup);
+    return true;
+  });
+  const [remove, removing] = useAction(async (params: ParsedParams<'plugins.remove'>) => {
+    await api.call('plugins.remove', params);
+    return true;
+  });
+  const test = (setup: ParsedParams<'plugins.test'>) => api.call('plugins.test', setup).catch(failed);
+  return { save, remove, test, busy: saving || removing };
 }

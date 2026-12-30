@@ -381,8 +381,8 @@ export class FakeSessionRegistry implements SessionRegistry {
   /** The connectors reader, as the connectors module set it. */
   mcpServers: (() => Promise<McpServerLaunch[]>) | null = null;
   setCheckoutRecovery() {}
-  setMcpServers(fn: () => Promise<McpServerLaunch[]>): void {
-    this.mcpServers = fn;
+  setIntegrations(fn: () => Promise<{ mcpServers: McpServerLaunch[]; guidance: string }>): void {
+    this.mcpServers = async () => (await fn()).mcpServers;
   }
   observeUsage(): void {}
   setHubLimitReader(_read: HubLimitFor): void {}

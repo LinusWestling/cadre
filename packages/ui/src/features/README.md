@@ -31,6 +31,7 @@ Shared behavior belongs in a domain, not in a feature.
 | `settings/NotificationsSettings.tsx` | Desktop notification guidance and phone push status/actions. |
 | `settings/KnowledgeSettings.tsx` | Repository skills, instructions and memory, installed skills and Cadre prompts. |
 | `settings/AutomationsSettings.tsx` | GitHub CLI setup, access check, polling interval and repository subscriptions. |
+| `settings/PluginDialog.tsx` and `settings/PluginForms.tsx` | Manifest editor, plugin review, credential test, updates and removal. `SettingsPage` carries a public review to Skills & guidance and back. |
 | `settings/IntegrationsSettings.tsx` and `IntegrationDetails.tsx` | Desktop Integrations with Installed and Discover, connector health and details, manual review, and a handoff to an editable agent setup draft. |
 | `settings/modeTable.ts` | Static approval-mode labels/mappings used by the settings table. |
 | `remote/RemoteOverlay.tsx` | Modal host for settings, provider setup and pairing; global `openRemote` request. |

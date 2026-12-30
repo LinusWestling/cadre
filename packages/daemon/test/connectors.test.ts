@@ -211,7 +211,7 @@ describe('connectors reach every harness', () => {
     const fb = fakeBackend();
     reg.registerBackend(fb.backend);
     let current = servers.slice(0, 1);
-    reg.setMcpServers(async () => current);
+    reg.setIntegrations(async () => ({ mcpServers: current, guidance: '' }));
     const s = await reg.create({ repoId: 'r', cwd: dataDir, provider: 'codex', backend: 'codex-acp' });
     await reg.waitFor(s.id, ['idle'], { timeoutMs: 2000 });
     expect(fb.starts[0]?.mcpServers).toEqual(servers.slice(0, 1));

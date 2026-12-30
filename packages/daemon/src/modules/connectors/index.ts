@@ -3,11 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { unwatchFile, watchFile } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import type { Connector, ConnectorProposal, HubToolInput } from '@aieditor/shared';
+import type { Connector, ConnectorProposal, HubToolInput, InstalledPlugin } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
 import { connectorFile, existing } from './file.ts';
+import { pluginGuidance, publicPlugins, savePlugin } from './plugins.ts';
 import { probeConnector } from './probe.ts';
 import { saveInto, toLaunch, toPublic } from './store.ts';
 
@@ -23,17 +24,24 @@ export interface Connectors {
  * `<dataDir>/connectors.json` (mode 0600: it holds API keys). Never writes any CLI's own config files.
  */
 export function registerConnectors(router: Router, ctx: DaemonContext): Connectors {
-  const load = () =>
-    file.load(false).catch(() => {
+  const read = () =>
+    file.read(false).catch(() => {
       ctx.log.warn('connectors.json could not be read');
-      return [];
+      return { connectors: [], plugins: [] };
     });
+  const load = async () => (await read()).connectors;
   let revision = 0;
   let published: Connector[] | undefined;
-  const changed = (list: Connector[]) => {
+  let packages: InstalledPlugin[] | undefined;
+  const changed = (list: Connector[], plugins: InstalledPlugin[], serversChanged: boolean) => {
     revision++;
+    if (!isDeepStrictEqual(plugins, packages)) {
+      packages = plugins;
+      ctx.bus.emit('plugins.changed', plugins);
+    }
+    if (serversChanged || (published && !isDeepStrictEqual(list, published)))
+      ctx.bus.emit('connectors.changed', list);
     published = list;
-    ctx.bus.emit('connectors.changed', list);
   };
   const file = connectorFile(ctx.config.dataDir, changed, (message) => ctx.log.warn(message));
   const list = async () => (await load()).map(toPublic);
@@ -44,8 +52,10 @@ export function registerConnectors(router: Router, ctx: DaemonContext): Connecto
     const refresh = async () => {
       const current = ++revision;
       try {
-        const next = (await file.load(false)).map(toPublic);
-        if (current === revision && !isDeepStrictEqual(next, published)) changed(next);
+        const state = await file.read(false);
+        const next = state.connectors.map(toPublic);
+        const plugins = publicPlugins(state);
+        if (current === revision) changed(next, plugins, !isDeepStrictEqual(next, published));
       } catch {
         ctx.log.warn('Cannot refresh connectors.json');
       }
@@ -56,7 +66,25 @@ export function registerConnectors(router: Router, ctx: DaemonContext): Connecto
       revision++;
     });
   });
-  ctx.sessions.setMcpServers(async () => toLaunch(await load()));
+  ctx.sessions.setIntegrations(async () => {
+    const state = await read();
+    return { mcpServers: toLaunch(state.connectors), guidance: pluginGuidance(state) };
+  });
+  router.register('plugins.list', async () => publicPlugins(await file.read()));
+  router.register('plugins.save', async (setup) => {
+    await file.savePlugin(setup);
+    return null;
+  });
+  router.register('plugins.remove', async (params) => {
+    await file.removePlugin(params);
+    return null;
+  });
+  router.register('plugins.test', async (setup) => {
+    const state = savePlugin(await file.read(), setup);
+    const target = state.connectors.find((c) => c.plugin?.id === setup.manifest.id);
+    if (!target) return fail('bad_request', 'This plugin has no server.');
+    return probeConnector(target);
+  });
 
   router.register('connectors.list', list);
   router.register('connectors.save', (params) => file.save(params));

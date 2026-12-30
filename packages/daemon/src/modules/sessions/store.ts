@@ -71,6 +71,8 @@ export interface Entry extends Omit<Persisted, 'pendingPrompt' | 'items'>, Timel
   /** Bumped on explicit Stop, including while a message's attachments are being saved. */
   promptStop?: number;
   hubConnected?: boolean;
+  /** Launch snapshot, consumed once this CLI takes an ordinary prompt. */
+  pluginGuidance?: string;
   live?: BackendSession;
   /** The ACP child id when this is a CLI sub-agent (origin 'subagent'). */
   childExternalId?: string;

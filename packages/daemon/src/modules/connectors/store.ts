@@ -12,6 +12,7 @@ import type { McpServerLaunch } from '../agents/backend.ts';
 
 /** One connector as stored in `connectors.json`, with the values (API keys) the clients never see. */
 export interface StoredConnector {
+  plugin?: Connector['plugin'];
   name: string;
   enabled: boolean;
   transport: ConnectorTransport;
@@ -33,6 +34,7 @@ const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 export function toPublic(c: StoredConnector): Connector {
   return {
     name: c.name,
+    ...(c.plugin ? { plugin: c.plugin } : {}),
     enabled: c.enabled,
     transport: c.transport,
     ...(c.transport === 'stdio' ? { command: c.command, args: c.args ?? [] } : { url: c.url }),
@@ -87,6 +89,7 @@ export function saveInto(
   const at = replaces === undefined ? -1 : list.findIndex((c) => c.name === replaces);
   if (replaces !== undefined && at < 0) fail('not_found', `No connector named ${replaces}`);
   const old = list[at];
+  if (old?.plugin) fail('conflict', 'Manage this server through its plugin.');
   if (sameName(input.name, HUB_MCP_NAME)) fail('bad_request', `${HUB_MCP_NAME} is the app’s own server`);
   if (list.some((c, i) => i !== at && sameName(c.name, input.name)))
     fail('conflict', `There is already a connector named ${input.name}`);

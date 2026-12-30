@@ -30,3 +30,7 @@
 .cn-entry:hover, .cn-entry:focus-visible { background: var(--hover); }
 .cn-entry > .grow { flex-basis: min(9rem, 55%); }
 .cn-entry > .cn-state { margin-inline-start: auto; }
+.cn-filters { justify-content: space-between; }
+.cn-filters .cn-search { flex: 1 1 12rem; min-width: 0; }
+.cn-filters .seg { flex-wrap: wrap; max-width: 100%; }
+.cn-dialog textarea { width: 100%; max-height: 45vh; resize: vertical; }

@@ -251,7 +251,7 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
       releaseConnectors = () => resolve([]);
     });
     const readConnectors = vi.fn(() => connectors);
-    reg.setMcpServers(readConnectors);
+    reg.setIntegrations(async () => ({ mcpServers: await readConnectors(), guidance: '' }));
     const s = await create('hello');
     await eventually(() => readConnectors.mock.calls.length === 1);
 
