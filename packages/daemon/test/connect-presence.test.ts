@@ -193,3 +193,26 @@ it('rotates a socket that survived a suspended process', async () => {
     vi.useRealTimers();
   }
 });
+
+it('ignores a late grant from before restart and closes the current socket on stop', async () => {
+  const grant = (name: string) => ({ grant: name, peer: 'peer', privateKey: new Uint8Array([1]) });
+  let resolveFirst!: (result: ReturnType<typeof grant>) => void;
+  const first = new Promise<ReturnType<typeof grant>>((resolve) => {
+    resolveFirst = resolve;
+  });
+  const credentials = vi.fn().mockReturnValueOnce(first).mockResolvedValue(grant('current'));
+  const socket = new RelaySocket();
+  const open = vi.fn(() => socket as unknown as WebSocket);
+  const stop = startConnect({ credentials }, vi.fn(), open);
+  try {
+    stop.restart();
+    await vi.waitFor(() => expect(open).toHaveBeenCalledExactlyOnceWith('current'));
+    resolveFirst(grant('obsolete'));
+    await tick();
+    await tick();
+    expect(open).toHaveBeenCalledExactlyOnceWith('current');
+  } finally {
+    stop();
+  }
+  expect(socket.terminate).toHaveBeenCalledOnce();
+});

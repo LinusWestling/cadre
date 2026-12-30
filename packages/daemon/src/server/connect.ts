@@ -108,14 +108,13 @@ export function startConnect(
   accept: (socket: ConnectSocket) => void,
   open = dial,
 ): ConnectTransport {
-  const controller = new AbortController();
-  const { signal } = controller;
+  let controller = new AbortController();
   let failures = 0;
   let retry: NodeJS.Timeout | undefined;
   let disconnect: (() => void) | undefined;
 
   const schedule = (ms: number) => {
-    if (signal.aborted) return;
+    if (controller.signal.aborted) return;
     retry = setTimeout(() => void attempt(), ms);
     retry.unref();
   };
@@ -127,6 +126,8 @@ export function startConnect(
   };
 
   async function attempt() {
+    // A restart supersedes pending credentials even if the host ignores cancellation.
+    const { signal } = controller;
     try {
       const [credentials, protocol] = await Promise.all([host.credentials(signal), connectProtocol()]);
       // A host with nothing to offer waits for an explicit restart instead of hammering the relay.
@@ -264,7 +265,7 @@ export function startConnect(
         secure.receive(data);
       });
     } catch {
-      backoff();
+      if (!signal.aborted) backoff();
     }
   }
   void attempt();
@@ -274,10 +275,9 @@ export function startConnect(
     disconnect?.();
   }) as ConnectTransport;
   stop.restart = () => {
-    if (signal.aborted) return;
-    // Drop any stale socket first so the next attempt is never a duplicate occupant.
-    disconnect?.();
-    clearTimeout(retry);
+    if (controller.signal.aborted) return;
+    stop();
+    controller = new AbortController();
     failures = 0;
     schedule(0);
   };
