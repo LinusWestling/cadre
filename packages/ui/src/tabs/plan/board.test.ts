@@ -2,7 +2,7 @@ import type { BoardColumn, BoardTask, TaskBoard } from '@aieditor/shared';
 import { expect, it } from 'vitest';
 import { FakeApi, flush } from '../../../test/support/fakeApi.ts';
 import { boardStores } from '../../domains/sessions/data.ts';
-import { dropBefore, moveCard, openingPrompt, reorder, retryMove, stepCard } from './board.ts';
+import { cardText, dropBefore, moveCard, openingPrompt, reorder, retryMove, stepCard } from './board.ts';
 
 const task: BoardTask = {
   id: 'b',
@@ -87,4 +87,16 @@ it('keeps external card contents out of the opening prompt even for legacy links
   expect(
     openingPrompt({ ...task, description: 'External', sourceUrl: 'https://github.com/acme/app/issues/1' }),
   ).toBe('');
+});
+
+it('copies a card including its description and criteria without exposing internal evidence or changing agent prompts', () => {
+  const card = {
+    ...task,
+    sourceUrl: 'https://github.com/acme/app/issues/1',
+    description: 'Details',
+    criteria: [{ text: 'Check the link', met: true, evidence: 'internal' }],
+  };
+  expect(cardText(card)).toBe('Two\nDetails\n- Check the link');
+  expect(cardText(task)).toBe('Two');
+  expect(openingPrompt(card)).toBe('');
 });

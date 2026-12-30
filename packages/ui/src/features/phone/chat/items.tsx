@@ -1,6 +1,7 @@
 import { type ChatItem, formatTool, type ToolCall } from '@aieditor/shared';
 import { memo, useState } from 'react';
 import { Icon } from '../../../design/Icon.tsx';
+import { CopyButton } from '../../../domains/CopyButton.tsx';
 import { AgentMessage } from '../../../domains/sessions/components/AgentMessage.tsx';
 import { ChatImages } from '../../../domains/sessions/components/ChatImages.tsx';
 import { Markdown } from '../../../domains/sessions/components/Markdown.tsx';
@@ -80,6 +81,7 @@ function UserMsg({ it, sessionId }: { it: UserItem; sessionId: string }) {
       <div className={`msg me${d === 'queued' || d === 'not-sent' ? ' pending' : ''}`}>
         <UserMessageText text={it.text} />
       </div>
+      <CopyButton label="Copy message" text={it.text} />
       <UserMessageStatus
         itemId={it.id}
         delivery={d}
@@ -107,9 +109,12 @@ export const Item = memo(function Item({
       return <UserMsg it={it} sessionId={sessionId} />;
     case 'agent':
       return (
-        <div className="msg">
-          <AgentMessage item={it} sessionId={sessionId} />
-        </div>
+        <>
+          <div className="msg">
+            <AgentMessage item={it} sessionId={sessionId} />
+          </div>
+          {!it.streaming && <CopyButton label="Copy reply" text={it.text} />}
+        </>
       );
     case 'thought':
       return <div className="pthought">{it.text.slice(0, 280)}</div>;

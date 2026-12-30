@@ -7,6 +7,7 @@ import { IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Modal } from '../../design/Modal.tsx';
 import { useApp } from '../../state/app.tsx';
+import { CopyButton } from '../CopyButton.tsx';
 import { useNote, useNoteSearch, useNotes } from './data.ts';
 import { emptyNote, useNoteDrafts } from './drafts.ts';
 import { DeleteItems, Filter, Tags } from './Fields.tsx';
@@ -124,26 +125,28 @@ export function NotesView({ actions, mobile }: { actions?: HTMLElement | null; m
               <div className="plan-empty">{query || filter ? 'No matching notes' : 'No notes yet'}</div>
             ) : (
               visible.map((n) => (
-                <button
-                  type="button"
-                  key={n.id}
-                  aria-current={target?.id === n.id}
-                  className="note-link"
-                  onClick={() => open({ id: n.id })}
-                >
-                  <span className="plan-row">
-                    <b className="ell grow">{n.title}</b>
-                    <span className="xs t2">
-                      {all.get(n.id)?.error
-                        ? 'Unsaved'
-                        : n.updatedAt
-                          ? new Date(n.updatedAt).toLocaleDateString()
-                          : ''}
+                <div key={n.id} className="note-row">
+                  <button
+                    type="button"
+                    aria-current={target?.id === n.id}
+                    className="note-link"
+                    onClick={() => open({ id: n.id })}
+                  >
+                    <span className="plan-row">
+                      <b className="ell grow">{n.title}</b>
+                      <span className="xs t2">
+                        {all.get(n.id)?.error
+                          ? 'Unsaved'
+                          : n.updatedAt
+                            ? new Date(n.updatedAt).toLocaleDateString()
+                            : ''}
+                      </span>
                     </span>
-                  </span>
-                  {n.preview && <span className="ell t2">{n.preview}</span>}
-                  <Tags tags={n.tags} />
-                </button>
+                    {n.preview && <span className="ell t2">{n.preview}</span>}
+                    <Tags tags={n.tags} />
+                  </button>
+                  <CopyButton label="Copy note" text={() => drafts.textForCopy(n)} />
+                </div>
               ))
             )}
           </div>
@@ -183,6 +186,7 @@ export function NotesView({ actions, mobile }: { actions?: HTMLElement | null; m
               : saved.map((n) => (
                   <div className="plan-row" key={n.id}>
                     <span className="ell grow">{n.title}</span>
+                    <CopyButton label="Copy note" text={() => drafts.textForCopy(n)} />
                     <button type="button" className="btn" disabled={busy} onClick={() => restore(n)}>
                       Restore
                     </button>
@@ -374,6 +378,7 @@ function Editor({
         onChange={(e) => edit({ ...note, text: e.target.value })}
         onBlur={() => drafts.flush(id)}
       />
+      <CopyButton label="Copy note" text={note.text} />
       <input
         className="plan-input"
         aria-label="Note tags"

@@ -47,6 +47,9 @@ hr.d{border:0;border-top:1px solid var(--line);margin:var(--s1) 0}
 .btn.lg{height:36px;padding:0 var(--s4);font-size:var(--t-md)}
 .btn.pri{background:var(--pri);color:var(--pri-ink);border-color:var(--pri);font-weight:500;box-shadow:var(--skin-shadow)}
 .btn.ghost{background:transparent;border-color:transparent;color:var(--text-2)}
+.btn.ghost.copy-text{color:var(--text-3)}
+.btn.ghost.copy-text.copied{color:var(--ac-text)}
+@media(pointer:coarse){.btn.icon.copy-text{min-width:44px;min-height:44px}}
 .btn.ghost:hover{background:var(--hover);color:var(--text)}
 .btn.danger{color:var(--bad)}
 .btn.danger.fillb{background:var(--bad);color:#fff;border-color:var(--bad)}
