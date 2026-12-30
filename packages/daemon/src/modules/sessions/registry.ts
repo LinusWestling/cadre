@@ -154,7 +154,7 @@ export interface SessionRegistry {
   /** W4 sets this once: how each session reaches the hub MCP server. Until then sessions get no hub. */
   setHubLauncher(fn: (session: SessionSummary) => HubLaunch | null): void;
   /** Connectors sets this once: the user's enabled MCP servers, read at every CLI start. */
-  setMcpServers(fn: () => Promise<McpServerLaunch[]>): void;
+  setMcpServers(fn: (scope?: SessionSummary['connectorScope']) => Promise<McpServerLaunch[]>): void;
   /** W7 sets this once: raw usage reports from backends (§6). */
   setUsageListener(fn: (session: SessionSummary, raw: unknown) => void): void;
 
@@ -189,6 +189,7 @@ export type PromptSource = 'desktop' | 'device';
 export type PromptImage = { mimeType: ChatImage['mimeType']; data: string };
 
 export interface CreateSessionRequest {
+  connectorScope?: NonNullable<SessionSummary['connectorScope']>;
   repoId: string;
   /** Repository identity when the requested project is itself a linked worktree. */
   taskRepoId?: string;

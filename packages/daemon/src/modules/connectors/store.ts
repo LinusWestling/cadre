@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   CONNECTOR_NAME_RE,
   CONNECTOR_TRANSPORTS,
@@ -12,6 +13,7 @@ import type { McpServerLaunch } from '../agents/backend.ts';
 
 /** One connector as stored in `connectors.json`, with the values (API keys) the clients never see. */
 export interface StoredConnector {
+  automation?: boolean;
   name: string;
   enabled: boolean;
   transport: ConnectorTransport;
@@ -34,6 +36,7 @@ export function toPublic(c: StoredConnector): Connector {
   return {
     name: c.name,
     enabled: c.enabled,
+    ...(c.automation ? { automation: true } : {}),
     transport: c.transport,
     ...(c.transport === 'stdio' ? { command: c.command, args: c.args ?? [] } : { url: c.url }),
     env: Object.keys(c.env),
@@ -127,6 +130,9 @@ export function saveInto(
       headers: values(input.headers, old?.url === url ? old.headers : {}, 'header'),
     };
   }
+  // A changed endpoint or credential requires a fresh automation grant.
+  if (old?.automation && isDeepStrictEqual(old, { ...next, enabled: old.enabled, automation: true }))
+    next.automation = true;
   return at < 0 ? [...list, next] : list.map((c, i) => (i === at ? next : c));
 }
 
@@ -146,7 +152,12 @@ export function normalizeStored(raw: unknown): StoredConnector[] {
     if (sameName(name, HUB_MCP_NAME) || out.some((c) => sameName(c.name, name))) continue;
     const transport = CONNECTOR_TRANSPORTS.find((t) => t === it.transport);
     if (!transport) continue;
-    const base = { name, enabled: it.enabled !== false, transport };
+    const base = {
+      name,
+      ...(it.automation === true ? { automation: true } : {}),
+      enabled: it.enabled !== false,
+      transport,
+    };
     if (transport === 'stdio') {
       if (typeof it.command !== 'string' || !it.command) continue;
       const args = Array.isArray(it.args) ? it.args.filter((a): a is string => typeof a === 'string') : [];

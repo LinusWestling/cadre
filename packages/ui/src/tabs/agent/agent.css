@@ -1983,3 +1983,5 @@ html[data-skin=paper] .ag-agent p {font-family:var(--skin-heading);font-size:1.1
 html[data-skin=neon] .sx-row.on {box-shadow:var(--skin-shadow)}
 html[data-density=compact] .sx-row {padding:6px 8px}
 html[data-density=compact] .ag-bubble {padding:6px 10px}
+.sx .sx-automations { margin: 0 var(--s2) var(--s2); justify-content:flex-start; flex-shrink:0; }
+.sx .sx-automations[aria-pressed=true] { color:var(--ac-text); background:var(--sel); box-shadow:var(--sel-ring); }

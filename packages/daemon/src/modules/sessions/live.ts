@@ -126,7 +126,7 @@ export class LiveSessionRegistry implements SessionRegistry {
   #hubLimitFor?: HubLimitFor;
   #hub: ((s: SessionSummary) => HubLaunch | null) | null = null;
   #recoverCheckout?: CheckoutRecovery;
-  #mcpServers: (() => Promise<McpServerLaunch[]>) | null = null;
+  #mcpServers: ((scope?: SessionSummary['connectorScope']) => Promise<McpServerLaunch[]>) | null = null;
   #usage: ((s: SessionSummary, raw: unknown) => void) | null = null;
   readonly #providerUsage = new Map<ProviderId, ProviderUsage>();
   #waiters = new StateWaiters((id) => this.get(id));
@@ -626,9 +626,11 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (req.resumeExternalId && this.#erasing.has(`${backendId}:${req.resumeExternalId}`))
       fail('conflict', 'This conversation is being deleted');
     const t = now();
+    const connectorScope = req.connectorScope ?? from?.connectorScope;
     const summary: SessionSummary = {
       id: randomUUID(),
       repoId: req.repoId,
+      ...(connectorScope ? { connectorScope } : {}),
       ...(root !== req.repoId ? { taskRepoId: root } : {}),
       worktreePath: req.cwd,
       provider: req.provider,
@@ -788,7 +790,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     });
     const stopped = () => e.closing || this.#stopping || signal?.aborted;
     try {
-      const mcpServers = (await this.#mcpServers?.()) ?? [];
+      const mcpServers = (await this.#mcpServers?.(e.summary.connectorScope)) ?? [];
       if (stopped()) return;
       const hub = this.#hub?.(e.summary) ?? null;
       const live = await backend.start(
@@ -1692,7 +1694,7 @@ export class LiveSessionRegistry implements SessionRegistry {
   setCheckoutRecovery(recover: CheckoutRecovery) {
     this.#recoverCheckout = recover;
   }
-  setMcpServers(fn: () => Promise<McpServerLaunch[]>): void {
+  setMcpServers(fn: (scope?: SessionSummary['connectorScope']) => Promise<McpServerLaunch[]>): void {
     this.#mcpServers = fn;
   }
 

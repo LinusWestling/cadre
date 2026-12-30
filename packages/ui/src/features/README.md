@@ -31,7 +31,7 @@ Shared behavior belongs in a domain, not in a feature.
 | `settings/NotificationsSettings.tsx` | Desktop notification guidance and phone push status/actions. |
 | `settings/KnowledgeSettings.tsx` | Repository skills, instructions and memory, installed skills and Cadre prompts. |
 | `settings/AutomationsSettings.tsx` | GitHub CLI setup, access check, polling interval and repository subscriptions. |
-| `settings/ConnectorsSettings.tsx` | Connectors: MCP servers every agent gets (list, on/off, add, edit, remove). |
+| `settings/ConnectorsSettings.tsx` | Integrations, including separate chat and automation MCP grants. `IssueAccess.tsx` manages GitHub CLI access and the Sentry read token. |
 | `settings/modeTable.ts` | Static approval-mode labels/mappings used by the settings table. |
 | `remote/RemoteOverlay.tsx` | Modal host for settings, provider setup and pairing; global `openRemote` request. |
 | `remote/RemoteSettings.tsx` | Detailed remote provider, pairing and paired-device management. |

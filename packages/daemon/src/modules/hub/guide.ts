@@ -144,12 +144,18 @@ Every session gets the hub MCP server. Through it an agent can:
 ## Connectors (MCP servers)
 - When asked to add a connector, call add_connector. Use only key names. The user enters values and
   reviews the setup in desktop chat. A pending review has not saved or started anything.
-- Settings → Connectors: connect an MCP server once (a command, or a web address with headers) and every new
-  session gets it, on every provider. Paste a server's JSON config, command or address to fill in the form.
+- Settings → Integrations has separate Chat and Automation switches for each MCP server. New chats use
+  chat-enabled servers by default. Paste a server's JSON config, command or address to fill in the form.
   Turn a connector off or remove it there. A change applies to new sessions and when an agent's CLI restarts.
 - Saved values (API keys) stay on the computer and are never shown again or sent to a paired phone.
 - The app does not sign in to servers that use OAuth: each agent CLI does that itself. An agent whose CLI cannot
   reach web (HTTP/SSE) servers skips them and says so in the chat. The app does not edit the CLIs' own MCP config. Test connection checks the server without saving it.
+
+## Automations
+- Open Automations in the Agent sidebar. Schedule a custom prompt by interval, day, week or month.
+  GitHub and Sentry can attach open issues using the read access configured in Settings → Integrations.
+  Scheduled runs prepare drafts locally. Continue in chat and press Send to start an agent and use MCP tools.
+  Settings → Plan imports manages GitHub imports into Plan separately.
 
 ## Knowledge and settings
 - Shared skills, instructions and Claude plugins across agents; a view of each harness's tools and of memories agents

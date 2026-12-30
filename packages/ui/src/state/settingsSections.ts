@@ -17,11 +17,11 @@ export const SETTINGS_SECTIONS = [
     `Choose what agents know and how ${APP_NAME} guides them.`,
     'Tools & guidance',
   ],
-  ['connectors', 'link', 'Connectors', 'Share tools from MCP servers with your agents.', 'Tools & guidance'],
+  ['connectors', 'link', 'Integrations', 'Manage MCP connections and automation access.', 'Tools & guidance'],
   [
     'automations',
     'bolt',
-    'Automations',
+    'Plan imports',
     'Connect GitHub and schedule issue imports into Plan.',
     'Tools & guidance',
   ],

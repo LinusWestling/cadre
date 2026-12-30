@@ -56,6 +56,9 @@ export const connectorMethods = {
       .refine((p) => (p.name === undefined) !== (p.connector === undefined), 'give a name or a connector'),
     'desktop',
   ),
-  'connectors.setEnabled': def<Connector[]>()(z.object({ name, enabled: z.boolean() }).strict(), 'desktop'),
+  'connectors.setEnabled': def<Connector[]>()(
+    z.object({ name, enabled: z.boolean(), automation: z.boolean().optional() }).strict(),
+    'desktop',
+  ),
   'connectors.remove': def<Connector[]>()(z.object({ name }).strict(), 'desktop'),
 } as const;

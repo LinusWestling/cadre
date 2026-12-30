@@ -72,10 +72,13 @@ export function connectorFile(
     load,
     save: ({ connector, replaces }: ParsedParams<'connectors.save'>) =>
       change((l) => saveInto(l, connector, replaces)),
-    setEnabled: ({ name, enabled }: ParsedParams<'connectors.setEnabled'>) =>
+    setEnabled: ({ name, enabled, automation }: ParsedParams<'connectors.setEnabled'>) =>
       change((l) => {
         const c = existing(l, name);
-        return l.map((x) => (x === c ? { ...c, enabled } : x));
+        if (!automation) return l.map((x) => (x === c ? { ...c, enabled } : x));
+        if (enabled) c.automation = true;
+        else delete c.automation;
+        return l;
       }),
     remove: ({ name }: ParsedParams<'connectors.remove'>) =>
       change((l) => {

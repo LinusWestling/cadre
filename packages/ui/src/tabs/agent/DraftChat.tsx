@@ -33,8 +33,10 @@ import { resolveDraftMode } from '../../domains/sessions/logic.ts';
 import { useDefaultMode, useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { overlays, useOverlays } from '../../state/overlays.ts';
+import type { prepareDraft } from './automationDraft.ts';
 import { Composer, type ComposerHandle, type ComposerImage } from './Composer.tsx';
 import { newDraftKey, rememberDraftRepo, unsentDraftRepo } from './composerDraft.ts';
+import { DraftConnections } from './DraftConnections.tsx';
 import { DraftRepoPicker } from './DraftRepoPicker.tsx';
 import { draftRepoId, promptArrived } from './draftRepo.ts';
 import { YoloConfirm } from './Modes.tsx';
@@ -58,6 +60,7 @@ export function DraftChat({
   onUnsent,
   onDiscard,
   wantRepo,
+  runDraft,
   preset,
   autoFocus = true,
 }: {
@@ -75,6 +78,7 @@ export function DraftChat({
   /** Start in this repository (the sidebar's + on a repository heading); `n` makes a repeat pick count. */
   wantRepo?: { id: string | null; n: number } | undefined;
   /** Another harness picked in a running chat's model menu. */
+  runDraft?: ReturnType<typeof prepareDraft> | undefined;
   preset?: DraftPreset | undefined;
   autoFocus?: boolean;
 }) {
@@ -83,6 +87,7 @@ export function DraftChat({
   const first = useFirstTask();
   const desktop = api.role === 'desktop';
   const { settings } = useSettings();
+  const [connections, setConnections] = useState<string[]>();
   const composer = useRef<ComposerHandle>(null);
   useEffect(() => {
     if (autoFocus && !onboarding) composer.current?.focus();
@@ -98,7 +103,7 @@ export function DraftChat({
   const setupPick = !preset && available?.find((a) => a.backend === first.backend);
   const preferred = !choseAgent && setupPick ? setupPick.provider : pick?.provider;
   const provider =
-    preferred && providerStatus(preferred, available).ok
+    preferred && (runDraft || providerStatus(preferred, available).ok)
       ? preferred
       : draftProvider(available, settings?.defaultProvider);
   const [chosen, setChosen] = useState<Partial<Record<ProviderId, BackendId | undefined>>>(() =>
@@ -128,8 +133,8 @@ export function DraftChat({
   const [picked, setPicked] = useState<{ provider: ProviderId; mode: ApprovalMode } | null>(null);
   const mode = resolveDraftMode(
     picked?.provider === provider ? picked.mode : null,
-    last.mode,
-    def,
+    runDraft ? 'plan' : last.mode,
+    runDraft ? 'ask' : def,
     info?.modes,
   );
   const chooseMode = (m: ApprovalMode) => {
@@ -155,11 +160,13 @@ export function DraftChat({
     setPickedRepo(wantRepo.id);
     setWt(null);
   }, [wantRepo]);
-  const repoId = draftRepoId(pickedRepo ?? first.repoId ?? null, repos);
+  const repoId = runDraft
+    ? repos.find((r) => r.id === runDraft.repoId && !r.hidden)?.id
+    : draftRepoId(pickedRepo ?? first.repoId ?? null, repos);
   const reposKnown = repos.length > 0;
   useEffect(() => {
-    if (reposKnown) rememberDraftRepo(repoId ?? null);
-  }, [repoId, reposKnown]);
+    if (reposKnown && !runDraft) rememberDraftRepo(repoId ?? null);
+  }, [repoId, reposKnown, runDraft]);
   useEffect(() => onRepo?.(repoId), [repoId, onRepo]);
   const target = repos.find((r) => r.id === repoId);
   const inWindow = !!repo && repo.id === repoId;
@@ -197,6 +204,11 @@ export function DraftChat({
         repoId,
         provider,
         backend: info.backend,
+        ...(runDraft
+          ? { connectorScope: runDraft.scope }
+          : connections
+            ? { connectorScope: { automation: false, names: connections } }
+            : {}),
         mode,
         worktree: ownWt ? ('new' as const) : ('main' as const),
         ...(model ? { model } : {}),
@@ -291,10 +303,16 @@ export function DraftChat({
           {startStatus === 'canceled' && !busy && (
             <StatusNote title="Session start canceled">Your draft is ready to send when you are.</StatusNote>
           )}
+          {runDraft && (
+            <div className="stack gap-1">
+              <span className="t3 xs">Automation draft</span>
+              <strong>{runDraft.name}</strong>
+            </div>
+          )}
           <div className="ag-draft-cmp">
             <Composer
               ref={composer}
-              draftKey={newDraftKey(repoId)}
+              draftKey={runDraft?.key ?? newDraftKey(repoId)}
               placeholder="Describe the task…"
               mode={mode}
               info={info}
@@ -346,7 +364,16 @@ export function DraftChat({
               }
               header={
                 <>
-                  <DraftRepoPicker repoId={repoId} onPick={pickRepo} />
+                  {runDraft ? (
+                    <span className="chip">
+                      {target?.name} · {runDraft.scope.names.join(', ') || 'No MCP'}
+                    </span>
+                  ) : (
+                    <>
+                      <DraftRepoPicker repoId={repoId} onPick={pickRepo} />
+                      <DraftConnections names={connections} change={setConnections} />
+                    </>
+                  )}
                   {!folder && repoId && (
                     <Segmented
                       value={ownWt ? 'new' : 'main'}

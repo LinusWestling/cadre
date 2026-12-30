@@ -14,6 +14,7 @@
 import type { z } from 'zod';
 import { appMethods } from './methods/app.ts';
 import { approvalMethods } from './methods/approvals.ts';
+import { automationMethods } from './methods/automations.ts';
 import { connectorMethods } from './methods/connectors.ts';
 import type { MethodDef } from './methods/def.ts';
 import { devserverMethods } from './methods/devserver.ts';
@@ -37,6 +38,7 @@ export type { Access, MethodDef } from './methods/def.ts';
 export const METHODS = {
   ...appMethods,
   ...planMethods,
+  ...automationMethods,
   ...repoMethods,
   ...gitMethods,
   ...worktreeMethods,
