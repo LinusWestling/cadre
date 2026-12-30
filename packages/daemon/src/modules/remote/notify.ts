@@ -426,7 +426,8 @@ export class PushNotifier {
       const sender = await d.nativeSender?.();
       if (!sender || (!question && d.connectedDeviceIds('session.updated').has(id))) return;
       // ActivityKit token updates replace the registration object, but the phone is still paired.
-      const registration = d.devices.nativePushTargets().find((t) => t.deviceId === id)?.registration;
+      const target = d.devices.nativePushTargets().find((t) => t.deviceId === id);
+      const registration = target?.registration;
       if (
         !registration ||
         registration.deviceToken !== original.deviceToken ||
@@ -446,7 +447,7 @@ export class PushNotifier {
         body: note.body,
         path: note.path,
         sessionId: note.sessionId,
-        ...(note.approval ? { approval: { ...note.approval, authenticate: false } } : {}),
+        ...(note.approval && !target?.connect ? { approval: { ...note.approval, authenticate: false } } : {}),
       };
       const r = await sender.sendAlert(registration, alert, preferences, {
         ttl: note.ttl,

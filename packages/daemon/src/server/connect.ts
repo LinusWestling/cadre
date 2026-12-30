@@ -1,0 +1,212 @@
+import { EventEmitter } from 'node:events';
+import {
+  APP_SLUG,
+  type ConnectChannel,
+  type ConnectIdentity,
+  connectProtocol,
+  type RpcResponse,
+} from '@aieditor/shared';
+import WebSocket from 'ws';
+
+export interface ConnectHost {
+  /** Supplied only by an opted-in, trusted host. No environment, renderer or relay configuration. */
+  credentials(signal: AbortSignal): Promise<(ConnectIdentity & { grant: string }) | null>;
+  compressStatus?: boolean;
+}
+
+const MAX_RAW_BUFFERED = 1024 * 1024;
+const MAX_PENDING = 8 * 1024 * 1024;
+const BUFFER_RECHECK_MS = 10;
+const SEND_TIMEOUT_MS = 8000;
+
+export const CONNECT_URL = `wss://relay.${APP_SLUG}.norrbits.com/connect/v1/socket`;
+
+function dial(grant: string) {
+  return new WebSocket(CONNECT_URL, {
+    headers: { Authorization: `Bearer ${grant}` },
+    handshakeTimeout: 8000,
+    followRedirects: false,
+    perMessageDeflate: false,
+    maxPayload: 65537,
+    autoPong: false,
+  });
+}
+
+/** Only encrypted frames reach the outbound relay. A relay close is never a device revocation. */
+export class ConnectSocket extends EventEmitter {
+  readonly OPEN = 1;
+  readyState = 1;
+  readonly peer: string;
+  readonly #channel: ConnectChannel;
+  readonly #compressStatus: boolean;
+  readonly #raw: Pick<WebSocket, 'bufferedAmount'>;
+
+  constructor(
+    peer: string,
+    channel: ConnectChannel,
+    raw: Pick<WebSocket, 'bufferedAmount'>,
+    compressStatus: boolean,
+  ) {
+    super();
+    this.peer = peer;
+    this.#channel = channel;
+    this.#raw = raw;
+    this.#compressStatus = compressStatus;
+  }
+
+  get bufferedAmount() {
+    return this.#raw.bufferedAmount;
+  }
+  send(json: string, status = false) {
+    if (this.readyState === this.OPEN) this.#channel.send(json, status && this.#compressStatus);
+  }
+  close(code = 1000, reason?: string) {
+    if (this.readyState !== this.OPEN) return;
+    this.readyState = WebSocket.CLOSING;
+    this.#channel.end(code, undefined, reason);
+  }
+  endWithReply(code: number, reply: RpcResponse) {
+    if (this.readyState !== this.OPEN) return;
+    this.readyState = WebSocket.CLOSING;
+    this.#channel.end(code, reply);
+  }
+  terminate() {
+    this.#channel.close();
+  }
+  disconnected() {
+    this.readyState = 3;
+    this.emit('close');
+  }
+}
+
+/** Every attempt obtains a fresh grant. Closing the daemon cancels both a late lookup and an active socket. */
+export function startConnect(host: ConnectHost, accept: (socket: ConnectSocket) => void, open = dial) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  let delay = 1000;
+  let retry: NodeJS.Timeout | undefined;
+  let disconnect: (() => void) | undefined;
+
+  const again = () => {
+    if (signal.aborted) return;
+    retry = setTimeout(() => void attempt(), delay);
+    retry.unref();
+    delay = Math.min(30000, delay * 2);
+  };
+
+  async function attempt() {
+    try {
+      const [credentials, protocol] = await Promise.all([host.credentials(signal), connectProtocol()]);
+      if (signal.aborted || !credentials) return;
+      const { grant, peer, privateKey } = credentials;
+      if (!/^[a-zA-Z0-9._~+/-]{1,2048}={0,2}$/.test(grant) || !peer || !privateKey.length) return;
+      const raw = open(grant);
+      let session: ConnectSocket | undefined;
+      let secure: ConnectChannel | undefined;
+      let done = false;
+      const queue: Uint8Array[] = [];
+      let pendingBytes = 0;
+      let sending = false;
+      let sendTimeout: NodeJS.Timeout | undefined;
+      let bufferRecheck: NodeJS.Timeout | undefined;
+      let drainPromise: Promise<void> | undefined;
+      let resolveDrain: (() => void) | undefined;
+      const drained = () => {
+        resolveDrain?.();
+        resolveDrain = undefined;
+        drainPromise = undefined;
+      };
+      const finish = () => {
+        if (done) return;
+        done = true;
+        disconnect = undefined;
+        clearTimeout(sendTimeout);
+        clearTimeout(bufferRecheck);
+        queue.length = 0;
+        pendingBytes = 0;
+        secure?.close();
+        drained();
+        session?.disconnected();
+        raw.terminate();
+        again();
+      };
+      // Keep at most one binary message in ws. Only its callback frees bytes
+      // and starts the next send, including those already encrypted before a close.
+      const pump = () => {
+        if (done || sending || bufferRecheck) return;
+        const data = queue[0];
+        if (!data) return;
+        if (raw.readyState !== WebSocket.OPEN) return finish();
+        sendTimeout ??= setTimeout(finish, SEND_TIMEOUT_MS).unref();
+        if (raw.bufferedAmount + data.length > MAX_RAW_BUFFERED) {
+          bufferRecheck = setTimeout(() => {
+            bufferRecheck = undefined;
+            pump();
+          }, BUFFER_RECHECK_MS).unref();
+          return;
+        }
+        queue.shift();
+        sending = true;
+        try {
+          raw.send(data, { binary: true, compress: false }, (error) => {
+            if (done) return;
+            if (error) return finish();
+            clearTimeout(sendTimeout);
+            sendTimeout = undefined;
+            pendingBytes -= data.length;
+            sending = false;
+            if (pendingBytes === 0) drained();
+            else queueMicrotask(pump);
+          });
+        } catch {
+          finish();
+        }
+      };
+      disconnect = finish;
+      raw.on('error', finish).on('close', finish).on('ping', finish).on('pong', finish);
+      raw.on('open', () => {
+        if (done) return;
+        secure = protocol.channel({
+          side: 'desktop',
+          peer,
+          privateKey,
+          write(data) {
+            if (done || pendingBytes + data.length > MAX_PENDING) throw new Error('Connect backpressure');
+            queue.push(data);
+            pendingBytes += data.length;
+            pump();
+          },
+          drain() {
+            if (pendingBytes === 0) return;
+            drainPromise ??= new Promise<void>((resolve) => {
+              resolveDrain = resolve;
+            });
+            return drainPromise;
+          },
+          ready() {
+            if (!secure || done) return;
+            delay = 1000;
+            session = new ConnectSocket(peer, secure, raw, host.compressStatus === true);
+            accept(session);
+          },
+          message(json) {
+            session?.emit('message', json, false);
+          },
+          close: finish,
+        });
+      });
+      raw.on('message', (data, binary) => {
+        if (!secure || !binary || !Buffer.isBuffer(data)) return finish();
+        secure.receive(data);
+      });
+    } catch {
+      again();
+    }
+  }
+  void attempt();
+  return () => {
+    controller.abort();
+    clearTimeout(retry);
+    disconnect?.();
+  };
+}

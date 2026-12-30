@@ -290,7 +290,7 @@ describe('ActivityKit push planning and delivery', () => {
     dir = await tempDir();
   });
 
-  async function devicesWithPush(bus: EventBus): Promise<Devices> {
+  async function devicesWithPush(bus: EventBus, connectPeer?: string): Promise<Devices> {
     const devices = new Devices({
       dataDir: dir,
       bus,
@@ -307,7 +307,7 @@ describe('ActivityKit push planning and delivery', () => {
       code,
       deviceName: 'Phone',
       kind: 'installed-app',
-      peer: { key: 'k' },
+      peer: { key: 'k', connectPeer },
     });
     if (!attempt) throw new Error('pair failed');
     await devices.confirm(attempt.pairingId, true);
@@ -323,6 +323,53 @@ describe('ActivityKit push planning and delivery', () => {
     await devices.setNativeActivity(paired?.deviceId as string, 's1', 'c'.repeat(64));
     return devices;
   }
+
+  it('keeps Connect approval alerts informational even when a direct phone would get buttons', async () => {
+    const bus = new EventBus();
+    const devices = await devicesWithPush(bus, 'fixture-peer');
+    const id = devices.nativePushTargets()[0]!.deviceId;
+    const alerts: NativeAlert[] = [];
+    const notifier = new PushNotifier({
+      bus,
+      log,
+      devices,
+      sender: async () => {
+        throw new Error('unexpected web push');
+      },
+      nativeSender: async () =>
+        ({
+          sendAlert: async (_r: unknown, alert: NativeAlert) => {
+            alerts.push(alert);
+            return { ok: true, status: 200, gone: false };
+          },
+        }) as unknown as NativePushSender,
+      repoName: () => 'repo',
+      appOrigin: () => 'https://host',
+      connectedDeviceIds: () => new Set(),
+      sessions: () => [],
+    });
+    try {
+      bus.emit('permission.requested', {
+        id: 'r',
+        sessionId: 's1',
+        title: 'Run',
+        kind: 'shell',
+        detail: {},
+        options: [
+          { id: 'allow', kind: 'allow_once', label: 'Allow' },
+          { id: 'deny', kind: 'reject_once', label: 'Deny' },
+        ],
+        source: 'acp',
+        createdAt: new Date().toISOString(),
+      } as PermissionRequest);
+      await eventually(() => alerts.length === 1);
+      expect(alerts[0]?.kind).toBe('approval');
+      expect(alerts[0]?.approval).toBeUndefined();
+      expect(devices.notificationPreferences(id).standard.approvalOnLockScreen).toBe(false);
+    } finally {
+      notifier.dispose();
+    }
+  });
 
   it('uses one summary token across projects, alerts once per waiting period and ends quietly', async () => {
     const bus = new EventBus();

@@ -1,5 +1,6 @@
 import {
   type ClientRole,
+  isConnectMethod,
   isMethodName,
   METHODS,
   type MethodName,
@@ -15,6 +16,8 @@ export interface CallerInfo {
   role: ClientRole;
   clientId: string;
   deviceId?: string;
+  /** Set only by the authenticated outbound Connect adapter, never inferred from request fields. */
+  connect?: AbortSignal;
 }
 
 export type Handler<M extends MethodName> = (
@@ -52,6 +55,11 @@ export class Router {
   ): Promise<{ ok: true; result: unknown } | { ok: false; error: RpcError }> {
     try {
       if (!isMethodName(method)) throw new RpcFailure('not_found', `unknown method ${method}`);
+      if (
+        caller.connect &&
+        (caller.connect.aborted || caller.role !== 'device' || !caller.deviceId || !isConnectMethod(method))
+      )
+        throw new RpcFailure('forbidden', 'Use the desktop for this action.');
       const def = METHODS[method];
       if (def.access === 'desktop' && caller.role !== 'desktop') {
         throw new RpcFailure('forbidden', `${method} is only available on the desktop`);
@@ -70,7 +78,7 @@ export class Router {
       return { ok: true, result: result ?? null };
     } catch (e) {
       if (e instanceof RpcFailure) return { ok: false, error: e.toRpcError() };
-      this.#log.error('handler crashed', { method, error: String(e) });
+      if (!caller.connect) this.#log.error('handler crashed', { method, error: String(e) });
       return { ok: false, error: { code: 'internal', message: 'internal error' } };
     }
   }

@@ -1,5 +1,7 @@
 export * from './app.ts';
 export * from './assistantPrompts.ts';
+export type { ConnectChannel, ConnectIdentity } from './connect.ts';
+export * from './connectAccess.ts';
 export * from './domain/agents.ts';
 export * from './domain/approvals.ts';
 export * from './domain/automations.ts';
@@ -19,3 +21,4 @@ export * from './events.ts';
 export * from './hubTools.ts';
 export * from './methods.ts';
 export * from './protocol.ts';
+export const connectProtocol = () => import('./connect.ts');

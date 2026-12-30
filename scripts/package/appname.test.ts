@@ -36,7 +36,8 @@ let zebra: typeof realApp;
 let sharedEntry: string;
 
 beforeAll(async () => {
-  tmp = mkdtempSync(path.join(here, '.tmp-appname-')); // inside the repo so node resolution finds node_modules
+  // Keep the renamed source under its workspace so it resolves dependencies even when npm doesn't hoist them.
+  tmp = mkdtempSync(path.join(root, 'packages/shared/.tmp-appname-'));
   cpSync(path.join(root, 'packages/shared/src'), path.join(tmp, 'shared/src'), { recursive: true });
   const appTs = path.join(tmp, 'shared/src/app.ts');
   writeFileSync(
@@ -205,7 +206,8 @@ describe('bundles', () => {
 
   it('shell bundle: sets the app name from APP_NAME, old name absent', async () => {
     const plain = await bundleShell({ sharedEntry, write: false });
-    expect(plain).toMatch(/const APP_NAME = "zebra-test"/);
+    // A module shared with a dynamic import may have a separate declaration and initializer.
+    expect(plain).toMatch(/^(?:const |\s*)APP_NAME = "zebra-test";/m);
     expect(plain).toMatch(/app\.setName\(APP_NAME\)/);
     const min = await bundleShell({ sharedEntry, write: false, minify: true });
     expect(min).toContain(NEW);

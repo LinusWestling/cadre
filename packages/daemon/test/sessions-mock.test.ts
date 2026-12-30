@@ -20,8 +20,10 @@ import { createLogger } from '../src/core/log.ts';
 import { AcpBackend } from '../src/modules/agents/acp/backend.ts';
 import { ACP_PROFILES } from '../src/modules/agents/acp/profiles.ts';
 import { MOCK_AGENT_ENTRY, resolveLaunch } from '../src/modules/agents/launch.ts';
+import { registerSessions } from '../src/modules/sessions/index.ts';
 import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
 import { SettingsStore } from '../src/modules/settings/store.ts';
+import { device, testContext } from './support/context.ts';
 import { eventually } from './support/eventually.ts';
 import { tempDir } from './support/tmp.ts';
 
@@ -117,6 +119,50 @@ async function start(r: Rig, backend: AcpBackendId, prompt: string, mode?: Appro
 }
 
 describe('W2 × W0 mock personas', () => {
+  it.each(Object.keys(ACP_PROFILES) as AcpBackendId[])(
+    '%s: admits Connect prompts only for reviewed backends in confirmed modes',
+    async (backend) => {
+      const r = await rig();
+      const id = await start(
+        r,
+        backend,
+        '#scenario:chat hello',
+        ACP_PROFILES[backend].cliApprovals ? 'ask' : 'accept-edits',
+      );
+      await until(r.reg, id, ['idle']);
+      const { ctx, router, call } = await testContext();
+      registerSessions(router, { ...ctx, sessions: r.reg }, { newWorktree: async () => '' });
+      try {
+        const params = { sessionId: id, text: '#scenario:chat check' };
+        const result = await call('session.prompt', params, {
+          ...device,
+          connect: new AbortController().signal,
+        });
+        const reviewed = [
+          'codex-acp',
+          'claude-acp',
+          'gemini-cli-acp',
+          'antigravity-acp',
+          'kimi-acp',
+          'minimax-acp',
+        ];
+        if (reviewed.includes(backend)) expect(result).toMatchObject({ ok: true });
+        else {
+          expect(result).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+          expect(r.reg.items(id).some((i) => i.kind === 'user' && i.source === 'device')).toBe(false);
+          expect(await call('session.prompt', params, device)).toMatchObject({ ok: true });
+        }
+        await until(r.reg, id, ['idle']);
+        expect(r.reg.items(id).find((i) => i.kind === 'user' && i.source === 'device')).toMatchObject({
+          delivery: 'sent',
+        });
+      } finally {
+        for (const stop of ctx.onStop) await stop();
+      }
+    },
+    30_000,
+  );
+
   it('probes every persona: installed, mock, signed in, persona mode table', async () => {
     const { reg } = await rig();
     const infos = await reg.probeAll(true);

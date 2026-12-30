@@ -215,7 +215,7 @@ export function registerRemote(
   });
   router.register('devices.unpairSelf', async (_p, caller) => {
     const id = caller.deviceId ?? fail('bad_request', 'Only a paired device can unpair itself');
-    if (!(await devices.revoke(id, true))) fail('not_found', 'No such device');
+    if (!(await devices.revoke(id))) fail('not_found', 'No such device');
     return null;
   });
 

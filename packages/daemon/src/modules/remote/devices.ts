@@ -44,6 +44,8 @@ export interface StoredDevice {
   kind: 'installed-app' | 'browser';
   /** SHA-256 of the device token, hex. The token itself is never stored. */
   tokenHash: string;
+  /** If present this token is never valid over a self-managed socket. */
+  connectPeer?: string;
   createdAt: string;
   lastSeenAt?: string;
   /** Forwarded identity at pairing time (Tailscale login / Access email), for display only. */
@@ -67,6 +69,8 @@ interface ActiveCode {
 
 interface Pending {
   info: PendingPairing;
+  registering?: StoredDevice;
+  connectPeer?: string;
   identity?: string;
   timer: NodeJS.Timeout;
   resolve: (v: { deviceId: string; token: string } | null) => void;
@@ -102,6 +106,7 @@ export class Devices implements DeviceAuthority {
   #pending = new Map<string, Pending>();
   #write: Promise<void> = Promise.resolve();
   #closed = false;
+  #removals = new Set<Promise<void>>();
 
   constructor(deps: DeviceAuthorityDeps) {
     this.#deps = deps;
@@ -156,7 +161,7 @@ export class Devices implements DeviceAuthority {
   /** The desktop compared the words (ob-pair step 3). */
   async confirm(pairingId: string, accept: boolean): Promise<boolean> {
     const p = this.#pending.get(pairingId);
-    if (!p) return false;
+    if (!p || p.registering || this.#closed) return false;
     if (!accept) {
       this.#finish(pairingId, null, 'rejected');
       return true;
@@ -166,12 +171,28 @@ export class Devices implements DeviceAuthority {
       id: randomUUID(),
       name: p.info.deviceName,
       kind: p.info.kind,
-      tokenHash: sha256(token),
+      // A downgrade that only recognises the legacy token format must fail closed.
+      tokenHash: p.connectPeer ? `connect.${sha256(token)}` : sha256(token),
+      ...(p.connectPeer ? { connectPeer: p.connectPeer } : {}),
       createdAt: new Date(this.#now()).toISOString(),
       ...(p.identity ? { identity: p.identity } : {}),
     };
+    p.registering = device;
     this.#devices.push(device);
-    await this.#save();
+    try {
+      await this.#save(true);
+    } catch (error) {
+      this.#finish(pairingId, null, 'cancelled');
+      throw error;
+    }
+    if (!this.#pending.has(pairingId)) {
+      await this.#write;
+      return false;
+    }
+    if (!this.has(device.id)) {
+      this.#finish(pairingId, null, 'cancelled');
+      return false;
+    }
     this.#finish(pairingId, { deviceId: device.id, token }, 'paired');
     this.#changed();
     return true;
@@ -216,7 +237,13 @@ export class Devices implements DeviceAuthority {
     });
     const timer = setTimeout(() => this.#finish(pairingId, null, 'expired'), PAIRING.confirmTtlMs);
     timer.unref?.();
-    this.#pending.set(pairingId, { info, identity: req.peer.identity, timer, resolve });
+    this.#pending.set(pairingId, {
+      info,
+      identity: req.peer.identity,
+      connectPeer: req.peer.connectPeer,
+      timer,
+      resolve,
+    });
     this.#deps.bus.emit('pairing.pending', info);
     return {
       pairingId,
@@ -227,11 +254,12 @@ export class Devices implements DeviceAuthority {
     };
   }
 
-  async verify(token: string): Promise<{ deviceId: string } | null> {
+  async verify(token: string, connectPeer?: string): Promise<{ deviceId: string } | null> {
     const h = Buffer.from(sha256(token), 'hex');
     let found: StoredDevice | null = null;
     for (const d of this.#devices) {
-      const stored = Buffer.from(d.tokenHash, 'hex');
+      if (connectPeer !== d.connectPeer || d.tokenHash.startsWith('connect.') !== !!connectPeer) continue;
+      const stored = Buffer.from(connectPeer ? d.tokenHash.slice('connect.'.length) : d.tokenHash, 'hex');
       if (stored.length === h.length && timingSafeEqual(stored, h)) found = d;
     }
     if (!found || this.#revoking.has(found.id)) return null;
@@ -277,18 +305,22 @@ export class Devices implements DeviceAuthority {
   }
 
   /** Token dies, sockets close with 4410, the push subscription goes with the record (st-revoke). */
-  async revoke(id: string, self = false): Promise<boolean> {
+  async revoke(id: string): Promise<boolean> {
+    if (this.#closed) fail('conflict', 'The app is closing.');
     if (!this.#devices.some((d) => d.id === id)) return false;
     this.#revoking.add(id);
-    if (!self) this.#deps.dropDevice(id);
+    // Drop authority now. The WS server reserves only the self-unpair reply.
+    const removal = this.#save(true).catch(() => this.#save(true, undefined, true));
+    this.#removals.add(removal);
+    this.#deps.dropDevice(id);
     try {
-      await this.#save(true);
+      await removal;
       this.#devices = this.#devices.filter((d) => d.id !== id);
       this.#revoking.delete(id);
       return true;
     } finally {
-      // Only teardown waits for the response. Failed removals stay blocked for desktop retry.
-      if (self) setImmediate(() => this.#deps.dropDevice(id));
+      // A failed removal stays blocked and visible for desktop retry.
+      this.#removals.delete(removal);
       this.#changed();
     }
   }
@@ -318,9 +350,11 @@ export class Devices implements DeviceAuthority {
         deviceId: id,
         issues: stored.error.issues.map((i) => `${i.path.join('.')}: ${i.code}`),
       });
-      return notificationPreferencesSchema.parse({});
     }
-    return stored.data;
+    const prefs = stored.success ? stored.data : notificationPreferencesSchema.parse({});
+    // Lock Screen buttons use the direct answer path, which must never answer a Connect request.
+    if (device.connectPeer) prefs.standard.approvalOnLockScreen = false;
+    return prefs;
   }
 
   async setNotificationPreferences(
@@ -450,15 +484,18 @@ export class Devices implements DeviceAuthority {
     return !!device && this.#allowed(device) && device.nativePush === registration;
   }
 
-  nativePushTargets(): Array<{ deviceId: string; registration: NativePushRegistration }> {
+  nativePushTargets(): Array<{ deviceId: string; registration: NativePushRegistration; connect: boolean }> {
     return this.#devices.flatMap((d) =>
-      this.#allowed(d) && d.nativePush ? [{ deviceId: d.id, registration: d.nativePush }] : [],
+      this.#allowed(d) && d.nativePush
+        ? [{ deviceId: d.id, registration: d.nativePush, connect: !!d.connectPeer }]
+        : [],
     );
   }
 
   /** Daemon stop: finish pending writes, then write nothing more (sockets close after this). */
-  close(): Promise<void> {
+  async close(): Promise<void> {
     this.#closed = true;
+    await Promise.allSettled(this.#removals);
     return this.#write;
   }
 
@@ -472,6 +509,10 @@ export class Devices implements DeviceAuthority {
     const p = this.#pending.get(pairingId);
     if (!p) return;
     this.#pending.delete(pairingId);
+    if (!value && p.registering) {
+      this.#devices = this.#devices.filter((d) => d !== p.registering);
+      void this.#save();
+    }
     clearTimeout(p.timer);
     p.resolve(value);
     this.#deps.bus.emit('pairing.resolved', { pairingId, outcome });
@@ -486,8 +527,13 @@ export class Devices implements DeviceAuthority {
     return !!d && this.#allowed(d);
   }
 
-  #save(strict = false, permission?: { device: StoredDevice; allowed: boolean }): Promise<void> {
-    if (this.#closed) return strict ? Promise.reject(new Error('Device store closed')) : this.#write;
+  #save(
+    strict = false,
+    permission?: { device: StoredDevice; allowed: boolean },
+    removalRetry = false,
+  ): Promise<void> {
+    if (this.#closed && !removalRetry)
+      return strict ? Promise.reject(new Error('Device store closed')) : this.#write;
     const records = this.#devices
       .filter((d) => !this.#revoking.has(d.id))
       .map((device) => ({ device, snapshot: { ...device } }));

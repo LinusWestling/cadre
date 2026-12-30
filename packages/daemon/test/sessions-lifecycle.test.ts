@@ -519,6 +519,96 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
 });
 
 describe('prompt delivery keeps every prompt with its images', () => {
+  it.each(['connected', 'disconnected'])(
+    'rechecks Connect authority when the mock CLI starts (%s)',
+    async (state) => {
+      const { reg, fb, create } = await rig();
+      const start = fb.hold();
+      const s = await create();
+      const connection = new AbortController();
+      try {
+        await eventually(() => fb.starts.length > 0);
+        const connected = () => !connection.signal.aborted;
+        await reg.prompt(s.id, 'held', 'device', undefined, false, undefined, connected);
+        if (state === 'disconnected') connection.abort();
+        start.release();
+        await eventually(() => users(reg.items(s.id)).some((i) => i.delivery !== 'queued'));
+        const allowed = state === 'connected';
+        expect(fb.lives[0]?.prompts).toEqual(allowed ? [{ text: 'held', from: 'device' }] : []);
+        expect(users(reg.items(s.id))).toMatchObject([
+          { text: 'held', delivery: allowed ? 'sent' : 'not-sent' },
+        ]);
+      } finally {
+        start.release();
+        await reg.stopAll();
+      }
+    },
+  );
+
+  it.each(['timer', 'manual'])('clears a disconnected Connect rate retry (%s)', async (trigger) => {
+    const { reg, fb, create } = await rig();
+    const s = await create();
+    await reg.waitFor(s.id, ['idle'], { timeoutMs: 2000 });
+    const live = fb.lives[0] as FakeLive;
+    const connection = new AbortController();
+    live.reply = async () => {
+      live.reply = undefined;
+      throw failure('slow down', { code: 'rate-limited', retryAfterSec: 15 });
+    };
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const connected = () => !connection.signal.aborted;
+      await reg.prompt(s.id, 'remote', 'device', undefined, false, undefined, connected);
+      expect(reg.get(s.id)?.state).toBe('waiting');
+      connection.abort();
+      if (trigger === 'manual') await reg.retry(s.id);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(live.prompts).toHaveLength(1);
+      expect(users(reg.items(s.id))).toMatchObject([{ text: 'remote', delivery: 'not-sent' }]);
+      expect(reg.get(s.id)).toMatchObject({ state: 'idle', statusLine: 'stopped' });
+      await reg.prompt(s.id, 'direct', 'desktop');
+      expect(live.prompts.map((p) => p.text)).toEqual(['remote', 'direct']);
+      expect(users(reg.items(s.id)).at(-1)?.delivery).toBe('sent');
+    } finally {
+      vi.useRealTimers();
+      await reg.stopAll();
+    }
+  });
+
+  it('retries a direct prompt waiting behind a revoked Connect prompt', async () => {
+    const { reg, fb, create } = await rig();
+    const s = await create();
+    await reg.waitFor(s.id, ['idle'], { timeoutMs: 2000 });
+    const live = fb.lives[0] as FakeLive;
+    const connection = new AbortController();
+    let reject!: (error: Error) => void;
+    const limited = new Promise<void>((_, fail) => {
+      reject = fail;
+    });
+    live.reply = () => limited;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const connected = () => !connection.signal.aborted;
+      await reg.prompt(s.id, 'remote', 'device', undefined, false, undefined, connected);
+      await reg.prompt(s.id, 'local', 'desktop');
+      live.reply = undefined;
+      reject(failure('slow down', { code: 'rate-limited', retryAfterSec: 15 }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reg.get(s.id)?.state).toBe('waiting');
+      connection.abort();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(live.prompts.map((p) => p.text)).toEqual(['remote', 'local', 'local']);
+      expect(users(reg.items(s.id))).toMatchObject([
+        { text: 'remote', delivery: 'not-sent' },
+        { text: 'local', delivery: 'sent' },
+      ]);
+      expect(reg.get(s.id)?.state).toBe('idle');
+    } finally {
+      vi.useRealTimers();
+      await reg.stopAll();
+    }
+  });
+
   it('Stop drops a message waiting for a CLI and one still being accepted', async () => {
     const { reg, fb, create } = await rig();
     const start = fb.hold();

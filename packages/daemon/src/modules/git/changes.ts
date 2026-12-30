@@ -13,7 +13,7 @@ import { resolveInside, resolveRelative } from '../../core/paths.ts';
 import { act, opResult, type RepoRef } from './action.ts';
 import { buildPatch, type ParsedDiffFile, parseDiff, stripRaw } from './diff.ts';
 import { hasHead } from './refs.ts';
-import { type GitRunResult, git, runGit } from './runner.ts';
+import { GitOutputLimitError, type GitRunResult, git, runGit } from './runner.ts';
 import { STATE } from './status.ts';
 
 const MAX_UNTRACKED_DIFF = 1_000_000;
@@ -239,6 +239,27 @@ async function withUntracked(cwd: string, paths: string[], files: ParsedDiffFile
     if (f) files.push(f);
   }
   return files;
+}
+
+export async function trackedDiff(repo: RepoRef, rel: string, staged: boolean): Promise<GitDiffFile[]> {
+  await resolveInside(repo.path, rel, 'entry');
+  const args = [
+    'diff',
+    ...(staged ? ['--cached'] : []),
+    ...DIFF_FLAGS,
+    '--no-textconv',
+    '--ignore-submodules=all',
+    '--',
+    `:(literal)${rel}`,
+  ];
+  try {
+    const raw = await git(repo.path, args, { maxStdoutBytes: 256 * 1024 });
+    return parseDiff(raw).map(stripRaw);
+  } catch (error) {
+    if (error instanceof GitOutputLimitError)
+      return fail('unsupported', 'Open this large change on the desktop.');
+    throw error;
+  }
 }
 
 export async function diffFiles(repo: RepoRef, q: DiffQuery): Promise<GitDiffFile[]> {

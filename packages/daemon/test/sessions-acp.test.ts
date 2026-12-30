@@ -1,63 +1,20 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import {
-  type ChatItem,
-  type EventMap,
-  type EventTopic,
-  HUB_MCP_NAME,
-  type PermissionRequest,
-} from '@aieditor/shared';
+import { type ChatItem, HUB_MCP_NAME } from '@aieditor/shared';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
 import { AcpBackend } from '../src/modules/agents/acp/backend.ts';
 import { ACP_PROFILES } from '../src/modules/agents/acp/profiles.ts';
 import { reverseApply, unifiedPatch } from '../src/modules/agents/editPatch.ts';
+import { registerSessions } from '../src/modules/sessions/index.ts';
 import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
-import { SettingsStore } from '../src/modules/settings/store.ts';
+import { setupAcp } from './support/acp.ts';
+import { device, testContext } from './support/context.ts';
 import { emptyRepo } from './support/git.ts';
 import { tempDir } from './support/tmp.ts';
 
-const FIXTURE = fileURLToPath(new URL('./fixtures/acp-agent.mjs', import.meta.url));
 const log = createLogger('test', true);
-
-async function setup(env: Record<string, string> = {}, existingDataDir?: string) {
-  const dataDir = existingDataDir ?? (await tempDir());
-  const bus = new EventBus();
-  const events: Array<{ topic: EventTopic; data: unknown }> = [];
-  bus.onAny((topic, data) => events.push({ topic, data }));
-  const settings = new SettingsStore(dataDir);
-  await settings.load();
-  const reg = new LiveSessionRegistry({
-    dataDir,
-    bus,
-    log,
-    settings,
-    env: () => ({ PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', ...env }),
-  });
-  await reg.load();
-  for (const profile of Object.values(ACP_PROFILES)) {
-    reg.registerBackend(
-      new AcpBackend(profile, {
-        resolveLaunch: () => ({ command: process.execPath, args: [FIXTURE], env, mock: false }),
-        log,
-        appVersion: 'test',
-        timeouts: { kill: 500 },
-      }),
-    );
-  }
-  const permission = () =>
-    new Promise<PermissionRequest>((resolve) => {
-      const off = bus.onAny((topic, data) => {
-        if (topic === 'permission.requested') {
-          off();
-          resolve(data as EventMap['permission.requested']);
-        }
-      });
-    });
-  return { reg, bus, events, dataDir, settings, permission };
-}
 
 const texts = (items: ChatItem[]) =>
   items.map((i) =>
@@ -81,7 +38,7 @@ describe('ACP sessions against the fixture agent', () => {
   afterAll(() => repo.cleanup());
 
   const make = async (env: Record<string, string> = {}, dataDir?: string) => {
-    const s = await setup(env, dataDir);
+    const s = await setupAcp(env, dataDir);
     regs.push(s.reg);
     return s;
   };
@@ -165,31 +122,58 @@ describe('ACP sessions against the fixture agent', () => {
     expect(reg.permissions()).toEqual([]);
   });
 
-  it("answers the agent's own prompt for the hub's tools, so the user is asked once (by the hub), not twice", async () => {
-    const { reg, permission } = await make();
-    const s = await reg.create({
-      repoId: 'r',
-      cwd: repo.dir,
-      provider: 'codex',
-      backend: 'codex-acp',
-      mode: 'ask',
-    });
-    await waitIdle(reg, s.id);
-    const asked: PermissionRequest[] = [];
-    void permission().then((p) => asked.push(p));
-    await reg.prompt(s.id, `shell ${HUB_MCP_NAME}/spawn_session`, 'desktop');
-    await waitIdle(reg, s.id);
-    expect(asked).toEqual([]);
-    expect(reg.permissions()).toEqual([]);
-    expect(tool(reg.items(s.id))).toMatchObject({ kind: 'hub', status: 'completed' });
-    // Another server whose name merely contains "hub" still asks.
-    const other = permission();
-    await reg.prompt(s.id, 'shell github-hub/wait', 'desktop');
-    const p = await other;
-    expect(p.kind).toBe('shell');
-    await reg.respondPermission(p.id, 'deny', 'desktop');
-    await waitIdle(reg, s.id);
-  });
+  it.each([
+    { title: 'Read project notes', persistentOnly: false },
+    { title: `Read project notes about ${HUB_MCP_NAME} and wait for input`, persistentOnly: false },
+    { title: `mcp__${HUB_MCP_NAME}__spawn_session`, persistentOnly: false },
+    { title: `mcp__${HUB_MCP_NAME}__spawn_session`, persistentOnly: true },
+  ])(
+    'requires desktop approval for a Connect shell request titled "$title" (persistent only: $persistentOnly)',
+    async ({ title, persistentOnly }) => {
+      const { reg } = await make({
+        FIXTURE_TOOL_TITLE: title,
+        ...(persistentOnly ? { FIXTURE_PERSISTENT_ALLOW_ONLY: '1' } : {}),
+      });
+      const { ctx, router, call } = await testContext();
+      registerSessions(router, { ...ctx, sessions: reg }, { newWorktree: async () => '' });
+      const phone = { ...device, connect: new AbortController().signal };
+      try {
+        const s = await reg.create({
+          repoId: 'r',
+          cwd: repo.dir,
+          provider: 'codex',
+          backend: 'codex-acp',
+          mode: 'ask',
+        });
+        await waitIdle(reg, s.id);
+        expect(
+          await call('session.prompt', { sessionId: s.id, text: 'shell fixture-operation' }, phone),
+        ).toMatchObject({ ok: true });
+        // The fixture only simulates the shell result. The command is identical for every label.
+        const current = () => tool(reg.items(s.id));
+        await expect.poll(() => current()?.status).toBe('awaiting-permission');
+        expect(current()).toMatchObject({ kind: 'execute', title });
+        const [request] = reg.permissions(s.id);
+        expect(request).toMatchObject({ kind: 'shell', detail: { command: 'fixture-operation' } });
+        expect(request?.options.map((option) => option.kind)).toEqual([
+          ...(persistentOnly ? [] : ['allow_once']),
+          'allow_always',
+          'reject_once',
+        ]);
+        const reply = { requestId: request?.id, optionId: 'always' };
+        expect(await call('permission.respond', reply, phone)).toMatchObject({
+          ok: false,
+          error: { code: 'forbidden' },
+        });
+        expect(await call('permission.respond', { ...reply, optionId: 'deny' })).toMatchObject({ ok: true });
+        await waitIdle(reg, s.id);
+        expect(current()?.status).toBe('failed');
+        expect(reg.permissions(s.id)).toEqual([]);
+      } finally {
+        for (const stop of ctx.onStop) await stop();
+      }
+    },
+  );
 
   it('ask mode asks for edits; yolo needs confirmYolo and then asks nothing', async () => {
     const { reg, permission } = await make();
@@ -220,6 +204,46 @@ describe('ACP sessions against the fixture agent', () => {
       tool(reg.items(s.id).filter((i) => i.kind !== 'tool' || i.toolCall.kind === 'execute'))?.status,
     ).toBe('completed');
   });
+
+  it.each(['disconnect', 'mode', 'fallback', 'steering', 'send now'])(
+    'cancels a Connect follow-up that loses authority inside the ACP queue (%s)',
+    async (reason) => {
+      const steering = reason === 'steering' ? 'inject' : reason === 'fallback' ? 'fallback' : undefined;
+      const { reg, settings } = await make(steering ? { FIXTURE_STEERING: steering } : {});
+      await settings.patch({ whileWorking: 'queue' });
+      const { ctx, router, call } = await testContext();
+      registerSessions(router, { ...ctx, sessions: reg }, { newWorktree: async () => '' });
+      const controller = new AbortController();
+      const caller = { ...device, connect: controller.signal };
+      try {
+        const s = await reg.create({ repoId: 'r', cwd: repo.dir, provider: 'codex', prompt: 'slow' });
+        await reg.waitFor(s.id, ['running'], { timeoutMs: 2000 });
+        const send = () => call('session.prompt', { sessionId: s.id, text: 'phone follow-up' }, caller);
+        const queued = () => reg.items(s.id).find((i) => i.kind === 'user' && i.text === 'phone follow-up');
+        // The second steering request waits for the fixture to confirm the first.
+        if (reason === 'steering') await reg.prompt(s.id, 'desktop follow-up', 'desktop');
+        expect(await send()).toMatchObject({ ok: true });
+        expect(queued()).toMatchObject({ delivery: 'queued' });
+        if (reason === 'mode') await reg.setMode(s.id, 'yolo', { confirmYolo: true });
+        else controller.abort();
+        expect(await send()).toMatchObject({ ok: false });
+        if (reason === 'send now' || reason === 'steering') {
+          if (reason === 'send now') await reg.unsent(s.id, queued()?.id ?? '', 'send');
+          await expect.poll(queued, { timeout: 1500 }).toMatchObject({ delivery: 'not-sent' });
+          expect(reg.get(s.id)?.state).toBe('running');
+        } else {
+          await reg.waitFor(s.id, ['idle'], { timeoutMs: 9000 });
+          await expect.poll(queued).toMatchObject({ delivery: 'not-sent' });
+        }
+        const output = texts(reg.items(s.id)).join('');
+        if (reason === 'steering') expect(output).toContain('Steered: desktop follow-up');
+        expect(output).not.toMatch(/Steered: phone follow-up|Hello/);
+      } finally {
+        for (const stop of ctx.onStop) await stop();
+      }
+    },
+    15000,
+  );
 
   it('steers a running Codex turn when the user chose to wait for the current step', async () => {
     const { reg, settings } = await make({ FIXTURE_STEERING: 'inject' });

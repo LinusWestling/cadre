@@ -124,6 +124,7 @@ export class PromptDelivery {
       whileWorking,
       stopped,
       recorded,
+      canDeliver,
       clientSendId,
       background,
     }: {
@@ -131,13 +132,14 @@ export class PromptDelivery {
       whileWorking?: WhileWorking;
       stopped?: () => boolean;
       recorded?: () => void;
+      canDeliver?: () => boolean;
       clientSendId?: string;
       background: boolean;
     },
   ): Promise<void> {
     const id = randomUUID();
     const saved = images?.length ? await saveImages(this.#host.dataDir, e.summary.id, images) : undefined;
-    const cancelled = stopped?.();
+    const cancelled = stopped?.() || (canDeliver && !canDeliver());
     if (!cancelled) {
       try {
         this.#host.claimSlot(e);
@@ -176,6 +178,7 @@ export class PromptDelivery {
       text,
       source: from,
       itemId: id,
+      ...(canDeliver ? { canDeliver } : {}),
       ...(background ? { background: true } : {}),
       ...(saved ? { files: saved.files, images: saved.refs } : {}),
     };
@@ -234,6 +237,7 @@ export class PromptDelivery {
 
   /** The backend just started: send the prompts that waited for it, in order. False when there were none. */
   sendPending(e: Entry): boolean {
+    this.cancelConnect(e);
     const list = this.#take(e);
     this.#sendAll(e, list);
     return list.length > 0;
@@ -241,6 +245,7 @@ export class PromptDelivery {
 
   /** The CLI could not start: the messages that wait for it say so in the chat until they are sent. */
   startFailed(e: Entry): void {
+    this.cancelConnect(e, true);
     for (const p of e.pendingPrompts ?? []) {
       const it = p.itemId ? findItem(e, p.itemId) : undefined;
       if (it?.kind === 'user' && it.delivery !== 'queued')
@@ -248,8 +253,9 @@ export class PromptDelivery {
     }
   }
 
-  /** session.retry on a running session: resend the pending prompts now (a rate-limit retry skips its wait). */
+  /** Timer or manual Retry. Remove revoked sends before assigning the retry role to the head. */
   resend(e: Entry): void {
+    this.cancelConnect(e);
     const retrying = Boolean(e.rate);
     if (e.rate) clearTimeout(e.rate.timer);
     this.#sendAll(e, this.#take(e), retrying);
@@ -266,6 +272,19 @@ export class PromptDelivery {
     e.pendingPrompts = rest.length ? rest : undefined;
     this.#host.save(e);
     this.#host.update(e, { state: 'idle', statusLine: 'stopped' });
+  }
+
+  /** A mode change or failed launch cancels only the pending remote sends. */
+  cancelConnect(e: Entry, failedStart = false): void {
+    const pending = e.pendingPrompts;
+    if (!pending?.length) return;
+    if (e.rate && pending[0]?.canDeliver && !pending[0].canDeliver()) this.cancelRetry(e);
+    const rest = e.pendingPrompts?.filter((p) => {
+      if (!p.canDeliver || (!failedStart && p.canDeliver())) return true;
+      if (p.itemId) this.#mark(e, p.itemId, 'not-sent');
+      return false;
+    });
+    e.pendingPrompts = rest?.length ? rest : undefined;
   }
 
   /** Stop also drops user messages waiting for a CLI to start or resume. */
@@ -616,9 +635,13 @@ export class PromptDelivery {
 
   /** Send a prompt to the live backend without awaiting the turn; failures land in the transcript. */
   #run(e: Entry, prompt: PendingPrompt, rate: RateRole, whileWorking?: WhileWorking): void {
-    const { text, source: from, itemId: queuedId, files: images } = prompt;
+    const { text, source: from, itemId: queuedId, files: images, canDeliver } = prompt;
     const live = e.live;
     if (!live) return;
+    if (canDeliver && !canDeliver()) {
+      if (queuedId) this.#mark(e, queuedId, 'not-sent');
+      return;
+    }
     const item = queuedId ? findItem(e, queuedId) : undefined;
     let waiting = item?.kind === 'user' && item.delivery === 'queued' ? queuedId : undefined;
     let advice: ReturnType<typeof promptGuidance> | undefined;
@@ -688,6 +711,7 @@ export class PromptDelivery {
     const prefix = heldTask ? (guidance ?? '') + notes : notes + (guidance ?? '');
     const result = live.prompt(prefix + (advice?.prefix ?? '') + body, from, {
       onStart: started,
+      canDeliver: canDeliver && (() => e.live === live && canDeliver()),
       images,
       itemId: queuedId,
       whileWorking,
@@ -821,7 +845,7 @@ export class PromptDelivery {
       attempt,
       timer: setTimeout(() => {
         if (!e.live || e.closing) return;
-        this.#sendAll(e, this.#take(e), true);
+        this.resend(e);
       }, secs * 1000),
     };
   }

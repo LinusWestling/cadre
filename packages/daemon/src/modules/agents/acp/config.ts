@@ -8,6 +8,10 @@ import { nearestEffort, readEfforts, readModels } from './options.ts';
 import { nativeMode } from './profiles.ts';
 import type { AcpConfigOption, AcpSessionSetup } from './types.ts';
 
+function choices(option: AcpConfigOption): string[] {
+  return option.options?.flatMap((o) => ('group' in o ? o.options.map((x) => x.value) : [o.value])) ?? [];
+}
+
 /** One live session's approval mode, model and effort: what the agent advertised and how to switch them. */
 export class SessionConfig {
   #backend: AcpBackend;
@@ -17,6 +21,9 @@ export class SessionConfig {
   #configOptions: AcpConfigOption[] = [];
   #modes: string[] = [];
   #sessionMode: string | undefined;
+  #modeOptionId?: string;
+  // A contradictory update invalidates an in-flight request too. Its late reply cannot restore authority.
+  #verification?: { mode: ApprovalMode; sessionMode: string; confirmed: boolean };
   /** How this CLI switches model: a config option id, `set_model` (unstable `models` field), or not at all. */
   #modelVia: { configId: string } | 'set_model' | null = null;
   #model: string | undefined;
@@ -31,14 +38,20 @@ export class SessionConfig {
     this.#sessionId = sessionId;
   }
 
+  get verifiedMode(): ApprovalMode | undefined {
+    return this.#verification?.confirmed ? this.#verification.mode : undefined;
+  }
+
+  get #modeOption() {
+    return this.#configOptions.find((o) => o.category === 'mode' && o.type !== 'boolean');
+  }
+
   /** Advertised native mode ids (modes or mode config option). */
   get modes(): string[] {
     const permission = this.#permissionOption;
-    if (!permission?.options) return this.#modes;
-    return [
-      ...this.#modes.filter((mode) => mode !== 'default'),
-      ...permission.options.flatMap((o) => ('group' in o ? o.options.map((x) => x.value) : [o.value])),
-    ];
+    const modes = this.#modeOption?.options ? choices(this.#modeOption) : this.#modes;
+    if (!permission?.options) return modes;
+    return [...modes.filter((mode) => mode !== 'default'), ...choices(permission)];
   }
 
   get #permissionOption(): AcpConfigOption | undefined {
@@ -48,7 +61,9 @@ export class SessionConfig {
 
   /** Report a session-mode notification using the permission choice for MiniMax's Default mode. */
   reportMode(native: string | undefined) {
-    this.#sessionMode = native;
+    if (native !== this.#verification?.sessionMode) this.#verification = undefined;
+    // A malformed report is different from a CLI with no legacy mode control.
+    this.#sessionMode = native ?? '';
     const current =
       this.#backend.profile.permissionConfigId && native === 'default'
         ? this.#permissionOption?.currentValue
@@ -59,23 +74,53 @@ export class SessionConfig {
 
   /** What session/new, load or resume returned. */
   read(setup: AcpSessionSetup) {
-    this.#sessionMode = setup.modes?.currentModeId ?? undefined;
-    if (setup.configOptions) this.#configOptions = setup.configOptions;
+    this.#verification = undefined;
+    this.#sessionMode = setup.modes?.currentModeId;
+    this.#configOptions = setup.configOptions ?? [];
+    this.#modeOptionId = this.#modeOption?.id;
+    this.#modes = setup.modes?.availableModes?.map((m) => m.id) ?? [];
     this.#readModel(setup);
     this.#readEffort(setup);
-    const modeOpt = this.#configOptions.find((o) => o.category === 'mode' && o.type !== 'boolean');
-    if (modeOpt?.options) {
-      this.#modes = modeOpt.options.flatMap((o) =>
-        'group' in o ? o.options.map((x) => x.value) : [o.value],
-      );
-    } else if (setup.modes?.availableModes) {
-      this.#modes = setup.modes.availableModes.map((m) => m.id);
-    }
+  }
+
+  /** All advertised controls must agree. MiniMax separates session mode from process permissions. */
+  #matchesOptions(check: { mode: ApprovalMode; sessionMode: string }): boolean {
+    const native = nativeMode(this.#backend.profile, check.mode);
+    const permissionId = this.#backend.profile.permissionConfigId;
+    const controls = this.#configOptions.filter(
+      (o) => o.category === 'mode' || o.id === this.#modeOptionId || o.id === 'mode' || o.id === permissionId,
+    );
+    if (!permissionId && !this.#modeOptionId)
+      return !controls.length && this.#modes.includes(check.sessionMode);
+    const option = controls[0];
+    const expected = permissionId && native === 'plan' ? 'default' : native;
+    return (
+      controls.length === 1 &&
+      !!option &&
+      option.id === (permissionId ?? this.#modeOptionId) &&
+      (permissionId !== undefined || option.category === 'mode') &&
+      (option.type === 'select' || option.type === undefined) &&
+      !!expected &&
+      option.currentValue === expected &&
+      choices(option).includes(expected) &&
+      (!permissionId || this.#modes.includes(check.sessionMode))
+    );
+  }
+
+  #receiveOptions(options: AcpConfigOption[] | undefined) {
+    // Drop the proof before inspecting a possibly malformed notification.
+    const check = this.#verification;
+    this.#verification = undefined;
+    // Retain the control ID after an inconclusive setter reply so the desktop can reapply it.
+    if (!Array.isArray(options)) return;
+    this.#configOptions = options;
+    if (check && this.#matchesOptions(check)) this.#verification = check;
   }
 
   /** A config_option_update from the agent. */
-  update(opts: AcpConfigOption[]) {
-    this.#configOptions = opts;
+  update(opts?: AcpConfigOption[]) {
+    if (!Array.isArray(opts)) return this.reportMode(undefined);
+    this.#receiveOptions(opts);
     this.#readModel({ configOptions: opts });
     this.#readEffort({ configOptions: opts });
   }
@@ -128,8 +173,12 @@ export class SessionConfig {
     const initial = init === true; // ACP switches in place: RelaunchOpts do not apply
     const native = nativeMode(this.#backend.profile, mode);
     if (!native) throw new RpcFailure('unsupported', `${this.#backend.id} has no ${mode} mode`);
-    if (this.#backend.profile.cliApprovals) return;
-    const modeOpt = this.#configOptions.find((o) => o.category === 'mode' && o.type !== 'boolean');
+    // A CLI-owned workflow mode cannot confirm an approval policy for Connect.
+    if (this.#backend.profile.cliApprovals) {
+      this.#verification = undefined;
+      return;
+    }
+    const modeOpt = this.#modeOption;
     const advertised = this.modes;
     if (advertised.length && !advertised.includes(native)) {
       if (initial) {
@@ -141,48 +190,55 @@ export class SessionConfig {
       }
       throw new RpcFailure('unsupported', `this CLI version does not offer "${native}"`);
     }
-    if (this.#backend.profile.permissionConfigId) {
-      await this.#setSeparateModes(native);
-      return;
+    const separate = this.#backend.profile.permissionConfigId;
+    const sessionMode = separate ? (native === 'plan' ? 'plan' : 'default') : native;
+    const uncertain = !initial && !this.verifiedMode;
+    const check = { mode, sessionMode, confirmed: false };
+    this.#verification = check;
+    if (separate) {
+      const permission = this.#permissionOption;
+      const wanted = native === 'plan' ? 'default' : native;
+      if (permission && (uncertain || permission.currentValue !== wanted))
+        await this.#setOption(permission.id, wanted);
+      if (uncertain || this.#sessionMode !== sessionMode) await this.#setSessionMode(sessionMode);
+    } else if (modeOpt) {
+      if (uncertain || modeOpt.currentValue !== native) await this.#setOption(modeOpt.id, native);
+    } else if (this.#modes.length || !initial) {
+      await this.#setSessionMode(native);
     }
-    if (modeOpt) {
-      if (modeOpt.currentValue === native) return;
-      const res = await this.#peer.request<{ configOptions?: AcpConfigOption[] }>(
-        'session/set_config_option',
-        {
-          sessionId: this.#sessionId(),
-          configId: modeOpt.id,
-          value: native,
-        },
-      );
-      if (res?.configOptions) {
-        this.#configOptions = res.configOptions;
-        const actual = res.configOptions.find((o) => o.id === modeOpt.id)?.currentValue;
-        if (typeof actual === 'string' && actual !== native)
-          throw new RpcFailure('conflict', `The agent kept approval mode "${actual}".`);
-      }
-      return;
-    }
-    if (this.#modes.length || !initial) {
-      await this.#peer.request('session/set_mode', { sessionId: this.#sessionId(), modeId: native });
-    }
+    // A config-only CLI need not expose the legacy session mode. If present it must agree.
+    check.confirmed =
+      this.#verification === check &&
+      this.#matchesOptions(check) &&
+      (this.#sessionMode === sessionMode || (!!modeOpt && !separate && this.#sessionMode === undefined));
   }
 
-  async #setSeparateModes(native: string): Promise<void> {
-    const permission = this.#permissionOption;
-    const sessionMode = native === 'plan' ? 'plan' : 'default';
-    const wantedPermission = native === 'plan' ? 'default' : native;
-    if (permission && permission.currentValue !== wantedPermission) {
-      const { configOptions } = await this.#peer.request<{ configOptions: AcpConfigOption[] }>(
-        'session/set_config_option',
-        { sessionId: this.#sessionId(), configId: permission.id, value: wantedPermission },
-      );
-      this.#configOptions = configOptions;
+  async #setOption(configId: string, value: string) {
+    const res = await this.#peer.request<{ configOptions?: AcpConfigOption[] }>('session/set_config_option', {
+      sessionId: this.#sessionId(),
+      configId,
+      value,
+    });
+    this.#receiveOptions(res?.configOptions);
+    if (!res?.configOptions) return;
+    const actual = res.configOptions.find((o) => o.id === configId)?.currentValue;
+    if (typeof actual === 'string' && actual !== value)
+      throw new RpcFailure('conflict', `The agent kept approval mode "${actual}".`);
+  }
+
+  async #setSessionMode(modeId: string) {
+    const result = await this.#peer.request('session/set_mode', { sessionId: this.#sessionId(), modeId });
+    // ACP v1 acknowledges set_mode with an empty result (optional metadata).
+    if (
+      !result ||
+      typeof result !== 'object' ||
+      Array.isArray(result) ||
+      Object.keys(result).some((key) => key !== '_meta')
+    ) {
+      this.#verification = undefined;
+      return;
     }
-    if (this.#sessionMode !== sessionMode) {
-      await this.#peer.request('session/set_mode', { sessionId: this.#sessionId(), modeId: sessionMode });
-      this.#sessionMode = sessionMode;
-    }
+    this.#sessionMode = modeId;
   }
 
   /** Report the CLI's model list and current model (session/new, config_option_update). */
@@ -212,8 +268,8 @@ export class SessionConfig {
       configId,
       value: effort,
     });
+    this.#receiveOptions(res?.configOptions);
     if (res?.configOptions) {
-      this.#configOptions = res.configOptions;
       const actual = res.configOptions.find((o) => o.id === configId)?.currentValue;
       if (typeof actual === 'string' && actual !== effort)
         throw new RpcFailure('conflict', `The agent kept effort "${actual}".`);
@@ -236,8 +292,8 @@ export class SessionConfig {
           value: model,
         },
       );
+      this.#receiveOptions(res?.configOptions);
       if (res?.configOptions) {
-        this.#configOptions = res.configOptions;
         // Effort levels can differ per model (Kimi Highspeed: on/max only).
         this.#readEffort({ configOptions: res.configOptions });
       }

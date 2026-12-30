@@ -17,7 +17,9 @@ export class FakeLive implements BackendSession {
   responses: { requestId: string; optionId: string; answers?: QuestionAnswers }[] = [];
   reply: Reply | undefined;
   readonly sink: BackendSink;
-  constructor(sink: BackendSink) {
+  verifiedMode: BackendStartOptions['mode'];
+  constructor(sink: BackendSink, mode: BackendStartOptions['mode']) {
+    this.verifiedMode = mode;
     this.sink = sink;
   }
   prompt(text: string, from: 'desktop' | 'device', hooks?: { images?: PromptImage[] }): Promise<void> {
@@ -25,7 +27,9 @@ export class FakeLive implements BackendSession {
     return this.reply?.(text) ?? Promise.resolve();
   }
   async cancel() {}
-  async setMode() {}
+  async setMode(mode: BackendStartOptions['mode']) {
+    this.verifiedMode = mode;
+  }
   async respond(requestId: string, optionId: string, answers?: QuestionAnswers) {
     this.responses.push({ requestId, optionId, ...(answers ? { answers } : {}) });
   }
@@ -53,7 +57,7 @@ export function fakeBackend(reply?: Reply) {
     }),
     start: async (opts, sink) => {
       starts.push(opts);
-      const live = new FakeLive(sink);
+      const live = new FakeLive(sink, opts.mode);
       live.reply = reply;
       if (gate) {
         const g = gate;

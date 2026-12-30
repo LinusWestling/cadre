@@ -134,6 +134,8 @@ export interface RelaunchOpts {
 }
 
 export interface PromptHooks {
+  /** Recheck a remote sender's authority before a queued turn can affect the CLI. */
+  canDeliver?: () => boolean;
   onStart?: () => void;
   images?: PromptImage[];
   /** A user message, identified so its queued status can offer Send now. */
@@ -142,6 +144,8 @@ export interface PromptHooks {
 }
 
 export interface BackendSession {
+  /** The approval mode confirmed on this handle. Missing or uncertain modes cannot accept Connect prompts. */
+  readonly verifiedMode?: ApprovalMode | undefined;
   readonly externalId?: string;
   /** The CLI's process id while it runs: the memory guard adds up its process tree. */
   readonly pid?: number;

@@ -55,6 +55,11 @@ export const sessionMethods = {
     z.object({ backend: backendId, refresh: z.boolean().optional() }).strict(),
     'device',
   ),
+  /** Connect loads bounded pages in ID order, then applies live events and sorts by creation time. */
+  'session.listPage': def<{ sessions: SessionSummary[]; next?: string }>()(
+    z.strictObject({ after: sessionId.optional() }),
+    'device',
+  ),
   'session.list': def<SessionSummary[]>()(z.object({ repoId: repoId.optional() }).strict(), 'device'),
   'session.listTasks': def<RepoTaskSnapshot>()(empty, 'device'),
   'session.board': def<TaskBoard>()(z.strictObject({ repoId }), 'device'),

@@ -2,6 +2,7 @@ import { readFile, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { CLOSE, DEFAULT_PUSH_RELAY_URL, envVar, type NativeAttention } from '@aieditor/shared';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import * as jsonFile from '../src/core/jsonFile.ts';
 import { type RunningDaemon, startDaemon } from '../src/daemon.ts';
 import { TEST_TOKEN as TOKEN, testConfig } from './support/context.ts';
 import { eventually } from './support/eventually.ts';
@@ -336,12 +337,73 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
   });
 
   it('a phone can unpair itself', async () => {
-    const { desk, phone, token } = await pairPhone('Self');
+    const { desk, phone, token, deviceId } = await pairPhone('Self');
     expect(await phone.call('devices.unpairSelf')).toMatchObject({ ok: true });
+    expect(d.ctx.auth.devices.has(deviceId)).toBe(false);
+    expect(await readFile(path.join(dataDir, 'devices.json'), 'utf8')).not.toContain(deviceId);
     expect((await phone.closed).code).toBe(CLOSE.revoked);
     const again = await connect(d.url, { token }, { headers: { 'x-forwarded-for': '203.0.113.8' } });
     expect((await again.closed).code).toBe(CLOSE.unauthorized);
     desk.ws.close();
+  });
+
+  it('denies a late hello verified before another connection finished self-unpair', async () => {
+    const { desk, phone, token } = await pairPhone('Second socket');
+    const authority = d.ctx.auth.devices;
+    const verify = authority.verify.bind(authority);
+    let release!: () => void;
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    let checked = false;
+    const spy = vi.spyOn(authority, 'verify').mockImplementationOnce(async (...args) => {
+      const result = await verify(...args);
+      checked = !!result;
+      await gate;
+      return result;
+    });
+    try {
+      const late = await connect(d.url, { token });
+      await eventually(() => checked);
+      expect(await phone.call('devices.unpairSelf')).toMatchObject({ ok: true });
+      const message = vi.fn();
+      late.ws.on('message', message);
+      release();
+      expect((await late.closed).code).toBe(CLOSE.revoked);
+      expect(message).not.toHaveBeenCalled();
+    } finally {
+      release();
+      spy.mockRestore();
+      desk.ws.close();
+      phone.ws.close();
+    }
+  });
+
+  it('drops a self-unpaired phone immediately and retries a transient registry write failure', async () => {
+    const { desk, phone, deviceId } = await pairPhone('Self retry');
+    const write = jsonFile.writeJson;
+    let failed = false;
+    const spy = vi.spyOn(jsonFile, 'writeJson').mockImplementation(async (file, value, ...opts) => {
+      if (!failed && file.endsWith('devices.json') && !JSON.stringify(value).includes(deviceId)) {
+        failed = true;
+        throw new Error('test write failure');
+      }
+      return write(file, value, ...opts);
+    });
+    try {
+      expect(await phone.call('devices.unpairSelf')).toMatchObject({ ok: true });
+      expect((await phone.closed).code).toBe(CLOSE.revoked);
+      expect(d.ctx.auth.devices.has(deviceId)).toBe(false);
+      await eventually(
+        async () => !(await readFile(path.join(dataDir, 'devices.json'), 'utf8')).includes(deviceId),
+        { timeoutMs: 1000 },
+      );
+      expect(failed).toBe(true);
+    } finally {
+      spy.mockRestore();
+      desk.ws.close();
+      phone.ws.close();
+    }
   });
 
   it('rate-limits failed hellos per client with 4429', async () => {

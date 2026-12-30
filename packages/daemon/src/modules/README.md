@@ -102,6 +102,11 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   `acp/codexHistory.ts` and `claude-native/deleteHistory.ts` erase a deleted chat from the CLI's own history (D112);
   `claude-native/` PTY session, hooks, transcripts, sub-agents, screen gate, relaunch and attention.
 - **RPCs:** `native.attention`, `native.answer` (current dialog only); session/model RPCs remain in **sessions**.
+- **ACP permissions:** Outside explicitly enabled Yolo, every ACP permission request goes through the approval
+  queue, including requests named after Cadre hub tools. ACP provides no authenticated binding between the request
+  and a specific hub operation. Connect clients may view the request and must use the desktop to answer it.
+  An adapter that asks for a real hub call can show an ACP card before the hub applies its own policy, including any
+  separate spawn approval. The authenticated loopback hub route still authorizes each operation independently.
 - **Events:** `native.attention`.
 - **Talks to:** **terminal** (`TerminalHost`), `ctx.settings`; registers backends into `ctx.sessions`.
 
@@ -264,3 +269,44 @@ mock agents, and `CADRE_DESKTOP_TOKEN` lets a holder talk to the daemon as the d
 inherits them. `agents/env.ts` (`agentEnv`) drops every `CADRE_*` var except `CADRE_HUB_TOKEN` and
 `CADRE_HOOK_TOKEN` (`AGENT_APP_ENV_VARS` in shared); `terminal/pty.ts` (`ptyEnv`) drops all of them. Dev-server
 children use `devserver/index.ts` `childEnv`, which drops them too.
+
+## Optional Connect transport (unreleased)
+
+`DaemonHost.connect` opts a trusted host into an outbound, pinned encrypted session. No shipped entry point
+supplies grants or keys. Do not source them from a renderer, CLI arguments, environment variables, QR links
+or the relay. The production integration still needs secure key provisioning, rotation and explicit opt-in.
+The existing self-managed access paths continue to use their normal protocol.
+
+`server/connect.ts` owns the outbound socket, handshake, retry and shutdown. `server/ws.ts` admits a
+Connect caller only as a paired device. The device registry binds a separate token hash to the verified
+phone peer ID. The normal desktop word comparison is required for every enrollment. Device revocation
+disconnects the phone and aborts its pending authorization. The relay can interrupt a socket but cannot
+assert an authenticated revocation. Self-unpair invalidates the device and
+cancels its queued work immediately. The initiating socket can receive only the final removal result,
+sent after writing the registry. Shutdown waits for that write and any retry. A broken socket may lose
+the final response and revocation notice.
+
+`shared/connectAccess.ts` restricts methods, events and sessions. The router and handlers enforce those
+limits independently of the phone's presentation. Session delivery rechecks authority after asynchronous
+startup and before a queued ACP turn can interrupt, steer or dispatch. Only a live ACP handle with a
+confirmed mode matching the safe session summary can receive a Connect prompt. The ACP configuration
+checks the advertised mode, its acknowledgement and any separate permission control. Missing or
+conflicting evidence and mode drift block delivery until a new confirmation. The registry serializes
+mode changes, blocks admission before the first wait and cancels older Connect turns even if the user
+switches back. A rejected queued prompt becomes `not-sent`. Pending Connect sends do not resume from disk.
+A turn already handed to an agent stays under the desktop's control. The desktop retains its normal session history.
+Native alerts for Connect are informational. Self-managed devices keep their existing APNs actions.
+
+`git.status` uses a read without a new watcher. `git.trackedDiff` returns a staged or unstaged diff up to
+256 KiB for a literal path, with external diff and text conversion disabled. No arbitrary revisions or untracked
+contents. `core/connectPolicy.ts` keeps a 512 KiB history tail and marks individual items above 256 KiB for
+desktop viewing. A large user message with a `clientSendId` retains its ID and delivery status. A sender
+without an ID must fit the escaped message and envelope in the item budget. A delta that cannot fit falls
+back to a bounded full snapshot. `session.listPage` returns up to 512 KiB of summaries in stable ID order.
+A session-scoped Git read checks the project and resolves the registry's current checkout. It fails if
+that checkout is missing or changed. Other responses over 768 KiB
+return a size error. Optional isolated Git status compression is off by default.
+
+Use `packages/daemon/test/connect*.test.ts` with fake agents and `packages/shared/src/connect.test.ts`
+for transport and traffic checks. The backend Connect guide covers the loopback integration across checkouts.
+Do not enable the transport before independent security, interoperability and privacy review.

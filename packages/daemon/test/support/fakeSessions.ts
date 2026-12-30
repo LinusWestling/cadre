@@ -140,10 +140,24 @@ export class FakeSessionRegistry implements SessionRegistry {
     if (req.prompt) await this.prompt(summary.id, req.prompt, 'desktop');
     return summary;
   }
-  async prompt(sessionId: string, text: string, from: PromptSource, _images?: PromptImage[]): Promise<void> {
+  async prompt(
+    sessionId: string,
+    text: string,
+    from: PromptSource,
+    _images?: PromptImage[],
+    _background?: boolean,
+    clientSendId?: string,
+  ): Promise<void> {
     const e = this.#entry(sessionId);
     const at = new Date().toISOString();
-    e.items.push({ kind: 'user', id: randomUUID(), at, text, source: from });
+    e.items.push({
+      kind: 'user',
+      id: randomUUID(),
+      at,
+      text,
+      source: from,
+      ...(clientSendId ? { clientSendId, delivery: 'sent' as const } : {}),
+    });
     e.items.push({ kind: 'agent', id: randomUUID(), at, text: `echo: ${text}` });
     this.#touch(e.summary, 'idle');
   }

@@ -66,6 +66,7 @@ export interface SessionRegistry {
     images?: PromptImage[],
     background?: boolean,
     clientSendId?: string,
+    canDeliver?: () => boolean,
   ): Promise<void>;
   cancel(sessionId: string): Promise<void>;
   /** On explicit user input only, replace a linked checkout that has been cleaned up. */
