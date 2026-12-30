@@ -139,11 +139,13 @@
   const filmToggle = document.querySelector('.film-toggle');
   let onscreen = false;
   let filmPaused = paused;
+  let playback = 0;
   filmToggle.onclick = () => {
     filmPaused = !filmPaused;
     syncFilm();
   };
   function syncFilm() {
+    const attempt = ++playback;
     filmToggle.setAttribute('aria-label', filmPaused ? 'Play Agent map' : 'Pause Agent map');
     filmToggle.querySelector('use').setAttribute('href', filmPaused ? '#play' : '#pause');
     if (!onscreen || filmPaused || document.hidden || document.querySelector('dialog[open]')) {
@@ -151,7 +153,11 @@
       return;
     }
     // With media playback blocked, the original desktop capture stays visible.
-    film.play().catch(() => {});
+    film.play().catch((error) => {
+      if (attempt !== playback || error.name === 'AbortError') return;
+      filmPaused = true;
+      syncFilm();
+    });
   }
   new IntersectionObserver(([entry]) => {
     onscreen = entry.isIntersecting;
