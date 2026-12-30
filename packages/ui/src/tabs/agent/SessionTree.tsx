@@ -20,7 +20,8 @@ import { buildTree, keeps, matchesFilter, sameTitleTags } from '../../domains/se
 import { isQuestionRequest } from '../../domains/sessions/logic.ts';
 import { useApp } from '../../state/app.tsx';
 import { isFolded } from './scope.ts';
-import { ArchiveDock } from './sidebar/ArchiveDock.tsx';
+import { ArchiveDock, ArchivedTask } from './sidebar/ArchiveDock.tsx';
+import { type ArchivedTasks, archiveRows, taskKey } from './sidebar/archiveList.ts';
 import { clampSide, parseSideWidth, SIDE_DEFAULT, SIDE_MAX, SIDE_MIN, WIDTH_KEY } from './sidebar/layout.ts';
 import { RepositoryGroup } from './sidebar/RepositoryGroup.tsx';
 import { type RowEnv, SessionRow } from './sidebar/SessionRow.tsx';
@@ -111,7 +112,7 @@ export function SessionTree({
   /** Sessions being archived now. */
   leaving: ReadonlySet<string>;
   /** Delete these archived sessions for good (the caller confirms). */
-  onDelete: (ids: string[]) => void;
+  onDelete: (ids: string[], tasks?: ArchivedTasks) => void;
 }) {
   const { repos, repo, labelOf } = useApp();
   /* Sub-agents are lanes in their session's chat, not rows here: the row they run in carries their state and
@@ -286,7 +287,6 @@ export function SessionTree({
     });
     return [{ g, tree, shown, folded, pin: showPin ? pin : undefined }];
   });
-  const collapse = visible.some((group) => !group.folded);
 
   /* The unsent new-session row. It belongs to the repository it will start in: inside that group when it has one. */
   const draftRepo = draft?.repoId ?? repo?.id;
@@ -322,16 +322,6 @@ export function SessionTree({
           onNew={onNew}
           onPlusMenu={plusMenu}
           menuOpen={menu?.testid === 'new-menu'}
-          collapse={collapse}
-          onFold={
-            visible.length
-              ? () =>
-                  ui.foldGroups(
-                    visible.map(({ g }) => g.repoId),
-                    collapse,
-                  )
-              : undefined
-          }
         />
         <div className="sx-list" role="tree" aria-label="Sessions" onKeyDown={listKeys} {...pointer}>
           {draft && !draftGroup && draftRow}
@@ -369,7 +359,7 @@ export function SessionTree({
                     needs={g.needs > 0}
                     running={g.running > g.paused && !g.ready}
                     summary={sum}
-                    onToggle={() => ui.foldGroups([g.repoId], !folded)}
+                    onToggle={() => ui.foldGroup(g.repoId, !folded)}
                     onNew={() => onNewIn(g.repoId)}
                     onReview={approval && (() => reviewApproval(approval.sessionId))}
                   >
@@ -389,8 +379,20 @@ export function SessionTree({
           )}
         </div>
         <ArchiveDock ui={ui} tasks={pastTasks} chatIds={archiveMatches.map((s) => s.id)} onDelete={onDelete}>
-          <div role="tree" aria-label="Archived sessions" onKeyDown={listKeys}>
-            {archTree.roots.map((s) => row(archTree, s, true))}
+          <div
+            role="tree"
+            aria-multiselectable={!!ui.picked}
+            aria-label="Archived chats and tasks"
+            onKeyDown={listKeys}
+          >
+            {ui.archive &&
+              archiveRows(archTree.roots, pastTasks).map((entry) =>
+                !('id' in entry) ? (
+                  <ArchivedTask key={taskKey(entry)} entry={entry} ui={ui} />
+                ) : (
+                  row(archTree, entry, true)
+                ),
+              )}
           </div>
         </ArchiveDock>
         {menu && <Menu items={menu.items} at={menu.at} onClose={closeMenu} testId={menu.testid} />}

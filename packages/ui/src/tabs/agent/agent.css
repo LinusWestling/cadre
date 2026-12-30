@@ -885,51 +885,9 @@ a.btn.disabled {
 .sx-wrap.drag {
   user-select: none;
 }
-.sx-head {
-  display: flex;
-  align-items: center;
-  gap: var(--s1h);
-  padding: var(--s3);
-  flex: none;
-}
-.sx-h {
-  color: var(--text);
-  font-size: var(--t-lg);
-  font-weight: 600;
-}
-.sx-new {
-  display: flex;
-  background: var(--btn);
-  border: 1px solid var(--line-2);
-  border-radius: var(--r1);
-}
-.sx-hb {
-  display: flex;
-  align-items: center;
-  gap: var(--s1);
-  padding: 0 var(--s2);
-  height: 28px;
-  color: var(--text);
-  font-size: var(--t-sm);
-  font-weight: 500;
-  background: none;
-  border: 0;
-  border-radius: var(--r1) 0 0 var(--r1);
-}
-.sx-hb + .sx-hb {
-  border-radius: 0 var(--r1) var(--r1) 0;
-  border-left: 1px solid var(--line-2);
-  padding-inline: var(--s1h);
-}
-.sx-hb:hover, .sx-hb[aria-expanded=true] {
-  background: var(--hover);
-}
-@container sidebar (max-width: 290px) {
-  .sx-new-label {display: none;}
-}
 .sx-search {
   flex: none;
-  padding: 0 var(--s3) var(--s3);
+  padding: var(--s3);
 }
 .sx-search > .btn.icon {
   width: 32px;
@@ -941,7 +899,6 @@ a.btn.disabled {
   border-color: var(--line-2);
   background: var(--hover);
 }
-.sx-hb:focus-visible,
 .sx-ib:focus-visible,
 .sx-count:focus-visible,
 .sx-notice:focus-visible,
@@ -1428,84 +1385,70 @@ button.sx-count:hover,
 .sx-dock {
   order: 2;
   flex: none;
-  display: flex;
-  padding: var(--s1h) var(--s2);
+  padding: var(--s2);
   border-top: 1px solid var(--line);
-  align-items: center;
-  gap: var(--s1);
 }
-.sx-dock::before {
-  content: '';
-  order: 1;
-  height: var(--s4);
-  border-left: 1px solid var(--line-2);
-}
-.sx-dock button:last-child { order: 2; }
 .sx-dock .btn {
-  flex: 1;
-  padding: 0 var(--s1);
-  font-size: var(--t-sm);
-  font-variant-numeric: tabular-nums;
+  height: 36px;
+  border-radius: var(--r2);
+  gap: var(--s2);
 }
 .sx-dock .rn {
   background: var(--hover);
-  border-radius: var(--s1);
-  min-width: 19px;
-  padding-inline: var(--s1);
-  text-align: center;
+  border-radius: var(--r1);
+  min-width: 22px;
+  padding: 2px var(--s1h);
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
 }
 .sx-dock .btn[aria-expanded=true] {
+  border-color: var(--ac-line);
   background: var(--sel);
-  color: var(--text);
 }
 .sx-archive {
   flex: none;
   order: 1;
   max-height: 48%;
-  padding: var(--s2) var(--s3) var(--s3);
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
   border-top: 1px solid var(--line-2);
   background: var(--sunk);
   container: sessions / inline-size;
 }
-.sx-archive > p {
-  padding: var(--s3) 0;
-  color: var(--text-2);
+.sx-archive-head {
+  flex: none;
+  padding: var(--s2) var(--s3);
 }
-.sx-archive .sx-archived-a {
-  margin-bottom: var(--s2);
-  flex-wrap: wrap;
+.sx-archive > :last-child {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--s3) var(--s3);
+}
+.sx-archive > p {
+  color: var(--text-2);
 }
 .sx-archived-a {
   display: flex;
-  flex: none;
-  gap: 2px;
+  flex-wrap: wrap;
+  gap: var(--s1h);
 }
-.sx-archived-a button {
-  padding: 3px 6px;
-  background: none;
-  border: 0;
-  border-radius: var(--r1);
-  color: var(--text-3);
-  font: inherit;
-  font-size: var(--t-xs);
-  cursor: pointer;
+.sx-archive .repo-task-pin {
+  margin-bottom: 0;
 }
-.sx-archived-a button:hover:not(:disabled) {
-  color: var(--text-2);
-  background: var(--hover);
+.sx-archive .task-pin .ell.t2 {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-.sx-archived-a button.bad:hover:not(:disabled) {
-  color: var(--bad);
+.sx-archive [role=tree] > * + * {
+  margin-top: var(--s2);
 }
-.sx-archived-a button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.sx-archived-a button:focus-visible {
-  outline: 2px solid var(--ac);
-  outline-offset: 1px;
+@container sessions (max-width: 300px) {
+  .sx-archived-a .btn {
+    padding-inline: var(--s1h);
+  }
+  .sx-archive-head {
+    padding-inline: var(--s2);
+  }
 }
 .sx-l1 .chk {
   margin-right: 2px;
@@ -1558,25 +1501,8 @@ button.sx-count:hover,
   flex-direction: column;
   gap: var(--s3);
 }
-.ag-draft-h {
-  font-size: var(--t-xl);
-  line-height: 28px;
-  font-weight: 500;
-  margin-bottom: var(--s1);
-}
 .ag-draft .cmp {
   margin: 0;
-}
-.ag-first-starter {
-  border-color: var(--ac-line);
-}
-.ag-first-starter .i {
-  color: var(--ac-text);
-}
-.ag-workspace-note {
-  padding: var(--s2) var(--s3);
-  border-inline-start: 2px solid var(--ac-line);
-  line-height: 1.5;
 }
 button.mode.ag-wt {
   border-color: transparent;
@@ -1805,6 +1731,17 @@ button.sx-rg-count:hover {
 .ag-repo-menu .in {
   flex: none;
 }
+.btn.ag-repo-add {
+  height: 38px;
+  justify-content: space-between;
+  padding-right: var(--s2);
+}
+.ag-repo-add .btn.icon {
+  background: var(--sel);
+  color: var(--ac-text);
+  border-color: var(--ac-line);
+  border-radius: 50%;
+}
 .ag-repo-list {
   display: flex;
   flex-direction: column;
@@ -1882,7 +1819,7 @@ button.sx-rg-count:hover {
   max-height: 320px;
 }
 
-/* Draft composer (D44): only the "Where" strip differs from a running chat. */
+/* Draft composer (D44): only the workspace strip differs from a running chat. */
 .cmp.ag-cmp .ag-cmp-hd {
   display: flex;
   align-items: center;
@@ -1893,13 +1830,16 @@ button.sx-rg-count:hover {
   border-radius: var(--r3) var(--r3) 0 0;
   background: var(--hover);
 }
-.ag-cmp-where {
-  color: var(--text-3);
-  margin-right: var(--s1);
-}
-.ag-cmp-busy {
+.ag-cmp-hd .btn.ag-cmp-busy {
   margin-left: auto;
-  min-width: 0;
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-color: var(--warn-line);
+  border-radius: 50%;
+}
+.ag-cmp-busy .i {
+  width: 18px;
+  height: 18px;
 }
 button.mode.ag-wt.need {
   border-color: var(--ac);
@@ -2020,8 +1960,7 @@ button.mode.ag-wt.need {
  .check-ring.finish>*{stroke-dasharray:1;animation:mark-complete .46s var(--settle) backwards}
  .check-ring.finish path{animation-delay:.15s}
  .check-ring.finish{animation:ring-complete .65s var(--settle)}
- .ag-first-starter,.ag-draft-cmp{animation:surface-rise .32s var(--settle) backwards}
- .ag-first-starter{animation-delay:80ms}
+ .ag-draft-cmp{animation:surface-rise .32s var(--settle) backwards}
 }
 @keyframes mark-complete{from{stroke-dashoffset:1}}
 @keyframes ring-complete{0%{scale:.85}48%{scale:1.27}100%{scale:1}}

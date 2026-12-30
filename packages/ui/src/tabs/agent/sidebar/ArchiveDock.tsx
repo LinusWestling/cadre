@@ -1,12 +1,20 @@
-import type { RepoTaskSnapshot } from '@aieditor/shared';
-import { type ReactNode, useId, useRef } from 'react';
+import { type ReactNode, useEffect, useId, useRef } from 'react';
 import { IconButton } from '../../../design/controls.tsx';
 import { useEscape } from '../../../design/hooks/useEscape.ts';
 import { Icon } from '../../../design/Icon.tsx';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
+import { RepoTaskPin } from '../../../domains/sessions/components/TaskPin.tsx';
 import { ArchiveActions } from './ArchiveActions.tsx';
-import { ArchivedTasks } from './ArchivedTasks.tsx';
+import { type ArchivedTasks, archiveSelection, chatKey, taskKey } from './archiveList.ts';
 import type { SidebarState } from './useSidebarState.ts';
+
+export function ArchivedTask({ entry, ui }: { entry: ArchivedTasks[number]; ui: SidebarState }) {
+  const key = taskKey(entry);
+  const toggle = () => ui.togglePick(key);
+  return (
+    <RepoTaskPin {...entry} archived picked={ui.picked?.has(key)} onOpen={ui.picked ? toggle : undefined} />
+  );
+}
 
 /** Keep the archive reachable even with a long list of repositories. */
 export function ArchiveDock({
@@ -17,66 +25,67 @@ export function ArchiveDock({
   onDelete,
 }: {
   ui: SidebarState;
-  tasks: RepoTaskSnapshot['archived'];
+  tasks: ArchivedTasks;
   chatIds: string[];
-  children: ReactNode;
-  onDelete: (ids: string[]) => void;
+  children?: ReactNode;
+  onDelete: (ids: string[], tasks: ArchivedTasks) => void;
 }) {
   const { archive, setArchive } = ui;
   const id = useId();
   const opener = useRef<HTMLButtonElement | null>(null);
   const close = () => {
-    setArchive(null);
+    setArchive(false);
     opener.current?.focus();
   };
-  useEscape(close, archive !== null);
-  const button = (section: 'chats' | 'tasks', label: string, count: number) => (
-    <button
-      type="button"
-      className="btn ghost"
-      aria-expanded={archive === section}
-      aria-controls={archive === section ? id : undefined}
-      aria-label={`Archived ${section}, ${count}`}
-      data-testid={section === 'chats' ? 'archived-toggle' : 'archived-tasks-toggle'}
-      onClick={(e) => {
-        opener.current = e.currentTarget;
-        setArchive(archive === section ? null : section);
-      }}
-    >
-      <Icon name={section === 'chats' ? 'archive' : 'check'} size="s" />
-      {label} <RollingNumber value={count} />
-    </button>
-  );
+  useEscape(close, archive);
+  const count = chatIds.length + tasks.length;
+  const { picked, setPicked } = ui;
+  // Leave selection after the last checked row disappears, including changes on another device.
+  const cleared =
+    !!picked?.size &&
+    !chatIds.some((id) => picked.has(chatKey(id))) &&
+    !tasks.some((entry) => picked.has(taskKey(entry)));
+  useEffect(() => {
+    if (cleared) setPicked(null);
+  }, [cleared, setPicked]);
   return (
     <>
       <div className="sx-dock">
-        {button('chats', 'Chats', chatIds.length)}
-        {button('tasks', 'Tasks', tasks.length)}
+        <button
+          ref={opener}
+          type="button"
+          className="btn block"
+          aria-expanded={archive}
+          aria-controls={archive ? id : undefined}
+          aria-label={`Archive, ${count}`}
+          data-testid="archived-toggle"
+          onClick={() => setArchive(!archive)}
+        >
+          <Icon name="archive" />
+          Archive <RollingNumber value={count} />
+        </button>
       </div>
       {archive && (
         <section id={id} className="sx-archive" aria-label="Archive">
-          <div className="row gap-1">
-            <strong className="grow">Archived {archive}</strong>
+          <div className="row gap-1 sx-archive-head">
+            {count > 0 && (
+              <ArchiveActions
+                picked={picked}
+                shownIds={[...chatIds.map(chatKey), ...tasks.map(taskKey)]}
+                onPick={setPicked}
+                onDelete={(keys) => {
+                  const selected = archiveSelection(chatIds, tasks, keys);
+                  onDelete(selected.ids, selected.tasks);
+                }}
+              />
+            )}
+            <span className="sp" />
             <IconButton icon="x" label="Close archive" ghost onClick={close} />
           </div>
-          {archive === 'tasks' ? (
-            tasks.length ? (
-              <ArchivedTasks key={ui.q} tasks={tasks} />
-            ) : (
-              <p>No archived tasks</p>
-            )
-          ) : chatIds.length ? (
-            <div data-testid="archived-group">
-              <ArchiveActions
-                picked={ui.picked}
-                shownIds={chatIds}
-                onPick={ui.setPicked}
-                onDelete={onDelete}
-              />
-              {children}
-            </div>
+          {count ? (
+            <div data-testid="archived-group">{children}</div>
           ) : (
-            <p>No archived chats</p>
+            <p>{ui.q ? 'No archive matches' : 'Archive is empty'}</p>
           )}
         </section>
       )}
