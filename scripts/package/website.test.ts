@@ -162,12 +162,13 @@ it('redirects HTTP with its query intact, serves HTTPS and counts only recognize
   }
 });
 
-it('attributes a download to the first path in a tab even after returning home', () => {
+it('attributes a download to the first path in a tab even after returning home', async () => {
   const storage = new Map<string, string>();
-  const calls: string[] = [];
+  const calls: [string, Blob][] = [];
   const script = readFileSync(publicFile('downloads.js'), 'utf8');
   for (const pathname of ['/docs/', '/']) {
     runInNewContext(script, {
+      Blob,
       location: { pathname, search: '?private=ignored' },
       sessionStorage: { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage) },
       document: {
@@ -176,10 +177,14 @@ it('attributes a download to the first path in a tab even after returning home',
             ? [{ dataset: { os: 'win' }, addEventListener: (_: string, click: () => void) => click() }]
             : [],
       },
-      navigator: { sendBeacon: (url: string, data: string) => calls.push(url, data) },
+      navigator: { sendBeacon: (url: string, data: Blob) => calls.push([url, data]) },
     });
   }
-  expect(calls).toEqual(['/download-click', '["/docs/","win"]']);
+  expect(calls).toHaveLength(1);
+  const [[url, data]] = calls;
+  expect(url).toBe('/download-click');
+  expect(data.type).toBe('application/json');
+  expect(await data.text()).toBe('["/docs/","win"]');
 });
 
 it('offers lighter previews while the tour keeps its full-size screenshots', () => {

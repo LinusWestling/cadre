@@ -9,7 +9,9 @@
   }
   for (const link of document.querySelectorAll('a[data-os]')) {
     link.addEventListener('click', () => {
-      navigator.sendBeacon?.('/download-click', JSON.stringify([landing, link.dataset.os]));
+      // JSON selects CORS mode so no-referrer still allows the Worker to verify Origin.
+      const body = new Blob([JSON.stringify([landing, link.dataset.os])], { type: 'application/json' });
+      navigator.sendBeacon?.('/download-click', body);
     });
   }
 })();
