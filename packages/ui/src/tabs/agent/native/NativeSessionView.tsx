@@ -199,9 +199,16 @@ export function NativeSessionView({
             <div className="out ag-wrap ag-out-x">{sideAnswer.text}</div>
           </details>
         )}
-        {finish && <FinishBar bar={finish} />}
         <div className="native-usage">
-          <UsageStrip session={s} inspector={usage} items={items} perms={perms} onSelect={onSelect} />
+          <UsageStrip
+            result={finish}
+            changes={(showChecks) => finish && <FinishBar bar={finish} showChecks={showChecks} />}
+            session={s}
+            inspector={usage}
+            items={items}
+            perms={perms}
+            onSelect={onSelect}
+          />
         </div>
         <RelaunchNotice s={s} />
         <div className="native-sends">

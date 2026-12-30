@@ -11,14 +11,11 @@ import {
   type ToolCall,
 } from '@aieditor/shared';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
-import { attempt } from '../../api/action.ts';
 import { IconButton } from '../../design/controls.tsx';
 import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
 import type { Origin } from '../../design/motion.ts';
-import { Menu, type MenuItem } from '../../design/Popover.tsx';
 import { ProviderDot } from '../../design/ProviderDot.tsx';
-import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { useModels } from '../../domains/agents/data.ts';
 import { ModelControl } from '../../domains/agents/ModelControl.tsx';
 import { type DraftPreset, rememberMode } from '../../domains/agents/picks.ts';
@@ -38,14 +35,13 @@ import {
   useSend,
   useSessionActions,
   useSpawnRequests,
-  useTaskArchive,
   useTranscript,
 } from '../../domains/sessions/data.ts';
 import { claimPermissions, laneBoard, linkAgentCalls, ownSubagents } from '../../domains/sessions/lanes.ts';
 import { agentParts } from '../../domains/sessions/list.ts';
 import { isBusy, isQuestionRequest, toolCalls, worktreeLabel } from '../../domains/sessions/logic.ts';
 import { useStopping } from '../../domains/sessions/stopping.ts';
-import { canTrack, checkEvidence, taskFor, taskRepo, taskUpdateKey } from '../../domains/sessions/task.ts';
+import { canTrack, checkEvidence, taskFor, taskUpdateKey } from '../../domains/sessions/task.ts';
 import { makeRel, withoutAsked } from '../../domains/sessions/timeline.ts';
 import { useMarkSessionOpened } from '../../domains/sessions/visits.ts';
 import { UsageStrip } from '../../domains/usage/UsageStrip.tsx';
@@ -56,7 +52,7 @@ import { AgentMap, useAgentView } from './AgentMap.tsx';
 import { Composer, type ComposerHandle, type ComposerImage } from './Composer.tsx';
 import { useDraftSends } from './draftSends.ts';
 import { CrashCard, LoginCard, RateCard } from './Failures.tsx';
-import { FinishBar, useFinishBar } from './FinishBar.tsx';
+import { ChangesButton, FinishBar, useFinishBar } from './FinishBar.tsx';
 import { readyTaskResult, reviewTarget, taskCheckout, taskContext } from './finishBarState.ts';
 import { AutoDelegateControl, ReportActions, reportedChildren, requestHandoff } from './hub/index.ts';
 import { InlineReview, type Inspection } from './InlineReview.tsx';
@@ -88,11 +84,7 @@ export function Chat({
   info,
   perms,
   repoPath,
-  narrow,
   onSelect,
-  onArchive,
-  onUnarchive,
-  onDelete,
   back,
   reveal,
   headerExtra,
@@ -112,12 +104,7 @@ export function Chat({
   info: AgentBackendInfo | undefined;
   perms: PermissionRequest[];
   repoPath: string | undefined;
-  narrow: boolean;
   onSelect: (id: string) => void;
-  onArchive: (s: SessionSummary) => void;
-  onUnarchive: (s: SessionSummary) => void;
-  /** Delete archived chats for good (asks first). */
-  onDelete: (ids: string[]) => void;
   /** A sub-agent's transcript: the way back to where the user opened it. */
   back?: { id: string; title: string; run: () => void } | undefined;
   /** Back from a sub-agent's transcript: its lane is brought into view. */
@@ -133,22 +120,23 @@ export function Chat({
   onMapOpen: (id: string, item?: string) => void;
   initialOpening?: OpeningSend | undefined;
 }) {
-  const { api, toast, setTab, repo } = useApp();
+  const { setTab, repo } = useApp();
   const { items, loaded, error } = useTranscript(s.id);
   const { result } = useFirstTask();
   useMarkSessionOpened(s.id, s.inactiveAt);
   const [yoloAsk, setYoloAsk] = useState(false);
   const [modePending, setModePending] = useState(false);
   const [revert, setRevert] = useState<{ call: ToolCall; change: FileChange } | null>(null);
-  const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
+
   const [tracking, setTracking] = useState(false);
   const usage = useUsageInspector(taskView, true);
   const task = taskFor(s, taskSessions);
-  const taskArchive = useTaskArchive();
+
   const actions = useSessionActions(s.id);
   const sends = useSend(s.id);
   const draftSends = useDraftSends(s.id, sends);
-  const [previewCard, showPreviewCard] = useState(false);
+  const [previewAnchor, setPreviewAnchor] = useState<HTMLElement | null>(null);
+  const request = useRef<HTMLDivElement>(null);
   const composer = useRef<ComposerHandle>(null);
   const label = PROVIDERS[s.provider].label;
   const [inspection, inspect] = useState<Inspection | null>(null);
@@ -300,67 +288,6 @@ export function Chat({
   const rel = useMemo(() => makeRel([s.worktreePath, repoPath]), [s.worktreePath, repoPath]);
   const models = useModels(info);
 
-  const menu: MenuItem[] = [
-    ...(task
-      ? [
-          {
-            label: 'Archive task',
-            icon: 'archive',
-            testid: 'menu-archive-task',
-            disabled: taskArchive.busy,
-            run: () => void taskArchive.archive(taskRepo(s), task.revision),
-          },
-        ]
-      : []),
-    ...(canTrack(s) && !task
-      ? [
-          {
-            label: 'Create task manually',
-            hint: '/task',
-            icon: 'check',
-            testid: 'menu-track-task',
-            run: () => setTracking(true),
-          },
-        ]
-      : []),
-    ...(working && !isChild ? [{ label: 'Stop current step', icon: 'stop', run: stop }] : []),
-    ...(!working && !isChild && s.state !== 'idle' && s.state !== 'login-needed'
-      ? [{ label: 'Resume session', icon: 'refresh', run: () => void actions.retry() }]
-      : []),
-    ...(isChild
-      ? []
-      : [
-          {
-            label: s.autoDelegate ? 'Turn off auto-delegate' : 'Auto-delegate sub-sessions',
-            icon: 'hub',
-            testid: 'menu-autodelegate',
-            run: () =>
-              void attempt(
-                () => api.call('hub.autoDelegate.set', { sessionId: s.id, enabled: !s.autoDelegate }),
-                toast,
-              ),
-          },
-          {
-            label: 'Hand off to another agent…',
-            icon: 'hub',
-            testid: 'menu-handoff',
-            run: () => requestHandoff({ sessionId: s.id }),
-          },
-        ]),
-    ...(s.archived
-      ? [
-          { label: 'Unarchive', icon: 'undo', run: () => onUnarchive(s), testid: 'menu-unarchive' },
-          {
-            label: 'Delete permanently',
-            icon: 'trash',
-            danger: true,
-            run: () => onDelete([s.id]),
-            testid: 'menu-delete',
-          },
-        ]
-      : [{ label: 'Archive chat', icon: 'archive', run: () => onArchive(s), testid: 'menu-archive' }]),
-  ];
-
   // The agent and model are shown once, in the composer; the header only says where the session works.
   // A worktree is named after its branch, which the branch button next to it says.
   const meta = [inFolder ? 'folder' : inWt ? 'separate worktree' : 'main checkout'];
@@ -403,43 +330,14 @@ export function Chat({
           <div className="ag-ph-act">
             {!isChild && <AutoDelegateControl session={s} sessions={sessions} reported={reported} />}
             {!inFolder && <SessionBranch s={s} worktrees={worktrees} />}
-            {!finish && !firstResult && files.n > 0 && (
-              <button
-                type="button"
-                className="chip ag-chipbtn"
-                onClick={() => review(files.paths)}
-                data-testid="files-pill"
-              >
-                <Icon name="file" size="s" />
-                <RollingNumber value={narrow ? files.n : `${files.n} file${files.n === 1 ? '' : 's'}`} />{' '}
-                <span className="add-t">
-                  <RollingNumber value={`+${files.a}`} />
-                </span>
-                {files.d > 0 && (
-                  <span className="del-t">
-                    <RollingNumber value={`−${files.d}`} />
-                  </span>
-                )}
-              </button>
-            )}
             <IconButton
               ghost
               icon="globe"
               label="Development preview"
               size="s"
-              aria-pressed={previewCard}
-              onClick={() => showPreviewCard((v) => !v)}
+              aria-expanded={!!previewAnchor}
+              onClick={(e) => setPreviewAnchor(previewAnchor ? null : e.currentTarget)}
             />
-            <IconButton
-              icon="more"
-              label="Session menu"
-              ghost
-              className="sm"
-              onClick={(e) => setMenuAt(menuAt ? null : e.currentTarget)}
-            />
-            {menuAt && (
-              <Menu anchor={menuAt} align="right" width={220} items={menu} onClose={() => setMenuAt(null)} />
-            )}
           </div>
         </div>
         <TaskHeader
@@ -541,22 +439,31 @@ export function Chat({
                     onOpenChild: onSelect,
                   }}
                 >
-                  {myPerms.map((p, i) =>
-                    isQuestionRequest(p) ? (
-                      <QuestionCard key={p.id} req={p} provider={s.provider} keys={!map.active && i === 0} />
-                    ) : (
-                      <PermissionCard
-                        key={p.id}
-                        req={p}
-                        provider={s.provider}
-                        cwdLabel={wtLabel(s, repoPath)}
-                        subagent={p.sessionId === s.id ? undefined : agentTitle.get(p.sessionId)}
-                        keys={!map.active && i === 0}
-                        onDenyWithNote={
-                          isChild ? undefined : () => composer.current?.focus(`Tell ${label} why…`)
-                        }
-                      />
-                    ),
+                  {myPerms.length > 0 && (
+                    <div ref={request} className="stack gap-2">
+                      {myPerms.map((p, i) =>
+                        isQuestionRequest(p) ? (
+                          <QuestionCard
+                            key={p.id}
+                            req={p}
+                            provider={s.provider}
+                            keys={!map.active && i === 0}
+                          />
+                        ) : (
+                          <PermissionCard
+                            key={p.id}
+                            req={p}
+                            provider={s.provider}
+                            cwdLabel={wtLabel(s, repoPath)}
+                            subagent={p.sessionId === s.id ? undefined : agentTitle.get(p.sessionId)}
+                            keys={!map.active && i === 0}
+                            onDenyWithNote={
+                              isChild ? undefined : () => composer.current?.focus(`Tell ${label} why…`)
+                            }
+                          />
+                        ),
+                      )}
+                    </div>
                   )}
                   <TaskUpdates key={s.id} updateKey={taskUpdateKey(items, sends.pending)} task={task} />
                   <ConnectorOffer sessionId={s.id} />
@@ -588,36 +495,38 @@ export function Chat({
         </AgentMap>
         <SessionLimits sessionId={s.id} />
         {aboveComposer}
-        {firstResult && !finish && (
-          <div className="ag-finish" role="status" data-testid="first-task-result">
-            <div>
-              <div className="ag-finish-title">{firstResult}</div>
-              {firstFiles > 0 && (
-                <div className="ag-finish-context">
-                  {firstFiles} {firstFiles === 1 ? 'file' : 'files'} changed
-                  {inWt
-                    ? ' in the separate worktree'
-                    : inFolder
-                      ? ' in the project folder'
-                      : ' in the real checkout'}
-                  .
-                </div>
-              )}
-            </div>
-            {firstFiles > 0 && (
-              <button type="button" className="btn pri" onClick={() => review(files.paths)}>
-                {inFolder ? 'Open Code review' : 'Review changes'}
-              </button>
-            )}
-          </div>
-        )}
-        <PreviewCard session={s} expanded={previewCard} onClose={() => showPreviewCard(false)} />
-        {finish && <FinishBar bar={finish} firstResult={firstResult} />}
         <UsageStrip
           session={s}
           inspector={usage}
           items={items}
-          files={finish ? 0 : files.n}
+          result={finish}
+          firstResult={firstResult}
+          changes={(showChecks) =>
+            finish ? (
+              <FinishBar bar={finish} showChecks={showChecks} firstResult={firstResult} />
+            ) : (
+              (files.n > 0 || (firstResult && firstFiles > 0)) && (
+                <ChangesButton
+                  files={files.n || firstFiles}
+                  additions={files.a}
+                  deletions={files.d}
+                  onReview={() => review(files.paths)}
+                  title={firstResult || undefined}
+                />
+              )
+            )
+          }
+          preview={<PreviewCard session={s} anchor={previewAnchor} onClose={() => setPreviewAnchor(null)} />}
+          onApproval={
+            myPerms.length || spawnReqs.length
+              ? () => {
+                  map.chat();
+                  if (request.current) pinned.reveal(request.current);
+                  else pinned.pin();
+                }
+              : undefined
+          }
+          onResume={!isChild && !s.archived && !working ? () => void actions.retry() : undefined}
           perms={ownPerms}
           onSelect={onSelect}
           onLanes={(id) => {
@@ -659,7 +568,15 @@ export function Chat({
           stopping={stopping}
           disabled={!!controlLock}
           controlsLocked={controlLock}
-          picker={<ModelControl s={s} info={info} lockedReason={controlLock} onStartNew={onStartNew} />}
+          picker={
+            <ModelControl
+              onHandoff={isChild ? undefined : () => requestHandoff({ sessionId: s.id })}
+              s={s}
+              info={info}
+              lockedReason={controlLock}
+              onStartNew={onStartNew}
+            />
+          }
           attach
           measureSend
           onSend={send}

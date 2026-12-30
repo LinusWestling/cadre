@@ -338,3 +338,20 @@ export function fmtIn(ms: number): string {
   if (h < 24) return `${h}h ${String(m % 60).padStart(2, '0')}m`;
   return `${Math.floor(h / 24)}d ${h % 24}h`;
 }
+
+/** Keep one primary status. Requests and limits take precedence over a past turn. */
+export function stripActivity(
+  a: Activity,
+  result?: { outcome: 'Error' | 'Interrupted' | 'Finished'; showChecks: boolean } | null,
+  request = false,
+  limit = false,
+): Activity {
+  if (request) return { kind: 'approval', text: 'Review request' };
+  if (limit || a.kind === 'paused') return a.kind === 'paused' ? a : { kind: 'paused' };
+  if (a.kind === 'approval' || a.kind === 'working') return a;
+  if (result?.outcome === 'Interrupted') return { kind: 'stopped', text: 'Stopped' };
+  if (result?.outcome === 'Error') return { kind: 'failed', text: a.kind === 'failed' ? a.text : 'Failed' };
+  if (result?.showChecks) return { kind: 'ready', text: '' };
+  if (result && a.kind === 'ready') return { kind: 'done', text: 'Done' };
+  return a;
+}

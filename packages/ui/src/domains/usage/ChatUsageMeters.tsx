@@ -25,7 +25,7 @@ export function ChatUsageMeters({
   working,
   warnPct,
   now,
-  otherLimit,
+  warning,
   button,
   toggle,
   open,
@@ -40,7 +40,7 @@ export function ChatUsageMeters({
   working: boolean;
   warnPct: number;
   now: number;
-  otherLimit: ProviderId | undefined;
+  warning: boolean;
   button: RefObject<HTMLButtonElement | null>;
   toggle: () => void;
   open: boolean;
@@ -76,22 +76,6 @@ export function ChatUsageMeters({
   const known = windows.length > 0 || context || (cache && !working) || spendAmount !== undefined;
   return (
     <div className="usage-metrics row">
-      {otherLimit && !open && (
-        <button
-          type="button"
-          className="usage-other-limit"
-          onClick={() => {
-            button.current?.focus();
-            toggle();
-          }}
-          aria-haspopup={wide ? undefined : 'dialog'}
-          aria-expanded={false}
-          data-testid="other-provider-alert"
-        >
-          <Icon name="warn" size="s" />
-          {PROVIDERS[otherLimit].label} limit
-        </button>
-      )}
       <div className="sb-grp">
         <button
           ref={button}
@@ -104,6 +88,11 @@ export function ChatUsageMeters({
           onClick={toggle}
           data-testid="usage-toggle"
         >
+          {warning && !open && (
+            <span className="warn-t">
+              <Icon name="warn" size="s" />
+            </span>
+          )}
           {windows.map((w) => (
             <span
               key={w.id}

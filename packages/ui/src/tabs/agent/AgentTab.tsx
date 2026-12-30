@@ -452,11 +452,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
               info={byBackend.get(cur.backend)}
               perms={perms}
               repoPath={repo?.path}
-              narrow={narrow}
               onSelect={select}
-              onArchive={archiveOne}
-              onUnarchive={unarchive}
-              onDelete={askDelete}
               reveal={reveal}
               headerExtra={x.headerExtra}
               aboveComposer={x.aboveComposer}
@@ -502,11 +498,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
           info={byBackend.get(cur.backend)}
           perms={perms}
           repoPath={repo?.path}
-          narrow={narrow}
           onSelect={select}
-          onArchive={archiveOne}
-          onUnarchive={unarchive}
-          onDelete={askDelete}
           back={back}
           reveal={reveal}
           initialOpening={initialOpening}

@@ -13,15 +13,14 @@ export interface OpenServer {
   logs: boolean;
 }
 
-export function cardTrigger(
-  activity: Activity | undefined,
-  launchId: string | undefined,
-  dismissed?: { requestId: string | undefined; launchId: string | undefined },
-) {
-  const freshRequest = activity && activity.requestId !== dismissed?.requestId;
-  if (freshRequest && (activity.phase === 'acting' || activity.phase === 'finding')) return 'request';
-  if (launchId && launchId !== dismissed?.launchId) return 'launch';
-  return freshRequest ? 'request' : undefined;
+export function cardTrigger(activity: Activity | undefined, launchId: string | undefined) {
+  if (activity && (activity.phase === 'acting' || activity.phase === 'finding')) return 'request';
+  if (launchId) return 'launch';
+  return activity ? 'request' : undefined;
+}
+
+export function liveShortcut(server: DevServerState | undefined, repoId: string | undefined) {
+  return !!repoId && server?.repoId === repoId && server.status === 'running';
 }
 
 export function previewServer(states: DevServerState[] | undefined, activity: Activity | undefined) {
