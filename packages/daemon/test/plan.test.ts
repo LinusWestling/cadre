@@ -1,0 +1,140 @@
+import { randomUUID } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { DESKTOP_ONLY_TOPICS } from '@aieditor/shared';
+import { expect, it, vi } from 'vitest';
+import { issuePage } from '../src/modules/git/pullRequest.ts';
+import { registerPlan } from '../src/modules/plan/index.ts';
+import { device, testContext } from './support/context.ts';
+
+const note = () => ({
+  id: randomUUID(),
+  text: '  Æ\n\n💡 literal **test**\n ',
+  tags: ['Hello', 'hello'],
+  revision: 0,
+});
+const issue = { number: 8, url: 'https://github.com/acme/app/issues/8', title: 'First', id: 'node123' };
+const source = { searchId: randomUUID(), github: 'acme/app', limit: 1, query: '' };
+
+it('pairs phones with note metadata and body on demand, never to-dos or policy', async () => {
+  const { ctx, router, events, call, dataDir } = await testContext();
+  registerPlan(router, ctx);
+  const p = note();
+  expect(await call('plan.saveNote', p, device)).toMatchObject({
+    ok: true,
+    result: { revision: 1, tags: ['hello'], text: p.text },
+  });
+  expect(events.at(-1)).toMatchObject({ topic: 'plan.notes', data: { upsert: [{ title: 'Æ' }] } });
+  expect(JSON.stringify(events)).not.toContain('"text":');
+  expect(await call('plan.listNotes', { query: 'LITERAL' }, device)).toMatchObject({
+    ok: true,
+    result: [{ id: p.id }],
+  });
+  expect(await call('plan.readNote', { id: p.id }, device)).toMatchObject({
+    ok: true,
+    result: { text: p.text },
+  });
+  for (const method of [
+    'plan.listTodos',
+    'plan.setAccess',
+    'plan.importIssues',
+    'plan.promote',
+    'git.listIssues',
+  ] as const)
+    expect(await call(method, {}, device)).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+  expect(DESKTOP_ONLY_TOPICS.has('plan.todos')).toBe(true);
+  expect(DESKTOP_ONLY_TOPICS.has('plan.access')).toBe(true);
+  const again = await testContext({ dataDir });
+  expect(again.ctx.plan.readNote(p.id).text).toBe(p.text);
+});
+it('serializes simultaneous edits and rejects stale archive purges as a unit', async () => {
+  const {
+    ctx: { plan },
+  } = await testContext();
+  const a = note(),
+    b = note();
+  const results = await Promise.allSettled([plan.save('notes', a), plan.save('notes', a)]);
+  expect(results.map((x) => x.status)).toEqual(['fulfilled', 'rejected']);
+  await plan.save('notes', b);
+  const selected = [a, b].map(({ id }) => ({ id, revision: 2 }));
+  for (const { id } of selected) await plan.archive('notes', { id, revision: 1, archived: true });
+  await expect(plan.save('notes', { ...a, revision: 2 })).rejects.toMatchObject({ code: 'conflict' });
+  await plan.archive('notes', { id: b.id, revision: 2, archived: false });
+  await expect(plan.purge('notes', selected)).rejects.toMatchObject({ code: 'conflict' });
+  expect(plan.notes()).toHaveLength(2);
+  await plan.purge('notes', selected.slice(0, 1));
+  expect(plan.notes().map((n) => n.id)).toEqual([b.id]);
+});
+it('checks grants in the write queue and preserves separate repository policy after restart', async () => {
+  const {
+    ctx: { plan },
+    dataDir,
+  } = await testContext();
+  expect(() => plan.agentList('notes')).toThrow();
+  expect(plan.level('board', 'missing')).toBe('none');
+  const policy = { revision: 0, repoId: 'repo', board: 'admin', notes: 'admin', todos: 'read' } as const;
+  await plan.setAccess(policy);
+  const n = await plan.save('notes', note(), true);
+  expect(plan.agentList('notes')).toHaveLength(1);
+  await expect(plan.save('todos', note(), true)).rejects.toMatchObject({ code: 'forbidden' });
+  const revoke = plan.setAccess({ ...policy, revision: 1, notes: 'read', repoId: 'other', board: 'none' });
+  const queued = plan.archive('notes', { id: n.id, revision: 1, archived: true }, true);
+  await revoke;
+  await expect(queued).rejects.toMatchObject({ code: 'forbidden' });
+  await expect(plan.setAccess(policy)).rejects.toMatchObject({ code: 'conflict' });
+  const again = await testContext({ dataDir });
+  expect(again.ctx.plan.level('board', 'repo')).toBe('admin');
+  expect(again.ctx.plan.level('board', 'other')).toBe('none');
+  expect(again.ctx.plan.level('notes')).toBe('read');
+  expect(() => again.ctx.plan.agentList('notes', '', true)).toThrow();
+});
+it('imports one validated issue by host and node ID and preserves local edits across renames', async () => {
+  const {
+    ctx: { plan },
+  } = await testContext();
+  const page = issuePage(JSON.stringify([issue, issue]), source);
+  expect(page.more).toBe(true);
+  expect(() => issuePage(JSON.stringify([{ ...issue, url: 'https://elsewhere.test/' }]), source)).toThrow();
+  expect(await plan.importIssues(page)).toEqual({ added: 1, skipped: 0 });
+  const [todo] = plan.todos();
+  if (!todo) throw Error();
+  await plan.save('todos', { id: todo.id, revision: 1, tags: [], text: 'Edited' });
+  expect(
+    await plan.importIssues({ issues: page.issues.map((i) => ({ ...i, repo: 'acme/renamed' })) }),
+  ).toEqual({ added: 0, skipped: 1 });
+  expect(plan.todos()[0]?.text).toBe('Edited');
+});
+it('resumes interrupted promotion in the same repository without duplicating cards', async () => {
+  const {
+    ctx: { plan },
+    sessions,
+    dataDir,
+  } = await testContext();
+  const item = await plan.save('todos', { ...note(), text: 'First' });
+  const p = { id: item.id, revision: 1, repoId: 'repo' };
+  await expect(plan.promote(p, sessions, true)).rejects.toMatchObject({ code: 'forbidden' });
+  const create = sessions.createBoardTask.bind(sessions);
+  vi.spyOn(sessions, 'createBoardTask').mockImplementationOnce(async (input) => {
+    await create(input);
+    throw Error('interrupt');
+  });
+  await expect(plan.promote(p, sessions)).rejects.toThrow('interrupt');
+  const resumed = (await testContext({ dataDir })).ctx.plan;
+  await expect(resumed.promote({ ...p, repoId: 'other' }, sessions)).rejects.toMatchObject({
+    code: 'conflict',
+  });
+  const result = await resumed.promote(p, sessions);
+  expect(Object.keys(sessions.board('repo').tasks)).toEqual([result.taskId]);
+  expect(resumed.todos()[0]?.taskId).toBe(result.taskId);
+});
+it('never overwrites corrupt personal data on startup', async () => {
+  const {
+    ctx: { plan },
+    dataDir,
+  } = await testContext();
+  await plan.save('notes', note());
+  const path = join(dataDir, 'plan', 'notes.json');
+  await writeFile(path, '{"bad":1}');
+  await expect(testContext({ dataDir })).rejects.toThrow();
+  expect(await readFile(path, 'utf8')).toBe('{"bad":1}');
+});

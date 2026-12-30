@@ -7,6 +7,7 @@ export type Route =
   | { v: 'home' }
   | { v: 'chat'; id: string; req?: string; task?: boolean; from?: Origin | undefined }
   | { v: 'new'; preset?: DraftPreset }
+  | { v: 'notes'; target?: { id: string; fresh?: boolean; tag?: string } }
   | { v: 'profile' };
 /** A page that is open: `key` keeps its state while it slides away. */
 export type Page = Route & { key: number };
@@ -16,6 +17,7 @@ export interface PhoneNav {
   chat(id: string, replace?: boolean, from?: Origin): void;
   task(id: string): void;
   newSession(preset?: DraftPreset): void;
+  notes(target?: { id: string; fresh?: boolean; tag?: string }): void;
   profile(): void;
   back(): void;
 }
@@ -105,6 +107,7 @@ export function usePages(): { pages: Page[]; leaving: Page | null; nav: PhoneNav
     task: (id) => open({ v: 'chat', id, task: true }),
     chat: (id, replace, from) => open({ v: 'chat', id, from }, replace),
     newSession: (preset) => open({ v: 'new', ...(preset ? { preset } : {}) }),
+    notes: (target) => open({ v: 'notes', target }),
     profile: () => open({ v: 'profile' }),
     back: () => {
       if (now.current.at === 0 || slide.current) return;

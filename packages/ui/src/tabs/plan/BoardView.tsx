@@ -1,0 +1,476 @@
+import type { BoardColumn, BoardTask, RepoInfo, RepoTaskSnapshot, TaskBoard } from '@aieditor/shared';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useAction } from '../../api/action.ts';
+import { IconButton } from '../../design/controls.tsx';
+import { Icon } from '../../design/Icon.tsx';
+import { Empty } from '../../design/layout.tsx';
+import { ConfirmModal, Modal } from '../../design/Modal.tsx';
+import { reducedMotion } from '../../design/motion.ts';
+import { StatusNote } from '../../design/StatusNote.tsx';
+import { useOpenRepository } from '../../domains/git/open.ts';
+import { DeleteArchivedTasks } from '../../domains/sessions/components/DeleteArchivedTasks.tsx';
+import { RepoTaskPin } from '../../domains/sessions/components/TaskPin.tsx';
+import { useBoard, useSessions, useTaskArchive } from '../../domains/sessions/data.ts';
+import { taskRowText } from '../../domains/sessions/task.ts';
+import { useApp } from '../../state/app.tsx';
+import { BoardEditor } from './BoardEditor.tsx';
+import { dropBefore, type Move, moveCard, stepCard } from './board.ts';
+import { ColumnsDialog } from './ColumnsDialog.tsx';
+import './board.css';
+
+type Props = { actions: HTMLElement | null; revealId?: string };
+type Position = { x: number; scroll: Map<string, number>; last?: string; revealed?: string };
+const positions = new Map<string, Position>();
+
+export function BoardView(props: Props) {
+  const { repo } = useApp();
+  const { openFolder, busy, available } = useOpenRepository();
+  return (
+    <div className="plan-board">
+      {repo ? (
+        <Project key={repo.id} repo={repo} {...props} />
+      ) : (
+        <Empty>
+          <Icon name="board" />
+          Open a repository to see its tasks.
+          {available && (
+            <button type="button" className="btn" disabled={busy} onClick={openFolder}>
+              Open repository
+            </button>
+          )}
+        </Empty>
+      )}
+    </div>
+  );
+}
+export default BoardView;
+
+function Project({ repo, actions, revealId }: Props & { repo: RepoInfo }) {
+  const { data: board, error, reload } = useBoard(repo.id);
+  const [editing, edit] = useState<{ task?: BoardTask; column: string }>();
+  const [dialog, show] = useState<'columns' | 'archive'>();
+  const [jump, setJump] = useState(false);
+  const [position] = useState(() => {
+    const view = positions.get(repo.id) ?? { x: 0, scroll: new Map<string, number>() };
+    positions.set(repo.id, view);
+    return view as Position;
+  });
+  const root = useRef<HTMLDivElement>(null);
+  const [selected, select] = useState(position.last);
+  const [reveal, setReveal] = useState<string>();
+  const { list } = useSessions();
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el || !board?.columns.length) return;
+    el.scrollLeft = position.x;
+    for (const lane of el.querySelectorAll<HTMLElement>('[data-lane]'))
+      lane.scrollTop = position.scroll.get(lane.dataset.lane ?? '') ?? 0;
+    const observer = new ResizeObserver(() => setJump(el.scrollWidth > el.clientWidth + 1));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [position, board?.columns.length]);
+  useLayoutEffect(() => {
+    const id = reveal ?? (position.revealed !== revealId ? revealId : undefined);
+    if (!id || !board?.tasks[id]) return;
+    const el = root.current?.querySelector<HTMLButtonElement>(`[data-card="${CSS.escape(id)}"] .board-face`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    el.focus({ preventScroll: true });
+    position.last = id;
+    select(id);
+    if (reveal) setReveal(undefined);
+    else position.revealed = id;
+  }, [board, reveal, revealId, position]);
+  return (
+    <>
+      {actions &&
+        board &&
+        createPortal(
+          <div className="board-actions row wrap">
+            {repo.kind === 'folder' && <span className="t2 sm">Folder</span>}
+            {jump && (
+              <select
+                className="in"
+                aria-label="Jump to column"
+                value=""
+                onChange={(e) =>
+                  root.current
+                    ?.querySelector<HTMLElement>(`[data-lane="${CSS.escape(e.target.value)}"]`)
+                    ?.focus()
+                }
+              >
+                <option value="" disabled>
+                  Jump to…
+                </option>
+                {board.columns.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button type="button" className="btn ghost" onClick={() => show('columns')}>
+              Columns
+            </button>
+            <button type="button" className="btn ghost" onClick={() => show('archive')}>
+              <Icon name="archive" size="s" /> Archive ({board.archived.length})
+            </button>
+            <button type="button" className="btn pri" onClick={() => edit({ column: 'backlog' })}>
+              <Icon name="plus" size="s" />
+              New task
+            </button>
+          </div>,
+          actions,
+        )}
+      {error && (
+        <StatusNote tone="error" title={error.message}>
+          <button type="button" className="btn" onClick={() => reload().catch(() => {})}>
+            Retry
+          </button>
+        </StatusNote>
+      )}
+      {!board && !error && <StatusNote title="Loading board…" tone="busy" />}
+      {board && (
+        <>
+          <div
+            className="board-lanes"
+            ref={root}
+            onScroll={(e) => {
+              position.x = e.currentTarget.scrollLeft;
+            }}
+          >
+            <Lanes
+              board={board}
+              project={repo.id}
+              selected={selected}
+              position={position}
+              reveal={setReveal}
+              edit={(column, task) => {
+                position.last = task?.id;
+                select(task?.id);
+                edit({ column, task });
+              }}
+              chatStatus={new Map(list.filter((s) => !s.archived).map((s) => [s.id, s.state]))}
+            />
+          </div>
+          {editing && (
+            <BoardEditor
+              board={board}
+              initial={editing.task}
+              column={editing.column}
+              repo={repo}
+              sessions={list}
+              close={() => edit(undefined)}
+              saved={(id) => {
+                edit(undefined);
+                setReveal(id);
+              }}
+            />
+          )}
+          {dialog === 'columns' && (
+            <ColumnsDialog board={board} project={repo.id} close={() => show(undefined)} />
+          )}
+          {dialog === 'archive' && <Archive board={board} close={() => show(undefined)} />}
+        </>
+      )}
+    </>
+  );
+}
+
+function Archive({ board, close }: { board: TaskBoard; close: () => void }) {
+  const [selection, set] = useState<RepoTaskSnapshot['archived']>();
+  return (
+    <Modal
+      title={`Archived tasks (${board.archived.length})`}
+      onClose={close}
+      footer={
+        <button
+          className="btn bad"
+          type="button"
+          disabled={!board.archived.length}
+          onClick={() => set(board.archived.map((task) => ({ repoId: board.repoId, task })))}
+        >
+          Delete all…
+        </button>
+      }
+    >
+      {!board.archived.length && <Empty>No archived tasks in this repository</Empty>}
+      {board.archived.map((task) => (
+        <RepoTaskPin key={task.id} repoId={board.repoId} task={task} archived />
+      ))}
+      {selection && <DeleteArchivedTasks tasks={selection} onClose={() => set(undefined)} />}
+    </Modal>
+  );
+}
+
+function Lanes({
+  board,
+  project,
+  selected,
+  position,
+  reveal,
+  edit,
+  chatStatus,
+}: {
+  board: TaskBoard;
+  project: string;
+  selected?: string;
+  position: Position;
+  reveal: (id: string) => void;
+  edit: (column: string, task?: BoardTask) => void;
+  chatStatus: Map<string, string>;
+}) {
+  const { api, toast } = useApp();
+  const dragRevision = useRef(0);
+  const [drag, lift] = useState<BoardTask>();
+  const [over, hover] = useState<{ column: string; beforeId?: string }>();
+  const [confirmation, confirm] = useState<{ task: BoardTask; move: Move; name: string }>();
+  const [moves, set] = useState<Record<string, { move: Move; failed: boolean }>>({});
+  const { archive, busy: archiving } = useTaskArchive();
+  const nodes = useRef(new Map<string, HTMLElement>());
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  const [commit] = useAction(async (task: BoardTask, move: Move) => {
+    const id = task.id;
+    const el = nodes.current.get(id);
+    const bounds = el?.getBoundingClientRect();
+    const focused = el?.contains(document.activeElement);
+    set((prev) => ({ ...prev, [id]: { move, failed: false } }));
+    let ok = false;
+    try {
+      await api.call('session.changeBoard', { repoId: project, change: move });
+      ok = true;
+      requestAnimationFrame(() => {
+        const node = nodes.current.get(id);
+        if (!node || !active.current) return;
+        const rect = node.getBoundingClientRect();
+        const viewport = node.closest('.board-lanes')?.getBoundingClientRect();
+        const lane = node.closest('.board-lane')?.getBoundingClientRect();
+        const visible =
+          viewport &&
+          lane &&
+          rect.left >= viewport.left &&
+          rect.right <= viewport.right &&
+          rect.top >= lane.top &&
+          rect.bottom <= lane.bottom;
+        if (focused && document.activeElement === document.body)
+          node.querySelector('button')?.focus({ preventScroll: true });
+        if (visible && bounds && !reducedMotion())
+          node.animate(
+            [
+              { transform: `translate(${bounds.left - rect.left}px,${bounds.top - rect.top}px)` },
+              { transform: 'none' },
+            ],
+            { duration: 180, easing: 'ease-out' },
+          );
+        toast(
+          `${task.title} moved to ${board.columns.find((c) => c.id === move.columnId)?.name}`,
+          'info',
+          visible ? undefined : { label: 'Show', run: () => reveal(id) },
+        );
+      });
+    } finally {
+      set((prev) => {
+        const next = { ...prev };
+        if (ok) delete next[id];
+        else next[id] = { move, failed: true };
+        return next;
+      });
+    }
+  });
+  const request = (task: BoardTask, move?: Move) => {
+    if (!move || moves[task.id]?.failed === false) return;
+    const dest = board.columns.find((c) => c.id === move.columnId);
+    if (!dest) return;
+    if (task.completed !== (dest.role === 'done')) confirm({ task, move, name: dest.name });
+    else void commit(task, move);
+  };
+  const clear = () => {
+    lift(undefined);
+    hover(undefined);
+  };
+  const destination = (column: BoardColumn, e: React.DragEvent) => {
+    const node = (e.target as Element).closest<HTMLElement>('[data-card]');
+    const rect = node?.getBoundingClientRect();
+    return dropBefore(
+      column.taskIds,
+      drag?.id ?? '',
+      node?.dataset.card,
+      !!rect && e.clientY > rect.top + rect.height / 2,
+    );
+  };
+  return (
+    <>
+      {board.columns.map((column) => {
+        const pending = Object.values(moves).filter((m) => !m.failed && m.move.columnId === column.id);
+        return (
+          <section
+            key={column.id}
+            tabIndex={-1}
+            aria-label={column.name}
+            data-lane={column.id}
+            className={`board-lane${over?.column === column.id ? ' over' : ''}`}
+            onScroll={(e) => position.scroll.set(column.id, e.currentTarget.scrollTop)}
+            onDragOver={(e) => {
+              if (!drag) return;
+              e.preventDefault();
+              hover({ column: column.id, beforeId: destination(column, e) });
+            }}
+            onDrop={(e) => {
+              if (!drag) return;
+              e.preventDefault();
+              request(drag, moveCard(drag, column, dragRevision.current, destination(column, e)));
+              clear();
+            }}
+          >
+            <header className="row">
+              <span className={`board-symbol ${column.role}`} aria-hidden="true" />
+              <strong className="grow">{column.name}</strong>
+              <span className="sm t2">{column.taskIds.length}</span>
+              <IconButton
+                label={`Add task to ${column.name}`}
+                icon="plus"
+                ghost
+                onClick={() => edit(column.id)}
+              />
+            </header>
+            {!!pending.length && <div className="board-cue">Moving here…</div>}
+            {!column.taskIds.length && <div className="board-blank t2 sm">No tasks</div>}
+            {column.taskIds.map((id, i) => {
+              const task = board.tasks[id];
+              if (!task) return null;
+              const state = moves[id];
+              const moving = state && !state.failed;
+              const status = task.sessionIds.findLast((s) => board.bindings[s] === id && chatStatus.has(s));
+              return (
+                <article
+                  key={id}
+                  ref={(node) => {
+                    if (node) nodes.current.set(id, node);
+                    else nodes.current.delete(id);
+                  }}
+                  data-card={id}
+                  className={`board-card${selected === id ? ' selected' : ''}${drag?.id === id ? ' lifted' : ''}${over?.beforeId === id ? ' before' : ''}`}
+                  draggable={!moving}
+                  onDragStart={(e) => {
+                    dragRevision.current = board.revision;
+                    lift(task);
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', task.title);
+                  }}
+                  onDragEnd={clear}
+                >
+                  <button
+                    className="bare board-face"
+                    disabled={moving}
+                    type="button"
+                    onClick={() => edit(column.id, task)}
+                  >
+                    <strong>{task.title}</strong>
+                    <span className="sm t2">
+                      {taskRowText(task)}
+                      {status && ` · Chat ${chatStatus.get(status)}`}
+                    </span>
+                  </button>
+                  {moving ? (
+                    <StatusNote
+                      tone="busy"
+                      title={`Moving to ${board.columns.find((c) => c.id === state.move.columnId)?.name}…`}
+                    />
+                  ) : (
+                    <div className="board-controls row">
+                      <select
+                        aria-label={`Move ${task.title} to column`}
+                        value={column.id}
+                        onChange={(e) => {
+                          const dest = board.columns.find((c) => c.id === e.target.value);
+                          if (dest) request(task, moveCard(task, dest, board.revision));
+                        }}
+                      >
+                        {board.columns.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="btn sm ghost"
+                        aria-label={`Move ${task.title} up`}
+                        disabled={!i}
+                        onClick={() => request(task, stepCard(task, column, board.revision, -1))}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        className="btn sm ghost"
+                        aria-label={`Move ${task.title} down`}
+                        disabled={i === column.taskIds.length - 1}
+                        onClick={() => request(task, stepCard(task, column, board.revision, 1))}
+                      >
+                        ↓
+                      </button>
+                      <IconButton
+                        icon="archive"
+                        ghost
+                        label={`Archive ${task.title}`}
+                        disabled={archiving}
+                        onClick={async () => {
+                          const next = column.taskIds[i + 1] ?? column.taskIds[i - 1];
+                          const lane = nodes.current.get(id)?.closest('section');
+                          if (await archive(board.repoId, task.revision, id))
+                            requestAnimationFrame(() => {
+                              if (document.activeElement === document.body)
+                                (nodes.current.get(next ?? '') ?? lane)?.querySelector('button')?.focus();
+                            });
+                        }}
+                      />
+                    </div>
+                  )}
+                  {state?.failed && (
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() =>
+                        request(task, {
+                          ...state.move,
+                          revision: task.revision,
+                          boardRevision: board.revision,
+                        })
+                      }
+                    >
+                      Retry move
+                    </button>
+                  )}
+                </article>
+              );
+            })}
+            <button className="btn ghost sm" type="button" onClick={() => edit(column.id)}>
+              <Icon name="plus" size="s" />
+              Add task
+            </button>
+          </section>
+        );
+      })}
+      {confirmation && (
+        <ConfirmModal
+          title={confirmation.task.completed ? 'Reopen task?' : 'Finish task?'}
+          body={`Move “${confirmation.task.title}” to ${confirmation.name}? Evidence stays with the card.`}
+          confirmLabel={confirmation.task.completed ? 'Reopen task' : 'Finish task'}
+          onCancel={() => confirm(undefined)}
+          onConfirm={() => {
+            void commit(confirmation.task, { ...confirmation.move, confirm: true });
+            confirm(undefined);
+          }}
+        />
+      )}
+    </>
+  );
+}

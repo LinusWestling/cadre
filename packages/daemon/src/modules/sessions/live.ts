@@ -81,6 +81,7 @@ import { StateWaiters } from './waiters.ts';
 const STOP_GRACE_MS = 5_000;
 
 export interface LiveRegistryDeps {
+  plan?: import('./sessionTasks.ts').BoardPolicy;
   dataDir: string;
   bus: EventBus;
   log: Logger;
@@ -141,7 +142,7 @@ export class LiveSessionRegistry implements SessionRegistry {
   constructor(deps: LiveRegistryDeps) {
     this.#deps = deps;
     this.#store = new SessionStore(deps.dataDir, deps.log);
-    this.#tasks = new SessionTasks(this.#store, deps.bus);
+    this.#tasks = new SessionTasks(this.#store, deps.bus, deps.plan);
     this.#catalog = new BackendCatalog(deps.dataDir, deps.log);
     this.#approvals = new Approvals(deps.bus);
     this.#delivery = new PromptDelivery({
@@ -149,6 +150,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       log: deps.log,
       prompts: () => deps.settings.get().prompts,
       tasksAvailable: () => this.#store.tasksAvailable,
+      taskAdmin: (e) => deps.plan?.level('board', taskRepo(e.summary)) === 'admin',
       shared: (e) =>
         this.list().some(
           (s) =>
@@ -671,6 +673,22 @@ export class LiveSessionRegistry implements SessionRegistry {
       }
       if (this.#stopping) fail('conflict', 'the app is shutting down');
     }
+    if (req.taskStart) {
+      summary.taskStartId = req.taskStart.clientSendId;
+      this.#handoffs.add(summary);
+      try {
+        await this.#tasks.bindNew({
+          ...req.taskStart,
+          repoId: root,
+          sessionId: summary.id,
+          previousId: null,
+          start: true,
+        });
+      } finally {
+        this.#handoffs.delete(summary);
+      }
+      if (this.#stopping) fail('conflict', 'the app is shutting down');
+    }
     this.#store.add(e);
     this.#deps.bus.emit('session.created', e.summary);
     if (mode === 'yolo')
@@ -682,8 +700,10 @@ export class LiveSessionRegistry implements SessionRegistry {
         id,
         at: t,
         text: req.prompt,
+        ...(req.taskStart ? { clientSendId: req.taskStart.clientSendId } : {}),
         ...(req.prompt.trim() === '/task delete'
           ? {
+              deleteTaskId: e.summary.task?.id,
               deleteTaskRevision: e.summary.taskRevision ?? 0,
               deleteTaskRepoId: e.summary.taskRepoId ?? e.summary.repoId,
             }
@@ -1403,20 +1423,32 @@ export class LiveSessionRegistry implements SessionRegistry {
     return this.#tasks.dismissTaskOffer(sessionId, offerId);
   }
 
+  board(repo: string) {
+    return this.#tasks.board(repo);
+  }
+  createBoardTask(p: ParsedParams<'session.createBoardTask'>, guard?: () => void) {
+    return this.#tasks.createBoardTask(p, guard);
+  }
+  changeBoard(p: ParsedParams<'session.changeBoard'>, guard?: () => void) {
+    return this.#tasks.changeBoard(p, guard);
+  }
+  bindTask(p: ParsedParams<'session.bindTask'>) {
+    return this.#tasks.bindTask(p);
+  }
   listTasks() {
     return this.#tasks.listTasks();
   }
 
-  archiveTask(repoId: string, revision: number) {
-    return this.#tasks.archiveTask(repoId, revision);
+  archiveTask(repoId: string, revision: number, taskId?: string) {
+    return this.#tasks.archiveTask(repoId, revision, taskId);
   }
 
   deleteArchivedTasks(tasks: ParsedParams<'session.deleteArchivedTasks'>['tasks']) {
     return this.#tasks.deleteArchivedTasks(tasks);
   }
 
-  restoreTask(repoId: string, revision: number) {
-    return this.#tasks.restoreTask(repoId, revision);
+  restoreTask(repoId: string, revision: number, taskId?: string, guard?: () => void) {
+    return this.#tasks.restoreTask(repoId, revision, taskId, guard);
   }
 
   getRepoTask(sessionId: string) {
@@ -1427,8 +1459,9 @@ export class LiveSessionRegistry implements SessionRegistry {
     sessionId: string,
     revision: number,
     changes: Pick<SessionTask, 'title' | 'criteria' | 'completed'> | null,
+    options?: { user?: boolean; taskId?: string; check?: () => void },
   ) {
-    return this.#tasks.updateRepoTask(sessionId, revision, changes);
+    return this.#tasks.updateRepoTask(sessionId, revision, changes, options);
   }
 
   setTask(params: ParsedParams<'session.setTask'>) {

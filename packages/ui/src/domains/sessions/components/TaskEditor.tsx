@@ -1,10 +1,12 @@
 import { type SessionSummary, type SessionTask, TASK_LIMITS } from '@aieditor/shared';
 import { useState } from 'react';
-import { IconButton } from '../../../design/controls.tsx';
+import { useAction } from '../../../api/action.ts';
+import { Checkbox, IconButton } from '../../../design/controls.tsx';
 import { Icon } from '../../../design/Icon.tsx';
 import { Modal } from '../../../design/Modal.tsx';
 import { Sheet } from '../../../design/Sheet.tsx';
-import { type TaskEdit, useDismissTaskOffer, useSaveTask } from '../data.ts';
+import { useApp } from '../../../state/app.tsx';
+import { type TaskEdit, useDismissTaskOffer, useRepoTasks, useSaveTask } from '../data.ts';
 import {
   type Criterion,
   type Offer,
@@ -12,6 +14,7 @@ import {
   offerDrafts,
   proposedTask,
   taskEditorState,
+  taskRepo,
   taskRevision,
 } from '../task.ts';
 
@@ -49,7 +52,12 @@ export function TaskEditor({ phone, ...props }: EditorProps & { phone?: boolean 
   const cancel = () => {
     if (!busy) props.onClose(false);
   };
-  const form = <TaskForm {...props} initial={initial} save={save} busy={busy} />;
+  const form = (
+    <>
+      {!initial && !props.task && <LinkTask session={props.session} onLinked={() => props.onClose(true)} />}
+      <TaskForm {...props} initial={initial} save={save} busy={busy} />
+    </>
+  );
   return phone ? (
     <Sheet title={title} onClose={cancel} testId="ph-task-edit">
       {form}
@@ -128,8 +136,6 @@ function TaskForm({
   const { locked, canSave, showStale } = taskEditorState(draft, taskRevision(session, task), busy);
   const suggestion = history.length ? undefined : offer;
   const expired = suggestion && session.taskOffer?.id !== suggestion.id;
-  const update = (index: number, patch: Partial<Criterion>) =>
-    setDraft({ ...draft, criteria: criteria.map((c, i) => (i === index ? { ...c, ...patch } : c)) });
   const editing = !!initial || history.length > 0;
   return (
     <form
@@ -139,7 +145,7 @@ function TaskForm({
         if (canSave && !expired && (await save({ ...draft, offerId: suggestion?.id }))) onClose(true);
       }}
     >
-      {!editing && <div className="t2 sm">Shared across all chats and worktrees in this repository.</div>}
+      {!editing && <div className="t2 sm">This chat and its child agents will track the task.</div>}
       {showStale && (
         <div className="stack gap-2">
           <div role="alert">
@@ -180,6 +186,87 @@ function TaskForm({
           />
         </label>
       )}
+      <CriteriaEditor
+        criteria={criteria}
+        evidenceOnly={evidenceOnly}
+        checks={checks}
+        showEvidence={editing || !offer}
+        locked={locked}
+        onChange={(criteria) => setDraft({ ...draft, criteria })}
+      />
+      <div className="row wrap">
+        <span className="sp" />
+        <button type="button" className="btn sm ghost" disabled={locked} onClick={() => onClose(false)}>
+          {suggestion && !expired ? 'Skip' : 'Cancel'}
+        </button>
+        <button type="submit" className="btn sm pri" disabled={!canSave || expired}>
+          {editing ? 'Save changes' : 'Track task'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function LinkTask({ session, onLinked }: { session: SessionSummary; onLinked: () => void }) {
+  const { api } = useApp();
+  const { active } = useRepoTasks();
+  const repoId = taskRepo(session);
+  const tasks = active.filter((e) => e.repoId === repoId && e.task.id);
+  const [link, busy] = useAction(async (task: SessionTask) => {
+    if (!task.id) return;
+    await api.call('session.bindTask', {
+      sessionId: session.id,
+      repoId,
+      taskId: task.id,
+      revision: task.revision,
+      previousId: null,
+    });
+    onLinked();
+  });
+  if (!tasks.length) return null;
+  return (
+    <div className="stack gap-2">
+      <strong>Link an existing task</strong>
+      {tasks.map(({ task }) => (
+        <button
+          type="button"
+          className="btn"
+          key={task.id}
+          disabled={busy || !task.criteria.length}
+          onClick={() => void link(task)}
+        >
+          {task.title}
+          {!task.criteria.length && ' · Add criteria on Board first'}
+        </button>
+      ))}
+      <strong>Or create a task</strong>
+    </div>
+  );
+}
+
+export function CriteriaEditor({
+  criteria,
+  evidenceOnly,
+  checks,
+  checkable,
+  minimum = 1,
+  showEvidence = true,
+  locked,
+  onChange,
+}: {
+  criteria: Criterion[];
+  evidenceOnly?: boolean;
+  checks?: string;
+  checkable?: boolean;
+  minimum?: number;
+  showEvidence?: boolean;
+  locked: boolean;
+  onChange: (next: Criterion[]) => void;
+}) {
+  const update = (index: number, patch: Partial<Criterion>) =>
+    onChange(criteria.map((c, i) => (i === index ? { ...c, ...patch } : c)));
+  return (
+    <>
       <div className="stack gap-2">
         <div className="t2 sm">
           {evidenceOnly
@@ -190,7 +277,16 @@ function TaskForm({
           // biome-ignore lint/suspicious/noArrayIndexKey: controlled fields in list order
           <div key={index} className="stack gap-1">
             <div className="row">
-              <span className="t3 mono sm">{String(index + 1).padStart(2, '0')}</span>
+              {checkable ? (
+                <Checkbox
+                  label={`Verify criterion ${index + 1}`}
+                  on={criterion.met}
+                  disabled={locked}
+                  onChange={(met) => update(index, { met })}
+                />
+              ) : (
+                <span className="t3 mono sm">{String(index + 1).padStart(2, '0')}</span>
+              )}
               {evidenceOnly ? (
                 <span className="pre-wrap">{criterion.text}</span>
               ) : (
@@ -206,17 +302,17 @@ function TaskForm({
                   onChange={(e) => update(index, { text: e.target.value })}
                 />
               )}
-              {!evidenceOnly && criteria.length > 1 && (
+              {!evidenceOnly && criteria.length > minimum && (
                 <IconButton
                   icon="trash"
                   ghost
                   disabled={locked}
                   label={`Remove criterion ${index + 1}`}
-                  onClick={() => setDraft({ ...draft, criteria: criteria.filter((_, i) => i !== index) })}
+                  onClick={() => onChange(criteria.filter((_, i) => i !== index))}
                 />
               )}
             </div>
-            {(editing || !offer) && (
+            {showEvidence && (
               <textarea
                 className="in"
                 rows={1}
@@ -228,7 +324,7 @@ function TaskForm({
                 onChange={(e) => update(index, { evidence: e.target.value })}
               />
             )}
-            {(editing || !offer) && checks && !criterion.evidence.includes(checks) && (
+            {showEvidence && checks && !criterion.evidence.includes(checks) && (
               <button
                 type="button"
                 className="btn sm ghost"
@@ -254,19 +350,12 @@ function TaskForm({
             type="button"
             className="btn sm ghost"
             disabled={locked}
-            onClick={() => setDraft({ ...draft, criteria: [...criteria, blank()] })}
+            onClick={() => onChange([...criteria, blank()])}
           >
             <Icon name="plus" size="s" /> Add criterion
           </button>
         )}
-        <span className="sp" />
-        <button type="button" className="btn sm ghost" disabled={locked} onClick={() => onClose(false)}>
-          {suggestion && !expired ? 'Skip' : 'Cancel'}
-        </button>
-        <button type="submit" className="btn sm pri" disabled={!canSave || expired}>
-          {editing ? 'Save changes' : 'Track task'}
-        </button>
       </div>
-    </form>
+    </>
   );
 }

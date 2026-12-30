@@ -1,0 +1,364 @@
+import { type PlanTodo, TASK_LIMITS } from '@aieditor/shared';
+import { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useAction } from '../../api/action.ts';
+import { Checkbox, IconButton } from '../../design/controls.tsx';
+import { Icon } from '../../design/Icon.tsx';
+import { Modal } from '../../design/Modal.tsx';
+import { useOpenRepository } from '../../domains/git/open.ts';
+import { useTodos } from '../../domains/plan/data.ts';
+import { DeleteItems, Filter, Tags } from '../../domains/plan/Fields.tsx';
+import { matches, parseTodo, version } from '../../domains/plan/logic.ts';
+import { useApp } from '../../state/app.tsx';
+import { listedRepos } from '../../state/repoLabel.ts';
+import { ImportIssues } from './ImportIssues.tsx';
+
+export function TodoView({
+  actions,
+  showBoard,
+}: {
+  actions: HTMLElement | null;
+  showBoard: (id: string) => void;
+}) {
+  const { api, toast } = useApp();
+  const { list, error, loaded, reload } = useTodos();
+  const [filter, filterBy] = useState('');
+  const [text, type] = useState('');
+  const [tags, setTags] = useState('');
+  const [tagEditor, toggleTags] = useState(false);
+  const [expanded, expand] = useState(false);
+  const [edit, editing] = useState<PlanTodo>();
+  const [promote, promoting] = useState<PlanTodo>();
+  const [remove, deleting] = useState<PlanTodo[]>();
+  const [importing, showImport] = useState(false);
+  const entry = useRef<HTMLInputElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const [pending, mark] = useState(new Map<string, PlanTodo>());
+  const items = list
+    .filter((x) => !x.taskId)
+    .map((row) => {
+      const preview = pending.get(row.id);
+      return preview?.revision === row.revision ? preview : row;
+    });
+  const shown = items.filter((x) => matches(x.tags, filter));
+  const active = shown.filter((x) => !x.archivedAt).sort((a, b) => a.createdAt - b.createdAt);
+  const done = shown.filter((x) => x.archivedAt).sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
+  const parsed = parseTodo(text, tags.split(/[ ,]+/));
+  const [add, adding] = useAction(async () => {
+    if (!parsed.text) return;
+    await api.call('plan.saveTodo', { id: crypto.randomUUID(), revision: 0, ...parsed });
+    type('');
+    setTags(filter);
+    entry.current?.focus();
+  });
+  const [check] = useAction(async (item: PlanTodo, undo = false) => {
+    mark((prev) => new Map(prev).set(item.id, { ...item, archivedAt: item.archivedAt ? null : Date.now() }));
+    try {
+      const saved = await api.call('plan.archiveTodo', { ...version(item), archived: !item.archivedAt });
+      toast(
+        (saved.archivedAt ? 'Completed “' : 'Reopened “') + item.text + '”',
+        'info',
+        undo ? undefined : { label: 'Undo', run: () => check(saved, true) },
+      );
+    } finally {
+      mark((prev) => {
+        const next = new Map(prev);
+        next.delete(item.id);
+        return next;
+      });
+    }
+  });
+  function row(item: PlanTodo) {
+    const complete = !!item.archivedAt;
+    return (
+      <div
+        key={item.id}
+        className={'plan-item' + (complete ? ' complete' : '')}
+        aria-busy={pending.has(item.id)}
+      >
+        <Checkbox
+          label={(complete ? 'Reopen ' : 'Complete ') + item.text}
+          on={complete}
+          disabled={pending.has(item.id) || !!item.target}
+          onChange={() => {
+            const boxes = Array.from(
+              body.current?.querySelectorAll<HTMLButtonElement>('.plan-item .chk:enabled') ?? [],
+            );
+            const i = boxes.indexOf(document.activeElement as HTMLButtonElement);
+            if (i >= 0) (boxes[i + 1] ?? boxes[i - 1] ?? entry.current)?.focus();
+            void check(item);
+          }}
+        />
+        <div className="grow min0">
+          {complete ? (
+            <span>{item.text}</span>
+          ) : (
+            <button
+              type="button"
+              className="plan-title"
+              disabled={!!item.target}
+              onClick={() => editing(item)}
+            >
+              {item.text}
+            </button>
+          )}
+          {item.source && (
+            <a href={item.source.url} className="t2 xs" target="_blank" rel="noreferrer">
+              {item.source.repo} #{item.source.number}
+            </a>
+          )}
+        </div>
+        <Tags tags={item.tags} />
+        {complete ? (
+          <IconButton
+            ghost
+            icon="trash"
+            disabled={pending.has(item.id)}
+            label={'Delete ' + item.text}
+            onClick={() => deleting([item])}
+          />
+        ) : item.target ? (
+          <button type="button" className="btn" onClick={() => promoting(item)}>
+            Retry
+          </button>
+        ) : (
+          <IconButton
+            ghost
+            icon="toBoard"
+            label={'Move to board · ' + item.text}
+            onClick={() => promoting(item)}
+          />
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="plan-scroll" ref={body}>
+      {actions &&
+        createPortal(
+          <button type="button" className="btn" onClick={() => showImport(true)}>
+            <Icon name="download" size="s" />
+            Import from GitHub
+          </button>,
+          actions,
+        )}
+      <div className="plan-todos">
+        <div className="plan-row">
+          <h2>To-do</h2>
+          <span className="t2 grow">{active.length} open</span>
+          <Filter
+            tags={items.flatMap((x) => x.tags)}
+            value={filter}
+            onChange={(v) => {
+              filterBy(v);
+              setTags(v);
+            }}
+          />
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!adding) void add();
+          }}
+        >
+          <div className="plan-entry">
+            <input
+              aria-label="New to-do"
+              placeholder="Add a to-do, optionally with #tags"
+              value={text}
+              readOnly={adding}
+              maxLength={500}
+              ref={entry}
+              onChange={(e) => type(e.target.value)}
+            />
+            <button
+              className="btn ghost"
+              type="button"
+              aria-expanded={tagEditor}
+              onClick={() => toggleTags(!tagEditor)}
+            >
+              # Tags
+            </button>
+            <button type="submit" className="btn pri" disabled={!parsed.text || adding}>
+              <Icon name="plus" size="s" />
+              {adding ? 'Adding…' : 'Add'}
+            </button>
+          </div>
+          {tagEditor ? (
+            <input
+              className="plan-input"
+              aria-label="Tags"
+              placeholder="Tags separated by spaces"
+              value={tags}
+              onChange={(e) => setTags(e.target.value)}
+            />
+          ) : (
+            <Tags tags={parsed.tags} />
+          )}
+        </form>
+        {error ? (
+          <button type="button" className="btn" onClick={() => reload()}>
+            Retry loading to-dos
+          </button>
+        ) : !loaded ? (
+          <span role="status">Loading…</span>
+        ) : active.length ? (
+          active.map(row)
+        ) : (
+          <div className="plan-empty">
+            {filter
+              ? 'No open to-dos with this tag.'
+              : done.length
+                ? 'All caught up.'
+                : 'Add your first to-do above.'}
+          </div>
+        )}
+        {!!done.length && (
+          <div className="plan-completed">
+            <div className="plan-row">
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => expand(!expanded)}
+                aria-expanded={expanded}
+              >
+                <Icon name={expanded ? 'up' : 'cd'} size="s" /> Completed · {done.length}
+              </button>
+              <span className="grow" />
+              <button
+                type="button"
+                className="btn ghost"
+                disabled={done.some((x) => pending.has(x.id))}
+                onClick={() => deleting(done)}
+              >
+                {filter ? 'Delete shown' : 'Delete all completed'}
+              </button>
+            </div>
+            {expanded && done.map(row)}
+          </div>
+        )}
+      </div>
+      {edit && <Edit item={edit} close={() => editing(undefined)} />}
+      {remove && <DeleteItems items={remove} close={() => deleting(undefined)} />}
+      {promote && <Promote item={promote} close={() => promoting(undefined)} show={showBoard} />}
+      {importing && <ImportIssues items={list} close={() => showImport(false)} />}
+    </div>
+  );
+}
+
+function Edit({ item, close }: { item: PlanTodo; close: () => void }) {
+  const { api } = useApp();
+  const [text, type] = useState(item.text);
+  const [tags, tag] = useState(item.tags.join(' '));
+  const [save, busy] = useAction(async () => {
+    await api.call('plan.saveTodo', { ...version(item), ...parseTodo(text, tags.split(/[ ,]+/)) });
+    close();
+  });
+  return (
+    <Modal
+      title="Edit to-do"
+      onClose={close}
+      footer={
+        <>
+          <button type="button" className="btn ghost" onClick={close}>
+            Cancel
+          </button>
+          <button type="submit" form="plan-edit" className="btn pri" disabled={busy || !text.trim()}>
+            Save
+          </button>
+        </>
+      }
+    >
+      <form
+        id="plan-edit"
+        className="plan-stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!busy) void save();
+        }}
+      >
+        <label className="plan-label">
+          To-do
+          <input className="plan-input" value={text} maxLength={500} onChange={(e) => type(e.target.value)} />
+        </label>
+        <label className="plan-label">
+          Tags
+          <input className="plan-input" value={tags} onChange={(e) => tag(e.target.value)} />
+        </label>
+      </form>
+    </Modal>
+  );
+}
+
+function Promote({ item, close, show }: { item: PlanTodo; close: () => void; show: (id: string) => void }) {
+  const { api, repo, repos, setRepo, labelOf, toast } = useApp();
+  const choices = listedRepos(repos);
+  const [id, choose] = useState(item.checkout ?? item.target ?? repo?.id ?? choices[0]?.id ?? '');
+  const { openFolder, available } = useOpenRepository((r) => choose(r.id));
+  const tooLong = item.text.length > TASK_LIMITS.title;
+  const [create, busy] = useAction(async () => {
+    const project = await api.call('repo.get', { repoId: id });
+    const result = await api.call('plan.promote', { ...version(item), repoId: id });
+    close();
+    setRepo(project);
+    show(result.taskId);
+    toast('Task created', 'info', {
+      label: 'Show task',
+      run: () => {
+        setRepo(project);
+        show(result.taskId);
+      },
+    });
+  });
+  return (
+    <Modal
+      title="Create board task"
+      onClose={() => {
+        if (!busy) close();
+      }}
+      footer={
+        <>
+          <button type="button" className="btn ghost" disabled={busy} onClick={close}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn pri"
+            onClick={() => create()}
+            disabled={busy || !id || tooLong}
+          >
+            {busy ? 'Creating…' : 'Create task'}
+          </button>
+        </>
+      }
+    >
+      <div className="plan-stack">
+        <b>{item.text}</b>
+        {tooLong && <span role="alert">Shorten the title to {TASK_LIMITS.title} characters first.</span>}
+        {choices.length > 0 ? (
+          <label className="plan-label">
+            Repository
+            <select
+              className="plan-input"
+              value={id}
+              disabled={busy || !!item.target}
+              onChange={(e) => choose(e.target.value)}
+            >
+              {choices.map((r) => (
+                <option value={r.id} key={r.id}>
+                  {labelOf(r)}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          available && (
+            <button type="button" className="btn" onClick={openFolder}>
+              Open repository
+            </button>
+          )
+        )}
+      </div>
+    </Modal>
+  );
+}

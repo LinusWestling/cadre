@@ -84,3 +84,5 @@ itself, proven with App Attest (D120), then `push.native.register` sends the APN
 choice, optional ActivityKit push-to-start token, and a separate 32-byte AES key over its authenticated device
 connection. `push.native.activity` sets the push-to-start token when key is omitted, or adds or removes the update token for one activity key. These are device-only
 methods; alert plaintext never goes to the relay (D118).
+
+Plan contracts live in `domain/plan.ts` and `methods/plan.ts`. Protocol 2 requires task identities for the new board writer.

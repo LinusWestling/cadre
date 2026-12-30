@@ -1,4 +1,5 @@
 import type { GitPullRequest, ParsedParams } from '@aieditor/shared';
+import { planIssue } from '@aieditor/shared';
 import { fail } from '../../core/errors.ts';
 import type { RepoRef } from './action.ts';
 import { runGit } from './runner.ts';
@@ -159,4 +160,44 @@ export async function createPullRequest(
   if (!Number.isSafeInteger(number))
     return fail('git_failed', 'Branch pushed. Refresh to check the pull request on GitHub.');
   return { number, url: pullUrl(p.github, number), head: snapshot.head, base: p.base, ci: 'unknown' };
+}
+
+export function issuePage(raw: string, { github, limit }: ParsedParams<'git.listIssues'>) {
+  const rows = json(raw);
+  if (!Array.isArray(rows)) return fail('git_failed', 'Could not read GitHub issues.');
+  const issues = rows.slice(0, limit).map((row) => {
+    if (
+      typeof row?.id !== 'string' ||
+      !row.id ||
+      typeof row.url !== 'string' ||
+      row.url.toLowerCase() !== `https://github.com/${github}/issues/${row.number}`.toLowerCase()
+    )
+      return fail('git_failed', 'Invalid GitHub issue source.');
+    const result = planIssue.safeParse({
+      title: row.title,
+      key: `github.com:${row.id}`,
+      repo: github,
+      number: row.number,
+      url: row.url,
+    });
+    if (!result.success) return fail('git_failed', 'Could not read GitHub issue metadata.');
+    return result.data;
+  });
+  return { issues, more: rows.length > limit };
+}
+export async function listIssues(path: string, p: ParsedParams<'git.listIssues'>, signal: AbortSignal) {
+  const args = [
+    'issue',
+    'list',
+    '--repo',
+    `github.com/${p.github}`,
+    '--state',
+    'open',
+    '--limit',
+    String(p.limit + 1),
+    '--json',
+    'id,title,url,number',
+  ];
+  if (p.query) args.push('--search', p.query);
+  return issuePage(await gh({ id: 'issues', path }, args, signal), p);
 }

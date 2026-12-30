@@ -199,6 +199,15 @@ function useCommands(status: GitStatus | undefined): Command[] {
         },
       },
       {
+        id: 'tab.plan',
+        icon: 'plan',
+        title: 'Go to Plan',
+        run: () => {
+          overlays.closeSettings();
+          setTab('plan');
+        },
+      },
+      {
         id: 'tab.review',
         icon: 'commit',
         title: 'Go to Code review',

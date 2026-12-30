@@ -1,0 +1,81 @@
+import type { PlanNote } from '@aieditor/shared';
+import { afterEach, expect, it, vi } from 'vitest';
+import { FakeApi } from '../../../test/support/fakeApi.ts';
+import { ApiError } from '../../api/client.ts';
+import { emptyNote, NoteDrafts } from './drafts.ts';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+function setup() {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  api.state = 'open';
+  api.answer('plan.saveNote', (p) => ({ ...emptyNote(p.id), ...p, revision: p.revision + 1 }));
+  return { api, drafts: new NoteDrafts(api) };
+}
+it('acknowledges only the submitted revision and serializes the next edit', async () => {
+  const { api, drafts } = setup();
+  let finish!: (n: PlanNote) => void;
+  const first = new Promise<PlanNote>((resolve) => {
+    finish = resolve;
+  });
+  api.answer('plan.saveNote', (p) => (p.revision ? { ...emptyNote(p.id), ...p, revision: 2 } : first));
+  const a = { ...emptyNote('a'), text: 'first' };
+  drafts.edit(a);
+  await vi.advanceTimersByTimeAsync(450);
+  drafts.edit({ ...a, text: 'latest' });
+  await vi.advanceTimersByTimeAsync(450);
+  expect(api.calls).toHaveLength(1);
+  expect(drafts.snapshot().get('a')?.status).toBe('pending');
+  finish({ ...a, revision: 1 });
+  await vi.advanceTimersByTimeAsync(1);
+  expect(api.calls.at(-1)?.params).toMatchObject({ revision: 1, text: 'latest' });
+  expect(drafts.snapshot().get('a')).toMatchObject({
+    status: 'saved',
+    note: { revision: 2, text: 'latest' },
+  });
+});
+it('flushes continuous typing at two seconds and a second note independently on blur', async () => {
+  const { api, drafts } = setup();
+  for (let i = 0; i < 5; i++) {
+    drafts.edit({ ...emptyNote('a'), text: String(i) });
+    await vi.advanceTimersByTimeAsync(400);
+  }
+  expect(api.calls).toHaveLength(1);
+  expect(api.calls[0]?.params).toMatchObject({ text: '4' });
+  drafts.edit({ ...emptyNote('b'), text: 'different' });
+  await drafts.flush('b');
+  expect(api.calls).toHaveLength(2);
+});
+it('keeps failed drafts through edits until an explicit retry and drops them on revocation', async () => {
+  const { api, drafts } = setup();
+  api.answer('plan.saveNote', () => {
+    throw new Error('offline');
+  });
+  drafts.edit({ ...emptyNote('a'), text: 'one' });
+  expect(await drafts.flushAll()).toBe(false);
+  drafts.edit({ ...emptyNote('a'), text: 'two' });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(api.calls).toHaveLength(1);
+  expect(drafts.snapshot().get('a')).toMatchObject({ status: 'failed', note: { text: 'two' } });
+  api.answer('plan.saveNote', (p) => ({ ...emptyNote(p.id), ...p, revision: 1 }));
+  expect(await drafts.flushAll(true)).toBe(true);
+  drafts.clear();
+  expect(drafts.snapshot().size).toBe(0);
+});
+it('reconciles an unacknowledged save and never overwrites a newer remote version', async () => {
+  const { api, drafts } = setup();
+  const n = { ...emptyNote('a'), text: 'mine', revision: 2 };
+  api.answer('plan.saveNote', () => {
+    throw Error('offline');
+  });
+  drafts.edit(n);
+  await drafts.flush('a');
+  api.answer('plan.readNote', () => ({ ...n, text: 'other', revision: 3 }));
+  await drafts.reconnect();
+  expect(drafts.snapshot().get('a')?.error).toBeInstanceOf(ApiError);
+  expect(drafts.snapshot().get('a')?.note.text).toBe('mine');
+  expect(api.calls).toHaveLength(2);
+  drafts.clear();
+});

@@ -9,6 +9,7 @@ import { Glyph } from '../design/layout.tsx';
 import { Modal } from '../design/Modal.tsx';
 import { Popover } from '../design/Popover.tsx';
 import { useSetupCommand } from '../domains/agents/useConnect.ts';
+import { useNoteDrafts } from '../domains/plan/drafts.ts';
 import { isBusy } from '../domains/sessions/logic.ts';
 import { useApp } from '../state/app.tsx';
 import { desktop } from '../state/desktop.ts';
@@ -70,7 +71,11 @@ function useRunning(active: boolean): Running | null {
 export function QuitModal() {
   const { quit } = useOverlays();
   const { api } = useApp();
+  const { drafts, dirty } = useNoteDrafts();
   const running = useRunning(quit);
+  useEffect(() => {
+    if (quit) void drafts.flushAll();
+  }, [drafts, quit]);
   const setup = useSetupCommand();
   const terminal = useRpc('terminal.list', quit && api.role === 'desktop' ? {} : null);
   const commands = (terminal.data ?? []).filter((t) => t.command && t.alive);
@@ -86,6 +91,7 @@ export function QuitModal() {
   useEffect(() => {
     if (
       quit &&
+      !dirty.length &&
       running &&
       !terminal.loading &&
       !commands.length &&
@@ -100,6 +106,41 @@ export function QuitModal() {
     }
   });
   if (!quit || !running || (terminal.loading && api.state === 'open' && api.role === 'desktop')) return null;
+  if (dirty.length)
+    return (
+      <Modal
+        title="Unsaved notes"
+        onClose={close}
+        footer={
+          <>
+            <button type="button" className="btn" onClick={close}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn danger"
+              disabled={dirty.some((d) => d.status === 'saving')}
+              onClick={() => drafts.clear()}
+            >
+              Discard edits
+            </button>
+            <button type="button" className="btn pri" onClick={() => drafts.flushAll(true)}>
+              Retry
+            </button>
+          </>
+        }
+      >
+        {dirty.map(({ note, error }) => (
+          <div key={note.id} className="plan-row">
+            <span className="ell grow">{note.text || 'Untitled'}</span>
+            <span>{error?.message ?? 'Saving…'}</span>
+            <button type="button" className="btn" onClick={() => navigator.clipboard.writeText(note.text)}>
+              Copy text
+            </button>
+          </div>
+        ))}
+      </Modal>
+    );
   const items: string[] = commands.map((t) => t.title);
   if (!items.length && activeSetup)
     items.push(setup.kind === 'install' ? 'Agent installation' : 'Agent sign-in');

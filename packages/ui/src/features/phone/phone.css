@@ -875,3 +875,7 @@ html[data-theme="dark"] .phone.app button.btn.danger.fillb {
 .pspacer {
   min-height: var(--s6);
 }
+@media(max-width:400px){
+ .phone.app .phome-h{gap:4px;padding-inline:12px}
+ .phone.app .phome-h .pusage{padding:0 10px;gap:4px;max-width:76px;overflow:hidden}
+}

@@ -136,7 +136,7 @@ describe('tracked parent chats', () => {
     for (const chats of [[{ ...first, archived: true }], []]) {
       const rows = taskRows(chats);
       expect(rows.some((s) => s.task)).toBe(false);
-      expect(taskPins(rows, active).get(first.repoId)).toEqual({ ...active[0], chatId: undefined });
+      expect(taskPins(rows, active).get(first.repoId)).toEqual([{ ...active[0], chatId: undefined }]);
     }
     expect(taskPins(taskRows([first]), []).size).toBe(0);
   });
@@ -144,7 +144,7 @@ describe('tracked parent chats', () => {
   it('keeps one active task button across worktrees and targets the main repository for archive', () => {
     const linked = { ...next, repoId: 'checkout', taskRepoId: first.repoId, task };
     const pins = taskPins(taskRows([first, linked]), [{ repoId: first.repoId, task }]);
-    expect([...pins]).toEqual([['checkout', { repoId: first.repoId, task, chatId: next.id }]]);
+    expect([...pins]).toEqual([['checkout', [{ repoId: first.repoId, task, chatId: next.id }]]]);
   });
 
   it('pins once on the current chat without hiding any predecessor, request, working child or independent chat', () => {
@@ -382,4 +382,20 @@ it('keeps a pin in place while its task is edited, so the ring can draw its last
   const task = { title: 'Ship it', revision: 1 } as SessionTask;
   expect(taskPinKey('r1', { ...task, revision: 2 })).toBe(taskPinKey('r1', task));
   expect(taskPinKey('r1', { ...task, title: 'Next' })).not.toBe(taskPinKey('r1', task));
+});
+
+it('preserves separate same-title pins and avoids routing to a historical link after a rebind', () => {
+  const a = { ...task, id: 'a', sessionIds: [first.id, next.id] };
+  const b = { ...task, id: 'b', sessionIds: [next.id] };
+  const peers = [{ ...first, task: a }, { ...next, task: b }, other];
+  expect(taskFor(other, peers)).toBeUndefined();
+  expect(taskFor(peers[0]!, peers)).toBe(a);
+  expect(taskPinKey('repo', a)).not.toBe(taskPinKey('repo', b));
+  const pins = taskPins(
+    taskRows(peers),
+    [a, b].map((task) => ({ repoId: 'repo', task })),
+  );
+  expect(pins.get('repo')?.map((p) => p.chatId)).toEqual([first.id, next.id]);
+  expect(taskMilestone(a, { ...b, revision: 3, completed: true })).toBeUndefined();
+  expect(taskConfirmationAction({ action: 'remove', snapshot: a }, b)).toBe('review');
 });

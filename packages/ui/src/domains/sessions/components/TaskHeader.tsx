@@ -148,7 +148,7 @@ function TrackedTask(
         ]
       : []),
     {
-      label: 'Remove tracking…',
+      label: 'Archive task…',
       icon: 'trash',
       divider: true,
       danger: true,
@@ -276,7 +276,12 @@ function ConfirmTask({
   const action = taskConfirmationAction(confirm, task);
   const [save, saving] = useSaveTask(sessionId);
   const [remove, removing] = useAction(async () => {
-    await api.call('session.deleteTask', { sessionId, revision: snapshot.revision, confirm: true });
+    await api.call('session.deleteTask', {
+      sessionId,
+      taskId: snapshot.id,
+      revision: snapshot.revision,
+      confirm: true,
+    });
     onClose(true);
   });
   const busy = saving || removing;
@@ -305,13 +310,10 @@ function ConfirmTask({
   const deleting = confirm.action === 'remove';
   return (
     <ConfirmModal
-      title={deleting ? 'Remove tracking?' : 'Complete with open criteria?'}
+      title={deleting ? 'Archive task?' : 'Complete with open criteria?'}
       body={
         deleting ? (
-          <>
-            This removes “{snapshot.title}” and its criteria and evidence from every chat and worktree in this
-            repository. Chats and files stay.
-          </>
+          <>Archive “{snapshot.title}” across this repository? Chats and evidence stay available.</>
         ) : (
           <>
             “{snapshot.title}” has {taskStatus(snapshot).open.length} unverified{' '}
@@ -323,7 +325,7 @@ function ConfirmTask({
       glyph={deleting ? 'trash' : 'warn'}
       glyphTone={deleting ? 'bad' : 'warn'}
       danger={deleting}
-      confirmLabel={deleting ? 'Remove tracking' : 'Complete anyway'}
+      confirmLabel={deleting ? 'Archive task' : 'Complete anyway'}
       busy={busy}
       onCancel={cancel}
       onConfirm={() => void submit()}
@@ -404,6 +406,7 @@ function TaskDetails({
       <div className="task-body stack gap-3">
         <div className="stack gap-1">
           <strong className="lg">{task.title}</strong>
+          {task.description && <div className="pre-wrap">{task.description}</div>}
           <div className="t2 sm">{repo ? labelOf(repo) : 'Repository'} · All worktrees</div>
           {!!task.mergedTitles?.length && (
             <div className="t2 sm">Includes earlier tasks · {task.mergedTitles.join(' · ')}</div>

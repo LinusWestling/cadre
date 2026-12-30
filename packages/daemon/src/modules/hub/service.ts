@@ -21,6 +21,7 @@ import {
 import { fail } from '../../core/errors.ts';
 import type { EventBus } from '../../core/events.ts';
 import type { Logger } from '../../core/log.ts';
+import type { PlanStore } from '../plan/index.ts';
 import type { SessionRegistry } from '../sessions/registry.ts';
 import type { SettingsStore } from '../settings/index.ts';
 import { HubConnections } from './connections.ts';
@@ -31,13 +32,14 @@ import { HubInactivity, type InactivityTiming } from './inactivity.ts';
 import { HubLimitOverrides } from './limitOverrides.ts';
 import { HubLimitResumes } from './limitResumes.ts';
 import { HubLoginResumes, type LoginResumeTiming } from './loginResumes.ts';
+import { personalTool, requestPlanDelete } from './personalTool.ts';
 import type { HubLimits } from './policy.ts';
 import { childPermissions, listAgents, listSessions, parentMayAnswer, readSession } from './queries.ts';
 import { RecoveryGate } from './recoveryGate.ts';
 import { DONE_STATES, HubReports } from './reports.ts';
 import { HubRestartResumes } from './restartResumes.ts';
 import { HubSpawns, type SpawnAnswer } from './spawns.ts';
-import { repoTaskTool } from './taskTools.ts';
+import { boardTool, repoTaskTool } from './taskTools.ts';
 import { usageCrossings, usageRecipients } from './usageNotices.ts';
 
 export { HubToolError } from './error.ts';
@@ -61,6 +63,7 @@ export interface HubWorktrees {
 }
 
 export interface HubDeps {
+  plan?: PlanStore;
   devPreview?: (
     caller: SessionSummary,
     input: HubToolInput<'dev_preview'>,
@@ -277,6 +280,10 @@ export class HubService {
     }
     const caller = this.#d.sessions.get(callerId);
     if (!caller) throw new HubToolError('your session is no longer known to the hub');
+    if (['get_task', 'offer_task', 'delete_task', 'update_task'].includes(name)) {
+      if (!this.#d.plan) throw new HubToolError('Board access denied.');
+      this.#d.plan.require('board', name !== 'get_task', caller.taskRepoId ?? caller.repoId);
+    }
     const input = parsed.data as HubToolInput<N>;
     const out = await this.#dispatch(caller, name, input, signal);
     return out as HubToolResultMap[N];
@@ -284,11 +291,20 @@ export class HubService {
 
   async #dispatch(caller: SessionSummary, name: HubToolName, input: unknown, signal?: AbortSignal) {
     switch (name) {
+      case 'request_plan_delete':
+        return requestPlanDelete(this.#d, caller, input as HubToolInput<'request_plan_delete'>);
+      case 'plan_items':
+        return personalTool(this.#d, caller, input as HubToolInput<'plan_items'>);
       case 'dev_preview':
         if (!this.#d.devPreview) throw new HubToolError('Dev server preview requires the desktop app.');
         return this.#d.devPreview(caller, input as HubToolInput<'dev_preview'>, signal);
       case 'list_sessions':
         return listSessions(this.#d, caller);
+      case 'list_board':
+      case 'create_board_task':
+      case 'move_board_task':
+      case 'restore_board_task':
+        return boardTool(this.#d.sessions, this.#d.plan, caller, name, input);
       case 'offer_task':
         return { shown: await this.#d.sessions.setTaskOffer(caller.id, input as HubToolInput<'offer_task'>) };
       case 'get_task':
