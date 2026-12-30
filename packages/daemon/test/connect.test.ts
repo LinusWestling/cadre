@@ -1,5 +1,6 @@
 import { CLOSE, type ConnectChannel, connectProtocol, PROTOCOL_VERSION } from '@aieditor/shared';
 import { expect, it, vi } from 'vitest';
+import type WebSocket from 'ws';
 import * as jsonFile from '../src/core/jsonFile.ts';
 import { Devices } from '../src/modules/remote/devices.ts';
 import { registerRemote } from '../src/modules/remote/index.ts';
@@ -8,6 +9,7 @@ import { ConnectSocket, startConnect } from '../src/server/connect.ts';
 import { WsServer } from '../src/server/ws.ts';
 import { device, TEST_TOKEN, testContext } from './support/context.ts';
 import { eventually } from './support/eventually.ts';
+import { RelaySocket } from './support/relaySocket.ts';
 import type { Frame } from './support/ws.ts';
 
 it.each(['desktop', 'self'])('pairs, filters and durably revokes (%s)', async (by) => {
@@ -152,7 +154,8 @@ it.each(['desktop', 'self'])('pairs, filters and durably revokes (%s)', async (b
       expect(await devices.verify(token, p.id)).toBeNull();
     } else expect(await devices.revoke(String(welcome.deviceId))).toBe(true);
     await eventually(() => close.mock.calls.length);
-    expect(close).toHaveBeenCalledWith(CLOSE.revoked);
+    if (by === 'desktop') expect(close).toHaveBeenCalledExactlyOnceWith(CLOSE.revoked, 'revoked');
+    else expect(close).toHaveBeenCalledExactlyOnceWith(CLOSE.revoked);
     expect(await devices.verify(token, p.id)).toBeNull();
     expect(server.clientCount).toBe(0);
   } finally {
@@ -188,6 +191,76 @@ it('does not open a socket for missing grants or late credentials after shutdown
   stop2();
   expect(open).not.toHaveBeenCalled();
 });
+
+it.each(['active', 'backoff'])(
+  'refreshes grants, resets backoff on ready and stops while %s',
+  async (when) => {
+    const { channel, generateIdentity } = await connectProtocol();
+    const [desktop, phone] = await Promise.all([generateIdentity(), generateIdentity()]);
+    let grant = 0;
+    let peer: ConnectChannel | undefined;
+    const credentials = vi.fn(async () => ({
+      grant: `grant-${++grant}`,
+      privateKey: desktop.privateKey,
+      peer: phone.id,
+    }));
+    const accept = vi.fn();
+    let raw!: RelaySocket;
+    const open = vi.fn((_grant: string) => {
+      raw = new RelaySocket();
+      raw.deliver = (data) => peer?.receive(data);
+      return raw as unknown as WebSocket;
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const stop = startConnect({ credentials }, accept, open);
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(open).toHaveBeenCalledExactlyOnceWith('grant-1');
+      const first = raw;
+      first.emit('open');
+      first.emit('close');
+      first.emit('close');
+      await vi.advanceTimersByTimeAsync(999);
+      expect(credentials).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(open).toHaveBeenNthCalledWith(2, 'grant-2');
+      raw.emit('close');
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(credentials).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(open).toHaveBeenNthCalledWith(3, 'grant-3');
+      const third = raw;
+      third.emit('open');
+      peer = channel({
+        side: 'phone',
+        privateKey: phone.privateKey,
+        peer: desktop.id,
+        write: (data) => queueMicrotask(() => third.emit('message', Buffer.from(data), true)),
+        ready: vi.fn(),
+        close: vi.fn(),
+        message: vi.fn(),
+      });
+      await vi.waitFor(() => expect(accept).toHaveBeenCalledOnce());
+      third.emit('close');
+      await vi.advanceTimersByTimeAsync(999);
+      expect(credentials).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(open).toHaveBeenNthCalledWith(4, 'grant-4');
+      const fourth = raw;
+      fourth.emit('open');
+      if (when === 'backoff') fourth.emit('close');
+      stop();
+      expect(fourth.terminate).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(credentials).toHaveBeenCalledTimes(4);
+      expect(open).toHaveBeenCalledTimes(4);
+    } finally {
+      stop();
+      peer?.close();
+      vi.useRealTimers();
+    }
+  },
+);
 
 it('a duplicate or abandoned confirmation cannot leave a registered Connect device', async () => {
   const { ctx, bus } = await testContext();

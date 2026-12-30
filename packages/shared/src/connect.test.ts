@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { type ConnectChannel, channel, generateIdentity } from './connect.ts';
 import { ConnectFrames } from './connectFrames.ts';
 
-async function pair(wrong?: 'phone' | 'desktop') {
+async function pair(wrong?: 'phone' | 'desktop', drain?: () => Promise<void>) {
   const d = await generateIdentity();
   const p = await generateIdentity();
   const stranger = await generateIdentity();
@@ -20,6 +20,7 @@ async function pair(wrong?: 'phone' | 'desktop') {
     peer: wrong === 'phone' ? stranger.id : p.id,
     ready: desktopReady,
     close: closed,
+    drain,
     message: desktopMessage,
     write: (data) => {
       wire.push(data.slice());
@@ -92,6 +93,36 @@ describe('Connect secure stream', () => {
     expect(p.wire[0]?.length).toBeLessThan(1024);
     p.phone.close();
     p.desktop.close();
+  });
+
+  it('contains an asynchronous final transport failure and closes once', async () => {
+    const drain = vi.fn(async () => {
+      throw new Error('drain failed');
+    });
+    const p = await pair(undefined, drain);
+    try {
+      expect(() => p.desktop.end(4410)).not.toThrow();
+      expect(drain).toHaveBeenCalledOnce();
+      await vi.waitFor(() => expect(p.closed).toHaveBeenCalledWith(undefined));
+      p.desktop.close();
+      expect(p.closed.mock.calls.filter(([code]) => code === undefined)).toHaveLength(1);
+    } finally {
+      p.desktop.close();
+      p.phone.close();
+    }
+  });
+
+  it.each([undefined, 'retry in 30s'])('accepts a legacy or extended close frame (%s)', async (reason) => {
+    const p = await pair();
+    try {
+      p.desktop.end(4429, undefined, reason);
+      const args = reason === undefined ? [4429] : [4429, reason];
+      await vi.waitFor(() => expect(p.closed).toHaveBeenCalledWith(...args));
+      expect(p.phoneMessage).not.toHaveBeenCalled();
+    } finally {
+      p.desktop.close();
+      p.phone.close();
+    }
   });
 
   it('bounds decoding and refuses compressed input from phones', async () => {

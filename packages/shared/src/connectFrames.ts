@@ -37,7 +37,7 @@ async function transform(input: Uint8Array, decompress: boolean): Promise<Uint8A
 export class ConnectFrames {
   private readonly phone: boolean;
   private readonly text = new ConnectText();
-  private readonly output: (bytes: Uint8Array) => void;
+  private readonly output: (bytes: Uint8Array) => void | Promise<void>;
   private readonly deliver: (json: string) => void;
   private readonly failed: () => void;
   private readonly buffer = new Uint8ArrayList();
@@ -54,7 +54,7 @@ export class ConnectFrames {
 
   constructor(
     phone: boolean,
-    output: (bytes: Uint8Array) => void,
+    output: (bytes: Uint8Array) => void | Promise<void>,
     deliver: (json: string) => void,
     failed: () => void,
   ) {
@@ -107,7 +107,7 @@ export class ConnectFrames {
         new DataView(packet.buffer).setUint32(0, data.length + 1);
         packet[4] = Number(compressed);
         packet.set(data, 5);
-        this.output(packet);
+        await this.output(packet);
         this.queued -= size - batch.length;
         this.count -= batch.length;
       })

@@ -14,6 +14,11 @@ export interface ConnectHost {
   compressStatus?: boolean;
 }
 
+const MAX_RAW_BUFFERED = 1024 * 1024;
+const MAX_PENDING = 8 * 1024 * 1024;
+const BUFFER_RECHECK_MS = 10;
+const SEND_TIMEOUT_MS = 8000;
+
 export const CONNECT_URL = `wss://relay.${APP_SLUG}.norrbits.com/connect/v1/socket`;
 
 function dial(grant: string) {
@@ -55,10 +60,14 @@ export class ConnectSocket extends EventEmitter {
   send(json: string, status = false) {
     if (this.readyState === this.OPEN) this.#channel.send(json, status && this.#compressStatus);
   }
-  close(code = 1000) {
-    this.#channel.end(code);
+  close(code = 1000, reason?: string) {
+    if (this.readyState !== this.OPEN) return;
+    this.readyState = WebSocket.CLOSING;
+    this.#channel.end(code, undefined, reason);
   }
   endWithReply(code: number, reply: RpcResponse) {
+    if (this.readyState !== this.OPEN) return;
+    this.readyState = WebSocket.CLOSING;
     this.#channel.end(code, reply);
   }
   terminate() {
@@ -95,14 +104,63 @@ export function startConnect(host: ConnectHost, accept: (socket: ConnectSocket) 
       let session: ConnectSocket | undefined;
       let secure: ConnectChannel | undefined;
       let done = false;
+      const queue: Uint8Array[] = [];
+      let pendingBytes = 0;
+      let sending = false;
+      let sendTimeout: NodeJS.Timeout | undefined;
+      let bufferRecheck: NodeJS.Timeout | undefined;
+      let drainPromise: Promise<void> | undefined;
+      let resolveDrain: (() => void) | undefined;
+      const drained = () => {
+        resolveDrain?.();
+        resolveDrain = undefined;
+        drainPromise = undefined;
+      };
       const finish = () => {
         if (done) return;
         done = true;
         disconnect = undefined;
+        clearTimeout(sendTimeout);
+        clearTimeout(bufferRecheck);
+        queue.length = 0;
+        pendingBytes = 0;
         secure?.close();
+        drained();
         session?.disconnected();
         raw.terminate();
         again();
+      };
+      // Keep at most one binary message in ws. Only its callback frees bytes
+      // and starts the next send, including those already encrypted before a close.
+      const pump = () => {
+        if (done || sending || bufferRecheck) return;
+        const data = queue[0];
+        if (!data) return;
+        if (raw.readyState !== WebSocket.OPEN) return finish();
+        sendTimeout ??= setTimeout(finish, SEND_TIMEOUT_MS).unref();
+        if (raw.bufferedAmount + data.length > MAX_RAW_BUFFERED) {
+          bufferRecheck = setTimeout(() => {
+            bufferRecheck = undefined;
+            pump();
+          }, BUFFER_RECHECK_MS).unref();
+          return;
+        }
+        queue.shift();
+        sending = true;
+        try {
+          raw.send(data, { binary: true, compress: false }, (error) => {
+            if (done) return;
+            if (error) return finish();
+            clearTimeout(sendTimeout);
+            sendTimeout = undefined;
+            pendingBytes -= data.length;
+            sending = false;
+            if (pendingBytes === 0) drained();
+            else queueMicrotask(pump);
+          });
+        } catch {
+          finish();
+        }
       };
       disconnect = finish;
       raw.on('error', finish).on('close', finish).on('ping', finish).on('pong', finish);
@@ -113,11 +171,17 @@ export function startConnect(host: ConnectHost, accept: (socket: ConnectSocket) 
           peer,
           privateKey,
           write(data) {
-            if (done || raw.readyState !== WebSocket.OPEN || raw.bufferedAmount + data.length > 1024 * 1024)
-              throw new Error('Connect backpressure');
-            raw.send(data, { binary: true, compress: false }, (error) => {
-              if (error) finish();
+            if (done || pendingBytes + data.length > MAX_PENDING) throw new Error('Connect backpressure');
+            queue.push(data);
+            pendingBytes += data.length;
+            pump();
+          },
+          drain() {
+            if (pendingBytes === 0) return;
+            drainPromise ??= new Promise<void>((resolve) => {
+              resolveDrain = resolve;
             });
+            return drainPromise;
           },
           ready() {
             if (!secure || done) return;

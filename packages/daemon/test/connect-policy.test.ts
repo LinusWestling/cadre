@@ -1,3 +1,5 @@
+import { ChildProcess } from 'node:child_process';
+import type { Socket } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
 import { registerGit } from '../src/modules/git/index.ts';
 import { registerSessions } from '../src/modules/sessions/index.ts';
@@ -82,6 +84,29 @@ it('exposes tracked changes only, with no arbitrary revision or ignored file acc
     expect(await call('git.trackedDiff', { ...q, base: 'main' }, phone)).toMatchObject({ ok: false });
     expect(await call('git.trackedDiff', q, device)).toMatchObject({ ok: false });
   } finally {
+    for (const stop of ctx.onStop) await stop();
+  }
+});
+
+it('terminates Git as soon as a tracked diff exceeds the Connect stdout budget', async () => {
+  const { router, ctx, call, repos } = await testContext();
+  registerGit(router, ctx);
+  const repo = await newRepo();
+  const { id: repoId } = await repos.open(repo.dir);
+  await repo.write('a.txt', 'x'.repeat(2 * 1024 * 1024));
+  const kill = vi.spyOn(ChildProcess.prototype, 'kill');
+  try {
+    const q = { repoId, path: 'a.txt', staged: false };
+    expect(await call('git.trackedDiff', q, phone)).toMatchObject({
+      ok: false,
+      error: { code: 'unsupported', message: 'Open this large change on the desktop.' },
+    });
+    expect(kill).toHaveBeenCalledOnce();
+    const child = kill.mock.instances[0] as ChildProcess;
+    expect(child.spawnargs).toContain('diff');
+    expect((child.stdout as Socket).bytesRead).toBeLessThan(2 * 1024 * 1024);
+  } finally {
+    kill.mockRestore();
     for (const stop of ctx.onStop) await stop();
   }
 });

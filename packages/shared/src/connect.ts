@@ -23,10 +23,14 @@ interface Options extends ConnectIdentity {
   side: 'phone' | 'desktop';
   /** Synchronously accept a bounded binary message or throw to disconnect. */
   write(data: Uint8Array): void;
+  /** Optional completion of writes accepted by the transport. */
+  drain?(): Promise<void> | undefined;
   ready(): void;
   message(json: string): void;
-  close(authenticatedCode?: number): void;
+  close(authenticatedCode?: number, reason?: string): void;
 }
+
+const FINAL_DRAIN_MS = 250;
 
 const noop = () => {};
 const silent: Logger = Object.assign(noop, {
@@ -69,15 +73,18 @@ export function channel(options: Options) {
   const phone = options.side === 'phone';
   let frames: ConnectFrames | undefined;
   let timeout: ReturnType<typeof setTimeout> | undefined;
-  let end: ((code: number, reply?: RpcResponse) => void) | undefined;
+  let sendFinal: ((code: number, reply?: RpcResponse, reason?: string) => void | Promise<void>) | undefined;
+  let ending = false;
   let receivedCode: number | undefined;
+  let receivedReason: string | undefined;
   const close = () => {
     if (controller.signal.aborted) return;
     clearTimeout(timeout);
     controller.abort();
     frames?.stop();
     wire.onTransportClosed();
-    options.close(receivedCode);
+    if (receivedReason === undefined) options.close(receivedCode);
+    else options.close(receivedCode, receivedReason);
   };
   wire.addEventListener('close', close);
   const arm = () => {
@@ -103,16 +110,21 @@ export function channel(options: Options) {
     clearTimeout(timeout);
     const secure = result.connection;
     secure.addEventListener('close', close);
+    const send = (packet: Uint8Array) => {
+      if (!secure.send(packet)) throw new Error('Connect stream backpressure');
+      return options.drain?.();
+    };
     frames = new ConnectFrames(
       phone,
-      (packet) => {
-        if (!secure.send(packet)) close();
-      },
+      send,
       (json) => {
         if (phone) {
           const f = JSON.parse(json);
           if (f.type === 'close') {
-            if (Number.isInteger(f.code) && f.code >= 4000 && f.code < 5000) receivedCode = f.code;
+            if (Number.isInteger(f.code) && f.code >= 4000 && f.code < 5000) {
+              receivedCode = f.code;
+              if (typeof f.reason === 'string') receivedReason = f.reason;
+            }
             return close();
           }
         }
@@ -121,14 +133,14 @@ export function channel(options: Options) {
       close,
     );
     if (!phone)
-      end = (code, reply) => {
-        // Self-unpair may send its final receipt. Discard all other queued data on revocation.
-        const last = { type: 'close', code };
+      sendFinal = (code, reply, reason) => {
+        // Self-unpair may send its final receipt after packets already accepted by the transport.
+        const last = { type: 'close', code, reason };
         const body = new TextEncoder().encode(JSON.stringify(reply ? [reply, last] : [last]));
         const packet = new Uint8Array(body.length + 5);
         new DataView(packet.buffer).setUint32(0, body.length + 1);
         packet.set(body, 5);
-        secure.send(packet);
+        return send(packet);
       };
     secure.addEventListener('message', ({ data }) => {
       try {
@@ -142,18 +154,22 @@ export function channel(options: Options) {
   void handshake().catch(close);
   return {
     close,
-    end(code: number, reply?: RpcResponse) {
-      if (!controller.signal.aborted) {
-        frames?.stop();
-        try {
-          end?.(code, reply);
-        } finally {
-          close();
-        }
+    end(code: number, reply?: RpcResponse, reason?: string) {
+      if (ending || controller.signal.aborted) return;
+      ending = true;
+      frames?.stop();
+      try {
+        const pending = sendFinal?.(code, reply, reason);
+        if (pending) {
+          if (!controller.signal.aborted) timeout = setTimeout(close, FINAL_DRAIN_MS);
+          void pending.then(close, close);
+        } else close();
+      } catch {
+        close();
       }
     },
     receive(data: Uint8Array) {
-      if (controller.signal.aborted) return;
+      if (ending || controller.signal.aborted) return;
       if (!data.length || data.length > 65537) return close();
       if (!frames) arm();
       try {

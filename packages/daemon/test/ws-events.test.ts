@@ -22,9 +22,9 @@ describe('the event queue of a phone', () => {
     seq += 1;
     return { topic, data, seq } as OutEvent;
   };
-  const queue = () => {
+  const queue = (maxHeld?: number) => {
     const sent: OutEvent[] = [];
-    return { sent, q: new EventQueue((e) => sent.push(e)) };
+    return { sent, q: new EventQueue((e) => sent.push(e), maxHeld) };
   };
   beforeEach(() => {
     vi.useFakeTimers();
@@ -65,6 +65,23 @@ describe('the event queue of a phone', () => {
     expect(vi.getTimerCount()).toBe(0);
     q.push(ev('session.item', item('s', 'a', '5')));
     expect(sent).toHaveLength(7);
+  });
+
+  it('flushes at maxHeld distinct keys in first-seen order, counting replacements only once', () => {
+    const { q, sent } = queue(3);
+    const first = ev('session.item', item('s', 'first', 'now'));
+    q.push(first);
+    q.push(ev('session.item', item('s', 'a', '1')));
+    const b = ev('session.item', item('s', 'b', '2'));
+    q.push(b);
+    const latestA = ev('session.item', item('s', 'a', '3'));
+    q.push(latestA);
+    expect(sent).toEqual([first]);
+    const c = ev('session.item', item('s', 'c', '4'));
+    q.push(c);
+    expect(sent).toEqual([first, latestA, b, c]);
+    vi.advanceTimersByTime(FLUSH_MS);
+    expect(sent).toHaveLength(4);
   });
 
   it('holds only the latest full task snapshot while a phone is catching up', () => {

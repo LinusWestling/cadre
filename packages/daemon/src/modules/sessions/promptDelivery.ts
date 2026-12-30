@@ -252,8 +252,9 @@ export class PromptDelivery {
     }
   }
 
-  /** session.retry on a running session: resend the pending prompts now (a rate-limit retry skips its wait). */
+  /** Timer or manual Retry. Remove revoked sends before assigning the retry role to the head. */
   resend(e: Entry): void {
+    this.cancelConnect(e);
     const retrying = Boolean(e.rate);
     if (e.rate) clearTimeout(e.rate.timer);
     this.#sendAll(e, this.#take(e), retrying);
@@ -828,7 +829,7 @@ export class PromptDelivery {
       attempt,
       timer: setTimeout(() => {
         if (!e.live || e.closing) return;
-        this.#sendAll(e, this.#take(e), true);
+        this.resend(e);
       }, secs * 1000),
     };
   }

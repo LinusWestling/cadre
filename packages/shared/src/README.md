@@ -99,9 +99,11 @@ runs fresh noise-libp2p XX with prologue `cadre-connect/v1`. There is no plainte
 protocol 2 frames (4 MiB limit, 8 ms batch, 8 MiB queue). Flag 1 is standalone gzip for an explicitly eligible
 large Git status result. Requests, credentials, chat, approval and mixed batches use 0. No shared compression
 state. `connectText.ts` optionally replaces the last matching agent item's text prefix by its UTF-16
-length in a top-level `prefix` field. A new channel starts empty. A type `close` with an authenticated
-code ends a session. Outer closes convey no authority. The ordinary device hello, subscription, cursor,
-prompt and cancellation contracts run inside this stream. No customer setup or grant issuer is enabled.
+length in a top-level `prefix` field. A new channel starts empty. An authenticated `close` ends a session. Its 4xxx
+code can include an optional `reason` for hello timeouts and retry delays. A self-unpair receipt precedes
+the close in the same batch. Older peers can omit or ignore the reason. Outer closes convey no authority.
+The ordinary device hello, subscription, cursor, prompt and cancellation contracts run inside this stream.
+No customer setup or grant issuer is enabled.
 
 `connectAccess.ts` defines the closed set of methods, event topics and prompt-capable sessions. The desktop
 enforces it on every request. The phone also uses it to avoid unsupported requests and subscriptions.

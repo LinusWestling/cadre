@@ -13,7 +13,11 @@ export interface GitRunOptions {
   /** Extra env (e.g. GIT_INDEX_FILE). The base env always disables prompts. */
   env?: Record<string, string>;
   signal?: AbortSignal;
+  /** Stop Git before retaining or decoding more than this many stdout bytes. */
+  maxStdoutBytes?: number;
 }
+
+export class GitOutputLimitError extends Error {}
 
 const BASE_CONFIG = ['-c', 'core.quotepath=off', '-c', 'color.ui=false', '-c', 'core.fsmonitor=false'];
 
@@ -48,17 +52,29 @@ export function runGitBuffer(
     });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
-    child.stdout.on('data', (d: Buffer) => out.push(d));
+    let bytes = 0;
+    let exceeded = false;
+    child.stdout.on('data', (d: Buffer) => {
+      if (exceeded) return;
+      bytes += d.length;
+      if (opts.maxStdoutBytes !== undefined && bytes > opts.maxStdoutBytes) {
+        exceeded = true;
+        child.kill('SIGKILL');
+        return;
+      }
+      out.push(d);
+    });
     child.stderr.on('data', (d: Buffer) => err.push(d));
     child.on('error', reject);
-    child.on('close', (code) =>
+    child.on('close', (code) => {
+      if (exceeded) return reject(new GitOutputLimitError('Git stdout limit exceeded'));
       resolve({
-        stdout: Buffer.concat(out),
+        stdout: Buffer.concat(out, bytes),
         stderr: Buffer.concat(err).toString('utf8'),
         exitCode: code ?? -1,
         command: `git ${args.join(' ')}`,
-      }),
-    );
+      });
+    });
     if (opts.input !== undefined) child.stdin.end(opts.input);
     else child.stdin.end();
   });
