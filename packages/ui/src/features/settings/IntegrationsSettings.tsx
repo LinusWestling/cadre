@@ -32,6 +32,7 @@ import {
   IntegrationHealth,
 } from './IntegrationDetails.tsx';
 import { IntegrationImport } from './IntegrationImport.tsx';
+import { IssueAccess } from './IssueAccess.tsx';
 import { PluginDialog } from './PluginDialog.tsx';
 import { PluginRows, PluginTile } from './PluginEntries.tsx';
 import './integrations.css';
@@ -63,6 +64,7 @@ export function IntegrationsSettings({
     save,
     saving,
     setEnabled,
+    changing,
     remove,
     removing,
   } = useConnectors();
@@ -100,19 +102,9 @@ export function IntegrationsSettings({
   };
   const usingAgent = useStartConnectorSetup();
   useEffect(() => {
-    if (
-      !connectors ||
-      page !== 'installed' ||
-      conn !== 'open' ||
-      loading ||
-      saving ||
-      removing ||
-      dialog?.kind === 'import'
-    )
-      return;
-    observe(connectors);
-    for (const c of connectors) if (c.enabled && !checks.has(c.name)) void test(c.name);
-  }, [page, conn, loading, saving, removing, connectors, observe, checks, test, dialog?.kind]);
+    // Opening issue access must never start an MCP command or contact a saved endpoint.
+    if (connectors && conn === 'open' && !loading) observe(connectors);
+  }, [conn, loading, connectors, observe]);
   const add = (
     <button type="button" className="btn sm" onClick={manual} data-testid="connector-add">
       <Icon name="plus" size="s" /> Add manually
@@ -144,7 +136,7 @@ export function IntegrationsSettings({
         );
   const needsAttention = (c: Connector) => {
     const check = checks.get(c.name);
-    return c.enabled && check && check !== 'testing' && !check.ok;
+    return (c.enabled || c.automation) && check && check !== 'testing' && !check.ok;
   };
   const groups = [
     { title: 'Needs attention', connectors: visible.filter(needsAttention) },
@@ -171,7 +163,7 @@ export function IntegrationsSettings({
             </div>
           )}
         </div>
-        <span className="t3 xs">Connect tools to use across your agents.</span>
+        <span className="t3 xs">Manage MCP connections, plugins and automation access.</span>
       </header>
       <div className="row wrap gap-2 cn-navigation">
         <Segmented
@@ -256,7 +248,12 @@ export function IntegrationsSettings({
                       >
                         <Glyph icon={findCatalog(c)?.icon ?? 'link'} size="l" />
                         <span className="stack grow min0">
-                          <b>{c.name}</b>
+                          <b className="cn-address">{c.name}</b>
+                          <span className="xs t2">
+                            {[c.enabled && 'Chats', c.automation && 'Automations']
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </span>
                           <span className="sm t2 cn-address">
                             {connectorKind(c)} · {connectorDetail(c)}
                           </span>
@@ -363,6 +360,7 @@ export function IntegrationsSettings({
           </button>
         </div>
       )}
+      {page === 'installed' && <IssueAccess />}
       {dialog?.kind === 'import' && (
         <IntegrationImport
           key={`${repo?.id ?? ''}:${conn}`}
@@ -418,7 +416,8 @@ export function IntegrationsSettings({
           onEdit={() => setDialog({ kind: 'setup', editing: selected })}
           onRemove={() => setDialog({ kind: 'remove', connector: selected })}
           onTest={() => void test(selected.name)}
-          onEnable={(on) => setEnabled(selected.name, on)}
+          changing={changing}
+          onEnable={(on, automation) => void setEnabled(selected, on, automation)}
         />
       )}
       {dialog?.kind === 'catalog' && (
@@ -435,6 +434,9 @@ export function IntegrationsSettings({
             dialog.editing ? draftOf(dialog.editing) : dialog.entry ? catalogDraft(dialog.entry) : EMPTY_DRAFT
           }
           editing={dialog.editing?.name}
+          {...(dialog.editing?.automation
+            ? { reviewNote: 'Changing the name, server setup or credentials turns off automation access.' }
+            : {})}
           {...(dialog.entry ? { source: `${APP_NAME} catalog` } : {})}
           taken={installed.filter((c) => c.name !== dialog.editing?.name).map((c) => c.name)}
           busy={saving}

@@ -42,9 +42,9 @@ export function connectorFile(
   const lock = `${file}.lock`;
   // A raw digest would let clients check guesses about the stored values offline.
   const key = randomBytes(32);
-  const revisionOf = ({ generation, ...c }: StoredConnector) =>
+  const revisionOf = ({ generation, automation, ...c }: StoredConnector) =>
     createHmac('sha256', key)
-      .update(JSON.stringify({ generation, ...c }))
+      .update(JSON.stringify({ generation, automation, ...c }))
       .digest('hex');
   const publicList = (list: StoredConnector[]): Connector[] =>
     list.map((c) => ({ ...toPublic(c), revision: revisionOf(c) }));
@@ -127,11 +127,25 @@ export function connectorFile(
         return draft(connectors);
       });
     },
-    setEnabled: ({ name, enabled }: ParsedParams<'connectors.setEnabled'>) =>
+    setEnabled: ({
+      name,
+      enabled,
+      automation,
+      revision,
+    }: {
+      name: string;
+      enabled: boolean;
+      automation?: boolean;
+      revision?: string;
+    }) =>
       manual((l) => {
-        const c = existing(l, name);
+        const c = reviewed(l, name, revision);
         if (c.plugin) fail('conflict', 'Manage this server through its plugin.');
-        return l.map((x) => (x === c ? { ...c, enabled } : x));
+        if (automation) {
+          if (enabled) c.automation = true;
+          else delete c.automation;
+        } else c.enabled = enabled;
+        return l;
       }),
     remove: ({ name, revision }: { name: string; revision?: string }) =>
       manual((l) => {

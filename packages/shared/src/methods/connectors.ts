@@ -1,4 +1,4 @@
-/** Connectors: MCP servers the app adds to every agent session, whatever the harness. */
+/** Connectors: MCP servers available to chats and automation drafts. */
 import { z } from 'zod';
 import {
   CONNECTOR_NAME_RE,
@@ -73,6 +73,9 @@ export const connectorMethods = {
       .refine((p) => reviewedEdit(p) && (!p.replaces || p.connector), 'provide a reviewed connector edit'),
     'desktop',
   ),
-  'connectors.setEnabled': def<Connector[]>()(z.object({ name, enabled: z.boolean() }).strict(), 'desktop'),
+  'connectors.setEnabled': def<Connector[]>()(
+    z.object({ name, revision, enabled: z.boolean(), automation: z.boolean().optional() }).strict(),
+    'desktop',
+  ),
   'connectors.remove': def<Connector[]>()(z.object({ name, revision }).strict(), 'desktop'),
 } as const;

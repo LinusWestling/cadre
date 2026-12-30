@@ -1,6 +1,7 @@
 import {
   type AgentBackendInfo,
   type ApprovalMode,
+  type AutomationInput,
   type ChatItem,
   changedFilesTotals,
   type FileChange,
@@ -49,6 +50,7 @@ import { useUsageInspector } from '../../domains/usage/useUsageInspector.ts';
 import { useApp } from '../../state/app.tsx';
 import { openInReview } from '../../state/reviewLink.ts';
 import { AgentMap, useAgentView } from './AgentMap.tsx';
+import { scheduleFromChat } from './automationDraft.ts';
 import { Composer, type ComposerHandle, type ComposerImage } from './Composer.tsx';
 import { useDraftSends } from './draftSends.ts';
 import { CrashCard, LoginCard, RateCard } from './Failures.tsx';
@@ -90,6 +92,7 @@ export function Chat({
   headerExtra,
   aboveComposer,
   onSent,
+  onAutomate,
   onStartNew,
   initialItem,
   onMapOpen,
@@ -115,6 +118,7 @@ export function Chat({
   aboveComposer?: ReactNode;
   /** Claude native (W3): a slash command opens the TUI, where its output is. */
   onSent?: (text: string) => void;
+  onAutomate: (initial: Partial<AutomationInput>) => void;
   onStartNew: (preset: DraftPreset) => void;
   initialItem?: string | undefined;
   onMapOpen: (id: string, item?: string) => void;
@@ -329,6 +333,16 @@ export function Chat({
           {map.controls}
           <div className="ag-ph-act">
             {!isChild && <AutoDelegateControl session={s} sessions={sessions} reported={reported} />}
+            {!isChild && (
+              <IconButton
+                ghost
+                icon="clock"
+                size="s"
+                label="Create automation"
+                disabled={!loaded}
+                onClick={() => onAutomate(scheduleFromChat(s, items))}
+              />
+            )}
             {!inFolder && <SessionBranch s={s} worktrees={worktrees} />}
             <IconButton
               ghost

@@ -28,7 +28,7 @@ export function useMcpImports(repoId: string | undefined) {
 
 type ReviewedConnector = Pick<Connector, 'name' | 'revision'>;
 
-/** The connectors with save / turn on and off / remove. Each resolves to the new list; errors are toasted, except by `setEnabled`. */
+/** Changes are confirmed by connectors.changed. A late reply must not replace a newer snapshot. */
 export function useConnectors() {
   const { api } = useApp();
   const list = useConnectorList();
@@ -39,14 +39,17 @@ export function useConnectors() {
         ...(reviewedEndpoints ? { reviewedEndpoints } : {}),
       }),
   );
-  /** Rejects when it was not saved: the switch itself says so. */
-  const setEnabled = async (name: string, enabled: boolean) =>
-    api.call('connectors.setEnabled', { name, enabled });
+  const [setEnabled, changing] = useAction(
+    async ({ name, revision }: ReviewedConnector, enabled: boolean, automation: boolean) => {
+      if (!revision) throw new Error('Reopen the connector to review its current setup.');
+      return api.call('connectors.setEnabled', { name, revision, enabled, automation });
+    },
+  );
   const [remove, removing] = useAction(async ({ name, revision }: ReviewedConnector) => {
     if (!revision) throw new Error('Reopen the connector to review its current setup.');
     return api.call('connectors.remove', { name, revision });
   });
-  return { ...list, save, saving, setEnabled, remove, removing };
+  return { ...list, save, saving, setEnabled, changing, remove, removing };
 }
 
 /** A test's state: running, or what it found. Kept for the app's lifetime, per connector name. */

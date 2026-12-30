@@ -1,4 +1,4 @@
-/* ---------------- connectors: MCP servers the app adds to every agent session ---------------- */
+/* ---------------- connectors: MCP servers available to chats and automation drafts ---------------- */
 
 export const CONNECTOR_TRANSPORTS = ['stdio', 'http', 'sse'] as const;
 export type ConnectorTransport = (typeof CONNECTOR_TRANSPORTS)[number];
@@ -74,6 +74,7 @@ export interface Connector {
   revision?: string;
   /** Bundled servers are managed only through their plugin. */
   plugin?: { id: string; revision: string };
+  automation?: boolean;
   name: string;
   enabled: boolean;
   transport: ConnectorTransport;

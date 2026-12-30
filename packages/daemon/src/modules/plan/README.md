@@ -2,7 +2,7 @@
 
 ## Use GitHub imports
 
-Open **Settings → Automations** or choose **Setup & schedule** in **Plan → To-do → Import from GitHub**.
+Open **Settings → Plan imports** or choose **Setup & schedule** in **Plan → To-do → Import from GitHub**.
 
 1. Install the [GitHub CLI](https://cli.github.com/) on the desktop and run [`gh auth login --hostname github.com --web`](https://cli.github.com/manual/gh_auth_login) in a terminal.
 2. Enter `owner/repository` and select **Check access**. This performs a read-only issue lookup. A repository with no open issues can still connect.

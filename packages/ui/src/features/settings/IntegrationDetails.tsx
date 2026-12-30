@@ -1,6 +1,5 @@
 import type { Connector } from '@aieditor/shared';
-import { useSavedSwitch } from '../../api/savedSwitch.ts';
-import { SwitchFailed, Toggle } from '../../design/controls.tsx';
+import { Toggle } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Glyph, SettingsGroup } from '../../design/layout.tsx';
@@ -12,7 +11,7 @@ import { connectorHealth } from '../../domains/connectors/health.ts';
 import { connectorDetail, connectorKind } from '../../domains/connectors/logic.ts';
 
 export function IntegrationHealth({ connector, check }: { connector: Connector; check?: CheckState }) {
-  const { label, tone } = connectorHealth(connector.enabled, check);
+  const { label, tone } = connectorHealth(connector.enabled || !!connector.automation, check);
   return (
     <span className="cn-state" data-testid="connector-state">
       <Dot tone={tone} /> {label}
@@ -80,6 +79,7 @@ export function IntegrationDetails({
   onRemove,
   onTest,
   onEnable,
+  changing,
 }: {
   connector: Connector;
   catalog: CatalogEntry | undefined;
@@ -88,9 +88,9 @@ export function IntegrationDetails({
   onEdit: () => void;
   onRemove: () => void;
   onTest: () => void;
-  onEnable: (on: boolean) => Promise<unknown>;
+  onEnable: (on: boolean, automation: boolean) => void;
+  changing: boolean;
 }) {
-  const { on, flip, failed } = useSavedSwitch(`connector:${connector.name}`, connector.enabled, onEnable);
   const retry = check && check !== 'testing' && !check.ok;
   const hasKeys = !!(connector.headers.length || connector.env.length);
   const auth = retry && check.kind === 'sign_in';
@@ -106,24 +106,22 @@ export function IntegrationDetails({
       testId="connector-details"
       footer={
         <>
-          <button type="button" className="btn danger" onClick={onRemove}>
+          <button type="button" className="btn danger" disabled={changing} onClick={onRemove}>
             Remove
           </button>
           <span className="sp" />
-          <button type="button" className="btn" onClick={onEdit}>
+          <button type="button" className="btn" disabled={changing} onClick={onEdit}>
             {auth && hasKeys ? 'Edit credentials' : 'Edit'}
           </button>
-          {connector.enabled && (
-            <button
-              type="button"
-              className="btn pri"
-              disabled={check === 'testing'}
-              onClick={onTest}
-              data-testid="connector-row-test"
-            >
-              {check === 'testing' ? 'Testing…' : retry ? 'Retry test' : 'Test connection'}
-            </button>
-          )}
+          <button
+            type="button"
+            className="btn pri"
+            disabled={check === 'testing'}
+            onClick={onTest}
+            data-testid="connector-row-test"
+          >
+            {check === 'testing' ? 'Testing…' : retry ? 'Retry test' : 'Test connection'}
+          </button>
         </>
       }
     >
@@ -149,13 +147,33 @@ export function IntegrationDetails({
             <IntegrationHealth connector={connector} check={check} />
           </div>
           <div className="settings-row">
-            <span className="grow t2">Use in new sessions</span>
-            <Toggle on={on} onChange={flip} label={`Use ${connector.name} in new sessions`} size="s" />
-            <SwitchFailed failed={failed} />
+            <span className="grow t2">Chats</span>
+            <Toggle
+              on={connector.enabled}
+              disabled={changing}
+              onChange={(on) => onEnable(on, false)}
+              label={`Use ${connector.name} in new sessions`}
+              size="s"
+            />
+          </div>
+          <div className="settings-row">
+            <span className="grow t2">Automations</span>
+            <Toggle
+              on={!!connector.automation}
+              disabled={changing}
+              onChange={(on) => onEnable(on, true)}
+              label={`Use ${connector.name} for automation drafts`}
+              size="s"
+            />
           </div>
         </SettingsGroup>
-        {connector.enabled && check && <CheckResult check={check} />}
-        {connector.enabled && retry && (
+        {changing && (
+          <span role="status" className="sm t2">
+            Saving access…
+          </span>
+        )}
+        {check && <CheckResult check={check} />}
+        {retry && (
           <p className="m0 sm t2">
             {auth
               ? hasKeys

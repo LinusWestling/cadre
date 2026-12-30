@@ -12,7 +12,11 @@ when a name or endpoint matches an installed server, including one owned by a pl
 Review each copy, enter omitted values and select **Test connection** before saving. Discovered drafts
 omit saved credential values, arbitrary arguments, executable paths and URLs that may contain credentials.
 **Add manually** accepts an address, command, JSON or Codex-style TOML MCP table. New or restarted sessions
-receive enabled servers for supported transports. Phone Account shows their configured or off state.
+receive enabled servers for supported transports. Opening settings never probes a server.
+Open a standalone server in **Installed** to set **Chats** and **Automations** independently. Automation
+access starts off. Changing the server name, target, command or credentials clears that grant. A chat's
+explicit selection limits the servers it can use, including a selection of none. Automation drafts use
+only their chosen server, if any. Bundled servers are available to chats only. Phone Account shows their configured or off state.
 
 ## Install, edit and remove
 

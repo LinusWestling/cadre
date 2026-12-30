@@ -149,6 +149,9 @@ Every session gets the hub MCP server. Through it an agent can:
   in Codex, Claude and Gemini user files and the selected project. Review each copy before testing and saving.
   Enter any omitted commands, arguments, URLs or credentials in the form. Open an existing connection or rename
   the copy when there is a duplicate. ${APP_NAME} never edits the original CLI files.
+- Open a standalone server in Installed to choose Chats and Automations separately. Automation access starts
+  off and resets on changes to the name, endpoint, command or credentials. Plugin servers are for chats only.
+  New chats use chat-enabled servers by default. A selection in the composer limits that chat to those servers.
 - Test connection checks the server before saving. For OAuth, complete sign-in in the agent CLI. Turn a server
   off, edit it or remove it in Installed. New or restarted sessions pick up changes. A harness can skip a
   transport it does not support. See each harness's MCP list under Agents & models.
@@ -159,6 +162,12 @@ Every session gets the hub MCP server. Through it an agent can:
   servers through the owning plugin.
 - The phone's Account page shows a read-only summary of configured and off servers. Manage integrations and
   review chat proposals on the computer.
+
+## Automations
+- Open Automations in the Agent sidebar. Schedule a custom prompt by interval, day, week or month.
+  GitHub and Sentry can attach open issues using the read access configured in Settings → Integrations.
+  Scheduled runs prepare drafts locally. Continue in chat and press Send to start an agent and use MCP tools.
+  Settings → Plan imports manages GitHub imports into Plan separately.
 
 ## Knowledge and settings
 - Shared skills, instructions and Claude plugins across agents; a view of each harness's tools and of memories agents

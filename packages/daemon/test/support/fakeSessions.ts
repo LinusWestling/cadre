@@ -30,6 +30,7 @@ import {
   type HubLimitFor,
   type PromptImage,
   type PromptSource,
+  type ReadIntegrations,
   type SessionRegistry,
 } from '../../src/modules/sessions/registry.ts';
 import { editTask, taskRepo, withTask } from '../../src/modules/sessions/repoTasks.ts';
@@ -104,9 +105,12 @@ export class FakeSessionRegistry implements SessionRegistry {
     const now = new Date().toISOString();
     const backend = req.backend ?? defaultBackend(req.provider);
     const root = req.taskRepoId ?? parent?.taskRepoId;
+    const source = parent ?? (req.handoffFromId ? this.get(req.handoffFromId) : undefined);
+    const connectorScope = req.connectorScope ?? source?.connectorScope;
     const summary: SessionSummary = {
       id: randomUUID(),
       repoId: req.repoId,
+      ...(connectorScope ? { connectorScope } : {}),
       ...(root && root !== req.repoId ? { taskRepoId: root } : {}),
       worktreePath: req.cwd,
       provider: req.provider,
@@ -379,10 +383,10 @@ export class FakeSessionRegistry implements SessionRegistry {
   }
   setUsageListener(): void {}
   /** The connectors reader, as the connectors module set it. */
-  mcpServers: (() => Promise<McpServerLaunch[]>) | null = null;
+  mcpServers: ((scope?: SessionSummary['connectorScope']) => Promise<McpServerLaunch[]>) | null = null;
   setCheckoutRecovery() {}
-  setIntegrations(fn: () => Promise<{ mcpServers: McpServerLaunch[]; guidance: string }>): void {
-    this.mcpServers = async () => (await fn()).mcpServers;
+  setIntegrations(fn: ReadIntegrations): void {
+    this.mcpServers = async (scope) => (await fn(scope)).mcpServers;
   }
   observeUsage(): void {}
   setHubLimitReader(_read: HubLimitFor): void {}

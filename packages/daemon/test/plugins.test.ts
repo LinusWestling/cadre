@@ -172,7 +172,7 @@ it('tests exactly the reviewed target without redirects, persisting, or reflecti
   }
 });
 
-it('takes a single launch snapshot, skips unsupported servers and keeps guidance through a cancelled send', async () => {
+async function launchRig() {
   const t = await testContext();
   const reg = new LiveSessionRegistry({
     dataDir: t.dataDir,
@@ -185,6 +185,35 @@ it('takes a single launch snapshot, skips unsupported servers and keeps guidance
   const fb = fakeBackend();
   reg.registerBackend(fb.backend);
   registerConnectors(t.router, { ...t.ctx, sessions: reg });
+  return { t, reg, fb };
+}
+
+it('keeps an empty scope through child sessions and handoff even with a bundled server installed', async () => {
+  const { t, reg, fb } = await launchRig();
+  try {
+    expect(await t.call('plugins.save', { manifest, credential })).toMatchObject({ ok: true });
+    const base = { repoId: 'r', cwd: t.dataDir, provider: 'codex', backend: 'codex-acp' } as const;
+    const connectorScope = { automation: true, names: [] };
+    const parent = await reg.create({ ...base, connectorScope });
+    await reg.waitFor(parent.id, ['idle'], { timeoutMs: 2000 });
+    const child = fb.lives[0]?.sink.subSession('native', 'Helper');
+    expect(child && reg.get(child)?.connectorScope).toEqual(connectorScope);
+    for (const link of [{ parentId: parent.id }, { handoffFromId: parent.id }]) {
+      const session = await reg.create({ ...base, ...link });
+      await reg.waitFor(session.id, ['idle'], { timeoutMs: 2000 });
+      expect(session.connectorScope).toEqual(connectorScope);
+    }
+    expect(fb.starts.map((s) => s.mcpServers)).toEqual([[], [], []]);
+    const denied = await reg.create({ ...base, connectorScope: { automation: true, names: [server.name] } });
+    await reg.waitFor(denied.id, ['error'], { timeoutMs: 2000 });
+    expect(fb.starts).toHaveLength(3);
+  } finally {
+    await reg.stopAll();
+  }
+});
+
+it('takes a single launch snapshot, skips unsupported servers and keeps guidance through a cancelled send', async () => {
+  const { t, reg, fb } = await launchRig();
   const start = async () => {
     const s = await reg.create({ repoId: 'r', cwd: t.dataDir, provider: 'codex', backend: 'codex-acp' });
     await reg.waitFor(s.id, ['idle'], { timeoutMs: 2000 });
@@ -295,4 +324,66 @@ it('rejects a plugin endpoint added after import review and keeps it when a revi
   });
   const phone = JSON.stringify(await t.call('connectors.list', {}, device));
   expect(phone).not.toMatch(/docs\.example|DOCS\.example|Authorization/);
+});
+
+it('keeps reviewed grants across plugin changes and restricts both chat and automation launches', async () => {
+  const t = await rig();
+  const name = 'metrics';
+  const connector = { ...manual, name, headers: { Authorization: 'private' } };
+  const saved = await t.call('connectors.save', { connector });
+  if (!saved.ok) throw Error(saved.error.message);
+  const original = (saved.result as Connector[])[0]?.revision;
+  const toggle = { name, enabled: true, automation: true };
+  expect(await t.call('connectors.setEnabled', toggle)).toMatchObject({ error: { code: 'bad_request' } });
+  const granted = await t.call('connectors.setEnabled', { ...toggle, revision: original });
+  if (!granted.ok) throw Error(granted.error.message);
+  const revision = (granted.result as Connector[])[0]?.revision;
+  expect(revision).not.toBe(original);
+  expect(await t.call('connectors.list')).toMatchObject({ result: granted.result });
+  expect(
+    await t.call('connectors.setEnabled', { ...toggle, enabled: false, revision: original }),
+  ).toMatchObject({ error: { code: 'conflict' } });
+  expect(await t.call('connectors.save', { connector, replaces: name, revision: original })).toMatchObject({
+    error: { code: 'conflict' },
+  });
+
+  expect(await t.call('plugins.save', { manifest, credential })).toMatchObject({ ok: true });
+  const listed = await t.call('connectors.list');
+  if (!listed.ok) throw Error(listed.error.message);
+  const [entry, bundled] = listed.result as Connector[];
+  expect(entry).toMatchObject({ name, revision, automation: true });
+  expect(
+    await t.call('connectors.setEnabled', { ...toggle, name: server.name, revision: bundled?.revision }),
+  ).toMatchObject({ error: { code: 'conflict' } });
+  const launch = t.sessions.mcpServers!;
+  expect(await launch()).toMatchObject([{ name }, { name: server.name }]);
+  for (const automation of [true, false]) {
+    expect(await launch({ automation, names: [] })).toEqual([]);
+    expect(await launch({ automation, names: [name] })).toMatchObject([{ name }]);
+  }
+  expect(await launch({ automation: false, names: [server.name] })).toMatchObject([{ name: server.name }]);
+  await expect(launch({ automation: true, names: [name, server.name] })).rejects.toThrow('unavailable');
+  expect(
+    await t.call('plugins.remove', { id: manifest.id, revision: bundled?.plugin?.revision }),
+  ).toMatchObject({ ok: true });
+  expect(await t.call('connectors.list')).toMatchObject({ result: granted.result });
+
+  const edit = await t.call('connectors.save', {
+    connector: { ...connector, enabled: false, headers: { Authorization: null } },
+    replaces: name,
+    revision,
+  });
+  if (!edit.ok) throw Error(edit.error.message);
+  expect(await t.call('connectors.list')).toMatchObject({ result: edit.result });
+  expect(await launch()).toEqual([]);
+  expect(await launch({ automation: true, names: [name] })).toMatchObject([{ name }]);
+  const next = (edit.result as Connector[])[0]?.revision;
+  expect(
+    await t.call('connectors.save', {
+      connector: { ...connector, headers: { Authorization: 'rotated' } },
+      replaces: name,
+      revision: next,
+    }),
+  ).toMatchObject({ ok: true });
+  await expect(launch({ automation: true, names: [name] })).rejects.toThrow('unavailable');
 });

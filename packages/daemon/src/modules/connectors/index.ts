@@ -25,7 +25,7 @@ export interface Connectors {
 }
 
 /**
- * Connectors: MCP servers the user connects once in the app. Every session gets the enabled ones at its
+ * Connectors: MCP servers the user connects once in the app. Each session gets its granted servers at its
  * CLI's start, whatever the harness (ACP `mcpServers`, Claude's `--mcp-config`), next to the hub. Owns
  * `<dataDir>/connectors.json` (mode 0600: it holds API keys). Never writes any CLI's own config files.
  */
@@ -71,9 +71,9 @@ export function registerConnectors(router: Router, ctx: DaemonContext): Connecto
       revision++;
     });
   });
-  ctx.sessions.setIntegrations(async () => {
+  ctx.sessions.setIntegrations(async (scope) => {
     const state = await read();
-    return { mcpServers: toLaunch(state.connectors), guidance: pluginGuidance(state) };
+    return { mcpServers: toLaunch(state.connectors, scope), guidance: pluginGuidance(state) };
   });
   router.register('plugins.list', async () => publicPlugins(await file.read()));
   router.register('plugins.save', async (setup) => {

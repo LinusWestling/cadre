@@ -2,6 +2,7 @@ export * from './app.ts';
 export * from './assistantPrompts.ts';
 export * from './domain/agents.ts';
 export * from './domain/approvals.ts';
+export * from './domain/automations.ts';
 export * from './domain/connectors.ts';
 export * from './domain/desktop.ts';
 export * from './domain/git.ts';

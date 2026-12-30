@@ -114,8 +114,8 @@ describe('connectors', () => {
   it('survives a restart, and a turned-off connector is not handed to sessions', async () => {
     const r = await rig();
     await r.ok('connectors.save', { connector: remote });
-    await r.ok('connectors.save', { connector: local });
-    await r.ok('connectors.setEnabled', { name: 'magic', enabled: false });
+    const [magic] = await r.ok('connectors.save', { connector: local });
+    await r.ok('connectors.setEnabled', { name: 'magic', revision: magic?.revision, enabled: false });
     const again = await rig(r.dataDir);
     expect((await again.ok('connectors.list')).map((c) => [c.name, c.enabled])).toEqual([
       ['magic', false],

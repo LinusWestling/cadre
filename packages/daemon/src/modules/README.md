@@ -195,12 +195,23 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Events:** none.
 - **Talks to:** **skills** plugins, `ctx.repos`; the connector list is passed in from `modules/index.ts`.
 
+### `automations`
+- **Owns** local schedules, the latest 100 prepared inputs and issue-read credentials in `automations.json` (mode 0600).
+- **Entry** `automations/index.ts` registers desktop-only `automations.list/save/remove/preview/access` and publishes
+  `automations.changed` and `automations.notice` to desktops. Only access flags leave the daemon for credentials.
+- **Timing** Interval schedules use elapsed hours. Daily, weekly and monthly schedules follow the local calendar.
+  An overdue schedule prepares once on startup. A preview leaves the next scheduled time intact.
+  Edits, removal, credential replacement and shutdown invalidate in-flight reads.
+- **Input** `issues.ts` uses the existing GitHub CLI reader or reads up to ten pages from Sentry. Each issue list is clipped at 24,000 characters.
+  MCP access comes from the connector registry. Scheduling never launches an agent or runs an MCP command.
+  Continue in chat opens a draft for the user to review and send.
+
 ### `connectors`
 - [Cadre plugins](connectors/README.md) use the same lock and file. `plugins.ts` owns the installed packages,
   revision checks, bundled server projections and prompt text. Desktop RPCs `plugins.list/save/test/remove` and
   `plugins.changed` expose public manifests. Session delivery takes guidance from the same launch snapshot.
 - **Owns:** `connectors.json` (mode 0600, one writer): the MCP servers the user connected in the app or locally by CLI, with their
-  env/header values. Hands the enabled ones to every session at CLI start. Never writes a CLI's own config.
+  env/header values. Checks chat and automation grants independently on each launch. Explicit selections restrict a session to its chosen servers. Plugin servers are chat-only. Never writes a CLI's own config.
 - **Entry / public:** `connectors/index.ts` → `registerConnectors` → `Connectors` (`list()`, values left out, and `propose()` for agent drafts).
 - **Files:** `store.ts` validation, save/merge rules (a value sent as `null` is kept), public and launch shapes.
   `file.ts` owns reads and atomic writes for both the daemon and `cli.ts` (`npm run connectors`). Writers hold
@@ -208,7 +219,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   Manual edits, draft tests and removals verify the reviewed revision under the lock. The daemon watches
   atomic replacements and publishes a new opaque revision when a connector or its credentials change.
 - **RPCs:** `connectors.list` (device sees summary metadata), `connectors.save/setEnabled/remove/test/proposals/respond` (desktop). `test` connects to one
-  server as an agent would (`probe.ts`: MCP handshake and tool list; a command is started, then stopped, and any
+  server on explicit request (`probe.ts`: MCP handshake and tool list; a command is started, then stopped, and any
   still running is killed on `ctx.onStop`) and answers with a `ConnectorCheck` in plain words (D69). A setup line
   (`setupCommandProblem` in shared: chained or installing commands) is refused on save and never launched (D72).
 - **Events:** `connectors.changed` (public connector configuration, with summaries for phones),
