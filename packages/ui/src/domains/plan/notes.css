@@ -12,7 +12,7 @@
 .note-row:has(.note-link[aria-current=true]){border-radius:var(--r1);box-shadow:var(--sel-ring);background:var(--ac-soft)}
 .note-link[aria-current=true] b{color:var(--ac-text)}
 .note-link .plan-tags:empty{display:none}
-.note-editor{flex:1;background:var(--sunk);padding:16px clamp(16px,4cqi,64px) 24px}
+.note-editor{flex:1;padding:16px clamp(16px,4cqi,64px) 24px}
 .note-editor>.copy-text{align-self:flex-start;margin-block:-8px}
 .note-editor textarea{display:block;flex:1;width:100%;min-height:60px;resize:none;background:none;border:0;color:var(--text);font:inherit;font-size:var(--t-lg);line-height:1.65;outline:none;padding:8px 0}
 .note-editor textarea:focus-visible{box-shadow:inset 0 -1px var(--ac-line)}
@@ -29,8 +29,10 @@
 .plan-notes.mobile{flex-direction:column;height:100%;padding-top:var(--ph-top);padding-bottom:var(--ph-inset-b);font-size:1rem}
 .plan-notes.mobile>.note-head{padding-inline:10px}
 .plan-notes.mobile .note-sidebar{flex:1;width:100%;border:0}
-.plan-notes.mobile :is(.btn,input,select){min-height:44px}
+.plan-notes.mobile :is(.btn,input,select,.plan-select,.plan-options>button){min-height:44px}
 .plan-notes.mobile .btn.icon{min-width:44px}
 .plan-notes.mobile :is(input,textarea){font-size:max(16px,1rem)}
 .plan-notes.mobile .note-add{align-self:flex-end;padding:0 20px}
 .plan-notes.mobile .note-editor{padding:0 16px 12px}
+
+.plan-notes.mobile .note-editor{background:var(--sunk)}

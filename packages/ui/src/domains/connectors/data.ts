@@ -1,4 +1,9 @@
-import type { Connector, ConnectorCheck, ParsedParams } from '@aieditor/shared';
+import {
+  automationConnectorNames,
+  type Connector,
+  type ConnectorCheck,
+  type ParsedParams,
+} from '@aieditor/shared';
 import { useCallback, useSyncExternalStore } from 'react';
 import { useAction } from '../../api/action.ts';
 import { useRpc } from '../../api/hooks.ts';
@@ -7,11 +12,12 @@ import { createLiveValue, useLiveValue } from '../../api/live.ts';
 import { useApp } from '../../state/app.tsx';
 import { integrationDraftRequests } from '../../state/integrationDraft.ts';
 import { overlays } from '../../state/overlays.ts';
+import { automationStore } from '../automations/data.ts';
 import { connectorSetupPrompt } from './catalog.ts';
 import { type ConnectorDraft, toSaveParams } from './logic.ts';
 
 /** The MCP servers connected in the app, kept current by `connectors.changed`. */
-const connectorsStore = createLiveValue({
+export const connectorsStore = createLiveValue({
   method: 'connectors.list',
   params: {},
   on: { 'connectors.changed': (list) => list },
@@ -28,26 +34,49 @@ export function useMcpImports(repoId: string | undefined) {
 
 type ReviewedConnector = Pick<Connector, 'name' | 'revision'>;
 
+/** The reply identifies the committed configuration. Only events or a fresh read update the live list. */
+export async function connectorWrite(api: LiveApi, write: Promise<Connector[]>) {
+  const result = await write;
+  const names = automationConnectorNames(result);
+  await Promise.all([
+    automationStore(api).refreshAfterWrite(
+      ({ access }) => access.mcp.length === names.length && names.every((name) => access.mcp.includes(name)),
+    ),
+    connectorsStore(api).refreshAfterWrite(
+      (current) =>
+        current.length === result.length &&
+        result.every(
+          (item, i) =>
+            item.name === current[i]?.name && !!item.revision && item.revision === current[i]?.revision,
+        ),
+    ),
+  ]);
+  return result;
+}
+
 /** Changes are confirmed by connectors.changed. A late reply must not replace a newer snapshot. */
 export function useConnectors() {
   const { api } = useApp();
   const list = useConnectorList();
   const [save, saving] = useAction(
     async (d: ConnectorDraft, reviewed?: ReviewedConnector, reviewedEndpoints?: string[]) =>
-      api.call('connectors.save', {
-        ...toSaveParams(d, reviewed),
-        ...(reviewedEndpoints ? { reviewedEndpoints } : {}),
-      }),
+      connectorWrite(
+        api,
+        api.call('connectors.save', {
+          ...toSaveParams(d, reviewed),
+          ...(reviewedEndpoints ? { reviewedEndpoints } : {}),
+        }),
+      ),
   );
   const [setEnabled, changing] = useAction(
     async ({ name, revision }: ReviewedConnector, enabled: boolean, automation: boolean) => {
       if (!revision) throw new Error('Reopen the connector to review its current setup.');
-      return api.call('connectors.setEnabled', { name, revision, enabled, automation });
+      return connectorWrite(api, api.call('connectors.setEnabled', { name, revision, enabled, automation }));
     },
   );
   const [remove, removing] = useAction(async ({ name, revision }: ReviewedConnector) => {
     if (!revision) throw new Error('Reopen the connector to review its current setup.');
-    return api.call('connectors.remove', { name, revision });
+    return connectorWrite(api, api.call('connectors.remove', { name, revision }));
   });
   return { ...list, save, saving, setEnabled, changing, remove, removing };
 }

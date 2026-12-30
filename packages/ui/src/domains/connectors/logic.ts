@@ -164,7 +164,7 @@ export function toSaveParams(
     values[key] =
       r.kept && !value
         ? null
-        : r.prefix && !value.toLowerCase().startsWith(r.prefix.toLowerCase())
+        : r.prefix && !value.toLowerCase().startsWith(r.prefix.toLowerCase()) && !/^Bearer /i.test(value)
           ? r.prefix + value
           : value;
   }

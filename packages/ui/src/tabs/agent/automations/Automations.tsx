@@ -42,9 +42,25 @@ export function Automations({
 }: {
   initial?: Partial<AutomationInput>;
   onContinue: (run: AutomationRun) => void;
-  onIntegrations: () => void;
+  onIntegrations: (name?: string) => void;
 }) {
-  const { jobs, runs, access, loading, error, busy, save, remove, preview } = useAutomations();
+  const {
+    jobs,
+    runs,
+    access,
+    loaded,
+    loading,
+    confirmed,
+    error,
+    retry,
+    busy,
+    save,
+    remove,
+    preview,
+    setAccess,
+  } = useAutomations();
+  // A refresh keeps what is shown; writes wait until the daemon has confirmed it again.
+  const blocked = busy || !confirmed;
   const { repos, repo, labelOf } = useApp();
   const { connectors } = useConnectors();
   const visibleRepos = repos.filter((r) => !r.hidden);
@@ -96,6 +112,8 @@ export function Automations({
       existing: job,
       back,
     });
+  const manageAccess = (name?: string) =>
+    onIntegrations(name && connectors?.some((c) => !c.plugin && c.name === name) ? name : undefined);
   const continueRun = (run: AutomationRun) => {
     if (canContinue(run, access) && visibleRepos.some((r) => r.id === run.job.repoId)) onContinue(run);
   };
@@ -107,7 +125,13 @@ export function Automations({
       <div className="auto-toolbar">
         <Back onClick={() => go(back)}>Automations</Back>
       </div>
-      <Empty icon="clock" title={loading ? 'Loading…' : (error ?? name)} />
+      <Empty icon="clock" title={loading ? 'Loading…' : (error ?? name)}>
+        {error && !loading && (!loaded || screen.kind === 'edit') && (
+          <button type="button" className="btn sm" onClick={retry}>
+            Retry
+          </button>
+        )}
+      </Empty>
     </>
   );
 
@@ -121,11 +145,15 @@ export function Automations({
         startingDraft={origin.draft}
         repos={repoOptions}
         connectors={connectorNames}
-        access={access}
-        busy={busy || loading || !!error}
+        installed={connectors}
+        access={loaded ? access : undefined}
+        accessError={error}
+        onRetry={retry}
+        onAccess={setAccess}
+        busy={blocked}
         saving={pending?.screen === origin && pending.kind === 'save'}
         onCancel={() => go(origin.back)}
-        onIntegrations={onIntegrations}
+        onIntegrations={manageAccess}
         onSave={async (draft) => {
           setPending({ screen: origin, kind: 'save' });
           try {
@@ -155,7 +183,7 @@ export function Automations({
           now={now}
           access={access}
           allowed={sourceAvailable(job.source, access)}
-          busy={busy}
+          busy={blocked}
           previewing={pending?.screen === origin && pending.kind === 'preview'}
           onBack={() => go(origin.back)}
           onEdit={() => edit(origin, job)}
@@ -172,7 +200,7 @@ export function Automations({
           onRemove={() => setDeleting(job)}
           onOpenRun={(run) => go({ kind: 'run', id: run.id, back: origin })}
           onContinue={continueRun}
-          onIntegrations={onIntegrations}
+          onIntegrations={() => manageAccess(job.source.kind === 'mcp' ? job.source.name : undefined)}
         />
         {deleting?.id === job.id && (
           <ConfirmModal
@@ -186,6 +214,7 @@ export function Automations({
             danger
             glyph="trash"
             busy={busy}
+            confirmDisabled={!confirmed}
             onCancel={() => setDeleting(undefined)}
             onConfirm={async () => {
               if (await remove(deleting)) {
@@ -212,7 +241,7 @@ export function Automations({
         onBack={() => go(back)}
         onEdit={job ? () => edit(origin, job) : undefined}
         onContinue={() => continueRun(run)}
-        onIntegrations={onIntegrations}
+        onIntegrations={() => manageAccess(run.job.source.kind === 'mcp' ? run.job.source.name : undefined)}
       />
     );
   }
@@ -252,9 +281,16 @@ export function Automations({
             ))}
           </Pick>
         </div>
-        {loading || error ? (
+        {!loaded ? (
           <Empty icon="clock" title={loading ? 'Loading…' : undefined}>
-            {error && <span role="alert">{error}</span>}
+            {error && (
+              <>
+                <span role="alert">{error}</span>
+                <button type="button" className="btn sm" onClick={retry}>
+                  Retry
+                </button>
+              </>
+            )}
           </Empty>
         ) : origin.tab === 'runs' ? (
           <div className="auto-runs">
@@ -309,7 +345,7 @@ export function Automations({
                       <Toggle
                         label={`Enable ${job.name}`}
                         on={job.enabled}
-                        disabled={busy || (!allowed && !job.enabled)}
+                        disabled={blocked || (!allowed && !job.enabled)}
                         onChange={(on) => toggle(job, on)}
                       />
                     </div>
@@ -326,6 +362,14 @@ export function Automations({
   return (
     <div className="automations" ref={scroller}>
       <div className="auto-wrap">
+        {loaded && error && screen.kind !== 'edit' && (
+          <div className="auto-form-error" role="alert">
+            Could not refresh automations. {error}{' '}
+            <button type="button" className="btn sm" onClick={retry}>
+              Retry
+            </button>
+          </div>
+        )}
         {screen.kind === 'edit' && renderEdit(screen)}
         {screen.kind === 'detail' && renderDetail(screen)}
         {screen.kind === 'run' && renderRun(screen)}

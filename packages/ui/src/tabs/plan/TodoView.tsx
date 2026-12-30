@@ -145,18 +145,17 @@ export function TodoView({
           actions,
         )}
       <div className="plan-todos">
-        <div className="plan-row">
+        <Filter
+          items={items}
+          value={filter}
+          onChange={(v) => {
+            filterBy(v);
+            setTags(v);
+          }}
+        >
           <h2>To-do</h2>
           <span className="t2 grow">{active.length} open</span>
-          <Filter
-            tags={items.flatMap((x) => x.tags)}
-            value={filter}
-            onChange={(v) => {
-              filterBy(v);
-              setTags(v);
-            }}
-          />
-        </div>
+        </Filter>
         <form
           onSubmit={(e) => {
             e.preventDefault();

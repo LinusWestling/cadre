@@ -1,35 +1,90 @@
 import type { PlanVersion } from '@aieditor/shared';
+import { type FocusEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { useAction } from '../../api/action.ts';
+import { useEscape } from '../../design/hooks/useEscape.ts';
+import { Icon } from '../../design/Icon.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
 import { useApp } from '../../state/app.tsx';
 import { tagList, version } from './logic.ts';
 import './fields.css';
 
 export function Filter({
-  tags,
+  children,
+  items,
   value,
   onChange,
 }: {
-  tags: string[];
+  children: ReactNode;
+  items: readonly { tags: string[] }[];
   value: string;
   onChange: (tag: string) => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const options = useRef<HTMLFieldSetElement>(null);
+  const leave = ({ relatedTarget }: FocusEvent) => {
+    if (relatedTarget && relatedTarget !== trigger.current && !options.current?.contains(relatedTarget))
+      setOpen(false);
+  };
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
+  useEscape(close, open);
+  const counts = new Map<string, number>();
+  if (open) {
+    for (const item of items) {
+      for (const tag of tagList(item.tags)) {
+        const key = tag.toLowerCase();
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+    }
+  }
+  const label = (tag: string) => (tag ? '#' + tag : 'All tags');
   return (
-    <select
-      className="plan-select"
-      aria-label="Filter by tag"
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-    >
-      <option value="">All tags</option>
-      {tagList([...tags, value])
-        .sort()
-        .map((t) => (
-          <option key={t} value={t}>
-            #{t}
-          </option>
-        ))}
-    </select>
+    <>
+      <div className="plan-row">
+        {children}
+        <button
+          type="button"
+          className="plan-select"
+          ref={trigger}
+          aria-label={`Filter by tag, ${label(value)}`}
+          aria-expanded={open}
+          aria-controls={id}
+          onBlur={leave}
+          onClick={() => setOpen(!open)}
+        >
+          <span className="ell">{label(value)}</span>
+        </button>
+      </div>
+      <fieldset
+        ref={options}
+        onBlur={leave}
+        hidden={!open}
+        className="plan-options"
+        id={id}
+        aria-label="Tags"
+      >
+        {open &&
+          ['', ...tagList([...items.flatMap((item) => item.tags), value]).sort()].map((tag) => (
+            <button
+              type="button"
+              key={tag}
+              aria-pressed={value === tag}
+              onClick={() => {
+                onChange(tag);
+                close();
+              }}
+            >
+              <span className="ell grow">{label(tag)}</span>
+              {value === tag && <Icon name="check" size="s" />}
+              {tag ? (counts.get(tag.toLowerCase()) ?? 0) : items.length}
+            </button>
+          ))}
+      </fieldset>
+    </>
   );
 }
 export function Tags({ tags }: { tags: string[] }) {

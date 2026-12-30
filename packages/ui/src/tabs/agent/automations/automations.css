@@ -178,7 +178,7 @@
 .auto-columns {
   display: grid;
   grid-template-columns: minmax(0, 1.52fr) minmax(287px, 1fr);
-  gap: 22px;
+  gap: var(--s5);
   align-items: start;
 }
 
@@ -186,7 +186,7 @@
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 18px;
+  gap: var(--s5);
 }
 
 .auto-tile,
@@ -198,11 +198,11 @@
 
 .auto-tile {
   background: var(--auto-surface);
-  padding: 18px;
+  padding: var(--s4);
 }
 
 .auto-tile > .auto-cap {
-  margin-bottom: 14px;
+  margin-bottom: var(--s3);
 }
 
 .auto-section > .auto-cap,
@@ -418,27 +418,26 @@
   color: var(--ac-text);
 }
 
-.automations .auto-segments {
-  display: flex;
-  margin-inline: -4px;
-  padding: 3px;
-  gap: 1px;
-  background: var(--sunk);
-  border-color: transparent;
+@container automation (max-width: 290px) {
+  .auto-tile > .seg.navigation {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
-.automations .auto-segments > button {
-  flex: 1;
-  min-width: 0;
-  min-height: 29px;
-  padding-inline: 2px;
+.auto-tile > .seg.navigation {
+  width: 100%;
+}
+
+.auto-tile > .seg.navigation > button {
+  font-size: var(--t-sm);
 }
 
 .auto-when {
   min-height: 36px;
-  margin: 18px 0;
+  margin-block: var(--s4);
   justify-content: center;
-  gap: 10px;
+  gap: var(--s2);
   flex-wrap: wrap;
 }
 
@@ -742,10 +741,6 @@
 
   .auto-toolbar .btn {
     padding-inline: 7px;
-  }
-
-  .auto-segments > button {
-    font-size: var(--t-xs);
   }
 
   .auto-jobname .auto-mark {

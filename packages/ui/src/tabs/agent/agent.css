@@ -1613,17 +1613,33 @@ button.mode.ag-wt:hover {
 .sx-rg-stack[hidden] {
   display: none;
 }
-.sx-rg-stack button.task-pin {
-  margin-bottom: 8px;
-  background: color-mix(in srgb, var(--p-cx) 8%, var(--glass));
-  border-color: color-mix(in srgb, var(--p-cx) 24%, var(--line));
+.panel.side.sx[hidden],
+.panel.irail[hidden] {
+  display: none;
 }
-.sx-rg-stack button.task-pin:hover {
+.panel.side.sx.sx-task-rail {
+  display: flex;
+  flex: 0 0 clamp(240px, 42vw, 340px);
+}
+.sx-tasks {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--s3);
+  margin-bottom: var(--s1);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r2);
+  background: var(--glass);
+  color: var(--text);
+  font-size: var(--t-sm);
+  cursor: pointer;
+}
+.sx-tasks:hover,
+.sx-tasks:focus-visible {
   border-color: var(--ac-line);
-}
-.sx-rg-stack .task-ring {
-  width: 18px;
-  height: 18px;
+  color: var(--ac-text);
 }
 .sx-rg-new {
   flex: none;

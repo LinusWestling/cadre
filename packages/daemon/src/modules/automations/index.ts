@@ -5,6 +5,8 @@ import {
   type AutomationInput,
   type AutomationRun,
   type AutomationState,
+  automationConnectorNames,
+  automationSourceAvailable,
   type Connector,
   nextAutomationTime,
 } from '@aieditor/shared';
@@ -47,9 +49,11 @@ export function registerAutomations(
     queue = result.catch(() => undefined);
     return result;
   }
-  const mcp = async () => (await connectors()).filter((c) => c.automation).map((c) => c.name);
-  async function snapshot({ jobs, runs, github, sentry }: Data): Promise<AutomationState> {
-    return { jobs, runs, access: { github, sentry: !!sentry, mcp: await mcp() } };
+  async function grants({ github, sentry }: Data, includeMcp = true): Promise<AutomationState['access']> {
+    return { github, sentry: !!sentry, mcp: includeMcp ? automationConnectorNames(await connectors()) : [] };
+  }
+  async function snapshot(data: Data): Promise<AutomationState> {
+    return { jobs: data.jobs, runs: data.runs, access: await grants(data) };
   }
   async function commit(data: Data) {
     await writeJson(file, data, 'compact');
@@ -59,9 +63,7 @@ export function registerAutomations(
   const visible = (job: AutomationInput) => ctx.repos.recent().some((r) => r.id === job.repoId && !r.hidden);
   async function check(data: Data, j: AutomationInput) {
     if (!visible(j)) return 'Repository unavailable.';
-    const s = j.source;
-    if (s.kind === 'none') return;
-    if (s.kind === 'mcp' ? (await mcp()).includes(s.name) : data[s.kind]) return;
+    if (automationSourceAvailable(j.source, await grants(data, j.source.kind === 'mcp'))) return;
     return 'Automation access is off. Check Integrations.';
   }
   router.register('automations.list', () => serial(snapshot));

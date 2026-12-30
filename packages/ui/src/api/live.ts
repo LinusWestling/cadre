@@ -106,6 +106,15 @@ export class LiveStore<S> {
     return this.#run(() => loadSince(base));
   };
 
+  /** A mutation succeeded. If its event was missed, read current state instead of applying a possibly stale reply. */
+  async refreshAfterWrite(shown: (data: NonNullable<S>) => boolean): Promise<void> {
+    const { data } = this.#snap;
+    // Unkeyed stores keep listening when a screen is hidden. A stopped store loads when it reopens.
+    if (!this.#offs || (data != null && shown(data))) return;
+    // A read failure is already visible on the store. Retrying the write could duplicate it.
+    await this.reload().catch(() => {});
+  }
+
   /** Load with alternate params while preserving the same subscribers and stale-result handling. */
   refresh(load: () => Promise<S>): Promise<S> {
     return this.#run(() => load().then((data) => ({ data })));

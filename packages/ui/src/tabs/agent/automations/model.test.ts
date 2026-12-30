@@ -113,3 +113,26 @@ describe('automation run navigation', () => {
     expect(finishOnOrigin(origin, origin, await reply)).toBe(destination);
   });
 });
+
+it('matches a template by its own provider and keeps the configured name for grants', () => {
+  const source = { kind: 'mcp' as const, name: 'sentry' };
+  const template = { ...templates[1], source };
+  const draft = automationDraft('store');
+  expect(applyTemplate(draft, template, ['posthog', 'sentry-prod']).source).toEqual({
+    kind: 'mcp',
+    name: 'sentry-prod',
+  });
+  expect(applyTemplate(draft, template, ['posthog']).source).toEqual({ kind: 'mcp', name: '' });
+  expect(
+    applyTemplate(
+      draft,
+      templates[1],
+      ['analytics'],
+      [{ name: 'analytics', url: 'https://mcp.posthog.com/mcp' }],
+    ).source,
+  ).toEqual({ kind: 'mcp', name: 'analytics' });
+  expect(
+    applyTemplate(draft, templates[1], ['posthog'], [{ name: 'posthog', url: 'https://mcp.sentry.dev/mcp' }])
+      .source,
+  ).toEqual({ kind: 'mcp', name: '' });
+});

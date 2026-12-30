@@ -8,7 +8,7 @@ Shared behavior belongs in a domain, not in a feature.
 |---|---|
 | `onboarding/Onboarding.tsx` | `Onboarding`: first-run setup flow. |
 | `palette/Palette.tsx` | `CommandPalette`, `PaletteButton`, `useGlobalShortcuts`. |
-| `settings/SettingsPage.tsx` | `SettingsPage`: full-window settings host mounted by `shell/Shell.tsx`. |
+| `settings/SettingsPage.tsx` | `SettingsPage`: owns the centered panel, scrolling, section heading and path for every page. Add metadata to `state/settingsSections.ts`. Pages supply content and actions using `SettingsGroup` and `Segmented`. |
 | `remote/RemoteOverlay.tsx` | `RemoteOverlay`, `openRemote`; `RemotePill` opens it from the top bar. |
 | `terminal/Terminal.tsx` | `TerminalDrawer`, `TerminalButton`; listens for `state/terminalLink.ts` requests. |
 | `worktrees/WorktreeSection.tsx` | `WorktreeSection` inside the repository switcher. |

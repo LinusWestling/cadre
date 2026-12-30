@@ -11,6 +11,7 @@ import { ConnectorForm } from '../../domains/connectors/ConnectorForm.tsx';
 import {
   type CatalogEntry,
   catalogDraft,
+  catalogEditDraft,
   connectorCatalog,
   installedEntry,
   matchesIntegration,
@@ -21,7 +22,7 @@ import {
   usePlugins,
   useStartConnectorSetup,
 } from '../../domains/connectors/data.ts';
-import { connectorDetail, connectorKind, draftOf, EMPTY_DRAFT } from '../../domains/connectors/logic.ts';
+import { connectorDetail, connectorKind, EMPTY_DRAFT } from '../../domains/connectors/logic.ts';
 import { matchesPlugin, type PluginReview, releaseKit } from '../../domains/connectors/plugins.ts';
 import { useApp } from '../../state/app.tsx';
 import { useOverlays } from '../../state/overlays.ts';
@@ -152,20 +153,7 @@ export function IntegrationsSettings({
 
   return (
     <div className="cn-settings stack gap-4" data-testid="connectors">
-      <header className="settings-hd">
-        <span className="settings-path">Tools &amp; guidance / Integrations</span>
-        <div className="cn-heading row wrap gap-2">
-          <h2 className="grow">Integrations</h2>
-          {!firstUse && (
-            <div className="row wrap gap-2 cn-heading-actions">
-              {add}
-              <ConnectUsingAgent onClick={() => usingAgent()} />
-            </div>
-          )}
-        </div>
-        <span className="t3 xs">Manage MCP connections, plugins and automation access.</span>
-      </header>
-      <div className="row wrap gap-2 cn-navigation">
+      <div className="settings-toolbar">
         <Segmented
           ariaLabel="Integration pages"
           value={page}
@@ -175,7 +163,15 @@ export function IntegrationsSettings({
           ]}
           onChange={switchPage}
         />
-        {importer}
+        <div className="row wrap gap-2">
+          {importer}
+          {!firstUse && (
+            <>
+              {add}
+              <ConnectUsingAgent onClick={() => usingAgent()} />
+            </>
+          )}
+        </div>
       </div>
       {error && (
         <StatusNote title="Couldn’t load installed integrations" tone="error">
@@ -205,7 +201,7 @@ export function IntegrationsSettings({
         </div>
       ) : (
         <>
-          <div className="row wrap gap-2 cn-filters">
+          <div className="settings-toolbar cn-filters">
             <label className="cn-search in">
               <Icon name="search" size="s" />
               <input
@@ -220,7 +216,6 @@ export function IntegrationsSettings({
               ariaLabel="Integration type"
               value={filter}
               onChange={setFilter}
-              size="s"
               options={[
                 { value: 'all', label: 'All' },
                 { value: 'servers', label: 'MCP servers' },
@@ -310,7 +305,7 @@ export function IntegrationsSettings({
                     >
                       {existing ? 'Manage' : 'Details'}
                     </button>
-                    {!existing && entry.id === 'context7' && (
+                    {!existing && entry.setup && (
                       <button
                         type="button"
                         className="btn sm"
@@ -431,7 +426,11 @@ export function IntegrationsSettings({
       {dialog?.kind === 'setup' && (
         <ConnectorForm
           draft={
-            dialog.editing ? draftOf(dialog.editing) : dialog.entry ? catalogDraft(dialog.entry) : EMPTY_DRAFT
+            dialog.editing
+              ? catalogEditDraft(dialog.editing)
+              : dialog.entry
+                ? catalogDraft(dialog.entry)
+                : EMPTY_DRAFT
           }
           editing={dialog.editing?.name}
           {...(dialog.editing?.automation

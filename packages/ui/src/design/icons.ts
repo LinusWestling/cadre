@@ -1,6 +1,8 @@
 // Icon set copied from the approved wireframes (24x24, stroke icons). Rendered by <Icon name=… />.
 // biome-ignore format: generated table
 export const ICONS: Record<string, string> = {
+workspaceAgent:'<path d="M10 3Q11 11 20 12Q11 13 10 22Q9 13 1 12Q9 11 10 3ZM19 2v6m-3-3h6"/>',
+workspacePreview:'<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 9h20M6 6.5h.2"/>',
 plan:'<path d="M20 12v8H4V4h11"/><path d="m9 10 3 3 9-9"/>',
 notes:'<path d="M5 3h14v13l-5 5H5z M14 21v-5h5 M9 8h6 M9 12h4"/>',
 board:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/>',

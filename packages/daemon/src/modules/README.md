@@ -207,8 +207,10 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Timing** Interval schedules use elapsed hours. Daily, weekly and monthly schedules follow the local calendar.
   An overdue schedule prepares once on startup. A preview leaves the next scheduled time intact.
   Edits, removal, credential replacement and shutdown invalidate in-flight reads.
-- **Input** `issues.ts` uses the existing GitHub CLI reader or reads up to ten pages from Sentry. Each issue list is clipped at 24,000 characters.
-  MCP access comes from the connector registry. Scheduling never launches an agent or runs an MCP command.
+- **Input** `issues.ts` uses the existing GitHub CLI reader or reads up to ten pages from Sentry, stopping when a
+  page link points at a page already read. Each issue list is clipped at 24,000 characters, never inside a character.
+  MCP access uses the shared `automationConnectorNames` and `canLaunchConnector` checks.
+  Scheduling never launches an agent or runs an MCP command.
   Continue in chat opens a draft for the user to review and send.
 
 ### `connectors`
@@ -218,7 +220,8 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Owns:** `connectors.json` (mode 0600, one writer): the MCP servers the user connected in the app or locally by CLI, with their
   env/header values. Checks chat and automation grants independently on each launch. Explicit selections restrict a session to its chosen servers. Plugin servers are chat-only. Never writes a CLI's own config.
 - **Entry / public:** `connectors/index.ts` → `registerConnectors` → `Connectors` (`list()`, values left out, and `propose()` for agent drafts).
-- **Files:** `store.ts` validation, save/merge rules (a value sent as `null` is kept), public and launch shapes.
+- **Files:** `store.ts` validation, save/merge rules (a value sent as `null` is kept), public and launch shapes, and
+  the shared `canLaunchConnector` check for both chat and automation scopes.
   `file.ts` owns reads and atomic writes for both the daemon and `cli.ts` (`npm run connectors`). Writers hold
   `connectors.json.lock` across the read and update. Each agent launch reads the current file directly.
   Manual edits, draft tests and removals verify the reviewed revision under the lock. The daemon watches

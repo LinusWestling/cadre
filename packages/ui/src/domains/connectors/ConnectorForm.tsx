@@ -299,9 +299,11 @@ export function ConnectorForm({
           >
             <div className="stack gap-2">
               <span className="cn-help">
-                {web
-                  ? 'Enter the HTTP header and its full value, including any required prefix such as Bearer.'
-                  : 'Enter the environment variables required by the server.'}
+                {web && d.secrets[0]?.prefix
+                  ? `Paste the token. The ${d.secrets[0].prefix.trim()} prefix is added automatically.`
+                  : web
+                    ? 'Enter the HTTP header and its full value, including any required prefix such as Bearer.'
+                    : 'Enter the environment variables required by the server.'}
               </span>
               {d.secrets.map((r, i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity but their place
@@ -310,7 +312,7 @@ export function ConnectorForm({
                     <span className="in grow">
                       <input
                         value={r.key}
-                        onChange={(e) => setRow(i, { key: e.currentTarget.value, kept: false })}
+                        onChange={(e) => setRow(i, { key: e.currentTarget.value, kept: false, prefix: '' })}
                         placeholder={web ? 'x-api-key' : 'API_KEY'}
                         aria-label={`Name of ${what} ${i + 1}`}
                         className="grow mono"

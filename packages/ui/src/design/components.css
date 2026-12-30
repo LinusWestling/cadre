@@ -12,7 +12,6 @@ html[data-theme=light] .win{box-shadow:0 0 0 1px #ffffff,0 30px 80px -30px #1a1f
 .top>.r{justify-content:flex-end}
 .top>.l>*{min-width:0;flex:0 1 auto}.top>.l .pill{flex:0 1 auto;max-width:100%;overflow:hidden}
 /* Narrow window: the three tabs keep their icons and badges, the words go. */
-@media (max-width:1000px){.top .tabs .tl{display:none}.top .tabs>*{padding-inline:var(--s3)}}
 .win.narrow .top>.l>.pill.mono{min-width:0;flex:0 1 auto;overflow:hidden}.win.narrow .top>.l>.pill.mono .ell{flex:0 1 auto;min-width:0}
 .toast .out{white-space:pre-wrap;overflow-wrap:anywhere}
 .lights{display:flex;gap:7px;margin-right:var(--s2)}
@@ -90,6 +89,7 @@ hr.d{border:0;border-top:1px solid var(--line);margin:var(--s1) 0}
 button.pill:disabled{cursor:default;opacity:1;color:var(--text)}
 .pill.ghost{background:transparent;border-color:transparent;box-shadow:none;color:var(--text-2)}
 .in{display:flex;align-items:center;gap:var(--s2);min-height:var(--ctl);padding:0 var(--s3);border-radius:var(--r1);background:var(--sunk);border:1px solid var(--line-2);font-size:var(--t-md);min-width:0}
+textarea.in{padding-block:var(--s2);line-height:1.5;resize:vertical}
 .in.ta{align-items:flex-start;padding:var(--s2) var(--s3);min-height:64px;line-height:1.5}
 .in.focus{border-color:var(--ac-line);box-shadow:0 0 0 3px var(--ac-soft)}
 .ph-t{color:var(--text-3)}

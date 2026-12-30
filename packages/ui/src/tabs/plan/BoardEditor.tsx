@@ -140,11 +140,11 @@ export function BoardEditor({
         </>
       }
     >
-      <div className="stack gap-3">
-        <label className="stack gap-1">
+      <div className="plan-stack">
+        <label className="plan-label">
           Title
           <input
-            className="in"
+            className="plan-input"
             data-autofocus
             value={title}
             maxLength={TASK_LIMITS.title}
@@ -153,9 +153,14 @@ export function BoardEditor({
             onChange={(e) => name(e.target.value)}
           />
         </label>
-        <label className="stack gap-1">
+        <label className="plan-label">
           Column
-          <select className="in" disabled={busy} value={dest} onChange={(e) => select(e.target.value)}>
+          <select
+            className="plan-input"
+            disabled={busy}
+            value={dest}
+            onChange={(e) => select(e.target.value)}
+          >
             {board.columns.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -163,11 +168,11 @@ export function BoardEditor({
             ))}
           </select>
         </label>
-        <label className="stack gap-1">
+        <label className="plan-label">
           Description
           <textarea
-            className="in"
-            rows={2}
+            className="plan-input"
+            rows={3}
             maxLength={20000}
             value={description}
             disabled={busy}

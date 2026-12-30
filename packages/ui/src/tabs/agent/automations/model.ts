@@ -3,9 +3,15 @@ import {
   type AutomationInput,
   type AutomationRun,
   type AutomationState,
+  type Connector,
   nextAutomationTime,
   type RecentRepo,
+  automationSourceAvailable as sourceAvailable,
 } from '@aieditor/shared';
+
+import { connectorCatalog, endpointEntry } from '../../../domains/connectors/catalog.ts';
+
+export { sourceAvailable };
 
 type Source = AutomationInput['source'];
 type Schedule = AutomationInput['schedule'];
@@ -13,28 +19,48 @@ type Schedule = AutomationInput['schedule'];
 export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 export const NOTIFICATIONS = { findings: 'Issues or errors', always: 'Every run', never: 'Never' } as const;
 
-export const sourceNames = { none: 'None', github: 'GitHub', sentry: 'Sentry', mcp: 'MCP' } as const;
+export const sources = {
+  none: { label: 'None', icon: 'clock' },
+  github: {
+    label: 'GitHub',
+    icon: 'branch',
+    field: 'GitHub repository',
+    placeholder: 'owner/repo',
+    detail: 'Repository',
+    context: 'Open issues',
+  },
+  sentry: {
+    label: 'Sentry',
+    icon: 'warn',
+    field: 'Sentry project',
+    placeholder: 'org/project',
+    detail: 'Project',
+    context: 'Unresolved issues',
+  },
+  mcp: { label: 'MCP', icon: 'gauge' },
+} as const satisfies Record<
+  Source['kind'],
+  { label: string; icon: string; field?: string; placeholder?: string; detail?: string; context?: string }
+>;
 
-export function connectorBrand(name: string) {
-  return ['PostHog', 'GitHub', 'Sentry', 'Slack', 'Discord'].find((brand) =>
-    name.toLowerCase().split(/[-_]/).includes(brand.toLowerCase()),
-  );
+const brands = [...connectorCatalog.map((entry) => entry.name), 'Slack', 'Discord'];
+function connectorBrand(name: string) {
+  const words = name.toLowerCase().split(/[-_]/);
+  return brands.find((brand) => words.includes(brand.toLowerCase()));
+}
+
+export function sourceBrand(source: Source) {
+  return source.kind === 'mcp' ? connectorBrand(source.name) : sources[source.kind].label;
 }
 
 export function sourceName(source: Source) {
-  if (source.kind !== 'mcp') return sourceNames[source.kind];
+  if (source.kind !== 'mcp') return sources[source.kind].label;
   const brand = connectorBrand(source.name);
   return brand && brand.toLowerCase() === source.name.toLowerCase() ? brand : source.name || 'MCP';
 }
 
-export function issueSource(source: Source): source is { kind: 'github' | 'sentry'; project: string } {
-  return source.kind === 'github' || source.kind === 'sentry';
-}
-
-export function sourceAvailable(source: Source, access: AutomationState['access']) {
-  if (source.kind === 'none') return true;
-  if (source.kind === 'mcp') return access.mcp.includes(source.name);
-  return access[source.kind];
+export function issueSource(source: Source): source is Extract<Source, { project: string }> {
+  return 'project' in source;
 }
 
 export function canContinue(run: AutomationRun, access: AutomationState['access']) {
@@ -75,6 +101,8 @@ export function automationFields({ id: _id, revision: _revision, nextAt: _nextAt
   return fields;
 }
 
+type Template = { name: string; prompt: string; kind: Schedule['kind']; source: Source };
+
 export const templates = [
   {
     name: 'Review production errors',
@@ -103,20 +131,24 @@ export const templates = [
     kind: 'weekly',
     source: { kind: 'none' },
   },
-] as const satisfies readonly {
-  name: string;
-  prompt: string;
-  kind: Schedule['kind'];
-  source: Source;
-}[];
+] as const satisfies readonly Template[];
 
 export function applyTemplate(
   draft: AutomationInput,
-  template: (typeof templates)[number],
+  template: Template,
   connectors: string[],
+  installed: readonly Pick<Connector, 'name' | 'url'>[] = [],
 ) {
   const { name, prompt, source, kind } = template;
-  const posthog = connectors.filter((connector) => connectorBrand(connector) === 'PostHog');
+  const matches =
+    source.kind === 'mcp'
+      ? connectors.filter((name) => {
+          const url = installed.find((c) => c.name === name)?.url;
+          const provider =
+            endpointEntry(url)?.id ?? connectorBrand(name)?.toLowerCase() ?? name.toLowerCase();
+          return provider === source.name.toLowerCase();
+        })
+      : [];
   return {
     ...draft,
     name,
@@ -129,7 +161,7 @@ export function applyTemplate(
           : ('always' as const),
     source:
       source.kind === 'mcp'
-        ? { kind: 'mcp' as const, name: posthog.length === 1 ? posthog[0]! : '' }
+        ? { kind: 'mcp' as const, name: matches.length === 1 ? matches[0]! : '' }
         : source,
     schedule: { kind, hours: 6, time: '08:00', day: 1 },
   };

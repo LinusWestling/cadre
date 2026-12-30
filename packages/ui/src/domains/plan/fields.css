@@ -1,6 +1,7 @@
 .plan-select,.plan-input{font:inherit;color:var(--text);background:var(--glass);border:1px solid var(--line-2);border-radius:var(--r1);min-height:34px;padding:6px 10px;min-width:0}
 .plan-select{cursor:pointer;max-width:145px;text-overflow:ellipsis}
 .plan-input{width:100%}
+textarea.plan-input{padding-block:var(--s2);line-height:1.5;resize:vertical}
 .plan-input:focus,.plan-select:focus{outline:2px solid var(--ac-line);outline-offset:1px}
 .plan-tags{display:flex;gap:5px;flex-wrap:wrap;min-width:0}
 .plan-tags>span{display:block;color:var(--ac-text);background:var(--ac-soft);font-weight:550;font-size:var(--t-sm);padding:3px 7px;border-radius:6px;max-width:100%}
@@ -8,4 +9,13 @@
 .plan-stack{display:flex;flex-direction:column;gap:var(--s3);min-height:0}
 .plan-row{display:flex;gap:var(--s2);align-items:center;min-width:0}
 .plan-row>.grow{min-width:0}
-.plan-label{display:grid;gap:var(--s1h);font-size:var(--t-sm);color:var(--text-2)}
+.plan-label{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s1h);font-size:var(--t-sm);color:var(--text-2)}
+.plan-select{display:flex;align-items:center;gap:var(--s2)}
+.plan-select::after{content:'';flex:none;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+.plan-select[aria-expanded=true]{border-color:var(--ac-line);color:var(--ac-text)}
+.plan-select[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
+.plan-options{min-width:0;border:0;overflow:auto;max-height:min(160px,35vh);border-block:1px solid var(--line);padding-block:var(--s1)}
+.plan-options>button{display:flex;align-items:center;gap:var(--s2);width:100%;min-height:34px;padding:0 var(--s2);border:0;border-radius:var(--r1);background:none;color:var(--text-2);font:inherit;text-align:left;cursor:pointer}
+.plan-options>button:hover{background:var(--hover)}
+.plan-options>button[aria-pressed=true]{color:var(--ac-text);background:var(--ac-soft)}
+.plan-options>button:focus-visible{outline:2px solid var(--ac);outline-offset:-2px}

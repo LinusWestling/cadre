@@ -91,7 +91,7 @@ export function Shell() {
 
   // Never the main checkout in the place of the one still being looked up.
   const finding = pending && !firstRun && !settingsPage && tab !== 'agent' && tab !== 'plan';
-  const body = useTabMotion(firstRun || restoring || settingsPage ? null : tab, finding);
+  const body = useTabMotion(firstRun || restoring || settingsPage ? null : tab);
   const toast = toastMsg && (
     <div
       className={`toast app ${toastMsg.level}${toastMsg.action ? ' act' : ''}`}

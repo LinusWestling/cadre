@@ -267,24 +267,17 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     if (reveal) setReveal(undefined);
   }, [reveal]);
   const select = useCallback(
-    async (id: string | null, details = false, lift?: OpeningSend, item?: string) => {
+    async (id: string | null, lift?: OpeningSend, item?: string) => {
       const target = id ? allRef.current.find((s) => s.id === id) : undefined;
       const at = from.current;
       if (!(await go(id, lift, item))) return;
-      if (details && target) {
-        if (target.backend === 'claude-native') writePref(`native-view:${target.id}`, 'chat');
-        setInspecting(target.id);
-      }
       setReveal(undefined);
       setTrail((t) => follow(t, target, at));
     },
     [go],
   );
 
-  const openActivity = useCallback(
-    (id: string, item?: string) => void select(id, false, undefined, item),
-    [select],
-  );
+  const openActivity = useCallback((id: string, item?: string) => void select(id, undefined, item), [select]);
   useEffect(() => {
     if (jump) setJump(undefined);
   }, [jump]);
@@ -456,7 +449,6 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
       onPress={switching.press}
       onCancelPress={switching.abandon}
       sessions={sidebar}
-      onTask={(id) => void select(id, true)}
       selected={pending?.id ?? openChatId}
       perms={perms}
       onSelect={select}
@@ -467,7 +459,6 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     <SessionTree
       loaded={loaded}
       sessions={sidebar}
-      onTask={(id) => void select(id, true)}
       visits={visits}
       onPress={switching.press}
       onCancelPress={switching.abandon}
@@ -500,11 +491,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
       </SessionSidebar>
       {automation ? (
         <section className="panel grow ag-main">
-          <Automations
-            {...automation}
-            onContinue={continueRun}
-            onIntegrations={() => overlays.openIntegrations()}
-          />
+          <Automations {...automation} onContinue={continueRun} onIntegrations={overlays.openIntegrations} />
         </section>
       ) : pending ? (
         <SwitchingChat key={pending.id} session={pending} />
@@ -613,7 +600,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
             onCreated={async (n, lift) => {
               if (activeDraft.current !== draftKey) return;
               // Keep the preview while a different repo opens. A later click takes precedence.
-              if (from.current === null && !switching.pending()) await select(n.id, false, lift);
+              if (from.current === null && !switching.pending()) await select(n.id, lift);
               if (activeDraft.current === draftKey) dropDraft();
             }}
           />

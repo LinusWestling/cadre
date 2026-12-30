@@ -41,10 +41,10 @@ export function TopBar({ status, home }: { status: GitStatus | undefined; home: 
           restoring,
         );
   const tabs: Array<[TabId, string, string, number]> = [
-    ['agent', 'Agent', 'agent', 0],
+    ['agent', 'Agent', 'workspaceAgent', 0],
     ['plan', 'Plan', 'plan', 0],
-    ['review', 'Code review', 'commit', changed],
-    ['preview', 'Preview', 'eye', 0],
+    ['review', 'Code review', 'branch', changed],
+    ['preview', 'Preview', 'workspacePreview', 0],
   ];
   return (
     <div className="top">
@@ -94,7 +94,7 @@ export function TopBar({ status, home }: { status: GitStatus | undefined; home: 
             role="tab"
             key={id}
             aria-label={label}
-            title={label}
+            title={badge > 999 ? `${label} (${badge})` : label}
             aria-selected={!settings && tab === id}
             className={!settings && tab === id ? 'on' : ''}
             onClick={() => {
@@ -102,11 +102,11 @@ export function TopBar({ status, home }: { status: GitStatus | undefined; home: 
               setTab(id);
             }}
           >
-            <Icon name={icon} size="s" />
-            <span className="tl">{label}</span>
+            <Icon name={icon} />
+            <span className="tl">{id === 'review' ? 'Review' : label}</span>
             {badge > 0 && (
               <span className="badge">
-                <RollingNumber key={repo?.id} value={badge} />
+                <RollingNumber key={repo?.id} value={badge > 999 ? '999+' : badge} />
               </span>
             )}
           </button>

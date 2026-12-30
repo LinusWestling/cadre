@@ -1,6 +1,9 @@
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import {
   type Automation,
   type AutomationInput,
+  type AutomationRun,
   type AutomationState,
   type Connector,
   DESKTOP_ONLY_TOPICS,
@@ -233,4 +236,101 @@ it('keeps automation access for unchanged connections and drops it on replacemen
     replaces: connector.name,
   });
   expect((await t.list()).access.mcp).toEqual([]);
+});
+
+it('retains the GitHub grant after restart and stops reading issues when revoked', async () => {
+  const t = await setup();
+  const input = { ...t.input, source: { kind: 'github' as const, project: 'acme/shop' } };
+  await expect(t.save(input)).rejects.toThrow('access is off');
+  await t.ok('automations.access', { service: 'github', enabled: true });
+  const job = await t.save(input);
+  await t.close();
+  const reopened = await setup(t.dataDir);
+  expect((await reopened.list()).access.github).toBe(true);
+  expect(await reopened.ok('automations.preview', ref(job))).toMatchObject({ status: 'ready', count: 2 });
+  await reopened.ok('automations.access', { service: 'github', enabled: false });
+  expect(await reopened.ok('automations.preview', ref(job))).toMatchObject({ status: 'failed' });
+  expect(reopened.readGitHub).toHaveBeenCalledTimes(1);
+});
+
+it('stops when Sentry keeps pointing at the same page instead of reading it ten times', async () => {
+  const t = await setup();
+  const fetcher = vi.fn(async () => {
+    const page = fetcher.mock.calls.length;
+    return Response.json([{ shortId: `WEB-${page}`, title: `Crash ${page}` }], {
+      headers: { link: '<https://sentry.io/>; rel="next"; results="true"; cursor="same:0:1"' },
+    });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  await t.ok('automations.access', { service: 'sentry', token: 'secret' });
+  const job = await t.save({ ...t.input, source: { kind: 'sentry', project: 'acme/web' } });
+  expect(await t.ok('automations.preview', ref(job))).toMatchObject({
+    status: 'failed',
+    count: 0,
+    context: expect.stringContaining('incomplete'),
+  });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it('never leaves half of a character in a clipped Sentry title', async () => {
+  const t = await setup();
+  const title = `${'x'.repeat(319)}\u{1F600} tail`;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json([{ shortId: 'WEB-1', title }])),
+  );
+  await t.ok('automations.access', { service: 'sentry', token: 'secret' });
+  const job = await t.save({ ...t.input, source: { kind: 'sentry', project: 'acme/web' } });
+  const run = (await t.ok('automations.preview', ref(job))) as AutomationRun;
+  expect(run.status).toBe('ready');
+  expect(run.context.startsWith('WEB-1 · ')).toBe(true);
+  expect(run.context).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+});
+
+it('offers automations only the servers a draft can actually start', async () => {
+  const t = await setup();
+  await writeFile(
+    path.join(t.dataDir, 'connectors.json'),
+    JSON.stringify({
+      version: 1,
+      connectors: [
+        {
+          name: 'legacy',
+          enabled: true,
+          transport: 'stdio',
+          command: 'npm',
+          args: ['i', '-g', 'server'],
+          env: {},
+          headers: {},
+          automation: true,
+        },
+        {
+          name: 'posthog',
+          enabled: false,
+          transport: 'http',
+          url: 'https://example.invalid/mcp',
+          env: {},
+          headers: {},
+          automation: true,
+        },
+      ],
+    }),
+  );
+  // A setup line saved by an older build keeps its grant but can never be started.
+  expect((await t.list()).access.mcp).toEqual(['posthog']);
+  await expect(t.save({ ...t.input, source: { kind: 'mcp', name: 'legacy' } })).rejects.toThrow(
+    'access is off',
+  );
+  await expect(t.sessions.mcpServers?.({ automation: true, names: ['legacy'] })).rejects.toThrow(
+    'unavailable',
+  );
+  const job = await t.save({ ...t.input, source: { kind: 'mcp', name: 'posthog' } });
+  expect(await t.ok('automations.preview', ref(job))).toMatchObject({
+    status: 'ready',
+    context: 'MCP · posthog',
+  });
+  // A name repeated in a scope is that one server, not a missing one.
+  expect(await t.sessions.mcpServers?.({ automation: true, names: ['posthog', 'posthog'] })).toMatchObject([
+    { name: 'posthog' },
+  ]);
 });

@@ -124,7 +124,7 @@ export function Segmented<T extends string>({
   options: readonly SegmentOption<T>[];
   onChange: (value: T) => void;
   ariaLabel: string;
-  size?: 's';
+  size?: 's' | 'navigation';
   className?: string;
   testId?: string;
 }) {
@@ -172,7 +172,7 @@ export function Segmented<T extends string>({
           }}
           data-testid={o.testid}
         >
-          {o.icon && <Icon name={o.icon} size="s" />}
+          {o.icon && <Icon name={o.icon} size={size === 'navigation' ? undefined : 's'} />}
           {o.label}
         </button>
       ))}
