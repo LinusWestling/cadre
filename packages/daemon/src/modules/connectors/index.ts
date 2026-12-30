@@ -56,7 +56,17 @@ export function registerConnectors(router: Router, ctx: DaemonContext): Connecto
       revision++;
     });
   });
-  ctx.sessions.setMcpServers(async () => toLaunch(await load()));
+  ctx.sessions.setMcpServers(async (scope) => {
+    const list = await load();
+    if (!scope) return toLaunch(list);
+    const selected = list.filter(
+      (c) => scope.names.includes(c.name) && (scope.automation ? c.automation : c.enabled),
+    );
+    const servers = toLaunch(selected.map((c) => ({ ...c, enabled: true })));
+    if (servers.length !== scope.names.length)
+      fail('forbidden', 'A selected integration is unavailable. Check Integrations.');
+    return servers;
+  });
 
   router.register('connectors.list', list);
   router.register('connectors.save', (params) => file.save(params));

@@ -1,0 +1,452 @@
+import {
+  type Automation,
+  type AutomationInput,
+  type AutomationState,
+  automationInput,
+  PROVIDER_IDS,
+  PROVIDERS,
+} from '@aieditor/shared';
+import { useCallback, useRef, useState } from 'react';
+import { ChoiceRow, Icon, IconButton, Menu, Segmented, useNow } from '../../../design/index.ts';
+import {
+  applyTemplate,
+  changeScheduleKind,
+  draftNextTime,
+  issueSource,
+  NOTIFICATIONS,
+  sourceAvailable,
+  sourceName,
+  sourceNames,
+  stepHours,
+  templates,
+  WEEKDAYS,
+} from './model.ts';
+import { Cap, Identity, Meta, Pick, Upcoming } from './parts.tsx';
+
+const SCHEDULES = [
+  { value: 'interval', label: 'Interval' },
+  { value: 'daily', label: 'Daily' },
+  { value: 'weekly', label: 'Weekly' },
+  { value: 'monthly', label: 'Monthly' },
+] as const;
+
+const notifyOptions = ['findings', 'always', 'never'] as const;
+const sourceOptions = ['none', 'github', 'sentry', 'mcp'] as const;
+
+type Schedule = AutomationInput['schedule'];
+type Source = AutomationInput['source'];
+const templateIcons = { sentry: 'warn', mcp: 'gauge', github: 'branch', none: 'clock' } as const;
+
+function TemplateMenu({ onPick }: { onPick: (template: (typeof templates)[number]) => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => {
+    setOpen(false);
+    ref.current?.focus();
+  }, []);
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        className="btn ghost sm auto-template"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <Icon name="layers" size="s" />
+        Templates
+      </button>
+      {open && (
+        <Menu
+          anchor={ref.current}
+          align="right"
+          onClose={close}
+          items={templates.map((template) => ({
+            label: template.name,
+            icon: templateIcons[template.source.kind],
+            run: () => onPick(template),
+          }))}
+        />
+      )}
+    </>
+  );
+}
+
+function EditorSchedule({
+  existing,
+  schedule,
+  enabled,
+  allowed,
+  onChange,
+}: {
+  existing: Automation | undefined;
+  schedule: Schedule;
+  enabled: boolean;
+  allowed: boolean;
+  onChange: (schedule: Schedule) => void;
+}) {
+  const now = useNow(30_000);
+  return (
+    <section className="auto-tile">
+      <Cap action={<Icon name="clock" />}>Schedule</Cap>
+      <Segmented
+        className="auto-segments"
+        value={schedule.kind}
+        ariaLabel="Schedule frequency"
+        options={SCHEDULES}
+        onChange={(kind) => onChange(changeScheduleKind(schedule, kind))}
+      />
+      <div className="auto-when">
+        {schedule.kind === 'interval' ? (
+          <>
+            Every
+            <div className="auto-step">
+              <button
+                type="button"
+                className="btn ghost icon sm"
+                aria-label="Decrease hours"
+                disabled={schedule.hours === 1}
+                onClick={() => onChange({ ...schedule, hours: stepHours(schedule.hours, -1) })}
+              >
+                −
+              </button>
+              <input
+                required
+                aria-label="Hours"
+                type="number"
+                min={1}
+                max={720}
+                value={schedule.hours || ''}
+                onChange={(e) => onChange({ ...schedule, hours: Number(e.target.value) })}
+              />
+              <IconButton
+                icon="plus"
+                label="Increase hours"
+                ghost
+                size="s"
+                disabled={schedule.hours === 720}
+                onClick={() => onChange({ ...schedule, hours: stepHours(schedule.hours, 1) })}
+              />
+            </div>
+            {schedule.hours === 1 ? 'hour' : 'hours'}
+          </>
+        ) : (
+          <>
+            {schedule.kind === 'daily' && 'At'}
+            {schedule.kind === 'weekly' && (
+              <Pick
+                aria-label="Weekday"
+                value={schedule.day}
+                onChange={(e) => onChange({ ...schedule, day: Number(e.target.value) })}
+              >
+                {WEEKDAYS.map((day, index) => (
+                  <option key={day} value={index + 1}>
+                    {day}
+                  </option>
+                ))}
+              </Pick>
+            )}
+            {schedule.kind === 'monthly' && (
+              <>
+                Day
+                <Pick
+                  aria-label="Day of month"
+                  value={schedule.day}
+                  onChange={(e) => onChange({ ...schedule, day: Number(e.target.value) })}
+                >
+                  {Array.from({ length: 28 }, (_, index) => index + 1).map((day) => (
+                    <option key={day}>{day}</option>
+                  ))}
+                </Pick>
+              </>
+            )}
+            <input
+              required
+              type="time"
+              aria-label="Time"
+              value={schedule.time}
+              onChange={(e) => onChange({ ...schedule, time: e.target.value })}
+            />
+          </>
+        )}
+      </div>
+      <Upcoming on={enabled} allowed={allowed} next={draftNextTime(schedule, now, existing)} now={now} />
+    </section>
+  );
+}
+
+function EditorSource({
+  source,
+  access,
+  connectors,
+  onChange,
+  onIntegrations,
+}: {
+  source: Source;
+  access: AutomationState['access'];
+  connectors: string[];
+  onChange: (source: Source) => void;
+  onIntegrations: () => void;
+}) {
+  const names =
+    source.kind === 'mcp' && source.name ? [...new Set([...connectors, source.name])] : connectors;
+  const allowed = sourceAvailable(source, access);
+  return (
+    <section className="auto-tile auto-settings">
+      <Cap>Input</Cap>
+      <Meta icon="link" label="Integration">
+        <Pick
+          aria-label="Integration"
+          value={source.kind}
+          onChange={(e) => {
+            const kind = e.target.value as Source['kind'];
+            if (kind === 'none') onChange({ kind });
+            else if (kind === 'mcp') onChange({ kind, name: connectors.length === 1 ? connectors[0]! : '' });
+            else onChange({ kind, project: '' });
+          }}
+        >
+          {sourceOptions.map((kind) => (
+            <option key={kind} value={kind}>
+              {sourceNames[kind]}
+            </option>
+          ))}
+        </Pick>
+      </Meta>
+      {issueSource(source) && (
+        <>
+          <Meta icon="file" label="Context">
+            Open issues {allowed && '· Read only'}
+          </Meta>
+          <Meta icon="read" label={source.kind === 'github' ? 'GitHub repository' : 'Sentry project'}>
+            <input
+              required
+              aria-label={source.kind === 'github' ? 'GitHub repository' : 'Sentry project'}
+              placeholder={source.kind === 'github' ? 'owner/repo' : 'org/project'}
+              maxLength={201}
+              value={source.project}
+              onChange={(e) => onChange({ ...source, project: e.target.value })}
+            />
+          </Meta>
+        </>
+      )}
+      {source.kind === 'mcp' && (
+        <>
+          <Meta icon="file" label="Context">
+            MCP tools in chat
+          </Meta>
+          <Meta icon="link" label="Connection">
+            <Pick
+              aria-label="Connection"
+              required
+              value={source.name}
+              onChange={(e) => onChange({ kind: 'mcp', name: e.target.value })}
+            >
+              <option value="">Choose connection</option>
+              {names.map((name) => (
+                <option key={name} value={name}>
+                  {sourceName({ kind: 'mcp', name })}
+                </option>
+              ))}
+            </Pick>
+          </Meta>
+        </>
+      )}
+      {!allowed && (
+        <div className="auto-access">
+          {source.kind === 'mcp' && !source.name ? 'Choose an MCP connection' : 'Access off'}
+          <button type="button" className="btn ghost sm" onClick={onIntegrations}>
+            Manage access
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function AutomationEditor({
+  startingDraft,
+  existing,
+  repos,
+  connectors,
+  access,
+  busy,
+  saving,
+  onCancel,
+  onSave,
+  onIntegrations,
+}: {
+  startingDraft: AutomationInput;
+  existing: Automation | undefined;
+  repos: { id: string; label: string }[];
+  connectors: string[];
+  access: AutomationState['access'];
+  busy: boolean;
+  saving: boolean;
+  onCancel: () => void;
+  onSave: (draft: AutomationInput) => void;
+  onIntegrations: () => void;
+}) {
+  const [draft, setDraft] = useState(startingDraft);
+  const [problem, setProblem] = useState('');
+  const update = (patch: Partial<AutomationInput>) => {
+    setProblem('');
+    setDraft((current) => ({ ...current, ...patch }));
+  };
+  const repoId = repos.some((repo) => repo.id === draft.repoId) ? draft.repoId : '';
+  const allowed = sourceAvailable(draft.source, access);
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (busy || !allowed || !repoId) return;
+        const parsed = automationInput.safeParse(draft);
+        if (parsed.success) onSave(parsed.data);
+        else {
+          const field = parsed.error.issues[0]?.path[0];
+          if (field === 'name') setProblem('Enter an automation name.');
+          else if (field === 'prompt') setProblem('Enter a prompt.');
+          else if (field === 'source') setProblem('Enter a project in owner/project format.');
+          else setProblem('Check the schedule settings.');
+        }
+      }}
+    >
+      <div className="auto-toolbar">
+        <span className="auto-crumb">
+          Automations &nbsp;/&nbsp; <b>{existing ? 'Edit' : 'New'}</b>
+        </span>
+        <div className="auto-actions">
+          <button type="button" className="btn ghost" onClick={onCancel}>
+            Cancel
+          </button>
+          <button type="submit" className="btn pri" disabled={busy || !allowed || !repoId} aria-busy={saving}>
+            {saving ? 'Saving…' : existing ? 'Save changes' : 'Create'}
+          </button>
+        </div>
+      </div>
+      {problem && (
+        <p className="auto-form-error" role="alert">
+          {problem}
+        </p>
+      )}
+      <fieldset className="auto-editor-fields" disabled={saving}>
+        <Identity
+          source={draft.source}
+          name={
+            <input
+              className="auto-name"
+              required
+              maxLength={100}
+              aria-label="Name"
+              placeholder="Automation name"
+              value={draft.name}
+              onChange={(e) => update({ name: e.target.value })}
+            />
+          }
+          repo={
+            <Pick
+              aria-label="Repository"
+              required
+              value={repoId}
+              onChange={(e) => update({ repoId: e.target.value })}
+            >
+              <option value="" disabled>
+                Choose repository
+              </option>
+              {repos.map((repo) => (
+                <option key={repo.id} value={repo.id}>
+                  {repo.label}
+                </option>
+              ))}
+            </Pick>
+          }
+        />
+        <div className="auto-columns">
+          <div className="auto-stack">
+            <section className="auto-tile auto-writer">
+              <Cap
+                action={
+                  !existing && (
+                    <TemplateMenu
+                      onPick={(template) => {
+                        setProblem('');
+                        setDraft((current) => applyTemplate(current, template, connectors));
+                      }}
+                    />
+                  )
+                }
+              >
+                Prompt
+              </Cap>
+              <textarea
+                required
+                maxLength={16000}
+                rows={6}
+                placeholder="What should the agent do?"
+                aria-label="Prompt"
+                value={draft.prompt}
+                onChange={(e) => update({ prompt: e.target.value })}
+              />
+              <div className="auto-writerbar">
+                <span>
+                  <Icon name="agent" />
+                  <Pick
+                    aria-label="Agent"
+                    value={draft.provider}
+                    onChange={(e) => update({ provider: e.target.value as AutomationInput['provider'] })}
+                  >
+                    {PROVIDER_IDS.map((provider) => (
+                      <option key={provider} value={provider}>
+                        {PROVIDERS[provider].label}
+                      </option>
+                    ))}
+                  </Pick>
+                </span>
+                <span>
+                  <Icon name="term" />
+                  Manual send
+                </span>
+              </div>
+            </section>
+            <EditorSource
+              source={draft.source}
+              access={access}
+              connectors={connectors}
+              onChange={(source) =>
+                update({
+                  source,
+                  notify: !issueSource(source) && draft.notify === 'findings' ? 'always' : draft.notify,
+                })
+              }
+              onIntegrations={onIntegrations}
+            />
+          </div>
+          <div className="auto-stack">
+            <EditorSchedule
+              existing={existing}
+              schedule={draft.schedule}
+              enabled={draft.enabled}
+              allowed={allowed}
+              onChange={(schedule) => update({ schedule })}
+            />
+            <section className="auto-tile auto-settings">
+              <Cap>Notifications</Cap>
+              <div className="auto-notify" role="radiogroup" aria-label="Notifications">
+                {notifyOptions
+                  .filter((option) => option !== 'findings' || issueSource(draft.source))
+                  .map((notify) => (
+                    <ChoiceRow
+                      key={notify}
+                      label={NOTIFICATIONS[notify]}
+                      on={draft.notify === notify}
+                      onClick={() => update({ notify })}
+                    />
+                  ))}
+              </div>
+            </section>
+          </div>
+        </div>
+      </fieldset>
+    </form>
+  );
+}

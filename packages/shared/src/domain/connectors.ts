@@ -70,6 +70,7 @@ export interface ConnectorCheck {
  * API keys, so they stay in the daemon: clients get the names only.
  */
 export interface Connector {
+  automation?: boolean;
   name: string;
   enabled: boolean;
   transport: ConnectorTransport;

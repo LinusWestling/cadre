@@ -32,7 +32,13 @@ import { TABS, useTabMotion, visitedTabs } from './tabMotion.ts';
 
 /** App frame: top bar + the active tab's body (or settings), plus the shell's overlays. */
 export function Shell() {
-  const { api, conn, repo, restoring, tab, setTab, toastMsg } = useApp();
+  const { api, conn, repo, restoring, tab, setTab, toastMsg, toast: notifyAutomation } = useApp();
+  useEvent('automations.notice', ({ name, failed }) =>
+    notifyAutomation(
+      name + (failed ? ' · Preparation failed' : ' · Ready for review'),
+      failed ? 'error' : 'info',
+    ),
+  );
   const { settings, patch } = useSettings();
   const { settings: settingsPage, onboarding } = useOverlays();
   // Code review, Preview and the commands act on the checkout the open chat works in.

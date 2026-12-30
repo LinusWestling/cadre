@@ -27,6 +27,7 @@ export function SessionRail({
   onPress,
   onCancelPress,
   onTask,
+  automation,
   onNew,
 }: {
   sessions: SessionSummary[];
@@ -37,6 +38,7 @@ export function SessionRail({
   onPress: (id: string) => void;
   onCancelPress: () => void;
   onTask: (id: string) => void;
+  automation: { active: boolean; open: () => void };
   onNew: () => void;
 }) {
   // Like the sidebar: a sub-agent is shown by the session it runs in.
@@ -48,6 +50,16 @@ export function SessionRail({
       <span className="btn icon ghost" title="Sessions">
         <Icon name="side" />
       </span>
+      <button
+        type="button"
+        className={automation.active ? 'ib on' : 'ib'}
+        title="Automations"
+        aria-label="Automations"
+        aria-pressed={automation.active}
+        onClick={automation.open}
+      >
+        <Icon name="clock" />
+      </button>
       {groups.map(({ g, tree }) => {
         const pin = pins.get(g.repoId);
 

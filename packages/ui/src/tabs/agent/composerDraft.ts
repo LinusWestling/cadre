@@ -47,6 +47,25 @@ export function writeDraft(key: string | undefined, text: string, s: DraftStorag
   unsaved.set(key, text);
 }
 
+// Undefined follows chat defaults. An explicit empty list must stay empty across reloads.
+export function readDraftConnections(key: string, s: DraftStorage | null = local()): string[] | undefined {
+  const value = readDraft('connections:' + key, s);
+  if (!value) return undefined;
+  try {
+    const names: unknown = JSON.parse(value);
+    if (Array.isArray(names) && names.every((n) => typeof n === 'string')) return names;
+  } catch {}
+  return [];
+}
+
+export function writeDraftConnections(
+  key: string,
+  names: string[] | undefined,
+  s: DraftStorage | null = local(),
+) {
+  writeDraft('connections:' + key, names === undefined ? '' : JSON.stringify(names), s);
+}
+
 const textWatchers = new Set<() => void>();
 
 /** The text in a composer changed (typed, sent, recovered). */
@@ -141,6 +160,10 @@ export function switchDraft(
     writeDraft(from, text, s);
     return { text: own, images: ownImages, moved: false };
   }
+  if (from && to && from.startsWith('new:') && to.startsWith('new:')) {
+    writeDraftConnections(to, readDraftConnections(from, s), s);
+    writeDraftConnections(from, undefined, s);
+  }
   const moving = readDraftImages(from);
   writeDraft(from, '', s);
   writeDraftImages(from, []);
@@ -156,12 +179,14 @@ export function switchDraft(
 export function clearSentDraft(key: string, sent: string, s: DraftStorage | null = local()): boolean {
   if (readDraft(key, s) !== sent) return false;
   writeDraft(key, '', s);
+  if (key.startsWith('new:')) writeDraftConnections(key, undefined, s);
   return true;
 }
 
 /** Forget what is unsent under a key (its session was deleted). */
 export function clearDraft(key: string, s: DraftStorage | null = local()): void {
   writeDraft(key, '', s);
+  if (key.startsWith('new:')) writeDraftConnections(key, undefined, s);
   writeDraftImages(key, []);
 }
 

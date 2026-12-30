@@ -24,8 +24,8 @@ export function useConnectors() {
     keep(await api.call('connectors.save', toSaveParams(d, replaces))),
   );
   /** Rejects when it was not saved: the switch itself says so. */
-  const setEnabled = async (name: string, enabled: boolean) =>
-    keep(await api.call('connectors.setEnabled', { name, enabled }));
+  const setEnabled = async (name: string, enabled: boolean, automation = false) =>
+    keep(await api.call('connectors.setEnabled', { name, enabled, ...(automation ? { automation } : {}) }));
   const [remove, removing] = useAction(async (name: string) =>
     keep(await api.call('connectors.remove', { name })),
   );

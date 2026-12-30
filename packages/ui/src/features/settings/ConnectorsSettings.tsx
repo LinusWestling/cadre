@@ -1,5 +1,5 @@
 import type { Connector } from '@aieditor/shared';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useSavedSwitch } from '../../api/savedSwitch.ts';
 import { IconButton, SwitchFailed, Toggle } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
@@ -15,6 +15,7 @@ import {
   draftOf,
   EMPTY_DRAFT,
 } from '../../domains/connectors/logic.ts';
+import { IssueAccess } from './IssueAccess.tsx';
 
 function State({ on, check }: { on: boolean; check?: CheckState }) {
   if (check === 'testing')
@@ -43,25 +44,41 @@ function State({ on, check }: { on: boolean; check?: CheckState }) {
 function ConnectorSwitch({
   c,
   save,
+  saveAutomation,
   children,
 }: {
   c: Connector;
+  saveAutomation: (on: boolean) => Promise<unknown>;
   save: (on: boolean) => Promise<unknown>;
   children: ReactNode;
 }) {
   const { on, flip, failed } = useSavedSwitch(`connector:${c.name}`, c.enabled, save);
+  const automation = useSavedSwitch('auto:' + c.name, !!c.automation, saveAutomation);
   return (
     <>
-      <Toggle on={on} onChange={flip} label={`Use ${c.name} in new sessions`} size="s" />
       <div className="cn-row-main">
         {children}
         <SwitchFailed failed={failed} />
+        <SwitchFailed failed={automation.failed} />
       </div>
+      <span className="stack gap-1 xs">
+        Chats
+        <Toggle on={on} onChange={flip} label={`Use ${c.name} in new sessions`} size="s" />
+      </span>
+      <span className="stack gap-1 xs">
+        Automations
+        <Toggle
+          on={automation.on}
+          onChange={automation.flip}
+          label={`Use ${c.name} for automation drafts`}
+          size="s"
+        />
+      </span>
     </>
   );
 }
 
-/** Settings → Connectors: MCP servers connected once here and handed to every agent, whatever the harness. */
+/** Settings → Integrations manages issue polling and per-connection MCP grants. */
 export function ConnectorsSettings() {
   const { connectors, error, save, saving, setEnabled, remove, removing } = useConnectors();
   const { checks, test, testDraft, forget } = useConnectorChecks();
@@ -75,15 +92,12 @@ export function ConnectorsSettings() {
     </button>
   );
 
-  // Opening the page answers "does it work?" for each connector that is on, once per app run.
-  useEffect(() => {
-    for (const c of connectors ?? []) if (c.enabled && !(c.name in checks)) void test(c.name);
-  }, [connectors, test, checks]);
-
+  // Issue access shares this screen. Probe MCP only after an explicit Test or Save.
   return (
     <>
       <div className="stack" data-testid="connectors">
-        <SettingsGroup title="Connected services">
+        <IssueAccess />
+        <SettingsGroup title="MCP connections">
           {error && <div className="settings-block warn-t sm">{error.message}</div>}
           {!connectors && !error && <div className="settings-block t3 sm">Loading connectors…</div>}
           {connectors && !connectors.length && (
@@ -95,12 +109,16 @@ export function ConnectorsSettings() {
             const check = checks[c.name];
             return (
               <div key={c.name} className="settings-row" data-testid="connector-row">
-                <ConnectorSwitch c={c} save={(on) => setEnabled(c.name, on)}>
+                <ConnectorSwitch
+                  c={c}
+                  saveAutomation={(on) => setEnabled(c.name, on, true)}
+                  save={(on) => setEnabled(c.name, on)}
+                >
                   <b className="sm">{c.name}</b>
                   <span className="t3 xs ell" title={connectorDetail(c)}>
                     {connectorKind(c)} · <span className="mono">{connectorDetail(c)}</span>
                   </span>
-                  <State on={c.enabled} check={check} />
+                  <State on={c.enabled || !!c.automation} check={check} />
                   {check && check !== 'testing' && !check.ok && <CheckResult check={check} />}
                 </ConnectorSwitch>
                 <button
