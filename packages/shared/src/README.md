@@ -34,8 +34,11 @@ workspace code. Domain data and wire contracts live here; product behavior stays
 | `desktop.ts` | Electron bridge contracts for appearance, updates and menu events, plus daemon-to-Electron keep-awake and login messages. |
 | `git.ts` | Repositories, branches, status, diffs, history, stashes, conflicts, worktrees and editor file types. |
 | `harnesses.ts` | `HARNESSES` CLI capabilities plus install/login command helpers. |
-| `knowledge.ts` | Agent tools/MCP capabilities and memory entries/types. |
-| `connectors.ts` | Connectors: the MCP servers the app adds to every session (names only, never stored values). |
+| `knowledge.ts` | Agent tools/MCP capabilities, sanitized discovery drafts and memory entries/types. |
+| `mcpToml.ts` | Reads Codex-style MCP tables for discovery and manual paste. |
+| `connectors.ts` | Per-chat and automation MCP access (names only, never stored values). |
+| `plugins.ts` | Portable v1 Cadre plugin manifests, setup validation and installed revisions. |
+| `automations.ts` | Automation inputs, local schedule calculation, prepared runs and desktop state. |
 | `liveSummary.ts` | One inbox activity key and session counts for the native phone and desktop sender. |
 | `notificationPreferences.ts` | Validated standard and visual notification preferences for a paired device. |
 | `system.ts` | Preview, dev server, terminal, native attention, remote/pairing, skills and settings contracts. |
@@ -66,8 +69,9 @@ owning table, then register its handler in the matching daemon module. `methods.
 | `remote.ts` | `remoteMethods`: remote providers, pairing, devices and push. |
 | `settings.ts` | `settingsMethods`: settings get/set and desktop prompt proposal review. |
 | `skills.ts` | `skillMethods`: skills, links and instruction fixes. |
-| `knowledge.ts` | `knowledgeMethods`: agent tools and memory CRUD/share. |
-| `connectors.ts` | `connectorMethods`: list, save, test, enable and remove connectors, review chat proposals. |
+| `knowledge.ts` | `knowledgeMethods`: agent tools, desktop-only MCP import discovery and memory CRUD/share. |
+| `connectors.ts` | `connectorMethods`: list, save, test, enable and remove connectors, review chat proposals. Desktop-only Cadre plugin list, test, save and removal. |
+| `automations.ts` | `automationMethods` for desktop schedules, previews and issue access. |
 
 ### Device notification preferences
 

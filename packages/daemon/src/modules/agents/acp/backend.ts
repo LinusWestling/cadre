@@ -97,6 +97,10 @@ export function loginCommand(
   // MiniMax advertises `acp login`, mainland China first: the registry's `mcode login --region global` instead.
   const term = profile.backend === 'minimax-acp' ? undefined : methods.find((m) => m.type === 'terminal');
   if (term) return [launch.command, ...launch.args, ...(term.args ?? [])];
+  // The Vibe installer puts both entry points in the same folder, sometimes outside PATH.
+  if (profile.backend === 'mistral-acp' && /^vibe-acp(?:\.exe)?$/i.test(path.basename(launch.command))) {
+    return [launch.command.replace(/vibe-acp(?=(?:\.exe)?$)/i, 'vibe'), '--setup'];
+  }
   // The harness registry's sign-in.
   return harnessLogin(profile.backend, launch);
 }
@@ -125,6 +129,15 @@ export class AcpBackend implements AgentBackend {
   #deps: AcpDeps;
   /** Effort levels the agent advertised in its last session/new (probe or live session). */
   #effortInfo: EffortInfo | undefined;
+  #remoteMcpSupport: { http: boolean; sse: boolean } | undefined;
+
+  remoteMcpSupport() {
+    return this.#remoteMcpSupport;
+  }
+
+  noteMcpCapabilities(caps: { http?: boolean; sse?: boolean } | undefined) {
+    this.#remoteMcpSupport = { http: caps?.http === true, sse: caps?.sse === true };
+  }
 
   constructor(profile: AcpProfile, deps: AcpDeps) {
     this.id = profile.backend;

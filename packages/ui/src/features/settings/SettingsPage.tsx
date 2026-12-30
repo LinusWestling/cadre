@@ -1,7 +1,8 @@
 import { APP_NAME } from '@aieditor/shared';
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { PanelHeader } from '../../design/layout.tsx';
+import type { PluginReview } from '../../domains/connectors/plugins.ts';
 import { ThemeControl } from '../../domains/settings/ThemeControl.tsx';
 import { useApp } from '../../state/app.tsx';
 import { desktop } from '../../state/desktop.ts';
@@ -11,7 +12,7 @@ import { useUpdate } from '../../state/update.ts';
 import { AgentsSettings } from './AgentsSettings.tsx';
 import { ApprovalsSettings } from './ApprovalsSettings.tsx';
 import { AutomationsSettings } from './AutomationsSettings.tsx';
-import { ConnectorsSettings } from './ConnectorsSettings.tsx';
+import { IntegrationsSettings } from './IntegrationsSettings.tsx';
 import { KnowledgeSettings } from './KnowledgeSettings.tsx';
 import { LimitsSettings } from './LimitsSettings.tsx';
 import { NotificationsSettings } from './NotificationsSettings.tsx';
@@ -21,6 +22,11 @@ import { PromptFaq } from './PromptSettings.tsx';
 /** The settings pages (st-*): a side list and the page body. Replaces the tab body while open. */
 export function SettingsPage({ remote }: { remote: ReactNode }) {
   const { settings } = useOverlays();
+  // The round trip to Skills & guidance retains only the public review, never form credentials.
+  const [preview, setPreview] = useState<PluginReview>();
+  useEffect(() => {
+    if (settings !== 'knowledge') setPreview(undefined);
+  }, [settings]);
   const { api } = useApp();
   const update = useUpdate();
   const open = settings !== null;
@@ -51,8 +57,16 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
     approvals: <ApprovalsSettings />,
     limits: <LimitsSettings />,
     notifications: <NotificationsSettings />,
-    knowledge: <KnowledgeSettings />,
-    connectors: <ConnectorsSettings />,
+    knowledge: <KnowledgeSettings preview={preview} />,
+    integrations: (
+      <IntegrationsSettings
+        resume={preview}
+        onPreview={(review) => {
+          setPreview(review);
+          overlays.openSettings('knowledge');
+        }}
+      />
+    ),
     automations: <AutomationsSettings />,
     remote,
     faq: <PromptFaq />,
@@ -124,13 +138,15 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
         </div>
         <div ref={scroll} className="fill settings-scroll" data-testid="settings-scroll">
           <div className="settings-body" key={settings}>
-            <header className="settings-hd">
-              <span className="settings-path">
-                {page?.[4]} / {page?.[2]}
-              </span>
-              <h2>{page?.[2]}</h2>
-              <span className="t3 xs">{page?.[3]}</span>
-            </header>
+            {settings !== 'integrations' && (
+              <header className="settings-hd">
+                <span className="settings-path">
+                  {page?.[4]} / {page?.[2]}
+                </span>
+                <h2>{page?.[2]}</h2>
+                <span className="t3 xs">{page?.[3]}</span>
+              </header>
+            )}
             {body}
             <div className="settings-compact-version">{version}</div>
           </div>

@@ -1,0 +1,770 @@
+.automations {
+  --auto-surface: color-mix(in srgb, var(--text-2) 6%, var(--glass));
+  --auto-rim: var(--line-2);
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: clamp(16px, 3vw, 32px);
+  overflow-wrap: anywhere;
+}
+
+.automations .empty {
+  position: static;
+  min-height: 160px;
+}
+
+.auto-wrap {
+  container: automation / inline-size;
+  max-width: 920px;
+  margin-inline: auto;
+}
+
+.automations h1,
+.automations .auto-name {
+  font-size: var(--t-2xl);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.55px;
+}
+
+.automations h2 {
+  font-size: var(--t-lg);
+  font-weight: 600;
+  letter-spacing: -0.15px;
+}
+
+.automations small {
+  display: block;
+  color: var(--text-2);
+  font-size: var(--t-sm);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.auto-title,
+.auto-toolbar,
+.auto-cap,
+.auto-actions,
+.auto-meta,
+.auto-identity,
+.auto-history,
+.auto-job,
+.auto-jobname,
+.auto-where,
+.auto-upcoming,
+.auto-when,
+.auto-step,
+.auto-writerbar,
+.auto-highlight,
+.auto-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.auto-title,
+.auto-toolbar,
+.auto-cap,
+.auto-meta,
+.auto-writerbar,
+.auto-nav {
+  justify-content: space-between;
+}
+
+.auto-title,
+.auto-toolbar,
+.auto-actions,
+.auto-nav {
+  flex-wrap: wrap;
+}
+
+.auto-title .btn,
+.auto-toolbar .btn,
+.auto-run > .auto-actions .btn {
+  min-height: 32px;
+}
+
+.auto-nav {
+  padding: var(--s5) 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.auto-nav .seg {
+  background: transparent;
+  border-color: transparent;
+  padding: 0;
+}
+
+.auto-nav .seg > button {
+  min-height: 30px;
+  padding-inline: 10px;
+}
+
+.auto-toolbar {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.automations .auto-back {
+  padding-inline: 0 var(--s2);
+}
+
+.auto-crumb,
+.auto-where,
+.auto-writerbar,
+.auto-cap > .i {
+  color: var(--text-2);
+}
+
+.auto-crumb b {
+  color: var(--text);
+}
+
+.auto-identity {
+  margin: var(--s6) 0 28px;
+  gap: var(--s4);
+}
+
+.auto-mark {
+  display: grid;
+  place-items: center;
+  width: 39px;
+  height: 39px;
+  flex: none;
+  border-radius: var(--r2);
+  background: color-mix(in srgb, currentColor 10%, var(--glass));
+  color: var(--text-2);
+}
+
+.auto-mark[data-brand="Sentry"] {
+  color: var(--p-cx);
+}
+
+.auto-mark[data-brand="GitHub"],
+.auto-mark[data-brand="Discord"] {
+  color: var(--cold);
+}
+
+.auto-mark[data-brand="PostHog"] {
+  color: var(--warn);
+}
+
+.auto-mark[data-brand="Slack"] {
+  color: var(--p-mx);
+}
+
+.auto-mark .i {
+  width: 21px;
+  height: 21px;
+}
+
+.auto-identity .auto-mark {
+  width: 55px;
+  height: 55px;
+  border-radius: var(--r3);
+}
+
+.auto-identity .auto-mark .i {
+  width: 30px;
+  height: 30px;
+}
+
+.auto-where {
+  gap: var(--s1);
+  margin-top: 3px;
+  font-size: var(--t-sm);
+}
+
+.auto-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.52fr) minmax(287px, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+
+.auto-stack {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+
+.auto-tile,
+.auto-records {
+  border-radius: var(--r2);
+  border: 1px solid var(--auto-rim);
+  min-width: 0;
+}
+
+.auto-tile {
+  background: var(--auto-surface);
+  padding: 18px;
+}
+
+.auto-tile > .auto-cap {
+  margin-bottom: 14px;
+}
+
+.auto-section > .auto-cap,
+.auto-group > .auto-cap {
+  margin-bottom: 10px;
+}
+
+.auto-cap h2,
+.auto-meta > span,
+.auto-writerbar > span,
+.auto-prompt summary {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.auto-settings > .auto-cap {
+  margin-bottom: var(--s2);
+}
+
+.auto-meta {
+  min-height: 37px;
+  padding-block: 3px;
+  flex-wrap: wrap;
+}
+
+.auto-meta > span {
+  color: var(--text-2);
+}
+
+.auto-meta > .auto-value {
+  flex: 1;
+  min-width: min(105px, 100%);
+  text-align: end;
+  font-weight: 500;
+}
+
+.auto-meta + .auto-meta,
+.auto-prompt {
+  border-top: 1px solid var(--line);
+}
+
+.auto-prompt summary {
+  padding: 10px 0 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+.auto-prompt summary::-webkit-details-marker {
+  display: none;
+}
+
+.auto-prompt[open] summary > .i:last-child {
+  transform: rotate(90deg);
+}
+
+.auto-prompt p,
+.auto-context {
+  color: var(--text-2);
+  white-space: pre-wrap;
+}
+
+.auto-prompt p {
+  margin-top: 10px;
+}
+
+.auto-access {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  color: var(--warn);
+  font-size: var(--t-sm);
+}
+
+.auto-settings > .auto-access {
+  padding-top: var(--s2);
+  border-top: 1px solid var(--line);
+}
+
+.auto-access .btn {
+  color: var(--ac-text);
+}
+
+.auto-pick {
+  display: inline-flex;
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.auto-pick select,
+.auto-name,
+.auto-value input,
+.auto-when input {
+  min-width: 0;
+  max-width: 100%;
+  color: inherit;
+  font: inherit;
+  border: 1px solid transparent;
+  border-radius: var(--r1);
+  background: transparent;
+}
+
+.auto-pick select {
+  appearance: none;
+  field-sizing: content;
+  cursor: pointer;
+  padding: 5px 24px 5px 7px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+
+.auto-pick select:hover,
+.auto-pick select:focus-visible {
+  background: var(--hover);
+}
+
+.auto-pick option {
+  background: var(--pop-solid);
+}
+
+.auto-pick > .i {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--text-2);
+}
+
+.auto-where select {
+  padding-block: 0;
+  padding-left: 0;
+}
+
+.auto-name {
+  width: 100%;
+  padding: 0 4px;
+  margin-inline-start: -5px;
+}
+
+.auto-name:hover,
+.auto-writer:hover {
+  border-color: var(--text-3);
+}
+
+.auto-name:focus-visible,
+.auto-value input:focus-visible,
+.auto-when input:focus-visible,
+.auto-pick select:focus-visible {
+  outline: 1px solid var(--ac);
+  outline-offset: -1px;
+}
+
+.auto-value input {
+  padding: 4px 7px;
+  width: 100%;
+  border-color: var(--auto-rim);
+  background: var(--sunk);
+}
+
+.auto-writer {
+  padding: 0;
+}
+
+.auto-writer:focus-within {
+  border-color: var(--ac-edge);
+}
+
+.auto-writer > .auto-cap {
+  margin: 0;
+  padding: 14px 18px;
+  min-height: 54px;
+}
+
+.auto-writer textarea {
+  display: block;
+  width: 100%;
+  min-height: 158px;
+  padding: 0 18px 12px;
+  resize: vertical;
+  font-size: var(--t-lg);
+  line-height: 1.65;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  outline: 0;
+}
+
+.auto-name::placeholder,
+.auto-writer textarea::placeholder {
+  color: var(--text-3);
+}
+
+.auto-writerbar {
+  font-size: var(--t-sm);
+  border-top: 1px solid var(--line);
+  padding: 9px 18px;
+  flex-wrap: wrap;
+}
+
+.auto-writerbar > span {
+  gap: var(--s1);
+}
+
+.auto-writerbar select {
+  color: var(--text);
+  padding-left: 3px;
+}
+
+.automations .auto-template {
+  color: var(--ac-text);
+}
+
+.automations .auto-segments {
+  display: flex;
+  margin-inline: -4px;
+  padding: 3px;
+  gap: 1px;
+  background: var(--sunk);
+  border-color: transparent;
+}
+
+.automations .auto-segments > button {
+  flex: 1;
+  min-width: 0;
+  min-height: 29px;
+  padding-inline: 2px;
+}
+
+.auto-when {
+  min-height: 36px;
+  margin: 18px 0;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.auto-step,
+.auto-when select,
+.auto-when input[type="time"] {
+  background: var(--sunk);
+  border: 1px solid var(--auto-rim);
+  padding-block: 6px;
+  border-radius: var(--r1);
+}
+
+.auto-when input[type="time"] {
+  padding-inline: var(--s2);
+}
+
+.auto-step {
+  padding: 2px;
+  gap: 0;
+}
+
+.auto-step .btn {
+  min-height: 28px;
+}
+
+.auto-step input {
+  width: 42px;
+  padding: 3px;
+  appearance: textfield;
+  text-align: center;
+  font-weight: 600;
+}
+
+.auto-step input::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+.auto-cadence {
+  font-size: var(--t-xl);
+  font-weight: 500;
+  margin-bottom: var(--s3);
+  letter-spacing: -0.35px;
+}
+
+.auto-upcoming {
+  border-top: 1px solid var(--auto-rim);
+  padding-top: var(--s3);
+  color: var(--text-2);
+  font-size: var(--t-sm);
+}
+
+.auto-upcoming b {
+  margin-left: auto;
+  color: var(--text);
+  text-align: end;
+}
+
+.auto-notify .choice {
+  align-items: center;
+  flex-direction: row-reverse;
+  border-color: transparent;
+  color: var(--text-2);
+}
+
+.auto-notify .choice.on {
+  color: var(--text);
+  background: var(--sel);
+}
+
+.auto-notify .choice-lbl {
+  font-weight: 400;
+}
+
+.auto-notify .radio {
+  margin: 0;
+}
+
+.auto-group {
+  margin-top: var(--s6);
+}
+
+.auto-group h2 {
+  color: var(--text-2);
+  font-size: var(--t-md);
+  font-weight: 500;
+}
+
+.auto-records {
+  overflow: hidden;
+}
+
+.auto-job {
+  padding-right: 18px;
+  gap: 14px;
+}
+
+.auto-job:hover,
+.auto-history:hover {
+  background: var(--auto-surface);
+}
+
+.auto-job + .auto-job,
+.auto-history + .auto-history {
+  border-top: 1px solid var(--auto-rim);
+}
+
+.auto-jobname,
+.auto-history {
+  gap: var(--s3);
+  min-width: 0;
+  text-align: start;
+  font-weight: 500;
+}
+
+.auto-jobname {
+  flex: 1;
+  padding: 18px;
+  font-size: var(--t-lg);
+}
+
+.auto-jobname:focus-visible,
+.auto-history:focus-visible {
+  outline-offset: -2px;
+}
+
+.auto-jobname small {
+  margin-top: 3px;
+}
+
+.auto-job > .btn.ghost,
+.auto-history > .i {
+  color: var(--text-3);
+}
+
+.auto-frequency {
+  color: var(--text-2);
+  font-size: var(--t-sm);
+  font-weight: 400;
+}
+
+.auto-runs {
+  margin-top: var(--s4);
+}
+
+.auto-history {
+  width: 100%;
+  padding: 14px;
+}
+
+.auto-empty {
+  padding: 28px var(--s2);
+  text-align: center;
+  color: var(--text-2);
+}
+
+.auto-latest .auto-actions {
+  justify-content: flex-end;
+  margin-top: var(--s4);
+}
+
+.automations .auto-continue {
+  color: var(--ac-text);
+  border-color: var(--ac-line);
+}
+
+.auto-highlight {
+  font-size: var(--t-xl);
+  letter-spacing: -0.35px;
+  margin-bottom: 14px;
+  gap: 10px;
+}
+
+.auto-result {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: var(--ok);
+}
+
+.auto-result.failed {
+  color: var(--warn);
+}
+
+.auto-issues {
+  list-style: none;
+}
+
+.auto-issues li {
+  border-top: 1px solid var(--auto-rim);
+  padding: 10px 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: var(--s2);
+}
+
+.auto-issue-key {
+  color: var(--p-cx);
+  font: var(--t-sm) var(--mono);
+}
+
+.auto-context.excerpt {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.auto-delete {
+  text-align: end;
+}
+
+.auto-run > .auto-back {
+  margin-bottom: var(--s3);
+}
+
+.auto-run-meta {
+  color: var(--text-2);
+  margin: var(--s1) 0 var(--s5);
+}
+
+.auto-run-context h2:not(.auto-cap h2) {
+  margin: var(--s4) 0 var(--s1);
+}
+
+@container automation (max-width: 660px) {
+  .auto-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .auto-writer textarea {
+    min-height: 114px;
+  }
+
+  .auto-job {
+    gap: 5px;
+    padding-right: 10px;
+  }
+
+  .auto-jobname {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 2px 10px;
+    padding: var(--s3);
+  }
+
+  .auto-jobname .auto-mark {
+    grid-row: span 2;
+  }
+
+  .auto-frequency {
+    grid-column: 2;
+  }
+
+  .auto-identity {
+    margin: var(--s5) 0;
+  }
+}
+
+@container automation (max-width: 440px) {
+  .auto-tile:not(.auto-writer) {
+    padding: 14px;
+  }
+
+  .auto-identity .auto-mark {
+    width: 42px;
+    height: 42px;
+  }
+
+  .automations h1,
+  .automations .auto-name {
+    font-size: var(--t-xl);
+  }
+
+  .auto-identity {
+    gap: 10px;
+  }
+
+  .auto-history {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 2px 10px;
+  }
+
+  .auto-history .auto-result {
+    grid-row: span 2;
+  }
+
+  .auto-history > small {
+    grid-column: 2;
+  }
+
+  .auto-history > .i {
+    grid-column: 3;
+    grid-row: 1 / 3;
+  }
+
+  .auto-toolbar .btn {
+    padding-inline: 7px;
+  }
+
+  .auto-segments > button {
+    font-size: var(--t-xs);
+  }
+
+  .auto-jobname .auto-mark {
+    display: none;
+  }
+
+  .auto-jobname {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+  }
+}
+
+.auto-editor-fields {
+  min-inline-size: 0;
+  border: 0;
+}
+
+.auto-form-error {
+  color: var(--warn);
+  margin-top: var(--s3);
+}

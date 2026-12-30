@@ -17,6 +17,8 @@ export interface McpServerInfo {
   detail?: string;
   /** The config turns it off (Gemini `excludeTools`/Claude `disabledMcpjsonServers` and the like). */
   disabled?: boolean;
+  /** The harness's latest negotiated capabilities omit this transport. */
+  skipped?: boolean;
 }
 
 export interface BuiltinTool {
@@ -57,4 +59,19 @@ export interface MemoryList {
   /** Absolute folder of the store (may not exist yet). */
   dir: string;
   memories: MemoryEntry[];
+}
+
+/** The fields safe to transfer from an existing CLI configuration to desktop review. */
+export interface McpImportDraft {
+  provider: 'codex' | 'claude' | 'gemini';
+  source: string;
+  scope: 'user' | 'repo';
+  name: string;
+  enabled: boolean;
+  transport: 'stdio' | 'http' | 'sse';
+  command?: string;
+  url?: string;
+  keys: string[];
+  /** A matching endpoint or local invocation, including plugin-managed servers. Names only. */
+  matchingServers: string[];
 }

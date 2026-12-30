@@ -173,6 +173,11 @@ export class SessionConfig {
     const initial = init === true; // ACP switches in place: RelaunchOpts do not apply
     const native = nativeMode(this.#backend.profile, mode);
     if (!native) throw new RpcFailure('unsupported', `${this.#backend.id} has no ${mode} mode`);
+    // A CLI-owned workflow mode cannot confirm an approval policy for Connect.
+    if (this.#backend.profile.cliApprovals) {
+      this.#verification = undefined;
+      return;
+    }
     const modeOpt = this.#modeOption;
     const advertised = this.modes;
     if (advertised.length && !advertised.includes(native)) {

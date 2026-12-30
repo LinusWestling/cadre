@@ -59,6 +59,12 @@ describe('connectors', () => {
       expect(latest()).toEqual(await r.ok('connectors.list'));
       expect(JSON.stringify(r.events)).not.toContain(KEY);
       expect(await r.launch()).toMatchObject([{ headers: remote.headers }]);
+      const original = latest()?.[0]?.revision;
+      const replacement = { ...remote, headers: { Authorization: 'Bearer replacement-key' } };
+      await writeJson(r.file, { version: 1, connectors: [replacement] });
+      await eventually(() => latest()?.[0]?.revision !== original, { timeoutMs: 2000 });
+      expect(latest()).toEqual(await r.ok('connectors.list'));
+      expect(JSON.stringify(r.events)).not.toContain('replacement-key');
       await writeJson(r.file, { version: 1, connectors: [] });
       await eventually(() => latest()?.length === 0, { timeoutMs: 2000 });
       expect(await r.launch()).toEqual([]);
@@ -75,6 +81,7 @@ describe('connectors', () => {
     expect(list).toEqual([
       {
         name: 'magic',
+        revision: expect.stringMatching(/^[0-9a-f]{64}$/),
         enabled: true,
         transport: 'http',
         url: remote.url,
@@ -83,6 +90,7 @@ describe('connectors', () => {
       },
       {
         name: 'files',
+        revision: expect.stringMatching(/^[0-9a-f]{64}$/),
         enabled: true,
         transport: 'stdio',
         command: 'npx',
@@ -106,22 +114,26 @@ describe('connectors', () => {
   it('survives a restart, and a turned-off connector is not handed to sessions', async () => {
     const r = await rig();
     await r.ok('connectors.save', { connector: remote });
-    await r.ok('connectors.save', { connector: local });
-    await r.ok('connectors.setEnabled', { name: 'magic', enabled: false });
+    const [magic] = await r.ok('connectors.save', { connector: local });
+    await r.ok('connectors.setEnabled', { name: 'magic', revision: magic?.revision, enabled: false });
     const again = await rig(r.dataDir);
     expect((await again.ok('connectors.list')).map((c) => [c.name, c.enabled])).toEqual([
       ['magic', false],
       ['files', true],
     ]);
     expect((await again.launch()).map((s) => s.name)).toEqual(['files']);
-    expect((await again.ok('connectors.remove', { name: 'files' })).map((c) => c.name)).toEqual(['magic']);
+    const files = (await again.ok('connectors.list')).find((c) => c.name === 'files');
+    expect(
+      (await again.ok('connectors.remove', { name: 'files', revision: files?.revision })).map((c) => c.name),
+    ).toEqual(['magic']);
   });
 
   it('an edit keeps a stored value sent as null, but not for another address', async () => {
     const r = await rig();
-    await r.ok('connectors.save', { connector: remote });
-    await r.ok('connectors.save', {
+    const [original] = await r.ok('connectors.save', { connector: remote });
+    const [updated] = await r.ok('connectors.save', {
       replaces: 'magic',
+      revision: original?.revision,
       connector: { ...remote, name: 'magic2', headers: { Authorization: null, 'X-Team': 'a' } },
     });
     expect(await r.launch()).toEqual([
@@ -135,6 +147,7 @@ describe('connectors', () => {
     // Pointing the connector at another host must not send the stored key there.
     const moved = await r.call('connectors.save', {
       replaces: 'magic2',
+      revision: updated?.revision,
       connector: {
         ...remote,
         name: 'magic2',
@@ -162,7 +175,7 @@ describe('connectors', () => {
     expect(await save({ ...local, name: 'y', env: { 'BAD NAME': 'v' } })).toMatchObject({
       error: { code: 'bad_request' },
     });
-    expect(await r.call('connectors.remove', { name: 'nope' })).toMatchObject({
+    expect(await r.call('connectors.remove', { name: 'nope', revision: '0'.repeat(64) })).toMatchObject({
       error: { code: 'not_found' },
     });
     expect(await r.call('connectors.save', { connector: remote }, device)).toMatchObject({
@@ -211,7 +224,7 @@ describe('connectors reach every harness', () => {
     const fb = fakeBackend();
     reg.registerBackend(fb.backend);
     let current = servers.slice(0, 1);
-    reg.setMcpServers(async () => current);
+    reg.setIntegrations(async () => ({ mcpServers: current, guidance: '' }));
     const s = await reg.create({ repoId: 'r', cwd: dataDir, provider: 'codex', backend: 'codex-acp' });
     await reg.waitFor(s.id, ['idle'], { timeoutMs: 2000 });
     expect(fb.starts[0]?.mcpServers).toEqual(servers.slice(0, 1));
@@ -293,6 +306,33 @@ describe('connectors reach every harness', () => {
       [HUB_MCP_NAME, 'app', undefined, false],
       ['magic', 'app', 'm.example', true],
       ['files', 'app', 'npx some-server', false],
+    ]);
+  });
+
+  it('shows only a safe leading npx package and omits other arguments', async () => {
+    const args = [
+      ['--yes', '@scope/server', '--token', 'secret'],
+      ['server', 'secret'],
+      ['--token', 'secret'],
+      ['./private/path'],
+      ['-y', 'https://user:secret@example.com'],
+    ];
+    const connectors = args.map((a, i) => ({
+      name: `server${i}`,
+      enabled: true,
+      transport: 'stdio' as const,
+      command: 'npx',
+      args: a,
+      env: [],
+      headers: [],
+    }));
+    const t = await agentTools('kimi-acp', undefined, connectors);
+    expect(t.mcp.slice(1).map((m) => m.detail)).toEqual([
+      'npx @scope/server',
+      'npx server',
+      'npx',
+      'npx',
+      'npx',
     ]);
   });
 

@@ -2,6 +2,7 @@ import type { Connector } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
+import { discoverMcpImports } from './import.ts';
 import { deleteMemory, listMemories, saveMemory, shareMemory } from './memory.ts';
 import { agentTools } from './tools.ts';
 
@@ -21,7 +22,15 @@ export function registerKnowledge(
   };
 
   router.register('agents.tools', async ({ backend, repoId }) =>
-    agentTools(backend, repoId ? await repoPath(repoId) : undefined, await opts.connectors()),
+    agentTools(
+      backend,
+      repoId ? await repoPath(repoId) : undefined,
+      await opts.connectors(),
+      ctx.sessions.backend(backend)?.remoteMcpSupport?.(),
+    ),
+  );
+  router.register('agents.mcpImport', async ({ repoId }) =>
+    discoverMcpImports(repoId ? await repoPath(repoId) : undefined, await opts.connectors()),
   );
   router.register('memory.list', async ({ repoId }) => listMemories(await repoPath(repoId)));
   router.register('memory.save', async ({ repoId, ...m }) =>

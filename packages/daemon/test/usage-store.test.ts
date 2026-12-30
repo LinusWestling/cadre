@@ -62,7 +62,17 @@ describe('UsageStore', () => {
   it('snapshot has all providers; nothing reported ⇒ n/a with a reason', () => {
     const { store } = setup();
     const snap = store.snapshot();
-    expect(snap.map((u) => u.provider)).toEqual(['claude', 'codex', 'gemini', 'kimi', 'minimax']);
+    expect(snap.map((u) => u.provider)).toEqual([
+      'claude',
+      'codex',
+      'gemini',
+      'kimi',
+      'minimax',
+      'grok',
+      'muse',
+      'copilot',
+      'mistral',
+    ]);
     for (const u of snap) {
       expect(u.available).toBe(false);
       expect(u.unavailableReason).toBeTruthy();

@@ -3,13 +3,20 @@ import { randomUUID } from 'node:crypto';
 import { unwatchFile, watchFile } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import type { Connector, ConnectorProposal, HubToolInput } from '@aieditor/shared';
+import {
+  type Connector,
+  type ConnectorProposal,
+  connectorSummary,
+  type HubToolInput,
+  type InstalledPlugin,
+} from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
 import { connectorFile, existing } from './file.ts';
+import { pluginGuidance, publicPlugins, savePlugin } from './plugins.ts';
 import { probeConnector } from './probe.ts';
-import { saveInto, toLaunch, toPublic } from './store.ts';
+import { saveInto, toLaunch } from './store.ts';
 
 export interface Connectors {
   /** The connectors as clients see them (names of env vars and headers, never their values). */
@@ -18,25 +25,31 @@ export interface Connectors {
 }
 
 /**
- * Connectors: MCP servers the user connects once in the app. Every session gets the enabled ones at its
+ * Connectors: MCP servers the user connects once in the app. Each session gets its granted servers at its
  * CLI's start, whatever the harness (ACP `mcpServers`, Claude's `--mcp-config`), next to the hub. Owns
  * `<dataDir>/connectors.json` (mode 0600: it holds API keys). Never writes any CLI's own config files.
  */
 export function registerConnectors(router: Router, ctx: DaemonContext): Connectors {
-  const load = () =>
-    file.load(false).catch(() => {
+  const read = () =>
+    file.read(false).catch(() => {
       ctx.log.warn('connectors.json could not be read');
-      return [];
+      return { connectors: [], plugins: [] };
     });
+  const load = async () => (await read()).connectors;
   let revision = 0;
   let published: Connector[] | undefined;
-  const changed = (list: Connector[]) => {
+  let packages: InstalledPlugin[] | undefined;
+  const changed = (list: Connector[], plugins: InstalledPlugin[]) => {
     revision++;
+    if (!isDeepStrictEqual(plugins, packages)) {
+      packages = plugins;
+      ctx.bus.emit('plugins.changed', plugins);
+    }
+    if (!isDeepStrictEqual(list, published)) ctx.bus.emit('connectors.changed', list);
     published = list;
-    ctx.bus.emit('connectors.changed', list);
   };
   const file = connectorFile(ctx.config.dataDir, changed, (message) => ctx.log.warn(message));
-  const list = async () => (await load()).map(toPublic);
+  const list = async () => file.publicList(await load());
   // Watch the path across atomic replacements, including creation of the first connector.
   // Launches read directly so they never have to wait for the next poll.
   ctx.onStart.push(() => {
@@ -44,8 +57,10 @@ export function registerConnectors(router: Router, ctx: DaemonContext): Connecto
     const refresh = async () => {
       const current = ++revision;
       try {
-        const next = (await file.load(false)).map(toPublic);
-        if (current === revision && !isDeepStrictEqual(next, published)) changed(next);
+        const state = await file.read(false);
+        const next = file.publicList(state.connectors);
+        const plugins = publicPlugins(state);
+        if (current === revision) changed(next, plugins);
       } catch {
         ctx.log.warn('Cannot refresh connectors.json');
       }
@@ -56,24 +71,44 @@ export function registerConnectors(router: Router, ctx: DaemonContext): Connecto
       revision++;
     });
   });
-  ctx.sessions.setMcpServers(async () => toLaunch(await load()));
+  ctx.sessions.setIntegrations(async (scope) => {
+    const state = await read();
+    return { mcpServers: toLaunch(state.connectors, scope), guidance: pluginGuidance(state) };
+  });
+  router.register('plugins.list', async () => publicPlugins(await file.read()));
+  router.register('plugins.save', async (setup) => {
+    await file.savePlugin(setup);
+    return null;
+  });
+  router.register('plugins.remove', async (params) => {
+    await file.removePlugin(params);
+    return null;
+  });
+  router.register('plugins.test', async (setup) => {
+    const state = savePlugin(await file.read(), setup);
+    const target = state.connectors.find((c) => c.plugin?.id === setup.manifest.id);
+    if (!target) return fail('bad_request', 'This plugin has no server.');
+    return probeConnector(target);
+  });
 
-  router.register('connectors.list', list);
+  router.register('connectors.list', async (_, caller) => {
+    const servers = await list();
+    return caller.role === 'device' ? servers.map(connectorSummary) : servers;
+  });
   router.register('connectors.save', (params) => file.save(params));
   router.register('connectors.setEnabled', (params) => file.setEnabled(params));
   router.register('connectors.remove', (params) => file.remove(params));
   // A test starts the connector's own command: whatever is still running goes down with the daemon.
   const probing = new Set<ChildProcess>();
+  let stopping = false;
   ctx.onStop.push(() => {
+    stopping = true;
     for (const child of probing) child.kill('SIGKILL');
   });
-  router.register('connectors.test', async ({ name, connector, replaces }) => {
-    const stored = await load();
-    // A form's connector goes through the same checks as a save, and gets its kept values the same way.
-    const target = connector
-      ? saveInto(stored, connector, replaces).find((c) => c.name === connector.name)
-      : existing(stored, name as string);
+  router.register('connectors.test', async (params) => {
+    const target = params.name ? existing(await load(), params.name) : await file.testDraft(params);
     if (!target) return fail('not_found', 'No such connector');
+    if (stopping) return fail('conflict', 'The daemon is shutting down.');
     return probeConnector(target, {
       onChild: (child) => {
         probing.add(child);
@@ -116,10 +151,10 @@ export function registerConnectors(router: Router, ctx: DaemonContext): Connecto
       return fail('conflict', 'This connector review is no longer available.');
     responding.add(id);
     try {
-      if (connector) await file.save({ connector });
+      const saved = connector && (await file.save({ connector })).find((c) => c.name === connector.name);
       if (pending.get(proposal.sessionId)?.id === id) pending.delete(proposal.sessionId);
       publish();
-      return null;
+      return saved ? { name: saved.name, revision: saved.revision } : null;
     } finally {
       responding.delete(id);
     }

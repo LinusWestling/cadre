@@ -14,7 +14,7 @@ Phone-only navigation and adapters around the same domain data/components used o
 | `NeedsYou.tsx` | Requests at the top of the sessions page, answered there or opened (questions, plans, spawn requests). |
 | `NewSession.tsx` | Checks the selected backend with `backendReady` before launch, including a remembered backend. Offers project, workspace, agent, model and approval mode choices. |
 | `Attachments.tsx` | `useAttachments`, `AttachButton`, `AttachedImages`: images for a message (rules in `domains/sessions/images.ts`). |
-| `ProfilePage.tsx` | Settings allowed on device, local appearance controls, notifications and unpair action. |
+| `ProfilePage.tsx` | Settings allowed on device, local appearance controls, notifications, a read-only Integrations summary, and unpair action. |
 | `PhoneHeader.tsx` | Shared phone `BackButton`. |
 | `sheets.tsx` | `UsageSheet`, `ModeSheet`, `YoloSheet`, `RepoSheet` (projects with active/total agents), `SessionSheet` (a chat's menu with separate Archive task and Archive chat actions) on the design `Sheet`. |
 | `data.ts` | `useRepoSessions`: phone-specific selection over the sessions domain store. |

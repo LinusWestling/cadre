@@ -173,6 +173,22 @@ describe('effective ACP approval mode', () => {
     return { c, request };
   };
 
+  it.each(['grok-acp', 'muse-acp', 'copilot-acp'] as const)(
+    'leaves %s workflow modes to the CLI without authorizing Connect',
+    async (id) => {
+      const { c, request } = config(id);
+      c.read({
+        configOptions: [{ ...mode('default'), options: [{ value: 'default' }] }],
+      });
+      await c.setMode('ask', true);
+      expect(c.verifiedMode).toBeUndefined();
+      await c.setMode('ask');
+      expect(request).not.toHaveBeenCalled();
+      expect(c.verifiedMode).toBeUndefined();
+      await expect(c.setMode('yolo')).rejects.toMatchObject({ code: 'unsupported' });
+    },
+  );
+
   it.each(
     [
       [],

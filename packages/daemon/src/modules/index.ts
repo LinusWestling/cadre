@@ -2,6 +2,7 @@ import type { PreviewDriver } from '@aieditor/shared';
 import type { DaemonContext } from '../core/context.ts';
 import type { Router } from '../core/router.ts';
 import { registerAgents } from './agents/index.ts';
+import { registerAutomations } from './automations/index.ts';
 import { registerConnectors } from './connectors/index.ts';
 import { registerDevServer } from './devserver/index.ts';
 import { registerFs } from './fs/index.ts';
@@ -40,6 +41,7 @@ export function registerModules(
   // Usage first: the hub shows its plan windows in list_agents.
   const usage = registerUsage(router, ctx);
   const connectors = registerConnectors(router, ctx);
+  registerAutomations(router, ctx, connectors.list, recentIssues);
   const devServer = registerDevServer(router, ctx, { agentProcesses: sessions.agentProcesses, preview });
   const hub = registerHub(router, ctx, {
     devPreview: devServer.interact,

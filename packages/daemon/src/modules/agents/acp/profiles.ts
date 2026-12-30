@@ -1,4 +1,5 @@
 import type { AgentBackendInfo, ApprovalMode, BackendId, LoginMethod, ModeMapping } from '@aieditor/shared';
+import { CLI_APPROVAL_MODES, VIBE_MODES } from '@aieditor/shared';
 
 /**
  * What we know about each ACP backend from research/acp-agents.md (checked 2026-12-08):
@@ -11,6 +12,8 @@ export interface AcpProfile {
   modes: ModeMapping[];
   /** Env that sets the starting mode at launch (Codex: INITIAL_AGENT_MODE). */
   launchModeEnv?: (native: string) => Record<string, string>;
+  /** Leave CLI permissions alone. Some agents use ACP mode for workflow or agent selection. */
+  cliApprovals?: boolean;
   /** Process-wide permission control, separate from the ACP Default/Plan session modes. */
   permissionConfigId?: string;
   /** Login method this backend implies when signed in. */
@@ -24,6 +27,15 @@ const m = (mode: ApprovalMode, native: string | null, note?: string, unverified?
   if (unverified) out.unverified = true;
   return out;
 };
+
+const cliApprovals = (backend: AcpProfile['backend']): AcpProfile => ({
+  backend,
+  modes: CLI_APPROVAL_MODES,
+  cliApprovals: true,
+  loginMethod: 'subscription',
+  // initialize supplies the actual history capabilities.
+  capabilities: { nestedSubagents: false, resume: false, list: false, fork: false, hub: true },
+});
 
 export const ACP_PROFILES: Record<AcpProfile['backend'], AcpProfile> = {
   'claude-acp': {
@@ -91,6 +103,15 @@ export const ACP_PROFILES: Record<AcpProfile['backend'], AcpProfile> = {
       m('yolo', 'bypassPermissions'),
     ],
     permissionConfigId: 'permissionMode',
+    loginMethod: 'subscription',
+    capabilities: { nestedSubagents: false, resume: true, list: true, fork: true, hub: true },
+  },
+  'grok-acp': cliApprovals('grok-acp'),
+  'muse-acp': cliApprovals('muse-acp'),
+  'copilot-acp': cliApprovals('copilot-acp'),
+  'mistral-acp': {
+    backend: 'mistral-acp',
+    modes: VIBE_MODES,
     loginMethod: 'subscription',
     capabilities: { nestedSubagents: false, resume: true, list: true, fork: true, hub: true },
   },

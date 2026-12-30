@@ -1,0 +1,236 @@
+import {
+  type Automation,
+  type AutomationInput,
+  type AutomationState,
+  type Connector,
+  DESKTOP_ONLY_TOPICS,
+  nextAutomationTime,
+} from '@aieditor/shared';
+import { afterEach, expect, it, vi } from 'vitest';
+import { registerAutomations } from '../src/modules/automations/index.ts';
+import { registerConnectors } from '../src/modules/connectors/index.ts';
+import { device, testContext } from './support/context.ts';
+import { eventually } from './support/eventually.ts';
+import { tempDir } from './support/tmp.ts';
+
+const schedule: AutomationInput['schedule'] = { kind: 'interval', hours: 6, time: '09:45', day: 1 };
+const stop: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  for (const close of stop.splice(0)) await close();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+async function setup(dir?: string) {
+  const t = await testContext(dir ? { dataDir: dir } : {});
+  const c = registerConnectors(t.router, t.ctx);
+  const readGitHub = vi.fn().mockResolvedValue([
+    { number: 2, title: 'Bug' },
+    { number: 4, title: 'Bug 2' },
+  ]);
+  registerAutomations(t.router, t.ctx, c.list, readGitHub);
+  const repo = dir ? t.repos.recent()[0] : await t.repos.open(await tempDir(), true);
+  if (!repo) throw Error('Missing fixture');
+  const input: AutomationInput = {
+    repoId: repo.id,
+    name: 'Review',
+    provider: 'codex',
+    prompt: 'Triage',
+    source: { kind: 'none' },
+    enabled: true,
+    notify: 'always',
+    schedule,
+  };
+  const ok = async (method: string, params = {}) => {
+    const r = await t.call(method, params);
+    if (!r.ok) throw Error(r.error.message);
+    return r.result;
+  };
+  const revision = async () => ((await ok('connectors.list')) as Connector[])[0]?.revision;
+  const save = async (input: AutomationInput, existing?: Automation) =>
+    (await ok('automations.save', { input, ...(existing ? { existing: ref(existing) } : {}) })) as Automation;
+  const list = async () => (await ok('automations.list')) as AutomationState;
+  const close = async () => {
+    for (const fn of t.ctx.onStop.splice(0)) await fn();
+  };
+  stop.push(close);
+  return { ...t, revision, readGitHub, ok, input, save, list, close };
+}
+const ref = (j: Automation) => ({ id: j.id, revision: j.revision });
+it('rolls calendar schedules forward on the local calendar and intervals by elapsed time', () => {
+  const d = new Date(2026, 11, 30, 9, 45);
+  expect(nextAutomationTime(schedule, +d)).toBe(+d + 21600000);
+  expect(new Date(nextAutomationTime({ ...schedule, kind: 'daily' }, +d))).toEqual(
+    new Date(2026, 11, 31, 9, 45),
+  );
+  expect(new Date(nextAutomationTime({ ...schedule, kind: 'weekly' }, +d))).toEqual(
+    new Date(2027, 0, 4, 9, 45),
+  );
+  expect(new Date(nextAutomationTime({ ...schedule, kind: 'monthly' }, +d))).toEqual(
+    new Date(2027, 0, 1, 9, 45),
+  );
+});
+it('prepares once after downtime without starting a session, respects pause and rejects stale edits', async () => {
+  const t = await setup();
+  const j = await t.save(t.input);
+  const paused = await t.save({ ...t.input, enabled: false });
+  await t.close();
+  const now = j.nextAt + 72000000;
+  vi.spyOn(Date, 'now').mockReturnValue(now);
+  const live = await setup(t.dataDir);
+  for (const fn of live.ctx.onStart) await fn({ port: 0, url: '' });
+  await eventually(() => live.events.find((e) => e.topic === 'automations.notice'));
+  const state = await live.list();
+  expect(state.runs).toMatchObject([{ job: { id: j.id }, status: 'ready', at: now, preview: false }]);
+  expect(state.jobs[0]?.nextAt).toBe(now + 21600000);
+  expect(live.events.some((e) => e.topic === 'session.created')).toBe(false);
+  const changed = await live.save({ ...live.input, name: 'Updated' }, j);
+  expect(await live.call('automations.remove', ref(j))).toMatchObject({
+    ok: false,
+    error: { code: 'conflict' },
+  });
+  await live.ok('automations.remove', ref(changed));
+  expect(await live.list()).toMatchObject({ jobs: [paused], runs: [] });
+});
+it('uses the existing GitHub reader and keeps credentials and events desktop-only', async () => {
+  const t = await setup();
+  const secret = 'test-token-value';
+  await t.ok('automations.access', { service: 'sentry', token: secret });
+  await t.ok('automations.access', { service: 'github', enabled: true });
+  const j = await t.save({ ...t.input, source: { kind: 'github', project: 'acme/shop' } });
+  const r = await t.ok('automations.preview', ref(j));
+  expect(r).toMatchObject({ context: '#2 · Bug\n#4 · Bug 2', count: 2, preview: true });
+  expect(t.readGitHub).toHaveBeenCalledWith(t.dataDir, 'acme/shop', 0, expect.any(AbortSignal));
+  expect((await t.list()).jobs[0]?.nextAt).toBe(j.nextAt);
+  expect(JSON.stringify(t.events)).not.toContain(secret);
+  expect(JSON.stringify(await t.list())).not.toContain(secret);
+  for (const method of ['list', 'save', 'access', 'preview', 'remove'])
+    expect(await t.call('automations.' + method, {}, device)).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
+  expect(DESKTOP_ONLY_TOPICS.has('automations.changed')).toBe(true);
+  expect(DESKTOP_ONLY_TOPICS.has('automations.notice')).toBe(true);
+});
+it('reads Sentry pages with a cursor and saves sanitized errors', async () => {
+  const t = await setup();
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json([{ shortId: 'WEB-1', title: 'Crash', userCount: 8 }], {
+        headers: { link: '<https://sentry.io/>; rel="next"; results="true"; cursor="abc:0:1"' },
+      }),
+    )
+    .mockResolvedValueOnce(Response.json([]))
+    .mockResolvedValueOnce(new Response('secret', { status: 401 }));
+  vi.stubGlobal('fetch', fetcher);
+  await t.ok('automations.access', { service: 'sentry', token: 'secret' });
+  const job = await t.save({ ...t.input, source: { kind: 'sentry', project: 'acme/web' } });
+  expect(await t.ok('automations.preview', ref(job))).toMatchObject({
+    count: 1,
+    context: 'WEB-1 · Crash · 8 users',
+  });
+  expect(fetcher.mock.calls[1]?.[0].searchParams.get('cursor')).toBe('abc:0:1');
+  expect(await t.ok('automations.preview', ref(job))).toMatchObject({
+    status: 'failed',
+    context: expect.stringContaining('401'),
+  });
+  expect(JSON.stringify(t.events)).not.toContain('secret');
+});
+it.each(['edit', 'revoke', 'forget', 'stop'])(
+  'prevents overlapping work and discards a late result on %s',
+  async (interruption) => {
+    const t = await setup();
+    let finish!: (r: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    const fetcher = vi.fn((_url: URL, _init: RequestInit) => pending);
+    vi.stubGlobal('fetch', fetcher);
+    await t.ok('automations.access', { service: 'sentry', token: 'secret' });
+    const job = await t.save({ ...t.input, source: { kind: 'sentry', project: 'acme/web' } });
+    const first = t.call('automations.preview', ref(job));
+    await eventually(() => fetcher.mock.calls.length);
+    expect(await t.call('automations.preview', ref(job))).toMatchObject({
+      ok: false,
+      error: { code: 'conflict' },
+    });
+    if (interruption === 'edit') await t.save(t.input, job);
+    if (interruption === 'revoke') await t.ok('automations.access', { service: 'sentry', token: null });
+    if (interruption === 'forget') {
+      await t.repos.forget(job.repoId);
+      t.bus.emit('repo.forgotten', { repoId: job.repoId });
+    }
+    const stopping = interruption === 'stop' ? t.close() : undefined;
+    finish(Response.json([{ shortId: 'D-10', title: 'Late' }]));
+    await stopping;
+    if (interruption === 'forget') expect(fetcher.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    expect(await first).toMatchObject({ ok: false });
+    expect((await t.list()).runs).toEqual([]);
+  },
+);
+it('keeps automation MCP access separate and rechecks on each launch', async () => {
+  const t = await setup();
+  const name = 'posthog';
+  await t.ok('connectors.save', {
+    connector: { name, enabled: false, transport: 'http', url: 'https://example.invalid/mcp' },
+  });
+  const input: AutomationInput = { ...t.input, source: { kind: 'mcp', name } };
+  await expect(t.save(input)).rejects.toThrow('access is off');
+  await t.ok('connectors.setEnabled', {
+    revision: await t.revision(),
+    name,
+    enabled: true,
+    automation: true,
+  });
+  const j = await t.save(input);
+  expect(await t.ok('automations.preview', ref(j))).toMatchObject({ context: 'MCP · posthog' });
+  expect(await t.sessions.mcpServers?.()).toEqual([]);
+  const scope = { automation: true, names: [name] };
+  expect(await t.sessions.mcpServers?.(scope)).toMatchObject([{ name }]);
+  await t.ok('connectors.setEnabled', {
+    revision: await t.revision(),
+    name,
+    enabled: false,
+    automation: true,
+  });
+  await t.ok('connectors.setEnabled', { revision: await t.revision(), name, enabled: true });
+  await expect(t.sessions.mcpServers?.(scope)).rejects.toThrow('unavailable');
+  expect(await t.sessions.mcpServers?.({ automation: false, names: [] })).toEqual([]);
+  expect(await t.sessions.mcpServers?.()).toMatchObject([{ name }]);
+});
+
+it('skips schedules in forgotten repositories without replacing history or notifying', async () => {
+  const t = await setup();
+  const job = await t.save(t.input);
+  await t.repos.forget(job.repoId);
+  const other = await t.repos.open(await tempDir(), true);
+  const marker = await t.save({ ...t.input, repoId: other.id });
+  vi.spyOn(Date, 'now').mockReturnValue(job.nextAt + 5000);
+  for (const fn of t.ctx.onStart) await fn({ port: 0, url: '' });
+  await eventually(() => t.events.find((e) => e.topic === 'automations.notice'));
+  expect(await t.list()).toMatchObject({ jobs: [job, { id: marker.id }], runs: [{ job: marker }] });
+  expect(t.events.filter((e) => e.topic === 'automations.notice')).toHaveLength(1);
+});
+it('keeps automation access for unchanged connections and drops it on replacement', async () => {
+  const t = await setup();
+  const connector = { name: 'metrics', transport: 'http', url: 'https://example.invalid/mcp', enabled: true };
+  await t.ok('connectors.save', { connector });
+  await t.ok('connectors.setEnabled', {
+    revision: await t.revision(),
+    name: connector.name,
+    enabled: true,
+    automation: true,
+  });
+  await t.ok('connectors.save', {
+    connector: { ...connector, enabled: false },
+    revision: await t.revision(),
+    replaces: connector.name,
+  });
+  expect((await t.list()).access.mcp).toEqual(['metrics']);
+  await t.ok('connectors.save', {
+    connector: { ...connector, url: 'https://other.invalid/mcp' },
+    revision: await t.revision(),
+    replaces: connector.name,
+  });
+  expect((await t.list()).access.mcp).toEqual([]);
+});

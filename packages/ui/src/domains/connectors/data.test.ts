@@ -1,7 +1,8 @@
-import type { ConnectorProposal } from '@aieditor/shared';
+import type { Connector, ConnectorCheck, ConnectorProposal } from '@aieditor/shared';
 import { expect, it } from 'vitest';
 import { FakeApi, flush } from '../../../test/support/fakeApi.ts';
-import { connectorProposalsStore } from './data.ts';
+import { connectorProposalsStore, createConnectorActivity } from './data.ts';
+import { EMPTY_DRAFT } from './logic.ts';
 
 it('restores pending reviews on reconnect without automatically saving or testing', async () => {
   const p: ConnectorProposal = {
@@ -27,3 +28,120 @@ it('restores pending reviews on reconnect without automatically saving or testin
   expect(api.callsOf('connectors.test')).toBe(0);
   stop();
 });
+
+const ok: ConnectorCheck = { ok: true, kind: 'ok', message: 'Connected', tools: ['search'] };
+const docs: Connector = {
+  name: 'docs',
+  revision: 'original',
+  enabled: true,
+  transport: 'http',
+  url: 'https://example.test/mcp',
+  env: [],
+  headers: [],
+};
+
+it('deduplicates running probes and drops stale results after config changes or reconnect', async () => {
+  const replies: ((value: ConnectorCheck) => void)[] = [];
+  const api = new FakeApi().answer('connectors.test', () => new Promise((resolve) => replies.push(resolve)));
+  api.setState('open');
+  const activity = createConnectorActivity(api);
+  activity.observe([docs]);
+  const original = activity.test('docs');
+  expect(activity.test('docs')).toBe(original);
+  expect(activity.checks().get('docs')).toBe('testing');
+
+  api.emit('connectors.changed', [{ ...docs, url: 'https://new.example.test/mcp', revision: 'updated' }]);
+  const updated = activity.test('docs');
+  replies[0]?.(ok);
+  await original;
+  expect(activity.checks().get('docs')).toBe('testing');
+
+  api.setState('offline');
+  api.setState('open');
+  replies[1]?.(ok);
+  await updated;
+  expect(activity.checks().has('docs')).toBe(false);
+});
+
+it('keeps current checks for unrelated changes and drops a healthy result after a credential-only revision change', async () => {
+  const api = new FakeApi().answer('connectors.test', () => ok);
+  api.setState('open');
+  const activity = createConnectorActivity(api);
+  activity.observe([docs]);
+  await activity.test(docs.name);
+  const another = { ...docs, name: 'another' };
+  api.emit('connectors.changed', [docs, another]);
+  expect(activity.checks().get(docs.name)).toBe(ok);
+  api.emit('connectors.changed', [{ ...docs, revision: 'new-key' }, another]);
+  expect(activity.checks().has(docs.name)).toBe(false);
+});
+
+it('publishes a receipt only after a successful save, supports retry, and drops receipts for deleted chats', async () => {
+  const setup = {
+    draft: { ...EMPTY_DRAFT, name: 'docs', transport: 'http' as const, url: docs.url ?? '' },
+    check: { ...ok, server: 'secret', tools: ['secret'], hint: 'secret', message: 'secret' },
+  };
+  const api = new FakeApi().answer('connectors.respond', () => {
+    throw new Error('Try again');
+  });
+  api.setState('open');
+  const activity = createConnectorActivity(api);
+  await expect(activity.respond('chat', 'proposal', setup)).rejects.toThrow('Try again');
+  expect(activity.receipt('chat')).toBeUndefined();
+  let confirm: (reply: Connector) => void = () => {};
+  api.answer(
+    'connectors.respond',
+    () =>
+      new Promise((resolve) => {
+        confirm = resolve;
+      }),
+  );
+  const pending = activity.respond('chat', 'proposal', setup);
+  expect(activity.receipt('chat')).toBeUndefined();
+  confirm(docs);
+  api.emit('connectors.changed', [docs]);
+  await pending;
+  expect(activity.receipt('chat')).toMatchObject({ name: 'docs', connected: true });
+  expect(JSON.stringify(activity.receipt('chat'))).not.toContain('secret');
+  expect(api.callsOf('connectors.test')).toBe(0);
+  expect(api.callsOf('session.prompt')).toBe(0);
+
+  const late = activity.respond('chat', 'second', setup);
+  api.emit('session.removed', { sessionId: 'chat' });
+  confirm(docs);
+  await late;
+  expect(activity.receipt('chat')).toBeUndefined();
+});
+
+it.each(['remove', 'replace', 'reconnect'] as const)(
+  'expires saved and in-flight receipts on %s',
+  async (change) => {
+    let confirm: (reply: Connector) => void = () => {};
+    const api = new FakeApi().answer(
+      'connectors.respond',
+      () =>
+        new Promise((resolve) => {
+          confirm = resolve;
+        }),
+    );
+    api.setState('open');
+    const activity = createConnectorActivity(api);
+    const setup = { draft: { ...EMPTY_DRAFT, name: docs.name }, check: ok };
+    const save = activity.respond('before', 'proposal', setup);
+    api.emit('connectors.changed', [docs]);
+    confirm(docs);
+    await save;
+    expect(activity.receipt('before')).toBeDefined();
+
+    const late = activity.respond('late', 'proposal', setup);
+    api.emit('connectors.changed', [docs]);
+    if (change === 'reconnect') {
+      api.setState('offline');
+      api.setState('open');
+    } else api.emit('connectors.changed', change === 'remove' ? [] : [{ ...docs, revision: 'replacement' }]);
+    confirm(docs);
+    await late;
+    expect(activity.receipt('before')).toBeUndefined();
+    expect(activity.receipt('late')).toBeUndefined();
+  },
+);

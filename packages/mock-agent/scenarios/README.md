@@ -13,7 +13,7 @@ script what it does. They follow the wireframes' `tide-table` story and run agai
 
 ## Personas
 
-`mock-agent acp --as claude|codex|gemini|kimi|minimax [--backend <BackendId>]`. `resolveLaunch` passes the
+`mock-agent acp --as claude|codex|gemini|kimi|minimax|grok|muse|copilot|mistral [--backend <BackendId>]`. `resolveLaunch` passes the
 backend, so `antigravity-acp` and `gemini-cli-acp` are both Gemini with different quirks.
 
 | Persona (backend) | Mode ids (app mode) | Start mode | Sub-agents | Sessions | Usage channel | Auth methods |
@@ -24,6 +24,8 @@ backend, so `antigravity-acp` and `gemini-cli-acp` are both Gemini with differen
 | gemini (`antigravity-acp`) | `default` · `accept-edits` · `auto`, all marked `_meta.unverified` (†) | `auto` | child calls land unmarked on the parent stream | load, list, resume, close | none (n/a) | `oauth-personal`, `oauth-business`, `gemini-api-key`, `agent-platform`, `terminal-login` |
 | kimi (`kimi-acp`) | `default` (= accept edits; **no stricter mode**) · `plan` · `auto` · `yolo` | `default` | one `Agent` tool call, result only | load, list, resume, close, delete | none (n/a) | `login` (terminal) |
 | minimax (`minimax-acp`) | `default` ask · `plan`; separate process-local permission option | `default` | one `Agent` tool call, result only | load, list, resume, close | `usage_update` context + `cost` USD | Mainland China / Global terminal login |
+| grok, muse, copilot | `default` ask | `default` | one `Agent` call | load, list, resume, close | tokens | mock terminal login |
+| mistral | `ask`, `accept-edits`, `auto-approve` | `ask` | one `Agent` call | load, list, resume, close | tokens | mock terminal login |
 
 **Who asks for what** (`personas.ts`, from the research's D9 table):
 

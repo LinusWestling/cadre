@@ -13,9 +13,11 @@ import type {
   SpawnRequest,
   SpawnResolution,
 } from './domain/approvals.ts';
+import type { AutomationState } from './domain/automations.ts';
 import type { Connector } from './domain/connectors.ts';
 import type { GitStatus, RepoInfo } from './domain/git.ts';
 import type { IssueSync, NoteSummary, PlanAccess, PlanChange, PlanTodo } from './domain/plan.ts';
+import type { InstalledPlugin } from './domain/plugins.ts';
 import type {
   DevServerLog,
   DevServerState,
@@ -99,6 +101,9 @@ export interface EventMap {
   'settings.prompt.changed': PromptProposal[];
   /** The connector list changed (names only, never the stored values). */
   'connectors.changed': Connector[];
+  'plugins.changed': InstalledPlugin[];
+  'automations.changed': AutomationState;
+  'automations.notice': { name: string; failed: boolean };
   /** Desktop-only drafts awaiting review in their originating chats. */
   'connectors.proposals': ConnectorProposal[];
 }
@@ -119,4 +124,7 @@ export const DESKTOP_ONLY_TOPICS: ReadonlySet<EventTopic> = new Set<EventTopic>(
   'devices.changed',
   'settings.prompt.changed',
   'connectors.proposals',
+  'plugins.changed',
+  'automations.changed',
+  'automations.notice',
 ]);

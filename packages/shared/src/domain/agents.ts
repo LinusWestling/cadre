@@ -1,6 +1,16 @@
 /** Agent providers, backends, approval modes and the session model (D4, D5, D22, D32–D34). */
 
-export const PROVIDER_IDS = ['claude', 'codex', 'gemini', 'kimi', 'minimax'] as const;
+export const PROVIDER_IDS = [
+  'claude',
+  'codex',
+  'gemini',
+  'kimi',
+  'minimax',
+  'grok',
+  'muse',
+  'copilot',
+  'mistral',
+] as const;
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
 /**
@@ -16,6 +26,10 @@ export const BACKEND_IDS = [
   'gemini-cli-acp',
   'kimi-acp',
   'minimax-acp',
+  'grok-acp',
+  'muse-acp',
+  'copilot-acp',
+  'mistral-acp',
 ] as const;
 export type BackendId = (typeof BACKEND_IDS)[number];
 
@@ -25,6 +39,10 @@ export const PROVIDERS: Record<ProviderId, { label: string; monogram: string; ba
   gemini: { label: 'Gemini', monogram: 'Gm', backends: ['antigravity-acp', 'gemini-cli-acp'] },
   kimi: { label: 'Kimi Code', monogram: 'Km', backends: ['kimi-acp'] },
   minimax: { label: 'MiniMax Code', monogram: 'Mx', backends: ['minimax-acp'] },
+  grok: { label: 'Grok Build', monogram: 'Gr', backends: ['grok-acp'] },
+  muse: { label: 'Muse Code', monogram: 'Mu', backends: ['muse-acp'] },
+  copilot: { label: 'GitHub Copilot', monogram: 'Gh', backends: ['copilot-acp'] },
+  mistral: { label: 'Mistral Vibe', monogram: 'Mi', backends: ['mistral-acp'] },
 };
 
 export const BACKEND_PROVIDER: Record<BackendId, ProviderId> = {
@@ -35,6 +53,10 @@ export const BACKEND_PROVIDER: Record<BackendId, ProviderId> = {
   'gemini-cli-acp': 'gemini',
   'kimi-acp': 'kimi',
   'minimax-acp': 'minimax',
+  'grok-acp': 'grok',
+  'muse-acp': 'muse',
+  'copilot-acp': 'copilot',
+  'mistral-acp': 'mistral',
 };
 
 /** App-level approval modes (D34). Default: accept-edits. */
@@ -51,6 +73,21 @@ export interface ModeMapping {
   note?: string;
   unverified?: boolean;
 }
+
+// These CLIs decide which tools need permission. Cadre answers their ACP requests in Ask mode.
+export const CLI_APPROVAL_MODES: ModeMapping[] = [
+  { mode: 'ask', native: 'default', note: 'The CLI decides which actions require approval' },
+  { mode: 'accept-edits', native: null },
+  { mode: 'plan', native: null },
+  { mode: 'yolo', native: null },
+];
+
+export const VIBE_MODES: ModeMapping[] = [
+  { mode: 'ask', native: 'ask' },
+  { mode: 'accept-edits', native: 'accept-edits' },
+  { mode: 'plan', native: null },
+  { mode: 'yolo', native: 'auto-approve' },
+];
 
 export type LoginStatus = 'signed-in' | 'signed-out' | 'expired' | 'unknown';
 export type LoginMethod = 'native' | 'subscription' | 'api-key' | 'enterprise';
@@ -207,6 +244,8 @@ export interface RepoTaskSnapshot {
 export const TASK_LIMITS = { title: 200, criteria: 32, text: 500, evidence: 1000 } as const;
 
 export interface SessionSummary {
+  /** Absent uses the enabled interactive connections. Explicit subsets survive CLI restarts. */
+  connectorScope?: { automation: boolean; names: string[] };
   id: string;
   repoId: string;
   /** Checkout the agent runs in: the main checkout or its own worktree (D5). */

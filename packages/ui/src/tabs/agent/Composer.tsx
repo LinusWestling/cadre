@@ -15,6 +15,7 @@ import {
 import { IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { type Origin, reducedMotion } from '../../design/motion.ts';
+import { integrationLinks, removeIntegrationLink } from '../../domains/connectors/references.ts';
 import { composerButton } from '../../domains/sessions/composer.ts';
 import { fitImages, IMAGE_TYPES, pickImages, readImage } from '../../domains/sessions/images.ts';
 import type { PromptImage } from '../../domains/sessions/logic.ts';
@@ -107,6 +108,7 @@ export const Composer = forwardRef<
   const ownKey = useId();
   const draftKey = p.draftKey ?? ownKey;
   const [text, setText] = useState(() => readDraft(draftKey));
+  const links = useMemo(() => integrationLinks(text), [text]);
   const snapshot = () => readDraftImages(draftKey);
   const imgs = useSyncExternalStore(watchDraftImages, snapshot, snapshot);
   const onUnsent = p.onUnsent;
@@ -352,6 +354,25 @@ export const Composer = forwardRef<
       }}
     >
       {p.header && <div className="ag-cmp-hd">{p.header}</div>}
+      {links.length > 0 && (
+        <div className="row gap-1 wrap">
+          {links.map(([url, label]) => (
+            <button
+              type="button"
+              className="btn sm"
+              title={'Remove ' + label}
+              key={url}
+              onClick={() => {
+                const next = removeIntegrationLink(text, url);
+                edit({ text: next, caret: next.length });
+              }}
+            >
+              <Icon name="link" size="s" />
+              {label} ×
+            </button>
+          ))}
+        </div>
+      )}
       {imgs.length > 0 && (
         <div className="ag-attach" data-testid="attachments">
           {imgs.map((im, i) => (

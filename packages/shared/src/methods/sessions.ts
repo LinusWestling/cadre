@@ -1,4 +1,5 @@
 /** Agents and sessions (D4, D5, D22, D34). */
+
 import { z } from 'zod';
 import type {
   AgentBackendInfo,
@@ -11,6 +12,7 @@ import type {
   TaskBoard,
 } from '../domain/agents.ts';
 import { TASK_LIMITS } from '../domain/agents.ts';
+import { CONNECTOR_NAME_RE } from '../domain/connectors.ts';
 import type { GitOpResult } from '../domain/git.ts';
 import type { PreviewItem } from '../domain/system.ts';
 import { def } from './def.ts';
@@ -184,6 +186,12 @@ export const sessionMethods = {
           })
           .optional(),
         provider: providerId,
+        connectorScope: z
+          .strictObject({
+            automation: z.boolean(),
+            names: z.array(z.string().regex(CONNECTOR_NAME_RE)).max(32),
+          })
+          .optional(),
         backend: backendId.optional(),
         mode: approvalMode.optional(),
         /** `main` checkout, a `new` worktree, or an existing worktree path. */

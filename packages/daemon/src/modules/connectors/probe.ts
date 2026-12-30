@@ -23,6 +23,7 @@ const bad = (kind: ConnectorCheck['kind'], message: string, hint?: string): Conn
   ...(hint ? { hint } : {}),
   tools: null,
 });
+const hasHeaders = (c: StoredConnector) => Object.keys(c.headers).length > 0;
 const clip = (s: string, n = 240) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const serverName = (r: Reply | undefined) => {
   const info = r?.result?.serverInfo as { title?: unknown; name?: unknown } | undefined;
@@ -63,6 +64,7 @@ function probeCommand(
   onChild?: (child: ChildProcess) => void,
 ): Promise<ConnectorCheck> {
   const command = c.command ?? '';
+  const privateResponse = Object.keys(c.env).length > 0;
   const setup = setupCommandProblem([command, ...(c.args ?? [])]);
   if (setup)
     return Promise.resolve(
@@ -152,15 +154,24 @@ function probeCommand(
           send(TOOLS);
         } else if (msg.id === 1) {
           finish(
-            bad('not_mcp', 'The server refused the connection.', clip(String(msg.error?.message ?? ''))),
+            bad(
+              'not_mcp',
+              'The server refused the connection.',
+              privateResponse ? undefined : clip(String(msg.error?.message ?? '')),
+            ),
           );
         } else if (msg.id === 2) {
-          finish({ ok: true, kind: 'ok', message: 'Connected.', ...serverName(init), tools: toolNames(msg) });
+          finish({
+            ok: true,
+            kind: 'ok',
+            message: 'Connected.',
+            ...(privateResponse ? { tools: null } : { ...serverName(init), tools: toolNames(msg) }),
+          });
         }
       }
     });
     child.on('exit', (code) => {
-      const last = err.trim().split('\n').filter(Boolean).pop();
+      const last = !privateResponse && err.trim().split('\n').filter(Boolean).pop();
       finish(
         bad(
           'exited',
@@ -212,7 +223,7 @@ async function reply(res: Response, id: number): Promise<Reply | undefined> {
   return undefined;
 }
 
-/** What a server that turned us away said, if it said it as text we can show. Never echoes a header. */
+/** Read an error body only when the probe sent no configured headers. */
 async function said(res: Response): Promise<string> {
   try {
     const text = (await res.text()).trim();
@@ -230,10 +241,13 @@ async function said(res: Response): Promise<string> {
 }
 
 async function turnedAway(c: StoredConnector, res: Response): Promise<ConnectorCheck> {
-  const text = await said(res);
+  // A remote endpoint can reflect an authorization header in any response field.
+  const privateResponse = hasHeaders(c);
+  if (privateResponse) await res.body?.cancel().catch(() => undefined);
+  const text = privateResponse ? '' : await said(res);
   const it = text ? `It said: ${text}` : '';
   if (res.status === 401 || res.status === 403) {
-    if (Object.keys(c.headers).length)
+    if (privateResponse)
       return bad(
         'refused',
         `${host(c)} did not accept the key.`,
@@ -258,6 +272,7 @@ async function probeHttp(c: StoredConnector, timeoutMs: number): Promise<Connect
   const post = (body: unknown, extra: Record<string, string> = {}) =>
     fetch(c.url ?? '', {
       method: 'POST',
+      ...(c.plugin || hasHeaders(c) ? { redirect: 'error' } : {}),
       signal,
       headers: {
         ...c.headers,
@@ -287,6 +302,7 @@ async function probeHttp(c: StoredConnector, timeoutMs: number): Promise<Connect
   } catch {
     // The handshake worked; a server that will not list its tools still counts as connected.
   }
+  if (hasHeaders(c)) return { ok: true, kind: 'ok', message: 'Connected.', tools: null };
   return { ok: true, kind: 'ok', message: 'Connected.', ...serverName(init), tools };
 }
 
@@ -296,6 +312,7 @@ async function probeSse(c: StoredConnector, timeoutMs: number): Promise<Connecto
   const timer = setTimeout(() => ctl.abort(new DOMException('timeout', 'TimeoutError')), timeoutMs);
   try {
     const res = await fetch(c.url ?? '', {
+      ...(hasHeaders(c) ? { redirect: 'error' } : {}),
       signal: ctl.signal,
       headers: { ...c.headers, accept: 'text/event-stream' },
     });

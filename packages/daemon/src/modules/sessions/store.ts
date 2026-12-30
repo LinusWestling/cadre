@@ -55,7 +55,8 @@ export interface Persisted {
   /** Notes for the agent, prepended to the next prompt (e.g. "your edit was reverted"). */
   notes?: string[];
   /** Hub messages are among its `notes`, kept while it waited for a login: they are sent as soon as it goes on. */
-  heldHub?: boolean | undefined;
+  /** A held task also qualifies the next delivery for launch guidance. */
+  heldHub?: true | 'task' | undefined;
   /** The user named this session; the CLI's own title (session_info_update) does not replace it. */
   userTitle?: boolean;
   /** New human sessions only. Reserve the check for one message even when several are queued. */
@@ -76,6 +77,8 @@ export interface Entry extends Omit<Persisted, 'pendingPrompt' | 'items'>, Timel
   /** Bumped on explicit Stop, including while a message's attachments are being saved. */
   promptStop?: number;
   hubConnected?: boolean;
+  /** Launch snapshot, consumed once this CLI takes an ordinary prompt. */
+  pluginGuidance?: string;
   live?: BackendSession;
   /** The ACP child id when this is a CLI sub-agent (origin 'subagent'). */
   childExternalId?: string;
@@ -393,7 +396,7 @@ export class SessionStore {
             }));
         if (e.pendingHub?.length) p.pendingHub = e.pendingHub;
         if (e.notes?.length) p.notes = e.notes;
-        if (e.heldHub) p.heldHub = true;
+        if (e.heldHub) p.heldHub = e.heldHub;
         if (e.firstPrompt) p.firstPrompt = e.firstPrompt;
         if (e.userTitle) p.userTitle = true;
         if (e.formerExternalIds?.length) p.formerExternalIds = e.formerExternalIds;

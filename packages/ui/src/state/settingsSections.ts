@@ -17,11 +17,17 @@ export const SETTINGS_SECTIONS = [
     `Choose what agents know and how ${APP_NAME} guides them.`,
     'Tools & guidance',
   ],
-  ['connectors', 'link', 'Connectors', 'Share tools from MCP servers with your agents.', 'Tools & guidance'],
+  [
+    'integrations',
+    'link',
+    'Integrations',
+    'Manage MCP connections, plugins and automation access.',
+    'Tools & guidance',
+  ],
   [
     'automations',
     'bolt',
-    'Automations',
+    'Plan imports',
     'Connect GitHub and schedule issue imports into Plan.',
     'Tools & guidance',
   ],
@@ -41,6 +47,7 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number][0];
 /** Read a Settings deep link, ignoring unknown section names. */
 export function settingsSection(search: string): SettingsSection | null {
   const section = new URLSearchParams(search).get('settings');
+  if (section === 'connectors') return 'integrations';
   return SETTINGS_SECTIONS.find(([id]) => id === section)?.[0] ?? null;
 }
 

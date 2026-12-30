@@ -251,7 +251,7 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
       releaseConnectors = () => resolve([]);
     });
     const readConnectors = vi.fn(() => connectors);
-    reg.setMcpServers(readConnectors);
+    reg.setIntegrations(async () => ({ mcpServers: await readConnectors(), guidance: '' }));
     const s = await create('hello');
     await eventually(() => readConnectors.mock.calls.length === 1);
 
@@ -941,6 +941,28 @@ describe('deleteArchived and the CLI’s own history', () => {
     fb.lives.at(-1)?.sink.externalId(ext);
     await eventually(() => reg.externalIds(id).includes(ext));
   };
+
+  it('preserves explicit MCP restrictions when resuming a current or former CLI conversation', async () => {
+    const { reg, fb, dataDir } = await rig();
+    const base = { repoId: 'r', provider: 'codex', backend: 'codex-acp', cwd: dataDir } as const;
+    const connectorScope = { automation: true, names: [] };
+    const launches = vi.fn(async () => ({ mcpServers: [], guidance: '' }));
+    reg.setIntegrations(launches);
+    try {
+      const first = await reg.create({ ...base, connectorScope });
+      await started(reg, fb, first.id, 'before-clear');
+      await started(reg, fb, first.id, 'after-clear');
+      await reg.archive(first.id, true);
+      for (const id of ['before-clear', 'after-clear', 'outside']) {
+        const resumed = await reg.create({ ...base, resumeExternalId: id });
+        await reg.waitFor(resumed.id, ['idle'], { timeoutMs: 2000 });
+        expect(launches).toHaveBeenLastCalledWith(id === 'outside' ? undefined : connectorScope);
+        await reg.archive(resumed.id, true);
+      }
+    } finally {
+      await reg.stopAll();
+    }
+  });
 
   it('erases every conversation the chat had, after a restart of the app too', async () => {
     const { reg, fb, dataDir, create, settings } = await rig();

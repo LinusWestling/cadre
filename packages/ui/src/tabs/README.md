@@ -18,6 +18,8 @@ All other exports below are internal to their tab.
 
 | Path | Purpose |
 |---|---|
+| `automations/` | `Automations.tsx` mounts the global schedule list, editor and prepared run history. `model.ts` owns templates, calendar labels and access checks. |
+| `automationDraft.ts`, `DraftConnections.tsx` | Chat to schedule, prepared run to unsent draft and the new chat MCP picker. |
 | `AgentTab.tsx` | Session selection/repository switching, drafts, archive/close/resume and native-vs-chat composition. |
 | `SwitchingChat.tsx`, `TranscriptStatus.tsx` | Read-only destination messages and composer while a repository opens, and shared transcript loading, empty and error states. |
 | `FinishBar.tsx`, `finishBarState.ts`, `TaskActions.tsx` | Checkout review button and actions in the chat status row, including local checks, file previews, merge and GitHub pull requests. |
@@ -39,7 +41,7 @@ All other exports below are internal to their tab.
 | `scope.ts` | Which sidebar repository groups are folded, and keeping that (the groups: `domains/sessions/repoGroups.ts`); `scope.test.ts` covers it. |
 | `sendLift.ts` | Moves a desktop submission from its measured composer position to the pending or confirmed transcript bubble, including a new session’s opening prompt. |
 | `draftRepo.ts` | Pure draft repository choices/busy ids; `draftRepo.test.ts` covers them. |
-| `composerDraft.ts` | Per-session draft storage, switching and recovery. Failed text merges into the current composer, including text that has yet to reach storage. |
+| `composerDraft.ts` | Per-session draft storage, switching and recovery. MCP setup requests use a separate draft key per service. Failed text merges into the current composer, including text that has yet to reach storage. |
 | `draftSends.ts` | `useDraftSends`: a failed message together with its copy in the composer. Retry takes the untouched copy out of the box; sending from the box clears the failed row of the text that was in it. |
 | `useSessions.ts` | Session-list hook adapter. |
 | `useStickToBottom.ts` | Transcript scroll pinning. |

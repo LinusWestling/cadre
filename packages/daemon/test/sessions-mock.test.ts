@@ -20,8 +20,10 @@ import { createLogger } from '../src/core/log.ts';
 import { AcpBackend } from '../src/modules/agents/acp/backend.ts';
 import { ACP_PROFILES } from '../src/modules/agents/acp/profiles.ts';
 import { MOCK_AGENT_ENTRY, resolveLaunch } from '../src/modules/agents/launch.ts';
+import { registerSessions } from '../src/modules/sessions/index.ts';
 import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
 import { SettingsStore } from '../src/modules/settings/store.ts';
+import { device, testContext } from './support/context.ts';
 import { eventually } from './support/eventually.ts';
 import { tempDir } from './support/tmp.ts';
 
@@ -118,16 +120,45 @@ async function start(r: Rig, backend: AcpBackendId, prompt: string, mode?: Appro
 
 describe('W2 × W0 mock personas', () => {
   it.each(Object.keys(ACP_PROFILES) as AcpBackendId[])(
-    '%s: admits a Connect prompt in the confirmed safe mode',
+    '%s: admits Connect prompts only for reviewed backends in confirmed modes',
     async (backend) => {
       const r = await rig();
-      const id = await start(r, backend, '#scenario:chat hello', 'accept-edits');
+      const id = await start(
+        r,
+        backend,
+        '#scenario:chat hello',
+        ACP_PROFILES[backend].cliApprovals ? 'ask' : 'accept-edits',
+      );
       await until(r.reg, id, ['idle']);
-      await r.reg.prompt(id, '#scenario:chat check', 'device', undefined, false, undefined, () => true);
-      await until(r.reg, id, ['idle']);
-      expect(r.reg.items(id).find((i) => i.kind === 'user' && i.source === 'device')).toMatchObject({
-        delivery: 'sent',
-      });
+      const { ctx, router, call } = await testContext();
+      registerSessions(router, { ...ctx, sessions: r.reg }, { newWorktree: async () => '' });
+      try {
+        const params = { sessionId: id, text: '#scenario:chat check' };
+        const result = await call('session.prompt', params, {
+          ...device,
+          connect: new AbortController().signal,
+        });
+        const reviewed = [
+          'codex-acp',
+          'claude-acp',
+          'gemini-cli-acp',
+          'antigravity-acp',
+          'kimi-acp',
+          'minimax-acp',
+        ];
+        if (reviewed.includes(backend)) expect(result).toMatchObject({ ok: true });
+        else {
+          expect(result).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+          expect(r.reg.items(id).some((i) => i.kind === 'user' && i.source === 'device')).toBe(false);
+          expect(await call('session.prompt', params, device)).toMatchObject({ ok: true });
+        }
+        await until(r.reg, id, ['idle']);
+        expect(r.reg.items(id).find((i) => i.kind === 'user' && i.source === 'device')).toMatchObject({
+          delivery: 'sent',
+        });
+      } finally {
+        for (const stop of ctx.onStop) await stop();
+      }
     },
     30_000,
   );
@@ -151,6 +182,40 @@ describe('W2 × W0 mock personas', () => {
     expect(native('gemini-cli-acp', 'accept-edits')).toBe('autoEdit');
     expect(native('minimax-acp', 'accept-edits')).toBe('auto');
   });
+
+  it.each(['grok', 'muse', 'copilot', 'mistral'] as const)(
+    '%s uses its own model catalog and permission requests',
+    async (provider) => {
+      const r = await rig();
+      const backend = `${provider}-acp` as const;
+      const info = await r.reg.backend(backend)!.probe();
+      expect(info.loginCommand).toContain(MOCK_AGENT_ENTRY);
+      const options = await r.reg.models(backend);
+      expect(options.map((o) => o.id)).toEqual([`mock-${provider}-small`, `mock-${provider}-large`]);
+      const s = await r.reg.create({
+        repoId: 'tide',
+        cwd: r.cwd,
+        provider,
+        model: options[1]!.id,
+        prompt: '#scenario:permissions',
+      });
+      await until(r.reg, s.id, ['idle']);
+      expect(r.reg.get(s.id)).toMatchObject({
+        backend,
+        model: options[1]!.id,
+        mode: provider === 'mistral' ? 'accept-edits' : 'ask',
+      });
+      expect(r.asked.length).toBeGreaterThan(0);
+      if (provider === 'mistral') {
+        await r.reg.setMode(s.id, 'ask');
+        expect(r.reg.get(s.id)?.mode).toBe('ask');
+      } else {
+        await expect(r.reg.setMode(s.id, 'accept-edits')).rejects.toThrow();
+        await expect(start(r, backend, 'ignored', 'accept-edits')).rejects.toThrow();
+      }
+    },
+    30000,
+  );
 
   it('MiniMax uses the ACP login gate, reports models, and switches model, effort and independent modes', async () => {
     const r = await rig({ env: { MOCK_AUTH: 'signed-out' } });

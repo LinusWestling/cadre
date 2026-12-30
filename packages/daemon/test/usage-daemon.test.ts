@@ -44,6 +44,10 @@ describe('usage over the daemon WebSocket', () => {
       ['gemini', false],
       ['kimi', false],
       ['minimax', false],
+      ['grok', false],
+      ['muse', false],
+      ['copilot', false],
+      ['mistral', false],
     ]);
 
     // Session created through the registry; the file arrives as the shim would write it.

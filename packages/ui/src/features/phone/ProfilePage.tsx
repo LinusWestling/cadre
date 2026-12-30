@@ -3,8 +3,11 @@ import { useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { useEvent, useRpc } from '../../api/hooks.ts';
 import { Toggle } from '../../design/controls.tsx';
+import { Dot } from '../../design/Dot.tsx';
 import { Icon } from '../../design/Icon.tsx';
+import { SettingsGroup } from '../../design/layout.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
+import { useConnectorList } from '../../domains/connectors/data.ts';
 import { useRemoteStatus } from '../../domains/remote/data.ts';
 import { approvalHint, pushStatus } from '../../domains/remote/logic.ts';
 import { NotificationTriggers } from '../../domains/remote/NotificationTriggers.tsx';
@@ -19,6 +22,7 @@ import { disablePush, enablePush, pushSupported } from './push.ts';
 export function ProfilePage({ nav, onUnpaired }: { nav: PhoneNav; onUnpaired: () => void }) {
   const { api, toast } = useApp();
   const remote = useRemoteStatus();
+  const { connectors, error: integrationsError, reload: reloadIntegrations } = useConnectorList();
   const pushRpc = useRpc('push.status', {});
   useEvent('push.permissionChanged', pushRpc.reload);
   const push = pushStatus(!!pushRpc.data?.subscribed, pushRpc.data?.allowed);
@@ -90,6 +94,35 @@ export function ProfilePage({ nav, onUnpaired }: { nav: PhoneNav; onUnpaired: ()
           <NotificationTriggers />
           <ThemeControl />
           <KimiAgentApproval className="row mt-2" testId="ph-kimi-agent-approval" />
+          <SettingsGroup title="Integrations">
+            <div className="settings-block stack gap-2">
+              <span className="sm t2">Manage integrations in {APP_NAME} on your computer.</span>
+              {integrationsError ? (
+                <button type="button" className="btn sm" onClick={() => void reloadIntegrations()}>
+                  Retry loading integrations
+                </button>
+              ) : !connectors ? (
+                <span className="sm t2" role="status">
+                  Loading integrations…
+                </span>
+              ) : connectors.length === 0 ? (
+                <span className="sm t2">No MCP servers configured.</span>
+              ) : (
+                <ul className="stack gap-2 p-integrations">
+                  {connectors.map((c) => (
+                    <li key={c.name} className="row gap-2">
+                      <Dot tone="idle" />
+                      <span className="grow sm">
+                        {c.name}
+                        {c.plugin ? ` · ${c.plugin.id} plugin` : ''}
+                      </span>
+                      <span className="t3 xs">{c.enabled ? 'Configured' : 'Off'}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </SettingsGroup>
           <span className="sp pspacer" />
           <button type="button" className="btn lg block danger punpair" onClick={() => setConfirm(true)}>
             Unpair this phone…

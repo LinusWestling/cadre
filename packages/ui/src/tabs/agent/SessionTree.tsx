@@ -78,6 +78,7 @@ export function SessionTree({
   onPress,
   onCancelPress,
   onTask,
+  automation,
   onNew,
   onNewIn,
   onResume,
@@ -100,6 +101,7 @@ export function SessionTree({
   onPress: (id: string) => void;
   onCancelPress: () => void;
   onTask: (id: string) => void;
+  automation: { active: boolean; open: () => void };
   onNew: () => void;
   /** The + on a repository heading (All repositories): a new session in that repository. */
   onNewIn: (repoId: string) => void;
@@ -326,6 +328,15 @@ export function SessionTree({
           onPlusMenu={plusMenu}
           menuOpen={menu?.testid === 'new-menu'}
         />
+        <button
+          type="button"
+          className="btn ghost sx-automations"
+          aria-pressed={automation.active}
+          onClick={automation.open}
+        >
+          <Icon name="clock" />
+          Automations
+        </button>
         <div className="sx-list" role="tree" aria-label="Sessions" onKeyDown={listKeys} {...pointer}>
           {draft && !draftGroup && draftRow}
           {none ? (

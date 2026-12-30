@@ -47,6 +47,8 @@ export interface AgentBackend {
    * probe / session saw the agent advertise (ACP `thought_level`). Undefined: no effort choice known.
    */
   effortInfo?(): EffortInfo | undefined;
+  /** Remote MCP transports advertised by the last negotiated session, if known. */
+  remoteMcpSupport?(): { http: boolean; sse: boolean } | undefined;
   /** Its sessions can switch effort mid-session (BackendSession.setEffort). */
   readonly effortSwitch?: boolean;
 }
