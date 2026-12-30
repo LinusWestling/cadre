@@ -1,5 +1,5 @@
 import type { SessionSummary } from '@aieditor/shared';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePref } from '../../../design/hooks/usePref.ts';
 import { finishedRows } from '../../../domains/sessions/lanes.ts';
 import {
@@ -12,9 +12,16 @@ import { readRepoFolds, writeRepoFolds } from '../scope.ts';
 import { EXPANDED_KEY, parseExpanded } from './layout.ts';
 
 /** Stored "folded" choices (per repository) as folds. */
-const repoFoldsOf = (stored: Readonly<Record<string, boolean>>): GroupFolds =>
+const repoFoldsOf = (
+  stored: Readonly<Record<string, boolean>>,
+  holding: ReadonlySet<string>,
+  selected: string | null,
+): GroupFolds =>
   Object.fromEntries(
-    Object.entries(stored).map(([id, folded]) => [id, { open: !folded, revealedFor: null }]),
+    Object.entries(stored).map(([id, folded]) => [
+      id,
+      { open: !folded, revealedFor: holding.has(id) ? selected : null },
+    ]),
   );
 
 function sessionGroups(selected: string | null, byId: ReadonlyMap<string, SessionSummary>) {
@@ -47,7 +54,11 @@ function sessionGroups(selected: string | null, byId: ReadonlyMap<string, Sessio
  * follows one rule: a click decides, a session selected from elsewhere reveals its groups once and never
  * locks them open.
  */
-export function useSidebarState(selected: string | null, byId: ReadonlyMap<string, SessionSummary>) {
+export function useSidebarState(
+  selected: string | null,
+  byId: ReadonlyMap<string, SessionSummary>,
+  loaded = true,
+) {
   const holding = useMemo(() => sessionGroups(selected, byId), [selected, byId]);
   const [query, setFilterQuery] = useState('');
   const q = query.trim().toLowerCase();
@@ -60,16 +71,26 @@ export function useSidebarState(selected: string | null, byId: ReadonlyMap<strin
   }, [q, holding, selected]);
 
   /* repository groups (choice kept per repo across restarts; reveals are not stored) */
-  const [repoFolds, setRepoFolds] = useState<GroupFolds>(() => repoFoldsOf(readRepoFolds()));
+  const [repoFolds, setRepoFolds] = useState<GroupFolds>(() =>
+    repoFoldsOf(readRepoFolds(), holding.repo, selected),
+  );
+  // On a cold start the last chat arrives with the session list. Treat it just like
+  // a selection available at mount, then reveal subsequent navigation as usual.
+  const restored = useRef(loaded);
   useEffect(() => {
+    if (!loaded) return;
+    if (!restored.current) {
+      restored.current = true;
+      setRepoFolds(repoFoldsOf(readRepoFolds(), holding.repo, selected));
+      return;
+    }
     setRepoFolds((cur) => groupFoldsOnSelect(cur, holding.repo, selected));
-  }, [holding, selected]);
-  const foldGroups = (ids: string[], folded: boolean) => {
-    const update = (cur: GroupFolds) =>
-      ids.reduce((next, id) => groupFoldsOnToggle(next, id, folded, holding.repo, selected), cur);
+  }, [holding, selected, loaded]);
+  const foldGroup = (id: string, folded: boolean) => {
+    const update = (cur: GroupFolds) => groupFoldsOnToggle(cur, id, folded, holding.repo, selected);
     if (q) return setFilterFolds(update);
     setRepoFolds(update);
-    writeRepoFolds({ ...readRepoFolds(), ...Object.fromEntries(ids.map((id) => [id, folded])) });
+    writeRepoFolds({ ...readRepoFolds(), [id]: folded });
   };
 
   /* expanded parents (only explicit expansions are stored) */
@@ -103,12 +124,12 @@ export function useSidebarState(selected: string | null, byId: ReadonlyMap<strin
   const toggleFinished = (id: string) =>
     setFinFolds((cur) => groupFoldsOnToggle(cur, id, groupOpen(cur, id, true), holding.finished, selected));
 
-  const [archive, setArchive] = useState<'chats' | 'tasks' | null>(null);
+  const [archive, setArchive] = useState(false);
   const selectedArchive = holding.archived ? selected : null;
   useEffect(() => {
-    if (selectedArchive) setArchive('chats');
+    if (selectedArchive) setArchive(true);
   }, [selectedArchive]);
-  /** Archived sessions ticked for deletion; null when not selecting. */
+  /** Archived items ticked for deletion; null when not selecting. */
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
   const togglePick = (id: string) =>
     setPicked((cur) => {
@@ -140,7 +161,7 @@ export function useSidebarState(selected: string | null, byId: ReadonlyMap<strin
   return {
     revealApproval,
     repoFolds: q ? filterFolds : repoFolds,
-    foldGroups,
+    foldGroup,
     /** Does this parent's row show its children? */
     kidsOpen,
     toggleKids,
@@ -148,9 +169,9 @@ export function useSidebarState(selected: string | null, byId: ReadonlyMap<strin
     finOpen,
     toggleFinished,
     archive,
-    setArchive: (section: typeof archive) => {
+    setArchive: (open: boolean) => {
       setPicked(null);
-      setArchive(section);
+      setArchive(open);
     },
     picked,
     setPicked,

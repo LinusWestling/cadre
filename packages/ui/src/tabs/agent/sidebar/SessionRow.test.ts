@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { anchorPermissions, sidebarSessions } from '../../../domains/sessions/lanes.ts';
 import { buildTree } from '../../../domains/sessions/list.ts';
 import { directBranches } from '../AgentMap.tsx';
+import { writeRepoFolds } from '../scope.ts';
 import { RepositoryGroup } from './RepositoryGroup.tsx';
 import { type RowEnv, SessionRow } from './SessionRow.tsx';
 import { useSidebarState } from './useSidebarState.ts';
@@ -243,7 +244,7 @@ function ApprovalShortcut() {
   const ui = useSidebarState(target.id, byId);
   const [step, advance] = useState(0);
   if (step === 0) {
-    ui.foldGroups([target.repoId], true);
+    ui.foldGroup(target.repoId, true);
     ui.filter.setQuery('Compare');
   } else if (step === 1) {
     ui.toggleKids(child.id, false);
@@ -272,4 +273,25 @@ it('maps the session’s live hub children and sub-agents without archived or ne
   expect(
     directBranches([parent, child, lane, nested, { ...child, id: 'old', archived: true }], parent.id),
   ).toEqual([child, lane]);
+});
+
+function RestoredFolds() {
+  const ui = useSidebarState(parent.id, new Map([[parent.id, parent]]));
+  expect(ui.repoFolds[parent.repoId]).toEqual({ open: false, revealedFor: parent.id });
+  expect(ui.repoFolds.other?.open).toBe(true);
+  return null;
+}
+
+it('restores individual choices without reopening a folded repo for the initial selection', () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    setItem: (k: string, v: string) => storage.set(k, v),
+    getItem: (k: string) => storage.get(k) ?? null,
+  });
+  try {
+    writeRepoFolds({ [parent.repoId]: true, other: false });
+    renderToStaticMarkup(createElement(RestoredFolds));
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

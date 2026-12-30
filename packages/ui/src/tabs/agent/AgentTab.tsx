@@ -1,4 +1,10 @@
-import { APP_NAME, type GitStatus, type ProviderId, type SessionSummary } from '@aieditor/shared';
+import {
+  APP_NAME,
+  type GitStatus,
+  type ProviderId,
+  type RepoTaskSnapshot,
+  type SessionSummary,
+} from '@aieditor/shared';
 import {
   type ReactNode,
   useCallback,
@@ -20,18 +26,18 @@ import { useEvent } from '../../api/hooks.ts';
 import { useMedia } from '../../design/hooks/useMedia.ts';
 import { useAgentList } from '../../domains/agents/data.ts';
 import type { DraftPreset } from '../../domains/agents/picks.ts';
-import { deletionSet, liveInSubtree } from '../../domains/sessions/archive.ts';
+import { liveInSubtree } from '../../domains/sessions/archive.ts';
 import { archivedText, eachUntilError, undoSet } from '../../domains/sessions/archiving.ts';
 import type { LaneReveal } from '../../domains/sessions/components/AgentLanes.tsx';
 import { TaskHeader } from '../../domains/sessions/components/TaskHeader.tsx';
-import { chatSwitch, usePermissions } from '../../domains/sessions/data.ts';
-import { isSubagent, sidebarAnchor } from '../../domains/sessions/lanes.ts';
+import { chatSwitch, useDeleteArchivedTasks, usePermissions } from '../../domains/sessions/data.ts';
+import { sidebarAnchor } from '../../domains/sessions/lanes.ts';
 import { taskFor, taskRows } from '../../domains/sessions/task.ts';
 import { useSessionVisits } from '../../domains/sessions/visits.ts';
 import { Chat } from './Chat.tsx';
 import { clearDraft } from './composerDraft.ts';
 import { DraftChat } from './DraftChat.tsx';
-import { deleteChats } from './deleteChats.ts';
+import { archiveDeletion, deleteArchived } from './deleteChats.ts';
 import { busyRepoIds } from './draftRepo.ts';
 import { HandoffHost } from './hub/index.ts';
 import { NativeSessionView } from './native/NativeSessionView.tsx';
@@ -336,21 +342,26 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   // A deleted chat takes its unsent message along.
   useEvent('session.removed', (e) => clearDraft(e.sessionId));
 
-  // Delete archived chats for good (row, menu, "Select" or "Delete all" in the Archived group); always asks.
-  const [deleting, setDeleting] = useState<{ ids: string[]; count: number; title: string } | null>(null);
+  // Freeze both kinds of archive entries for the confirmation. Validate task revisions
+  // first so a stale task selection never starts chat deletion.
+  const [deleting, setDeleting] = useState<ReturnType<typeof archiveDeletion>>(null);
   const cancelDelete = useCallback(() => setDeleting(null), []);
-  const [runDelete, deleteBusy] = useAction((ids: string[]) =>
-    deleteChats(cancelDelete, () => api.call('session.delete', { sessionIds: ids, confirm: true }), toast),
-  );
-  const askDelete = (ids: string[]) => {
-    if (deleteBusy) return toast('Still deleting archived chats. Try again once deletion finishes.', 'info');
-    const gone = deletionSet(all, ids);
-    if (gone.size === 0)
-      return toast('Nothing to delete: these chats still have active sub-sessions', 'info');
-    const one = ids.length === 1 ? all.find((s) => s.id === ids[0]) : undefined;
-    // Sub-agents go with their session and are not chats of their own in the list.
-    const count = all.filter((s) => gone.has(s.id) && !isSubagent(s)).length || gone.size;
-    setDeleting({ ids, count, title: one ? `“${one.title}”` : `${count} archived chats` });
+  const [removeTasks] = useDeleteArchivedTasks();
+  const [runDelete, deleteBusy] = useAction(async () => {
+    if (!deleting) return;
+    await deleteArchived(
+      deleting,
+      removeTasks,
+      cancelDelete,
+      (ids) => api.call('session.delete', { sessionIds: ids, confirm: true }),
+      toast,
+    );
+  });
+  const askDelete = (ids: string[], tasks?: RepoTaskSnapshot['archived']) => {
+    if (deleteBusy) return toast('Still deleting archived items. Try again once deletion finishes.', 'info');
+    const selection = archiveDeletion(all, ids, tasks);
+    if (!selection) return toast('Nothing to delete: these chats still have active sub-sessions', 'info');
+    setDeleting(selection);
   };
   const cur = all.find((s) => s.id === selected);
   const initialOpening =
@@ -401,6 +412,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     />
   ) : (
     <SessionTree
+      loaded={loaded}
       sessions={sidebar}
       onTask={(id) => void select(id, true)}
       visits={visits}
@@ -559,10 +571,11 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
           title={`Delete ${deleting.title}?`}
           glyph="trash"
           glyphTone="bad"
-          body={`This removes ${deleting.count === 1 ? 'the chat' : `${deleting.count} chats`} for good, with ${deleting.count === 1 ? 'its' : 'their'} images and sub-agents, from this app and from the agent's own history on this computer. Files the agents changed stay. It cannot be undone.`}
+          body={deleting.body}
+          busy={deleteBusy}
           confirmLabel="Delete permanently"
           danger
-          onConfirm={() => void runDelete(deleting.ids)}
+          onConfirm={() => void runDelete()}
           onCancel={cancelDelete}
           testId="delete-modal"
           confirmTestId="confirm-delete"

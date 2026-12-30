@@ -22,6 +22,7 @@ import {
   toneOf,
 } from '../../../domains/sessions/list.ts';
 import { isQuestionRequest } from '../../../domains/sessions/logic.ts';
+import { chatKey } from './archiveList.ts';
 import { shouldAnimateChildren } from './childMotion.ts';
 import { ChildHistory, FinishedFold, InlineAsk, RetrySession, RowCommand } from './RowParts.tsx';
 
@@ -196,8 +197,8 @@ export function SessionRow({
   const more = on && kid ? Math.max(0, (s.toolCount ?? 0) - 1 - hist.length) : 0;
   const open = (x: number, y: number) => env.openMenu(s, fin, x, y);
   const picking = inArchive && env.picked !== null;
-  const isPicked = picking && !!env.picked?.has(s.id);
-  const select = () => (picking ? env.togglePick(s.id) : env.onSelect(s.id));
+  const isPicked = picking && !!env.picked?.has(chatKey(s.id));
+  const select = () => (picking ? env.togglePick(chatKey(s.id)) : env.onSelect(s.id));
   const archiveToggle = () => {
     if (!leaving) s.archived ? env.onUnarchive(s) : env.onArchive(s);
   };
@@ -290,7 +291,7 @@ export function SessionRow({
                 open(r.left + 24, r.bottom);
               } else if (e.key === 'Delete' && !e.metaKey && !e.ctrlKey && !e.altKey) {
                 e.preventDefault();
-                if (picking) env.togglePick(s.id);
+                if (picking) env.togglePick(chatKey(s.id));
                 else archiveToggle();
               } else if (e.key === 'ArrowRight' && folds && foldedKids) {
                 e.preventDefault();

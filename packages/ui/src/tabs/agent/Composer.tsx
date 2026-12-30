@@ -54,8 +54,6 @@ export type ComposerImage = PromptImage;
 
 export interface ComposerHandle {
   focus: (placeholder?: string) => void;
-  /** Replace the text (an example task), caret at the end. */
-  fill: (text: string) => void;
   verify: (text: string) => void;
   sendOrigin: () => Origin | undefined;
 }
@@ -251,7 +249,6 @@ export const Composer = forwardRef<
       const next = verificationDraft(text, criterion);
       edit({ text: next, caret: next.length });
     },
-    fill: (t) => edit({ text: t, caret: t.length }),
   }));
   // The chip layer lies exactly under the textarea's text: same box, same scroll.
   const syncMirror = () => {

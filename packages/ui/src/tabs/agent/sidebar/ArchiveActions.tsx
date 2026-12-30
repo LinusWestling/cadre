@@ -19,12 +19,17 @@ export function ArchiveActions({
   if (picked === null)
     return (
       <span className="sx-archived-a">
-        <button type="button" onClick={() => onPick(new Set())} data-testid="archived-select">
+        <button
+          type="button"
+          className="btn sm"
+          onClick={() => onPick(new Set())}
+          data-testid="archived-select"
+        >
           Select
         </button>
         <button
           type="button"
-          className="bad"
+          className="btn sm danger"
           onClick={() => onDelete(shownIds)}
           data-testid="archived-delete-all"
         >
@@ -39,6 +44,7 @@ export function ArchiveActions({
     <span className="sx-archived-a">
       <button
         type="button"
+        className="btn sm"
         onClick={() => onPick(all ? new Set() : new Set(shownIds))}
         data-testid="archived-pick-all"
       >
@@ -46,7 +52,7 @@ export function ArchiveActions({
       </button>
       <button
         type="button"
-        className="bad"
+        className="btn sm danger"
         disabled={ids.length === 0}
         onClick={() => onDelete(ids)}
         data-testid="archived-delete-picked"
@@ -55,7 +61,12 @@ export function ArchiveActions({
           Delete (<RollingNumber value={ids.length} />)
         </span>
       </button>
-      <button type="button" onClick={() => onPick(null)} data-testid="archived-select-cancel">
+      <button
+        type="button"
+        className="btn sm"
+        onClick={() => onPick(null)}
+        data-testid="archived-select-cancel"
+      >
         Cancel
       </button>
     </span>

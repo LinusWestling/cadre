@@ -25,7 +25,7 @@ All other exports below are internal to their tab.
 | `Composer.tsx` | Single toolbar for attachments, skills, model, effort, approval mode and send/stop. The text area reflows when an inspector opens. The session domain tracks sends across desktop chat and native terminal views. |
 | `DraftChat.tsx` | New-session UI before the first prompt creates a session. |
 | `DraftRepoPicker.tsx` | Repository/worktree choice for a draft. |
-| `SessionTree.tsx` | Repository-grouped session sidebar, repository task cards with hover and keyboard archive controls, a separate Archived tasks list with confirmed single and bulk deletion and narrow rail host; re-exports `SessionRail`. |
+| `SessionTree.tsx` | Repository-grouped session sidebar, repository task cards with hover and keyboard archive controls, a shared archive with confirmed single and bulk deletion and narrow rail host; re-exports `SessionRail`. |
 | `SessionBranch.tsx` | Worktree/branch label and review link for a session. |
 | `ToolCard.tsx` | Tool-call details, edit diff and revert affordance. |
 | `PermissionCard.tsx` | Permission/question card host and response routing. |
@@ -56,9 +56,9 @@ All other exports below are internal to their tab.
 | `hub/ChildBreadcrumb.tsx` | Parent/child session navigation. |
 | `sidebar/SessionRail.tsx` | Full session tree/rail composition and row actions. |
 | `sidebar/RepositoryGroup.tsx` | Framed repository with a sticky header, approval shortcut, draft and pinned task. |
-| `sidebar/ArchiveDock.tsx` | Archived chat and task drawers with counts scoped to the current search. |
+| `sidebar/ArchiveDock.tsx` | One chat and task archive with a count and bulk selection scoped to the current search. `sidebar/archiveList.ts` pairs tasks with matching chats and resolves selected rows. |
 | `sidebar/SessionRow.tsx` | One session card: title, status, children, limits, permission and context actions. |
-| `sidebar/SidebarHead.tsx` | Search, fold all, per-repository session creation and CLI resume. |
+| `sidebar/SidebarHead.tsx` | Search and new session. Right-click or press Down on + for per-repository creation and CLI resume. |
 | `sidebar/RowParts.tsx` | Recent command, inline approval, child history and finished-fold rows. |
 | `sidebar/ArchiveActions.tsx` | Archive/unarchive/delete actions for session rows/groups. |
 | `sidebar/useAttentionOrder.ts` | Shared desktop tree and rail ordering: repositories by name, parent sessions by importance, with pointer stability. |
