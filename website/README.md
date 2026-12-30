@@ -9,6 +9,7 @@ requests to HTTPS. Images, fonts and other static assets bypass the Worker.
 ## Publish and verify
 
 - Run `npx vitest run scripts/package/website.test.ts` from the repository root.
+- Run `npx --no-install electron scripts/test-website.mjs` there to check tour controls, playback and download attribution offline in Chromium.
 - From this directory, use `npx wrangler@4 deploy --dry-run` to validate and `npx wrangler@4 deploy` for a manual release.
 - Keep the homepage guide links, guide navigation, sitemap, click allowlist and Worker routes aligned.
   Keep both public site verification tags on the homepage and the IndexNow key file in the site root.
