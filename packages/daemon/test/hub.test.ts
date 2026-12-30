@@ -174,7 +174,7 @@ describe('hub MCP server through the stdio shim', () => {
         'restore_board_task',
         'offer_task',
         'request_plan_delete',
-        'plan_items',
+        'notes_and_todos',
         'get_task',
         'update_task',
         'delete_task',
@@ -196,6 +196,8 @@ describe('hub MCP server through the stdio shim', () => {
     ]);
     const guide = await mcp.tool('app_guide', {});
     expect(init.result).toMatchObject({ instructions: expect.stringContaining('dev_preview') });
+    expect(init.result).toMatchObject({ instructions: expect.stringContaining('personal notes, to-dos') });
+    expect(guide.data.guide).toContain('notes_and_todos');
     expect(guide.data.guide).toContain('.cadre/run.json');
     expect(guide.data.guide).toContain('taskOffer');
     expect((await mcp.tool('list_model', {})).data.model_guide).toContain('effort');
@@ -1698,7 +1700,7 @@ it('applies live Plan grants and only requests owner deletion for archived recor
   const { ctx, repoId, rt, session, events } = await rig();
   const caller = await session({});
   const request = (args: Record<string, unknown>) =>
-    rt.service.callTool(caller.id, 'plan_items', { section: 'notes', ...args });
+    rt.service.callTool(caller.id, 'notes_and_todos', { section: 'notes', ...args });
   await expect(request({ action: 'list' })).rejects.toMatchObject({ code: 'forbidden' });
   const policy = { repoId, board: 'none', todos: 'none', notes: 'admin', revision: 0 } as const;
   await ctx.plan.setAccess(policy);

@@ -27,7 +27,7 @@ side by side, with review, preview and phone access. Everything runs locally; ag
 - Permission requests (commands, edits, URLs) appear as approval cards you allow or reject.
 - Plan → To-do and Notes span all repositories. Import GitHub issues into the personal list, complete or reopen
   a to-do, or promote it to a repository board. Paired phones can also edit plain-text Notes.
-  Access starts at None. Use plan_items only when allowed. Admin can request permanent deletion of an
+  Access starts at None. Use notes_and_todos only when allowed. Admin can request permanent deletion of an
   archived item through request_plan_delete. Only a desktop confirmation deletes it.
 - Plan → Board holds multiple tasks for a repository and its worktrees. A parent chat tracks one card.
   Children follow their parent. A card can have several chats. Moving a card never starts an agent.

@@ -6,7 +6,7 @@ import type { HubDeps } from './service.ts';
 export async function personalTool(
   { plan, sessions }: HubDeps,
   caller: SessionSummary,
-  p: HubToolInput<'plan_items'>,
+  p: HubToolInput<'notes_and_todos'>,
 ) {
   const { section, action, id, revision } = p;
   if (!plan || caller.archived) return fail('forbidden', 'Plan is unavailable.');
