@@ -1,4 +1,5 @@
 import {
+  APP_NAME,
   type InstalledPlugin,
   newerPluginVersion,
   type PluginManifest,
@@ -11,7 +12,7 @@ export const releaseKit: PluginManifest = pluginManifest.parse({
   id: 'release-kit',
   name: 'Release kit',
   version: '1.0.0',
-  author: 'Cadre',
+  author: `${APP_NAME}`,
   description: 'Draft release notes from merged pull requests and flag breaking changes.',
   requires: ['GitHub access to the repository', 'A read-only GitHub token for the MCP server'],
   instructions:
@@ -50,7 +51,7 @@ export const pluginTemplate: PluginManifest = {
 
 export type PluginReview = {
   manifest: PluginManifest;
-  source: 'Installed' | 'Cadre catalog' | 'Manifest';
+  source: 'Installed' | `${typeof APP_NAME} catalog` | 'Manifest';
   installed?: InstalledPlugin;
 };
 
@@ -80,7 +81,7 @@ export function parsePlugin(
   try {
     obj = JSON.parse(text);
   } catch {
-    return 'Check the JSON syntax in cadre-plugin.json.';
+    return `Check the JSON syntax in ${APP_NAME.toLowerCase()}-plugin.json.`;
   }
   if (base.skills.length && obj && typeof obj === 'object' && !Array.isArray(obj) && !('skills' in obj))
     obj = { ...obj, skills: base.skills };

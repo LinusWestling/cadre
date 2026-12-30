@@ -1,4 +1,10 @@
-import { type InstalledPlugin, type ParsedParams, type PluginManifest, pluginSetup } from '@aieditor/shared';
+import {
+  APP_NAME,
+  type InstalledPlugin,
+  type ParsedParams,
+  type PluginManifest,
+  pluginSetup,
+} from '@aieditor/shared';
 import { useEffect, useState } from 'react';
 import { latest } from '../../api/latest.ts';
 import { Icon } from '../../design/Icon.tsx';
@@ -34,7 +40,7 @@ export function PluginBuilder({
   };
   return (
     <Modal
-      title={installed ? 'Edit or paste an update' : 'Create a Cadre plugin'}
+      title={installed ? 'Edit or paste an update' : `Create a ${APP_NAME} plugin`}
       origin={null}
       glyph="layers"
       size="xl"
@@ -60,7 +66,7 @@ export function PluginBuilder({
           (Authorization or X-API-Key). Enter the value separately during setup.
         </p>
         <label className="cn-fld">
-          <span className="cn-lbl">cadre-plugin.json</span>
+          <span className="cn-lbl">{APP_NAME.toLowerCase()}-plugin.json</span>
           <textarea
             className="in ta mono sm"
             rows={14}
@@ -183,7 +189,7 @@ export function ServerSetup({
               }}
             />
             <span className="cn-help">
-              Enter the full header value. Cadre sends it to the address above for testing and saves it
+              Enter the full header value. {APP_NAME} sends it to the address above for testing and saves it
               locally on confirmation. Agents receive it at startup.
             </span>
             {!!credential && !valid && (

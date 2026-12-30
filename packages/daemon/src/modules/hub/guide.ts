@@ -141,18 +141,18 @@ Every session gets the hub MCP server. Through it an agent can:
   usage. Chats you opened stay in memory, so going back to one shows it at once and loads only what is new. The
   phone closes its connection while the app is not on screen and catches up on return. Review, preview, terminals and file editing are desktop only.
 
-## Integrations (MCP servers and Cadre plugins)
+## Integrations (MCP servers and ${APP_NAME} plugins)
 - Settings → Integrations has Installed and Discover. Use Connect using agent to open an editable chat draft.
   When asked to add a connector, call add_connector with credential names only. The user reviews the setup,
   enters credentials and tests it in desktop chat. A pending review has not saved or started anything.
 - Add manually accepts an address, start command, JSON or Codex-style TOML. Import reads MCP server definitions
   in Codex, Claude and Gemini user files and the selected project. Review each copy before testing and saving.
   Enter any omitted commands, arguments, URLs or credentials in the form. Open an existing connection or rename
-  the copy when there is a duplicate. Cadre never edits the original CLI files.
+  the copy when there is a duplicate. ${APP_NAME} never edits the original CLI files.
 - Test connection checks the server before saving. For OAuth, complete sign-in in the agent CLI. Turn a server
   off, edit it or remove it in Installed. New or restarted sessions pick up changes. A harness can skip a
   transport it does not support. See each harness's MCP list under Agents & models.
-- Discover offers the Release kit and a Cadre plugin builder. Paste or edit a cadre-plugin.json manifest, then
+- Discover offers the Release kit and a ${APP_NAME} plugin builder. Paste or edit a ${APP_NAME.toLowerCase()}-plugin.json manifest, then
   review its publisher, requirements and configuration. Preview bundled skills in Skills & guidance. Test the
   plugin's optional server and enter its credentials during setup. In Installed → Plugins, replace credentials,
   compare and apply a newer version, copy the portable manifest, or remove the package. Update or remove bundled

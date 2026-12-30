@@ -1,4 +1,5 @@
 import type { PluginManifest } from '@aieditor/shared';
+import { APP_NAME } from '@aieditor/shared';
 import { useState } from 'react';
 import { Disclosure } from '../../../design/layout.tsx';
 
@@ -24,8 +25,8 @@ export function PluginSkills({
     >
       <div className="stack gap-3 sm cn-address">
         <span className="t2">
-          Ask an agent for a skill by name, or describe the task. Cadre includes these instructions in the
-          first regular prompt after launch.
+          Ask an agent for a skill by name, or describe the task. {APP_NAME} includes these instructions in
+          the first regular prompt after launch.
         </span>
         {m.skills.map((s) => (
           <div key={s.name} className="stack gap-1">

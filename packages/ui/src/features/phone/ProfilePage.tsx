@@ -96,7 +96,7 @@ export function ProfilePage({ nav, onUnpaired }: { nav: PhoneNav; onUnpaired: ()
           <KimiAgentApproval className="row mt-2" testId="ph-kimi-agent-approval" />
           <SettingsGroup title="Integrations">
             <div className="settings-block stack gap-2">
-              <span className="sm t2">Manage integrations in Cadre on your computer.</span>
+              <span className="sm t2">Manage integrations in {APP_NAME} on your computer.</span>
               {integrationsError ? (
                 <button type="button" className="btn sm" onClick={() => void reloadIntegrations()}>
                   Retry loading integrations

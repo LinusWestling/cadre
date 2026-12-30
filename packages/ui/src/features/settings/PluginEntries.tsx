@@ -1,4 +1,5 @@
 import type { Connector, InstalledPlugin } from '@aieditor/shared';
+import { APP_NAME } from '@aieditor/shared';
 import { Icon } from '../../design/Icon.tsx';
 import { Glyph, SettingsGroup } from '../../design/layout.tsx';
 import type { CheckState } from '../../domains/connectors/data.ts';
@@ -61,7 +62,9 @@ export function PluginTile({
         <Glyph icon="layers" size="l" />
         <div className="stack grow min0">
           <b>{releaseKit.name}</b>
-          <span className="sm t2">Cadre plugin · {releaseKit.version}</span>
+          <span className="sm t2">
+            {APP_NAME} plugin · {releaseKit.version}
+          </span>
         </div>
         {bundled && (
           <span className="sm t2">{matchesReleaseKit(bundled.manifest) ? 'Installed' : 'ID in use'}</span>

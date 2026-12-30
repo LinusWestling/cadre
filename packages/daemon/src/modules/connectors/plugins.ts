@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { type InstalledPlugin, newerPluginVersion, type ParsedParams, pluginSetup } from '@aieditor/shared';
+import {
+  APP_NAME,
+  type InstalledPlugin,
+  newerPluginVersion,
+  type ParsedParams,
+  pluginSetup,
+} from '@aieditor/shared';
 import { fail } from '../../core/errors.ts';
 import { MAX_CONNECTORS, type StoredConnector } from './store.ts';
 
@@ -20,7 +26,7 @@ export function pluginGuidance({ plugins }: Integrations) {
     if (!m.instructions && !m.skills.length) return [];
     return [
       [
-        `[Cadre plugin ${m.id} ${m.version}]`,
+        `[${APP_NAME} plugin ${m.id} ${m.version}]`,
         m.instructions,
         ...m.skills.map((s) => `Skill ${m.id}/${s.name} — ${s.description}\n${s.instructions}`),
       ]
@@ -28,7 +34,7 @@ export function pluginGuidance({ plugins }: Integrations) {
         .join('\n'),
     ];
   });
-  return sections.length ? `${sections.join('\n\n')}\n[End of Cadre plugin guidance]\n\n` : '';
+  return sections.length ? `${sections.join('\n\n')}\n[End of ${APP_NAME} plugin guidance]\n\n` : '';
 }
 
 function add(state: Integrations, plugin: StoredPlugin): Integrations {

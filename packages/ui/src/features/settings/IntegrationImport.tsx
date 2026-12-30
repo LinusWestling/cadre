@@ -1,4 +1,5 @@
 import {
+  APP_NAME,
   type Connector,
   type ConnectorCheck,
   HUB_MCP_NAME,
@@ -125,7 +126,7 @@ export function IntegrationImport({
               : 'The matching connection was removed. You can review this setup now.'}
           </p>
           {!!conflicts.length && (
-            <SettingsGroup title="In Cadre">
+            <SettingsGroup title={`In ${APP_NAME}`}>
               {conflicts.map((c) => (
                 <button
                   key={c.name}
@@ -162,8 +163,8 @@ export function IntegrationImport({
     >
       <div className="stack gap-3">
         <p className="m0 sm t2">
-          Copy a server configuration into Cadre for compatible agents. Review it and enter credentials before
-          saving. Your agent files stay untouched.
+          Copy a server configuration into {APP_NAME} for compatible agents. Review it and enter credentials
+          before saving. Your agent files stay untouched.
         </p>
         {(loading || (!installed && !error)) && (
           <span className="sm t2" role="status">

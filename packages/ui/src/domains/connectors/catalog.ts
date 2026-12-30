@@ -1,4 +1,5 @@
 import type { Connector } from '@aieditor/shared';
+import { APP_NAME } from '@aieditor/shared';
 import { type ConnectorDraft, EMPTY_DRAFT } from './logic.ts';
 
 export interface CatalogEntry {
@@ -92,5 +93,5 @@ export function matchesIntegration(query: string, ...text: string[]): boolean {
 }
 
 export function connectorSetupPrompt(service?: string): string {
-  return `Help me connect ${service ?? '[service name]'} via MCP in Cadre. Check for an existing connection, find the official MCP setup instructions and use the Cadre add_connector tool to prepare a configuration for my review. Ask me for the service name if I haven’t replaced the placeholder, or for any other setup details you need. Include only credential names in the proposal. I’ll enter credential values in Cadre’s setup review.`;
+  return `Help me connect ${service ?? '[service name]'} via MCP in ${APP_NAME}. Check for an existing connection, find the official MCP setup instructions and use the ${APP_NAME} add_connector tool to prepare a configuration for my review. Ask me for the service name if I haven’t replaced the placeholder, or for any other setup details you need. Include only credential names in the proposal. I’ll enter credential values in ${APP_NAME}’s setup review.`;
 }

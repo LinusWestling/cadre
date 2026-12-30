@@ -1,4 +1,5 @@
 import type { Connector, InstalledPlugin } from '@aieditor/shared';
+import { APP_NAME } from '@aieditor/shared';
 import { useEffect, useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { Segmented } from '../../design/controls.tsx';
@@ -126,7 +127,7 @@ export function IntegrationsSettings({
   const builder = (
     <button type="button" className="btn sm" onClick={() => setDialog({ kind: 'plugin' })}>
       <Icon name="layers" size="s" />
-      Create a Cadre plugin
+      Create a {APP_NAME} plugin
     </button>
   );
   const visible =
@@ -286,7 +287,7 @@ export function IntegrationsSettings({
                       ? pluginDetails(bundled)
                       : setDialog({
                           kind: 'plugin',
-                          review: { source: 'Cadre catalog', manifest: releaseKit },
+                          review: { source: `${APP_NAME} catalog`, manifest: releaseKit },
                         })
                   }
                 />
@@ -434,7 +435,7 @@ export function IntegrationsSettings({
             dialog.editing ? draftOf(dialog.editing) : dialog.entry ? catalogDraft(dialog.entry) : EMPTY_DRAFT
           }
           editing={dialog.editing?.name}
-          {...(dialog.entry ? { source: 'Cadre catalog' } : {})}
+          {...(dialog.entry ? { source: `${APP_NAME} catalog` } : {})}
           taken={installed.filter((c) => c.name !== dialog.editing?.name).map((c) => c.name)}
           busy={saving}
           pasteActions={
@@ -468,7 +469,7 @@ export function IntegrationsSettings({
           title={`Remove ${dialog.connector.name}?`}
           glyph="trash"
           glyphTone="bad"
-          body="Cadre will delete this setup and its saved credentials. Agents stop receiving this server when they start or restart."
+          body={`${APP_NAME} will delete this setup and its saved credentials. Agents stop receiving this server when they start or restart.`}
           confirmLabel="Remove"
           danger
           busy={removing}

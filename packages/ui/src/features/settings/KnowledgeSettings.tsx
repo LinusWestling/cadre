@@ -79,7 +79,7 @@ export function KnowledgeSettings({ preview }: { preview?: PluginReview }) {
         )}
       </SettingsGroup>
       {!!bundles.length && (
-        <SettingsGroup title="Cadre plugin skills">
+        <SettingsGroup title={`${APP_NAME} plugin skills`}>
           {bundles.map((p) => (
             <PluginSkills key={p.revision} manifest={p.manifest} />
           ))}

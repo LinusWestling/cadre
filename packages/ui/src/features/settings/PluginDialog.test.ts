@@ -1,3 +1,4 @@
+import { APP_NAME } from '@aieditor/shared';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
@@ -12,7 +13,7 @@ vi.mock('../../api/context.ts', () => ({ useApiContext: () => ({ toast: vi.fn() 
 it('reviews the publisher, endpoint and credential with a link to the only view that lists skill text', () => {
   const dialog = renderToStaticMarkup(
     createElement(PluginDialog, {
-      initial: { source: 'Cadre catalog', manifest: releaseKit },
+      initial: { source: `${APP_NAME} catalog`, manifest: releaseKit },
       plugins: [],
       onTest: vi.fn(),
       onPreview: vi.fn(),

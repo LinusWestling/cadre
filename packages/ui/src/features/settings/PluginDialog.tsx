@@ -1,4 +1,4 @@
-import { type InstalledPlugin, newerPluginVersion } from '@aieditor/shared';
+import { APP_NAME, type InstalledPlugin, newerPluginVersion } from '@aieditor/shared';
 import { useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { Icon } from '../../design/Icon.tsx';
@@ -46,7 +46,7 @@ export function PluginDialog({
   const { toast, conn } = useApp();
   const [copy, copying] = useAction(async () => {
     await navigator.clipboard.writeText(JSON.stringify(m, null, 2));
-    toast('Copied cadre-plugin.json without credentials.');
+    toast(`Copied ${APP_NAME.toLowerCase()}-plugin.json without credentials.`);
   });
   const close = () => {
     if (!busy) onClose();
@@ -196,8 +196,8 @@ export function PluginDialog({
             {m.name} · {m.version}
           </b>
           <span className="sm t2">
-            {details ? (matchesReleaseKit(m) ? 'Matches Cadre catalog' : 'Installed manifest') : source} ·{' '}
-            {m.id}
+            {details ? (matchesReleaseKit(m) ? `Matches ${APP_NAME} catalog` : 'Installed manifest') : source}{' '}
+            · {m.id}
           </span>
           <p className="m0">{m.description}</p>
         </div>
@@ -279,7 +279,7 @@ export function PluginDialog({
             Only install plugins you trust. Publisher names are self-reported.{' '}
             {server && 'Compatible agents receive the server on launch. '}
             {(m.skills.length > 0 || m.instructions) &&
-              'Cadre sends bundled guidance with the first regular prompt.'}
+              `${APP_NAME} sends bundled guidance with the first regular prompt.`}
           </StatusNote>
         )}
         <div className="row wrap gap-2">
@@ -291,7 +291,7 @@ export function PluginDialog({
             onClick={() => void copy()}
           >
             <Icon name="copy" size="s" />
-            {copying ? 'Copying…' : 'Copy cadre-plugin.json'}
+            {copying ? 'Copying…' : `Copy ${APP_NAME.toLowerCase()}-plugin.json`}
           </button>
         </div>
       </div>
