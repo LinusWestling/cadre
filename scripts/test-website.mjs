@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { app, BrowserWindow } from 'electron';
 
 const read = (file) => readFileSync(new URL(`../website/public/${file}`, import.meta.url), 'utf8');
-const origin = 'https://cadre.test';
+const origin = 'https://website.test';
 const headers = new Headers();
 for (const line of read('_headers').trim().split('\n').slice(1)) {
   const split = line.indexOf(':');
