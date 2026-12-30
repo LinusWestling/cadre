@@ -1,4 +1,4 @@
-import { type PlanIssue, visibleIssueText } from '@aieditor/shared';
+import { clippedIssueText, type PlanIssue } from '@aieditor/shared';
 
 export type GitHubReader = (
   dir: string,
@@ -31,6 +31,7 @@ export async function sentryIssues(project: string, token: string, signal: Abort
   const url = new URL('https://sentry.io/api/0/projects/' + project + '/issues/');
   url.searchParams.set('query', 'is:unresolved');
   const lines: string[] = [];
+  const cursors = new Set<string>();
   for (let page = 0; page < 10; page++) {
     const response = await fetch(url, {
       headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
@@ -46,9 +47,9 @@ export async function sentryIssues(project: string, token: string, signal: Abort
     for (const item of data) {
       if (typeof item.shortId !== 'string' || typeof item.title !== 'string')
         throw new Error('Missing issue fields');
-      const title = visibleIssueText(item.title).slice(0, 320);
+      const title = clippedIssueText(item.title, 320);
       const users = typeof item.userCount === 'number' ? ' · ' + item.userCount + ' users' : '';
-      lines.push(visibleIssueText(item.shortId).slice(0, 64) + ' · ' + title + users);
+      lines.push(clippedIssueText(item.shortId, 64) + ' · ' + title + users);
     }
     const link = response.headers
       .get('link')
@@ -57,6 +58,10 @@ export async function sentryIssues(project: string, token: string, signal: Abort
     if (!link || link.includes('results="false"')) return batch(lines);
     const cursor = link.match(/cursor="([^"]+)"/)?.[1];
     if (!cursor) throw new Error('Missing Sentry cursor');
+    // A server that keeps pointing at a page already read would repeat it until the page limit.
+    if (cursors.has(cursor))
+      return { error: 'Sentry returned a repeated page link. The issue list is incomplete.' };
+    cursors.add(cursor);
     url.searchParams.set('cursor', cursor);
   }
   return { error: 'More than 10 pages of Sentry issues. Choose a smaller project.' };

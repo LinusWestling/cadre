@@ -1,3 +1,4 @@
+import { canLaunchConnector } from '@aieditor/shared';
 import { useState } from 'react';
 import { ChoiceRow } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
@@ -38,7 +39,7 @@ function ConnectionsPicker({
   close: () => void;
 }) {
   const { connectors } = useConnectors();
-  const available = connectors?.filter((c) => c.enabled).map((c) => c.name) ?? [];
+  const available = connectors?.filter((c) => canLaunchConnector(c, 'chat')).map((c) => c.name) ?? [];
   const selected = names ?? available;
   return (
     <Modal

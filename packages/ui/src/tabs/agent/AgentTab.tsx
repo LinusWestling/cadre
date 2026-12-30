@@ -491,11 +491,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
       </SessionSidebar>
       {automation ? (
         <section className="panel grow ag-main">
-          <Automations
-            {...automation}
-            onContinue={continueRun}
-            onIntegrations={() => overlays.openIntegrations()}
-          />
+          <Automations {...automation} onContinue={continueRun} onIntegrations={overlays.openIntegrations} />
         </section>
       ) : pending ? (
         <SwitchingChat key={pending.id} session={pending} />

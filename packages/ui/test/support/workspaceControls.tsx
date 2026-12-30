@@ -77,11 +77,14 @@ document.body.dataset.board = String(
 const api = new FakeApi();
 api.state = 'open';
 let github = false;
-const snapshot = () => ({ jobs: [], runs: [], access: { github, sentry: false, mcp: [] } });
+let sentry = false;
+let mcp: string[] = [];
+let managed: string | undefined;
+const snapshot = () => ({ jobs: [], runs: [], access: { github, sentry, mcp } });
 api.answer('automations.list', snapshot);
 api.answer('automations.access', (params) => {
-  if (params.service !== 'github') throw Error('Unexpected permission');
-  github = params.enabled;
+  if (params.service === 'github') github = params.enabled;
+  else sentry = params.token === 'mock-token';
   api.emit('automations.changed', snapshot());
   return null;
 });
@@ -97,15 +100,17 @@ function Editor() {
       })}
       existing={undefined}
       repos={[{ id: 'repo', label: 'Shop' }]}
-      connectors={[]}
+      connectors={['posthog-prod', 'sentry']}
       access={loaded ? access : undefined}
-      onAccess={(enabled) => void setAccess({ service: 'github', enabled })}
+      onAccess={setAccess}
       accessError={error}
       onRetry={retry}
       busy={busy || !confirmed}
       saving={false}
       onCancel={() => {}}
-      onIntegrations={() => {}}
+      onIntegrations={(name) => {
+        managed = name;
+      }}
       onSave={(input) => void save(input)}
     />
   );
@@ -178,6 +183,52 @@ async function checkAccess() {
       api.callsOf('automations.save') === 1 &&
       revoked &&
       toggle().getAttribute('aria-checked') === 'false',
+  );
+  render(false);
+  await flush();
+  const pick = (label: string, value: string) =>
+    flushSync(() => {
+      const select = area.querySelector<HTMLSelectElement>(`[aria-label="${label}"]`)!;
+      select.value = value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  const clickLabel = (label: string) =>
+    flushSync(() =>
+      Array.from(area.querySelectorAll('button'))
+        .find((b) => b.textContent === label)!
+        .click(),
+    );
+  pick('Integration', 'sentry');
+  mcp = ['sentry'];
+  api.emit('automations.changed', snapshot());
+  await flush();
+  const separate = submit().disabled;
+  clickLabel('Connect');
+  const field = document.querySelector<HTMLInputElement>('input[type=password]')!;
+  flushSync(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'mock-token');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  flushSync(() => field.form!.requestSubmit());
+  await flush();
+  const connected = !submit().disabled && !field.isConnected && api.callsOf('automations.save') === 1;
+  render(true);
+  const saved = area.textContent?.includes('Token saved');
+  render(false);
+  await flush();
+  pick('Integration', 'mcp');
+  pick('Connection', 'posthog-prod');
+  clickLabel('Manage access');
+  const named = managed === 'posthog-prod' && submit().disabled;
+  mcp = ['posthog-prod'];
+  api.emit('automations.changed', snapshot());
+  await flush();
+  const enabledMcp = !submit().disabled;
+  mcp = [];
+  api.emit('automations.changed', snapshot());
+  await flush();
+  document.body.dataset.integrations = String(
+    separate && connected && saved && named && enabledMcp && submit().disabled,
   );
   root.unmount();
 }

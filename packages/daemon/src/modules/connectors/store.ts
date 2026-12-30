@@ -4,6 +4,7 @@ import {
   CONNECTOR_TRANSPORTS,
   type Connector,
   type ConnectorTransport,
+  canLaunchConnector,
   connectorEndpoint,
   HUB_MCP_NAME,
   type ParsedParams,
@@ -58,15 +59,14 @@ export function toLaunch(
   const out: McpServerLaunch[] = [];
   for (const c of list) {
     if (scope && !scope.names.includes(c.name)) continue;
-    if (scope?.automation ? c.plugin || !c.automation : !c.enabled) continue;
-    // Saved by an older build: a setup line is never run at session start.
-    if (c.transport === 'stdio' && c.command && setupCommandProblem([c.command, ...(c.args ?? [])])) continue;
+    if (!canLaunchConnector(c, scope?.automation ? 'automation' : 'chat')) continue;
     if (c.transport === 'stdio' && c.command)
       out.push({ name: c.name, transport: 'stdio', command: c.command, args: c.args ?? [], env: c.env });
     else if (c.transport !== 'stdio' && c.url)
       out.push({ name: c.name, transport: c.transport, url: c.url, headers: c.headers });
   }
-  if (scope && out.length !== scope.names.length)
+  // A name repeated in a scope is still that one server, not a missing one.
+  if (scope && out.length !== new Set(scope.names).size)
     fail('forbidden', 'A selected integration is unavailable. Check Integrations.');
   return out;
 }

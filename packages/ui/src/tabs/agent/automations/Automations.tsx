@@ -42,7 +42,7 @@ export function Automations({
 }: {
   initial?: Partial<AutomationInput>;
   onContinue: (run: AutomationRun) => void;
-  onIntegrations: () => void;
+  onIntegrations: (name?: string) => void;
 }) {
   const {
     jobs,
@@ -112,6 +112,8 @@ export function Automations({
       existing: job,
       back,
     });
+  const manageAccess = (name?: string) =>
+    onIntegrations(name && connectors?.some((c) => !c.plugin && c.name === name) ? name : undefined);
   const continueRun = (run: AutomationRun) => {
     if (canContinue(run, access) && visibleRepos.some((r) => r.id === run.job.repoId)) onContinue(run);
   };
@@ -143,14 +145,15 @@ export function Automations({
         startingDraft={origin.draft}
         repos={repoOptions}
         connectors={connectorNames}
+        installed={connectors}
         access={loaded ? access : undefined}
         accessError={error}
         onRetry={retry}
-        onAccess={(enabled) => void setAccess({ service: 'github', enabled })}
+        onAccess={setAccess}
         busy={blocked}
         saving={pending?.screen === origin && pending.kind === 'save'}
         onCancel={() => go(origin.back)}
-        onIntegrations={onIntegrations}
+        onIntegrations={manageAccess}
         onSave={async (draft) => {
           setPending({ screen: origin, kind: 'save' });
           try {
@@ -197,7 +200,7 @@ export function Automations({
           onRemove={() => setDeleting(job)}
           onOpenRun={(run) => go({ kind: 'run', id: run.id, back: origin })}
           onContinue={continueRun}
-          onIntegrations={onIntegrations}
+          onIntegrations={() => manageAccess(job.source.kind === 'mcp' ? job.source.name : undefined)}
         />
         {deleting?.id === job.id && (
           <ConfirmModal
@@ -237,7 +240,7 @@ export function Automations({
         onBack={() => go(back)}
         onEdit={job ? () => edit(origin, job) : undefined}
         onContinue={() => continueRun(run)}
-        onIntegrations={onIntegrations}
+        onIntegrations={() => manageAccess(run.job.source.kind === 'mcp' ? run.job.source.name : undefined)}
       />
     );
   }

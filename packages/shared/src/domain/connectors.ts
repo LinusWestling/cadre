@@ -89,6 +89,24 @@ export interface Connector {
   headers: string[];
 }
 
+type LaunchConfig = Pick<
+  Connector,
+  'transport' | 'command' | 'args' | 'url' | 'plugin' | 'enabled' | 'automation'
+>;
+
+/** The daemon rechecks the same grant and server configuration that the picker displayed. */
+export function canLaunchConnector(c: LaunchConfig, scope: 'chat' | 'automation'): boolean {
+  if (scope === 'automation' ? c.plugin || !c.automation : !c.enabled) return false;
+  // Older configurations can contain installer commands. Never execute one at session start.
+  return c.transport === 'stdio'
+    ? !!c.command && !setupCommandProblem([c.command, ...(c.args ?? [])])
+    : !!c.url;
+}
+
+export function automationConnectorNames(connectors: readonly Connector[]) {
+  return connectors.filter((c) => canLaunchConnector(c, 'automation')).map((c) => c.name);
+}
+
 /** Identity of a remote endpoint for duplicate review, including HTTP/SSE aliases. */
 export function connectorEndpoint(value: string | undefined): string | undefined {
   const url = value && URL.parse(value);

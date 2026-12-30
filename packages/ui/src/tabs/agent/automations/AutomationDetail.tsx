@@ -8,6 +8,7 @@ import {
   NOTIFICATIONS,
   runTitle,
   sourceName,
+  sources,
 } from './model.ts';
 import {
   Back,
@@ -141,11 +142,11 @@ export function AutomationDetail({
             </Meta>
             {issueSource(job.source) && (
               <>
-                <Meta icon="read" label={job.source.kind === 'github' ? 'Repository' : 'Project'}>
+                <Meta icon="read" label={sources[job.source.kind].detail}>
                   {job.source.project}
                 </Meta>
                 <Meta icon="file" label="Context">
-                  Open issues
+                  {sources[job.source.kind].context}
                 </Meta>
                 <Meta icon="shield" label="Access">
                   {allowed ? 'Read only' : 'Access off'}

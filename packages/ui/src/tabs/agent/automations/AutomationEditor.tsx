@@ -3,12 +3,13 @@ import {
   type AutomationInput,
   type AutomationState,
   automationInput,
+  type Connector,
   PROVIDER_IDS,
   PROVIDERS,
 } from '@aieditor/shared';
 import { useCallback, useRef, useState } from 'react';
 import { ChoiceRow, Icon, IconButton, Menu, Segmented, useNow } from '../../../design/index.ts';
-import { GitHubIssueSwitch } from '../../../domains/automations/GitHubIssueSwitch.tsx';
+import { IssueGrant, type SaveGrant } from '../../../domains/automations/IssueGrant.tsx';
 import {
   applyTemplate,
   changeScheduleKind,
@@ -17,7 +18,7 @@ import {
   NOTIFICATIONS,
   sourceAvailable,
   sourceName,
-  sourceNames,
+  sources,
   stepHours,
   templates,
   WEEKDAYS,
@@ -32,11 +33,10 @@ const SCHEDULES = [
 ] as const;
 
 const notifyOptions = ['findings', 'always', 'never'] as const;
-const sourceOptions = ['none', 'github', 'sentry', 'mcp'] as const;
+const sourceOptions = Object.keys(sources) as Source['kind'][];
 
 type Schedule = AutomationInput['schedule'];
 type Source = AutomationInput['source'];
-const templateIcons = { sentry: 'warn', mcp: 'gauge', github: 'branch', none: 'clock' } as const;
 
 function TemplateMenu({ onPick }: { onPick: (template: (typeof templates)[number]) => void }) {
   const ref = useRef<HTMLButtonElement>(null);
@@ -65,7 +65,7 @@ function TemplateMenu({ onPick }: { onPick: (template: (typeof templates)[number
           onClose={close}
           items={templates.map((template) => ({
             label: template.name,
-            icon: templateIcons[template.source.kind],
+            icon: sources[template.source.kind].icon,
             run: () => onPick(template),
           }))}
         />
@@ -188,7 +188,7 @@ function EditorSchedule({
 function EditorSource({
   source,
   allowed,
-  github,
+  grant,
   busy,
   connectors,
   onChange,
@@ -198,12 +198,12 @@ function EditorSource({
   source: Source;
   allowed: boolean | undefined;
   /** The shared issue-read grant; `undefined` while the first answer has not arrived. */
-  github: boolean | null | undefined;
+  grant: boolean | null | undefined;
   busy: boolean;
   connectors: string[];
   onChange: (source: Source) => void;
-  onAccess: (enabled: boolean) => void;
-  onIntegrations: () => void;
+  onAccess: SaveGrant;
+  onIntegrations: (name?: string) => void;
 }) {
   const names =
     source.kind === 'mcp' && source.name ? [...new Set([...connectors, source.name])] : connectors;
@@ -223,7 +223,7 @@ function EditorSource({
         >
           {sourceOptions.map((kind) => (
             <option key={kind} value={kind}>
-              {sourceNames[kind]}
+              {sources[kind].label}
             </option>
           ))}
         </Pick>
@@ -231,13 +231,13 @@ function EditorSource({
       {issueSource(source) && (
         <>
           <Meta icon="file" label="Context">
-            Open issues {allowed && '· Read only'}
+            {sources[source.kind].context} {allowed && '· Read only'}
           </Meta>
-          <Meta icon="read" label={source.kind === 'github' ? 'GitHub repository' : 'Sentry project'}>
+          <Meta icon="read" label={sources[source.kind].field}>
             <input
               required
-              aria-label={source.kind === 'github' ? 'GitHub repository' : 'Sentry project'}
-              placeholder={source.kind === 'github' ? 'owner/repo' : 'org/project'}
+              aria-label={sources[source.kind].field}
+              placeholder={sources[source.kind].placeholder}
               maxLength={201}
               value={source.project}
               onChange={(e) => onChange({ ...source, project: e.target.value })}
@@ -267,15 +267,19 @@ function EditorSource({
           </Meta>
         </>
       )}
-      {source.kind === 'github' ? (
+      {issueSource(source) ? (
         <Meta icon="link" label="Issue reads for all automations">
-          <GitHubIssueSwitch granted={github} busy={busy} onChange={onAccess} />
+          <IssueGrant service={source.kind} granted={grant} disabled={busy} setAccess={onAccess} />
         </Meta>
       ) : (
         allowed === false && (
           <div className="auto-access">
             {source.kind === 'mcp' && !source.name ? 'Choose an MCP connection' : 'Access off'}
-            <button type="button" className="btn ghost sm" onClick={onIntegrations}>
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => onIntegrations(source.kind === 'mcp' ? source.name || undefined : undefined)}
+            >
               Manage access
             </button>
           </div>
@@ -290,6 +294,7 @@ export function AutomationEditor({
   existing,
   repos,
   connectors,
+  installed,
   access,
   accessError,
   onRetry,
@@ -304,16 +309,17 @@ export function AutomationEditor({
   existing: Automation | undefined;
   repos: { id: string; label: string }[];
   connectors: string[];
+  installed?: readonly Pick<Connector, 'name' | 'url'>[] | undefined;
   access: AutomationState['access'] | undefined;
   accessError: string | null;
   onRetry: () => void;
-  /** Writes the shared GitHub issue-read grant; the screen that reads the automations data owns it. */
-  onAccess: (enabled: boolean) => void;
+  /** Writes the shared issue-read grant; the screen that reads the automations data owns it. */
+  onAccess: SaveGrant;
   busy: boolean;
   saving: boolean;
   onCancel: () => void;
   onSave: (draft: AutomationInput) => void;
-  onIntegrations: () => void;
+  onIntegrations: (name?: string) => void;
 }) {
   const [draft, setDraft] = useState(startingDraft);
   const [problem, setProblem] = useState('');
@@ -334,7 +340,8 @@ export function AutomationEditor({
           const field = parsed.error.issues[0]?.path[0];
           if (field === 'name') setProblem('Enter an automation name.');
           else if (field === 'prompt') setProblem('Enter a prompt.');
-          else if (field === 'source') setProblem('Enter a project in owner/project format.');
+          else if (field === 'source' && issueSource(draft.source))
+            setProblem(`Use the format ${sources[draft.source.kind].placeholder}.`);
           else setProblem('Check the schedule settings.');
         }
       }}
@@ -406,7 +413,7 @@ export function AutomationEditor({
                     <TemplateMenu
                       onPick={(template) => {
                         setProblem('');
-                        setDraft((current) => applyTemplate(current, template, connectors));
+                        setDraft((current) => applyTemplate(current, template, connectors, installed));
                       }}
                     />
                   )
@@ -447,7 +454,7 @@ export function AutomationEditor({
             <EditorSource
               source={draft.source}
               allowed={allowed}
-              github={access?.github ?? (accessError ? null : undefined)}
+              grant={allowed ?? (accessError ? null : undefined)}
               busy={busy}
               connectors={connectors}
               onChange={(source) =>

@@ -50,6 +50,16 @@ export interface AutomationState {
   access: { github: boolean; sentry: boolean; mcp: string[] };
 }
 
+/** Exact connector names are grant identities. Display aliases and chat access never confer automation access. */
+export function automationSourceAvailable(
+  source: AutomationInput['source'],
+  access: AutomationState['access'],
+) {
+  if (source.kind === 'none') return true;
+  if (source.kind === 'mcp') return access.mcp.includes(source.name);
+  return access[source.kind];
+}
+
 /** Interval schedules use elapsed hours. Calendar schedules use the daemon's local clock. */
 export function nextAutomationTime(
   s: AutomationInput['schedule'],

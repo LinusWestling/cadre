@@ -1,6 +1,6 @@
 import type { Connector } from '@aieditor/shared';
-import { APP_NAME } from '@aieditor/shared';
-import { type ConnectorDraft, EMPTY_DRAFT } from './logic.ts';
+import { APP_NAME, connectorEndpoint } from '@aieditor/shared';
+import { type ConnectorDraft, draftOf, EMPTY_DRAFT } from './logic.ts';
 
 export interface CatalogEntry {
   id: string;
@@ -8,6 +8,10 @@ export interface CatalogEntry {
   description: string;
   icon: string;
   setup?: Partial<ConnectorDraft>;
+}
+
+function tokenServer(url: string, prefix = 'Bearer '): Partial<ConnectorDraft> {
+  return { transport: 'http', url, secrets: [{ key: 'Authorization', value: '', kept: false, prefix }] };
 }
 
 export const connectorCatalog: readonly CatalogEntry[] = [
@@ -26,8 +30,18 @@ export const connectorCatalog: readonly CatalogEntry[] = [
   {
     id: 'sentry',
     name: 'Sentry',
-    description: 'Investigate exceptions and inspect stack traces.',
+    description:
+      'Investigate exceptions and inspect stack traces. Use a Sentry API token for MCP. Scheduled issue polling has separate access.',
     icon: 'warn',
+    setup: tokenServer('https://mcp.sentry.dev/mcp', 'Sentry-Bearer '),
+  },
+  {
+    id: 'posthog',
+    name: 'PostHog',
+    description:
+      'Explore funnels, trends and experiments. Use a personal API key with the MCP Server preset.',
+    icon: 'gauge',
+    setup: tokenServer('https://mcp.posthog.com/mcp'),
   },
   {
     id: 'context7',
@@ -41,11 +55,7 @@ export const connectorCatalog: readonly CatalogEntry[] = [
     name: 'GitHub',
     description: 'Review pull requests, manage issues and browse code.',
     icon: 'branch',
-    setup: {
-      transport: 'http',
-      url: 'https://api.githubcopilot.com/mcp/',
-      secrets: [{ key: 'Authorization', value: '', kept: false, prefix: 'Bearer ' }],
-    },
+    setup: tokenServer('https://api.githubcopilot.com/mcp/'),
   },
   {
     id: 'supabase',
@@ -74,13 +84,39 @@ export const connectorCatalog: readonly CatalogEntry[] = [
 ];
 
 export function catalogDraft(entry: CatalogEntry): ConnectorDraft {
-  return { ...EMPTY_DRAFT, name: entry.id, transport: 'http', ...entry.setup };
+  return {
+    ...EMPTY_DRAFT,
+    name: entry.id,
+    transport: 'http',
+    ...entry.setup,
+    secrets: entry.setup?.secrets?.map((row) => ({ ...row })) ?? [],
+  };
+}
+
+export function endpointEntry(url?: string) {
+  const endpoint = connectorEndpoint(url);
+  return endpoint
+    ? connectorCatalog.find((entry) => connectorEndpoint(entry.setup?.url) === endpoint)
+    : undefined;
+}
+
+/** Recover curated header formatting only for the actual endpoint, never from a user-defined name. */
+export function catalogEditDraft(connector: Connector): ConnectorDraft {
+  const draft = draftOf(connector);
+  const defaults = endpointEntry(draft.url)?.setup?.secrets;
+  if (!defaults || draft.transport !== 'http') return draft;
+  for (const row of draft.secrets) {
+    const prefix = defaults.find((field) => field.key.toLowerCase() === row.key.toLowerCase())?.prefix;
+    if (prefix) row.prefix = prefix;
+  }
+  return draft;
 }
 
 export function installedEntry(entry: CatalogEntry, connectors: readonly Connector[]): Connector | undefined {
-  return connectors.find(
-    (c) => c.name.toLowerCase() === entry.id || (!!entry.setup?.url && c.url === entry.setup.url),
-  );
+  return connectors.find((c) => {
+    const known = endpointEntry(c.url);
+    return known ? known.id === entry.id : c.name.toLowerCase() === entry.id;
+  });
 }
 
 export function matchesIntegration(query: string, ...text: string[]): boolean {

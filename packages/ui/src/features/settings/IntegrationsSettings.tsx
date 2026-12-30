@@ -11,6 +11,7 @@ import { ConnectorForm } from '../../domains/connectors/ConnectorForm.tsx';
 import {
   type CatalogEntry,
   catalogDraft,
+  catalogEditDraft,
   connectorCatalog,
   installedEntry,
   matchesIntegration,
@@ -21,7 +22,7 @@ import {
   usePlugins,
   useStartConnectorSetup,
 } from '../../domains/connectors/data.ts';
-import { connectorDetail, connectorKind, draftOf, EMPTY_DRAFT } from '../../domains/connectors/logic.ts';
+import { connectorDetail, connectorKind, EMPTY_DRAFT } from '../../domains/connectors/logic.ts';
 import { matchesPlugin, type PluginReview, releaseKit } from '../../domains/connectors/plugins.ts';
 import { useApp } from '../../state/app.tsx';
 import { useOverlays } from '../../state/overlays.ts';
@@ -304,7 +305,7 @@ export function IntegrationsSettings({
                     >
                       {existing ? 'Manage' : 'Details'}
                     </button>
-                    {!existing && entry.id === 'context7' && (
+                    {!existing && entry.setup && (
                       <button
                         type="button"
                         className="btn sm"
@@ -425,7 +426,11 @@ export function IntegrationsSettings({
       {dialog?.kind === 'setup' && (
         <ConnectorForm
           draft={
-            dialog.editing ? draftOf(dialog.editing) : dialog.entry ? catalogDraft(dialog.entry) : EMPTY_DRAFT
+            dialog.editing
+              ? catalogEditDraft(dialog.editing)
+              : dialog.entry
+                ? catalogDraft(dialog.entry)
+                : EMPTY_DRAFT
           }
           editing={dialog.editing?.name}
           {...(dialog.editing?.automation

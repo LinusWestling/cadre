@@ -36,9 +36,9 @@ workspace code. Domain data and wire contracts live here; product behavior stays
 | `harnesses.ts` | `HARNESSES` CLI capabilities plus install/login command helpers. |
 | `knowledge.ts` | Agent tools/MCP capabilities, sanitized discovery drafts and memory entries/types. |
 | `mcpToml.ts` | Reads Codex-style MCP tables for discovery and manual paste. |
-| `connectors.ts` | Per-chat and automation MCP access (names only, never stored values). |
+| `connectors.ts` | Per-chat and automation MCP access and launch eligibility. Shared checks require no credential values. |
 | `plugins.ts` | Portable v1 Cadre plugin manifests, setup validation and installed revisions. |
-| `automations.ts` | Automation inputs, local schedule calculation, prepared runs and desktop state. |
+| `automations.ts` | Automation inputs, source grant checks, local schedule calculation, prepared runs and desktop state. |
 | `liveSummary.ts` | One inbox activity key and session counts for the native phone and desktop sender. |
 | `notificationPreferences.ts` | Validated standard and visual notification preferences for a paired device. |
 | `system.ts` | Preview, dev server, terminal, native attention, remote/pairing, skills and settings contracts. |

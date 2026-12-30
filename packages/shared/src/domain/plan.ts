@@ -51,13 +51,19 @@ export function visibleIssueText(value: string) {
     );
 }
 // A single long title or expanded control sequence must not stall an entire feed.
-function issueTitle(raw: string) {
+export function clippedIssueText(raw: string, limit: number) {
   const text = visibleIssueText(raw).trim();
-  if (text.length <= 500) return text;
-  return text.slice(0, 499).replace(/[\uD800-\uDBFF]$/, '') + '…';
+  if (text.length <= limit) return text;
+  return text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, '') + '…';
 }
 export const planIssue = issueSource
-  .extend({ title: z.string().max(4096).transform(issueTitle).pipe(z.string().min(1)) })
+  .extend({
+    title: z
+      .string()
+      .max(4096)
+      .transform((raw) => clippedIssueText(raw, 500))
+      .pipe(z.string().min(1)),
+  })
   .refine(
     (i) => i.url.toLowerCase() === ('https://github.com/' + i.repo + '/issues/' + i.number).toLowerCase(),
   );
