@@ -1837,6 +1837,8 @@ button.sx-rg-count:hover {
   border-color: var(--warn-line);
   border-radius: 50%;
 }
+.pop.ag-workspace-tip {padding: 0;}
+.ag-workspace-tip > [role=tooltip] {padding: var(--s2);}
 .ag-cmp-busy .i {
   width: 18px;
   height: 18px;

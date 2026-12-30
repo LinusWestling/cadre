@@ -37,7 +37,7 @@ import { useSessionVisits } from '../../domains/sessions/visits.ts';
 import { Chat } from './Chat.tsx';
 import { clearDraft } from './composerDraft.ts';
 import { DraftChat } from './DraftChat.tsx';
-import { archiveDeletion, deleteChats } from './deleteChats.ts';
+import { archiveDeletion, deleteArchived } from './deleteChats.ts';
 import { busyRepoIds } from './draftRepo.ts';
 import { HandoffHost } from './hub/index.ts';
 import { NativeSessionView } from './native/NativeSessionView.tsx';
@@ -349,15 +349,11 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const [removeTasks] = useDeleteArchivedTasks();
   const [runDelete, deleteBusy] = useAction(async () => {
     if (!deleting) return;
-    const { ids, tasks } = deleting;
-    if (tasks.length && !(await removeTasks(tasks))) {
-      cancelDelete();
-      return;
-    }
-    if (!ids.length) return cancelDelete();
-    await deleteChats(
+    await deleteArchived(
+      deleting,
+      removeTasks,
       cancelDelete,
-      () => api.call('session.delete', { sessionIds: ids, confirm: true }),
+      (ids) => api.call('session.delete', { sessionIds: ids, confirm: true }),
       toast,
     );
   });
@@ -416,6 +412,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     />
   ) : (
     <SessionTree
+      loaded={loaded}
       sessions={sidebar}
       onTask={(id) => void select(id, true)}
       visits={visits}

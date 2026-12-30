@@ -67,6 +67,7 @@ function listKeys(e: ReactKeyEvent<HTMLDivElement>) {
 
 /** Resizable desktop sidebar with cards grouped by repository. */
 export function SessionTree({
+  loaded,
   sessions: every,
   visits,
   byBackend,
@@ -87,6 +88,7 @@ export function SessionTree({
   leaving,
   onDelete,
 }: {
+  loaded: boolean;
   sessions: SessionSummary[];
   visits: SessionVisits;
   byBackend: ReadonlyMap<BackendId, AgentBackendInfo>;
@@ -149,7 +151,7 @@ export function SessionTree({
     [perms, spawnApprovals],
   );
   const repoName = useMemo(() => new Map(repos.map((r) => [r.id, labelOf(r)])), [repos, labelOf]);
-  const ui = useSidebarState(selected, everyById);
+  const ui = useSidebarState(selected, everyById, loaded);
   const { q } = ui;
   const [menu, setMenu] = useState<MenuState | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);

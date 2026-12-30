@@ -37,13 +37,18 @@ export function archiveDeletion(all: SessionSummary[], requested: string[], task
 }
 
 // Session removal events update the list and selection. Cleanup of agent history can finish much later.
-export async function deleteChats(
+export async function deleteArchived(
+  { ids, tasks }: { ids: string[]; tasks: ArchivedTasks },
+  removeTasks: (tasks: ArchivedTasks) => Promise<boolean | undefined>,
   dismiss: () => void,
-  remove: () => Promise<{ deleted: number; keptBy: BackendId[] }>,
+  removeChats: (ids: string[]) => Promise<{ deleted: number; keptBy: BackendId[] }>,
   toast: (text: string, level: 'info' | 'error') => void,
 ) {
+  // A refused or stale task revision must stop the entire mixed selection.
+  const allowed = !tasks.length || (await removeTasks(tasks));
   dismiss();
-  const { deleted, keptBy } = await remove();
+  if (!allowed || !ids.length) return;
+  const { deleted, keptBy } = await removeChats(ids);
   if (deleted > 1) toast(`Deleted ${deleted} chats`, 'info');
   const kept = [...new Set(keptBy.map((b) => PROVIDERS[BACKEND_PROVIDER[b]].label))];
   if (kept.length) toast(`Deleted from this app. ${kept.join(' and ')} still has its own copy.`, 'error');

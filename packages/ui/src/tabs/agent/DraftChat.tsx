@@ -396,32 +396,56 @@ export function DraftChat({
   );
 }
 
-function WorkspaceInfo({ ownWt }: { ownWt: boolean }) {
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+export function WorkspaceInfo({ ownWt }: { ownWt: boolean }) {
+  const [open, setOpen] = useState(false);
   const message = ownWt
     ? 'Another session is working in the project folder'
     : 'Another session is working here';
-  const close = () => setAnchor(null);
+  // The portal sits a few pixels away from the button. Allow the pointer to cross that gap.
+  const button = useRef<HTMLButtonElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const keepOpen = () => clearTimeout(timer.current);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const show = () => {
+    keepOpen();
+    setOpen(true);
+  };
+  const close = () => {
+    keepOpen();
+    setOpen(false);
+  };
+  const leave = () => {
+    keepOpen();
+    timer.current = setTimeout(() => {
+      if (!button.current?.matches(':focus-visible')) setOpen(false);
+    }, 200);
+  };
   return (
     <>
       <IconButton
+        ref={button}
         className="ag-cmp-busy"
         icon="info"
         label={message}
         title={undefined}
         ghost
         size="s"
-        onMouseEnter={(e) => setAnchor(e.currentTarget)}
-        onMouseLeave={(e) => {
-          if (!e.currentTarget.matches(':focus-visible')) close();
-        }}
-        onFocus={(e) => setAnchor(e.currentTarget)}
-        onClick={(e) => setAnchor(e.currentTarget)}
+        onMouseEnter={show}
+        onMouseLeave={leave}
+        onFocus={show}
+        onClick={show}
         onBlur={close}
       />
-      {anchor && (
-        <PortalPopover anchor={anchor} width={260} fit={70} align="right" onClose={close}>
-          <div role="tooltip" className="sm">
+      {open && (
+        <PortalPopover
+          className="ag-workspace-tip"
+          anchor={button.current}
+          width={260}
+          fit={70}
+          align="right"
+          onClose={close}
+        >
+          <div role="tooltip" className="sm" onMouseEnter={keepOpen} onMouseLeave={leave}>
             {message}
           </div>
         </PortalPopover>

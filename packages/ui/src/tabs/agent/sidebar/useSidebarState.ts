@@ -1,5 +1,5 @@
 import type { SessionSummary } from '@aieditor/shared';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePref } from '../../../design/hooks/usePref.ts';
 import { finishedRows } from '../../../domains/sessions/lanes.ts';
 import {
@@ -54,7 +54,11 @@ function sessionGroups(selected: string | null, byId: ReadonlyMap<string, Sessio
  * follows one rule: a click decides, a session selected from elsewhere reveals its groups once and never
  * locks them open.
  */
-export function useSidebarState(selected: string | null, byId: ReadonlyMap<string, SessionSummary>) {
+export function useSidebarState(
+  selected: string | null,
+  byId: ReadonlyMap<string, SessionSummary>,
+  loaded = true,
+) {
   const holding = useMemo(() => sessionGroups(selected, byId), [selected, byId]);
   const [query, setFilterQuery] = useState('');
   const q = query.trim().toLowerCase();
@@ -70,9 +74,18 @@ export function useSidebarState(selected: string | null, byId: ReadonlyMap<strin
   const [repoFolds, setRepoFolds] = useState<GroupFolds>(() =>
     repoFoldsOf(readRepoFolds(), holding.repo, selected),
   );
+  // On a cold start the last chat arrives with the session list. Treat it just like
+  // a selection available at mount, then reveal subsequent navigation as usual.
+  const restored = useRef(loaded);
   useEffect(() => {
+    if (!loaded) return;
+    if (!restored.current) {
+      restored.current = true;
+      setRepoFolds(repoFoldsOf(readRepoFolds(), holding.repo, selected));
+      return;
+    }
     setRepoFolds((cur) => groupFoldsOnSelect(cur, holding.repo, selected));
-  }, [holding, selected]);
+  }, [holding, selected, loaded]);
   const foldGroup = (id: string, folded: boolean) => {
     const update = (cur: GroupFolds) => groupFoldsOnToggle(cur, id, folded, holding.repo, selected);
     if (q) return setFilterFolds(update);
