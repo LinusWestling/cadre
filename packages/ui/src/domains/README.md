@@ -1,5 +1,7 @@
 # UI domains
 
+`CopyButton.tsx` copies plain text for chat and Plan using the kit’s IconButton. Pass a function for text fetched only on demand.
+
 A domain folder holds what more than one screen needs about one subject:
 - `data.ts`: live stores and hooks built on `api/live.ts` (snapshot + events, one store per ApiClient). Screens read
   data here, never with ad-hoc `api.call` in an effect. Mutations in screens go through `useAction` (`api/action.ts`).

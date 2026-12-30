@@ -47,6 +47,16 @@
   border: 1px dashed var(--text-3);
   background: transparent;
 }
+.ptranscript .msg + .copy-text {
+  align-self: flex-start;
+  margin: -12px 0 -12px -10px;
+  min-width: 44px;
+  min-height: 44px;
+}
+.ptranscript .msg.me + .copy-text {
+  align-self: flex-end;
+  margin-inline: 0 -10px;
+}
 .pdeliv {
   align-self: flex-end;
   display: inline-flex;

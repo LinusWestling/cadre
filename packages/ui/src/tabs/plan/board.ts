@@ -42,8 +42,12 @@ export function retryMove(task: BoardTask, board: Pick<TaskBoard, 'revision' | '
   return moveCard(task, column, board.revision, previous.beforeId);
 }
 
+export function cardText(task: BoardTask) {
+  return [task.title, task.description, ...task.criteria.map((c) => `- ${c.text}`)]
+    .filter(Boolean)
+    .join('\n');
+}
+
 export function openingPrompt(task: BoardTask) {
-  return task.sourceUrl
-    ? ''
-    : [task.title, task.description, ...task.criteria.map((c) => `- ${c.text}`)].filter(Boolean).join('\n');
+  return task.sourceUrl ? '' : cardText(task);
 }

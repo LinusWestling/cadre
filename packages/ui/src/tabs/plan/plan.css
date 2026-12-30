@@ -19,10 +19,11 @@
 .plan-entry:focus-within{border-color:var(--ac);box-shadow:0 0 0 3px var(--ac-soft)}
 .plan-entry input{all:unset;min-width:0;padding:0 10px;flex:1;font-size:var(--t-lg)}
 .plan-entry .btn{min-height:34px}
-.plan-item{display:flex;align-items:center;gap:12px;padding:12px 4px 12px 10px;min-height:55px;border-bottom:1px solid var(--line-2);overflow-wrap:anywhere}
+.plan-item{display:flex;align-items:flex-start;gap:12px;padding:10px 4px 6px 10px;min-height:55px;border-bottom:1px solid var(--line-2);overflow-wrap:anywhere}
+.plan-item .copy-text{display:flex;margin-left:calc(-1 * var(--s1))}
 .plan-item:hover{background:var(--hover)}
 .plan-item .plan-tags{max-width:35%;justify-content:end}
-.plan-item>.chk{width:18px;height:18px;border-radius:5px;border-color:var(--text-2);flex:none}
+.plan-item>.chk{margin-top:4px;width:18px;height:18px;border-radius:5px;border-color:var(--text-2);flex:none}
 .plan-item a{display:block;width:fit-content;margin-top:3px}
 .plan-title{display:block;background:none;color:var(--text);border:0;font:inherit;font-weight:550;font-size:14px;padding:3px 0;cursor:text;text-align:left;width:100%;overflow-wrap:anywhere}
 .plan-item.complete>.grow{color:var(--text-2);text-decoration:line-through}

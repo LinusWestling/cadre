@@ -139,3 +139,15 @@ it('does not restart over new edits while another save finishes', async () => {
   await drafts.whenSaved(restart);
   expect(restart).toHaveBeenCalledOnce();
 });
+
+it('copies a full note on demand and prefers local edits, but never a stale saved snapshot', async () => {
+  const { api, drafts } = setup();
+  const note = { ...emptyNote('a'), text: 'Title\nPreview\nFull body' };
+  api.answer('plan.readNote', () => ({ ...note, revision: 2 }));
+  drafts.edit({ ...note, text: 'Local draft' });
+  expect(drafts.textForCopy({ id: 'a', revision: 0 })).toBe('Local draft');
+  expect(api.calls).toHaveLength(0);
+  await drafts.flush('a');
+  expect(await drafts.textForCopy({ id: 'a', revision: 2 })).toBe(note.text);
+  expect(api.calls.at(-1)).toEqual({ method: 'plan.readNote', params: { id: 'a' } });
+});

@@ -1,4 +1,4 @@
-import type { PlanNote } from '@aieditor/shared';
+import type { PlanNote, PlanVersion } from '@aieditor/shared';
 import { useSyncExternalStore } from 'react';
 import { type ApiClient, ApiError } from '../../api/client.ts';
 import { useApiContext } from '../../api/context.ts';
@@ -43,6 +43,11 @@ export class NoteDrafts {
   #stop(id: string) {
     clearTimeout(this.#timers.get(id)?.timer);
     this.#timers.delete(id);
+  }
+  textForCopy({ id, revision }: PlanVersion) {
+    const draft = this.#all.get(id);
+    if (draft && (draft.status !== 'saved' || draft.note.revision >= revision)) return draft.note.text;
+    return this.#api.call('plan.readNote', { id }).then((note) => note.text);
   }
   discard(id: string) {
     this.#stop(id);

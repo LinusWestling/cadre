@@ -8,6 +8,7 @@ import { Empty } from '../../design/layout.tsx';
 import { ConfirmModal, Modal } from '../../design/Modal.tsx';
 import { reducedMotion } from '../../design/motion.ts';
 import { StatusNote } from '../../design/StatusNote.tsx';
+import { CopyButton } from '../../domains/CopyButton.tsx';
 import { useOpenRepository } from '../../domains/git/open.ts';
 import { DeleteArchivedTasks } from '../../domains/sessions/components/DeleteArchivedTasks.tsx';
 import { RepoTaskPin } from '../../domains/sessions/components/TaskPin.tsx';
@@ -15,7 +16,7 @@ import { useBoard, useSessions, useTaskArchive } from '../../domains/sessions/da
 import { taskRowText } from '../../domains/sessions/task.ts';
 import { useApp } from '../../state/app.tsx';
 import { BoardEditor } from './BoardEditor.tsx';
-import { dropBefore, type Move, moveCard, retryMove, stepCard } from './board.ts';
+import { cardText, dropBefore, type Move, moveCard, retryMove, stepCard } from './board.ts';
 import { ColumnsDialog } from './ColumnsDialog.tsx';
 import './board.css';
 
@@ -386,6 +387,7 @@ function Lanes({
                     />
                   ) : (
                     <div className="board-controls row">
+                      <CopyButton label="Copy card" text={() => cardText(task)} />
                       <select
                         aria-label={`Move ${task.title} to column`}
                         value={column.id}

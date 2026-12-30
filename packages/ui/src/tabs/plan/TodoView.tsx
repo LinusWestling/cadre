@@ -5,6 +5,7 @@ import { useAction } from '../../api/action.ts';
 import { Checkbox, IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Modal } from '../../design/Modal.tsx';
+import { CopyButton } from '../../domains/CopyButton.tsx';
 import { useOpenRepository } from '../../domains/git/open.ts';
 import { useTodos } from '../../domains/plan/data.ts';
 import { DeleteItems, Filter, Tags } from '../../domains/plan/Fields.tsx';
@@ -107,6 +108,7 @@ export function TodoView({
               {item.source.repo} #{item.source.number}
             </a>
           )}
+          <CopyButton label="Copy to-do" text={item.text} />
         </div>
         <Tags tags={item.tags} />
         {complete ? (
