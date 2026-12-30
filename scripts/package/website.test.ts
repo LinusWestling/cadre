@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { assert, expect, it } from 'vitest';
+import { assert, expect, it, vi } from 'vitest';
 import { APP_SLUG, APP_NAME as name } from '../../packages/shared/src/app.ts';
 import { PROVIDERS } from '../../packages/shared/src/domain/agents.ts';
 
-const publicFile = (name: string) => new URL('../../website/public/' + name, import.meta.url);
+const publicFile = (name: string) => new URL(`../../website/public/${name}`, import.meta.url);
 
 it('publishes the README download target on the custom domain only', () => {
   const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
@@ -41,7 +41,7 @@ it('links only published installers and keeps the release fallback for missing a
   expect(links[2].href).toContain(`/download/v1.2.3/${assets[1].name}`);
 });
 
-it('shows the full provider list only in the provider popup', () => {
+it('names the three featured CLIs in the hero and keeps the full list in the popup', () => {
   const page = readFileSync(publicFile('index.html'), 'utf8');
   const menu = page.match(/<section id="providers"[^>]*popover[^>]*>[\s\S]*?<\/ul>/)?.[0];
   assert.isDefined(menu);
@@ -52,7 +52,10 @@ it('shows the full provider list only in the provider popup', () => {
   );
   const expected = Object.values(PROVIDERS).map(({ label }) => label);
   assert.deepEqual(labels.sort(), expected.sort());
-  for (const name of expected) assert.ok(!rest.includes(name), name);
+  assert.match(rest, /Run Claude Code, Codex, Gemini and more side by side/);
+  for (const name of expected) {
+    if (!['Claude Code', 'Codex', 'Gemini'].includes(name)) assert.ok(!rest.includes(name), name);
+  }
 });
 
 it('each workspace view has an independent section, in the same order as the tour', () => {
@@ -69,18 +72,125 @@ it('each workspace view has an independent section, in the same order as the tou
   const views = ['workspace', 'map', 'plan', 'review', 'preview'];
   const script = readFileSync(publicFile('home.js'), 'utf8');
   for (const [, shot] of page.matchAll(/data-see="([a-z]+)"/g)) {
-    expect(readFileSync(publicFile(shot + '.png')).length).toBeGreaterThan(0);
+    expect(readFileSync(publicFile(`${shot}.png`)).length).toBeGreaterThan(0);
   }
   const slides = script.slice(script.indexOf('const slides = {'));
   let previous = -1;
   for (const [index, name] of views.entries()) {
     const section = sections[index][2];
-    assert.ok(section.includes('data-see="' + name + '"'));
-    const image = name === 'map' ? 'agent-map.mp4' : name + '.png';
-    assert.ok(section.includes('src="/' + image + '"'));
+    assert.ok(section.includes(`data-see="${name}"`));
+    const image = name === 'map' ? 'agent-map.mp4' : `${name}.png`;
+    assert.ok(section.includes(`src="/${image}"`));
     assert.ok(readFileSync(publicFile(image)).length > 0);
-    const position = slides.indexOf('  ' + name + ':');
+    const position = slides.indexOf(`  ${name}:`);
     assert.ok(position > previous);
     previous = position;
   }
+});
+
+it('links the seven canonical pages, including on-site docs, with unique search and sharing metadata', () => {
+  const read = (file: string) => readFileSync(publicFile(file), 'utf8');
+  const host = `https://${APP_SLUG}.norrbits.com`;
+  const sitemap = read('sitemap.xml');
+  const paths = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(([, href]) => new URL(href).pathname);
+  expect(new Set(paths).size).toBe(7);
+  expect(paths).toContain('/docs/');
+  expect(read('robots.txt')).toContain(`Sitemap: ${host}/sitemap.xml`);
+  const titles = new Set();
+  const descriptions = new Set();
+  const index = read('index.html');
+  for (const path of paths) {
+    const html = read(`${path.slice(1)}index.html`);
+    expect(sitemap).toContain(`<loc>${host}${path}</loc>`);
+    if (path !== '/') expect(index).toContain(`href="${path}"`);
+    expect(html.match(/<h1\b/g)).toHaveLength(1);
+    expect(html).toContain(`rel="canonical" href="${host}${path}"`);
+    expect(html).toContain(`property="og:url" content="${host}${path}"`);
+    expect(html).toContain('name="twitter:card" content="summary_large_image"');
+    expect(html).toContain(`property="og:image" content="${host}/social.png"`);
+    const title = html.match(/<title>(.+?)<\/title>/)?.[1];
+    const description = html.match(/name="description"\s+content="(.+?)"/)?.[1];
+    assert.isDefined(title);
+    assert.isDefined(description);
+    titles.add(title);
+    descriptions.add(description);
+    for (const [, href] of html.matchAll(/href="(\/[^"#]*\/)(?:#[^"]*)?"/g)) expect(paths).toContain(href);
+    expect(html).toContain(`href="${path === '/' ? '' : '/'}#download"`);
+  }
+  expect(titles.size).toBe(paths.length);
+  expect(descriptions.size).toBe(paths.length);
+  const schema = JSON.parse(
+    index.match(/<script type="application\/ld\+json">([\s\S]+?)<\/script>/)?.[1] ?? '{}',
+  );
+  expect(schema['@graph'].map((node: Record<string, string>) => node['@type'])).toEqual([
+    'Organization',
+    'WebSite',
+    'SoftwareApplication',
+  ]);
+  expect(readFileSync(publicFile('social.png')).length).toBeGreaterThan(0);
+});
+
+it('redirects HTTP with its query intact, serves HTTPS and counts only recognized download clicks', async () => {
+  const { default: worker } = await import('../../website/worker.js');
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  const base = `https://${APP_SLUG}.norrbits.com`;
+  const env = { ASSETS: { fetch: () => new Response('guide') } };
+  try {
+    const redirect = await worker.fetch(new Request(`http://${APP_SLUG}.norrbits.com/docs/?x=1`), env);
+    expect(redirect.status).toBe(308);
+    expect(redirect.headers.get('Location')).toBe(`${base}/docs/?x=1`);
+    expect(await (await worker.fetch(new Request(`${base}/docs/`), env)).text()).toBe('guide');
+    const click = async (landing: string, platform: string, origin = base) => {
+      const body = JSON.stringify([landing, platform]);
+      const request = new Request(`${base}/download-click`, {
+        method: 'POST',
+        headers: { Origin: origin, 'Content-Length': String(body.length) },
+        body,
+      });
+      return (await worker.fetch(request, env)).status;
+    };
+    expect(await click('/docs/?query', 'mac')).toBe(400);
+    expect(await click('/', 'invalid')).toBe(400);
+    expect(await click('/', 'win', 'https://other.example')).toBe(400);
+    expect(log).not.toHaveBeenCalled();
+    for (const [, href] of readFileSync(publicFile('sitemap.xml'), 'utf8').matchAll(/<loc>(.*?)<\/loc>/g)) {
+      const path = new URL(href).pathname;
+      expect(await click(path, 'linux')).toBe(204);
+      expect(log).toHaveBeenLastCalledWith({ event: 'download-click', landing: path, platform: 'linux' });
+    }
+  } finally {
+    log.mockRestore();
+  }
+});
+
+it('attributes a download to the first path in a tab even after returning home', () => {
+  const storage = new Map<string, string>();
+  const calls: string[] = [];
+  const script = readFileSync(publicFile('downloads.js'), 'utf8');
+  for (const pathname of ['/docs/', '/']) {
+    runInNewContext(script, {
+      location: { pathname, search: '?private=ignored' },
+      sessionStorage: { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage) },
+      document: {
+        querySelectorAll: () =>
+          pathname === '/'
+            ? [{ dataset: { os: 'win' }, addEventListener: (_: string, click: () => void) => click() }]
+            : [],
+      },
+      navigator: { sendBeacon: (url: string, data: string) => calls.push(url, data) },
+    });
+  }
+  expect(calls).toEqual(['/download-click', '["/docs/","win"]']);
+});
+
+it('offers lighter previews while the tour keeps its full-size screenshots', () => {
+  const page = readFileSync(publicFile('index.html'), 'utf8');
+  for (const image of ['workspace', 'plan', 'review']) {
+    expect(page).toContain(`srcset="/${image}.webp 1280w, /${image}.png 2560w"`);
+    expect(readFileSync(publicFile(`${image}.webp`)).length).toBeLessThan(
+      readFileSync(publicFile(`${image}.png`)).length,
+    );
+  }
+  expect(page).toContain('poster="/graph.webp"');
+  expect(readFileSync(publicFile('graph.webp')).length).toBeGreaterThan(0);
 });

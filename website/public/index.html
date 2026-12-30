@@ -3,12 +3,63 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Cadre — One workspace for your coding agents</title>
+    <title>Cadre — Run Claude Code, Codex &amp; Gemini Side by Side</title>
     <link rel="canonical" href="https://cadre.norrbits.com/" />
-    <meta
-      name="description"
-      content="Coordinate coding agents in one desktop app. Share tasks and MCP tools, review diffs, preview your app and follow along from your phone."
-    />
+    <meta name="description" content="Run AI coding agents in parallel with Git worktrees, shared MCP servers, code review and mobile access. Available for macOS, Windows and Linux." />
+    <meta property="og:site_name" content="Cadre" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Cadre — Run Claude Code, Codex &amp; Gemini Side by Side" />
+    <meta property="og:description" content="Run AI coding agents in parallel with Git worktrees, shared MCP servers, code review and mobile access. Available for macOS, Windows and Linux." />
+    <meta property="og:url" content="https://cadre.norrbits.com/" />
+    <meta property="og:image" content="https://cadre.norrbits.com/social.png" />
+    <meta property="og:image:alt" content="Cadre desktop workspace with a release review open" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Cadre — Run Claude Code, Codex &amp; Gemini Side by Side" />
+    <meta name="twitter:description" content="Run AI coding agents in parallel with Git worktrees, shared MCP servers, code review and mobile access. Available for macOS, Windows and Linux." />
+    <meta name="twitter:image" content="https://cadre.norrbits.com/social.png" />
+    <link rel="stylesheet" href="/guides.css" />
+    <script defer src="/downloads.js"></script>
+    <meta name="google-site-verification" content="Vk5R0M_1h6S7iPuWieMQmpoYDXSN8f7KuXaH3igo2fw" />
+    <meta name="msvalidate.01" content="BCBFB842EA55A56716FADFCF6856AC9A" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://cadre.norrbits.com/#publisher",
+            "name": "Cadre",
+            "logo": "https://cadre.norrbits.com/mark.png"
+          },
+          {
+            "@type": "WebSite",
+            "url": "https://cadre.norrbits.com/",
+            "name": "Cadre",
+            "publisher": {
+              "@id": "https://cadre.norrbits.com/#publisher"
+            }
+          },
+          {
+            "@type": "SoftwareApplication",
+            "name": "Cadre",
+            "url": "https://cadre.norrbits.com/",
+            "description": "Run AI coding agents in parallel with Git worktrees, shared MCP servers, code review and mobile access. Available for macOS, Windows and Linux.",
+            "publisher": {
+              "@id": "https://cadre.norrbits.com/#publisher"
+            },
+            "applicationCategory": "DeveloperApplication",
+            "operatingSystem": [
+              "macOS",
+              "Windows",
+              "Linux"
+            ],
+            "downloadUrl": "https://cadre.norrbits.com/#download",
+            "screenshot": "https://cadre.norrbits.com/workspace.png",
+            "sameAs": "https://github.com/LinusWestling/cadre"
+          }
+        ]
+      }
+    </script>
     <link rel="icon" href="/mark.png" />
     <link rel="preload" href="/geist.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/home.css" />
@@ -83,8 +134,8 @@
           ></a>
           <h1>Your coding agents.<br /><em>One workspace.</em></h1>
           <p>
-            Run agents side by side in your Git repositories.<br />
-            Review their changes and test your app in one desktop workspace.
+            Run Claude Code, Codex, Gemini and more side by side in your Git repositories.<br />
+            Delegate tasks, review changes and test your app in one desktop workspace.
           </p>
           <div class="actions">
             <a class="primary" href="#download"
@@ -155,6 +206,8 @@
           <button type="button" class="screen" data-see="workspace" aria-label="Enlarge Chat">
             <img
               src="/workspace.png"
+              srcset="/workspace.webp 1280w, /workspace.png 2560w"
+              sizes="(max-width: 600px) 132vw, (max-width: 1300px) 90vw, 1152px"
               alt="Five conversations in Orbit with a release review open in Cadre Chat"
               width="2560"
               height="1700"
@@ -175,7 +228,7 @@
               sidebar and pick up the conversation with its model and checkout already selected.
             </p>
             <p>
-              Use your current checkout or give a session a separate Git worktree so two changes can progress
+              Use your current checkout or give a session a <a href="/features/git-worktrees/">separate Git worktree</a> so two changes can progress
               independently.
             </p>
           </div>
@@ -206,7 +259,7 @@
               loop
               playsinline
               preload="none"
-              poster="/graph.png"
+              poster="/graph.webp"
               src="/agent-map.mp4"
               width="1124"
               height="1000"
@@ -235,6 +288,8 @@
             <button type="button" class="screen" data-see="plan" aria-label="Enlarge the Plan board">
               <img
                 src="/plan.png"
+                srcset="/plan.webp 1280w, /plan.png 2560w"
+                sizes="(max-width: 600px) 180vw, 90vw"
                 alt="Cadre Plan board with ten cards across Backlog, In progress, Review and Done"
                 width="2560"
                 height="1320"
@@ -273,6 +328,8 @@
             <img
               loading="lazy"
               src="/review.png"
+              srcset="/review.webp 1280w, /review.png 2560w"
+              sizes="(max-width: 600px) 90vw, 565px"
               width="2560"
               height="1340"
               alt="A split diff in metrics.ts with a separate Stage hunk control for each change"
@@ -325,7 +382,7 @@
           <span class="kicker">Shared MCP</span>
           <h2>One MCP setup <em>across providers.</em></h2>
           <p>
-            Connect an MCP server in Cadre or import an existing configuration. Choose which tools to bring
+            Connect an MCP server in Cadre or <a href="/integrations/shared-mcp/">import an existing configuration</a>. Choose which tools to bring
             into each new chat, even when you change providers.
           </p>
           <p>
@@ -386,7 +443,7 @@
               width="2560"
               height="1700"
               alt="PostHog automation template with a monthly schedule and manual send"
-              loading="eager"
+              loading="lazy"
             />
           </button>
         </div>
@@ -402,7 +459,7 @@
               computer keeps working.
             </p>
             <p>
-              Pair through Tailscale or Cloudflare Tunnel with Access. Your agents and checkouts stay on your
+              <a href="/features/mobile/">Pair your phone</a> through Tailscale or Cloudflare Tunnel with Access. Your agents and checkouts stay on your
               computer.
             </p>
             <button type="button" class="more" data-see="mobile">
@@ -473,12 +530,23 @@
           </div>
         </div>
       </section>
+      <section class="library wide" id="guides">
+        <h2>Docs and <em>guides.</em></h2>
+        <nav aria-label="Docs and guides">
+          <a href="/docs/">Install Cadre on macOS, Windows or Linux</a>
+          <a href="/guides/claude-code-and-codex/">How to use Claude Code and Codex in the same repository</a>
+          <a href="/features/git-worktrees/">Run parallel coding agents with Git worktrees</a>
+          <a href="/integrations/shared-mcp/">Share MCP servers across Claude Code, Codex and Gemini</a>
+          <a href="/features/mobile/">Follow Claude Code and Codex from your phone</a>
+          <a href="/compare/conductor/">A Conductor alternative for Windows and Linux</a>
+        </nav>
+      </section>
     </main>
     <footer class="wide">
       <a class="brand" href="#top"
         ><svg aria-hidden="true"><use href="#mark" /></svg>Cadre</a
       >
-      <a href="/docs/">Docs</a><a href="https://github.com/LinusWestling/cadre">GitHub</a>
+      <a href="#guides">Guides</a><a href="https://github.com/LinusWestling/cadre">GitHub</a>
       <a href="https://github.com/LinusWestling/cadre/releases">Releases</a
       ><a href="https://github.com/LinusWestling/cadre/issues">Issues</a>
       <a href="https://github.com/LinusWestling/cadre/blob/main/LICENSE.md">License</a>

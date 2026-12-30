@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/mark.png" />
+    <link rel="preload" href="/geist.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/home.css" />
+    <title>Run parallel coding agents with Git worktrees | Cadre</title>
+    <link rel="canonical" href="https://cadre.norrbits.com/features/git-worktrees/" />
+    <meta name="description" content="Create two branches from the same commit, give each agent a separate checkout and check both changes together before cleaning up." />
+    <meta property="og:site_name" content="Cadre" />
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content="Run parallel coding agents with Git worktrees | Cadre" />
+    <meta property="og:description" content="Create two branches from the same commit, give each agent a separate checkout and check both changes together before cleaning up." />
+    <meta property="og:url" content="https://cadre.norrbits.com/features/git-worktrees/" />
+    <meta property="og:image" content="https://cadre.norrbits.com/social.png" />
+    <meta property="og:image:alt" content="Cadre desktop workspace with a release review open" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Run parallel coding agents with Git worktrees | Cadre" />
+    <meta name="twitter:description" content="Create two branches from the same commit, give each agent a separate checkout and check both changes together before cleaning up." />
+    <meta name="twitter:image" content="https://cadre.norrbits.com/social.png" />
+    <link rel="stylesheet" href="/guides.css" />
+    <script defer src="/downloads.js"></script>
+  </head>
+  <body class="reader">
+    <header class="wide">
+      <a class="brand" href="/">
+        <svg aria-hidden="true" viewBox="0 0 32 32">
+          <path d="M16 5 5 25h22Z" stroke-width="3.5" opacity=".55" />
+          <g fill="currentColor" stroke="none">
+            <circle cx="16" cy="6" r="5.6" /><circle cx="5.8" cy="24.5" r="5.6" /><circle cx="26.2" cy="24.5" r="5.6" />
+          </g>
+        </svg>Cadre
+      </a>
+      <div class="right">
+        <a href="#contents">Guides</a>
+        <a class="source" href="https://github.com/LinusWestling/cadre">GitHub</a>
+        <a class="tiny" href="/#download">Download</a>
+      </div>
+    </header>
+    <main class="wide book">
+      <nav id="contents" aria-label="Docs and guides">
+          <a href="/docs/">Getting started</a>
+          <a href="/guides/claude-code-and-codex/">Claude Code and Codex</a>
+          <a href="/features/git-worktrees/" aria-current="page">Parallel Git worktrees</a>
+          <a href="/integrations/shared-mcp/">Shared MCP servers</a>
+          <a href="/features/mobile/">Mobile companion</a>
+          <a href="/compare/conductor/">Cadre and Conductor</a>
+      </nav>
+      <article>
+        <span class="kicker">Workspace feature</span>
+        <h1>Run parallel agents with <em>Git worktrees.</em></h1>
+        <p class="summary">A Git worktree gives a second agent a separate folder, branch and staging area while keeping the same repository history. Use one per writer when both need to edit files at the same time.</p>
+        <h2>Choose the boundary first</h2>
+        <p>Imagine two changes to an export feature. One adds a CSV download button. The other fixes quoting in the serializer. Agree on the function signature and the expected filename before splitting the work. If both changes need to rewrite the same function, do them in sequence.</p>
+        <p>In Cadre, open the Git repository and choose <strong>New worktree</strong> in each new chat. Give one session the UI and one the serializer. <strong>Real checkout</strong> points at your existing working directory, including any unfinished changes there. A fresh worktree starts from committed files.</p>
+        <figure>
+          <a href="/plan.png"><img width="2560" height="1320" src="/plan.png" alt="Cadre Plan board grouping the repository’s work by review status" /></a>
+          <figcaption>Use one Plan card per change. The board spans worktrees, so a UI change can wait in review while the serializer tests run.</figcaption>
+        </figure>
+        <h2>Try the same setup from a terminal</h2>
+        <p>These commands are an alternative to creating the worktrees in Cadre. From your project root, choose a committed starting point. The example uses the current commit and two unused branch and directory names.</p>
+        <pre><code>git status --short
+git worktree add -b export-ui ../export-ui HEAD
+git worktree add -b csv-quoting ../csv-quoting HEAD
+git worktree list</code></pre>
+        <p>Open each folder separately. Check the branch in each with <code>git branch --show-current</code>. Install dependencies in each folder using the project’s documented command. Ignored files such as local environment settings may be absent.</p>
+        <h2>Separate the running apps too</h2>
+        <p>Two checkouts can still use the same port, database or external service. Set a different port in each development server and use separate test data if either job writes to a database. Check the server’s working directory before trusting a preview. A worktree does not sandbox commands.</p>
+        <h2>Test the combination</h2>
+        <p>Review and commit each change on its branch. To test the terminal example without changing your original branch, create a third checkout from the first result and merge the second there.</p>
+        <pre><code>git worktree add -b export-check ../export-check export-ui
+git -C ../export-check merge csv-quoting</code></pre>
+        <p>Resolve any conflicts before testing. Download a CSV containing a comma, a quote and a line break in a single field. Reopen it and check that the field stays in one column. Each branch can pass its own tests while this combined check still fails.</p>
+        <h2>Clean up safely</h2>
+        <p>After integration, stop the servers, close active sessions and check each checkout for local changes and ignored files you need. For the terminal example, use <code>git worktree remove ../export-ui</code> and repeat for the other folders when safe. Removing a worktree leaves the branch. See the <a href="https://git-scm.com/docs/git-worktree">Git worktree reference</a> for branch and cleanup rules.</p>
+        <p class="next">Next · <a href="/integrations/shared-mcp/">Share MCP servers across Claude Code, Codex and Gemini</a></p>
+      </article>
+    </main>
+    <footer class="wide">
+      <a href="/">Cadre</a><a href="/#download">Download</a><a href="https://github.com/LinusWestling/cadre/issues">Report an issue</a>
+    </footer>
+  </body>
+</html>

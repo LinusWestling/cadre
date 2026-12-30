@@ -1,13 +1,69 @@
 # Cadre
 
-A desktop workspace for coding with AI agents on top of Git. Run Claude Code, Codex, Gemini, Kimi Code, MiniMax Code, Grok Build, Muse Code, GitHub Copilot or Mistral Vibe side by side in your own repositories, review their changes as diffs, and see the usage each CLI reports. Your CLIs keep their own logins.
+Run Claude Code, Codex, Gemini and other coding agents side by side in your own Git repositories. Cadre is a desktop app for macOS, Windows and Linux. Each session uses an installed CLI and its existing login. Choose a shared checkout or a separate Git worktree, inspect the diff and run the branch in Preview.
 
-[Download Cadre](https://cadre.norrbits.com/#download) or choose a setup below.
+[Download Cadre](https://cadre.norrbits.com/#download) · [Setup guide](https://cadre.norrbits.com/docs/) · [Build from source](#run-from-source) · [Develop](#develop) · [Architecture](docs/ARCHITECTURE.md) · [License](#license)
 
-- **Install a release** (simplest, updates itself): [Windows](#install-on-windows) · [macOS](#install-on-macos) · [Linux](#install-on-linux)
-- **[Run from source](#run-from-source)**: clone this repository and build the app on your own computer.
+[![Cadre desktop showing an agent session and a release review](website/public/workspace.png)](https://cadre.norrbits.com/)
 
-Then: [Before you start](#before-you-start) · [First run](#first-run) · [MCP connectors](#manage-mcp-connectors-from-a-terminal) · [Updating](#updating) · [Develop](#develop) · [License](#license)
+## Working with agents
+
+- [Use Claude Code and Codex together](https://cadre.norrbits.com/guides/claude-code-and-codex/) to implement a change and independently review the staged patch.
+- [Run parallel Git worktrees](https://cadre.norrbits.com/features/git-worktrees/) when two agents need to edit files at once.
+- [Share MCP servers](https://cadre.norrbits.com/integrations/shared-mcp/) across new chats or [manage connections from a terminal](#manage-mcp-connectors-from-a-terminal).
+- [Pair a phone](https://cadre.norrbits.com/features/mobile/) to answer questions while the agents run on your computer.
+
+<details>
+<summary>Watch an agent delegate a release review (8 seconds)</summary>
+
+![The Agent map shows delegated checks finishing in a sample release review](website/agent-map.gif)
+
+Recorded with the [mock agent](packages/mock-agent/README.md).
+
+</details>
+
+## Develop
+
+Use Node 24+ and Git. Start with the [contributor guide and file map](AGENTS.md) and the
+[architecture and ownership rules](docs/ARCHITECTURE.md). The [decision log](docs/DECISIONS.md) records why those
+choices were made. The nearest area README maps the files you will change.
+
+```bash
+npm ci
+npm run build -w @aieditor/shared
+npm run lint && npm run typecheck && npm test && npm run check:boundaries
+```
+
+The required CI check runs on Ubuntu. Separate jobs cover macOS processes and file paths, Windows
+terminals and Windows CLI launchers. A merge to `main` reuses a successful PR test run only for an
+identical Git tree. New tests get an isolated worker by default. Only the stateless UI tests listed
+in `vitest.config.ts` share workers. Run `npm test -- --project ui-logic --sequence.shuffle.files` to
+check those tests in a different order.
+
+For QA, use `npm run qa:serve` or `npm run qa:desktop`. Both use a seeded repository and
+[mock agents](packages/mock-agent/README.md). Tests and debugging use mocked or recorded responses.
+`npm run dev` starts the daemon and Vite. `npm run app` builds and opens the packaged desktop app.
+Those commands can use installed agent accounts.
+
+The Electron shell starts the daemon. The daemon owns sessions, repositories and processes. Desktop and phone
+share one React app. All three use [shared contracts](packages/shared/src/README.md). The product name lives in
+`packages/shared/src/app.ts`.
+
+Working on Cadre in Cadre: open this folder (the one with `package.json`) as the repository, not its parent, so agents see the git history.
+
+Contributing: `main` is protected. Changes come in through a pull request that needs the owner's approval and a green CI.
+
+The [Security workflow](.github/workflows/security.yml) runs on pull requests, pushes to `main` and every Monday. CodeQL scans JavaScript, TypeScript and GitHub Actions workflows. The npm audit job reports known vulnerabilities and fails on high or critical findings in production dependencies or critical findings in development dependencies. To reproduce it locally, run the two `npm audit` commands in the workflow.
+
+Versions and releases: the version is the latest `vX.Y.Z` git tag (between tags a checkout shows e.g. `0.1.1-3-gabc1234`); the `version` fields in package.json are unused placeholders. Every merge to `main` tags the next patch version and builds the installers in GitHub Actions (`.github/workflows/version.yml`, `release.yml`). Put `Version: X.Y.Z` in a PR description to release a different version.
+
+A release's Windows installer comes with its SHA-256 (`Cadre-Setup-x.y.z.exe.sha256`) and the install script (`scripts/install.ps1`), both added by `release.yml`.
+
+Packaging by hand: `npm run package:win` (NSIS installer), `package:mac`, `package:linux`, `package:win:store` (Microsoft Store), `package:dir` (unpacked app, what `npm run app` uses).
+
+## Install a release
+
+[Windows](#install-on-windows) · [macOS](#install-on-macos) · [Linux](#install-on-linux) · [Agent CLI setup](#before-you-start) · [First run](#first-run) · [Updating](#updating)
 
 ## Install on Windows
 
@@ -155,45 +211,6 @@ If a message has unconfirmed delivery, check the transcript before sending it ag
 **Installed release:** Cadre checks GitHub Releases on launch and every few hours. When an update is ready, an **Update** button appears in the top bar: click it to install and restart. Sessions are saved and resume where the CLI supports it. **Profile menu → Check for updates** checks right away.
 
 **Source build:** see [Updating a source build](#run-from-source).
-
-## Develop
-
-Use Node 24+ and Git. Start with the [contributor guide and file map](AGENTS.md) and the
-[architecture and ownership rules](docs/ARCHITECTURE.md). The [decision log](docs/DECISIONS.md) records why those
-choices were made. The nearest area README maps the files you will change.
-
-```bash
-npm ci
-npm run build -w @aieditor/shared
-npm run lint && npm run typecheck && npm test && npm run check:boundaries
-```
-
-The required CI check runs on Ubuntu. Separate jobs cover macOS processes and file paths, Windows
-terminals and Windows CLI launchers. A merge to `main` reuses a successful PR test run only for an
-identical Git tree. New tests get an isolated worker by default. Only the stateless UI tests listed
-in `vitest.config.ts` share workers. Run `npm test -- --project ui-logic --sequence.shuffle.files` to
-check those tests in a different order.
-
-For QA, use `npm run qa:serve` or `npm run qa:desktop`. Both use a seeded repository and
-[mock agents](packages/mock-agent/README.md). Tests and debugging use mocked or recorded responses.
-`npm run dev` starts the daemon and Vite. `npm run app` builds and opens the packaged desktop app.
-Those commands can use installed agent accounts.
-
-The Electron shell starts the daemon. The daemon owns sessions, repositories and processes. Desktop and phone
-share one React app. All three use [shared contracts](packages/shared/src/README.md). The product name lives in
-`packages/shared/src/app.ts`.
-
-Working on Cadre in Cadre: open this folder (the one with `package.json`) as the repository, not its parent, so agents see the git history.
-
-Contributing: `main` is protected. Changes come in through a pull request that needs the owner's approval and a green CI.
-
-The [Security workflow](.github/workflows/security.yml) runs on pull requests, pushes to `main` and every Monday. CodeQL scans JavaScript, TypeScript and GitHub Actions workflows. The npm audit job reports known vulnerabilities and fails on high or critical findings in production dependencies or critical findings in development dependencies. To reproduce it locally, run the two `npm audit` commands in the workflow.
-
-Versions and releases: the version is the latest `vX.Y.Z` git tag (between tags a checkout shows e.g. `0.1.1-3-gabc1234`); the `version` fields in package.json are unused placeholders. Every merge to `main` tags the next patch version and builds the installers in GitHub Actions (`.github/workflows/version.yml`, `release.yml`). Put `Version: X.Y.Z` in a PR description to release a different version.
-
-A release's Windows installer comes with its SHA-256 (`Cadre-Setup-x.y.z.exe.sha256`) and the install script (`scripts/install.ps1`), both added by `release.yml`.
-
-Packaging by hand: `npm run package:win` (NSIS installer), `package:mac`, `package:linux`, `package:win:store` (Microsoft Store), `package:dir` (unpacked app, what `npm run app` uses).
 
 ## License
 

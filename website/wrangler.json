@@ -3,6 +3,35 @@
   "compatibility_date": "2026-06-01",
   "workers_dev": false,
   "preview_urls": false,
-  "routes": [{ "pattern": "cadre.norrbits.com", "custom_domain": true }],
-  "assets": { "directory": "./public" }
+  "routes": [
+    {
+      "pattern": "cadre.norrbits.com",
+      "custom_domain": true
+    }
+  ],
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/",
+      "/docs",
+      "/docs/*",
+      "/features/*",
+      "/guides/*",
+      "/compare/*",
+      "/integrations/*",
+      "/index.html",
+      "/sitemap.xml",
+      "/robots.txt",
+      "/download-click"
+    ]
+  },
+  "main": "worker.js",
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false
+    }
+  }
 }
