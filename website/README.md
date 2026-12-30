@@ -1,8 +1,10 @@
 # Cadre website
 
-The standalone Vercel project `cadre-website` serves only `website/public`.
-Keep the Vercel project root at `website` if enabling Git deployments. From this directory,
-use `npx vercel link --project cadre-website` once and `npx vercel deploy --prod` for manual releases.
+The Cloudflare Worker `cadre-website` serves only `website/public` at [cadre.norrbits.com](https://cadre.norrbits.com).
+Wrangler manages its custom domain and TLS. The notification relay is a separate Worker.
+From this directory, use `npx wrangler@4 deploy --dry-run` to validate and
+`npx wrangler@4 deploy` for a manual release. Keep both workers.dev and preview URLs disabled.
+The `/docs` and `/docs/` paths redirect to the repository guide until dedicated docs are published.
 Preview locally with `python3 -m http.server 4138 --bind 127.0.0.1 --directory public`.
 
 The tour shows actual screenshots from the mock-agent QA project. No app process or account is required.

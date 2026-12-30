@@ -2,7 +2,7 @@
 
 A desktop workspace for coding with AI agents on top of Git. Run Claude Code, Codex, Gemini, Kimi Code, MiniMax Code, Grok Build, Muse Code, GitHub Copilot or Mistral Vibe side by side in your own repositories, review their changes as diffs, and see the usage each CLI reports. Your CLIs keep their own logins.
 
-[Download Cadre](https://cadre-website.vercel.app/#download) or choose a setup below.
+[Download Cadre](https://cadre.norrbits.com/#download) or choose a setup below.
 
 - **Install a release** (simplest, updates itself): [Windows](#install-on-windows) · [macOS](#install-on-macos) · [Linux](#install-on-linux)
 - **[Run from source](#run-from-source)**: clone this repository and build the app on your own computer.

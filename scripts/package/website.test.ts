@@ -1,7 +1,20 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { expect, it } from 'vitest';
-import { APP_NAME as name } from '../../packages/shared/src/app.ts';
+import { APP_SLUG, APP_NAME as name } from '../../packages/shared/src/app.ts';
+
+it('publishes the README download target on the custom domain only', () => {
+  const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const host = `${APP_SLUG}.norrbits.com`;
+  expect(read('README.md')).toContain(`[Download ${name}](https://${host}/#download)`);
+  expect(read('website/public/index.html')).toContain('id="download"');
+  expect(JSON.parse(read('website/wrangler.json'))).toMatchObject({
+    routes: [{ pattern: host, custom_domain: true }],
+    workers_dev: false,
+    preview_urls: false,
+    assets: { directory: './public' },
+  });
+});
 
 it('links only published installers and keeps the release fallback for missing assets', async () => {
   const source = readFileSync(new URL('../../website/public/site.js', import.meta.url), 'utf8');
