@@ -136,6 +136,16 @@ describe('watchSlow', () => {
 });
 
 describe('askForPush', () => {
+  it('explains desktop approval after subscription', async () => {
+    const messages: string[] = [];
+    expect(
+      await askForPush(
+        async () => 'pending',
+        (text) => messages.push(text),
+      ),
+    ).toBe(true);
+    expect(messages[0]).toContain('desktop');
+  });
   it('asks again only when the app was put away meanwhile', async () => {
     const toasts: string[] = [];
     const ask = (enable: Parameters<typeof askForPush>[0]) => askForPush(enable, (t) => toasts.push(t));

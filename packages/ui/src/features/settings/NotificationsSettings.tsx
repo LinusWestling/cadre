@@ -1,11 +1,13 @@
 import { APP_NAME } from '@aieditor/shared';
 import { SettingsGroup } from '../../design/layout.tsx';
 import { useDevices } from '../../domains/remote/data.ts';
+import { pushStatus } from '../../domains/remote/logic.ts';
 import { NotificationTriggers } from '../../domains/remote/NotificationTriggers.tsx';
 import { overlays } from '../../state/overlays.ts';
 
 export function NotificationsSettings() {
   const devices = useDevices();
+  const rows = devices.list.map((d) => ({ ...d, status: pushStatus(d.push, d.notificationsAllowed) }));
   const empty = !devices.loading && !devices.error && !devices.list.length;
   return (
     <>
@@ -30,20 +32,26 @@ export function NotificationsSettings() {
             </button>
           </div>
         )}
-        {devices.list.map((d) => (
+        {rows.map((d) => (
           <div className="settings-row" key={d.id}>
             <span className="stack grow">
               <b>{d.name}</b>
               <span className="t3 xs">{d.kind === 'installed-app' ? 'Installed app' : 'Browser'}</span>
             </span>
-            <span className={`chip${d.push ? ' ac' : ''}`}>Push {d.push ? 'on' : 'off'}</span>
+            <span className={`chip${d.status === 'on' ? ' ac' : ''}`}>
+              {d.status === 'pending' ? 'Approval required' : `Push ${d.status}`}
+            </span>
           </div>
         ))}
         {!!devices.list.length && (
           <div className="settings-block t3 sm">
-            {devices.list.some((d) => !d.push)
-              ? 'Open Account on the paired phone to enable push.'
-              : 'Push is on for every paired device.'}
+            {rows.some((d) => d.status === 'pending') && (
+              <div>Open Manage paired devices and allow notifications for each trusted device.</div>
+            )}
+            {rows.some((d) => d.status === 'off') && (
+              <div>Open Account on the paired phone to enable push.</div>
+            )}
+            {rows.every((d) => d.status === 'on') && 'Push is on for every paired device.'}
           </div>
         )}
       </SettingsGroup>

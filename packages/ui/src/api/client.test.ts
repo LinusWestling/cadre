@@ -421,3 +421,22 @@ it('dismisses web notifications and retires the subscription on forget', async (
   expect(close).toHaveBeenCalledOnce();
   expect(unsubscribe).toHaveBeenCalledOnce();
 });
+
+it.each([false, true])(
+  'cleans up declarative push without a worker unless paired again (%s)',
+  async (pairedAgain) => {
+    const unsubscribe = vi.fn();
+    vi.stubGlobal('navigator', { serviceWorker: { getRegistration: async () => undefined } });
+    vi.stubGlobal('window', {
+      pushManager: {
+        getSubscription: async () => {
+          if (pairedAgain) stored.set(DEVICE_TOKEN_KEY, 'another');
+          return { unsubscribe };
+        },
+      },
+    });
+    api.forgetDevice();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(unsubscribe).toHaveBeenCalledTimes(pairedAgain ? 0 : 1);
+  },
+);

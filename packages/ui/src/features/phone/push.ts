@@ -1,6 +1,8 @@
 import { toastError } from '../../api/action.ts';
 import { type ApiClient, PausedError } from '../../api/client.ts';
 
+import { approvalHint, pushStatus } from '../../domains/remote/logic.ts';
+
 /** Web Push on the phone (ph-confirm, ph-profile). iOS: only inside the installed Home Screen app. */
 
 const b64uToBytes = (s: string): Uint8Array<ArrayBuffer> => {
@@ -37,7 +39,7 @@ async function manager(): Promise<PushManager | null> {
 }
 
 /** Must run from a tap (iOS asks for permission only on a user gesture). */
-export async function enablePush(api: ApiClient): Promise<'on' | 'denied' | 'unsupported'> {
+export async function enablePush(api: ApiClient): Promise<'on' | 'pending' | 'denied' | 'unsupported'> {
   if (!pushSupported()) return 'unsupported';
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') return 'denied';
@@ -63,7 +65,8 @@ export async function enablePush(api: ApiClient): Promise<'on' | 'denied' | 'uns
     expirationTime: sub.expirationTime ?? null,
     keys: { p256dh: j.keys?.p256dh ?? '', auth: j.keys?.auth ?? '' },
   });
-  return 'on';
+  const { allowed } = await api.call('push.status', {});
+  return pushStatus(true, allowed) === 'on' ? 'on' : 'pending';
 }
 
 /**
@@ -72,10 +75,11 @@ export async function enablePush(api: ApiClient): Promise<'on' | 'denied' | 'uns
  */
 export async function askForPush(
   enable: () => ReturnType<typeof enablePush>,
-  toast: (text: string, level: 'error') => void,
+  toast: (text: string, level: 'error' | 'info') => void,
 ): Promise<boolean> {
   try {
     const r = await enable();
+    if (r === 'pending') toast(approvalHint, 'info');
     if (r === 'denied') toast('Notifications are off. Turn them on later in your profile.', 'error');
     if (r === 'unsupported') toast('This browser can’t show notifications. Use the installed app.', 'error');
   } catch (e) {

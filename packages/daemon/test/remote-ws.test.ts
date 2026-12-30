@@ -391,7 +391,10 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
     const publicKey = (descriptor.result as { publicKey: string }).publicKey;
     expect(Buffer.from(publicKey, 'base64url')).not.toHaveLength(0);
     const signed = (c: string) => c.repeat(64) + '.' + 'A'.repeat(86);
-    expect((await phone.call('push.native.activity', { token: 'd'.repeat(64) })).ok).toBe(false);
+    expect(await phone.call('push.native.activity', { token: 'd'.repeat(64) })).toMatchObject({
+      ok: false,
+      error: { code: 'bad_request' },
+    });
     const params = {
       deviceToken: 'a'.repeat(64),
       capability: 'a.capability-that-is-long-enough',

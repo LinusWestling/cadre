@@ -705,6 +705,47 @@ describe('ActivityKit push planning and delivery', () => {
     await devices.setNativeActivity(deviceId, 's1', null);
   });
 
+  it('remembers a delivered start while desktop approval is being saved', async () => {
+    const bus = new EventBus();
+    const devices = await devicesWithPush(bus);
+    const id = devices.nativePushTargets()[0]!.deviceId;
+    await devices.setNotificationPreferences(
+      id,
+      notificationPreferencesSchema.parse({ visual: { liveProgress: true } }),
+    );
+    await devices.setNativeActivity(id, 's1', null);
+    let saving: Promise<void> | undefined;
+    const sendActivity = vi.fn(async () => {
+      saving ??= devices.allowNotifications(id, true);
+      return { status: 200, ok: true, gone: false };
+    });
+    const notifier = new NativeActivityNotifier({
+      bus,
+      devices,
+      sender: async () => ({ sendActivity }) as unknown as NativePushSender,
+      connectedDeviceIds: () => new Set(),
+      log,
+    });
+    try {
+      bus.emit('session.created', {
+        id: 's2',
+        state: 'running',
+        createdAt: new Date().toISOString(),
+      } as SessionSummary);
+      await eventually(() => sendActivity.mock.calls.length >= 1);
+      await saving;
+      bus.emit('session.updated', {
+        id: 's2',
+        state: 'running',
+        createdAt: new Date().toISOString(),
+      } as SessionSummary);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(sendActivity).toHaveBeenCalledOnce();
+    } finally {
+      notifier.dispose();
+    }
+  });
+
   it('starts fresh when the phone moves from sandbox to production', async () => {
     const bus = new EventBus();
     const devices = await devicesWithPush(bus);

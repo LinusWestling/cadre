@@ -1,7 +1,8 @@
 import { APP_NAME, type PairedDevice, type RemoteProviderId } from '@aieditor/shared';
 import { useState } from 'react';
 import { useAction } from '../../api/action.ts';
-import { ChoiceRow, Toggle } from '../../design/controls.tsx';
+import { useSavedSwitch } from '../../api/savedSwitch.ts';
+import { ChoiceRow, SwitchFailed, Toggle } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Disclosure, SettingsGroup } from '../../design/layout.tsx';
@@ -35,9 +36,6 @@ export function RemoteSettings({
     else if (s.state === 'error') onSetup(configured);
     else if (configured) await api.call('remote.enable', { provider: configured });
     else onSetup();
-  });
-  const [allowNotifications, savingPermission] = useAction(async (deviceId: string, allowed: boolean) => {
-    await api.call('devices.allowNotifications', { deviceId, allowed });
   });
   const [runRevoke, revoking] = useAction(async (d: PairedDevice) => {
     await api.call('devices.revoke', { deviceId: d.id });
@@ -206,15 +204,7 @@ export function RemoteSettings({
                 </span>
               </span>
             </span>
-            <span className="row sm">
-              Notifications
-              <Toggle
-                on={!!d.notificationsAllowed}
-                label={`Allow notifications on ${d.name}`}
-                disabled={savingPermission || d.revokePending}
-                onChange={(on) => void allowNotifications(d.id, on)}
-              />
-            </span>
+            <NotificationConsent device={d} />
             <button type="button" className="btn sm ghost danger" onClick={() => setRevoke(d)}>
               Revoke
             </button>
@@ -243,6 +233,29 @@ export function RemoteSettings({
           confirmTestId="revoke-confirm"
         />
       )}
+    </div>
+  );
+}
+
+function NotificationConsent({ device }: { device: PairedDevice }) {
+  const { api } = useApp();
+  const { on, flip, failed } = useSavedSwitch(
+    `device-notifications:${device.id}`,
+    !!device.notificationsAllowed,
+    (allowed) => api.call('devices.allowNotifications', { deviceId: device.id, allowed }),
+  );
+  return (
+    <div className="stack">
+      <span className="row sm">
+        Notifications
+        <Toggle
+          on={on}
+          label={`Allow notifications on ${device.name}`}
+          disabled={device.revokePending}
+          onChange={flip}
+        />
+      </span>
+      <SwitchFailed failed={failed} />
     </div>
   );
 }
