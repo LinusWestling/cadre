@@ -158,7 +158,14 @@ export function codexServersFromToml(toml: string, source: string): McpServerInf
 
 /** A connector from Settings: the app hands it to every harness. */
 function connectorInfo(c: Connector, supports?: RemoteMcpSupport): McpServerInfo {
-  const d = detailOf({ command: c.command, url: c.url });
+  let d = detailOf({ command: c.command, url: c.url });
+  if (c.transport === 'stdio' && c.command === 'npx') {
+    const args = c.args ?? [];
+    const packageName = args[args[0] === '-y' || args[0] === '--yes' ? 1 : 0];
+    if (packageName && /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(packageName)) {
+      d = `npx ${packageName}`;
+    }
+  }
   const skipped = c.enabled && supports && c.transport !== 'stdio' && !supports[c.transport];
   return {
     name: c.name,

@@ -292,7 +292,34 @@ describe('connectors reach every harness', () => {
     expect(t.mcp.map((m) => [m.name, m.scope, m.detail, m.disabled ?? false])).toEqual([
       [HUB_MCP_NAME, 'app', undefined, false],
       ['magic', 'app', 'm.example', true],
-      ['files', 'app', 'npx', false],
+      ['files', 'app', 'npx some-server', false],
+    ]);
+  });
+
+  it('shows only a safe leading npx package and omits other arguments', async () => {
+    const args = [
+      ['--yes', '@scope/server', '--token', 'secret'],
+      ['server', 'secret'],
+      ['--token', 'secret'],
+      ['./private/path'],
+      ['-y', 'https://user:secret@example.com'],
+    ];
+    const connectors = args.map((a, i) => ({
+      name: `server${i}`,
+      enabled: true,
+      transport: 'stdio' as const,
+      command: 'npx',
+      args: a,
+      env: [],
+      headers: [],
+    }));
+    const t = await agentTools('kimi-acp', undefined, connectors);
+    expect(t.mcp.slice(1).map((m) => m.detail)).toEqual([
+      'npx @scope/server',
+      'npx server',
+      'npx',
+      'npx',
+      'npx',
     ]);
   });
 
