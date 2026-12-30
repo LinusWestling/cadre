@@ -1,11 +1,12 @@
 import { APP_NAME } from '@aieditor/shared';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useAction } from '../../api/action.ts';
-import { useRpc } from '../../api/hooks.ts';
+import { useEvent, useRpc } from '../../api/hooks.ts';
 import { Toggle } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
 import { useRemoteStatus } from '../../domains/remote/data.ts';
+import { approvalHint, pushStatus } from '../../domains/remote/logic.ts';
 import { NotificationTriggers } from '../../domains/remote/NotificationTriggers.tsx';
 import { KimiAgentApproval } from '../../domains/settings/KimiAgentApproval.tsx';
 import { ThemeControl } from '../../domains/settings/ThemeControl.tsx';
@@ -19,11 +20,9 @@ export function ProfilePage({ nav, onUnpaired }: { nav: PhoneNav; onUnpaired: ()
   const { api, toast } = useApp();
   const remote = useRemoteStatus();
   const pushRpc = useRpc('push.status', {});
-  const [push, setPush] = useState(false);
+  useEvent('push.permissionChanged', pushRpc.reload);
+  const push = pushStatus(!!pushRpc.data?.subscribed, pushRpc.data?.allowed);
   const [confirm, setConfirm] = useState(false);
-  useEffect(() => {
-    if (pushRpc.data) setPush(pushRpc.data.subscribed);
-  }, [pushRpc.data]);
   const provider =
     remote.provider === 'cloudflare'
       ? 'Cloudflare'
@@ -31,18 +30,18 @@ export function ProfilePage({ nav, onUnpaired }: { nav: PhoneNav; onUnpaired: ()
         ? 'Tailscale'
         : 'Local network';
   const [togglePush, toggling] = useAction(async () => {
-    if (push) {
+    if (push !== 'off') {
       await disablePush(api);
-      setPush(false);
+      pushRpc.reload();
     } else {
       const r = await enablePush(api);
-      setPush(r === 'on');
+      pushRpc.reload();
       if (r === 'denied') toast('Notifications are blocked in this phone’s settings.', 'error');
       if (r === 'unsupported') toast('Notifications need the installed app (Add to Home Screen).', 'error');
     }
   });
   const [unpair, unpairing] = useAction(async () => {
-    if (push) await disablePush(api);
+    if (push !== 'off') await disablePush(api);
     await api.call('devices.unpairSelf', {});
     api.forgetDevice();
     localStorage.removeItem('pairedHostname');
@@ -73,13 +72,20 @@ export function ProfilePage({ nav, onUnpaired }: { nav: PhoneNav; onUnpaired: ()
           <div className="row">
             <span className="sm">Notifications</span>
             <span className="sp" />
-            <Toggle
-              on={push}
-              onChange={() => void togglePush()}
-              label="Notifications"
-              disabled={toggling || (!pushSupported() && !push)}
-            />
+            {push === 'pending' ? (
+              <button type="button" className="btn sm" disabled={toggling} onClick={() => void togglePush()}>
+                Unsubscribe
+              </button>
+            ) : (
+              <Toggle
+                on={push === 'on'}
+                onChange={() => void togglePush()}
+                label="Notifications"
+                disabled={toggling || pushRpc.loading || (!pushSupported() && push === 'off')}
+              />
+            )}
           </div>
+          {push === 'pending' && <div className="t3 xs">{approvalHint}</div>}
           {!pushSupported() && <div className="t3 xs">Notifications need the installed app.</div>}
           <NotificationTriggers />
           <ThemeControl />

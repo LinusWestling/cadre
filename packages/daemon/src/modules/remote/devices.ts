@@ -48,6 +48,7 @@ export interface StoredDevice {
   lastSeenAt?: string;
   /** Forwarded identity at pairing time (Tailscale login / Access email), for display only. */
   identity?: string;
+  notificationsAllowed?: boolean;
   notificationPreferences?: NotificationPreferences;
   push?: WebPushSubscription & { createdAt: string };
   nativePush?: NativePushRegistration;
@@ -90,6 +91,8 @@ export interface DeviceAuthorityDeps {
  * writes), revoke, and push subscriptions per device. Implements the WS hello's DeviceAuthority.
  */
 export class Devices implements DeviceAuthority {
+  #revoking = new Set<string>();
+  #permissionWrites = new Set<string>();
   #summaryWrites = new Map<string, Promise<void>>();
   #file: string;
   #deps: DeviceAuthorityDeps;
@@ -111,6 +114,18 @@ export class Devices implements DeviceAuthority {
     this.#devices = Array.isArray(f.devices)
       ? f.devices.filter((d) => d && typeof d.tokenHash === 'string')
       : [];
+    // Pre-proof ActivityKit tokens cannot authorize delivery or suppress ordinary alerts.
+    for (const device of this.#devices) {
+      const push = device.nativePush;
+      if (!push) continue;
+      if (typeof push.pushToStartToken !== 'string' || !push.pushToStartToken.includes('.'))
+        delete push.pushToStartToken;
+      push.activities = Object.fromEntries(
+        Object.entries(push.activities ?? {}).filter(
+          ([, token]) => typeof token === 'string' && token.includes('.'),
+        ),
+      );
+    }
   }
 
   /* ---------------- pairing (desktop side) ---------------- */
@@ -219,7 +234,7 @@ export class Devices implements DeviceAuthority {
       const stored = Buffer.from(d.tokenHash, 'hex');
       if (stored.length === h.length && timingSafeEqual(stored, h)) found = d;
     }
-    if (!found) return null;
+    if (!found || this.#revoking.has(found.id)) return null;
     found.lastSeenAt = new Date(this.#now()).toISOString();
     void this.#save();
     return { deviceId: found.id };
@@ -246,6 +261,8 @@ export class Devices implements DeviceAuthority {
       kind: d.kind,
       createdAt: d.createdAt,
       ...(d.lastSeenAt ? { lastSeenAt: d.lastSeenAt } : {}),
+      notificationsAllowed: this.#allowed(d),
+      revokePending: this.#revoking.has(d.id),
       push: !!(d.push || d.nativePush),
       connected: live.has(d.id),
     }));
@@ -256,18 +273,40 @@ export class Devices implements DeviceAuthority {
   }
 
   get(id: string): StoredDevice | undefined {
-    return this.#devices.find((d) => d.id === id);
+    return this.#revoking.has(id) ? undefined : this.#devices.find((d) => d.id === id);
   }
 
   /** Token dies, sockets close with 4410, the push subscription goes with the record (st-revoke). */
-  async revoke(id: string): Promise<boolean> {
-    const before = this.#devices.length;
-    this.#devices = this.#devices.filter((d) => d.id !== id);
-    if (this.#devices.length === before) return false;
-    await this.#save();
-    this.#deps.dropDevice(id);
-    this.#changed();
-    return true;
+  async revoke(id: string, self = false): Promise<boolean> {
+    if (!this.#devices.some((d) => d.id === id)) return false;
+    this.#revoking.add(id);
+    if (!self) this.#deps.dropDevice(id);
+    try {
+      await this.#save(true);
+      this.#devices = this.#devices.filter((d) => d.id !== id);
+      this.#revoking.delete(id);
+      return true;
+    } finally {
+      // Only teardown waits for the response. Failed removals stay blocked for desktop retry.
+      if (self) setImmediate(() => this.#deps.dropDevice(id));
+      this.#changed();
+    }
+  }
+
+  #allowed(d: StoredDevice): boolean {
+    return d.notificationsAllowed === true && !this.#revoking.has(d.id) && !this.#permissionWrites.has(d.id);
+  }
+
+  async allowNotifications(id: string, allowed: boolean): Promise<void> {
+    const d = this.get(id) ?? fail('not_found', 'No such device');
+    if (this.#permissionWrites.has(id)) return fail('conflict', 'Notification permission is being saved');
+    this.#permissionWrites.add(id);
+    try {
+      await this.#save(true, { device: d, allowed });
+    } finally {
+      this.#permissionWrites.delete(id);
+      this.#changed();
+    }
   }
 
   notificationPreferences(id: string): NotificationPreferences {
@@ -321,7 +360,9 @@ export class Devices implements DeviceAuthority {
   }
 
   pushTargets(): Array<{ deviceId: string; sub: WebPushSubscription }> {
-    return this.#devices.flatMap((d) => (d.push ? [{ deviceId: d.id, sub: d.push }] : []));
+    return this.#devices.flatMap((d) =>
+      this.#allowed(d) && d.push ? [{ deviceId: d.id, sub: d.push }] : [],
+    );
   }
 
   async setNativePush(
@@ -332,7 +373,13 @@ export class Devices implements DeviceAuthority {
     await this.#replaceNative(d, {
       ...registration,
       ...(d.nativePush?.summary === undefined ? {} : { summary: d.nativePush.summary }),
-      activities: d.nativePush?.environment === registration.environment ? d.nativePush.activities : {},
+      activities:
+        d.nativePush?.environment === registration.environment &&
+        d.nativePush.deviceToken === registration.deviceToken &&
+        d.nativePush.encryptionKey === registration.encryptionKey &&
+        d.nativePush.capability === registration.capability
+          ? d.nativePush.activities
+          : {},
       createdAt: new Date(this.#now()).toISOString(),
     });
   }
@@ -398,9 +445,14 @@ export class Devices implements DeviceAuthority {
     this.#changed();
   }
 
+  canDeliverNative(deviceId: string, registration: NativePushRegistration): boolean {
+    const device = this.get(deviceId);
+    return !!device && this.#allowed(device) && device.nativePush === registration;
+  }
+
   nativePushTargets(): Array<{ deviceId: string; registration: NativePushRegistration }> {
     return this.#devices.flatMap((d) =>
-      d.nativePush ? [{ deviceId: d.id, registration: d.nativePush }] : [],
+      this.#allowed(d) && d.nativePush ? [{ deviceId: d.id, registration: d.nativePush }] : [],
     );
   }
 
@@ -429,10 +481,27 @@ export class Devices implements DeviceAuthority {
     this.#deps.bus.emit('devices.changed', this.list());
   }
 
-  #save(strict = false): Promise<void> {
-    if (this.#closed) return this.#write;
-    const snapshot: DevicesFile = { version: 1, devices: this.#devices.map((d) => ({ ...d })) };
-    const write = this.#write.then(() => writeJson(this.#file, snapshot));
+  notificationsAllowed(id: string): boolean {
+    const d = this.get(id);
+    return !!d && this.#allowed(d);
+  }
+
+  #save(strict = false, permission?: { device: StoredDevice; allowed: boolean }): Promise<void> {
+    if (this.#closed) return strict ? Promise.reject(new Error('Device store closed')) : this.#write;
+    const records = this.#devices
+      .filter((d) => !this.#revoking.has(d.id))
+      .map((device) => ({ device, snapshot: { ...device } }));
+    const write = this.#write.then(async () => {
+      // A concurrent last-seen write must never persist an unconfirmed permission
+      // or undo a grant that completed while that write waited in the queue.
+      const devices = records.map(({ device, snapshot }) => ({
+        ...snapshot,
+        notificationsAllowed:
+          permission?.device === device ? permission.allowed : device.notificationsAllowed,
+      }));
+      await writeJson(this.#file, { version: 1, devices } satisfies DevicesFile);
+      if (permission) permission.device.notificationsAllowed = permission.allowed;
+    });
     this.#write = write.catch((e) => {
       this.#deps.log.error('could not write devices.json', { error: String(e) });
     });

@@ -34,6 +34,21 @@ describe('settings.set validation', () => {
     expect(await h.rpc('settings.get')).toEqual(DEFAULT_SETTINGS);
   });
 
+  it('moves saved notification defaults to Norrbits and preserves custom relays', async () => {
+    const current = 'https://relay.cadre.norrbits.com';
+    expect(h.ctx.settings.get().remote.pushRelayUrl).toBe(current);
+    const custom = 'https://notifications.example.com';
+    for (const [pushRelayUrl, expected] of [
+      ['https://cadre-push-relay.taskie-backend.workers.dev', current],
+      [custom, custom],
+    ]) {
+      const remote = { provider: 'tailscale', pushRelayUrl };
+      await writeFile(path.join(h.dataDir, 'settings.json'), JSON.stringify({ remote }));
+      const settings = await new SettingsStore(h.dataDir).load();
+      expect(settings.remote).toEqual({ ...remote, pushRelayUrl: expected });
+    }
+  });
+
   it('defaults to interrupt for existing settings and rejects unknown send modes', async () => {
     await writeFile(path.join(h.dataDir, 'settings.json'), JSON.stringify({ theme: 'dark' }));
     expect(await new SettingsStore(h.dataDir).load()).toMatchObject({

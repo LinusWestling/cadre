@@ -390,12 +390,17 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
     });
     const publicKey = (descriptor.result as { publicKey: string }).publicKey;
     expect(Buffer.from(publicKey, 'base64url')).not.toHaveLength(0);
+    const signed = (c: string) => c.repeat(64) + '.' + 'A'.repeat(86);
+    expect(await phone.call('push.native.activity', { token: 'd'.repeat(64) })).toMatchObject({
+      ok: false,
+      error: { code: 'bad_request' },
+    });
     const params = {
       deviceToken: 'a'.repeat(64),
       capability: 'a.capability-that-is-long-enough',
       encryptionKey: Buffer.alloc(32, 3).toString('base64url'),
       environment: 'sandbox',
-      pushToStartToken: 'b'.repeat(64),
+      pushToStartToken: signed('b'),
     };
     expect(await desk.call('push.native.register', params)).toMatchObject({
       ok: false,
@@ -408,32 +413,30 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
     expect(await phone.call('push.native.registration', { deviceToken: 'e'.repeat(64) })).toMatchObject({
       result: { registered: false },
     });
-    expect(
-      await phone.call('push.native.activity', { key: 'session-1', token: 'c'.repeat(64) }),
-    ).toMatchObject({
+    expect(await phone.call('push.native.activity', { key: 'session-1', token: signed('c') })).toMatchObject({
       ok: true,
     });
     expect(await phone.call('push.status')).toMatchObject({ result: { subscribed: true } });
     const devices = d.ctx.auth.devices as unknown as {
       get(id: string): { nativePush?: { activities: Record<string, string>; encryptionKey: string } };
     };
-    expect(await phone.call('push.native.activity', { token: 'd'.repeat(64) })).toMatchObject({ ok: true });
-    expect(
-      await phone.call('push.native.activity', { key: '__proto__', token: 'd'.repeat(64) }),
-    ).toMatchObject({ ok: false });
+    expect(await phone.call('push.native.activity', { token: signed('d') })).toMatchObject({ ok: true });
+    expect(await phone.call('push.native.activity', { key: '__proto__', token: signed('d') })).toMatchObject({
+      ok: false,
+    });
     expect(devices.get(deviceId).nativePush).toMatchObject({
-      pushToStartToken: 'd'.repeat(64),
+      pushToStartToken: signed('d'),
       encryptionKey: params.encryptionKey,
-      activities: { 'session-1': 'c'.repeat(64) },
+      activities: { 'session-1': signed('c') },
     });
     expect(await desk.call('push.native.summary', { enabled: true })).toMatchObject({ ok: false });
     expect(await phone.call('push.native.summary', { enabled: true })).toMatchObject({ ok: true });
     expect(devices.get(deviceId).nativePush?.activities).toEqual({});
     expect(
-      await phone.call('push.native.activity', { key: 'cadre-inbox', token: 'f'.repeat(64) }),
+      await phone.call('push.native.activity', { key: 'cadre-inbox', token: signed('f') }),
     ).toMatchObject({ ok: true });
     expect(await phone.call('push.native.summary', { enabled: true })).toMatchObject({ ok: true });
-    expect(devices.get(deviceId).nativePush?.activities).toEqual({ 'cadre-inbox': 'f'.repeat(64) });
+    expect(devices.get(deviceId).nativePush?.activities).toEqual({ 'cadre-inbox': signed('f') });
     expect(await phone.call('push.unsubscribe')).toMatchObject({ ok: true });
     expect(devices.get(deviceId).nativePush).toBeUndefined();
     desk.ws.close();
@@ -441,7 +444,12 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
   });
 
   it('push: only devices subscribe, only to real push services', async () => {
-    const { desk, phone } = await pairPhone('Push phone');
+    const { desk, phone, deviceId } = await pairPhone('Push phone');
+    expect((await phone.call('push.status')).result).toMatchObject({ allowed: false });
+    const permission = { deviceId, allowed: true };
+    expect((await phone.call('devices.allowNotifications', permission)).ok).toBe(false);
+    expect((await desk.call('devices.allowNotifications', permission)).ok).toBe(true);
+    expect((await phone.call('push.status')).result).toMatchObject({ allowed: true });
     const key = (await phone.call('push.vapidKey')).result as { publicKey: string };
     expect(Buffer.from(key.publicKey, 'base64url')).toHaveLength(65);
     const keys = { p256dh: key.publicKey, auth: 'AAAAAAAAAAAAAAAAAAAAAA' };

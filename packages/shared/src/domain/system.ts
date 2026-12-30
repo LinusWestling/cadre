@@ -118,8 +118,8 @@ export interface NativeAttention {
 
 export type RemoteProviderId = 'tailscale' | 'cloudflare';
 
-/** The owner-hosted relay (apps/push-relay, D118). Any Cadre install can use it: phones prove themselves with App Attest (D120). */
-export const DEFAULT_PUSH_RELAY_URL = `https://${APP_SLUG}-push-relay.taskie-backend.workers.dev`;
+/** The owner-hosted relay (D118). Any Cadre install can use it: phones prove themselves with App Attest (D120). */
+export const DEFAULT_PUSH_RELAY_URL = `https://relay.${APP_SLUG}.norrbits.com`;
 
 export interface RemoteStatus {
   provider: RemoteProviderId | null;
@@ -182,6 +182,8 @@ export interface PairedDevice {
   createdAt: string;
   lastSeenAt?: string;
   push: boolean;
+  notificationsAllowed?: boolean;
+  revokePending?: boolean;
   connected: boolean;
 }
 

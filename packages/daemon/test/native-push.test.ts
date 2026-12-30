@@ -312,6 +312,7 @@ describe('ActivityKit push planning and delivery', () => {
     if (!attempt) throw new Error('pair failed');
     await devices.confirm(attempt.pairingId, true);
     const paired = await attempt.result;
+    await devices.allowNotifications(paired!.deviceId, true);
     await devices.setNativePush(paired?.deviceId as string, {
       deviceToken: registration.deviceToken,
       capability: registration.capability,
@@ -617,13 +618,82 @@ describe('ActivityKit push planning and delivery', () => {
     expect(next.activities).toEqual({ 'cadre-inbox': 'd'.repeat(64) });
   });
 
+  it('only routes to desktop-approved recipients and drops permission immediately', async () => {
+    const devices = await devicesWithPush(new EventBus());
+    const first = devices.nativePushTargets()[0]!;
+    const b = await devices.pair({
+      code: devices.start().code,
+      deviceName: 'B',
+      kind: 'installed-app',
+      peer: { key: 'B' },
+    });
+    await devices.confirm(b!.pairingId, true);
+    const second = (await b!.result)!.deviceId;
+    await devices.setNativePush(second, {
+      deviceToken: 'e'.repeat(64),
+      encryptionKey: key,
+      environment: 'sandbox',
+      capability: 'other',
+    });
+    expect(devices.nativePushTargets().map((t) => t.deviceId)).toEqual([first.deviceId]);
+    const deny = devices.allowNotifications(first.deviceId, false);
+    expect(devices.nativePushTargets()).toEqual([]);
+    await deny;
+    await devices.allowNotifications(second, true);
+    await devices.load();
+    expect(devices.nativePushTargets().map((t) => t.deviceId)).toEqual([second]);
+  });
+
+  it('never exposes a failed desktop permission grant', async () => {
+    const devices = await devicesWithPush(new EventBus());
+    const { deviceId } = devices.nativePushTargets()[0]!;
+    await devices.allowNotifications(deviceId, false);
+    const file = join(dir, 'devices.json');
+    await rm(file);
+    await mkdir(file);
+    const grant = devices.allowNotifications(deviceId, true);
+    expect(devices.notificationsAllowed(deviceId)).toBe(false);
+    await expect(grant).rejects.toThrow();
+    expect(devices.nativePushTargets()).toEqual([]);
+  });
+
+  it('blocks a revoked target immediately, reports a failed save and supports durable retry', async () => {
+    const devices = await devicesWithPush(new EventBus());
+    const { deviceId } = devices.nativePushTargets()[0]!;
+    const file = join(dir, 'devices.json');
+    await rm(file);
+    await mkdir(file);
+    await expect(devices.revoke(deviceId)).rejects.toThrow();
+    expect(devices.nativePushTargets()).toEqual([]);
+    expect(devices.has(deviceId)).toBe(false);
+    await rm(file, { recursive: true });
+    expect(await devices.revoke(deviceId)).toBe(true);
+    await devices.load();
+    expect(devices.list()).toEqual([]);
+  });
+
+  it('drops activity destinations when the registered phone or pairing changes', async () => {
+    const devices = await devicesWithPush(new EventBus());
+    const { deviceId, registration: r } = devices.nativePushTargets()[0]!;
+    const { activities: _, createdAt: __, ...input } = r;
+    await devices.setNativePush(deviceId, { ...input, deviceToken: 'e'.repeat(64) });
+    expect(devices.get(deviceId)?.nativePush?.activities).toEqual({});
+    await devices.setNativeActivity(deviceId, 's2', 'c'.repeat(64));
+    await devices.setNativePush(deviceId, {
+      ...input,
+      deviceToken: 'e'.repeat(64),
+      encryptionKey: 'z'.repeat(43),
+    });
+    expect(devices.get(deviceId)?.nativePush?.activities).toEqual({});
+  });
+
   it('rejects unsaved tokens and allows an identical retry after storage recovers', async () => {
     const devices = await devicesWithPush(new EventBus());
     const { deviceId, registration } = devices.nativePushTargets()[0]!;
     const file = join(dir, 'devices.json');
     await rm(file);
     await mkdir(file);
-    const token = 'e'.repeat(64);
+    const token = 'e'.repeat(64) + '.' + 'A'.repeat(86);
     await expect(devices.setNativeActivity(deviceId, 's1', token)).rejects.toThrow();
     expect(devices.get(deviceId)?.nativePush).toBe(registration);
     await rm(file, { recursive: true });
@@ -633,6 +703,47 @@ describe('ActivityKit push planning and delivery', () => {
     await devices.dropNativePush(deviceId, devices.get(deviceId)!.nativePush!);
     await expect(devices.setNativeActivity(deviceId, 's1', token)).rejects.toThrow(/Register native/);
     await devices.setNativeActivity(deviceId, 's1', null);
+  });
+
+  it('remembers a delivered start while desktop approval is being saved', async () => {
+    const bus = new EventBus();
+    const devices = await devicesWithPush(bus);
+    const id = devices.nativePushTargets()[0]!.deviceId;
+    await devices.setNotificationPreferences(
+      id,
+      notificationPreferencesSchema.parse({ visual: { liveProgress: true } }),
+    );
+    await devices.setNativeActivity(id, 's1', null);
+    let saving: Promise<void> | undefined;
+    const sendActivity = vi.fn(async () => {
+      saving ??= devices.allowNotifications(id, true);
+      return { status: 200, ok: true, gone: false };
+    });
+    const notifier = new NativeActivityNotifier({
+      bus,
+      devices,
+      sender: async () => ({ sendActivity }) as unknown as NativePushSender,
+      connectedDeviceIds: () => new Set(),
+      log,
+    });
+    try {
+      bus.emit('session.created', {
+        id: 's2',
+        state: 'running',
+        createdAt: new Date().toISOString(),
+      } as SessionSummary);
+      await eventually(() => sendActivity.mock.calls.length >= 1);
+      await saving;
+      bus.emit('session.updated', {
+        id: 's2',
+        state: 'running',
+        createdAt: new Date().toISOString(),
+      } as SessionSummary);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(sendActivity).toHaveBeenCalledOnce();
+    } finally {
+      notifier.dispose();
+    }
   });
 
   it('starts fresh when the phone moves from sandbox to production', async () => {
