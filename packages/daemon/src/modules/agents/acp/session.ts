@@ -28,6 +28,7 @@ import type {
 } from './types.ts';
 
 type Turn = {
+  canDeliver?: () => boolean;
   signal?: AbortSignal;
   confirm?: () => void;
   text: string;
@@ -215,6 +216,7 @@ export class AcpSession implements BackendSession {
         text,
         resolve,
         reject,
+        canDeliver: hooks?.canDeliver,
         itemId: hooks?.itemId,
         interrupt: hooks?.whileWorking === 'interrupt',
         ...(hooks?.onStart ? { onStart: hooks.onStart } : {}),
@@ -251,6 +253,13 @@ export class AcpSession implements BackendSession {
 
   async #drain(): Promise<void> {
     if (this.#steering || this.#closing) return;
+    // Any urgent turn can interrupt the active one. Recheck the whole queue before
+    // choosing an interrupt, steering or dispatch, including requeued steering fallbacks.
+    this.#queue = this.#queue.filter((turn) => {
+      if (!turn.canDeliver || turn.canDeliver()) return true;
+      turn.reject(Object.assign(new Error('cancelled'), { cancelled: true }));
+      return false;
+    });
     if (this.#busy) {
       const first = this.#queue[0];
       if (!first || !this.#canInterrupt()) return;

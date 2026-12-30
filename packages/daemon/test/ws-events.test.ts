@@ -123,6 +123,7 @@ describe('events over the WebSocket', () => {
     const { ctx, router, bus } = await testContext();
     ctx.auth.devices = {
       ...ctx.auth.devices,
+      has: (id) => id === 'd',
       verify: async (token) => (token === 'phone' ? { deviceId: 'd' } : null),
     };
     const ws = new WsServer({

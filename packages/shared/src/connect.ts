@@ -6,6 +6,7 @@ import { AbstractMessageStream } from '@libp2p/utils';
 import type { Uint8ArrayList } from 'uint8arraylist';
 import { APP_SLUG } from './app.ts';
 import { ConnectFrames } from './connectFrames.ts';
+import type { RpcResponse } from './protocol.ts';
 
 export interface ConnectIdentity {
   privateKey: Uint8Array;
@@ -68,7 +69,7 @@ export function channel(options: Options) {
   const phone = options.side === 'phone';
   let frames: ConnectFrames | undefined;
   let timeout: ReturnType<typeof setTimeout> | undefined;
-  let end: ((code: number) => void) | undefined;
+  let end: ((code: number, reply?: RpcResponse) => void) | undefined;
   let receivedCode: number | undefined;
   const close = () => {
     if (controller.signal.aborted) return;
@@ -120,8 +121,10 @@ export function channel(options: Options) {
       close,
     );
     if (!phone)
-      end = (code) => {
-        const body = new TextEncoder().encode(JSON.stringify([{ type: 'close', code }]));
+      end = (code, reply) => {
+        // Self-unpair may send its final receipt. Discard all other queued data on revocation.
+        const last = { type: 'close', code };
+        const body = new TextEncoder().encode(JSON.stringify(reply ? [reply, last] : [last]));
         const packet = new Uint8Array(body.length + 5);
         new DataView(packet.buffer).setUint32(0, body.length + 1);
         packet.set(body, 5);
@@ -139,11 +142,11 @@ export function channel(options: Options) {
   void handshake().catch(close);
   return {
     close,
-    end(code: number) {
+    end(code: number, reply?: RpcResponse) {
       if (!controller.signal.aborted) {
         frames?.stop();
         try {
-          end?.(code);
+          end?.(code, reply);
         } finally {
           close();
         }

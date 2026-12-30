@@ -10,6 +10,7 @@ import {
   HELLO_TIMEOUT_MS,
   isConnectTopic,
   PROTOCOL_VERSION,
+  type RpcResponse,
   type ServerFrame,
   WS_PATH,
 } from '@aieditor/shared';
@@ -42,6 +43,9 @@ interface Client {
   queue?: EventQueue;
   /** Answered the last ping. */
   alive: boolean;
+  unpairing?: boolean;
+  revoked?: boolean;
+  connect?: AbortController;
 }
 
 /** Another socket can keep a phone connected after it stops receiving a question topic. */
@@ -146,7 +150,7 @@ export class WsServer {
     const connect = ws instanceof ConnectSocket ? new AbortController() : undefined;
     ws.on('error', () => this.#deps.log.warn('WebSocket transport error', { role: client?.role }));
     ws.on('message', async (raw, isBinary) => {
-      if (ws.readyState !== ws.OPEN) return;
+      if (ws.readyState !== ws.OPEN || client?.revoked) return;
       if (isBinary) return ws.close(CLOSE.protocol, 'binary frames not supported');
       let msg: Record<string, unknown>;
       try {
@@ -177,17 +181,30 @@ export class WsServer {
         if (helloSeen) return; // frames sent while a pairing waits are ignored
         helloSeen = true;
         clearTimeout(timer);
-        client = await this.#hello(conn, msg);
-        if (client && ws.readyState === ws.OPEN) {
-          if (connect && (!client.deviceId || !this.#deps.auth.devices.has(client.deviceId)))
-            return ws.close(CLOSE.revoked);
-          this.#clients.add(client);
-          const joined = client;
-          ws.on('pong', () => {
-            joined.alive = true;
-          });
-          if (client.deviceId) this.#deps.auth.devices.connected?.(client.deviceId, true);
-        }
+        const hello = await this.#hello(conn, msg);
+        if (!hello || ws.readyState !== ws.OPEN) return;
+        const { client: joined, deviceToken } = hello;
+        const { role, deviceId } = joined;
+        // A second socket can unpair this device while verification or confirmation awaits.
+        // Recheck, register and welcome in the same turn so revocation cannot miss a late join.
+        if (role === 'device' && (!deviceId || !this.#deps.auth.devices.has(deviceId)))
+          return ws.close(CLOSE.revoked);
+        client = joined;
+        if (connect) client.connect = connect;
+        this.#clients.add(joined);
+        ws.on('pong', () => {
+          joined.alive = true;
+        });
+        this.#send(ws, {
+          type: 'welcome',
+          protocol: PROTOCOL_VERSION,
+          role,
+          app: this.#deps.appInfo(role),
+          ...(role === 'device' ? { requestParts: true } : {}),
+          ...(deviceId ? { deviceId } : {}),
+          ...(deviceToken ? { deviceToken } : {}),
+        });
+        if (deviceId) this.#deps.auth.devices.connected?.(deviceId, true);
         return;
       }
       if (connect) {
@@ -219,6 +236,8 @@ export class WsServer {
           result: { topics: [...client.topics] },
         });
       }
+      const self = msg.method === 'devices.unpairSelf' && !!client.deviceId;
+      if (self) client.unpairing = true;
       inflight++;
       const out = await this.#deps.router.dispatch(msg.method, msg.params, {
         role: client.role,
@@ -227,12 +246,12 @@ export class WsServer {
         ...(connect ? { connect: connect.signal } : {}),
       });
       inflight--;
-      if (ws.readyState === ws.OPEN)
-        this.#respond(
-          client,
-          { type: 'res', id: msg.id, ...out } as ServerFrame,
-          msg.method === 'git.status' && out.ok,
-        );
+      if (self) client.unpairing = false;
+      if (ws.readyState !== ws.OPEN || (client.revoked && !self)) return;
+      const reply: RpcResponse = { type: 'res', id: msg.id, ...out };
+      if (client.revoked && ws instanceof ConnectSocket) return ws.endWithReply(CLOSE.revoked, reply);
+      this.#respond(client, reply, msg.method === 'git.status' && out.ok);
+      if (client.revoked) ws.close(CLOSE.revoked, 'revoked');
     });
     ws.on('close', () => {
       clearTimeout(timer);
@@ -248,7 +267,7 @@ export class WsServer {
     });
   }
 
-  async #hello(conn: Conn, msg: Record<string, unknown>): Promise<Client | null> {
+  async #hello(conn: Conn, msg: Record<string, unknown>) {
     const { ws, peer } = conn;
     const { desktopToken, auth, appInfo, log } = this.#deps;
     if (msg.type !== 'hello' || msg.protocol !== PROTOCOL_VERSION) {
@@ -341,16 +360,7 @@ export class WsServer {
         (e) => this.#sendEvent(client, e),
         ws instanceof ConnectSocket ? 64 : undefined,
       );
-    this.#send(ws, {
-      type: 'welcome',
-      protocol: PROTOCOL_VERSION,
-      role,
-      app: appInfo(role),
-      ...(role === 'device' ? { requestParts: true } : {}),
-      ...(deviceId ? { deviceId } : {}),
-      ...(deviceToken ? { deviceToken } : {}),
-    });
-    return client;
+    return { client, deviceToken };
   }
 
   #broadcast(e: OutEvent): void {
@@ -424,7 +434,14 @@ export class WsServer {
 
   /** Close a revoked device's connections at once (st-revoke). */
   dropDevice(deviceId: string): void {
-    for (const c of this.#clients) if (c.deviceId === deviceId) c.ws.close(CLOSE.revoked, 'revoked');
+    for (const c of this.#clients) {
+      if (c.deviceId !== deviceId) continue;
+      c.revoked = true;
+      c.connect?.abort();
+      c.queue?.stop();
+      // Only the initiating socket stays open, solely for the durable removal result.
+      if (!c.unpairing) c.ws.close(CLOSE.revoked, 'revoked');
+    }
   }
 
   close(): void {

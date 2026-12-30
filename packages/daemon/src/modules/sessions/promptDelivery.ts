@@ -676,6 +676,7 @@ export class PromptDelivery {
     }
     const result = live.prompt(notes + (advice?.prefix ?? '') + body, from, {
       onStart: started,
+      canDeliver: prompt.canDeliver,
       images,
       itemId: queuedId,
       whileWorking,

@@ -14,8 +14,10 @@ import { createLogger } from '../src/core/log.ts';
 import { AcpBackend } from '../src/modules/agents/acp/backend.ts';
 import { ACP_PROFILES } from '../src/modules/agents/acp/profiles.ts';
 import { reverseApply, unifiedPatch } from '../src/modules/agents/editPatch.ts';
+import { registerSessions } from '../src/modules/sessions/index.ts';
 import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
 import { SettingsStore } from '../src/modules/settings/store.ts';
+import { device, testContext } from './support/context.ts';
 import { emptyRepo } from './support/git.ts';
 import { tempDir } from './support/tmp.ts';
 
@@ -220,6 +222,46 @@ describe('ACP sessions against the fixture agent', () => {
       tool(reg.items(s.id).filter((i) => i.kind !== 'tool' || i.toolCall.kind === 'execute'))?.status,
     ).toBe('completed');
   });
+
+  it.each(['disconnect', 'mode', 'fallback', 'steering', 'send now'])(
+    'cancels a Connect follow-up that loses authority inside the ACP queue (%s)',
+    async (reason) => {
+      const steering = reason === 'steering' ? 'inject' : reason === 'fallback' ? 'fallback' : undefined;
+      const { reg, settings } = await make(steering ? { FIXTURE_STEERING: steering } : {});
+      await settings.patch({ whileWorking: 'queue' });
+      const { ctx, router, call } = await testContext();
+      registerSessions(router, { ...ctx, sessions: reg }, { newWorktree: async () => '' });
+      const controller = new AbortController();
+      const caller = { ...device, connect: controller.signal };
+      try {
+        const s = await reg.create({ repoId: 'r', cwd: repo.dir, provider: 'codex', prompt: 'slow' });
+        await reg.waitFor(s.id, ['running'], { timeoutMs: 2000 });
+        const send = () => call('session.prompt', { sessionId: s.id, text: 'phone follow-up' }, caller);
+        const queued = () => reg.items(s.id).find((i) => i.kind === 'user' && i.text === 'phone follow-up');
+        // The second steering request waits for the fixture to confirm the first.
+        if (reason === 'steering') await reg.prompt(s.id, 'desktop follow-up', 'desktop');
+        expect(await send()).toMatchObject({ ok: true });
+        expect(queued()).toMatchObject({ delivery: 'queued' });
+        if (reason === 'mode') await reg.setMode(s.id, 'yolo', { confirmYolo: true });
+        else controller.abort();
+        expect(await send()).toMatchObject({ ok: false });
+        if (reason === 'send now' || reason === 'steering') {
+          if (reason === 'send now') await reg.unsent(s.id, queued()?.id ?? '', 'send');
+          await expect.poll(queued, { timeout: 1500 }).toMatchObject({ delivery: 'not-sent' });
+          expect(reg.get(s.id)?.state).toBe('running');
+        } else {
+          await reg.waitFor(s.id, ['idle'], { timeoutMs: 9000 });
+          await expect.poll(queued).toMatchObject({ delivery: 'not-sent' });
+        }
+        const output = texts(reg.items(s.id)).join('');
+        if (reason === 'steering') expect(output).toContain('Steered: desktop follow-up');
+        expect(output).not.toMatch(/Steered: phone follow-up|Hello/);
+      } finally {
+        for (const stop of ctx.onStop) await stop();
+      }
+    },
+    15000,
+  );
 
   it('steers a running Codex turn when the user chose to wait for the current step', async () => {
     const { reg, settings } = await make({ FIXTURE_STEERING: 'inject' });

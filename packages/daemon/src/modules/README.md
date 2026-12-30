@@ -254,18 +254,26 @@ The existing self-managed access paths continue to use their normal protocol.
 Connect caller only as a paired device. The device registry binds a separate token hash to the verified
 phone peer ID. The normal desktop word comparison is required for every enrollment. Device revocation
 disconnects the phone and aborts its pending authorization. The relay can interrupt a socket but cannot
-assert an authenticated revocation. A final revocation notice can be lost when a socket breaks.
+assert an authenticated revocation. Self-unpair invalidates the device and
+cancels its queued work immediately. The initiating socket can receive only the final removal result,
+sent after writing the registry. Shutdown waits for that write and any retry. A broken socket may lose
+the final response and revocation notice.
 
 `shared/connectAccess.ts` restricts methods, events and sessions. The router and handlers enforce those
 limits independently of the phone's presentation. Session delivery rechecks authority after asynchronous
-startup. Pending Connect sends do not resume from disk. A turn already handed to an agent stays under the
+startup and before a queued ACP turn can interrupt, steer or dispatch. A rejected queued prompt becomes
+`not-sent`. Pending Connect sends do not resume from disk. A turn already handed to an agent stays under the
 desktop's control. The desktop retains its normal session history. Native alerts for Connect are informational.
 Self-managed devices keep their existing APNs actions.
 
 `git.status` uses a read without a new watcher. `git.trackedDiff` returns a staged or unstaged diff up to
 256 KiB for a literal path, with external diff and text conversion disabled. No arbitrary revisions or untracked
 contents. `core/connectPolicy.ts` keeps a 512 KiB history tail and marks individual items above 256 KiB for
-desktop viewing. A delta that cannot fit falls back to a bounded full snapshot. Other responses over 768 KiB
+desktop viewing. A large user message with a `clientSendId` retains its ID and delivery status. A sender
+without an ID must fit the escaped message and envelope in the item budget. A delta that cannot fit falls
+back to a bounded full snapshot. `session.listPage` returns up to 512 KiB of summaries in stable ID order.
+A session-scoped Git read checks the project and resolves the registry's current checkout. It fails if
+that checkout is missing or changed. Other responses over 768 KiB
 return a size error. Optional isolated Git status compression is off by default.
 
 Use `packages/daemon/test/connect*.test.ts` with fake agents and `packages/shared/src/connect.test.ts`

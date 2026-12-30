@@ -103,6 +103,7 @@ export class Devices implements DeviceAuthority {
   #pending = new Map<string, Pending>();
   #write: Promise<void> = Promise.resolve();
   #closed = false;
+  #removals = new Set<Promise<void>>();
 
   constructor(deps: DeviceAuthorityDeps) {
     this.#deps = deps;
@@ -288,14 +289,18 @@ export class Devices implements DeviceAuthority {
 
   /** Token dies, sockets close with 4410, the push subscription goes with the record (st-revoke). */
   async revoke(id: string): Promise<boolean> {
+    if (this.#closed) fail('conflict', 'The app is closing.');
     const before = this.#devices.length;
     this.#devices = this.#devices.filter((d) => d.id !== id);
     if (this.#devices.length === before) return false;
+    // Track both attempts. A retry must save the current registry, even during shutdown.
+    const removal = this.#save(true).catch(() => this.#save(true, true));
+    this.#removals.add(removal);
     this.#deps.dropDevice(id);
     try {
-      // Retry the current registry, never a stale snapshot that could re-add another revoked device.
-      await this.#save(true).catch(() => this.#save(true));
+      await removal;
     } finally {
+      this.#removals.delete(removal);
       this.#changed();
     }
     return true;
@@ -438,8 +443,9 @@ export class Devices implements DeviceAuthority {
   }
 
   /** Daemon stop: finish pending writes, then write nothing more (sockets close after this). */
-  close(): Promise<void> {
+  async close(): Promise<void> {
     this.#closed = true;
+    await Promise.allSettled(this.#removals);
     return this.#write;
   }
 
@@ -466,8 +472,8 @@ export class Devices implements DeviceAuthority {
     this.#deps.bus.emit('devices.changed', this.list());
   }
 
-  #save(strict = false): Promise<void> {
-    if (this.#closed) return this.#write;
+  #save(strict = false, removalRetry = false): Promise<void> {
+    if (this.#closed && !removalRetry) return this.#write;
     const snapshot: DevicesFile = { version: 1, devices: this.#devices.map((d) => ({ ...d })) };
     const write = this.#write.then(() => writeJson(this.#file, snapshot));
     this.#write = write.catch((e) => {

@@ -92,12 +92,31 @@ export function registerGit(router: Router, ctx: DaemonContext): void {
     }),
   );
 
-  router.register('git.status', async ({ repoId, peek }, caller) =>
-    read(async () => ops.fullStatus(await repoOf(repoId, !peek && !caller.connect))),
-  );
-  router.register('git.trackedDiff', async ({ repoId, path, staged }, caller) => {
+  // A chat's project can be the main repository even when the agent works in a different checkout.
+  // Never take a path from the phone or fall back to the project if that checkout disappeared.
+  const connectRepo = async (repoId: string, sessionId?: string) => {
+    if (!sessionId) return repoOf(repoId, false);
+    const session = ctx.sessions.get(sessionId);
+    if (!session || session.repoId !== repoId) return fail('not_found', 'No such session in this project.');
+    const { worktreePath } = session;
+    const info = await ctx.repos.inspectLocation(worktreePath);
+    if (
+      shutdown.signal.aborted ||
+      info.path !== worktreePath ||
+      ctx.sessions.get(sessionId)?.worktreePath !== worktreePath
+    )
+      return fail('conflict', 'The session checkout changed.');
+    return { id: info.id, path: info.path };
+  };
+  router.register('git.status', async ({ repoId, sessionId, peek }, caller) => {
+    if (sessionId && !caller.connect) return fail('forbidden', 'This request requires Connect.');
+    return read(async () =>
+      ops.fullStatus(caller.connect ? await connectRepo(repoId, sessionId) : await repoOf(repoId, !peek)),
+    );
+  });
+  router.register('git.trackedDiff', async ({ repoId, sessionId, path, staged }, caller) => {
     if (!caller.connect) return fail('forbidden', 'This request requires Connect.');
-    return read(async () => trackedDiff(await repoOf(repoId, false), path, staged));
+    return read(async () => trackedDiff(await connectRepo(repoId, sessionId), path, staged));
   });
   router.register('git.diffList', async ({ repoId, ...q }) =>
     read(async () => ops.diffList(await repoOf(repoId), q)),

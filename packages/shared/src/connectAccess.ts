@@ -10,6 +10,7 @@ const connectMethods: ReadonlySet<MethodName> = new Set<MethodName>([
   'git.status',
   'git.trackedDiff',
   'session.list',
+  'session.listPage',
   'session.get',
   'session.prompt',
   'session.cancel',

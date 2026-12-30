@@ -1,7 +1,7 @@
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { BACKEND_PROVIDER, canConnectPrompt } from '@aieditor/shared';
-import { connectTranscript } from '../../core/connectPolicy.ts';
+import { connectSessionPage, connectTranscript, fitsConnectPrompt } from '../../core/connectPolicy.ts';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
@@ -92,6 +92,10 @@ export function registerSessions(
 
   router.register('agents.list', (p) => reg.probeAll(p.refresh ?? false));
   router.register('session.list', (p) => reg.list(p.repoId ? { repoId: p.repoId } : {}));
+  router.register('session.listPage', ({ after }, caller) => {
+    if (!caller.connect) return fail('forbidden', 'This request requires Connect.');
+    return connectSessionPage(reg.list(), after);
+  });
   router.register('session.listTasks', () => reg.listTasks());
   router.register('session.archiveTask', async ({ repoId, revision }) => {
     await reg.archiveTask(repoId, revision);
@@ -169,7 +173,7 @@ export function registerSessions(
     if (
       canDeliver &&
       (!canDeliver() ||
-        Buffer.byteLength(p.text) > 256 * 1024 ||
+        !fitsConnectPrompt(p.text, p.clientSendId) ||
         p.images?.length ||
         !p.text.trim() ||
         p.text.trimStart().startsWith('/') ||

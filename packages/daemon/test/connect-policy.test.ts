@@ -121,3 +121,112 @@ it('bounds Connect snapshots without replacing desktop history or silently dropp
     for (const stop of ctx.onStop) await stop();
   }
 });
+
+it('resolves both Git reads from the session, without changing direct project reads', async () => {
+  const { ctx, call, router, sessions, repos } = await testContext();
+  registerGit(router, ctx);
+  try {
+    const project = await newRepo({ 'project-file.txt': 'main' });
+    const checkout = await newRepo({ 'session-file.txt': 'base' });
+    const { id: repoId } = await repos.open(project.dir);
+    const { path: cwd } = await repos.inspectLocation(checkout.dir);
+    const s = await sessions.create({ repoId, cwd, provider: 'codex', backend: 'codex-acp' });
+    await project.write('project-file.txt', 'project change');
+    await checkout.write('session-file.txt', 'staged');
+    checkout.git('add', '.');
+    await checkout.write('session-file.txt', 'unstaged');
+    const target = { repoId, sessionId: s.id };
+    expect(await call('git.status', target, phone)).toMatchObject({
+      ok: true,
+      result: { entries: [{ path: 'session-file.txt' }] },
+    });
+    for (const staged of [false, true]) {
+      const q = { ...target, path: 'session-file.txt', staged };
+      const result = await call('git.trackedDiff', q, phone);
+      expect(result).toMatchObject({ ok: true, result: [{ path: q.path }] });
+      expect(JSON.stringify(result)).toContain(staged ? 'staged' : 'unstaged');
+    }
+    expect(await call('git.status', { ...target, sessionId: 'missing' }, phone)).toMatchObject({ ok: false });
+    expect(await call('git.status', { ...target, repoId: 'wrong' }, phone)).toMatchObject({ ok: false });
+    expect(await call('git.status', { ...target, cwd: project.dir }, phone)).toMatchObject({ ok: false });
+    expect(await call('git.status', target, device)).toMatchObject({ ok: false });
+    expect(await call('git.status', { repoId, peek: true }, device)).toMatchObject({
+      ok: true,
+      result: { entries: [{ path: 'project-file.txt' }] },
+    });
+    await checkout.cleanup();
+    expect(await call('git.status', target, phone)).toMatchObject({ ok: false });
+  } finally {
+    for (const stop of ctx.onStop) await stop();
+  }
+});
+
+it('pages Connect summaries by encoded size with a stable cursor across insertions and deletions', async () => {
+  const { sessions, ctx, router, call } = await testContext();
+  registerSessions(router, ctx, { newWorktree: async () => '' });
+  try {
+    const s = await sessions.create({ repoId: 'r', cwd: ctx.config.dataDir, provider: 'codex' });
+    const list = Array.from({ length: 2100 }, (_, i) => ({
+      ...s,
+      id: String(i).padStart(6, '0'),
+      title: '👋'.repeat(50),
+    }));
+    const ids = list.map((x) => x.id);
+    vi.spyOn(sessions, 'list').mockReturnValue(list);
+    expect(Buffer.byteLength(JSON.stringify(list))).toBeGreaterThan(768 * 1024);
+    expect(await call('session.list', {}, device)).toMatchObject({ ok: true, result: list });
+    expect(await call('session.listPage', {}, device)).toMatchObject({ ok: false });
+    const received: string[] = [];
+    let after: string | undefined;
+    do {
+      const out = await call('session.listPage', { after }, phone);
+      expect(out).toMatchObject({ ok: true });
+      if (!out.ok) throw new Error('page failed');
+      expect(Buffer.byteLength(JSON.stringify(out))).toBeLessThan(768 * 1024);
+      const page = out.result as { sessions: { id: string }[]; next?: string };
+      received.push(...page.sessions.map((x) => x.id));
+      if (!after) {
+        expect(page.next).toBe(received.at(-1));
+        list.splice(received.length - 1, 1);
+        list.push({ ...s, id: '000000a' });
+      }
+      after = page.next;
+      if (after) expect(page.sessions.length).toBeGreaterThan(0);
+    } while (after && received.length < 3000);
+    expect(received).toEqual(ids);
+    expect(after).toBeUndefined();
+  } finally {
+    for (const stop of ctx.onStop) await stop();
+  }
+});
+
+it('keeps a bounded receipt for a large phone send and refuses oversized legacy sends before dispatch', async () => {
+  const { sessions, ctx, router, call } = await testContext();
+  registerSessions(router, ctx, { newWorktree: async () => '' });
+  try {
+    const s = await sessions.create({ repoId: 'r', cwd: ctx.config.dataDir, provider: 'codex' });
+    const text = 'x'.repeat(256 * 1024);
+    const clientSendId = 'c'.repeat(32);
+    const send = (text: string, id?: string) =>
+      call('session.prompt', { sessionId: s.id, text, clientSendId: id }, phone);
+    const prompt = vi.spyOn(sessions, 'prompt');
+    expect(await send(text)).toMatchObject({ ok: false });
+    expect(await send('"'.repeat(140000))).toMatchObject({ ok: false });
+    expect(await send(`${text}x`, clientSendId)).toMatchObject({ ok: false });
+    expect(prompt).not.toHaveBeenCalled();
+    expect(await send(text, clientSendId)).toMatchObject({ ok: true });
+    const receipt = { kind: 'user' as const, id: 'u', at: 'now', clientSendId, source: 'device' as const };
+    for (const delivery of ['queued', 'sent', 'not-sent'] as const) {
+      vi.spyOn(sessions, 'transcript').mockReturnValue({
+        cursor: 'new',
+        partial: false,
+        items: [{ ...receipt, text, delivery }],
+      });
+      const read = await call('session.get', { sessionId: s.id }, phone);
+      expect(read).toMatchObject({ ok: true, result: { items: [{ ...receipt, delivery }] } });
+      expect(JSON.stringify(read).length).toBeLessThan(2048);
+    }
+  } finally {
+    for (const stop of ctx.onStop) await stop();
+  }
+});

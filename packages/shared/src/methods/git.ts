@@ -16,7 +16,7 @@ import type {
   GitTaskResult,
 } from '../domain/git.ts';
 import { def } from './def.ts';
-import { gitRef, relPath, repoId, repoOnly } from './schemas.ts';
+import { gitRef, relPath, repoId, repoOnly, sessionId } from './schemas.ts';
 
 const hunkSel = z.object({ path: relPath, hunkIds: z.array(z.string()).min(1) }).strict();
 
@@ -36,7 +36,7 @@ const pullRequest = z.object({ repoId, branch: gitRef, github: z.string().min(3)
 export const gitMethods = {
   /** Tracked changes in one file. No arbitrary revisions or untracked file reads. */
   'git.trackedDiff': def<GitDiffFile[]>()(
-    z.strictObject({ repoId, path: relPath, staged: z.boolean() }),
+    z.strictObject({ repoId, sessionId: sessionId.optional(), path: relPath, staged: z.boolean() }),
     'device',
   ),
   'git.task': def<GitTaskResult>()(z.object({ repoId, base: gitRef.optional() }).strict(), 'desktop'),
@@ -59,7 +59,10 @@ export const gitMethods = {
     'desktop',
   ),
   /** `peek`: a one-off look (a badge for another checkout) that does not start watching it. */
-  'git.status': def<GitStatus>()(z.object({ repoId, peek: z.boolean().optional() }).strict(), 'device'),
+  'git.status': def<GitStatus>()(
+    z.strictObject({ repoId, sessionId: sessionId.optional(), peek: z.boolean().optional() }),
+    'device',
+  ),
   /** List a base comparison without building every patch. */
   'git.diffList': def<Pick<GitDiffFile, 'path' | 'oldPath' | 'status'>[]>()(
     z.union([z.object({ repoId, base: gitRef }).strict(), z.object({ repoId, compare }).strict()]),

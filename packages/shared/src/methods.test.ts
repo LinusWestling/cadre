@@ -17,13 +17,23 @@ describe('METHODS', () => {
 
   it('composes all of them', () => {
     expect(Object.keys(METHODS).sort()).toEqual([...names].sort());
-    expect(names).toHaveLength(151);
+    expect(names).toHaveLength(152);
   });
 });
 
 describe('method param bounds', () => {
   const ok = (m: keyof typeof METHODS, p: unknown) => METHODS[m].params.safeParse(p).success;
   const repoId = 'r1';
+
+  it('bounds Connect cursors and accepts only session IDs for checkout selection', () => {
+    expect(ok('session.listPage', {})).toBe(true);
+    expect(ok('session.listPage', { after: 'a'.repeat(129) })).toBe(false);
+    expect(ok('git.status', { repoId, sessionId: 's' })).toBe(true);
+    expect(ok('git.trackedDiff', { repoId, sessionId: 's', path: 'a', staged: false })).toBe(true);
+    expect(ok('git.status', { repoId, worktreePath: '/private' })).toBe(false);
+    expect(ok('session.prompt', { sessionId: 's', text: 'a', clientSendId: 'a'.repeat(32) })).toBe(true);
+    expect(ok('session.prompt', { sessionId: 's', text: 'a', clientSendId: 'short' })).toBe(false);
+  });
 
   it('restricts type paths to a desktop review revision or the working tree', () => {
     expect(METHODS['git.reviewTypePaths'].access).toBe('desktop');

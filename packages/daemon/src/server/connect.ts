@@ -1,5 +1,11 @@
 import { EventEmitter } from 'node:events';
-import { APP_SLUG, type ConnectChannel, type ConnectIdentity, connectProtocol } from '@aieditor/shared';
+import {
+  APP_SLUG,
+  type ConnectChannel,
+  type ConnectIdentity,
+  connectProtocol,
+  type RpcResponse,
+} from '@aieditor/shared';
 import WebSocket from 'ws';
 
 export interface ConnectHost {
@@ -51,6 +57,9 @@ export class ConnectSocket extends EventEmitter {
   }
   close(code = 1000) {
     this.#channel.end(code);
+  }
+  endWithReply(code: number, reply: RpcResponse) {
+    this.#channel.end(code, reply);
   }
   terminate() {
     this.#channel.close();

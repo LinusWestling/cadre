@@ -1,15 +1,17 @@
 import { CLOSE, type ConnectChannel, connectProtocol, PROTOCOL_VERSION } from '@aieditor/shared';
 import { expect, it, vi } from 'vitest';
+import * as jsonFile from '../src/core/jsonFile.ts';
 import { Devices } from '../src/modules/remote/devices.ts';
+import { registerRemote } from '../src/modules/remote/index.ts';
 import { registerSessions } from '../src/modules/sessions/index.ts';
 import { ConnectSocket, startConnect } from '../src/server/connect.ts';
 import { WsServer } from '../src/server/ws.ts';
-import { TEST_TOKEN, testContext } from './support/context.ts';
+import { device, TEST_TOKEN, testContext } from './support/context.ts';
 import { eventually } from './support/eventually.ts';
 import type { Frame } from './support/ws.ts';
 
-it('pairs only on desktop confirmation, scopes the token, filters live updates and stops on revoke', async () => {
-  const { ctx, bus, router, sessions } = await testContext();
+it.each(['desktop', 'self'])('pairs, filters and durably revokes (%s)', async (by) => {
+  const { ctx, bus, router, sessions, call: local } = await testContext();
   registerSessions(router, ctx, { newWorktree: async () => '' });
   const session = await sessions.create({
     repoId: 'r',
@@ -17,15 +19,9 @@ it('pairs only on desktop confirmation, scopes the token, filters live updates a
     provider: 'codex',
     backend: 'codex-acp',
   });
-  const devices = new Devices({
-    dataDir: ctx.config.dataDir,
-    bus,
-    log: ctx.log,
-    dropDevice: (id) => ctx.auth.dropDevice(id),
-    connectedDeviceIds: () => ctx.auth.connectedDeviceIds(),
-    installBase: () => '',
-  });
-  ctx.auth.devices = devices;
+  registerRemote(router, ctx);
+  await local('devices.list');
+  const devices = ctx.auth.devices as Devices;
   const server = new WsServer({
     bus,
     router,
@@ -118,10 +114,32 @@ it('pairs only on desktop confirmation, scopes the token, filters live updates a
     const updates = frames.filter((f) => f.type === 'event');
     expect(updates).toHaveLength(2);
     expect(updates[1]?.data).toMatchObject({ sessionId: session.id, item: { text: text.repeat(100) } });
+    const receipt = {
+      kind: 'user' as const,
+      id: 'large',
+      at: 'now',
+      delivery: 'sent' as const,
+      clientSendId: 'f'.repeat(32),
+      source: 'device' as const,
+    };
+    bus.emit('session.item', {
+      sessionId: session.id,
+      op: 'append',
+      item: { ...receipt, text: '"'.repeat(150000) },
+    });
+    await call('session.get', { sessionId: session.id });
+    const latest = frames.filter((f) => f.type === 'event').at(-1);
+    expect(latest?.data).toMatchObject({ item: receipt });
+    expect(JSON.stringify(latest).length).toBeLessThan(1024);
     const ciphertext = Buffer.concat(wire).toString();
     expect(ciphertext).not.toContain(token);
     expect(ciphertext).not.toContain(text);
-    expect(await devices.revoke(String(welcome.deviceId))).toBe(true);
+    if (by === 'self') {
+      expect(await call('devices.unpairSelf')).toMatchObject({ ok: true });
+      await devices.close();
+      await devices.load();
+      expect(await devices.verify(token, p.id)).toBeNull();
+    } else expect(await devices.revoke(String(welcome.deviceId))).toBe(true);
     await eventually(() => close.mock.calls.length);
     expect(close).toHaveBeenCalledWith(CLOSE.revoked);
     expect(await devices.verify(token, p.id)).toBeNull();
@@ -192,3 +210,45 @@ it('a duplicate or abandoned confirmation cannot leave a registered Connect devi
     await devices.close();
   }
 });
+
+it.each(['transient', 'persistent'])(
+  'tracks a %s self-unpair write failure through shutdown',
+  async (failure) => {
+    const { ctx, router, call } = await testContext();
+    registerRemote(router, ctx);
+    await call('devices.list');
+    const devices = ctx.auth.devices as Devices;
+    const { code } = devices.start();
+    const attempt = await devices.pair({
+      code,
+      kind: 'installed-app',
+      deviceName: 'phone',
+      peer: { key: 'connect', connectPeer: 'pin' },
+    });
+    if (!attempt) throw new Error('Expected pairing');
+    await devices.confirm(attempt.pairingId, true);
+    const identity = await attempt.result;
+    if (!identity) throw new Error('Expected device');
+    const { deviceId, token } = identity;
+    const write = vi.spyOn(jsonFile, 'writeJson').mockRejectedValueOnce(new Error('disk busy'));
+    if (failure === 'persistent') write.mockRejectedValueOnce(new Error('disk full'));
+    try {
+      const result = call(
+        'devices.unpairSelf',
+        {},
+        { ...device, deviceId, connect: new AbortController().signal },
+      );
+      expect(devices.has(deviceId)).toBe(false);
+      await devices.close();
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(await result).toMatchObject({ ok: failure === 'transient' });
+      if (failure === 'transient') {
+        await devices.load();
+        expect(await devices.verify(token, 'pin')).toBeNull();
+      }
+    } finally {
+      write.mockRestore();
+      for (const stop of ctx.onStop) await stop();
+    }
+  },
+);
