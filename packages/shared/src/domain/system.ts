@@ -158,7 +158,15 @@ export interface RemoteProviderInfo {
 }
 
 /** A phone that sent a valid code and waits for the desktop to compare words (ob-pair step 3). */
+export type ConnectEnrollment = {
+  account: string;
+  state: 'off' | 'waiting' | 'paired' | 'unavailable';
+  desktopId?: string;
+  needsAccess?: boolean;
+};
+
 export interface PendingPairing {
+  connect?: true;
   pairingId: string;
   deviceName: string;
   kind: 'installed-app' | 'browser';

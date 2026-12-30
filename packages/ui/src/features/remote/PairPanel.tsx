@@ -21,24 +21,33 @@ const mmss = (ms: number) => {
  * ob-pair: QR to the install page, the one-time code, and the word check. The code is cancelled
  * when this panel closes, so a code never outlives the screen that shows it.
  */
-export function PairPanel({ onPaired }: { onPaired?: (name: string) => void }) {
+export function PairPanel({
+  onPaired,
+  desktopId,
+}: {
+  desktopId?: string;
+  onPaired?: (name: string) => void;
+}) {
   const { api, toast } = useApp();
   const remote = useRemoteStatus();
+  const connect = !!desktopId;
   const pending = usePendingPairings();
   const [code, setCode] = useState<PairingCode | null>(null);
   const now = useNow(1000);
   const [paired, setPaired] = useState<string | null>(null);
 
   const fresh = useCallback(() => {
-    api.call('pairing.start', {}).then(setCode, (e: Error) => toast(e.message, 'error'));
-  }, [api, toast]);
+    api
+      .call('pairing.start', connect ? { connect: true } : {})
+      .then(setCode, (e: Error) => toast(e.message, 'error'));
+  }, [api, toast, connect]);
 
   useEffect(() => {
     fresh();
     return () => {
-      api.call('pairing.cancel', {}).catch(() => {});
+      api.call('pairing.cancel', connect ? { connect: true } : {}).catch(() => {});
     };
-  }, [api, fresh]);
+  }, [api, fresh, connect]);
 
   useEvent('pairing.resolved', (r) => {
     if (r.outcome === 'expired') toast('The phone waited too long. Start again.', 'error');
@@ -46,7 +55,7 @@ export function PairPanel({ onPaired }: { onPaired?: (name: string) => void }) {
 
   const left = code ? new Date(code.expiresAt).getTime() - now : 0;
   const expired = !!code && left <= 0;
-  const p = pending[0];
+  const p = pending.find((item) => !!item.connect === connect);
 
   const [answer, busy] = useAction(async (accept: boolean) => {
     if (!p) return;
@@ -73,29 +82,45 @@ export function PairPanel({ onPaired }: { onPaired?: (name: string) => void }) {
 
   return (
     <div className="stack rpair" data-testid="pair-panel">
-      {remote.state !== 'on' && (
+      {!connect && remote.state !== 'on' && (
         <div className="chip warn">
           <Icon name="warn" size="s" />
           Remote access is off: only a browser on this computer can reach {APP_NAME}.
         </div>
       )}
-      {remote.provider === 'tailscale' && remote.state === 'on' && (
+      {!connect && remote.provider === 'tailscale' && remote.state === 'on' && (
         <div className="t2 sm">{TAILSCALE_PHONE_SETUP}</div>
       )}
       <div className="row rpair-main">
-        <div className="qrbox">{code ? <QrCode text={code.installUrl} /> : <div className="qr-ph" />}</div>
+        <div className="qrbox">
+          {code ? <QrCode text={desktopId ?? code.installUrl} /> : <div className="qr-ph" />}
+        </div>
         <div className="stack grow rpair-steps">
           <div className="row">
             <span className="badge">1</span>
             <div className="sm">
-              Scan with the phone camera and <b>Add to Home Screen</b>. This code only opens the install page.
-              {code && <div className="mono xs t3 ell">{code.installUrl}</div>}
+              {desktopId ? (
+                <>
+                  Scan this public computer ID in Connect. Verify the full ID before continuing.
+                  <div className="mono xs connect-pin">{desktopId}</div>
+                </>
+              ) : (
+                <>
+                  Scan with the phone camera and <b>Add to Home Screen</b>. This code only opens the install
+                  page.
+                  {code && <div className="mono xs t3 ell">{code.installUrl}</div>}
+                </>
+              )}
             </div>
           </div>
           <div className="row">
             <span className="badge">2</span>
             <div className="stack sm">
-              Open {APP_NAME} from the Home Screen, then type
+              {connect ? (
+                'Enter this one-time code on the phone'
+              ) : (
+                <>Open {APP_NAME} from the Home Screen, then type</>
+              )}
               <div className="row">
                 <span className={`mono rpair-code${expired ? ' t3 expired' : ''}`} data-testid="pair-code">
                   {code ? fmtCode(code.code) : '···· ····'}

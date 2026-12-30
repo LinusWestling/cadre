@@ -2,8 +2,9 @@ import { appendFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APP_NAME, envVar } from '@aieditor/shared';
-import { app, dialog, utilityProcess } from 'electron';
+import { APP_NAME, type ConnectVaultRequest, envVar } from '@aieditor/shared';
+import { app, dialog, safeStorage, utilityProcess } from 'electron';
+import { vaultReply } from './connectVault.ts';
 import type { KeepAwake } from './keepAwake.ts';
 import type { OpenAtLogin } from './loginItem.ts';
 import { attachPreview } from './preview.ts';
@@ -75,6 +76,8 @@ export function startDaemon(opts: {
     });
     attachPreview(child, currentWindow);
     child.on('message', (m: { type?: string; on?: boolean }) => {
+      if (!app.isPackaged && m?.type === 'connect.vault')
+        child.postMessage(vaultReply(safeStorage, m as ConnectVaultRequest));
       if (m?.type === 'keepAwake') opts.keepAwake.set(m.on === true);
       if (m?.type === 'openAtLogin') opts.openAtLogin.set(m.on === true);
     });

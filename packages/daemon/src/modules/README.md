@@ -272,10 +272,22 @@ children use `devserver/index.ts` `childEnv`, which drops them too.
 
 ## Optional Connect transport (unreleased)
 
-`DaemonHost.connect` opts a trusted host into an outbound, pinned encrypted session. No shipped entry point
-supplies grants or keys. Do not source them from a renderer, CLI arguments, environment variables, QR links
-or the relay. The production integration still needs secure key provisioning, rotation and explicit opt-in.
-The existing self-managed access paths continue to use their normal protocol.
+`DaemonHost.connect` accepts a previously provisioned host. For **local simulation only**, an unpackaged
+Electron harness can call `installLocalBeta({ desktop, open })` before importing daemon main. Supply the
+operator-approved desktop session and a loopback dialer. Main supplies the encrypted vault over the
+private utility port. In-process tests can inject `DaemonHost.beta` with a fake vault instead. The standard
+build installs neither session. Do not supply credentials or relay addresses via a renderer, QR, CLI
+argument or environment variable. Self-managed access works independently.
+
+`remote/enrollment.ts` owns the desktop link. Only the desktop can call `connect.enrollment` and subscribe
+to `connect.changed`. Copy the one-use invitation directly from the phone and check it before linking.
+The desktop generates its own Ed25519 key. Its QR shows only the public computer ID for the phone owner
+to verify in person. `pairing.start` with `connect: true` scopes the short-lived code to the invited peer.
+Local word confirmation is mandatory. Restart restores only a paired and still enrolled device. Removing
+the pairing retires the route, device token and sealed key. Start with a new invitation to rotate keys.
+A missing grant stops access without deleting trust. Reconnect after restoring membership. Test with
+`packages/daemon/test/connect-enrollment.test.ts` and backend `apps/connect/integration/enrollment.test.mjs`.
+Account authentication, native platform QA and independent review remain release blockers.
 
 `server/connect.ts` owns the outbound socket, handshake, retry and shutdown. `server/ws.ts` admits a
 Connect caller only as a paired device. The device registry binds a separate token hash to the verified

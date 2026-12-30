@@ -5,9 +5,14 @@ import { isPackaged } from '../../core/config.ts';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
+import type { ConnectSocket } from '../../server/connect.ts';
 import { NativeActivityNotifier } from './activity.ts';
 import { loadOrCreateRelayKeys, NativePushSender, type RelayFetch } from './apns.ts';
 import { CloudflareProvider } from './cloudflare.ts';
+import { type DesktopBetaHost, Enrollment } from './enrollment.ts';
+
+export type { DesktopBetaHost } from './enrollment.ts';
+
 import { Devices } from './devices.ts';
 import { cloudflareScript, FakeRunner, tailscaleScript } from './fake.ts';
 import { PushNotifier } from './notify.ts';
@@ -36,6 +41,7 @@ export const isPushEndpoint = (endpoint: string): boolean => {
 };
 
 export interface RemoteModuleOptions {
+  beta?: { host: DesktopBetaHost; accept: (socket: ConnectSocket) => void };
   runner?: ProcessRunner;
   /** Cloudflare Access probe (tests). */
   probe?: ConstructorParameters<typeof CloudflareProvider>[1]['probe'];
@@ -95,7 +101,11 @@ export function registerRemote(
     installBase: () => service.appOrigin ?? loopbackUrl,
   });
   ctx.auth.devices = devices;
-  const loaded = devices.load();
+  const enrollment =
+    opts.beta && typeof opts.beta.host.open === 'function' && !isPackaged()
+      ? new Enrollment(opts.beta.host, devices, opts.beta.accept, () => ctx.bus.emit('connect.changed', null))
+      : undefined;
+  const loaded = devices.load().then(() => enrollment?.load());
 
   let sender: Promise<WebPushSender> | null = null;
   const getSender = () => {
@@ -162,6 +172,7 @@ export function registerRemote(
   ctx.onStop.push(async () => {
     notifier.dispose();
     activityNotifier.dispose();
+    await enrollment?.close();
     devices.cancel();
     await service.stop();
     await devices.close();
@@ -187,16 +198,23 @@ export function registerRemote(
   router.register('remote.disable', () => service.disable());
 
   /* ---------------- pairing + devices ---------------- */
-  router.register('pairing.start', async () => {
+  router.register('connect.enrollment', async (request) => {
     await loaded;
-    return devices.start();
+    if (!enrollment && request.action !== 'status') return fail('forbidden', 'Connect beta is disabled.');
+    return enrollment ? enrollment.run(request) : null;
+  });
+  router.register('pairing.start', async ({ connect }) => {
+    await loaded;
+    return devices.start(
+      connect ? (enrollment?.pairingPeer() ?? fail('forbidden', 'Connect beta is disabled.')) : null,
+    );
   });
   router.register('pairing.confirm', async ({ pairingId, accept }) => {
     if (!(await devices.confirm(pairingId, accept))) fail('not_found', 'That pairing is no longer waiting');
     return null;
   });
-  router.register('pairing.cancel', () => {
-    devices.cancel();
+  router.register('pairing.cancel', ({ connect }) => {
+    devices.cancel(!!connect);
     return null;
   });
   router.register('devices.list', async () => {
@@ -210,12 +228,22 @@ export function registerRemote(
     return null;
   });
   router.register('devices.revoke', async ({ deviceId }) => {
-    if (!(await devices.revoke(deviceId))) fail('not_found', 'No such device');
+    const peer = devices.get(deviceId)?.connectPeer;
+    try {
+      if (!(await devices.revoke(deviceId))) fail('not_found', 'No such device');
+    } finally {
+      if (peer) enrollment?.unpaired(peer, false);
+    }
     return null;
   });
   router.register('devices.unpairSelf', async (_p, caller) => {
     const id = caller.deviceId ?? fail('bad_request', 'Only a paired device can unpair itself');
-    if (!(await devices.revoke(id))) fail('not_found', 'No such device');
+    const peer = devices.get(id)?.connectPeer;
+    try {
+      if (!(await devices.revoke(id))) fail('not_found', 'No such device');
+    } finally {
+      if (peer) enrollment?.unpaired(peer, true);
+    }
     return null;
   });
 
@@ -291,7 +319,11 @@ export function registerRemote(
     };
   });
 
-  return () => service.stop();
+  return async () => {
+    // Drop direct origins and stop Connect synchronously, before waiting for
+    // either store or session shutdown.
+    await Promise.all([service.stop(), enrollment?.close()]);
+  };
 }
 
 /** Web app manifest. No token anywhere: pairing happens inside the installed app (research). */

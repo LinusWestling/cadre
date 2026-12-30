@@ -19,6 +19,22 @@ export async function generateIdentity() {
   return { privateKey: privateKeyToProtobuf(key), id: peerIdFromPublicKey(key.publicKey).toString() };
 }
 
+/** Validate sealed endpoint identities before installing a trusted host. */
+export function identityId(privateKey: Uint8Array) {
+  const key = privateKeyFromProtobuf(privateKey);
+  if (key.type !== 'Ed25519') throw new Error('Invalid Connect identity');
+  return peerIdFromPublicKey(key.publicKey).toString();
+}
+
+export function validPin(peer: string) {
+  try {
+    const id = peerIdFromString(peer);
+    return id.type === 'Ed25519' && id.toString() === peer;
+  } catch {
+    return false;
+  }
+}
+
 interface Options extends ConnectIdentity {
   side: 'phone' | 'desktop';
   /** Synchronously accept a bounded binary message or throw to disconnect. */

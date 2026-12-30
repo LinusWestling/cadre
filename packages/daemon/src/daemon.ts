@@ -10,6 +10,7 @@ import { Router } from './core/router.ts';
 import { subagentHistory } from './modules/agents/index.ts';
 import { registerModules } from './modules/index.ts';
 import { PlanStore } from './modules/plan/index.ts';
+import type { DesktopBetaHost } from './modules/remote/index.ts';
 import { RepoRegistry } from './modules/repos/registry.ts';
 import { LiveSessionRegistry } from './modules/sessions/live.ts';
 import { SettingsStore } from './modules/settings/store.ts';
@@ -29,6 +30,7 @@ export interface RunningDaemon {
 export interface DaemonHost {
   /** Unreleased. Only an explicit host integration can supply pinned peer credentials. */
   connect?: ConnectHost;
+  beta?: DesktopBetaHost;
   preview?: PreviewDriver;
   /** Remote access started needing, or stopped needing, an awake computer (D47). */
   keepAwake(on: boolean): void;
@@ -97,7 +99,12 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
 
   const router = new Router(log.child('rpc'));
   router.register('app.info', (_p, caller) => appInfo(caller.role));
-  const { stopRemote } = registerModules(router, ctx, host?.preview);
+  const { stopRemote } = registerModules(
+    router,
+    ctx,
+    host?.preview,
+    host?.beta ? { host: host.beta, accept: (socket) => ws.connect(socket) } : undefined,
+  );
 
   const appInfo = (role: 'desktop' | 'device') => ({
     name: APP_NAME,
@@ -144,7 +151,8 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
     }
   }
 
-  const stopConnect = host?.connect ? startConnect(host.connect, (socket) => ws.connect(socket)) : undefined;
+  const stopConnect =
+    host?.connect && !host.beta ? startConnect(host.connect, (socket) => ws.connect(socket)) : undefined;
   return {
     port,
     url,

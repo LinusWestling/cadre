@@ -30,6 +30,7 @@ everything on quit or update. Product behavior belongs in `packages/daemon` and 
 | `src/updater.ts` | Update support/feed policy, polling and `electron-updater` events; `createUpdater`. |
 | `src/install.ts` | Ordered update installation/recovery and macOS Squirrel staging; `createInstaller`, `squirrelStage`. |
 | `src/updateReplay.ts` | Prevents a replayed update state from overtaking a live event; `createUpdateReplayGate`. |
+| `src/connectVault.ts` | Development only. Seal and open the daemon’s Connect profile with Electron safeStorage over private utility IPC. Refuse unavailable or plaintext storage. |
 | `src/keepAwake.ts` | The remote-access idle-sleep blocker; `createKeepAwake`. |
 | `src/loginItem.ts` | Opens the installed app at login while remote access is on (D78); `createOpenAtLogin`. |
 | `src/legacyData.ts` | One-time pre-rename user-data directory adoption; `adoptLegacyData`. |

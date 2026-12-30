@@ -7,9 +7,10 @@ import { Dot } from '../../design/Dot.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Disclosure, SettingsGroup } from '../../design/layout.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
-import { ago, useDevices, useRemoteStatus } from '../../domains/remote/data.ts';
+import { ago, useConnectEnrollment, useDevices, useRemoteStatus } from '../../domains/remote/data.ts';
 import { useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
+import { ConnectSetup } from './ConnectSetup.tsx';
 import './remote.css';
 
 /** Remote provider, reachability, pairing and paired-device management. */
@@ -23,6 +24,7 @@ export function RemoteSettings({
   const { api, toast } = useApp();
   const s = useRemoteStatus();
   const devices = useDevices();
+  const enrollment = useConnectEnrollment();
   const { settings, patch } = useSettings();
   const configured = s.provider ?? settings?.remote.lastProvider;
   const [revoke, setRevoke] = useState<PairedDevice | null>(null);
@@ -69,7 +71,7 @@ export function RemoteSettings({
 
   return (
     <div className="stack rset" data-testid="remote-settings">
-      <SettingsGroup title="Remote access">
+      <SettingsGroup title={enrollment.data ? 'Self-managed access' : 'Remote access'}>
         <div className="settings-row">
           <span className="stack grow">
             <b>
@@ -79,10 +81,16 @@ export function RemoteSettings({
                   ? 'Remote access is starting'
                   : s.state === 'error'
                     ? 'Remote access needs attention'
-                    : 'Remote access is off'}
+                    : enrollment.data
+                      ? 'Self-managed access is off'
+                      : 'Remote access is off'}
             </b>
             <span className="t3 xs">
-              {on ? `On while ${APP_NAME} is open` : `Only a browser on this computer can reach ${APP_NAME}.`}
+              {enrollment.data
+                ? 'This switch only controls Tailscale and Cloudflare.'
+                : on
+                  ? `On while ${APP_NAME} is open`
+                  : `Only a browser on this computer can reach ${APP_NAME}.`}
             </span>
           </span>
           <Toggle
@@ -161,6 +169,7 @@ export function RemoteSettings({
         </Disclosure>
       </SettingsGroup>
 
+      <ConnectSetup {...enrollment} />
       <SettingsGroup title="Paired devices">
         <div className="settings-row">
           <span className="stack grow">

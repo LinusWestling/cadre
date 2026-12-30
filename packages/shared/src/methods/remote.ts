@@ -4,7 +4,13 @@ import {
   type NotificationPreferences,
   notificationPreferencesSchema,
 } from '../domain/notificationPreferences.ts';
-import type { PairedDevice, PairingCode, RemoteProviderInfo, RemoteStatus } from '../domain/system.ts';
+import type {
+  ConnectEnrollment,
+  PairedDevice,
+  PairingCode,
+  RemoteProviderInfo,
+  RemoteStatus,
+} from '../domain/system.ts';
 import { def } from './def.ts';
 import { empty } from './schemas.ts';
 
@@ -12,7 +18,21 @@ const apnsToken = z.string().regex(/^[0-9a-f]{64,512}$/i);
 const activityAddress = z.string().regex(/^[a-f0-9]{64,512}\.[A-Za-z0-9_-]{86}$/);
 const nativeEnvironment = z.enum(['production', 'sandbox']);
 
+const pairingRoute = z.object({ connect: z.literal(true).optional() }).strict();
+
 export const remoteMethods = {
+  'connect.enrollment': def<ConnectEnrollment | null>()(
+    z.discriminatedUnion('action', [
+      z.object({ action: z.enum(['status', 'remove', 'restart']) }).strict(),
+      z
+        .object({
+          action: z.literal('link'),
+          invitation: z.string().regex(/^[0-9a-f-]{36}:12D3KooW[1-9A-HJ-NP-Za-km-z]{44}$/),
+        })
+        .strict(),
+    ]),
+    'desktop',
+  ),
   'remote.status': def<RemoteStatus>()(empty, 'device'),
   'remote.enable': def<RemoteStatus>()(
     z
@@ -27,13 +47,13 @@ export const remoteMethods = {
   ),
   'remote.disable': def<RemoteStatus>()(empty, 'desktop'),
   'remote.providers': def<RemoteProviderInfo[]>()(empty, 'desktop'),
-  'pairing.start': def<PairingCode>()(empty, 'desktop'),
+  'pairing.start': def<PairingCode>()(pairingRoute, 'desktop'),
   /** Desktop compares the words with the phone's screen (ob-pair step 3). */
   'pairing.confirm': def<null>()(
     z.object({ pairingId: z.string().min(1).max(64), accept: z.boolean() }).strict(),
     'desktop',
   ),
-  'pairing.cancel': def<null>()(empty, 'desktop'),
+  'pairing.cancel': def<null>()(pairingRoute, 'desktop'),
   'devices.list': def<PairedDevice[]>()(empty, 'desktop'),
   'devices.notificationPreferences.get': def<NotificationPreferences>()(empty, 'device'),
   /** Replace the caller's preferences. Omitted fields take their defaults. */

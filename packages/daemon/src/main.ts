@@ -1,4 +1,5 @@
 import type { KeepAwakeMessage, OpenAtLoginMessage } from '@aieditor/shared';
+import { desktopBeta } from './connectBeta.ts';
 import { configFromEnv, isPackaged } from './core/config.ts';
 import { createLogger, daemonLogFile, describeError } from './core/log.ts';
 import { adoptShellPath } from './core/shellPath.ts';
@@ -30,6 +31,7 @@ process.on('uncaughtException', (error) =>
   crashLog.error('uncaught exception (the daemon keeps running)', describeError(error)),
 );
 const daemon = await startDaemon(config, {
+  beta: parentPort && !isPackaged() ? desktopBeta(parentPort, config.dataDir) : undefined,
   preview: parentPort ? previewPort(parentPort) : undefined,
   keepAwake: (on) => parentPort?.postMessage({ type: 'keepAwake', on } satisfies KeepAwakeMessage),
   openAtLogin: (on) => parentPort?.postMessage({ type: 'openAtLogin', on } satisfies OpenAtLoginMessage),

@@ -62,6 +62,7 @@ interface DevicesFile {
 }
 
 interface ActiveCode {
+  connectPeer?: string | null;
   code: string;
   expiresAt: number;
   failures: number;
@@ -136,11 +137,12 @@ export class Devices implements DeviceAuthority {
   /* ---------------- pairing (desktop side) ---------------- */
 
   /** New one-time code; any older code stops working. */
-  start(): PairingCode {
+  start(connectPeer?: string | null): PairingCode {
     let code = '';
     for (let i = 0; i < PAIRING.codeDigits; i++) code += String(randomInt(10));
     const expiresAt = this.#now() + PAIRING.codeTtlMs;
-    this.#code = { code, expiresAt, failures: 0 };
+    if (connectPeer) this.cancel(true);
+    this.#code = { connectPeer, code, expiresAt, failures: 0 };
     return {
       code,
       installUrl: `${this.#deps.installBase().replace(/\/$/, '')}/install`,
@@ -149,9 +151,15 @@ export class Devices implements DeviceAuthority {
   }
 
   /** Stop pairing: drop the code and refuse any phone still waiting. */
-  cancel(): void {
-    this.#code = null;
-    for (const id of [...this.#pending.keys()]) this.#finish(id, null, 'cancelled');
+  cancel(connect?: boolean): void {
+    if (connect === undefined || connect === !!this.#code?.connectPeer) this.#code = null;
+    for (const [id, p] of this.#pending)
+      if (connect === undefined || connect === !!p.connectPeer) this.#finish(id, null, 'cancelled');
+  }
+
+  pairedPeer(peer: string): string | undefined {
+    // A failed removal still owns this pin until the retry is durable.
+    return this.#devices.find((d) => d.connectPeer === peer)?.id;
   }
 
   pendingList(): PendingPairing[] {
@@ -209,6 +217,10 @@ export class Devices implements DeviceAuthority {
     const active = this.#code;
     const typed = req.code.replace(/\D/g, '');
     if (!active) return null;
+    // The RPC always specifies the scope. Only the original in-process adapter
+    // can still create an unscoped code with start().
+    if (active.connectPeer !== undefined && active.connectPeer !== (req.peer.connectPeer ?? null))
+      return null;
     if (this.#now() > active.expiresAt) {
       this.#code = null;
       return null;
@@ -226,6 +238,7 @@ export class Devices implements DeviceAuthority {
     const expiresAt = new Date(this.#now() + PAIRING.confirmTtlMs).toISOString();
     const info: PendingPairing = {
       pairingId,
+      ...(req.peer.connectPeer ? { connect: true as const } : {}),
       deviceName: req.deviceName,
       kind: req.kind,
       words: wordsFor(randomBytes(3)),

@@ -92,6 +92,7 @@ export interface EventMap {
   'remote.status': RemoteStatus;
   /** Desktop only: a phone entered a valid code; compare words and confirm (ob-pair). */
   'pairing.pending': PendingPairing;
+  'connect.changed': null;
   'pairing.resolved': { pairingId: string; outcome: 'paired' | 'rejected' | 'expired' | 'cancelled' };
   /** Desktop only: device list changed (paired, revoked, connected, push on/off). */
   'devices.changed': PairedDevice[];
@@ -120,6 +121,7 @@ export const DESKTOP_ONLY_TOPICS: ReadonlySet<EventTopic> = new Set<EventTopic>(
   'terminal.data',
   'terminal.exit',
   'pairing.pending',
+  'connect.changed',
   'pairing.resolved',
   'devices.changed',
   'settings.prompt.changed',
