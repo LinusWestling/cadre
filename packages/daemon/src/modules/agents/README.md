@@ -3,9 +3,25 @@
 - `backend.ts`: the `AgentBackend` contract. Shared by every backend.
 - `acp/` (W2): one generic ACP client (protocol v1) plus a small per-CLI table:
   launch command, auth notes, mode mapping, quirks. Covers claude-agent-acp (`--hide-claude-auth`),
-  codex-acp, `agy acp`, `gemini --acp`, `kimi acp`, `mcode acp`.
+  codex-acp, `agy acp`, `gemini --acp`, `kimi acp`, `mcode acp` and the four CLIs below.
 - `claude-native/` (W3): real `claude` in a PTY, hooks over loopback HTTP, the PTY input gate,
   best-effort transcript reading. See docs/ARCHITECTURE.md "PTY input gate".
+
+## Grok, Muse, Copilot and Vibe
+
+| CLI | ACP over stdio | Sign in |
+|---|---|---|
+| [Grok Build](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/15-agent-mode.md) | `grok agent stdio` | `grok login` |
+| [Muse Code](https://zed.dev/acp/agent/muse-code) | `muse acp` | `muse login` |
+| [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server) | `copilot --acp --stdio` | `copilot login` |
+| [Mistral Vibe](https://docs.mistral.ai/vibe/code/cli) | `vibe-acp` | `vibe --setup` |
+
+Use versions with ACP support. The CLI supplies the model catalog, effort options, session history
+capabilities and any usage data over ACP. A successful handshake alone leaves login status unknown.
+Cadre offers Ask for Grok, Muse and Copilot. The CLI decides which actions prompt, and Cadre passes
+those requests to the user. For Vibe, Cadre maps Ask, Accept edits and Yolo to the
+[approval policies](https://github.com/mistralai/mistral-vibe/blob/main/tests/core/agents/test_approval_policies.py)
+`ask`, `accept-edits` and `auto-approve`. Vibe's agent selector is independent of these policies.
 
 ## MiniMax Code
 

@@ -4,9 +4,11 @@ import {
   BACKEND_IDS,
   BACKEND_PROVIDER,
   type BackendId,
+  CLI_APPROVAL_MODES,
   type ModeMapping,
   resolveDefaultMode,
   type Settings,
+  VIBE_MODES,
 } from '@aieditor/shared';
 import { resolveDraftMode } from '../../domains/sessions/logic.ts';
 
@@ -18,6 +20,10 @@ export const BACKEND_LABEL: Record<BackendId, { name: string; how: string }> = {
   'gemini-cli-acp': { name: 'Gemini · Gemini CLI', how: 'ACP mode at start' },
   'kimi-acp': { name: 'Kimi Code', how: 'ACP mode at start' },
   'minimax-acp': { name: 'MiniMax Code', how: 'ACP permission and session modes' },
+  'grok-acp': { name: 'Grok Build', how: 'CLI permissions' },
+  'muse-acp': { name: 'Muse Code', how: 'CLI permissions' },
+  'copilot-acp': { name: 'GitHub Copilot', how: 'CLI permissions' },
+  'mistral-acp': { name: 'Mistral Vibe', how: 'ACP approval policy' },
 };
 
 /** Static copy of ARCHITECTURE §5, used until `agents.list` reports each CLI's own mode names at runtime. */
@@ -64,6 +70,10 @@ export const STATIC_MODES: Record<BackendId, ModeMapping[]> = {
     { mode: 'plan', native: 'plan' },
     { mode: 'yolo', native: 'bypassPermissions' },
   ],
+  'grok-acp': CLI_APPROVAL_MODES,
+  'muse-acp': CLI_APPROVAL_MODES,
+  'copilot-acp': CLI_APPROVAL_MODES,
+  'mistral-acp': VIBE_MODES,
 };
 
 /** The picker and comparison use the same capability snapshot. A partial runtime list

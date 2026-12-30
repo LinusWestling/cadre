@@ -3,24 +3,47 @@ import {
   type BackendId,
   HARNESSES,
   harnessLogin,
+  installArgv,
   installLine,
   PROVIDERS,
   type ProviderId,
   type TerminalInfo,
 } from '@aieditor/shared';
+import { desktop } from '../../state/desktop.ts';
+
 /** What the person should do next for one backend. */
 export type ConnectState = 'ok' | 'missing' | 'signed-out' | 'expired' | 'unknown' | 'no-cli-login';
 
+// These CLIs can initialize successfully without exposing a sign-in check.
+export const NO_LOGIN_CHECK: ReadonlySet<BackendId> = new Set([
+  'gemini-cli-acp',
+  'grok-acp',
+  'muse-acp',
+  'copilot-acp',
+  'mistral-acp',
+]);
+
+export function loginUnconfirmed(info: AgentBackendInfo, ended: boolean) {
+  return (
+    ended &&
+    info.installed &&
+    !info.error &&
+    info.login.status === 'unknown' &&
+    NO_LOGIN_CHECK.has(info.backend)
+  );
+}
+
+const windows = desktop?.platform === 'win32';
 const BACKEND_IDS = Object.keys(HARNESSES) as BackendId[];
 const perBackend = <T>(f: (id: BackendId) => T) =>
   Object.fromEntries(BACKEND_IDS.map((id) => [id, f(id)])) as Record<BackendId, T>;
 
 /** What to run (or where to go) to get each backend, as one line (from the harness registry). */
-export const INSTALL_BACKEND: Record<BackendId, string> = perBackend(installLine);
+export const INSTALL_BACKEND: Record<BackendId, string> = perBackend((id) => installLine(id, windows));
 
 /** The install as argv for the terminal drawer; null where it is only a download page. */
 export const INSTALL_ARGV: Record<BackendId, string[] | null> = perBackend(
-  (id) => HARNESSES[id].install.argv ?? null,
+  (id) => installArgv(id, windows) ?? null,
 );
 
 /** The provider's usual install: its first backend's (the Agent picker shows it). */
@@ -168,6 +191,7 @@ export function commandFailure(kind: ConnectWait['kind'], code: number | null, o
 
 export function installScope(backend: BackendId): string {
   const argv = INSTALL_ARGV[backend];
+  if (argv?.[0] === 'uv') return 'This installs Vibe with uv. Install uv first if it is missing.';
   return argv?.[0] === 'npm' && argv.includes('-g')
     ? 'npm installs the CLI globally in your configured npm location.'
     : 'This runs the provider’s installer on this computer.';

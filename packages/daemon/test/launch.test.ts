@@ -1,8 +1,10 @@
 import { spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { type BackendId, envVar, HARNESSES, harnessLogin, installLine } from '@aieditor/shared';
+import { type BackendId, envVar, HARNESSES, harnessLogin, installArgv, installLine } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
+import { loginCommand } from '../src/modules/agents/acp/backend.ts';
+import { ACP_PROFILES } from '../src/modules/agents/acp/profiles.ts';
 import {
   MockAgentsRefused,
   resolveAccountLaunch,
@@ -66,6 +68,46 @@ describe('resolveLaunch: real CLIs', () => {
       source: 'settings',
     });
     expect(splitCommand(`'a b' c "d e"`)).toEqual(['a b', 'c', 'd e']);
+  });
+
+  it.each([
+    ['grok-acp', 'grok', ['agent', 'stdio'], ['grok', 'login']],
+    ['muse-acp', 'muse', ['acp'], ['muse', 'login']],
+    ['copilot-acp', 'copilot', ['--acp', '--stdio'], ['copilot', 'login']],
+    ['mistral-acp', 'vibe-acp', [], ['vibe', '--setup']],
+  ] as const)('resolves %s for ACP and signs in outside server mode', (id, command, args, login) => {
+    expect(resolveLaunch(id, { env: { PATH: '' } })).toMatchObject({ command, args, installed: false });
+    expect(harnessLogin(id)).toEqual(login);
+  });
+
+  it('shows the corresponding PowerShell or uv install command on Windows', () => {
+    for (const id of ['grok-acp', 'muse-acp'] as const) {
+      expect(installArgv(id, true)).toEqual([
+        'powershell.exe',
+        '-NoProfile',
+        '-Command',
+        installLine(id, true),
+      ]);
+      expect(installLine(id, true)).toContain('install.ps1');
+      expect(installLine(id)).toContain('install.sh');
+    }
+    expect(installLine('mistral-acp', true)).toBe('uv tool install --python 3.14 mistral-vibe');
+    expect(installLine('copilot-acp', true)).toBe('npm install -g @github/copilot');
+  });
+
+  it('keeps the CLI location and wrapper when switching from ACP to interactive setup', () => {
+    const command = path.join('custom bin', 'vibe-acp');
+    expect(loginCommand(ACP_PROFILES['mistral-acp'], { command, args: [], mock: false }, [])).toEqual([
+      path.join('custom bin', 'vibe'),
+      '--setup',
+    ]);
+    expect(
+      harnessLogin('copilot-acp', { command: 'node', args: ['copilot.js', '--acp', '--stdio'] }),
+    ).toEqual(['node', 'copilot.js', 'login']);
+    expect(harnessLogin('grok-acp', { command: '/custom/grok', args: ['agent', 'stdio'] })).toEqual([
+      '/custom/grok',
+      'login',
+    ]);
   });
 
   it('resolves MiniMax Code from the official installer directory and launches mcode acp', async () => {

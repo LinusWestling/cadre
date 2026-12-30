@@ -16,14 +16,16 @@ export interface HarnessSpec {
    * `url` is a download page for CLIs without a command-line install.
    */
   install: { argv: string[]; url?: string } | { argv?: undefined; url: string };
+  /** Windows alternative when the default installer requires a POSIX shell. */
+  windowsInstall?: string[];
   /** Folders under $HOME the installer puts the binary in when they may not be on PATH (`.local/bin`). */
   binDirs?: string[];
   /**
    * Sign-in when the agent does not advertise a terminal auth method: a full argv, or args appended to
-   * the resolved launch command (`agy acp --login`). `drop` is a leading server arg the sign-in does without
+   * the resolved launch command (`agy acp --login`). `drop` is the server arguments the sign-in does without
    * (`mcode login`, not `mcode acp login`). Absent: no CLI sign-in (API key only).
    */
-  login?: { argv: string[] } | { launchArgs: string[]; drop?: string };
+  login?: { argv: string[] } | { launchArgs: string[]; drop?: string[] };
   /**
    * Sign-in check for an agent whose ACP has no `auth/status`: run `[command, ...args]` (command = the
    * resolved launch binary); signed in when stdout matches.
@@ -99,15 +101,62 @@ export const HARNESSES: Record<BackendId, HarnessSpec> = {
       ),
     },
     binDirs: ['.minimax-code/bin'],
-    login: { launchArgs: ['login', '--region', 'global'], drop: 'acp' },
+    login: { launchArgs: ['login', '--region', 'global'], drop: ['acp'] },
+  },
+  'grok-acp': {
+    name: 'Grok Build',
+    launch: { command: 'grok', args: ['agent', 'stdio'] },
+    windowsInstall: ['powershell.exe', '-NoProfile', '-Command', 'irm https://x.ai/cli/install.ps1 | iex'],
+    install: {
+      argv: ['sh', '-c', 'curl -fsSL https://x.ai/cli/install.sh | bash'],
+      url: 'https://github.com/xai-org/grok-build',
+    },
+    binDirs: ['.local/bin', '.grok/bin'],
+    login: { launchArgs: ['login'], drop: ['agent', 'stdio'] },
+  },
+  'muse-acp': {
+    name: 'Muse Code',
+    launch: { command: 'muse', args: ['acp'] },
+    windowsInstall: ['powershell.exe', '-NoProfile', '-Command', 'irm https://dev.meta.ai/install.ps1 | iex'],
+    install: {
+      argv: ['sh', '-c', 'curl -fsSL https://dev.meta.ai/install.sh | bash'],
+      url: 'https://dev.meta.ai/docs/muse-code',
+    },
+    binDirs: ['.local/bin'],
+    login: { launchArgs: ['login'], drop: ['acp'] },
+  },
+  'copilot-acp': {
+    name: 'GitHub Copilot CLI',
+    launch: { command: 'copilot', args: ['--acp', '--stdio'] },
+    install: { argv: npm('@github/copilot') },
+    binDirs: ['.local/bin'],
+    login: { launchArgs: ['login'], drop: ['--acp', '--stdio'] },
+  },
+  'mistral-acp': {
+    name: 'Mistral Vibe',
+    launch: { command: 'vibe-acp', args: [] },
+    windowsInstall: ['uv', 'tool', 'install', '--python', '3.14', 'mistral-vibe'],
+    install: {
+      argv: ['sh', '-c', 'curl -LsSf https://mistral.ai/vibe/install.sh | bash'],
+      url: 'https://docs.mistral.ai/vibe/code/cli',
+    },
+    binDirs: ['.local/bin'],
+    login: { argv: ['vibe', '--setup'] },
   },
 };
 
+export function installArgv(id: BackendId, windows = false) {
+  const h = HARNESSES[id];
+  return windows && h.windowsInstall ? h.windowsInstall : h.install.argv;
+}
+
 /** The install as one line for display and copying. */
-export function installLine(id: BackendId): string {
-  const i = HARNESSES[id].install;
-  if (!i.argv) return i.url;
-  return i.argv[0] === 'sh' && i.argv[1] === '-c' ? (i.argv[2] ?? '') : i.argv.join(' ');
+export function installLine(id: BackendId, windows = false): string {
+  const argv = installArgv(id, windows);
+  if (!argv) return HARNESSES[id].install.url ?? '';
+  if (argv[0] === 'sh' && argv[1] === '-c') return argv[2] ?? '';
+  if (argv[0] === 'powershell.exe') return argv.at(-1) ?? '';
+  return argv.join(' ');
 }
 
 /** The sign-in argv for a resolved launch, when the agent did not advertise its own. */
@@ -119,6 +168,12 @@ export function harnessLogin(
   if (!l) return undefined;
   if ('argv' in l) return [...l.argv];
   const base = launch ?? HARNESSES[id].launch;
-  const args = l.drop && base.args[0] === l.drop ? base.args.slice(1) : base.args;
+  const args = [...base.args];
+  // A Windows npm shim can put a script path before the ACP flags.
+  for (const flag of l.drop ?? []) {
+    // Subcommands must lead the argv. A wrapper may have its own 'acp' argument (the mock does).
+    const index = flag.startsWith('-') ? args.indexOf(flag) : args[0] === flag ? 0 : -1;
+    if (index >= 0) args.splice(index, 1);
+  }
   return [base.command, ...args, ...l.launchArgs];
 }

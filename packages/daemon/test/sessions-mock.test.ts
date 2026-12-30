@@ -137,6 +137,40 @@ describe('W2 × W0 mock personas', () => {
     expect(native('minimax-acp', 'accept-edits')).toBe('auto');
   });
 
+  it.each(['grok', 'muse', 'copilot', 'mistral'] as const)(
+    '%s uses its own model catalog and permission requests',
+    async (provider) => {
+      const r = await rig();
+      const backend = `${provider}-acp` as const;
+      const info = await r.reg.backend(backend)!.probe();
+      expect(info.loginCommand).toContain(MOCK_AGENT_ENTRY);
+      const options = await r.reg.models(backend);
+      expect(options.map((o) => o.id)).toEqual([`mock-${provider}-small`, `mock-${provider}-large`]);
+      const s = await r.reg.create({
+        repoId: 'tide',
+        cwd: r.cwd,
+        provider,
+        model: options[1]!.id,
+        prompt: '#scenario:permissions',
+      });
+      await until(r.reg, s.id, ['idle']);
+      expect(r.reg.get(s.id)).toMatchObject({
+        backend,
+        model: options[1]!.id,
+        mode: provider === 'mistral' ? 'accept-edits' : 'ask',
+      });
+      expect(r.asked.length).toBeGreaterThan(0);
+      if (provider === 'mistral') {
+        await r.reg.setMode(s.id, 'ask');
+        expect(r.reg.get(s.id)?.mode).toBe('ask');
+      } else {
+        await expect(r.reg.setMode(s.id, 'accept-edits')).rejects.toThrow();
+        await expect(start(r, backend, 'ignored', 'accept-edits')).rejects.toThrow();
+      }
+    },
+    30000,
+  );
+
   it('MiniMax uses the ACP login gate, reports models, and switches model, effort and independent modes', async () => {
     const r = await rig({ env: { MOCK_AUTH: 'signed-out' } });
     const backend = r.reg.backend('minimax-acp')!;

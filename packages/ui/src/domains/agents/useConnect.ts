@@ -12,6 +12,7 @@ import {
   INSTALL_ARGV,
   INSTALL_BACKEND,
   loginCommandFor,
+  loginUnconfirmed,
   STALL_MS,
   snapshotOutcome,
 } from './connectLogic.ts';
@@ -137,12 +138,19 @@ export function useConnect(
       const list = await recheck().catch(() => []);
       if (!current() || (!ended && exiting)) return;
       const a = list.find((x) => x.backend === info.backend);
-      if (a?.installed && (kind === 'install' || a.login.status === 'signed-in')) {
+      const unconfirmed = kind === 'sign-in' && a && loginUnconfirmed(a, ended);
+      if (a?.installed && (kind === 'install' || a.login.status === 'signed-in' || unconfirmed)) {
         clear(watch);
         watches.delete(api);
         notify();
         if (!ended && watch.terminalId) void close(watch.terminalId);
-        toast(kind === 'install' ? `${label} installed` : `${label} signed in`);
+        toast(
+          kind === 'install'
+            ? `${label} installed`
+            : unconfirmed
+              ? `${label} finished sign-in. The CLI did not report account status.`
+              : `${label} signed in`,
+        );
         void refresh().catch(() => {});
         return;
       }

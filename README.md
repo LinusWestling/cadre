@@ -1,6 +1,6 @@
 # Cadre
 
-A desktop workspace for coding with AI agents on top of Git. Run Claude Code, Codex, Gemini, Kimi Code or MiniMax Code side by side in your own repositories, review their changes as diffs, and keep an eye on every agent's usage limits. Your CLIs keep their own logins; Cadre never touches a token.
+A desktop workspace for coding with AI agents on top of Git. Run Claude Code, Codex, Gemini, Kimi Code, MiniMax Code, Grok Build, Muse Code, GitHub Copilot or Mistral Vibe side by side in your own repositories, review their changes as diffs, and see the usage each CLI reports. Your CLIs keep their own logins.
 
 [Download Cadre](https://cadre-website.vercel.app/#download) or choose a setup below.
 
@@ -76,7 +76,7 @@ You need two things on the computer, then Cadre does the rest.
 
 **1. Git**: [git-scm.com](https://git-scm.com/downloads) (macOS: `xcode-select --install`; Linux: your package manager). Check with `git --version`.
 
-**2. At least one agent CLI, installed and signed in.** They are installed with npm, which comes with [Node.js](https://nodejs.org) (LTS). Open a new terminal after installing anything, then:
+**2. At least one agent CLI, installed and signed in.** Choose an agent in **Settings → Agents & models** or use the commands below. Open a new terminal after installing a CLI.
 
 | Agent | Install | Sign in |
 |---|---|---|
@@ -85,6 +85,12 @@ You need two things on the computer, then Cadre does the rest.
 | Gemini CLI | `npm install -g @google/gemini-cli` | run `gemini`, choose *Login with Google* (or set `GEMINI_API_KEY`) |
 | Kimi Code | `npm install -g @moonshot-ai/kimi-code` | `kimi acp --login` |
 | MiniMax Code | `npm install -g @minimax-ai/code@latest --registry=https://registry.npmjs.org/ --ignore-scripts=false --include=optional --allow-scripts=@minimax-ai/code,better-sqlite3` | `mcode login --region global` (use `--region cn` for mainland China) |
+| Grok Build | [Grok installer](https://github.com/xai-org/grok-build#readme) | `grok login` |
+| Muse Code | [Meta installer](https://dev.meta.ai/docs/muse-code) | `muse login` |
+| GitHub Copilot | `npm install -g @github/copilot` | `copilot login` |
+| Mistral Vibe | [Vibe installer](https://docs.mistral.ai/vibe/code/cli) | `vibe --setup` |
+
+If Cadre shows “sign-in not confirmed”, the CLI may have no account status check. Use **Sign in** if you haven't already signed in, then start a chat. On Windows, install [uv](https://docs.astral.sh/uv/getting-started/installation/) before installing Vibe through Cadre.
 
 You only need the ones you want to use. Each CLI keeps its own sign-in; Cadre does not. The **Sign in** buttons inside Cadre run the same commands for you in its terminal drawer.
 

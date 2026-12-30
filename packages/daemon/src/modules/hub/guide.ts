@@ -20,7 +20,7 @@ side by side, with review, preview and phone access. Everything runs locally; ag
 - The top bar shows the open session's repository and branch.
 
 ## Agent sessions
-- Providers: Claude, Codex, Gemini, Kimi, MiniMax. Most run over ACP (Agent Client Protocol); Claude can also run
+- Providers: Claude, Codex, Gemini, Kimi, MiniMax, Grok Build, Muse Code, GitHub Copilot, Mistral Vibe. Most run over ACP (Agent Client Protocol); Claude can also run
   natively in a terminal (its own TUI, with hooks).
 - Pick model, reasoning effort and permission mode per session. Send prompts (with images), cancel a turn,
   revert an agent's edit, resume an external session started outside the app, archive and delete sessions.

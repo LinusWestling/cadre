@@ -14,6 +14,7 @@ import { SetupPanel } from '../../design/SetupPanel.tsx';
 import { StatusNote } from '../../design/StatusNote.tsx';
 import {
   checkSummary,
+  INSTALL_ARGV,
   installScope,
   loginCommandFor,
   statusText,
@@ -84,9 +85,17 @@ export function AgentSetup({
   const id = recommended?.backend ?? (manual || agents?.length === 0 ? fallback : undefined);
   const label = id ? PROVIDERS[recommended?.provider ?? BACKEND_PROVIDER[id]].label : '';
   const ready = setupReady(recommended);
-  const wait = connect.wait?.backend === id && !(ready && connect.wait?.error) ? connect.wait : null;
+  const wait =
+    connect.wait?.backend === id &&
+    !(
+      ready &&
+      connect.wait?.error &&
+      (recommended?.login.status === 'signed-in' || connect.wait.kind === 'install')
+    )
+      ? connect.wait
+      : null;
   const active = !!connect.wait && !connect.wait.error && !connect.wait.stalled;
-  const argv = id && HARNESSES[id].install.argv;
+  const argv = id && INSTALL_ARGV[id];
   const installCommand = argv
     ?.map((word) => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`))
     .join(' ');
@@ -159,6 +168,17 @@ export function AgentSetup({
       {pending && !slow && (
         <button type="button" className="btn lg" disabled>
           Checking agents…
+        </button>
+      )}
+      {ready && recommended?.login.status === 'unknown' && login && (
+        <button
+          type="button"
+          className="btn lg"
+          disabled={active || finishing || conn !== 'open'}
+          onClick={() => connect.signIn(recommended)}
+          data-testid="connect-sign-in"
+        >
+          Sign in
         </button>
       )}
       {confirm ? (

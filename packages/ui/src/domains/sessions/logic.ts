@@ -172,7 +172,10 @@ export function resolveDraftMode(
 ): ApprovalMode {
   const supported = (m: ApprovalMode | null | undefined): m is ApprovalMode =>
     m !== null && m !== undefined && modes?.find((row) => row.mode === m)?.native !== null;
-  return [picked, remembered, configured, DEFAULT_APPROVAL_MODE].find(supported) ?? DEFAULT_APPROVAL_MODE;
+  return (
+    [picked, remembered, configured, DEFAULT_APPROVAL_MODE, 'ask' as const].find(supported) ??
+    DEFAULT_APPROVAL_MODE
+  );
 }
 
 /* ---------------- where a session works ---------------- */

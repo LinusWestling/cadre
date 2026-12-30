@@ -8,6 +8,7 @@ import {
   connectState,
   installScope,
   loginCommandFor,
+  loginUnconfirmed,
   snapshotOutcome,
   statusText,
 } from './connectLogic.ts';
@@ -22,6 +23,20 @@ const base = {
 } as AgentBackendInfo;
 
 describe('agent connection state', () => {
+  it('only accepts an unconfirmed CLI login after a successful exit, never while polling', () => {
+    const info: AgentBackendInfo = {
+      ...base,
+      backend: 'copilot-acp',
+      provider: 'copilot',
+      login: { status: 'unknown', method: null },
+    };
+    expect(loginUnconfirmed(info, false)).toBe(false);
+    expect(loginUnconfirmed(info, true)).toBe(true);
+    expect(loginUnconfirmed({ ...info, login: base.login }, true)).toBe(false);
+    expect(loginUnconfirmed({ ...info, error: 'broken' }, true)).toBe(false);
+    expect(loginUnconfirmed({ ...info, backend: 'codex-acp' }, true)).toBe(false);
+  });
+
   it('not installed offers install', () => {
     const i = { ...base, installed: false };
     expect(connectState(i)).toBe('missing');

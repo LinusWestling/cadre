@@ -128,6 +128,7 @@ export class SessionConfig {
     const initial = init === true; // ACP switches in place: RelaunchOpts do not apply
     const native = nativeMode(this.#backend.profile, mode);
     if (!native) throw new RpcFailure('unsupported', `${this.#backend.id} has no ${mode} mode`);
+    if (this.#backend.profile.cliApprovals) return;
     const modeOpt = this.#configOptions.find((o) => o.category === 'mode' && o.type !== 'boolean');
     const advertised = this.modes;
     if (advertised.length && !advertised.includes(native)) {
