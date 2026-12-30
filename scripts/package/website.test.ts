@@ -1,13 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { expect, it } from 'vitest';
+import { assert, expect, it } from 'vitest';
 import { APP_SLUG, APP_NAME as name } from '../../packages/shared/src/app.ts';
+import { PROVIDERS } from '../../packages/shared/src/domain/agents.ts';
+
+const publicFile = (name: string) => new URL('../../website/public/' + name, import.meta.url);
 
 it('publishes the README download target on the custom domain only', () => {
   const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
   const host = `${APP_SLUG}.norrbits.com`;
   expect(read('README.md')).toContain(`[Download ${name}](https://${host}/#download)`);
-  expect(read('website/public/index.html')).toContain('id="download"');
+  const html = read('website/public/index.html');
+  expect(html).toContain('id="download"');
+  expect(html).toContain(`rel="canonical" href="https://${host}/"`);
   expect(JSON.parse(read('website/wrangler.json'))).toMatchObject({
     routes: [{ pattern: host, custom_domain: true }],
     workers_dev: false,
@@ -36,49 +41,46 @@ it('links only published installers and keeps the release fallback for missing a
   expect(links[2].href).toContain(`/download/v1.2.3/${assets[1].name}`);
 });
 
-it('switches the tour and enlarges the selected checkout view', async () => {
-  const source = readFileSync(new URL('../../website/public/site.js', import.meta.url), 'utf8');
-  const zoom = { src: '', alt: '' };
-  const scroll = { scrollLeft: 40 };
-  const viewer = {
-    querySelector: (k: string) => (k === 'img' ? zoom : scroll),
-    showModal: () => {},
-    addEventListener: () => {},
-  };
-  const views = ['agent', 'review', 'preview'].map((id) => ({
-    id,
-    hidden: false,
-    active: '',
-    click: () => {},
-    addEventListener(_key: string, fn: () => void) {
-      this.click = fn;
-    },
-    getAttribute: () => id,
-    setAttribute(_key: string, v: string) {
-      this.active = v;
-    },
-  }));
-  const triggers = views.map(({ id }) => ({
-    click: () => {},
-    addEventListener(_key: string, fn: () => void) {
-      this.click = fn;
-    },
-    querySelector: () => ({ src: id, alt: id }),
-  }));
-  await runInNewContext(source, {
-    document: {
-      querySelectorAll: (selector: string) => (selector === '.zoom' ? triggers : views),
-      querySelector: () => viewer,
-      getElementById: (id: string) => views.find((v) => v.id === id),
-    },
-    fetch: async () => ({ json: () => ({}) }),
-  });
-  for (const [i, view] of views.entries()) {
-    view.click();
-    expect(views.filter((v) => !v.hidden)).toEqual([view]);
-    expect(views.filter((v) => v.active === 'true')).toEqual([view]);
-    triggers[i].click();
-    expect(zoom.src).toBe(view.id);
-    expect(scroll.scrollLeft).toBe(0);
+it('shows the full provider list only in the provider popup', () => {
+  const page = readFileSync(publicFile('index.html'), 'utf8');
+  const menu = page.match(/<section id="providers"[^>]*popover[^>]*>[\s\S]*?<\/ul>/)?.[0];
+  assert.isDefined(menu);
+  const rest = page.replace(menu, '');
+  assert.match(rest, /<button[^>]+popovertarget="providers"/);
+  const labels = [...menu.matchAll(/<li>([\s\S]*?)<\/li>/g)].map(([, row]) =>
+    row.replace(/<[^>]+>/g, '').trim(),
+  );
+  const expected = Object.values(PROVIDERS).map(({ label }) => label);
+  assert.deepEqual(labels.sort(), expected.sort());
+  for (const name of expected) assert.ok(!rest.includes(name), name);
+});
+
+it('each workspace view has an independent section, in the same order as the tour', () => {
+  const page = readFileSync(publicFile('index.html'), 'utf8');
+  const sections = [
+    ...page
+      .replace(/<section id="providers"[\s\S]*?<\/section>/, '')
+      .matchAll(/<section[^>]*\sid="([^"]+)"[^>]*>([\s\S]*?)<\/section>/g),
+  ].slice(0, 5);
+  assert.deepEqual(
+    sections.map(([, id]) => id),
+    ['chat', 'agent-map', 'plan', 'review', 'preview'],
+  );
+  const views = ['workspace', 'map', 'plan', 'review', 'preview'];
+  const script = readFileSync(publicFile('home.js'), 'utf8');
+  for (const [, shot] of page.matchAll(/data-see="([a-z]+)"/g)) {
+    expect(readFileSync(publicFile(shot + '.png')).length).toBeGreaterThan(0);
+  }
+  const slides = script.slice(script.indexOf('const slides = {'));
+  let previous = -1;
+  for (const [index, name] of views.entries()) {
+    const section = sections[index][2];
+    assert.ok(section.includes('data-see="' + name + '"'));
+    const image = name === 'map' ? 'agent-map.mp4' : name + '.png';
+    assert.ok(section.includes('src="/' + image + '"'));
+    assert.ok(readFileSync(publicFile(image)).length > 0);
+    const position = slides.indexOf('  ' + name + ':');
+    assert.ok(position > previous);
+    previous = position;
   }
 });

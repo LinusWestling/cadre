@@ -3,246 +3,502 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Cadre — A desktop for coding agents</title>
+    <title>Cadre — One workspace for your coding agents</title>
     <link rel="canonical" href="https://cadre.norrbits.com/" />
     <meta
       name="description"
-      content="Run Claude Code, Codex, Gemini CLI, Kimi and MiniMax in your own Git repositories. Follow sessions, review changes and preview the result in Cadre."
+      content="Coordinate coding agents in one desktop app. Share tasks and MCP tools, review diffs, preview your app and follow along from your phone."
     />
     <link rel="icon" href="/mark.png" />
-    <link
-      rel="preload"
-      href="/geist.woff2"
-      as="font"
-      type="font/woff2"
-      crossorigin
-    />
-    <link rel="stylesheet" href="/site.css" />
+    <link rel="preload" href="/geist.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/home.css" />
+    <script defer src="/waves.js"></script>
+    <script type="module" src="/home.js"></script>
     <script defer src="/site.js"></script>
   </head>
-  <body>
-    <header>
-      <div class="wrap">
-        <a class="brand" href="/"
-          ><img src="/mark.png" width="28" height="28" alt="" />Cadre</a
-        >
-        <nav>
-          <a href="#tour">Product</a><a href="#faq">FAQ</a
-          ><a href="https://github.com/LinusWestling/cadre/releases"
-            >Releases</a
-          >
-        </nav>
-        <a class="github" href="https://github.com/LinusWestling/cadre"
-          >GitHub
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M5 19 19 5M6 5h13v13" /></svg
+  <body id="top">
+    <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="mark" viewBox="0 0 32 32">
+        <path d="M16 5 5 25h22Z" stroke-width="3.5" opacity=".55" />
+        <g fill="currentColor" stroke="none">
+          <circle cx="16" cy="6" r="5.6" />
+          <circle cx="5.8" cy="24.5" r="5.6" />
+          <circle cx="26.2" cy="24.5" r="5.6" />
+        </g>
+      </symbol>
+      <symbol id="down" viewBox="0 0 24 24">
+        <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" />
+      </symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></symbol>
+      <symbol id="play" viewBox="0 0 24 24"><path d="m6 4 14 8-14 8Z" fill="currentColor" /></symbol>
+      <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="3" d="M8 5v14M16 5v14" /></symbol>
+      <symbol id="expand" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6" /></symbol>
+      <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
+      <symbol id="bubble" viewBox="0 0 24 24">
+        <path d="M5 4h14q2 0 2 2v10q0 2-2 2H9l-6 3V6q0-2 2-2ZM8 9h8M8 13h5" />
+      </symbol>
+      <symbol id="branch" viewBox="0 0 24 24">
+        <circle cx="5" cy="12" r="2.5" />
+        <circle cx="19" cy="5" r="2.5" />
+        <circle cx="19" cy="19" r="2.5" />
+        <path d="M7.5 12C13 12 10 5 16.5 5M7.5 12C13 12 10 19 16.5 19" />
+      </symbol>
+      <symbol id="board" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="16" rx="3" />
+        <path d="M8 8v7m4-7v4m4-4v8" />
+      </symbol>
+      <symbol id="diff" viewBox="0 0 24 24"><path d="M3 7h7m-3.5-3.5v7M14 17h7M18 3 6 21" /></symbol>
+      <symbol id="window" viewBox="0 0 24 24">
+        <rect x="2" y="4" width="20" height="16" rx="3" />
+        <path d="M2 9h20M6 6.5h.2M9 6.5h.2" />
+      </symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" /></symbol>
+    </svg>
+    <header class="wide">
+      <a class="brand" href="#top"
+        ><svg aria-hidden="true"><use href="#mark" /></svg>Cadre</a
+      >
+      <nav id="nav" aria-label="Main">
+        <a href="#chat">Workspace</a><a href="#integrations">Integrations</a
+        ><a href="#automations">Automations</a><a href="#phone">Mobile</a><a href="/docs/">Docs</a>
+      </nav>
+      <div class="right">
+        <a class="source" href="https://github.com/LinusWestling/cadre"
+          >GitHub <svg aria-hidden="true"><use href="#arrow" /></svg
         ></a>
+        <a class="tiny" href="#download"
+          >Download <svg aria-hidden="true"><use href="#down" /></svg
+        ></a>
+        <button type="button" class="menu" aria-label="Toggle navigation" aria-expanded="false" aria-controls="nav">
+          <span></span><span></span>
+        </button>
       </div>
     </header>
-    <main class="wrap">
-      <section class="hero">
-        <h1>Run coding agents<br />side by side<span>.</span></h1>
-        <div>
+    <main>
+      <div class="intro">
+        <div class="field"><canvas aria-hidden="true" id="waves"></canvas></div>
+        <section class="hero">
+          <a class="release" href="https://github.com/LinusWestling/cadre/releases/latest"
+            ><i></i><span>Latest release</span><svg aria-hidden="true"><use href="#arrow" /></svg
+          ></a>
+          <h1>Your coding agents.<br /><em>One workspace.</em></h1>
           <p>
-            Keep Claude Code, Codex and your other agents in one desktop app.
-            Approve an edit, inspect the diff and open the result in the same
-            checkout.
+            Run agents side by side in your Git repositories.<br />
+            Review their changes and test your app in one desktop workspace.
           </p>
-          <a class="primary" href="#download"
-            ><svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg
-            >Download Cadre</a
+          <div class="actions">
+            <a class="primary" href="#download"
+              ><svg aria-hidden="true"><use href="#down" /></svg>Download Cadre</a
+            >
+            <button type="button" class="watch">
+              <svg aria-hidden="true"><use href="#play" /></svg>Product tour
+            </button>
+          </div>
+          <button type="button"
+            class="provider-trigger"
+            aria-expanded="false"
+            popovertarget="providers"
+            aria-controls="providers"
           >
+            Supported providers <svg aria-hidden="true"><use href="#chevron" /></svg>
+          </button>
+          <section id="providers" popover aria-labelledby="providers-title">
+            <div class="popup-head">
+              <strong id="providers-title">Supported providers</strong>
+              <button
+                type="button"
+                popovertarget="providers"
+                popovertargetaction="hide"
+                aria-label="Close provider list"
+              >
+                <svg aria-hidden="true"><use href="#close" /></svg>
+              </button>
+            </div>
+            <ul class="logos">
+              <li>
+                <svg aria-hidden="true"><use href="/marks.svg#claude" /></svg>Claude Code
+              </li>
+              <li>
+                <svg aria-hidden="true"><use href="/marks.svg#openai" /></svg>Codex
+              </li>
+              <li>
+                <svg aria-hidden="true"><use href="/marks.svg#gemini" /></svg>Gemini
+              </li>
+              <li>
+                <svg aria-hidden="true"><use href="/marks.svg#kimi" /></svg>Kimi Code
+              </li>
+              <li>
+                <svg aria-hidden="true"><use href="/marks.svg#minimax" /></svg>MiniMax Code
+              </li>
+              <li>
+                <svg aria-hidden="true"><use href="/marks.svg#mistral" /></svg>Mistral Vibe
+              </li>
+              <li>
+                <svg aria-hidden="true"><use href="/marks.svg#githubcopilot" /></svg>GitHub Copilot
+              </li>
+              <li>
+                <svg aria-hidden="true"><use href="/marks.svg#grok" /></svg>Grok Build
+              </li>
+              <li>
+                <svg aria-hidden="true"><use href="/marks.svg#meta" /></svg>Muse Code
+              </li>
+            </ul>
+            <p>Use your existing accounts. Mix providers in the same project.</p>
+          </section>
+          <button type="button" class="motion" aria-label="Pause page animations">
+            <svg aria-hidden="true"><use href="#pause" /></svg>
+          </button>
+        </section>
+      </div>
+      <section id="chat" class="wide introduction" aria-labelledby="chat-label">
+        <div class="stage">
+          <button type="button" class="screen" data-see="workspace" aria-label="Enlarge Chat">
+            <img
+              src="/workspace.png"
+              alt="Five conversations in Orbit with a release review open in Cadre Chat"
+              width="2560"
+              height="1700"
+              fetchpriority="high"
+            />
+          </button>
+        </div>
+        <div class="story copy">
+          <div>
+            <span class="kicker" id="chat-label"
+              ><svg aria-hidden="true"><use href="#bubble" /></svg>Chat</span
+            >
+            <h2>One repo.<br /><em>Parallel conversations.</em></h2>
+          </div>
+          <div>
+            <p>
+              Keep a bug investigation open while another agent builds a feature. Switch chats from the
+              sidebar and pick up the conversation with its model and checkout already selected.
+            </p>
+            <p>
+              Use your current checkout or give a session a separate Git worktree so two changes can progress
+              independently.
+            </p>
+          </div>
         </div>
       </section>
-      <section id="tour" aria-label="Interactive tour of a sample project">
-        <div class="rail">
-          <code
-            ><svg aria-hidden="true" viewBox="0 0 24 24">
-              <circle cx="6" cy="5" r="2.5" />
-              <circle cx="18" cy="6" r="2.5" />
-              <circle cx="6" cy="19" r="2.5" />
-              <path d="M6 8v8m12-7c0 6-12 2-12 7" /></svg
-            >feat/tide-chart</code
+      <section id="agent-map" class="chapter wide" aria-labelledby="map-label">
+        <div class="copy">
+          <span class="kicker" id="map-label"
+            ><svg aria-hidden="true"><use href="#branch" /></svg>Agent map</span
           >
-          <div class="switch">
-            <button type="button" aria-pressed="true" aria-controls="agent">
-              Sessions
+          <h2>Delegate without <em>losing the thread.</em></h2>
+          <p>
+            Ask one agent to coordinate a release review. It can split the export tests, accessibility audit
+            and API checks across agents from different providers.
+          </p>
+          <p>
+            See which checks are still running, open a session to inspect its work, then read the combined
+            findings in the original chat.
+          </p>
+          <button type="button" class="more" data-see="map">
+            Explore the full map <svg aria-hidden="true"><use href="#expand" /></svg>
+          </button>
+        </div>
+        <div class="map-art">
+          <button type="button" class="screen" data-see="map" aria-label="Enlarge Agent map">
+            <video
+              muted
+              loop
+              playsinline
+              preload="none"
+              poster="/graph.png"
+              src="/agent-map.mp4"
+              width="1124"
+              height="1000"
+              aria-label="Two of four delegated sessions are complete in the Agent map"
+            ></video>
+          </button>
+          <button type="button" class="film-toggle" aria-label="Pause Agent map">
+            <svg aria-hidden="true"><use href="#pause" /></svg>
+          </button>
+        </div>
+      </section>
+      <section class="studio" id="plan" aria-labelledby="plan-label">
+        <svg class="ribbon" aria-hidden="true" viewBox="0 0 1600 600" preserveAspectRatio="none"></svg>
+        <div class="wide">
+          <div class="copy center">
+            <span class="kicker" id="plan-label"
+              ><svg aria-hidden="true"><use href="#board" /></svg>Plan</span
+            >
+            <h2>See what’s left <em>to ship.</em></h2>
+            <p>
+              Track the release on a Kanban board shared across the repository’s worktrees. Move a card into
+              review and the checks, evidence and linked chats travel with it.
+            </p>
+          </div>
+          <div class="plan-art stage">
+            <button type="button" class="screen" data-see="plan" aria-label="Enlarge the Plan board">
+              <img
+                src="/plan.png"
+                alt="Cadre Plan board with ten cards across Backlog, In progress, Review and Done"
+                width="2560"
+                height="1320"
+                loading="lazy"
+              />
             </button>
-            <button type="button" aria-pressed="false" aria-controls="review">
-              Code review
-            </button>
-            <button type="button" aria-pressed="false" aria-controls="preview">
-              Preview
+          </div>
+          <div class="board-note">
+            <p>The dashboard has passed three of four checks.</p>
+            <button type="button" class="more" data-see="card">
+              Inspect the card <svg aria-hidden="true"><use href="#arrow" /></svg>
             </button>
           </div>
         </div>
-        <figure id="agent">
-          <button
-            type="button"
-            class="zoom"
-            aria-label="Enlarge agent screenshot"
-          >
-            <img
-              src="/agent-tour.png"
-              width="2320"
-              height="1424"
-              alt="Cadre shows Claude Code, Codex and Gemini sessions. Codex is waiting for approval to edit interpolate.ts."
-            /><svg aria-hidden="true" viewBox="0 0 24 24">
-              <path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6" />
-            </svg>
-          </button>
-          <figcaption>
-            In this demo, Codex asks to change the tide calculation. Approve it once or tell
-            the agent what to do differently.
-          </figcaption>
-        </figure>
-        <figure id="review" hidden>
-          <button
-            type="button"
-            class="zoom"
-            aria-label="Enlarge review screenshot"
-          >
-            <img
-              src="/diff.png"
-              width="2320"
-              height="1424"
-              alt="The split diff replaces linear interpolation with a cosine curve in interpolate.ts."
-            /><svg aria-hidden="true" viewBox="0 0 24 24">
-              <path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6" />
-            </svg>
-          </button>
-          <figcaption>
-            Compare the old formula with the new one. Stage the change you want
-            to keep.
-          </figcaption>
-        </figure>
-        <figure id="preview" hidden>
-          <button
-            type="button"
-            class="zoom"
-            aria-label="Enlarge preview screenshot"
-          >
-            <img
-              src="/output.png"
-              width="2320"
-              height="1424"
-              alt="The rendered tide chart in Cadre Preview shows the new curve."
-            /><svg aria-hidden="true" viewBox="0 0 24 24">
-              <path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6" />
-            </svg>
-          </button>
-          <figcaption>
-            Open the SVG the agent produced and check the shape of the curve.
-          </figcaption>
-        </figure>
-        <dialog id="viewer" aria-label="Full screenshot">
-          <form method="dialog"><button type="submit">Close</button></form>
-          <div><img alt="Expanded product view" src="/agent-tour.png" /></div>
-        </dialog>
       </section>
-      <section class="details">
-        <h2>Working with Cadre</h2>
-        <div>
-          <article>
-            <h3>Keep your CLI logins</h3>
-            <p>
-              Choose Claude Code, Codex, Gemini CLI, Kimi Code or MiniMax Code
-              for each session. Cadre shows the usage limits each provider
-              reports.
-            </p>
-          </article>
-          <article>
-            <h3>Give each agent its own branch</h3>
-            <p>
-              Start a session in a Git worktree to separate its edits from your
-              work. Compare the changes with the base branch before merging.
-            </p>
-          </article>
-          <article>
-            <h3>Answer from your phone</h3>
-            <p>
-              Pair a phone to read replies, approve commands and send follow-ups
-              while the agents run on your computer.
-            </p>
-          </article>
+      <section id="review" class="wide chapter reverse" aria-labelledby="review-label">
+        <div class="copy">
+          <span class="kicker" id="review-label"
+            ><svg aria-hidden="true"><use href="#diff" /></svg>Code review</span
+          >
+          <h2>Choose what <em>to commit.</em></h2>
+          <p>
+            Compare your branch with main or inspect uncommitted changes. Review the diff side by side, down
+            to the individual lines.
+          </p>
+          <p>
+            Stage just the fix for a divide-by-zero bug. Leave the weekly comparison in the same file for a
+            separate commit.
+          </p>
+          <button type="button" class="more" data-see="staged">
+            See the staged fix <svg aria-hidden="true"><use href="#expand" /></svg>
+          </button>
+        </div>
+        <div class="diff-art stage">
+          <button type="button" class="screen" data-see="review" aria-label="Enlarge Code review">
+            <img
+              loading="lazy"
+              src="/review.png"
+              width="2560"
+              height="1340"
+              alt="A split diff in metrics.ts with a separate Stage hunk control for each change"
+            />
+          </button>
         </div>
       </section>
-      <section class="details" id="faq">
-        <h2>Questions</h2>
-        <div>
-          <details>
-            <summary>What do I need to start?</summary>
-            <p>
-              Install Cadre and choose a project. Setup helps you install and
-              sign in to a supported agent. You can also open a folder without
-              Git.
-            </p>
-          </details>
-          <details>
-            <summary>Where does my code go?</summary>
-            <p>
-              Cadre works in your local checkout. Your agent CLI communicates
-              with its provider according to your account and settings.
-            </p>
-          </details>
-          <details>
-            <summary>Is agent usage included?</summary>
-            <p>
-              No. Your provider’s plan and limits apply. Cadre uses the login
-              you already have with each CLI.
-            </p>
-          </details>
-          <details>
-            <summary>Can I build it myself?</summary>
-            <p>
-              Yes. Follow the
-              <a href="https://github.com/LinusWestling/cadre#run-from-source"
-                >source build instructions</a
-              >
-              for your computer, including Intel Macs.
-            </p>
-          </details>
+      <section id="preview" class="chapter wide" aria-labelledby="preview-label">
+        <div class="copy">
+          <span class="kicker" id="preview-label"
+            ><svg aria-hidden="true"><use href="#window" /></svg>Preview</span
+          >
+          <h2>Run the branch <em>you’re reviewing.</em></h2>
+          <p>
+            Open the checkout’s dev server alongside Chat. Test the dashboard, spot a missing data point and
+            ask for a fix while the chart is still on screen.
+          </p>
+          <p>For a standalone HTML file, image or report, open it directly in Preview. No server needed.</p>
+          <a class="more" href="#download"
+            >Get Cadre for desktop <svg aria-hidden="true"><use href="#down" /></svg
+          ></a>
+        </div>
+        <div class="preview-art stage">
+          <button type="button" class="screen" data-see="preview" aria-label="Enlarge Preview">
+            <img
+              loading="lazy"
+              src="/preview.png"
+              width="1280"
+              height="850"
+              alt="Orbit’s weekly activity chart rendered from insights.html inside Cadre Preview"
+            />
+          </button>
         </div>
       </section>
-      <section id="download" class="details">
-        <div>
-          <h2>Download Cadre</h2>
-          <p id="version">Desktop installers</p>
+      <section id="integrations" class="chapter wide">
+        <section
+          class="constellation"
+          aria-label="Cadre connects GitHub, Sentry, PostHog, Linear, Figma and Supabase to your agents over MCP"
+        >
+          <div class="halo"></div>
+          <div class="halo"></div>
+          <div class="halo"></div>
+          <div class="hub">
+            <svg aria-hidden="true"><use href="#mark" /></svg>
+          </div>
+          <div class="satellites"></div>
+          <div class="service-info" aria-live="polite"></div>
+        </section>
+        <div class="copy">
+          <span class="kicker">Shared MCP</span>
+          <h2>One MCP setup <em>across providers.</em></h2>
+          <p>
+            Connect an MCP server in Cadre or import an existing configuration. Choose which tools to bring
+            into each new chat, even when you change providers.
+          </p>
+          <p>
+            Grant automations access separately. Bundle a server, skills and project guidance into a reusable
+            Cadre plugin.
+          </p>
+          <button type="button" class="more" data-see="integrations">
+            Explore the integration catalog <svg aria-hidden="true"><use href="#arrow" /></svg>
+          </button>
+        </div>
+      </section>
+      <section id="automations" class="automation wide">
+        <div class="copy">
+          <span class="kicker">Automations</span>
+          <h2>Schedule the <em>next review.</em></h2>
+          <p>
+            Choose a repository, an agent and a schedule. Cadre prepares the next request with the tools you
+            selected. Review the draft, edit it and send it when you’re ready.
+          </p>
+        </div>
+        <div class="jobs">
+          <div class="job-list">
+            <details name="jobs" data-example="automations" open>
+              <summary>
+                <svg aria-hidden="true"><use href="/marks.svg#posthog" /></svg>PostHog<span>Monthly</span>
+              </summary>
+              <p>
+                At the start of each month, get a draft with PostHog connected. Send it to compare activation
+                and checkout completion and find the biggest drop.
+              </p>
+            </details>
+            <details name="jobs" data-example="github">
+              <summary>
+                <svg aria-hidden="true"><use href="/marks.svg#github" /></svg>GitHub<span>Daily</span>
+              </summary>
+              <p>
+                Bring open issues into a morning triage draft. Ask your agent to group duplicates and suggest
+                the next step for each issue.
+              </p>
+            </details>
+            <details name="jobs" data-example="sentry">
+              <summary>
+                <svg aria-hidden="true"><use href="/marks.svg#sentry" /></svg>Sentry<span>Every 6 hours</span>
+              </summary>
+              <p>
+                Check for unresolved errors every six hours. When findings arrive, send the draft to trace a
+                regression back to the code.
+              </p>
+            </details>
+          </div>
+          <button type="button"
+            class="automation-art"
+            data-see="automations"
+            aria-label="Enlarge Cadre’s monthly product insights automation"
+          >
+            <img
+              src="/automations.png"
+              width="2560"
+              height="1700"
+              alt="PostHog automation template with a monthly schedule and manual send"
+              loading="eager"
+            />
+          </button>
+        </div>
+      </section>
+      <section id="phone" class="mobile">
+        <svg class="ribbon" aria-hidden="true" viewBox="0 0 1600 600" preserveAspectRatio="none"></svg>
+        <div class="wide chapter">
+          <div class="copy">
+            <span class="kicker">Mobile companion</span>
+            <h2>Continue on<br /><em>your phone.</em></h2>
+            <p>
+              See which sessions have finished, answer a question or send the next instruction while your
+              computer keeps working.
+            </p>
+            <p>
+              Pair through Tailscale or Cloudflare Tunnel with Access. Your agents and checkouts stay on your
+              computer.
+            </p>
+            <button type="button" class="more" data-see="mobile">
+              See the phone app <svg aria-hidden="true"><use href="#arrow" /></svg>
+            </button>
+          </div>
+          <div class="devices">
+            <button type="button" class="device" data-see="phone" aria-label="Enlarge phone session list">
+              <img
+                src="/phone.png"
+                width="786"
+                height="1704"
+                loading="lazy"
+                alt="Cadre companion app showing the shared task and five sessions"
+              />
+            </button>
+            <button type="button" class="device" data-see="mobile" aria-label="Enlarge phone conversation">
+              <img
+                src="/mobile.png"
+                width="786"
+                height="1704"
+                loading="lazy"
+                alt="The same launch review on a paired phone"
+              />
+            </button>
+          </div>
+        </div>
+      </section>
+      <section id="download" class="wide install">
+        <div class="copy">
+          <span class="kicker" id="version">Latest release</span>
+          <h2>Download <em>Cadre.</em></h2>
+          <p>
+            Start with Git and one signed-in agent CLI. Cadre uses your existing account. Open a repository
+            and start a chat.
+          </p>
+          <a class="more" href="https://github.com/LinusWestling/cadre#run-from-source"
+            >Build from source · Node.js 24+ <svg aria-hidden="true"><use href="#arrow" /></svg
+          ></a>
         </div>
         <div class="downloads">
-          <a
-            data-os="mac"
-            href="https://github.com/LinusWestling/cadre/releases/latest"
-            >macOS <span>Apple silicon · DMG</span></a
-          >
-          <a
-            data-os="win"
-            href="https://github.com/LinusWestling/cadre/releases/latest"
-            >Windows <span>x64 · EXE</span></a
-          >
-          <a
-            data-os="linux"
-            href="https://github.com/LinusWestling/cadre/releases/latest"
-            >Linux <span>x64 · AppImage</span></a
-          >
-          <p>
-            Current builds may trigger publisher warnings. See the
-            <a href="https://github.com/LinusWestling/cadre#install-on-windows"
-              >installation guide</a
-            >.
-          </p>
+          <div class="platform">
+            <a data-os="mac" href="https://github.com/LinusWestling/cadre/releases/latest"
+              >macOS <span>Apple silicon · DMG</span><svg aria-hidden="true"><use href="#down" /></svg
+            ></a>
+            <p>
+              Drag Cadre to Applications.
+              <a href="https://github.com/LinusWestling/cadre#install-on-macos">First launch and signing</a>
+            </p>
+          </div>
+          <div class="platform">
+            <a data-os="win" href="https://github.com/LinusWestling/cadre/releases/latest"
+              >Windows <span>x64 · EXE</span><svg aria-hidden="true"><use href="#down" /></svg
+            ></a>
+            <p>
+              Windows may show a publisher warning.
+              <a href="https://github.com/LinusWestling/cadre#install-on-windows">Installation guide</a>
+            </p>
+          </div>
+          <div class="platform">
+            <a data-os="linux" href="https://github.com/LinusWestling/cadre/releases/latest"
+              >Linux <span>x64 · AppImage</span><svg aria-hidden="true"><use href="#down" /></svg
+            ></a>
+            <p>
+              Make the AppImage executable, then run it.
+              <a href="https://github.com/LinusWestling/cadre#install-on-linux">Linux guide</a>
+            </p>
+          </div>
         </div>
       </section>
     </main>
-    <footer class="wrap">
-      <a class="brand" href="/"
-        ><img src="/mark.png" width="24" height="24" alt="" />Cadre</a
-      ><a href="https://github.com/LinusWestling/cadre/releases"
-        >Release notes</a
-      ><a href="https://github.com/LinusWestling/cadre/issues"
-        >Report an issue</a
+    <footer class="wide">
+      <a class="brand" href="#top"
+        ><svg aria-hidden="true"><use href="#mark" /></svg>Cadre</a
       >
+      <a href="/docs/">Docs</a><a href="https://github.com/LinusWestling/cadre">GitHub</a>
+      <a href="https://github.com/LinusWestling/cadre/releases">Releases</a
+      ><a href="https://github.com/LinusWestling/cadre/issues">Issues</a>
+      <a href="https://github.com/LinusWestling/cadre/blob/main/LICENSE.md">License</a>
     </footer>
+    <dialog aria-label="Product tour">
+      <div class="tourbar">
+        <strong>Cadre</strong><button type="button" class="zoom-shot">Zoom in</button
+        ><button type="button" class="close" aria-label="Close tour">
+          <svg aria-hidden="true"><use href="#close" /></svg>
+        </button>
+      </div>
+      <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users can scroll a magnified screenshot. -->
+      <div class="shots" tabindex="0"><img alt="" /></div>
+      <p aria-live="polite"></p>
+      <div class="transport">
+        <button type="button" class="back" aria-label="Previous screenshot">←</button><button type="button" class="toggle">Play</button>
+        <input aria-label="Tour progress" type="range" min="0" value="0" />
+        <button type="button" class="next" aria-label="Next screenshot">→</button>
+        <a class="tour-download" href="#download" hidden>Download</a>
+      </div>
+    </dialog>
   </body>
 </html>
