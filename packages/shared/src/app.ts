@@ -17,6 +17,9 @@ export const APP_SLUG = APP_NAME.toLowerCase()
   .replace(/[^a-z0-9]+/g, '-')
   .replace(/^-+|-+$/g, '');
 
+/** Public tracker for the application, independent of the selected workspace. */
+export const ISSUE_REPORT_URL = 'https://github.com/LinusWestling/cadre/issues/new';
+
 export const APP_ID = `${APP_ID_PREFIX}.desktop`;
 /** Prefix for environment variables the desktop shell passes to the daemon. */
 export const APP_ENV_PREFIX = APP_NAME.toUpperCase().replace(/[^A-Z0-9]/g, '_');

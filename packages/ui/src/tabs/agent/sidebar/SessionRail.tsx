@@ -50,18 +50,19 @@ export function SessionRail({
       </span>
       {groups.map(({ g, tree }) => {
         const pin = pins.get(g.repoId);
-        const chatId = pin?.chatId;
+
         return (
           <div key={g.repoId} className={`sx-rail-group${g.needs > 0 ? ' need' : ''}`}>
-            {pin && (
+            {pin?.map(({ chatId, ...entry }) => (
               <RepoTaskPin
+                key={entry.task.id ?? entry.task.revision}
                 rail
-                repoId={pin.repoId}
-                task={pin.task}
+                repoId={entry.repoId}
+                task={entry.task}
                 archived={false}
                 onOpen={chatId ? () => onTask(chatId) : undefined}
               />
-            )}
+            ))}
             {[...rowsOf(tree)].map((s) => {
               const rank = ranks.get(s.id)?.rank;
               const status =

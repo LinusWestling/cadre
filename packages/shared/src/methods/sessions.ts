@@ -8,6 +8,7 @@ import type {
   ModelOption,
   RepoTaskSnapshot,
   SessionSummary,
+  TaskBoard,
 } from '../domain/agents.ts';
 import { TASK_LIMITS } from '../domain/agents.ts';
 import type { GitOpResult } from '../domain/git.ts';
@@ -21,7 +22,25 @@ import { approvalMode, backendId, effortId, empty, providerId, repoId, sessionId
  */
 export const PROMPT_TEXT_MAX = 1_000_000;
 
-const taskRef = z.strictObject({ repoId, revision: z.number().int().positive() });
+const key = z.string().min(1).max(128);
+const taskRef = z.strictObject({ repoId, taskId: key.optional(), revision: z.number().int().positive() });
+const boardRevision = z.number().int().nonnegative();
+const card = { taskId: key, revision: z.number().int().positive() };
+const title = z.string().trim().min(1).max(TASK_LIMITS.title);
+const criteria = z.array(
+  z.strictObject({
+    text: z.string().trim().min(1).max(TASK_LIMITS.text),
+    met: z.boolean(),
+    evidence: z.string().trim().max(TASK_LIMITS.evidence),
+  }),
+);
+const content = { title, description: z.string().max(20000).optional(), criteria };
+const destination = {
+  columnId: key,
+  boardRevision,
+  beforeId: key.optional(),
+  confirm: z.boolean().optional(),
+};
 
 export const sessionMethods = {
   /** `refresh` re-probes the CLIs instead of answering from the short cache. */
@@ -41,7 +60,59 @@ export const sessionMethods = {
   ),
   'session.list': def<SessionSummary[]>()(z.object({ repoId: repoId.optional() }).strict(), 'device'),
   'session.listTasks': def<RepoTaskSnapshot>()(empty, 'device'),
-  /** Archive the active version. Restore selects a saved version only when the repository has no active task. */
+  'session.board': def<TaskBoard>()(z.strictObject({ repoId }), 'device'),
+  'session.createBoardTask': def<{ taskId: string }>()(
+    z.strictObject({
+      repoId,
+      ...content,
+      criteria: criteria.max(TASK_LIMITS.criteria).optional(),
+      sourceTodoId: key.optional(),
+      sourceUrl: z
+        .string()
+        .url()
+        .max(4096)
+        .regex(/^https?:\/\//i)
+        .optional(),
+      operationId: key.optional(),
+      columnId: key.optional(),
+      boardRevision: boardRevision.optional(),
+      confirm: z.boolean().optional(),
+    }),
+    'desktop',
+  ),
+  'session.changeBoard': def<null>()(
+    z.strictObject({
+      repoId,
+      change: z.discriminatedUnion('kind', [
+        z.strictObject({
+          kind: z.literal('columns'),
+          boardRevision,
+          columns: z
+            .array(z.strictObject({ id: key.optional(), name: z.string().trim().min(1).max(100) }))
+            .min(2),
+        }),
+        z.strictObject({
+          kind: z.literal('edit'),
+          ...card,
+          ...content,
+          move: z.strictObject(destination).optional(),
+        }),
+        z.strictObject({ kind: z.literal('move'), ...card, ...destination }),
+      ]),
+    }),
+    'desktop',
+  ),
+  'session.bindTask': def<SessionSummary>()(
+    z.strictObject({
+      repoId,
+      ...card,
+      sessionId,
+      previousId: key.nullable(),
+      start: z.boolean().optional(),
+      boardRevision: boardRevision.optional(),
+    }),
+    'device',
+  ),
   'session.archiveTask': def<null>()(taskRef, 'device'),
   'session.deleteArchivedTasks': def<null>()(
     z.strictObject({ tasks: z.array(taskRef).min(1), confirm: z.literal(true) }),
@@ -55,18 +126,9 @@ export const sessionMethods = {
         sessionId,
         offerId: z.string().min(1).optional(),
         revision: z.number().int().nonnegative(),
-        title: z.string().trim().min(1).max(TASK_LIMITS.title),
-        criteria: z
-          .array(
-            z
-              .object({
-                text: z.string().trim().min(1).max(TASK_LIMITS.text),
-                met: z.boolean(),
-                evidence: z.string().trim().max(TASK_LIMITS.evidence),
-              })
-              .strict(),
-          )
-          .min(1),
+        taskId: key.optional(),
+        title,
+        criteria: criteria.min(1),
         completed: z.boolean(),
       })
       .strict()
@@ -79,7 +141,14 @@ export const sessionMethods = {
     'device',
   ),
   'session.deleteTask': def<null>()(
-    z.object({ sessionId, revision: z.number().int().positive(), confirm: z.literal(true) }).strict(),
+    z
+      .object({
+        sessionId,
+        taskId: key.optional(),
+        revision: z.number().int().positive(),
+        confirm: z.literal(true),
+      })
+      .strict(),
     'device',
   ),
   /**
@@ -106,6 +175,14 @@ export const sessionMethods = {
     z
       .object({
         repoId,
+        taskStart: z
+          .strictObject({
+            ...card,
+            boardRevision,
+            externalMode: approvalMode.optional(),
+            clientSendId: z.string().regex(/^[0-9a-f]{32}$/),
+          })
+          .optional(),
         provider: providerId,
         backend: backendId.optional(),
         mode: approvalMode.optional(),

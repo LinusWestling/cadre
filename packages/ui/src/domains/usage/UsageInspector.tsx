@@ -1,5 +1,5 @@
 import { PROVIDERS, type ProviderId, type SessionUsage } from '@aieditor/shared';
-import { type CSSProperties, type RefObject, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { IconButton } from '../../design/controls.tsx';
 import { useEscape } from '../../design/hooks/useEscape.ts';
@@ -31,8 +31,10 @@ export function UsageInspector({
   refreshing,
   onRefresh,
   onHandoff,
+  warning,
   onCompact,
 }: {
+  warning?: ReactNode;
   id: string;
   open: boolean;
   wide: boolean;
@@ -85,6 +87,7 @@ export function UsageInspector({
         <IconButton ref={close} icon="x" label="Close usage" ghost onClick={onClose} data-autofocus />
       </header>
       <div className="usage-body stack gap-3">
+        {warning}
         {plan && <UsagePlan plan={plan} />}
         <ContextCard context={session?.context} cache={cache} onCompact={onCompact} onHandoff={onHandoff} />
         <section>

@@ -162,6 +162,11 @@ export interface PendingRelaunch {
 
 /** Shared by the repository and its worktrees, independent of chat titles and turn state. */
 export interface SessionTask {
+  /** Absent only in pre-board chat files. */
+  id?: string;
+  description?: string;
+  sourceTodoId?: string;
+  sourceUrl?: string;
   title: string;
   criteria: { text: string; met: boolean; evidence: string }[];
   completed: boolean;
@@ -173,7 +178,28 @@ export interface SessionTask {
 }
 
 /** Repository tasks are available even when no session remains in a checkout. */
+export type BoardTask = SessionTask & { id: string };
+export interface BoardColumn {
+  id: string;
+  name: string;
+  role: 'backlog' | 'progress' | 'review' | 'done' | 'custom';
+  taskIds: string[];
+}
+export interface BoardLayout {
+  repoId: string;
+  /** Any committed change, including task content. */
+  version: number;
+  /** Changes to columns and membership/order only. */
+  revision: number;
+  columns: BoardColumn[];
+  bindings: Record<string, string>;
+}
+export interface TaskBoard extends BoardLayout {
+  tasks: Record<string, BoardTask>;
+  archived: BoardTask[];
+}
 export interface RepoTaskSnapshot {
+  boards?: BoardLayout[];
   active: { repoId: string; task: SessionTask }[];
   archived: { repoId: string; task: SessionTask }[];
 }
@@ -190,10 +216,11 @@ export interface SessionSummary {
   title: string;
   /** The main repository when this linked checkout was opened as a separate project. */
   taskRepoId?: string;
+  taskStartId?: string;
   /** Current repository task version, including after archive or deletion. Absent before the first task. */
   taskRevision?: number;
   /** One nonblocking offer in this chat. For an existing task, criteria are additions only. */
-  taskOffer?: { id: string; title: string; criteria: string[]; revision: number };
+  taskOffer?: { id: string; taskId?: string; title: string; criteria: string[]; revision: number };
   task?: SessionTask;
   /** A handoff continues a chat without becoming a delegated child. */
   handoffFromId?: string;
@@ -570,6 +597,7 @@ export type ChatItem =
       kind: 'user';
       /** Exact task version the user asked to remove. */
       deleteTaskRevision?: number;
+      deleteTaskId?: string;
       deleteTaskRepoId?: string;
       id: string;
       /** Echo for optimistic confirmation across reconnects. Never the server item id. */

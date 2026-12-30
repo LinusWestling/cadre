@@ -1,0 +1,90 @@
+import type { BoardColumn, BoardTask, TaskBoard } from '@aieditor/shared';
+import { expect, it } from 'vitest';
+import { FakeApi, flush } from '../../../test/support/fakeApi.ts';
+import { boardStores } from '../../domains/sessions/data.ts';
+import { dropBefore, moveCard, openingPrompt, reorder, retryMove, stepCard } from './board.ts';
+
+const task: BoardTask = {
+  id: 'b',
+  revision: 7,
+  title: 'Two',
+  completed: false,
+  criteria: [],
+  sessionIds: [],
+};
+const col: BoardColumn = { id: 'custom', name: 'QA', role: 'custom', taskIds: ['a', 'b', 'c', 'd'] };
+it('keyboard and pointer moves use the same neighbor after removing the source', () => {
+  for (const dir of [-1, 1] as const) {
+    const target = dir === 1 ? 'c' : 'a';
+    const before = dropBefore(col.taskIds, task.id, target, dir === 1);
+    expect(stepCard(task, col, 8, dir)).toEqual(moveCard(task, col, 8, before));
+  }
+  expect(dropBefore(col.taskIds, 'b', 'b', true)).toBe('c');
+  expect(stepCard({ ...task, id: 'a' }, col, 8, -1)).toBeUndefined();
+  expect(stepCard({ ...task, id: 'd' }, col, 8, 1)).toBeUndefined();
+  expect(stepCard({ ...task, id: 'c' }, col, 8, 1)?.beforeId).toBeUndefined();
+  expect(reorder(col.taskIds, 1, -1)).toEqual(['b', 'a', 'c', 'd']);
+  expect(reorder(col.taskIds, 0, -1)).toBe(col.taskIds);
+});
+it('replays a newer board over a delayed checkout read, ignores duplicates and reloads after reconnect', async () => {
+  const api = new FakeApi();
+  const board = (version: number): TaskBoard => ({
+    repoId: 'root',
+    version,
+    revision: 1,
+    columns: [{ ...col, taskIds: ['b'] }],
+    tasks: { b: { ...task, revision: version } },
+    archived: [],
+    bindings: {},
+  });
+  const event = (v: number, repoId = 'root') => {
+    const { tasks, archived, ...layout } = board(v);
+    api.emit('session.tasksChanged', {
+      boards: [{ ...layout, repoId }],
+      active: [{ repoId, task: tasks.b! }],
+      archived: [],
+    });
+  };
+  let reply!: (b: TaskBoard) => void;
+  api.answer(
+    'session.board',
+    () =>
+      new Promise<TaskBoard>((resolve) => {
+        reply = resolve;
+      }),
+  );
+  api.setState('open');
+  const store = boardStores(api, 'checkout');
+  const stop = store.subscribe(() => {});
+  event(8);
+  reply(board(7));
+  await flush();
+  expect(store.getSnapshot().data).toEqual(board(8));
+  const current = store.getSnapshot().data;
+  event(8);
+  event(7);
+  event(9, 'other');
+  expect(store.getSnapshot().data).toBe(current);
+  api.setState('offline');
+  api.setState('open');
+  reply(board(10));
+  await flush();
+  expect(store.getSnapshot().data).toEqual(board(10));
+  stop();
+  expect(api.listeners('session.tasksChanged')).toBe(0);
+});
+
+it('only retries a move against a destination that still contains the selected neighbor', () => {
+  const move = moveCard(task, col, 8, 'd');
+  const board = { revision: 10, columns: [col] };
+  expect(retryMove(task, board, move)).toEqual({ ...move, boardRevision: 10 });
+  expect(retryMove(task, { ...board, columns: [] }, move)).toBeUndefined();
+  expect(retryMove(task, { ...board, columns: [{ ...col, taskIds: ['c'] }] }, move)).toBeUndefined();
+});
+
+it('keeps external card contents out of the opening prompt even for legacy links', () => {
+  expect(openingPrompt(task)).toBe('Two');
+  expect(
+    openingPrompt({ ...task, description: 'External', sourceUrl: 'https://github.com/acme/app/issues/1' }),
+  ).toBe('');
+});

@@ -96,17 +96,27 @@ export function registerSessions(
     if (!caller.connect) return fail('forbidden', 'This request requires Connect.');
     return connectSessionPage(reg.list(), after);
   });
+  const boardRoot = async (id: string) => mainTaskRepo(id, (await ctx.repos.requireLocation(id)).path);
+  router.register('session.board', async (p) => reg.board(await boardRoot(p.repoId)));
+  router.register('session.createBoardTask', async (p) =>
+    reg.createBoardTask({ ...p, repoId: await boardRoot(p.repoId) }),
+  );
+  router.register('session.changeBoard', async (p) => {
+    await reg.changeBoard({ ...p, repoId: await boardRoot(p.repoId) });
+    return null;
+  });
+  router.register('session.bindTask', (p) => reg.bindTask(p));
   router.register('session.listTasks', () => reg.listTasks());
-  router.register('session.archiveTask', async ({ repoId, revision }) => {
-    await reg.archiveTask(repoId, revision);
+  router.register('session.archiveTask', async ({ repoId, revision, taskId }) => {
+    await reg.archiveTask(repoId, revision, taskId);
     return null;
   });
   router.register('session.deleteArchivedTasks', async ({ tasks }) => {
     await reg.deleteArchivedTasks(tasks);
     return null;
   });
-  router.register('session.restoreTask', async ({ repoId, revision }) => {
-    await reg.restoreTask(repoId, revision);
+  router.register('session.restoreTask', async ({ repoId, revision, taskId }) => {
+    await reg.restoreTask(repoId, revision, taskId);
     return null;
   });
   router.register('session.setTask', (p) => reg.setTask(p));
@@ -114,10 +124,10 @@ export function registerSessions(
     await reg.dismissTaskOffer(sessionId, offerId);
     return null;
   });
-  router.register('session.deleteTask', async ({ sessionId, revision }) => {
+  router.register('session.deleteTask', async ({ sessionId, revision, taskId }) => {
     const s = reg.get(sessionId) ?? fail('not_found', 'no such session');
     if (s.parentId || s.origin !== 'user') fail('bad_request', 'Only a parent chat can delete a task.');
-    await reg.updateRepoTask(sessionId, revision, null);
+    await reg.updateRepoTask(sessionId, revision, null, { user: true, taskId });
     return null;
   });
   router.register('session.get', (p, caller) => {
@@ -128,7 +138,8 @@ export function registerSessions(
     return { summary, ...transcript };
   });
 
-  router.register('session.create', async (p) => {
+  const starting = new Map<string, Promise<import('@aieditor/shared').SessionSummary>>();
+  async function create(p: import('@aieditor/shared').ParsedParams<'session.create'>) {
     const repo = await ctx.repos.requireLocation(p.repoId);
     let cwd: string;
     // A plain folder has no worktrees: its sessions work in the folder itself.
@@ -146,6 +157,7 @@ export function registerSessions(
     }
     return reg.create({
       repoId: p.repoId,
+      taskStart: p.taskStart,
       taskRepoId: await mainTaskRepo(p.repoId, repo.path),
       cwd,
       provider: p.provider,
@@ -156,6 +168,20 @@ export function registerSessions(
       ...(p.effort ? { effort: p.effort } : {}),
       ...(p.prompt ? { prompt: p.prompt } : {}),
     });
+  }
+  router.register('session.create', (p) => {
+    if (!p.taskStart) return create(p);
+    if (!p.prompt?.trim()) return fail('bad_request', 'Write an opening prompt.');
+    const key = p.repoId + ':' + p.taskStart.clientSendId;
+    const existing = reg
+      .list()
+      .find((s) => s.repoId === p.repoId && s.taskStartId === p.taskStart?.clientSendId);
+    if (existing) return existing;
+    const pending = starting.get(key);
+    if (pending) return pending;
+    const result = create(p).finally(() => starting.delete(key));
+    starting.set(key, result);
+    return result;
   });
 
   router.register('session.prompt', async (p, caller) => {
@@ -251,3 +277,5 @@ export function registerSessions(
   });
   return { agentProcesses };
 }
+
+export { mainTaskRepo };

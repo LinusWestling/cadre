@@ -11,6 +11,7 @@ export * from './domain/harnesses.ts';
 export * from './domain/knowledge.ts';
 export * from './domain/liveSummary.ts';
 export * from './domain/notificationPreferences.ts';
+export * from './domain/plan.ts';
 export * from './domain/system.ts';
 export * from './domain/usage.ts';
 export * from './events.ts';

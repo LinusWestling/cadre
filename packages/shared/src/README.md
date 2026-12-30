@@ -85,6 +85,8 @@ choice, optional ActivityKit push-to-start token, and a separate 32-byte AES key
 connection. `push.native.activity` sets the push-to-start token when key is omitted, or adds or removes the update token for one activity key. These are device-only
 methods; alert plaintext never goes to the relay (D118).
 
+Plan contracts live in `domain/plan.ts` and `methods/plan.ts`. Protocol 2 requires task identities for the new board writer.
+
 ## Optional Connect channel (unreleased)
 
 `connectProtocol()` lazy-loads the same endpoint module on desktop and iPhone. The host supplies the
@@ -94,7 +96,7 @@ application traffic. The relay transports ordered binary messages of up to 65,53
 runs fresh noise-libp2p XX with prologue `cadre-connect/v1`. There is no plaintext fallback.
 
 `connectFrames.ts` carries a four-byte big-endian size followed by a flag and a UTF-8 array of up to 32
-v1 frames (4 MiB limit, 8 ms batch, 8 MiB queue). Flag 1 is standalone gzip for an explicitly eligible
+protocol 2 frames (4 MiB limit, 8 ms batch, 8 MiB queue). Flag 1 is standalone gzip for an explicitly eligible
 large Git status result. Requests, credentials, chat, approval and mixed batches use 0. No shared compression
 state. `connectText.ts` optionally replaces the last matching agent item's text prefix by its UTF-16
 length in a top-level `prefix` field. A new channel starts empty. A type `close` with an authenticated

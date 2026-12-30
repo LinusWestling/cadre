@@ -8,9 +8,9 @@ import {
 } from '@aieditor/shared';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAction } from '../../api/action.ts';
-import { Segmented } from '../../design/controls.tsx';
-import { Icon } from '../../design/Icon.tsx';
+import { IconButton, Segmented } from '../../design/controls.tsx';
 import type { Origin } from '../../design/motion.ts';
+import { PortalPopover } from '../../design/Popover.tsx';
 import { StatusNote } from '../../design/StatusNote.tsx';
 import type { useAgentList } from '../../domains/agents/data.ts';
 import { clampEffort } from '../../domains/agents/effort.ts';
@@ -182,8 +182,6 @@ export function DraftChat({
     [autoFocus, repoId],
   );
 
-  const branch = (inWindow ? repo.head.branch : null) ?? 'its current branch';
-
   const [send, busy] = useAction(async (text: string, images?: ComposerImage[], origin?: Origin) => {
     if (!repoId || !info || !usable) return false;
     onStarting();
@@ -240,11 +238,6 @@ export function DraftChat({
       submittedFrom.current = undefined;
     }
   });
-  const workspace = folder
-    ? 'Works directly in this folder. Git worktrees require a repository.'
-    : ownWt
-      ? 'Creates a separate branch and folder. Your current checkout stays as it is.'
-      : `Works in the real checkout on ${branch}. The agent can edit your current files.`;
   const hasProject = repos.length > 0;
   const connectAction =
     desktop && hasProject && !usable ? (
@@ -290,20 +283,6 @@ export function DraftChat({
       )}
       <div className="ag-draft-body" hidden={busy && !!opening}>
         <div className="ag-draft-col">
-          <div className="stack gap-2">
-            <h1 className="ag-draft-h">
-              {target ? `${usable ? 'Start with' : 'Explore'} ${target.name}` : 'New session'}
-            </h1>
-            <p className="t2">
-              {!hasProject
-                ? 'Open a project first.'
-                : usable
-                  ? `${PROVIDERS[provider].label} is ready. Try a short project tour or describe your own task.`
-                  : agents === null
-                    ? 'Checking for an available agent…'
-                    : 'You can explore now and keep a draft while you connect an agent.'}
-            </p>
-          </div>
           {error && (
             <StatusNote tone="error" title="Your task wasn’t sent">
               Your draft is still here. {error}
@@ -367,7 +346,6 @@ export function DraftChat({
               }
               header={
                 <>
-                  <span className="cap ag-cmp-where">Where</span>
                   <DraftRepoPicker repoId={repoId} onPick={pickRepo} />
                   {!folder && repoId && (
                     <Segmented
@@ -381,13 +359,7 @@ export function DraftChat({
                     />
                   )}
                   {folder && <span className="chip">In the folder</span>}
-                  {mainBusy && !folder && (
-                    <span className="xs warn-t ell ag-cmp-busy">
-                      {ownWt
-                        ? 'Another session is working in the project folder'
-                        : 'Another session is working here'}
-                    </span>
-                  )}
+                  {mainBusy && !folder && <WorkspaceInfo ownWt={ownWt} />}
                 </>
               }
               blocked={
@@ -406,29 +378,6 @@ export function DraftChat({
               onSend={async (text, images, origin) => !busy && (await send(text, images, origin)) === true}
             />
           </div>
-          {repoId && <p className="t2 sm ag-workspace-note">{workspace}</p>}
-          {hasProject && (
-            <div className="card pad ag-first-starter" data-testid="starter-tasks">
-              <div className="row gap-3 wrap">
-                <Icon name="read" />
-                <div className="grow">
-                  <b>{STARTER_TASK.label}</b>
-                  <p className="sm t2">Ask for a guided tour with no edits or commands.</p>
-                </div>
-                <button
-                  type="button"
-                  className="btn sm"
-                  disabled={busy}
-                  onClick={() => composer.current?.fill(STARTER_TASK.text)}
-                >
-                  Use prompt
-                </button>
-              </div>
-            </div>
-          )}
-          {first.repoId === repoId && desktop && (
-            <p className="sm t3">You can set up phone access later in Settings.</p>
-          )}
         </div>
       </div>
       {yoloAsk && (
@@ -444,5 +393,63 @@ export function DraftChat({
         />
       )}
     </section>
+  );
+}
+
+export function WorkspaceInfo({ ownWt }: { ownWt: boolean }) {
+  const [open, setOpen] = useState(false);
+  const message = ownWt
+    ? 'Another session is working in the project folder'
+    : 'Another session is working here';
+  // The portal sits a few pixels away from the button. Allow the pointer to cross that gap.
+  const button = useRef<HTMLButtonElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const keepOpen = () => clearTimeout(timer.current);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const show = () => {
+    keepOpen();
+    setOpen(true);
+  };
+  const close = () => {
+    keepOpen();
+    setOpen(false);
+  };
+  const leave = () => {
+    keepOpen();
+    timer.current = setTimeout(() => {
+      if (!button.current?.matches(':focus-visible')) setOpen(false);
+    }, 200);
+  };
+  return (
+    <>
+      <IconButton
+        ref={button}
+        className="ag-cmp-busy"
+        icon="info"
+        label={message}
+        title={undefined}
+        ghost
+        size="s"
+        onMouseEnter={show}
+        onMouseLeave={leave}
+        onFocus={show}
+        onClick={show}
+        onBlur={close}
+      />
+      {open && (
+        <PortalPopover
+          className="ag-workspace-tip"
+          anchor={button.current}
+          width={260}
+          fit={70}
+          align="right"
+          onClose={close}
+        >
+          <div role="tooltip" className="sm" onMouseEnter={keepOpen} onMouseLeave={leave}>
+            {message}
+          </div>
+        </PortalPopover>
+      )}
+    </>
   );
 }

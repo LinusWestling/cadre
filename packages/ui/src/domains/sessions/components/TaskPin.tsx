@@ -43,6 +43,7 @@ export function RepoTaskPin({
   task,
   archived,
   onOpen,
+  picked,
   phone = false,
   rail = false,
 }: {
@@ -50,6 +51,8 @@ export function RepoTaskPin({
   task: SessionTask;
   archived: boolean;
   onOpen?: (() => void) | undefined;
+  /** During archive selection, onOpen toggles the row. */
+  picked?: boolean | undefined;
   phone?: boolean;
   rail?: boolean;
 }) {
@@ -61,7 +64,7 @@ export function RepoTaskPin({
   const { archive, restore, busy } = useTaskArchive();
   const action = archived ? 'Restore task' : 'Archive task';
   const toggle = async () => {
-    if (await (archived ? restore : archive)(repoId, task.revision)) setOpen(false);
+    if (await (archived ? restore : archive)(repoId, task.revision, task.id)) setOpen(false);
   };
   const Panel = phone ? Sheet : Modal;
   const details = open && taskStatus(task);
@@ -82,46 +85,52 @@ export function RepoTaskPin({
           <button
             type="button"
             className="bare task-pin"
-            role={phone ? undefined : 'treeitem'}
+            {...(!phone && { role: 'treeitem', 'aria-selected': picked })}
             onClick={show}
             data-testid="task-pin"
             title={task.title}
           >
-            <TaskRing task={task} />
+            {picked === undefined ? (
+              <TaskRing task={task} />
+            ) : (
+              <span className={`chk${picked ? ' on' : ''}`} aria-hidden="true" />
+            )}
             <span className="grow">
               <span className="ell b">{task.title}</span>
               <span className="ell t2 sm">
                 {(archived || phone) && `${name} · `}
-                <RollingNumber value={taskRowText(task)} />
+                {archived ? taskRowText(task) : <RollingNumber value={taskRowText(task)} />}
               </span>
             </span>
-            <Icon name="cr" size="s" />
+            {picked === undefined && <Icon name="cr" size="s" />}
           </button>
-          <span className="task-pin-actions">
-            <IconButton
-              ghost
-              size="s"
-              icon={archived ? 'undo' : 'archive'}
-              label={`${action} · ${task.title}`}
-              title={action}
-              disabled={busy}
-              data-testid={archived ? 'task-restore' : 'task-archive'}
-              onClick={() => void toggle()}
-            />
-            {archived && (
+          {picked === undefined && (
+            <span className="task-pin-actions">
               <IconButton
                 ghost
                 size="s"
-                className="bad"
-                icon="trash"
-                label={`Delete archived task · ${task.title}`}
-                title="Delete archived task"
+                icon={archived ? 'undo' : 'archive'}
+                label={`${action} · ${task.title}`}
+                title={action}
                 disabled={busy}
-                data-testid="task-delete-archived"
-                onClick={() => setDeleting(true)}
+                data-testid={archived ? 'task-restore' : 'task-archive'}
+                onClick={() => void toggle()}
               />
-            )}
-          </span>
+              {archived && (
+                <IconButton
+                  ghost
+                  size="s"
+                  className="bad"
+                  icon="trash"
+                  label={`Delete archived task · ${task.title}`}
+                  title="Delete archived task"
+                  disabled={busy}
+                  data-testid="task-delete-archived"
+                  onClick={() => setDeleting(true)}
+                />
+              )}
+            </span>
+          )}
         </div>
       )}
       {deleting && <DeleteArchivedTasks tasks={[{ repoId, task }]} onClose={() => setDeleting(false)} />}
@@ -135,6 +144,7 @@ export function RepoTaskPin({
                   {name} · {taskRowText(task)}
                 </div>
                 <strong className="lg">{task.title}</strong>
+                {task.description && <div className="pre-wrap">{task.description}</div>}
               </div>
               {[...details.open, ...details.verified].map(({ criterion, index }) => (
                 <TaskCriterion key={`${index}-${criterion.text}`} criterion={criterion} phone={phone} />

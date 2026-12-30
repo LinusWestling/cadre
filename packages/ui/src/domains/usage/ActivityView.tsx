@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { Orb } from '../../design/Orb.tsx';
 import type { OrbShape } from '../../design/orb.ts';
+import { Menu } from '../../design/Popover.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { countTitle } from '../sessions/list.ts';
 import { fmtReset } from './format.ts';
@@ -10,6 +12,8 @@ export function ActivityView({
   activity: a,
   shape,
   elapsed,
+  action,
+  firstResult,
   onToggle,
   usage,
   subs,
@@ -18,6 +22,8 @@ export function ActivityView({
   activity: Activity;
   shape: OrbShape;
   elapsed: string;
+  action: (() => void) | undefined;
+  firstResult: string | false | null | undefined;
   onToggle: () => void;
   usage?: { expanded: boolean; controls?: string; popup?: 'dialog' };
   subs:
@@ -25,28 +31,58 @@ export function ActivityView({
     | undefined;
   now: number;
 }) {
+  const [resumeAt, setResumeAt] = useState<HTMLElement | null>(null);
+  const resume = (a.kind === 'stopped' || a.kind === 'failed') && action;
   const paused = a.kind === 'paused';
   const text = paused
     ? `Paused until ${a.until ? fmtReset(a.until, new Date(now)) : 'the limit resets'}`
     : a.text;
+  const label = paused
+    ? 'Limit reached'
+    : a.kind === 'working' && elapsed
+      ? 'Working'
+      : a.kind === 'done'
+        ? text.replace('Done in ', 'Done ')
+        : a.kind === 'failed'
+          ? 'Failed'
+          : text;
+  const title = [
+    text,
+    a.kind === 'working' && a.detail,
+    a.kind === 'done' && firstResult,
+    action && (a.kind === 'failed' || a.kind === 'stopped') && 'Resume session',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  if (a.kind === 'ready' && !subs) return null;
   return (
     <div className="sb-act">
-      <button
-        type="button"
-        className="sb-main"
-        onClick={onToggle}
-        aria-live="polite"
-        aria-expanded={usage?.expanded}
-        aria-controls={usage?.controls}
-        aria-haspopup={usage?.popup}
-        title={usage ? text : undefined}
-        data-testid="status-text"
-      >
-        <Orb shape={shape} className={`sb-orb ${a.kind}`} />
-        <span className={`sb-what${a.kind === 'working' ? ' live' : ''}`}>{text}</span>
-        {a.kind === 'working' && a.detail && <span className="sb-dim sb-cut">· {a.detail}</span>}
-        {a.kind === 'working' && elapsed && <span className="sb-dim sb-el">{elapsed}</span>}
-      </button>
+      {a.kind !== 'ready' && (
+        <button
+          type="button"
+          className="sb-main"
+          onClick={resume ? (e) => setResumeAt(resumeAt ? null : e.currentTarget) : (action ?? onToggle)}
+          aria-live="polite"
+          aria-expanded={resume ? !!resumeAt : action ? undefined : usage?.expanded}
+          aria-controls={action ? undefined : usage?.controls}
+          aria-haspopup={resume ? 'menu' : action ? undefined : usage?.popup}
+          title={title}
+          aria-label={title}
+          data-testid="status-text"
+        >
+          <Orb shape={shape} className={`sb-orb ${a.kind}`} />
+          <span className={`sb-what${a.kind === 'working' ? ' live' : ''}`}>{label}</span>
+
+          {a.kind === 'working' && elapsed && <span className="sb-dim sb-el">{elapsed}</span>}
+        </button>
+      )}
+      {resume && resumeAt && (
+        <Menu
+          anchor={resumeAt}
+          onClose={() => setResumeAt(null)}
+          items={[{ label: 'Resume session', icon: 'refresh', run: resume }]}
+        />
+      )}
       {subs && (
         <button
           type="button"
@@ -67,7 +103,6 @@ export function ActivityView({
           <RollingNumber value={`${subs.active}/${subs.total}`} />
         </button>
       )}
-      <button type="button" className="sb-fill" tabIndex={-1} aria-hidden="true" onClick={onToggle} />
     </div>
   );
 }

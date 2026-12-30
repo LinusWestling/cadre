@@ -1,5 +1,6 @@
 import { type ReactNode, useLayoutEffect, useRef } from 'react';
 import { reducedMotion, settle } from '../../design/motion.ts';
+import { NotesView } from '../../domains/plan/NotesView.tsx';
 import { PhoneChat } from './chat/PhoneChat.tsx';
 import { NewSession } from './NewSession.tsx';
 import { type Page, usePages } from './nav.ts';
@@ -41,6 +42,8 @@ export function PhoneMain({ onUnpaired }: { onUnpaired: () => void }) {
         return <PhoneChat showTask={!!p.task} sessionId={p.id} staleReq={p.req ?? null} nav={nav} />;
       case 'new':
         return <NewSession nav={nav} preset={p.preset} />;
+      case 'notes':
+        return <NotesView mobile={{ back: nav.back, open: nav.notes, target: p.target }} />;
       case 'profile':
         return <ProfilePage nav={nav} onUnpaired={onUnpaired} />;
       case 'home':
@@ -48,7 +51,12 @@ export function PhoneMain({ onUnpaired }: { onUnpaired: () => void }) {
     }
   };
   const covered = top.v !== 'home';
-  const over = [...(covered ? [top] : []), ...(leaving ? [leaving] : [])];
+  const list = top.v === 'notes' && top.target ? pages.at(-2) : undefined;
+  const over = [
+    ...(list?.v === 'notes' ? [list] : []),
+    ...(covered ? [top] : []),
+    ...(leaving ? [leaving] : []),
+  ];
 
   return (
     <>
@@ -60,7 +68,7 @@ export function PhoneMain({ onUnpaired }: { onUnpaired: () => void }) {
           ref={p === top ? active : null}
           key={p.key}
           className={`ppage over${p === leaving ? ' out' : ''}`}
-          inert={p === leaving}
+          inert={p !== top}
         >
           {body(p)}
         </div>

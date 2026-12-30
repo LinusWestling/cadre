@@ -1,8 +1,10 @@
 import path from 'node:path';
 import {
+  APP_SLUG,
   APPROVAL_MODES,
   BACKEND_IDS,
   EFFORT_ID_RE,
+  GITHUB_POLL_MINUTES,
   HUB_LIMITS,
   PROMPT_KEYS,
   PROMPT_TEXT_MAX,
@@ -94,6 +96,7 @@ const FULL = {
   idleSleepMin: z.number().int().min(0).max(1440),
   memoryLimitMb: z.number().int().min(0).max(65536),
   memoryStopMb: z.number().int().min(0).max(262144),
+  githubPollMinutes: z.int().min(GITHUB_POLL_MINUTES.min).max(GITHUB_POLL_MINUTES.max),
   autoResumeParents: z.boolean(),
   hub: z
     .object({
@@ -251,6 +254,13 @@ export function normalizeStored(stored: unknown, defaults: Settings): Settings {
     }
     if ((key === 'hub' || key === 'remote') && typeof v === 'object' && v !== null) {
       const old = v as Record<string, unknown>;
+      // Settings files also persist the built-in relay. Leave self-hosted origins alone.
+      if (
+        key === 'remote' &&
+        old.pushRelayUrl === `https://${APP_SLUG}-push-relay.taskie-backend.workers.dev`
+      ) {
+        v = { ...old, pushRelayUrl: defaults.remote.pushRelayUrl };
+      }
       // Files written before the tree limit existed still carry the old default of 4 children:
       // that was never the user's pick, so it moves up to the new default.
       if (key === 'hub' && old.maxRunningTotal === undefined && old.maxRunningChildren === 4) {

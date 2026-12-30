@@ -88,6 +88,17 @@ it.each(['desktop', 'self'])('pairs, filters and durably revokes (%s)', async (b
     expect(await devices.verify(token)).toBeNull();
     expect(await devices.verify(token, d.id)).toBeNull();
     expect(await devices.verify(token, p.id)).toEqual({ deviceId: welcome.deviceId });
+    expect(
+      await call('devices.allowNotifications', { deviceId: welcome.deviceId, allowed: true }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
+    expect(devices.notificationsAllowed(String(welcome.deviceId))).toBe(false);
+    expect(await call('session.board', { repoId: session.repoId })).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
     expect(await call('session.close', { sessionId: session.id })).toMatchObject({
       ok: false,
       error: { code: 'forbidden' },
@@ -242,7 +253,13 @@ it.each(['transient', 'persistent'])(
       await devices.close();
       expect(write).toHaveBeenCalledTimes(2);
       expect(await result).toMatchObject({ ok: failure === 'transient' });
-      if (failure === 'transient') {
+      if (failure === 'persistent') {
+        expect(devices.list()).toMatchObject([
+          { id: deviceId, revokePending: true, notificationsAllowed: false },
+        ]);
+        expect(await devices.verify(token, 'pin')).toBeNull();
+      } else {
+        expect(devices.list()).toEqual([]);
         await devices.load();
         expect(await devices.verify(token, 'pin')).toBeNull();
       }

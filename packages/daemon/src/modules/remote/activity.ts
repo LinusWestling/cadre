@@ -406,7 +406,7 @@ export class NativeActivityNotifier {
   ): Promise<void> {
     const [deviceId] = key.split(':') as [string];
     if (
-      this.#d.devices.get(deviceId)?.nativePush !== registration ||
+      !this.#d.devices.canDeliverNative(deviceId, registration) ||
       this.#d.connectedDeviceIds().has(deviceId)
     )
       return;
@@ -502,15 +502,15 @@ export class NativeActivityNotifier {
       if (
         !current() ||
         this.#d.connectedDeviceIds().has(deviceId) ||
-        this.#d.devices.get(deviceId)?.nativePush !== registration ||
+        !this.#d.devices.canDeliverNative(deviceId, registration) ||
         (event !== 'start' && registration.activities[sessionId] !== targetToken)
       )
         return;
       const period = this.#periods.get(key);
       const result = await sender.sendActivity(registration, request);
-      // It rang, even if the phone's tokens were replaced meanwhile.
-      if (result.ok && request.notify && this.#periods.get(key) === period) this.#attention.add(key);
+      // A permission save pauses new sends. It cannot undo delivery to the same registration.
       if (this.#d.devices.get(deviceId)?.nativePush !== registration) return;
+      if (result.ok && request.notify && this.#periods.get(key) === period) this.#attention.add(key);
       if (result.revoked) {
         this.#lastUpdate.delete(key);
         this.#sent.delete(key);

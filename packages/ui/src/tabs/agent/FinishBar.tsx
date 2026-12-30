@@ -6,9 +6,11 @@ import {
   type WorktreeInfo,
 } from '@aieditor/shared';
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useAction } from '../../api/action.ts';
-import { Dot } from '../../design/Dot.tsx';
+import { Icon } from '../../design/Icon.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
+import { Menu, type MenuItem } from '../../design/Popover.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { useTaskResult } from '../../domains/git/data.ts';
 import { useWorktreeActions, useWorktrees } from '../../domains/git/worktrees.ts';
@@ -30,8 +32,7 @@ import {
   taskCheckout,
   turnOutcome,
 } from './finishBarState.ts';
-import { TaskChecks, TaskPullRequest } from './TaskActions.tsx';
-import './finishEvidence.css';
+import { useTaskChecks, useTaskPullRequest } from './TaskActions.tsx';
 
 /** Share the branch lookup with the chat header. A session's repoId can be its parent checkout. */
 export function useFinishBar(
@@ -59,148 +60,142 @@ export function useFinishBar(
   const previews = usePreviewFiles(wt?.repoId);
   const outcome = eligible ? turnOutcome(session, items) : null;
   const show = items.length > 0 || outcome !== 'Finished';
+  const status = outcome && resultStatus(outcome, task.data, task.loading);
+  const showChecks =
+    !!status &&
+    !!wt?.repoId &&
+    !trees.error &&
+    !task.error &&
+    (status.label === 'Verified' || status.label === 'Checking…' || status.label === 'Checks failed');
   return {
     worktrees: trees.list,
-    finish: show && outcome ? { session, trees, wt, task, outcome, previews: previews.data ?? [] } : null,
+    finish:
+      show && outcome && status
+        ? { status, showChecks, session, trees, wt, task, outcome, previews: previews.data ?? [] }
+        : null,
   };
 }
 
 type Bar = NonNullable<ReturnType<typeof useFinishBar>['finish']>;
 
-export function FinishBar({ bar, firstResult }: { bar: Bar; firstResult?: string | null | false }) {
-  const { trees, wt, task, session, outcome, previews } = bar;
+export function ChangesButton({
+  files,
+  additions,
+  deletions,
+  partial,
+  onReview,
+  title,
+  disabled,
+}: {
+  files: number;
+  additions: number;
+  deletions: number;
+  partial?: boolean | undefined;
+  onReview: () => void;
+  title?: string | undefined;
+  disabled?: boolean;
+}) {
+  const count = filesChangedText(files);
+  return (
+    <button
+      type="button"
+      className="ag-review"
+      aria-label={`Review changes · ${count}`}
+      title={[title, count, partial && 'Partial line counts'].filter(Boolean).join(' · ')}
+      onClick={onReview}
+      disabled={disabled}
+    >
+      <Icon name="layers" size="s" />
+      <span className="ag-review-label">Review</span>
+      <span>
+        <RollingNumber value={files} />
+        <span className="ag-review-unit">{files === 1 ? ' file' : ' files'}</span>
+      </span>
+      <span className="ag-review-lines">
+        <RollingNumber value={`+${additions}`} className="add-t" />
+        <RollingNumber value={`−${deletions}`} className="del-t" />
+        {partial && '…'}
+      </span>
+    </button>
+  );
+}
+
+export function FinishBar({
+  bar,
+  firstResult,
+  showChecks,
+}: {
+  bar: Bar;
+  showChecks: boolean;
+  firstResult?: string | null | false;
+}) {
+  const { trees, wt, task, session, previews } = bar;
   const { setTab } = useApp();
-  const result = task.data;
-  const revision = result?.revision;
-  const checkState = result?.checks.state;
-  const [run, setRun] = useState<{ session: string; revision: string } | null>(null);
-  useEffect(() => {
-    setRun((previous) => {
-      if (!revision || !checkState) return null;
-      const nextRun = checkRun(
-        previous?.session === session.id ? previous.revision : null,
-        revision,
-        checkState,
-      );
-      return nextRun ? { session: session.id, revision: nextRun } : null;
-    });
-  }, [session.id, revision, checkState]);
-  const status = resultStatus(outcome, result, task.loading);
   const error =
     trees.error?.message ??
     task.error?.message ??
     (!trees.loading && !wt?.repoId ? 'This checkout is no longer available.' : null);
   const preview = wt?.repoId ? newestOutput(previews, wt.repoId, session.id) : undefined;
-  const first = outcome === 'Finished' && firstResult;
+  const openFile =
+    preview && wt
+      ? () => {
+          requestPreview(encodeURI(`${wt.path}/${preview.path}`));
+          setTab('preview');
+        }
+      : undefined;
+  if (error)
+    return (
+      <button
+        type="button"
+        className="ag-retry"
+        title={error}
+        onClick={() => {
+          trees.reload();
+          task.reload();
+        }}
+      >
+        Retry changes
+      </button>
+    );
+  if (!task.data || !wt?.repoId) return null;
   return (
-    <div className="ag-finish" data-testid="finish-bar">
-      <div className="min0" role="status">
-        <div className="ag-finish-title">
-          <Dot tone={status.tone} />
-          {status.label}
-          {result && (
-            <span
-              className={
-                run?.session === session.id &&
-                run.revision === result.revision &&
-                result.checks.state === 'passed'
-                  ? 'finish-evidence reveal'
-                  : 'finish-evidence'
-              }
-              onAnimationEnd={(event) => {
-                if (event.target === event.currentTarget) setRun(null);
-              }}
-            >
-              <RollingNumber value={filesChangedText(result.files)} />
-              {result.files > 0 && (
-                <span className="ag-finish-lines">
-                  <RollingNumber value={`+${result.additions}`} className="add-t" />{' '}
-                  <RollingNumber value={`−${result.deletions}`} className="del-t" />
-                  {result.partial && (
-                    <span className="t2" title="Some untracked files exceeded the size or count limit">
-                      {' '}
-                      · Partial line counts
-                    </span>
-                  )}
-                </span>
-              )}
-            </span>
-          )}
-        </div>
-        {first && (
-          <div className="ag-finish-context" data-testid="first-task-result">
-            {first}
-          </div>
-        )}
-        <div className="ag-finish-context">
-          {error ??
-            (result && wt ? (
-              <>
-                {wt.isMain ? 'Main checkout' : 'Worktree'} · {result.branch ?? 'Detached HEAD'}
-                {result.base
-                  ? ` vs ${result.base}`
-                  : result.head
-                    ? result.dirty
-                      ? ' · Uncommitted changes'
-                      : ' · Clean'
-                    : ' · No commits yet'}
-                {result.blocked && ` · ${result.blocked}`}
-              </>
-            ) : (
-              'Reading changes…'
-            ))}
-        </div>
-      </div>
-      <div className="ag-finish-actions">
-        {error && (
-          <button
-            type="button"
-            className="btn sm"
-            onClick={() => {
-              trees.reload();
-              task.reload();
-            }}
-          >
-            Retry
-          </button>
-        )}
-        {preview && wt && (
-          <button
-            type="button"
-            className="btn sm"
-            title={preview.path}
-            onClick={(e) => {
-              requestPreview(
-                encodeURI(`${wt.path}/${preview.path}`),
-                e.detail ? e.currentTarget.getBoundingClientRect() : null,
-              );
-              setTab('preview');
-            }}
-          >
-            Open preview
-          </button>
-        )}
-        {result && wt?.repoId && !error && (
-          <TaskActions key={session.id} bar={bar} task={result} wt={wt} repoId={wt.repoId} />
-        )}
-      </div>
-    </div>
+    <TaskActions
+      key={`${session.id}/${task.data.github}/${task.data.branch}`}
+      showChecks={showChecks}
+      bar={bar}
+      task={task.data}
+      wt={wt}
+      repoId={wt.repoId}
+      firstResult={firstResult || undefined}
+      openFile={openFile}
+    />
   );
 }
 
 function TaskActions({
+  showChecks,
   bar,
+  openFile,
+  firstResult,
   task,
   wt,
   repoId,
 }: {
   bar: Bar;
+  showChecks: boolean;
+  firstResult: string | undefined;
+  openFile: (() => void) | undefined;
   task: GitTaskResult;
   wt: WorktreeInfo;
   repoId: string;
 }) {
   const { api, setTab } = useApp();
-  const { trees, session, outcome } = bar;
+  const { trees, session, outcome, status } = bar;
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [run, setRun] = useState<string | null>(null);
+  useEffect(() => {
+    setRun((previous) => checkRun(previous, task.revision, task.checks.state));
+  }, [task.revision, task.checks.state]);
   const { busy, merge } = useWorktreeActions(
     trees.list,
     () => {
@@ -234,76 +229,130 @@ function TaskActions({
   const disabled = busy || bar.task.loading;
   const changed = task.files > 0 || task.dirty;
   const finished = outcome === 'Finished';
+  const checks = useTaskChecks({ repoId, path: wt.path, task, disabled, reload: bar.task.reload });
+  const pr = useTaskPullRequest({
+    repoId,
+    task,
+    enabled: finished && changed,
+    title: session.title,
+    disabled,
+    onReview: review,
+  });
+  const items: MenuItem[] = [{ label: checks.label, icon: 'check', run: checks.open }];
+  if (changed)
+    items.push({
+      label: starting ? 'Starting review…' : `Ask ${PROVIDERS[pick.provider].label} to review`,
+      icon: 'agent',
+      disabled: disabled || starting || !pick.status.ok,
+      run: () => void start(),
+    });
+  if (finished && task.github && task.branch && task.prBase)
+    items.push({ label: pr.label, icon: 'branch', disabled, run: pr.open });
+  if (finished && target)
+    items.push({
+      label: `Merge into ${target.branch}…`,
+      icon: 'merge',
+      disabled,
+      run: () => setConfirm(task.revision),
+    });
+  if (openFile) items.push({ label: 'Open latest file', icon: 'file', run: openFile });
+
+  const context = [firstResult, task.branch, task.base && `vs ${task.base}`, task.blocked]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <>
-      <TaskChecks repoId={repoId} path={wt.path} task={task} disabled={disabled} reload={bar.task.reload} />
-      {changed && (
+      {showChecks && (
         <button
           type="button"
-          className="btn sm"
-          disabled={disabled || starting || !pick.status.ok}
-          aria-busy={starting}
-          title={
-            pick.status.ok
-              ? 'Start an independent review in a new chat in this checkout'
-              : 'Connect an agent first'
-          }
-          onClick={() => void start()}
+          className="ag-check-status"
+          data-tone={status.tone}
+          onClick={checks.open}
+          aria-label={status.label}
+          title={checks.label}
         >
-          {starting ? 'Starting review…' : `Ask ${PROVIDERS[pick.provider].label} to review`}
+          {status.tone === 'ok' ? (
+            <svg
+              aria-hidden="true"
+              className={run === task.revision ? 'check-ring finish' : 'check-ring'}
+              viewBox="0 0 24 24"
+              onAnimationEnd={(e) => {
+                if (e.target === e.currentTarget) setRun(null);
+              }}
+            >
+              <circle cx="12" cy="12" r="9" pathLength={1} />
+              <path d="M8 12l3 3 5-6" pathLength={1} />
+            </svg>
+          ) : (
+            <Icon name={status.tone === 'err' ? 'warn' : 'clock'} size="s" />
+          )}
+          <span className="ell">{status.label}</span>
         </button>
       )}
-      {finished && target && (
-        <button
-          type="button"
-          className="btn sm"
-          disabled={disabled}
-          aria-busy={busy}
-          onClick={() => setConfirm(task.revision)}
-        >
-          {busy ? 'Merging' : 'Merge'} into <span className="ell">{target.branch}</span>…
-        </button>
+      {changed ? (
+        <div className="ag-finish" data-testid="finish-bar">
+          <ChangesButton
+            files={task.files}
+            additions={task.additions}
+            deletions={task.deletions}
+            partial={task.partial}
+            onReview={review}
+            title={context}
+            disabled={busy}
+          />
+          <button
+            type="button"
+            className="ag-more"
+            aria-label="Change actions"
+            title="Checks, review and pull request"
+            aria-haspopup="menu"
+            aria-expanded={!!anchor}
+            onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
+          >
+            <Icon name="cd" size="s" />
+          </button>
+          {anchor && <Menu items={items} anchor={anchor} width={244} onClose={() => setAnchor(null)} />}
+        </div>
+      ) : (
+        openFile && (
+          <button type="button" className="ag-review" onClick={openFile}>
+            <Icon name="file" size="s" /> Open file
+          </button>
+        )
       )}
-      {target && confirm === task.revision && finished && (
-        <ConfirmModal
-          title={`Merge into ${target.branch}?`}
-          glyph="merge"
-          confirmLabel={task.dirty ? 'Commit and merge' : 'Merge'}
-          busy={busy}
-          onCancel={() => setConfirm(null)}
-          onConfirm={() => {
-            setConfirm(null);
-            void merge(wt, task.revision);
-          }}
-          body={
-            <>
-              This will{' '}
-              {task.dirty && (
-                <>
-                  commit <b>all uncommitted changes</b> in {wt.path} and{' '}
-                </>
-              )}
-              merge {task.branch} into {target.branch} in {target.path}.{' '}
-              {task.checks.state !== 'passed' && 'These changes have not passed local checks.'}
-            </>
-          }
-        />
-      )}
-      {finished && task.github && task.branch && task.prBase && (
-        <TaskPullRequest
-          key={`${task.github}/${task.branch}`}
-          repoId={repoId}
-          task={task}
-          title={session.title}
-          disabled={disabled}
-          onReview={review}
-        />
-      )}
-      {changed && (
-        <button type="button" className="btn sm pri" disabled={busy} onClick={review}>
-          Review changes
-        </button>
-      )}
+      {(checks.dialog || pr.dialog || confirm) &&
+        createPortal(
+          <>
+            {checks.dialog}
+            {pr.dialog}
+            {target && confirm === task.revision && finished && (
+              <ConfirmModal
+                title={`Merge into ${target.branch}?`}
+                glyph="merge"
+                confirmLabel={task.dirty ? 'Commit and merge' : 'Merge'}
+                busy={busy}
+                onCancel={() => setConfirm(null)}
+                onConfirm={() => {
+                  setConfirm(null);
+                  void merge(wt, task.revision);
+                }}
+                body={
+                  <>
+                    This will{' '}
+                    {task.dirty && (
+                      <>
+                        commit <b>all uncommitted changes</b> in {wt.path} and{' '}
+                      </>
+                    )}
+                    merge {task.branch} into {target.branch} in {target.path}.{' '}
+                    {task.checks.state !== 'passed' && 'These changes have not passed local checks.'}
+                  </>
+                }
+              />
+            )}
+          </>,
+          document.querySelector('.win.app') ?? document.body,
+        )}
     </>
   );
 }

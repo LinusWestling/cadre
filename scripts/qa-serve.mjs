@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_NAME, APP_ENV_PREFIX as PREFIX } from '../packages/shared/src/app.ts';
+import { PROTOCOL_VERSION } from '../packages/shared/src/protocol.ts';
 import { seed } from './qa-seed.mjs';
 import { qaRequest, qaUiEnv, stageUi } from './qa-ui.mjs';
 
@@ -152,7 +153,7 @@ async function openRepos(base, tok, paths) {
     ws.onopen = resolve;
     ws.onerror = () => reject(new Error('could not open /ws'));
   });
-  await qaRequest(ws, { type: 'hello', protocol: 1, token: tok });
+  await qaRequest(ws, { type: 'hello', protocol: PROTOCOL_VERSION, token: tok });
   let id = 0;
   for (const p of paths) {
     const r = await qaRequest(ws, { type: 'req', id: ++id, method: 'repo.open', params: { path: p } });

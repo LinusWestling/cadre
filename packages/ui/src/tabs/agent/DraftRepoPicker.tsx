@@ -44,22 +44,19 @@ export function DraftRepoPicker({
         <span className="ell ag-draft-repo">{cur ? labelOf(cur) : 'Choose a project'}</span>
         <Icon name="cd" size="s" />
       </button>
-      {available && (
-        <IconButton
-          icon="plus"
-          label="Add project folder…"
-          size="s"
-          ghost
-          disabled={busy}
-          onClick={() => void openFolder()}
-          data-testid="draft-repo-add"
-        />
-      )}
       {anchor && (
         <RepoMenu
           anchor={anchor}
           repoId={repoId}
-          canRemove={available}
+          onAdd={
+            available
+              ? () => {
+                  setAnchor(null);
+                  void openFolder();
+                }
+              : undefined
+          }
+          adding={busy}
           onPick={onPick}
           onRemoved={(id) => picked.current === id && onPick(null)}
           onClose={() => setAnchor(null)}
@@ -77,14 +74,16 @@ const FRAME_H = 62;
 function RepoMenu({
   anchor,
   repoId,
-  canRemove,
+  onAdd,
+  adding,
   onPick,
   onRemoved,
   onClose,
 }: {
   anchor: HTMLElement;
   repoId: string | undefined;
-  canRemove: boolean;
+  onAdd: (() => void) | undefined;
+  adding: boolean;
   onPick: (repoId: string) => void;
   onRemoved: (repoId: string) => void;
   onClose: () => void;
@@ -92,10 +91,9 @@ function RepoMenu({
   const { api, repos, labelOf, toast } = useApp();
   const [query, setQuery] = useState('');
   const filter = useRef<HTMLInputElement>(null);
-  const list = useRef<HTMLDivElement | null>(null);
+
   // Opens with the current project in view (the popover draws its content a step after this mounts).
-  const setList = useCallback((el: HTMLDivElement | null) => {
-    list.current = el;
+  const showCurrent = useCallback((el: HTMLDivElement | null) => {
     el?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
   }, []);
   const all = listedRepos(repos);
@@ -114,7 +112,7 @@ function RepoMenu({
       run: () => void restore(r),
     });
   });
-  const onKeyDown = (e: KeyboardEvent) => {
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.nativeEvent.isComposing) return;
     const inFilter = e.target === filter.current;
     if (e.key === 'Enter' && inFilter) {
@@ -122,8 +120,12 @@ function RepoMenu({
       if (items[0]) pick(items[0].id);
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      const rows = [...(list.current?.querySelectorAll<HTMLElement>('.ag-repo-pick') ?? [])];
-      const at = rows.findIndex((r) => r.parentElement?.contains(document.activeElement));
+      const rows = [
+        ...e.currentTarget.querySelectorAll<HTMLButtonElement>('.ag-repo-pick, .ag-repo-add:enabled'),
+      ];
+      const at = rows.findIndex(
+        (r) => r === e.target || r.closest('.ag-repo-row')?.contains(document.activeElement),
+      );
       const next = moveRow(at, rows.length, e.key === 'ArrowDown' ? 1 : -1);
       (rows[next] ?? filter.current)?.focus();
     }
@@ -132,7 +134,7 @@ function RepoMenu({
     <PortalPopover
       anchor={anchor}
       width={380}
-      fit={FRAME_H + Math.max(1, all.length) * ROW_H}
+      fit={FRAME_H + (onAdd ? ROW_H : 0) + Math.max(1, all.length) * ROW_H}
       onClose={onClose}
       className="ag-repo-pop"
       testId="draft-repo-menu"
@@ -152,7 +154,7 @@ function RepoMenu({
             data-testid="draft-repo-filter"
           />
         </label>
-        <div ref={setList} className="ag-repo-list">
+        <div ref={showCurrent} className="ag-repo-list">
           {items.length === 0 && (
             <div className="t3 sm ag-repo-none">{all.length ? 'No project matches' : 'No projects yet'}</div>
           )}
@@ -173,7 +175,7 @@ function RepoMenu({
                   <span className="ag-repo-path ell">{`\u200e${r.path}\u200e`}</span>
                 </span>
               </button>
-              {canRemove && (
+              {onAdd && (
                 <IconButton
                   icon="x"
                   label={`Remove ${labelOf(r)} from the list`}
@@ -189,6 +191,20 @@ function RepoMenu({
             </div>
           ))}
         </div>
+        {onAdd && (
+          <button
+            type="button"
+            className="btn ag-repo-add"
+            onClick={onAdd}
+            disabled={adding}
+            data-testid="draft-repo-add"
+          >
+            New workspace
+            <span className="btn icon sm">
+              <Icon name="plus" size="s" />
+            </span>
+          </button>
+        )}
       </div>
     </PortalPopover>
   );

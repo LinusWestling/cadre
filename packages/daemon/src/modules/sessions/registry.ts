@@ -95,10 +95,17 @@ export interface SessionRegistry {
     opts?: { confirmYolo?: boolean } & RelaunchOpts,
   ): Promise<SessionSummary>;
   setAutoDelegate(sessionId: string, enabled: boolean): SessionSummary;
+  board(repo: string): import('@aieditor/shared').TaskBoard;
+  createBoardTask(
+    p: ParsedParams<'session.createBoardTask'>,
+    guard?: () => void,
+  ): Promise<{ taskId: string }>;
+  changeBoard(p: ParsedParams<'session.changeBoard'>, guard?: () => void): Promise<void>;
+  bindTask(p: ParsedParams<'session.bindTask'>): Promise<SessionSummary>;
   listTasks(): RepoTaskSnapshot;
-  archiveTask(repoId: string, revision: number): Promise<void>;
+  archiveTask(repoId: string, revision: number, taskId?: string): Promise<void>;
   deleteArchivedTasks(tasks: ParsedParams<'session.deleteArchivedTasks'>['tasks']): Promise<void>;
-  restoreTask(repoId: string, revision: number): Promise<void>;
+  restoreTask(repoId: string, revision: number, taskId?: string, guard?: () => void): Promise<void>;
   setTask(params: ParsedParams<'session.setTask'>): Promise<SessionSummary>;
   /** Agent access is scoped by the caller's repository, including for delegated sessions. */
   setTaskOffer(sessionId: string, offer: HubToolInput<'offer_task'> | undefined): Promise<boolean>;
@@ -108,6 +115,7 @@ export interface SessionRegistry {
     sessionId: string,
     revision: number,
     changes: Pick<SessionTask, 'title' | 'criteria' | 'completed'> | null,
+    options?: { user?: boolean; taskId?: string; check?: () => void },
   ): Promise<void>;
   /** Switch a session's model (live where the backend supports it; a stopped one uses it on restart). */
   setModel(sessionId: string, model: string, opts?: RelaunchOpts): Promise<SessionSummary>;
@@ -185,6 +193,7 @@ export interface CreateSessionRequest {
   repoId: string;
   /** Repository identity when the requested project is itself a linked worktree. */
   taskRepoId?: string;
+  taskStart?: ParsedParams<'session.create'>['taskStart'];
   /** Absolute checkout path the agent runs in. */
   cwd: string;
   provider: ProviderId;

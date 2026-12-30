@@ -1,6 +1,10 @@
 // Icon set copied from the approved wireframes (24x24, stroke icons). Rendered by <Icon name=… />.
 // biome-ignore format: generated table
 export const ICONS: Record<string, string> = {
+plan:'<path d="M20 12v8H4V4h11"/><path d="m9 10 3 3 9-9"/>',
+notes:'<path d="M5 3h14v13l-5 5H5z M14 21v-5h5 M9 8h6 M9 12h4"/>',
+board:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/>',
+toBoard:'<path d="M4 12h16m-7-7 7 7-7 7"/>',
 archive:'<rect x="3" y="4" width="18" height="4.5" rx="1.2"/><path d="M5 8.5V18a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 18V8.5M10 12.5h4"/>',
 search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
 term:'<path d="m5 8 4 4-4 4M12 17h7"/>',
@@ -45,6 +49,7 @@ shield:'<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>',
 bell:'<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
 off:'<path d="M3 3l18 18M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 5-2.7M19 13a10 10 0 0 0-2.4-1.7M2 9.5a15 15 0 0 1 4.5-2.8M22 9.5A15 15 0 0 0 11 5.1"/><path d="M12 20h.01"/>',
 image:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
+info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.1"/>',
 help:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.2v.1"/>',
 power:'<path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0"/>',
 swap:'<path d="M7 7h13l-3-3M17 17H4l3 3"/>',

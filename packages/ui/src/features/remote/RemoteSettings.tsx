@@ -1,7 +1,8 @@
 import { APP_NAME, type PairedDevice, type RemoteProviderId } from '@aieditor/shared';
 import { useState } from 'react';
 import { useAction } from '../../api/action.ts';
-import { ChoiceRow, Toggle } from '../../design/controls.tsx';
+import { useSavedSwitch } from '../../api/savedSwitch.ts';
+import { ChoiceRow, SwitchFailed, Toggle } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Disclosure, SettingsGroup } from '../../design/layout.tsx';
@@ -194,10 +195,16 @@ export function RemoteSettings({
                 <b>{d.name}</b>
                 <span className="t3 xs">
                   {d.kind === 'installed-app' ? 'Installed app' : 'Browser'} · Paired {ago(d.createdAt)} ·
-                  Last seen {d.connected ? 'now' : ago(d.lastSeenAt)} · Push {d.push ? 'on' : 'off'}
+                  Last seen {d.connected ? 'now' : ago(d.lastSeenAt)} ·{' '}
+                  {d.revokePending
+                    ? 'Revocation not saved. Retry now.'
+                    : d.push
+                      ? 'Push registered'
+                      : 'No push subscription'}
                 </span>
               </span>
             </span>
+            <NotificationConsent device={d} />
             <button type="button" className="btn sm ghost danger" onClick={() => setRevoke(d)}>
               Revoke
             </button>
@@ -226,6 +233,29 @@ export function RemoteSettings({
           confirmTestId="revoke-confirm"
         />
       )}
+    </div>
+  );
+}
+
+function NotificationConsent({ device }: { device: PairedDevice }) {
+  const { api } = useApp();
+  const { on, flip, failed } = useSavedSwitch(
+    `device-notifications:${device.id}`,
+    !!device.notificationsAllowed,
+    (allowed) => api.call('devices.allowNotifications', { deviceId: device.id, allowed }),
+  );
+  return (
+    <div className="stack">
+      <span className="row sm">
+        Notifications
+        <Toggle
+          on={on}
+          label={`Allow notifications on ${device.name}`}
+          disabled={device.revokePending}
+          onChange={flip}
+        />
+      </span>
+      <SwitchFailed failed={failed} />
     </div>
   );
 }

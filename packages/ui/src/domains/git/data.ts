@@ -234,3 +234,19 @@ export function useCommitFiles(compare: CommitPair | null) {
   const { repo } = useApp();
   return useRpc('git.diffList', repo && compare ? { repoId: repo.id, compare } : null);
 }
+
+export function useIssueSource(repoId: string | undefined) {
+  return useRpc('git.issueSource', repoId ? { repoId } : null);
+}
+export function useIssues(p: Omit<MethodParams<'git.listIssues'>, 'searchId'> | null) {
+  const { api } = useApp();
+  const searchId = useMemo(() => crypto.randomUUID(), []);
+  const active = !!p;
+  useEffect(() => {
+    if (active)
+      return () => {
+        void api.call('git.cancelIssueSearch', { searchId }).catch(() => {});
+      };
+  }, [api, active, searchId]);
+  return useRpc('git.listIssues', p && { ...p, searchId });
+}

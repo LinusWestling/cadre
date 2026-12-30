@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
-import { RollingNumber, rollParts } from './RollingNumber.tsx';
+import { describe, expect, it, vi } from 'vitest';
+import { RollingNumber, rollDigit, rollParts } from './RollingNumber.tsx';
 
 /** The text a person (or a screen reader) gets: the markup without any tags. */
 const textOf = (html: string): string =>
@@ -67,7 +67,7 @@ describe('RollingNumber', () => {
   it('shows the plain value once, and hides the digits from screen readers', () => {
     const html = renderToStaticMarkup(createElement(RollingNumber, { value: '9 files' }));
     expect(textOf(html)).toBe('9 files');
-    // The plain value is the only text in the markup: the digits live in the --d columns.
+    // The plain value is the only text in the markup: the digits live in generated content.
     expect(html).toContain('<span class="vh">9 files</span>');
     expect(html).toContain('<span class="rn-v" aria-hidden="true">');
     expect(textOf(html).match(/9 files/g)).toHaveLength(1);
@@ -79,10 +79,11 @@ describe('RollingNumber', () => {
     expect(html).toContain('<span class="vh">0</span>');
   });
 
-  it('puts the digit in --d, so the columns can roll', () => {
+  it('lays out each final glyph directly, with no resting offset or previous digit', () => {
     const html = renderToStaticMarkup(createElement(RollingNumber, { value: 12 }));
-    expect(html).toContain('style="--d:1"');
-    expect(html).toContain('style="--d:2"');
+    expect(html).toContain('class="rn-face" data-digit="1"');
+    expect(html).toContain('class="rn-face" data-digit="2"');
+    expect(html).not.toMatch(/data-from|style=/);
     // One column per digit, and no digit is written as text.
     expect(html.match(/class="rn-d"/g)).toHaveLength(2);
     expect(textOf(html)).toBe('12');
@@ -94,4 +95,39 @@ describe('RollingNumber', () => {
     );
     expect(renderToStaticMarkup(createElement(RollingNumber, { value: 1 }))).toMatch(/class="rn"/);
   });
+});
+
+it('cancels the previous roll and leaves no transform or outgoing glyph after rapid changes', () => {
+  const effects: { cancel: ReturnType<typeof vi.fn>; onfinish: (() => void) | null }[] = [];
+  const animate = vi.fn(() => {
+    const effect = { cancel: vi.fn(), onfinish: null };
+    effects.push(effect);
+    return effect;
+  });
+  const face = { dataset: {}, animate } as unknown as HTMLSpanElement;
+  const motion = { matches: false };
+  vi.stubGlobal('window', { matchMedia: () => motion });
+  try {
+    rollDigit(face, 9, 9);
+    expect(animate).not.toHaveBeenCalled();
+    const interrupt = rollDigit(face, 9, 1);
+    expect(face.dataset.from).toBe('9');
+    interrupt?.();
+    expect(effects[0]?.cancel).toHaveBeenCalledOnce();
+    expect(effects[0]?.onfinish).toBeNull();
+    expect(face.dataset.from).toBeUndefined();
+    rollDigit(face, 1, 7);
+    expect(face.dataset.from).toBe('1');
+    expect(animate).toHaveBeenLastCalledWith(
+      [{ transform: 'translateY(100%)' }, { transform: 'none' }],
+      expect.not.objectContaining({ fill: expect.anything() }),
+    );
+    effects[1]?.onfinish?.();
+    expect(face.dataset.from).toBeUndefined();
+    motion.matches = true;
+    rollDigit(face, 7, 3);
+    expect(animate).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

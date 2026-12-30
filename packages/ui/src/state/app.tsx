@@ -20,7 +20,7 @@ import { afterExpiry, type Toast, type ToastAction, toastMs } from './toast.ts';
 
 export type { ToastAction } from './toast.ts';
 
-export type TabId = 'agent' | 'review' | 'preview';
+export type TabId = 'agent' | 'plan' | 'review' | 'preview';
 
 interface AppState {
   api: ApiClient;
@@ -68,7 +68,10 @@ export function AppProvider({
   const [checkout, setCheckout] = useState<Checkout | null>(null);
   const [chatPath, setChatPath] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(true);
-  const [tab, setTabState] = useState<TabId>(() => (localStorage.getItem(LAST_TAB) as TabId) || 'agent');
+  const [tab, setTabState] = useState<TabId>(() => {
+    const t = localStorage.getItem(LAST_TAB);
+    return t === 'plan' || t === 'review' || t === 'preview' ? t : 'agent';
+  });
   const [repos, setRepos] = useState<RecentRepo[]>([]);
   const [appearance, setAppearance] = useState(initialAppearance);
   const [commitAppearance] = useState(() =>

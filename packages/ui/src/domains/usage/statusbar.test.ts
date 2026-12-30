@@ -13,6 +13,7 @@ import {
   orbShape,
   rereadWarning,
   showsResetInline,
+  stripActivity,
   usagePill,
   windowShort,
   withChildren,
@@ -304,4 +305,31 @@ describe('orbShape', () => {
     expect(orbShape({ kind: 'stopped', text: '' }, items)).toBe('rest');
     expect(orbShape({ kind: 'paused' }, items)).toBe('rest');
   });
+});
+
+describe('compact chat activity', () => {
+  const done = { kind: 'done', text: 'Done in 12s' } as const;
+  const checks = { outcome: 'Finished', showChecks: true } as const;
+  it('keeps only the check status for ongoing or completed checks', () => {
+    expect(stripActivity(done, checks).kind).toBe('ready');
+    expect(stripActivity(done, { ...checks, showChecks: false })).toBe(done);
+  });
+  it('prioritizes requests and the current limit over the previous result', () => {
+    expect(stripActivity(done, checks, true, true)).toEqual({ kind: 'approval', text: 'Review request' });
+    expect(stripActivity(done, checks, false, true).kind).toBe('paused');
+    expect(stripActivity({ kind: 'working', text: 'Editing' }, checks).kind).toBe('working');
+  });
+  it('never reports a cancelled or failed idle turn as done', () => {
+    expect(stripActivity(done, { ...checks, outcome: 'Interrupted' }).kind).toBe('stopped');
+    expect(stripActivity(done, { ...checks, outcome: 'Error' }).kind).toBe('failed');
+  });
+});
+
+it('shows background work until the count clears without masking a waiting child', () => {
+  const done = { kind: 'done', text: 'Done in 53s' } as const;
+  const subs = { active: 0, waiting: 0, activeKinds: '' };
+  const activity = stripActivity(withChildren(done, subs, 1), { outcome: 'Finished', showChecks: true });
+  expect(activity).toEqual({ kind: 'working', text: '1 background task' });
+  expect(withChildren(done, { ...subs, active: 1, waiting: 1 }, 1).kind).toBe('approval');
+  expect(withChildren(done, subs, 0)).toBe(done);
 });

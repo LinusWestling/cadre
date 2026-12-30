@@ -133,9 +133,7 @@
 /* The document viewport stays clear of toolbar activity and capture feedback. */
 .pv-workspace[data-split]{flex:0 1 43%;min-width:360px}
 .pv-runtime{padding:var(--s2);background:var(--pop-solid);color:var(--text-2)}
-.pv-card,.pv-activity{flex:none;flex-wrap:wrap;border-top:1px solid var(--line);padding:var(--s2) var(--s3)}
-.pv-card{margin-inline:var(--s3);border:1px solid var(--line-2);border-radius:var(--r2);background:var(--sunk)}
-.pv-card>.grow{flex-basis:140px}
+.pv-activity{flex:none;flex-wrap:wrap;border-top:1px solid var(--line);padding:var(--s2) var(--s3)}
 .pv-activity{background:var(--sunk)}
 .pv-dev-ph{gap:var(--s1h);padding-inline:var(--s3)}
 .pv-dev-ph>.seg{min-width:0}
@@ -160,3 +158,9 @@
 @keyframes pv-load{from{transform:translateX(-20%)}to{transform:translateX(195%)}}
 @keyframes pv-point{from{transform:translate(24px,16px) rotate(-135deg);opacity:0}}
 @keyframes pv-tap{from{transform:scale(.3);opacity:0}to{transform:scale(1.3);opacity:1}}
+
+.sb button.pv-live{display:inline-flex;align-items:center;gap:var(--s1h);flex:none;height:28px;padding:0 var(--s2);font-size:var(--t-xs);color:var(--text-2);border-radius:var(--r1)}
+.sb button.pv-live:hover{background:var(--hover);color:var(--text)}
+.pv-live .dot{width:7px;height:7px}
+.pv-controls{padding:var(--s2)}
+@container sb (max-width: 640px){.pv-live>span:not(.dot){display:none}.sb button.pv-live{padding-inline:var(--s1)}}

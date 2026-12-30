@@ -306,7 +306,7 @@ button.task-chat {
   top: 50%;
   transform: translateY(-50%);
 }
-.repo-task-pin > .task-pin > :last-child {
+.repo-task-pin > .task-pin > .i:last-child {
   visibility: hidden;
 }
 @media (hover: hover) {
@@ -314,7 +314,7 @@ button.task-chat {
     opacity: 0;
     pointer-events: none;
   }
-  .repo-task-pin:not(.phone-pin):not(:hover):not(:focus-within) > .task-pin > :last-child {
+  .repo-task-pin:not(.phone-pin):not(:hover):not(:focus-within) > .task-pin > .i:last-child {
     visibility: visible;
   }
 }
@@ -329,7 +329,7 @@ button.task-chat {
   padding-right: var(--s5);
 }
 
-.repo-task-pin.archived-pin > button.task-pin {
+.repo-task-pin.archived-pin > button.task-pin:not([aria-selected]) {
   padding-right: 44px;
 }
 .repo-task-pin.phone-pin.archived-pin > button.task-pin {

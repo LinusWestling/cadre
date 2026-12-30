@@ -85,3 +85,17 @@ describe('saved switch', () => {
     expect(store.getSnapshot()).toEqual({});
   });
 });
+
+it('keeps a failed device grant local while another device is saving', async () => {
+  const first = rig(savedSwitch('device-notifications:first'));
+  const second = rig(savedSwitch('device-notifications:second'));
+  first.flip(true);
+  second.flip(false);
+  first.saves[0]!.fail();
+  await settle();
+  expect(first.store.getSnapshot()).toEqual({ failed: 'refused' });
+  expect(second.store.getSnapshot()).toEqual({ want: false });
+  second.saves[0]!.done();
+  await settle();
+  expect(second.store.getSnapshot()).toEqual({});
+});

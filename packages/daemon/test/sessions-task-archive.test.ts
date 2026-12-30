@@ -20,7 +20,7 @@ const conflict = { ok: false, error: { code: 'conflict' } };
 
 it('archives only on request, projects the next task and restores a selected version across restarts', async () => {
   const { ctx, bus, dataDir, settings, router, call, events } = await testContext();
-  const deps = { dataDir, bus, settings, log: ctx.log };
+  const deps = { dataDir, bus, settings, plan: { level: () => 'admin' as const }, log: ctx.log };
   const reg = new LiveSessionRegistry(deps);
   await reg.load();
   reg.registerBackend(fakeBackend().backend);
@@ -33,15 +33,18 @@ it('archives only on request, projects the next task and restores a selected ver
   const other = await reg.create({ ...req, repoId: 'other' });
   const snapshots = () => events.filter((e) => e.topic === 'session.tasksChanged').map((e) => e.data);
   const check = async (active: unknown[], archived: unknown[]) => {
-    const result = { active, archived };
+    const result = { active, archived, boards: expect.any(Array) };
     expect(await call('session.listTasks', {}, device)).toEqual({ ok: true, result });
     expect(snapshots().at(-1)).toEqual(result);
   };
 
   await reg.updateRepoTask(id, 0, fields);
   await reg.updateRepoTask(other.id, 0, fields);
-  const first = { repoId, task: { ...fields, sessionIds: [id], revision: 1 } };
-  const separate = { repoId: 'other', task: { ...fields, sessionIds: [other.id], revision: 1 } };
+  const first = { repoId, task: { ...fields, id: reg.getRepoTask(id)?.id, sessionIds: [id], revision: 1 } };
+  const separate = {
+    repoId: 'other',
+    task: { ...fields, id: reg.getRepoTask(other.id)?.id, sessionIds: [other.id], revision: 1 },
+  };
   await reg.archive(id, true);
   await check([first, separate], []);
   expect(snapshots()).toHaveLength(2);
@@ -60,7 +63,10 @@ it('archives only on request, projects the next task and restores a selected ver
   await expect(reg.updateRepoTask(child.id, 1, fields)).rejects.toThrow(/changed/);
   const next = { ...fields, title: 'Map', completed: true };
   await reg.setTask({ ...next, revision: 2, sessionId: linked.id });
-  const second = { repoId, task: { ...next, sessionIds: [linked.id], revision: 3 } };
+  const second = {
+    repoId,
+    task: { ...next, id: reg.getRepoTask(linked.id)?.id, sessionIds: [linked.id], revision: 3 },
+  };
   expect(reg.get(id)?.task).toEqual(second.task);
   expect(reg.get(child.id)?.task).toBeUndefined();
   expect(reg.getRepoTask(child.id)).toEqual(second.task);
@@ -74,7 +80,7 @@ it('archives only on request, projects the next task and restores a selected ver
 
   const restarted = new LiveSessionRegistry(deps);
   await restarted.load();
-  expect(restarted.listTasks()).toEqual({ active: [separate], archived: [second, first] });
+  expect(restarted.listTasks()).toMatchObject({ active: [separate], archived: [second, first] });
   expect(restarted.get(id)?.taskRevision).toBe(4);
   await restarted.restoreTask(repoId, 1);
   expect(restarted.get(linked.id)?.task).toEqual({ ...first.task, revision: 5 });
@@ -85,7 +91,10 @@ it('archives only on request, projects the next task and restores a selected ver
 
   const final = new LiveSessionRegistry(deps);
   await final.load();
-  expect(final.listTasks()).toEqual({ active: [separate], archived: [second] });
+  expect(final.listTasks()).toMatchObject({
+    active: [separate],
+    archived: [{ ...first, task: { ...first.task, revision: 5 } }, second],
+  });
   expect(final.get(id)?.taskRevision).toBe(6);
   await expect(final.restoreTask(repoId, 1)).rejects.toThrow(/archive/);
   await final.restoreTask(repoId, 3);
@@ -95,7 +104,13 @@ it('archives only on request, projects the next task and restores a selected ver
 
 it('keeps both lists usable with no chats and only removes deleted chat links', async () => {
   const { ctx, bus, dataDir, settings, router, call, events } = await testContext();
-  const reg = new LiveSessionRegistry({ dataDir, bus, settings, log: ctx.log });
+  const reg = new LiveSessionRegistry({
+    dataDir,
+    bus,
+    settings,
+    plan: { level: () => 'admin' as const },
+    log: ctx.log,
+  });
   await reg.load();
   reg.registerBackend(fakeBackend().backend);
   ctx.sessions = reg;
@@ -118,8 +133,11 @@ it('keeps both lists usable with no chats and only removes deleted chat links', 
     result: { deleted: 1 },
   });
   expect(reg.list()).toEqual([]);
-  const entry = (revision: number) => ({ repoId, task: { ...fields, sessionIds: [], revision } });
-  expect(reg.listTasks()).toEqual({ active: [entry(4)], archived: [entry(1)] });
+  const entry = (revision: number) => ({
+    repoId,
+    task: { ...fields, id: expect.any(String), sessionIds: [], revision },
+  });
+  expect(reg.listTasks()).toMatchObject({ active: [entry(4)], archived: [entry(1)] });
   events.length = 0;
   expect(await call('session.archiveTask', ref(4), device)).toEqual({ ok: true, result: null });
   const [restored, stale] = await Promise.all([
@@ -128,7 +146,7 @@ it('keeps both lists usable with no chats and only removes deleted chat links', 
   ]);
   expect(restored).toEqual({ ok: true, result: null });
   expect(stale).toMatchObject(conflict);
-  expect(events).toEqual([
+  expect(events).toMatchObject([
     { topic: 'session.tasksChanged', data: { active: [], archived: [entry(4), entry(1)] } },
     { topic: 'session.tasksChanged', data: { active: [entry(6)], archived: [entry(4)] } },
   ]);
@@ -138,7 +156,14 @@ it('keeps both lists usable with no chats and only removes deleted chat links', 
 
 it('expires a pending offer on archive and prevents acceptance after restore', async () => {
   const { ctx, bus, dataDir, settings, router, events } = await testContext();
-  const reg = new LiveSessionRegistry({ dataDir, bus, settings, log: ctx.log, env: () => ({}) });
+  const reg = new LiveSessionRegistry({
+    dataDir,
+    bus,
+    settings,
+    plan: { level: () => 'admin' as const },
+    log: ctx.log,
+    env: () => ({}),
+  });
   await reg.load();
   const fake = fakeBackend();
   reg.registerBackend(fake.backend);
@@ -173,7 +198,13 @@ it('rejects duplicate or future archive revisions without overwriting the damage
   for (const archived of [[task, task], [{ ...task, revision: 2 }]]) {
     const data = { r: { current: { revision: 2 }, archived } };
     await writeJson(file, data);
-    const reg = new LiveSessionRegistry({ dataDir, bus, settings, log: ctx.log });
+    const reg = new LiveSessionRegistry({
+      dataDir,
+      bus,
+      settings,
+      plan: { level: () => 'admin' as const },
+      log: ctx.log,
+    });
     await reg.load();
     expect(() => reg.listTasks()).toThrow(/repo-tasks.json/);
     await expect(reg.restoreTask(repoId, 1)).rejects.toThrow(/repo-tasks.json/);
@@ -184,7 +215,7 @@ it('rejects duplicate or future archive revisions without overwriting the damage
 
 it('deletes only confirmed archive versions across repositories and rejects stale batches atomically', async () => {
   const { ctx, bus, dataDir, settings, router, call, events } = await testContext();
-  const deps = { dataDir, bus, settings, log: ctx.log };
+  const deps = { dataDir, bus, settings, plan: { level: () => 'admin' as const }, log: ctx.log };
   const reg = new LiveSessionRegistry(deps);
   await reg.load();
   reg.registerBackend(fakeBackend().backend);
@@ -210,9 +241,15 @@ it('deletes only confirmed archive versions across repositories and rejects stal
   expect(reg.listTasks()).toEqual(before);
   expect(events).toEqual([]);
   await expect(remove([ref(1), other])).resolves.toEqual({ ok: true, result: null });
-  const remaining = { active: before.active, archived: before.archived.filter((t) => t.task.revision === 3) };
+  const remaining = {
+    boards: expect.any(Array),
+    active: before.active,
+    archived: before.archived.filter((t) => t.task.revision === 3),
+  };
   expect(reg.listTasks()).toEqual(remaining);
-  expect(events).toEqual([{ topic: 'session.tasksChanged', data: remaining }]);
+  expect(events.filter((e) => e.topic === 'session.tasksChanged')).toEqual([
+    { topic: 'session.tasksChanged', data: remaining },
+  ]);
   await reg.stopAll();
   const restarted = new LiveSessionRegistry(deps);
   await restarted.load();

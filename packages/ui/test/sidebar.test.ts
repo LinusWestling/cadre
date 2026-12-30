@@ -1,0 +1,68 @@
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+import { build } from 'vite';
+import { expect, it } from 'vitest';
+
+const chrome = [
+  process.env.CHROME_BIN,
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+].find((p) => p && existsSync(p));
+
+// Mount the real hook, controls and portal with a disposable profile. No daemon or agent.
+it.skipIf(!chrome)(
+  'restores folds, dispatches the plus actions and keeps the workspace tooltip reachable',
+  async () => {
+    if (!chrome) return;
+    const dir = await mkdtemp(path.join(tmpdir(), 'sidebar-interactions-'));
+    try {
+      await build({
+        configFile: false,
+        logLevel: 'error',
+        publicDir: false,
+        define: { 'process.env.NODE_ENV': '"development"' },
+        build: {
+          outDir: dir,
+          lib: {
+            entry: fileURLToPath(new URL('./support/sidebar.tsx', import.meta.url)),
+            name: 'SidebarTest',
+            formats: ['iife'],
+            fileName: () => 'sidebar.js',
+          },
+        },
+      });
+      const page = path.join(dir, 'index.html');
+      await writeFile(
+        page,
+        '<!doctype html><body class="win app"><div id="root"></div><script src="./sidebar.js"></script>',
+      );
+      const { stdout } = await promisify(execFile)(
+        chrome,
+        [
+          '--headless',
+          '--no-first-run',
+          '--disable-background-networking',
+          `--user-data-dir=${path.join(dir, 'profile')}`,
+          '--virtual-time-budget=3000',
+          '--dump-dom',
+          pathToFileURL(page).href,
+        ],
+        { timeout: 15000 },
+      );
+      const result = JSON.parse(stdout.match(/<body[^>]*>(.*)<\/body>/s)?.[1] ?? '');
+      expect(result.error).toBeUndefined();
+      expect.soft(result.folds).toEqual([false, false, true]);
+      expect.soft(result.events).toEqual(['new', [42, 72], result.below, result.below]);
+      expect.soft(result.defaults).toEqual([false, false, false, true]);
+      expect(result).toMatchObject({ hovered: true, left: false, focused: true, escaped: true });
+    } finally {
+      await rm(dir, { recursive: true, maxRetries: 3 });
+    }
+  },
+);

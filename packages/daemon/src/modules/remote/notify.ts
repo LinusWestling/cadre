@@ -14,7 +14,7 @@ import {
 import type { EventBus } from '../../core/events.ts';
 import type { Logger } from '../../core/log.ts';
 import type { NativeAlert, NativePushSender } from './apns.ts';
-import type { Devices } from './devices.ts';
+import type { Devices, NativePushRegistration } from './devices.ts';
 import type { DeclarativePush, WebPushSender } from './webpush.ts';
 
 /** What the lock screen may show (§4.7, NOTES q18): repo and session names only. Never commands or code. */
@@ -373,7 +373,7 @@ export class PushNotifier {
       const native = 'registration' in target;
       if ((native ? nativeLive : webLive).has(id)) continue;
       question?.waiting.delete(id);
-      if (native) void this.#native(note, id, target.registration.deviceToken, question);
+      if (native) void this.#native(note, id, target.registration, question);
       else void this.#web(note, id, target.sub.endpoint, question);
     }
   }
@@ -415,7 +415,12 @@ export class PushNotifier {
     }
   }
 
-  async #native(note: PushNote, id: string, deviceToken: string, question?: OpenQuestion): Promise<void> {
+  async #native(
+    note: PushNote,
+    id: string,
+    original: NativePushRegistration,
+    question?: OpenQuestion,
+  ): Promise<void> {
     const d = this.#d;
     try {
       const sender = await d.nativeSender?.();
@@ -423,7 +428,13 @@ export class PushNotifier {
       // ActivityKit token updates replace the registration object, but the phone is still paired.
       const target = d.devices.nativePushTargets().find((t) => t.deviceId === id);
       const registration = target?.registration;
-      if (!registration || registration.deviceToken !== deviceToken) return;
+      if (
+        !registration ||
+        registration.deviceToken !== original.deviceToken ||
+        registration.capability !== original.capability ||
+        registration.encryptionKey !== original.encryptionKey
+      )
+        return;
       // The summary carries the first attention alert. Never also send a per-chat banner.
       if (registration.summary && (registration.pushToStartToken || registration.activities[SUMMARY_KEY]))
         return;

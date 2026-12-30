@@ -10,6 +10,7 @@ import { SETTINGS_GROUPS, SETTINGS_SECTIONS, type SettingsSection } from '../../
 import { useUpdate } from '../../state/update.ts';
 import { AgentsSettings } from './AgentsSettings.tsx';
 import { ApprovalsSettings } from './ApprovalsSettings.tsx';
+import { AutomationsSettings } from './AutomationsSettings.tsx';
 import { ConnectorsSettings } from './ConnectorsSettings.tsx';
 import { KnowledgeSettings } from './KnowledgeSettings.tsx';
 import { LimitsSettings } from './LimitsSettings.tsx';
@@ -52,6 +53,7 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
     notifications: <NotificationsSettings />,
     knowledge: <KnowledgeSettings />,
     connectors: <ConnectorsSettings />,
+    automations: <AutomationsSettings />,
     remote,
     faq: <PromptFaq />,
   }[settings];

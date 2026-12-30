@@ -168,7 +168,13 @@ describe('hub MCP server through the stdio shim', () => {
         'list_agents',
         'list_model',
         'propose_prompt',
+        'list_board',
+        'create_board_task',
+        'move_board_task',
+        'restore_board_task',
         'offer_task',
+        'request_plan_delete',
+        'plan_items',
         'get_task',
         'update_task',
         'delete_task',
@@ -1684,4 +1690,30 @@ describe('hub: delegating to a chosen provider, backend, model and effort', () =
     expect(junk.isError).toBe(true);
     expect(junk.text).toContain('not an effort level');
   });
+});
+
+it('applies live Plan grants and only requests owner deletion for archived records', async () => {
+  const { ctx, repoId, rt, session, events } = await rig();
+  const caller = await session({});
+  const request = (args: Record<string, unknown>) =>
+    rt.service.callTool(caller.id, 'plan_items', { section: 'notes', ...args });
+  await expect(request({ action: 'list' })).rejects.toMatchObject({ code: 'forbidden' });
+  const policy = { repoId, board: 'none', todos: 'none', notes: 'admin', revision: 0 } as const;
+  await ctx.plan.setAccess(policy);
+  const result = await request({ action: 'save', text: 'demo', tags: [] });
+  if (!('item' in result)) throw Error();
+  const { id, revision } = result.item;
+  const ask = (revision: number) =>
+    rt.service.callTool(caller.id, 'request_plan_delete', { section: 'notes', id, revision });
+  await expect(ask(revision)).rejects.toMatchObject({ code: 'conflict' });
+  await request({ action: 'archive', id, revision });
+  await expect(ask(revision + 1)).resolves.toEqual({ requested: true });
+  expect(events.at(-1)).toMatchObject({ topic: 'plan.deleteRequested', data: { title: 'demo', id } });
+  expect(ctx.plan.readNote(id).archivedAt).toBeTruthy();
+  await ctx.plan.setAccess({ ...policy, revision: 1, notes: 'read' });
+  await expect(ask(revision + 1)).rejects.toMatchObject({ code: 'forbidden' });
+  await expect(request({ action: 'restore', id, revision: revision + 1 })).rejects.toMatchObject({
+    code: 'forbidden',
+  });
+  expect(await request({ action: 'list' })).toEqual({ items: [] });
 });

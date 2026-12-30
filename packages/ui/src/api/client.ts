@@ -245,6 +245,26 @@ export class ApiClient {
   /** Forget this device's pairing locally (after unpair). */
   forgetDevice(): void {
     localStorage.removeItem(DEVICE_TOKEN_KEY);
+    if (typeof navigator !== 'undefined') {
+      const manager =
+        typeof window !== 'undefined'
+          ? (window as Window & { pushManager?: PushManager }).pushManager
+          : undefined;
+      void Promise.resolve()
+        .then(() => navigator.serviceWorker?.getRegistration('/'))
+        .catch(() => undefined)
+        .then(async (reg) => {
+          if (localStorage.getItem(DEVICE_TOKEN_KEY)) return;
+          const [notes, sub] = await Promise.all([
+            reg?.getNotifications?.().catch(() => []),
+            (manager ?? reg?.pushManager)?.getSubscription().catch(() => null),
+          ]);
+          if (localStorage.getItem(DEVICE_TOKEN_KEY)) return;
+          for (const note of notes ?? []) note.close();
+          await sub?.unsubscribe();
+        })
+        .catch(() => {});
+    }
     this.#token = null;
   }
 

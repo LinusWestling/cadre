@@ -12,7 +12,7 @@ import type { AppInfo, ClientRole } from './domain/system.ts';
 import type { EventMap, EventTopic } from './events.ts';
 import type { MethodName } from './methods.ts';
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 export const WS_PATH = '/ws';
 export const HELLO_TIMEOUT_MS = 5000;
 
