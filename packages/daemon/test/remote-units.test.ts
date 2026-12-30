@@ -281,6 +281,8 @@ describe('push notifier', () => {
     const { sub, priv, auth } = uaKeys();
     await devices.setPush(paired?.deviceId as string, sub);
 
+    expect(devices.pushTargets()).toHaveLength(0);
+    await devices.allowNotifications(paired!.deviceId, true);
     const bodies: Buffer[] = [];
     let status = 201;
     const keys = await loadOrCreateVapid(dir);

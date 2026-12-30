@@ -79,6 +79,8 @@ export interface EventMap {
   'pairing.resolved': { pairingId: string; outcome: 'paired' | 'rejected' | 'expired' | 'cancelled' };
   /** Desktop only: device list changed (paired, revoked, connected, push on/off). */
   'devices.changed': PairedDevice[];
+  /** A desktop push permission changed. Each device re-reads only its own status. */
+  'push.permissionChanged': null;
   'settings.changed': Settings;
   'settings.prompt.changed': PromptProposal[];
   /** The connector list changed (names only, never the stored values). */

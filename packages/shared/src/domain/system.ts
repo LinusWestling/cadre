@@ -182,6 +182,8 @@ export interface PairedDevice {
   createdAt: string;
   lastSeenAt?: string;
   push: boolean;
+  notificationsAllowed?: boolean;
+  revokePending?: boolean;
   connected: boolean;
 }
 

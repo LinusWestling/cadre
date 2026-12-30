@@ -9,6 +9,7 @@ import { def } from './def.ts';
 import { empty } from './schemas.ts';
 
 const apnsToken = z.string().regex(/^[0-9a-f]{64,512}$/i);
+const activityAddress = z.string().regex(/^[a-f0-9]{64,512}\.[A-Za-z0-9_-]{86}$/);
 const nativeEnvironment = z.enum(['production', 'sandbox']);
 
 export const remoteMethods = {
@@ -40,6 +41,10 @@ export const remoteMethods = {
     notificationPreferencesSchema,
     'device',
   ),
+  'devices.allowNotifications': def<null>()(
+    z.object({ deviceId: z.string(), allowed: z.boolean() }).strict(),
+    'desktop',
+  ),
   'devices.revoke': def<null>()(z.object({ deviceId: z.string() }).strict(), 'desktop'),
   'push.vapidKey': def<{ publicKey: string }>()(empty, 'device'),
   'push.subscribe': def<null>()(
@@ -57,10 +62,12 @@ export const remoteMethods = {
    * Where the native app registers this daemon's public key for relayed APNs pushes (it proves itself to the
    * relay with App Attest, D120). `registered`: this daemon already holds a capability for that APNs token.
    */
-  'push.native.registration': def<{ relayUrl: string; publicKey: string; registered: boolean }>()(
-    z.object({ deviceToken: apnsToken }).strict(),
-    'device',
-  ),
+  'push.native.registration': def<{
+    relayUrl: string;
+    publicKey: string;
+    registered: boolean;
+    keyGeneration?: string;
+  }>()(z.object({ deviceToken: apnsToken }).strict(), 'device'),
   /** APNs registration, its relay capability and the separate end-to-end alert encryption key. */
   'push.native.register': def<null>()(
     z
@@ -69,7 +76,7 @@ export const remoteMethods = {
         capability: z.string().min(20).max(4096),
         encryptionKey: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
         environment: nativeEnvironment,
-        pushToStartToken: apnsToken.optional(),
+        pushToStartToken: z.union([activityAddress, apnsToken]).optional(),
       })
       .strict(),
     'device',
@@ -86,13 +93,13 @@ export const remoteMethods = {
           .max(128)
           .refine((k) => !Object.hasOwn(Object.prototype, k))
           .optional(),
-        token: apnsToken.nullable(),
+        token: activityAddress.nullable(),
       })
       .strict(),
     'device',
   ),
   /** Whether this device has a push subscription on file (ph-profile, ph-confirm). */
-  'push.status': def<{ subscribed: boolean }>()(empty, 'device'),
+  'push.status': def<{ subscribed: boolean; allowed?: boolean }>()(empty, 'device'),
   /** Phone: remove its own pairing (ph-profile "Unpair this phone"). */
   'devices.unpairSelf': def<null>()(empty, 'device'),
 } as const;

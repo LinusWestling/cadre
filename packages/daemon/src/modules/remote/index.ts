@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import { APP_NAME, envVar, HTTP, type PermissionRequest } from '@aieditor/shared';
 import { isPackaged } from '../../core/config.ts';
@@ -202,14 +203,19 @@ export function registerRemote(
     await loaded;
     return devices.list();
   });
+  router.register('devices.allowNotifications', async ({ deviceId, allowed }) => {
+    await loaded;
+    await devices.allowNotifications(deviceId, allowed);
+    ctx.bus.emit('push.permissionChanged', null);
+    return null;
+  });
   router.register('devices.revoke', async ({ deviceId }) => {
     if (!(await devices.revoke(deviceId))) fail('not_found', 'No such device');
     return null;
   });
   router.register('devices.unpairSelf', async (_p, caller) => {
     const id = caller.deviceId ?? fail('bad_request', 'Only a paired device can unpair itself');
-    // Answer first, then close the socket (revoke drops it with 4410).
-    setTimeout(() => void devices.revoke(id), 50);
+    if (!(await devices.revoke(id, true))) fail('not_found', 'No such device');
     return null;
   });
 
@@ -245,16 +251,24 @@ export function registerRemote(
   router.register('push.native.registration', async ({ deviceToken }, caller) => {
     const id = caller.deviceId ?? fail('bad_request', 'Native push is for paired devices');
     await loaded;
+    const publicKey = (await getNativeSender()).publicKey;
+    const registration = devices.get(id)?.nativePush;
+    const registered = registration?.deviceToken === deviceToken;
     return {
       relayUrl: ctx.settings.get().remote.pushRelayUrl,
-      publicKey: (await getNativeSender()).publicKey,
-      registered: devices.get(id)?.nativePush?.deviceToken === deviceToken,
+      publicKey,
+      registered,
+      ...(registered
+        ? { keyGeneration: createHash('sha256').update(registration.encryptionKey).digest('base64url') }
+        : {}),
     };
   });
   router.register('push.native.register', async (registration, caller) => {
     const id = caller.deviceId ?? fail('bad_request', 'Native push is for paired devices');
     await loaded;
-    await devices.setNativePush(id, registration);
+    // Older phones supply an unsigned start token alongside a valid alert registration.
+    const { pushToStartToken, ...alert } = registration;
+    await devices.setNativePush(id, pushToStartToken?.includes('.') ? registration : alert);
     return null;
   });
   router.register('push.native.summary', async ({ enabled }, caller) => {
@@ -271,7 +285,10 @@ export function registerRemote(
   });
   router.register('push.status', (_p, caller) => {
     const device = caller.deviceId ? devices.get(caller.deviceId) : undefined;
-    return { subscribed: !!(device?.push || device?.nativePush) };
+    return {
+      subscribed: !!(device?.push || device?.nativePush),
+      allowed: !!device && devices.notificationsAllowed(device.id),
+    };
   });
 
   return () => service.stop();

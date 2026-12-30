@@ -404,3 +404,20 @@ describe('pause', () => {
     expect(api.paused).toBe(false);
   });
 });
+
+it('dismisses web notifications and retires the subscription on forget', async () => {
+  const close = vi.fn(),
+    unsubscribe = vi.fn();
+  vi.stubGlobal('navigator', {
+    serviceWorker: {
+      getRegistration: async () => ({
+        getNotifications: async () => [{ close }],
+        pushManager: { getSubscription: async () => ({ unsubscribe }) },
+      }),
+    },
+  });
+  api.forgetDevice();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(close).toHaveBeenCalledOnce();
+  expect(unsubscribe).toHaveBeenCalledOnce();
+});
