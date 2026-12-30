@@ -5,7 +5,7 @@ import { useAutomations } from '../../domains/automations/data.ts';
 import { GitHubIssueSwitch } from '../../domains/automations/GitHubIssueSwitch.tsx';
 
 export function IssueAccess() {
-  const { access, setAccess, busy, error, loading } = useAutomations();
+  const { access, setAccess, busy, error, loaded, confirmed, retry } = useAutomations();
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [value, setValue] = useState('');
@@ -13,16 +13,28 @@ export function IssueAccess() {
     setValue('');
     setEditing(false);
   };
-  const disabled = busy || loading || !!error;
+  // A refresh keeps what is shown and holds writes back until the daemon has confirmed it again.
+  const disabled = busy || !confirmed;
   return (
     <SettingsGroup title="Issue polling">
-      {error && <div className="settings-block warn-t">{error}</div>}
+      {error && (
+        <div className="settings-block warn-t" role="alert">
+          {error}{' '}
+          <button type="button" className="btn sm" onClick={retry}>
+            Retry
+          </button>
+        </div>
+      )}
       <div className="settings-row">
         <div className="stack grow">
           <b>GitHub</b>
           <span className="t3 xs">Read open issues using the GitHub CLI.</span>
         </div>
-        <GitHubIssueSwitch />
+        <GitHubIssueSwitch
+          granted={loaded ? access.github : error ? null : undefined}
+          busy={disabled}
+          onChange={(enabled) => void setAccess({ service: 'github', enabled })}
+        />
       </div>
       <div className="settings-row">
         <div className="stack grow">
@@ -30,7 +42,7 @@ export function IssueAccess() {
           <span className="t3 xs">{access.sentry ? 'Token saved · ' : ''}Unresolved issues</span>
         </div>
         {access.sentry && (
-          <button type="button" className="btn sm" disabled={busy} onClick={() => setRemoving(true)}>
+          <button type="button" className="btn sm" disabled={disabled} onClick={() => setRemoving(true)}>
             Disconnect
           </button>
         )}
@@ -65,7 +77,7 @@ export function IssueAccess() {
               <button type="button" className="btn" onClick={close}>
                 Cancel
               </button>
-              <button type="submit" className="btn pri" disabled={busy || !value.trim()}>
+              <button type="submit" className="btn pri" disabled={disabled || !value.trim()}>
                 Save token
               </button>
             </div>
@@ -78,7 +90,7 @@ export function IssueAccess() {
           body="Scheduled issue reads will stop until you reconnect."
           danger
           confirmLabel="Disconnect"
-          busy={busy}
+          busy={disabled}
           onCancel={() => setRemoving(false)}
           onConfirm={async () => {
             if (await setAccess({ service: 'sentry', token: null })) setRemoving(false);

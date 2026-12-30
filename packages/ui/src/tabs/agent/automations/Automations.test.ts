@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { AutomationRun } from '@aieditor/shared';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -26,18 +27,37 @@ vi.mock('../../../domains/connectors/data.ts', () => ({
   }),
 }));
 
-const status = { loading: false, error: null as string | null, github: false };
+const defaults = {
+  loading: false,
+  loaded: true,
+  confirmed: true,
+  error: null as string | null,
+  github: false,
+};
+const status = { ...defaults };
 vi.mock('../../../domains/automations/data.ts', () => ({
   useAutomations: () => ({
     loading: status.loading,
+    loaded: status.loaded,
+    confirmed: status.confirmed,
     error: status.error,
+    retry: () => {},
+    busy: false,
     jobs: [],
     runs: [],
     access: { github: status.github, sentry: false, mcp: ['posthog'] },
+    save: () => {},
+    remove: () => {},
+    preview: () => {},
+    setAccess: () => {},
   }),
 }));
 
 const props = { onContinue: vi.fn(), onIntegrations: vi.fn() };
+const editor = () =>
+  renderToStaticMarkup(
+    createElement(Automations, { ...props, initial: { source: { kind: 'github', project: 'acme/shop' } } }),
+  );
 
 describe('Automations', () => {
   it('omits hidden repositories from the list filter', () => {
@@ -54,6 +74,18 @@ describe('Automations', () => {
     expect(html).toContain('value="visible" selected=""');
     expect(html).toContain('PostHog');
     expect(html).not.toContain('bundled');
+  });
+
+  it('keeps the schedules and offers a retry when a refresh fails', () => {
+    try {
+      Object.assign(status, { error: 'Disconnected' });
+      const html = renderToStaticMarkup(createElement(Automations, props));
+      expect(html).toContain('Disconnected');
+      expect(html).toContain('Retry');
+      expect(html).toContain('New automation');
+    } finally {
+      Object.assign(status, defaults);
+    }
   });
 });
 
@@ -105,28 +137,60 @@ it('renders collected issues in the latest run and shows only older runs in hist
   expect(action).not.toHaveBeenCalled();
 });
 
-it('distinguishes checking, failed, disabled and enabled GitHub issue reads in the schedule editor', () => {
-  const render = () =>
-    renderToStaticMarkup(
-      createElement(Automations, { ...props, initial: { source: { kind: 'github', project: 'acme/shop' } } }),
-    );
+it('distinguishes the first check, a failed check and a denied grant in the schedule editor', () => {
   try {
-    status.loading = true;
-    expect(render()).toContain('Checking access');
-    expect(render()).not.toContain('Access off');
-    status.loading = false;
-    status.error = 'Disconnected';
-    expect(render()).toContain('Disconnected');
-    expect(render()).not.toContain('Access off');
-    status.error = null;
-    expect(render()).toContain('aria-checked="false"');
+    Object.assign(status, { loading: true, loaded: false, confirmed: false });
+    expect(editor()).toContain('Checking access');
+    expect(editor()).not.toContain('Access off');
+    Object.assign(status, { loading: false, error: 'Disconnected' });
+    const failed = editor();
+    expect(failed).toContain('Disconnected');
+    expect(failed).toContain('Retry');
+    expect(failed).not.toContain('Access off');
+    Object.assign(status, { loaded: true, confirmed: true, error: null });
+    expect(editor()).toContain('aria-checked="false"');
     status.github = true;
-    const enabled = render();
+    const enabled = editor();
     expect(enabled).toContain('aria-checked="true"');
     expect(enabled).not.toContain('Access off');
     expect(enabled).toMatch(/class="seg navigation"/);
     expect(enabled).not.toMatch(/type="submit"[^>]*disabled/);
   } finally {
-    Object.assign(status, { loading: false, error: null, github: false });
+    Object.assign(status, defaults);
   }
+});
+
+it('keeps the granted toggle and the schedule while a refresh is unconfirmed, and holds writes back', () => {
+  try {
+    Object.assign(status, { github: true, confirmed: false });
+    const html = editor();
+    expect(html).toContain('aria-checked="true"');
+    expect(html).toMatch(/class="seg navigation"/);
+    expect(html).not.toContain('Checking access');
+    expect(html).toMatch(/role="switch"[^>]*disabled/);
+    expect(html).toMatch(/type="submit"[^>]*disabled/);
+  } finally {
+    Object.assign(status, defaults);
+  }
+});
+
+it('keeps a failed refresh retryable without taking the granted toggle away', () => {
+  try {
+    Object.assign(status, { github: true, confirmed: false, error: 'Disconnected' });
+    const html = editor();
+    expect(html).toContain('Disconnected');
+    expect(html).toContain('Retry');
+    expect(html).toContain('aria-checked="true"');
+    expect(html).toMatch(/type="submit"[^>]*disabled/);
+  } finally {
+    Object.assign(status, defaults);
+  }
+});
+
+it('wraps the schedule frequency control into two columns in a narrow editor', () => {
+  const css = readFileSync(new URL('./automations.css', import.meta.url), 'utf8').replace(/\s/g, '');
+  expect(css).toContain('.auto-tile>.seg.navigation{width:100%;}');
+  expect(css).toMatch(
+    /@containerautomation\(max-width:290px\)\{\.auto-tile>\.seg\.navigation\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,
+  );
 });

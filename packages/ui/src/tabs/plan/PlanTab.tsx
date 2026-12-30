@@ -1,5 +1,5 @@
 import { APP_NAME, type PlanAccess, type PlanLevel } from '@aieditor/shared';
-import { Activity, useState } from 'react';
+import { Activity, useLayoutEffect, useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { IconButton, Segmented } from '../../design/controls.tsx';
 import { usePref } from '../../design/hooks/usePref.ts';
@@ -8,7 +8,7 @@ import { Modal } from '../../design/Modal.tsx';
 import { useBoardRoot, usePlanAccess } from '../../domains/plan/data.ts';
 import { NotesView } from '../../domains/plan/NotesView.tsx';
 import { useApp } from '../../state/app.tsx';
-import { usePlanMode } from '../../state/plan.ts';
+import { takeBoardRequest, usePlanMode } from '../../state/plan.ts';
 import { BoardView } from './BoardView.tsx';
 import { TodoView } from './TodoView.tsx';
 import './plan.css';
@@ -87,10 +87,40 @@ export function PlanTab() {
   const [mode, select] = usePlanMode();
   const [initial, show] = useState<PlanAccess>();
   const access = usePlanAccess();
+  const { repo, setTab, setRepo } = useApp();
+  const [origin, remember] = useState<ReturnType<typeof takeBoardRequest>>();
   const [reveal, setReveal] = useState<{ id: string }>();
+  useLayoutEffect(() => {
+    const request = takeBoardRequest(repo?.id);
+    if (request) {
+      remember(request);
+      setReveal(request.id ? { id: request.id } : undefined);
+      select('board');
+    } else if (origin && (origin.repoId !== repo?.id || mode !== 'board')) {
+      remember(undefined);
+      setReveal(undefined);
+    }
+  }, [repo?.id, mode, select, origin]);
   const [dismissed, dismiss] = usePref(`${APP_NAME}.plan.notice`, false, (v) => v === 'true');
   const tools = (
     <div className="plan-tools">
+      {origin && mode === 'board' && (
+        <button
+          className="btn ghost"
+          type="button"
+          aria-label="Back to chat"
+          title="Back to chat"
+          onClick={() => {
+            if (origin.from?.id !== repo?.id) setRepo(origin.from);
+            remember(undefined);
+            setReveal(undefined);
+            setTab('agent');
+          }}
+        >
+          <Icon name="cl" />
+          <span>Back to chat</span>
+        </button>
+      )}
       <Segmented size="navigation" value={mode} options={modes} onChange={select} ariaLabel="Plan" />
       <button
         type="button"

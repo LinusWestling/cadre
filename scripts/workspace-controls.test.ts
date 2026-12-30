@@ -15,13 +15,25 @@ const chrome = [
   '/usr/bin/chromium',
 ].find((path) => path && existsSync(path));
 
-it.skipIf(!chrome)(
-  'keeps Plan filters inline, Board columns scrollable and automation access in sync',
+// The Linux CI job must actually exercise the browser assertions.
+const required = process.env.GITHUB_ACTIONS === 'true' && process.platform === 'linux';
+it.skipIf(!chrome && !required)(
+  'checks inline filters, sidebar task navigation, Board scrolling and automation access',
   async () => {
+    if (!chrome) throw Error('Set CHROME_BIN to run the workspace interaction checks');
     const dir = await tempDir('workspace-controls-');
     const entry = join(import.meta.dirname, '../packages/ui/test/support/workspaceControls.tsx');
     await build({
       configFile: false,
+      resolve: {
+        alias: [
+          {
+            find: /^(?:\.\.\/)+state\/app\.tsx$/,
+            replacement: join(import.meta.dirname, '../packages/ui/test/support/workspaceApp.ts'),
+          },
+        ],
+      },
+
       logLevel: 'error',
       define: { 'process.env.NODE_ENV': '"development"' },
       build: {
@@ -42,7 +54,7 @@ it.skipIf(!chrome)(
       '<!doctype html><link rel="stylesheet" href="controls.css"><main></main><script src="controls.js"></script>',
     );
     const { stdout } = await promisify(execFile)(
-      chrome!,
+      chrome,
       [
         '--headless',
         '--disable-background-networking',
@@ -56,6 +68,7 @@ it.skipIf(!chrome)(
     );
     expect(stdout).toContain('data-board="true"');
     expect(stdout).toContain('data-access="true"');
+    expect(stdout).toContain('data-tasks="true"');
     expect(stdout).toContain('data-filter="true"');
   },
   30000,

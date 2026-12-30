@@ -188,14 +188,21 @@ function EditorSchedule({
 function EditorSource({
   source,
   allowed,
+  github,
+  busy,
   connectors,
   onChange,
+  onAccess,
   onIntegrations,
 }: {
   source: Source;
   allowed: boolean | undefined;
+  /** The shared issue-read grant; `undefined` while the first answer has not arrived. */
+  github: boolean | null | undefined;
+  busy: boolean;
   connectors: string[];
   onChange: (source: Source) => void;
+  onAccess: (enabled: boolean) => void;
   onIntegrations: () => void;
 }) {
   const names =
@@ -262,7 +269,7 @@ function EditorSource({
       )}
       {source.kind === 'github' ? (
         <Meta icon="link" label="Issue reads for all automations">
-          <GitHubIssueSwitch />
+          <GitHubIssueSwitch granted={github} busy={busy} onChange={onAccess} />
         </Meta>
       ) : (
         allowed === false && (
@@ -286,6 +293,7 @@ export function AutomationEditor({
   access,
   accessError,
   onRetry,
+  onAccess,
   busy,
   saving,
   onCancel,
@@ -299,6 +307,8 @@ export function AutomationEditor({
   access: AutomationState['access'] | undefined;
   accessError: string | null;
   onRetry: () => void;
+  /** Writes the shared GitHub issue-read grant; the screen that reads the automations data owns it. */
+  onAccess: (enabled: boolean) => void;
   busy: boolean;
   saving: boolean;
   onCancel: () => void;
@@ -437,6 +447,8 @@ export function AutomationEditor({
             <EditorSource
               source={draft.source}
               allowed={allowed}
+              github={access?.github ?? (accessError ? null : undefined)}
+              busy={busy}
               connectors={connectors}
               onChange={(source) =>
                 update({
@@ -444,6 +456,7 @@ export function AutomationEditor({
                   notify: !issueSource(source) && draft.notify === 'findings' ? 'always' : draft.notify,
                 })
               }
+              onAccess={onAccess}
               onIntegrations={onIntegrations}
             />
           </div>

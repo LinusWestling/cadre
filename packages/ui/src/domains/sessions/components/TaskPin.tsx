@@ -45,7 +45,6 @@ export function RepoTaskPin({
   onOpen,
   picked,
   phone = false,
-  rail = false,
 }: {
   repoId: string;
   task: SessionTask;
@@ -54,7 +53,6 @@ export function RepoTaskPin({
   /** During archive selection, onOpen toggles the row. */
   picked?: boolean | undefined;
   phone?: boolean;
-  rail?: boolean;
 }) {
   const { repos, labelOf } = useApp();
   const repo = repos.find((r) => r.id === repoId);
@@ -71,68 +69,57 @@ export function RepoTaskPin({
   const show = onOpen ?? (() => setOpen(true));
   return (
     <>
-      {rail ? (
+      <div className={`repo-task-pin${archived ? ' archived-pin' : ''}${phone ? ' phone-pin' : ''}`}>
         <button
-          className="ib"
           type="button"
-          title={`${name} · ${task.title} · ${taskRowText(task)}`}
+          className="bare task-pin"
+          {...(!phone && { role: 'treeitem', 'aria-selected': picked })}
           onClick={show}
+          data-testid="task-pin"
+          title={task.title}
         >
-          <Icon name="layers" />
-        </button>
-      ) : (
-        <div className={`repo-task-pin${archived ? ' archived-pin' : ''}${phone ? ' phone-pin' : ''}`}>
-          <button
-            type="button"
-            className="bare task-pin"
-            {...(!phone && { role: 'treeitem', 'aria-selected': picked })}
-            onClick={show}
-            data-testid="task-pin"
-            title={task.title}
-          >
-            {picked === undefined ? (
-              <TaskRing task={task} />
-            ) : (
-              <span className={`chk${picked ? ' on' : ''}`} aria-hidden="true" />
-            )}
-            <span className="grow">
-              <span className="ell b">{task.title}</span>
-              <span className="ell t2 sm">
-                {(archived || phone) && `${name} · `}
-                {archived ? taskRowText(task) : <RollingNumber value={taskRowText(task)} />}
-              </span>
+          {picked === undefined ? (
+            <TaskRing task={task} />
+          ) : (
+            <span className={`chk${picked ? ' on' : ''}`} aria-hidden="true" />
+          )}
+          <span className="grow">
+            <span className="ell b">{task.title}</span>
+            <span className="ell t2 sm">
+              {(archived || phone) && `${name} · `}
+              {archived ? taskRowText(task) : <RollingNumber value={taskRowText(task)} />}
             </span>
-            {picked === undefined && <Icon name="cr" size="s" />}
-          </button>
-          {picked === undefined && (
-            <span className="task-pin-actions">
+          </span>
+          {picked === undefined && <Icon name="cr" size="s" />}
+        </button>
+        {picked === undefined && (
+          <span className="task-pin-actions">
+            <IconButton
+              ghost
+              size="s"
+              icon={archived ? 'undo' : 'archive'}
+              label={`${action} · ${task.title}`}
+              title={action}
+              disabled={busy}
+              data-testid={archived ? 'task-restore' : 'task-archive'}
+              onClick={() => void toggle()}
+            />
+            {archived && (
               <IconButton
                 ghost
                 size="s"
-                icon={archived ? 'undo' : 'archive'}
-                label={`${action} · ${task.title}`}
-                title={action}
+                className="bad"
+                icon="trash"
+                label={`Delete archived task · ${task.title}`}
+                title="Delete archived task"
                 disabled={busy}
-                data-testid={archived ? 'task-restore' : 'task-archive'}
-                onClick={() => void toggle()}
+                data-testid="task-delete-archived"
+                onClick={() => setDeleting(true)}
               />
-              {archived && (
-                <IconButton
-                  ghost
-                  size="s"
-                  className="bad"
-                  icon="trash"
-                  label={`Delete archived task · ${task.title}`}
-                  title="Delete archived task"
-                  disabled={busy}
-                  data-testid="task-delete-archived"
-                  onClick={() => setDeleting(true)}
-                />
-              )}
-            </span>
-          )}
-        </div>
-      )}
+            )}
+          </span>
+        )}
+      </div>
       {deleting && <DeleteArchivedTasks tasks={[{ repoId, task }]} onClose={() => setDeleting(false)} />}
       {details &&
         !deleting &&

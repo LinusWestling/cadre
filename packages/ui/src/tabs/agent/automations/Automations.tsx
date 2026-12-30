@@ -44,7 +44,23 @@ export function Automations({
   onContinue: (run: AutomationRun) => void;
   onIntegrations: () => void;
 }) {
-  const { jobs, runs, access, loading, error, retry, busy, save, remove, preview } = useAutomations();
+  const {
+    jobs,
+    runs,
+    access,
+    loaded,
+    loading,
+    confirmed,
+    error,
+    retry,
+    busy,
+    save,
+    remove,
+    preview,
+    setAccess,
+  } = useAutomations();
+  // A refresh keeps what is shown; writes wait until the daemon has confirmed it again.
+  const blocked = busy || !confirmed;
   const { repos, repo, labelOf } = useApp();
   const { connectors } = useConnectors();
   const visibleRepos = repos.filter((r) => !r.hidden);
@@ -107,7 +123,13 @@ export function Automations({
       <div className="auto-toolbar">
         <Back onClick={() => go(back)}>Automations</Back>
       </div>
-      <Empty icon="clock" title={loading ? 'Loading…' : (error ?? name)} />
+      <Empty icon="clock" title={loading ? 'Loading…' : (error ?? name)}>
+        {error && !loading && (!loaded || screen.kind === 'edit') && (
+          <button type="button" className="btn sm" onClick={retry}>
+            Retry
+          </button>
+        )}
+      </Empty>
     </>
   );
 
@@ -121,10 +143,11 @@ export function Automations({
         startingDraft={origin.draft}
         repos={repoOptions}
         connectors={connectorNames}
-        access={loading || error ? undefined : access}
+        access={loaded ? access : undefined}
         accessError={error}
         onRetry={retry}
-        busy={busy || loading || !!error}
+        onAccess={(enabled) => void setAccess({ service: 'github', enabled })}
+        busy={blocked}
         saving={pending?.screen === origin && pending.kind === 'save'}
         onCancel={() => go(origin.back)}
         onIntegrations={onIntegrations}
@@ -157,7 +180,7 @@ export function Automations({
           now={now}
           access={access}
           allowed={sourceAvailable(job.source, access)}
-          busy={busy}
+          busy={blocked}
           previewing={pending?.screen === origin && pending.kind === 'preview'}
           onBack={() => go(origin.back)}
           onEdit={() => edit(origin, job)}
@@ -187,7 +210,7 @@ export function Automations({
             confirmLabel="Delete automation"
             danger
             glyph="trash"
-            busy={busy}
+            busy={blocked}
             onCancel={() => setDeleting(undefined)}
             onConfirm={async () => {
               if (await remove(deleting)) {
@@ -254,9 +277,16 @@ export function Automations({
             ))}
           </Pick>
         </div>
-        {loading || error ? (
+        {!loaded ? (
           <Empty icon="clock" title={loading ? 'Loading…' : undefined}>
-            {error && <span role="alert">{error}</span>}
+            {error && (
+              <>
+                <span role="alert">{error}</span>
+                <button type="button" className="btn sm" onClick={retry}>
+                  Retry
+                </button>
+              </>
+            )}
           </Empty>
         ) : origin.tab === 'runs' ? (
           <div className="auto-runs">
@@ -311,7 +341,7 @@ export function Automations({
                       <Toggle
                         label={`Enable ${job.name}`}
                         on={job.enabled}
-                        disabled={busy || (!allowed && !job.enabled)}
+                        disabled={blocked || (!allowed && !job.enabled)}
                         onChange={(on) => toggle(job, on)}
                       />
                     </div>
@@ -328,6 +358,14 @@ export function Automations({
   return (
     <div className="automations" ref={scroller}>
       <div className="auto-wrap">
+        {loaded && error && screen.kind !== 'edit' && (
+          <div className="auto-form-error" role="alert">
+            Could not refresh automations. {error}{' '}
+            <button type="button" className="btn sm" onClick={retry}>
+              Retry
+            </button>
+          </div>
+        )}
         {screen.kind === 'edit' && renderEdit(screen)}
         {screen.kind === 'detail' && renderDetail(screen)}
         {screen.kind === 'run' && renderRun(screen)}

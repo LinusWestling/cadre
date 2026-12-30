@@ -13,7 +13,6 @@ import { Icon } from '../../design/Icon.tsx';
 import { Menu, type MenuItem } from '../../design/Popover.tsx';
 import { groupArchived, isLive } from '../../domains/sessions/archive.ts';
 import { attentionCounts, type SessionVisits } from '../../domains/sessions/attention.ts';
-import { RepoTaskPin } from '../../domains/sessions/components/TaskPin.tsx';
 import { useAutoResumeLabels } from '../../domains/sessions/data.ts';
 import { anchorPermissions, sidebarAnchor, sidebarSessions } from '../../domains/sessions/lanes.ts';
 import { buildTree, keeps, matchesFilter, sameTitleTags } from '../../domains/sessions/list.ts';
@@ -26,6 +25,7 @@ import { clampSide, parseSideWidth, SIDE_DEFAULT, SIDE_MAX, SIDE_MIN, WIDTH_KEY 
 import { RepositoryGroup } from './sidebar/RepositoryGroup.tsx';
 import { type RowEnv, SessionRow } from './sidebar/SessionRow.tsx';
 import { SidebarHead } from './sidebar/SidebarHead.tsx';
+import { TaskGroupButton, useTaskNavigation } from './sidebar/TaskNavigation.tsx';
 import { useAttentionOrder } from './sidebar/useAttentionOrder.ts';
 import { useSidebarState } from './sidebar/useSidebarState.ts';
 
@@ -77,7 +77,6 @@ export function SessionTree({
   onSelect,
   onPress,
   onCancelPress,
-  onTask,
   automation,
   onNew,
   onNewIn,
@@ -100,7 +99,6 @@ export function SessionTree({
   onSelect: (id: string) => void;
   onPress: (id: string) => void;
   onCancelPress: () => void;
-  onTask: (id: string) => void;
   automation: { active: boolean; open: () => void };
   onNew: () => void;
   /** The + on a repository heading (All repositories): a new session in that repository. */
@@ -293,6 +291,11 @@ export function SessionTree({
     return [{ g, tree, shown, folded, shownPins }];
   });
 
+  const tasks = useTaskNavigation(
+    new Map(visible.map(({ g, shownPins }) => [g.repoId, shownPins])),
+    onSelect,
+  );
+
   /* The unsent new-session row. It belongs to the repository it will start in: inside that group when it has one. */
   const draftRepo = draft?.repoId ?? repo?.id;
   const draftGroup = groups.some(({ g }) => g.repoId === draftRepo);
@@ -321,7 +324,8 @@ export function SessionTree({
   const none = active.length === 0 && archived.length === 0 && !pins.size && !archivedTasks.length && !draft;
   return (
     <div className={`sx-wrap${side.dragging ? ' drag' : ''}`} style={{ width: side.size }}>
-      <aside className="panel side sx" data-testid="session-tree">
+      {tasks.inspector && <aside className="panel side sx">{tasks.inspector}</aside>}
+      <aside hidden={!!tasks.inspector} className="panel side sx" data-testid="session-tree">
         <SidebarHead
           filter={ui.filter}
           onNew={onNew}
@@ -380,15 +384,7 @@ export function SessionTree({
                     onNew={() => onNewIn(g.repoId)}
                     onReview={approval && (() => reviewApproval(approval.sessionId))}
                   >
-                    {shownPins.map(({ chatId, ...pin }) => (
-                      <RepoTaskPin
-                        key={pin.task.id ?? pin.task.revision}
-                        repoId={pin.repoId}
-                        task={pin.task}
-                        archived={false}
-                        onOpen={chatId ? () => onTask(chatId) : undefined}
-                      />
-                    ))}
+                    <TaskGroupButton group={g} count={shownPins.length} open={tasks.open} />
                     {shown.map((s) => row(t, s))}
                   </RepositoryGroup>
                 );

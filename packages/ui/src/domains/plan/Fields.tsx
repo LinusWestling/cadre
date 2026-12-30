@@ -1,5 +1,5 @@
 import type { PlanVersion } from '@aieditor/shared';
-import { type ReactNode, useId, useRef, useState } from 'react';
+import { type FocusEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { useEscape } from '../../design/hooks/useEscape.ts';
 import { Icon } from '../../design/Icon.tsx';
@@ -22,6 +22,11 @@ export function Filter({
   const [open, setOpen] = useState(false);
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
+  const options = useRef<HTMLFieldSetElement>(null);
+  const leave = ({ relatedTarget }: FocusEvent) => {
+    if (relatedTarget && relatedTarget !== trigger.current && !options.current?.contains(relatedTarget))
+      setOpen(false);
+  };
   const close = () => {
     setOpen(false);
     trigger.current?.focus();
@@ -48,12 +53,20 @@ export function Filter({
           aria-label={`Filter by tag, ${label(value)}`}
           aria-expanded={open}
           aria-controls={id}
+          onBlur={leave}
           onClick={() => setOpen(!open)}
         >
           <span className="ell">{label(value)}</span>
         </button>
       </div>
-      <fieldset hidden={!open} className="plan-options" id={id} aria-label="Tags">
+      <fieldset
+        ref={options}
+        onBlur={leave}
+        hidden={!open}
+        className="plan-options"
+        id={id}
+        aria-label="Tags"
+      >
         {open &&
           ['', ...tagList([...items.flatMap((item) => item.tags), value]).sort()].map((tag) => (
             <button
