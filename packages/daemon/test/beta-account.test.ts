@@ -36,7 +36,7 @@ it('uses only the fixed POST endpoints and sends bearer secrets in headers', asy
 
   expect(request.mock.calls).toEqual(
     ['redeem', 'claim', 'grant', 'revoke'].map((operation) => [
-      `https://connect.cadre.norrbits.com:8443/beta/v1/${operation}`,
+      `https://connect.cadre.norrbits.com/beta/v1/${operation}`,
       {
         method: 'POST',
         headers: {
