@@ -157,7 +157,7 @@ export function buildConfig(app, { env = process.env, version, electronVersion, 
     },
     appx: {
       applicationId: appxId,
-      displayName: appName,
+      displayName: store('WIN_STORE_DISPLAY_NAME', appName),
       identityName: store('WIN_STORE_IDENTITY_NAME', `${appxId}.UNSET-PLACEHOLDER`),
       publisher: store('WIN_STORE_PUBLISHER', 'CN=UNSET-PLACEHOLDER'),
       publisherDisplayName: store('WIN_STORE_PUBLISHER_DISPLAY_NAME', `${appName} (UNSET PLACEHOLDER)`),

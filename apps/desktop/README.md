@@ -108,14 +108,16 @@ For direct downloads, supply an exportable Authenticode certificate as `WIN_CSC_
 PKCS#12) and `WIN_CSC_KEY_PASSWORD`. Hardware-backed keys require a separate signing service.
 
 For [Microsoft Store distribution](https://learn.microsoft.com/en-us/windows/apps/publish/store-readiness-checklist),
-reserve the app in Partner Center and copy Product identity values into GitHub Actions **variables**.
+reserve the app in Partner Center and copy the title and Product identity values into GitHub Actions **variables**.
 
 | Partner Center | Repository variable |
 | --- | --- |
+| Reserved app name | `CADRE_WIN_STORE_DISPLAY_NAME` |
 | Package/Identity/Name | `CADRE_WIN_STORE_IDENTITY_NAME` |
 | Package/Identity/Publisher | `CADRE_WIN_STORE_PUBLISHER` |
 | Package/Properties/PublisherDisplayName | `CADRE_WIN_STORE_PUBLISHER_DISPLAY_NAME` |
 
+Pull requests check the manifest against the configured identity, using test values for missing settings.
 Run **Windows Store package** on a vX.Y.Z tag containing that workflow. Download the artifact,
 extract its .appx and submit it in Partner Center for certification. The workflow never publishes.
 Microsoft signs the Store package. This does not sign the standalone GitHub installer.

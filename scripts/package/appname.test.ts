@@ -171,6 +171,14 @@ describe('electron-builder config', () => {
     });
   });
 
+  it('uses the reserved Store title without renaming the desktop app', () => {
+    const env = { ZEBRA_TEST_WIN_STORE_DISPLAY_NAME: 'Zebra – Coding Agents' };
+    const cfg = buildConfig(zebra, { env });
+    expect(cfg.productName).toBe(NEW);
+    expect(cfg.appx.displayName).toBe('Zebra – Coding Agents');
+    expect(cfg.appx.applicationId).toBe('zebratest');
+  });
+
   it('matches the snapshot for each platform (fixed fake name, no env)', () => {
     const fake = {
       APP_NAME: 'Snapshot App',

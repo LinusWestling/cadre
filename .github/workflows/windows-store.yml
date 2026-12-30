@@ -17,9 +17,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      CADRE_WIN_STORE_IDENTITY_NAME: ${{ github.event_name == 'pull_request' && '12345.TestPackage' || vars.CADRE_WIN_STORE_IDENTITY_NAME }}
-      CADRE_WIN_STORE_PUBLISHER: ${{ github.event_name == 'pull_request' && 'CN=Test' || vars.CADRE_WIN_STORE_PUBLISHER }}
-      CADRE_WIN_STORE_PUBLISHER_DISPLAY_NAME: ${{ github.event_name == 'pull_request' && 'Example' || vars.CADRE_WIN_STORE_PUBLISHER_DISPLAY_NAME }}
+      CADRE_WIN_STORE_DISPLAY_NAME: ${{ vars.CADRE_WIN_STORE_DISPLAY_NAME || (github.event_name == 'pull_request' && 'Test – Coding Agents') || '' }}
+      CADRE_WIN_STORE_IDENTITY_NAME: ${{ vars.CADRE_WIN_STORE_IDENTITY_NAME || (github.event_name == 'pull_request' && '12345.TestPackage') || '' }}
+      CADRE_WIN_STORE_PUBLISHER: ${{ vars.CADRE_WIN_STORE_PUBLISHER || (github.event_name == 'pull_request' && 'CN=Test') || '' }}
+      CADRE_WIN_STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.CADRE_WIN_STORE_PUBLISHER_DISPLAY_NAME || (github.event_name == 'pull_request' && 'Example') || '' }}
     steps:
       - name: Select Store version
         shell: bash
@@ -44,6 +45,7 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
+          if ([string]::IsNullOrWhiteSpace($env:CADRE_WIN_STORE_DISPLAY_NAME)) { throw "Missing Store title" }
           npm run package:win:store -- --store-release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $files = @(Get-ChildItem apps/desktop/release/*.appx)
@@ -56,6 +58,7 @@ jobs:
             if ($identity.Name -cne $env:CADRE_WIN_STORE_IDENTITY_NAME -or
                 $identity.Publisher -cne $env:CADRE_WIN_STORE_PUBLISHER -or
                 $manifest.Package.Properties.PublisherDisplayName -cne $env:CADRE_WIN_STORE_PUBLISHER_DISPLAY_NAME -or
+                $manifest.Package.Properties.DisplayName -cne $env:CADRE_WIN_STORE_DISPLAY_NAME -or
                 $identity.Version -ne "$env:CADRE_BUILD_VERSION.0") {
               throw "Store package identity or version mismatch"
             }
