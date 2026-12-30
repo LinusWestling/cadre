@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { applyChange, matches, parseTodo } from './logic.ts';
+import { applyChange, matches, parseTodo, promotionCheckout, queueDelete } from './logic.ts';
 
 it('keeps literal issue references, languages and Unicode tags intact', () => {
   expect(parseTodo('Check C# #184 #Före #före and #beta', ['ios', 'Beta'])).toEqual({
@@ -28,4 +28,25 @@ it('ignores late row versions and handles batch removals', () => {
     { id: '1', revision: 4 },
     { id: '3', revision: 1 },
   ]);
+});
+
+it('keeps distinct deletion requests in order without duplicate confirmations', () => {
+  const item = {
+    id: 'a',
+    section: 'notes',
+    revision: 4,
+    repoId: 'repo',
+    title: 'A',
+    session: 'chat',
+    policy: 3,
+  } as const;
+  const second = { ...item, id: 'b' };
+  const queue = queueDelete([item], second);
+  expect(queue).toEqual([item, second]);
+  expect(queueDelete(queue, { ...item })).toBe(queue);
+});
+it('offers the main repository when a pending promotion lost its worktree', () => {
+  const item = { checkout: 'linked', target: 'main' };
+  expect(promotionCheckout(item, [{ id: 'elsewhere' }, { id: 'main' }], 'elsewhere')).toBe('main');
+  expect(promotionCheckout(item, [{ id: 'linked' }, { id: 'main' }])).toBe('linked');
 });

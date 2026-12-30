@@ -11,7 +11,7 @@ import { Menu, type MenuItem } from '../../../design/Popover.tsx';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
 import { Sheet } from '../../../design/Sheet.tsx';
 import { useApp } from '../../../state/app.tsx';
-import { useSaveTask } from '../data.ts';
+import { useSaveTask, useTaskArchive } from '../data.ts';
 import { laneSessions } from '../lanes.ts';
 import {
   type CriterionFocus,
@@ -81,6 +81,7 @@ export function TaskHeader(props: TaskProps) {
       )}
       {confirm && (
         <ConfirmTask
+          repoId={session.taskRepoId ?? session.repoId}
           sessionId={session.id}
           task={task}
           confirm={confirm}
@@ -261,17 +262,20 @@ function TrackedTask(
 }
 
 function ConfirmTask({
+  repoId,
   sessionId,
   task,
   confirm,
   onClose,
 }: {
+  repoId: string;
   sessionId: string;
   task?: SessionTask;
   confirm: TaskConfirmation;
   onClose: (saved: boolean) => void;
 }) {
-  const { api } = useApp();
+  const { api, toast } = useApp();
+  const { restore } = useTaskArchive();
   const { snapshot } = confirm;
   const action = taskConfirmationAction(confirm, task);
   const [save, saving] = useSaveTask(sessionId);
@@ -281,6 +285,10 @@ function ConfirmTask({
       taskId: snapshot.id,
       revision: snapshot.revision,
       confirm: true,
+    });
+    toast('Task archived', 'info', {
+      label: 'Undo',
+      run: () => void restore(repoId, snapshot.revision, snapshot.id),
     });
     onClose(true);
   });

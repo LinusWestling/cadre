@@ -3,19 +3,24 @@ import { useState } from 'react';
 import { useAction } from '../api/action.ts';
 import { useEvent } from '../api/hooks.ts';
 import { ConfirmModal } from '../design/Modal.tsx';
+import { queueDelete } from '../domains/plan/logic.ts';
 import { useApp } from '../state/app.tsx';
 
 export function PlanDeletePrompt() {
   const { api } = useApp();
-  const [item, show] = useState<EventMap['plan.deleteRequested']>();
-  useEvent('plan.deleteRequested', (request) => show((current) => current ?? request));
-  useEvent('plan.access', () => show(undefined));
+  const [queue, set] = useState<EventMap['plan.deleteRequested'][]>([]);
+  const item = queue[0];
+  const advance = () => set((current) => current.filter((request) => request !== item));
+  useEvent('plan.deleteRequested', (request) => set((current) => queueDelete(current, request)));
+  useEvent('plan.access', (policy) =>
+    set((current) => current.filter((request) => request.policy === policy.revision)),
+  );
   const [remove, busy] = useAction(async () => {
     if (!item) return;
     const { id, revision, section, repoId } = item;
     const policy = await api.call('plan.access', {});
     if (policy.revision !== item.policy) {
-      show(undefined);
+      advance();
       return;
     }
     if (section === 'board')
@@ -28,7 +33,7 @@ export function PlanDeletePrompt() {
         confirm: true,
         items: [{ id, revision }],
       });
-    show(undefined);
+    advance();
   });
   if (!item) return null;
   const name =
@@ -39,6 +44,7 @@ export function PlanDeletePrompt() {
         : 'archived note';
   return (
     <ConfirmModal
+      key={JSON.stringify(item)}
       title="Agent requests permanent deletion"
       body={
         <>
@@ -50,7 +56,7 @@ export function PlanDeletePrompt() {
       busy={busy}
       onConfirm={() => remove()}
       onCancel={() => {
-        if (!busy) show(undefined);
+        if (!busy) advance();
       }}
     />
   );

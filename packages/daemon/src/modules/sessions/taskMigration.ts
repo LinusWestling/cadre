@@ -228,6 +228,7 @@ export async function loadBoards(file: string, sessions: SessionSummary[]) {
   if (raw === undefined && (await readJson(backup, undefined)) !== undefined)
     throw new Error('Missing task store. Restore ' + backup);
   let records: Map<string, RepoTasks>;
+  let snapshot: unknown = raw;
   let changed = false;
   if (raw && typeof raw === 'object' && 'format' in raw) {
     records = new Map(Object.entries(fileSchema.parse(raw).boards));
@@ -238,12 +239,14 @@ export async function loadBoards(file: string, sessions: SessionSummary[]) {
     const legacy = new Map(Object.entries(legacyFile.parse(raw === undefined ? {} : raw)));
     for (const s of sessions) if (s.task && taskParent(s) && !legacy.has(taskRepo(s))) task.parse(s.task);
     changed = migrateTasks(legacy, sessions) || raw !== undefined;
+    // Include tasks imported from chat files while preserving every original repository record.
+    snapshot = { ...Object.fromEntries(legacy), ...(raw ?? {}) };
     records = new Map([...legacy].map(([repo, tasks]) => [repo, convert(repo, tasks)]));
   }
   if (changed) {
     const data = taskData(records);
     if (raw === undefined || !(raw && typeof raw === 'object' && 'format' in raw)) {
-      if ((await readJson(backup, undefined)) === undefined) await writeJson(backup, raw ?? {});
+      if ((await readJson(backup, undefined)) === undefined) await writeJson(backup, snapshot);
     }
     try {
       await writeJson(file, data);

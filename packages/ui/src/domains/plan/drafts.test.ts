@@ -79,3 +79,63 @@ it('reconciles an unacknowledged save and never overwrites a newer remote versio
   expect(api.calls).toHaveLength(2);
   drafts.clear();
 });
+
+it('uses the acknowledged snapshot revision for subsequent typing after reconnect', async () => {
+  const { api, drafts } = setup();
+  const sent = { ...emptyNote('a'), revision: 5, text: 'before' };
+  api.answer('plan.saveNote', () => {
+    throw Error('offline');
+  });
+  drafts.edit(sent);
+  await drafts.flush('a');
+  drafts.edit({ ...sent, text: 'newer', tags: ['latest'] });
+  api.answer('plan.readNote', () => ({ ...sent, revision: 6 }));
+  api.answer('plan.saveNote', (p) => ({ ...sent, ...p, revision: 7 }));
+  await drafts.reconnect();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(api.calls.at(-1)?.params).toEqual({ id: 'a', text: 'newer', tags: ['latest'], revision: 6 });
+  expect(drafts.snapshot().get('a')?.status).toBe('saved');
+});
+
+it('keeps text and tags typed while saving a conflict copy', async () => {
+  const { api, drafts } = setup();
+  api.answer('plan.saveNote', () => {
+    throw new ApiError({ code: 'conflict', message: 'changed' });
+  });
+  const copied = { ...emptyNote('a'), revision: 1, text: 'copy' };
+  drafts.edit(copied);
+  await drafts.flush('a');
+  const newer = { ...copied, text: 'more', tags: ['important'] };
+  drafts.edit(newer);
+  expect(drafts.discardCopy(copied)).toBe(false);
+  expect(drafts.snapshot().get('a')?.note).toBe(newer);
+  expect(drafts.discardCopy(newer)).toBe(true);
+  expect(drafts.snapshot().size).toBe(0);
+});
+
+it('keeps update restarts behind acknowledged saves or explicit discard', async () => {
+  const { api, drafts } = setup();
+  const restart = vi.fn();
+  api.answer('plan.saveNote', () => {
+    throw Error('offline');
+  });
+  drafts.edit({ ...emptyNote('a'), text: 'pending' });
+  await drafts.whenSaved(restart);
+  expect(restart).not.toHaveBeenCalled();
+  await drafts.whenSaved(restart);
+  expect(restart).not.toHaveBeenCalled();
+  drafts.clear();
+  await drafts.whenSaved(restart);
+  expect(restart).toHaveBeenCalledTimes(1);
+});
+it('does not restart over new edits while another save finishes', async () => {
+  const { drafts } = setup();
+  const restart = vi.fn();
+  drafts.edit(emptyNote('a'));
+  const result = drafts.whenSaved(restart);
+  drafts.edit(emptyNote('b'));
+  await result;
+  expect(restart).not.toHaveBeenCalled();
+  await drafts.whenSaved(restart);
+  expect(restart).toHaveBeenCalledOnce();
+});

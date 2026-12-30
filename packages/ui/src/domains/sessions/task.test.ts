@@ -6,6 +6,7 @@ import {
   checkEvidence,
   copyPrompt,
   criterionFocus,
+  currentDraft,
   lastHandoff,
   offerDrafts,
   proposedTask,
@@ -398,4 +399,12 @@ it('preserves separate same-title pins and avoids routing to a historical link a
   expect(pins.get('repo')?.map((p) => p.chatId)).toEqual([first.id, next.id]);
   expect(taskMilestone(a, { ...b, revision: 3, completed: true })).toBeUndefined();
   expect(taskConfirmationAction({ action: 'remove', snapshot: a }, b)).toBe('review');
+});
+
+it('rebases only unbound new drafts when another card changes', () => {
+  const draft = { revision: 1, title: 'New task', criteria: [{ text: 'check', met: false, evidence: '' }] };
+  const latest = currentDraft(draft, 2, true);
+  expect(latest).toEqual({ ...draft, revision: 2 });
+  expect(taskEditorState(latest, 2, false).canSave).toBe(true);
+  expect(currentDraft(draft, 2, false)).toBe(draft);
 });

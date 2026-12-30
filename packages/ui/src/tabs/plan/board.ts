@@ -1,4 +1,4 @@
-import type { BoardColumn, BoardTask, MethodParams } from '@aieditor/shared';
+import type { BoardColumn, BoardTask, MethodParams, TaskBoard } from '@aieditor/shared';
 
 export type BoardChange = MethodParams<'session.changeBoard'>['change'];
 export type Move = Extract<BoardChange, { kind: 'move' }>;
@@ -34,4 +34,10 @@ export function reorder<T>(list: T[], index: number, direction: -1 | 1) {
   next.splice(index, 1);
   next.splice(index + direction, 0, item);
   return next;
+}
+
+export function retryMove(task: BoardTask, board: Pick<TaskBoard, 'revision' | 'columns'>, previous: Move) {
+  const column = board.columns.find((c) => c.id === previous.columnId);
+  if (!column || (previous.beforeId && !column.taskIds.includes(previous.beforeId))) return;
+  return moveCard(task, column, board.revision, previous.beforeId);
 }

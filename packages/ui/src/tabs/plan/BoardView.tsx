@@ -15,12 +15,12 @@ import { useBoard, useSessions, useTaskArchive } from '../../domains/sessions/da
 import { taskRowText } from '../../domains/sessions/task.ts';
 import { useApp } from '../../state/app.tsx';
 import { BoardEditor } from './BoardEditor.tsx';
-import { dropBefore, type Move, moveCard, stepCard } from './board.ts';
+import { dropBefore, type Move, moveCard, retryMove, stepCard } from './board.ts';
 import { ColumnsDialog } from './ColumnsDialog.tsx';
 import './board.css';
 
-type Props = { actions: HTMLElement | null; revealId?: string };
-type Position = { x: number; scroll: Map<string, number>; last?: string; revealed?: string };
+type Props = { actions: HTMLElement | null; request?: { id: string } };
+type Position = { x: number; scroll: Map<string, number>; last?: string; revealed?: { id: string } };
 const positions = new Map<string, Position>();
 
 export function BoardView(props: Props) {
@@ -46,7 +46,7 @@ export function BoardView(props: Props) {
 }
 export default BoardView;
 
-function Project({ repo, actions, revealId }: Props & { repo: RepoInfo }) {
+function Project({ repo, actions, request }: Props & { repo: RepoInfo }) {
   const { data: board, error, reload } = useBoard(repo.id);
   const [editing, edit] = useState<{ task?: BoardTask; column: string }>();
   const [dialog, show] = useState<'columns' | 'archive'>();
@@ -71,7 +71,7 @@ function Project({ repo, actions, revealId }: Props & { repo: RepoInfo }) {
     return () => observer.disconnect();
   }, [position, board?.columns.length]);
   useLayoutEffect(() => {
-    const id = reveal ?? (position.revealed !== revealId ? revealId : undefined);
+    const id = reveal ?? (position.revealed !== request ? request?.id : undefined);
     if (!id || !board?.tasks[id]) return;
     const el = root.current?.querySelector<HTMLButtonElement>(`[data-card="${CSS.escape(id)}"] .board-face`);
     if (!el) return;
@@ -80,8 +80,8 @@ function Project({ repo, actions, revealId }: Props & { repo: RepoInfo }) {
     position.last = id;
     select(id);
     if (reveal) setReveal(undefined);
-    else position.revealed = id;
-  }, [board, reveal, revealId, position]);
+    else position.revealed = request;
+  }, [board, reveal, request, position]);
   return (
     <>
       {actions &&
@@ -346,6 +346,7 @@ function Lanes({
               const task = board.tasks[id];
               if (!task) return null;
               const state = moves[id];
+              const retry = state?.failed ? retryMove(task, board, state.move) : undefined;
               const moving = state && !state.failed;
               const status = task.sessionIds.findLast((s) => board.bindings[s] === id && chatStatus.has(s));
               return (
@@ -434,21 +435,14 @@ function Lanes({
                       />
                     </div>
                   )}
-                  {state?.failed && (
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() =>
-                        request(task, {
-                          ...state.move,
-                          revision: task.revision,
-                          boardRevision: board.revision,
-                        })
-                      }
-                    >
-                      Retry move
-                    </button>
-                  )}
+                  {state?.failed &&
+                    (retry ? (
+                      <button type="button" className="btn" onClick={() => request(task, retry)}>
+                        Retry move
+                      </button>
+                    ) : (
+                      <span role="alert">Destination changed. Choose a new position.</span>
+                    ))}
                 </article>
               );
             })}

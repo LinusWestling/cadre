@@ -459,3 +459,14 @@ it('releases legacy discarded reservations on load without repeating a completed
   expect(store.get('empty')?.firstPrompt).toBe(true);
   expect(store.get('started')?.firstPrompt).toBeUndefined();
 });
+
+it('retains model guidance but never advertises tasks without Admin', () => {
+  const p = DEFAULT_PROMPTS;
+  for (const text of ['Build search', '/task add evidence']) {
+    const result = guidance(text, p, true, true, true, false);
+    expect(result).toMatchObject({ canOffer: false, canExtend: false, replacesOffer: false });
+    expect(result.prefix).toContain(p.modelFit.text);
+    for (const key of ['taskCommand', 'taskOffer', 'taskProgress'] as const)
+      expect(result.prefix).not.toContain(p[key].text);
+  }
+});

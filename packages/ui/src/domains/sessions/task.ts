@@ -55,6 +55,11 @@ export function taskFor(s: SessionSummary, sessions: readonly SessionSummary[]) 
 
 export const taskRevision = (s: SessionSummary, task?: SessionTask) => task?.revision ?? s.taskRevision ?? 0;
 
+// A new, unbound draft has no saved card to overwrite. Other board edits can advance its base.
+export function currentDraft<T extends { revision: number }>(draft: T, revision: number, creating: boolean) {
+  return creating && draft.revision !== revision ? { ...draft, revision } : draft;
+}
+
 export function taskEditorState(
   draft: Pick<SessionTask, 'revision' | 'title' | 'criteria'>,
   revision: number,

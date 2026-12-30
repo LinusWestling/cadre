@@ -5,7 +5,12 @@ import { useApiContext } from '../../api/context.ts';
 import { setUnsaved } from '../../state/unsaved.ts';
 import { version } from './logic.ts';
 
-type Draft = { note: PlanNote; error?: Error; status: 'pending' | 'saving' | 'failed' | 'saved' };
+type Draft = {
+  note: PlanNote;
+  submitted?: PlanNote;
+  error?: Error;
+  status: 'pending' | 'saving' | 'failed' | 'saved';
+};
 type Clock = { timer: ReturnType<typeof setTimeout>; first: number };
 export function emptyNote(id: string, tags: string[] = []): PlanNote {
   return { id, text: '', tags, createdAt: 0, updatedAt: 0, archivedAt: null, revision: 0 };
@@ -83,16 +88,25 @@ export class NoteDrafts {
       })
       .catch((error: Error) => {
         const current = this.#all.get(id);
-        if (current) this.#publish(id, { note: current.note, error, status: 'failed' });
+        if (current) this.#publish(id, { note: current.note, submitted: note, error, status: 'failed' });
         return false;
       })
       .finally(() => this.#running.delete(id));
     this.#running.set(id, save);
     return save;
   }
+  discardCopy(snapshot: PlanNote) {
+    if (this.#all.get(snapshot.id)?.note !== snapshot) return false;
+    this.discard(snapshot.id);
+    return true;
+  }
   async flushAll(retry = false) {
     const results = await Promise.all([...this.#all.keys()].map((id) => this.flush(id, retry)));
     return results.every(Boolean) && ![...this.#all.values()].some((d) => d.status !== 'saved');
+  }
+  // Check again after awaiting the flush. A new draft can arrive while a different note is saving.
+  async whenSaved(proceed: () => void) {
+    if ((await this.flushAll()) && ![...this.#all.values()].some((d) => d.status !== 'saved')) proceed();
   }
   async reconnect() {
     for (const [id, draft] of this.#all) {
@@ -106,7 +120,16 @@ export class NoteDrafts {
           !remote.archivedAt
         )
           this.#publish(id, { note: remote, status: 'saved' });
-        else if (remote.revision === draft.note.revision) void this.flush(id, true);
+        else if (
+          draft.submitted &&
+          !remote.archivedAt &&
+          remote.revision === draft.submitted.revision + 1 &&
+          remote.text === draft.submitted.text &&
+          JSON.stringify(remote.tags) === JSON.stringify(draft.submitted.tags)
+        ) {
+          this.#publish(id, { note: { ...draft.note, revision: remote.revision }, status: 'pending' });
+          void this.flush(id);
+        } else if (remote.revision === draft.note.revision) void this.flush(id, true);
         else
           this.#publish(id, {
             ...draft,

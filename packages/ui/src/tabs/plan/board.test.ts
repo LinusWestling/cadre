@@ -2,7 +2,7 @@ import type { BoardColumn, BoardTask, TaskBoard } from '@aieditor/shared';
 import { expect, it } from 'vitest';
 import { FakeApi, flush } from '../../../test/support/fakeApi.ts';
 import { boardStores } from '../../domains/sessions/data.ts';
-import { dropBefore, moveCard, reorder, stepCard } from './board.ts';
+import { dropBefore, moveCard, reorder, retryMove, stepCard } from './board.ts';
 
 const task: BoardTask = {
   id: 'b',
@@ -72,4 +72,12 @@ it('replays a newer board over a delayed checkout read, ignores duplicates and r
   expect(store.getSnapshot().data).toEqual(board(10));
   stop();
   expect(api.listeners('session.tasksChanged')).toBe(0);
+});
+
+it('only retries a move against a destination that still contains the selected neighbor', () => {
+  const move = moveCard(task, col, 8, 'd');
+  const board = { revision: 10, columns: [col] };
+  expect(retryMove(task, board, move)).toEqual({ ...move, boardRevision: 10 });
+  expect(retryMove(task, { ...board, columns: [] }, move)).toBeUndefined();
+  expect(retryMove(task, { ...board, columns: [{ ...col, taskIds: ['c'] }] }, move)).toBeUndefined();
 });

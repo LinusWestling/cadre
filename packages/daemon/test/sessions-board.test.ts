@@ -238,3 +238,25 @@ it('snapshots legacy data before conversion and recovers identical IDs after rol
   const missing = await load();
   expect(() => missing.listTasks()).toThrow(/Restore/);
 });
+
+it('restores a per-chat import from the v1 backup without the original chat task', async () => {
+  const { ctx, dataDir, sessions } = await testContext();
+  const s = await sessions.create({ repoId: 'repo', cwd: dataDir, provider: 'codex', backend: 'codex-acp' });
+  const file = join(dataDir, 'repo-tasks.json');
+  const chat = join(dataDir, 'sessions', s.id + '.json');
+  const task = { ...fields, revision: 7, sessionIds: [s.id] };
+  await writeJson(chat, { summary: { ...s, task }, items: [] });
+  const load = async () => {
+    const reg = new LiveSessionRegistry({ bus: ctx.bus, dataDir, settings: ctx.settings, log: ctx.log });
+    await reg.load();
+    const result = reg.listTasks();
+    await reg.stopAll();
+    return result;
+  };
+  const before = await load();
+  expect(before.active).toHaveLength(1);
+  const backup = await readJson(file + '.v1', null);
+  await writeJson(chat, { summary: s, items: [] });
+  await writeJson(file, backup);
+  expect(await load()).toEqual(before);
+});

@@ -21,11 +21,12 @@ export function NotesView({ actions, mobile }: { actions?: HTMLElement | null; m
   const { drafts, all } = useNoteDrafts();
   const [chosen, select] = useState<Target>();
   const target = mobile ? mobile.target : chosen;
-  const [query, search] = useState('');
+  const [inputQuery, search] = useState('');
+  const query = inputQuery.trim();
   const [filter, filterBy] = useState('');
   const [archived, archive] = useState(false);
   const [remove, deleting] = useState<NoteSummary[]>();
-  const searchResult = useNoteSearch(query.trim());
+  const searchResult = useNoteSearch(query);
   const [restore, busy] = useAction(async (item: NoteSummary) => {
     await api.call('plan.archiveNote', { ...version(item), archived: false });
     toast('Note restored');
@@ -35,12 +36,12 @@ export function NotesView({ actions, mobile }: { actions?: HTMLElement | null; m
   const saved = list.filter((x) => x.archivedAt);
   const active = list.filter((x) => !x.archivedAt);
   const rows = new Map(
-    (query.trim() ? (searchResult.data ?? []) : active).filter((n) => !n.archivedAt).map((n) => [n.id, n]),
+    (query ? (searchResult.data ?? []) : active).filter((n) => !n.archivedAt).map((n) => [n.id, n]),
   );
   for (const [id, d] of all) {
     if (d.status === 'saved') continue;
     const { text, ...note } = d.note;
-    if (!text.toLowerCase().includes(query.trim().toLowerCase())) {
+    if (!text.toLowerCase().includes(query.toLowerCase())) {
       rows.delete(id);
       continue;
     }
@@ -100,7 +101,7 @@ export function NotesView({ actions, mobile }: { actions?: HTMLElement | null; m
               aria-label="Search notes"
               placeholder="Search notes"
               maxLength={500}
-              value={query}
+              value={inputQuery}
               onChange={(e) => search(e.target.value)}
             />
             <Filter value={filter} tags={active.flatMap((x) => x.tags)} onChange={filterBy} />
@@ -269,8 +270,7 @@ function Editor({
   });
   const [keep, copying] = useAction(async (n: PlanNote) => {
     await api.call('plan.saveNote', { id: crypto.randomUUID(), revision: 0, tags: n.tags, text: n.text });
-    drafts.discard(id);
-    if (active.current) close();
+    if (drafts.discardCopy(n) && active.current) close();
     toast('Saved a copy');
   });
   function edit(n: PlanNote) {

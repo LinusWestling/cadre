@@ -8,7 +8,7 @@ import { Modal } from '../../design/Modal.tsx';
 import { useOpenRepository } from '../../domains/git/open.ts';
 import { useTodos } from '../../domains/plan/data.ts';
 import { DeleteItems, Filter, Tags } from '../../domains/plan/Fields.tsx';
-import { matches, parseTodo, version } from '../../domains/plan/logic.ts';
+import { matches, parseTodo, promotionCheckout, version } from '../../domains/plan/logic.ts';
 import { useApp } from '../../state/app.tsx';
 import { listedRepos } from '../../state/repoLabel.ts';
 import { ImportIssues } from './ImportIssues.tsx';
@@ -257,10 +257,12 @@ function Edit({ item, close }: { item: PlanTodo; close: () => void }) {
   return (
     <Modal
       title="Edit to-do"
-      onClose={close}
+      onClose={() => {
+        if (!busy) close();
+      }}
       footer={
         <>
-          <button type="button" className="btn ghost" onClick={close}>
+          <button type="button" className="btn ghost" disabled={busy} onClick={close}>
             Cancel
           </button>
           <button type="submit" form="plan-edit" className="btn pri" disabled={busy || !text.trim()}>
@@ -279,11 +281,17 @@ function Edit({ item, close }: { item: PlanTodo; close: () => void }) {
       >
         <label className="plan-label">
           To-do
-          <input className="plan-input" value={text} maxLength={500} onChange={(e) => type(e.target.value)} />
+          <input
+            readOnly={busy}
+            className="plan-input"
+            value={text}
+            maxLength={500}
+            onChange={(e) => type(e.target.value)}
+          />
         </label>
         <label className="plan-label">
           Tags
-          <input className="plan-input" value={tags} onChange={(e) => tag(e.target.value)} />
+          <input readOnly={busy} className="plan-input" value={tags} onChange={(e) => tag(e.target.value)} />
         </label>
       </form>
     </Modal>
@@ -293,7 +301,7 @@ function Edit({ item, close }: { item: PlanTodo; close: () => void }) {
 function Promote({ item, close, show }: { item: PlanTodo; close: () => void; show: (id: string) => void }) {
   const { api, repo, repos, setRepo, labelOf, toast } = useApp();
   const choices = listedRepos(repos);
-  const [id, choose] = useState(item.checkout ?? item.target ?? repo?.id ?? choices[0]?.id ?? '');
+  const [id, choose] = useState(() => promotionCheckout(item, choices, repo?.id));
   const { openFolder, available } = useOpenRepository((r) => choose(r.id));
   const tooLong = item.text.length > TASK_LIMITS.title;
   const [create, busy] = useAction(async () => {
@@ -334,6 +342,7 @@ function Promote({ item, close, show }: { item: PlanTodo; close: () => void; sho
     >
       <div className="plan-stack">
         <b>{item.text}</b>
+        {item.target && <span className="t2">Retry with any checkout of the original repository.</span>}
         {tooLong && <span role="alert">Shorten the title to {TASK_LIMITS.title} characters first.</span>}
         {choices.length > 0 ? (
           <label className="plan-label">
@@ -341,7 +350,7 @@ function Promote({ item, close, show }: { item: PlanTodo; close: () => void; sho
             <select
               className="plan-input"
               value={id}
-              disabled={busy || !!item.target}
+              disabled={busy}
               onChange={(e) => choose(e.target.value)}
             >
               {choices.map((r) => (

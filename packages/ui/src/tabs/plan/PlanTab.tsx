@@ -68,7 +68,7 @@ function Access({ initial, close }: { initial: PlanAccess; close: () => void }) 
           {value !== 'board' || root.data ? (
             <Segmented
               value={levels[value]}
-              options={grants}
+              options={busy ? grants.map((g) => ({ ...g, disabled: true })) : grants}
               ariaLabel={label}
               onChange={(v) => set({ ...changes, [value]: v })}
             />
@@ -87,7 +87,7 @@ export function PlanTab() {
   const [mode, select] = usePlanMode();
   const [initial, show] = useState<PlanAccess>();
   const access = usePlanAccess();
-  const [reveal, setReveal] = useState<string>();
+  const [reveal, setReveal] = useState<{ id: string }>();
   const [dismissed, dismiss] = usePref(`${APP_NAME}.plan.notice`, false, (v) => v === 'true');
   const tools = (
     <div className="plan-tools">
@@ -126,7 +126,7 @@ export function PlanTab() {
         <TodoView
           actions={mode === 'todos' ? actions : null}
           showBoard={(id) => {
-            setReveal(id);
+            setReveal({ id });
             select('board');
           }}
         />
@@ -135,7 +135,7 @@ export function PlanTab() {
         <NotesView actions={mode === 'notes' ? actions : null} />
       </Activity>
       <Activity mode={mode === 'board' ? 'visible' : 'hidden'}>
-        <BoardView actions={mode === 'board' ? actions : null} revealId={reveal} />
+        <BoardView actions={mode === 'board' ? actions : null} request={reveal} />
       </Activity>
       {initial && <Access initial={initial} close={() => show(undefined)} />}
     </section>

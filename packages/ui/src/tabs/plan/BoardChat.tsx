@@ -17,6 +17,7 @@ import { useSessionActions, useTranscript } from '../../domains/sessions/data.ts
 import { MODES, resolveDraftMode } from '../../domains/sessions/logic.ts';
 import { useNewSessionDefaults } from '../../domains/sessions/newSession.ts';
 import { canTrack, taskRepo } from '../../domains/sessions/task.ts';
+import { useDefaultMode } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { selectSession } from '../../state/reviewLink.ts';
 
@@ -202,7 +203,8 @@ function StartChat({
     [task.title, task.description, ...task.criteria.map((c) => `- ${c.text}`)].filter(Boolean).join('\n'),
   );
   const [send] = useState(() => crypto.randomUUID().replaceAll('-', ''));
-  const effectiveMode = resolveDraftMode(mode, undefined, defaults.mode, info?.modes);
+  const configured = useDefaultMode(info?.backend);
+  const effectiveMode = resolveDraftMode(mode, undefined, backend ? configured : defaults.mode, info?.modes);
   const [ask, confirm] = useState(false);
   const [start, busy] = useAction(async () => {
     if (!info) return;

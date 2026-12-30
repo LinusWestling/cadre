@@ -9,6 +9,7 @@ import { useApp } from '../../../state/app.tsx';
 import { type TaskEdit, useDismissTaskOffer, useRepoTasks, useSaveTask } from '../data.ts';
 import {
   type Criterion,
+  currentDraft,
   type Offer,
   type OfferDraft,
   offerDrafts,
@@ -123,8 +124,12 @@ function TaskForm({
         }),
   );
   const [localHistory, setLocalHistory] = useState<TaskEdit[]>([]);
-  const draft = edited?.draft ?? local;
   const history = edited?.history ?? localHistory;
+  const draft = currentDraft(
+    edited?.draft ?? local,
+    taskRevision(session, task),
+    !offer && !initial && !task && !history.length,
+  );
   const setDraft = (next: TaskEdit, previous = history) => {
     if (offer) offerDrafts.save(session.id, { offer, draft: next, history: previous });
     else {

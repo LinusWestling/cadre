@@ -1,4 +1,4 @@
-import type { PlanChange, PlanVersion } from '@aieditor/shared';
+import type { EventMap, PlanChange, PlanVersion } from '@aieditor/shared';
 export function tagList(tags: string[]) {
   return [
     ...new Map(
@@ -31,4 +31,29 @@ export function applyChange<T extends PlanVersion>(rows: T[], { removed, upsert 
 }
 export function version({ id, revision }: PlanVersion) {
   return { id, revision };
+}
+
+export function promotionCheckout(
+  item: { checkout?: string; target?: string },
+  choices: { id: string }[],
+  current?: string,
+) {
+  const has = (id?: string) => !!id && choices.some((c) => c.id === id);
+  return [item.checkout, item.target, current].find(has) ?? choices[0]?.id ?? '';
+}
+
+type DeleteRequest = EventMap['plan.deleteRequested'];
+export function queueDelete(queue: DeleteRequest[], request: DeleteRequest) {
+  if (
+    queue.some(
+      (item) =>
+        item.section === request.section &&
+        item.id === request.id &&
+        item.repoId === request.repoId &&
+        item.revision === request.revision &&
+        item.policy === request.policy,
+    )
+  )
+    return queue;
+  return [...queue, request];
 }
