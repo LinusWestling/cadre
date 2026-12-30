@@ -69,6 +69,7 @@ it.skipIf(!chrome && !required)(
     expect(stdout).toContain('data-board="true"');
     expect(stdout).toContain('data-access="true"');
     expect(stdout).toContain('data-integrations="true"');
+    expect(stdout).toContain('data-dismiss="true"');
     expect(stdout).toContain('data-tasks="true"');
     expect(stdout).toContain('data-filter="true"');
   },

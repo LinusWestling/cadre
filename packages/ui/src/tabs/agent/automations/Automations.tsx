@@ -213,7 +213,8 @@ export function Automations({
             confirmLabel="Delete automation"
             danger
             glyph="trash"
-            busy={blocked}
+            busy={busy}
+            confirmDisabled={!confirmed}
             onCancel={() => setDeleting(undefined)}
             onConfirm={async () => {
               if (await remove(deleting)) {

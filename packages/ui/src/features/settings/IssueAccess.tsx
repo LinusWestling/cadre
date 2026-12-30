@@ -36,6 +36,7 @@ export function IssueAccess() {
         <IssueGrant
           service="sentry"
           manage
+          busy={busy}
           granted={loaded ? access.sentry : error ? null : undefined}
           disabled={disabled}
           setAccess={setAccess}

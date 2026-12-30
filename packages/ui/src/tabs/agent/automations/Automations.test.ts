@@ -43,7 +43,14 @@ vi.mock('../../../domains/automations/data.ts', () => ({
     error: status.error,
     retry: () => {},
     busy: false,
-    jobs: [],
+    jobs: [
+      {
+        ...automationDraft('visible', { name: 'Saved issue triage' }),
+        id: 'saved',
+        revision: 1,
+        nextAt: 900000,
+      },
+    ],
     runs: [],
     access: { github: status.github, sentry: false, mcp: ['posthog'] },
     save: () => {},
@@ -78,11 +85,12 @@ describe('Automations', () => {
 
   it('keeps the schedules and offers a retry when a refresh fails', () => {
     try {
-      Object.assign(status, { error: 'Disconnected' });
+      Object.assign(status, { confirmed: false, error: 'Disconnected' });
       const html = renderToStaticMarkup(createElement(Automations, props));
       expect(html).toContain('Disconnected');
       expect(html).toContain('Retry');
-      expect(html).toContain('New automation');
+      expect(html).toContain('Saved issue triage');
+      expect(html).toMatch(/aria-label="Enable Saved issue triage"[^>]*disabled/);
     } finally {
       Object.assign(status, defaults);
     }

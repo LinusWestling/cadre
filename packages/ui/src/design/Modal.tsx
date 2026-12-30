@@ -108,7 +108,7 @@ export function Modal({
 
 /**
  * Yes/no question: glyph tile, one paragraph, Cancel and the confirm button. While `busy` both
- * buttons are disabled and Escape / backdrop do nothing.
+ * buttons are disabled and Escape / backdrop do nothing. Use confirmDisabled to keep Cancel available.
  */
 export function ConfirmModal({
   title,
@@ -118,6 +118,7 @@ export function ConfirmModal({
   confirmLabel,
   danger,
   busy,
+  confirmDisabled,
   onConfirm,
   onCancel,
   testId,
@@ -130,6 +131,7 @@ export function ConfirmModal({
   confirmLabel: string;
   danger?: boolean;
   busy?: boolean;
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
   testId?: string;
@@ -153,7 +155,7 @@ export function ConfirmModal({
           <button
             type="button"
             className={`btn ${danger ? 'danger' : 'pri'}`}
-            disabled={busy}
+            disabled={busy || confirmDisabled}
             onClick={onConfirm}
             data-testid={confirmTestId}
           >

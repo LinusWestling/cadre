@@ -214,6 +214,24 @@ async function checkAccess() {
   const connected = !submit().disabled && !field.isConnected && api.callsOf('automations.save') === 1;
   render(true);
   const saved = area.textContent?.includes('Token saved');
+  clickLabel('Disconnect');
+  api.answer('automations.list', () => {
+    throw new Error('Refresh failed');
+  });
+  api.setState('offline');
+  api.setState('open');
+  await flush();
+  const dialog = area.querySelector('[role=dialog]')!;
+  const cancellable =
+    dialog.querySelector<HTMLButtonElement>('.danger')?.disabled &&
+    !dialog.querySelector<HTMLButtonElement>('.btn:not(.danger)')!.disabled;
+  flushSync(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+  document.body.dataset.dismiss = String(
+    cancellable && !dialog.isConnected && area.textContent?.includes('Retry'),
+  );
+  api.answer('automations.list', snapshot);
+  clickLabel('Retry');
+  await flush();
   render(false);
   await flush();
   pick('Integration', 'mcp');
@@ -232,7 +250,6 @@ async function checkAccess() {
   );
   root.unmount();
 }
-void checkAccess();
 
 const group = { repoId: 'checkout', name: 'Shop' };
 function Tasks() {
@@ -384,4 +401,4 @@ async function checkTasks() {
   );
   root.unmount();
 }
-void checkTasks();
+void checkTasks().then(checkAccess);

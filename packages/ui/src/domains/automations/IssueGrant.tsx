@@ -12,12 +12,14 @@ export function IssueGrant({
   disabled,
   setAccess,
   manage = false,
+  busy = false,
 }: {
   service: Parameters<SaveGrant>[0]['service'];
   granted: boolean | null | undefined;
   disabled: boolean;
   setAccess: SaveGrant;
   manage?: boolean;
+  busy?: boolean;
 }) {
   if (granted == null)
     return <span className="t2 sm">{granted === null ? 'Unavailable' : 'Checking access…'}</span>;
@@ -31,14 +33,16 @@ export function IssueGrant({
       />
     );
   if (granted && !manage) return <span className="sm t2">Token saved</span>;
-  return <SentryToken granted={granted} disabled={disabled} setAccess={setAccess} />;
+  return <SentryToken busy={busy} granted={granted} disabled={disabled} setAccess={setAccess} />;
 }
 
 function SentryToken({
+  busy,
   granted,
   disabled,
   setAccess,
 }: {
+  busy: boolean;
   granted: boolean;
   disabled: boolean;
   setAccess: SaveGrant;
@@ -105,7 +109,8 @@ function SentryToken({
           body="Scheduled issue reads will stop until you reconnect."
           danger
           confirmLabel="Disconnect"
-          busy={disabled}
+          busy={busy}
+          confirmDisabled={disabled}
           onCancel={() => setRemoving(false)}
           onConfirm={async () => {
             if (await setAccess({ service: 'sentry', token: null })) setRemoving(false);
