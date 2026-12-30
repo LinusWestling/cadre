@@ -112,3 +112,8 @@ No customer setup or grant issuer is enabled.
 `connectAccess.ts` defines the closed set of methods, event topics and prompt-capable sessions. The desktop
 enforces it on every request. The phone also uses it to avoid unsupported requests and subscriptions.
 New methods, modes, topics and agent backends need explicit review to become available on Connect.
+
+A `ConnectScope` selects between `restricted` (that closed set) and `parity`, which is the authorization a
+self-managed paired device already has. The desktop decides the scope per request from a local entitlement and
+reports it in `AppInfo.connect`, which is presentation only. Desktop-only methods and topics, capability checks,
+explicit consent, trusted pairing and revocation apply in both scopes.

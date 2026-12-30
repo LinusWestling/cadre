@@ -1,5 +1,6 @@
 import {
   type ClientRole,
+  type ConnectScope,
   isConnectMethod,
   isMethodName,
   METHODS,
@@ -18,6 +19,11 @@ export interface CallerInfo {
   deviceId?: string;
   /** Set only by the authenticated outbound Connect adapter, never inferred from request fields. */
   connect?: AbortSignal;
+  /**
+   * Connect only: what this caller may do right now, re-read per request so an expiring entitlement takes effect
+   * mid-socket. Absent means the reviewed restricted allowlist.
+   */
+  connectScope?: () => ConnectScope;
 }
 
 export type Handler<M extends MethodName> = (
@@ -55,11 +61,17 @@ export class Router {
   ): Promise<{ ok: true; result: unknown } | { ok: false; error: RpcError }> {
     try {
       if (!isMethodName(method)) throw new RpcFailure('not_found', `unknown method ${method}`);
-      if (
-        caller.connect &&
-        (caller.connect.aborted || caller.role !== 'device' || !caller.deviceId || !isConnectMethod(method))
-      )
-        throw new RpcFailure('forbidden', 'Use the desktop for this action.');
+      if (caller.connect) {
+        // Revocation, role and pairing hold in every scope; only the Connect-only allowlist is scope-dependent.
+        const scope = caller.connectScope?.() ?? 'restricted';
+        if (
+          caller.connect.aborted ||
+          caller.role !== 'device' ||
+          !caller.deviceId ||
+          !isConnectMethod(method, scope)
+        )
+          throw new RpcFailure('forbidden', 'Use the desktop for this action.');
+      }
       const def = METHODS[method];
       if (def.access === 'desktop' && caller.role !== 'desktop') {
         throw new RpcFailure('forbidden', `${method} is only available on the desktop`);

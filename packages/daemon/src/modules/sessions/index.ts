@@ -189,20 +189,25 @@ export function registerSessions(
   router.register('session.prompt', async (p, caller) => {
     const signal = caller.connect;
     const { sessionId } = p;
+    const restricted = () => (caller.connectScope?.() ?? 'restricted') === 'restricted';
     // The session, approval state and socket may all change while waiting for a CLI to start.
     const canDeliver = signal
       ? () => {
           const session = reg.get(sessionId);
-          return (
-            !signal.aborted && !!session && canConnectPrompt(session) && !reg.permissions(sessionId).length
-          );
+          // A revoked channel or a vanished session stops delivery in every scope. The Connect-only eligibility
+          // rules (backend, mode, pending approvals) bind a restricted caller only.
+          if (signal.aborted || !session) return false;
+          return !restricted() || (canConnectPrompt(session) && !reg.permissions(sessionId).length);
         }
       : undefined;
+    // Attachments and oversized messages do not fit this route yet. That is capacity, not authority, so it holds
+    // in both scopes until the transport carries them.
+    if (canDeliver && (p.images?.length || !fitsConnectPrompt(p.text, p.clientSendId)))
+      fail('unsupported', 'Send this from the desktop.');
     if (
       canDeliver &&
+      restricted() &&
       (!canDeliver() ||
-        !fitsConnectPrompt(p.text, p.clientSendId) ||
-        p.images?.length ||
         !p.text.trim() ||
         p.text.trimStart().startsWith('/') ||
         Array.from(p.text).some((c) => c !== '\n' && c !== '\t' && /\p{Cc}/u.test(c)))
