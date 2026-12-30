@@ -89,6 +89,7 @@ hr.d{border:0;border-top:1px solid var(--line);margin:var(--s1) 0}
 button.pill:disabled{cursor:default;opacity:1;color:var(--text)}
 .pill.ghost{background:transparent;border-color:transparent;box-shadow:none;color:var(--text-2)}
 .in{display:flex;align-items:center;gap:var(--s2);min-height:var(--ctl);padding:0 var(--s3);border-radius:var(--r1);background:var(--sunk);border:1px solid var(--line-2);font-size:var(--t-md);min-width:0}
+textarea.in{padding-block:var(--s2);line-height:1.5;resize:vertical}
 .in.ta{align-items:flex-start;padding:var(--s2) var(--s3);min-height:64px;line-height:1.5}
 .in.focus{border-color:var(--ac-line);box-shadow:0 0 0 3px var(--ac-soft)}
 .ph-t{color:var(--text-3)}

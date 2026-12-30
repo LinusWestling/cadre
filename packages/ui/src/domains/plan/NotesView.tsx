@@ -35,22 +35,23 @@ export function NotesView({ actions, mobile }: { actions?: HTMLElement | null; m
   const open = mobile?.open ?? select;
   const close = mobile?.back ?? (() => select(undefined));
   const saved = list.filter((x) => x.archivedAt);
-  const active = list.filter((x) => !x.archivedAt);
-  const rows = new Map(
-    (query ? (searchResult.data ?? []) : active).filter((n) => !n.archivedAt).map((n) => [n.id, n]),
-  );
+  const active = new Map(list.filter((x) => !x.archivedAt).map((n) => [n.id, n]));
+  const rows = query
+    ? new Map((searchResult.data ?? []).filter((n) => !n.archivedAt).map((n) => [n.id, n]))
+    : active;
   for (const [id, d] of all) {
     if (d.status === 'saved') continue;
     const { text, ...note } = d.note;
-    if (!text.toLowerCase().includes(query.toLowerCase())) {
-      rows.delete(id);
-      continue;
-    }
     const [first, preview] = text
       .trim()
       .split(/\n\s*/, 2)
       .map((line) => line.trimEnd());
-    rows.set(id, { ...note, title: first || 'Untitled', preview: preview ?? '' });
+    const summary = { ...note, title: first || 'Untitled', preview: preview ?? '' };
+    active.set(id, summary);
+    if (query) {
+      if (text.toLowerCase().includes(query.toLowerCase())) rows.set(id, summary);
+      else rows.delete(id);
+    }
   }
   const visible = [...rows.values()]
     .filter((x) => matches(x.tags, filter))
@@ -95,7 +96,7 @@ export function NotesView({ actions, mobile }: { actions?: HTMLElement | null; m
       )}
       {(!mobile || !target) && (
         <aside className="note-sidebar">
-          <Filter value={filter} items={active} onChange={filterBy}>
+          <Filter value={filter} items={[...active.values()]} onChange={filterBy}>
             <input
               className="plan-input"
               type="search"

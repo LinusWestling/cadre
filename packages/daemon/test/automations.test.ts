@@ -234,3 +234,18 @@ it('keeps automation access for unchanged connections and drops it on replacemen
   });
   expect((await t.list()).access.mcp).toEqual([]);
 });
+
+it('retains the GitHub grant after restart and stops reading issues when revoked', async () => {
+  const t = await setup();
+  const input = { ...t.input, source: { kind: 'github' as const, project: 'acme/shop' } };
+  await expect(t.save(input)).rejects.toThrow('access is off');
+  await t.ok('automations.access', { service: 'github', enabled: true });
+  const job = await t.save(input);
+  await t.close();
+  const reopened = await setup(t.dataDir);
+  expect((await reopened.list()).access.github).toBe(true);
+  expect(await reopened.ok('automations.preview', ref(job))).toMatchObject({ status: 'ready', count: 2 });
+  await reopened.ok('automations.access', { service: 'github', enabled: false });
+  expect(await reopened.ok('automations.preview', ref(job))).toMatchObject({ status: 'failed' });
+  expect(reopened.readGitHub).toHaveBeenCalledTimes(1);
+});

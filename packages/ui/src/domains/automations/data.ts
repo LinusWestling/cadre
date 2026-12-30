@@ -1,7 +1,7 @@
 import type { Automation, AutomationInput, MethodParams } from '@aieditor/shared';
 import { useAction } from '../../api/action.ts';
+import { useApiContext } from '../../api/context.ts';
 import { createLiveValue, type LiveApi, useLiveValue } from '../../api/live.ts';
-import { useApp } from '../../state/app.tsx';
 
 export const automationStore = createLiveValue({
   method: 'automations.list',
@@ -18,7 +18,7 @@ export async function saveAccess(api: LiveApi, params: MethodParams<'automations
 }
 const ref = ({ id, revision }: Automation) => ({ id, revision });
 export function useAutomations() {
-  const { api } = useApp();
+  const { api } = useApiContext();
   const { value, error, loaded, loading, reload } = useLiveValue(automationStore);
   const [save, saving] = useAction((input: AutomationInput, existing?: Automation) => {
     return api.call('automations.save', {
