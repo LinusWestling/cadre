@@ -2,7 +2,7 @@ import { APP_SLUG } from '@aieditor/shared';
 import { z } from 'zod';
 import type { DesktopBetaHost } from './modules/remote/index.ts';
 
-const endpoint = `https://relay.${APP_SLUG}.norrbits.com:8443/beta/v1`;
+const endpoint = `https://connect.${APP_SLUG}.norrbits.com:8443/beta/v1`;
 const uuid = z
   .string()
   .length(36)

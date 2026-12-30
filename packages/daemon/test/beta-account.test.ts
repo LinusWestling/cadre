@@ -1,6 +1,12 @@
 import { expect, it, vi } from 'vitest';
 import { betaAccount, redeemBeta } from '../src/betaAccount.ts';
 
+import { CONNECT_URL } from '../src/server/connect.ts';
+
+it('keeps the Connect socket separate from the push worker', () => {
+  expect(CONNECT_URL).toBe('wss://connect.cadre.norrbits.com/connect/v1/socket');
+});
+
 const code = 'a'.repeat(43);
 const account = '38b02747-0c52-4e75-848e-53989c471815';
 const session = 'b'.repeat(43);
@@ -30,7 +36,7 @@ it('uses only the fixed POST endpoints and sends bearer secrets in headers', asy
 
   expect(request.mock.calls).toEqual(
     ['redeem', 'claim', 'grant', 'revoke'].map((operation) => [
-      `https://relay.cadre.norrbits.com:8443/beta/v1/${operation}`,
+      `https://connect.cadre.norrbits.com:8443/beta/v1/${operation}`,
       {
         method: 'POST',
         headers: {

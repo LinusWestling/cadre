@@ -38,7 +38,7 @@ const EXPIRY_TOLERANCE_MS = 2000;
 /** A suspended process resumes with a late timer. Treat that jump as a lost socket. */
 const WATCHDOG_MS = 30_000;
 
-export const CONNECT_URL = `wss://relay.${APP_SLUG}.norrbits.com/connect/v1/socket`;
+export const CONNECT_URL = `wss://connect.${APP_SLUG}.norrbits.com/connect/v1/socket`;
 
 function dial(grant: string) {
   return new WebSocket(CONNECT_URL, {
