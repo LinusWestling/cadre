@@ -211,3 +211,29 @@ it('keeps route capacity limits in both scopes, with the reviewed answer for a r
     for (const stop of ctx.onStop) await stop();
   }
 });
+
+it('rechecks permission for a queued command when parity ends', async () => {
+  const { sessions, ctx, router, call } = await testContext();
+  registerSessions(router, ctx, { newWorktree: async () => '' });
+  try {
+    let scope: ConnectScope = 'parity';
+    const caller = { ...parity, connectScope: () => scope };
+    const s = await sessions.create({
+      repoId: 'r',
+      cwd: ctx.config.dataDir,
+      provider: 'codex',
+      backend: 'codex-acp',
+    });
+    await sessions.setMode(s.id, 'ask');
+    const prompt = vi.spyOn(ctx.sessions, 'prompt');
+    expect(await call('session.prompt', { sessionId: s.id, text: '/task' }, caller)).toMatchObject({
+      ok: true,
+    });
+    const check = prompt.mock.calls[0]?.[6];
+    expect(check?.()).toBe(true);
+    scope = 'restricted';
+    expect(check?.()).toBe(false);
+  } finally {
+    for (const stop of ctx.onStop) await stop();
+  }
+});

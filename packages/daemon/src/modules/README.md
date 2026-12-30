@@ -311,8 +311,9 @@ Native alerts for Connect are informational. Self-managed devices keep their exi
 
 `core/connectEntitlement.ts` holds the local, manually issued beta entitlements that widen a Connect caller to
 `parity`: a record names one paired device, expires, and may not outlive a day, and it is ignored unless the beta
-switch (`envVar('CONNECT_BETA')`) is set. The router, the subscription filter and prompt delivery read the scope
-per request, so an entitlement that expires or is withdrawn takes effect on a socket that stays open. Everything
+switch (`envVar('CONNECT_BETA')`) is set. The enabled beta host refreshes the local record every second.
+A missing record or a snapshot two seconds old returns the device to restricted access. RPC dispatch,
+event delivery and queued prompts check current access and expiry even on an open socket. Everything
 that applies to every device stays enforced: desktop-only methods and topics, device verification, revocation and
 the ACP mode-confirmation checks. Attachments and oversized prompts stay refused on the route in both scopes,
 because that is transport capacity rather than authority: an entitled caller is answered `unsupported`, while a

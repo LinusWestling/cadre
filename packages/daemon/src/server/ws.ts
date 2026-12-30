@@ -407,9 +407,13 @@ export class WsServer {
     }
     const json = eventJson(e);
     if (c.ws instanceof ConnectSocket) {
-      // A subscription may have changed while a coalesced item was waiting.
+      // Both the subscription and the local entitlement can change while an event is queued.
+      const scope = c.connectScope?.() ?? 'restricted';
+      if (c.connect?.signal.aborted || !isConnectTopic(e.topic, scope)) return;
+      const parity = scope === 'parity';
       const id = filteredSession(e);
-      if (!c.topics.has(e.topic) || (id !== null && !c.sessions?.has(id))) return;
+      if (!c.topics.has(e.topic) && !(parity && c.topics.has('*'))) return;
+      if (id !== null && !(c.sessions?.has(id) ?? parity)) return;
       if (e.topic === 'session.item') {
         const item = connectItem(e.data.item, Buffer.byteLength(json));
         if (item !== e.data.item) {

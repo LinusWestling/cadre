@@ -9,6 +9,7 @@ const DEVICE = 'device-1';
 const TOKEN = 'device-token';
 
 interface Seen {
+  topic?: string;
   type: string;
   id?: number;
   ok?: boolean;
@@ -109,8 +110,22 @@ it('follows the desktop entitlement per request: topics, methods and the scope t
       error: { code: 'forbidden' },
     });
 
+    const sent = () => frames.flatMap((f) => (f.type === 'event' ? [f.topic] : []));
+    bus.emit('repo.forgotten', { repoId: 'via-wildcard' });
+    bus.emit('session.item', {
+      sessionId: 'any',
+      item: { kind: 'agent', id: 'item', at: 'now', text: 'first' },
+      op: 'append',
+    });
+    await call('app.info');
+    expect(sent()).toEqual(['repo.forgotten', 'session.item']);
+    const before = sent().length;
     // Withdrawing it closes the widened scope again on the same socket.
     granted = false;
+    bus.emit('settings.changed', ctx.settings.get());
+    bus.emit('repo.forgotten', { repoId: 'stale-wildcard' });
+    await call('app.info');
+    expect(sent().slice(before)).toEqual([]);
     expect(await call('session.setMode', { sessionId: 's', mode: 'ask' })).toMatchObject({
       ok: false,
       error: { code: 'forbidden' },

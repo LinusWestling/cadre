@@ -106,7 +106,7 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
 
   // Local beta only: nothing widens a Connect caller unless the owner both set the switch and issued a record.
   const entitlements = new ConnectEntitlements({ dataDir: config.dataDir });
-  await entitlements.load();
+  if (host?.beta || host?.connect) ctx.onStop.push(await entitlements.start());
 
   const router = new Router(log.child('rpc'));
   router.register('app.info', (_p, caller) =>

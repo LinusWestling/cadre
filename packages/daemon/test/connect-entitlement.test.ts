@@ -1,6 +1,6 @@
 import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   CONNECT_BETA_ENV,
   type ConnectEntitlement,
@@ -49,6 +49,7 @@ describe('entitled', () => {
 
   it('denies expired, not-yet-valid and over-long records', () => {
     expect(entitled(record({ expiresAt: NOW }), DEVICE, NOW)).toBe(false);
+    expect(entitled(record({ issuedAt: NOW + 100, expiresAt: NOW + 50 }), DEVICE, NOW)).toBe(false);
     expect(entitled(record({ issuedAt: NOW + 10 * 60_000, expiresAt: NOW + 20 * 60_000 }), DEVICE, NOW)).toBe(
       false,
     );
@@ -113,6 +114,31 @@ describe('ConnectEntitlements', () => {
     expect(entitlements.scope(DEVICE)).toBe('parity');
     now = NOW + 2 * 60 * 60_000;
     expect(entitlements.scope(DEVICE)).toBe('restricted');
+  });
+
+  it('refreshes while idle and cancels the refresh on shutdown', async () => {
+    const { entitlements, dataDir } = await issued(record());
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const stop = await entitlements.start();
+      expect(entitlements.scope(DEVICE)).toBe('parity');
+      await rm(path.join(dataDir, ENTITLEMENT_FILE));
+      vi.advanceTimersByTime(1000);
+      await stop();
+      expect(entitlements.scope(DEVICE)).toBe('restricted');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not trust an old cached record on the first request after a long pause', async () => {
+    let now = NOW;
+    const { entitlements, dataDir } = await issued(record(), { now: () => now });
+    await rm(path.join(dataDir, ENTITLEMENT_FILE));
+    now += 60_000;
+    expect(entitlements.scope(DEVICE)).toBe('restricted');
+    await entitlements.load();
   });
 
   it('drops the widened scope once the record is withdrawn', async () => {

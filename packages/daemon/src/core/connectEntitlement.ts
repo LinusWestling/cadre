@@ -9,7 +9,6 @@ export const ENTITLEMENT_FILE = 'connect-beta-entitlement.json';
 export const ENTITLEMENT_MAX_MS = 24 * 60 * 60 * 1000;
 /** How long a read answer is reused. Expiry itself is checked against the clock on every call. */
 const REFRESH_MS = 2_000;
-const CLOCK_SKEW_MS = 60_000;
 
 export interface ConnectEntitlement {
   version: 1;
@@ -44,7 +43,7 @@ export function entitled(
   now: number,
 ): boolean {
   if (!record || !deviceId || record.deviceId !== deviceId) return false;
-  if (record.issuedAt > now + CLOCK_SKEW_MS) return false;
+  if (record.issuedAt > now) return false;
   if (record.expiresAt <= now) return false;
   return record.expiresAt - record.issuedAt <= ENTITLEMENT_MAX_MS;
 }
@@ -70,20 +69,27 @@ export class ConnectEntitlements {
     this.#now = opts.now ?? Date.now;
   }
 
-  async load(): Promise<void> {
-    await this.#refresh(true);
+  /** Refresh the opt-in file even if the device has gone quiet. */
+  async start() {
+    if (!this.#enabled) return () => {};
+    await this.load();
+    const timer = setInterval(() => void this.load(), REFRESH_MS / 2).unref();
+    return async () => {
+      clearInterval(timer);
+      await this.#reading;
+    };
   }
 
-  /** What this device may do right now. */
   scope(deviceId: string | undefined): ConnectScope {
     if (!this.#enabled) return 'restricted';
-    void this.#refresh(false);
-    return entitled(this.#record, deviceId, this.#now()) ? 'parity' : 'restricted';
+    const now = this.#now();
+    if (now < this.#readAt || now - this.#readAt >= REFRESH_MS) return 'restricted';
+    return entitled(this.#record, deviceId, now) ? 'parity' : 'restricted';
   }
 
-  async #refresh(force: boolean): Promise<void> {
-    if (this.#reading) return this.#reading;
-    if (!force && this.#now() - this.#readAt < REFRESH_MS) return;
+  async load(): Promise<void> {
+    if (!this.#enabled || this.#reading) return this.#reading;
+    const started = this.#now();
     this.#reading = (async () => {
       try {
         this.#record = parse(JSON.parse(await readFile(this.#file, 'utf8')));
@@ -91,7 +97,7 @@ export class ConnectEntitlements {
         // Missing, unreadable or malformed: deny.
         this.#record = null;
       }
-      this.#readAt = this.#now();
+      this.#readAt = started;
     })().finally(() => {
       this.#reading = undefined;
     });

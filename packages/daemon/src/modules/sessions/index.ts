@@ -189,31 +189,29 @@ export function registerSessions(
   router.register('session.prompt', async (p, caller) => {
     const signal = caller.connect;
     const { sessionId } = p;
-    const restricted = () => (caller.connectScope?.() ?? 'restricted') === 'restricted';
-    // The session, approval state and socket may all change while waiting for a CLI to start.
+    const parity = () => caller.connectScope?.() === 'parity';
+    const needsParity =
+      signal &&
+      (!p.text.trim() ||
+        p.text.trimStart().startsWith('/') ||
+        Array.from(p.text).some((c) => c !== '\n' && c !== '\t' && /\p{Cc}/u.test(c)));
+    // A queued command must still be permitted when the CLI is ready to accept it.
     const canDeliver = signal
       ? () => {
           const session = reg.get(sessionId);
-          // A revoked channel or a vanished session stops delivery in every scope. The Connect-only eligibility
-          // rules (backend, mode, pending approvals) bind a restricted caller only.
           if (signal.aborted || !session) return false;
-          return !restricted() || (canConnectPrompt(session) && !reg.permissions(sessionId).length);
+          return (
+            parity() || (!needsParity && canConnectPrompt(session) && !reg.permissions(sessionId).length)
+          );
         }
       : undefined;
-    // Attachments and oversized messages do not fit this route yet. That is capacity, not authority, so it binds
-    // an entitled caller too. A restricted caller keeps the reviewed `forbidden` answer it has always had.
-    const tooLarge = () => !!p.images?.length || !fitsConnectPrompt(p.text, p.clientSendId);
-    if (
-      canDeliver &&
-      restricted() &&
-      (!canDeliver() ||
-        tooLarge() ||
-        !p.text.trim() ||
-        p.text.trimStart().startsWith('/') ||
-        Array.from(p.text).some((c) => c !== '\n' && c !== '\t' && /\p{Cc}/u.test(c)))
-    )
-      fail('forbidden', 'Send this message from the desktop.');
-    if (canDeliver && !restricted() && tooLarge()) fail('unsupported', 'Send this from the desktop.');
+    if (canDeliver) {
+      if (!canDeliver()) fail('forbidden', 'Send this message from the desktop.');
+      if (p.images?.length || !fitsConnectPrompt(p.text, p.clientSendId)) {
+        if (parity()) fail('unsupported', 'Send this from the desktop.');
+        fail('forbidden', 'Send this message from the desktop.');
+      }
+    }
     await reg.prompt(sessionId, p.text, caller.role, p.images, false, p.clientSendId, canDeliver);
     return null;
   });
