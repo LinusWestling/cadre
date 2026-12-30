@@ -135,8 +135,13 @@ export function buildConfig(app, { env = process.env, version, electronVersion, 
       gatekeeperAssess: false,
       notarize,
     },
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: electron-builder macro
-    dmg: { title: '${productName} ${version}', sign: false },
+    dmg: {
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: electron-builder macro
+      title: '${productName} ${version}',
+      sign: signing,
+      // Release CI staples the DMG after packaging. Only the unchanged ZIP belongs in the update feed.
+      ...(notarize ? { writeUpdateInfo: false } : {}),
+    },
     // The default Windows target is the NSIS installer for GitHub Releases (unsigned for now).
     // The Microsoft Store package (D19, appx) is `package.mjs win-store`; the Store signs and updates it.
     win: { target: [{ target: 'nsis', arch: ['x64'] }] },
@@ -152,7 +157,7 @@ export function buildConfig(app, { env = process.env, version, electronVersion, 
     },
     appx: {
       applicationId: appxId,
-      displayName: appName,
+      displayName: store('WIN_STORE_DISPLAY_NAME', appName),
       identityName: store('WIN_STORE_IDENTITY_NAME', `${appxId}.UNSET-PLACEHOLDER`),
       publisher: store('WIN_STORE_PUBLISHER', 'CN=UNSET-PLACEHOLDER'),
       publisherDisplayName: store('WIN_STORE_PUBLISHER_DISPLAY_NAME', `${appName} (UNSET PLACEHOLDER)`),

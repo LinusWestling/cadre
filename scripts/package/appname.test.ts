@@ -93,6 +93,7 @@ describe('electron-builder config', () => {
 
   it('unsigned local mac build needs no env; secrets come only from env', () => {
     const none = buildConfig(zebra, { env: {} });
+    expect(none.dmg.sign).toBe(false);
     expect(none.mac.identity).toBe('-');
     expect(none.mac.notarize).toBe(false);
     expect(none.mac.hardenedRuntime).toBe(false);
@@ -103,6 +104,8 @@ describe('electron-builder config', () => {
     expect('identity' in signedOnly.mac).toBe(false);
     expect(signedOnly.mac.notarize).toBe(false);
     const full = buildConfig(zebra, { env: { CSC_LINK: 'x', ...apple } });
+    // Stapling changes the disk image. Keep only the update ZIP in the signed build's feed.
+    expect(full.dmg).toMatchObject({ sign: true, writeUpdateInfo: false });
     expect(full.mac).toMatchObject({ hardenedRuntime: true, notarize: true });
     const optOut = buildConfig(zebra, { env: { CSC_LINK: 'x', ...apple, ZEBRA_TEST_SKIP_NOTARIZE: '1' } });
     expect(optOut.mac.notarize).toBe(false);
@@ -166,6 +169,14 @@ describe('electron-builder config', () => {
       publisher: 'CN=ABCDEF',
       publisherDisplayName: 'Zebra Co',
     });
+  });
+
+  it('uses the reserved Store title without renaming the desktop app', () => {
+    const env = { ZEBRA_TEST_WIN_STORE_DISPLAY_NAME: 'Zebra – Coding Agents' };
+    const cfg = buildConfig(zebra, { env });
+    expect(cfg.productName).toBe(NEW);
+    expect(cfg.appx.displayName).toBe('Zebra – Coding Agents');
+    expect(cfg.appx.applicationId).toBe('zebratest');
   });
 
   it('matches the snapshot for each platform (fixed fake name, no env)', () => {

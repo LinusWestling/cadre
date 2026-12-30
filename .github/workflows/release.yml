@@ -1,6 +1,6 @@
 # Builds the installers and publishes them to a GitHub Release.
 #   push a tag  vX.Y.Z   -> build Windows, macOS, Linux, then create/update the Release for that tag
-#   workflow_dispatch    -> build only; the installers are kept as run artifacts (no Release)
+#   workflow_dispatch    -> select a branch for build only; selecting a v* tag publishes
 # Signing is optional until provisioned. See apps/desktop/README.md.
 # The Windows installer is published with its SHA-256 and with scripts/install.ps1, which downloads it,
 # checks it against that file and starts it (README, "Install on Windows").
@@ -68,6 +68,8 @@ jobs:
         shell: bash
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          REQUIRE_MACOS_SIGNING: ${{ vars.REQUIRE_MACOS_SIGNING }}
+          REQUIRE_WINDOWS_SIGNING: ${{ vars.REQUIRE_WINDOWS_SIGNING }}
           REQUIRE_SIGNING: ${{ vars.REQUIRE_SIGNING }}
           CSC_LINK: ${{ matrix.name == 'macos' && secrets.MAC_CSC_LINK || '' }}
           CSC_KEY_PASSWORD: ${{ matrix.name == 'macos' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
@@ -91,9 +93,7 @@ jobs:
           fi
           npm run ${{ matrix.script }}
           if [[ -n "${CSC_LINK:-}" ]]; then
-            apps=(apps/desktop/release/mac*/*.app)
-            codesign --verify --deep --strict "${apps[0]}"
-            xcrun stapler validate "${apps[0]}"
+            bash scripts/package/verify-mac-release.sh
           elif [[ -n "${WIN_CSC_LINK:-}" ]]; then
             pwsh -NoProfile -Command '
               $files = @(Get-ChildItem apps/desktop/release/*-Setup-*.exe)
