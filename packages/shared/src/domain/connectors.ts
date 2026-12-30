@@ -70,6 +70,8 @@ export interface ConnectorCheck {
  * API keys, so they stay in the daemon: clients get the names only.
  */
 export interface Connector {
+  /** Opaque configuration revision, supplied to desktop clients only. */
+  revision?: string;
   /** Bundled servers are managed only through their plugin. */
   plugin?: { id: string; revision: string };
   name: string;

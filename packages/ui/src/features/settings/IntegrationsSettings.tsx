@@ -452,9 +452,9 @@ export function IntegrationsSettings({
             else if (dialog.entry) setDialog({ kind: 'catalog', entry: dialog.entry });
             else close();
           }}
-          onTest={(d) => testDraft(d, dialog.editing?.name)}
+          onTest={(d) => testDraft(d, dialog.editing)}
           onSave={async (d) => {
-            if (!(await save(d, dialog.editing?.name))) return false;
+            if (!(await save(d, dialog.editing))) return false;
             const name = d.name.trim();
             setFilter('all');
             switchPage('installed');
@@ -475,7 +475,7 @@ export function IntegrationsSettings({
           busy={removing}
           onCancel={() => details(dialog.connector.name)}
           onConfirm={async () => {
-            if (!(await remove(dialog.connector.name))) return;
+            if (!(await remove(dialog.connector))) return;
             close();
             toast(`${dialog.connector.name} removed. Running agents pick up changes when they restart.`);
           }}

@@ -3,11 +3,25 @@
 import type { AgentBackendInfo, SessionSummary } from '@aieditor/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { RpcFailure } from '../src/core/errors.ts';
+import { registerConnectors } from '../src/modules/connectors/index.ts';
 import { registerHub } from '../src/modules/hub/index.ts';
 import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
 import { testContext } from './support/context.ts';
 import { eventually } from './support/eventually.ts';
 import { type FakeLive, fakeBackend } from './support/fakeBackend.ts';
+
+const manifest = {
+  schemaVersion: 1,
+  id: 'tide-guide',
+  name: 'Tide guide',
+  author: 'Local',
+  description: 'Guidance for tide calculations.',
+  version: '1.0.0',
+  instructions: 'Account for tidal range.',
+  requires: [],
+  skills: [],
+  mcpServers: [],
+};
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -38,6 +52,7 @@ async function setup() {
     return live;
   };
   sessions.registerBackend(backend);
+  registerConnectors(router, { ...ctx, sessions });
   const unsupported = () => Promise.reject(new Error('No worktree expected'));
   const { service } = registerHub(
     router,
@@ -394,6 +409,7 @@ describe('an expired login', () => {
 
   it('a spawned child that meets the expired login keeps its task and is not marked as failed', async () => {
     const r = await setup();
+    expect(await r.call('plugins.save', { manifest })).toMatchObject({ ok: true });
     r.sessions.setAutoDelegate(r.parent.id, true);
     const start = r.backend.start;
     r.backend.start = async (opts, sink) => {
@@ -416,8 +432,58 @@ describe('an expired login', () => {
     // Its CLI is closed: the next start uses the new login.
     expect(r.lives[2]?.closes).toBe(1);
     r.backend.start = start;
+    const updated = { ...manifest, version: '1.0.1', instructions: 'Use the latest tide tables.' };
+    const plugins = await r.call('plugins.list');
+    if (!plugins.ok) throw new Error(plugins.error.message);
+    const revision = (plugins.result as { revision: string }[])[0]?.revision;
+    expect(await r.call('plugins.save', { manifest: updated, revision })).toMatchObject({ ok: true });
     await r.sessions.retry(id);
     await eventually(() => r.lives[3]?.prompts.length === 1);
-    expect(r.lives[3]?.prompts[0]?.text).toContain('Count the tides.');
+    const prompt = r.lives[3]?.prompts[0]?.text;
+    expect(prompt).toContain('Count the tides.');
+    expect(prompt?.split(updated.instructions)).toHaveLength(2);
+    expect(prompt).not.toContain(manifest.instructions);
+    await r.sessions.prompt(id, 'Check the totals.', 'desktop');
+    expect(r.lives[3]?.prompts[1]?.text).not.toContain(updated.instructions);
+  });
+
+  it('releases a held task with guidance after an in-place login and a cancelled handoff', async () => {
+    const r = await setup();
+    expect(await r.call('plugins.save', { manifest })).toMatchObject({ ok: true });
+    const child = await r.sessions.create({
+      repoId: r.child.repoId,
+      cwd: r.child.worktreePath,
+      provider: 'codex',
+      parentId: r.parent.id,
+      origin: 'hub',
+    });
+    await r.sessions.waitFor(child.id, ['idle']);
+    const cli = r.lives.at(-1) as FakeLive;
+    r.expire(cli);
+    expect(
+      await r.sessions.deliverHubMessage({
+        fromSessionId: r.parent.id,
+        toSessionId: child.id,
+        direction: 'task',
+        text: 'Count the tides.',
+      }),
+    ).toMatchObject({ queued: true, delivered: false });
+
+    const prompt = cli.prompt.bind(cli);
+    let cancelled = false;
+    cli.prompt = (...args) => {
+      if (cancelled) return prompt(...args);
+      cancelled = true;
+      return Promise.reject(Object.assign(new Error('Stopped before delivery'), { cancelled: true }));
+    };
+    cli.sink.state('idle');
+    await eventually(() => cancelled);
+    await Promise.resolve();
+    cli.sink.state('idle');
+    await eventually(() => cli.prompts.length === 1);
+    expect(cli.prompts[0]?.text).toContain(manifest.instructions);
+    expect(cli.prompts[0]?.text).toContain('Count the tides.');
+    await r.sessions.prompt(child.id, 'Check the totals.', 'desktop');
+    expect(cli.prompts[1]?.text).not.toContain(manifest.instructions);
   });
 });

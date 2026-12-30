@@ -205,12 +205,14 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Files:** `store.ts` validation, save/merge rules (a value sent as `null` is kept), public and launch shapes.
   `file.ts` owns reads and atomic writes for both the daemon and `cli.ts` (`npm run connectors`). Writers hold
   `connectors.json.lock` across the read and update. Each agent launch reads the current file directly.
-  The daemon watches the path across atomic replacements and publishes public changes to open settings views.
+  Manual edits, draft tests and removals verify the reviewed revision under the lock. The daemon watches
+  atomic replacements and publishes a new opaque revision when a connector or its credentials change.
 - **RPCs:** `connectors.list` (device sees summary metadata), `connectors.save/setEnabled/remove/test/proposals/respond` (desktop). `test` connects to one
   server as an agent would (`probe.ts`: MCP handshake and tool list; a command is started, then stopped, and any
   still running is killed on `ctx.onStop`) and answers with a `ConnectorCheck` in plain words (D69). A setup line
   (`setupCommandProblem` in shared: chained or installing commands) is refused on save and never launched (D72).
-- **Events:** `connectors.changed` (names only), `connectors.proposals` (desktop only, in-memory chat reviews).
+- **Events:** `connectors.changed` (public connector configuration, with summaries for phones),
+  `connectors.proposals` (desktop only, in-memory chat reviews).
 - **Talks to:** `sessions.setIntegrations` (read at each start; backends map `McpServerLaunch` from
   `agents/backend.ts`: `agents/acp/mcpServers.ts`, `claude-native/settings.ts` `buildMcpConfig`); **knowledge**
   gets `list` from `modules/index.ts` for the tool list.

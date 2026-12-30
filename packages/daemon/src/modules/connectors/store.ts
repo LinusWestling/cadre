@@ -13,6 +13,8 @@ import type { McpServerLaunch } from '../agents/backend.ts';
 
 /** One connector as stored in `connectors.json`, with the values (API keys) the clients never see. */
 export interface StoredConnector {
+  /** Identity of a saved manual entry, renewed by add and replace. Older entries may omit it. */
+  generation?: string;
   plugin?: Connector['plugin'];
   name: string;
   enabled: boolean;
@@ -161,7 +163,12 @@ export function normalizeStored(raw: unknown): StoredConnector[] {
     if (sameName(name, HUB_MCP_NAME) || out.some((c) => sameName(c.name, name))) continue;
     const transport = CONNECTOR_TRANSPORTS.find((t) => t === it.transport);
     if (!transport) continue;
-    const base = { name, enabled: it.enabled !== false, transport };
+    const base = {
+      name,
+      enabled: it.enabled !== false,
+      transport,
+      ...(typeof it.generation === 'string' ? { generation: it.generation } : {}),
+    };
     if (transport === 'stdio') {
       if (typeof it.command !== 'string' || !it.command) continue;
       const args = Array.isArray(it.args) ? it.args.filter((a): a is string => typeof a === 'string') : [];

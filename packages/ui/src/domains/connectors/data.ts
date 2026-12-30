@@ -26,21 +26,26 @@ export function useMcpImports(repoId: string | undefined) {
   return useRpc('agents.mcpImport', repoId ? { repoId } : {});
 }
 
+type ReviewedConnector = Pick<Connector, 'name' | 'revision'>;
+
 /** The connectors with save / turn on and off / remove. Each resolves to the new list; errors are toasted, except by `setEnabled`. */
 export function useConnectors() {
   const { api } = useApp();
   const list = useConnectorList();
   const [save, saving] = useAction(
-    async (d: ConnectorDraft, replaces?: string, reviewedEndpoints?: string[]) =>
+    async (d: ConnectorDraft, reviewed?: ReviewedConnector, reviewedEndpoints?: string[]) =>
       api.call('connectors.save', {
-        ...toSaveParams(d, replaces),
+        ...toSaveParams(d, reviewed),
         ...(reviewedEndpoints ? { reviewedEndpoints } : {}),
       }),
   );
   /** Rejects when it was not saved: the switch itself says so. */
   const setEnabled = async (name: string, enabled: boolean) =>
     api.call('connectors.setEnabled', { name, enabled });
-  const [remove, removing] = useAction(async (name: string) => api.call('connectors.remove', { name }));
+  const [remove, removing] = useAction(async ({ name, revision }: ReviewedConnector) => {
+    if (!revision) throw new Error('Reopen the connector to review its current setup.');
+    return api.call('connectors.remove', { name, revision });
+  });
   return { ...list, save, saving, setEnabled, remove, removing };
 }
 
@@ -58,40 +63,46 @@ const failed = (e: unknown): ConnectorCheck => ({
 export function createConnectorActivity(api: LiveApi) {
   interface Receipt {
     name: string;
-    check: ConnectorCheck;
+    revision: string;
+    connected: boolean;
   }
   let checks: ReadonlyMap<string, CheckState> = new Map();
   const receipts = new Map<string, Receipt>();
   const pending = new Map<string, Promise<ConnectorCheck>>();
-  const responding = new Map<string, string>();
-  let known: Map<string, string> | undefined;
-  const configOf = (list: Connector[]) => new Map(list.map((c) => [c.name, JSON.stringify(c)]));
+  const responding = new Map<string, symbol>();
+  let known: Map<string, string | undefined> | undefined;
+  const configOf = (list: Connector[]) => new Map(list.map((c) => [c.name, c.revision]));
   const watchers = new Set<() => void>();
   const publish = () => {
     for (const watcher of watchers) watcher();
   };
-  const reset = () => {
+  api.onState(() => {
     checks = new Map();
     pending.clear();
+    responding.clear();
+    receipts.clear();
     known = undefined;
     publish();
-  };
+  });
   api.on('connectors.changed', (list) => {
     const next = configOf(list);
-    const changed = new Set([...(known?.keys() ?? []), ...next.keys()]);
-    for (const name of changed) {
-      if (known?.get(name) === next.get(name)) changed.delete(name);
-    }
-    // A public snapshot can be identical after credentials changed. In that case recheck the enabled list.
-    if (!known || !changed.size) reset();
-    else {
+    if (!known) {
+      checks = new Map();
+      pending.clear();
+    } else {
+      const changed = new Set([...known.keys(), ...next.keys()]);
+      for (const name of changed) {
+        if (known.get(name) === next.get(name)) changed.delete(name);
+      }
       checks = new Map([...checks].filter(([name]) => !changed.has(name)));
       for (const name of changed) pending.delete(name);
-      publish();
     }
     known = next;
+    for (const [sessionId, receipt] of receipts) {
+      if (next.get(receipt.name) !== receipt.revision) receipts.delete(sessionId);
+    }
+    publish();
   });
-  api.onState(reset);
   api.on('session.removed', ({ sessionId }) => {
     responding.delete(sessionId);
     if (receipts.delete(sessionId)) publish();
@@ -112,16 +123,26 @@ export function createConnectorActivity(api: LiveApi) {
       known ??= configOf(list);
     },
     async respond(sessionId: string, id: string, setup?: { draft: ConnectorDraft; check: ConnectorCheck }) {
-      responding.set(sessionId, id);
+      const request = Symbol();
+      responding.set(sessionId, request);
       try {
-        await api.call('connectors.respond', { id, ...(setup ? toSaveParams(setup.draft) : {}) });
-        if (setup && responding.get(sessionId) === id) {
-          receipts.set(sessionId, { name: setup.draft.name.trim(), check: setup.check });
+        const saved = await api.call('connectors.respond', {
+          id,
+          ...(setup ? toSaveParams(setup.draft) : {}),
+        });
+        // The daemon emits the committed snapshot before the reply. A newer event can win while we wait.
+        if (
+          setup &&
+          saved?.revision &&
+          responding.get(sessionId) === request &&
+          known?.get(saved.name) === saved.revision
+        ) {
+          receipts.set(sessionId, { name: saved.name, revision: saved.revision, connected: setup.check.ok });
           publish();
         }
         return true;
       } finally {
-        if (responding.get(sessionId) === id) responding.delete(sessionId);
+        if (responding.get(sessionId) === request) responding.delete(sessionId);
       }
     },
     test: (name: string): Promise<ConnectorCheck> => {
@@ -156,10 +177,10 @@ export function useConnectorChecks() {
   const activity = useConnectorActivity();
   const checks = useSyncExternalStore(activity.watch, activity.checks);
   const testDraft = useCallback(
-    (d: ConnectorDraft, replaces?: string, reviewedEndpoints?: string[]) =>
+    (d: ConnectorDraft, reviewed?: ReviewedConnector, reviewedEndpoints?: string[]) =>
       api
         .call('connectors.test', {
-          ...toSaveParams(d, replaces),
+          ...toSaveParams(d, reviewed),
           ...(reviewedEndpoints ? { reviewedEndpoints } : {}),
         })
         .catch(failed),

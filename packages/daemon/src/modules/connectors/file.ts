@@ -1,3 +1,4 @@
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, rmdir } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -34,11 +35,25 @@ async function acquire(lock: string) {
 
 export function connectorFile(
   dataDir: string,
-  onCommit?: (list: Connector[], plugins: InstalledPlugin[], serversChanged: boolean) => void,
+  onCommit?: (list: Connector[], plugins: InstalledPlugin[]) => void,
   warn: (message: string) => void = console.warn,
 ) {
   const file = path.join(dataDir, 'connectors.json');
   const lock = `${file}.lock`;
+  // A raw digest would let clients check guesses about the stored values offline.
+  const key = randomBytes(32);
+  const revisionOf = ({ generation, ...c }: StoredConnector) =>
+    createHmac('sha256', key)
+      .update(JSON.stringify({ generation, ...c }))
+      .digest('hex');
+  const publicList = (list: StoredConnector[]): Connector[] =>
+    list.map((c) => ({ ...toPublic(c), revision: revisionOf(c) }));
+  const reviewed = (list: StoredConnector[], name: string, revision: string | undefined) => {
+    const c = existing(list, name);
+    if (revision !== undefined && revision !== revisionOf(c))
+      fail('conflict', 'This connector changed. Reopen it to review the current setup.');
+    return c;
+  };
 
   // Atomic renames let sessions read without locking. Only launches and daemon reads tolerate damaged entries.
   async function read(strict = true): Promise<Integrations> {
@@ -52,26 +67,30 @@ export function connectorFile(
     return state;
   }
 
+  async function withLock<T>(fn: () => Promise<T>): Promise<T> {
+    await mkdir(dataDir, { recursive: true, mode: 0o700 });
+    await acquire(lock);
+    try {
+      return await fn();
+    } finally {
+      await rmdir(lock).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT')
+          warn('Could not release connectors.json.lock. Check the lock before the next edit.');
+      });
+    }
+  }
+
   let queue: Promise<unknown> = Promise.resolve();
   function change(fn: (state: Integrations) => Integrations) {
-    const run = async () => {
-      await mkdir(dataDir, { recursive: true, mode: 0o700 });
-      await acquire(lock);
-      try {
-        const before = await read();
-        const next = fn(before);
+    const run = () =>
+      withLock(async () => {
+        const next = fn(await read());
         await writeJson(file, serialize(next));
         // Publish before unlocking so a newer CLI edit cannot be overtaken by this event.
-        const result = next.connectors.map(toPublic);
-        onCommit?.(result, publicPlugins(next), !isDeepStrictEqual(before.connectors, next.connectors));
+        const result = publicList(next.connectors);
+        onCommit?.(result, publicPlugins(next));
         return result;
-      } finally {
-        await rmdir(lock).catch((error: NodeJS.ErrnoException) => {
-          if (error.code !== 'ENOENT')
-            warn('Could not release connectors.json.lock. Check the lock before the next edit.');
-        });
-      }
-    };
+      });
     const result = queue.then(run);
     queue = result.catch(() => undefined);
     return result;
@@ -85,20 +104,38 @@ export function connectorFile(
     }));
   return {
     read,
+    publicList,
     load: async (strict = true) => (await read(strict)).connectors,
     savePlugin: (setup: ParsedParams<'plugins.save'>) => change((state) => savePlugin(state, setup)),
     removePlugin: (params: ParsedParams<'plugins.remove'>) => change((state) => removePlugin(state, params)),
-    save: ({ connector, replaces, reviewedEndpoints }: ParsedParams<'connectors.save'>) =>
-      manual((l) => saveInto(l, connector, replaces, reviewedEndpoints)),
+    save: ({ connector, replaces, revision, reviewedEndpoints }: ParsedParams<'connectors.save'>) =>
+      manual((l) => {
+        if (replaces) reviewed(l, replaces, revision);
+        return saveInto(l, connector, replaces, reviewedEndpoints).map((c) =>
+          c.name === connector.name ? { ...c, generation: randomUUID() } : c,
+        );
+      }),
+    async testDraft({ connector, replaces, revision, reviewedEndpoints }: ParsedParams<'connectors.test'>) {
+      if (!connector) return;
+      const draft = (list: StoredConnector[]) =>
+        saveInto(list, connector, replaces, reviewedEndpoints).find((c) => c.name === connector.name);
+      if (!replaces) return draft((await read(false)).connectors);
+      // Capture the validated command and retained values together. The probe itself runs outside the lock.
+      return withLock(async () => {
+        const { connectors } = await read();
+        reviewed(connectors, replaces, revision);
+        return draft(connectors);
+      });
+    },
     setEnabled: ({ name, enabled }: ParsedParams<'connectors.setEnabled'>) =>
       manual((l) => {
         const c = existing(l, name);
         if (c.plugin) fail('conflict', 'Manage this server through its plugin.');
         return l.map((x) => (x === c ? { ...c, enabled } : x));
       }),
-    remove: ({ name }: ParsedParams<'connectors.remove'>) =>
+    remove: ({ name, revision }: { name: string; revision?: string }) =>
       manual((l) => {
-        const c = existing(l, name);
+        const c = reviewed(l, name, revision);
         if (c.plugin) fail('conflict', 'Manage this server through its plugin.');
         return l.filter((x) => x !== c);
       }),

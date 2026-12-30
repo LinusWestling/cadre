@@ -94,7 +94,12 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
       expect(JSON.stringify(event)).not.toMatch(/secret-|my-server|TOKEN/);
       expect(await phone.call('agents.mcpImport')).toMatchObject({ error: { code: 'forbidden' } });
     } finally {
-      await desk.call('connectors.remove', { name: 'phone-summary-test' });
+      const list = await desk.call('connectors.list');
+      const connector = (list.result as { name: string; revision: string }[] | undefined)?.find(
+        (c) => c.name === 'phone-summary-test',
+      );
+      if (connector)
+        await desk.call('connectors.remove', { name: connector.name, revision: connector.revision });
       desk.close();
       phone.close();
     }

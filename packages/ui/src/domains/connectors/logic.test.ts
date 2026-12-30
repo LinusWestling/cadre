@@ -49,8 +49,9 @@ describe('editing a connector', () => {
       command: 'npx -y @21st-dev/magic@latest',
       secrets: [{ key: 'API_KEY', kept: true }],
     });
-    expect(toSaveParams(d, 'magic')).toEqual({
+    expect(toSaveParams(d, { name: 'magic', revision: 'reviewed' })).toEqual({
       replaces: 'magic',
+      revision: 'reviewed',
       connector: {
         name: 'magic',
         enabled: true,

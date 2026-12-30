@@ -4,7 +4,7 @@ import { Glyph } from '../../design/layout.tsx';
 import type { Origin } from '../../design/motion.ts';
 import { StatusNote } from '../../design/StatusNote.tsx';
 import { overlays } from '../../state/overlays.ts';
-import { CheckResult, ConnectorForm } from './ConnectorForm.tsx';
+import { ConnectorForm } from './ConnectorForm.tsx';
 import { useConnectorChecks, useConnectorProposal, useConnectors, useStartConnectorSetup } from './data.ts';
 import { connectorDetail, connectorKind, proposedDraft } from './logic.ts';
 
@@ -68,10 +68,9 @@ export function ConnectorOffer({ sessionId }: { sessionId: string }) {
       {receipt && (
         <div className="cn-offer stack gap-2">
           <StatusNote title={`${receipt.name} saved`} tone="ok">
-            Available in new sessions and after running agents restart.
-            {!receipt.check.ok && ' Sign in through your agent’s MCP sign-in flow.'}
+            {receipt.connected ? 'Connected.' : 'Sign in through your agent’s MCP sign-in flow.'}
+            {' Available in new sessions and after running agents restart.'}
           </StatusNote>
-          <CheckResult check={receipt.check} />
           <div className="row wrap gap-2">
             <button
               type="button"

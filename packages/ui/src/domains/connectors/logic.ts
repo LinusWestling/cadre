@@ -152,7 +152,10 @@ export function connectorKind(c: Pick<Connector, 'transport'>): string {
 }
 
 /** `connectors.save` params: an empty field of a stored value is sent as `null` (keep it). */
-export function toSaveParams(d: ConnectorDraft, replaces?: string): MethodParams<'connectors.save'> {
+export function toSaveParams(
+  d: ConnectorDraft,
+  reviewed?: Pick<Connector, 'name' | 'revision'>,
+): MethodParams<'connectors.save'> {
   const values: Record<string, string | null> = {};
   for (const r of d.secrets) {
     const key = r.key.trim();
@@ -167,7 +170,7 @@ export function toSaveParams(d: ConnectorDraft, replaces?: string): MethodParams
   }
   const [command = '', ...args] = splitCommand(d.command);
   return {
-    ...(replaces ? { replaces } : {}),
+    ...(reviewed ? { replaces: reviewed.name, revision: reviewed.revision } : {}),
     connector: {
       name: d.name.trim(),
       enabled: d.enabled,

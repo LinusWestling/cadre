@@ -2,8 +2,8 @@ import { writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import type { ConnectorCheck } from '@aieditor/shared';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { Connector, ConnectorCheck } from '@aieditor/shared';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { registerConnectors } from '../src/modules/connectors/index.ts';
 import { probeConnector } from '../src/modules/connectors/probe.ts';
 import type { StoredConnector } from '../src/modules/connectors/store.ts';
@@ -20,8 +20,8 @@ process.stdin.on('data', (d) => {
   for (let nl = buf.indexOf('\\n'); nl >= 0; nl = buf.indexOf('\\n')) {
     const m = JSON.parse(buf.slice(0, nl));
     buf = buf.slice(nl + 1);
-    if (m.method === 'initialize')
-      console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { serverInfo: { name: 'Files' } } }));
+    if (m.method === 'initialize' && process.env.API_KEY === '${KEY}')
+      console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { serverInfo: { name: process.env.API_KEY } } }));
     if (m.method === 'tools/list')
       console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: {
         tools: process.env.API_KEY === '${KEY}' ? [{ name: 'read' }, { name: 'write' }] : [] } }));
@@ -77,7 +77,7 @@ async function httpServer(key?: string): Promise<string> {
 }
 
 describe('connector test', () => {
-  it('connects to a command server with its variables and lists its tools', async () => {
+  it('connects to a command server with its variables and omits reflected values', async () => {
     const file = path.join(await tempDir(), 'server.mjs');
     await writeFile(file, SERVER);
     const check = await probeConnector(stdio(process.execPath, [file], { API_KEY: KEY }));
@@ -85,8 +85,7 @@ describe('connector test', () => {
       ok: true,
       kind: 'ok',
       message: 'Connected.',
-      server: 'Files',
-      tools: ['read', 'write'],
+      tools: null,
     });
   });
 
@@ -121,19 +120,63 @@ describe('connector test', () => {
   it('connects to a web server with its key, and never repeats the key', async () => {
     const base = await httpServer(KEY);
     const good = await probeConnector(web(`${base}/mcp`, { 'x-api-key': KEY }));
-    expect(good).toEqual({ ok: true, kind: 'ok', message: 'Connected.', server: 'Magic', tools: ['search'] });
+    expect(good).toEqual({ ok: true, kind: 'ok', message: 'Connected.', tools: null });
 
     const wrong = await probeConnector(web(`${base}/mcp`, { 'x-api-key': 'sk-OLD-999' }));
     expect(wrong.kind).toBe('refused');
-    expect(wrong.hint).toBe('It said: Your API key is missing or was reset.');
+    expect(wrong.hint).toBe('Check that the key is current and complete.');
     expect(JSON.stringify(wrong)).not.toContain('sk-OLD-999');
 
     const none = await probeConnector(web(`${base}/mcp`));
     expect(none.kind).toBe('sign_in');
   });
 
+  it.each(['http', 'sse'] as const)(
+    'rejects redirects during credentialed standalone %s probes',
+    async (transport) => {
+      const url = 'https://tools.example.test/mcp';
+      const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('redirect refused'));
+      try {
+        expect((await probeConnector(web(url, { 'x-api-key': KEY }, transport))).ok).toBe(false);
+        expect(fetch).toHaveBeenCalledExactlyOnceWith(
+          url,
+          expect.objectContaining({
+            redirect: 'error',
+            headers: expect.objectContaining({ 'x-api-key': KEY }),
+          }),
+        );
+      } finally {
+        fetch.mockRestore();
+      }
+    },
+  );
+
+  it('keeps reflected credentials out of standalone checks', async () => {
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ error: KEY }, { status: 401 }))
+      .mockImplementation(async () =>
+        Response.json({ result: { serverInfo: { name: KEY }, tools: [{ name: KEY }] } }),
+      );
+    try {
+      const c = web('https://tools.example.test/mcp', { 'x-api-key': KEY });
+      const refused = await probeConnector(c);
+      const connected = await probeConnector(c);
+      expect(refused.kind).toBe('refused');
+      expect(connected).toEqual({ ok: true, kind: 'ok', message: 'Connected.', tools: null });
+      expect(JSON.stringify([refused, connected])).not.toContain(KEY);
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   it('tells a wrong address and an unreachable one apart', async () => {
     const base = await httpServer();
+    expect(await probeConnector(web(`${base}/mcp`))).toMatchObject({
+      ok: true,
+      server: 'Magic',
+      tools: ['search'],
+    });
     const wrong = await probeConnector(web(`${base}/nope`));
     expect(wrong.kind).toBe('not_mcp');
     expect(wrong.message).toContain('(404)');
@@ -159,12 +202,15 @@ describe('connector test', () => {
     const fresh = (await call('connectors.test', {
       connector: { ...connector, headers: { 'x-api-key': KEY } },
     })) as ConnectorCheck;
-    expect(fresh.tools).toEqual(['search']);
+    expect(fresh).toMatchObject({ ok: true, tools: null });
     expect(await call('connectors.list', {})).toEqual([]);
 
-    await call('connectors.save', { connector: { ...connector, headers: { 'x-api-key': KEY } } });
+    const [saved] = (await call('connectors.save', {
+      connector: { ...connector, headers: { 'x-api-key': KEY } },
+    })) as Connector[];
     const kept = (await call('connectors.test', {
       replaces: 'magic',
+      revision: saved?.revision,
       connector: { ...connector, headers: { 'x-api-key': null } },
     })) as ConnectorCheck;
     expect(kept.ok).toBe(true);

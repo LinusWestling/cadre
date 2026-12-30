@@ -32,6 +32,7 @@ it('restores pending reviews on reconnect without automatically saving or testin
 const ok: ConnectorCheck = { ok: true, kind: 'ok', message: 'Connected', tools: ['search'] };
 const docs: Connector = {
   name: 'docs',
+  revision: 'original',
   enabled: true,
   transport: 'http',
   url: 'https://example.test/mcp',
@@ -49,7 +50,7 @@ it('deduplicates running probes and drops stale results after config changes or 
   expect(activity.test('docs')).toBe(original);
   expect(activity.checks().get('docs')).toBe('testing');
 
-  api.emit('connectors.changed', [{ ...docs, url: 'https://new.example.test/mcp' }]);
+  api.emit('connectors.changed', [{ ...docs, url: 'https://new.example.test/mcp', revision: 'updated' }]);
   const updated = activity.test('docs');
   replies[0]?.(ok);
   await original;
@@ -62,7 +63,7 @@ it('deduplicates running probes and drops stale results after config changes or 
   expect(activity.checks().has('docs')).toBe(false);
 });
 
-it('keeps current checks for unrelated changes and rechecks when only credentials may have changed', async () => {
+it('keeps current checks for unrelated changes and drops a healthy result after a credential-only revision change', async () => {
   const api = new FakeApi().answer('connectors.test', () => ok);
   api.setState('open');
   const activity = createConnectorActivity(api);
@@ -71,14 +72,14 @@ it('keeps current checks for unrelated changes and rechecks when only credential
   const another = { ...docs, name: 'another' };
   api.emit('connectors.changed', [docs, another]);
   expect(activity.checks().get(docs.name)).toBe(ok);
-  api.emit('connectors.changed', [docs, another]);
+  api.emit('connectors.changed', [{ ...docs, revision: 'new-key' }, another]);
   expect(activity.checks().has(docs.name)).toBe(false);
 });
 
 it('publishes a receipt only after a successful save, supports retry, and drops receipts for deleted chats', async () => {
   const setup = {
     draft: { ...EMPTY_DRAFT, name: 'docs', transport: 'http' as const, url: docs.url ?? '' },
-    check: ok,
+    check: { ...ok, server: 'secret', tools: ['secret'], hint: 'secret', message: 'secret' },
   };
   const api = new FakeApi().answer('connectors.respond', () => {
     throw new Error('Try again');
@@ -87,7 +88,7 @@ it('publishes a receipt only after a successful save, supports retry, and drops 
   const activity = createConnectorActivity(api);
   await expect(activity.respond('chat', 'proposal', setup)).rejects.toThrow('Try again');
   expect(activity.receipt('chat')).toBeUndefined();
-  let confirm: (reply: null) => void = () => {};
+  let confirm: (reply: Connector) => void = () => {};
   api.answer(
     'connectors.respond',
     () =>
@@ -97,15 +98,50 @@ it('publishes a receipt only after a successful save, supports retry, and drops 
   );
   const pending = activity.respond('chat', 'proposal', setup);
   expect(activity.receipt('chat')).toBeUndefined();
-  confirm(null);
+  confirm(docs);
+  api.emit('connectors.changed', [docs]);
   await pending;
-  expect(activity.receipt('chat')).toEqual({ name: 'docs', check: ok });
+  expect(activity.receipt('chat')).toMatchObject({ name: 'docs', connected: true });
+  expect(JSON.stringify(activity.receipt('chat'))).not.toContain('secret');
   expect(api.callsOf('connectors.test')).toBe(0);
   expect(api.callsOf('session.prompt')).toBe(0);
 
   const late = activity.respond('chat', 'second', setup);
   api.emit('session.removed', { sessionId: 'chat' });
-  confirm(null);
+  confirm(docs);
   await late;
   expect(activity.receipt('chat')).toBeUndefined();
 });
+
+it.each(['remove', 'replace', 'reconnect'] as const)(
+  'expires saved and in-flight receipts on %s',
+  async (change) => {
+    let confirm: (reply: Connector) => void = () => {};
+    const api = new FakeApi().answer(
+      'connectors.respond',
+      () =>
+        new Promise((resolve) => {
+          confirm = resolve;
+        }),
+    );
+    api.setState('open');
+    const activity = createConnectorActivity(api);
+    const setup = { draft: { ...EMPTY_DRAFT, name: docs.name }, check: ok };
+    const save = activity.respond('before', 'proposal', setup);
+    api.emit('connectors.changed', [docs]);
+    confirm(docs);
+    await save;
+    expect(activity.receipt('before')).toBeDefined();
+
+    const late = activity.respond('late', 'proposal', setup);
+    api.emit('connectors.changed', [docs]);
+    if (change === 'reconnect') {
+      api.setState('offline');
+      api.setState('open');
+    } else api.emit('connectors.changed', change === 'remove' ? [] : [{ ...docs, revision: 'replacement' }]);
+    confirm(docs);
+    await late;
+    expect(activity.receipt('before')).toBeUndefined();
+    expect(activity.receipt('late')).toBeUndefined();
+  },
+);

@@ -59,6 +59,12 @@ describe('connectors', () => {
       expect(latest()).toEqual(await r.ok('connectors.list'));
       expect(JSON.stringify(r.events)).not.toContain(KEY);
       expect(await r.launch()).toMatchObject([{ headers: remote.headers }]);
+      const original = latest()?.[0]?.revision;
+      const replacement = { ...remote, headers: { Authorization: 'Bearer replacement-key' } };
+      await writeJson(r.file, { version: 1, connectors: [replacement] });
+      await eventually(() => latest()?.[0]?.revision !== original, { timeoutMs: 2000 });
+      expect(latest()).toEqual(await r.ok('connectors.list'));
+      expect(JSON.stringify(r.events)).not.toContain('replacement-key');
       await writeJson(r.file, { version: 1, connectors: [] });
       await eventually(() => latest()?.length === 0, { timeoutMs: 2000 });
       expect(await r.launch()).toEqual([]);
@@ -75,6 +81,7 @@ describe('connectors', () => {
     expect(list).toEqual([
       {
         name: 'magic',
+        revision: expect.stringMatching(/^[0-9a-f]{64}$/),
         enabled: true,
         transport: 'http',
         url: remote.url,
@@ -83,6 +90,7 @@ describe('connectors', () => {
       },
       {
         name: 'files',
+        revision: expect.stringMatching(/^[0-9a-f]{64}$/),
         enabled: true,
         transport: 'stdio',
         command: 'npx',
@@ -114,14 +122,18 @@ describe('connectors', () => {
       ['files', true],
     ]);
     expect((await again.launch()).map((s) => s.name)).toEqual(['files']);
-    expect((await again.ok('connectors.remove', { name: 'files' })).map((c) => c.name)).toEqual(['magic']);
+    const files = (await again.ok('connectors.list')).find((c) => c.name === 'files');
+    expect(
+      (await again.ok('connectors.remove', { name: 'files', revision: files?.revision })).map((c) => c.name),
+    ).toEqual(['magic']);
   });
 
   it('an edit keeps a stored value sent as null, but not for another address', async () => {
     const r = await rig();
-    await r.ok('connectors.save', { connector: remote });
-    await r.ok('connectors.save', {
+    const [original] = await r.ok('connectors.save', { connector: remote });
+    const [updated] = await r.ok('connectors.save', {
       replaces: 'magic',
+      revision: original?.revision,
       connector: { ...remote, name: 'magic2', headers: { Authorization: null, 'X-Team': 'a' } },
     });
     expect(await r.launch()).toEqual([
@@ -135,6 +147,7 @@ describe('connectors', () => {
     // Pointing the connector at another host must not send the stored key there.
     const moved = await r.call('connectors.save', {
       replaces: 'magic2',
+      revision: updated?.revision,
       connector: {
         ...remote,
         name: 'magic2',
@@ -162,7 +175,7 @@ describe('connectors', () => {
     expect(await save({ ...local, name: 'y', env: { 'BAD NAME': 'v' } })).toMatchObject({
       error: { code: 'bad_request' },
     });
-    expect(await r.call('connectors.remove', { name: 'nope' })).toMatchObject({
+    expect(await r.call('connectors.remove', { name: 'nope', revision: '0'.repeat(64) })).toMatchObject({
       error: { code: 'not_found' },
     });
     expect(await r.call('connectors.save', { connector: remote }, device)).toMatchObject({

@@ -16,7 +16,7 @@ import type { Router } from '../../core/router.ts';
 import { connectorFile, existing } from './file.ts';
 import { pluginGuidance, publicPlugins, savePlugin } from './plugins.ts';
 import { probeConnector } from './probe.ts';
-import { saveInto, toLaunch, toPublic } from './store.ts';
+import { saveInto, toLaunch } from './store.ts';
 
 export interface Connectors {
   /** The connectors as clients see them (names of env vars and headers, never their values). */
@@ -39,18 +39,17 @@ export function registerConnectors(router: Router, ctx: DaemonContext): Connecto
   let revision = 0;
   let published: Connector[] | undefined;
   let packages: InstalledPlugin[] | undefined;
-  const changed = (list: Connector[], plugins: InstalledPlugin[], serversChanged: boolean) => {
+  const changed = (list: Connector[], plugins: InstalledPlugin[]) => {
     revision++;
     if (!isDeepStrictEqual(plugins, packages)) {
       packages = plugins;
       ctx.bus.emit('plugins.changed', plugins);
     }
-    if (serversChanged || (published && !isDeepStrictEqual(list, published)))
-      ctx.bus.emit('connectors.changed', list);
+    if (!isDeepStrictEqual(list, published)) ctx.bus.emit('connectors.changed', list);
     published = list;
   };
   const file = connectorFile(ctx.config.dataDir, changed, (message) => ctx.log.warn(message));
-  const list = async () => (await load()).map(toPublic);
+  const list = async () => file.publicList(await load());
   // Watch the path across atomic replacements, including creation of the first connector.
   // Launches read directly so they never have to wait for the next poll.
   ctx.onStart.push(() => {
@@ -59,9 +58,9 @@ export function registerConnectors(router: Router, ctx: DaemonContext): Connecto
       const current = ++revision;
       try {
         const state = await file.read(false);
-        const next = state.connectors.map(toPublic);
+        const next = file.publicList(state.connectors);
         const plugins = publicPlugins(state);
-        if (current === revision) changed(next, plugins, !isDeepStrictEqual(next, published));
+        if (current === revision) changed(next, plugins);
       } catch {
         ctx.log.warn('Cannot refresh connectors.json');
       }
@@ -101,16 +100,15 @@ export function registerConnectors(router: Router, ctx: DaemonContext): Connecto
   router.register('connectors.remove', (params) => file.remove(params));
   // A test starts the connector's own command: whatever is still running goes down with the daemon.
   const probing = new Set<ChildProcess>();
+  let stopping = false;
   ctx.onStop.push(() => {
+    stopping = true;
     for (const child of probing) child.kill('SIGKILL');
   });
-  router.register('connectors.test', async ({ name, connector, replaces, reviewedEndpoints }) => {
-    const stored = await load();
-    // A form's connector goes through the same checks as a save, and gets its kept values the same way.
-    const target = connector
-      ? saveInto(stored, connector, replaces, reviewedEndpoints).find((c) => c.name === connector.name)
-      : existing(stored, name as string);
+  router.register('connectors.test', async (params) => {
+    const target = params.name ? existing(await load(), params.name) : await file.testDraft(params);
     if (!target) return fail('not_found', 'No such connector');
+    if (stopping) return fail('conflict', 'The daemon is shutting down.');
     return probeConnector(target, {
       onChild: (child) => {
         probing.add(child);
@@ -153,10 +151,10 @@ export function registerConnectors(router: Router, ctx: DaemonContext): Connecto
       return fail('conflict', 'This connector review is no longer available.');
     responding.add(id);
     try {
-      if (connector) await file.save({ connector });
+      const saved = connector && (await file.save({ connector })).find((c) => c.name === connector.name);
       if (pending.get(proposal.sessionId)?.id === id) pending.delete(proposal.sessionId);
       publish();
-      return null;
+      return saved ? { name: saved.name, revision: saved.revision } : null;
     } finally {
       responding.delete(id);
     }

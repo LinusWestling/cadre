@@ -98,6 +98,7 @@ it('keeps a newer plugin event over a delayed snapshot and reloads after a disco
 it('drops an in-flight health check when only the credential revision changes', async () => {
   const c = {
     name: 'release-github',
+    revision: 'original',
     enabled: true,
     transport: 'http' as const,
     env: [],
@@ -116,7 +117,9 @@ it('drops an in-flight health check when only the credential revision changes', 
   const activity = createConnectorActivity(api);
   activity.observe([c]);
   const check = activity.test(c.name);
-  api.emit('connectors.changed', [{ ...c, plugin: { ...c.plugin, revision: crypto.randomUUID() } }]);
+  api.emit('connectors.changed', [
+    { ...c, revision: 'rotated', plugin: { ...c.plugin, revision: crypto.randomUUID() } },
+  ]);
   reply();
   await check;
   expect(activity.checks().has(c.name)).toBe(false);

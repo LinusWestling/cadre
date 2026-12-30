@@ -1,6 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { DESKTOP_ONLY_TOPICS, type InstalledPlugin } from '@aieditor/shared';
+import { type Connector, DESKTOP_ONLY_TOPICS, type InstalledPlugin } from '@aieditor/shared';
 import { expect, it, vi } from 'vitest';
 import { acpMcpServers } from '../src/modules/agents/acp/mcpServers.ts';
 import { connectorFile } from '../src/modules/connectors/file.ts';
@@ -89,9 +89,13 @@ it('blocks collisions and manual writes, even through the shared CLI writer and 
   await expect(file.save({ connector: manual })).rejects.toMatchObject({ code: 'conflict' });
   await expect(file.remove({ name: 'Docs' })).rejects.toMatchObject({ code: 'conflict' });
   await expect(file.setEnabled({ name: 'Docs', enabled: false })).rejects.toMatchObject({ code: 'conflict' });
+  const listed = await t.call('connectors.list');
+  if (!listed.ok) throw new Error(listed.error.message);
+  const revision = (listed.result as Connector[]).find((c) => c.name === 'Docs')?.revision;
   const edit = {
     connector: { ...manual, url: server.url, headers: { Authorization: null } },
     replaces: 'Docs',
+    revision,
   };
   for (const action of ['save', 'test'])
     expect(await t.call(`connectors.${action}`, edit)).toMatchObject({ error: { code: 'conflict' } });
