@@ -1,4 +1,4 @@
-import { APP_NAME } from '@aieditor/shared';
+import { APP_NAME, ISSUE_REPORT_URL } from '@aieditor/shared';
 import { useState } from 'react';
 import { Icon } from '../design/Icon.tsx';
 import { Popover } from '../design/Popover.tsx';
@@ -92,6 +92,20 @@ export function ProfileMenu({ onClose }: { onClose: () => void }) {
               <span className="grow">Quit {APP_NAME}</span>
               <span className="kbd k">{hint('Q')}</span>
             </button>
+          </div>
+          <div className="acct-sec acct-links">
+            <a
+              className="it"
+              href={ISSUE_REPORT_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={onClose}
+              title="Open a new issue on GitHub"
+            >
+              <Icon name="warn" size="s" />
+              <span className="grow">Report an issue</span>
+              <Icon name="ext" size="s" />
+            </a>
           </div>
         </>
       )}
