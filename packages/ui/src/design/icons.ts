@@ -75,6 +75,7 @@ cmd:'<path d="M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3
 send:'<path d="M12 19V5M6 11l6-6 6 6"/>',
 expandall:'<path d="m7 7 5 5 5-5M7 13l5 5 5-5"/>',
 collapseall:'<path d="m7 11 5-5 5 5M7 17l5-5 5 5"/>',
+shuffle:'<path d="M3 7h4l10 10h4M3 17h4l3-3M14 10l3-3h4M18 4l3 3-3 3M18 14l3 3-3 3"/>',
 mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
 flame:'<path fill="currentColor" stroke="none" transform="scale(1.5)" d="M8.6 1.2c.3 2.1-.8 3.2-1.9 4.3C5.6 6.6 4.5 7.7 4.5 9.8A3.5 3.5 0 0 0 8 13.3a3.5 3.5 0 0 0 3.5-3.5c0-1.3-.5-2.2-1-2.9-.2.9-.7 1.5-1.4 1.8.3-2.6-.2-5.2-.5-7.5Z"/>',
 snow:'<path stroke-width="1.4" transform="scale(1.5)" d="M8 1.8v12.4M2.6 4.9l10.8 6.2M2.6 11.1l10.8-6.2M6.3 2.9 8 4.4l1.7-1.5M6.3 13.1 8 11.6l1.7 1.5"/>'

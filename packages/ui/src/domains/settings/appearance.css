@@ -34,6 +34,18 @@
 .quick .look-thumb{height:42px}
 .quick .look-thumb .appearance-pane{left:10%;width:80%}
 .quick .look-thumb i{background:var(--ac)}
+/* The profile menu: every skin at a glance, four to a row at any menu width. */
+.look.look-now{gap:var(--s3)}
+.look-now>.look-label{min-height:24px}
+.look-now>.seg{justify-content:space-evenly}
+.look-now>.seg button{flex:1;justify-content:center}
+.look-now .look-options{grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s3) var(--s2)}
+.look-now .look-options button.bare{align-content:start;text-align:center;font-size:var(--t-xs);color:var(--text-2)}
+.look-now .look-options button[aria-pressed=true]{color:var(--text)}
+.look-now .look-options button>span:last-child{display:block;justify-self:center;white-space:nowrap}
+.look-now .look-thumb{height:40px}
+.look-now .look-thumb .appearance-pane{padding:8px 10px}
+.look-now .btn.ghost{margin-inline:calc(var(--s2)*-1)}
 /* A nested token scope keeps a light draft readable in a dark app and vice versa. */
 .appearance-sample{color:var(--text);font:13px/1.45 var(--font);background:var(--skin-wallpaper);display:block;position:relative;overflow:hidden;isolation:isolate}
 .appearance-pane{background-color:var(--glass);box-shadow:var(--glass-sh);border:var(--glass-bd);border-radius:var(--r3);-webkit-backdrop-filter:var(--skin-filter);backdrop-filter:var(--skin-filter)}

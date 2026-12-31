@@ -16,9 +16,48 @@ import { AppearancePreview, styles, Thumbnail } from './AppearancePreview.tsx';
 import { cleanDraft, draftChanges, editDraft, saveDraft } from './appearanceEditor.ts';
 import './appearance.css';
 
-const hues = { Coral: 354, Orange: 23, Gold: 46, Mint: 151, Cyan: 179, Blue: 216, Iris: 256, Pink: 318 };
-type Edit = (patch: AppearancePatch) => void;
+export const hues = {
+  Coral: 354,
+  Orange: 23,
+  Gold: 46,
+  Mint: 151,
+  Cyan: 179,
+  Blue: 216,
+  Iris: 256,
+  Pink: 318,
+};
+export type Edit = (patch: AppearancePatch) => void;
 type Controls = { value: Appearance; edit: Edit; quick: boolean };
+
+export function AccentSwatches({ value, edit }: { value: Appearance; edit: Edit }) {
+  return (
+    <div className="look-swatches" data-testid="accent-mode">
+      {Object.entries(hues).map(([name, hue]) => (
+        <button
+          type="button"
+          className="bare"
+          key={name}
+          title={name}
+          aria-label={name}
+          aria-pressed={!value.off && value.hue === hue}
+          onClick={() => edit({ hue, off: false })}
+        >
+          <span style={{ '--swatch': hue } as CSSProperties} />
+        </button>
+      ))}
+      <button
+        type="button"
+        className="bare"
+        title="No accent"
+        aria-label="No accent"
+        aria-pressed={value.off}
+        onClick={() => edit({ off: !value.off })}
+      >
+        <span className="look-none" />
+      </button>
+    </div>
+  );
+}
 
 function Colours({ value, edit, quick }: Controls) {
   const swatch = Object.entries(hues).find(([, h]) => h === value.hue)?.[0];
@@ -53,31 +92,7 @@ function Colours({ value, edit, quick }: Controls) {
         <b>Accent</b>
         <span className="t2 sm">{value.off ? 'No accent' : (swatch ?? 'Custom')}</span>
       </div>
-      <div className="look-swatches" data-testid="accent-mode">
-        {Object.entries(hues).map(([name, hue]) => (
-          <button
-            type="button"
-            className="bare"
-            key={name}
-            title={name}
-            aria-label={name}
-            aria-pressed={!value.off && value.hue === hue}
-            onClick={() => edit({ hue, off: false })}
-          >
-            <span style={{ '--swatch': hue } as CSSProperties} />
-          </button>
-        ))}
-        <button
-          type="button"
-          className="bare"
-          title="No accent"
-          aria-label="No accent"
-          aria-pressed={value.off}
-          onClick={() => edit({ off: !value.off })}
-        >
-          <span className="look-none" />
-        </button>
-      </div>
+      <AccentSwatches value={value} edit={edit} />
       {!quick && (
         <HueSlider
           value={value.hue}
