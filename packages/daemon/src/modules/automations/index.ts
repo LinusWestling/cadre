@@ -15,6 +15,7 @@ import { fail } from '../../core/errors.ts';
 import { readJson, writeJson } from '../../core/jsonFile.ts';
 import type { Router } from '../../core/router.ts';
 import { type GitHubReader, githubIssues, sentryIssues } from './issues.ts';
+import { type CreateSession, startAutomationSession } from './startSession.ts';
 
 interface Data {
   jobs: Automation[];
@@ -28,12 +29,13 @@ const requireJob = (data: Data, ref: Ref) =>
   data.jobs.find((j) => j.id === ref.id && j.revision === ref.revision) ??
   fail('conflict', 'Automation changed. Reopen it and try again.');
 
-/** Scheduling stops at a reviewable input. Only the interactive composer can send it to a model. */
+/** A due schedule starts a normal session in its repository. A preview stops at a reviewable input. */
 export function registerAutomations(
   router: Router,
   ctx: DaemonContext,
   connectors: () => Promise<Connector[]>,
   readGitHub: GitHubReader,
+  createSession: CreateSession,
 ) {
   const file = path.join(ctx.config.dataDir, 'automations.json');
   let cached: Data | undefined;
@@ -147,7 +149,7 @@ export function registerAutomations(
             ? 'GitHub read failed. Check gh auth and repository access.'
             : 'Sentry read failed. Check the connection.',
       }));
-      return await serial(async (data) => {
+      const run = await serial(async (data) => {
         const current = requireJob(data, ref);
         if (stopped || controller.signal.aborted || !visible(current)) fail('conflict', 'Run canceled.');
         const error = 'error' in result ? result.error : await check(data, current);
@@ -166,14 +168,41 @@ export function registerAutomations(
               j === current ? { ...j, nextAt: nextAutomationTime(j.schedule, Date.now()) } : j,
             );
         await commit({ ...data, jobs, runs: [run, ...data.runs].slice(0, 100) });
-        if (!preview && job.notify !== 'never' && (job.notify === 'always' || run.count > 0 || error)) {
-          ctx.bus.emit('automations.notice', { name: job.name, failed: !!error });
-        }
         return run;
       });
+      if (preview) return run;
+      const done = run.status === 'ready' ? await launch(run, controller.signal) : run;
+      const failed = done.status === 'failed';
+      if (job.notify !== 'never' && (job.notify === 'always' || done.count > 0 || failed)) {
+        ctx.bus.emit('automations.notice', {
+          name: job.name,
+          failed,
+          ...(done.sessionId ? { sessionId: done.sessionId } : {}),
+        });
+      }
+      return done;
     } finally {
       if (active.get(ref.id) === controller) active.delete(ref.id);
     }
+  }
+  /** The run and its next time are saved first, so a crash here never starts the same run twice. */
+  async function launch(run: AutomationRun, signal: AbortSignal): Promise<AutomationRun> {
+    // Edited, removed or closed just now: the prepared run stays in the history to continue by hand.
+    if (stopped || signal.aborted) return run;
+    const done = await startAutomationSession(ctx, createSession, run).then(
+      (s): AutomationRun => ({ ...run, sessionId: s.id }),
+      (e: unknown): AutomationRun => ({
+        ...run,
+        status: 'failed',
+        count: 0,
+        context: `Could not start the session. ${e instanceof Error ? e.message : String(e)}`,
+      }),
+    );
+    return serial(async (data) => {
+      if (data.runs.some((r) => r.id === run.id))
+        await commit({ ...data, runs: data.runs.map((r) => (r.id === run.id ? done : r)) });
+      return done;
+    });
   }
   function start(ref: Ref, preview: boolean) {
     const result = prepare(ref, preview);

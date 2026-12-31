@@ -34,6 +34,23 @@ function agentLabel(job: Automation) {
     .join(' · ');
 }
 
+function OpenSession({
+  id,
+  primary,
+  onOpen,
+}: {
+  id: string;
+  primary?: boolean;
+  onOpen: (id: string) => void;
+}) {
+  return (
+    <button type="button" className={primary ? 'btn pri' : 'btn auto-continue'} onClick={() => onOpen(id)}>
+      <Icon name="term" />
+      Open session
+    </button>
+  );
+}
+
 export function AutomationDetail({
   job,
   repo,
@@ -50,6 +67,7 @@ export function AutomationDetail({
   onRemove,
   onOpenRun,
   onContinue,
+  onOpenSession,
   onIntegrations,
 }: {
   job: Automation;
@@ -67,6 +85,7 @@ export function AutomationDetail({
   onRemove: () => void;
   onOpenRun: (run: AutomationRun) => void;
   onContinue: (run: AutomationRun) => void;
+  onOpenSession: (id: string) => void;
   onIntegrations: () => void;
 }) {
   const [latest, ...earlier] = runs;
@@ -113,6 +132,7 @@ export function AutomationDetail({
                   <button type="button" className="btn ghost" onClick={() => onOpenRun(latest)}>
                     View run <Icon name="cr" size="s" />
                   </button>
+                  {latest.sessionId && <OpenSession id={latest.sessionId} onOpen={onOpenSession} />}
                   {canContinue(latest, access) && (
                     <button type="button" className="btn auto-continue" onClick={() => onContinue(latest)}>
                       <Icon name="term" />
@@ -204,6 +224,7 @@ export function AutomationRunView({
   onBack,
   onEdit,
   onContinue,
+  onOpenSession,
   onIntegrations,
 }: {
   run: AutomationRun;
@@ -212,6 +233,7 @@ export function AutomationRunView({
   onBack: () => void;
   onEdit?: () => void;
   onContinue: () => void;
+  onOpenSession: (id: string) => void;
   onIntegrations: () => void;
 }) {
   const canOpenChat = canContinue(run, access);
@@ -221,7 +243,7 @@ export function AutomationRunView({
       <h1>{runTitle(run, true)}</h1>
       <p className="auto-run-meta">
         {displayTime(run.at, now)} · {agentLabel(run.job)}
-        {issueSource(run.job.source) ? ' · Read only' : ' · Manual send'}
+        {issueSource(run.job.source) ? ' · Read only' : run.sessionId ? '' : ' · Manual send'}
       </p>
       <div className="auto-stack">
         <section className="auto-tile auto-run-context">
@@ -233,12 +255,13 @@ export function AutomationRunView({
           <p className="auto-context">{run.job.prompt}</p>
         </section>
         <div className="auto-actions">
+          {run.sessionId && <OpenSession primary id={run.sessionId} onOpen={onOpenSession} />}
           {canOpenChat && (
             <button className="btn pri" type="button" onClick={onContinue}>
               Continue in chat <Icon name="right" />
             </button>
           )}
-          {run.status === 'ready' && !canOpenChat && (
+          {run.status === 'ready' && !run.sessionId && !canOpenChat && (
             <>
               <span className="auto-access">Access off</span>
               <button className="btn" type="button" onClick={onIntegrations}>

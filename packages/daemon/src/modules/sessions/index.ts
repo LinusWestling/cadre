@@ -1,6 +1,12 @@
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
-import { BACKEND_PROVIDER, canConnectPrompt, PERSONAL_BOARD } from '@aieditor/shared';
+import {
+  BACKEND_PROVIDER,
+  canConnectPrompt,
+  type ParsedParams,
+  PERSONAL_BOARD,
+  type SessionSummary,
+} from '@aieditor/shared';
 import { connectSessionPage, connectTranscript } from '../../core/connectPolicy.ts';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
@@ -28,6 +34,8 @@ export interface SessionsRuntime {
    * Empty on Windows.
    */
   agentProcesses: (repoId: string) => ReadonlyMap<number, string>;
+  /** What `session.create` does, for modules that start a normal session for the user. */
+  create: (params: ParsedParams<'session.create'>) => Promise<SessionSummary>;
 }
 
 /** Checkouts of the repo at `repoPath` (main + linked worktrees), as real paths. */
@@ -146,8 +154,8 @@ export function registerSessions(
     return { summary, ...transcript };
   });
 
-  const starting = new Map<string, Promise<import('@aieditor/shared').SessionSummary>>();
-  async function create(p: import('@aieditor/shared').ParsedParams<'session.create'>) {
+  const starting = new Map<string, Promise<SessionSummary>>();
+  async function create(p: ParsedParams<'session.create'>) {
     const repo = await ctx.repos.requireLocation(p.repoId);
     let cwd: string;
     // A plain folder has no worktrees: its sessions work in the folder itself.
@@ -281,7 +289,7 @@ export function registerSessions(
     await reg.unsent(p.sessionId, p.itemId, p.action);
     return null;
   });
-  return { agentProcesses };
+  return { agentProcesses, create };
 }
 
 export { mainTaskRepo };

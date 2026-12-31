@@ -5,11 +5,13 @@ import type { SidebarState } from './useSidebarState.ts';
 
 export function SidebarHead({
   filter,
+  automation,
   onNew,
   onPlusMenu,
   menuOpen,
 }: {
   filter: SidebarState['filter'];
+  automation: { active: boolean; open: () => void };
   onNew: () => void;
   onPlusMenu: (x: number, y: number) => void;
   menuOpen: boolean;
@@ -43,6 +45,12 @@ export function SidebarHead({
         />
         {filter.query && <IconButton icon="x" label="Clear search" ghost size="s" onClick={clear} />}
       </div>
+      <IconButton
+        icon="clock"
+        label="Automations"
+        aria-pressed={automation.active}
+        onClick={automation.open}
+      />
       <IconButton
         icon="plus"
         label="New session"

@@ -20,6 +20,7 @@ import { TerminalButton, TerminalDrawer } from '../features/terminal/Terminal.ts
 import { RepoOverride, useApp, useView } from '../state/app.tsx';
 import { desktop } from '../state/desktop.ts';
 import { overlays, useOverlays } from '../state/overlays.ts';
+import { selectSession } from '../state/reviewLink.ts';
 import { AgentTab } from '../tabs/agent/AgentTab.tsx';
 import { PlanTab } from '../tabs/plan/PlanTab.tsx';
 import { PreviewTab } from '../tabs/preview/PreviewTab.tsx';
@@ -33,10 +34,20 @@ import { TABS, useTabMotion, visitedTabs } from './tabMotion.ts';
 /** App frame: top bar + the active tab's body (or settings), plus the shell's overlays. */
 export function Shell() {
   const { api, conn, repo, restoring, tab, setTab, toastMsg, toast: notifyAutomation } = useApp();
-  useEvent('automations.notice', ({ name, failed }) =>
+  useEvent('automations.notice', ({ name, failed, sessionId }) =>
     notifyAutomation(
-      name + (failed ? ' · Preparation failed' : ' · Ready for review'),
+      name + (failed ? ' · Run failed' : sessionId ? ' · Session started' : ' · Ready for review'),
       failed ? 'error' : 'info',
+      sessionId
+        ? {
+            label: 'Open session',
+            run: () => {
+              overlays.closeSettings();
+              setTab('agent');
+              selectSession(sessionId);
+            },
+          }
+        : undefined,
     ),
   );
   const { settings, patch } = useSettings();

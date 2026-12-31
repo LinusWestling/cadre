@@ -195,7 +195,7 @@ function EditorSchedule({
       ) : (
         <Upcoming on={enabled} allowed={allowed} next={draftNextTime(schedule, now, existing)} now={now} />
       )}
-      <p className="sm t2 m0">Each run prepares a draft. You choose when to send it.</p>
+      <p className="sm t2 m0">Each run starts a session in this repository and uses your plan.</p>
     </section>
   );
 }

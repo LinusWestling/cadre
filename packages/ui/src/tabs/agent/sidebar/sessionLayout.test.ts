@@ -44,17 +44,20 @@ it('keeps only the project and checkout controls above a fresh draft, with the w
   expect(html).not.toContain('>Another session');
 });
 
-it('pairs search with one new session button', () => {
+it('keeps Automations as an icon between search and new session', () => {
   const html = renderToStaticMarkup(
     createElement(SidebarHead, {
       filter: { query: '', setQuery: vi.fn(), close: vi.fn() },
+      automation: { active: true, open: vi.fn() },
       onNew: vi.fn(),
       onPlusMenu: vi.fn(),
       menuOpen: false,
     }),
   );
-  expect(html).toMatch(/session-filter.*new-session-btn/);
-  expect(html.match(/<button/g)).toHaveLength(1);
+  expect(html).toMatch(/session-filter.*aria-label="Automations".*new-session-btn/);
+  expect(html.match(/<button/g)).toHaveLength(2);
+  expect(html).toContain('aria-pressed="true"');
+  expect(html).not.toContain('>Automations');
   expect(html).not.toContain('sidebar-title');
 });
 

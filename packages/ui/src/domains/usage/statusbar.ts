@@ -333,16 +333,6 @@ export function fmtResetLong(iso: string | undefined, now = new Date()): string 
   return `${d.toLocaleDateString('en', { month: 'short', day: 'numeric' })} ${hm}`;
 }
 
-/** "2h 14m", "14m", "3d 2h", "<1m". */
-export function fmtIn(ms: number): string {
-  const m = Math.floor(ms / 60_000);
-  if (m < 1) return '<1m';
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ${String(m % 60).padStart(2, '0')}m`;
-  return `${Math.floor(h / 24)}d ${h % 24}h`;
-}
-
 /** Keep one primary status. Requests and limits take precedence over a past turn. */
 export function stripActivity(
   a: Activity,

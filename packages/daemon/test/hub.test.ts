@@ -201,7 +201,7 @@ describe('hub MCP server through the stdio shim', () => {
     expect(guide.data.guide).toContain('.cadre/run.json');
     expect(guide.data.guide).toContain('taskOffer');
     expect((await mcp.tool('list_model', {})).data.model_guide).toContain('effort');
-    expect(guide.data.guide).toContain('No scheduler');
+    expect(guide.data.guide).toContain('scheduled prompts are Automations');
     expect(guide.data.guide).toContain('parent sessions resume automatically two minutes');
     expect(guide.data.guide).toContain('once a new usage reading shows room');
   });

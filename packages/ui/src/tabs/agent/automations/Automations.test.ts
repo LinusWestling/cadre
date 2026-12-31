@@ -3,7 +3,7 @@ import type { AutomationRun } from '@aieditor/shared';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { AutomationDetail } from './AutomationDetail.tsx';
+import { AutomationDetail, AutomationRunView } from './AutomationDetail.tsx';
 import { Automations } from './Automations.tsx';
 import { automationDraft } from './model.ts';
 
@@ -61,7 +61,7 @@ vi.mock('../../../domains/automations/data.ts', () => ({
   }),
 }));
 
-const props = { onContinue: vi.fn(), onIntegrations: vi.fn() };
+const props = { onContinue: vi.fn(), onOpenSession: vi.fn(), onIntegrations: vi.fn() };
 const editor = () =>
   renderToStaticMarkup(
     createElement(Automations, { ...props, initial: { source: { kind: 'github', project: 'acme/shop' } } }),
@@ -132,6 +132,7 @@ it('renders collected issues in the latest run and shows only older runs in hist
       onRemove: action,
       onOpenRun: action,
       onContinue: action,
+      onOpenSession: action,
       onIntegrations: action,
     }),
   );
@@ -163,7 +164,7 @@ it('distinguishes the first check, a failed check and a denied grant in the sche
     const enabled = editor();
     expect(enabled).toContain('aria-checked="true"');
     expect(enabled).not.toContain('Access off');
-    expect(enabled).toContain('You choose when to send it.');
+    expect(enabled).toContain('Each run starts a session in this repository');
     expect(enabled).toMatch(/class="seg navigation"/);
     expect(enabled).not.toMatch(/type="submit"[^>]*disabled/);
   } finally {
@@ -204,4 +205,41 @@ it('wraps the schedule frequency control into two columns in a narrow editor', (
   expect(css).toMatch(
     /@containerautomation\(max-width:290px\)\{\.auto-tile>\.seg\.navigation\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,
   );
+});
+
+it('opens the session a scheduled run started instead of offering to send it again', () => {
+  const job = {
+    ...automationDraft('visible', { name: 'Review' }),
+    id: 'review',
+    revision: 1,
+    nextAt: 900_000,
+  };
+  const preview: AutomationRun = {
+    id: 'run',
+    job,
+    at: 0,
+    preview: true,
+    status: 'ready',
+    count: 0,
+    context: '',
+  };
+  const action = vi.fn();
+  const render = (run: AutomationRun) =>
+    renderToStaticMarkup(
+      createElement(AutomationRunView, {
+        run,
+        now: 0,
+        access: { github: false, sentry: false, mcp: [] },
+        onBack: action,
+        onContinue: action,
+        onOpenSession: action,
+        onIntegrations: action,
+      }),
+    );
+  const started = render({ ...preview, preview: false, sessionId: 'chat' });
+  expect(started).toContain('Session started');
+  expect(started).toContain('Open session');
+  expect(started).not.toContain('Continue in chat');
+  expect(render(preview)).toContain('Continue in chat');
+  expect(render(preview)).not.toContain('Open session');
 });

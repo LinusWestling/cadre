@@ -6,29 +6,22 @@ import {
   type ToolCall,
 } from '@aieditor/shared';
 import { isLive } from '../../domains/sessions/archive.ts';
-import type { LaneBoard } from '../../domains/sessions/lanes.ts';
 import { toneOf } from '../../domains/sessions/list.ts';
 import { orderItems } from '../../domains/sessions/timeline.ts';
 
-export function directBranches(
-  sessions: SessionSummary[],
-  lead: string | ReadonlySet<string>,
-  board?: LaneBoard,
-) {
-  // Agents can be put away automatically on completion. Keep their
-  // result for as long as the current turn's lane remains reviewable.
-  const recent = new Set(board?.lanes.map((l) => l.s.id));
+// An archived agent leaves the map at once. Its result stays on the chat's lane board.
+export function directBranches(sessions: SessionSummary[], lead: string | ReadonlySet<string>) {
   const parents = typeof lead === 'string' ? new Set([lead]) : lead;
-  return sessions.filter((s) => s.parentId && parents.has(s.parentId) && (!s.archived || recent.has(s.id)));
+  return sessions.filter((s) => s.parentId && parents.has(s.parentId) && !s.archived);
 }
 
-export function mapFamily(sessions: SessionSummary[], lead: string, board?: LaneBoard) {
+export function mapFamily(sessions: SessionSummary[], lead: string) {
   const oldest = (a: SessionSummary, b: SessionSummary) => a.createdAt.localeCompare(b.createdAt);
-  const parents = directBranches(sessions, lead, board).sort(oldest);
+  const parents = directBranches(sessions, lead).sort(oldest);
   // Only direct children can host a fork. Keep the same order for cards, wires and the feed.
   const workers = new Map(parents.map((s) => [s.id, [] as SessionSummary[]]));
   if (parents.length) {
-    for (const s of directBranches(sessions, new Set(workers.keys()), board)) {
+    for (const s of directBranches(sessions, new Set(workers.keys()))) {
       if (s.id !== lead && s.parentId) workers.get(s.parentId)?.push(s);
     }
   }

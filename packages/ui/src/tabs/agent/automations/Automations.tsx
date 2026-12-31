@@ -39,11 +39,13 @@ export function Automations({
   agents = null,
   initial,
   onContinue,
+  onOpenSession,
   onIntegrations,
 }: {
   agents?: AgentBackendInfo[] | null;
   initial?: Partial<AutomationInput>;
   onContinue: (run: AutomationRun) => void;
+  onOpenSession: (id: string) => void;
   onIntegrations: (name?: string) => void;
 }) {
   const {
@@ -203,6 +205,7 @@ export function Automations({
           onRemove={() => setDeleting(job)}
           onOpenRun={(run) => go({ kind: 'run', id: run.id, back: origin })}
           onContinue={continueRun}
+          onOpenSession={onOpenSession}
           onIntegrations={() => manageAccess(job.source.kind === 'mcp' ? job.source.name : undefined)}
         />
         {deleting?.id === job.id && (
@@ -244,6 +247,7 @@ export function Automations({
         onBack={() => go(back)}
         onEdit={job ? () => edit(origin, job) : undefined}
         onContinue={() => continueRun(run)}
+        onOpenSession={onOpenSession}
         onIntegrations={() => manageAccess(run.job.source.kind === 'mcp' ? run.job.source.name : undefined)}
       />
     );

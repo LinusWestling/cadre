@@ -6,7 +6,6 @@ import {
   deriveActivity,
   fmtCache,
   fmtDuration,
-  fmtIn,
   fmtResetLong,
   lastTurnMs,
   meterTone,
@@ -237,18 +236,12 @@ describe('activity', () => {
   });
 });
 
-describe('tooltip text', () => {
+describe('reset text', () => {
   const now = new Date(2026, 11, 9, 20, 56);
   it('formats reset times', () => {
     expect(fmtResetLong(new Date(2026, 11, 9, 23, 10).toISOString(), now)).toBe('23:10');
     expect(fmtResetLong(new Date(2026, 11, 11, 9, 0).toISOString(), now)).toBe('Fri 09:00');
     expect(fmtResetLong(undefined, now)).toBe('');
-  });
-  it('formats relative time', () => {
-    expect(fmtIn(30_000)).toBe('<1m');
-    expect(fmtIn(14 * 60_000)).toBe('14m');
-    expect(fmtIn(134 * 60_000)).toBe('2h 14m');
-    expect(fmtIn(50 * 3_600_000)).toBe('2d 2h');
   });
 });
 
