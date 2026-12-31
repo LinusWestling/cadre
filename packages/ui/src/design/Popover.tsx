@@ -223,6 +223,7 @@ export function Menu({
   anchor,
   align = 'left',
   width = 240,
+  label,
   onClose,
   testId,
 }: {
@@ -231,6 +232,8 @@ export function Menu({
   anchor?: HTMLElement | null;
   align?: 'left' | 'right';
   width?: number;
+  /** Its name for a screen reader, when the opener does not say it. */
+  label?: string;
   onClose: () => void;
   testId?: string;
 }) {
@@ -244,12 +247,20 @@ export function Menu({
       onClose();
     };
     const key = (e: KeyboardEvent) => {
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const typed = e.key.length === 1 && e.key !== ' ' && !e.metaKey && !e.ctrlKey && !e.altKey;
+      if (!typed && !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
       e.preventDefault();
       const buttons = [...(ref.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
       const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
       const n = buttons.length;
-      buttons[(i + (e.key === 'ArrowDown' ? 1 : -1) + n) % n]?.focus();
+      if (typed) {
+        // A letter goes to the next item that starts with it, round again after the last.
+        const starts = (b: HTMLButtonElement) =>
+          b.textContent?.trim().toLowerCase().startsWith(e.key.toLowerCase());
+        [...buttons.slice(i + 1), ...buttons.slice(0, i + 1)].find(starts)?.focus();
+      } else if (e.key === 'Home') buttons[0]?.focus();
+      else if (e.key === 'End') buttons[n - 1]?.focus();
+      else buttons[(i + (e.key === 'ArrowDown' ? 1 : -1) + n) % n]?.focus();
     };
     document.addEventListener('mousedown', down);
     document.addEventListener('keydown', key);
@@ -281,6 +292,7 @@ export function Menu({
       className="pop"
       style={{ ...pos, width, overflowY: 'auto' }}
       role="menu"
+      aria-label={label}
       data-testid={testId}
     >
       {items.map((it) => (
@@ -305,7 +317,7 @@ export function Menu({
             }}
           >
             {it.mark ?? (it.icon && <Icon name={it.icon} size="s" />)}
-            {it.hint ? <span className="ell">{it.label}</span> : it.label}
+            <span className="ell">{it.label}</span>
             {it.hint && <span className="it-hint ell">{`\u200e${it.hint}\u200e`}</span>}
             {it.checked && <Icon name="check" size="s" />}
           </button>

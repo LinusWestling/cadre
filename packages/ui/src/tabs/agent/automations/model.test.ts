@@ -20,7 +20,9 @@ import {
   newDraft,
   runStatus,
   sameFields,
+  stepCell,
   supportedMode,
+  typedTime,
   untilTime,
   writePrompt,
 } from './model.ts';
@@ -226,4 +228,31 @@ it('filters a historical run when its repository is hidden or missing', () => {
   const hidden: Automation = { ...job, repoId: 'private', id: 'hidden', revision: 1, nextAt: 1 };
   const shown: Automation = { ...job, id: 'shown', revision: 1, nextAt: 1 };
   expect(inVisibleRepos([shown, hidden], [{ id: 'storefront' }], (item) => item.repoId)).toEqual([shown]);
+});
+
+describe('typedTime', () => {
+  it.each([
+    ['9', '09:00'],
+    ['930', '09:30'],
+    ['0907', '09:07'],
+    ['9:30', '09:30'],
+    ['23.59', '23:59'],
+  ])('reads %s', (text, time) => expect(typedTime(text)).toBe(time));
+
+  it.each(['', '24', '12:60', '9:3', 'noon'])('refuses %j', (text) => expect(typedTime(text)).toBeNull());
+});
+
+describe('stepCell', () => {
+  it('moves in rows and stays inside the grid', () => {
+    expect(stepCell(0, 'ArrowRight', 6, 36)).toBe(1);
+    expect(stepCell(20, 'ArrowDown', 6, 36)).toBe(26);
+    expect(stepCell(35, 'ArrowDown', 6, 36)).toBe(35);
+    expect(stepCell(0, 'ArrowLeft', 6, 36)).toBe(0);
+    expect(stepCell(8, 'End', 6, 36)).toBe(35);
+  });
+
+  it('leaves above the first row and ignores other keys', () => {
+    expect(stepCell(3, 'ArrowUp', 6, 36)).toBe(-1);
+    expect(stepCell(3, 'a', 6, 36)).toBeNull();
+  });
 });

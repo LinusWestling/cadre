@@ -140,24 +140,21 @@ export function groupFoldsOnToggle(
 export interface ModeInfo {
   icon: string;
   label: string;
-  desc: string;
   /** Chip text. */
   short: string;
 }
 
 export const MODES: Record<ApprovalMode, ModeInfo> = {
-  ask: { icon: 'shield', label: 'Ask all', desc: 'Asks before every edit, command and fetch', short: 'Ask' },
+  ask: { icon: 'shield', label: 'Ask all', short: 'Ask' },
   'accept-edits': {
     icon: 'edit',
     label: 'Accept edits',
-    desc: 'Edits apply (revertible). Commands, network and anything outside the repo ask',
     short: 'Edits',
   },
-  plan: { icon: 'read', label: 'Plan', desc: 'Reads and proposes a plan. Changes nothing', short: 'Plan' },
+  plan: { icon: 'read', label: 'Plan', short: 'Plan' },
   yolo: {
     icon: 'bolt',
     label: 'Yolo',
-    desc: 'No tool approvals for edits, commands or network access',
     short: 'Yolo',
   },
 };

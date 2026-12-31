@@ -135,6 +135,25 @@ export function changeScheduleKind(schedule: Schedule, kind: Schedule['kind']): 
   };
 }
 
+/** What was typed as a time: 9, 930, 9:30 and 09.30 all read. `null` until it is one. */
+export function typedTime(text: string): string | null {
+  const m = /^(\d{1,2})(?:[:.]?(\d{2}))?$/.exec(text.trim());
+  if (!m || Number(m[1]) > 23 || Number(m[2] ?? 0) > 59) return null;
+  return `${two(Number(m[1]))}:${m[2] ?? '00'}`;
+}
+
+/** Where a key goes in a grid of cells: -1 above the first row, `null` when the key is not for the grid. */
+export function stepCell(from: number, key: string, columns: number, count: number): number | null {
+  const last = count - 1;
+  if (key === 'ArrowRight') return Math.min(last, from + 1);
+  if (key === 'ArrowLeft') return Math.max(0, from - 1);
+  if (key === 'ArrowDown') return from + columns > last ? from : from + columns;
+  if (key === 'ArrowUp') return from < columns ? -1 : from - columns;
+  if (key === 'Home') return 0;
+  if (key === 'End') return last;
+  return null;
+}
+
 /** `null` while a field is empty or out of range. */
 export function draftNextTime(schedule: Schedule, now: number, existing?: Automation) {
   if (schedule.kind === 'interval') {
