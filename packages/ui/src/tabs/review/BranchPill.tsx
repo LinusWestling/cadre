@@ -8,7 +8,7 @@ import { Modal } from '../../design/Modal.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { useBranches } from '../../domains/git/data.ts';
 import { useApp } from '../../state/app.tsx';
-import { SELECT_SESSION } from '../../state/reviewLink.ts';
+import { selectSession } from '../../state/reviewLink.ts';
 import { aheadBehind, dirtyNote, type PickItem, pickerRows } from './branchPicker.ts';
 import { pushToast } from './gitToast.tsx';
 import { useGit } from './useGit.ts';
@@ -45,7 +45,7 @@ export function BranchPill({ head }: { head: BranchHead | undefined }) {
     }
   }, [pop.open]);
 
-  // "New branch…" from the ⋯ menu or the palette.
+  // "New branch…" from the ⋯ menu.
   useEffect(() => {
     const on = (e: Event) => {
       const cmd = (e as CustomEvent<ReviewCmd>).detail;
@@ -96,8 +96,8 @@ export function BranchPill({ head }: { head: BranchHead | undefined }) {
     const sessions = await api.call('session.list', { repoId: repo.id }).catch(() => []);
     const s = sessions.find((x) => x.worktreePath === b.worktreePath);
     if (s) {
+      selectSession(s.id);
       setTab('agent');
-      window.dispatchEvent(new CustomEvent(SELECT_SESSION, { detail: s.id }));
     } else toast(`${b.name} is checked out in ${b.worktreePath}`);
   };
   const choose = (it: PickItem | undefined) => {

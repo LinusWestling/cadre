@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from 'react';
-import type { Origin } from '../design/motion.ts';
 
 /** Which full-window page or overlay the shell shows besides the three tabs. */
 import { type SettingsSection, settingsSection, settingsUrl } from './settingsSections.ts';
@@ -10,8 +9,6 @@ export interface Overlays {
   expandPrompts: boolean;
   integrationDetail: string | null;
   pairing: boolean;
-  palette: boolean;
-  paletteOrigin?: Origin | undefined;
   quit: boolean;
   update: boolean;
   /** Onboarding opened again from Settings (the first run shows it on its own). */
@@ -23,7 +20,6 @@ let state: Overlays = {
   expandPrompts: false,
   integrationDetail: null,
   pairing: false,
-  palette: false,
   quit: false,
   update: false,
   onboarding: false,
@@ -47,7 +43,6 @@ function showSettings(
     integrationDetail,
     pairing: target === 'pairing',
     expandPrompts: target === 'prompts',
-    palette: false,
   });
 }
 
@@ -69,8 +64,7 @@ export const overlays = {
   openPairing: () => showSettings('remote', 'pairing'),
   closePairing: () => set({ pairing: false }),
   closeSettings: () => showSettings(null),
-  setPalette: (open: boolean, paletteOrigin?: Origin) => set({ palette: open, paletteOrigin }),
-  setQuit: (open: boolean) => set({ quit: open, palette: false }),
+  setQuit: (open: boolean) => set({ quit: open }),
   openOnboarding: () => {
     showSettings(null);
     set({ onboarding: true });
@@ -89,15 +83,3 @@ export function useOverlays(): Overlays {
     };
   }, getOverlays);
 }
-
-/** Other features listen for these (document in handover): palette and menu actions that need a tab's own UI. */
-export type AppCommand =
-  | { id: 'session.new' }
-  | { id: 'session.select'; sessionId: string }
-  | { id: 'git.merge' }
-  | { id: 'usage.open' }
-  | { id: 'file.open'; path: string };
-
-export const runCommand = (cmd: AppCommand): void => {
-  window.dispatchEvent(new CustomEvent('app:command', { detail: cmd }));
-};

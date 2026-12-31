@@ -175,7 +175,6 @@ settings by W7.
 | ob-remote-cf | base |
 | ob-pair | base |
 | sh-switcher | seed: `tide-table`, `tide-table-merging` and both worktrees are opened by qa:serve |
-| sh-palette | base |
 | sh-terminal | base (`qa:desktop`) |
 | sh-quit | `long-output` running (something to stop) + seed dev server `web` started |
 | sh-profile | `usage-normal` on several personas; `near-limit` for the amber ring |

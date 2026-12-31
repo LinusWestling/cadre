@@ -5,9 +5,10 @@ The app frame that mounts tabs and features. `main.tsx` chooses `Shell` for a de
 
 | File | Public entry points / owns |
 |---|---|
-| `Shell.tsx` | `Shell`: the tabs (a visited tab stays mounted in a hidden `Activity`, so it keeps its state) or settings, provider login notices, first-run onboarding, global shortcuts/dialog focus, terminal, remote, palette, update and quit hosts. |
+| `Shell.tsx` | `Shell`: the tabs (a visited tab stays mounted in a hidden `Activity`, so it keeps its state) or settings, provider login notices, first-run onboarding, global shortcuts/dialog focus, terminal, remote, update and quit hosts. |
 | `tabMotion.ts` | Moves only the selected tab indicator unless reduced motion is enabled. Workspace panels stay stationary. |
-| `TopBar.tsx` | `TopBar`: repository/branch, four equal-width workspace tabs, update/palette/terminal/remote actions and profile menu. |
+| `useGlobalShortcuts.ts` | ⌘, opens Settings and ⌘N a new session, from every screen. |
+| `TopBar.tsx` | `TopBar`: repository/branch, four equal-width workspace tabs, update/terminal/remote actions and profile menu. |
 | `StatusIsland.tsx` | `StatusIsland`: off the Agent tab, one pill for all repositories: needs you (Allow/Deny in its panel), finished, or working. `island.ts` decides what it says (tested). Shares `.top-live` with `UpdateChip`; which of the two shrinks first is container-query CSS in `design/components.css`. |
 | `RepoSwitcher.tsx` | `RepoSwitcher`: searchable recent workspaces, per-repo status, open-folder action and worktree section. |
 | `ProfileMenu.tsx` | `ProfileMenu`: version and update check, quick appearance, pairing or devices, Settings, quit, Help and a link to report an issue on GitHub. Settings sections are not listed here. |

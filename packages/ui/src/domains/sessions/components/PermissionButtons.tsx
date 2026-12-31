@@ -2,6 +2,7 @@ import type { PermissionRequest } from '@aieditor/shared';
 import { useRef, useState } from 'react';
 import { PausedError } from '../../../api/client.ts';
 import { useApp } from '../../../state/app.tsx';
+import { hint } from '../../../state/desktop.ts';
 import { permissionActions, phoneAnswers } from '../logic.ts';
 import { ANSWER_FAILED, answeringLabel, createAnswerGuard, type SentAnswer } from '../permissionAnswer.ts';
 
@@ -146,7 +147,7 @@ export function PermissionButtons({
       {hints && a.key && !chosen(a.optionId) && (
         <>
           {' '}
-          <span className="k">{a.key}</span>
+          <span className="k">{hint(a.key.slice(1))}</span>
         </>
       )}
     </button>

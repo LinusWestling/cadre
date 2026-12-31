@@ -102,7 +102,7 @@ All other exports below are internal to their tab.
 | `useReviewFiles.ts` | Derives selected diff/file queries and refreshes after filesystem changes. |
 | `reviewWrites.ts` | Optimistic staging, commit drafts and ordered commit/push work per checkout. Reconciles Git replies with watcher updates. |
 | `useReviewActions.ts` | Stage/unstage/discard, commit/sync, branch, stash and merge actions. |
-| `useReviewKeys.ts` | Keyboard navigation/actions and command-palette commands. |
+| `useReviewKeys.ts` | Keyboard navigation/actions and commands from the ⋯ menu, branch pill and toasts. |
 | `useReviewPrefs.ts` | Per-repo/branch view, wrap and base preferences. |
 | `useDiffSet.ts` | Prioritizes the selected patch, keeps the remaining batches loading through `domains/git/reviewDiffs.ts`, and owns narrow/compact media queries. |
 | `selection.ts` | Pure selection/navigation model; `selection.test.ts` covers it. |

@@ -4,6 +4,7 @@ import { toastError } from '../../../api/action.ts';
 import { ChoiceRow, Segmented } from '../../../design/controls.tsx';
 import { Dot } from '../../../design/Dot.tsx';
 import { useApp } from '../../../state/app.tsx';
+import { hint } from '../../../state/desktop.ts';
 import {
   answerOf,
   buildAnswers,
@@ -190,7 +191,7 @@ function ChoiceQuestionCard({
             {keys && !stack && (
               <>
                 {' '}
-                <span className="k">⌘⏎</span>
+                <span className="k">{hint('⏎')}</span>
               </>
             )}
           </button>

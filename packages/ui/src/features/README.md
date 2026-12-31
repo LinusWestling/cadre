@@ -7,7 +7,6 @@ Shared behavior belongs in a domain, not in a feature.
 | Area | Public entry points |
 |---|---|
 | `onboarding/Onboarding.tsx` | `Onboarding`: first-run setup flow. |
-| `palette/Palette.tsx` | `CommandPalette`, `PaletteButton`, `useGlobalShortcuts`. |
 | `settings/SettingsPage.tsx` | `SettingsPage`: owns the centered panel, scrolling, section heading and path for every page. Add metadata to `state/settingsSections.ts`. Pages supply content and actions using `SettingsGroup` and `Segmented`. |
 | `remote/RemoteOverlay.tsx` | `RemoteOverlay`, `openRemote`; `RemotePill` opens it from the top bar. |
 | `terminal/Terminal.tsx` | `TerminalDrawer`, `TerminalButton`; listens for `state/terminalLink.ts` requests. |
@@ -20,9 +19,6 @@ Shared behavior belongs in a domain, not in a feature.
 |---|---|
 | `onboarding/ProjectStep.tsx` | Project discovery, folder picker and path fallback, preview and explicit open. |
 | `onboarding/AgentSetup.tsx` | Account-led agent choice, installation and sign-in progress, and focused recovery over the task draft. |
-| `palette/Palette.tsx` | Command definitions, fuzzy filtering UI, keyboard shortcuts and palette host. |
-| `palette/fuzzy.ts` | Pure `fuzzy` scorer; `fuzzy.test.ts` covers matching/ranking. |
-| `palette/palette.css` | Palette layout and result styling. |
 | `settings/SettingsPage.tsx` | Grouped desktop navigation, compact section picker, URL/overlay state and section mounting. |
 | `settings/AgentsSettings.tsx` | Backend commands, defaults, model discovery, provider settings and when chat follow-ups interrupt. |
 | `settings/PromptSettings.tsx` | `PromptSettings` edits, disables and restores guidance. `PromptFaq` shows the current prompts in Help. `PromptReviews` shows pending revisions in Skills & guidance and the desktop shell. |

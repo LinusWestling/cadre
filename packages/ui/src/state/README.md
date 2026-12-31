@@ -10,7 +10,7 @@ in `domains/`; component-local state stays with the component. Import directly f
 | `integrationDraft.ts` | One-shot requests from Integrations to the desktop Agent tab. A pending or active setup survives the onboarding return to chat. |
 | `settingsSections.ts` | Settings navigation groups, section IDs and URL round trips used by overlays and Settings. |
 | `toast.ts` | `Toast`, `ToastAction`, pure `toastMs` (how long one stays) and `afterExpiry` (a toast's timer removes that toast only); `toast.test.ts`. |
-| `overlays.ts` | `overlays`, `useOverlays`: settings/pairing/palette/quit/update/onboarding visibility and URL history; `runCommand` for app commands. |
+| `overlays.ts` | `overlays`, `useOverlays`: settings/pairing/quit/update/onboarding visibility and URL history. |
 | `desktop.ts` | `desktop` preload bridge, `isMac`, `hint`; re-exports `DesktopBridge` and `UpdateEvent`. |
 | `update.ts` | `useUpdate`: live Electron update state and loopback-only QA simulation. |
 | `updateChip.ts` | Pure `updateChip` view model; `updateChip.test.ts` covers update states. |
@@ -24,12 +24,12 @@ in `domains/`; component-local state stays with the component. Import directly f
 | `unsaved.ts` | `setUnsaved`, `useUnsaved`, `hasUnsavedWork`; stale-build reload and quit safety. |
 | `checkout.ts` | Pure: which checkout Code review and Preview show (`followPath`, `showIn`, `viewOf`); `app.tsx` holds it (`checkout`, `followChat`, `showCheckout`, `useView`). They follow the open chat into its own worktree; `checkout.test.ts`. |
 | `previewLink.ts` | `requestPreview`, `takePreview`, `pendingPreview`, `peekPreview`, `onPreviewRequest`, path/location helpers for chat → Preview. |
-| `reviewLink.ts` | `openInReview`, `takeReviewOpen`, `REVIEW_OPEN` for chat/worktree → Code review; `selectSession`, `takeSessionSelect`, `SELECT_SESSION` for any screen → a session on the Agent tab (kept until the tab reads it, so it works while that tab is hidden). |
+| `reviewLink.ts` | `openInReview`, `takeReviewOpen`, `REVIEW_OPEN` for chat/worktree → Code review; `selectSession`/`onSessionSelect` and `requestNewSession`/`onNewSession` for any screen → a session or a new draft on the Agent tab (kept until the tab listens, so it works while that tab is hidden). |
 | `terminalLink.ts` | `runInTerminal`: acknowledged launch with the terminal ID or a launch failure. `showTerminal` and `hideTerminal` change drawer visibility. |
 | `repoLabel.ts` | `repoLabel`: unique workspace display names; `repoLabel.test.ts` covers collisions. |
 | `repoPill.ts` | `repoPill`, `ALL_REPOS`: top-bar repository pill text/lock state; `repoPill.test.ts` covers tab variants. |
 | `previewLink.test.ts` | Preview path parsing and repository-location decision tests. |
-| `reviewLink.test.ts` | The retained session request: kept until taken, taken once, the latest wins. |
+| `reviewLink.test.ts` | The retained session and new-session requests: kept until taken, taken once, the latest wins. |
 
 Request flow: caller uses `openInReview`, `requestPreview` or `runInTerminal` → channel retains/dispatches the request →
 `tabs/review/ReviewTab.tsx`, `tabs/preview/PreviewTab.tsx` or `features/terminal/Terminal.tsx` consumes it. This avoids

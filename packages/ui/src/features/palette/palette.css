@@ -1,4 +1,0 @@
-/* Command palette (sh-palette): query row, result list, key hints. */
-.pal-q{padding:var(--s4) var(--s5);border-bottom:1px solid var(--line);font-size:var(--t-lg)}
-.pal-list{padding:var(--s2);gap:2px;max-height:420px;overflow:auto}
-.pal-ft{padding:var(--s2) var(--s5) var(--s3);border-top:1px solid var(--line)}

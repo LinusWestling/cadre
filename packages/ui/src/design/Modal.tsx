@@ -14,7 +14,7 @@ export type GlyphTone = 'plain' | 'accent' | 'warn' | 'bad';
  * trap and focus return are global (`useDialogFocus`), so this adds none of its own.
  * `size` s/m/l/xl = 460/520/580/640 px; `width` overrides it. `danger` is short for `glyphTone="bad"`.
  * `bare`: the children fill the dialog (no header, body padding or footer; `title` is only its
- * accessible name). `top`: sits near the top of the window instead of centered (command palette).
+ * accessible name).
  * `lead` is header content before the title when one glyph is not enough (e.g. two avatars).
  * `actions` is header content after the title, in the top right (Copy, Archive …): it stays out of the
  * footer, which keeps only the dialog's own confirm and cancel buttons.
@@ -34,7 +34,6 @@ export function Modal({
   actions,
   closeButton,
   bare,
-  top,
   className,
   testId = 'modal',
 }: {
@@ -53,7 +52,6 @@ export function Modal({
   actions?: ReactNode;
   closeButton?: boolean;
   bare?: boolean;
-  top?: boolean;
   /** Extra class on the `.modal` box, for an area's own layout inside it. */
   className?: string;
   testId?: string;
@@ -64,7 +62,7 @@ export function Modal({
   const tone = danger ? 'bad' : glyphTone;
   const dialog = (
     <div
-      className={top ? 'veil high' : 'veil'}
+      className="veil"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
       data-testid={testId}
       role="dialog"

@@ -138,7 +138,7 @@ export function useReviewKeys(state: ReviewKeyState) {
   }, [selectedPath]);
 }
 
-/** Commands from the ⋯ menu, branch pill, toasts and the palette (`sendReviewCmd`), and "Open in review" requests. */
+/** Commands from the ⋯ menu, branch pill and toasts (`sendReviewCmd`), and "Open in review" requests. */
 export function useReviewCommands(onCmd: (cmd: ReviewCmd) => void, onOpenRequest: () => void) {
   const live = useRef({ onCmd, onOpenRequest });
   live.current = { onCmd, onOpenRequest };

@@ -2,7 +2,6 @@ import type { GitStatus, RepoInfo } from '@aieditor/shared';
 import { usePopover } from '../design/hooks/usePopover.ts';
 import { Icon } from '../design/Icon.tsx';
 import { RollingNumber } from '../design/RollingNumber.tsx';
-import { PaletteButton } from '../features/palette/Palette.tsx';
 import { RemotePill } from '../features/remote/RemotePill.tsx';
 import { TerminalButton } from '../features/terminal/Terminal.tsx';
 import { type TabId, useApp } from '../state/app.tsx';
@@ -17,7 +16,7 @@ import { RepoSwitcher } from './RepoSwitcher.tsx';
 import { StatusIsland } from './StatusIsland.tsx';
 
 /**
- * The shell's top bar (sh-* screens): repo + branch, the tabs, palette, terminal, remote, profile. `home` is the
+ * The shell's top bar (sh-* screens): repo + branch, the tabs, terminal, remote, profile. `home` is the
  * open repository; `useApp().repo` is the checkout Code review shows, which may be a session's own copy of it.
  */
 export function TopBar({ status, home }: { status: GitStatus | undefined; home: RepoInfo | null }) {
@@ -118,7 +117,6 @@ export function TopBar({ status, home }: { status: GitStatus | undefined; home: 
           {!onAgent && <StatusIsland />}
           <UpdateChip />
         </div>
-        <PaletteButton />
         <TerminalButton />
         <RemotePill />
         <div ref={profile.ref} className="rel">

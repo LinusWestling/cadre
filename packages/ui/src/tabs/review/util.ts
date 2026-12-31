@@ -28,7 +28,7 @@ export const stateClass = (s: GitFileState): string => {
   return l === 'U' || l === 'R' || l === 'C' ? 'A' : l;
 };
 
-/** Commands other parts of the app send to the review tab (palette, branch pill, toasts). */
+/** Commands other parts of the app send to the review tab (branch pill, toasts). */
 export type ReviewCmd =
   | 'log'
   | 'stash'

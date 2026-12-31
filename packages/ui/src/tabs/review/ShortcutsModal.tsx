@@ -15,7 +15,6 @@ const ROWS: Array<[string, string]> = [
   ['E', 'Edit the file / back to the diff'],
   ['F12', 'Go to Definition in the editor'],
   [hint('S'), 'Save (in the editor)'],
-  [hint('K'), 'Command palette'],
   ['/', 'Filter the file list'],
   ['→  /  ←', 'In the file tree: open / close a folder, step in / to the parent'],
   ['S  on a folder', 'Stage or unstage everything in the folder'],
