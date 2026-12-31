@@ -7,6 +7,7 @@ import { AgentMap, useAgentView } from './AgentMap.tsx';
 import {
   directBranches,
   excerpt,
+  mapFamily,
   merged,
   phase,
   readers,
@@ -16,6 +17,7 @@ import {
   visibleRequests,
   words,
 } from './mapActivity.ts';
+import { wirePath } from './mapMotion.ts';
 
 const at = '2026-12-27T15:00:00.000Z';
 const later = '2026-12-27T15:00:02.000Z';
@@ -76,7 +78,100 @@ function Conversation() {
   return createElement(Fragment, null, view.controls, createElement(AgentMap, props));
 }
 
+function Family({
+  sessions,
+  perms,
+  filter,
+}: {
+  sessions: SessionSummary[];
+  perms: PermissionRequest[];
+  filter: string;
+}) {
+  const view = useAgentView(lead, sessions, perms);
+  const props = {
+    view: { ...view, visited: true, filter },
+    items: [],
+    extra: null,
+    open: () => {},
+    children: null,
+  };
+  return createElement(Fragment, null, view.controls, createElement(AgentMap, props));
+}
+
 describe('agent map', () => {
+  it('follows workers under their own branch, excluding other families and a third level', () => {
+    const parent: SessionSummary = { ...child, origin: 'hub' };
+    const worker = { ...child, id: 'alpha', parentId: parent.id, depth: 2 };
+    const next = { ...worker, id: 'beta', title: 'Forecast', createdAt: later };
+    const other = { ...child, id: 'other', createdAt: later };
+    const outside = { ...worker, id: 'unrelated', parentId: 'foreign' };
+    const deep = { ...worker, id: 'deep', parentId: worker.id, depth: 3 };
+    const sessions = [next, other, lead, deep, parent, outside, worker];
+    const perms = [worker, deep].map((s) => ({ ...request, id: s.id, sessionId: s.id }));
+    const html = renderToStaticMarkup(createElement(Family, { sessions, perms, filter: next.id }));
+    expect(html).toContain('1 needs you');
+    expect(html).toContain('data-signal="alpha"');
+    expect(html).toContain('data-agent="beta" data-parent="weather"');
+    expect(html).toContain('Open Forecast transcript');
+    expect(html).toContain('data-activity="Needs you"');
+    expect(html).not.toContain('data-agent="deep"');
+    expect(html).not.toContain('data-agent="unrelated"');
+    expect(html).toContain('1 worker active');
+  });
+
+  it('keeps each fork in creation order and drops only the expired worker', () => {
+    const worker: SessionSummary = {
+      ...child,
+      id: 'worker',
+      parentId: child.id,
+      depth: 2,
+      archived: true,
+      inactiveAt: at,
+      state: 'done',
+    };
+    const next = { ...worker, id: 'next', createdAt: later, archived: false };
+    const sibling = { ...child, id: 'sibling', createdAt: later };
+    const sessions = [next, sibling, lead, child, worker];
+    const family = (min: number) =>
+      mapFamily(
+        sessions,
+        lead.id,
+        laneBoard(
+          [{ kind: 'user', id: 'turn', at, text: 'Start', source: 'desktop' }],
+          laneSessions(sessions, lead.id),
+          new Set(),
+          undefined,
+          Date.parse(at) + min * 60000,
+        ),
+      );
+    expect(family(1).groups).toEqual([
+      { parent: child, workers: [worker, next] },
+      { parent: sibling, workers: [] },
+    ]);
+    expect(family(16).branches).toEqual([child, next, sibling]);
+    expect(
+      mapFamily(
+        sessions.filter((s) => s !== child),
+        lead.id,
+      ).branches,
+    ).toEqual([sibling]);
+  });
+
+  it('draws a second fork from the card edge on wide maps and the bottom port when stacked', () => {
+    const parent = { offsetLeft: 240, offsetTop: 100, offsetWidth: 300, offsetHeight: 100 };
+    const worker = { offsetLeft: 620, offsetTop: 50, offsetWidth: 220, offsetHeight: 76 };
+    expect(wirePath(parent, worker, false)).toBe('M540 150 C580 150 580 88 620 88');
+    expect(wirePath(parent, { ...worker, offsetLeft: 282, offsetTop: 220 }, false)).toBe(
+      'M260 200 V240 Q260 258 282 258',
+    );
+  });
+
+  it('counts running workers when the lead is idle and no tool has reported a status yet', () => {
+    const worker = { ...child, id: 'worker', title: 'Forecast', parentId: child.id };
+    expect(summary([{ ...lead, state: 'idle' }, { ...child, state: 'done' }, worker], [])).toBe(
+      'Forecast is working.',
+    );
+  });
   it('keeps the view switch and starts chat directly with the transcript when a sub-agent is running', () => {
     const html = renderToStaticMarkup(createElement(Conversation));
     expect(html).toContain('>Chat</button>');
