@@ -61,7 +61,7 @@
 }
 @media (pointer:fine) and (min-width:701px){
   html[data-density=compact]:not(.phone-ui){--ctl:26px;--ctl-sm:23px}
-  html[data-density=compact]:not(.phone-ui) .panel>.ph{height:40px}
+  html[data-density=compact]:not(.phone-ui) :is(.panel,.pane-content)>.ph{height:40px}
   html[data-density=compact]:not(.phone-ui) .it{min-height:28px}
 }
 
@@ -152,7 +152,7 @@
 /* Material belongs to the kit. Do not mask focus rings or semantic colours. */
 .panel,.appearance-pane{background-image:var(--skin-pattern)}
 .panel,.modal,.sheet{-webkit-backdrop-filter:var(--skin-filter);backdrop-filter:var(--skin-filter)}
-.panel>.ph,.settings-hd h2,.sheet-title,.modal>.hd .ttl,.appearance-pane strong{font-family:var(--skin-heading)}
+:is(.panel,.pane-content)>.ph,.settings-hd h2,.sheet-title,.modal>.hd .ttl,.appearance-pane strong{font-family:var(--skin-heading)}
 .cmp,.settings-surface{box-shadow:var(--skin-shadow)}
 
 html[data-skin=blueprint] :is(.cmp,.settings-surface){border-style:dashed;border-color:var(--skin-edge)}

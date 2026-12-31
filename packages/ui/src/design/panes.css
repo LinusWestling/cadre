@@ -1,0 +1,6 @@
+/* Pane surfaces stand still (Pane.tsx). `!important` outranks both CSS and Web Animations, so no screen can fade,
+   clip or move a pane, or the row it stands in, and show the wallpaper. Animate `.pane-content` or what is in it. */
+.pane,.panes{opacity:1!important;transform:none!important;translate:none!important;scale:none!important;rotate:none!important;clip-path:none!important;filter:none!important;mask:none!important}
+.pane-content{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;position:relative}
+/* The next content, loading behind what is still shown (useHandover). */
+.pane-content[data-incoming]{position:absolute;inset:0;visibility:hidden}

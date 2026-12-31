@@ -4,9 +4,11 @@ import { Activity, useContext, useEffect, useLayoutEffect, useMemo, useRef, useS
 import { IconButton, Segmented } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
 import { FileIcon } from '../../design/FileIcon.tsx';
+import { useHandover } from '../../design/hooks/useHandover.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
 import { reducedMotion, settle } from '../../design/motion.ts';
+import { Pane, Panes } from '../../design/Pane.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { PaneGrip, useSplitPane } from '../../design/SplitPane.tsx';
 import { FileTree, indent, onTreeKeys, sendTreeCmd } from '../../domains/git/FileTree.tsx';
@@ -20,7 +22,7 @@ import {
   repoRelative,
   takePreview,
 } from '../../state/previewLink.ts';
-import { navigate, returnTransform, type Source, type View } from './navigation.ts';
+import { navigate, returnTransform, type Source, type View, viewKey, waitsBehind } from './navigation.ts';
 import './preview.css';
 import { baseName } from '../../domains/git/logic.ts';
 import { DevServerPane } from '../../domains/preview/DevServerPane.tsx';
@@ -38,11 +40,14 @@ export function PreviewTab() {
   const list = usePreviewFiles(split ? undefined : repo?.id);
   const states = useDevServers(repo?.id);
   const [view, setView] = useState<View>({ t: 'outputs' });
+  const { shown, ready } = useHandover(view, viewKey(view), waitsBehind(view));
+  // The page on screen, and the file loading behind it.
+  const pages = shown === view ? [view] : [shown, view];
   const [source, setSource] = useState<Source>('outputs');
   const [collapsed, collapse] = useState(false);
   const pane = useSplitPane(270, 238, 440);
   const [serverList, setServerList] = useState<HTMLDivElement | null>(null);
-  const workspace = useRef<HTMLDivElement | null>(null);
+  const workspace = useRef<HTMLElement | null>(null);
   const returning = useRef<string | null>(null);
   const [find, setFind] = useState('');
   const { list: sessions } = useSessions();
@@ -168,8 +173,9 @@ export function PreviewTab() {
     setView({ t: 'file', item, output, origin: card?.getBoundingClientRect() });
   };
   const back = () => {
-    if (view.t !== 'file' || !view.output) return;
-    returning.current = view.item.id;
+    // The page on screen: another file may be loading behind it.
+    if (shown.t !== 'file' || !shown.output) return;
+    returning.current = shown.item.id;
     takePreview();
     setTicket(null);
     setSource('outputs');
@@ -203,21 +209,22 @@ export function PreviewTab() {
 
   if (!repo)
     return (
-      <section className="panel grow" data-testid="preview-tab">
+      <Pane className="grow" data-testid="preview-tab">
         <Empty tone="t2">Open a repository to preview its files.</Empty>
-      </section>
+      </Pane>
     );
 
   return (
-    <div
+    <Panes
       className="pv-workspace grow"
       data-split={split || undefined}
       ref={pane.host}
       data-dragging={pane.dragging || undefined}
     >
       {split ? null : linked && view.t === 'file' ? (
-        <aside
-          className={view.origin ? 'panel pv-rail pointer-open' : 'panel pv-rail'}
+        <Pane
+          as="aside"
+          className={view.origin ? 'pv-rail pointer-open' : 'pv-rail'}
           data-testid="preview-tab"
         >
           <IconButton icon="cl" label="Return to Agent" ghost onClick={() => setTab('agent')} />
@@ -230,10 +237,11 @@ export function PreviewTab() {
               setView({ t: 'file', item: view.item });
             }}
           />
-        </aside>
+        </Pane>
       ) : (
-        <aside
-          className={rail ? 'panel pv-rail' : 'panel side pv-sources'}
+        <Pane
+          as="aside"
+          className={rail ? 'pv-rail' : 'side pv-sources'}
           data-testid="preview-tab"
           style={{ width: rail ? 46 : pane.size }}
         >
@@ -381,12 +389,13 @@ export function PreviewTab() {
               </div>
             </>
           )}
-        </aside>
+        </Pane>
       )}
       {!split && !rail && <PaneGrip pane={pane} label="Resize preview sidebar" />}
-      <div className="pv-page grow" ref={workspace}>
-        {(view.t === 'outputs' || (view.t === 'file' && view.output)) && (
-          <Activity mode={view.t === 'outputs' ? 'visible' : 'hidden'}>
+      {/* One pane for whatever the tab shows: opening a file replaces its content, never the surface. */}
+      <Pane className="grow rel" ref={workspace}>
+        {pages.some((p) => p.t === 'outputs' || (p.t === 'file' && p.output)) && (
+          <Activity mode={shown.t === 'outputs' ? 'visible' : 'hidden'}>
             <OutputsFeed
               items={outputs}
               loading={list.loading && !items}
@@ -395,18 +404,23 @@ export function PreviewTab() {
             />
           </Activity>
         )}
-        {view.t === 'dev' && (
+        {shown.t === 'dev' && (
           <DevServerPane states={states} sidebar={split ? null : serverList} request={serverRequest} />
         )}
-        {view.t === 'file' && (
-          <FileViewer
-            key={view.item.id}
-            item={view.item}
-            origin={view.origin}
-            onBack={view.output ? back : undefined}
-          />
+        {pages.map(
+          (p) =>
+            p.t === 'file' && (
+              <FileViewer
+                key={p.item.id}
+                item={p.item}
+                origin={p.origin}
+                incoming={p !== shown}
+                onReady={ready}
+                onBack={p.output ? back : undefined}
+              />
+            ),
         )}
-      </div>
-    </div>
+      </Pane>
+    </Panes>
   );
 }

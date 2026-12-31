@@ -1,6 +1,7 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { IconButton } from '../../../design/controls.tsx';
+import { useReady } from '../../../design/hooks/useHandover.ts';
 import { Icon } from '../../../design/Icon.tsx';
 import { Empty } from '../../../design/layout.tsx';
 import { useFetched } from '../useSignedUrl.ts';
@@ -9,7 +10,7 @@ import type { ViewerProps } from './types.ts';
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 /** pdf.js (lazy-loaded). Pages render to canvases; text is extracted for search. Read-only. */
-export function PdfViewer({ url, setTools }: ViewerProps) {
+export function PdfViewer({ url, setTools, onReady }: ViewerProps) {
   const bytes = useFetched<ArrayBuffer>(url, 'buffer');
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [err, setErr] = useState<string>();
@@ -63,6 +64,7 @@ export function PdfViewer({ url, setTools }: ViewerProps) {
                 canvas.style.height = `${vp.height / (window.devicePixelRatio || 1)}px`;
                 const ctx2d = canvas.getContext('2d');
                 if (ctx2d) await pg.render({ canvasContext: ctx2d, canvas, viewport: vp }).promise;
+                if (!cancelled) onReady();
               });
             }
           }
@@ -75,7 +77,7 @@ export function PdfViewer({ url, setTools }: ViewerProps) {
       cancelled = true;
       io.disconnect();
     };
-  }, [doc, zoom]);
+  }, [doc, zoom, onReady]);
 
   const goto = useCallback(
     (n: number) => host.current?.querySelector(`[data-page="${n}"]`)?.scrollIntoView({ block: 'start' }),
@@ -138,6 +140,7 @@ export function PdfViewer({ url, setTools }: ViewerProps) {
     );
   }, [doc, page, zoom, searching, query, hits, setTools, goto, runSearch]);
 
+  useReady(onReady, !!(err || bytes.error));
   if (err || bytes.error) return <Empty tone="t2">Could not open this PDF: {err ?? bytes.error}</Empty>;
   if (!doc) return <Empty>Loading PDF…</Empty>;
   return (

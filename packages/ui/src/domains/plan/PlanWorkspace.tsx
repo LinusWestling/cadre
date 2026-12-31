@@ -5,6 +5,7 @@ import { IconButton, Segmented } from '../../design/controls.tsx';
 import { usePref } from '../../design/hooks/usePref.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Modal } from '../../design/Modal.tsx';
+import { Pane } from '../../design/Pane.tsx';
 import { useBoardRoot, usePlanAccess } from '../../domains/plan/data.ts';
 import {
   ACCESS_LEVELS,
@@ -184,12 +185,10 @@ function Workspace({ phone, access }: { phone?: Phone; access?: ReturnType<typeo
       <div className="plan-row" ref={slot} />
     </div>
   );
+  // The phone draws a plain section; the desktop view stands on a pinned pane.
+  const Surface = phone ? 'section' : Pane;
   return (
-    <section
-      data-mode={mode}
-      className={phone ? 'plan plan-phone grow' : 'panel plan grow'}
-      aria-label="Plan"
-    >
+    <Surface data-mode={mode} className={phone ? 'plan plan-phone grow' : 'plan grow'} aria-label="Plan">
       {access?.error && (
         <button type="button" className="btn" onClick={() => access.reload()}>
           Retry loading agent access
@@ -249,6 +248,6 @@ function Workspace({ phone, access }: { phone?: Phone; access?: ReturnType<typeo
         />
       </Activity>
       {initial && <Access scope={scope} initial={initial} close={() => show(undefined)} />}
-    </section>
+    </Surface>
   );
 }

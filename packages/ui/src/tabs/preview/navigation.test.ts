@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { navigate, returnTransform } from './navigation.ts';
+import type { PreviewSelection } from '../../state/previewLink.ts';
+import { navigate, returnTransform, viewKey, waitsBehind } from './navigation.ts';
 
 it('keeps the dev frame while browsing files until a new destination is chosen', () => {
   const dev = { t: 'dev' } as const;
@@ -14,4 +15,12 @@ it('returns from a resized viewer to the current card and skips missing geometry
   expect(returnTransform(viewer, card)).toBe('translate(-225px,-200px) scale(4,4)');
   expect(returnTransform(viewer, { ...card, width: 0 })).toBeUndefined();
   expect(returnTransform({ ...viewer, height: 0 }, card)).toBeUndefined();
+});
+it('loads a file from the lists behind the current page, and unfolds one with an origin at once', () => {
+  const item = { id: 'repo:a.md' } as PreviewSelection;
+  expect(waitsBehind({ t: 'file', item })).toBe(true);
+  // null: opened from the chat with the keyboard. Arriving on the previous file would be wrong.
+  expect(waitsBehind({ t: 'file', item, origin: null })).toBe(false);
+  expect(waitsBehind({ t: 'outputs' })).toBe(false);
+  expect(viewKey({ t: 'file', item })).toBe(viewKey({ t: 'file', item: { ...item } }));
 });

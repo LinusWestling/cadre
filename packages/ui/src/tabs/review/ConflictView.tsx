@@ -5,6 +5,7 @@ import { useAction } from '../../api/action.ts';
 import { useEvent, useRpc } from '../../api/hooks.ts';
 import { IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
+import { Pane } from '../../design/Pane.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { useImportLookup } from '../../domains/git/data.ts';
 import { baseName } from '../../domains/git/logic.ts';
@@ -159,7 +160,7 @@ export function ConflictView({
 
   return (
     <>
-      <aside className="panel side cf-side" data-testid="conflict-sidebar">
+      <Pane as="aside" className="side cf-side" data-testid="conflict-sidebar">
         <div className="ph">
           <span className="cap ell">
             {isMerge ? `Merging ${theirs}` : `${status.operation?.kind ?? 'Conflicts'} in progress`}
@@ -243,8 +244,8 @@ export function ConflictView({
             Complete merge
           </button>
         </div>
-      </aside>
-      <section className="panel grow" data-testid="conflict-view">
+      </Pane>
+      <Pane className="grow" data-testid="conflict-view">
         {!file ? (
           <ConflictNote icon="check" title={files ? 'All conflicts are resolved' : 'Loading…'}>
             {files && 'Complete the merge from the left, or abort it.'}
@@ -411,7 +412,7 @@ export function ConflictView({
             )}
           </>
         )}
-      </section>
+      </Pane>
       {definition && <DefinitionDialog target={definition} onClose={() => openDefinition(undefined)} />}
     </>
   );

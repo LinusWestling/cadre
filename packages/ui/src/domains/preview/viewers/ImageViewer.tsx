@@ -3,7 +3,7 @@ import { Segmented } from '../../../design/controls.tsx';
 import { formatBytes } from '../useSignedUrl.ts';
 import type { ViewerProps } from './types.ts';
 
-export function ImageViewer({ item, url, setTools }: ViewerProps) {
+export function ImageViewer({ item, url, setTools, onReady }: ViewerProps) {
   const [fit, setFit] = useState(true);
   const [dim, setDim] = useState<string>('');
   useEffect(() => {
@@ -30,7 +30,12 @@ export function ImageViewer({ item, url, setTools }: ViewerProps) {
         src={url}
         alt={item.path}
         data-testid="pv-image"
-        onLoad={(e) => setDim(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}`)}
+        decoding="sync"
+        onLoad={(e) => {
+          setDim(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}`);
+          onReady();
+        }}
+        onError={onReady}
         className={`pv-img ${fit ? 'fit' : 'full'}`}
       />
     </div>

@@ -1,5 +1,6 @@
 import type { SessionSummary } from '@aieditor/shared';
 import { useLayoutEffect, useRef } from 'react';
+import { Pane } from '../../design/Pane.tsx';
 import { ProviderDot } from '../../design/ProviderDot.tsx';
 import { AgentMessage } from '../../domains/sessions/components/AgentMessage.tsx';
 import { UserMessageText } from '../../domains/sessions/components/UserMessageText.tsx';
@@ -23,7 +24,7 @@ export function SwitchingChat({ session }: { session: SessionSummary }) {
     if (el) el.scrollTop = el.scrollHeight;
   });
   return (
-    <section className="panel grow rel" aria-busy="true" data-testid="switching-chat">
+    <Pane className="grow rel" aria-busy="true" data-testid="switching-chat">
       <div className="col grow ag-main">
         <div className="ph ag-ph">
           <ProviderDot provider={session.provider} />
@@ -70,6 +71,6 @@ export function SwitchingChat({ session }: { session: SessionSummary }) {
           />
         </div>
       </div>
-    </section>
+    </Pane>
   );
 }

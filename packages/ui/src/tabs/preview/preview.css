@@ -102,8 +102,6 @@
 
 .pv-workspace{display:flex;min-height:0}
 .pv-workspace>.pv-rail{margin-right:var(--s3)}
-.pv-page{display:flex;min-height:0}
-.pv-page>.panel{min-width:0}
 .pv-viewer-ph{height:auto;min-height:48px;flex-wrap:wrap;padding-block:var(--s2)}
 .pv-viewer-ph>.mono{flex:1;min-width:min(100%,90px)}
 .pv-viewer-ph>.sp{display:none}

@@ -2,6 +2,7 @@ import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { useEffect, useMemo, useState } from 'react';
 import { Segmented } from '../../../design/controls.tsx';
+import { useReady } from '../../../design/hooks/useHandover.ts';
 import { Icon } from '../../../design/Icon.tsx';
 import { Empty } from '../../../design/layout.tsx';
 import { useApp } from '../../../state/app.tsx';
@@ -22,7 +23,7 @@ export const renderMarkdown = (md: string): string =>
     FORBID_TAGS: ['style', 'form', 'input', 'iframe'],
   });
 
-export function MarkdownViewer({ url, setTools }: ViewerProps) {
+export function MarkdownViewer({ url, setTools, onReady }: ViewerProps) {
   const { setTab } = useApp();
   const [mode, setMode] = useState<'rendered' | 'source'>('rendered');
   const { data, error } = useFetched<string>(url, 'text');
@@ -46,6 +47,7 @@ export function MarkdownViewer({ url, setTools }: ViewerProps) {
       </>,
     );
   }, [mode, setTab, setTools]);
+  useReady(onReady, data !== undefined || !!error);
   if (error) return <Empty tone="t2">Could not load: {error}</Empty>;
   if (mode === 'source')
     return (

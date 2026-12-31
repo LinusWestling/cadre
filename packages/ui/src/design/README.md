@@ -16,6 +16,7 @@ Keep action state independent of animation completion.
   Buttons give on press-down and settle on release. A button that waits for its result gets `disabled`, `aria-busy` and a
   label ending in "…": the shared style keeps it lit. Do not add a busy style of your own.
 - `settings.css` — grouped settings surfaces, controls and responsive navigation. Use `.settings-toolbar` for rows of actions, search and segmented controls. The shared SettingsPage owns the heading, width and centering.
+- `panes.css` — pins workspace surfaces and hides incoming content, see `Pane` and `useHandover`.
 - `app.css` — app-shell layout and the phone breakpoints.
 - Utilities: `.bare` (unstyled button), `.rel`, `.min0`, `.gap-1/-1h/-2/-3`, `.mt-2`, `.scroll`, `.scroll-x`, `.pre-wrap`, `.m0`, `.ttl.plain` (sans title in a mono card), `.glyph.l` (36px tile), `.modal.w-s/w-m/w-l/w-xl` (460/520/580/640 px; not `.xl`, which is a type size), `input.bare` (text cursor), `.veil.top`.
 - Inline `style` only for dynamic values (positions, `--v`, `--pc`).
@@ -44,6 +45,9 @@ Keep action state independent of animation completion.
 | `HueSlider` | HueSlider.tsx | Rainbow accent-hue slider with drag, arrow-key and reset controls | `value`, `defaultValue`, `onChange`, `label?` |
 | `IconButton` | controls.tsx | Icon-only button; `label` is required (aria-label + tooltip) | `icon`, `label`, `ghost?`, `size?: 's'`, `ref?`, button props |
 | `SettingsGroup` | layout.tsx | A settings section with a heading and one shared surface. Use `.settings-row` for label/control pairs and `.settings-block` for vertical content. | `title`, `children` |
+| `Pane` | Pane.tsx | Every workspace surface (the sheet between the wallpaper and a screen). Never write `className="panel"` in a screen. A pane cannot fade, clip or move: `panes.css` pins it, because the wallpaper shows wherever it is not. Only its width may change. | `as?: section\|aside\|div\|button`, `className?`, element props |
+| `Panes` | Pane.tsx | The row or stack panes stand in, pinned the same way | `className?`, element props |
+| `PaneContent` | Pane.tsx | What a pane shows now. Replace it inside a mounted `Pane` rather than swapping panes. With `origin` it unfolds from what the pointer opened | `origin?`, `duration?`, element props |
 | `PanelHeader` | layout.tsx | Panel title row (`.ph`) with optional back button | `title`, `onBack?`, `backLabel?`, `actions?` |
 | `Disclosure` | layout.tsx | Collapsible group with a count | `label`, `meta?`, `warn?`, `open`, `onToggle`, `keepMounted?` to preserve drafts |
 | `SetupPanel` | SetupPanel.tsx | Centered setup card with optional Project and Agent progress | `title`, `description`, `step?`, `footer?`, children |
@@ -58,6 +62,8 @@ Keep action state independent of animation completion.
 |---|---|---|
 | `useEscape` | Close a layer on Escape. Capture phase, so a focused terminal never sees it; layers stack and only the newest one closes; an Escape that ends an IME composition is left alone | `useEscape(onEscape, active = true)` |
 | `usePopover` | Open state + ref for an inline popover; outside click and Escape close it (`outsideClose: false` for a portaled sheet) | `usePopover<T>(outsideClose?) → {open, setOpen, toggle, ref}` |
+| `useHandover` | Keep a pane's content on screen until its replacement is ready (Preview documents). The newcomer loads hidden with `data-incoming` | `useHandover(value, key, waits) → {shown, ready(key)}` |
+| `useReady` | Report that a newcomer has something to see | `useReady(onReady, done)` |
 | `useDialogFocus` | Mounted once by the shell: focus into every `.veil`, Tab trap, focus return | `useDialogFocus()` |
 | `useFocusReturn` | Give focus back when an overlay (usage details, terminal drawer) closes | `useFocusReturn(open, insideSelector)` |
 | `useMedia` | Match a media query | `useMedia(query) → boolean` |
@@ -68,7 +74,8 @@ Keep action state independent of animation completion.
 Pure helpers: `position.ts` (`belowAnchor`, `nearAnchor`, `atPoint`) places floating boxes inside the app window; `nearAnchor` flips a menu above its button and caps its height so it scrolls.
 
 ## Spatial feedback
-Use `useReveal` with a pointer's source rectangle on the real destination surface. Pass `null` for keyboard opens.
+Panes stand still and their content moves. Give `PaneContent` or `Modal` the pointer's source rectangle as `origin`, and `null` for keyboard opens. `useReveal` stays inside the kit.
+`npm run build && npx electron scripts/test-panes.mjs` reads every painted frame while it opens documents, tabs and sidebars, and fails when the wallpaper shows through a pane or a pane stands in anything but `Panes`.
 An origin-aware `Modal` portals to the app window so a scrolling ancestor cannot clip the dialog.
 Call `useFoldMotion().prepare` before an explicit fold to animate a compact group without animating automatic tree changes.
 `motion.css` owns shared timing, sheet and pending-message animation, and inline popover entrances.

@@ -2,6 +2,7 @@ import { APP_NAME } from '@aieditor/shared';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { PanelHeader } from '../../design/layout.tsx';
+import { Pane } from '../../design/Pane.tsx';
 import type { PluginReview } from '../../domains/connectors/plugins.ts';
 import { ThemeControl } from '../../domains/settings/ThemeControl.tsx';
 import { useApp } from '../../state/app.tsx';
@@ -86,7 +87,7 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
   );
   return (
     <>
-      <aside className="panel side sets" data-testid="settings-nav">
+      <Pane as="aside" className="side sets" data-testid="settings-nav">
         <PanelHeader title={<b>Settings</b>} onBack={overlays.closeSettings} backLabel="Close settings" />
         <nav className="settings-nav-list" aria-label="Settings sections">
           {SETTINGS_GROUPS.map(({ label, sections }) => (
@@ -109,8 +110,8 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
         </nav>
         <span className="sp" />
         {version}
-      </aside>
-      <section className="panel grow" data-testid="settings-page">
+      </Pane>
+      <Pane className="grow" data-testid="settings-page">
         <div className="settings-compact-nav">
           <PanelHeader
             title="Settings"
@@ -149,7 +150,7 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
             <div className="settings-compact-version">{version}</div>
           </div>
         </div>
-      </section>
+      </Pane>
     </>
   );
 }

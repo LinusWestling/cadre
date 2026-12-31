@@ -2,9 +2,11 @@ import type { PreviewItem } from '@aieditor/shared';
 import { type ReactNode, useCallback, useState } from 'react';
 import { IconButton } from '../../design/controls.tsx';
 import { useEscape } from '../../design/hooks/useEscape.ts';
+import { useReady } from '../../design/hooks/useHandover.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
-import { type Origin, useReveal } from '../../design/motion.ts';
+import type { Origin } from '../../design/motion.ts';
+import { PaneContent } from '../../design/Pane.tsx';
 import { useApp } from '../../state/app.tsx';
 import { desktop } from '../../state/desktop.ts';
 import type { PreviewSelection } from '../../state/previewLink.ts';
@@ -40,24 +42,37 @@ export function FileViewer({
   item,
   origin,
   onBack,
+  incoming,
+  onReady,
 }: {
   onBack?: (() => void) | undefined;
   item: PreviewSelection;
   origin?: Origin | null | undefined;
+  /** Loading out of sight while the previous document stays on screen. */
+  incoming: boolean;
+  onReady: (id: string) => void;
 }) {
-  const reveal = useReveal(origin, onBack ? 380 : 450);
-  useEscape(() => onBack?.(), !!onBack);
+  useEscape(() => onBack?.(), !!onBack && !incoming);
   const { repo } = useApp();
   const { url, error, refresh } = useSignedUrl(item.repoId, item.path, item.chatUrl);
   const [tools, setToolsState] = useState<ReactNode>(null);
   const setTools = useCallback((n: ReactNode) => setToolsState(n), []);
   const abs = item.chatUrl ? item.path : repo ? `${repo.path}/${item.path}` : null;
   const Viewer = VIEWERS[item.kind];
+  const done = useCallback(() => onReady(item.id), [onReady, item.id]);
+  useReady(done, !!error || (!!url && !Viewer));
   // Marked text in a viewer that renders in the app (Markdown, source, tables, documents): right-click → Ask AI.
   // The HTML viewer is a sandboxed frame: its selection is not readable here and keeps the default menu.
   const ask = useAskAi({ path: item.path });
   return (
-    <section ref={reveal} className="panel grow rel" data-testid="preview-viewer" data-kind={item.kind}>
+    <PaneContent
+      origin={origin}
+      duration={onBack ? 380 : 450}
+      data-testid="preview-viewer"
+      data-kind={item.kind}
+      data-incoming={incoming || undefined}
+      inert={incoming}
+    >
       <div className="ph pv-viewer-ph">
         {onBack && (
           <button
@@ -114,7 +129,7 @@ export function FileViewer({
         ) : !url ? (
           <Empty>Opening…</Empty>
         ) : Viewer ? (
-          <Viewer item={item} url={url} setTools={setTools} />
+          <Viewer item={item} url={url} setTools={setTools} onReady={done} />
         ) : (
           <Empty icon="file">
             <div className="t2">No preview for this file type. Download it to open it elsewhere.</div>
@@ -122,6 +137,6 @@ export function FileViewer({
         )}
       </div>
       {ask.layer}
-    </section>
+    </PaneContent>
   );
 }

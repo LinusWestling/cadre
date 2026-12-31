@@ -1,0 +1,14 @@
+{
+  "name": "preview-link",
+  "title": "Preview a note",
+  "summary": "Writes a Markdown output and links it, so a click in the chat opens it in Preview.",
+  "screens": ["ag-chat", "pv-outputs", "pv-md"],
+  "steps": [
+    {
+      "type": "edit",
+      "path": "outputs/tide-note.md",
+      "content": "# Tide note\n\nHigh water at 14:32, low water at 20:47.\n"
+    },
+    { "type": "text", "text": "The note is ready: [Open the note](preview:outputs/tide-note.md)" }
+  ]
+}

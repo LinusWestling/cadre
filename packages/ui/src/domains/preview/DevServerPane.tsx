@@ -137,7 +137,7 @@ export function DevServerPane({
   ];
 
   return (
-    <section className="panel grow rel" data-testid="preview-dev" data-status={status}>
+    <section className="pane-content" data-testid="preview-dev" data-status={status}>
       <div className="ph pv-dev-ph">
         {sidebar
           ? createPortal(

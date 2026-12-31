@@ -19,6 +19,7 @@ import {
 import { readPref, writePref } from '../../design/hooks/usePref.ts';
 import { Empty } from '../../design/layout.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
+import { Pane, Panes } from '../../design/Pane.tsx';
 import { useApp } from '../../state/app.tsx';
 import {
   integrationDraftRequests,
@@ -474,7 +475,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
         {tree}
       </SessionSidebar>
       {automation ? (
-        <section className="panel grow ag-main">
+        <Pane className="grow ag-main">
           <Automations
             agents={agents}
             onContinue={continueRun}
@@ -483,7 +484,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
             }
             onIntegrations={overlays.openIntegrations}
           />
-        </section>
+        </Pane>
       ) : pending ? (
         <SwitchingChat key={pending.id} session={pending} />
       ) : showDraft ? null : cur && cur.backend === 'claude-native' && !cur.parentId ? (
@@ -557,14 +558,14 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
           onStartNew={openDraftWith}
         />
       ) : (
-        <section className="panel grow rel" aria-busy="true">
+        <Pane className="grow rel" aria-busy="true">
           <Empty>
             <span role="status">Loading sessions…</span>
           </Empty>
-        </section>
+        </Pane>
       )}
       {mountDraft && (
-        <div style={{ display: !automation && showDraft && !pending ? 'contents' : 'none' }}>
+        <Panes style={{ display: !automation && showDraft && !pending ? 'contents' : 'none' }}>
           <DraftChat
             key={draftKey}
             agents={agents}
@@ -593,7 +594,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
               if (activeDraft.current === draftKey) dropDraft();
             }}
           />
-        </div>
+        </Panes>
       )}
       <HandoffHost sessions={repoSessions} onStarted={(n) => select(n.id)} />
       {archiving && (

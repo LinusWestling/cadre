@@ -76,7 +76,7 @@ export function OutputsFeed({
   };
   useEscape(close, !!selected);
   return (
-    <section tabIndex={-1} className="panel grow rel pv-feed" data-testid="preview-outputs">
+    <section tabIndex={-1} className="pane-content pv-feed" data-testid="preview-outputs">
       <div className="ph">
         <b>Agent outputs</b>
       </div>

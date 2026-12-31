@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useReady } from '../../../design/hooks/useHandover.ts';
 import { Empty } from '../../../design/layout.tsx';
 import { useFetched } from '../useSignedUrl.ts';
 import { parseCsv } from './csv.ts';
 import { Grid, GridFilter } from './Grid.tsx';
 import type { ViewerProps } from './types.ts';
 
-export function CsvViewer({ item, url, setTools }: ViewerProps) {
+export function CsvViewer({ item, url, setTools, onReady }: ViewerProps) {
   const [filter, setFilter] = useState('');
   const { data, error } = useFetched<string>(url, 'text');
   const rows = useMemo(
@@ -22,6 +23,7 @@ export function CsvViewer({ item, url, setTools }: ViewerProps) {
       </>,
     );
   }, [rows, filter, setTools]);
+  useReady(onReady, data !== undefined || !!error);
   if (error) return <Empty tone="t2">Could not load: {error}</Empty>;
   return <Grid rows={rows} filter={filter} />;
 }

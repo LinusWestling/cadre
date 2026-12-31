@@ -1,6 +1,7 @@
 import type { GitStatus } from '@aieditor/shared';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { IconButton, Segmented } from '../../design/controls.tsx';
+import { Panes } from '../../design/Pane.tsx';
 import { PaneGrip, useSplitPane } from '../../design/SplitPane.tsx';
 import type { Destination } from '../../domains/git/importDefinition.ts';
 import { useApp } from '../../state/app.tsx';
@@ -216,7 +217,7 @@ export function ReviewTab({
 
   const divider = <PaneGrip pane={pane} label="Resize review sidebar" />;
   return (
-    <div
+    <Panes
       className="cr-workspace grow"
       ref={pane.host}
       data-collapsed={collapsed || undefined}
@@ -293,7 +294,7 @@ export function ReviewTab({
           </div>
         )}
       </ReviewBar>
-      <div className="cr-panels" data-mode={section}>
+      <Panes className="cr-panels" data-mode={section}>
         {log ? (
           <LogView
             key={repo.id}
@@ -378,8 +379,8 @@ export function ReviewTab({
             />
           </>
         )}
-      </div>
+      </Panes>
       {modals}
-    </div>
+    </Panes>
   );
 }

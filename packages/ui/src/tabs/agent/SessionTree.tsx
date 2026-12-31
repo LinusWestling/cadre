@@ -10,6 +10,7 @@ import { useDragResize } from '../../design/hooks/useDragResize.ts';
 import { useNow } from '../../design/hooks/useNow.ts';
 import { readPref, writePref } from '../../design/hooks/usePref.ts';
 import { Icon } from '../../design/Icon.tsx';
+import { Pane, Panes } from '../../design/Pane.tsx';
 import { Menu, type MenuItem } from '../../design/Popover.tsx';
 import { groupArchived, isLive } from '../../domains/sessions/archive.ts';
 import { attentionCounts, type SessionVisits } from '../../domains/sessions/attention.ts';
@@ -323,9 +324,13 @@ export function SessionTree({
 
   const none = active.length === 0 && archived.length === 0 && !pins.size && !archivedTasks.length && !draft;
   return (
-    <div className={`sx-wrap${side.dragging ? ' drag' : ''}`} style={{ width: side.size }}>
-      {tasks.inspector && <aside className="panel side sx">{tasks.inspector}</aside>}
-      <aside hidden={!!tasks.inspector} className="panel side sx" data-testid="session-tree">
+    <Panes className={`sx-wrap${side.dragging ? ' drag' : ''}`} style={{ width: side.size }}>
+      {tasks.inspector && (
+        <Pane as="aside" className="side sx">
+          {tasks.inspector}
+        </Pane>
+      )}
+      <Pane as="aside" hidden={!!tasks.inspector} className="side sx" data-testid="session-tree">
         <SidebarHead
           filter={ui.filter}
           automation={automation}
@@ -402,7 +407,7 @@ export function SessionTree({
           </div>
         </ArchiveDock>
         {menu && <Menu items={menu.items} at={menu.at} onClose={closeMenu} testId={menu.testid} />}
-      </aside>
+      </Pane>
       {/* biome-ignore lint/a11y/useSemanticElements: a draggable splitter, <hr> cannot take focus or the pointer */}
       <div
         className="sx-grip"
@@ -418,6 +423,6 @@ export function SessionTree({
         onDoubleClick={() => setWidth(SIDE_DEFAULT)}
         data-testid="session-grip"
       />
-    </div>
+    </Panes>
   );
 }

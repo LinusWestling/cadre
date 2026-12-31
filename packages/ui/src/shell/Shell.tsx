@@ -3,6 +3,7 @@ import { Activity, useEffect, useState } from 'react';
 import { useEvent, useRpc } from '../api/hooks.ts';
 import { useDialogFocus } from '../design/hooks/useDialogFocus.ts';
 import { Modal } from '../design/Modal.tsx';
+import { Pane, Panes } from '../design/Pane.tsx';
 import { LoginNotices } from '../domains/agents/LoginNotices.tsx';
 import { chooseSetupAgent } from '../domains/onboarding/data.ts';
 import { needsSetup } from '../domains/onboarding/logic.ts';
@@ -156,9 +157,11 @@ export function Shell() {
       )}
       {(!firstRun || settingsPage) && (
         <PreviewDock.Provider value={dock}>
-          <div className="body" ref={body}>
+          <Panes className="body" ref={body}>
             {settingsPage && <SettingsPage remote={<RemoteSettings />} />}
-            {!firstRun && !settingsPage && restoring && <div data-testid="restoring" />}
+            {!firstRun && !settingsPage && restoring && (
+              <Pane as="div" className="grow" data-testid="restoring" />
+            )}
             {!firstRun &&
               !restoring &&
               TABS.filter((t) => mounted.has(t)).map((t) => (
@@ -193,8 +196,8 @@ export function Shell() {
                   )}
                 </Activity>
               ))}
-            {finding && <div className="panel grow" data-testid="finding-checkout" />}
-          </div>
+            {finding && <Pane as="div" className="grow" data-testid="finding-checkout" />}
+          </Panes>
         </PreviewDock.Provider>
       )}
       {replay && changingProject && (

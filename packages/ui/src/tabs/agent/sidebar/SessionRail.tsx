@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import { IconButton } from '../../../design/controls.tsx';
 import { Dot, type DotTone } from '../../../design/Dot.tsx';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
+import { Pane } from '../../../design/Pane.tsx';
 import type { SessionVisits } from '../../../domains/sessions/attention.ts';
 import { sidebarAnchor } from '../../../domains/sessions/lanes.ts';
 import type { Tree } from '../../../domains/sessions/list.ts';
@@ -46,8 +47,12 @@ export function SessionRail({
   const tasks = useTaskNavigation(pins, onSelect);
   return (
     <>
-      {tasks.inspector && <aside className="panel side sx sx-task-rail">{tasks.inspector}</aside>}
-      <aside hidden={!!tasks.inspector} className="panel irail" data-testid="session-rail" {...pointer}>
+      {tasks.inspector && (
+        <Pane as="aside" className="side sx sx-task-rail">
+          {tasks.inspector}
+        </Pane>
+      )}
+      <Pane as="aside" hidden={!!tasks.inspector} className="irail" data-testid="session-rail" {...pointer}>
         <span className="btn icon ghost" title="Sessions">
           <Icon name="side" />
         </span>
@@ -104,7 +109,7 @@ export function SessionRail({
         })}
         <span className="sp" />
         <IconButton icon="plus" label="New session" ghost onClick={onNew} />
-      </aside>
+      </Pane>
     </>
   );
 }
