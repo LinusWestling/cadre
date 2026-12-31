@@ -53,14 +53,19 @@ export function NativeSwitch({
     );
     const transform = nativeEntrance(requested, view, broken);
     if (!target || !transform || reducedMotion()) return;
-    const effect = target.animate(
-      [
-        { opacity: 0.55, transform },
-        { opacity: 1, transform: 'none' },
-      ],
-      { duration: 260, easing: settle },
+    // What stands in the pane moves, the pane does not.
+    const effects = Array.from(target.children, (part) =>
+      part.animate(
+        [
+          { opacity: 0.55, transform },
+          { opacity: 1, transform: 'none' },
+        ],
+        { duration: 260, easing: settle },
+      ),
     );
-    return () => effect.cancel();
+    return () => {
+      for (const effect of effects) effect.cancel();
+    };
   }, [view, broken]);
 
   const toggle = desktop && (

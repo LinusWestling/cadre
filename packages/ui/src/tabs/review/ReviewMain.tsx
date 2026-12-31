@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Segmented } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
+import { Pane } from '../../design/Pane.tsx';
 import type { HunkHandlers } from '../../domains/git/DiffView.tsx';
 import { readDiffSelection } from '../../domains/git/diffSelection.ts';
 import type { Destination } from '../../domains/git/importDefinition.ts';
@@ -37,9 +38,9 @@ export function ReviewNotReady({
 }) {
   if (!repo) {
     return (
-      <section className="panel grow rel">
+      <Pane className="grow rel">
         <Empty>Open a repository to review changes.</Empty>
-      </section>
+      </Pane>
     );
   }
   const retry = error && (
@@ -48,9 +49,9 @@ export function ReviewNotReady({
     </button>
   );
   return (
-    <section className="panel grow rel" data-testid="review-tab">
+    <Pane className="grow rel" data-testid="review-tab">
       <Empty action={retry}>{error ? error.message : 'Reading the repository…'}</Empty>
-    </section>
+    </Pane>
   );
 }
 
@@ -305,7 +306,7 @@ export function ReviewMain({
   })();
 
   return (
-    <section className="panel grow rel" data-testid="review-tab">
+    <Pane className="grow rel" data-testid="review-tab">
       {repo.isWorktree && <WorktreeBanner repo={repo} />}
       {checkout?.gone && (
         <div className="banner" role="status" data-testid="checkout-gone">
@@ -329,6 +330,6 @@ export function ReviewMain({
       {bar(title, discard)}
       {body}
       {ask.layer}
-    </section>
+    </Pane>
   );
 }

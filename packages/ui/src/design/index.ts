@@ -16,6 +16,7 @@ export { Disclosure, Empty, Glyph, PanelHeader, SettingsGroup } from './layout.t
 export { Meter } from './Meter.tsx';
 export { ConfirmModal, type GlyphTone, Modal } from './Modal.tsx';
 export { Orb } from './Orb.tsx';
+export { Pane, PaneContent, Panes } from './Pane.tsx';
 export { Menu, type MenuItem, Popover, PortalPopover } from './Popover.tsx';
 export { ProviderDot } from './ProviderDot.tsx';
 export { RollingNumber } from './RollingNumber.tsx';

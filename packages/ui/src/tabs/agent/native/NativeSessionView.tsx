@@ -12,6 +12,7 @@ import { Dot } from '../../../design/Dot.tsx';
 import { usePref } from '../../../design/hooks/usePref.ts';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
 import { Empty } from '../../../design/layout.tsx';
+import { Pane } from '../../../design/Pane.tsx';
 import { useModels } from '../../../domains/agents/data.ts';
 import { ModelControl } from '../../../domains/agents/ModelControl.tsx';
 import { type DraftPreset, rememberMode } from '../../../domains/agents/picks.ts';
@@ -132,7 +133,7 @@ export function NativeSessionView({
 
   return (
     <>
-      <section className="panel grow native-main" data-testid="native-session">
+      <Pane className="grow native-main" data-testid="native-session">
         <div className="ph">
           <Avatar provider="claude" />
           <span className="ttl ell">{s.title}</span>
@@ -272,12 +273,13 @@ export function NativeSessionView({
             }}
           />
         )}
-      </section>
+      </Pane>
       <div ref={usage.overlayHost} className="usage-overlay-host" />
       {hidden && desktop ? (
-        <button
+        <Pane
+          as="button"
           type="button"
-          className="panel irail native-irail"
+          className="irail native-irail"
           title="Show activity"
           data-testid="native-irail"
           onClick={() => setHidden(false)}
@@ -295,7 +297,7 @@ export function NativeSessionView({
               <span className="t3 xs native-vert">activity</span>
             </>
           )}
-        </button>
+        </Pane>
       ) : (
         <ActivityRail
           s={s}

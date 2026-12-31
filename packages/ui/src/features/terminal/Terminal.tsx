@@ -8,6 +8,7 @@ import { readPref, writePref } from '../../design/hooks/usePref.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
 import { reducedMotion } from '../../design/motion.ts';
+import { Pane, Panes } from '../../design/Pane.tsx';
 import { Menu } from '../../design/Popover.tsx';
 import { useApp } from '../../state/app.tsx';
 import type { TerminalRunDetail } from '../../state/terminalLink.ts';
@@ -268,11 +269,12 @@ export function TerminalDrawer() {
   const close = (id: string) => api.call('terminal.close', { terminalId: id }).catch(() => {});
 
   return (
-    <div className={`term-drawer-frame${open ? ' is-open' : ''}`} inert={!open}>
-      <div className="term-drawer-slot">
-        <div
+    <Panes className={`term-drawer-frame${open ? ' is-open' : ''}`} inert={!open}>
+      <Panes className="term-drawer-slot">
+        <Pane
+          as="div"
           ref={root}
-          className="panel drawer term-drawer"
+          className="drawer term-drawer"
           data-testid="terminal-drawer"
           style={height ? { height } : undefined}
         >
@@ -373,9 +375,9 @@ export function TerminalDrawer() {
           ) : (
             <Empty>Starting a shell…</Empty>
           )}
-        </div>
-      </div>
-    </div>
+        </Pane>
+      </Panes>
+    </Panes>
   );
 }
 

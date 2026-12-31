@@ -1,0 +1,42 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+
+const src = new URL('../packages/ui/src/', import.meta.url);
+const read = (file: string) => readFileSync(new URL(file, src), 'utf8');
+/** Onboarding cards arrive over the wallpaper by design. */
+const sources = readdirSync(src, { recursive: true, encoding: 'utf8' })
+  .map((file) => file.replaceAll('\\', '/'))
+  .filter((file) => /^(design|shell|tabs|domains|features)\/.*(?<!\.test)\.tsx?$/.test(file))
+  .filter((file) => !file.startsWith('features/onboarding/'));
+const screens = sources.filter((file) => !file.startsWith('design/'));
+
+it('pins every property that could bare the wallpaper, above any animation', () => {
+  const rule = /\.pane,\s*\.panes\s*\{([^}]*)\}/.exec(read('design/panes.css'))?.[1];
+  const pinned = [...(rule ?? '').matchAll(/([\w-]+):\s*[\w]+\s*!important/g)].map((match) => match[1]);
+  expect(pinned.sort()).toEqual([
+    'clip-path',
+    'filter',
+    'mask',
+    'opacity',
+    'rotate',
+    'scale',
+    'transform',
+    'translate',
+  ]);
+  expect(read('main.tsx')).toContain("import './design/panes.css';");
+});
+
+it('leaves drawing a pane to the kit, so a screen cannot have one that moves', () => {
+  expect(screens.length).toBeGreaterThan(100);
+  // `panel` as a class name in any string: "panel grow", 'panel', `panel rail${x}`. Not the icon of that name.
+  const own = sources.filter((file) =>
+    /(?<!(?:icon|name)=)(["'`])(?:[a-z][\w-]* )*panel(?=["'`$ ])/.test(read(file)),
+  );
+  expect(own, 'use Pane from design/Pane.tsx').toEqual(['design/Pane.tsx', 'design/SetupPanel.tsx']);
+  // The setup card moves, so only onboarding may use it.
+  expect(screens.filter((file) => read(file).includes('SetupPanel'))).toEqual([]);
+});
+
+it('reveals what is in a pane, never the pane: screens go through PaneContent or Modal', () => {
+  expect(screens.filter((file) => read(file).includes('useReveal'))).toEqual([]);
+});

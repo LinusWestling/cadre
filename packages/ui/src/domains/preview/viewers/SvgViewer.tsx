@@ -5,7 +5,7 @@ import { useFetched } from '../useSignedUrl.ts';
 import type { ViewerProps } from './types.ts';
 
 /** SVG is only ever shown through <img>: scripts inside never run. Source is shown as inert text. */
-export function SvgViewer({ item, url, setTools }: ViewerProps) {
+export function SvgViewer({ item, url, setTools, onReady }: ViewerProps) {
   const [mode, setMode] = useState<'render' | 'source'>('render');
   const src = useFetched<string>(mode === 'source' ? url : undefined, 'text');
   useEffect(() => {
@@ -42,7 +42,7 @@ export function SvgViewer({ item, url, setTools }: ViewerProps) {
   return (
     <div className="canvas pv-svg-canvas">
       <div className="pv-svg-card">
-        <img src={url} alt={item.path} data-testid="pv-svg" />
+        <img src={url} alt={item.path} data-testid="pv-svg" onLoad={onReady} onError={onReady} />
       </div>
     </div>
   );

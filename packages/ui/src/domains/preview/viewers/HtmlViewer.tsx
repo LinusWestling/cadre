@@ -1,5 +1,6 @@
 import { HTTP } from '@aieditor/shared';
 import { useEffect, useRef, useState } from 'react';
+import { useReady } from '../../../design/hooks/useHandover.ts';
 import { Empty } from '../../../design/layout.tsx';
 import { useApp } from '../../../state/app.tsx';
 import { showChatHtml } from '../../sessions/htmlFrame.ts';
@@ -95,7 +96,7 @@ async function withAssets(
  * Do not set color-scheme on the iframe: a scheme differing from the app's makes Chromium paint an opaque
  * canvas over the page's own body background (blank white iframe in dark theme).
  */
-export function HtmlViewer({ url, item }: ViewerProps) {
+export function HtmlViewer({ url, item, onReady }: ViewerProps) {
   const { api, repo } = useApp();
   const { data, error } = useFetched<string>(url, 'text');
   const [html, setHtml] = useState<string | null>(null);
@@ -130,6 +131,7 @@ export function HtmlViewer({ url, item }: ViewerProps) {
       live = false;
     };
   }, [data, api, repo, item.path, item.chatUrl]);
+  useReady(onReady, !!error || failed);
   if (error) return <Empty tone="t2">Could not load: {error}</Empty>;
   if (failed)
     return <Empty tone="t2">Could not open the isolated viewer. Reload the app and try again.</Empty>;
@@ -148,7 +150,7 @@ export function HtmlViewer({ url, item }: ViewerProps) {
           src={HTTP.chatHtmlFrame}
           onLoad={(e) => {
             loaded.current = true;
-            if (!showChatHtml(e.currentTarget, html)) setFailed(true);
+            if (!showChatHtml(e.currentTarget, html, onReady)) setFailed(true);
           }}
           data-testid="pv-html"
           className="pv-iframe"

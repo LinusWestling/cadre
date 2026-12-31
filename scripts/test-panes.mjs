@@ -1,0 +1,321 @@
+// npm run build && npx electron scripts/test-panes.mjs
+//
+// Opens the built app with mock agents and reads every frame Chromium paints. The wallpaper is painted magenta and
+// the panes black glass (no blur: over one flat colour it only costs frames). Bright magenta where a pane stands both
+// before and after an action is the wallpaper showing through. Pass the URL of a running `npm run qa:serve` to use
+// that instead of a server of its own.
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { app, BrowserWindow } from 'electron';
+
+const [WIDTH, HEIGHT, STEP] = [1280, 800, 4];
+/** Share of the window. The gutter that travels with a sidebar being resized is under 1%. */
+const LIMIT = 0.02;
+const PAINT = `html[data-skin][data-theme]{--page:#f0f!important;--bg:#f0f!important;--skin-wallpaper:#f0f!important;
+  --glass:#000000d9!important;--pop-solid:#000!important;--pop:#000!important;--skin-filter:none!important;
+  --skin-pattern:none!important;--paper:#000!important}`;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Surfaces a screen drew itself, and boxes around a pane that are not pinned: either could fade or move. */
+const LOOSE = `[...document.querySelectorAll('.body .panel,.body .pane')].flatMap(pane=>{
+  if(!pane.matches('.pane'))return[pane.className];
+  const loose=[];for(let e=pane.parentElement;e&&!e.matches('.body');e=e.parentElement)if(!e.matches('.panes'))loose.push(e.className||e.tagName);
+  return loose})`;
+
+/* ---------------- finding things on the page (source for executeJavaScript) ---------------- */
+
+const css = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
+const id = (name) => css(`[data-testid="${name}"]`);
+const label = (name) => css(`[aria-label="${name}"]`);
+const tab = (n) => css(`.top .tabs>button:nth-of-type(${n + 1})`);
+const text = (selector, start) =>
+  `[...document.querySelectorAll(${JSON.stringify(selector)})].find(e=>e.offsetWidth&&e.textContent.trim().startsWith(${JSON.stringify(start)}))`;
+/** The document on screen, not one still loading behind it. */
+const viewer = (kind) => css(`[data-testid=preview-viewer][data-kind=${kind}]:not([data-incoming])`);
+const shown = (find) => `!!${find}?.offsetWidth`;
+
+/** How well this computer kept up: frames painted, over the time watched. */
+let painted = 0;
+let watched = 0;
+
+/** One hidden window of the app: a pointer, and a check of every frame it paints. */
+async function openWindow(url, results) {
+  const win = new BrowserWindow({
+    show: false,
+    width: WIDTH,
+    height: HEIGHT,
+    webPreferences: { offscreen: true, backgroundThrottling: false },
+  });
+  const wc = win.webContents;
+  wc.setFrameRate(60);
+  /** How magenta each sampled pixel is, for the frames painted since the last reset. */
+  let frames = [];
+  let latest;
+  wc.on('paint', (_event, _dirty, image) => {
+    const { width, height } = image.getSize();
+    const px = image.toBitmap();
+    const row = Math.round((STEP * width) / WIDTH);
+    latest = new Uint8Array(Math.ceil(width / row) * Math.ceil(height / row));
+    let n = 0;
+    for (let y = 0; y < height; y += row)
+      for (let x = 0; x < width; x += row) {
+        const i = (y * width + x) * 4;
+        latest[n++] = Math.max(0, Math.min(px[i], px[i + 2]) - px[i + 1]);
+      }
+    frames.push(latest);
+  });
+
+  const js = (code) => wc.executeJavaScript(code, true);
+  const until = async (code, what = code) => {
+    for (let i = 0; i < 160; i++) {
+      const value = await js(`(v=>v instanceof Node||v)(${code})`);
+      if (value) return value;
+      await sleep(50);
+    }
+    const screen = (await js('document.body.innerText')).slice(0, 1500);
+    throw new Error(`timed out: ${what}\n--- on screen ---\n${screen}`);
+  };
+  /** A real pointer click: content unfolds from its origin only when the pointer opened it. */
+  const click = async (find) => {
+    const at = await until(
+      `(()=>{const el=${find};if(!el)return;el.scrollIntoView({block:'nearest'});const r=el.getBoundingClientRect();
+        return r.width&&{x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()`,
+      find,
+    );
+    wc.sendInputEvent({ type: 'mouseMove', ...at });
+    wc.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...at });
+    wc.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...at });
+  };
+  /** The worst share of the window that showed wallpaper in place of a pane while `act` played out. */
+  const exposed = async (act, done) => {
+    await sleep(200);
+    const before = latest;
+    assert(before, 'the window has painted nothing yet');
+    frames = [];
+    const since = Date.now();
+    await act();
+    if (done) await until(done);
+    await sleep(600);
+    const after = latest;
+    painted += frames.length;
+    watched += Date.now() - since;
+    return Math.max(
+      0,
+      ...frames.map((frame) => {
+        let bare = 0;
+        for (let i = 0; i < frame.length; i++) if (frame[i] > Math.max(before[i], after[i]) + 24) bare++;
+        return bare / frame.length;
+      }),
+    );
+  };
+  const watch = async (name, act, done) => {
+    const worst = await exposed(typeof act === 'string' ? () => click(act) : act, done);
+    results.push({ name, worst });
+    assert.deepEqual(await js(LOOSE), [], `${name}: use Pane and Panes from design/Pane.tsx`);
+    console.log(`${worst > LIMIT ? 'LEAK' : 'ok  '} ${(worst * 100).toFixed(1).padStart(5)}%  ${name}`);
+  };
+
+  await win.loadURL(url);
+  // CI computers ask for reduced motion, which would leave nothing to check.
+  wc.debugger.attach('1.3');
+  await wc.debugger.sendCommand('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
+  });
+  await wc.insertCSS(PAINT);
+  // A fresh run still shows onboarding.
+  const setup = text('button', 'Continue to first task');
+  await until(`${css('.top .tabs')}||${setup}`);
+  if (await js(`!!${setup}`)) await click(setup);
+  await until(css('.top .tabs'));
+  assert.equal(await js("matchMedia('(prefers-reduced-motion: reduce)').matches"), false);
+  return {
+    close: () => win.destroy(),
+    js,
+    until,
+    click,
+    exposed,
+    watch,
+    type: (value) => wc.insertText(value),
+  };
+}
+
+/* ---------------- the flows, one window each ---------------- */
+
+async function documents({ freeze, js, until, click, watch, type }) {
+  const link = text('[data-testid=chat] :is(a,button)', 'Open the note');
+  await click(css('[data-testid=composer] textarea'));
+  await sleep(200);
+  await type('Write a tide note #scenario:preview-link');
+  await click(id('send'));
+  for (let i = 0; i < 80 && !(await js(`!!${link}`)); i++) {
+    for (const answer of ['Trust this folder', 'Allow']) await js(`${text('button', answer)}?.click()`);
+    await sleep(100);
+  }
+  await until(link, 'the chat link');
+
+  const toggle = id('native-view-toggle');
+  await watch('Chat → Claude’s terminal', toggle, shown(id('native-session')));
+  await watch('Claude’s terminal → chat', toggle, shown(link));
+  await watch('Chat → new draft', id('new-session-btn'));
+  await watch('Draft → chat', id('session-row'), shown(link));
+
+  await watch('Chat link → document, first visit', link, shown(viewer('markdown')));
+  await click(tab(0));
+  await watch('Chat link → document, again', link, shown(viewer('markdown')));
+  await watch('Preview: show files', label('Show files'));
+  await click(id('nav-files'));
+  await sleep(200);
+  await js(`${text('button', 'Expand all')}?.click()`);
+  await sleep(200);
+  const files = {
+    'tide-notes.md': 'markdown',
+    'index.html': 'html',
+    'tide-theory.pdf': 'pdf',
+    'harbor.jpg': 'image',
+    'stations.csv': 'csv',
+    'tide-tables.xlsx': 'office',
+    'high-tide.wav': 'audio',
+  };
+  for (const [file, kind] of Object.entries(files))
+    await watch(`Preview: file tree → ${file}`, text('[data-tree-kind=file]', file), shown(viewer(kind)));
+  // A busy computer: the document on screen stays while the app waits for an answer.
+  if (freeze)
+    await watch(
+      'Preview: file tree, backend frozen for 1.5 s',
+      async () => {
+        freeze(1500);
+        await click(text('[data-tree-kind=file]', 'harbor.jpg'));
+      },
+      shown(viewer('image')),
+    );
+  const burst = async () => {
+    for (const file of ['tide-notes.md', 'tide-theory.pdf', 'harbor.jpg'])
+      await click(text('[data-tree-kind=file]', file));
+  };
+  await watch('Preview: three files in quick succession', burst, shown(viewer('image')));
+  await watch('Preview: Files → Outputs', id('nav-outputs'), shown(id('preview-outputs')));
+  await watch('Preview: output card → document', id('output-card'), shown(viewer('markdown')));
+  await watch('Preview: back to outputs', label('Back to outputs'), shown(id('preview-outputs')));
+  await watch('Preview: Outputs → Dev server', id('nav-dev'), shown(id('preview-dev')));
+  await watch('Preview: Dev server → Outputs', id('nav-outputs'), shown(id('preview-outputs')));
+  await watch('Preview: hide the sidebar', label('Hide sidebar'));
+  await watch('Preview: show the sidebar', label('Show sidebar'));
+}
+
+async function workspaces({ click, watch }) {
+  for (const visit of ['first visit', 'again'])
+    for (const [from, to, n] of [
+      ['Agent', 'Plan', 1],
+      ['Plan', 'Code review', 2],
+      ['Code review', 'Preview', 3],
+      ['Preview', 'Agent', 0],
+    ])
+      await watch(`${from} → ${to}, ${visit}`, tab(n));
+  await click(tab(1));
+  for (const mode of ['Notes', 'Board', 'To-do'])
+    await watch(`Plan: ${mode}`, text('.plan .seg button', mode));
+  await click(css('.me-btn'));
+  await watch('Open Settings', id('open-settings'), shown(id('settings-page')));
+  await watch('Close Settings', label('Close settings'));
+}
+
+async function review({ js, click, exposed, watch }) {
+  await click(tab(2));
+  await watch('Code review: Commits', id('tab-commits'), shown(id('log-view')));
+  await watch('Code review: Files', id('tab-files'));
+  await watch('Code review: Changes', id('tab-changes'));
+  await watch('Code review: hide the sidebar', label('Hide review sidebar'));
+  await watch('Code review: show the sidebar', label('Show review sidebar'));
+  await watch('Open the terminal', id('terminal-button'));
+  await watch('Close the terminal', id('terminal-button'));
+  const animate = (selector, frames) => () =>
+    js(`document.querySelectorAll('${selector}').forEach(e=>e.animate(${JSON.stringify(frames)},300));0`);
+  for (const [what, from] of [
+    ['fades', { opacity: 0 }],
+    ['clips', { clipPath: 'inset(45%)' }],
+    ['moves', { transform: 'translateX(400px)' }],
+  ])
+    await watch(`A screen that ${what} its panes`, animate('.pane,.panes', [from, {}]));
+  // Without this a check that sees nothing would pass.
+  const hide = `document.querySelectorAll('.pane').forEach(e=>{
+    e.style.visibility='hidden';setTimeout(()=>{e.style.visibility=''},200)});0`;
+  const seen = await exposed(() => js(hide));
+  assert(seen > 0.5, `the check misses a bare wallpaper: it saw ${seen}`);
+}
+
+/* ---------------- run ---------------- */
+
+function serve(out) {
+  const child = spawn('node', ['scripts/qa-serve.mjs', '--no-build', '--out', out], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const url = new Promise((resolve, reject) => {
+    let log = '';
+    child.stdout.on('data', (data) => {
+      log += data;
+      const found = /URL: +(http:\S+)/.exec(log);
+      if (found) resolve(found[1]);
+    });
+    child.once('exit', (code) => reject(new Error(`qa:serve exited with ${code}`)));
+  });
+  const freeze = (ms) => {
+    const daemon = Number.parseInt(
+      execFileSync('pgrep', ['-P', String(child.pid)], { encoding: 'utf8' }),
+      10,
+    );
+    process.kill(daemon, 'SIGSTOP');
+    setTimeout(() => process.kill(daemon, 'SIGCONT'), ms);
+  };
+  return { child, url, freeze };
+}
+
+async function test() {
+  let url = process.argv.find((a) => a.startsWith('http://127.0.0.1:'));
+  const out = url ? undefined : mkdtempSync(path.join(tmpdir(), 'panes-'));
+  const server = out ? serve(path.join(out, 'seed')) : undefined;
+  try {
+    url ??= await server.url;
+    const results = [];
+    const freeze = server?.freeze;
+    const flows = [documents, workspaces, review];
+    if (process.env.CI) {
+      // Shared runners draw without a GPU: side by side, the windows paint too few frames to see a leak.
+      for (const flow of flows) {
+        const window = await openWindow(url, results);
+        await flow({ ...window, freeze });
+        window.close();
+      }
+    } else {
+      const windows = [];
+      for (const _ of flows) windows.push(await openWindow(url, results));
+      await Promise.all(flows.map((flow, i) => flow({ ...windows[i], freeze })));
+    }
+    console.log(`${Math.round(painted / (watched / 1000))} frames a second`);
+    const leaks = results.filter((r) => r.worst > LIMIT).map((r) => r.name);
+    assert.deepEqual(leaks, [], 'the wallpaper showed through a pane');
+    console.log(`${results.length} flows, no wallpaper through a pane`);
+  } finally {
+    if (server) {
+      const gone = new Promise((resolve) => server.child.once('exit', resolve));
+      server.child.kill('SIGTERM');
+      await gone;
+      rmSync(out, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
+  }
+}
+
+// Closing one flow's window must not end the run, and with it the verdict.
+app.on('window-all-closed', () => {});
+app
+  .whenReady()
+  .then(test)
+  .then(
+    () => app.exit(0),
+    (error) => {
+      console.error(error);
+      app.exit(1);
+    },
+  );

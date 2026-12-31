@@ -1,6 +1,7 @@
 import type { GitStatus } from '@aieditor/shared';
 import type { ReactNode } from 'react';
 import { IconButton, Segmented } from '../../design/controls.tsx';
+import { Pane } from '../../design/Pane.tsx';
 import { sendTreeCmd } from '../../domains/git/FileTree.tsx';
 import { FileBrowser } from './FileBrowser.tsx';
 import { BaseList, ChangesList } from './FileList.tsx';
@@ -52,7 +53,7 @@ export function ReviewSidebar({
   const changedCount = status.entries.length;
   const { fq } = files;
   return (
-    <aside className="panel rel review-files" data-testid="review-files">
+    <Pane as="aside" className="rel review-files" data-testid="review-files">
       {picker}
       <div className="fill">
         <div className="scroll">
@@ -156,6 +157,6 @@ export function ReviewSidebar({
         </div>
       </div>
       {sidebar === 'changes' && commitBar}
-    </aside>
+    </Pane>
   );
 }

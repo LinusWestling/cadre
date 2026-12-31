@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { Dot, type DotTone } from '../../../design/Dot.tsx';
 import { Icon } from '../../../design/Icon.tsx';
 import { ConfirmModal } from '../../../design/Modal.tsx';
+import { Pane } from '../../../design/Pane.tsx';
 import {
   KindLabel,
   PermissionButtons,
@@ -45,7 +46,7 @@ export function ActivityRail({
   const lastRevertible = [...tools].reverse().find((t) => t.changes?.some((c) => c.revertible && c.patch));
 
   return (
-    <aside className={`panel rail native-rail${wide ? ' wide' : ''}`} data-testid="native-rail">
+    <Pane as="aside" className={`rail native-rail${wide ? ' wide' : ''}`} data-testid="native-rail">
       <div className="ph">
         <span className="cap">Activity</span>
         <span className="sp" />
@@ -143,7 +144,7 @@ export function ActivityRail({
           testId="native-revert-confirm"
         />
       )}
-    </aside>
+    </Pane>
   );
 }
 

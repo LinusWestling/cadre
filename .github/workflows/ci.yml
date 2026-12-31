@@ -67,6 +67,12 @@ jobs:
           packages/daemon/test/claude-native-mock.test.ts
           packages/daemon/test/process-ledger.test.ts
           packages/daemon/test/shell-path.test.ts
+      # Opens documents, tabs and sidebars and reads every painted frame: no wallpaper through a pane.
+      - run: npm run build -w @aieditor/shared
+      - run: npm run build -w @aieditor/daemon
+      - run: npm run build -w @aieditor/ui
+      - run: npx --no-install electron scripts/test-panes.mjs
+        timeout-minutes: 5
 
   # Terminals are native code of their own on Windows (ConPTY): a crash there ends the daemon (issue #60).
   windows-terminals:

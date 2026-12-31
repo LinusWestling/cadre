@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import { useReady } from '../../../design/hooks/useHandover.ts';
 import { Icon } from '../../../design/Icon.tsx';
 import type { ViewerProps } from './types.ts';
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
-export function VideoViewer({ url, setTools }: ViewerProps) {
+export function VideoViewer({ url, setTools, onReady }: ViewerProps) {
   const [info, setInfo] = useState('');
   const [rate, setRate] = useState(1);
   const ref = useRef<HTMLVideoElement>(null);
@@ -40,6 +41,8 @@ export function VideoViewer({ url, setTools }: ViewerProps) {
             `${fmt(e.currentTarget.duration)} · ${e.currentTarget.videoWidth} × ${e.currentTarget.videoHeight}`,
           )
         }
+        onLoadedData={onReady}
+        onError={onReady}
         className="pv-video"
       />
     </div>
@@ -49,7 +52,8 @@ export function VideoViewer({ url, setTools }: ViewerProps) {
 const BARS = 110;
 
 /** Waveform + transport. Peaks come from decoding the file locally; if decoding fails the bars stay flat. */
-export function AudioViewer({ url, setTools }: ViewerProps) {
+export function AudioViewer({ url, setTools, onReady }: ViewerProps) {
+  useReady(onReady, true);
   const ref = useRef<HTMLAudioElement>(null);
   const [peaks, setPeaks] = useState<number[]>(() => Array.from({ length: BARS }, () => 0.08));
   const [t, setT] = useState(0);

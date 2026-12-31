@@ -5,6 +5,7 @@ import { IconButton, Segmented } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Empty } from '../../design/layout.tsx';
 import { reducedMotion, settle } from '../../design/motion.ts';
+import { Pane } from '../../design/Pane.tsx';
 import { PaneGrip, useSplitPane } from '../../design/SplitPane.tsx';
 import { useCommitFiles } from '../../domains/git/data.ts';
 import { readDiffSelection } from '../../domains/git/diffSelection.ts';
@@ -192,7 +193,7 @@ export function LogView({ history: h, run, prefs, compact, picker, divider, onKe
   const pathMissing = selected && diff.base.has(selected.source) && !result;
   return (
     <>
-      <aside className="panel cr-history" data-testid="log-view">
+      <Pane as="aside" className="cr-history" data-testid="log-view">
         {picker}
         <div className="cr-stack" ref={pane.host} data-dragging={pane.dragging || undefined}>
           <CommitRail
@@ -268,9 +269,9 @@ export function LogView({ history: h, run, prefs, compact, picker, divider, onKe
             )}
           </div>
         </div>
-      </aside>
+      </Pane>
       {divider}
-      <section className="panel grow rel" data-testid="commit-detail">
+      <Pane className="grow rel" data-testid="commit-detail">
         <FileBar
           title={
             <span className="mono b ell" title={selected?.path}>
@@ -369,7 +370,7 @@ export function LogView({ history: h, run, prefs, compact, picker, divider, onKe
             )}
           </div>
         </div>
-      </section>
+      </Pane>
       {ask.layer}
       {branch && (
         <PromptModal

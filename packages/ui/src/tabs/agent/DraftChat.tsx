@@ -10,6 +10,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { IconButton, Segmented } from '../../design/controls.tsx';
 import type { Origin } from '../../design/motion.ts';
+import { Pane } from '../../design/Pane.tsx';
 import { PortalPopover } from '../../design/Popover.tsx';
 import { StatusNote } from '../../design/StatusNote.tsx';
 import type { useAgentList } from '../../domains/agents/data.ts';
@@ -285,7 +286,7 @@ export function DraftChat({
     ) : null;
 
   return (
-    <section className="panel grow ag-main ag-draft rel" data-testid="agent-tab">
+    <Pane className="grow ag-main ag-draft rel" data-testid="agent-tab">
       {busy && opening && (
         <div className="ag-scroll ag-starting">
           <div className="ph ag-ph">
@@ -481,7 +482,7 @@ export function DraftChat({
           }}
         />
       )}
-    </section>
+    </Pane>
   );
 }
 

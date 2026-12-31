@@ -1,3 +1,4 @@
+import { useReady } from '../../../design/hooks/useHandover.ts';
 import { Empty } from '../../../design/layout.tsx';
 import { useApp } from '../../../state/app.tsx';
 import { requestPreview } from '../../../state/previewLink.ts';
@@ -9,12 +10,13 @@ import { useFetched } from '../useSignedUrl.ts';
 import type { ViewerProps } from './types.ts';
 
 /** Explicit source links only. Keep the editor's size limit and render as inert, selectable text. */
-export function TextViewer({ item, url }: ViewerProps) {
+export function TextViewer({ item, url, onReady }: ViewerProps) {
   const { api, toast } = useApp();
   const lookup = useImportLookup(item.repoId, item.path);
   const ask = useAskAi({ path: item.path });
   const large = item.size > 10_000_000;
   const { data, error } = useFetched<string>(large ? undefined : url, 'text');
+  useReady(onReady, large || data !== undefined || !!error);
   if (large) return <Empty>This file is too large to preview. Open it externally.</Empty>;
   if (error) return <Empty tone="t2">Could not load: {error}</Empty>;
   if (data === undefined) return <Empty>Opening…</Empty>;

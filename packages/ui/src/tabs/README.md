@@ -118,6 +118,6 @@ All other exports below are internal to their tab.
 
 | Path | Purpose |
 |---|---|
-| `PreviewTab.tsx` | Resizable sources sidebar, output return focus, cross-repo `preview:` links and viewer composition. `navigation.ts` keeps the current page while browsing Files and computes card return geometry. |
+| `PreviewTab.tsx` | One mounted `Pane` whose content is the outputs, a file or the dev server. A file opened from the lists loads hidden behind the current one (`useHandover`). Resizable sources sidebar, output return focus, cross-repo `preview:` links and viewer composition. `navigation.ts` keeps the current page while browsing Files and computes card return geometry. |
 | `OutputsFeed.tsx` | Output cards, signed thumbnails, Peek and retry. `outputMeta.ts` limits source excerpts and invalidates changed revisions. |
 | `preview.css` | Preview file tree, outputs, viewer and dev-server styles. |

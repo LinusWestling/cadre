@@ -27,3 +27,14 @@ it('only assigns srcdoc to the exact scripts-only sandbox inside the fixed docum
   expect(child.srcdoc.endsWith(html)).toBe(true);
   expect(child.srcdoc).not.toContain('secret');
 });
+
+it('reports the page as shown when it has loaded, not when it is handed over', () => {
+  const child = Object.assign(new EventTarget(), { srcdoc: '', getAttribute: () => 'allow-scripts' });
+  const doc = { URL: origin + HTTP.chatHtmlFrame, querySelector: () => child };
+  const onShown = vi.fn();
+  showChatHtml({ contentDocument: doc } as unknown as HTMLIFrameElement, '<p>Hi</p>', onShown);
+  expect(onShown).not.toHaveBeenCalled();
+  child.dispatchEvent(new Event('load'));
+  child.dispatchEvent(new Event('load'));
+  expect(onShown).toHaveBeenCalledTimes(1);
+});

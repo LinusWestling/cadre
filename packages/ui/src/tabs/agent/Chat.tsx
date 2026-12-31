@@ -15,6 +15,7 @@ import { IconButton } from '../../design/controls.tsx';
 import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
 import type { Origin } from '../../design/motion.ts';
+import { Pane } from '../../design/Pane.tsx';
 import { ProviderDot } from '../../design/ProviderDot.tsx';
 import { useModels } from '../../domains/agents/data.ts';
 import { ModelControl } from '../../domains/agents/ModelControl.tsx';
@@ -292,7 +293,7 @@ export function Chat({
   // A worktree is named after its branch, which the branch button next to it says.
   const meta = [inFolder ? 'folder' : inWt ? 'separate worktree' : 'main checkout'];
   const chat = (
-    <section ref={usage.panel} className="panel grow rel" data-testid="chat">
+    <Pane ref={usage.panel} className="grow rel" data-testid="chat">
       <div className="col grow ag-main rel task-thread">
         <div className="ph ag-ph">
           {back && (
@@ -614,7 +615,7 @@ export function Chat({
           />
         )}
       </div>
-    </section>
+    </Pane>
   );
   return (
     <>

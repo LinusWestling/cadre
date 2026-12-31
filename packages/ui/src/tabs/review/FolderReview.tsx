@@ -5,6 +5,7 @@ import { useEvent, useRpc } from '../../api/hooks.ts';
 import { latest } from '../../api/latest.ts';
 import { IconButton } from '../../design/controls.tsx';
 import { usePref } from '../../design/hooks/usePref.ts';
+import { Pane } from '../../design/Pane.tsx';
 import { RepoOverride, useApp } from '../../state/app.tsx';
 import { repoLabel } from '../../state/repoLabel.ts';
 import { ReviewTab } from './ReviewTab.tsx';
@@ -134,10 +135,10 @@ export function FolderReview() {
     />
   );
 
-  if (!kids) return <div className="panel grow" data-testid="folder-review-loading" />;
+  if (!kids) return <Pane as="div" className="grow" data-testid="folder-review-loading" />;
   if (!child) {
     return (
-      <section className="panel grow" data-testid="folder-review-empty">
+      <Pane className="grow" data-testid="folder-review-empty">
         <div className="fr-empty">
           <div className="t2">No git repositories in this folder</div>
           <div className="t3 sm">
@@ -148,7 +149,7 @@ export function FolderReview() {
             Look again
           </button>
         </div>
-      </section>
+      </Pane>
     );
   }
   return <ChildReview key={child.id} childId={child.id} picker={picker} />;
@@ -162,7 +163,7 @@ function ChildReview({ childId, picker }: { childId: string; picker: ReactNode }
   useEffect(() => setStatus(statusRpc.data), [statusRpc.data]);
   useEvent('git.changed', (s) => s.repoId === childId && setStatus(s));
   const repo: RepoInfo | undefined = info.data;
-  if (!repo) return <div className="panel grow" />;
+  if (!repo) return <Pane as="div" className="grow" />;
   return (
     <RepoOverride repo={repo}>
       <ReviewTab status={status} error={statusRpc.error} reload={statusRpc.reload} picker={picker} />

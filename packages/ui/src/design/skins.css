@@ -61,7 +61,7 @@
 }
 @media (pointer:fine) and (min-width:701px){
   html:root[data-density=compact]{--ctl:26px;--ctl-sm:23px}
-  html:root[data-density=compact] .panel>.ph{height:40px}
+  html:root[data-density=compact] :is(.panel,.pane-content)>.ph{height:40px}
   html:root[data-density=compact] .it{min-height:28px}
 }
 
@@ -152,7 +152,7 @@
 /* Material belongs to the kit. Do not mask focus rings or semantic colours. */
 .panel,.appearance-pane{background-image:var(--skin-pattern)}
 .panel,.modal{-webkit-backdrop-filter:var(--skin-filter);backdrop-filter:var(--skin-filter)}
-.panel>.ph,.settings-hd h2,.modal>.hd .ttl,.appearance-pane strong{font-family:var(--skin-heading)}
+:is(.panel,.pane-content)>.ph,.settings-hd h2,.modal>.hd .ttl,.appearance-pane strong{font-family:var(--skin-heading)}
 .cmp,.settings-surface{box-shadow:var(--skin-shadow)}
 
 html[data-skin=blueprint] :is(.cmp,.settings-surface){border-style:dashed;border-color:var(--skin-edge)}

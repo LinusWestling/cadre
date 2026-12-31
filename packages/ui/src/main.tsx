@@ -6,6 +6,7 @@ import './design/components.css';
 import './design/app.css';
 import './design/settings.css';
 import './design/motion.css';
+import './design/panes.css';
 import './design/skins.css';
 import { hasDesktopToken } from './api/client.ts';
 import { OpenDesktopApp } from './shell/OpenDesktopApp.tsx';

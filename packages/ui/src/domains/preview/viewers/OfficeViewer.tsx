@@ -1,6 +1,7 @@
 import DOMPurify from 'dompurify';
 import { useEffect, useState } from 'react';
 import { Segmented } from '../../../design/controls.tsx';
+import { useReady } from '../../../design/hooks/useHandover.ts';
 import { Empty } from '../../../design/layout.tsx';
 import { useFetched } from '../useSignedUrl.ts';
 import { Grid, GridFilter } from './Grid.tsx';
@@ -11,7 +12,7 @@ import type { ViewerProps } from './types.ts';
  * no LibreOffice, no upload): DOCX via mammoth (sanitised HTML), XLSX as grids with sheet tabs,
  * PPTX as an outline of slide text. Anything else falls back to the Open externally button.
  */
-export function OfficeViewer({ item, url, setTools }: ViewerProps) {
+export function OfficeViewer({ item, url, setTools, onReady }: ViewerProps) {
   const ext = item.path.split('.').pop()?.toLowerCase();
   const bytes = useFetched<ArrayBuffer>(url, 'buffer');
   const [html, setHtml] = useState<string>();
@@ -54,6 +55,7 @@ export function OfficeViewer({ item, url, setTools }: ViewerProps) {
     );
   }, [sheets, filter, setTools]);
 
+  useReady(onReady, !!(err || bytes.error || sheets || slides || html !== undefined));
   if (err || bytes.error) return <Empty tone="t2">Could not render this file: {err ?? bytes.error}</Empty>;
   if (sheets)
     return (
