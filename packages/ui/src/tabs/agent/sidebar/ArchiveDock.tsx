@@ -3,7 +3,7 @@ import { IconButton } from '../../../design/controls.tsx';
 import { useEscape } from '../../../design/hooks/useEscape.ts';
 import { Icon } from '../../../design/Icon.tsx';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
-import { RepoTaskPin } from '../../../domains/sessions/components/TaskPin.tsx';
+import { ArchivedTaskPin } from '../../../domains/sessions/components/TaskPin.tsx';
 import { ArchiveActions } from './ArchiveActions.tsx';
 import { type ArchivedTasks, archiveSelection, chatKey, taskKey } from './archiveList.ts';
 import type { SidebarState } from './useSidebarState.ts';
@@ -12,7 +12,7 @@ export function ArchivedTask({ entry, ui }: { entry: ArchivedTasks[number]; ui: 
   const key = taskKey(entry);
   const toggle = () => ui.togglePick(key);
   return (
-    <RepoTaskPin {...entry} archived picked={ui.picked?.has(key)} onOpen={ui.picked ? toggle : undefined} />
+    <ArchivedTaskPin {...entry} picked={ui.picked?.has(key)} onToggle={ui.picked ? toggle : undefined} />
   );
 }
 

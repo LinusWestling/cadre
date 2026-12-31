@@ -15,7 +15,7 @@ const task = (met: boolean[]) =>
 const ring = (met: boolean[]) => renderToStaticMarkup(createElement(TaskRing, { task: task(met) }));
 
 describe('task ring', () => {
-  it('fills by share and has no check before the last criterion', () => {
+  it('fills by share and has no check before the last item', () => {
     expect(ring([true, false])).toContain('stroke-dasharray="0.5 1"');
     expect(ring([true, false])).not.toContain('task-check');
   });

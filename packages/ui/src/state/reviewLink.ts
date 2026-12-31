@@ -63,3 +63,7 @@ const draft = agentRequest<void>('new-session');
 /** Ask the Agent tab for a new session draft (⌘N). */
 export const requestNewSession = draft.send;
 export const onNewSession = draft.listen;
+const task = agentRequest<{ repoId: string; taskId: string }>('show-task');
+/** Ask the sidebar to open a task of the user's list. */
+export const showTask = task.send;
+export const onTaskShow = task.listen;

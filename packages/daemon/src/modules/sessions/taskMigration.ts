@@ -7,6 +7,9 @@ import { readJson, writeJson } from '../../core/jsonFile.ts';
 import { taskParent, taskRepo } from './repoTasks.ts';
 import { filterTaskLinks as filterLinks, noTasks, type RepoTasks } from './taskRecords.ts';
 
+/** Chat files written before repositories had a task file carry the task themselves. */
+export type LegacySummary = SessionSummary & { task?: SessionTask; taskRevision?: number };
+
 /** Archive and deletion both leave a version so an old editor cannot overwrite the next task. */
 type TaskRecord = SessionTask | { revision: number };
 interface LegacyTasks {
@@ -15,7 +18,7 @@ interface LegacyTasks {
 }
 
 const revision = z.number().int().positive();
-const { title, criteria, completed } = METHODS['session.setTask'].params.shape;
+const { title, criteria, completed } = METHODS['session.saveTask'].params.shape;
 const task = z.strictObject({
   revision,
   title,
@@ -58,7 +61,7 @@ function filterTaskLinks(
 }
 
 /** Import the former per-chat records only once. A saved task or deletion wins over stale session files. */
-function migrateTasks(records: Map<string, LegacyTasks>, sessions: SessionSummary[]): boolean {
+function migrateTasks(records: Map<string, LegacyTasks>, sessions: LegacySummary[]): boolean {
   const legacy = new Map<string, SessionTask[]>();
   const parents = new Map<string, string>();
   // The newest unfinished task supplies the name and current chat. Keep all distinct evidence.
@@ -212,7 +215,7 @@ function convert(repoId: string, { current, archived }: LegacyTasks): RepoTasks 
 }
 
 /** Never treat a missing store as a new installation. The copy kept by a migration also marks that there was one. */
-export async function loadTasks(file: string, sessions: SessionSummary[]) {
+export async function loadTasks(file: string, sessions: LegacySummary[]) {
   const raw = await readJson<unknown>(file, undefined);
   const format = raw && typeof raw === 'object' && 'format' in raw ? raw.format : 1;
   if (raw === undefined)

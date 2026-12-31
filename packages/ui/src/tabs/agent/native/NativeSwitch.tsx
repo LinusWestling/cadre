@@ -6,7 +6,7 @@ import { reducedMotion, settle } from '../../../design/motion.ts';
 import { NativeAsk } from '../../../domains/sessions/components/NativeAttention.tsx';
 import { useAttention, useSessionActions } from '../../../domains/sessions/data.ts';
 import { useApp } from '../../../state/app.tsx';
-import { type NativeView, nativeEntrance, nativeLayout } from '../taskView.ts';
+import { type NativeView, nativeEntrance, nativeLayout } from './nativeView.ts';
 
 const KEY = 'native-view:';
 
@@ -19,12 +19,10 @@ export function NativeSwitch({
   s,
   chat,
   terminal,
-  taskOpen,
 }: {
   s: SessionSummary;
   chat: (x: { headerExtra: ReactNode; aboveComposer: ReactNode }) => ReactNode;
-  taskOpen: boolean;
-  terminal: (x: { headerExtra: ReactNode; taskDialog: boolean }) => ReactNode;
+  terminal: (x: { headerExtra: ReactNode }) => ReactNode;
 }) {
   const { api } = useApp();
   const actions = useSessionActions(s.id);
@@ -35,7 +33,7 @@ export function NativeSwitch({
   const broken = attention?.transcript === 'broken';
   // Only the desktop has a raw terminal (D15). A device client always gets the chat.
   const desktop = api.role === 'desktop';
-  const { view, taskDialog } = nativeLayout(picked, desktop, broken, taskOpen);
+  const view = nativeLayout(picked, desktop, broken);
   const stop = () => void actions.cancel();
 
   const control = useRef<HTMLButtonElement>(null);
@@ -89,7 +87,7 @@ export function NativeSwitch({
     </button>
   );
 
-  if (view === 'terminal') return <>{terminal({ headerExtra: toggle, taskDialog })}</>;
+  if (view === 'terminal') return <>{terminal({ headerExtra: toggle })}</>;
   return (
     <>
       {chat({

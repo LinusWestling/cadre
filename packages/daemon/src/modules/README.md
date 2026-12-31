@@ -60,15 +60,15 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Files:** `live.ts` registry lifecycle/backend sink, including when a wait starts; `store.ts` persisted sessions; `timeline.ts` chat items
   and their in-memory revisions (`SessionRegistry.transcript`: `session.get` with `since` answers only what changed);
   `approvals.ts` permission queue; `promptDelivery.ts`, `guidance.ts`, `longPrompt.ts` prompt paths;
-  `sessionTasks.ts` coordinates task offers, edits, archive, restoration, chat links and publication through the single write queue in `store.ts`.
-  `taskRecords.ts` owns the saved record and its link, archive and revision rules. `taskMigration.ts` owns the file shape and earlier formats. `repoTasks.ts` owns repository identity. `backendCatalog.ts` probes/models;
+  `sessionTasks.ts` owns the user's task lists: edits, archive, restoration, an agent's one suggestion per chat and publication, through the single write queue in `store.ts`. Agents can only suggest.
+  `taskRecords.ts` owns the saved record and its archive and revision rules. Chat links from earlier versions are kept in the file and no longer used. `taskMigration.ts` owns the file shape and earlier formats. `repoTasks.ts` owns repository identity. `backendCatalog.ts` probes/models;
   `revertEdit.ts` edit reversal; `subagentBackfill.ts` CLI child backfill; `waiters.ts` hub waits;
   `autoResume.ts` top-level usage-limit timers;
   `deleteArchived.ts` deletion; `chatFiles.ts`, `localFiles.ts`, `images.ts` signed file/image access.
   `memoryGuard.ts` memory policy (sleep idle, stop leftovers, restart over the stop limit); `agentProcesses.ts`
   what each agent holds and stopping what a closed CLI left (`agent-processes.json` survives a crash);
   `processLedger.ts` pure attribution of processes to an agent by parent id and process group (D77).
-- **RPCs:** `agents.list/models`; `session.imageUrl/fileUrl/list/get/create/listTasks/setTask/archiveTask/restoreTask/deleteArchivedTasks/dismissTaskOffer/deleteTask/prompt/cancel/close/retry/archive/delete/setEffort/setModel/setMode/revertEdit/external.list/resume/unsent`;
+- **RPCs:** `agents.list/models`; `session.imageUrl/fileUrl/list/get/create/listTasks/saveTask/archiveTask/restoreTask/deleteArchivedTasks/dismissTaskOffer/prompt/cancel/close/retry/archive/delete/setEffort/setModel/setMode/revertEdit/external.list/resume/unsent`;
   `permission.list/respond/answer`.
 - **Follow-ups (D113):** Desktop and device prompts use `settings.whileWorking` (defaults to `interrupt`).
   For ACP that is a cancel that keeps the queue; steering (Codex), which waits for the running command, serves `queue`. Claude checks its hook-derived state
@@ -113,7 +113,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   session-limit raises/overrides, interrupted session recovery after restart and the built-in app guide.
 - **Entry / public:** `hub/index.ts` → `registerHub({ worktrees, usage, devPreview })` returning `HubRuntime`; `SHIM_PATH`,
   `HUB_TOKEN_ENV`. Tool schemas are public from `packages/shared/src/hubTools.ts`.
-- **Files:** `service.ts` tool dispatch (including `offer_task`, nonblocking creation or scope suggestions owned by sessions); `taskTools.ts` revision-checked task updates; `mcp.ts` MCP protocol; `http.ts`, `shim.ts`, `connections.ts`, `tokens.ts`
+- **Files:** `service.ts` tool dispatch (including `offer_task`, the only task tool: a suggestion the user may add, owned by sessions); `mcp.ts` MCP protocol; `http.ts`, `shim.ts`, `connections.ts`, `tokens.ts`
   transports/identity; `queries.ts`, `transcript.ts` reads; `spawns.ts`, `policy.ts` spawn queues and admission;
   `firstTurn.ts` verifies the first turn and coordinates one relaunch, failure marking and stall notices;
   `reports.ts`, `wait.ts` coordination; `limitOverrides.ts`, `limitResumes.ts` limits; `recoveryGate.ts` (one recovery dispatch at a time); `restartResumes.ts`

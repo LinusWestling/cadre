@@ -1,10 +1,4 @@
-import {
-  type AgentBackendInfo,
-  type ApprovalMode,
-  type ProviderId,
-  plainText,
-  type SessionTask,
-} from '@aieditor/shared';
+import { type AgentBackendInfo, type ApprovalMode, type ProviderId, plainText } from '@aieditor/shared';
 import {
   forwardRef,
   type ReactNode,
@@ -36,11 +30,8 @@ import {
   slashMatches,
   slashTrigger,
   splitTokens,
-  TASK_DETAILS,
   type TextEdit,
-  withTaskDetails,
 } from '../../domains/sessions/slash.ts';
-import { verificationDraft } from '../../domains/sessions/task.ts';
 import { TextArea } from '../../domains/TextArea.tsx';
 import {
   clearSentDraft,
@@ -62,7 +53,6 @@ export type ComposerImage = PromptImage;
 
 export interface ComposerHandle {
   focus: (placeholder?: string) => void;
-  verify: (text: string) => void;
   sendOrigin: () => Origin | undefined;
 }
 
@@ -74,8 +64,6 @@ export const Composer = forwardRef<
   ComposerHandle,
   {
     placeholder: string;
-    task?: SessionTask;
-    onTask?: () => void;
     mode: ApprovalMode;
     info: AgentBackendInfo | undefined;
     provider: ProviderId;
@@ -187,10 +175,7 @@ export const Composer = forwardRef<
   const [slashAt, setSlashAt] = useState(0);
   // Only while typing here: the menu floats in the app window, over whatever else is shown.
   const [typing, setTyping] = useState(false);
-  const matches =
-    typing && trig && slashOff !== text
-      ? withTaskDetails(slashMatches(skills, p.provider, trig.query), !!p.onTask)
-      : null;
+  const matches = typing && trig && slashOff !== text ? slashMatches(skills, p.provider, trig.query) : null;
   // Mid-sentence, a slash that matches nothing (a path, "x /y") gets no "no skill matches" pop-up.
   const slashItems = matches && (matches.length || trig?.start === 0 || trig?.query === '') ? matches : null;
   const slashListId = useId();
@@ -220,11 +205,6 @@ export const Composer = forwardRef<
   };
   const pickSkill = (s: (typeof skills)[number]) => {
     const t = slashTrigger(text, caret);
-    if (t && s === TASK_DETAILS) {
-      edit(applySkill(text, t, caret, ''));
-      p.onTask?.();
-      return;
-    }
     if (t) edit(applySkill(text, t, caret, skillInsert(s, p.provider)));
   };
   const [ph, setPh] = useState<string | null>(null);
@@ -254,10 +234,6 @@ export const Composer = forwardRef<
     focus: (placeholder) => {
       if (placeholder) setPh(placeholder);
       ta.current?.focus();
-    },
-    verify: (criterion) => {
-      const next = verificationDraft(text, criterion);
-      edit({ text: next, caret: next.length });
     },
   }));
   // The chip layer lies exactly under the textarea's text: same box, same scroll.
@@ -410,7 +386,6 @@ export const Composer = forwardRef<
           anchor={box}
           id={slashListId}
           items={slashItems}
-          task={p.task}
           provider={p.provider}
           active={activeSlash}
           onPick={pickSkill}

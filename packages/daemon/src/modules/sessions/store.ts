@@ -19,10 +19,9 @@ import { type RepoRegistry, repoIdFor } from '../repos/index.ts';
 import { afterDiscard } from './guidance.ts';
 import { loadImages } from './images.ts';
 import type { PromptSource } from './registry.ts';
-import { mainTaskRepo, taskRepo, withTask } from './repoTasks.ts';
-import { loadTasks, taskData } from './taskMigration.ts';
+import { mainTaskRepo } from './repoTasks.ts';
+import { type LegacySummary, loadTasks, taskData } from './taskMigration.ts';
 import {
-  linkedTask,
   noTasks,
   type RepoTasks,
   type TaskChange,
@@ -71,15 +70,18 @@ export interface Persisted {
   userTitle?: boolean;
   /** New human sessions only. Reserve the check for one message even when several are queued. */
   firstPrompt?: true | string;
+  /** An agent has suggested a task here. It cannot do so again by itself, whatever the user answered. */
+  taskOffered?: true;
   /** The CLI's ids of earlier conversations of this session (`/clear`, a resume that failed): deleted with it. */
   formerExternalIds?: string[];
 }
 
 /** One session in memory: what is persisted plus its runtime handles. */
 export interface Entry extends Omit<Persisted, 'pendingPrompt' | 'items'>, Timeline {
-  canOfferTask?: 'create' | 'extend';
+  /** The user has sent a message since the last card they asked for. */
+  canAskTask?: true;
   /** Keep an old chat's task on disk, hidden until the repository task file can be read again. */
-  unmigratedTask?: SessionSummary['task'];
+  unmigratedTask?: LegacySummary['task'];
   acceptingPrompt?: Promise<void>;
   /** Serialize changes and permanently invalidate older Connect turns, even after switching back. */
   modeChange?: Promise<SessionSummary>;
@@ -119,6 +121,13 @@ export interface Entry extends Omit<Persisted, 'pendingPrompt' | 'items'>, Timel
   closing?: boolean;
   stopTimer?: NodeJS.Timeout | undefined;
   rate?: { attempt: number; timer: NodeJS.Timeout };
+}
+
+/** The repository file has the task now. */
+function forget(e: Entry) {
+  const s: LegacySummary = e.summary;
+  delete s.task;
+  delete s.taskRevision;
 }
 
 export function wasWorking({ summary, pendingHub }: Pick<Persisted, 'summary' | 'pendingHub'>): boolean {
@@ -163,8 +172,6 @@ export class SessionStore {
   }
 
   add(e: Entry): void {
-    const record = this.#tasks?.get(taskRepo(e.summary));
-    if (record) e.summary = this.#project(e.summary, taskRepo(e.summary), record);
     this.#entries.set(e.summary.id, e);
   }
 
@@ -189,24 +196,9 @@ export class SessionStore {
     return this.#records().get(repo) ?? noTasks();
   }
 
-  #project(s: SessionSummary, repo: string, record: RepoTasks) {
-    let parent = s;
-    while (parent.parentId) {
-      const next = this.get(parent.parentId)?.summary;
-      if (!next || taskRepo(next) !== repo) break;
-      parent = next;
-    }
-    const task = linkedTask(record, parent.id);
-    return withTask(s, task ?? { revision: record.version });
-  }
-
   async deleteArchivedTasks(tasks: ParsedParams<'session.deleteArchivedTasks'>['tasks']) {
     return this.#writeTasks(async () => {
       await this.#commitTasks(withoutArchivedTasks(this.#records(), tasks));
-      const updated: SessionSummary[] = [];
-      for (const repo of new Set(tasks.map((t) => t.repoId)))
-        updated.push(...this.#refresh(repo, this.tasksOf(repo)));
-      return updated;
     });
   }
 
@@ -224,29 +216,15 @@ export class SessionStore {
     this.#tasks = next;
   }
 
-  /** One file for all projects. Check the revision and derive links inside the same queue as the write. */
-  saveTask(repo: string, change: TaskChange): Promise<SessionSummary[] | undefined> {
+  /** One file for all projects. The revision is checked inside the same queue as the write. False: no change. */
+  saveTask(repo: string, change: TaskChange): Promise<boolean> {
     return this.#writeTasks(async () => {
       const records = this.#records();
       const record = change(structuredClone(this.tasksOf(repo)));
-      if (!record) return;
+      if (!record) return false;
       await this.#commitTasks(new Map(records).set(repo, record));
-      return this.#refresh(repo, record);
+      return true;
     });
-  }
-
-  #refresh(repo: string, record: RepoTasks) {
-    const updated: SessionSummary[] = [];
-    for (const e of this.#entries.values()) {
-      if (taskRepo(e.summary) !== repo) continue;
-      const projected = this.#project(e.summary, repo, record);
-      if (e.summary.taskRevision === projected.taskRevision && e.summary.task?.id === projected.task?.id)
-        continue;
-      if (e.summary.task?.id !== projected.task?.id) delete e.canOfferTask;
-      e.summary = projected;
-      updated.push(e.summary);
-    }
-    return updated;
   }
 
   /**
@@ -356,16 +334,14 @@ export class SessionStore {
       this.#log.error('repository tasks unavailable', { error: String(err) });
       this.#tasks = undefined;
       for (const e of entries) {
-        e.unmigratedTask = e.summary.task;
-        delete e.summary.task;
-        delete e.summary.taskRevision;
+        e.unmigratedTask = (e.summary as LegacySummary).task;
+        forget(e);
       }
       return;
     }
     for (const e of entries) {
-      const legacy = e.summary.task;
-      const record = this.#tasks.get(taskRepo(e.summary));
-      if (record) e.summary = this.#project(e.summary, taskRepo(e.summary), record);
+      const legacy = (e.summary as LegacySummary).task;
+      forget(e);
       if (legacy) this.save(e);
     }
   }
@@ -390,9 +366,11 @@ export class SessionStore {
     const next = prev
       .then(async () => {
         if (!this.#entries.has(id)) return false;
-        const { task: _task, taskRevision: _revision, taskOffer: _offer, ...summary } = e.summary;
+        const summary: LegacySummary = e.unmigratedTask
+          ? { ...e.summary, task: e.unmigratedTask }
+          : e.summary;
         const p: Persisted = {
-          summary: e.unmigratedTask ? { ...summary, task: e.unmigratedTask } : summary,
+          summary,
           items: e.items,
           ...(e.prunedSendIds?.length ? { prunedSendIds: e.prunedSendIds } : {}),
         };
@@ -410,6 +388,7 @@ export class SessionStore {
         if (e.notes?.length) p.notes = e.notes;
         if (e.heldHub) p.heldHub = e.heldHub;
         if (e.firstPrompt) p.firstPrompt = e.firstPrompt;
+        if (e.taskOffered) p.taskOffered = true;
         if (e.userTitle) p.userTitle = true;
         if (e.formerExternalIds?.length) p.formerExternalIds = e.formerExternalIds;
         await writeJson(path.join(this.#dir, `${id}.json`), p, 'compact');

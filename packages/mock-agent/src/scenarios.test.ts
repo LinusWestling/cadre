@@ -43,20 +43,6 @@ describe('scenario files', () => {
     }
   });
 
-  it('uses the live numeric revision and edited title for optional task proposals', () => {
-    for (const name of ['task-offer', 'task-scope']) {
-      const { steps } = pickScenario(`#scenario:${name}`, name === 'task-offer' ? 0 : 1, {}).scenario;
-      expect(steps[0]).toMatchObject({ type: 'hub', tool: 'get_task', save: 'current' });
-      expect(steps[1]).toMatchObject({ type: 'hub', tool: 'offer_task' });
-      if (steps[1]?.type !== 'hub') throw new Error('Missing proposal');
-      const current = { revision: 8, task: { title: 'Edited by the user' } };
-      expect(fillArgs(steps[1].args, { current })).toMatchObject({
-        revision: 8,
-        title: name === 'task-scope' ? current.task.title : 'Offline tide charts',
-      });
-    }
-  });
-
   it('every scenario is listed in scenarios/README.md', () => {
     const readme = readFileSync(path.join(SCENARIO_DIR, 'README.md'), 'utf8');
     for (const s of all) expect(readme, s.name).toContain(`\`${s.name}\``);

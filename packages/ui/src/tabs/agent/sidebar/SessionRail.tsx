@@ -43,16 +43,23 @@ export function SessionRail({
   // Like the sidebar: a sub-agent is shown by the session it runs in.
   const byId = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions]);
   const selected = open && sidebarAnchor(open, byId);
-  const { groups, pins, ranks, pointer } = useAttentionOrder(sessions, perms, visits);
-  const tasks = useTaskNavigation(pins, onSelect);
+  const { groups, activeTasks, ranks, pointer } = useAttentionOrder(sessions, perms, visits);
+  const tasks = useTaskNavigation(groups);
   return (
     <>
-      {tasks.inspector && (
+      {tasks.pane && (
         <Pane as="aside" className="side sx sx-task-rail">
-          {tasks.inspector}
+          {tasks.pane}
         </Pane>
       )}
-      <Pane as="aside" hidden={!!tasks.inspector} className="irail" data-testid="session-rail" {...pointer}>
+      <Pane
+        as="aside"
+        ref={tasks.chats}
+        hidden={!!tasks.pane}
+        className="irail"
+        data-testid="session-rail"
+        {...pointer}
+      >
         <span className="btn icon ghost" title="Sessions">
           <Icon name="side" />
         </span>
@@ -67,11 +74,9 @@ export function SessionRail({
           <Icon name="cycle" />
         </button>
         {groups.map(({ g, tree }) => {
-          const pin = pins.get(g.repoId);
-
           return (
             <div key={g.repoId} className={`sx-rail-group${g.needs > 0 ? ' need' : ''}`}>
-              <TaskGroupButton rail group={g} count={pin?.length ?? 0} open={tasks.open} />
+              <TaskGroupButton rail group={g} active={activeTasks} open={tasks.open} />
               {[...rowsOf(tree)].map((s) => {
                 const rank = ranks.get(s.id)?.rank;
                 const status =

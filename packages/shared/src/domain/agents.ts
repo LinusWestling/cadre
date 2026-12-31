@@ -200,6 +200,7 @@ export interface PendingRelaunch {
 }
 
 /** Shared by the repository and its worktrees, independent of chat titles and turn state. */
+/** One entry in the user's own list. Agents can suggest a new one, and never read or change any. */
 export interface SessionTask {
   /** Absent only in the oldest chat files. */
   id?: string;
@@ -210,7 +211,7 @@ export interface SessionTask {
   criteria: { text: string; met: boolean; evidence: string }[];
   completed: boolean;
   revision: number;
-  /** Chats that contributed to this task and their handoffs. Other parents can see it too. */
+  /** Chats linked to this task before tasks became the user's own list. */
   sessionIds: string[];
   /** Names of earlier tasks combined on upgrade. */
   mergedTitles?: string[];
@@ -238,11 +239,8 @@ export interface SessionSummary {
   title: string;
   /** The main repository when this linked checkout was opened as a separate project. */
   taskRepoId?: string;
-  /** Current repository task version, including after archive or deletion. Absent before the first task. */
-  taskRevision?: number;
-  /** One nonblocking offer in this chat. For an existing task, criteria are additions only. */
-  taskOffer?: { id: string; taskId?: string; title: string; criteria: string[]; revision: number };
-  task?: SessionTask;
+  /** A new task an agent suggests for the user's list. Nothing is saved until the user adds it. */
+  taskOffer?: { id: string; title: string; items: string[] };
   /** A handoff continues a chat without becoming a delegated child. */
   handoffFromId?: string;
   state: SessionState;
@@ -646,10 +644,6 @@ export interface SessionFileData {
 export type ChatItem =
   | {
       kind: 'user';
-      /** Exact task version the user asked to remove. */
-      deleteTaskRevision?: number;
-      deleteTaskId?: string;
-      deleteTaskRepoId?: string;
       id: string;
       /** Echo for optimistic confirmation across reconnects. Never the server item id. */
       clientSendId?: string;

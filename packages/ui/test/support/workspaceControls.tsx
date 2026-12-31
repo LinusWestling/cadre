@@ -4,13 +4,23 @@ import '../../src/design/app.css';
 import { TaskGroupButton, useTaskNavigation } from '../../src/tabs/agent/sidebar/TaskNavigation.tsx';
 import '../../src/tabs/agent/agent.css';
 
-import type { AgentBackendInfo, Automation, Connector } from '@aieditor/shared';
+import type {
+  AgentBackendInfo,
+  Automation,
+  Connector,
+  MethodParams,
+  SessionSummary,
+  SessionTask,
+} from '@aieditor/shared';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import type { ApiClient } from '../../src/api/client.ts';
 import { ApiContext } from '../../src/api/context.ts';
+import { Pane } from '../../src/design/Pane.tsx';
 import { MessageBubble } from '../../src/domains/sessions/components/MessageBubble.tsx';
+import { useRepoTasks } from '../../src/domains/sessions/data.ts';
 import { QuickAppearance } from '../../src/domains/settings/QuickAppearance.tsx';
+import { showTask } from '../../src/state/reviewLink.ts';
 import { Automations } from '../../src/tabs/agent/automations/Automations.tsx';
 import { FakeApi, flush } from './fakeApi.ts';
 
@@ -233,27 +243,45 @@ async function checkAutomations() {
   area.remove();
 }
 
-const group = { repoId: 'checkout', name: 'Shop' };
+/** The user's task list: the sidebar gives way to it, and everything in it works by keyboard and on failure. */
+let list: SessionTask[] = Array.from({ length: 24 }, (_, i) => ({
+  id: `t${i}`,
+  title: 'Long task title '.repeat(5) + i,
+  criteria: i ? [] : ['one', 'two'].map((text) => ({ text, met: false, evidence: '' })),
+  completed: false,
+  revision: i + 1,
+  sessionIds: [],
+}));
+let version = 24;
+const archivedTasks: SessionTask[] = [];
+const snapshot = () => ({
+  versions: { repo: version },
+  active: list.map((task) => ({ repoId: 'repo', task })),
+  archived: archivedTasks.map((task) => ({ repoId: 'repo', task })),
+});
+const saveTask = ({ taskId, revision, title, criteria, completed }: MethodParams<'session.saveTask'>) => {
+  const id = taskId ?? `new${version}`;
+  if (taskId && list.find((t) => t.id === id)?.revision !== revision) throw new Error('changed');
+  const task: SessionTask = { id, title, criteria, completed, sessionIds: [], revision: ++version };
+  list = taskId ? list.map((t) => (t.id === id ? task : t)) : [...list, task];
+  api.emit('session.tasksChanged', snapshot());
+  return task;
+};
+const chat = { id: 'c', repoId: 'checkout', taskRepoId: 'repo', title: 'Chat' } as SessionSummary;
+const group = { repoId: 'checkout', name: 'Shop', sessions: [chat], needs: 1 };
 function Tasks() {
-  const pins = Array.from({ length: 24 }, (_, i) => ({
-    repoId: 'repo',
-    chatId: 'chat',
-    task: {
-      id: String(i),
-      title: 'Long task title '.repeat(5) + i,
-      criteria: [],
-      completed: false,
-      revision: 1,
-      sessionIds: [],
-    },
-  }));
-  const { inspector, open } = useTaskNavigation(new Map([[group.repoId, pins]]), () => {});
+  const { active } = useRepoTasks();
+  const { chats, open, pane } = useTaskNavigation([{ g: group }]);
   return (
     <>
-      <aside className="panel side sx" hidden={!!inspector}>
-        <TaskGroupButton group={group} count={pins.length} open={open} />
-      </aside>
-      {inspector && <aside className="panel side sx">{inspector}</aside>}
+      <Pane as="aside" ref={chats} className="side sx" hidden={!!pane}>
+        <TaskGroupButton group={group} active={active} open={open} />
+      </Pane>
+      {pane && (
+        <Pane as="aside" className="side sx">
+          {pane}
+        </Pane>
+      )}
     </>
   );
 }
@@ -262,50 +290,164 @@ async function checkTasks() {
   area.className = 'sx-wrap';
   area.style.width = '240px';
   area.style.height = '420px';
-  document.body.append(area);
+  // Menus open in the app window.
+  const host = document.createElement('div');
+  host.className = 'win app';
+  host.append(area);
+  document.body.append(host);
   const root = createRoot(area);
+  const toasts: { text: string; undo?: () => void }[] = [];
+  const toast = (text: string, _tone?: string, action?: { run: () => void }) =>
+    void toasts.push({ text, ...(action && { undo: action.run }) });
+  api.answer('session.listTasks', snapshot).answer('session.saveTask', saveTask);
+  const refuse = () => {
+    throw new Error('offline');
+  };
   flushSync(() =>
     root.render(
-      <ApiContext.Provider value={{ api: api as unknown as ApiClient, conn: 'open', toast: () => {} }}>
+      <ApiContext.Provider value={{ api: api as unknown as ApiClient, conn: 'open', toast }}>
         <Tasks />
       </ApiContext.Provider>,
     ),
   );
-  const button = (selector: string) => area.querySelector<HTMLButtonElement>(selector)!;
-  const click = (selector: string) => flushSync(() => button(selector).click());
-  const pressEscape = () =>
-    flushSync(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
-  const trigger = button('.sx-tasks');
-  const collapsed = area.querySelectorAll('button').length === 1 && trigger.textContent?.includes('24');
-  click('.sx-tasks');
-  const focused = document.activeElement === button('[data-testid=inspector-chats]');
-  const list = button('.ti-list');
-  const rows = area.querySelectorAll('.ti-row');
-  const fits =
-    list.scrollWidth <= list.clientWidth && list.scrollHeight > list.clientHeight && rows.length === 24;
-  click('.ti-row');
-  const detail = button('.ti-detail-body');
-  const inline =
-    !area.querySelector('[role=dialog]') && detail.scrollWidth <= detail.clientWidth && list.hidden;
-  api.answer('session.archiveTask', () => {
-    throw new Error('Revision changed');
-  });
-  click('[data-testid=inspector-archive]');
   await flush();
-  const retry = button('[data-testid=inspector-retry]');
-  api.answer('session.archiveTask', () => null);
-  flushSync(() => retry.click());
-  await flush();
-  const recovered = api.callsOf('session.archiveTask') === 2 && !area.querySelector('[role=alert]');
-  pressEscape();
-  const returned = document.activeElement === rows[0];
-  pressEscape();
-  document.body.dataset.tasks = String(
-    collapsed && focused && recovered && fits && inline && returned && document.activeElement === trigger,
+  const failed: string[] = [];
+  const $ = <T extends HTMLElement = HTMLButtonElement>(selector: string) => area.querySelector<T>(selector)!;
+  const click = async (target: string | (() => HTMLElement | null | undefined)) => {
+    const el = await until(() => (typeof target === 'string' ? $(target) : target()));
+    if (!el) throw new Error(`nothing to click: ${target} (failed: ${failed.join(', ')})`);
+    el.focus();
+    flushSync(() => el.click());
+    await flush();
+  };
+  const key = async (name: string) => {
+    const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true });
+    flushSync(() => document.activeElement!.dispatchEvent(event));
+    await flush();
+  };
+  const type = (el: HTMLInputElement | HTMLTextAreaElement, text: string) => {
+    const proto = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, text);
+    flushSync(() => el.dispatchEvent(new Event('input', { bubbles: true })));
+  };
+  const byText = (text: string) =>
+    [...area.querySelectorAll('button')].find((b) => b.textContent === text) as HTMLButtonElement;
+  // A render can come later on a busy machine: wait for what is expected, not for a number of ticks.
+  const until = async <T,>(read: () => T) => {
+    for (let i = 0; i < 40 && !read(); i++) await new Promise((r) => setTimeout(r, 5));
+    return read();
+  };
+  const check = async (what: string, ok: () => unknown) => void ((await until(ok)) || failed.push(what));
+  const open = (id: string) => list.find((t) => t.id === id);
+
+  const trigger = $('.sx-tasks');
+  await check('count in the group', () => trigger.textContent?.includes('24'));
+  await click(() => trigger);
+  await check('focus on the way back', () => document.activeElement === $('[data-testid=task-back]'));
+  await check('says who waits', () => $('.tl-needs')?.textContent === '1 needs you');
+  const scroll = $('.tl-list .tl-scroll');
+  await check(
+    'fits',
+    () => scroll.scrollWidth <= scroll.clientWidth && scroll.scrollHeight > scroll.clientHeight,
   );
+
+  // A task that could not be saved keeps its words.
+  const add = $<HTMLInputElement>('.tl-list [data-testid=task-add]');
+  add.focus();
+  type(add, 'Plan the launch');
+  api.answer('session.saveTask', refuse);
+  await key('Enter');
+  await check('add failure', () => add.value === 'Plan the launch' && $('.tl-list [role=alert]'));
+  api.answer('session.saveTask', saveTask);
+  await key('Enter');
+  await check(
+    'added',
+    () => add.value === '' && list.at(-1)?.title === 'Plan the launch' && document.activeElement === add,
+  );
+
+  await click('[data-testid=task-row]');
+  const detail = $('.tl-detail .tl-scroll');
+  await check('detail fits', () => detail.scrollWidth <= detail.clientWidth && $('.tl-list').hidden);
+  api.answer('session.saveTask', refuse);
+  await click('[data-testid=task-tick]');
+  await flush();
+  await check('tick taken back', () => !$('.tl-item.done') && $('.tl-detail [role=alert]'));
+  api.answer('session.saveTask', saveTask);
+  await click(() => byText('Retry'));
+  await check(
+    'tick retried',
+    () => $('.tl-item.done') && open('t0')?.criteria[0]?.met && !$('.tl-detail [role=alert]'),
+  );
+
+  // Escape leaves the field, not the task. Enter saves.
+  await click(() => byText('two'));
+  type($<HTMLTextAreaElement>('.tl-edit'), 'three');
+  await key('Escape');
+  await check('edit cancelled', () => byText('two') && document.activeElement === byText('two'));
+  await click(() => byText('two'));
+  type($<HTMLTextAreaElement>('.tl-edit'), 'three');
+  await key('Enter');
+  await check('edit saved', () => open('t0')?.criteria[1]?.text === 'three');
+
+  await click('[aria-label="Remove three"]');
+  await flush();
+  await check('item removed', () => open('t0')?.criteria.length === 1 && toasts.at(-1)?.text === 'Removed');
+  toasts.at(-1)?.undo?.();
+  await flush();
+  await check('item back', () => open('t0')?.criteria[1]?.text === 'three');
+
+  await click(() => area.querySelectorAll<HTMLElement>('[data-testid=task-tick]')[1]);
+  await click('[data-testid=task-finish]');
+  await flush();
+  const rows = () => [...area.querySelectorAll<HTMLElement>('[data-testid=task-row]')];
+  await check(
+    'finished',
+    () => open('t0')?.completed && rows().length === 24 && $('.tl-list').hidden === false,
+  );
+  await check('finished fold', () => $('[data-testid=task-finished]')?.textContent === 'Finished 1');
+  toasts.at(-1)?.undo?.();
+  await flush();
+  await check('finish undone', () => !open('t0')?.completed && rows().length === 25);
+
+  // Asked for from a chat. A task removed on another device gives way to the list.
+  flushSync(() => showTask({ repoId: 'repo', taskId: 't3' }));
+  await flush();
+  await check('shown from a chat', () => $('.tl-detail .tl-title')?.textContent?.trim().endsWith('3'));
+  api.answer('session.archiveTask', ({ taskId, revision }) => {
+    if (!(open(taskId!)?.revision === revision)) failed.push('current revision');
+    archivedTasks.push(...list.filter((t) => t.id === taskId));
+    list = list.filter((t) => t.id !== taskId);
+    version++;
+    api.emit('session.tasksChanged', snapshot());
+    return null;
+  });
+  await click('[data-testid=task-more]');
+  await key('Escape');
+  await check(
+    'Escape closes the menu first',
+    () => !document.querySelector('[role=menu]') && $('.tl-detail'),
+  );
+  await click('[data-testid=task-more]');
+  await click(() => document.querySelector<HTMLElement>('[data-testid=task-remove]'));
+  await flush();
+  await check('task removed', () => !open('t3') && toasts.at(-1)?.undo && !$('.tl-detail'));
+
+  await click('[data-testid=task-row]');
+  await key('Escape');
+  await check('back on its row', () => document.activeElement === rows()[0]);
+  await key('Escape');
+  await check('back to the chats', () => !$('.tl') && document.activeElement === trigger);
+  await click(() => trigger);
+  await key('Escape');
+  await check('back on Tasks', () => document.activeElement === trigger);
+  document.body.dataset.tasks = failed.join(', ') || 'true';
   root.unmount();
+  host.remove();
 }
-void checkTasks().then(checkAutomations).then(checkQuickAppearance);
+void checkTasks()
+  .catch((error: Error) => (document.body.dataset.tasks = String(error.stack)))
+  .then(checkAutomations)
+  .then(checkQuickAppearance);
 
 /** The profile menu's look controls save on click, and Undo saves only the previous value back. */
 async function checkQuickAppearance() {

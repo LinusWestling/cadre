@@ -1,0 +1,218 @@
+/* The user's task list and one task, filling the sidebar column. */
+.tl {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  outline: 0;
+  font-size: var(--t-md);
+  line-height: 1.45;
+}
+.tl-list,
+.tl-detail {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.tl-list[hidden] {
+  display: none;
+}
+.tl-back {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 38px;
+  padding: var(--s1) var(--s3);
+  border-bottom: 1px solid var(--line);
+  color: var(--text-2);
+  text-align: left;
+}
+.tl-needs {
+  flex: none;
+  gap: var(--s1h);
+  color: var(--warn);
+}
+.tl-head {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  padding: var(--s3) var(--s4) var(--s2);
+}
+.tl-name {
+  align-items: flex-start;
+  padding: var(--s3) var(--s2) var(--s1) 10px;
+}
+.tl-title {
+  font-size: var(--t-lg);
+  font-weight: 600;
+}
+.tl-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0 var(--s2) var(--s3);
+}
+.tl-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: var(--s2);
+  border-radius: var(--r1);
+  text-align: left;
+}
+.tl-row .grow {
+  min-width: 0;
+}
+.tl-row .ell {
+  display: block;
+}
+.tl-back:hover,
+.tl-row:hover,
+.tl-item:hover,
+.tl-item:focus-within,
+.tl-text:not(:disabled):hover {
+  background: var(--hover);
+}
+.tl :is(.tl-back, .tl-row, .tl-fold, .tl-text):focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: -2px;
+}
+.tl-add {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  border-radius: var(--r1);
+  color: var(--text-3);
+}
+.tl-add > .i {
+  flex: none;
+  width: 14px;
+  margin: 0 10px 0 9px;
+}
+.tl-list .tl-add > .i {
+  margin: 0 15px 0 13px;
+}
+.tl-add input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--s2) 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+}
+.tl-add input::placeholder {
+  color: var(--text-3);
+}
+.tl-fold {
+  display: flex;
+  align-items: center;
+  gap: var(--s1h);
+  width: 100%;
+  min-height: 32px;
+  margin-top: var(--s2);
+  padding: 0 var(--s2) 0 13px;
+  border-radius: var(--r1);
+  text-align: left;
+}
+.tl-fold:hover {
+  color: var(--text);
+}
+.tl-item {
+  display: flex;
+  align-items: flex-start;
+  min-height: 34px;
+  border-radius: var(--r1);
+}
+.tl-item > .chk {
+  position: relative;
+  margin: 10px 9px 0 8px;
+  transition: transform 120ms ease-out;
+}
+/* A larger target than the box that is drawn. */
+.tl-item > .chk::before {
+  content: "";
+  position: absolute;
+  inset: -10px -9px;
+}
+.tl-item > .chk:active:not(:disabled) {
+  transform: scale(0.9);
+}
+.tl-item.done .tl-text {
+  color: var(--text-2);
+}
+.tl-item > .btn {
+  margin: 5px var(--s1) 0 0;
+}
+@media (hover: hover) {
+  .tl-item:not(:hover):not(:focus-within) > .btn {
+    opacity: 0;
+  }
+}
+.tl-text,
+.tl-edit {
+  min-width: 0;
+  padding: 7px var(--s1h);
+  border: 1px solid transparent;
+  border-radius: var(--r1);
+  text-align: left;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.tl :is(.tl-text, .tl-edit).grow {
+  flex: 1;
+}
+.tl-name > .btn {
+  margin-top: 5px;
+}
+.tl-text:not(:disabled) {
+  cursor: text;
+}
+.tl-text:disabled {
+  opacity: 1;
+}
+.tl-item .tl-text:hover {
+  background: none;
+}
+.tl-edit {
+  display: block;
+  field-sizing: content;
+  resize: none;
+  outline: 0;
+  border-color: var(--ac-line);
+  background: var(--sunk);
+  color: var(--text);
+  font-family: inherit;
+}
+.tl-edit:not(.tl-title) {
+  font-size: inherit;
+}
+.tl-note {
+  margin: 0 0 var(--s2);
+  padding-inline: var(--s2);
+  overflow-wrap: anywhere;
+}
+.tl-err {
+  display: flex;
+  gap: var(--s2);
+  padding: 0 var(--s2) var(--s2) 38px;
+}
+.tl-foot {
+  flex: none;
+  padding: var(--s2) var(--s3) var(--s3);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tl-item > .chk {
+    transition: none;
+  }
+}

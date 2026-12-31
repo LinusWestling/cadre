@@ -58,9 +58,6 @@ export function runFakeHub({ input, output, env = process.env }: FakeHubOptions)
     }),
     list_model: () => tools.list_agents({}),
     offer_task: () => ({ shown: true }),
-    get_task: () => ({ task: null, revision: 0 }),
-    update_task: () => 'Task changes require a live repository.',
-    delete_task: () => 'Task changes require a live repository.',
     add_connector: () => ({ status: 'pending_desktop_review', request_id: 'connector' }),
     create_automation: () => ({ status: 'pending_desktop_review', request_id: 'automation', needs: [] }),
     list_automations: () => ({

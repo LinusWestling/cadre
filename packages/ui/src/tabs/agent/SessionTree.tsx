@@ -26,7 +26,7 @@ import { clampSide, parseSideWidth, SIDE_DEFAULT, SIDE_MAX, SIDE_MIN, WIDTH_KEY 
 import { RepositoryGroup } from './sidebar/RepositoryGroup.tsx';
 import { type RowEnv, SessionRow } from './sidebar/SessionRow.tsx';
 import { SidebarHead } from './sidebar/SidebarHead.tsx';
-import { TaskGroupButton, useTaskNavigation } from './sidebar/TaskNavigation.tsx';
+import { openTasks, TaskGroupButton, useTaskNavigation } from './sidebar/TaskNavigation.tsx';
 import { useAttentionOrder } from './sidebar/useAttentionOrder.ts';
 import { useSidebarState } from './sidebar/useSidebarState.ts';
 
@@ -135,7 +135,7 @@ export function SessionTree({
   );
   const byId = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions]);
   const autoResumes = useAutoResumeLabels(sessions);
-  const { groups, pins, archivedTasks, ranks, pointer, spawnApprovals } = useAttentionOrder(
+  const { groups, activeTasks, archivedTasks, ranks, pointer, spawnApprovals } = useAttentionOrder(
     every,
     requests,
     visits,
@@ -281,21 +281,16 @@ export function SessionTree({
   const visible = groups.flatMap(({ g, tree, foldRank }) => {
     const repoMatch = matches(g.name);
     const shown = tree.roots.filter((r) => repoMatch || keeps(tree, r, q));
-    const shownPins = (pins.get(g.repoId) ?? []).filter(
-      (pin) => repoMatch || matches(pin.task.title) || shown.some((s) => s.id === pin.chatId),
-    );
-    if (q && !shown.length && !shownPins.length) return [];
+    const open = openTasks(g, activeTasks);
+    if (q && !repoMatch && !shown.length && !open.some((task) => matches(task.title))) return [];
     const folded = isFolded(g, ui.repoFolds, {
       current: repo?.id,
       defaultOpen: !!q || foldRank < 3 || g.total === 0,
     });
-    return [{ g, tree, shown, folded, shownPins }];
+    return [{ g, tree, shown, folded, open: open.length }];
   });
 
-  const tasks = useTaskNavigation(
-    new Map(visible.map(({ g, shownPins }) => [g.repoId, shownPins])),
-    onSelect,
-  );
+  const tasks = useTaskNavigation(groups);
 
   /* The unsent new-session row. It belongs to the repository it will start in: inside that group when it has one. */
   const draftRepo = draft?.repoId ?? repo?.id;
@@ -322,15 +317,16 @@ export function SessionTree({
     </div>
   );
 
-  const none = active.length === 0 && archived.length === 0 && !pins.size && !archivedTasks.length && !draft;
+  const none =
+    active.length === 0 && archived.length === 0 && !groups.length && !archivedTasks.length && !draft;
   return (
     <Panes className={`sx-wrap${side.dragging ? ' drag' : ''}`} style={{ width: side.size }}>
-      {tasks.inspector && (
+      {tasks.pane && (
         <Pane as="aside" className="side sx">
-          {tasks.inspector}
+          {tasks.pane}
         </Pane>
       )}
-      <Pane as="aside" hidden={!!tasks.inspector} className="side sx" data-testid="session-tree">
+      <Pane as="aside" ref={tasks.chats} hidden={!!tasks.pane} className="side sx" data-testid="session-tree">
         <SidebarHead
           filter={ui.filter}
           automation={automation}
@@ -352,12 +348,8 @@ export function SessionTree({
                     : 'Nothing matches'}
                 </div>
               )}
-              {visible.map(({ g, tree: t, folded, shown, shownPins }) => {
-                const sum = g.total
-                  ? attentionCounts(g)
-                  : shownPins.length === 1
-                    ? '1 task'
-                    : `${shownPins.length} tasks`;
+              {visible.map(({ g, tree: t, folded, shown, open }) => {
+                const sum = g.total ? attentionCounts(g) : open === 1 ? '1 task' : `${open} tasks`;
                 const approval = approvals.find((p) => {
                   const owner = byId.get(p.sessionId);
                   return owner?.repoId === g.repoId && !owner.archived;
@@ -381,7 +373,7 @@ export function SessionTree({
                     onNew={() => onNewIn(g.repoId)}
                     onReview={approval && (() => reviewApproval(approval.sessionId))}
                   >
-                    <TaskGroupButton group={g} count={shownPins.length} open={tasks.open} />
+                    <TaskGroupButton group={g} active={activeTasks} open={tasks.open} />
                     {shown.map((s) => row(t, s))}
                   </RepositoryGroup>
                 );

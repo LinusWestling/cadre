@@ -58,7 +58,7 @@ All other exports below are internal to their tab.
 | `hub/ChildBreadcrumb.tsx` | Parent/child session navigation. |
 | `sidebar/SessionRail.tsx` | Full session tree/rail composition and row actions. |
 | `sidebar/RepositoryGroup.tsx` | Framed repository with a sticky header, approval shortcut, draft and Tasks shortcut. |
-| `sidebar/TaskNavigation.tsx` | Groups active tasks in the tree and rail, and restores focus. `sidebar/TaskInspector.tsx` shows the searchable task list and details in place. |
+| `sidebar/TaskNavigation.tsx` | The Tasks row of every group, and the user's list in the sidebar's place: focus, Escape and requests from a chat. `TaskList.tsx` and `TaskDetail.tsx` are its two levels, `TaskParts.tsx` their fields. |
 | `sidebar/ArchiveDock.tsx` | One chat and task archive with a count and bulk selection scoped to the current search. `sidebar/archiveList.ts` pairs tasks with matching chats and resolves selected rows. |
 | `sidebar/SessionRow.tsx` | One session card: title, status, children, limits, permission and context actions. |
 | `sidebar/SidebarHead.tsx` | Search, Automations and new session. Right-click or press Down on + for per-repository creation and CLI resume. |

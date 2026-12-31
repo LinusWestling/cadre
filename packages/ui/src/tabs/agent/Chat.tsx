@@ -28,8 +28,7 @@ import { AgentLanes, type LaneReveal } from '../../domains/sessions/components/A
 import { QuestionCard } from '../../domains/sessions/components/QuestionCard.tsx';
 import { SessionLimits } from '../../domains/sessions/components/SessionLimits.tsx';
 import { SpawnCards } from '../../domains/sessions/components/SpawnCard.tsx';
-import { TaskHeader } from '../../domains/sessions/components/TaskHeader.tsx';
-import { TaskOffer, TaskUpdates } from '../../domains/sessions/components/TaskOffer.tsx';
+import { TaskOffer } from '../../domains/sessions/components/TaskOffer.tsx';
 import { sessionControlLock } from '../../domains/sessions/composer.ts';
 import {
   useLanes,
@@ -42,7 +41,6 @@ import { claimPermissions, laneBoard, linkAgentCalls, ownSubagents } from '../..
 import { agentParts } from '../../domains/sessions/list.ts';
 import { isBusy, isQuestionRequest, toolCalls, worktreeLabel } from '../../domains/sessions/logic.ts';
 import { useStopping } from '../../domains/sessions/stopping.ts';
-import { canTrack, checkEvidence, taskFor, taskUpdateKey } from '../../domains/sessions/task.ts';
 import { makeRel, withoutAsked } from '../../domains/sessions/timeline.ts';
 import { useMarkSessionOpened } from '../../domains/sessions/visits.ts';
 import { UsageStrip } from '../../domains/usage/UsageStrip.tsx';
@@ -55,7 +53,6 @@ import { Composer, type ComposerHandle, type ComposerImage } from './Composer.ts
 import { useDraftSends } from './draftSends.ts';
 import { CrashCard, LoginCard, RateCard } from './Failures.tsx';
 import { ChangesButton, FinishBar, useFinishBar } from './FinishBar.tsx';
-import { readyTaskResult, reviewTarget, taskCheckout, taskContext } from './finishBarState.ts';
 import { AutoDelegateControl, ReportActions, reportedChildren, requestHandoff } from './hub/index.ts';
 import { InlineReview, type Inspection } from './InlineReview.tsx';
 import { MapNotices } from './MapFeed.tsx';
@@ -81,8 +78,6 @@ export function Chat({
   s,
   parent,
   sessions,
-  taskSessions,
-  taskView,
   info,
   perms,
   repoPath,
@@ -100,9 +95,6 @@ export function Chat({
   s: SessionSummary;
   parent: SessionSummary | undefined;
   sessions: SessionSummary[];
-  /** Includes linked worktrees opened separately in the sidebar. */
-  taskSessions: SessionSummary[];
-  taskView: { expanded: boolean; setExpanded: (open: boolean) => void };
   info: AgentBackendInfo | undefined;
   perms: PermissionRequest[];
   repoPath: string | undefined;
@@ -130,9 +122,7 @@ export function Chat({
   const [modePending, setModePending] = useState(false);
   const [revert, setRevert] = useState<{ call: ToolCall; change: FileChange } | null>(null);
 
-  const [tracking, setTracking] = useState(false);
-  const usage = useUsageInspector(taskView, true);
-  const task = taskFor(s, taskSessions);
+  const usage = useUsageInspector(true);
 
   const actions = useSessionActions(s.id);
   const sends = useSend(s.id);
@@ -174,9 +164,6 @@ export function Chat({
   const showLane = (lane: string) => setShown({ lane, n: Date.now() });
   const spawnReqs = useSpawnRequests(s.id);
   const { finish, worktrees } = useFinishBar(s, sessions, items, loaded && !sends.pending.length);
-  const taskResult = readyTaskResult(finish?.task);
-  const taskReview =
-    finish?.wt?.repoId && taskResult ? reviewTarget(finish.wt.repoId, taskResult) : undefined;
   const reported = useMemo(() => reportedChildren(items, s.id), [items, s.id]);
   const inFolder = repo?.kind === 'folder';
   const inWt = !inFolder && wtLabel(s, repoPath) !== 'main checkout';
@@ -295,7 +282,7 @@ export function Chat({
   const meta = [inFolder ? 'folder' : inWt ? 'separate worktree' : 'main checkout'];
   const chat = (
     <Pane ref={usage.panel} className="grow rel" data-testid="chat">
-      <div className="col grow ag-main rel task-thread">
+      <div className="col grow ag-main rel">
         <div className="ph ag-ph">
           {back && (
             <button
@@ -342,31 +329,6 @@ export function Chat({
             />
           </div>
         </div>
-        <TaskHeader
-          {...taskView}
-          key={s.id}
-          session={s}
-          sessions={taskSessions}
-          task={task}
-          creating={tracking}
-          onCancel={() => setTracking(false)}
-          onOpen={onSelect}
-          onContinue={() => composer.current?.focus()}
-          onAsk={(text) => composer.current?.verify(text)}
-          onReview={
-            taskReview
-              ? () => {
-                  openInReview(taskReview);
-                  setTab('review');
-                }
-              : () => review(files.paths)
-          }
-          checks={checkEvidence(s, taskResult)}
-          checkout={taskContext(
-            taskCheckout(worktrees, s.worktreePath),
-            finish?.previews.filter((p) => p.sessionId === s.id).length,
-          )}
-        />
         <AgentMap
           view={map}
           items={items}
@@ -467,10 +429,9 @@ export function Chat({
                       )}
                     </div>
                   )}
-                  <TaskUpdates key={s.id} updateKey={taskUpdateKey(items, sends.pending)} task={task} />
                   <ConnectorOffer sessionId={s.id} />
                   <AutomationOffer sessionId={s.id} />
-                  <TaskOffer session={s} task={task} />
+                  <TaskOffer session={s} />
                   <SpawnCards requests={spawnReqs} />
                 </Timeline>
               </div>
@@ -558,8 +519,6 @@ export function Chat({
         <Composer
           ref={composer}
           draftKey={s.id}
-          task={task}
-          onTask={canTrack(s) ? () => (task ? taskView.setExpanded(true) : setTracking(true)) : undefined}
           placeholder={
             map.active && !isChild && !loginNeeded && !crashed ? 'Message the lead agent…' : placeholder
           }
