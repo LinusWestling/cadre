@@ -61,7 +61,7 @@ export function AutomationPage({
       }}
     >
       <div className="auto-head">
-        <button type="button" className="btn ghost auto-back" onClick={onBack}>
+        <button type="button" className="btn ghost auto-back" disabled={busy} onClick={onBack}>
           <Icon name="cl" />
           Automations
         </button>

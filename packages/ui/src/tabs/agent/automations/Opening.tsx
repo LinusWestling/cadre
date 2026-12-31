@@ -110,12 +110,14 @@ export function Opening({
   }, [horizon, job, next, editor, box, small]);
 
   const finish = (run: boolean) => onDone(title.current?.getBoundingClientRect(), run);
+  const root = useRef<HTMLDivElement>(null);
   const latest = useRef(finish);
   useEffect(() => {
     latest.current = finish;
   });
   useEffect(() => {
-    if (!rested) return;
+    // The editor behind it takes no focus any more. Not on Skip: a held Enter would press it.
+    if (!rested) return small ? undefined : root.current?.focus({ preventScroll: true });
     if (!small) return done.current?.focus({ preventScroll: true });
     const timer = setTimeout(() => latest.current(false), 1400);
     return () => clearTimeout(timer);
@@ -130,7 +132,7 @@ export function Opening({
   useEscape(skipAhead);
 
   return (
-    <div className={small ? 'auto-opening small' : 'auto-opening'}>
+    <div ref={root} tabIndex={-1} className={small ? 'auto-opening small' : 'auto-opening'}>
       <span className="vh" role="status">
         {job.name} created. Next run: {next}.
       </span>

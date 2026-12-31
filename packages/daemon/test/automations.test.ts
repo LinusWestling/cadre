@@ -9,6 +9,7 @@ import {
 } from '@aieditor/shared';
 import { afterEach, expect, it, vi } from 'vitest';
 import { registerAutomations } from '../src/modules/automations/index.ts';
+import { integrationProblem } from '../src/modules/automations/stored.ts';
 import { registerConnectors } from '../src/modules/connectors/index.ts';
 import { registerSessions } from '../src/modules/sessions/index.ts';
 import { device, testContext } from './support/context.ts';
@@ -154,8 +155,13 @@ it('does not start while the picked integration is missing, off or has a rejecte
   const turn = async (enabled: boolean) =>
     t.ok('connectors.setEnabled', { name: 'posthog', enabled, revision: (await servers())[0]?.revision });
   await turn(true);
-  const job = await t.save(input);
+  const first = await t.save(input);
   await turn(false);
+  // It can still be edited while it is on, but not be pointed at another one that does not work.
+  await expect(t.save({ ...input, integration: 'linear' }, first)).rejects.toThrow(
+    'linear is not connected.',
+  );
+  const job = await t.save({ ...input, prompt: 'Triage' }, first);
   expect(await t.ok('automations.run', ref(job))).toMatchObject({
     status: 'failed',
     problem: 'posthog is off.',
@@ -269,6 +275,14 @@ it('runs in the mode picked for the automation, else in the default', async () =
   );
 });
 
+it('refuses a server that a session would skip, such as an old installer command', () => {
+  const server = { name: 'shop', transport: 'stdio' as const, enabled: true, env: [], headers: [] };
+  const problem = (command: string, args: string[]) =>
+    integrationProblem({ integration: 'shop' }, [{ ...server, command, args }]);
+  expect(problem('npx', ['-y', 'shop-mcp'])).toBeUndefined();
+  expect(problem('npm', ['install', 'shop-mcp'])).toBe('shop cannot start. Check its command.');
+});
+
 it('moves automations from before D130 over: the project goes into the prompt, the token is dropped', async () => {
   const t = await setup();
   const { id, revision, nextAt } = await t.save(t.input);
@@ -290,6 +304,7 @@ it('moves automations from before D130 over: the project goes into the prompt, t
         { ...run, id: 'failed' },
         { ...run, id: 'preview', preview: true, status: 'ready' },
         { ...run, id: 'ran', status: 'ready', sessionId: 's1' },
+        { ...run, id: 'waiting', status: 'ready' },
       ],
       github: true,
       sentry: 'sentry-token',
@@ -329,6 +344,7 @@ it('moves automations from before D130 over: the project goes into the prompt, t
   expect(runs).toEqual([
     { id: 'failed', at: 1, automationId: id, status: 'failed', problem: 'HTTP 401' },
     { id: 'ran', at: 1, automationId: id, status: 'started', sessionId: 's1' },
+    { id: 'waiting', at: 1, automationId: id, status: 'failed', problem: 'It never started.' },
   ]);
   const [first] = jobs;
   if (!first) throw Error('Missing automation');

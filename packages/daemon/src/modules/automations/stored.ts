@@ -1,4 +1,10 @@
-import type { Automation, AutomationInput, AutomationRun, Connector } from '@aieditor/shared';
+import {
+  type Automation,
+  type AutomationInput,
+  type AutomationRun,
+  type Connector,
+  canLaunchConnector,
+} from '@aieditor/shared';
 
 export interface AutomationData {
   jobs: Automation[];
@@ -60,9 +66,10 @@ export function upgradeAutomations(
       const { id, at, sessionId } = run;
       const base = { id, at, automationId: run.job.id };
       if (sessionId) return [{ ...base, status: 'started', sessionId }];
-      return run.status === 'failed' && !run.preview
-        ? [{ ...base, status: 'failed', problem: run.context }]
-        : [];
+      if (run.preview) return [];
+      return [
+        { ...base, status: 'failed', problem: run.status === 'failed' ? run.context : 'It never started.' },
+      ];
     }),
   };
 }
@@ -74,5 +81,8 @@ export function integrationProblem(
 ) {
   if (!integration) return;
   const server = connectors.find((c) => c.name === integration);
-  return !server ? `${integration} is not connected.` : server.enabled ? undefined : `${integration} is off.`;
+  if (!server) return `${integration} is not connected.`;
+  if (!server.enabled) return `${integration} is off.`;
+  // The same rule as at launch: a server that would be skipped there must not look usable here.
+  return canLaunchConnector(server) ? undefined : `${integration} cannot start. Check its command.`;
 }

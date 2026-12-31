@@ -286,7 +286,11 @@ export function Menu({
       {items.map((it) => (
         <Fragment key={it.testid ?? it.label}>
           {it.divider && <hr className="d" />}
-          {it.heading && <div className="it-cap">{it.heading}</div>}
+          {it.heading && (
+            <div className="it-cap" role="presentation">
+              {it.heading}
+            </div>
+          )}
           <button
             type="button"
             {...(it.checked === undefined

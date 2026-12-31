@@ -45,7 +45,7 @@ import './automations.css';
 /** An agent's draft in the chat it came from. Only the user's Create schedules anything. */
 export function AutomationOffer({ sessionId }: { sessionId: string }) {
   const { proposal, dismiss, dismissing } = useAutomationProposal(sessionId);
-  /** Answered, but still on screen: being created, or playing its opening. */
+  /** Stays on screen whatever the agent does: being edited or created, or playing its opening. */
   const [held, setHeld] = useState<AutomationProposal>();
   const [saved, setSaved] = useState<Automation>();
   const now = useNow(30_000);
@@ -57,7 +57,11 @@ export function AutomationOffer({ sessionId }: { sessionId: string }) {
         proposal={shown}
         now={now}
         dismissing={dismissing}
-        onDismiss={() => void dismiss(shown)}
+        onDismiss={() => {
+          setHeld(undefined);
+          // The agent may have replaced it while the user was editing.
+          if (proposal?.id === shown.id) void dismiss(shown);
+        }}
         onHold={(hold) => setHeld(hold ? shown : undefined)}
         onDone={(job) => {
           setSaved(job);
@@ -110,6 +114,7 @@ function Offer({
   const repoName = repoOptions.find((r) => r.id === draft.repoId)?.label ?? '';
   const change = (nextDraft: (draft: Draft) => Draft) => setDraft(nextDraft);
 
+  const edited = !sameFields(draft, proposal.input);
   const write = async (input: AutomationInput) => {
     const isFirst = loaded && !jobs.length && !openingSeen();
     setEditor(undefined);
@@ -123,7 +128,7 @@ function Offer({
       proposal,
       input,
     );
-    if (!ok) onHold(false);
+    if (!ok) onHold(edited);
   };
   const create = () => {
     const ready = tools.prepare(draft.integration, (name) =>
@@ -188,7 +193,10 @@ function Offer({
             type="button"
             className="btn sm"
             disabled={busy || dismissing}
-            onClick={(e) => setEditor({ origin: e.detail ? e.currentTarget.getBoundingClientRect() : null })}
+            onClick={(e) => {
+              onHold(true);
+              setEditor({ origin: e.detail ? e.currentTarget.getBoundingClientRect() : null });
+            }}
           >
             Edit
           </button>
@@ -223,7 +231,10 @@ function Offer({
           origin={editor.origin}
           width={720}
           closeButton
-          onClose={() => setEditor(undefined)}
+          onClose={() => {
+            setEditor(undefined);
+            onHold(edited);
+          }}
         >
           <form
             className="auto-dialog"
@@ -256,7 +267,7 @@ function Offer({
                 Create
               </button>
             </div>
-            {!sameFields(draft, proposal.input) && (
+            {edited && (
               <button
                 type="button"
                 className="btn ghost sm"

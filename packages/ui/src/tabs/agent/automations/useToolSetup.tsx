@@ -14,6 +14,7 @@ export function useToolSetup() {
   const prepare = (name: string | undefined, ready: (name: string) => void): boolean => {
     const needs = toolNeeds(name, connectors);
     if (!name || !needs) return true;
+    if (turning) return false;
     const off = needs === 'Turn on' && connectors?.find((c) => c.name === name);
     if (off)
       void turnOn(off).then((on) => {
@@ -35,5 +36,5 @@ export function useToolSetup() {
       onClose={() => setSetup(undefined)}
     />
   );
-  return { connectors, prepare, turning, dialog };
+  return { connectors, prepare, dialog };
 }

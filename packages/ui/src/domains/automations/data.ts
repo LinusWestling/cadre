@@ -83,7 +83,7 @@ function useSaving<A extends unknown[]>(write: (api: LiveApi, ...args: A) => Pro
       setBusy(false);
     }
   };
-  return { save, busy, error };
+  return { save, busy, error, clear: () => setError(null) };
 }
 
 /** Create an automation, or change `existing`. */

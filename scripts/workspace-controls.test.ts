@@ -70,6 +70,7 @@ it.skipIf(!chrome && !required)(
     expect(stdout).toContain('data-picker="true"');
     expect(stdout).toContain('data-connect="true"');
     expect(stdout).toContain('data-saved="true"');
+    expect(stdout).toContain('data-kept="true"');
     expect(stdout).toContain('data-dismiss="true"');
     expect(stdout).toContain('data-tasks="true"');
     expect(stdout).toContain('data-quick-look="true"');

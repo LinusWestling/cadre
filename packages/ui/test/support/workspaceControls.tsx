@@ -70,7 +70,7 @@ async function checkAutomations() {
       prompt: 'Tidy up',
       provider: 'codex',
       mode: 'accept-edits',
-      schedule: { kind: 'interval', hours: 24 },
+      schedule: { kind: 'interval', hours: 6, time: '08:00', day: 1 },
       id: 'one',
       revision: 1,
       nextAt: Date.now() + 1e6,
@@ -166,6 +166,69 @@ async function checkAutomations() {
       input.effort === 'high' &&
       input.integration === 'posthog',
   );
+
+  // Another window changed it: the first try says so, and the next one saves this text.
+  const back = () => click(area.querySelector<HTMLElement>('.auto-back'));
+  const rows = Array.from(area.querySelectorAll<HTMLElement>('.auto-open'));
+  await click(rows.find((row) => row.textContent?.includes('Existing')));
+  write(prompt()!, 'Mine');
+  jobs = jobs.map((job) => (job.id === 'one' ? { ...job, prompt: 'Theirs', revision: 2 } : job));
+  api.emit('automations.changed', { jobs, runs: [] });
+  await flush();
+  api.answer('automations.save', ({ input, existing }) => {
+    const old = jobs.find((job) => job.id === existing?.id);
+    if (existing && old?.revision !== existing.revision) throw new Error('It was changed');
+    const job = { ...input, id: old?.id ?? 'three', revision: (old?.revision ?? 0) + 1, nextAt: 1 };
+    jobs = old ? jobs.map((j) => (j === old ? job : j)) : [...jobs, job];
+    return job;
+  });
+  await click(named('Save'));
+  const told = area.querySelector('[role=alert]')?.textContent?.includes('It was changed');
+  await click(named('Try again'));
+  await flush();
+  const replaced = jobs[0]?.prompt === 'Mine' && !named('Save');
+
+  // A message about one text is not shown on the next one.
+  write(prompt()!, 'Again');
+  jobs = jobs.map((job) => (job.id === 'one' ? { ...job, prompt: 'Theirs', revision: 9 } : job));
+  api.emit('automations.changed', { jobs, runs: [] });
+  await flush();
+  await click(named('Save'));
+  const failed = !!area.querySelector('[role=alert]');
+  await back();
+  await click(named('New'));
+  const clean = failed && !area.querySelector('[role=alert]');
+
+  // Typed while it is being created: kept, as a change to what now exists.
+  write(prompt()!, 'First words');
+  const answer = api.answers.get('automations.save')!;
+  let finish = () => {};
+  api.answers.set(
+    'automations.save',
+    (params) =>
+      new Promise((resolve) => {
+        finish = () => resolve(answer(params));
+      }),
+  );
+  await click(named('Create'));
+  write(prompt()!, 'First words and more');
+  const held = area.querySelector<HTMLButtonElement>('.auto-back')?.disabled;
+  finish();
+  await flush();
+  await flush();
+  const typed = held && prompt()?.value === 'First words and more' && !!named('Save');
+
+  // Deleted elsewhere while it is open: there is a way out, with the text.
+  jobs = jobs.filter((job) => job.id !== 'three');
+  api.emit('automations.changed', { jobs, runs: [] });
+  await flush();
+  const gone = area.textContent?.includes('was deleted') && !!named('Automations');
+  await click(named('Use the text in a new one'));
+  document.body.dataset.kept = String(
+    told && replaced && clean && typed && gone && prompt()?.value === 'First words and more',
+  );
+  if (document.body.dataset.kept !== 'true')
+    document.body.dataset.why = JSON.stringify({ told, replaced, clean, typed, gone, text: prompt()?.value });
   root.unmount();
   area.remove();
 }

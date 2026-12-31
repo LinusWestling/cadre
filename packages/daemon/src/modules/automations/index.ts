@@ -76,7 +76,9 @@ export function registerAutomations(
   async function saveJob(data: AutomationData, input: AutomationInput, old?: Automation) {
     if (!old && data.jobs.length >= 100) fail('bad_request', 'Limit of 100 automations reached.');
     const problem = await check(input);
-    if (input.enabled && problem) fail('bad_request', problem);
+    // One that already has the problem can still be edited. Its runs say what is wrong.
+    const known = old?.enabled && old.integration === input.integration && old.repoId === input.repoId;
+    if (input.enabled && problem && !known) fail('bad_request', problem);
     const job: Automation = {
       ...input,
       id: old?.id ?? randomUUID(),

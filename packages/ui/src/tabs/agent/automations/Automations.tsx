@@ -55,6 +55,8 @@ export function Automations({
   const [first, setFirst] = useState<{ job?: Automation }>();
   const scroller = useRef<HTMLDivElement>(null);
   const here = useRef(false);
+  /** What is on screen now, for a save that began with an earlier text. */
+  const latest = useRef(edit);
 
   useEffect(() => {
     here.current = true;
@@ -62,6 +64,9 @@ export function Automations({
       here.current = false;
     };
   }, []);
+  useLayoutEffect(() => {
+    latest.current = edit;
+  }, [edit]);
   // What is being written, or has been, is no longer the user's to lose.
   const settled = writing.busy || !!first?.job;
   useEffect(() => keepDraft(settled ? undefined : edit), [settled, edit]);
@@ -97,8 +102,8 @@ export function Automations({
     const from = view;
     setView({ kind: 'list' });
     setEdit(undefined);
-    if (!left || writing.busy || (left.base ? sameFields(left.draft, left.base) : !left.draft.prompt.trim()))
-      return;
+    writing.clear();
+    if (!left || (left.base ? sameFields(left.draft, left.base) : !left.draft.prompt.trim())) return;
     toast('Changes not saved', 'info', {
       label: 'Undo',
       run: () => {
@@ -134,6 +139,8 @@ export function Automations({
       keepDraft({ draft, base });
       toast(`${input.data.name} was not saved. Your text is kept in Automations.`, 'error');
     }
+    // Refused because of a change made elsewhere: the user has now been told, so trying again replaces it.
+    if (!ok && current && existing !== current) setEdit((e) => e && { ...e, base: current });
     return ok;
   };
 
@@ -147,6 +154,13 @@ export function Automations({
     if (isFirst) setFirst({});
     const ok = await save(draft, undefined, (job) => {
       if (!here.current) return toast(`${job.name} created`);
+      // Typed while it was being created: unsaved changes to what now exists.
+      const typed = latest.current?.draft;
+      if (typed && !sameFields(typed, draft)) {
+        setFirst(undefined);
+        setEdit({ draft: typed, base: job });
+        return setView({ kind: 'page', id: job.id });
+      }
       if (isFirst && !openingSeen()) {
         markOpeningSeen();
         return setFirst({ job });
@@ -211,7 +225,33 @@ export function Automations({
     if (view.kind === 'page') {
       const job = visibleJobs.find((j) => j.id === view.id);
       const base = edit?.base ?? job;
-      if (!job || !base) return <Empty icon="cycle" title="This automation was deleted." />;
+      if (!job || !base)
+        return (
+          <Empty
+            icon="cycle"
+            title={
+              jobs.some((j) => j.id === view.id)
+                ? 'Its repository is hidden.'
+                : 'This automation was deleted.'
+            }
+          >
+            <button type="button" className="btn sm" onClick={leave}>
+              Automations
+            </button>
+            {edit && (
+              <button
+                type="button"
+                className="btn sm pri"
+                onClick={() => {
+                  setEdit({ draft: edit.draft });
+                  setView({ kind: 'new' });
+                }}
+              >
+                Use the text in a new one
+              </button>
+            )}
+          </Empty>
+        );
       const shown = edit?.draft ?? draftOf(job);
       return (
         <AutomationPage
