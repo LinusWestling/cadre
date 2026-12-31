@@ -55,10 +55,6 @@
         <h2>Choose the boundary first</h2>
         <p>Imagine two changes to an export feature. One adds a CSV download button. The other fixes quoting in the serializer. Agree on the function signature and the expected filename before splitting the work. If both changes need to rewrite the same function, do them in sequence.</p>
         <p>In Cadre, open the Git repository and choose <strong>New worktree</strong> in each new chat. Give one session the UI and one the serializer. <strong>Real checkout</strong> points at your existing working directory, including any unfinished changes there. A fresh worktree starts from committed files.</p>
-        <figure>
-          <a href="/plan.png"><img width="2560" height="1320" src="/plan.png" alt="Cadre Plan board grouping the repository’s work by review status" /></a>
-          <figcaption>Use one Plan card per change. The board spans worktrees, so a UI change can wait in review while the serializer tests run.</figcaption>
-        </figure>
         <h2>Try the same setup from a terminal</h2>
         <p>These commands are an alternative to creating the worktrees in Cadre. From your project root, choose a committed starting point. The example uses the current commit and two unused branch and directory names.</p>
         <pre><code>git status --short

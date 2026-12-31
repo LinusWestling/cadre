@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { reducedMotion, settle } from '../design/motion.ts';
 import type { TabId } from '../state/app.tsx';
 
-export const TABS = ['agent', 'plan', 'review', 'preview'] as const;
+export const TABS = ['agent', 'review', 'preview'] as const;
 
 export function visitedTabs(visited: ReadonlySet<string>, tab: TabId, split: boolean) {
   if (visited.has(tab) && (!split || visited.has('preview'))) return visited;

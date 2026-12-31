@@ -81,10 +81,8 @@ selectService(0);
 const slides = {
   workspace: ['Chat', 'Pick up any conversation from the sidebar, with its history and checkout intact.'],
   map: ['Agent map', 'Follow four delegated sessions from the chat that started them.'],
-  plan: ['Plan', 'Track work across the repository on a Kanban board.'],
   review: ['Code review', 'Compare branches, inspect the split diff and stage the hunks you want to commit.'],
   preview: ['Preview', 'Open a running dev server or inspect a local file from the same checkout.'],
-  card: ['Plan card', 'Read the verification evidence and see which checks still need attention.'],
   staged: [
     'Staged fix',
     'Only the zero-visit check is staged. The weekly comparison is still in the working tree.',
@@ -95,7 +93,7 @@ const slides = {
   sentry: ['Sentry errors', 'Check unresolved production issues every six hours and surface regressions.'],
 };
 // Detail images open at the matching chapter without interrupting the main tour.
-const chapter = { card: 'plan', staged: 'review', github: 'automations', sentry: 'automations' };
+const chapter = { staged: 'review', github: 'automations', sentry: 'automations' };
 const keys = Object.keys(slides).filter((key) => !Object.hasOwn(chapter, key));
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const dialog = $('dialog'),
@@ -228,4 +226,4 @@ const observer = new IntersectionObserver(
   },
   { threshold: 0.08 },
 );
-for (const section of all('.chapter,.studio,.automation,.install')) observer.observe(section);
+for (const section of all('.chapter,.automation,.install')) observer.observe(section);

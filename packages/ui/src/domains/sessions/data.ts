@@ -1,6 +1,5 @@
 import type {
   ApprovalMode,
-  BoardTask,
   ChatItem,
   MethodParams,
   NativeAttention,
@@ -9,7 +8,6 @@ import type {
   SessionLimitOverride,
   SessionSummary,
   SpawnRequest,
-  TaskBoard,
 } from '@aieditor/shared';
 import { useMemo, useRef, useSyncExternalStore } from 'react';
 import { attempt, useAction } from '../../api/action.ts';
@@ -82,47 +80,19 @@ export function useSessions(): {
 }
 
 // A repository can have tasks even when it has no sessions to project them onto.
-const repoTasks = createLiveValue({
+export const repoTasks = createLiveValue({
   method: 'session.listTasks',
   params: {},
   on: {
     'session.tasksChanged': (tasks, current) => {
-      // Every event includes every repository, so a lower board version means the snapshot is stale.
-      if (
-        current?.boards?.some(
-          (old) => old.version > (tasks.boards?.find((b) => b.repoId === old.repoId)?.version ?? -1),
-        )
-      )
-        return current;
-      return tasks;
+      // Every event includes every repository, so a lower repository version means the snapshot is stale.
+      const stale = Object.entries(current?.versions ?? {}).some(
+        ([repoId, version]) => version > (tasks.versions?.[repoId] ?? -1),
+      );
+      return stale && current ? current : tasks;
     },
   },
 });
-export function boardEvent(current: TaskBoard | null, snapshot: RepoTaskSnapshot): TaskBoard | null {
-  const layout = snapshot.boards?.find((b) => b.repoId === current?.repoId);
-  if (!current || !layout || layout.version <= current.version) return current;
-  const cards = (list: RepoTaskSnapshot['active']) =>
-    list.flatMap(({ repoId, task }) => (repoId === layout.repoId && task.id ? [task as BoardTask] : []));
-  return {
-    ...layout,
-    tasks: Object.fromEntries(cards(snapshot.active).map((t) => [t.id, t])),
-    archived: cards(snapshot.archived),
-  };
-}
-export const boardStores = liveFamily<TaskBoard | null>(
-  (api, repoId) => ({
-    initial: null,
-    load: () => api.call('session.board', { repoId }),
-    on: { 'session.tasksChanged': boardEvent },
-  }),
-  true,
-);
-export function useBoard(repoId: string) {
-  const { api } = useApp();
-  const store = boardStores(api, repoId);
-  const snap = useLiveStore(store, store.getSnapshot());
-  return { ...snap, reload: store.reload };
-}
 
 const emptyTasks: RepoTaskSnapshot = { active: [], archived: [] };
 

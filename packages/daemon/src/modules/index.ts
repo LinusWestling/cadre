@@ -9,7 +9,6 @@ import { registerFs } from './fs/index.ts';
 import { recentIssues, registerGit } from './git/index.ts';
 import { registerHub } from './hub/index.ts';
 import { registerKnowledge } from './knowledge/index.ts';
-import { registerPlan } from './plan/index.ts';
 import { registerPreview } from './preview/index.ts';
 import { type RemoteModuleOptions, registerRemote } from './remote/index.ts';
 import { registerRepos } from './repos/index.ts';
@@ -31,7 +30,6 @@ export function registerModules(
   connect?: RemoteModuleOptions['connect'],
 ): { stopRemote: () => Promise<void> } {
   registerRepos(router, ctx);
-  registerPlan(router, ctx, recentIssues);
   registerGit(router, ctx);
   registerFs(router, ctx);
   const worktrees = createWorktreeService(ctx);

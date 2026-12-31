@@ -89,7 +89,7 @@ choice, optional ActivityKit push-to-start token, and a separate 32-byte AES key
 connection. `push.native.activity` sets the push-to-start token when key is omitted, or adds or removes the update token for one activity key. These are device-only
 methods; alert plaintext never goes to the relay (D118).
 
-Plan contracts live in `domain/plan.ts` and `methods/plan.ts`. `domain/text.ts` owns line breaks in text people write. Its copy in the other repository (desktop, iPhone) must match. Protocol 2 requires task identities for the new board writer.
+`domain/text.ts` owns line breaks in text people write. Its copy in the other repository (desktop, iPhone) must match.
 
 ## Connect channel (v2)
 

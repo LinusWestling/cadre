@@ -1,10 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { useAction } from '../../../api/action.ts';
-import { latest } from '../../../api/latest.ts';
 import { Icon } from '../../../design/Icon.tsx';
 import type { taskPins } from '../../../domains/sessions/task.ts';
-import { useApp } from '../../../state/app.tsx';
-import { requestBoard } from '../../../state/plan.ts';
 import { TaskInspector } from './TaskInspector.tsx';
 
 type Group = { repoId: string; name: string };
@@ -47,14 +43,11 @@ export function TaskGroupButton({
 
 // Keep the chat list mounted for scroll position and keyboard return, including in rail mode.
 export function useTaskNavigation(pins: Pins, onSelect: (id: string) => void) {
-  const { api, repo, setRepo, setTab } = useApp();
   const [group, show] = useState<Group>();
   const fallback = useRef<HTMLElement | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
-  const [navigation] = useState(latest);
   const entries = group && pins.get(group.repoId);
   const active = !!entries?.length;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: changing repositories invalidates a pending Board lookup.
   useLayoutEffect(() => {
     if (!active && trigger.current) {
       const button = trigger.current;
@@ -64,25 +57,8 @@ export function useTaskNavigation(pins: Pins, onSelect: (id: string) => void) {
       else fallback.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
       fallback.current = null;
     }
-    return navigation.cancel;
-  }, [active, navigation, repo?.id]);
-  const close = () => {
-    navigation.cancel();
-    show(undefined);
-  };
-  const [board] = useAction(async (repoId: string, id?: string) => {
-    const current = navigation.begin();
-    if (repoId !== repo?.id) {
-      const project = await api.call('repo.get', { repoId }).catch((error) => {
-        if (current()) throw error;
-        return null;
-      });
-      if (!project || !current()) return;
-      setRepo(project);
-    }
-    requestBoard(repoId, id, repo);
-    setTab('plan');
-  });
+  }, [active]);
+  const close = () => show(undefined);
   return {
     open: (g: Group, button: HTMLButtonElement) => {
       fallback.current = button.closest('aside');
@@ -99,8 +75,6 @@ export function useTaskNavigation(pins: Pins, onSelect: (id: string) => void) {
             close();
             onSelect(id);
           }}
-          onBoard={board}
-          cancelBoard={navigation.cancel}
         />
       ) : null,
   };

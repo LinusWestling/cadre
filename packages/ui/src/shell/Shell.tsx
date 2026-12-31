@@ -22,11 +22,9 @@ import { desktop } from '../state/desktop.ts';
 import { overlays, useOverlays } from '../state/overlays.ts';
 import { selectSession } from '../state/reviewLink.ts';
 import { AgentTab } from '../tabs/agent/AgentTab.tsx';
-import { PlanTab } from '../tabs/plan/PlanTab.tsx';
 import { PreviewTab } from '../tabs/preview/PreviewTab.tsx';
 import { FolderReview } from '../tabs/review/FolderReview.tsx';
 import { ReviewTab } from '../tabs/review/ReviewTab.tsx';
-import { PlanDeletePrompt } from './PlanDeletePrompt.tsx';
 import { QuitModal, UpdateChip, UpdatePrompt } from './Prompts.tsx';
 import { TopBar } from './TopBar.tsx';
 import { TABS, useTabMotion, visitedTabs } from './tabMotion.ts';
@@ -102,7 +100,7 @@ export function Shell() {
   useDialogFocus();
 
   // Never the main checkout in the place of the one still being looked up.
-  const finding = pending && !firstRun && !settingsPage && tab !== 'agent' && tab !== 'plan';
+  const finding = pending && !firstRun && !settingsPage && tab !== 'agent';
   const body = useTabMotion(firstRun || restoring || settingsPage ? null : tab);
   const toast = toastMsg && (
     <div
@@ -178,7 +176,6 @@ export function Shell() {
                   }
                 >
                   {t === 'agent' && <AgentTab status={status} draftRequest={draftRequest} />}
-                  {t === 'plan' && <PlanTab />}
                   {t === 'review' && (
                     <RepoOverride repo={view}>
                       {view?.kind === 'folder' ? (
@@ -226,7 +223,6 @@ export function Shell() {
       )}
       {api.role === 'desktop' && <RemoteOverlay />}
       <UpdatePrompt />
-      <PlanDeletePrompt />
       <QuitModal />
       {toast}
     </div>

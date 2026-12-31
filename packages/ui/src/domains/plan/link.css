@@ -1,3 +1,0 @@
-/* The repository an item is linked to, on the rows of both Plan lists. */
-.plan-repo{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%}
-.plan-repo .i{flex:none}

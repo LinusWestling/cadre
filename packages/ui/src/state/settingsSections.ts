@@ -24,13 +24,6 @@ export const SETTINGS_SECTIONS = [
     'Manage MCP connections, plugins and automation access.',
     'Tools & guidance',
   ],
-  [
-    'automations',
-    'bolt',
-    'Plan imports',
-    'Connect GitHub and schedule issue imports into Plan.',
-    'Tools & guidance',
-  ],
   ['remote', 'phone', 'Remote & devices', 'Connect another device to this computer.', 'Devices'],
   ['notifications', 'bell', 'Notifications', 'Get a push alert when your work needs attention.', 'Devices'],
   ['appearance', 'sun', 'Appearance', `Choose how ${APP_NAME} looks on this computer.`, 'Application'],
@@ -47,7 +40,8 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number][0];
 /** Read a Settings deep link, ignoring unknown section names. */
 export function settingsSection(search: string): SettingsSection | null {
   const section = new URLSearchParams(search).get('settings');
-  if (section === 'connectors') return 'integrations';
+  // Older links: automation access is part of Integrations.
+  if (section === 'connectors' || section === 'automations') return 'integrations';
   return SETTINGS_SECTIONS.find(([id]) => id === section)?.[0] ?? null;
 }
 

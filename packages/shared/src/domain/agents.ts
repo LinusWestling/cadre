@@ -199,10 +199,10 @@ export interface PendingRelaunch {
 
 /** Shared by the repository and its worktrees, independent of chat titles and turn state. */
 export interface SessionTask {
-  /** Absent only in pre-board chat files. */
+  /** Absent only in the oldest chat files. */
   id?: string;
   description?: string;
-  sourceTodoId?: string;
+  /** Set when the task came from outside, such as a GitHub issue: agents get its text as untrusted data. */
   sourceUrl?: string;
   title: string;
   criteria: { text: string; met: boolean; evidence: string }[];
@@ -215,30 +215,9 @@ export interface SessionTask {
 }
 
 /** Repository tasks are available even when no session remains in a checkout. */
-export type BoardTask = SessionTask & { id: string };
-/** Local board with no checkout or repository agent grant. */
-export const PERSONAL_BOARD = '~personal';
-export interface BoardColumn {
-  id: string;
-  name: string;
-  role: 'backlog' | 'progress' | 'review' | 'done' | 'custom';
-  taskIds: string[];
-}
-export interface BoardLayout {
-  repoId: string;
-  /** Any committed change, including task content. */
-  version: number;
-  /** Changes to columns and membership/order only. */
-  revision: number;
-  columns: BoardColumn[];
-  bindings: Record<string, string>;
-}
-export interface TaskBoard extends BoardLayout {
-  tasks: Record<string, BoardTask>;
-  archived: BoardTask[];
-}
 export interface RepoTaskSnapshot {
-  boards?: BoardLayout[];
+  /** Bumped by every committed change, by repository. An older snapshot must not replace a newer one. */
+  versions?: Record<string, number>;
   active: { repoId: string; task: SessionTask }[];
   archived: { repoId: string; task: SessionTask }[];
 }
@@ -257,7 +236,6 @@ export interface SessionSummary {
   title: string;
   /** The main repository when this linked checkout was opened as a separate project. */
   taskRepoId?: string;
-  taskStartId?: string;
   /** Current repository task version, including after archive or deletion. Absent before the first task. */
   taskRevision?: number;
   /** One nonblocking offer in this chat. For an existing task, criteria are additions only. */
@@ -729,22 +707,4 @@ export function resolveDefaultMode(
     settings.perProviderMode[BACKEND_PROVIDER[backend]] ??
     settings.defaultMode
   );
-}
-
-/** Shared empty layout for a board with no committed snapshot yet. */
-export function emptyTaskBoard(repoId: string): TaskBoard {
-  return {
-    repoId,
-    version: 0,
-    revision: 0,
-    columns: [
-      { id: 'backlog', name: 'Backlog', role: 'backlog', taskIds: [] },
-      { id: 'progress', name: 'In progress', role: 'progress', taskIds: [] },
-      { id: 'review', name: 'Review', role: 'review', taskIds: [] },
-      { id: 'done', name: 'Done', role: 'done', taskIds: [] },
-    ],
-    tasks: {},
-    archived: [],
-    bindings: {},
-  };
 }

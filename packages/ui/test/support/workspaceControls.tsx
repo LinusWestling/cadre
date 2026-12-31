@@ -1,80 +1,20 @@
 import '../../src/design/tokens.css';
 import '../../src/design/components.css';
 import '../../src/design/app.css';
-import '../../src/domains/plan/board.css';
 import { TaskGroupButton, useTaskNavigation } from '../../src/tabs/agent/sidebar/TaskNavigation.tsx';
-import { PlanTab } from '../../src/tabs/plan/PlanTab.tsx';
 import '../../src/tabs/agent/agent.css';
 
-import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import type { ApiClient } from '../../src/api/client.ts';
 import { ApiContext } from '../../src/api/context.ts';
 import { useAutomations } from '../../src/domains/automations/data.ts';
-import { Filter } from '../../src/domains/plan/Fields.tsx';
 import { MessageBubble } from '../../src/domains/sessions/components/MessageBubble.tsx';
 import { QuickAppearance } from '../../src/domains/settings/QuickAppearance.tsx';
 import { IssueAccess } from '../../src/features/settings/IssueAccess.tsx';
 import { AutomationEditor } from '../../src/tabs/agent/automations/AutomationEditor.tsx';
 import { automationDraft } from '../../src/tabs/agent/automations/model.ts';
 import { FakeApi, flush } from './fakeApi.ts';
-
-function Fixture() {
-  const [tag, setTag] = useState('');
-  return (
-    <Filter value={tag} items={[{ tags: ['one'] }, { tags: ['One', 'two'] }]} onChange={setTag}>
-      <input type="search" aria-label="Search" />
-    </Filter>
-  );
-}
-flushSync(() => createRoot(document.querySelector('main')!).render(<Fixture />));
-const trigger = document.querySelector<HTMLButtonElement>('.plan-select')!;
-const options = document.querySelector<HTMLFieldSetElement>('.plan-options')!;
-flushSync(() => trigger.click());
-const counts = Array.from(options.children, (b) => b.textContent);
-flushSync(() => (options.children[1] as HTMLButtonElement).click());
-const selected = options.hidden && document.activeElement === trigger;
-flushSync(() => trigger.click());
-(options.children[0] as HTMLButtonElement).focus();
-flushSync(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
-const escaped = options.hidden && document.activeElement === trigger;
-flushSync(() => trigger.click());
-flushSync(() => document.querySelector<HTMLInputElement>('main input')!.focus());
-document.body.dataset.filter = String(
-  counts.join('|') === 'All tags2|#One2|#two1' &&
-    trigger.textContent === '#One' &&
-    selected &&
-    escaped &&
-    options.hidden &&
-    document.activeElement === document.querySelector('main input'),
-);
-
-const board = document.createElement('div');
-board.className = 'plan-board';
-board.style.width = '1894px';
-board.style.height = '360px';
-document.body.append(board);
-const lanes = document.createElement('div');
-lanes.className = 'board-lanes';
-board.append(lanes);
-const addLane = () => {
-  const lane = document.createElement('section');
-  lane.className = 'board-lane';
-  lanes.append(lane);
-  return lane;
-};
-const first = addLane();
-for (let i = 1; i < 4; i++) addLane();
-const width = first.offsetWidth;
-addLane();
-const last = addLane();
-lanes.scrollLeft = lanes.scrollWidth;
-document.body.dataset.board = String(
-  first.offsetWidth === width &&
-    lanes.scrollLeft > 0 &&
-    last.getBoundingClientRect().right <= lanes.getBoundingClientRect().right,
-);
 
 const api = new FakeApi();
 api.state = 'open';
@@ -362,10 +302,7 @@ async function checkTasks() {
   const list = button('.ti-list');
   const rows = area.querySelectorAll('.ti-row');
   const fits =
-    list.scrollWidth <= list.clientWidth &&
-    list.scrollHeight > list.clientHeight &&
-    rows[23].getBoundingClientRect().bottom <=
-      button('[data-testid=inspector-board]').getBoundingClientRect().top;
+    list.scrollWidth <= list.clientWidth && list.scrollHeight > list.clientHeight && rows.length === 24;
   click('.ti-row');
   const detail = button('.ti-detail-body');
   const inline =
@@ -380,128 +317,11 @@ async function checkTasks() {
   flushSync(() => retry.click());
   await flush();
   const recovered = api.callsOf('session.archiveTask') === 2 && !area.querySelector('[role=alert]');
-  const project = {
-    id: 'repo',
-    name: 'Shop',
-    kind: 'repo' as const,
-    path: '/shop',
-    mainPath: '/shop',
-    isWorktree: false,
-    head: { branch: null, oid: null, upstream: null, ahead: 0, behind: 0 },
-  };
-  let resolve!: () => void;
-  api.answer(
-    'repo.get',
-    () =>
-      new Promise((done) => {
-        resolve = () => done(project);
-      }),
-  );
-  click('[data-testid=inspector-show-board]');
-  pressEscape();
-  resolve();
-  await flush();
-  const cancelled = !document.body.dataset.tab && !document.body.dataset.repo;
-  api.answer('repo.get', () => project);
-  click('.ti-row');
-  click('[data-testid=inspector-show-board]');
-  await flush();
-  const destination = document.body.dataset.tab;
-  const plan = document.createElement('div');
-  plan.style.cssText = 'display:flex;width:720px;height:540px';
-  document.body.append(plan);
-  api.answer('plan.access', () => ({ boards: {}, notes: 'none', todos: 'none', revision: 1 }));
-  api.answer('plan.listTodos', () => []);
-  api.answer('plan.listNotes', () => [
-    {
-      id: 'one',
-      title: 'Release notes',
-      repoId: 'repo',
-      preview: 'Sample',
-      tags: [],
-      createdAt: 1,
-      updatedAt: 2,
-      archivedAt: null,
-      revision: 1,
-    },
-  ]);
-  api.answer('session.list', () => []);
-  api.answer('session.listTasks', () => ({ boards: [], active: [], archived: [] }));
-  api.answer('session.board', () => ({
-    repoId: 'repo',
-    version: 1,
-    revision: 1,
-    archived: [],
-    bindings: {},
-    columns: Array.from({ length: 6 }, (_, i) => ({
-      id: String(i),
-      role: 'custom' as const,
-      name: 'Column ' + i,
-      taskIds: i === 5 ? ['0'] : [],
-    })),
-    tasks: {
-      '0': { id: '0', title: 'Last lane', criteria: [], sessionIds: [], completed: false, revision: 1 },
-    },
-  }));
-  const planRoot = createRoot(plan);
-  flushSync(() =>
-    planRoot.render(
-      <ApiContext.Provider value={{ api: api as unknown as ApiClient, conn: 'open', toast: () => {} }}>
-        <PlanTab />
-      </ApiContext.Provider>,
-    ),
-  );
-  await flush();
-  await flush();
-  const shown =
-    plan.querySelector('[data-card="0"] .board-face') === document.activeElement &&
-    (plan.querySelector('.board-lanes')?.scrollLeft ?? 0) > 0;
-  const archive = plan.querySelector('.board-card-actions [aria-label^="Archive"]');
-  const controls = plan.querySelector('.board-controls');
-  const topRight =
-    archive && controls && archive.getBoundingClientRect().bottom <= controls.getBoundingClientRect().top;
-  flushSync(() => plan.querySelector<HTMLButtonElement>('[aria-label="Back to chat"]')?.click());
-  plan.style.width = '1400px';
-  const notesTab = Array.from(plan.querySelectorAll<HTMLButtonElement>('.plan-tools button')).find((b) =>
-    b.textContent?.includes('Notes'),
-  );
-  flushSync(() => notesTab?.click());
-  await flush();
-  const bounds = (selector: string) => plan.querySelector(selector)?.getBoundingClientRect();
-  const access = bounds('.plan-actions .access');
-  const create = bounds('.plan-actions .btn.pri');
-  const actions = bounds('.note-actions');
-  const note = bounds('.note-row');
-  document.body.dataset.planControls = String(
-    !!(
-      topRight &&
-      access &&
-      create &&
-      Math.abs(access.top - create.top) < 4 &&
-      access.left < create.left &&
-      note &&
-      actions &&
-      actions.left > note.left + note.width / 2 &&
-      actions.bottom <= note.bottom
-    ),
-  );
-  planRoot.unmount();
   pressEscape();
   const returned = document.activeElement === rows[0];
   pressEscape();
   document.body.dataset.tasks = String(
-    collapsed &&
-      focused &&
-      recovered &&
-      fits &&
-      inline &&
-      shown &&
-      cancelled &&
-      document.body.dataset.repo === 'checkout' &&
-      destination === 'plan' &&
-      document.body.dataset.tab === 'agent' &&
-      returned &&
-      document.activeElement === trigger,
+    collapsed && focused && recovered && fits && inline && returned && document.activeElement === trigger,
   );
   root.unmount();
 }

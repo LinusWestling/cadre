@@ -37,7 +37,6 @@ export interface DeliveryHost {
   dataDir: string;
   prompts(): Settings['prompts'];
   tasksAvailable(): boolean;
-  taskAdmin(e: Entry): boolean;
   shared(e: Entry): boolean;
   log: Logger;
   item(e: Entry, op: 'append' | 'replace', item: ChatItem): void;
@@ -706,7 +705,6 @@ export class PromptDelivery {
         first,
         this.#host.tasksAvailable() ? Boolean(e.summary.task) : undefined,
         first && this.#host.shared(e),
-        this.#host.taskAdmin(e),
       );
     }
     const prefix = heldTask ? (guidance ?? '') + notes : notes + (guidance ?? '');

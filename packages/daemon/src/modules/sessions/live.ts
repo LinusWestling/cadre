@@ -83,7 +83,6 @@ import { StateWaiters } from './waiters.ts';
 const STOP_GRACE_MS = 5_000;
 
 export interface LiveRegistryDeps {
-  plan?: import('./sessionTasks.ts').BoardPolicy;
   dataDir: string;
   bus: EventBus;
   log: Logger;
@@ -144,7 +143,7 @@ export class LiveSessionRegistry implements SessionRegistry {
   constructor(deps: LiveRegistryDeps) {
     this.#deps = deps;
     this.#store = new SessionStore(deps.dataDir, deps.log);
-    this.#tasks = new SessionTasks(this.#store, deps.bus, deps.plan);
+    this.#tasks = new SessionTasks(this.#store, deps.bus);
     this.#catalog = new BackendCatalog(deps.dataDir, deps.log);
     this.#approvals = new Approvals(deps.bus);
     this.#delivery = new PromptDelivery({
@@ -152,7 +151,6 @@ export class LiveSessionRegistry implements SessionRegistry {
       log: deps.log,
       prompts: () => deps.settings.get().prompts,
       tasksAvailable: () => this.#store.tasksAvailable,
-      taskAdmin: (e) => deps.plan?.level('board', taskRepo(e.summary)) === 'admin',
       shared: (e) =>
         this.list().some(
           (s) =>
@@ -707,38 +705,6 @@ export class LiveSessionRegistry implements SessionRegistry {
       }
       if (this.#stopping) fail('conflict', 'the app is shutting down');
     }
-    if (req.taskStart) {
-      // The board owner checks the same immutable card ID and revision again inside bindNew.
-      const card = this.board(root).tasks[req.taskStart.taskId];
-      if (card?.sourceUrl) {
-        if (
-          req.taskStart.externalMode !== mode ||
-          req.mode !== mode ||
-          !req.prompt?.trim() ||
-          req.prompt.trim() === card.title.trim()
-        )
-          fail(
-            'forbidden',
-            'Review the external issue, write your own instructions and confirm permissions.',
-          );
-        summary.title = 'GitHub issue';
-        e.userTitle = true;
-      }
-      summary.taskStartId = req.taskStart.clientSendId;
-      this.#handoffs.add(summary);
-      try {
-        await this.#tasks.bindNew({
-          ...req.taskStart,
-          repoId: root,
-          sessionId: summary.id,
-          previousId: null,
-          start: true,
-        });
-      } finally {
-        this.#handoffs.delete(summary);
-      }
-      if (this.#stopping) fail('conflict', 'the app is shutting down');
-    }
     this.#store.add(e);
     this.#deps.bus.emit('session.created', e.summary);
     if (mode === 'yolo')
@@ -750,7 +716,6 @@ export class LiveSessionRegistry implements SessionRegistry {
         id,
         at: t,
         text: req.prompt,
-        ...(req.taskStart ? { clientSendId: req.taskStart.clientSendId } : {}),
         ...(req.prompt.trim() === '/task delete'
           ? {
               deleteTaskId: e.summary.task?.id,
@@ -1537,15 +1502,6 @@ export class LiveSessionRegistry implements SessionRegistry {
     return this.#tasks.dismissTaskOffer(sessionId, offerId);
   }
 
-  board(repo: string) {
-    return this.#tasks.board(repo);
-  }
-  createBoardTask(p: ParsedParams<'session.createBoardTask'>, guard?: () => void) {
-    return this.#tasks.createBoardTask(p, guard);
-  }
-  changeBoard(p: ParsedParams<'session.changeBoard'>, guard?: () => void) {
-    return this.#tasks.changeBoard(p, guard);
-  }
   bindTask(p: ParsedParams<'session.bindTask'>) {
     return this.#tasks.bindTask(p);
   }
@@ -1561,8 +1517,8 @@ export class LiveSessionRegistry implements SessionRegistry {
     return this.#tasks.deleteArchivedTasks(tasks);
   }
 
-  restoreTask(repoId: string, revision: number, taskId?: string, guard?: () => void) {
-    return this.#tasks.restoreTask(repoId, revision, taskId, guard);
+  restoreTask(repoId: string, revision: number, taskId?: string) {
+    return this.#tasks.restoreTask(repoId, revision, taskId);
   }
 
   getRepoTask(sessionId: string) {
