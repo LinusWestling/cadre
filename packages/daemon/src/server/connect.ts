@@ -9,46 +9,60 @@ import {
 } from '@aieditor/shared';
 import WebSocket from 'ws';
 
-export interface ConnectHost {
-  /** Supplied only by an opted-in, trusted host. No environment, renderer or relay configuration. */
-  credentials(signal: AbortSignal): Promise<(ConnectIdentity & { grant: string; expiresAt?: number }) | null>;
+/** One phone's link. The keys and the pinned peer come from the sealed record, never from the relay. */
+export interface ConnectHost extends ConnectIdentity {
+  /** A fresh grant for one socket. Null waits for `redial`. A throw backs off. */
+  grant(signal: AbortSignal): Promise<{ grant: string; lifetime: number } | null>;
+  /** Extend the open socket by another `lifetime`. A throw is tried again while the socket lives. */
+  renew(signal: AbortSignal): Promise<void>;
+  /** `ready`: the relay holds this computer's socket, so the phone can reach it. */
+  state?(state: ConnectLinkState): void;
 }
 
-/** Stop the transport, and restart it after sign-in, purchase, restore, recovery or a resumed computer. */
+export type ConnectLinkState = 'connecting' | 'ready' | 'offline';
+export type ConnectDial = (grant: string) => WebSocket;
+
 export interface ConnectTransport {
-  (): void;
-  restart(): void;
+  stop(): void;
+  /** Replace the socket now: another network, a resumed computer or a restored subscription. */
+  redial(): void;
 }
 
 const MAX_RAW_BUFFERED = 1024 * 1024;
-const MAX_PENDING = 8 * 1024 * 1024;
+/** The channel waits for each message, so more than this means it lost count. */
+const MAX_PENDING = 1024 * 1024;
 const BUFFER_RECHECK_MS = 10;
 const SEND_TIMEOUT_MS = 8000;
 
-/** A presence that lasted this long was healthy, so an unexpected close is ordinary idle rotation. */
+/** The relay closes the desktop when the phone leaves. After a socket that lived this long, dial again at once. */
 const HEALTHY_MS = 5000;
-/** Reconnect promptly after ordinary rotation. Exponential backoff is reserved for failures. */
-const ROTATE_MS = 250;
+const REDIAL_MS = 100;
+/** The relay has not let go of the old pair yet. */
+const CONFLICT_MS = 1000;
 const FAILURE_MS = 1000;
-const MAX_FAILURE_MS = 30000;
-/** Rotate before a known expiry so a phone never joins a nearly spent grant. */
-const RENEW_MARGIN_MS = 60_000;
-/** A relay retires a pair at expiry, so a close around then is a rollover, not a failure. */
-const EXPIRY_TOLERANCE_MS = 2000;
-/** A suspended process resumes with a late timer. Treat that jump as a lost socket. */
-const WATCHDOG_MS = 30_000;
+const MAX_FAILURE_MS = 30_000;
+const OFFLINE_AFTER = 2;
 
-export const CONNECT_URL = `wss://connect.${APP_SLUG}.norrbits.com/connect/v1/socket`;
+const PING_MS = 20_000;
+const PONG_MS = 10_000;
+/** Renew this long before the socket would end, and keep trying until it does. */
+const RENEW_BEFORE_MS = 5 * 60_000;
+const RENEW_RETRY_MS = 5000;
+const MAX_RENEW_RETRY_MS = 60_000;
 
-function dial(grant: string) {
-  return new WebSocket(CONNECT_URL, {
-    headers: { Authorization: `Bearer ${grant}` },
-    handshakeTimeout: 8000,
-    followRedirects: false,
-    perMessageDeflate: false,
-    maxPayload: 65537,
-    autoPong: false,
-  });
+export const CONNECT_ORIGIN = `https://connect.${APP_SLUG}.norrbits.com`;
+
+export function connectDial(origin = CONNECT_ORIGIN): ConnectDial {
+  const url = `${origin.replace(/^http/, 'ws')}/v2/socket`;
+  return (grant) =>
+    new WebSocket(url, {
+      headers: { Authorization: `Bearer ${grant}` },
+      handshakeTimeout: 8000,
+      followRedirects: false,
+      perMessageDeflate: false,
+      maxPayload: 65537,
+      autoPong: false,
+    });
 }
 
 /** Only encrypted frames reach the outbound relay. A relay close is never a device revocation. */
@@ -93,22 +107,24 @@ export class ConnectSocket extends EventEmitter {
 }
 
 /**
- * Every attempt obtains a fresh grant. A waiting desktop keeps its authenticated presence until the
- * relay retires it, then reconnects promptly: only a failed attempt backs off. Closing the daemon
- * cancels both a late lookup and an active socket.
+ * Keeps one authenticated presence at the relay. Every attempt obtains a fresh grant, renewal keeps the socket, and
+ * only a failed attempt backs off. Stopping cancels both a late lookup and an active socket.
  */
 export function startConnect(
   host: ConnectHost,
   accept: (socket: ConnectSocket) => void,
-  open = dial,
+  open: ConnectDial = connectDial(),
 ): ConnectTransport {
+  let stopped = false;
   let controller = new AbortController();
   let failures = 0;
   let retry: NodeJS.Timeout | undefined;
   let disconnect: (() => void) | undefined;
+  let pacer: InstanceType<Awaited<ReturnType<typeof connectProtocol>>['ConnectPacer']> | undefined;
 
   const schedule = (ms: number) => {
     if (controller.signal.aborted) return;
+    clearTimeout(retry);
     retry = setTimeout(() => void attempt(), ms);
     retry.unref();
   };
@@ -116,25 +132,27 @@ export function startConnect(
   const backoff = () => {
     const base = Math.min(MAX_FAILURE_MS, FAILURE_MS * 2 ** Math.min(failures, 10));
     failures++;
+    host.state?.(failures >= OFFLINE_AFTER ? 'offline' : 'connecting');
     schedule(Math.round(base / 2 + Math.random() * (base / 2)));
   };
 
   async function attempt() {
-    // A restart supersedes pending credentials even if the host ignores cancellation.
+    // A redial supersedes a pending grant even if the host ignores cancellation.
     const { signal } = controller;
     try {
-      const [credentials, protocol] = await Promise.all([host.credentials(signal), connectProtocol()]);
-      // A host with nothing to offer waits for an explicit restart instead of hammering the relay.
-      if (signal.aborted || !credentials) return;
-      const { grant, peer, privateKey, expiresAt } = credentials;
-      if (!/^[a-zA-Z0-9._~+/-]{1,2048}={0,2}$/.test(grant) || !peer || !privateKey.length) return;
-      const raw = open(grant);
+      const [lease, protocol] = await Promise.all([host.grant(signal), connectProtocol()]);
+      if (signal.aborted || !lease) return;
+      const { peer, privateKey } = host;
+      pacer ??= new protocol.ConnectPacer();
+      const raw = open(lease.grant);
       let session: ConnectSocket | undefined;
       let secure: ConnectChannel | undefined;
       let done = false;
-      let openedAt = 0;
+      let conflict = false;
+      let openedAt: number | undefined;
+      let ping: NodeJS.Timeout | undefined;
+      let pong: NodeJS.Timeout | undefined;
       let renew: NodeJS.Timeout | undefined;
-      let watchdog: NodeJS.Timeout | undefined;
       const queue: Uint8Array[] = [];
       let pendingBytes = 0;
       let sending = false;
@@ -147,16 +165,12 @@ export function startConnect(
         resolveDrain = undefined;
         drainPromise = undefined;
       };
-      // A deliberate rotation always reconnects promptly; an unexpected close is judged by how long
-      // the presence lasted. Queued frames are dropped, never replayed onto the next socket.
-      const finish = (rotate = false) => {
+      // Queued frames are dropped, never replayed onto the next socket.
+      const finish = () => {
         if (done) return;
         done = true;
         disconnect = undefined;
-        clearTimeout(sendTimeout);
-        clearTimeout(bufferRecheck);
-        clearTimeout(renew);
-        clearInterval(watchdog);
+        for (const timer of [sendTimeout, bufferRecheck, ping, pong, renew]) clearTimeout(timer);
         queue.length = 0;
         pendingBytes = 0;
         secure?.close();
@@ -164,13 +178,14 @@ export function startConnect(
         session?.disconnected();
         raw.terminate();
         if (signal.aborted) return;
-        // A grant shorter than the healthy threshold still rolls over promptly when the host
-        // says when it expires; only an unexplained close is a failure.
-        const expired =
-          Number.isSafeInteger(expiresAt) && Date.now() >= (expiresAt as number) - EXPIRY_TOLERANCE_MS;
-        if (rotate || expired || (openedAt > 0 && performance.now() - openedAt >= HEALTHY_MS)) {
+        const lived = openedAt === undefined ? 0 : performance.now() - openedAt;
+        if (conflict || (session && lived < HEALTHY_MS)) {
+          host.state?.('connecting');
+          schedule(CONFLICT_MS);
+        } else if (lived >= HEALTHY_MS) {
           failures = 0;
-          schedule(ROTATE_MS);
+          host.state?.('connecting');
+          schedule(REDIAL_MS);
         } else backoff();
       };
       // Keep at most one binary message in ws. Only its callback frees bytes
@@ -205,30 +220,56 @@ export function startConnect(
           finish();
         }
       };
-      disconnect = () => finish();
+      const keepAlive = () => {
+        ping = setTimeout(() => {
+          pong = setTimeout(finish, PONG_MS).unref();
+          try {
+            raw.send('ping', { binary: false, compress: false }, (error) => error && finish());
+          } catch {
+            finish();
+          }
+        }, PING_MS).unref();
+      };
+      // The duration is the relay's, the clock is ours. Nothing here compares two computers' clocks.
+      const renewAt = (from: number) => {
+        const before = Math.min(RENEW_BEFORE_MS, lease.lifetime / 2);
+        let wait = RENEW_RETRY_MS;
+        const extend = async () => {
+          const asked = performance.now();
+          try {
+            await host.renew(signal);
+            if (!done) renewAt(asked);
+          } catch {
+            if (done) return;
+            renew = setTimeout(() => void extend(), wait).unref();
+            wait = Math.min(MAX_RENEW_RETRY_MS, wait * 2);
+          }
+        };
+        const ms = Math.max(1000, from + lease.lifetime - before - performance.now());
+        renew = setTimeout(() => void extend(), ms).unref();
+      };
+      disconnect = finish;
+      const dialedAt = performance.now();
       raw
         .on('error', () => finish())
         .on('close', () => finish())
         .on('ping', () => finish())
-        .on('pong', () => finish());
+        .on('pong', () => finish())
+        .on('unexpected-response', (_request, response) => {
+          conflict = response.statusCode === 409;
+          finish();
+        });
       raw.on('open', () => {
         if (done) return;
         openedAt = performance.now();
-        // A sleeping computer resumes with a dead socket that still looks open locally.
-        let last = openedAt;
-        watchdog = setInterval(() => {
-          const now = performance.now();
-          if (now - last > WATCHDOG_MS * 2) finish(true);
-          last = now;
-        }, WATCHDOG_MS).unref();
-        // Rotate ahead of a known expiry. A grant already inside the margin is left to expire.
-        const lifetime = Number.isSafeInteger(expiresAt) ? (expiresAt as number) - Date.now() : 0;
-        if (lifetime > RENEW_MARGIN_MS)
-          renew = setTimeout(() => finish(true), lifetime - RENEW_MARGIN_MS).unref();
+        host.state?.('ready');
+        keepAlive();
+        renewAt(dialedAt);
         secure = protocol.channel({
           side: 'desktop',
           peer,
           privateKey,
+          pacer,
           write(data) {
             if (done || pendingBytes + data.length > MAX_PENDING) throw new Error('Connect backpressure');
             queue.push(data);
@@ -255,25 +296,36 @@ export function startConnect(
         });
       });
       raw.on('message', (data, binary) => {
-        if (!secure || !binary || !Buffer.isBuffer(data)) return finish();
-        secure.receive(data);
+        if (!secure || !Buffer.isBuffer(data)) return finish();
+        if (binary) return secure.receive(data);
+        // The only text the relay may send is the answer we wait for.
+        if (!pong || data.toString('latin1') !== 'pong') return finish();
+        clearTimeout(pong);
+        pong = undefined;
+        keepAlive();
       });
     } catch {
       if (!signal.aborted) backoff();
     }
   }
-  void attempt();
-  const stop = (() => {
+  const cancel = () => {
     controller.abort();
     clearTimeout(retry);
     disconnect?.();
-  }) as ConnectTransport;
-  stop.restart = () => {
-    if (controller.signal.aborted) return;
-    stop();
-    controller = new AbortController();
-    failures = 0;
-    schedule(0);
   };
-  return stop;
+  void attempt();
+  return {
+    stop() {
+      stopped = true;
+      cancel();
+    },
+    redial() {
+      if (stopped) return;
+      cancel();
+      controller = new AbortController();
+      failures = 0;
+      host.state?.('connecting');
+      schedule(0);
+    },
+  };
 }

@@ -1,9 +1,9 @@
 import type { KeepAwakeMessage, OpenAtLoginMessage } from '@aieditor/shared';
-import { bootDesktopBeta } from './connectBeta.ts';
 import { configFromEnv, isPackaged } from './core/config.ts';
 import { createLogger, daemonLogFile, describeError } from './core/log.ts';
 import { adoptShellPath } from './core/shellPath.ts';
 import { startDaemon } from './daemon.ts';
+import { connectVault } from './modules/remote/index.ts';
 import { previewPort } from './previewPort.ts';
 
 /**
@@ -31,7 +31,8 @@ process.on('uncaughtException', (error) =>
   crashLog.error('uncaught exception (the daemon keeps running)', describeError(error)),
 );
 const daemon = await startDaemon(config, {
-  beta: await bootDesktopBeta(parentPort, config.dataDir, fetch),
+  // Only Electron can seal the account. A daemon started without it has no Connect.
+  connect: parentPort ? { vault: connectVault(parentPort, config.dataDir) } : undefined,
   preview: parentPort ? previewPort(parentPort) : undefined,
   keepAwake: (on) => parentPort?.postMessage({ type: 'keepAwake', on } satisfies KeepAwakeMessage),
   openAtLogin: (on) => parentPort?.postMessage({ type: 'openAtLogin', on } satisfies OpenAtLoginMessage),

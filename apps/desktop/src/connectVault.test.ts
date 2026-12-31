@@ -12,7 +12,7 @@ it('fails closed without protected storage and only opens enrollment records', (
   const request = { type: 'connect.vault', id: 'one', operation: 'seal', value: 'simulated' } as const;
   expect(vaultReply(store, request).value).toBe(Buffer.from('test').toString('base64'));
   expect(vaultReply(store, { ...request, operation: 'open' }).value).toBeNull();
-  storage.decryptString.mockReturnValueOnce('connect-beta/v1:simulated');
+  storage.decryptString.mockReturnValueOnce('connect/v2:simulated');
   expect(vaultReply(store, { ...request, operation: 'open' }).value).toBe('simulated');
   storage.isEncryptionAvailable.mockReturnValue(false);
   expect(vaultReply(store, request).value).toBeNull();

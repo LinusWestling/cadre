@@ -28,7 +28,7 @@ export function registerModules(
   router: Router,
   ctx: DaemonContext,
   preview?: PreviewDriver,
-  beta?: RemoteModuleOptions['beta'],
+  connect?: RemoteModuleOptions['connect'],
 ): { stopRemote: () => Promise<void> } {
   registerRepos(router, ctx);
   registerPlan(router, ctx, recentIssues);
@@ -54,7 +54,7 @@ export function registerModules(
   const terminals = registerTerminal(router, ctx);
   registerAgents(router, ctx, { terminals });
   const stopRemote = registerRemote(router, ctx, {
-    beta,
+    connect,
     agentMayAnswer: (r) => hub.service.agentMayAnswer(r),
   });
   registerSkills(router, ctx);

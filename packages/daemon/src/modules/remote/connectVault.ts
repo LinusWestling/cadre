@@ -1,0 +1,60 @@
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import type { ConnectVaultReply, ConnectVaultRequest } from '@aieditor/shared';
+import { readJson, writeJson } from '../../core/jsonFile.ts';
+
+export interface ConnectVault {
+  /** Rejects when this computer has no protected storage, or it is locked. */
+  check(): Promise<void>;
+  read(): Promise<string | null>;
+  write(value: string | null): Promise<void>;
+}
+
+interface Port {
+  postMessage(message: ConnectVaultRequest): void;
+  on(event: 'message', receive: (event: { data: unknown }) => void): void;
+}
+
+const FILE = 'connect.json';
+/** The first use can wait for the user to allow the keychain. */
+const REPLY_MS = 60_000;
+
+/** `<dataDir>/connect.json` holds one string that only Electron's safeStorage can open. Never plain text. */
+export function connectVault(port: Port, dataDir: string): ConnectVault {
+  const file = path.join(dataDir, FILE);
+  const pending = new Map<string, (value: string | null) => void>();
+  port.on('message', ({ data }) => {
+    const reply = data as ConnectVaultReply;
+    if (reply?.type === 'connect.vault.reply') pending.get(reply.id)?.(reply.value);
+  });
+  const request = (operation: ConnectVaultRequest['operation'], value: string) =>
+    new Promise<string>((resolve, reject) => {
+      const id = randomUUID();
+      const finish = (result: string | null) => {
+        clearTimeout(timer);
+        pending.delete(id);
+        if (result) resolve(result);
+        else reject(Error('Protected storage is unavailable'));
+      };
+      const timer = setTimeout(() => finish(null), REPLY_MS);
+      timer.unref();
+      pending.set(id, finish);
+      try {
+        port.postMessage({ type: 'connect.vault', id, operation, value });
+      } catch {
+        finish(null);
+      }
+    });
+  return {
+    async check() {
+      await request('seal', 'check');
+    },
+    async read() {
+      const data = await readJson<string | null>(file, null);
+      return typeof data === 'string' ? request('open', data) : null;
+    },
+    async write(value) {
+      await writeJson(file, value === null ? null : await request('seal', value));
+    },
+  };
+}

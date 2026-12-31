@@ -55,7 +55,8 @@ it.each(['desktop', 'self'])('pairs, filters and durably revokes (%s)', async (b
     message: (json) => socket.emit('message', json, false),
     close: () => socket?.disconnected(),
   });
-  const { code } = devices.start();
+  const code = '12345678';
+  devices.startConnect(p.id, code);
   phone = channel({
     side: 'phone',
     privateKey: p.privateKey,
@@ -86,6 +87,8 @@ it.each(['desktop', 'self'])('pairs, filters and durably revokes (%s)', async (b
     await devices.confirm(String(pairing.pairingId), true);
     const welcome = await eventually(() => frames.find((f) => f.type === 'welcome'));
     expect(welcome.role).toBe('device');
+    expect(devices.access(String(welcome.deviceId))).toEqual({ access: 'full', locked: false });
+    await devices.setAccess(String(welcome.deviceId), { access: 'limited' }, 'desktop');
     const token = String(welcome.deviceToken);
     expect(await devices.verify(token)).toBeNull();
     expect(await devices.verify(token, d.id)).toBeNull();
@@ -176,19 +179,26 @@ it('does not open a socket for missing grants or late credentials after shutdown
   const open = vi.fn();
   const stop = startConnect(
     {
-      credentials: async () => {
+      peer: 'late',
+      privateKey: new Uint8Array([0]),
+      grant: async () => {
         await ready;
-        return { grant: 'late', peer: 'late', privateKey: new Uint8Array([0]) };
+        return { grant: 'late', lifetime: 3_600_000 };
       },
+      renew: vi.fn(),
     },
     vi.fn(),
     open,
   );
-  stop();
+  stop.stop();
   resolve();
-  const stop2 = startConnect({ credentials: async () => null }, vi.fn(), open);
+  const stop2 = startConnect(
+    { peer: 'late', privateKey: new Uint8Array([0]), grant: async () => null, renew: vi.fn() },
+    vi.fn(),
+    open,
+  );
   await new Promise((resolve) => setImmediate(resolve));
-  stop2();
+  stop2.stop();
   expect(open).not.toHaveBeenCalled();
 });
 
@@ -201,8 +211,7 @@ it.each(['active', 'backoff'])(
     let peer: ConnectChannel | undefined;
     const credentials = vi.fn(async () => ({
       grant: `grant-${++grant}`,
-      privateKey: desktop.privateKey,
-      peer: phone.id,
+      lifetime: 3_600_000,
     }));
     const accept = vi.fn();
     let raw!: RelaySocket;
@@ -216,7 +225,12 @@ it.each(['active', 'backoff'])(
     vi.useFakeTimers({
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'],
     });
-    const stop = startConnect({ credentials }, accept, open);
+    const link = startConnect(
+      { privateKey: desktop.privateKey, peer: phone.id, grant: credentials, renew: vi.fn() },
+      accept,
+      open,
+    );
+    const stop = () => link.stop();
     try {
       await vi.advanceTimersByTimeAsync(0);
       expect(open).toHaveBeenCalledExactlyOnceWith('grant-1');
@@ -249,7 +263,7 @@ it.each(['active', 'backoff'])(
       await vi.advanceTimersByTimeAsync(6000);
       third.emit('close');
       // Ordinary idle rotation reconnects promptly instead of doubling the delay.
-      await vi.advanceTimersByTimeAsync(249);
+      await vi.advanceTimersByTimeAsync(99);
       expect(credentials).toHaveBeenCalledTimes(3);
       await vi.advanceTimersByTimeAsync(1);
       expect(open).toHaveBeenNthCalledWith(4, 'grant-4');
@@ -281,7 +295,8 @@ it('a duplicate or abandoned confirmation cannot leave a registered Connect devi
     installBase: () => '',
   });
   try {
-    const { code } = devices.start();
+    const code = '12345678';
+    devices.startConnect('peer', code);
     const pending = await devices.pair({
       code,
       deviceName: 'test',
@@ -310,7 +325,8 @@ it.each(['transient', 'persistent'])(
     registerRemote(router, ctx);
     await call('devices.list');
     const devices = ctx.auth.devices as Devices;
-    const { code } = devices.start();
+    const code = '12345678';
+    devices.startConnect('pin', code);
     const attempt = await devices.pair({
       code,
       kind: 'installed-app',

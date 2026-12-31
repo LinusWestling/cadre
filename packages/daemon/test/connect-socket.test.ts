@@ -14,8 +14,13 @@ async function pair() {
   let socket: ConnectSocket | undefined;
   let phone: ConnectChannel | undefined;
   const phoneReady = vi.fn();
-  const stop = startConnect(
-    { credentials: async () => ({ privateKey: desktop.privateKey, peer: phoneIdentity.id, grant: 'test' }) },
+  const link = startConnect(
+    {
+      privateKey: desktop.privateKey,
+      peer: phoneIdentity.id,
+      grant: async () => ({ grant: 'test', lifetime: 3_600_000 }),
+      renew: vi.fn(),
+    },
     (accepted) => {
       socket = accepted;
     },
@@ -36,6 +41,7 @@ async function pair() {
       return raw as unknown as WebSocket;
     },
   );
+  const stop = () => link.stop();
   const cleanup = () => {
     stop();
     phone?.close();

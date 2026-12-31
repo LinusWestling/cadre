@@ -1,13 +1,16 @@
 import type { ConnectVaultReply, ConnectVaultRequest } from '@aieditor/shared';
 
-const prefix = 'connect-beta/v1:';
+const prefix = 'connect/v2:';
+/** An account and its phones, and the sealed form of that. */
+const MAX_CHARS = 32 * 1024;
 
 /** Only the forked daemon can reach this handler. No plaintext fallback. */
 export function vaultReply(storage: Electron.SafeStorage, message: ConnectVaultRequest): ConnectVaultReply {
   const { id, operation, value } = message;
   const reply: ConnectVaultReply = { type: 'connect.vault.reply', id, value: null };
   try {
-    if (typeof value !== 'string' || value.length > 4096 || !storage.isEncryptionAvailable()) return reply;
+    if (typeof value !== 'string' || value.length > MAX_CHARS || !storage.isEncryptionAvailable())
+      return reply;
     if (
       process.platform === 'linux' &&
       !['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6'].includes(storage.getSelectedStorageBackend())

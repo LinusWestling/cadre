@@ -1,7 +1,8 @@
 import { type ConnectChannel, connectProtocol } from '@aieditor/shared';
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import type WebSocket from 'ws';
-import { type ConnectSocket, startConnect } from '../src/server/connect.ts';
+import { networkKey, watchNetwork } from '../src/modules/remote/network.ts';
+import { type ConnectHost, type ConnectSocket, startConnect } from '../src/server/connect.ts';
 import { RelaySocket } from './support/relaySocket.ts';
 
 const large = (id: number) => JSON.stringify({ id, text: 'a'.repeat(530 * 1024) });
@@ -10,10 +11,12 @@ const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 it('stops on a null credential and restarts on demand', async () => {
   const open = vi.fn(() => new RelaySocket() as unknown as WebSocket);
   let available = false;
-  const credentials = vi.fn(async () =>
-    available ? { grant: 'grant', peer: 'peer', privateKey: new Uint8Array([1]) } : null,
+  const credentials = vi.fn(async () => (available ? { grant: 'grant', lifetime: 3_600_000 } : null));
+  const stop = startConnect(
+    { peer: 'peer', privateKey: new Uint8Array([1]), grant: credentials, renew: vi.fn() },
+    vi.fn(),
+    open,
   );
-  const stop = startConnect({ credentials }, vi.fn(), open);
   try {
     await vi.waitFor(() => expect(credentials).toHaveBeenCalledOnce());
     expect(open).not.toHaveBeenCalled();
@@ -21,92 +24,130 @@ it('stops on a null credential and restarts on demand', async () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(credentials).toHaveBeenCalledOnce();
     available = true;
-    stop.restart();
+    stop.redial();
     await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
   } finally {
-    stop();
+    stop.stop();
   }
 });
 
-it('rotates ahead of a known grant expiry', async () => {
+async function clocked(over: Partial<ConnectHost> = {}) {
   const { generateIdentity } = await connectProtocol();
   const [desktop, phone] = await Promise.all([generateIdentity(), generateIdentity()]);
   const raws: RelaySocket[] = [];
-  let grant = 0;
-  const open = vi.fn(() => {
-    const raw = new RelaySocket();
-    raws.push(raw);
-    return raw as unknown as WebSocket;
-  });
+  const texts: unknown[] = [];
   vi.useFakeTimers({
     toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'],
   });
-  const stop = startConnect(
-    {
-      credentials: async () => ({
-        grant: `grant-${++grant}`,
-        privateKey: desktop.privateKey,
-        peer: phone.id,
-        expiresAt: Date.now() + 300_000,
-      }),
-    },
-    vi.fn(),
-    open,
-  );
-  try {
-    await vi.advanceTimersByTimeAsync(0);
-    expect(open).toHaveBeenCalledExactlyOnceWith('grant-1');
-    raws[0]!.emit('open');
-    // The grant keeps a full minute of life, so nothing rotates yet.
-    await vi.advanceTimersByTimeAsync(240_000 - 1);
-    expect(raws[0]!.terminate).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(raws[0]!.terminate).toHaveBeenCalledOnce();
-    await vi.advanceTimersByTimeAsync(250);
-    expect(open).toHaveBeenNthCalledWith(2, 'grant-2');
-  } finally {
-    stop();
+  const states: string[] = [];
+  const host = {
+    privateKey: desktop.privateKey,
+    peer: phone.id,
+    grant: vi.fn(async () => ({ grant: `grant-${raws.length + 1}`, lifetime: 3_600_000 })),
+    renew: vi.fn(async () => {}),
+    state: (state: string) => states.push(state),
+    ...over,
+  };
+  const link = startConnect(host, vi.fn(), () => {
+    const raw = new RelaySocket();
+    const send = raw.send.bind(raw);
+    raw.send = (data, options, sent) => {
+      if (typeof data !== 'string') return send(data, options, sent);
+      texts.push(data);
+      sent();
+    };
+    raws.push(raw);
+    return raw as unknown as WebSocket;
+  });
+  onTestFinished(() => {
+    link.stop();
     vi.useRealTimers();
-  }
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  raws[0]!.emit('open');
+  const answer = () => raws.at(-1)!.emit('message', Buffer.from('pong'), false);
+  /** Let time pass with a relay that answers. */
+  const pass = async (ms: number) => {
+    for (let left = ms; left > 0; left -= 5000) {
+      const before = texts.length;
+      await vi.advanceTimersByTimeAsync(Math.min(left, 5000));
+      if (texts.length > before) answer();
+    }
+  };
+  return { link, host, raws, texts, states, pass, answer };
+}
+
+it('renews in place five minutes before the socket would end and keeps it open', async () => {
+  const { host, raws, pass } = await clocked();
+  await pass(54 * 60_000);
+  expect(host.renew).not.toHaveBeenCalled();
+  await pass(90_000);
+  expect(host.renew).toHaveBeenCalledOnce();
+  await pass(55 * 60_000);
+  expect(host.renew).toHaveBeenCalledTimes(2);
+  expect(raws).toHaveLength(1);
+  expect(raws[0]!.terminate).not.toHaveBeenCalled();
 });
 
-it('rolls over a short grant promptly instead of backing off', async () => {
-  const { generateIdentity } = await connectProtocol();
-  const [desktop, phone] = await Promise.all([generateIdentity(), generateIdentity()]);
-  const raws: RelaySocket[] = [];
-  let grant = 0;
-  const open = vi.fn(() => {
-    const raw = new RelaySocket();
-    raws.push(raw);
-    return raw as unknown as WebSocket;
+it('tries a failed renewal again until it works, without touching the socket', async () => {
+  const renew = vi.fn(async () => {});
+  renew.mockRejectedValueOnce(new Error('503')).mockRejectedValueOnce(new Error('offline'));
+  const { raws, pass } = await clocked({ renew });
+  await pass(56 * 60_000);
+  expect(renew).toHaveBeenCalledTimes(3);
+  await pass(50 * 60_000);
+  expect(renew).toHaveBeenCalledTimes(3);
+  expect(raws).toHaveLength(1);
+});
+
+it('dials again when the relay ends a socket that could not be renewed', async () => {
+  const { raws, pass, states } = await clocked({
+    renew: vi.fn(async () => {
+      throw new Error('503');
+    }),
   });
-  vi.useFakeTimers({
-    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'],
-  });
-  const stop = startConnect(
-    {
-      credentials: async () => ({
-        grant: `grant-${++grant}`,
-        privateKey: desktop.privateKey,
-        peer: phone.id,
-        expiresAt: Date.now() + 3000,
-      }),
-    },
-    vi.fn(),
-    open,
-  );
-  try {
-    await vi.advanceTimersByTimeAsync(0);
-    raws[0]!.emit('open');
-    // Shorter than the healthy threshold, so nothing renews early and the relay retires it.
-    await vi.advanceTimersByTimeAsync(3000);
-    raws[0]!.emit('close');
-    await vi.advanceTimersByTimeAsync(250);
-    expect(open).toHaveBeenNthCalledWith(2, 'grant-2');
-  } finally {
-    stop();
-    vi.useRealTimers();
+  await pass(60 * 60_000);
+  raws[0]!.emit('close');
+  await vi.advanceTimersByTimeAsync(200);
+  expect(raws).toHaveLength(2);
+  expect(states).not.toContain('offline');
+});
+
+it('sends a text ping and replaces a socket that does not answer within ten seconds', async () => {
+  const { raws, texts, answer } = await clocked();
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(texts).toEqual(['ping']);
+  answer();
+  await vi.advanceTimersByTimeAsync(29_999);
+  expect(texts).toEqual(['ping', 'ping']);
+  expect(raws[0]!.terminate).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(raws[0]!.terminate).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(raws).toHaveLength(2);
+});
+
+it.each<[string, (raw: RelaySocket) => void]>([
+  ['an unasked pong', (raw) => raw.emit('message', Buffer.from('pong'), false)],
+  ['another text', (raw) => raw.emit('message', Buffer.from('{}'), false)],
+  ['a ping frame', (raw) => raw.emit('ping', Buffer.alloc(0))],
+  ['a pong frame', (raw) => raw.emit('pong', Buffer.alloc(0))],
+])('closes on %s', async (_name, send) => {
+  const { raws } = await clocked();
+  send(raws[0]!);
+  expect(raws[0]!.terminate).toHaveBeenCalledOnce();
+});
+
+it('tries again about a second after the relay says 409, without calling that offline', async () => {
+  const { raws, states } = await clocked();
+  await vi.advanceTimersByTimeAsync(6000);
+  raws[0]!.emit('close');
+  for (let i = 1; i <= 4; i++) {
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(raws).toHaveLength(i + 1);
+    raws[i]!.emit('unexpected-response', {}, { statusCode: 409 });
   }
+  expect(states).not.toContain('offline');
 });
 
 it('never replays queued frames onto the next socket', async () => {
@@ -116,7 +157,12 @@ it('never replays queued frames onto the next socket', async () => {
   const phones: ConnectChannel[] = [];
   let socket: ConnectSocket | undefined;
   const stop = startConnect(
-    { credentials: async () => ({ grant: 'grant', privateKey: desktop.privateKey, peer: phone.id }) },
+    {
+      privateKey: desktop.privateKey,
+      peer: phone.id,
+      grant: async () => ({ grant: 'grant', lifetime: 3_600_000 }),
+      renew: vi.fn(),
+    },
     (accepted) => {
       socket = accepted;
     },
@@ -157,45 +203,48 @@ it('never replays queued frames onto the next socket', async () => {
     expect(second.pending).toHaveLength(0);
     expect(second.peakBuffered).toBeLessThan(4096);
   } finally {
-    stop();
+    stop.stop();
     for (const peer of phones) peer.close();
   }
 });
 
-it('rotates a socket that survived a suspended process', async () => {
-  const { generateIdentity } = await connectProtocol();
-  const [desktop, phone] = await Promise.all([generateIdentity(), generateIdentity()]);
-  const raws: RelaySocket[] = [];
-  const open = vi.fn(() => {
-    const raw = new RelaySocket();
-    raws.push(raw);
-    return raw as unknown as WebSocket;
-  });
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
-  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
-  const stop = startConnect(
-    { credentials: async () => ({ grant: 'grant', privateKey: desktop.privateKey, peer: phone.id }) },
-    vi.fn(),
-    open,
-  );
+it('notices another address and a computer that slept, but not link-local noise', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+  let key = 'en0 192.168.1.2';
+  const changed = vi.fn();
+  const stop = watchNetwork(changed, () => key);
   try {
-    await vi.advanceTimersByTimeAsync(0);
-    raws[0]!.emit('open');
-    // The computer slept: the watchdog timer fires far beyond its period.
-    clock.mockReturnValue(90_000);
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(raws[0]!.terminate).toHaveBeenCalledOnce();
-    await vi.advanceTimersByTimeAsync(250);
-    expect(open).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(changed).not.toHaveBeenCalled();
+    key = 'en0 10.0.0.7';
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(changed).toHaveBeenCalledTimes(1);
+    key = '';
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(changed).toHaveBeenCalledTimes(1);
+    key = 'en0 10.0.0.7';
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(changed).toHaveBeenCalledTimes(2);
+    vi.setSystemTime(Date.now() + 3_600_000);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(changed).toHaveBeenCalledTimes(3);
   } finally {
     stop();
-    clock.mockRestore();
     vi.useRealTimers();
   }
+  const address = (value: string, internal = false) => ({ address: value, internal }) as never;
+  expect(
+    networkKey({
+      lo0: [address('127.0.0.1', true)],
+      awdl0: [address('fe80::1')],
+      en1: [address('169.254.3.4')],
+      en0: [address('192.168.1.2'), address('2001:db8::2')],
+    }),
+  ).toBe('en0 192.168.1.2\nen0 2001:db8::2');
 });
 
 it('ignores a late grant from before restart and closes the current socket on stop', async () => {
-  const grant = (name: string) => ({ grant: name, peer: 'peer', privateKey: new Uint8Array([1]) });
+  const grant = (name: string) => ({ grant: name, lifetime: 3_600_000 });
   let resolveFirst!: (result: ReturnType<typeof grant>) => void;
   const first = new Promise<ReturnType<typeof grant>>((resolve) => {
     resolveFirst = resolve;
@@ -203,16 +252,20 @@ it('ignores a late grant from before restart and closes the current socket on st
   const credentials = vi.fn().mockReturnValueOnce(first).mockResolvedValue(grant('current'));
   const socket = new RelaySocket();
   const open = vi.fn(() => socket as unknown as WebSocket);
-  const stop = startConnect({ credentials }, vi.fn(), open);
+  const stop = startConnect(
+    { peer: 'peer', privateKey: new Uint8Array([1]), grant: credentials, renew: vi.fn() },
+    vi.fn(),
+    open,
+  );
   try {
-    stop.restart();
+    stop.redial();
     await vi.waitFor(() => expect(open).toHaveBeenCalledExactlyOnceWith('current'));
     resolveFirst(grant('obsolete'));
     await tick();
     await tick();
     expect(open).toHaveBeenCalledExactlyOnceWith('current');
   } finally {
-    stop();
+    stop.stop();
   }
   expect(socket.terminate).toHaveBeenCalledOnce();
 });

@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http';
-import type { ClientRole, EventTopic } from '@aieditor/shared';
+import type { ClientRole, ConnectAccess, EventTopic } from '@aieditor/shared';
 
 export interface AuthResult {
   role: ClientRole;
@@ -40,6 +40,8 @@ export interface DeviceAuthority {
     kind: 'installed-app' | 'browser';
     peer: PeerInfo;
   }): Promise<PairingAttempt | null>;
+  /** What a Connect phone may do right now. Missing: the least. */
+  access?(deviceId: string | undefined): ConnectAccess;
   /** Connection bookkeeping for `devices.list` (lastSeen, connected). */
   connected?(deviceId: string, live: boolean): void;
 }

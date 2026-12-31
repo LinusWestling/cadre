@@ -56,7 +56,7 @@ it('gives an entitled Connect caller exactly what a self-managed device gets', a
     const viaConnect = await router.dispatch(method, params, restricted);
     expect(viaConnect, method).toMatchObject({
       ok: false,
-      error: { code: 'forbidden', message: 'Use the desktop for this action.' },
+      error: { code: 'forbidden', message: 'This phone has limited access. Use the computer for this.' },
     });
     const viaParity = await router.dispatch(method, params, parity);
     const viaDevice = await router.dispatch(method, params, device);
@@ -135,7 +135,7 @@ it('refuses an entitled caller that is revoked, unpaired or not a device', async
   ]) {
     expect(await router.dispatch('session.setMode', params, caller)).toMatchObject({
       ok: false,
-      error: { code: 'forbidden', message: 'Use the desktop for this action.' },
+      error: { code: 'forbidden', message: 'This phone has limited access. Use the computer for this.' },
     });
   }
 });

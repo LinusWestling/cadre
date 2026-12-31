@@ -5,6 +5,7 @@ import {
   type AppInfo,
   CLOSE,
   type ClientRole,
+  type ConnectAccess,
   type ConnectScope,
   connectorSummary,
   connectReplyTravel,
@@ -50,7 +51,7 @@ interface Client {
   unpairing?: boolean;
   revoked?: boolean;
   connect?: AbortController;
-  /** Connect only: what this caller may do right now. Absent means the reviewed restricted allowlist. */
+  /** Connect only: what this caller may do right now. Absent means limited. */
   connectScope?: () => ConnectScope;
 }
 
@@ -86,9 +87,7 @@ export interface WsDeps {
   log: Logger;
   auth: ServerAuth;
   desktopToken: string;
-  appInfo: (role: ClientRole, connect?: ConnectScope) => AppInfo;
-  /** Local, expiring beta entitlements. Absent: every Connect caller stays restricted. */
-  entitlements?: { scope(deviceId?: string): ConnectScope };
+  appInfo: (role: ClientRole, connect?: ConnectAccess) => AppInfo;
   /** Tests: the ping interval (default 25 s). */
   pingMs?: number;
 }
@@ -144,7 +143,7 @@ export class WsServer {
 
   /** A verified outbound Noise channel can never acquire loopback authority. */
   connect(ws: ConnectSocket): void {
-    this.#onConnection({ ws, loopback: false, peer: { key: 'connect', connectPeer: ws.peer } });
+    this.#onConnection({ ws, loopback: false, peer: { key: `connect ${ws.peer}`, connectPeer: ws.peer } });
   }
 
   #onConnection(conn: Conn): void {
@@ -200,8 +199,8 @@ export class WsServer {
         client = joined;
         if (connect) {
           joined.connect = connect;
-          // Read per request, not once: an entitlement can expire or be withdrawn while this socket stays open.
-          joined.connectScope = () => this.#deps.entitlements?.scope(joined.deviceId) ?? 'limited';
+          // Read per request, not once: either side can change the access while this socket stays open.
+          joined.connectScope = () => this.#deps.auth.devices.access?.(joined.deviceId).access ?? 'limited';
         }
         this.#clients.add(joined);
         ws.on('pong', () => {
@@ -211,7 +210,7 @@ export class WsServer {
           type: 'welcome',
           protocol: PROTOCOL_VERSION,
           role,
-          app: this.#deps.appInfo(role, connect ? joined.connectScope?.() : undefined),
+          app: this.#deps.appInfo(role, connect ? this.#deps.auth.devices.access?.(deviceId) : undefined),
           ...(role === 'device' ? { requestParts: true } : {}),
           ...(deviceId ? { deviceId } : {}),
           ...(deviceToken ? { deviceToken } : {}),
@@ -239,7 +238,7 @@ export class WsServer {
                   (!connect || isConnectTopic(t as EventTopic, scope))),
             ),
           );
-          // A restricted Connect caller must name its sessions; parity may follow every session like a direct device.
+          // Limited access must name its sessions. Full access may follow every session like a direct device.
           client.sessions = Array.isArray(sessions)
             ? new Set(strings(sessions))
             : connect && scope === 'limited'
@@ -409,13 +408,13 @@ export class WsServer {
     }
     const json = eventJson(e);
     if (c.ws instanceof ConnectSocket) {
-      // Both the subscription and the local entitlement can change while an event is queued.
+      // Both the subscription and the access can change while an event is queued.
       const scope = c.connectScope?.() ?? 'limited';
       if (c.connect?.signal.aborted || !isConnectTopic(e.topic, scope)) return;
-      const parity = scope === 'full';
+      const full = scope === 'full';
       const id = filteredSession(e);
-      if (!c.topics.has(e.topic) && !(parity && c.topics.has('*'))) return;
-      if (id !== null && !(c.sessions?.has(id) ?? parity)) return;
+      if (!c.topics.has(e.topic) && !(full && c.topics.has('*'))) return;
+      if (id !== null && !(c.sessions?.has(id) ?? full)) return;
       if (e.topic === 'session.item') {
         const item = connectItem(e.data.item, Buffer.byteLength(json));
         if (item !== e.data.item) {

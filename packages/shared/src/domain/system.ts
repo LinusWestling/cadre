@@ -158,13 +158,36 @@ export interface RemoteProviderInfo {
   problem?: string;
 }
 
+/** The managed relay as the desktop shows it. Desktop only, and never with a credential, route or key. */
+export interface ConnectStatus {
+  /**
+   * `gone`: the relay no longer knows this account (moved to another computer, or removed).
+   * `no-storage`: this computer cannot protect the account's keys, so Connect cannot be on.
+   */
+  state: 'off' | 'on' | 'gone' | 'no-storage';
+  /** `ready`: paired phones can reach this computer. `idle`: no phone is paired. */
+  link: 'idle' | 'connecting' | 'ready' | 'offline';
+  /** The relay asks for a subscription before it connects phones again. */
+  needsPlan: boolean;
+  phones: number;
+  maxPhones: number;
+  /** The open invitation. `joined`: a phone scanned it. The last three have ended. */
+  pairing?: 'waiting' | 'joined' | 'tampered' | 'expired' | 'failed';
+}
+
+/** What the QR panel shows. The text holds the pairing secret: draw it, never log, copy or store it. */
+export interface ConnectInvitation {
+  qr: string;
+  expiresAt: string;
+}
+
+export interface ConnectPlan {
+  access: 'free' | 'active' | 'inactive' | 'pending' | 'unavailable';
+  /** Milliseconds since the epoch. */
+  until?: number;
+}
+
 /** A phone that sent a valid code and waits for the desktop to compare words (ob-pair step 3). */
-export type ConnectEnrollment = {
-  account: string;
-  state: 'off' | 'waiting' | 'paired' | 'unavailable';
-  desktopId?: string;
-  needsAccess?: boolean;
-};
 
 export interface PendingPairing {
   connect?: true;
@@ -193,6 +216,8 @@ export interface PairedDevice {
   push: boolean;
   notificationsAllowed?: boolean;
   revokePending?: boolean;
+  /** Only on phones paired through the managed relay. */
+  connect?: ConnectAccess;
   connected: boolean;
 }
 

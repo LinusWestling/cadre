@@ -9,9 +9,10 @@ import type { ConnectSocket } from '../../server/connect.ts';
 import { NativeActivityNotifier } from './activity.ts';
 import { loadOrCreateRelayKeys, NativePushSender, type RelayFetch } from './apns.ts';
 import { CloudflareProvider } from './cloudflare.ts';
-import { type DesktopBetaHost, Enrollment } from './enrollment.ts';
+import { type ConnectDeps, ConnectService } from './connect.ts';
 
-export type { DesktopBetaHost } from './enrollment.ts';
+export type { ConnectDeps } from './connect.ts';
+export { type ConnectVault, connectVault } from './connectVault.ts';
 
 import { Devices } from './devices.ts';
 import { cloudflareScript, FakeRunner, tailscaleScript } from './fake.ts';
@@ -41,7 +42,8 @@ export const isPushEndpoint = (endpoint: string): boolean => {
 };
 
 export interface RemoteModuleOptions {
-  beta?: { host: DesktopBetaHost; accept: (socket: ConnectSocket) => void };
+  /** The managed relay. Missing when nothing can protect its keys (a daemon without the desktop app). */
+  connect?: ConnectDeps & { accept: (socket: ConnectSocket) => void };
   runner?: ProcessRunner;
   /** Cloudflare Access probe (tests). */
   probe?: ConstructorParameters<typeof CloudflareProvider>[1]['probe'];
@@ -101,11 +103,17 @@ export function registerRemote(
     installBase: () => service.appOrigin ?? loopbackUrl,
   });
   ctx.auth.devices = devices;
-  const enrollment =
-    opts.beta && !isPackaged()
-      ? new Enrollment(opts.beta.host, devices, opts.beta.accept, () => ctx.bus.emit('connect.changed', null))
-      : undefined;
-  const loaded = devices.load().then(() => enrollment?.load());
+  const connect = opts.connect
+    ? new ConnectService(opts.connect, {
+        devices,
+        bus: ctx.bus,
+        log: ctx.log.child('connect'),
+        accept: opts.connect.accept,
+      })
+    : undefined;
+  const loaded = devices.load();
+  // A locked keychain can ask the user first. The list of devices does not wait for that.
+  const opened = loaded.then(() => connect?.load());
 
   let sender: Promise<WebPushSender> | null = null;
   const getSender = () => {
@@ -172,7 +180,7 @@ export function registerRemote(
   ctx.onStop.push(async () => {
     notifier.dispose();
     activityNotifier.dispose();
-    await enrollment?.close();
+    await connect?.close();
     devices.cancel();
     await service.stop();
     await devices.close();
@@ -198,23 +206,33 @@ export function registerRemote(
   router.register('remote.disable', () => service.disable());
 
   /* ---------------- pairing + devices ---------------- */
-  router.register('connect.enrollment', async (request) => {
-    await loaded;
-    if (!enrollment && request.action !== 'status') return fail('forbidden', 'Connect beta is disabled.');
-    return enrollment ? enrollment.run(request) : null;
+  const managed = async () => {
+    await opened;
+    return connect ?? fail('unsupported', 'Connect needs the desktop app.');
+  };
+  router.register('connect.status', async () => {
+    await opened;
+    return connect?.status() ?? null;
   });
-  router.register('pairing.start', async ({ connect }) => {
+  router.register('connect.turnOn', async () => (await managed()).turnOn());
+  router.register('connect.turnOff', async () => (await managed()).turnOff());
+  router.register('connect.recover', async ({ code }) => (await managed()).recover(code));
+  router.register('connect.recoveryCode', async () => (await managed()).recoveryCode());
+  router.register('connect.pair', async () => (await managed()).pairing.pair());
+  router.register('connect.retry', async () => (await managed()).retry());
+  router.register('connect.plan', async () => (await managed()).plan());
+  router.register('connect.checkout', async (choice) => (await managed()).checkout(choice));
+  router.register('pairing.start', async () => {
     await loaded;
-    return devices.start(
-      connect ? (enrollment?.pairingPeer() ?? fail('forbidden', 'Connect beta is disabled.')) : null,
-    );
+    return devices.start();
   });
   router.register('pairing.confirm', async ({ pairingId, accept }) => {
     if (!(await devices.confirm(pairingId, accept))) fail('not_found', 'That pairing is no longer waiting');
     return null;
   });
-  router.register('pairing.cancel', ({ connect }) => {
-    devices.cancel(!!connect);
+  router.register('pairing.cancel', (route) => {
+    if (route.connect) connect?.pairing.cancel();
+    else devices.cancel(false);
     return null;
   });
   router.register('devices.list', async () => {
@@ -232,7 +250,7 @@ export function registerRemote(
     try {
       if (!(await devices.revoke(deviceId))) fail('not_found', 'No such device');
     } finally {
-      if (peer) enrollment?.unpaired(peer, false);
+      if (peer) connect?.unpaired(peer, false);
     }
     return null;
   });
@@ -242,7 +260,7 @@ export function registerRemote(
     try {
       if (!(await devices.revoke(id))) fail('not_found', 'No such device');
     } finally {
-      if (peer) enrollment?.unpaired(peer, true);
+      if (peer) connect?.unpaired(peer, true);
     }
     return null;
   });
@@ -322,7 +340,7 @@ export function registerRemote(
   return async () => {
     // Drop direct origins and stop Connect synchronously, before waiting for
     // either store or session shutdown.
-    await Promise.all([service.stop(), enrollment?.close()]);
+    await Promise.all([service.stop(), connect?.close()]);
   };
 }
 

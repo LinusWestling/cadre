@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import {
+  type ConnectAccess,
   type NotificationPreferences,
   notificationPreferencesSchema,
   type PairedDevice,
@@ -46,6 +47,8 @@ export interface StoredDevice {
   tokenHash: string;
   /** If present this token is never valid over a self-managed socket. */
   connectPeer?: string;
+  /** Connect phones only. Missing means full access that the phone may change. */
+  connectAccess?: ConnectAccess;
   createdAt: string;
   lastSeenAt?: string;
   /** Forwarded identity at pairing time (Tailscale login / Access email), for display only. */
@@ -62,7 +65,6 @@ interface DevicesFile {
 }
 
 interface ActiveCode {
-  connectPeer?: string | null;
   code: string;
   expiresAt: number;
   failures: number;
@@ -103,7 +105,10 @@ export class Devices implements DeviceAuthority {
   #deps: DeviceAuthorityDeps;
   #now: () => number;
   #devices: StoredDevice[] = [];
+  /** A code typed on a self-managed phone. */
   #code: ActiveCode | null = null;
+  /** The code of the open Connect QR, and the only peer that may use it. */
+  #connectCode: (ActiveCode & { peer: string }) | null = null;
   #pending = new Map<string, Pending>();
   #write: Promise<void> = Promise.resolve();
   #closed = false;
@@ -137,12 +142,11 @@ export class Devices implements DeviceAuthority {
   /* ---------------- pairing (desktop side) ---------------- */
 
   /** New one-time code; any older code stops working. */
-  start(connectPeer?: string | null): PairingCode {
+  start(): PairingCode {
     let code = '';
     for (let i = 0; i < PAIRING.codeDigits; i++) code += String(randomInt(10));
     const expiresAt = this.#now() + PAIRING.codeTtlMs;
-    if (connectPeer) this.cancel(true);
-    this.#code = { connectPeer, code, expiresAt, failures: 0 };
+    this.#code = { code, expiresAt, failures: 0 };
     return {
       code,
       installUrl: `${this.#deps.installBase().replace(/\/$/, '')}/install`,
@@ -150,9 +154,16 @@ export class Devices implements DeviceAuthority {
     };
   }
 
+  /** A pinned Connect phone may send this code, derived from the QR it scanned. Nobody types it. */
+  startConnect(peer: string, code: string): void {
+    this.cancel(true);
+    this.#connectCode = { peer, code, expiresAt: this.#now() + PAIRING.codeTtlMs, failures: 0 };
+  }
+
   /** Stop pairing: drop the code and refuse any phone still waiting. */
   cancel(connect?: boolean): void {
-    if (connect === undefined || connect === !!this.#code?.connectPeer) this.#code = null;
+    if (connect !== true) this.#code = null;
+    if (connect !== false) this.#connectCode = null;
     for (const [id, p] of this.#pending)
       if (connect === undefined || connect === !!p.connectPeer) this.#finish(id, null, 'cancelled');
   }
@@ -214,26 +225,28 @@ export class Devices implements DeviceAuthority {
     kind: 'installed-app' | 'browser';
     peer: PeerInfo;
   }): Promise<PairingAttempt | null> {
-    const active = this.#code;
+    // A code belongs to one kind of connection. Trying it on the other neither works nor uses it up.
+    const connect = req.peer.connectPeer;
+    const active = connect ? this.#connectCode : this.#code;
     const typed = req.code.replace(/\D/g, '');
-    if (!active) return null;
-    // The RPC always specifies the scope. Only the original in-process adapter
-    // can still create an unscoped code with start().
-    if (active.connectPeer !== undefined && active.connectPeer !== (req.peer.connectPeer ?? null))
-      return null;
+    const drop = () => {
+      if (connect) this.#connectCode = null;
+      else this.#code = null;
+    };
+    if (!active || (connect && this.#connectCode?.peer !== connect)) return null;
     if (this.#now() > active.expiresAt) {
-      this.#code = null;
+      drop();
       return null;
     }
     if (!secretEquals(typed, active.code)) {
       active.failures += 1;
       if (active.failures >= PAIRING.maxFailuresPerCode) {
-        this.#code = null;
+        drop();
         this.#deps.log.warn('pairing code burned after too many wrong attempts');
       }
       return null;
     }
-    this.#code = null; // single use
+    drop(); // single use
     const pairingId = randomUUID();
     const expiresAt = new Date(this.#now() + PAIRING.confirmTtlMs).toISOString();
     const info: PendingPairing = {
@@ -306,6 +319,7 @@ export class Devices implements DeviceAuthority {
       revokePending: this.#revoking.has(d.id),
       push: !!(d.push || d.nativePush),
       connected: live.has(d.id),
+      ...(d.connectPeer ? { connect: this.access(d.id) } : {}),
     }));
   }
 
@@ -315,6 +329,49 @@ export class Devices implements DeviceAuthority {
 
   get(id: string): StoredDevice | undefined {
     return this.#revoking.has(id) ? undefined : this.#devices.find((d) => d.id === id);
+  }
+
+  /** Every paired Connect peer, including one whose removal still waits for the disk. */
+  connectPeers(): Array<{ deviceId: string; peer: string }> {
+    return this.#devices.flatMap((d) => (d.connectPeer ? [{ deviceId: d.id, peer: d.connectPeer }] : []));
+  }
+
+  /* ---------------- access (Connect phones) ---------------- */
+
+  /** Read again for every request, event and queued prompt. An unknown or removed device gets the least. */
+  access(id: string | undefined): ConnectAccess {
+    const d = id === undefined ? undefined : this.get(id);
+    if (!d) return { access: 'limited', locked: true };
+    const { access = 'full', locked = false } = d.connectAccess ?? {};
+    // Written by a newer build or by hand: only the known value widens.
+    return { access: access === 'full' ? 'full' : 'limited', locked: locked !== false };
+  }
+
+  /** The phone's own change is refused while the desktop holds the lock. Applies before the disk has it. */
+  async setAccess(
+    id: string,
+    change: Partial<ConnectAccess>,
+    by: 'desktop' | 'device',
+  ): Promise<ConnectAccess> {
+    const d = this.get(id) ?? fail('not_found', 'No such device');
+    if (!d.connectPeer) return fail('unsupported', 'This device does not use the managed connection.');
+    const previous = d.connectAccess;
+    const current = this.access(id);
+    if (by === 'device' && current.locked)
+      return fail('forbidden', 'Access for this phone can only be changed on the computer.');
+    const next = { ...current, ...change };
+    d.connectAccess = next;
+    try {
+      await this.#save(true);
+    } catch (error) {
+      // Keep a restriction that could not be saved. Undo a widening that could not.
+      if (d.connectAccess === next && next.access === 'full' && current.access !== 'full')
+        d.connectAccess = previous;
+      throw error;
+    } finally {
+      this.#changed();
+    }
+    return this.access(id);
   }
 
   /** Token dies, sockets close with 4410, the push subscription goes with the record (st-revoke). */

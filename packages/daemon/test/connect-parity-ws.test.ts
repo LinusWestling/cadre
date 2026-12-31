@@ -29,6 +29,7 @@ it('follows the desktop entitlement per request: topics, methods and the scope t
     verify: async (token, peer) =>
       token === TOKEN && peer === phoneIdentity.id ? { deviceId: DEVICE } : null,
     pair: async () => null,
+    access: (id) => ({ access: granted && id === DEVICE ? 'full' : 'limited', locked: false }),
   };
   const server = new WsServer({
     bus,
@@ -44,9 +45,8 @@ it('follows the desktop entitlement per request: topics, methods and the scope t
       role,
       hostname: 'host',
       dev: false,
-      ...(connect ? { connect: { access: connect, locked: false } } : {}),
+      ...(connect ? { connect } : {}),
     }),
-    entitlements: { scope: (id) => (granted && id === DEVICE ? 'full' : 'limited') },
   });
   const frames: Seen[] = [];
   let socket: ConnectSocket | undefined;
