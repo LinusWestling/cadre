@@ -24,6 +24,7 @@ import {
   PUSHED_STEP,
 } from './apns.ts';
 import type { Devices, NativePushRegistration } from './devices.ts';
+import { Gather, type GatherTiming } from './gather.ts';
 import { approvalActions } from './notify.ts';
 
 const QUESTION_TOPICS = ['permission.requested', 'native.attention', 'hub.spawnRequested'] as const;
@@ -38,7 +39,12 @@ interface ActivityDeps {
   ) => Set<string>;
   log: Logger;
   now?: () => number;
+  gather?: GatherTiming;
 }
+
+/** What a push is worth sending for. Tool calls alone are not: the count goes along with the next one. */
+const fingerprintOf = (token: string | undefined, state: NativeActivityState | null): string =>
+  state ? JSON.stringify([token, { ...state, tools: undefined }]) : '';
 
 const running = (s: SessionSummary): boolean => s.state === 'starting' || s.state === 'running';
 const goesLive = (p: NotificationPreferences, id: string): boolean =>
@@ -160,6 +166,8 @@ export class NativeActivityNotifier {
   #queues = new Map<string, Promise<void>>();
   /** Pending retries of an end, or of the summary push that has to ring. */
   #retries = new Map<string, { token: string; end: boolean; timer: NodeJS.Timeout }>();
+  /** Cards with news that waits for more, and what each would show. */
+  #gathering = new Map<string, { gather: Gather; fingerprint: string }>();
   #expiry: NodeJS.Timeout | undefined;
   #stopped = false;
   #lastUpdate = new Map<string, number>();
@@ -187,6 +195,8 @@ export class NativeActivityNotifier {
     clearTimeout(this.#expiry);
     for (const { timer } of this.#retries.values()) clearTimeout(timer);
     this.#retries.clear();
+    for (const { gather } of this.#gathering.values()) gather.cancel();
+    this.#gathering.clear();
   }
 
   #on(topic: string, data: unknown): void {
@@ -286,7 +296,8 @@ export class NativeActivityNotifier {
     this.#expiry.unref();
   }
 
-  #sync(sessionId: string, retryDevice?: string, attempt = 0): void {
+  /** Works out what every card should show. Only a call for one device sends it; the others wait for more news. */
+  #sync(sessionId: string, device?: string, attempt = 0): void {
     const targets = this.#d.devices.nativePushTargets();
     if (!targets.length) return;
     if (targets.some((t) => t.registration.summary)) this.#scheduleExpiry();
@@ -299,7 +310,7 @@ export class NativeActivityNotifier {
       [...this.#sessions.values()].some((s) => !s.archived && running(s) && this.#root(s.id) === sessionId);
     const dialogSince = [...this.#dialogs].find(([id]) => this.#root(id) === sessionId)?.[1];
     for (const target of targets) {
-      if (retryDevice && target.deviceId !== retryDevice) continue;
+      if (device && target.deviceId !== device) continue;
       if (target.registration.summary) {
         const key = target.deviceId + ':' + SUMMARY_KEY;
         const state = liveSummary(
@@ -330,7 +341,8 @@ export class NativeActivityNotifier {
           clearTimeout(retry.timer);
           this.#retries.delete(key);
         }
-        this.#enqueue(target.deviceId, target.registration, SUMMARY_KEY, state, attempt);
+        if (device) this.#enqueue(target.deviceId, target.registration, SUMMARY_KEY, state, attempt);
+        else this.#later(target.deviceId, target.registration, SUMMARY_KEY, state);
         continue;
       }
       if (live.has(target.deviceId)) continue;
@@ -364,8 +376,38 @@ export class NativeActivityNotifier {
         clearTimeout(retry.timer);
         this.#retries.delete(key);
       }
-      this.#enqueue(target.deviceId, target.registration, sessionId, state, attempt);
+      if (device) this.#enqueue(target.deviceId, target.registration, sessionId, state, attempt);
+      else this.#later(target.deviceId, target.registration, sessionId, state);
     }
+  }
+
+  /** The push is worked out again when it goes out, so it shows where things stand by then. */
+  #later(
+    deviceId: string,
+    registration: NativePushRegistration,
+    sessionId: string,
+    state: NativeActivityState | null,
+  ): void {
+    const key = `${deviceId}:${sessionId}`;
+    const fingerprint = fingerprintOf(registration.activities[sessionId], state);
+    const waiting = this.#gathering.get(key);
+    if (waiting) {
+      if (waiting.fingerprint === fingerprint) return;
+      waiting.fingerprint = fingerprint;
+      waiting.gather.add();
+      return;
+    }
+    if (state && !this.#rings(key, state) && this.#sent.get(key)?.fingerprint === fingerprint) return;
+    const gather = new Gather(() => {
+      this.#gathering.delete(key);
+      this.#sync(sessionId, deviceId);
+    }, this.#d.gather);
+    this.#gathering.set(key, { gather, fingerprint });
+    gather.add();
+  }
+
+  #rings(key: string, state: NativeActivityState | null): boolean {
+    return !!state?.summary && state.kind === 'waiting' && !this.#attention.has(key);
   }
 
   /** Nothing waits (any more): the next question rings. */
@@ -413,8 +455,8 @@ export class NativeActivityNotifier {
     const token = Object.hasOwn(registration.activities, sessionId)
       ? registration.activities[sessionId]
       : undefined;
-    const fingerprint = state ? JSON.stringify([token, state]) : '';
-    const rings = !!state?.summary && state.kind === 'waiting' && !this.#attention.has(key);
+    const fingerprint = fingerprintOf(token, state);
+    const rings = this.#rings(key, state);
     if (state && !rings && this.#sent.get(key)?.fingerprint === fingerprint) return;
     if (!state && !token) {
       this.#lastUpdate.delete(key);

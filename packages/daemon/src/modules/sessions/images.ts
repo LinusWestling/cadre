@@ -63,7 +63,24 @@ export function signedImageUrl(signer: Signer, sessionId: string, imageId: strin
   return { url: `${HTTP.sessionImages}${imageId}?s=${token}` };
 }
 
-/** GET /api/session-images/<id>?s=<token>: the signed link names the session, so the path is never trusted. */
+/** The image a signed link names, or the status to refuse with. The link names the session: no path is trusted. */
+export async function signedImage(
+  signer: Signer,
+  dataDir: string,
+  url: URL,
+): Promise<{ file: string; size: number; mimeType: string } | number> {
+  const claim = signer.verify(url.searchParams.get('s'), 'simg');
+  if (!claim) return 403;
+  const id = String(claim.i);
+  if (!ID.test(id)) return 403;
+  const file = path.join(imagesDir(dataDir, String(claim.s)), id);
+  const st = await stat(file).catch(() => null);
+  if (!st?.isFile()) return 404;
+  const mimeType = MIME[path.extname(id).slice(1).replace('jpeg', 'jpg')] ?? 'application/octet-stream';
+  return { file, size: st.size, mimeType };
+}
+
+/** GET /api/session-images/<id>?s=<token> */
 export function createImagesRoute(signer: Signer, dataDir: string) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
     const url = new URL(req.url ?? '/', 'http://x');
@@ -73,23 +90,18 @@ export function createImagesRoute(signer: Signer, dataDir: string) {
       return true;
     };
     if (req.method !== 'GET' && req.method !== 'HEAD') return deny(405);
-    const claim = signer.verify(url.searchParams.get('s'), 'simg');
-    if (!claim) return deny(403);
-    const id = String(claim.i);
-    if (!ID.test(id)) return deny(403);
-    const file = path.join(imagesDir(dataDir, String(claim.s)), id);
-    const st = await stat(file).catch(() => null);
-    if (!st?.isFile()) return deny(404);
+    const image = await signedImage(signer, dataDir, url);
+    if (typeof image === 'number') return deny(image);
     res.writeHead(200, {
-      'content-type': MIME[path.extname(id).slice(1).replace('jpeg', 'jpg')] ?? 'application/octet-stream',
-      'content-length': st.size,
+      'content-type': image.mimeType,
+      'content-length': image.size,
       'content-security-policy': "sandbox; default-src 'none'",
       'x-content-type-options': 'nosniff',
       'cross-origin-resource-policy': 'same-origin',
       'cache-control': 'private, max-age=86400, immutable',
     });
     if (req.method === 'HEAD') res.end();
-    else createReadStream(file).pipe(res);
+    else createReadStream(image.file).pipe(res);
     return true;
   };
 }

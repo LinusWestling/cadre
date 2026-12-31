@@ -205,7 +205,7 @@ describe('ACP sessions against the fixture agent', () => {
     ).toBe('completed');
   });
 
-  it.each(['disconnect', 'mode', 'fallback', 'steering', 'send now'])(
+  it.each(['removed', 'mode', 'fallback', 'steering', 'send now'])(
     'cancels a Connect follow-up that loses authority inside the ACP queue (%s)',
     async (reason) => {
       const steering = reason === 'steering' ? 'inject' : reason === 'fallback' ? 'fallback' : undefined;
@@ -213,8 +213,9 @@ describe('ACP sessions against the fixture agent', () => {
       await settings.patch({ whileWorking: 'queue' });
       const { ctx, router, call } = await testContext();
       registerSessions(router, { ...ctx, sessions: reg }, { newWorktree: async () => '' });
-      const controller = new AbortController();
-      const caller = { ...device, connect: controller.signal };
+      let paired = true;
+      ctx.auth.devices = { ...ctx.auth.devices, has: () => paired };
+      const caller = { ...device, connect: new AbortController().signal };
       try {
         const s = await reg.create({ repoId: 'r', cwd: repo.dir, provider: 'codex', prompt: 'slow' });
         await reg.waitFor(s.id, ['running'], { timeoutMs: 2000 });
@@ -225,7 +226,7 @@ describe('ACP sessions against the fixture agent', () => {
         expect(await send()).toMatchObject({ ok: true });
         expect(queued()).toMatchObject({ delivery: 'queued' });
         if (reason === 'mode') await reg.setMode(s.id, 'yolo', { confirmYolo: true });
-        else controller.abort();
+        else paired = false;
         expect(await send()).toMatchObject({ ok: false });
         if (reason === 'send now' || reason === 'steering') {
           if (reason === 'send now') await reg.unsent(s.id, queued()?.id ?? '', 'send');
@@ -244,6 +245,29 @@ describe('ACP sessions against the fixture agent', () => {
     },
     15000,
   );
+
+  it('still delivers a queued Connect follow-up when only the connection dropped', async () => {
+    const { reg, settings } = await make();
+    await settings.patch({ whileWorking: 'queue' });
+    const { ctx, router, call } = await testContext();
+    registerSessions(router, { ...ctx, sessions: reg }, { newWorktree: async () => '' });
+    const socket = new AbortController();
+    try {
+      const s = await reg.create({ repoId: 'r', cwd: repo.dir, provider: 'codex', prompt: 'slow' });
+      await reg.waitFor(s.id, ['running'], { timeoutMs: 2000 });
+      const queued = () => reg.items(s.id).find((i) => i.kind === 'user' && i.text === 'phone follow-up');
+      const params = { sessionId: s.id, text: 'phone follow-up' };
+      expect(await call('session.prompt', params, { ...device, connect: socket.signal })).toMatchObject({
+        ok: true,
+      });
+      expect(queued()).toMatchObject({ delivery: 'queued' });
+      socket.abort();
+      await reg.unsent(s.id, queued()?.id ?? '', 'send');
+      await expect.poll(queued, { timeout: 4000 }).toMatchObject({ delivery: 'sent' });
+    } finally {
+      for (const stop of ctx.onStop) await stop();
+    }
+  });
 
   it('steers a running Codex turn when the user chose to wait for the current step', async () => {
     const { reg, settings } = await make({ FIXTURE_STEERING: 'inject' });

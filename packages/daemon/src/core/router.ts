@@ -19,10 +19,7 @@ export interface CallerInfo {
   deviceId?: string;
   /** Set only by the authenticated outbound Connect adapter, never inferred from request fields. */
   connect?: AbortSignal;
-  /**
-   * Connect only: what this caller may do right now, re-read per request so an expiring entitlement takes effect
-   * mid-socket. Absent means the reviewed restricted allowlist.
-   */
+  /** Connect only: what this caller may do right now. A change counts from the next request. Absent: limited. */
   connectScope?: () => ConnectScope;
 }
 
@@ -62,15 +59,15 @@ export class Router {
     try {
       if (!isMethodName(method)) throw new RpcFailure('not_found', `unknown method ${method}`);
       if (caller.connect) {
-        // Revocation, role and pairing hold in every scope; only the Connect-only allowlist is scope-dependent.
-        const scope = caller.connectScope?.() ?? 'restricted';
+        // Revocation, role and pairing hold in both. Only the list of methods depends on the access.
+        const scope = caller.connectScope?.() ?? 'limited';
         if (
           caller.connect.aborted ||
           caller.role !== 'device' ||
           !caller.deviceId ||
           !isConnectMethod(method, scope)
         )
-          throw new RpcFailure('forbidden', 'Use the desktop for this action.');
+          throw new RpcFailure('forbidden', 'This phone has limited access. Use the computer for this.');
       }
       const def = METHODS[method];
       if (def.access === 'desktop' && caller.role !== 'desktop') {

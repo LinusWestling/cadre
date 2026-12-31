@@ -1,5 +1,5 @@
 import { APP_NAME, type PairedDevice, type RemoteProviderId } from '@aieditor/shared';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { useSavedSwitch } from '../../api/savedSwitch.ts';
 import { ChoiceRow, SwitchFailed, Toggle } from '../../design/controls.tsx';
@@ -7,10 +7,10 @@ import { Dot } from '../../design/Dot.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Disclosure, SettingsGroup } from '../../design/layout.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
-import { ago, useConnectEnrollment, useDevices, useRemoteStatus } from '../../domains/remote/data.ts';
+import { ago, useConnect, useDevices, useRemoteStatus } from '../../domains/remote/data.ts';
 import { useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
-import { ConnectSetup } from './ConnectSetup.tsx';
+import { ConnectAccessRow, ConnectSettings } from './ConnectSettings.tsx';
 import './remote.css';
 
 /** Remote provider, reachability, pairing and paired-device management. */
@@ -24,7 +24,7 @@ export function RemoteSettings({
   const { api, toast } = useApp();
   const s = useRemoteStatus();
   const devices = useDevices();
-  const enrollment = useConnectEnrollment();
+  const connect = useConnect();
   const { settings, patch } = useSettings();
   const configured = s.provider ?? settings?.remote.lastProvider;
   const [revoke, setRevoke] = useState<PairedDevice | null>(null);
@@ -41,7 +41,7 @@ export function RemoteSettings({
   });
   const [runRevoke, revoking] = useAction(async (d: PairedDevice) => {
     await api.call('devices.revoke', { deviceId: d.id });
-    toast(`${d.name} revoked`);
+    toast(`${d.name} ${d.connect ? 'removed' : 'revoked'}`);
     setRevoke(null);
   });
   const doRevoke = async () => {
@@ -71,7 +71,8 @@ export function RemoteSettings({
 
   return (
     <div className="stack rset" data-testid="remote-settings">
-      <SettingsGroup title={enrollment.data ? 'Self-managed access' : 'Remote access'}>
+      <ConnectSettings {...connect} />
+      <SettingsGroup title={connect.data ? 'Self-managed access' : 'Remote access'}>
         <div className="settings-row">
           <span className="stack grow">
             <b>
@@ -81,12 +82,12 @@ export function RemoteSettings({
                   ? 'Remote access is starting'
                   : s.state === 'error'
                     ? 'Remote access needs attention'
-                    : enrollment.data
+                    : connect.data
                       ? 'Self-managed access is off'
                       : 'Remote access is off'}
             </b>
             <span className="t3 xs">
-              {enrollment.data
+              {connect.data
                 ? 'This switch only controls Tailscale and Cloudflare.'
                 : on
                   ? `On while ${APP_NAME} is open`
@@ -108,7 +109,7 @@ export function RemoteSettings({
           </div>
         )}
         {/* A saved provider keeps this recovery setting reachable while the tunnel is down. */}
-        {settings?.remote.provider != null && keepsAwake && (
+        {settings && (settings.remote.provider != null || !!connect.data?.phones) && keepsAwake && (
           <div className="settings-row">
             <span className="stack grow">
               <b>Open {APP_NAME} when I log in</b>
@@ -169,20 +170,28 @@ export function RemoteSettings({
         </Disclosure>
       </SettingsGroup>
 
-      <ConnectSetup {...enrollment} />
       <SettingsGroup title="Paired devices">
         <div className="settings-row">
           <span className="stack grow">
-            <b>{empty ? 'No paired devices' : 'Pair a device'}</b>
+            <b>
+              {empty ? 'No paired devices' : connect.data ? 'Pair over your own connection' : 'Pair a device'}
+            </b>
             <span className="t3 xs">
               {empty
                 ? on
                   ? 'Pair your phone to connect to this computer.'
-                  : 'For a phone, set up remote access first.'
+                  : connect.data
+                    ? `Turn on ${APP_NAME} Connect above, or set up your own connection.`
+                    : 'For a phone, set up remote access first.'
                 : 'Each device has its own token. Phones never get a terminal or the editor.'}
             </span>
           </span>
-          <button type="button" className="btn sm pri" onClick={onPair} data-testid="pair-btn">
+          <button
+            type="button"
+            className={connect.data ? 'btn sm' : 'btn sm pri'}
+            onClick={onPair}
+            data-testid="pair-btn"
+          >
             <Icon name="qr" size="s" />
             Pair a device
           </button>
@@ -197,27 +206,30 @@ export function RemoteSettings({
           </div>
         )}
         {devices.list.map((d) => (
-          <div className="settings-row" key={d.id} data-testid="device-row">
-            <span className="row grow">
-              <Icon name={d.kind === 'installed-app' ? 'phone' : 'monitor'} size="s" />
-              <span className="stack grow">
-                <b>{d.name}</b>
-                <span className="t3 xs">
-                  {d.kind === 'installed-app' ? 'Installed app' : 'Browser'} · Paired {ago(d.createdAt)} ·
-                  Last seen {d.connected ? 'now' : ago(d.lastSeenAt)} ·{' '}
-                  {d.revokePending
-                    ? 'Revocation not saved. Retry now.'
-                    : d.push
-                      ? 'Push registered'
-                      : 'No push subscription'}
+          <Fragment key={d.id}>
+            <div className="settings-row" data-testid="device-row">
+              <span className="row grow">
+                <Icon name={d.kind === 'installed-app' ? 'phone' : 'monitor'} size="s" />
+                <span className="stack grow">
+                  <b>{d.name}</b>
+                  <span className="t3 xs">
+                    {d.connect ? 'Connect' : d.kind === 'installed-app' ? 'Installed app' : 'Browser'} ·
+                    Paired {ago(d.createdAt)} · Last seen {d.connected ? 'now' : ago(d.lastSeenAt)} ·{' '}
+                    {d.revokePending
+                      ? 'Revocation not saved. Retry now.'
+                      : d.push
+                        ? 'Push registered'
+                        : 'No push subscription'}
+                  </span>
                 </span>
               </span>
-            </span>
-            <NotificationConsent device={d} />
-            <button type="button" className="btn sm ghost danger" onClick={() => setRevoke(d)}>
-              Revoke
-            </button>
-          </div>
+              <NotificationConsent device={d} />
+              <button type="button" className="btn sm ghost danger" onClick={() => setRevoke(d)}>
+                {d.connect ? 'Remove' : 'Revoke'}
+              </button>
+            </div>
+            <ConnectAccessRow device={d} />
+          </Fragment>
         ))}
         <Disclosure label="Pairing steps" open={pairingSteps} onToggle={() => setPairingSteps(!pairingSteps)}>
           <div className="t3 sm">
@@ -229,11 +241,11 @@ export function RemoteSettings({
 
       {revoke && (
         <ConfirmModal
-          title={`Revoke “${revoke.name}”?`}
+          title={`${revoke.connect ? 'Remove' : 'Revoke'} “${revoke.name}”?`}
           body="It is disconnected now and stops getting notifications. Pairing it again needs a new code."
           glyph={revoke.kind === 'installed-app' ? 'phone' : 'monitor'}
           glyphTone="bad"
-          confirmLabel="Revoke"
+          confirmLabel={revoke.connect ? 'Remove' : 'Revoke'}
           danger
           busy={revoking}
           onConfirm={() => void doRevoke()}

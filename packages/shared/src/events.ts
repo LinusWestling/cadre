@@ -92,7 +92,8 @@ export interface EventMap {
   'remote.status': RemoteStatus;
   /** Desktop only: a phone entered a valid code; compare words and confirm (ob-pair). */
   'pairing.pending': PendingPairing;
-  'connect.changed': null;
+  /** Desktop only: `connect.status` changed. */
+  'connect.changed': { phones: number };
   'pairing.resolved': { pairingId: string; outcome: 'paired' | 'rejected' | 'expired' | 'cancelled' };
   /** Desktop only: device list changed (paired, revoked, connected, push on/off). */
   'devices.changed': PairedDevice[];

@@ -5,19 +5,22 @@ import {
   type AppInfo,
   CLOSE,
   type ClientRole,
+  type ConnectAccess,
   type ConnectScope,
   connectorSummary,
+  connectReplyTravel,
   DESKTOP_ONLY_TOPICS,
   type EventTopic,
   HELLO_TIMEOUT_MS,
   isConnectTopic,
   PROTOCOL_VERSION,
+  type RpcError,
   type RpcResponse,
   type ServerFrame,
   WS_PATH,
 } from '@aieditor/shared';
 import { type WebSocket, WebSocketServer } from 'ws';
-import { connectItem } from '../core/connectPolicy.ts';
+import { connectItem, fitsConnectMessage } from '../core/connectPolicy.ts';
 import type { EventBus } from '../core/events.ts';
 import type { Logger } from '../core/log.ts';
 import type { Router } from '../core/router.ts';
@@ -48,7 +51,7 @@ interface Client {
   unpairing?: boolean;
   revoked?: boolean;
   connect?: AbortController;
-  /** Connect only: what this caller may do right now. Absent means the reviewed restricted allowlist. */
+  /** Connect only: what this caller may do right now. Absent means limited. */
   connectScope?: () => ConnectScope;
 }
 
@@ -84,9 +87,7 @@ export interface WsDeps {
   log: Logger;
   auth: ServerAuth;
   desktopToken: string;
-  appInfo: (role: ClientRole, connect?: ConnectScope) => AppInfo;
-  /** Local, expiring beta entitlements. Absent: every Connect caller stays restricted. */
-  entitlements?: { scope(deviceId?: string): ConnectScope };
+  appInfo: (role: ClientRole, connect?: ConnectAccess) => AppInfo;
   /** Tests: the ping interval (default 25 s). */
   pingMs?: number;
 }
@@ -142,7 +143,7 @@ export class WsServer {
 
   /** A verified outbound Noise channel can never acquire loopback authority. */
   connect(ws: ConnectSocket): void {
-    this.#onConnection({ ws, loopback: false, peer: { key: 'connect', connectPeer: ws.peer } });
+    this.#onConnection({ ws, loopback: false, peer: { key: `connect ${ws.peer}`, connectPeer: ws.peer } });
   }
 
   #onConnection(conn: Conn): void {
@@ -187,7 +188,10 @@ export class WsServer {
         if (helloSeen) return; // frames sent while a pairing waits are ignored
         helloSeen = true;
         clearTimeout(timer);
-        const hello = await this.#hello(conn, msg);
+        const hello = await this.#hello(conn, msg).catch(() => {
+          this.#deps.log.warn('a hello could not be handled', { peer: conn.peer.key });
+          return ws.close(CLOSE.protocol, 'bad hello');
+        });
         if (!hello || ws.readyState !== ws.OPEN) return;
         const { client: joined, deviceToken } = hello;
         const { role, deviceId } = joined;
@@ -198,8 +202,8 @@ export class WsServer {
         client = joined;
         if (connect) {
           joined.connect = connect;
-          // Read per request, not once: an entitlement can expire or be withdrawn while this socket stays open.
-          joined.connectScope = () => this.#deps.entitlements?.scope(joined.deviceId) ?? 'restricted';
+          // Read per request, not once: either side can change the access while this socket stays open.
+          joined.connectScope = () => this.#deps.auth.devices.access?.(joined.deviceId).access ?? 'limited';
         }
         this.#clients.add(joined);
         ws.on('pong', () => {
@@ -209,7 +213,7 @@ export class WsServer {
           type: 'welcome',
           protocol: PROTOCOL_VERSION,
           role,
-          app: this.#deps.appInfo(role, connect ? joined.connectScope?.() : undefined),
+          app: this.#deps.appInfo(role, connect ? this.#deps.auth.devices.access?.(deviceId) : undefined),
           ...(role === 'device' ? { requestParts: true } : {}),
           ...(deviceId ? { deviceId } : {}),
           ...(deviceToken ? { deviceToken } : {}),
@@ -220,7 +224,15 @@ export class WsServer {
       if (connect) {
         client.alive = true;
         if (!client.deviceId || !this.#deps.auth.devices.has(client.deviceId)) return ws.close(CLOSE.revoked);
-        if (!Number.isSafeInteger(msg.id) || inflight >= 32) return ws.close(CLOSE.protocol);
+        if (!Number.isSafeInteger(msg.id)) return ws.close(CLOSE.protocol);
+        // Closing would lose the answers to all of them, and the phone would ask again.
+        if (inflight >= 32)
+          return this.#send(ws, {
+            type: 'res',
+            id: msg.id as number,
+            ok: false,
+            error: { code: 'rate_limited', message: 'Too many requests at once. Try again in a moment.' },
+          });
       }
       if (msg.type !== 'req' || typeof msg.id !== 'number' || typeof msg.method !== 'string') return;
       if (msg.method === 'events.subscribe') {
@@ -228,7 +240,7 @@ export class WsServer {
         if (Array.isArray(topics)) {
           const role = client.role;
           const previous = client.topics;
-          const scope = client.connectScope?.() ?? 'restricted';
+          const scope = client.connectScope?.() ?? 'limited';
           client.topics = new Set(
             strings(topics).filter(
               (t) =>
@@ -237,10 +249,10 @@ export class WsServer {
                   (!connect || isConnectTopic(t as EventTopic, scope))),
             ),
           );
-          // A restricted Connect caller must name its sessions; parity may follow every session like a direct device.
+          // Limited access must name its sessions. Full access may follow every session like a direct device.
           client.sessions = Array.isArray(sessions)
             ? new Set(strings(sessions))
-            : connect && scope === 'restricted'
+            : connect && scope === 'limited'
               ? new Set()
               : null;
           if (client.deviceId && droppedQuestions(previous, client.topics))
@@ -268,7 +280,7 @@ export class WsServer {
       if (ws.readyState !== ws.OPEN || (client.revoked && !self)) return;
       const reply: RpcResponse = { type: 'res', id: msg.id, ...out };
       if (client.revoked && ws instanceof ConnectSocket) return ws.endWithReply(CLOSE.revoked, reply);
-      this.#respond(client, reply, msg.method === 'git.status' && out.ok);
+      this.#respond(client, reply, msg.method);
       if (client.revoked) ws.close(CLOSE.revoked, 'revoked');
     });
     ws.on('close', () => {
@@ -327,9 +339,9 @@ export class WsServer {
       if (ms) return refuse(CLOSE.rateLimited, `retry in ${Math.ceil(ms / 1000)}s`);
       const p = msg.pairing as Record<string, unknown>;
       const attempt = await auth.devices.pair({
-        code: String(p.code ?? '').slice(0, 32),
+        code: typeof p.code === 'string' ? p.code.slice(0, 32) : '',
         deviceName:
-          String(p.deviceName ?? '')
+          (typeof p.deviceName === 'string' ? p.deviceName : '')
             .replace(/[\p{C}]/gu, '')
             .trim()
             .slice(0, 60) || 'Phone',
@@ -356,7 +368,11 @@ export class WsServer {
       });
       const paired = await attempt.result;
       conn.abandon = undefined;
-      if (ws.readyState !== ws.OPEN) return null;
+      if (ws.readyState !== ws.OPEN) {
+        // Its token can never reach it now. The device would only take up a place.
+        if (paired) await auth.devices.revoke?.(paired.deviceId);
+        return null;
+      }
       if (!paired) return refuse(CLOSE.forbidden, 'pairing not confirmed on the computer');
       auth.limiter.success(peer.key);
       role = 'device';
@@ -407,13 +423,13 @@ export class WsServer {
     }
     const json = eventJson(e);
     if (c.ws instanceof ConnectSocket) {
-      // Both the subscription and the local entitlement can change while an event is queued.
-      const scope = c.connectScope?.() ?? 'restricted';
+      // Both the subscription and the access can change while an event is queued.
+      const scope = c.connectScope?.() ?? 'limited';
       if (c.connect?.signal.aborted || !isConnectTopic(e.topic, scope)) return;
-      const parity = scope === 'parity';
+      const full = scope === 'full';
       const id = filteredSession(e);
-      if (!c.topics.has(e.topic) && !(parity && c.topics.has('*'))) return;
-      if (id !== null && !(c.sessions?.has(id) ?? parity)) return;
+      if (!c.topics.has(e.topic) && !(full && c.topics.has('*'))) return;
+      if (id !== null && !(c.sessions?.has(id) ?? full)) return;
       if (e.topic === 'session.item') {
         const item = connectItem(e.data.item, Buffer.byteLength(json));
         if (item !== e.data.item) {
@@ -426,9 +442,17 @@ export class WsServer {
   }
 
   /** Answer a request, after the events that came before the answer. */
-  #respond(c: Client, frame: ServerFrame, status = false): void {
+  #respond(c: Client, frame: RpcResponse, method = '') {
     c.queue?.flush();
-    this.#send(c.ws, frame, status);
+    if (!(c.ws instanceof ConnectSocket)) return this.#send(c.ws, frame);
+    const json = JSON.stringify(frame);
+    if (c.ws.send(json, frame.ok ? connectReplyTravel(method, frame.result) : undefined)) return;
+    if (c.ws.readyState !== c.ws.OPEN) return;
+    // The phone still gets an answer, and the connection its other traffic.
+    const error: RpcError = fitsConnectMessage(json)
+      ? { code: 'rate_limited', message: 'Other files are still on their way. Try again in a moment.' }
+      : { code: 'unsupported', message: 'This is too large for the phone. Open it on the computer.' };
+    this.#send(c.ws, { type: 'res', id: frame.id, ok: false, error });
   }
 
   #pingAll(): void {
@@ -444,19 +468,8 @@ export class WsServer {
     }
   }
 
-  #send(ws: WebSocket | ConnectSocket, frame: ServerFrame, status = false): void {
-    const json = JSON.stringify(frame);
-    if (ws instanceof ConnectSocket && frame.type === 'res' && Buffer.byteLength(json) > 768 * 1024)
-      ws.send(
-        JSON.stringify({
-          type: 'res',
-          id: frame.id,
-          ok: false,
-          error: { code: 'unsupported', message: 'Open this large result on the desktop.' },
-        }),
-      );
-    else if (ws instanceof ConnectSocket) ws.send(json, status);
-    else ws.send(json);
+  #send(ws: WebSocket | ConnectSocket, frame: ServerFrame): void {
+    ws.send(JSON.stringify(frame));
   }
 
   /** Close a revoked device's connections at once (st-revoke). */

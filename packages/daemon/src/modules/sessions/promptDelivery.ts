@@ -13,7 +13,7 @@ import {
 } from '@aieditor/shared';
 import { fail, RpcFailure } from '../../core/errors.ts';
 import type { Logger } from '../../core/log.ts';
-import type { BackendSession, ErrorClass } from '../agents/backend.ts';
+import type { BackendSession, ErrorClass, PromptAuthority } from '../agents/backend.ts';
 import { afterDiscard, promptGuidance } from './guidance.ts';
 import { loadImages, saveImages } from './images.ts';
 import { inlinePrompt } from './longPrompt.ts';
@@ -132,7 +132,7 @@ export class PromptDelivery {
       whileWorking?: WhileWorking;
       stopped?: () => boolean;
       recorded?: () => void;
-      canDeliver?: () => boolean;
+      canDeliver?: PromptAuthority;
       clientSendId?: string;
       background: boolean;
     },
@@ -274,13 +274,14 @@ export class PromptDelivery {
     this.#host.update(e, { state: 'idle', statusLine: 'stopped' });
   }
 
-  /** A mode change or failed launch cancels only the pending remote sends. */
+  /** A mode change or failed launch cancels only what a phone with limited access sent. */
   cancelConnect(e: Entry, failedStart = false): void {
     const pending = e.pendingPrompts;
     if (!pending?.length) return;
     if (e.rate && pending[0]?.canDeliver && !pending[0].canDeliver()) this.cancelRetry(e);
     const rest = e.pendingPrompts?.filter((p) => {
-      if (!p.canDeliver || (!failedStart && p.canDeliver())) return true;
+      const may = p.canDeliver?.() ?? 'full';
+      if (may === 'full' || (may && !failedStart)) return true;
       if (p.itemId) this.#mark(e, p.itemId, 'not-sent');
       return false;
     });

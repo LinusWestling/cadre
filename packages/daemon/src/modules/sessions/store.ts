@@ -4,7 +4,11 @@ import type { ChatImage, ChatItem, ParsedParams, SessionSummary } from '@aiedito
 import { fail } from '../../core/errors.ts';
 import { readJson, writeJson } from '../../core/jsonFile.ts';
 import type { Logger } from '../../core/log.ts';
-import type { PromptImage as BackendPromptImage, BackendSession } from '../agents/backend.ts';
+import type {
+  PromptImage as BackendPromptImage,
+  BackendSession,
+  PromptAuthority,
+} from '../agents/backend.ts';
 import { type RepoRegistry, repoIdFor } from '../repos/index.ts';
 import { afterDiscard } from './guidance.ts';
 import { loadImages } from './images.ts';
@@ -25,8 +29,8 @@ const SAVE_DELAY = 400;
 
 /** A prompt that waits for the CLI: sent while it was starting or signed out, or failed (sign-in / limit / rate limit). */
 export interface PendingPrompt {
-  /** Bound to the live Connect socket and permission state. Never restore this queue after restart. */
-  canDeliver?: () => boolean;
+  /** Bound to a Connect phone's current access. A restart cannot rebuild it, so the prompt is not restored. */
+  canDeliver?: PromptAuthority;
   background?: boolean;
   text: string;
   source: PromptSource;

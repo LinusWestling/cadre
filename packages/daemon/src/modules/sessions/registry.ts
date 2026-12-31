@@ -20,7 +20,13 @@ import type {
   SessionSummary,
   SessionTask,
 } from '@aieditor/shared';
-import type { AgentBackend, HubLaunch, McpServerLaunch, RelaunchOpts } from '../agents/backend.ts';
+import type {
+  AgentBackend,
+  HubLaunch,
+  McpServerLaunch,
+  PromptAuthority,
+  RelaunchOpts,
+} from '../agents/backend.ts';
 import type { Transcript } from './timeline.ts';
 
 /**
@@ -66,7 +72,7 @@ export interface SessionRegistry {
     images?: PromptImage[],
     background?: boolean,
     clientSendId?: string,
-    canDeliver?: () => boolean,
+    canDeliver?: PromptAuthority,
   ): Promise<void>;
   cancel(sessionId: string): Promise<void>;
   /** On explicit user input only, replace a linked checkout that has been cleaned up. */

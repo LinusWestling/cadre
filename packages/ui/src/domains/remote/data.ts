@@ -1,4 +1,10 @@
-import type { PairedDevice, PendingPairing, RemoteProviderInfo, RemoteStatus } from '@aieditor/shared';
+import type {
+  ConnectStatus,
+  PairedDevice,
+  PendingPairing,
+  RemoteProviderInfo,
+  RemoteStatus,
+} from '@aieditor/shared';
 import { useEffect, useState } from 'react';
 import { useEvent, useRpc } from '../../api/hooks.ts';
 
@@ -70,9 +76,26 @@ export function ago(iso: string | undefined, now = Date.now()): string {
   return `${Math.round(d / 7)} weeks ago`;
 }
 
-export function useConnectEnrollment() {
-  const request = useRpc('connect.enrollment', { action: 'status' });
-  useEvent('devices.changed', request.reload);
-  useEvent('connect.changed', request.reload);
-  return request;
+/** The managed relay (desktop only). `data` is null where this computer has no Connect. */
+export function useConnect() {
+  const rpc = useRpc('connect.status', {});
+  // Kept through a reload, so the group does not blink with every change.
+  const [data, setData] = useState<ConnectStatus | null>(null);
+  useEffect(() => {
+    if (rpc.data !== undefined) setData(rpc.data);
+  }, [rpc.data]);
+  useEvent('devices.changed', rpc.reload);
+  useEvent('connect.changed', rpc.reload);
+  return { data, error: rpc.error, reload: rpc.reload };
+}
+
+/** The subscription, asked again when the user comes back from the payment page. */
+export function useConnectPlan() {
+  const rpc = useRpc('connect.plan', {});
+  const { reload } = rpc;
+  useEffect(() => {
+    window.addEventListener('focus', reload);
+    return () => window.removeEventListener('focus', reload);
+  }, [reload]);
+  return rpc;
 }

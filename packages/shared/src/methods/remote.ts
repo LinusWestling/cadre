@@ -1,11 +1,14 @@
 /** Remote access, paired devices and push (D2, D7, D17, D27). */
 import { z } from 'zod';
+import type { ConnectAccess } from '../connectAccess.ts';
 import {
   type NotificationPreferences,
   notificationPreferencesSchema,
 } from '../domain/notificationPreferences.ts';
 import type {
-  ConnectEnrollment,
+  ConnectInvitation,
+  ConnectPlan,
+  ConnectStatus,
   PairedDevice,
   PairingCode,
   RemoteProviderInfo,
@@ -18,19 +21,31 @@ const apnsToken = z.string().regex(/^[0-9a-f]{64,512}$/i);
 const activityAddress = z.string().regex(/^[a-f0-9]{64,512}\.[A-Za-z0-9_-]{86}$/);
 const nativeEnvironment = z.enum(['production', 'sandbox']);
 
+const connectScope = z.enum(['full', 'limited']);
 const pairingRoute = z.object({ connect: z.literal(true).optional() }).strict();
 
 export const remoteMethods = {
-  'connect.enrollment': def<ConnectEnrollment | null>()(
-    z.discriminatedUnion('action', [
-      z.object({ action: z.enum(['status', 'remove', 'restart']) }).strict(),
-      z
-        .object({
-          action: z.literal('link'),
-          invitation: z.string().regex(/^[0-9a-f-]{36}:12D3KooW[1-9A-HJ-NP-Za-km-z]{44}$/),
-        })
-        .strict(),
-    ]),
+  /** Null: this daemon runs without the desktop app, so it has nowhere to keep an account. */
+  'connect.status': def<ConnectStatus | null>()(empty, 'desktop'),
+  /** The first request to the relay. Also starts over after `gone`. */
+  'connect.turnOn': def<ConnectStatus>()(empty, 'desktop'),
+  /** Unpairs every Connect phone and deletes the account. */
+  'connect.turnOff': def<ConnectStatus>()(empty, 'desktop'),
+  /** Move an account here. The other computer and its phones lose it. */
+  'connect.recover': def<ConnectStatus>()(
+    z.strictObject({ code: z.string().regex(/^[a-f0-9]{64}\.[A-Za-z0-9_-]{43}$/) }),
+    'desktop',
+  ),
+  /** The explicit copy action. The only call that returns this secret. */
+  'connect.recoveryCode': def<{ code: string }>()(empty, 'desktop'),
+  /** A new QR for one more phone. The previous one stops working. */
+  'connect.pair': def<ConnectInvitation>()(empty, 'desktop'),
+  /** Dial again now. */
+  'connect.retry': def<ConnectStatus>()(empty, 'desktop'),
+  'connect.plan': def<ConnectPlan>()(empty, 'desktop'),
+  /** A page to open in the browser, always on the payment provider's own host. */
+  'connect.checkout': def<{ url: string }>()(
+    z.strictObject({ plan: z.enum(['monthly', 'annual']), currency: z.enum(['SEK', 'EUR', 'USD']) }),
     'desktop',
   ),
   'remote.status': def<RemoteStatus>()(empty, 'device'),
@@ -47,7 +62,7 @@ export const remoteMethods = {
   ),
   'remote.disable': def<RemoteStatus>()(empty, 'desktop'),
   'remote.providers': def<RemoteProviderInfo[]>()(empty, 'desktop'),
-  'pairing.start': def<PairingCode>()(pairingRoute, 'desktop'),
+  'pairing.start': def<PairingCode>()(empty, 'desktop'),
   /** Desktop compares the words with the phone's screen (ob-pair step 3). */
   'pairing.confirm': def<null>()(
     z.object({ pairingId: z.string().min(1).max(64), accept: z.boolean() }).strict(),
@@ -65,6 +80,16 @@ export const remoteMethods = {
     z.object({ deviceId: z.string(), allowed: z.boolean() }).strict(),
     'desktop',
   ),
+  /** Desktop: what one Connect phone may do, and whether that phone may change it. Applies at once. */
+  'devices.setAccess': def<null>()(
+    z
+      .strictObject({ deviceId: z.string(), access: connectScope.optional(), locked: z.boolean().optional() })
+      .refine((p) => p.access !== undefined || p.locked !== undefined, 'nothing to change'),
+    'desktop',
+  ),
+  /** Connect phone: its own access. Allowed in limited access too, so lowering it is never a one-way trip. */
+  'devices.access.get': def<ConnectAccess>()(empty, 'device'),
+  'devices.access.set': def<ConnectAccess>()(z.strictObject({ access: connectScope }), 'device'),
   'devices.revoke': def<null>()(z.object({ deviceId: z.string() }).strict(), 'desktop'),
   'push.vapidKey': def<{ publicKey: string }>()(empty, 'device'),
   'push.subscribe': def<null>()(

@@ -60,8 +60,6 @@ export function startDaemon(opts: {
     childEnv[envVar('PACKAGED')] = '1';
     delete childEnv[envVar('MOCK_AGENTS')];
     delete childEnv[envVar('MOCK_REMOTE')];
-    delete childEnv[envVar('CONNECT_PRIVATE_BETA')];
-    delete childEnv[envVar('CONNECT_BETA')];
   }
   const fork = (port: number) => {
     const child = utilityProcess.fork(entry, [], {
@@ -78,8 +76,7 @@ export function startDaemon(opts: {
     });
     attachPreview(child, currentWindow);
     child.on('message', (m: { type?: string; on?: boolean }) => {
-      if (!app.isPackaged && m?.type === 'connect.vault')
-        child.postMessage(vaultReply(safeStorage, m as ConnectVaultRequest));
+      if (m?.type === 'connect.vault') child.postMessage(vaultReply(safeStorage, m as ConnectVaultRequest));
       if (m?.type === 'keepAwake') opts.keepAwake.set(m.on === true);
       if (m?.type === 'openAtLogin') opts.openAtLogin.set(m.on === true);
     });

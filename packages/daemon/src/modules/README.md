@@ -104,7 +104,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **RPCs:** `native.attention`, `native.answer` (current dialog only); session/model RPCs remain in **sessions**.
 - **ACP permissions:** Outside explicitly enabled Yolo, every ACP permission request goes through the approval
   queue, including requests named after Cadre hub tools. ACP provides no authenticated binding between the request
-  and a specific hub operation. Connect clients may view the request and must use the desktop to answer it.
+  and a specific hub operation. A Connect phone with limited access may view the request and must use the desktop to answer it.
   An adapter that asks for a real hub call can show an ACP card before the hub applies its own policy, including any
   separate spawn approval. The authenticated loopback hub route still authorizes each operation independently.
 - **Events:** `native.attention`.
@@ -176,10 +176,11 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Entry / public:** `remote/index.ts` → `registerRemote`, `mockRunner`, `manifest`, `isPushEndpoint`.
 - **Files:** `service.ts` remote state; `provider.ts`, `proc.ts` provider/process contracts;
   `tailscale.ts`, `cloudflare.ts`, `serve-supervisor.ts` tunnels; `devices.ts`, `words.ts` pairing;
-  `notify.ts`, `webpush.ts` Web Push; `apns.ts` relay signing and AES-256-GCM alerts; `activity.ts` minimal ActivityKit pushes (one card per session tree, D121); `fake.ts` dev/QA provider double.
-- **RPCs:** `remote.status/providers/enable/disable`; `pairing.start/confirm/cancel`;
-  `devices.list/revoke/unpairSelf`; `devices.notificationPreferences.get/set`; `push.vapidKey/subscribe/unsubscribe/status`; `push.native.registration/register/summary/activity`.
-- **Events:** `remote.status`, `pairing.pending/resolved`, `devices.changed`.
+  `connect*.ts`, `network.ts` the managed relay (see Connect below);
+  `notify.ts`, `webpush.ts` Web Push; `apns.ts` relay signing and AES-256-GCM alerts; `activity.ts` minimal ActivityKit pushes (one card per session tree, D121); `gather.ts` waits for more news before either sends (D123); `fake.ts` dev/QA provider double.
+- **RPCs:** `remote.status/providers/enable/disable`; `connect.*` (desktop only); `pairing.start/confirm/cancel`;
+  `devices.list/revoke/unpairSelf/setAccess`; `devices.access.get/set`; `devices.notificationPreferences.get/set`; `push.vapidKey/subscribe/unsubscribe/status`; `push.native.registration/register/summary/activity`.
+- **Events:** `remote.status`, `connect.changed`, `pairing.pending/resolved`, `devices.changed`.
 - **Talks to:** `ctx.auth.devices`, `ctx.repos`, `ctx.sessions` and session/permission/spawn events for push (when it
   calls the user: D104), **hub** for which requests a parent agent may answer; installs the PWA manifest route.
 
@@ -275,74 +276,52 @@ inherits them. `agents/env.ts` (`agentEnv`) drops every `CADRE_*` var except `CA
 `CADRE_HOOK_TOKEN` (`AGENT_APP_ENV_VARS` in shared); `terminal/pty.ts` (`ptyEnv`) drops all of them. Dev-server
 children use `devserver/index.ts` `childEnv`, which drops them too.
 
-## Optional Connect transport (unreleased)
+## Connect (the managed relay)
 
-`DaemonHost.connect` accepts a previously provisioned host. For **local simulation only**, an unpackaged
-Electron harness can call `installLocalBeta({ desktop, open })` before importing daemon main. Supply the
-operator-approved desktop session and a loopback dialer. Main supplies the encrypted vault over the
-private utility port. In-process tests can inject `DaemonHost.beta` with a fake vault instead.
+Connect is off until the user turns it on. Until then nothing is sent to our servers. The contract with the relay is
+`apps/connect/PROTOCOL.md` in the backend repository. The relay is not trusted: it can delay, drop and repeat, but
+no reply of its can pair a phone, widen its access or read a message.
 
-Unpackaged Electron can opt in to the complimentary managed relay with `CADRE_CONNECT_PRIVATE_BETA=1`.
-[`connectBeta.ts`](../connectBeta.ts) consumes the operator's one-use desktop code through the
-[private invite file](../../../../apps/desktop/README.md#private-connect-beta) and seals the account and session
-in `connect-beta-account.json` using Electron safeStorage. A boot with no account and no valid invite sends no
-request. [`betaAccount.ts`](../betaAccount.ts) authenticates desktop redemption, claim, grant and revoke at the fixed
-HTTPS beta API. A validated grant opens the existing WSS transport. Self-managed access works independently.
+`main.ts` passes `DaemonHost.connect` only when Electron started the daemon, because only Electron can seal the
+account ([`connectVault.ts`](../../../../apps/desktop/src/connectVault.ts)). Without it `connect.status` is `null` and
+the UI shows nothing. There is no environment switch and no plaintext fallback.
 
-`remote/enrollment.ts` owns the desktop link. Only the desktop can call `connect.enrollment` and subscribe
-to `connect.changed`. Copy the one-use invitation directly from the phone and check it before linking.
-The desktop generates its own Ed25519 key. Its QR shows only the public computer ID for the phone owner
-to verify in person. `pairing.start` with `connect: true` scopes the short-lived code to the invited peer.
-Local word confirmation is mandatory. Restart restores only a paired and still enrolled device. Removal
-withdraws local device authority first. A transient revoke failure keeps the sealed route for retry. An invalid
-account session still permits local removal, though the relay may retain the route. An authenticated HTTP 410
-retires the pairing. Grant denial or timeout preserves local pairing. Reconnect after restoring beta access.
-Start with a new phone invitation to rotate pairing keys.
+| File | Owns |
+|---|---|
+| `remote/connect.ts` | `ConnectService`: the account, the sealed record (`<dataDir>/connect.json`) and one link per phone |
+| `remote/connectPairing.ts` | The open QR, from drawing it until both screens showed the same words |
+| `remote/connectRelay.ts` | The HTTPS calls. Checks and bounds every reply. Errors carry a status and nothing else |
+| `remote/connectVault.ts` | The daemon's side of the private vault port |
+| `remote/network.ts` | Notices another address or a resumed computer, so links are dialed again at once |
+| `server/connect.ts` | One phone's socket: grant, Noise channel, renewal in place, text ping, redial and backoff |
 
-Verify locally with `packages/daemon/test/beta-account.test.ts`, `packages/daemon/test/connect-beta-boot.test.ts`
-and `packages/daemon/test/connect-enrollment.test.ts`. Live activation, native platform QA and independent
-review remain pending.
+**Rules**
+- 401 ends the account on this computer, 410 ends one phone, 402 waits for a subscription. After any other failure the
+  pairing stays and the link tries again. A 410 is followed by one account request, because a recovery on another
+  computer also ends the routes.
+- Removing a phone ends its authority here first. The relay is told afterwards and again until it answers. Other
+  phones notice nothing. Turning off works the same way for the whole account.
+- A phone is pinned only after its proof was checked with the secret in the QR. The code it sends is derived from that
+  secret and valid for that peer alone. The word comparison is still required. A pairing nobody confirmed is dropped at
+  the next start.
+- Never put a session, recovery code, QR secret, grant, route or key in a log, error, event or status. `connect.pair`
+  returns the QR text for the open panel and `connect.recoveryCode` answers the explicit copy action.
 
-`server/connect.ts` owns the outbound socket, handshake, retry and shutdown. `server/ws.ts` admits a
-Connect caller only as a paired device. The device registry binds a separate token hash to the verified
-phone peer ID. The normal desktop word comparison is required for every enrollment. Device revocation
-disconnects the phone and aborts its pending authorization. The relay can interrupt a socket but cannot
-assert an authenticated revocation. Self-unpair invalidates the device and
-cancels its queued work immediately. The initiating socket can receive only the final removal result,
-sent after writing the registry. Shutdown waits for that write and any retry. A broken socket may lose
-the final response and revocation notice.
+**Access.** A Connect phone has `full` access (what the same phone may do over Tailscale) or `limited` (the lists in
+`shared/connectAccess.ts`: read, reply and stop). `remote/devices.ts` stores it on the device record. The desktop changes
+it with `devices.setAccess`, the phone with `devices.access.set` unless the desktop locked it. The router, `server/ws.ts`
+and `session.prompt` read it again for every request, event and waiting message, so a change applies at once.
+Desktop-only methods and topics stay closed in both. A message sent with `limited` access goes only to a reviewed ACP
+backend in a confirmed Ask, Plan or Accept edits mode, and a mode change cancels it. One sent with `full` access follows
+the rules of every paired device. Either is dropped when the phone was removed. A Connect message that still waits when
+the app closes becomes `not-sent`.
 
-`shared/connectAccess.ts` restricts methods, events and sessions. The router and handlers enforce those
-limits independently of the phone's presentation. Session delivery rechecks authority after asynchronous
-startup and before a queued ACP turn can interrupt, steer or dispatch. Only a live ACP handle with a
-confirmed mode matching the safe session summary can receive a Connect prompt. The ACP configuration
-checks the advertised mode, its acknowledgement and any separate permission control. Missing or
-conflicting evidence and mode drift block delivery until a new confirmation. The registry serializes
-mode changes, blocks admission before the first wait and cancels older Connect turns even if the user
-switches back. A rejected queued prompt becomes `not-sent`. Pending Connect sends do not resume from disk.
-A turn already handed to an agent stays under the desktop's control. The desktop retains its normal session history.
-Native alerts for Connect are informational. Self-managed devices keep their existing APNs actions.
+**Content.** One encrypted message holds up to 16 MiB. `core/connectPolicy.ts` keeps the newest 12 MiB of a transcript
+and replaces a single item above 8 MiB. Live events and snapshots share one ordered lane, so an event never overtakes the
+transcript it follows. Files, diffs and messages with images take the bulk lane and do not hold up the chat. Connect has
+no HTTP: `session.fileData` returns a signed session image or file in pieces of 4 MiB, with the checks of the HTTP routes.
+`git.trackedDiff` returns up to 4 MiB for a literal path. `session.listPage` returns 512 KiB of summaries at a time.
+Native alerts for Connect phones have no answer buttons, because those answer over a direct connection.
 
-`core/connectEntitlement.ts` holds the local, manually issued beta entitlements that widen a Connect caller to
-`parity`: each record must name both the enrolled desktop account and one paired device. It expires within a day.
-Only an unpackaged desktop with the beta switch (`envVar('CONNECT_BETA')`) set can use it. The enabled beta host refreshes the local record every second.
-A missing record or a snapshot two seconds old returns the device to restricted access. RPC dispatch,
-event delivery and queued prompts check current access and expiry even on an open socket. Everything
-that applies to every device stays enforced: desktop-only methods and topics, device verification, revocation and
-the ACP mode-confirmation checks. Attachments and oversized prompts stay refused on the route in both scopes,
-because that is transport capacity rather than authority: an entitled caller is answered `unsupported`, while a
-restricted caller keeps the reviewed `forbidden` answer the phone and the relay tests already expect.
-
-`git.status` uses a read without a new watcher. `git.trackedDiff` returns a staged or unstaged diff up to
-256 KiB for a literal path, with external diff and text conversion disabled. No arbitrary revisions or untracked
-contents. `core/connectPolicy.ts` keeps a 512 KiB history tail and marks individual items above 256 KiB for
-desktop viewing. A large user message with a `clientSendId` retains its ID and delivery status. A sender
-without an ID must fit the escaped message and envelope in the item budget. A delta that cannot fit falls
-back to a bounded full snapshot. `session.listPage` returns up to 512 KiB of summaries in stable ID order.
-A session-scoped Git read checks the project and resolves the registry's current checkout. It fails if
-that checkout is missing or changed. Other responses over 768 KiB
-return a size error. Optional isolated Git status compression is off by default.
-
-Use `packages/daemon/test/connect*.test.ts` with fake agents and `packages/shared/src/connect.test.ts`
-for transport and traffic checks. The backend Connect guide covers the loopback integration across checkouts.
-Do not enable the transport before independent security, interoperability and privacy review.
+Test with `packages/daemon/test/support/connectRelay.ts` (a relay and a phone on loopback) and
+`connectComputer.ts`. Never test against a deployed relay.

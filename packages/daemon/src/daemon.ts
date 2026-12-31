@@ -3,13 +3,12 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import {
   APP_NAME,
-  type ConnectScope,
+  type ConnectAccess,
   type EventMap,
   PROTOCOL_VERSION,
   type PreviewDriver,
 } from '@aieditor/shared';
 import type { DaemonConfig } from './core/config.ts';
-import { ConnectEntitlements } from './core/connectEntitlement.ts';
 import type { DaemonContext } from './core/context.ts';
 import { EventBus } from './core/events.ts';
 import { createLogger, daemonLogFile } from './core/log.ts';
@@ -17,12 +16,11 @@ import { Router } from './core/router.ts';
 import { subagentHistory } from './modules/agents/index.ts';
 import { registerModules } from './modules/index.ts';
 import { PlanStore } from './modules/plan/index.ts';
-import type { DesktopBetaHost } from './modules/remote/index.ts';
+import type { ConnectDeps } from './modules/remote/index.ts';
 import { RepoRegistry } from './modules/repos/registry.ts';
 import { LiveSessionRegistry } from './modules/sessions/live.ts';
 import { SettingsStore } from './modules/settings/store.ts';
 import { ServerAuth } from './server/auth.ts';
-import { type ConnectHost, startConnect } from './server/connect.ts';
 import { createHttpHandler } from './server/http.ts';
 import { WsServer } from './server/ws.ts';
 
@@ -35,9 +33,8 @@ export interface RunningDaemon {
 
 /** What the process hosting the daemon (the Electron shell) wants to hear about. */
 export interface DaemonHost {
-  /** Unreleased. Only an explicit host integration can supply pinned peer credentials. */
-  connect?: ConnectHost;
-  beta?: DesktopBetaHost;
+  /** The managed relay. Only a host that can protect its keys supplies this. */
+  connect?: ConnectDeps;
   preview?: PreviewDriver;
   /** Remote access started needing, or stopped needing, an awake computer (D47). */
   keepAwake(on: boolean): void;
@@ -51,10 +48,16 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
   const bus = new EventBus();
   // Subscribed before any module starts: a saved provider re-enables while the daemon is starting.
   let awake = false;
+  let tunnel = false;
+  /** Unknown until Connect has opened its sealed record. */
+  let phones: number | undefined;
   bus.onAny((topic, data) => {
-    if (topic !== 'remote.status') return;
-    const { state } = data as EventMap['remote.status'];
-    const on = state === 'starting' || state === 'on';
+    if (topic === 'remote.status') {
+      const { state } = data as EventMap['remote.status'];
+      tunnel = state === 'starting' || state === 'on';
+    } else if (topic === 'connect.changed') phones = (data as EventMap['connect.changed']).phones;
+    else return;
+    const on = tunnel || !!phones;
     if (on === awake) return;
     awake = on;
     host?.keepAwake(on);
@@ -69,7 +72,10 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
   let atLogin: boolean | undefined;
   const syncAtLogin = () => {
     const { provider, openAtLogin } = settings.get().remote;
-    const on = provider !== null && openAtLogin !== false;
+    const wanted = openAtLogin !== false;
+    // At startup, do not take the login item away before Connect has answered, or while its record is locked.
+    if (wanted && provider === null && phones === undefined && atLogin === undefined) return;
+    const on = wanted && (provider !== null || !!phones);
     if (on === atLogin) return;
     atLogin = on;
     host?.openAtLogin?.(on);
@@ -77,7 +83,8 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
   syncAtLogin();
   // Remote access switches its own setting (remote.enable / remote.disable) and then reports its status.
   bus.onAny((topic) => {
-    if (topic === 'settings.changed' || topic === 'remote.status') syncAtLogin();
+    if (topic === 'settings.changed' || topic === 'remote.status' || topic === 'connect.changed')
+      syncAtLogin();
   });
   const sessions = new LiveSessionRegistry({
     plan,
@@ -104,25 +111,18 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
     auth,
   };
 
-  // Local beta only: nothing widens a Connect caller unless the owner both set the switch and issued a record.
-  const entitlements = new ConnectEntitlements({
-    dataDir: config.dataDir,
-    account: host?.beta?.desktop.account,
-  });
-  if (host?.beta || host?.connect) ctx.onStop.push(await entitlements.start());
-
   const router = new Router(log.child('rpc'));
   router.register('app.info', (_p, caller) =>
-    appInfo(caller.role, caller.connect ? caller.connectScope?.() : undefined),
+    appInfo(caller.role, caller.connect ? auth.devices.access?.(caller.deviceId) : undefined),
   );
   const { stopRemote } = registerModules(
     router,
     ctx,
     host?.preview,
-    host?.beta ? { host: host.beta, accept: (socket) => ws.connect(socket) } : undefined,
+    host?.connect ? { ...host.connect, accept: (socket) => ws.connect(socket) } : undefined,
   );
 
-  const appInfo = (role: 'desktop' | 'device', connect?: ConnectScope) => ({
+  const appInfo = (role: 'desktop' | 'device', connect?: ConnectAccess) => ({
     name: APP_NAME,
     version: config.version,
     protocol: PROTOCOL_VERSION,
@@ -130,7 +130,7 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
     role,
     hostname: os.hostname(),
     dev: config.dev,
-    ...(connect ? { connect: { scope: connect } } : {}),
+    ...(connect ? { connect } : {}),
   });
 
   const policy = auth.policy;
@@ -142,7 +142,6 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
     auth,
     desktopToken: config.desktopToken,
     appInfo,
-    entitlements,
   });
   const server: Server = createServer(
     createHttpHandler({
@@ -169,14 +168,11 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
     }
   }
 
-  const stopConnect =
-    host?.connect && !host.beta ? startConnect(host.connect, (socket) => ws.connect(socket)) : undefined;
   return {
     port,
     url,
     ctx,
     stop: async () => {
-      stopConnect?.();
       // Session teardown can take longer than the desktop's shutdown deadline during an update.
       const remoteStopped = stopRemote().catch((e) =>
         log.warn('stopping remote access failed', { error: String(e) }),

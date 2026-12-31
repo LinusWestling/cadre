@@ -76,4 +76,23 @@ describe('open-at-login signal to the host (D78)', () => {
       await rm(dataDir, { recursive: true, force: true });
     }
   });
+
+  it('covers a phone paired through Connect, and waits for Connect before it says no', async () => {
+    const dataDir = await tempDir();
+    const signals: boolean[] = [];
+    const d = await startDaemon(testConfig(dataDir), {
+      keepAwake: () => {},
+      openAtLogin: (on) => signals.push(on),
+    });
+    try {
+      expect(signals).toEqual([]);
+      d.ctx.bus.emit('connect.changed', { phones: 1 });
+      expect(signals).toEqual([true]);
+      d.ctx.bus.emit('connect.changed', { phones: 0 });
+      expect(signals).toEqual([true, false]);
+    } finally {
+      await d.stop();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
 });

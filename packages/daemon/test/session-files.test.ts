@@ -285,6 +285,58 @@ describe('signed chat files', () => {
     }
   });
 
+  it('returns the same file over an RPC, in pieces, only to the phone that asked for the link', async () => {
+    const big = path.join(workspace, 'docs', 'big.bin');
+    const bytes = Buffer.from(Uint8Array.from({ length: 9_000_000 }, (_, i) => i % 251));
+    await writeFile(big, bytes);
+    mention('[big](docs/big.bin) and [report](docs/report.pdf)');
+    const read = (url: string, offset?: number, caller = device) =>
+      test.call('session.fileData', { url, ...(offset === undefined ? {} : { offset }) }, caller);
+    const link = async (file: string) => {
+      const out = await test.call('session.fileUrl', { sessionId, path: file }, device);
+      if (!out.ok) throw new Error(out.error.message);
+      return (out.result as { url: string }).url;
+    };
+    const url = await link('docs/big.bin');
+    const parts: Buffer[] = [];
+    for (let at = 0, size = 1; at < size; ) {
+      const out = await read(url, at);
+      if (!out.ok) throw new Error(out.error.message);
+      const piece = out.result as { data: string; size: number; offset: number; name: string };
+      expect(piece).toMatchObject({ offset: at, size: bytes.length, name: 'big.bin' });
+      const data = Buffer.from(piece.data, 'base64');
+      expect(piece.data.length).toBeLessThan(8_000_000);
+      parts.push(data);
+      at += data.length;
+      size = piece.size;
+    }
+    expect(parts.length).toBeGreaterThan(1);
+    expect(Buffer.concat(parts).equals(bytes)).toBe(true);
+    expect(await read(url, bytes.length)).toMatchObject({ ok: true, result: { data: '' } });
+
+    const report = await link('docs/report.pdf');
+    expect(await read(report)).toMatchObject({
+      ok: true,
+      result: { mimeType: 'application/pdf', data: Buffer.from('abcdefghij').toString('base64') },
+    });
+    const refused = { ok: false, error: { code: 'not_found' } };
+    expect(await read(report, 0, { ...device, deviceId: 'temporary-device' })).toMatchObject(refused);
+    expect(await read(report, 0, { ...device, deviceId: 'unknown' })).toMatchObject(refused);
+    for (const bad of [
+      report.replace('report', 'other'),
+      `${report}x`,
+      `http://example.com${report}`,
+      `//example.com${report}`,
+      '/api/other',
+      '/etc/passwd',
+      'http://',
+    ])
+      expect(await read(bad), bad).toMatchObject(refused);
+    await writeFile(path.join(workspace, 'docs', 'next.pdf'), 'replacement');
+    await rename(path.join(workspace, 'docs', 'next.pdf'), big);
+    expect(await read(url)).toMatchObject(refused);
+  });
+
   it('rejects unsigned, tampered, expired and revoked links and mints a fresh URL on a later tap', async () => {
     mention('[report](docs/report.pdf)');
     const url = await grant('docs/report.pdf', { ...device, deviceId: 'temporary-device' });

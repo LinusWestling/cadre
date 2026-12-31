@@ -133,9 +133,15 @@ export interface RelaunchOpts {
   source?: { method: string; role: string };
 }
 
+/**
+ * Whether a Connect phone's prompt may still go to the CLI, asked again each time it is about to. `full`: that phone
+ * may do what any paired device may, so none of the rules for limited access apply to the prompt.
+ */
+export type PromptAuthority = () => boolean | 'full';
+
 export interface PromptHooks {
   /** Recheck a remote sender's authority before a queued turn can affect the CLI. */
-  canDeliver?: () => boolean;
+  canDeliver?: PromptAuthority;
   onStart?: () => void;
   images?: PromptImage[];
   /** A user message, identified so its queued status can offer Send now. */

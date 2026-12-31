@@ -632,6 +632,17 @@ export interface ChatImage {
   name: string;
 }
 
+/** One part of an image or file from a chat, for a phone without HTTP (`session.fileData`). */
+export interface SessionFileData {
+  name: string;
+  mimeType: string;
+  /** Of the whole file, in bytes. */
+  size: number;
+  offset: number;
+  /** Base64. */
+  data: string;
+}
+
 /** One row in the chat transcript of a session. */
 export type ChatItem =
   | {

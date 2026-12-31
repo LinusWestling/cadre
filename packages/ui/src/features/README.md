@@ -32,7 +32,9 @@ Shared behavior belongs in a domain, not in a feature.
 | `settings/IntegrationImport.tsx` | Review discovered user and project MCP configs, resolve duplicates, and test a standalone copy. |
 | `settings/modeTable.ts` | Static approval-mode labels/mappings used by the settings table. |
 | `remote/RemoteOverlay.tsx` | Modal host for settings, provider setup and pairing; global `openRemote` request. |
-| `remote/ConnectSetup.tsx` | Optional private Connect beta. Verify a phone invitation, compare words in PairPanel and remove or replace the pairing. |
+| `remote/ConnectSettings.tsx` | The managed relay: turn on, state, recovery, subscription, turning off, and what each Connect phone may do. |
+| `remote/ConnectPairPanel.tsx` | QR and word check for a Connect phone. |
+| `remote/PairWords.tsx` | The word check and the paired note, shared by both pairing panels. |
 | `remote/RemoteSettings.tsx` | Detailed remote provider, pairing and paired-device management. |
 | `remote/settings.tsx` | Settings-page adapter for remote/device management. |
 | `remote/RemoteSetup.tsx` | Tailscale/Cloudflare detection, login, tunnel, DNS and access-test wizard. |

@@ -9,10 +9,13 @@ import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
 import type { NativeAlert, NativePushSender } from '../src/modules/remote/apns.ts';
 import type { Devices } from '../src/modules/remote/devices.ts';
+import { GATHER, type GatherTiming } from '../src/modules/remote/gather.ts';
 import { PushNotifier } from '../src/modules/remote/notify.ts';
 import type { DeclarativePush, WebPushSender } from '../src/modules/remote/webpush.ts';
 import { FakeSessionRegistry } from './support/fakeSessions.ts';
 
+/** Waiting for more news has its own tests. */
+const AT_ONCE = { quietMs: 0, maxMs: 0 };
 const SEC = 1000;
 const MIN = 60 * SEC;
 const defaultPrefs = () => notificationPreferencesSchema.parse({});
@@ -24,7 +27,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function rig(preferences = defaultPrefs()) {
+function rig(preferences = defaultPrefs(), gather: GatherTiming = AT_ONCE) {
   const bus = new EventBus();
   const registry = new FakeSessionRegistry(bus);
   const pushed: string[] = [];
@@ -44,6 +47,7 @@ function rig(preferences = defaultPrefs()) {
     },
   };
   notifier = new PushNotifier({
+    gather,
     bus,
     log: createLogger('test', true),
     devices: {
@@ -500,6 +504,108 @@ describe('phone notification: questions', () => {
     prefs.standard.approval = true;
     r.bus.emit('devices.changed', []);
     await r.pass(0);
+    expect(r.pushed).toEqual([]);
+    expect(r.native).toEqual([]);
+  });
+});
+
+describe('phone notification: gathered', () => {
+  const answer = (r: ReturnType<typeof rig>, requestId: string, sessionId: string) =>
+    r.bus.emit('permission.resolved', { sessionId, requestId, outcome: 'selected', by: 'desktop' } as never);
+
+  it('sends what comes close together as one alert, what needs an answer first', async () => {
+    const r = rig(defaultPrefs(), GATHER);
+    for (const id of ['a', 'b', 'c', 'd']) r.set(id, { state: 'running' });
+    r.set('a', { state: 'idle' });
+    // "Finished" waits 30 seconds of its own before it counts.
+    await r.pass(31 * SEC);
+    r.ask('p1', 'b');
+    await r.pass(19 * SEC);
+    r.ask('p2', 'c');
+    r.ask('p3', 'c');
+    r.ask('q', 'd', { kind: 'question' });
+    await r.pass(19 * SEC);
+    expect(r.pushed).toEqual([]);
+    await r.pass(SEC);
+    expect(r.notes).toMatchObject([
+      {
+        title: 'Permission needed',
+        body: 'repo · b\nrepo · c\nQuestions: repo · d\n+1 more',
+        navigate: 'https://h/',
+      },
+    ]);
+    expect(r.native).toHaveLength(1);
+    expect(r.native[0]).toMatchObject({ kind: 'approval', path: '/' });
+    expect(r.native[0]).not.toHaveProperty('sessionId');
+    await r.pass(10 * MIN);
+    expect(r.native).toHaveLength(1);
+  });
+
+  it('keeps the buttons and the chat of an alert that stays alone', async () => {
+    const r = rig(defaultPrefs(), GATHER);
+    r.set('a', { state: 'running' });
+    const options = [
+      { id: 'yes', kind: 'allow_once', label: 'Allow' },
+      { id: 'no', kind: 'reject_once', label: 'Deny' },
+    ] as PermissionRequest['options'];
+    r.ask('p1', 'a', { options });
+    await r.pass(20 * SEC);
+    expect(r.native).toMatchObject([{ sessionId: 'a', approval: { requestId: 'p1' } }]);
+    r.ask('p2', 'a', { options });
+    r.ask('p3', 'a', { options });
+    await r.pass(20 * SEC);
+    // Two requests of one chat: it opens the chat, and no button can answer the wrong one.
+    expect(r.native[1]).toMatchObject({ sessionId: 'a', body: 'repo · a' });
+    expect(r.native[1]).not.toHaveProperty('approval');
+  });
+
+  it('says nothing about what was dealt with in time', async () => {
+    const r = rig(defaultPrefs(), GATHER);
+    for (const id of ['a', 'b', 'c']) r.set(id, { state: 'running' });
+    r.ask('p1', 'a');
+    r.ask('q1', 'b', { kind: 'question' });
+    r.ask('p2', 'c');
+    await r.pass(10 * SEC);
+    answer(r, 'p1', 'a');
+    answer(r, 'q1', 'b');
+    r.bus.emit('session.removed', { sessionId: 'c' });
+    await r.pass(5 * MIN);
+    expect(r.pushed).toEqual([]);
+    expect(r.native).toEqual([]);
+  });
+
+  it('does not say Completed when the work goes on while the alert waits', async () => {
+    const r = rig(defaultPrefs(), GATHER);
+    r.set('a', { state: 'running' });
+    r.set('a', { state: 'idle' });
+    await r.pass(35 * SEC);
+    r.set('a', { state: 'running' });
+    await r.pass(5 * MIN);
+    expect(r.pushed).toEqual([]);
+    r.set('a', { state: 'idle' });
+    await r.pass(51 * SEC);
+    expect(r.pushed).toEqual(['Completed']);
+  });
+
+  it('is not held back for more than a minute by steady news', async () => {
+    const r = rig(defaultPrefs(), GATHER);
+    for (let i = 0; i < 6; i++) {
+      r.set(`s${i}`, { state: 'running' });
+      r.ask(`p${i}`, `s${i}`);
+      await r.pass(i < 5 ? 10 * SEC : 9 * SEC);
+    }
+    expect(r.pushed).toEqual([]);
+    await r.pass(SEC);
+    expect(r.pushed).toHaveLength(1);
+  });
+
+  it('skips a phone that opened the app in the meantime', async () => {
+    const r = rig(defaultPrefs(), GATHER);
+    r.set('a', { state: 'running' });
+    r.ask('p1', 'a');
+    await r.pass(5 * SEC);
+    r.listening.add('session.updated');
+    await r.pass(5 * MIN);
     expect(r.pushed).toEqual([]);
     expect(r.native).toEqual([]);
   });

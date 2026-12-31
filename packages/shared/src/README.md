@@ -91,29 +91,21 @@ methods; alert plaintext never goes to the relay (D118).
 
 Plan contracts live in `domain/plan.ts` and `methods/plan.ts`. Protocol 2 requires task identities for the new board writer.
 
-## Optional Connect channel (unreleased)
+## Connect channel (v2)
 
-`connectProtocol()` lazy-loads the same endpoint module on desktop and iPhone. The host supplies the
-local Ed25519 identity (libp2p private key protobuf), a trusted remote peer ID and separate WSS credentials.
-Exchange pins independently of the relay. Reject substitution, self-pairing, replay and unauthenticated
-application traffic. The relay transports ordered binary messages of up to 65,537 bytes. Each connection
-runs fresh noise-libp2p XX with prologue `cadre-connect/v1`. There is no plaintext fallback.
+The contract is `apps/connect/PROTOCOL.md` in the backend repository. Desktop and phone run the same `connect*.ts`
+files. `connectProtocol()` lazy-loads `connect.ts`, which also exports the pairing helpers and the pacer.
 
-`connectFrames.ts` carries a four-byte big-endian size followed by a flag and a UTF-8 array of up to 32
-protocol 2 frames (4 MiB limit, 8 ms batch, 8 MiB queue). Flag 1 is standalone gzip for an explicitly eligible
-large Git status result. Requests, credentials, chat, approval and mixed batches use 0. No shared compression
-state. `connectText.ts` optionally replaces the last matching agent item's text prefix by its UTF-16
-length in a top-level `prefix` field. A new channel starts empty. An authenticated `close` ends a session. Its 4xxx
-code can include an optional `reason` for hello timeouts and retry delays. A self-unpair receipt precedes
-the close in the same batch. Older peers can omit or ignore the reason. Outer closes convey no authority.
-The ordinary device hello, subscription, cursor, prompt and cancellation contracts run inside this stream.
-No customer setup or grant issuer is enabled.
+| File | What it does |
+|---|---|
+| `connect.ts` | `channel()`: noise-libp2p XX with prologue `cadre-connect/v2` over one binary socket. `generateIdentity`, `identityId`, `validPin`. An authenticated `close` frame ends a session, its 4xxx code can carry a `reason`. An outer close conveys no authority. |
+| `connectPairing.ts` | The QR text, the join, pin and code values derived from it, and the proof (`mac`) that binds both peer IDs. WebCrypto only. |
+| `connectFrames.ts` | Packets. The ordered lane is a queue, bulk travels as 32 KiB fragments, and waiting ordered packets go before the next fragment. 16 MiB per message, four open streams, bounded queues. |
+| `connectContent.ts` | The one table that decides lane and compression by RPC method and content. A request with the same `after` key as an unsent bulk request follows it. |
+| `connectPace.ts` | `ConnectPacer`: 3 MiB/s with a 4 MiB burst and 256 messages/s, below what the relay ends a pair for. Keep one per route across redials. |
+| `connectText.ts` | Sends the growing text of the last agent item as a prefix length plus the rest. Starts empty on every channel. |
+| `connectAccess.ts` | `ConnectScope`: `full` is what a self-managed phone may do, `limited` is the reviewed list of methods, topics and sessions. |
 
-`connectAccess.ts` defines the closed set of methods, event topics and prompt-capable sessions. The desktop
-enforces it on every request. The phone also uses it to avoid unsupported requests and subscriptions.
-New methods, modes, topics and agent backends need explicit review to become available on Connect.
-
-A `ConnectScope` selects between `restricted` (that closed set) and `parity`, which is the authorization a
-self-managed paired device already has. The desktop decides the scope per request from a local entitlement and
-reports it in `AppInfo.connect`, which is presentation only. Desktop-only methods and topics, capability checks,
-explicit consent, trusted pairing and revocation apply in both scopes.
+`channel.send` returns false when it refuses one frame (over 16 MiB, or too much bulk waiting). The channel stays
+open. New methods are ordered and uncompressed until they are listed in `connectContent.ts`, and unavailable in
+`limited` access until they are listed in `connectAccess.ts`. Never compress a reply that can carry a credential.
