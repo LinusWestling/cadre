@@ -3,10 +3,10 @@ import { expect, it, vi } from 'vitest';
 import { registerSessions } from '../src/modules/sessions/index.ts';
 import { device, testContext } from './support/context.ts';
 
-/** A Connect caller without an entitlement: today's reviewed allowlist. */
-const restricted = { ...device, connect: new AbortController().signal };
-/** A Connect caller the desktop currently entitles to device parity. */
-const parity = { ...device, connect: new AbortController().signal, connectScope: () => 'full' as const };
+/** A Connect caller with limited access: the reviewed allowlist. */
+const limited = { ...device, connect: new AbortController().signal };
+/** A Connect caller with full access. */
+const full = { ...device, connect: new AbortController().signal, connectScope: () => 'full' as const };
 
 /** Device-accessible requests the reviewed Connect allowlist already permits. */
 const allowedCalls = [
@@ -50,25 +50,25 @@ const desktopOnlyCalls = [
   ['settings.prompt.list', {}],
 ] as const;
 
-it('gives an entitled Connect caller exactly what a self-managed device gets', async () => {
+it('gives full access exactly what a self-managed device gets', async () => {
   const { router } = await testContext();
   for (const [method, params] of connectDeniedCalls) {
-    const viaConnect = await router.dispatch(method, params, restricted);
+    const viaConnect = await router.dispatch(method, params, limited);
     expect(viaConnect, method).toMatchObject({
       ok: false,
       error: { code: 'forbidden', message: 'This phone has limited access. Use the computer for this.' },
     });
-    const viaParity = await router.dispatch(method, params, parity);
+    const viaFull = await router.dispatch(method, params, full);
     const viaDevice = await router.dispatch(method, params, device);
-    expect(viaParity, method).toEqual(viaDevice);
-    expect(viaParity, method).toMatchObject({ ok: false, error: { code: 'not_implemented' } });
+    expect(viaFull, method).toEqual(viaDevice);
+    expect(viaFull, method).toMatchObject({ ok: false, error: { code: 'not_implemented' } });
   }
 });
 
-it('leaves the reviewed allowlist alone for a caller without an entitlement', async () => {
+it('leaves the reviewed allowlist alone for limited access', async () => {
   const { router } = await testContext();
   for (const [method, params] of allowedCalls) {
-    const viaConnect = await router.dispatch(method, params, restricted);
+    const viaConnect = await router.dispatch(method, params, limited);
     const viaDevice = await router.dispatch(method, params, device);
     expect(viaConnect, method).toEqual(viaDevice);
     expect(viaConnect, method).toMatchObject({ ok: false, error: { code: 'not_implemented' } });
@@ -78,12 +78,12 @@ it('leaves the reviewed allowlist alone for a caller without an entitlement', as
 it('keeps desktop-only methods closed in every scope', async () => {
   const { router } = await testContext();
   for (const [method, params] of desktopOnlyCalls) {
-    // A restricted caller is stopped by the Connect gate first; either way it never reaches the handler.
-    expect(await router.dispatch(method, params, restricted), method).toMatchObject({
+    // A limited caller is stopped by the Connect gate first; either way it never reaches the handler.
+    expect(await router.dispatch(method, params, limited), method).toMatchObject({
       ok: false,
       error: { code: 'forbidden' },
     });
-    for (const caller of [parity, device]) {
+    for (const caller of [full, device]) {
       const out = await router.dispatch(method, params, caller);
       expect(out, method).toMatchObject({ ok: false, error: { code: 'forbidden' } });
       if (!out.ok) expect(out.error.message).toContain('only available on the desktop');
@@ -91,7 +91,7 @@ it('keeps desktop-only methods closed in every scope', async () => {
   }
 });
 
-it('reads the scope on every request, so an entitlement can end mid-socket', async () => {
+it('reads the scope on every request, so access can change mid-socket', async () => {
   const { router } = await testContext();
   let scope: ConnectScope = 'limited';
   const caller = { ...device, connect: new AbortController().signal, connectScope: () => scope };
@@ -113,13 +113,13 @@ it('reads the scope on every request, so an entitlement can end mid-socket', asy
   });
 });
 
-it('refuses an entitled caller that is revoked, unpaired or not a device', async () => {
+it('refuses full access to a caller that is revoked, unpaired or not a device', async () => {
   const { router } = await testContext();
   const revoked = new AbortController();
   revoked.abort();
   const params = { sessionId: 's', mode: 'ask' };
   for (const caller of [
-    { ...parity, connect: revoked.signal },
+    { ...full, connect: revoked.signal },
     {
       role: 'device' as const,
       clientId: 'p',
@@ -151,7 +151,7 @@ it('denies by default when no scope is supplied', async () => {
   ).toMatchObject({ ok: false, error: { code: 'forbidden' } });
 });
 
-it('prompts any session for an entitled caller, and only eligible ones without an entitlement', async () => {
+it('prompts any session with full access, and only eligible ones with limited access', async () => {
   const { sessions, ctx, router, call } = await testContext();
   registerSessions(router, ctx, { newWorktree: async () => '' });
   try {
@@ -162,12 +162,12 @@ it('prompts any session for an entitled caller, and only eligible ones without a
       backend: 'codex-acp',
     });
     const prompt = vi.spyOn(sessions, 'prompt');
-    const send = (text: string, caller: typeof device = parity) =>
+    const send = (text: string, caller: typeof device = full) =>
       call('session.prompt', { sessionId: s.id, text }, caller);
     await sessions.setMode(s.id, 'yolo', { confirmYolo: true });
-    // The Connect-only rules still bind a restricted caller.
+    // The Connect-only rules still bind a limited caller.
     for (const text of ['hello', '/task delete', 'hello\x1b[A'])
-      expect(await send(text, restricted)).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+      expect(await send(text, limited)).toMatchObject({ ok: false, error: { code: 'forbidden' } });
     expect(prompt).not.toHaveBeenCalled();
     // Parity is what a self-managed device already does, elevated mode and all.
     for (const text of ['hello', '/task delete', 'hello\x1b[A'])
@@ -180,44 +180,12 @@ it('prompts any session for an entitled caller, and only eligible ones without a
   }
 });
 
-it('keeps route capacity limits in both scopes, with the reviewed answer for a restricted caller', async () => {
-  const { sessions, ctx, router, call } = await testContext();
-  registerSessions(router, ctx, { newWorktree: async () => '' });
-  try {
-    const s = await sessions.create({ repoId: 'r', cwd: ctx.config.dataDir, provider: 'codex' });
-    const prompt = vi.spyOn(sessions, 'prompt');
-    const oversized = { sessionId: s.id, text: 'x'.repeat(300 * 1024), clientSendId: 'c'.repeat(32) };
-    const attached = {
-      sessionId: s.id,
-      text: 'look',
-      images: [{ mimeType: 'image/png', data: 'AAAA' }],
-    };
-    for (const params of [oversized, attached]) {
-      // The answer a caller without an entitlement has always had: capacity is refused as part of the reviewed gate.
-      expect(await call('session.prompt', params, restricted)).toMatchObject({
-        ok: false,
-        error: { code: 'forbidden', message: 'Send this message from the desktop.' },
-      });
-      // An entitled caller passes the authority gate and is refused for capacity alone.
-      expect(await call('session.prompt', params, parity)).toMatchObject({
-        ok: false,
-        error: { code: 'unsupported', message: 'Send this from the desktop.' },
-      });
-      // A self-managed device has no such limit: this is capacity, not authority.
-      expect(await call('session.prompt', params, device)).toMatchObject({ ok: true });
-    }
-    expect(prompt).toHaveBeenCalledTimes(2);
-  } finally {
-    for (const stop of ctx.onStop) await stop();
-  }
-});
-
-it('rechecks permission for a queued command when parity ends', async () => {
+it('rechecks permission for a queued command when full access ends', async () => {
   const { sessions, ctx, router, call } = await testContext();
   registerSessions(router, ctx, { newWorktree: async () => '' });
   try {
     let scope: ConnectScope = 'full';
-    const caller = { ...parity, connectScope: () => scope };
+    const caller = { ...full, connectScope: () => scope };
     const s = await sessions.create({
       repoId: 'r',
       cwd: ctx.config.dataDir,
@@ -230,9 +198,39 @@ it('rechecks permission for a queued command when parity ends', async () => {
       ok: true,
     });
     const check = prompt.mock.calls[0]?.[6];
-    expect(check?.()).toBe(true);
+    expect(check?.()).toBe('full');
     scope = 'limited';
     expect(check?.()).toBe(false);
+  } finally {
+    for (const stop of ctx.onStop) await stop();
+  }
+});
+
+it('stops a waiting message when the phone was removed, not when its connection ended', async () => {
+  const { sessions, ctx, router, call } = await testContext();
+  registerSessions(router, ctx, { newWorktree: async () => '' });
+  try {
+    const s = await sessions.create({
+      repoId: 'r',
+      cwd: ctx.config.dataDir,
+      provider: 'codex',
+      backend: 'codex-acp',
+    });
+    await sessions.setMode(s.id, 'ask');
+    const prompt = vi.spyOn(ctx.sessions, 'prompt');
+    const socket = new AbortController();
+    for (const caller of [
+      { ...limited, connect: socket.signal },
+      { ...full, connect: socket.signal },
+    ])
+      expect(await call('session.prompt', { sessionId: s.id, text: 'hello' }, caller)).toMatchObject({
+        ok: true,
+      });
+    socket.abort();
+    const checks = prompt.mock.calls.map((c) => c[6]);
+    expect(checks.map((check) => check?.())).toEqual([true, 'full']);
+    ctx.auth.devices = { ...ctx.auth.devices, has: () => false };
+    expect(checks.map((check) => check?.())).toEqual([false, false]);
   } finally {
     for (const stop of ctx.onStop) await stop();
   }

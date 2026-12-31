@@ -5,6 +5,7 @@ import type {
   BackendSession,
   BackendSink,
   BackendStartOptions,
+  PromptAuthority,
   PromptHooks,
   PromptImage,
   RelaunchOpts,
@@ -28,7 +29,7 @@ import type {
 } from './types.ts';
 
 type Turn = {
-  canDeliver?: () => boolean;
+  canDeliver?: PromptAuthority;
   signal?: AbortSignal;
   confirm?: () => void;
   text: string;

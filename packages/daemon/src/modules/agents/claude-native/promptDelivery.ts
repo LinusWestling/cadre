@@ -142,8 +142,15 @@ export class PromptDelivery {
           reject,
         }
       : undefined;
+    let stopped = false;
     const held: Held = {
-      dropped: false,
+      // Read before every step that could interrupt or type: a phone can lose its access while this waits.
+      get dropped() {
+        return stopped || hooks?.canDeliver?.() === false;
+      },
+      set dropped(value) {
+        stopped = value;
+      },
       delivery,
       interrupt:
         hooks?.whileWorking === 'interrupt' &&

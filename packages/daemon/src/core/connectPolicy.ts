@@ -5,16 +5,11 @@ import { fail } from './errors.ts';
 const MESSAGE_BYTES = 16 * 1024 * 1024;
 export const fitsConnectMessage = (json: string) => Buffer.byteLength(json) + 2 <= MESSAGE_BYTES;
 
-const ITEM_BYTES = 256 * 1024;
+/** Everything below stays under that with room for the frame around it. */
+const ITEM_BYTES = 8 * 1024 * 1024;
+const TRANSCRIPT_BYTES = 12 * 1024 * 1024;
+/** One page of the session list, so the first rows show before the last ones arrive. */
 const PAGE_BYTES = 512 * 1024;
-
-/** Older senders match on text. Leave room for escaped text, the user item and its event envelope. */
-export function fitsConnectPrompt(text: string, clientSendId?: string): boolean {
-  return (
-    Buffer.byteLength(text) <= ITEM_BYTES &&
-    (!!clientSendId || Buffer.byteLength(JSON.stringify(text)) + 1024 <= ITEM_BYTES)
-  );
-}
 
 /** An immutable key avoids skipping rows if the previous page's last session disappears. */
 export function connectSessionPage(list: SessionSummary[], after = ''): MethodResult<'session.listPage'> {
@@ -33,7 +28,7 @@ export function connectSessionPage(list: SessionSummary[], after = ''): MethodRe
   return { sessions };
 }
 
-/** One item must fit the relay backlog even if its tool produced a long trace. */
+/** One item must fit a message even if its tool produced an endless trace. */
 export function connectItem(item: ChatItem, bytes: number): ChatItem {
   if (bytes <= ITEM_BYTES) return item;
   if (item.kind === 'user' && item.clientSendId) {
@@ -63,7 +58,7 @@ type Transcript = Pick<MethodResult<'session.get'>, 'items' | 'partial' | 'curso
 /** Keep the newest bounded tail. A truncated delta must instead replace the old view from a fresh snapshot. */
 export function connectTranscript(read: (since?: string) => Transcript, since?: string): Transcript {
   const snapshot = read(since);
-  let budget = PAGE_BYTES;
+  let budget = TRANSCRIPT_BYTES;
   const items: ChatItem[] = [];
   for (let i = snapshot.items.length - 1; i >= 0; i--) {
     const item = snapshot.items[i];

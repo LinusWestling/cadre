@@ -19,7 +19,7 @@ interface Seen {
   error?: { code: string };
 }
 
-it('follows the desktop entitlement per request: topics, methods and the scope the phone is told', async () => {
+it('follows the stored access per request: topics, methods and the scope the phone is told', async () => {
   const { ctx, bus, router } = await testContext();
   const { channel, generateIdentity } = await connectProtocol();
   const [desktop, phoneIdentity] = await Promise.all([generateIdentity(), generateIdentity()]);

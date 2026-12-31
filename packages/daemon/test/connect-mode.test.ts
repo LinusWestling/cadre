@@ -183,3 +183,25 @@ it.each(['session/new', 'session/resume', 'session/load'])(
     expect(await f.send(id)).toMatchObject(denied);
   },
 );
+
+it('treats a full access prompt like any paired phone through a mode change, until the access is lowered', async () => {
+  const { reg, settings, send, card, idle, cwd } = await fixture({ FIXTURE_ELEVATION: 'hold' });
+  await settings.patch({ whileWorking: 'queue' });
+  let scope: 'full' | 'limited' = 'full';
+  const full = { ...phone, connectScope: () => scope };
+  const { id } = await reg.create({ repoId: 'r', cwd, provider: 'codex', prompt: 'until-mode' });
+  await reg.waitFor(id, ['running'], { timeoutMs: 3000 });
+  expect(await send(id, 'phone', full)).toMatchObject({ ok: true });
+  expect(card(id)).toMatchObject({ delivery: 'queued' });
+  const changing = reg.setMode(id, 'yolo', elevate);
+  try {
+    // Unlike the same message from limited access above, this one still waits for its turn.
+    expect(card(id)).toMatchObject({ delivery: 'queued' });
+    scope = 'limited';
+    await expect.poll(() => card(id)).toMatchObject({ delivery: 'not-sent' });
+  } finally {
+    await reg.prompt(id, 'release-mode', 'desktop');
+    await changing;
+  }
+  await idle(id);
+});

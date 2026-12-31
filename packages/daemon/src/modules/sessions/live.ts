@@ -32,6 +32,7 @@ import type {
   BackendSession,
   BackendSink,
   HubLaunch,
+  PromptAuthority,
   RelaunchOpts,
 } from '../agents/backend.ts';
 import { agentEnv } from '../agents/env.ts';
@@ -860,7 +861,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     images?: PromptImage[],
     background = false,
     clientSendId?: string,
-    canDeliver?: () => boolean,
+    canDeliver?: PromptAuthority,
   ): Promise<void> {
     const e = this.#store.require(sessionId);
     if (e.closing && e.summary.archived) fail('conflict', 'This chat is being deleted.');
@@ -872,13 +873,17 @@ export class LiveSessionRegistry implements SessionRegistry {
     // Bind this send to the current revision, including time spent waiting for earlier appends.
     const revision = e.modeRevision;
     const authorized = canDeliver
-      ? () =>
-          !e.modeChange &&
-          e.modeRevision === revision &&
-          !this.#stopping &&
-          !e.closing &&
-          (!e.live || e.live.verifiedMode === e.summary.mode) &&
-          canDeliver()
+      ? () => {
+          if (this.#stopping || e.closing) return false;
+          const may = canDeliver();
+          if (may === 'full') return may;
+          return (
+            may &&
+            !e.modeChange &&
+            e.modeRevision === revision &&
+            (!e.live || e.live.verifiedMode === e.summary.mode)
+          );
+        }
       : undefined;
     if (authorized && !authorized()) fail('forbidden', 'Send this message from the desktop.');
     const previous = e.acceptingPrompt;
@@ -931,7 +936,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     recorded: () => void,
     clientSendId?: string,
     background = false,
-    canDeliver?: () => boolean,
+    canDeliver?: PromptAuthority,
   ): Promise<void> {
     if (canDeliver && !canDeliver()) fail('forbidden', 'Send this message from the desktop.');
     if (e.childExternalId) fail('unsupported', 'a sub-agent cannot be prompted; message its parent');

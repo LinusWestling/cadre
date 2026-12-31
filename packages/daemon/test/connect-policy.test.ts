@@ -93,7 +93,7 @@ it('terminates Git as soon as a tracked diff exceeds the Connect stdout budget',
   registerGit(router, ctx);
   const repo = await newRepo();
   const { id: repoId } = await repos.open(repo.dir);
-  await repo.write('a.txt', 'x'.repeat(2 * 1024 * 1024));
+  await repo.write('a.txt', 'x'.repeat(12 * 1024 * 1024));
   const kill = vi.spyOn(ChildProcess.prototype, 'kill');
   try {
     const q = { repoId, path: 'a.txt', staged: false };
@@ -104,7 +104,7 @@ it('terminates Git as soon as a tracked diff exceeds the Connect stdout budget',
     expect(kill).toHaveBeenCalledOnce();
     const child = kill.mock.instances[0] as ChildProcess;
     expect(child.spawnargs).toContain('diff');
-    expect((child.stdout as Socket).bytesRead).toBeLessThan(2 * 1024 * 1024);
+    expect((child.stdout as Socket).bytesRead).toBeLessThan(12 * 1024 * 1024);
   } finally {
     kill.mockRestore();
     for (const stop of ctx.onStop) await stop();
@@ -121,10 +121,10 @@ it('bounds Connect snapshots without replacing desktop history or silently dropp
       provider: 'codex',
       backend: 'codex-acp',
     });
-    const items = Array.from({ length: 10 }, (_, i) => ({
+    const items = Array.from({ length: 20 }, (_, i) => ({
       kind: 'agent' as const,
       id: String(i),
-      text: 'x'.repeat(100_000),
+      text: 'x'.repeat(1_000_000),
       at: 'now',
     }));
     vi.spyOn(sessions, 'transcript').mockImplementation((_id: string, since?: string) => ({
@@ -134,14 +134,15 @@ it('bounds Connect snapshots without replacing desktop history or silently dropp
     }));
     const output = await call('session.get', { sessionId: s.id, since: 'old' }, phone);
     expect(output).toMatchObject({ ok: true, result: { partial: false, cursor: 'new' } });
-    expect(JSON.stringify(output).length).toBeLessThan(600_000);
+    expect(JSON.stringify(output).length).toBeGreaterThan(10_000_000);
+    expect(JSON.stringify(output).length).toBeLessThan(16_000_000);
     expect(JSON.stringify(output)).toContain('Earlier messages');
-    expect(JSON.stringify(output)).toContain('"id":"9"');
+    expect(JSON.stringify(output)).toContain('"id":"19"');
     expect(await call('session.get', { sessionId: s.id }, device)).toMatchObject({
       ok: true,
       result: { items },
     });
-    expect(items).toHaveLength(10);
+    expect(items).toHaveLength(20);
   } finally {
     for (const stop of ctx.onStop) await stop();
   }
@@ -225,37 +226,33 @@ it('pages Connect summaries by encoded size with a stable cursor across insertio
   }
 });
 
-it('keeps a bounded receipt for a large phone send and refuses oversized legacy sends before dispatch', async () => {
+it('accepts a large send and its images in both kinds of access, and shows them again', async () => {
   const { sessions, ctx, router, call } = await testContext();
   registerSessions(router, ctx, { newWorktree: async () => '' });
   try {
-    const s = await sessions.create({ repoId: 'r', cwd: ctx.config.dataDir, provider: 'codex' });
-    const text = 'x'.repeat(256 * 1024);
-    const clientSendId = 'c'.repeat(32);
-    const send = (text: string, id?: string) =>
-      call('session.prompt', { sessionId: s.id, text, clientSendId: id }, phone);
+    const s = await sessions.create({
+      repoId: 'r',
+      cwd: ctx.config.dataDir,
+      provider: 'codex',
+      backend: 'codex-acp',
+    });
     const prompt = vi.spyOn(sessions, 'prompt');
-    // The reviewed answer for the default Connect caller, whatever the route cannot carry.
-    const refused = {
-      ok: false,
-      error: { code: 'forbidden', message: 'Send this message from the desktop.' },
-    };
-    expect(await send(text)).toMatchObject(refused);
-    expect(await send('"'.repeat(140000))).toMatchObject(refused);
-    expect(await send(`${text}x`, clientSendId)).toMatchObject(refused);
-    expect(prompt).not.toHaveBeenCalled();
-    expect(await send(text, clientSendId)).toMatchObject({ ok: true });
-    const receipt = { kind: 'user' as const, id: 'u', at: 'now', clientSendId, source: 'device' as const };
-    for (const delivery of ['queued', 'sent', 'not-sent'] as const) {
-      vi.spyOn(sessions, 'transcript').mockReturnValue({
-        cursor: 'new',
-        partial: false,
-        items: [{ ...receipt, text, delivery }],
+    const text = 'x'.repeat(300 * 1024);
+    const images = [{ mimeType: 'image/png', data: 'A'.repeat(4_000_000) }];
+    for (const caller of [phone, { ...phone, connectScope: () => 'full' as const }, device]) {
+      expect(await call('session.prompt', { sessionId: s.id, text }, caller)).toMatchObject({ ok: true });
+      expect(await call('session.prompt', { sessionId: s.id, text: 'look', images }, caller)).toMatchObject({
+        ok: true,
       });
-      const read = await call('session.get', { sessionId: s.id }, phone);
-      expect(read).toMatchObject({ ok: true, result: { items: [{ ...receipt, delivery }] } });
-      expect(JSON.stringify(read).length).toBeLessThan(2048);
     }
+    expect(prompt).toHaveBeenCalledTimes(6);
+    expect(prompt.mock.calls[1]?.[3]).toEqual(images);
+    const item = { kind: 'user' as const, id: 'u', at: 'now', source: 'device' as const, text };
+    vi.spyOn(sessions, 'transcript').mockReturnValue({ cursor: 'new', partial: false, items: [item] });
+    expect(await call('session.get', { sessionId: s.id }, phone)).toMatchObject({
+      ok: true,
+      result: { items: [item] },
+    });
   } finally {
     for (const stop of ctx.onStop) await stop();
   }

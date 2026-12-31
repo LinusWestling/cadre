@@ -245,6 +245,19 @@ export function registerRemote(
     ctx.bus.emit('push.permissionChanged', null);
     return null;
   });
+  router.register('devices.setAccess', async ({ deviceId, ...change }) => {
+    await loaded;
+    await devices.setAccess(deviceId, change, 'desktop');
+    return null;
+  });
+  router.register('devices.access.get', async (_p, caller) => {
+    await loaded;
+    return devices.access(caller.deviceId);
+  });
+  router.register('devices.access.set', async ({ access }, caller) => {
+    await loaded;
+    return devices.setAccess(caller.deviceId ?? fail('forbidden', 'Phones only'), { access }, 'device');
+  });
   router.register('devices.revoke', async ({ deviceId }) => {
     const peer = devices.get(deviceId)?.connectPeer;
     try {

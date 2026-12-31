@@ -141,12 +141,21 @@ it.each(['desktop', 'self'])('pairs, filters and durably revokes (%s)', async (b
     bus.emit('session.item', {
       sessionId: session.id,
       op: 'append',
-      item: { ...receipt, text: '"'.repeat(150000) },
+      item: { ...receipt, text: '"'.repeat(150_000) },
     });
     await call('session.get', { sessionId: session.id });
     const latest = frames.filter((f) => f.type === 'event').at(-1);
-    expect(latest?.data).toMatchObject({ item: receipt });
-    expect(JSON.stringify(latest).length).toBeLessThan(1024);
+    expect(latest?.data).toMatchObject({ item: { ...receipt, text: '"'.repeat(150_000) } });
+    // Only what cannot fit one encrypted message is replaced, and its receipt stays.
+    bus.emit('session.item', {
+      sessionId: session.id,
+      op: 'replace',
+      item: { ...receipt, text: 'x'.repeat(9_000_000) },
+    });
+    await call('session.get', { sessionId: session.id });
+    const huge = frames.filter((f) => f.type === 'event').at(-1);
+    expect(huge?.data).toMatchObject({ item: receipt });
+    expect(JSON.stringify(huge).length).toBeLessThan(1024);
     const ciphertext = Buffer.concat(wire).toString();
     expect(ciphertext).not.toContain(token);
     expect(ciphertext).not.toContain(text);

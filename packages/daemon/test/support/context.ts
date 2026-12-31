@@ -73,6 +73,8 @@ export async function testContext(opts: { dataDir?: string } = {}): Promise<Test
     onStart: [],
     auth: new ServerAuth(),
   };
+  // `device` below is a paired phone.
+  ctx.auth.devices = { ...ctx.auth.devices, has: (id) => id === device.deviceId };
   const events: TestContext['events'] = [];
   bus.onAny((topic, data) => events.push({ topic, data }));
   const router = new Router(log);

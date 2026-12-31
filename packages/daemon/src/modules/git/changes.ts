@@ -241,6 +241,8 @@ async function withUntracked(cwd: string, paths: string[], files: ParsedDiffFile
   return files;
 }
 
+/** One file's changes for a phone. It fits one encrypted message even when every character is escaped once. */
+const MAX_DIFF_BYTES = 4 * 1024 * 1024;
 export async function trackedDiff(repo: RepoRef, rel: string, staged: boolean): Promise<GitDiffFile[]> {
   await resolveInside(repo.path, rel, 'entry');
   const args = [
@@ -253,7 +255,7 @@ export async function trackedDiff(repo: RepoRef, rel: string, staged: boolean): 
     `:(literal)${rel}`,
   ];
   try {
-    const raw = await git(repo.path, args, { maxStdoutBytes: 256 * 1024 });
+    const raw = await git(repo.path, args, { maxStdoutBytes: MAX_DIFF_BYTES });
     return parseDiff(raw).map(stripRaw);
   } catch (error) {
     if (error instanceof GitOutputLimitError)

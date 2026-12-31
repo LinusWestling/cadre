@@ -1,7 +1,7 @@
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { BACKEND_PROVIDER, canConnectPrompt } from '@aieditor/shared';
-import { connectSessionPage, connectTranscript, fitsConnectPrompt } from '../../core/connectPolicy.ts';
+import { connectSessionPage, connectTranscript } from '../../core/connectPolicy.ts';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
@@ -187,31 +187,23 @@ export function registerSessions(
   });
 
   router.register('session.prompt', async (p, caller) => {
-    const signal = caller.connect;
     const { sessionId } = p;
-    const parity = () => caller.connectScope?.() === 'full';
-    const needsParity =
-      signal &&
-      (!p.text.trim() ||
-        p.text.trimStart().startsWith('/') ||
-        Array.from(p.text).some((c) => c !== '\n' && c !== '\t' && /\p{Cc}/u.test(c)));
-    // A queued command must still be permitted when the CLI is ready to accept it.
-    const canDeliver = signal
+    const { deviceId } = caller;
+    const plain =
+      p.text.trim() &&
+      !p.text.trimStart().startsWith('/') &&
+      !Array.from(p.text).some((c) => c !== '\n' && c !== '\t' && /\p{Cc}/u.test(c));
+    // Asked again when the CLI is ready for it: the phone can be removed or limited while its message waits.
+    // The connection itself may end. A phone that locks its screen has still sent this.
+    const canDeliver = caller.connect
       ? () => {
           const session = reg.get(sessionId);
-          if (signal.aborted || !session) return false;
-          return (
-            parity() || (!needsParity && canConnectPrompt(session) && !reg.permissions(sessionId).length)
-          );
+          if (!session || !deviceId || !ctx.auth.devices.has(deviceId)) return false;
+          if (caller.connectScope?.() === 'full') return 'full';
+          return !!plain && canConnectPrompt(session) && !reg.permissions(sessionId).length;
         }
       : undefined;
-    if (canDeliver) {
-      if (!canDeliver()) fail('forbidden', 'Send this message from the desktop.');
-      if (p.images?.length || !fitsConnectPrompt(p.text, p.clientSendId)) {
-        if (parity()) fail('unsupported', 'Send this from the desktop.');
-        fail('forbidden', 'Send this message from the desktop.');
-      }
-    }
+    if (canDeliver && !canDeliver()) fail('forbidden', 'Send this message from the desktop.');
     await reg.prompt(sessionId, p.text, caller.role, p.images, false, p.clientSendId, canDeliver);
     return null;
   });
