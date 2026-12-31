@@ -5,6 +5,7 @@ import { BrowserWindow, Menu, shell } from 'electron';
 import { hasControlsOverlay, parseOverlayColors, WINDOW_BACKGROUND, windowChrome } from './chrome.ts';
 import { isSameOrigin } from './navigation.ts';
 import { observePreview } from './previewFeedback.ts';
+import { createWindowRecovery } from './windowRecovery.ts';
 
 /**
  * The app window: creation, navigation policy, context menu, and whether the renderer can answer a
@@ -100,8 +101,16 @@ export async function createWindow(opts: WindowOptions): Promise<void> {
   window.webContents.on('did-finish-load', () => {
     uiReady = true;
   });
-  window.webContents.on('render-process-gone', () => {
+  const recover = createWindowRecovery();
+  window.webContents.on('render-process-gone', (_e, { reason, exitCode }) => {
     uiReady = false;
+    uiUnresponsive = false;
+    menuSubscribers = 0;
+    console.error(`The window's process ended (${reason}, ${exitCode})`);
+    const next = recover(reason);
+    // After this event: Chromium is still taking the old process down while it runs.
+    if (next !== 'ignore')
+      setImmediate(() => void load(window, next === 'reload' ? opts.url : loadErrorPage));
   });
   window.on('unresponsive', () => {
     uiUnresponsive = true;
@@ -116,8 +125,14 @@ export async function createWindow(opts: WindowOptions): Promise<void> {
   window.on('closed', () => {
     if (win === window) win = null;
   });
+  await load(window, opts.url);
+}
+
+/** Load the UI, or say that it could not be loaded. */
+async function load(window: BrowserWindow, url: string): Promise<void> {
+  if (window.isDestroyed()) return;
   try {
-    await window.loadURL(opts.url);
+    await window.loadURL(url);
   } catch (error) {
     console.error('Could not load the app UI:', error);
     if (window.isDestroyed()) return;
