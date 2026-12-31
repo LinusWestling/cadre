@@ -518,6 +518,52 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
   });
 });
 
+describe('model and effort picked while the CLI starts', () => {
+  it.each(['setModel', 'setEffort'] as const)(
+    '%s reaches the CLI that was still starting',
+    async (method) => {
+      const { reg, fb, create } = await rig();
+      const picked: string[] = [];
+      const start = fb.backend.start;
+      fb.backend.start = async (opts, sink) =>
+        Object.assign(await start(opts, sink), {
+          [method]: async (value: string) => void picked.push(value),
+        });
+      const held = fb.hold();
+      const s = await create();
+      await eventually(() => fb.starts.length);
+      const switched = reg[method](s.id, 'high');
+      await tick();
+      held.release();
+      await switched;
+      expect(picked).toEqual(['high']);
+      expect(reg.get(s.id)?.[method === 'setModel' ? 'model' : 'effort']).toBe('high');
+      await reg.stopAll();
+    },
+  );
+
+  it.each(['setModel', 'setEffort'] as const)(
+    '%s is kept for the retry when that start fails',
+    async (method) => {
+      const { reg, fb, create } = await rig();
+      let failStart = () => {};
+      fb.backend.start = () =>
+        new Promise((_, reject) => {
+          failStart = () => reject(new Error('start failed'));
+        });
+      const s = await create();
+      await eventually(() => reg.get(s.id)?.state === 'starting');
+      await tick();
+      const switched = reg[method](s.id, 'high');
+      await tick();
+      failStart();
+      await switched;
+      expect(reg.get(s.id)?.[method === 'setModel' ? 'model' : 'effort']).toBe('high');
+      await reg.stopAll();
+    },
+  );
+});
+
 describe('prompt delivery keeps every prompt with its images', () => {
   it.each(['connected', 'disconnected'])(
     'rechecks Connect authority when the mock CLI starts (%s)',

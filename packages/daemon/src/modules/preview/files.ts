@@ -2,9 +2,10 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 import { HTTP } from '@aieditor/shared';
 import { mimeOf } from '../../core/fileMime.ts';
-import { resolveInside } from '../../core/paths.ts';
+import { isGitInternal, resolveOutsideGit } from '../../core/paths.ts';
 import type { Signer } from '../../core/signing.ts';
 import type { RepoRegistry } from '../repos/index.ts';
 import { inlineKinds, kindOf } from './kinds.ts';
@@ -38,11 +39,11 @@ export function createFilesRoute(signer: Signer, repos: RepoRegistry) {
     const claim = signer.verify(url.searchParams.get('s'), 'file');
     if (!claim) return deny(403, 'invalid or expired link');
     const rel = String(claim.p);
-    if (rel.split(/[\\/]/).includes('.git')) return deny(403, 'forbidden');
+    if (isGitInternal(rel)) return deny(403, 'forbidden');
     let abs: string;
     try {
       const repo = await repos.require(String(claim.r));
-      abs = await resolveInside(repo.path, rel);
+      abs = await resolveOutsideGit(repo.path, rel);
     } catch {
       return deny(404, 'not found');
     }
@@ -81,7 +82,9 @@ export function createFilesRoute(signer: Signer, repos: RepoRegistry) {
     base['content-length'] = st.size === 0 ? 0 : end - start + 1;
     res.writeHead(status, base);
     if (req.method === 'HEAD' || st.size === 0) res.end();
-    else createReadStream(abs, { start, end }).pipe(res);
+    // Unlike `pipe`, this closes the file when the client goes away (every seek in a video), and ends the
+    // response if the file cannot be read.
+    else pipeline(createReadStream(abs, { start, end }), res, () => {});
     return true;
   };
 }

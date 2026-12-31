@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { type DevServerState, envVar, type PreviewItem, REPO_CONFIG_DIR } from '@aieditor/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type RunningDaemon, startDaemon } from '../src/daemon.ts';
+import { abortedDownload } from './support/abortedDownload.ts';
 import { testConfig } from './support/context.ts';
 import { eventually } from './support/eventually.ts';
 import { emptyRepo } from './support/git.ts';
@@ -118,6 +119,29 @@ describe('preview files + dev server isolation', () => {
     expect(r.headers['content-range']).toBe('bytes 2-4/10');
   });
 
+  // A media player drops a request at every seek, and a phone drops them with the network.
+  it.skipIf(process.platform === 'win32')('closes the file when the client stops reading', async () => {
+    const file = path.join(repo.dir, 'long.mp4');
+    await writeFile(file, Buffer.alloc(32 * 1024 * 1024));
+    await abortedDownload((await urlFor('long.mp4')) as string, file);
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'ends the request for a file that cannot be read',
+    async () => {
+      const file = path.join(repo.dir, 'locked.csv');
+      await writeFile(file, 'a,b\n');
+      const url = (await urlFor('locked.csv')) as string;
+      await chmod(file, 0o000);
+      try {
+        await expect(raw(url)).rejects.toThrow();
+      } finally {
+        await chmod(file, 0o600);
+      }
+    },
+    3000,
+  );
+
   it('refuses tampered, foreign and escaping requests', async () => {
     const good = (await urlFor('data.csv')) as string;
     expect((await raw(`${good}x`)).status).toBe(403);
@@ -132,6 +156,15 @@ describe('preview files + dev server isolation', () => {
     expect(
       (await raw(`${d.url}/api/files/x?s=${good.split('s=')[1]?.replace(/^[^.]+/, 'e30')}`)).status,
     ).toBe(403);
+  });
+
+  it('never serves git internals, under another spelling or through a link', async () => {
+    await symlink('.git', path.join(repo.dir, 'meta'));
+    for (const p of ['.git/config', '.GIT/config', 'meta/config']) {
+      const link = await urlFor(p);
+      if (typeof link === 'string') expect((await raw(link)).body, p).not.toContain('[core]');
+    }
+    await rm(path.join(repo.dir, 'meta'));
   });
 
   it('round-trips run configs and rejects bad ones', async () => {

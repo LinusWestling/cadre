@@ -226,10 +226,18 @@ export class LiveSessionRegistry implements SessionRegistry {
     return this.#catalog.probeAll(force);
   }
 
+  /** A starting CLI was launched with the old model and effort: a change waits for it and switches it. */
+  async #afterStart(e: Entry): Promise<void> {
+    if (!e.starting) return;
+    await e.starting;
+    if (this.#store.get(e.summary.id) !== e) fail('conflict', 'The session closed during the change.');
+  }
+
   async setModel(sessionId: string, model: string, opts: RelaunchOpts = {}): Promise<SessionSummary> {
     const e = this.#store.require(sessionId);
     if (e.childExternalId) fail('unsupported', "a sub-agent uses its parent's model");
     if (e.summary.model === model) return e.summary;
+    await this.#afterStart(e);
     if (!e.live) {
       // Not running: used when it starts again (retry / resume).
       this.#update(e, { model });
@@ -250,6 +258,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     const levels = await this.#catalog.effortLevels(e.summary.backend);
     if (levels && !levels.includes(effort))
       fail('bad_request', `${e.summary.backend} takes these effort levels: ${levels.join(', ')}`);
+    await this.#afterStart(e);
     if (!e.live) {
       // Not running: used when it starts again (retry / resume).
       this.#update(e, { effort });
