@@ -1,5 +1,5 @@
 import { useApiContext } from '../../src/api/context.ts';
-import { defaults } from '../../src/state/appearance.ts';
+import { type AppearancePatch, defaults } from '../../src/state/appearance.ts';
 
 // Vite substitute for the shell. The browser fixture never opens a daemon connection.
 export function useApp() {
@@ -8,7 +8,8 @@ export function useApp() {
     repos: [{ id: 'repo', name: 'Shop' }],
     labelOf: (repo: { name: string }) => repo.name,
     appearance: defaults,
-    commitAppearance: async () => {
+    commitAppearance: async (patch: AppearancePatch) => {
+      document.body.dataset.look = JSON.stringify(patch);
       document.body.dataset.applied = 'yes';
     },
     repo: document.querySelector('.phone.app') ? null : { id: document.body.dataset.repo ?? 'checkout' },

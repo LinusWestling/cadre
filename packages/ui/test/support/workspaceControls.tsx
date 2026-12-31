@@ -14,6 +14,7 @@ import { ApiContext } from '../../src/api/context.ts';
 import { useAutomations } from '../../src/domains/automations/data.ts';
 import { Filter } from '../../src/domains/plan/Fields.tsx';
 import { MessageBubble } from '../../src/domains/sessions/components/MessageBubble.tsx';
+import { QuickAppearance } from '../../src/domains/settings/QuickAppearance.tsx';
 import { IssueAccess } from '../../src/features/settings/IssueAccess.tsx';
 import { AutomationEditor } from '../../src/tabs/agent/automations/AutomationEditor.tsx';
 import { automationDraft } from '../../src/tabs/agent/automations/model.ts';
@@ -513,7 +514,7 @@ async function checkTasks() {
   );
   root.unmount();
 }
-void checkTasks().then(checkAccess).then(checkPhone);
+void checkTasks().then(checkAccess).then(checkPhone).then(checkQuickAppearance);
 
 import { PhoneMain } from '../../src/features/phone/PhoneMain.tsx';
 import '../../src/features/phone/phone.css';
@@ -627,4 +628,38 @@ async function checkPhone() {
   history.replaceState = replace;
   root.unmount();
   phone.remove();
+}
+
+/** The profile menu's look controls save on click, and Undo saves only the previous value back. */
+async function checkQuickAppearance() {
+  const box = document.createElement('div');
+  document.body.append(box);
+  const root = createRoot(box);
+  const api = new FakeApi();
+  flushSync(() =>
+    root.render(
+      <ApiContext.Provider value={{ api: api as unknown as ApiClient, conn: 'open', toast: () => {} }}>
+        <QuickAppearance onMore={() => {}} />
+      </ApiContext.Provider>,
+    ),
+  );
+  const button = (text: string) => [...box.querySelectorAll('button')].find((b) => b.textContent === text);
+  const click = async (text: string) => {
+    flushSync(() => button(text)?.click());
+    await flush();
+  };
+  const clean = !button('Undo');
+  await click('Neon');
+  const applied = document.body.dataset.look;
+  await click('Undo');
+  const undone = document.body.dataset.look;
+  document.body.dataset.quickLook = String(
+    clean &&
+      applied === '{"skin":"neon"}' &&
+      undone === '{"skin":"opaque"}' &&
+      !button('Undo') &&
+      box.contains(document.activeElement),
+  );
+  root.unmount();
+  box.remove();
 }
