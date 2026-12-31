@@ -1,13 +1,12 @@
 import type { AgentBackendInfo } from '@aieditor/shared';
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Icon } from '../../../design/index.ts';
 import { reducedMotion } from '../../../design/motion.ts';
 import { knownTools, mentions, toolOf } from '../../../domains/connectors/tools.ts';
 import { TextArea } from '../../../domains/TextArea.tsx';
 import { AutomationAgent } from './AutomationAgent.tsx';
 import { IntegrationMenu, IntegrationPill } from './IntegrationPill.tsx';
 import { type Draft, writePrompt } from './model.ts';
-import { Pick } from './parts.tsx';
+import { Pick } from './Pickers.tsx';
 import type { useToolSetup } from './useToolSetup.tsx';
 
 /** The logo lifts from the word into its place in the box. */
@@ -127,28 +126,15 @@ export function PromptBox({
           draft={draft}
           onChange={(patch) => onChange((d) => ({ ...d, ...patch }))}
         />
-        <span className="auto-repo">
-          <Icon name="read" size="s" />
-          <Pick
-            aria-label="Repository"
-            value={draft.repoId}
-            onChange={(e) => {
-              const repoId = e.currentTarget.value;
-              onChange((d) => ({ ...d, repoId }));
-            }}
-          >
-            {!repos.some((r) => r.id === draft.repoId) && (
-              <option value={draft.repoId} disabled>
-                Choose repository
-              </option>
-            )}
-            {repos.map((repo) => (
-              <option key={repo.id} value={repo.id}>
-                {repo.label}
-              </option>
-            ))}
-          </Pick>
-        </span>
+        <Pick
+          label="Repository"
+          icon="read"
+          width={240}
+          value={draft.repoId}
+          placeholder="Choose repository"
+          options={repos.map((repo) => ({ value: repo.id, label: repo.label }))}
+          onPick={(repoId) => onChange((d) => ({ ...d, repoId }))}
+        />
       </div>
       <span className="vh" role="status">
         {auto && integration ? `${toolOf(integration, connectors).label} selected` : ''}

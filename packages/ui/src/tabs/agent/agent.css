@@ -181,31 +181,6 @@ button.opt.ag-off {
   white-space: pre-wrap;
   overflow-wrap: break-word;
 }
-/* ag-mode menu, next to the composer's mode pill. */
-.ag-mode-pop {
-  max-width: calc(100vw - 16px);
-}
-.ag-mode-menu {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.ag-mode-pop .ag-mode-hd {
-  padding: var(--s1) var(--s2) var(--s2);
-}
-.ag-mode-pop .ag-mode-on {
-  margin-top: 3px;
-}
-.ag-mode-pop .ag-mode-note {
-  padding: var(--s1) var(--s2);
-}
-.ag-mode-pop .mi.ag-mode-def {
-  align-items: center;
-}
-.ag-mode-pop .ag-mode-def .m {
-  gap: 4px;
-  white-space: nowrap;
-}
 .yolo-tag.ag-yolo-inline {
   vertical-align: -3px;
 }
@@ -690,8 +665,7 @@ details.ag-thought > summary::-webkit-details-marker {
   .ag-cmp-tools {
     column-gap: var(--s1);
   }
-  .ag-cmp-commands::after,
-  .ag-mode-detail {
+  .ag-cmp-commands::after {
     display: none;
   }
   .ag-cmp-tools .mode,

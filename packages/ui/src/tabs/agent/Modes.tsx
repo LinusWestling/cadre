@@ -5,11 +5,10 @@ import {
   PROVIDERS,
   type ProviderId,
 } from '@aieditor/shared';
-import { useEffect, useRef } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { Modal } from '../../design/Modal.tsx';
-import { PortalPopover } from '../../design/Popover.tsx';
-import { MODE_ORDER, MODES, resolveDraftMode } from '../../domains/sessions/logic.ts';
+import { Menu, type MenuItem } from '../../design/Popover.tsx';
+import { MODE_ORDER, MODES } from '../../domains/sessions/logic.ts';
 import { useDefaultMode } from '../../domains/settings/data.ts';
 import { overlays } from '../../state/overlays.ts';
 
@@ -36,13 +35,8 @@ export function ModePill({
       className={`mode${mode === 'yolo' ? ' yolo' : ''}${lockedReason ? ' ag-locked' : ''}`}
       title={
         lockedReason ??
-        (automation
-          ? 'Approval mode for this automation'
-          : mode === 'yolo'
-            ? 'Yolo · no tool approvals (⇧⇥)'
-            : 'Approval mode for this session (⇧⇥)')
+        (automation ? 'Approval mode for this automation' : 'Approval mode for this session (⇧⇥)')
       }
-      aria-label={mode === 'yolo' && !pending ? 'Yolo · no tool approvals' : undefined}
       onClick={onClick}
       data-testid="mode-pill"
       aria-haspopup="menu"
@@ -51,10 +45,7 @@ export function ModePill({
       aria-busy={pending}
     >
       <Icon name={MODES[mode].icon} size="s" />
-      <span>
-        {pending ? 'Switching…' : MODES[mode].label}
-        {!pending && mode === 'yolo' && <span className="ag-mode-detail"> · no tool approvals</span>}
-      </span>
+      <span>{pending ? 'Switching…' : MODES[mode].label}</span>
       <Icon name={lockedReason ? 'lock' : 'cd'} size="s" />
     </button>
   );
@@ -67,14 +58,7 @@ export function nextMode(cur: ApprovalMode, info: AgentBackendInfo | undefined):
   return ok[(i + 1) % ok.length] ?? cur;
 }
 
-/** About how tall the mode menu is; with less room it scrolls. */
-const MODE_MENU_H = 460;
-
-/**
- * Approval-mode selector (ag-mode). Each mode maps to the CLI's own mode, shown on the right;
- * a mode the CLI lacks is greyed out with the reason. Yolo asks once before it switches. Drawn in the app
- * window, so the panel the composer sits in never cuts it off.
- */
+/** Approval-mode selector (ag-mode). A mode the CLI lacks is greyed out. */
 export function ModeMenu({
   anchor,
   cur,
@@ -94,135 +78,37 @@ export function ModeMenu({
   inherit?: { on: boolean; onPick: () => void };
 }) {
   const def = useDefaultMode(info?.backend);
-  const label = PROVIDERS[provider].label;
-  const curNative = info?.modes.find((r) => r.mode === cur)?.native;
-  // Keyboard: focus starts on the current mode; arrow keys, Home and End move between the items.
-  const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    root.current?.querySelector<HTMLElement>('[role=menuitemradio][aria-checked=true]')?.focus();
-  }, []);
-  const onKey = (e: React.KeyboardEvent) => {
-    const items = [...(root.current?.querySelectorAll<HTMLElement>('[role^=menuitem]:not(:disabled)') ?? [])];
-    const i = items.indexOf(document.activeElement as HTMLElement);
-    const to =
-      e.key === 'ArrowDown'
-        ? i + 1
-        : e.key === 'ArrowUp'
-          ? i - 1
-          : e.key === 'Home'
-            ? 0
-            : e.key === 'End'
-              ? -1
-              : null;
-    if (to === null || !items.length) return;
-    e.preventDefault();
-    items.at(to % items.length)?.focus();
-  };
+  const items: MenuItem[] = MODE_ORDER.map((m) => {
+    const off = info?.modes.find((r) => r.mode === m)?.native === null;
+    return {
+      label: MODES[m].label,
+      icon: MODES[m].icon,
+      testid: `mode-${m}`,
+      checked: m === cur && !inherit?.on,
+      disabled: off,
+      ...(off ? { hint: `Not in ${PROVIDERS[provider].label}` } : {}),
+      run: () => onPick(m),
+    };
+  });
+  if (inherit)
+    items.unshift({ label: 'App default', icon: 'gear', checked: inherit.on, run: inherit.onPick });
+  else
+    items.push({
+      label: 'Default',
+      hint: MODES[def].label,
+      icon: 'gear',
+      divider: true,
+      run: () => overlays.openSettings('approvals'),
+    });
   return (
-    <PortalPopover anchor={anchor} width={410} fit={MODE_MENU_H} onClose={onClose} className="ag-mode-pop">
-      <div
-        ref={root}
-        className="ag-mode-menu"
-        role="menu"
-        aria-label="Approval mode"
-        tabIndex={-1}
-        onKeyDown={onKey}
-        data-testid="mode-menu"
-      >
-        <div className="row ag-mode-hd">
-          <span className="cap">Approval mode · this {inherit ? 'automation' : 'session'}</span>
-          <span className="sp" />
-          {!inherit && <span className="kbd">⇧⇥</span>}
-        </div>
-        {inherit && (
-          <button
-            type="button"
-            className={`mi${inherit.on ? ' on' : ''}`}
-            role="menuitemradio"
-            aria-checked={inherit.on}
-            onClick={inherit.onPick}
-          >
-            <Icon name="gear" size="s" />
-            <div>
-              <b className="sm">{APP_NAME} default</b>
-              <div className="t3 xs">Follows Settings → Approvals</div>
-            </div>
-            <span className="m">
-              {MODES[resolveDraftMode(null, undefined, def, info?.modes)].label}
-              {inherit.on && (
-                <div className="acc ag-mode-on">
-                  <Icon name="check" size="s" />
-                </div>
-              )}
-            </span>
-          </button>
-        )}
-        {MODE_ORDER.map((m) => {
-          const row = info?.modes.find((r) => r.mode === m);
-          const off = row?.native === null;
-          const on = m === cur && !inherit?.on;
-          return (
-            <button
-              type="button"
-              key={m}
-              className={`mi${on ? ' on' : ''}${off ? ' off' : ''}`}
-              role="menuitemradio"
-              aria-checked={on}
-              disabled={off}
-              title={row?.note}
-              onClick={() => !off && onPick(m)}
-            >
-              <Icon name={MODES[m].icon} size="s" />
-              <div>
-                <b className="sm">{MODES[m].label}</b>
-                {m === def && !inherit && <span className="t3 xs"> default</span>}
-                <div className="t3 xs">
-                  {off ? (row?.note ?? `${label} has no such mode`) : MODES[m].desc}
-                  {!off && row?.note ? ` · ${row.note}` : ''}
-                  {row?.unverified ? ' · unverified over ACP' : ''}
-                </div>
-              </div>
-              <span className="m">
-                {off ? '—' : (row?.native ?? '')}
-                {on && (
-                  <div className="acc ag-mode-on">
-                    <Icon name="check" size="s" />
-                  </div>
-                )}
-              </span>
-            </button>
-          );
-        })}
-        <hr className="d" />
-        <div className="t3 xs ag-mode-note">
-          {curNative ? (
-            <>
-              {label} runs with <span className="mono">{curNative}</span>.{' '}
-            </>
-          ) : null}
-          {inherit ? 'A change applies from the next run.' : 'A change applies from the next step.'} Your{' '}
-          {label} config is never edited.
-        </div>
-        {!inherit && (
-          <button
-            type="button"
-            className="mi ag-mode-def"
-            role="menuitem"
-            onClick={() => {
-              onClose();
-              overlays.openSettings('approvals');
-            }}
-          >
-            <Icon name="gear" size="s" />
-            <span className="sm">Default for new sessions</span>
-            <span className="m row">
-              {MODES[def].label}
-              <Icon name="cd" size="s" />
-            </span>
-          </button>
-        )}
-      </div>
-    </PortalPopover>
+    <Menu
+      anchor={anchor}
+      width={240}
+      label="Approval mode"
+      items={items}
+      onClose={onClose}
+      testId="mode-menu"
+    />
   );
 }
 

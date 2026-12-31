@@ -91,8 +91,16 @@ describe('the first automation', () => {
   it('starts with the question, in a repository the user can see', () => {
     const html = render();
     expect(html).toContain('What should happen while you’re away?');
-    expect(html).toContain('value="visible" selected=""');
+    expect(html).toContain('aria-label="Repository: Storefront"');
     expect(html).not.toContain('Private repository');
+  });
+
+  it('has no system pickers, and says Yolo in one word', () => {
+    const html = render();
+    expect(html).toContain('aria-label="How often: ');
+    expect(html).not.toMatch(/<select|type="time"/);
+    expect(html).toContain('<span>Yolo</span>');
+    expect(html).not.toContain('no tool approvals');
   });
 
   it('waits until it is known whether there are any', () => {

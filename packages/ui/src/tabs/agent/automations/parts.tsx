@@ -1,15 +1,5 @@
-import type { ComponentProps } from 'react';
-import { Icon, Orb } from '../../../design/index.ts';
+import { Orb } from '../../../design/index.ts';
 import type { RunStatus } from './model.ts';
-
-export function Pick({ children, ...props }: ComponentProps<'select'>) {
-  return (
-    <span className="auto-pick">
-      <select {...props}>{children}</select>
-      <Icon name="cd" size="s" />
-    </span>
-  );
-}
 
 export function StatusMark({ status }: { status: RunStatus }) {
   return (
