@@ -102,7 +102,20 @@ export function useMapMotion(root: RefObject<HTMLDivElement | null>, open: boole
   );
 }
 
-// Use layout offsets so an in-progress transform never distorts a connector.
+// Both levels use the graph's layout offsets so an in-progress transform never distorts a connector.
+type Layout = Pick<HTMLElement, 'offsetLeft' | 'offsetTop' | 'offsetWidth' | 'offsetHeight'>;
+export function wirePath(source: Layout, node: Layout, fromLead: boolean) {
+  const tx = node.offsetLeft;
+  const ty = node.offsetTop + node.offsetHeight / 2;
+  const compact = tx < source.offsetLeft + source.offsetWidth;
+  const x = source.offsetLeft + (compact ? (fromLead ? 29 : 20) : source.offsetWidth * (fromLead ? 0.97 : 1));
+  const y = source.offsetTop + source.offsetHeight * (compact ? 1 : 0.5);
+  const mid = (tx + x) / 2;
+  return compact
+    ? `M${x} ${y} V${ty - 18} Q${x} ${ty} ${tx} ${ty}`
+    : `M${x} ${y} C${mid} ${y} ${mid} ${ty} ${tx} ${ty}`;
+}
+
 export function useWires(ids: string, selected: string) {
   const graph = useRef<HTMLDivElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: redraw when branches change
@@ -110,30 +123,24 @@ export function useWires(ids: string, selected: string) {
     const el = graph.current;
     const lead = el?.querySelector<HTMLElement>('.am-lead');
     if (!el || !lead) return;
+    const nodes = new Map(
+      Array.from(el.querySelectorAll<HTMLElement>('[data-agent]'), (node) => [node.dataset.agent, node]),
+    );
+    const signals = el.querySelectorAll<SVGPathElement>('.am-signal');
     const draw = () => {
-      const nodes = el.querySelectorAll<HTMLElement>('.am-node');
-      const stack = el.querySelector<HTMLElement>('.am-stack');
-      if (!stack) return;
-      const compact = stack.offsetTop >= lead.offsetTop + lead.offsetHeight;
-      const x = lead.offsetLeft + (compact ? 29 : lead.offsetWidth * 0.97);
-      const y = lead.offsetTop + lead.offsetHeight * (compact ? 1 : 0.5);
-      el.querySelectorAll('.am-wire').forEach((wire, i) => {
-        const node = nodes[i];
-        if (!node) return;
-        const tx = stack.offsetLeft,
-          ty = stack.offsetTop + node.offsetTop + node.offsetHeight / 2;
-        const mid = (tx + x) / 2;
-        const d = compact
-          ? `M${x} ${y} V${ty - 18} Q${x} ${ty} ${tx} ${ty}`
-          : `M${x} ${y} C${mid} ${y} ${mid} ${ty} ${tx} ${ty}`;
-        wire.setAttribute('d', d);
-        wire.nextElementSibling?.setAttribute('d', d);
+      signals.forEach((signal) => {
+        const node = nodes.get(signal.dataset.signal);
+        const source = nodes.get(node?.dataset.parent);
+        if (!node || !source) return;
+        const d = wirePath(source, node, source === lead);
+        signal.previousElementSibling?.setAttribute('d', d);
+        signal.setAttribute('d', d);
       });
     };
     draw();
     const observer = new ResizeObserver(draw);
     observer.observe(el);
-    observer.observe(lead);
+    for (const node of nodes.values()) observer.observe(node);
     return () => observer.disconnect();
   }, [ids]);
   useLayoutEffect(() => {

@@ -19,8 +19,8 @@ import { type FeedTarget, MapFeed, type OpenTranscript } from './MapFeed.tsx';
 import {
   type Activity,
   activity,
-  directBranches,
   excerpt,
+  mapFamily,
   merged,
   moving,
   phase,
@@ -35,7 +35,7 @@ import {
 import { useMapMotion, useWires } from './mapMotion.ts';
 import './agentMap.css';
 
-export { directBranches };
+export { directBranches } from './mapActivity.ts';
 
 export function useAgentView(
   lead: SessionSummary,
@@ -43,10 +43,7 @@ export function useAgentView(
   perms: PermissionRequest[],
   board?: LaneBoard,
 ) {
-  const branches = useMemo(
-    () => directBranches(sessions, lead.id, board).sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
-    [sessions, lead.id, board],
-  );
+  const { groups, branches } = useMemo(() => mapFamily(sessions, lead.id, board), [sessions, lead.id, board]);
   const agents = useMemo(() => [lead, ...branches], [lead, branches]);
   const requests = useMemo(
     () => (branches.length ? visibleRequests(agents, perms) : []),
@@ -107,6 +104,7 @@ export function useAgentView(
   );
   return {
     lead,
+    groups,
     branches,
     agents,
     requests,
@@ -170,6 +168,8 @@ function Node({
   active,
   s,
   snapshot,
+  worker,
+  working,
   status,
   selected,
   select,
@@ -177,6 +177,8 @@ function Node({
   count,
 }: {
   s: SessionSummary;
+  worker: boolean;
+  working: number;
   snapshot: Snapshot | undefined;
   status: ReturnType<typeof activity>;
   active: boolean;
@@ -194,6 +196,7 @@ function Node({
   const tool = status.tool ?? snapshot?.items.findLast((i) => i.kind === 'tool')?.toolCall;
   const message =
     request?.title ??
+    (working ? `${working} ${working === 1 ? 'worker' : 'workers'} active` : undefined) ??
     s.plan?.step ??
     (last
       ? last.kind === 'hub'
@@ -212,29 +215,34 @@ function Node({
   return (
     <button
       type="button"
-      className={`bare am-node ${tone}`}
+      className={`bare am-node ${tone}${worker ? ' am-worker' : ''}`}
       data-activity={visual}
       aria-pressed={selected}
       data-agent={s.id}
+      data-parent={s.parentId}
       onClick={select}
     >
       <span className="row gap-2">
-        <Icon name={symbols[visual]} />
+        {!worker && <Icon name={symbols[visual]} />}
         <b className="ell" title={s.title}>
           {s.title}
         </b>
         <Badge count={count} />
         <Tag status={visual} />
       </span>
-      <span className="am-message ell" title={message}>
-        {message}
-      </span>
-      <span className="am-evidence row gap-1">
-        <Icon name={request ? 'lock' : tool ? 'term' : 'file'} size="s" />
-        <span className="ell" title={evidence}>
-          {evidence || `${PROVIDERS[s.provider].label} · ${s.toolCount ?? 0} tool calls`}
-        </span>
-      </span>
+      {!worker && (
+        <>
+          <span className="am-message ell" title={message}>
+            {message}
+          </span>
+          <span className="am-evidence row gap-1">
+            <Icon name={request ? 'lock' : tool ? 'term' : 'file'} size="s" />
+            <span className="ell" title={evidence}>
+              {evidence || `${PROVIDERS[s.provider].label} · ${s.toolCount ?? 0} tool calls`}
+            </span>
+          </span>
+        </>
+      )}
       <Art active={active} state={visual} branch={s.id} />
     </button>
   );
@@ -254,7 +262,7 @@ const Graph = memo(
   }) {
     const { agents, branches, filter, choose, requests, active } = view;
     const lead = view.lead;
-    const graph = useWires(JSON.stringify(branches.map((s) => s.id)), active ? filter : '');
+    const graph = useWires(JSON.stringify(branches.map((s) => [s.id, s.parentId])), active ? filter : '');
     const waiting = useMemo(() => new Set(requests.map((r) => r.sessionId)), [requests]);
     const watched = useMemo(() => readers(branches, filter, waiting), [branches, filter, waiting]);
     const [children, setChildren] = useState(new Map<string, Snapshot>());
@@ -292,20 +300,42 @@ const Graph = memo(
     );
     const state = (s: SessionSummary) => phase(s, waiting.has(s.id));
     const tones = new Map(agents.map((s) => [s.id, s.id === lead.id ? 'lead' : tint(state(s))]));
-    const nodes = branches.map((s) => {
-      const snapshot = snapshots.get(s.id);
-      return {
-        s,
-        snapshot,
-        status: activity(state(s), snapshot?.failed ? undefined : snapshot?.items, s.recent),
-      };
-    });
+    const nodes = new Map(
+      branches.map((s) => {
+        const snapshot = snapshots.get(s.id);
+        return [
+          s.id,
+          {
+            s,
+            snapshot,
+            status: activity(state(s), snapshot?.failed ? undefined : snapshot?.items, s.recent),
+          },
+        ] as const;
+      }),
+    );
     const done = branches.filter((s) => state(s) === 'Done').length;
     const tools = agents.reduce((n, s) => n + (s.toolCount ?? 0), 0);
     const latest = snapshots.get(lead.id)?.items.findLast((i) => i.kind === 'agent');
     const update =
       summary(agents, requests) ?? (latest ? words(latest).trim() : statusText(lead, false).text);
     const toggle = (s: SessionSummary) => choose(filter === s.id ? '' : s.id);
+    const card = (s: SessionSummary, workers: SessionSummary[] = []) => {
+      const node = nodes.get(s.id);
+      if (!node) return null;
+      return (
+        <Node
+          active={active}
+          key={s.id}
+          {...node}
+          worker={s.parentId !== lead.id}
+          working={workers.filter((w) => state(w) === 'Working').length}
+          request={requests.find((r) => r.sessionId === s.id)}
+          selected={filter === s.id}
+          select={() => toggle(s)}
+          count={unseen.get(s.id)}
+        />
+      );
+    };
     return (
       <div className="am-map" inert={!active}>
         {active && watched.map((s) => <Reader key={s.id} id={s.id} report={report} />)}
@@ -333,7 +363,7 @@ const Graph = memo(
           <div className="am-viewport">
             <div className="am-graph" ref={graph}>
               <svg className="am-links" aria-hidden="true">
-                {nodes.map(({ s, status }) => (
+                {[...nodes.values()].map(({ s, status }) => (
                   <g key={s.id} className={tones.get(s.id)} data-activity={status.visual}>
                     <path className="am-wire" pathLength="1" opacity={filter === s.id ? 1 : 0.6} />
                     <path className="am-signal" opacity="0" data-signal={s.id} pathLength="1" />
@@ -358,18 +388,15 @@ const Graph = memo(
                 </span>
               </button>
               <div className="am-stack">
-                {nodes.map(({ s, status, snapshot }) => (
-                  <Node
-                    active={active}
-                    key={s.id}
-                    s={s}
-                    status={status}
-                    request={requests.find((r) => r.sessionId === s.id)}
-                    snapshot={snapshot}
-                    selected={filter === s.id}
-                    select={() => toggle(s)}
-                    count={unseen.get(s.id)}
-                  />
+                {view.groups.map(({ parent, workers }) => (
+                  <div className="am-fork" key={parent.id}>
+                    {card(parent, workers)}
+                    {workers.length > 0 && (
+                      <section className="am-workers" aria-label={`Agents of ${parent.title}`}>
+                        {workers.map((s) => card(s))}
+                      </section>
+                    )}
+                  </div>
                 ))}
               </div>
             </div>

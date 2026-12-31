@@ -10,11 +10,30 @@ import type { LaneBoard } from '../../domains/sessions/lanes.ts';
 import { toneOf } from '../../domains/sessions/list.ts';
 import { orderItems } from '../../domains/sessions/timeline.ts';
 
-export function directBranches(sessions: SessionSummary[], lead: string, board?: LaneBoard) {
+export function directBranches(
+  sessions: SessionSummary[],
+  lead: string | ReadonlySet<string>,
+  board?: LaneBoard,
+) {
   // Agents can be put away automatically on completion. Keep their
   // result for as long as the current turn's lane remains reviewable.
   const recent = new Set(board?.lanes.map((l) => l.s.id));
-  return sessions.filter((s) => s.parentId === lead && (!s.archived || recent.has(s.id)));
+  const parents = typeof lead === 'string' ? new Set([lead]) : lead;
+  return sessions.filter((s) => s.parentId && parents.has(s.parentId) && (!s.archived || recent.has(s.id)));
+}
+
+export function mapFamily(sessions: SessionSummary[], lead: string, board?: LaneBoard) {
+  const oldest = (a: SessionSummary, b: SessionSummary) => a.createdAt.localeCompare(b.createdAt);
+  const parents = directBranches(sessions, lead, board).sort(oldest);
+  // Only direct children can host a fork. Keep the same order for cards, wires and the feed.
+  const workers = new Map(parents.map((s) => [s.id, [] as SessionSummary[]]));
+  if (parents.length) {
+    for (const s of directBranches(sessions, new Set(workers.keys()), board)) {
+      if (s.id !== lead && s.parentId) workers.get(s.parentId)?.push(s);
+    }
+  }
+  const groups = parents.map((parent) => ({ parent, workers: workers.get(parent.id)?.sort(oldest) ?? [] }));
+  return { groups, branches: groups.flatMap(({ parent, workers }) => [parent, ...workers]) };
 }
 
 export function phase(s: SessionSummary, waiting: boolean) {
@@ -192,15 +211,12 @@ export function summary(agents: SessionSummary[], requests: PermissionRequest[])
   if (stopped?.state === 'stopped')
     return stopped.statusLine ? `Lead agent stopped · ${stopped.statusLine}` : 'Lead agent stopped';
   const active = agents.find((s) => toneOf(s, false) === 'run' && (s.plan?.step || s.statusLine));
-  if (active) {
-    const detail = active.plan?.step ?? active.statusLine;
-    if (detail && !['working', 'running', 'own sub-agent'].includes(detail)) return detail;
-    const running = agents.slice(1).filter((s) => toneOf(s, false) === 'run');
-    if (running.length > 1) return `${running.length} agents are working.`;
-    if (running[0]) return `${running[0].title} is working.`;
-    return 'Lead agent is working.';
-  }
-  return undefined;
+  const detail = active?.plan?.step ?? active?.statusLine;
+  if (detail && !['working', 'running', 'own sub-agent'].includes(detail)) return detail;
+  const running = agents.slice(1).filter((s) => toneOf(s, false) === 'run');
+  if (running.length > 1) return `${running.length} agents are working.`;
+  if (running[0]) return `${running[0].title} is working.`;
+  return active ? 'Lead agent is working.' : undefined;
 }
 
 // Keep previews inexpensive. The linked transcript owns full diffs and undo.

@@ -33,7 +33,24 @@ html[data-theme=dark] .am-switch .on .i,.am-lead,.am-label{color:var(--ac-text)}
 .am-core{display:block;width:100%;max-width:215px;margin:auto}
 .am-caption{position:absolute;inset:calc(100% + 9px) -18% auto;display:flex;align-items:center;flex-direction:column;gap:4px;color:var(--text);font-size:15px}
 .am-lead[aria-pressed=true] b,.am-lead:hover b{color:var(--ac-text)}
-.am-stack{position:relative;display:grid;gap:clamp(10px,2.4cqw,20px);min-width:0;grid-template-columns:minmax(0,1fr)}
+/* Keep the graph as the shared offset parent for both levels of wires. */
+.am-fork,.am-workers{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:14px}
+.am-workers{margin-left:42px}
+.am-fork:has(.am-workers)>.am-node::after{content:'';position:absolute;bottom:-5px;left:15px;width:8px;height:8px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 4px var(--glass)}
+.am-fork .am-worker{min-height:74px;padding:12px 14px}
+.am-worker>.row{flex-direction:column;align-items:flex-start;margin-right:32%}
+.am-node.am-worker b{max-width:100%;font-size:14px;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+.am-worker .am-tag{margin:0}
+.am-worker .am-art{display:block;width:30%;height:72%;bottom:14%;right:3%}
+@container field (width >= 720px){
+ .am-graph:has(.am-workers){grid-template-columns:21% 71%}
+ .am-graph:has(.am-workers) .am-fork{grid-template-columns:51% 37%;justify-content:space-between;gap:0}
+ .am-graph:has(.am-workers) .am-fork>.am-node{padding-inline:13px}
+ .am-workers{margin:0}
+ .am-workers .am-worker{padding-inline:11px}
+ .am-fork:has(.am-workers)>.am-node::after{left:auto;bottom:calc(50% - 4px);right:-5px}
+}
+.am-stack{display:grid;gap:clamp(10px,2.4cqw,20px);min-width:0;grid-template-columns:minmax(0,1fr)}
 .am-node{position:relative;display:flex;flex-direction:column;justify-content:center;gap:9px;min-width:0;min-height:103px;padding:14px 17px;border-radius:var(--r2);background:color-mix(in srgb,var(--pop-solid) 97%,var(--text));border:1px solid color-mix(in srgb,var(--ink) 32%,var(--line))}
 .am-node::before{content:'';position:absolute;top:50%;left:-1px;width:8px;height:8px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 5px var(--glass);transform:translate(-50%,-50%)}
 .am-node:hover,.am-node[aria-pressed=true]{border-color:var(--ink);background:color-mix(in srgb,var(--ink) 7%,var(--pop-solid))}
@@ -117,6 +134,8 @@ html[data-theme=dark] .am-switch .on .i,.am-lead,.am-label{color:var(--ac-text)}
  .am-graph{padding-bottom:45px}
 }
 @media(prefers-reduced-motion:no-preference){
+ @keyframes am-branch-in{from{opacity:0;transform:translateX(-10px) scale(.96)}}
+ .am-worker{animation:am-branch-in .24s var(--settle)}
  .am-node,.am-lead{transition:background .18s,border-color .18s,box-shadow .18s}
  .am-events{animation:surface-rise .22s var(--settle)}
  .am-request,.am-pending{animation:surface-rise .28s var(--settle)}
@@ -134,8 +153,8 @@ html[data-theme=dark] .am-switch .on .i,.am-lead,.am-label{color:var(--ac-text)}
 .am-caption .am-badge{margin:0;position:absolute;bottom:calc(100% + 6px);right:10%}
 .am-node .am-badge{position:absolute;bottom:calc(100% - 8px);right:12px;background:var(--pop-solid);border:1px solid var(--line-2)}
 @container scene (height < 720px) and (width >= 790px){
- .am-graph:has(.am-node:nth-child(4)) .am-stack{gap:10px}
- .am-graph:has(.am-node:nth-child(4)) .am-node{min-height:82px;gap:6px;padding-block:9px}
+ .am-graph:has(.am-fork:nth-child(4)) .am-stack{gap:10px}
+ .am-graph:has(.am-fork:nth-child(4)) .am-fork>.am-node{min-height:82px;gap:6px;padding-block:9px}
 }
 @media(prefers-reduced-motion:no-preference){
  .am-tool[open] pre{animation:surface-rise .18s var(--settle)}
