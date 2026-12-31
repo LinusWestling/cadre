@@ -7,17 +7,19 @@ Phone-only navigation and adapters around the same domain data/components used o
 | File/folder | Purpose / entry points |
 |---|---|
 | `PhoneApp.tsx` | `PhoneApp`: install → pair → confirm → main flow, reconnect/offline/revoked gates, viewport and push setup. |
-| `PhoneMain.tsx` | `PhoneMain`: the sessions page with the open page (chat, new session, account) on top of it. |
+| `PhoneMain.tsx` | `PhoneMain`: the chats page with the open page (chat, new session, Plan, settings) on top of it. It owns the account menu, so the chats header and Plan open the same one. |
 | `nav.ts` | `usePages`, `PhoneNav`: the stack of pages, in step with the browser's history and with notification links. |
 | `PhoneGate.tsx` | Install, pairing, word confirmation, offline and revoked pages; device/host helpers. |
-| `SessionList.tsx` | The sessions page: provider login notices, Needs you, Working, Finished, Archived; project and usage in its header. Repository tasks stay visible without chats. Active pins open a linked live parent or task details. Archived tasks have their own section with restore and confirmed permanent deletion. |
+| `SessionList.tsx` | The chats page: provider login notices, Needs you, Working, Finished, Archived chats. It starts with every project's chats; `ChatScopeSheet` narrows them to one. Repository tasks are not pinned here: they belong to Plan. |
 | `NeedsYou.tsx` | Requests at the top of the sessions page, answered there or opened (questions, plans, spawn requests). |
 | `NewSession.tsx` | Checks the selected backend with `backendReady` before launch, including a remembered backend. Offers project, workspace, agent, model and approval mode choices. |
 | `Attachments.tsx` | `useAttachments`, `AttachButton`, `AttachedImages`: images for a message (rules in `domains/sessions/images.ts`). |
-| `ProfilePage.tsx` | Settings allowed on device, local appearance controls, notifications, a read-only Integrations summary, and unpair action. |
+| `ChatHeader.tsx` | The chats page's header: the project selector on the left (what it shows, "All" until a project is picked), then Plan and the account menu. No heading, no second menu. |
+| `AccountMenu.tsx` | `AccountButton` (the account icon of both headers) and `useAccountMenu`: one menu with Usage, Appearance and Settings. |
+| `SettingsPage.tsx` | `SettingsPage`: the Account pane (this device, notifications, approvals, a read-only Connections summary, unpair) and Appearance (the shared `ThemeControl`), switched in the header. |
 | `PhoneHeader.tsx` | Shared phone `BackButton`. |
-| `sheets.tsx` | `UsageSheet`, `ModeSheet`, `YoloSheet`, `RepoSheet` (projects with active/total agents), `SessionSheet` (a chat's menu with separate Archive task and Archive chat actions) on the design `Sheet`. |
-| `data.ts` | `useRepoSessions`: phone-specific selection over the sessions domain store. |
+| `sheets.tsx` | `UsageSheet`, `ModeSheet`, `YoloSheet`, `RepoSheet` (projects with active/total agents), `ChatScopeSheet` (which project's chats the page shows, all of them first), `SessionSheet` (a chat's menu with separate Archive task and Archive chat actions) on the design `Sheet`. |
+| `data.ts` | `useRepoSessions(repoId?)`: the chats of one project, or of every project while none is picked, over the sessions domain store. |
 | `logic.ts` | Pure rules: page sections, row and request texts, gate decisions, keyboard; `logic.test.ts` covers them. |
 | `push.ts` | Service-worker registration and push resynchronization (`registerSw`, `resyncPush`). |
 | `useFloatSpace.ts` | `useFloatSpace`: measures a page's floating bottom stack and writes `--ph-float-h`, so what scrolls under it stays clear of it. |
@@ -61,4 +63,4 @@ Ship the UI and daemon together and reload the connected phone PWA to pick up th
 Smoke test over the paired HTTPS origin by tapping a PDF in an earlier assistant message, then a linked
 HTML file in the final reply. Switch views in the demo and close the sheet to return to the same chat.
 
-Sessions opens Notes on the phone stack. List and editor use `domains/plan/NotesView.tsx` and share the desktop draft and revision policy.
+Plan opens the shared To-do, Notes and Board workspace on the phone stack (`nav.plan`, the notes icon of the chats header). List and editor use `domains/plan/NotesView.tsx` and share the desktop draft and revision policy. Plan's chat icon goes back to the chats with `nav.back`.

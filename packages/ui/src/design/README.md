@@ -79,3 +79,5 @@ Respect reduced motion in both CSS and Web Animations.
 `SplitPane.tsx` provides useSplitPane and PaneGrip for resizable workspace panels. The grip supports pointer capture, arrows, Home/End and double-click reset. The host tracks its actual space and preserves the preferred size across temporary constraints.
 
 The Plan workspace uses the `plan`, `notes`, `board` and `toBoard` glyphs from Icon.
+
+Modal and Menu target the active desktop or phone app container. Use the same controls for both shells.

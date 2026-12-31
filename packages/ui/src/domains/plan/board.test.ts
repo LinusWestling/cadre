@@ -100,3 +100,41 @@ it('copies a card including its description and criteria without exposing intern
   expect(cardText(task)).toBe('Two');
   expect(openingPrompt(card)).toBe('');
 });
+
+import { combineBoards } from './combined.ts';
+
+it('combines lanes without sharing ordering, archived ownership or revisions', () => {
+  const base: TaskBoard = {
+    repoId: 'personal',
+    tasks: { b: task },
+    archived: [],
+    columns: [{ ...col, role: 'backlog', id: 'backlog', taskIds: ['b'] }],
+    bindings: {},
+    version: 4,
+    revision: 2,
+  };
+  const layout = {
+    repoId: 'app',
+    revision: 17,
+    version: 20,
+    bindings: {},
+    columns: [
+      { ...base.columns[0]!, taskIds: ['a'] },
+      { ...col, taskIds: [] },
+    ],
+  };
+  const result = combineBoards(
+    base,
+    {
+      boards: [layout],
+      active: [{ repoId: 'app', task: { ...task, id: 'a' } }],
+      archived: [{ repoId: 'app', task: { ...task, id: 'z' } }],
+    },
+    (id) => id,
+  );
+  expect(result.board.columns[0]?.taskIds).toEqual(['b', 'a']);
+  expect(result.board.columns[1]?.name).toBe('QA · app');
+  expect(result.owner('a').revision).toBe(17);
+  expect(result.owner('z').repoId).toBe('app');
+  expect(result.owner('b').columns[0]?.taskIds).toEqual(['b']);
+});

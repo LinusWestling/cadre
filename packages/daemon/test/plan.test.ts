@@ -16,7 +16,7 @@ const note = () => ({
 const issue = { number: 8, url: 'https://github.com/acme/app/issues/8', title: 'First', id: 'node123' };
 const source = { searchId: randomUUID(), github: 'acme/app', limit: 1, query: '' };
 
-it('pairs phones with note metadata and body on demand, never to-dos or policy', async () => {
+it('pairs phones with note metadata and body on demand, and to-dos while protecting policy', async () => {
   const { ctx, router, events, call, dataDir } = await testContext();
   registerPlan(router, ctx, async () => []);
   const p = note();
@@ -34,15 +34,21 @@ it('pairs phones with note metadata and body on demand, never to-dos or policy',
     ok: true,
     result: { text: p.text },
   });
+  const todo = note();
+  expect(await call('plan.saveTodo', todo, device)).toMatchObject({ ok: true });
+  expect(await call('plan.listTodos', {}, device)).toMatchObject({ ok: true, result: [{ id: todo.id }] });
+  expect(await call('plan.promote', { id: todo.id, revision: 1, repoId: '' }, device)).toMatchObject({
+    ok: true,
+  });
   for (const method of [
-    'plan.listTodos',
+    'plan.deleteTodos',
     'plan.setAccess',
     'plan.importIssues',
-    'plan.promote',
+    'plan.access',
     'git.listIssues',
   ] as const)
     expect(await call(method, {}, device)).toMatchObject({ ok: false, error: { code: 'forbidden' } });
-  expect(DESKTOP_ONLY_TOPICS.has('plan.todos')).toBe(true);
+  expect(DESKTOP_ONLY_TOPICS.has('plan.todos')).toBe(false);
   expect(DESKTOP_ONLY_TOPICS.has('plan.access')).toBe(true);
   const again = await testContext({ dataDir });
   expect(again.ctx.plan.readNote(p.id).text).toBe(p.text);
@@ -95,14 +101,14 @@ it('imports one validated issue by host and node ID and preserves local edits ac
   const page = issuePage(JSON.stringify([issue, issue]), source);
   expect(page.more).toBe(true);
   expect(() => issuePage(JSON.stringify([{ ...issue, url: 'https://elsewhere.test/' }]), source)).toThrow();
-  expect(await plan.importIssues(page)).toEqual({ added: 1, skipped: 0 });
+  expect(await plan.importIssues({ ...page, repoId: 'linked' })).toEqual({ added: 1, skipped: 0 });
   const [todo] = plan.todos();
   if (!todo) throw Error();
   await plan.save('todos', { id: todo.id, revision: 1, tags: [], text: 'Edited' });
   expect(
     await plan.importIssues({ issues: page.issues.map((i) => ({ ...i, repo: 'acme/renamed' })) }),
   ).toEqual({ added: 0, skipped: 1 });
-  expect(plan.todos()[0]?.text).toBe('Edited');
+  expect(plan.todos()[0]).toMatchObject({ text: 'Edited', repoId: 'linked' });
 });
 it('resumes interrupted promotion in the same repository without duplicating cards', async () => {
   const {

@@ -1,7 +1,7 @@
 import type { PlanTodo, RepoInfo } from '@aieditor/shared';
 import { expect, it } from 'vitest';
 import { FakeApi } from '../../../test/support/fakeApi.ts';
-import { promoteTodo } from './promote.ts';
+import { promoteTodo, promotionDestination } from './promote.ts';
 
 const todo: PlanTodo = {
   id: 'a',
@@ -74,4 +74,26 @@ it('retains the saved revision if the project lookup fails before promotion', as
   await promoteTodo(api, base, 'repo');
   expect(api.callsOf('plan.saveTodo')).toBe(1);
   expect(api.calls.at(-1)?.params).toEqual({ id: 'a', revision: 3, repoId: 'repo' });
+});
+
+it('creates a personal task without looking a project up', async () => {
+  const api = setup();
+  const result = await promoteTodo(api, todo, '');
+  expect(api.calls.map((call) => call.method)).toEqual(['plan.promote']);
+  expect(api.calls[0]?.params).toEqual({ id: 'a', revision: 2, repoId: '' });
+  expect(result.project).toBeUndefined();
+  expect(result.taskId).toBe('task');
+});
+
+it('carries an edited repository link into the save before promotion', async () => {
+  const api = setup();
+  await promoteTodo(api, todo, 'repo', { text: 'New title', tags: [], repoId: null });
+  expect(api.calls[0]?.params).toEqual({ id: 'a', revision: 2, text: 'New title', tags: [], repoId: null });
+  expect(api.calls[2]?.params).toEqual({ id: 'a', revision: 3, repoId: 'repo' });
+});
+
+it('retries the recorded checkout, including the personal board', () => {
+  expect(promotionDestination({ ...todo, target: '~personal' })).toBe('');
+  expect(promotionDestination({ ...todo, target: 'main', checkout: 'tree' })).toBe('tree');
+  expect(promotionDestination(todo)).toBe('');
 });

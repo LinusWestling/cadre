@@ -20,6 +20,13 @@ export function parseTodo(text: string, tags: string[]) {
     .replace(/\s+/g, ' ');
   return { text: title, tags: tagList([...found, ...tags]) };
 }
+/**
+ * The repository filter of a Plan view: `undefined` shows every item, `''` only unlinked ones, any other
+ * value the items linked to that repository.
+ */
+export function inScope(repoId: string | null | undefined, scope: string | undefined) {
+  return scope === undefined || (repoId ?? '') === scope;
+}
 export function matches(tags: string[], filter: string) {
   return !filter || tags.some((t) => t.toLowerCase() === filter.toLowerCase());
 }

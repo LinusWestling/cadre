@@ -17,7 +17,7 @@ it('gives each workspace and Plan mode an equal column independent of its label 
   expect(shell).toMatch(
     /\.top \.tabs,\.seg\.navigation,\.settings-body \.seg\{[^}]*grid-auto-columns:minmax\(0,1fr\)/,
   );
-  expect(readFileSync(new URL('PlanTab.tsx', import.meta.url), 'utf8')).toContain('size="navigation"');
+  expect(readFileSync(new URL('PlanWorkspace.tsx', import.meta.url), 'utf8')).toContain('size="navigation"');
 });
 
 it('uses Plan fields for new and existing Board tasks and gives textareas vertical padding by default', () => {
@@ -36,9 +36,9 @@ it('keeps phone tag controls at least 44px tall', () => {
 });
 
 it('keeps Agent access with the page actions and out of the view switch', () => {
-  const tab = readFileSync(new URL('PlanTab.tsx', import.meta.url), 'utf8');
+  const tab = readFileSync(new URL('PlanWorkspace.tsx', import.meta.url), 'utf8');
   const tools = tab.indexOf('const tools = (');
-  const actions = tab.indexOf('const pageActions = (');
+  const actions = tab.indexOf('const pageActions = access && (');
   expect(tools).toBeGreaterThan(-1);
   expect(actions).toBeGreaterThan(tools);
   // The view switch ends at its own closing paren; the comment after it belongs to the actions.
@@ -50,7 +50,7 @@ it('keeps Agent access with the page actions and out of the view switch', () => 
 });
 
 it('names the access scope in a heading and summarises what a save would change', () => {
-  const tab = readFileSync(new URL('PlanTab.tsx', import.meta.url), 'utf8');
+  const tab = readFileSync(new URL('PlanWorkspace.tsx', import.meta.url), 'utf8');
   const dialog = tab.slice(tab.indexOf('function Access('), tab.indexOf('export function PlanTab'));
   expect(dialog.indexOf('All repositories')).toBeLessThan(dialog.indexOf('This repository'));
   expect(dialog).toContain('plan-access-summary');

@@ -1,6 +1,7 @@
 import type {
   ChatItem,
   PermissionRequest,
+  ProviderUsage,
   RepoTaskSnapshot,
   SessionState,
   SessionSummary,
@@ -13,6 +14,8 @@ import { anchorPermissions, isSubagent } from '../../domains/sessions/lanes.ts';
 import { agentLabel, below, buildTree, statusText, subCounts } from '../../domains/sessions/list.ts';
 import { stateDot } from '../../domains/sessions/logic.ts';
 import { canTrack, taskParents, taskRepo } from '../../domains/sessions/task.ts';
+import { highestWindow } from '../../domains/usage/logic.ts';
+import { meterTone } from '../../domains/usage/statusbar.ts';
 
 /** Pure phone-only presentation rules. Shared ones live in domains/<domain>/logic.ts. */
 
@@ -131,6 +134,55 @@ export function agentsText({ active, total, waiting, paused }: HomeRow['agents']
   return waiting > 0
     ? `${waiting} of ${total} ${noun} need${waiting === 1 ? 's' : ''} you`
     : `${active} of ${total} ${noun} working`;
+}
+
+/* ---------------- the chats page's header ---------------- */
+
+/**
+ * The chats the page shows: one project's, or every project's while none is picked. The page starts with all
+ * of them, so a chat of another project is never hidden behind the project the computer has open.
+ */
+export const sessionsInScope = (
+  list: readonly SessionSummary[],
+  repoId: string | undefined,
+): SessionSummary[] => (repoId ? list.filter((s) => s.repoId === repoId) : [...list]);
+
+/** What the selector on the left of the header says: "All" until a project is picked. */
+export const scopeName = (name: string | undefined): string => name ?? 'All';
+
+/**
+ * The account menu, in order: what the account icon opens on both the chats page and Plan. There is no second
+ * "more" menu; Settings opens on its Account tab.
+ */
+export const ACCOUNT_MENU = [
+  { id: 'usage', icon: 'gauge', title: 'Usage' },
+  { id: 'appearance', icon: 'sun', title: 'Appearance' },
+  { id: 'settings', icon: 'gear', title: 'Settings' },
+] as const;
+export type AccountEntry = (typeof ACCOUNT_MENU)[number]['id'];
+
+/** The Settings page's switch: the two panes it shows. */
+export const SETTINGS_TABS = [
+  { id: 'account', title: 'Account' },
+  { id: 'appearance', title: 'Appearance' },
+] as const;
+export type SettingsTab = (typeof SETTINGS_TABS)[number]['id'];
+
+/** The fullest window of every plan (the one that stops you first), as the account menu's Usage row shows it. */
+export function usageHeadline(
+  usage: readonly ProviderUsage[],
+  warnPct: number,
+): { pct: number | null; label: string; tone: string } {
+  const top = usage
+    .filter((u) => u.available)
+    .flatMap((u) => highestWindow(u) ?? [])
+    .sort((a, b) => (b.usedPct ?? 0) - (a.usedPct ?? 0))[0];
+  const pct = top?.usedPct ?? null;
+  return {
+    pct: pct === null ? null : Math.round(Math.min(100, pct)),
+    label: top?.label ?? '',
+    tone: meterTone(pct, warnPct),
+  };
 }
 
 /* ---------------- requests ---------------- */

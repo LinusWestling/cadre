@@ -12,6 +12,7 @@ type Draft = {
   status: 'pending' | 'saving' | 'failed' | 'saved';
 };
 type Clock = { timer: ReturnType<typeof setTimeout>; first: number };
+const sameLink = (a: PlanNote, b: PlanNote) => (a.repoId ?? null) === (b.repoId ?? null);
 export function emptyNote(id: string, tags: string[] = []): PlanNote {
   return { id, text: '', tags, createdAt: 0, updatedAt: 0, archivedAt: null, revision: 0 };
 }
@@ -90,7 +91,13 @@ export class NoteDrafts {
     const note = draft.note;
     this.#publish(id, { note, status: 'saving' });
     const save = this.#api
-      .call('plan.saveNote', { ...version(note), text: note.text, tags: note.tags })
+      .call('plan.saveNote', {
+        ...version(note),
+        text: note.text,
+        tags: note.tags,
+        // Explicit: an unlinked draft must unlink, not keep whatever the daemon stored.
+        repoId: note.repoId ?? null,
+      })
       .then((saved) => {
         const current = this.#all.get(id);
         if (!current) return false;
@@ -133,6 +140,7 @@ export class NoteDrafts {
         if (
           remote.text === draft.note.text &&
           JSON.stringify(remote.tags) === JSON.stringify(draft.note.tags) &&
+          sameLink(remote, draft.note) &&
           !remote.archivedAt
         )
           this.#publish(id, { note: remote, status: 'saved' });
@@ -141,7 +149,8 @@ export class NoteDrafts {
           !remote.archivedAt &&
           remote.revision === draft.submitted.revision + 1 &&
           remote.text === draft.submitted.text &&
-          JSON.stringify(remote.tags) === JSON.stringify(draft.submitted.tags)
+          JSON.stringify(remote.tags) === JSON.stringify(draft.submitted.tags) &&
+          sameLink(remote, draft.submitted)
         ) {
           this.#publish(id, { note: { ...draft.note, revision: remote.revision }, status: 'pending' });
           void this.flush(id);

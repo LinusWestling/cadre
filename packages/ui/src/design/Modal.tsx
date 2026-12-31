@@ -104,7 +104,7 @@ export function Modal({
     </div>
   );
   return origin !== undefined && typeof document !== 'undefined'
-    ? createPortal(dialog, document.querySelector('.win.app') ?? document.body)
+    ? createPortal(dialog, document.querySelector('.win.app, .phone.app') ?? document.body)
     : dialog;
 }
 

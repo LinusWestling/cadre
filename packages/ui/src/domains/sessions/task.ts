@@ -1,5 +1,6 @@
 import {
   type GitTaskResult,
+  PERSONAL_BOARD,
   PROVIDERS,
   type RepoTaskSnapshot,
   type SessionSummary,
@@ -279,6 +280,7 @@ export function taskPins(rows: SessionSummary[], active: RepoTaskSnapshot['activ
   const byId = new Map(rows.filter((s) => !s.archived && canTrack(s)).map((s) => [s.id, s]));
   const pins = new Map<string, Array<{ repoId: string; task: SessionTask; chatId?: string }>>();
   for (const { repoId, task } of active) {
+    if (repoId === PERSONAL_BOARD) continue;
     const target = taskParents(task, byId).current;
     const chat = target && taskRepo(target) === repoId ? target : undefined;
     const key = chat?.repoId ?? repoId;

@@ -216,6 +216,8 @@ export interface SessionTask {
 
 /** Repository tasks are available even when no session remains in a checkout. */
 export type BoardTask = SessionTask & { id: string };
+/** Local board with no checkout or repository agent grant. */
+export const PERSONAL_BOARD = '~personal';
 export interface BoardColumn {
   id: string;
   name: string;

@@ -20,7 +20,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 
 ### `plan`
 - **Owns** versioned personal notes, to-dos, import identities and agent access in the desktop data directory.
-- **Public** `plan/index.ts` exports registerPlan, PlanStore and pollImports. See [automatic imports](plan/README.md) for the read and commit contract, trust boundary and recovery. Notes RPCs and metadata events are available to paired devices.
+- **Public** `plan/index.ts` exports registerPlan, PlanStore and pollImports. See [automatic imports](plan/README.md) for the read and commit contract, trust boundary and recovery. Paired devices can read and edit notes and to-dos, promote items and edit Board cards. Access management, column changes and issue imports stay on desktop. Missing repository links preserve existing assignments on edit. An explicit null unlinks them. Sessions owns the personal Board and transfers between boards within one revision-checked write.
 - **Writes** validate revisions inside a queue and publish only after atomic persistence. Promotion records its target before requesting an idempotent card from sessions. Git owns read-only issue lookup.
 - **Access** defaults to none per section, with a separate board level for each repository. Hub checks the daemon policy for each call. The grants govern Cadre tools. They do not sandbox processes with arbitrary filesystem access.
 

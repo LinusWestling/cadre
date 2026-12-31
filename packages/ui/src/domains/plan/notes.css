@@ -28,7 +28,7 @@
 .plan-notes[data-editing=true]>.note-sidebar,.plan-notes[data-editing=false]>.plan-empty{display:none}
 .plan-notes .btn.note-back{display:flex}
 }
-.plan-notes.mobile{flex-direction:column;height:100%;padding-top:var(--ph-top);padding-bottom:var(--ph-inset-b);font-size:1rem}
+.plan-notes.mobile{flex-direction:column;min-height:0;padding-bottom:var(--ph-inset-b);font-size:1rem}
 .plan-notes.mobile>.note-head{padding-inline:10px}
 .plan-notes.mobile .note-sidebar{flex:1;width:100%;border:0}
 .plan-notes.mobile :is(.btn,input,select,.plan-select,.plan-options>button){min-height:44px}

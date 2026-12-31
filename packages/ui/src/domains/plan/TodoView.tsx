@@ -1,29 +1,42 @@
-import { type PlanTodo, TASK_LIMITS } from '@aieditor/shared';
-import { useRef, useState } from 'react';
+import { PERSONAL_BOARD, type PlanTodo, TASK_LIMITS } from '@aieditor/shared';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAction } from '../../api/action.ts';
 import { Checkbox, IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Modal } from '../../design/Modal.tsx';
-import { CopyButton } from '../../domains/CopyButton.tsx';
-import { useOpenRepository } from '../../domains/git/open.ts';
-import { useTodos } from '../../domains/plan/data.ts';
-import { DeleteItems, Filter, Tags } from '../../domains/plan/Fields.tsx';
-import { matches, parseTodo, promotionCheckout, version } from '../../domains/plan/logic.ts';
 import { useApp } from '../../state/app.tsx';
-import { listedRepos } from '../../state/repoLabel.ts';
+import { CopyButton } from '../CopyButton.tsx';
+import { useTodos } from './data.ts';
+import { DeleteItems, Filter, RepoChip, Tags } from './Fields.tsx';
 import { ImportIssues } from './ImportIssues.tsx';
-import { promoteTodo, type TodoDraft } from './promote.ts';
+import { inScope, matches, parseTodo, version } from './logic.ts';
+import { promoteTodo, promotionDestination, type TodoDraft } from './promote.ts';
+import { RepoPicker } from './RepoPicker.tsx';
+import './link.css';
 
 export function TodoView({
   actions,
   showBoard,
+  scope,
+  onRevealAll,
+  phone = false,
+  createRequest = 0,
 }: {
   actions: HTMLElement | null;
-  showBoard: (id: string) => void;
+  /** Open a created task on the board of `repoId`; a personal task is opened on the personal board. */
+  showBoard: (taskId: string, repoId?: string) => void;
+  /** undefined: every to-do; '': only unlinked ones; anything else: the to-dos of one repository. */
+  scope?: string | undefined;
+  /** Called after a save whose to-do is outside `scope`, so the workspace can show everything again. */
+  onRevealAll?: () => void;
+  phone?: boolean;
+  /** Phone: the host's create counter. The new to-do entry takes focus when it grows, never on mount. */
+  createRequest?: number;
 }) {
   const { api, toast } = useApp();
   const { list, error, loaded, reload } = useTodos();
+  const [newLink, linkNew] = useState('');
   const [filter, filterBy] = useState('');
   const [text, type] = useState('');
   const [tags, setTags] = useState('');
@@ -42,17 +55,32 @@ export function TodoView({
       const preview = pending.get(row.id);
       return preview?.revision === row.revision ? preview : row;
     });
-  const shown = items.filter((x) => matches(x.tags, filter));
+  const scoped = items.filter((x) => inScope(x.repoId, scope));
+  const shown = scoped.filter((x) => matches(x.tags, filter));
   const active = shown.filter((x) => !x.archivedAt).sort((a, b) => a.createdAt - b.createdAt);
   const done = shown.filter((x) => x.archivedAt).sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
   const parsed = parseTodo(text, tags.split(/[ ,]+/));
   const [add, adding] = useAction(async () => {
     if (!parsed.text) return;
-    await api.call('plan.saveTodo', { id: crypto.randomUUID(), revision: 0, ...parsed });
+    // A new to-do starts unlinked, even while a repository filter is on.
+    const saved = await api.call('plan.saveTodo', {
+      id: crypto.randomUUID(),
+      revision: 0,
+      ...parsed,
+      repoId: newLink || null,
+    });
+    if (!inScope(saved.repoId, scope)) onRevealAll?.();
+    linkNew('');
     type('');
     setTags(filter);
     entry.current?.focus();
   });
+  const requested = useRef(createRequest);
+  useEffect(() => {
+    const before = requested.current;
+    requested.current = createRequest;
+    if (createRequest > before) entry.current?.focus();
+  }, [createRequest]);
   const [check] = useAction(async (item: PlanTodo, undo = false) => {
     mark((prev) => new Map(prev).set(item.id, { ...item, archivedAt: item.archivedAt ? null : Date.now() }));
     try {
@@ -109,18 +137,21 @@ export function TodoView({
               {item.source.repo} #{item.source.number}
             </a>
           )}
+          <RepoChip repoId={item.repoId} />
         </div>
         {/* Copy stays on the text's line instead of taking one of its own. */}
         <CopyButton label="Copy to-do" text={item.text} />
         <Tags tags={item.tags} />
         {complete ? (
-          <IconButton
-            ghost
-            icon="trash"
-            disabled={pending.has(item.id)}
-            label={'Delete ' + item.text}
-            onClick={() => deleting([item])}
-          />
+          phone ? null : (
+            <IconButton
+              ghost
+              icon="trash"
+              disabled={pending.has(item.id)}
+              label={'Delete ' + item.text}
+              onClick={() => deleting([item])}
+            />
+          )
         ) : item.target ? (
           <button type="button" className="btn" onClick={() => promoting(item)}>
             Retry
@@ -137,8 +168,10 @@ export function TodoView({
     );
   }
   return (
-    <div className="plan-scroll" ref={body}>
-      {actions &&
+    <div className={'plan-scroll' + (phone ? ' phone' : '')} ref={body}>
+      {/* GitHub imports and permanent deletion are desktop-only RPCs. */}
+      {!phone &&
+        actions &&
         createPortal(
           <button type="button" className="btn" onClick={() => showImport(true)}>
             <Icon name="download" size="s" />
@@ -148,7 +181,7 @@ export function TodoView({
         )}
       <div className="plan-todos">
         <Filter
-          items={items}
+          items={scoped}
           value={filter}
           onChange={(v) => {
             filterBy(v);
@@ -187,6 +220,7 @@ export function TodoView({
               {adding ? 'Adding…' : 'Add'}
             </button>
           </div>
+          {(text || newLink) && <RepoPicker value={newLink} disabled={adding} onChange={linkNew} />}
           {tagEditor ? (
             <input
               className="plan-input"
@@ -209,8 +243,8 @@ export function TodoView({
           active.map(row)
         ) : (
           <div className="plan-empty">
-            {filter
-              ? 'No open to-dos with this tag.'
+            {filter || scope !== undefined
+              ? 'No open to-dos here.'
               : done.length
                 ? 'All caught up.'
                 : 'Add your first to-do above.'}
@@ -227,22 +261,34 @@ export function TodoView({
               >
                 <Icon name={expanded ? 'up' : 'cd'} size="s" /> Completed · {done.length}
               </button>
-              <span className="grow" />
-              <button
-                type="button"
-                className="btn ghost"
-                disabled={done.some((x) => pending.has(x.id))}
-                onClick={() => deleting(done)}
-              >
-                {filter ? 'Delete shown' : 'Delete all completed'}
-              </button>
+              {!phone && (
+                <>
+                  <span className="grow" />
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    disabled={done.some((x) => pending.has(x.id))}
+                    onClick={() => deleting(done)}
+                  >
+                    {filter ? 'Delete shown' : 'Delete all completed'}
+                  </button>
+                </>
+              )}
             </div>
             {expanded && done.map(row)}
           </div>
         )}
       </div>
-      {edit && <Edit item={edit} close={() => editing(undefined)} show={showBoard} />}
-      {remove && <DeleteItems items={remove} close={() => deleting(undefined)} />}
+      {edit && (
+        <Edit
+          item={edit}
+          close={() => editing(undefined)}
+          show={showBoard}
+          scope={scope}
+          onRevealAll={onRevealAll}
+        />
+      )}
+      {!phone && remove && <DeleteItems items={remove} close={() => deleting(undefined)} />}
       {promote && (
         <Promote
           item={promote}
@@ -251,23 +297,47 @@ export function TodoView({
           show={showBoard}
         />
       )}
-      {importing && <ImportIssues items={list} close={() => showImport(false)} />}
+      {!phone && importing && (
+        <ImportIssues
+          onAdded={(id) => {
+            if (!inScope(id, scope)) onRevealAll?.();
+            filterBy('');
+          }}
+          items={list}
+          close={() => showImport(false)}
+        />
+      )}
     </div>
   );
 }
 
-function Edit({ item, close, show }: { item: PlanTodo; close: () => void; show: (id: string) => void }) {
+function Edit({
+  item,
+  close,
+  show,
+  scope,
+  onRevealAll,
+}: {
+  item: PlanTodo;
+  close: () => void;
+  show: (taskId: string, repoId?: string) => void;
+  scope: string | undefined;
+  onRevealAll?: () => void;
+}) {
   const { api } = useApp();
   // `base` is the last acknowledged version: what a save, or a promotion's save, wrote.
   const [base, setBase] = useState(item);
   const [text, type] = useState(item.text);
   const [tags, tag] = useState(item.tags.join(' '));
+  const [repoId, link] = useState(item.repoId ?? '');
   const [moving, move] = useState(false);
   const parsed = parseTodo(text, tags.split(/[ ,]+/));
-  const dirty = text !== base.text || tags !== base.tags.join(' ');
+  const dirty = text !== base.text || tags !== base.tags.join(' ') || repoId !== (base.repoId ?? '');
   const [save, busy] = useAction(async () => {
-    const saved = await api.call('plan.saveTodo', { ...version(base), ...parsed });
+    // Explicit: an unlinked editor must unlink, not keep whatever the daemon stored.
+    const saved = await api.call('plan.saveTodo', { ...version(base), ...parsed, repoId: repoId || null });
     setBase(saved);
+    if (!inScope(saved.repoId, scope)) onRevealAll?.();
     close();
   });
   return (
@@ -331,13 +401,17 @@ function Edit({ item, close, show }: { item: PlanTodo; close: () => void; show: 
                 onChange={(e) => tag(e.target.value)}
               />
             </label>
+            <div className="plan-label">
+              Repository · optional
+              <RepoPicker value={repoId} onChange={link} />
+            </div>
           </form>
         </Modal>
       )}
       {moving && (
         <Promote
           item={base}
-          draft={dirty ? parsed : undefined}
+          draft={dirty ? { ...parsed, repoId: repoId || null } : undefined}
           editor
           cancel={() => move(false)}
           done={() => {
@@ -348,6 +422,7 @@ function Edit({ item, close, show }: { item: PlanTodo; close: () => void; show: 
             setBase(next);
             type(next.text);
             tag(next.tags.join(' '));
+            link(next.repoId ?? '');
           }}
           show={show}
         />
@@ -373,25 +448,24 @@ function Promote({
   cancel: () => void;
   done: () => void;
   saved?: (todo: PlanTodo) => void;
-  show: (id: string) => void;
+  show: (taskId: string, repoId?: string) => void;
 }) {
-  const { api, repo, repos, setRepo, labelOf, toast } = useApp();
-  const choices = listedRepos(repos);
-  const [id, choose] = useState(() => promotionCheckout(item, choices, repo?.id));
-  const { openFolder, available } = useOpenRepository((r) => choose(r.id));
+  const { api, repos, labelOf, toast } = useApp();
+  // A retry stays at the destination the first attempt recorded; a new promotion starts personal.
+  const [id, choose] = useState(promotionDestination(item));
   const text = draft?.text ?? item.text;
   const tooLong = text.length > TASK_LIMITS.title;
-  const destination = choices.find((r) => r.id === id);
+  const destination = repos.find((r) => r.id === id);
   const [create, busy] = useAction(async () => {
     const result = await promoteTodo(api, item, id, draft, saved);
     done();
-    setRepo(result.project);
-    show(result.taskId);
+    const board = result.project?.id ?? PERSONAL_BOARD;
+
+    show(result.taskId, board);
     toast('Task created', 'info', {
       label: 'Show task',
       run: () => {
-        setRepo(result.project);
-        show(result.taskId);
+        show(result.taskId, board);
       },
     });
   });
@@ -407,12 +481,7 @@ function Promote({
           <button type="button" className="btn ghost" disabled={busy} onClick={cancel}>
             {editor ? 'Back' : 'Cancel'}
           </button>
-          <button
-            type="button"
-            className="btn pri"
-            onClick={() => create()}
-            disabled={busy || !id || tooLong}
-          >
+          <button type="button" className="btn pri" onClick={() => create()} disabled={busy || tooLong}>
             {busy ? (draft ? 'Saving…' : 'Creating…') : draft ? 'Save & move' : 'Move to board'}
           </button>
         </>
@@ -420,34 +489,12 @@ function Promote({
     >
       <div className="plan-stack">
         <b>{text}</b>
-        {item.target && <span className="t2">Retry with any checkout of the original repository.</span>}
+        {item.target && <span className="t2">Retrying at the destination of the first attempt.</span>}
         {tooLong && <span role="alert">Shorten the title to {TASK_LIMITS.title} characters first.</span>}
-        {choices.length > 0 ? (
-          <label className="plan-label">
-            Repository
-            <select
-              className="plan-input"
-              value={id}
-              disabled={busy}
-              onChange={(e) => choose(e.target.value)}
-            >
-              {choices.map((r) => (
-                <option value={r.id} key={r.id}>
-                  {labelOf(r)}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : (
-          available && (
-            <button type="button" className="btn" onClick={openFolder}>
-              Open repository
-            </button>
-          )
-        )}
+        {item.target ? null : <RepoPicker value={id} onChange={choose} />}
         {/* The destination is confirmed here, before anything is saved or created. */}
         <div className="plan-destination">
-          Destination → Board{destination ? ` · ${labelOf(destination)}` : ''}
+          Destination → Board · {destination ? labelOf(destination) : 'No repository'}
           <span className="t2">
             {draft ? 'Save your edits and create a linked task.' : 'Create a linked task using this title.'}
           </span>

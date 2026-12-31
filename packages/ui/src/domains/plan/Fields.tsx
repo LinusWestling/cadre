@@ -7,6 +7,7 @@ import { ConfirmModal } from '../../design/Modal.tsx';
 import { useApp } from '../../state/app.tsx';
 import { tagList, version } from './logic.ts';
 import './fields.css';
+import './link.css';
 
 export function Filter({
   children,
@@ -72,19 +73,31 @@ export function Filter({
             <button
               type="button"
               key={tag}
-              aria-pressed={value === tag}
+              aria-pressed={value.toLowerCase() === tag.toLowerCase()}
               onClick={() => {
                 onChange(tag);
                 close();
               }}
             >
               <span className="ell grow">{label(tag)}</span>
-              {value === tag && <Icon name="check" size="s" />}
+              {value.toLowerCase() === tag.toLowerCase() && <Icon name="check" size="s" />}
               {tag ? (counts.get(tag.toLowerCase()) ?? 0) : items.length}
             </button>
           ))}
       </fieldset>
     </>
+  );
+}
+/** The repository an item is linked to, in the one display name; nothing when it is personal or unknown. */
+export function RepoChip({ repoId }: { repoId?: string | null }) {
+  const { repos, labelOf } = useApp();
+  const repo = repoId ? repos.find((r) => r.id === repoId) : undefined;
+  if (!repo) return null;
+  return (
+    <span className="plan-repo t2 xs">
+      <Icon name="folder" size="s" />
+      <span className="ell">{labelOf(repo)}</span>
+    </span>
   );
 }
 export function Tags({ tags }: { tags: string[] }) {

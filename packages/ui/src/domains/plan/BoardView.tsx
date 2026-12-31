@@ -1,4 +1,10 @@
-import type { BoardColumn, BoardTask, RepoInfo, RepoTaskSnapshot, TaskBoard } from '@aieditor/shared';
+import {
+  type BoardColumn,
+  type BoardTask,
+  PERSONAL_BOARD,
+  type RepoTaskSnapshot,
+  type TaskBoard,
+} from '@aieditor/shared';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAction } from '../../api/action.ts';
@@ -9,52 +15,69 @@ import { ConfirmModal, Modal } from '../../design/Modal.tsx';
 import { reducedMotion } from '../../design/motion.ts';
 import { StatusNote } from '../../design/StatusNote.tsx';
 import { CopyButton } from '../../domains/CopyButton.tsx';
-import { useOpenRepository } from '../../domains/git/open.ts';
 import { DeleteArchivedTasks } from '../../domains/sessions/components/DeleteArchivedTasks.tsx';
 import { RepoTaskPin } from '../../domains/sessions/components/TaskPin.tsx';
-import { useBoard, useSessions, useTaskArchive } from '../../domains/sessions/data.ts';
+import { useBoard, useSessions, useTaskArchive, useTaskSnapshot } from '../../domains/sessions/data.ts';
 import { taskRowText } from '../../domains/sessions/task.ts';
 import { useApp } from '../../state/app.tsx';
 import { BoardEditor } from './BoardEditor.tsx';
 import { cardText, dropBefore, type Move, moveCard, retryMove, stepCard } from './board.ts';
 import { ColumnsDialog } from './ColumnsDialog.tsx';
+import { combineBoards } from './combined.ts';
 import './board.css';
 
-type Props = { actions: HTMLElement | null; request?: { id: string } };
+type Props = {
+  scope?: string;
+  phone: boolean;
+  createRequest: number;
+  onRevealAll: (id: string) => void;
+  actions: HTMLElement | null;
+  request?: { id: string };
+};
 type Position = { x: number; scroll: Map<string, number>; last?: string; revealed?: { id: string } };
 const positions = new Map<string, Position>();
 
 export function BoardView(props: Props) {
-  const { repo } = useApp();
-  const { openFolder, busy, available } = useOpenRepository();
   return (
     <div className="plan-board">
-      {repo ? (
-        <Project key={repo.id} repo={repo} {...props} />
-      ) : (
-        <Empty>
-          <Icon name="board" />
-          Open a repository to see its tasks.
-          {available && (
-            <button type="button" className="btn" disabled={busy} onClick={openFolder}>
-              Open repository
-            </button>
-          )}
-        </Empty>
-      )}
+      <Project key={props.scope ?? '*'} {...props} />
     </div>
   );
 }
 export default BoardView;
 
-function Project({ repo, actions, request }: Props & { repo: RepoInfo }) {
-  const { data: board, error, reload } = useBoard(repo.id);
+function Project({ scope, phone, createRequest, onRevealAll, actions, request }: Props) {
+  const { repos = [], labelOf, repo } = useApp();
+  const label = (id: string) => {
+    const r = repos.find((r) => r.id === id);
+    return id === PERSONAL_BOARD ? 'No repository' : r ? labelOf(r) : 'Unknown repository';
+  };
+  const source = useBoard(scope || PERSONAL_BOARD);
+  const all = useTaskSnapshot();
+  const aggregate = scope === undefined;
+  const view =
+    source.data && (!aggregate || all.value)
+      ? combineBoards(source.data, aggregate ? all.value : undefined, aggregate ? label : undefined)
+      : undefined;
+  const board = view?.board;
+  const error = source.error ?? (aggregate ? all.error : undefined);
+  const reload = () => Promise.all([source.reload(), all.reload()]);
+  const key = scope ?? '*';
+  const prev = useRef(createRequest);
   const [editing, edit] = useState<{ task?: BoardTask; column: string }>();
+  useLayoutEffect(() => {
+    if (createRequest !== prev.current) {
+      prev.current = createRequest;
+      edit({ column: 'backlog' });
+    }
+  }, [createRequest]);
+  const current = editing?.task ? view?.owner(editing.task.id) : view?.primary;
+  const project = current?.repoId === repo?.id ? repo : repos.find((r) => r.id === current?.repoId);
   const [dialog, show] = useState<'columns' | 'archive'>();
   const [jump, setJump] = useState(false);
   const [position] = useState(() => {
-    const view = positions.get(repo.id) ?? { x: 0, scroll: new Map<string, number>() };
-    positions.set(repo.id, view);
+    const view = positions.get(key) ?? { x: 0, scroll: new Map<string, number>() };
+    positions.set(key, view);
     return view as Position;
   });
   const root = useRef<HTMLDivElement>(null);
@@ -89,7 +112,7 @@ function Project({ repo, actions, request }: Props & { repo: RepoInfo }) {
         board &&
         createPortal(
           <div className="board-actions row wrap">
-            {repo.kind === 'folder' && <span className="t2 sm">Folder</span>}
+            {scope && project?.kind === 'folder' && <span className="t2 sm">Folder</span>}
             {jump && (
               <select
                 className="in"
@@ -112,7 +135,7 @@ function Project({ repo, actions, request }: Props & { repo: RepoInfo }) {
               </select>
             )}
             <button type="button" className="btn ghost" onClick={() => show('columns')}>
-              Columns
+              {aggregate ? 'Personal columns' : 'Columns'}
             </button>
             <button type="button" className="btn ghost" onClick={() => show('archive')}>
               <Icon name="archive" size="s" /> Archive ({board.archived.length})
@@ -132,7 +155,7 @@ function Project({ repo, actions, request }: Props & { repo: RepoInfo }) {
         </StatusNote>
       )}
       {!board && !error && <StatusNote title="Loading board…" tone="busy" />}
-      {board && (
+      {board && view && (
         <>
           <div
             className="board-lanes"
@@ -143,7 +166,9 @@ function Project({ repo, actions, request }: Props & { repo: RepoInfo }) {
           >
             <Lanes
               board={board}
-              project={repo.id}
+              owner={view.owner}
+              phone={phone}
+              label={aggregate ? label : undefined}
               selected={selected}
               position={position}
               reveal={setReveal}
@@ -155,31 +180,41 @@ function Project({ repo, actions, request }: Props & { repo: RepoInfo }) {
               chatStatus={new Map(list.filter((s) => !s.archived).map((s) => [s.id, s.state]))}
             />
           </div>
-          {editing && (
+          {editing && current && (
             <BoardEditor
-              board={board}
+              board={current}
+              phone={phone}
               initial={editing.task}
               column={editing.column}
-              repo={repo}
+              repo={project ?? undefined}
               sessions={list}
               close={() => edit(undefined)}
-              saved={(id) => {
+              saved={(id, destination) => {
+                if (scope !== undefined && (scope || PERSONAL_BOARD) !== destination) onRevealAll(id);
                 edit(undefined);
                 setReveal(id);
               }}
             />
           )}
           {dialog === 'columns' && (
-            <ColumnsDialog board={board} project={repo.id} close={() => show(undefined)} />
+            <ColumnsDialog board={view.primary} project={view.primary.repoId} close={() => show(undefined)} />
           )}
-          {dialog === 'archive' && <Archive board={board} close={() => show(undefined)} />}
+          {dialog === 'archive' && <Archive owner={view.owner} board={board} close={() => show(undefined)} />}
         </>
       )}
     </>
   );
 }
 
-function Archive({ board, close }: { board: TaskBoard; close: () => void }) {
+function Archive({
+  board,
+  close,
+  owner,
+}: {
+  owner: (id: string) => TaskBoard;
+  board: TaskBoard;
+  close: () => void;
+}) {
   const [selection, set] = useState<RepoTaskSnapshot['archived']>();
   return (
     <Modal
@@ -190,7 +225,7 @@ function Archive({ board, close }: { board: TaskBoard; close: () => void }) {
           className="btn bad"
           type="button"
           disabled={!board.archived.length}
-          onClick={() => set(board.archived.map((task) => ({ repoId: board.repoId, task })))}
+          onClick={() => set(board.archived.map((task) => ({ repoId: owner(task.id).repoId, task })))}
         >
           Delete all…
         </button>
@@ -198,7 +233,7 @@ function Archive({ board, close }: { board: TaskBoard; close: () => void }) {
     >
       {!board.archived.length && <Empty>No archived tasks in this repository</Empty>}
       {board.archived.map((task) => (
-        <RepoTaskPin key={task.id} repoId={board.repoId} task={task} archived />
+        <RepoTaskPin key={task.id} repoId={owner(task.id).repoId} task={task} archived />
       ))}
       {selection && <DeleteArchivedTasks tasks={selection} onClose={() => set(undefined)} />}
     </Modal>
@@ -207,7 +242,9 @@ function Archive({ board, close }: { board: TaskBoard; close: () => void }) {
 
 function Lanes({
   board,
-  project,
+  owner,
+  phone,
+  label,
   selected,
   position,
   reveal,
@@ -215,7 +252,9 @@ function Lanes({
   chatStatus,
 }: {
   board: TaskBoard;
-  project: string;
+  owner: (id: string) => TaskBoard;
+  phone: boolean;
+  label?: (id: string) => string;
   selected?: string;
   position: Position;
   reveal: (id: string) => void;
@@ -245,7 +284,7 @@ function Lanes({
     set((prev) => ({ ...prev, [id]: { move, failed: false } }));
     let ok = false;
     try {
-      await api.call('session.changeBoard', { repoId: project, change: move });
+      await api.call('session.changeBoard', { repoId: owner(id).repoId, change: move });
       ok = true;
       requestAnimationFrame(() => {
         const node = nodes.current.get(id);
@@ -287,7 +326,7 @@ function Lanes({
   });
   const request = (task: BoardTask, move?: Move) => {
     if (!move || moves[task.id]?.failed === false) return;
-    const dest = board.columns.find((c) => c.id === move.columnId);
+    const dest = owner(task.id).columns.find((c) => c.id === move.columnId);
     if (!dest) return;
     if (task.completed !== (dest.role === 'done')) confirm({ task, move, name: dest.name });
     else void commit(task, move);
@@ -299,8 +338,10 @@ function Lanes({
   const destination = (column: BoardColumn, e: React.DragEvent) => {
     const node = (e.target as Element).closest<HTMLElement>('[data-card]');
     const rect = node?.getBoundingClientRect();
+    const ids = column.taskIds.filter((id) => drag && owner(id) === owner(drag.id));
+    if (node?.dataset.card && !ids.includes(node.dataset.card)) return;
     return dropBefore(
-      column.taskIds,
+      ids,
       drag?.id ?? '',
       node?.dataset.card,
       !!rect && e.clientY > rect.top + rect.height / 2,
@@ -319,12 +360,12 @@ function Lanes({
             className={`board-lane${over?.column === column.id ? ' over' : ''}`}
             onScroll={(e) => position.scroll.set(column.id, e.currentTarget.scrollTop)}
             onDragOver={(e) => {
-              if (!drag) return;
+              if (!drag || !owner(drag.id).columns.some((c) => c.id === column.id)) return;
               e.preventDefault();
               hover({ column: column.id, beforeId: destination(column, e) });
             }}
             onDrop={(e) => {
-              if (!drag) return;
+              if (!drag || !owner(drag.id).columns.some((c) => c.id === column.id)) return;
               e.preventDefault();
               request(drag, moveCard(drag, column, dragRevision.current, destination(column, e)));
               clear();
@@ -334,22 +375,28 @@ function Lanes({
               <span className={`board-symbol ${column.role}`} aria-hidden="true" />
               <strong className="grow">{column.name}</strong>
               <span className="sm t2">{column.taskIds.length}</span>
-              <IconButton
-                label={`Add task to ${column.name}`}
-                icon="plus"
-                ghost
-                onClick={() => edit(column.id)}
-              />
+              {!phone && (
+                <IconButton
+                  label={`Add task to ${column.name}`}
+                  icon="plus"
+                  ghost
+                  onClick={() => edit(column.id)}
+                />
+              )}
             </header>
             {!!pending.length && <div className="board-cue">Moving here…</div>}
             {!column.taskIds.length && <div className="board-blank t2 sm">No tasks</div>}
             {column.taskIds.map((id, i) => {
               const task = board.tasks[id];
               if (!task) return null;
+              const local = owner(id);
+              const lane = local.columns.find((c) => c.id === column.id);
+              if (!lane) return null;
+              const index = lane.taskIds.indexOf(id);
               const state = moves[id];
-              const retry = state?.failed ? retryMove(task, board, state.move) : undefined;
+              const retry = state?.failed ? retryMove(task, local, state.move) : undefined;
               const moving = state && !state.failed;
-              const status = task.sessionIds.findLast((s) => board.bindings[s] === id && chatStatus.has(s));
+              const status = task.sessionIds.findLast((s) => local.bindings[s] === id && chatStatus.has(s));
               return (
                 <article
                   key={id}
@@ -359,9 +406,9 @@ function Lanes({
                   }}
                   data-card={id}
                   className={`board-card${selected === id ? ' selected' : ''}${drag?.id === id ? ' lifted' : ''}${over?.beforeId === id ? ' before' : ''}`}
-                  draggable={!moving}
+                  draggable={!phone && !moving}
                   onDragStart={(e) => {
-                    dragRevision.current = board.revision;
+                    dragRevision.current = local.revision;
                     lift(task);
                     e.dataTransfer.effectAllowed = 'move';
                     e.dataTransfer.setData('text/plain', task.title);
@@ -377,35 +424,38 @@ function Lanes({
                     >
                       <strong>{task.title}</strong>
                       <span className="sm t2">
+                        {label && label(local.repoId) + ' · '}
                         {taskRowText(task)}
                         {status && ` · Chat ${chatStatus.get(status)}`}
                       </span>
                     </button>
                     {/* Copy and Archive own the top right; the footer below keeps movement only. */}
-                    <span className="board-card-actions">
-                      <CopyButton label="Copy card" text={() => cardText(task)} />
-                      <IconButton
-                        icon="archive"
-                        ghost
-                        size="s"
-                        label={`Archive ${task.title}`}
-                        disabled={archiving || !!moving}
-                        onClick={async () => {
-                          const next = column.taskIds[i + 1] ?? column.taskIds[i - 1];
-                          const lane = nodes.current.get(id)?.closest('section');
-                          if (await archive(board.repoId, task.revision, id))
-                            requestAnimationFrame(() => {
-                              if (document.activeElement === document.body)
-                                (nodes.current.get(next ?? '') ?? lane)?.querySelector('button')?.focus();
-                            });
-                        }}
-                      />
-                    </span>
+                    {!phone && (
+                      <span className="board-card-actions">
+                        <CopyButton label="Copy card" text={() => cardText(task)} />
+                        <IconButton
+                          icon="archive"
+                          ghost
+                          size="s"
+                          label={`Archive ${task.title}`}
+                          disabled={archiving || !!moving}
+                          onClick={async () => {
+                            const next = column.taskIds[i + 1] ?? column.taskIds[i - 1];
+                            const lane = nodes.current.get(id)?.closest('section');
+                            if (await archive(local.repoId, task.revision, id))
+                              requestAnimationFrame(() => {
+                                if (document.activeElement === document.body)
+                                  (nodes.current.get(next ?? '') ?? lane)?.querySelector('button')?.focus();
+                              });
+                          }}
+                        />
+                      </span>
+                    )}
                   </div>
                   {moving ? (
                     <StatusNote
                       tone="busy"
-                      title={`Moving to ${board.columns.find((c) => c.id === state.move.columnId)?.name}…`}
+                      title={`Moving to ${local.columns.find((c) => c.id === state.move.columnId)?.name}…`}
                     />
                   ) : (
                     <div className="board-controls row">
@@ -413,11 +463,11 @@ function Lanes({
                         aria-label={`Move ${task.title} to column`}
                         value={column.id}
                         onChange={(e) => {
-                          const dest = board.columns.find((c) => c.id === e.target.value);
-                          if (dest) request(task, moveCard(task, dest, board.revision));
+                          const dest = local.columns.find((c) => c.id === e.target.value);
+                          if (dest) request(task, moveCard(task, dest, local.revision));
                         }}
                       >
-                        {board.columns.map((c) => (
+                        {local.columns.map((c) => (
                           <option key={c.id} value={c.id}>
                             {c.name}
                           </option>
@@ -427,8 +477,8 @@ function Lanes({
                         type="button"
                         className="btn sm ghost"
                         aria-label={`Move ${task.title} up`}
-                        disabled={!i}
-                        onClick={() => request(task, stepCard(task, column, board.revision, -1))}
+                        disabled={!index}
+                        onClick={() => request(task, stepCard(task, lane, local.revision, -1))}
                       >
                         ↑
                       </button>
@@ -436,8 +486,8 @@ function Lanes({
                         type="button"
                         className="btn sm ghost"
                         aria-label={`Move ${task.title} down`}
-                        disabled={i === column.taskIds.length - 1}
-                        onClick={() => request(task, stepCard(task, column, board.revision, 1))}
+                        disabled={index === lane.taskIds.length - 1}
+                        onClick={() => request(task, stepCard(task, lane, local.revision, 1))}
                       >
                         ↓
                       </button>
@@ -454,10 +504,12 @@ function Lanes({
                 </article>
               );
             })}
-            <button className="btn ghost sm" type="button" onClick={() => edit(column.id)}>
-              <Icon name="plus" size="s" />
-              Add task
-            </button>
+            {!phone && (
+              <button className="btn ghost sm" type="button" onClick={() => edit(column.id)}>
+                <Icon name="plus" size="s" />
+                Add task
+              </button>
+            )}
           </section>
         );
       })}

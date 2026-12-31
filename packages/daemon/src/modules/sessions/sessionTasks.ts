@@ -58,10 +58,14 @@ export class SessionTasks {
     return { taskId };
   }
   changeBoard(p: ParsedParams<'session.changeBoard'>, guard?: () => void) {
-    return this.#saveTask(p.repoId, (board) => {
-      guard?.();
-      return changeBoard(board, p.change);
-    });
+    return this.#saveTask(
+      p.repoId,
+      (board, destination) => {
+        guard?.();
+        return changeBoard(board, p.change, destination);
+      },
+      p.change.kind === 'edit' ? p.change.transfer?.repoId : undefined,
+    );
   }
   bindNew(p: ParsedParams<'session.bindTask'>) {
     return this.#saveTask(p.repoId, (board) => bind(board, p));
@@ -176,8 +180,8 @@ export class SessionTasks {
   }
 
   // A task edit isn't CLI activity. Keep updatedAt, inactivity timers and waiting state intact.
-  async #saveTask(repo: string, change: TaskChange): Promise<void> {
-    const updated = await this.#store.saveTask(repo, change);
+  async #saveTask(repo: string, change: TaskChange, transfer?: string): Promise<void> {
+    const updated = await this.#store.saveTask(repo, change, transfer);
     if (!updated) return;
     for (const summary of updated) this.#bus.emit('session.updated', summary);
     this.#bus.emit('session.tasksChanged', this.listTasks());

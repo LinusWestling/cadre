@@ -8,7 +8,7 @@ another tab or feature. Shared components move to `domains/<domain>/`.
 | Screen | Entry | Domain backend |
 |---|---|---|
 | Agent | `agent/AgentTab.tsx` → `AgentTab` | `domains/sessions/`, `domains/agents/`; daemon `sessions`, `agents`, `hub`. |
-| Plan | `plan/PlanTab.tsx` → `PlanTab` | `domains/plan/`, `domains/sessions/`, `domains/git/` |
+| Plan | `plan/PlanTab.tsx` → shared `PlanWorkspace` | `domains/plan/`, `domains/sessions/`, `domains/git/` |
 | Code review | `review/ReviewTab.tsx` → `ReviewTab`; `review/FolderReview.tsx` for folder workspaces | `domains/git/`; daemon `git`, `fs`, `worktrees`. |
 | Preview | `preview/PreviewTab.tsx` → `PreviewTab` | `domains/preview/`; daemon `preview`, `devserver`. |
 

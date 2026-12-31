@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import {
   accessChanges,
   applyChange,
+  inScope,
   matches,
   parseTodo,
   pollFrequency,
@@ -17,6 +18,17 @@ it('keeps literal issue references, languages and Unicode tags intact', () => {
   expect(matches(['iOS'], 'ios')).toBe(true);
   expect(matches(['iOS'], 'io')).toBe(false);
 });
+it('filters by repository link: everything, only unlinked, or one repository', () => {
+  expect(inScope('repo', undefined)).toBe(true);
+  expect(inScope(null, undefined)).toBe(true);
+  expect(inScope('repo', '')).toBe(false);
+  expect(inScope(null, '')).toBe(true);
+  expect(inScope(undefined, '')).toBe(true);
+  expect(inScope('repo', 'repo')).toBe(true);
+  expect(inScope('other', 'repo')).toBe(false);
+  expect(inScope(null, 'repo')).toBe(false);
+});
+
 it('ignores late row versions and handles batch removals', () => {
   expect(
     applyChange(

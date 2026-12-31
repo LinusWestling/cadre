@@ -58,7 +58,7 @@ function useMenuEntrance(
 
 export { usePopover } from './hooks/usePopover.ts';
 
-const appWindow = () => document.querySelector('.win.app') as HTMLElement | null;
+const appWindow = () => document.querySelector('.win.app, .phone.app') as HTMLElement | null;
 
 /**
  * A `.pop` dropped under its trigger, inside the trigger's positioned wrapper (`.rel`, usually the

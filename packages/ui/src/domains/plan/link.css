@@ -1,0 +1,6 @@
+/* The repository an item is linked to, on the rows of both Plan lists. */
+.plan-repo{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%}
+.plan-repo .i{flex:none}
+/* Phone to-dos: the touch sizes the phone notes view already uses. */
+.plan-scroll.phone :is(.btn,input,.plan-select,.plan-options>button){min-height:44px}
+.plan-scroll.phone :is(input,textarea){font-size:max(16px,1rem)}

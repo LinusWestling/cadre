@@ -212,15 +212,19 @@ export class SessionStore {
   }
 
   /** One file for all projects. Check the revision and derive links inside the same queue as the write. */
-  saveTask(repo: string, change: TaskChange): Promise<SessionSummary[] | undefined> {
+  saveTask(repo: string, change: TaskChange, transfer?: string): Promise<SessionSummary[] | undefined> {
     return this.#writeTasks(async () => {
       const records = this.#records();
       const previous = this.board(repo);
-      const record = change(structuredClone(previous));
+      const destination = transfer ? structuredClone(this.board(transfer)) : undefined;
+      const record = change(structuredClone(previous), destination);
       if (!record) return;
       const next = new Map(records).set(repo, record);
+      if (destination) next.set(destination.repoId, destination);
       await this.#commitTasks(next);
-      return this.#refresh(repo, record);
+      return this.#refresh(repo, record).concat(
+        destination ? this.#refresh(destination.repoId, destination) : [],
+      );
     });
   }
   #refresh(repo: string, record: RepoTasks) {

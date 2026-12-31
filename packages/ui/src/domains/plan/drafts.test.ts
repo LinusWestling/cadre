@@ -93,8 +93,39 @@ it('uses the acknowledged snapshot revision for subsequent typing after reconnec
   api.answer('plan.saveNote', (p) => ({ ...sent, ...p, revision: 7 }));
   await drafts.reconnect();
   await vi.advanceTimersByTimeAsync(1);
-  expect(api.calls.at(-1)?.params).toEqual({ id: 'a', text: 'newer', tags: ['latest'], revision: 6 });
+  expect(api.calls.at(-1)?.params).toEqual({
+    id: 'a',
+    text: 'newer',
+    tags: ['latest'],
+    revision: 6,
+    repoId: null,
+  });
   expect(drafts.snapshot().get('a')?.status).toBe('saved');
+});
+
+it('sends the repository link explicitly, so an unlinked draft unlinks', async () => {
+  const { api, drafts } = setup();
+  drafts.edit({ ...emptyNote('a'), text: 'x', repoId: 'repo' });
+  await drafts.flush('a');
+  expect(api.calls.at(-1)?.params).toMatchObject({ repoId: 'repo' });
+  drafts.edit({ ...emptyNote('a'), revision: 1, text: 'x', repoId: null });
+  await drafts.flush('a');
+  expect(api.calls.at(-1)?.params).toMatchObject({ repoId: null });
+});
+
+it('does not call a draft reconciled when only the repository link changed remotely', async () => {
+  const { api, drafts } = setup();
+  const n = { ...emptyNote('a'), text: 'mine', revision: 2 };
+  api.answer('plan.saveNote', () => {
+    throw Error('offline');
+  });
+  drafts.edit(n);
+  await drafts.flush('a');
+  api.answer('plan.readNote', () => ({ ...n, revision: 3, repoId: 'repo' }));
+  await drafts.reconnect();
+  expect(drafts.snapshot().get('a')?.error).toBeInstanceOf(ApiError);
+  expect(drafts.snapshot().get('a')?.note.repoId).toBeUndefined();
+  drafts.clear();
 });
 
 it('keeps text and tags typed while saving a conflict copy', async () => {

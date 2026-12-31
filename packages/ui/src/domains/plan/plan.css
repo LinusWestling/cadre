@@ -66,3 +66,28 @@
 .plan-sync{display:grid;gap:var(--s2);padding:var(--s3);background:var(--sunk);border:1px solid var(--line);border-radius:var(--r2);overflow-wrap:anywhere}
 .plan-sync .grow{flex:1 1 12rem}
 .plan-sync .plan-row{padding-top:var(--s2);border-top:1px solid var(--line-2)}
+
+.plan-filter{gap:var(--s2);min-width:0;max-width:min(240px,30cqi)}
+.plan-link{display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer;min-width:0;max-width:100%}
+@container plan (min-width:1050px){
+ .plan-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
+ .plan-filter{justify-self:center}
+}
+@container plan (min-width:1050px) and (max-width:1380px){
+ .plan-actions .access span{display:none}
+}
+.plan-phone{position:relative;display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden}
+.plan-phone .plan-tools{padding:4px 16px 12px}
+.plan-phone .plan-tools .seg{width:100%}
+.plan-phone .plan-tools .seg>button,.plan-phone .plan-filter{min-height:44px}
+.plan-phone .plan-filter{max-width:calc(100% - 112px);margin-right:auto;font-size:var(--t-lg)}
+.plan-phone .plan-fab{position:absolute;z-index:3;right:20px;bottom:calc(20px + env(safe-area-inset-bottom));width:54px;height:54px;border-radius:50%;box-shadow:0 6px 20px #0004}
+.plan-phone .board-lanes{scroll-snap-type:x mandatory;scroll-padding-inline:12px}
+.plan-phone .board-lane{scroll-snap-align:start;padding-bottom:100px}
+.plan-phone .board-face{min-height:48px}
+
+.plan-phone:has(.plan-notes[data-editing=true]:not([style*="display: none"])) .plan-fab{display:none}
+.plan-phone .note-list,.plan-phone .plan-todos{padding-bottom:calc(86px + var(--ph-inset-b))}
+.phone.app .plan-link,.phone.app .board-controls :is(select,button),.phone.app .pop .it{min-height:44px}
+.phone.app .plan-head :is(input,textarea,select){min-height:44px;font-size:16px}
+.phone.app .plan-head .hd{flex-wrap:wrap}

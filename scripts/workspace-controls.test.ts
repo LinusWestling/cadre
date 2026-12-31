@@ -75,6 +75,7 @@ it.skipIf(!chrome && !required)(
     expect(stdout).toContain('data-tasks="true"');
     expect(stdout).toContain('data-filter="true"');
     expect(stdout).toContain('data-plan-controls="true"');
+    expect(stdout).toContain('data-phone-plan="true"');
   },
   30000,
 );
