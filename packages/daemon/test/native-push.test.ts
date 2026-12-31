@@ -296,12 +296,12 @@ describe('ActivityKit push planning and delivery', () => {
       log,
       dropDevice: () => {},
       connectedDeviceIds: () => new Set(),
-      installBase: () => 'https://host',
+      address: () => 'https://host',
     });
     // Drain final token writes before tempDir removes the fixture at the end of the suite.
     onTestFinished(() => devices.close());
     await devices.load();
-    const code = connectPeer ? '12345678' : devices.start().code;
+    const code = connectPeer ? '12345678' : devices.start(true).typed!.code;
     if (connectPeer) devices.startConnect(connectPeer, code);
     const attempt = await devices.pair({
       code,
@@ -749,7 +749,7 @@ describe('ActivityKit push planning and delivery', () => {
     const devices = await devicesWithPush(new EventBus());
     const first = devices.nativePushTargets()[0]!;
     const b = await devices.pair({
-      code: devices.start().code,
+      code: devices.start(true).typed!.code,
       deviceName: 'B',
       kind: 'installed-app',
       peer: { key: 'B' },

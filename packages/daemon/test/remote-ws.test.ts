@@ -1,6 +1,12 @@
 import { readFile, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { CLOSE, DEFAULT_PUSH_RELAY_URL, envVar, type NativeAttention } from '@aieditor/shared';
+import {
+  CLOSE,
+  DEFAULT_PUSH_RELAY_URL,
+  envVar,
+  type NativeAttention,
+  type PairingInvitation,
+} from '@aieditor/shared';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as jsonFile from '../src/core/jsonFile.ts';
 import { type RunningDaemon, startDaemon } from '../src/daemon.ts';
@@ -22,21 +28,20 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
     await rm(dataDir, { recursive: true, force: true });
   });
 
-  /** Desktop starts pairing, the phone enters the code, the desktop confirms the words. */
+  /** Desktop starts pairing, the phone scans the QR, the desktop confirms the words. */
   async function pairPhone(name = 'Phone') {
     const desk = await connect(d.url, { token: TOKEN });
     await desk.next();
     await desk.call('events.subscribe', {
       topics: ['pairing.pending', 'pairing.resolved', 'devices.changed'],
     });
-    const code = (await desk.call('pairing.start')).result as { code: string; installUrl: string };
-    expect(code.code).toMatch(/^\d{8}$/);
-    expect(code.installUrl).toBe(`${d.url}/install`);
-    expect(code.installUrl).not.toContain(code.code);
+    const qr = new URL(((await desk.call('pairing.start')).result as PairingInvitation).qr!);
+    const secret = qr.searchParams.get('secret')!;
+    // Exactly what installed iPhone builds read.
+    expect(qr.href).toBe(`cadre://pair?v=1&secret=${secret}&host=${encodeURIComponent(d.url)}`);
+    expect(secret).toMatch(/^[A-Za-z0-9_-]{22}$/);
 
-    const phone = await connect(d.url, {
-      pairing: { code: code.code, deviceName: name, kind: 'installed-app' },
-    });
+    const phone = await connect(d.url, { pairing: { secret, deviceName: name, kind: 'installed-app' } });
     const pairing = await phone.next();
     expect(pairing).toMatchObject({ type: 'pairing' });
     expect(pairing.words).toHaveLength(3);
@@ -53,7 +58,45 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
     return { desk, phone, token: welcome.deviceToken as string, deviceId: welcome.deviceId as string };
   }
 
-  it('pairs a phone: code, word check, one-time token; stores only a hash (0600)', async () => {
+  const typedCode = async (desk: Awaited<ReturnType<typeof connect>>) =>
+    ((await desk.call('pairing.start', { typed: true })).result as PairingInvitation).typed!.code;
+
+  it('takes the secret of the QR once, and never a typed code in its place', async () => {
+    const desk = await connect(d.url, { token: TOKEN });
+    await desk.next();
+    const invitation = (await desk.call('pairing.start')).result as PairingInvitation;
+    expect(invitation.typed).toBeUndefined();
+    const secret = new URL(invitation.qr!).searchParams.get('secret')!;
+    const attempt = (pairing: { code?: string; secret?: string }, from: number) =>
+      connect(
+        d.url,
+        { pairing: { ...pairing, deviceName: 'P', kind: 'installed-app' } },
+        { headers: { 'x-forwarded-for': `203.0.113.${from}` } },
+      );
+    for (const [i, wrong] of [
+      { code: secret },
+      { code: '' },
+      { secret: '' },
+      { secret: `${secret}A` },
+    ].entries())
+      expect((await (await attempt(wrong, i)).closed).code).toBe(CLOSE.unauthorized);
+    const first = await attempt({ secret }, 10);
+    expect(await first.next()).toMatchObject({ type: 'pairing' });
+    expect((await (await attempt({ secret }, 11)).closed).code).toBe(CLOSE.unauthorized);
+
+    // Asking for a typed code ends the QR, and the other way around.
+    const unused = (await desk.call('pairing.start')).result as PairingInvitation;
+    const code = await typedCode(desk);
+    const replaced = new URL(unused.qr!).searchParams.get('secret')!;
+    expect((await (await attempt({ secret: replaced }, 12)).closed).code).toBe(CLOSE.unauthorized);
+    expect((await (await attempt({ secret: code }, 14)).closed).code).toBe(CLOSE.unauthorized);
+    await desk.call('pairing.start');
+    expect((await (await attempt({ code }, 13)).closed).code).toBe(CLOSE.unauthorized);
+    await desk.call('pairing.cancel');
+    desk.ws.close();
+  });
+
+  it('pairs a phone: QR, word check, one-time token; stores only a hash (0600)', async () => {
     const { desk, phone, token, deviceId } = await pairPhone();
     const raw = await readFile(path.join(dataDir, 'devices.json'), 'utf8');
     expect(raw).not.toContain(token);
@@ -152,7 +195,7 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
   it('a code is single use', async () => {
     const desk = await connect(d.url, { token: TOKEN });
     await desk.next();
-    const { code } = (await desk.call('pairing.start')).result as { code: string };
+    const code = await typedCode(desk);
     const a = await connect(d.url, { pairing: { code, deviceName: 'A', kind: 'browser' } });
     expect(await a.next()).toMatchObject({ type: 'pairing' });
     const b = await connect(d.url, { pairing: { code, deviceName: 'B', kind: 'browser' } });
@@ -166,7 +209,7 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
     const desk = await connect(d.url, { token: TOKEN });
     await desk.next();
     await desk.call('events.subscribe', { topics: ['pairing.pending'] });
-    const { code } = (await desk.call('pairing.start')).result as { code: string };
+    const code = await typedCode(desk);
     const phone = await connect(d.url, { pairing: { code, deviceName: 'X', kind: 'browser' } });
     await phone.next();
     const { pairingId } = (await desk.event('pairing.pending')).data as { pairingId: string };
@@ -178,7 +221,7 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
   it('five wrong codes burn the code', async () => {
     const desk = await connect(d.url, { token: TOKEN });
     await desk.next();
-    const { code } = (await desk.call('pairing.start')).result as { code: string };
+    const code = await typedCode(desk);
     const wrong = code === '00000000' ? '11111111' : '00000000';
     for (let i = 0; i < 5; i++) {
       const p = await connect(

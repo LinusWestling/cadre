@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { get, type IncomingHttpHeaders } from 'node:http';
 import path from 'node:path';
+import type { PairingInvitation } from '@aieditor/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type RunningDaemon, startDaemon } from '../src/daemon.ts';
 import { TEST_TOKEN as TOKEN, testConfig } from './support/context.ts';
@@ -77,24 +78,17 @@ describe('a remote host, as the iPhone app uses it', () => {
     expect((await fetchAs(HOST, '/api/health')).status).toBe(200);
   });
 
-  it('answers the address in the pairing QR with plain text naming the iPhone app', async () => {
-    const res = await fetchAs(HOST, '/install');
-    expect(res.status).toBe(200);
-    expect(res.headers['content-type']).toContain('text/plain');
-    expect(res.body).toContain('Cadre iPhone app');
-  });
-
   it('pairs a native app, which sends no Origin, over the remote host', async () => {
     const desk = await connect(d.url, { token: TOKEN });
     await desk.next();
     await desk.call('events.subscribe', { topics: ['pairing.pending'] });
-    const code = (await desk.call('pairing.start')).result as { code: string; installUrl: string };
-    expect(new URL(code.installUrl).pathname).toBe('/install');
+    const { qr } = (await desk.call('pairing.start')).result as PairingInvitation;
+    const secret = new URL(qr!).searchParams.get('secret')!;
 
     const headers = { host: HOST, 'x-forwarded-for': '100.64.0.9' };
     const phone = await connect(
       d.url,
-      { pairing: { code: code.code, deviceName: 'iPhone', kind: 'installed-app' } },
+      { pairing: { secret, deviceName: 'iPhone', kind: 'installed-app' } },
       { headers },
     );
     expect(await phone.next()).toMatchObject({ type: 'pairing' });

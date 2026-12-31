@@ -24,12 +24,11 @@ const status = (over: Partial<ConnectStatus> = {}): ConnectStatus => ({
 const render = (data: ConnectStatus | null, error?: Error) =>
   renderToStaticMarkup(createElement(ConnectSettings, { data, error, reload: () => {} }));
 
-it('shows one button when off, and no word of payment while no subscription is needed', () => {
+it('leaves turning on and pairing to Pair phone, and has no word of payment while no subscription is needed', () => {
   const off = render(status({ state: 'off', link: 'idle', phones: 0 }));
-  expect(off).toContain('Turn on');
   expect(off).toContain('Move Connect from another computer');
   for (const html of [off, render(status()), render(status({ link: 'offline' }))])
-    expect(html).not.toMatch(/subscription|Annual|Monthly/i);
+    expect(html).not.toMatch(/subscription|Annual|Monthly|>Turn on|>Pair /i);
   expect(app.api.call).not.toHaveBeenCalled();
 });
 
@@ -47,17 +46,12 @@ it('explains a missing password store and an account that moved away, with a way
   expect(locked).toContain('Try again');
   const gone = render(status({ state: 'gone' }));
   expect(gone).toContain('moved to another computer');
-  expect(gone).toContain('Turn on again');
+  expect(gone).toContain('Pair them again');
 });
 
 it('shows nothing without the desktop app, and the reason when the status could not be read', () => {
   expect(render(null)).toBe('');
   expect(render(null, new Error('Not now'))).toContain('Not now');
-});
-
-it('stops offering another phone at the limit', () => {
-  expect(render(status({ phones: 5 }))).toMatch(/<button[^>]*disabled=""[^>]*>Pair another phone/);
-  expect(render(status({ phones: 4 }))).not.toMatch(/<button[^>]*disabled=""[^>]*>Pair another phone/);
 });
 
 it('shows the access of a Connect phone, and nothing for another device', () => {
@@ -72,7 +66,7 @@ it('shows the access of a Connect phone, and nothing for another device', () => 
 it('draws the pairing QR without repeating its secret in the page', () => {
   const secret = newConnectSecret();
   const text = buildConnectQr({ object: 'a'.repeat(64), desktop: `12D3KooW${'a'.repeat(44)}`, secret });
-  const html = renderToStaticMarkup(createElement(QrCode, { text, secret: true }));
+  const html = renderToStaticMarkup(createElement(QrCode, { text }));
   expect(html).toContain('<path');
   expect(html).not.toContain(secret);
   expect(html).not.toContain(text.slice(0, 16));

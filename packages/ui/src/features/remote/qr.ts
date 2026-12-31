@@ -1,13 +1,13 @@
 /**
- * Minimal QR Code encoder (ISO/IEC 18004): byte mode, error correction level M, versions 1–10,
- * automatic mask choice. Enough for the pairing QR (an https install URL). No dependency.
+ * Minimal QR Code encoder (ISO/IEC 18004): byte mode, error correction level M, versions 1–15 (412 bytes),
+ * automatic mask choice. Enough for the pairing QR with the longest hostname (253). No dependency.
  * Follows the structure of Project Nayuki's public-domain-style reference implementation.
  */
 
-const ECC_PER_BLOCK_M = [-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26];
-const BLOCKS_M = [-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5];
+const ECC_PER_BLOCK_M = [-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24];
+const BLOCKS_M = [-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10];
 const FORMAT_ECL_M = 0; // format bits for level M
-const MAX_VERSION = 10;
+const MAX_VERSION = 15;
 
 function rawDataModules(ver: number): number {
   let r = (16 * ver + 128) * ver + 64;
