@@ -66,12 +66,15 @@ it.skipIf(!chrome && !required)(
       ],
       { timeout: 15000 },
     );
+    expect(stdout).toContain('data-chat-copy="true"');
+    expect(stdout).toContain('data-picker="true"');
     expect(stdout).toContain('data-board="true"');
     expect(stdout).toContain('data-access="true"');
     expect(stdout).toContain('data-integrations="true"');
     expect(stdout).toContain('data-dismiss="true"');
     expect(stdout).toContain('data-tasks="true"');
     expect(stdout).toContain('data-filter="true"');
+    expect(stdout).toContain('data-plan-controls="true"');
   },
   30000,
 );

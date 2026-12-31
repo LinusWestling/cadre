@@ -6,6 +6,7 @@ import { Segmented } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Glyph, SettingsGroup } from '../../design/layout.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
+import { Menu } from '../../design/Popover.tsx';
 import { StatusNote } from '../../design/StatusNote.tsx';
 import { ConnectorForm } from '../../domains/connectors/ConnectorForm.tsx';
 import {
@@ -102,6 +103,7 @@ export function IntegrationsSettings({
     setPage(next);
   };
   const usingAgent = useStartConnectorSetup();
+  const [addAnchor, openAdd] = useState<HTMLButtonElement | null>(null);
   useEffect(() => {
     // Opening issue access must never start an MCP command or contact a saved endpoint.
     if (connectors && conn === 'open' && !loading) observe(connectors);
@@ -167,8 +169,27 @@ export function IntegrationsSettings({
           {importer}
           {!firstUse && (
             <>
-              {add}
-              <ConnectUsingAgent onClick={() => usingAgent()} />
+              <button
+                type="button"
+                className="btn sm pri"
+                aria-haspopup="menu"
+                aria-expanded={!!addAnchor}
+                onClick={(e) => openAdd(addAnchor ? null : e.currentTarget)}
+              >
+                <Icon name="plus" size="s" /> Add integration
+              </button>
+              {addAnchor && (
+                <Menu
+                  anchor={addAnchor}
+                  align="right"
+                  onClose={() => openAdd(null)}
+                  items={[
+                    { label: 'Browse catalog', icon: 'search', run: () => switchPage('discover') },
+                    { label: 'Add manually', icon: 'plus', testid: 'connector-add', run: manual },
+                    { label: 'Connect using agent', icon: 'agent', run: () => usingAgent() },
+                  ]}
+                />
+              )}
             </>
           )}
         </div>
@@ -245,9 +266,7 @@ export function IntegrationsSettings({
                         <span className="stack grow min0">
                           <b className="cn-address">{c.name}</b>
                           <span className="xs t2">
-                            {[c.enabled && 'Chats', c.automation && 'Automations']
-                              .filter(Boolean)
-                              .join(' · ')}
+                            {`Chats ${c.enabled ? 'on' : 'off'} · Automations ${c.automation ? 'on' : 'off'}`}
                           </span>
                           <span className="sm t2 cn-address">
                             {connectorKind(c)} · {connectorDetail(c)}

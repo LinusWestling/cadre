@@ -52,3 +52,11 @@ it('blocks repeat sends while the same automation draft opens a session, then al
   expect(runSending(key)).toBe(false);
   expect(await sendRunDraft(key, async () => true)).toBe(true);
 });
+
+it('carries the chat selection through a schedule into the prepared draft', () => {
+  const preset = { provider: 'codex', backend: 'codex-acp', model: 'mock-model', effort: 'high' } as const;
+  const fields = scheduleFromChat({ ...preset, title: 'Test', repoId: 'repo' } as SessionSummary, []);
+  expect(fields).toMatchObject(preset);
+  const draft = prepareDraft({ job: { ...fields, source: { kind: 'none' } } } as AutomationRun);
+  expect(draft.preset).toEqual(preset);
+});

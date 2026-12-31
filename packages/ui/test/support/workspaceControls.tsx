@@ -13,6 +13,7 @@ import type { ApiClient } from '../../src/api/client.ts';
 import { ApiContext } from '../../src/api/context.ts';
 import { useAutomations } from '../../src/domains/automations/data.ts';
 import { Filter } from '../../src/domains/plan/Fields.tsx';
+import { MessageBubble } from '../../src/domains/sessions/components/MessageBubble.tsx';
 import { IssueAccess } from '../../src/features/settings/IssueAccess.tsx';
 import { AutomationEditor } from '../../src/tabs/agent/automations/AutomationEditor.tsx';
 import { automationDraft } from '../../src/tabs/agent/automations/model.ts';
@@ -76,6 +77,38 @@ document.body.dataset.board = String(
 
 const api = new FakeApi();
 api.state = 'open';
+const modelOptions = [{ id: 'mock-reasoning', label: 'Mock reasoning' }];
+api.answer('agents.models', () => modelOptions);
+const bubbles = document.createElement('div');
+document.body.append(bubbles);
+const bubbleRoot = createRoot(bubbles);
+flushSync(() =>
+  bubbleRoot.render(
+    <ApiContext.Provider value={{ api: api as unknown as ApiClient, conn: 'open', toast: () => {} }}>
+      {['first', 'second'].map((text) => (
+        <MessageBubble key={text} className="ag-bubble me" copy={{ text, label: 'Copy message' }}>
+          {text}
+        </MessageBubble>
+      ))}
+    </ApiContext.Provider>,
+  ),
+);
+const [one, two] = bubbles.querySelectorAll('button');
+const resting = getComputedStyle(one!).opacity === '0' && getComputedStyle(one!).pointerEvents === 'none';
+const firstMessage = bubbles.firstElementChild as HTMLElement;
+const height = bubbles.offsetHeight;
+firstMessage.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch', bubbles: true }));
+const tapped = getComputedStyle(one!).opacity === '1';
+one!.focus();
+document.body.dataset.chatCopy = String(
+  tapped &&
+    resting &&
+    getComputedStyle(one!).opacity === '1' &&
+    getComputedStyle(two!).opacity === '0' &&
+    bubbles.offsetHeight === height,
+);
+flushSync(() => bubbleRoot.unmount());
+bubbles.remove();
 let github = false;
 let sentry = false;
 let mcp: string[] = [];
@@ -93,6 +126,20 @@ function Editor() {
   const { access, loaded, confirmed, error, retry, busy, save, setAccess } = useAutomations();
   return (
     <AutomationEditor
+      agents={[
+        {
+          provider: 'codex',
+          backend: 'codex-acp',
+          installed: true,
+          mock: true,
+          login: { status: 'signed-in', method: null },
+          modes: [],
+          capabilities: { nestedSubagents: false, resume: false, list: false, fork: false, hub: false },
+          efforts: ['medium', 'high'],
+          defaultEffort: 'high',
+          models: modelOptions,
+        },
+      ]}
       startingDraft={automationDraft('repo', {
         name: 'Issues',
         prompt: 'Triage',
@@ -149,6 +196,12 @@ async function checkAccess() {
     !submit().disabled &&
     toggle().getAttribute('aria-checked') === 'true' &&
     !area.textContent?.includes('Access off');
+  const modelButton = area.querySelector<HTMLButtonElement>('[data-testid=agent-picker]')!;
+  flushSync(() => modelButton.click());
+  await flush();
+  const modelRow = area.querySelector<HTMLButtonElement>('[data-testid=model-mock-reasoning]');
+  flushSync(() => modelRow?.click());
+  flushSync(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
   const before = toggle();
   let resume!: () => void;
   api.answer(
@@ -175,6 +228,14 @@ async function checkAccess() {
   await flush();
   const revoked = submit().disabled;
   render(true);
+  const savedJob = api.calls.find((c) => c.method === 'automations.save')?.params as
+    | { input: { model?: string; backend?: string; effort?: string } }
+    | undefined;
+  document.body.dataset.picker = String(
+    savedJob?.input.model === 'mock-reasoning' &&
+      savedJob.input.backend === 'codex-acp' &&
+      savedJob.input.effort === 'high',
+  );
   document.body.dataset.access = String(
     unavailable &&
       blocked &&
@@ -350,6 +411,18 @@ async function checkTasks() {
   document.body.append(plan);
   api.answer('plan.access', () => ({ boards: {}, notes: 'none', todos: 'none', revision: 1 }));
   api.answer('plan.listTodos', () => []);
+  api.answer('plan.listNotes', () => [
+    {
+      id: 'one',
+      title: 'Release notes',
+      preview: 'Sample',
+      tags: [],
+      createdAt: 1,
+      updatedAt: 2,
+      archivedAt: null,
+      revision: 1,
+    },
+  ]);
   api.answer('session.list', () => []);
   api.answer('session.board', () => ({
     repoId: 'repo',
@@ -380,7 +453,35 @@ async function checkTasks() {
   const shown =
     plan.querySelector('[data-card="0"] .board-face') === document.activeElement &&
     (plan.querySelector('.board-lanes')?.scrollLeft ?? 0) > 0;
+  const archive = plan.querySelector('.board-card-actions [aria-label^="Archive"]');
+  const controls = plan.querySelector('.board-controls');
+  const topRight =
+    archive && controls && archive.getBoundingClientRect().bottom <= controls.getBoundingClientRect().top;
   flushSync(() => plan.querySelector<HTMLButtonElement>('[aria-label="Back to chat"]')?.click());
+  plan.style.width = '1400px';
+  const notesTab = Array.from(plan.querySelectorAll<HTMLButtonElement>('.plan-tools button')).find((b) =>
+    b.textContent?.includes('Notes'),
+  );
+  flushSync(() => notesTab?.click());
+  await flush();
+  const bounds = (selector: string) => plan.querySelector(selector)?.getBoundingClientRect();
+  const access = bounds('.plan-actions .access');
+  const create = bounds('.plan-actions .btn.pri');
+  const actions = bounds('.note-actions');
+  const note = bounds('.note-row');
+  document.body.dataset.planControls = String(
+    !!(
+      topRight &&
+      access &&
+      create &&
+      Math.abs(access.top - create.top) < 4 &&
+      access.left < create.left &&
+      note &&
+      actions &&
+      actions.left > note.left + note.width / 2 &&
+      actions.bottom <= note.bottom
+    ),
+  );
   planRoot.unmount();
   pressEscape();
   const returned = document.activeElement === rows[0];

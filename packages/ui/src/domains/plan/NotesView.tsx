@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAction } from '../../api/action.ts';
 import { ApiError } from '../../api/client.ts';
-import { IconButton } from '../../design/controls.tsx';
+import { Checkbox, IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Modal } from '../../design/Modal.tsx';
 import { useApp } from '../../state/app.tsx';
@@ -26,6 +26,8 @@ export function NotesView({ actions, mobile }: { actions?: HTMLElement | null; m
   const query = inputQuery.trim();
   const [filter, filterBy] = useState('');
   const [archived, archive] = useState(false);
+  const [managing, manage] = useState(false);
+  const [marked, mark] = useState<NoteSummary[]>([]);
   const [remove, deleting] = useState<NoteSummary[]>();
   const searchResult = useNoteSearch(query);
   const [restore, busy] = useAction(async (item: NoteSummary) => {
@@ -34,6 +36,23 @@ export function NotesView({ actions, mobile }: { actions?: HTMLElement | null; m
   });
   const open = mobile?.open ?? select;
   const close = mobile?.back ?? (() => select(undefined));
+  const [undo] = useAction(async (n: PlanNote) => {
+    await api.call('plan.archiveNote', { ...version(n), archived: false });
+    toast('Note restored');
+  });
+  // A row archives through the same owner as the editor: unsaved text is saved first, and a note
+  // that could not be saved stays in the list with its draft.
+  const [archiveRow, archiving] = useAction(async (item: NoteSummary) => {
+    const result = await drafts.archive(item.id, item);
+    if (!result) return;
+    if (target?.id === item.id) close();
+    toast('Note archived', 'info', { label: 'Undo', run: () => void undo(result) });
+  });
+  const closeArchive = () => {
+    archive(false);
+    manage(false);
+    mark([]);
+  };
   const saved = list.filter((x) => x.archivedAt);
   const active = new Map(list.filter((x) => !x.archivedAt).map((n) => [n.id, n]));
   const rows = query
@@ -125,7 +144,7 @@ export function NotesView({ actions, mobile }: { actions?: HTMLElement | null; m
               <div className="plan-empty">{query || filter ? 'No matching notes' : 'No notes yet'}</div>
             ) : (
               visible.map((n) => (
-                <div key={n.id} className="note-row">
+                <div key={n.id} className={'note-row' + (target?.id === n.id ? ' selected' : '')}>
                   <button
                     type="button"
                     aria-current={target?.id === n.id}
@@ -145,7 +164,17 @@ export function NotesView({ actions, mobile }: { actions?: HTMLElement | null; m
                     {n.preview && <span className="ell t2">{n.preview}</span>}
                     <Tags tags={n.tags} />
                   </button>
-                  <CopyButton label="Copy note" text={() => drafts.textForCopy(n)} />
+                  <span className="note-actions">
+                    <CopyButton label="Copy note" text={() => drafts.textForCopy(n)} />
+                    <IconButton
+                      ghost
+                      size="s"
+                      icon="archive"
+                      label={'Archive ' + n.title}
+                      disabled={archiving}
+                      onClick={() => archiveRow(n)}
+                    />
+                  </span>
                 </div>
               ))
             )}
@@ -171,11 +200,32 @@ export function NotesView({ actions, mobile }: { actions?: HTMLElement | null; m
       {archived && (
         <Modal
           title={'Archived notes · ' + saved.length}
-          onClose={() => archive(false)}
-          footer={
+          className="plan-head"
+          onClose={closeArchive}
+          actions={
             !!saved.length && (
-              <button type="button" className="btn danger" onClick={() => deleting(saved)}>
-                Delete all
+              <button
+                type="button"
+                className="btn ghost"
+                aria-pressed={managing}
+                onClick={() => {
+                  manage(!managing);
+                  mark([]);
+                }}
+              >
+                {managing ? 'Done' : 'Manage'}
+              </button>
+            )
+          }
+          footer={
+            managing && (
+              <button
+                type="button"
+                className="btn danger"
+                disabled={!marked.length}
+                onClick={() => deleting(marked)}
+              >
+                Delete selected · {marked.length}
               </button>
             )
           }
@@ -185,17 +235,22 @@ export function NotesView({ actions, mobile }: { actions?: HTMLElement | null; m
               ? 'No archived notes'
               : saved.map((n) => (
                   <div className="plan-row" key={n.id}>
+                    {managing && (
+                      <Checkbox
+                        on={marked.includes(n)}
+                        onChange={(on) => mark(on ? [...marked, n] : marked.filter((x) => x.id !== n.id))}
+                        label={'Select ' + n.title}
+                      />
+                    )}
                     <span className="ell grow">{n.title}</span>
-                    <CopyButton label="Copy note" text={() => drafts.textForCopy(n)} />
-                    <button type="button" className="btn" disabled={busy} onClick={() => restore(n)}>
-                      Restore
-                    </button>
-                    <IconButton
-                      icon="trash"
-                      label={'Delete ' + n.title}
-                      ghost
-                      onClick={() => deleting([n])}
-                    />
+                    {managing ? null : (
+                      <>
+                        <button type="button" className="btn" disabled={busy} onClick={() => restore(n)}>
+                          Restore
+                        </button>
+                        <CopyButton label="Copy note" text={() => drafts.textForCopy(n)} />
+                      </>
+                    )}
                   </div>
                 ))}
           </div>
@@ -263,9 +318,9 @@ function Editor({
   });
   const [archive, busy] = useAction(async (n: PlanNote) => {
     const request = generation.current;
-    if (!(await drafts.flush(id)) || !active.current || generation.current !== request) return;
-    const snapshot = drafts.snapshot().get(id)?.note ?? n;
-    const result = await api.call('plan.archiveNote', { ...version(snapshot), archived: true });
+    const result = await drafts.archive(id, n);
+    if (!result) return;
+    // Text typed while the archive was on its way keeps its draft; the note itself is gone.
     if (active.current && request === generation.current) {
       drafts.discard(id);
       close();
@@ -315,6 +370,7 @@ function Editor({
                     ? 'Saved'
                     : 'New note'}
         </span>
+        <CopyButton label="Copy note" text={note.text} />
         <IconButton label="Export text" icon="download" ghost onClick={() => download(note)} />
         <IconButton
           label="Archive note"
@@ -378,7 +434,6 @@ function Editor({
         onChange={(e) => edit({ ...note, text: e.target.value })}
         onBlur={() => drafts.flush(id)}
       />
-      <CopyButton label="Copy note" text={note.text} />
       <input
         className="plan-input"
         aria-label="Note tags"

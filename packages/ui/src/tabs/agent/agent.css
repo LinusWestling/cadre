@@ -409,13 +409,6 @@ textarea.in.ag-ta {
   padding-left: 30px;
   min-width: 0;
 }
-.ag-bubble.ag-agent + .copy-text {
-  align-self: flex-start;
-  margin: calc(-1 * var(--s1h)) 0 0 calc(-1 * var(--s1));
-}
-.ag-user .copy-text {
-  margin-right: calc(-1 * var(--s1));
-}
 .ag-bubble.ag-agent {
   align-self: flex-start;
   max-width: 100%;

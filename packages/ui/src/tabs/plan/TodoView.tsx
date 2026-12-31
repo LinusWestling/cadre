@@ -13,6 +13,7 @@ import { matches, parseTodo, promotionCheckout, version } from '../../domains/pl
 import { useApp } from '../../state/app.tsx';
 import { listedRepos } from '../../state/repoLabel.ts';
 import { ImportIssues } from './ImportIssues.tsx';
+import { promoteTodo, type TodoDraft } from './promote.ts';
 
 export function TodoView({
   actions,
@@ -108,8 +109,9 @@ export function TodoView({
               {item.source.repo} #{item.source.number}
             </a>
           )}
-          <CopyButton label="Copy to-do" text={item.text} />
         </div>
+        {/* Copy stays on the text's line instead of taking one of its own. */}
+        <CopyButton label="Copy to-do" text={item.text} />
         <Tags tags={item.tags} />
         {complete ? (
           <IconButton
@@ -239,96 +241,171 @@ export function TodoView({
           </div>
         )}
       </div>
-      {edit && <Edit item={edit} close={() => editing(undefined)} />}
+      {edit && <Edit item={edit} close={() => editing(undefined)} show={showBoard} />}
       {remove && <DeleteItems items={remove} close={() => deleting(undefined)} />}
-      {promote && <Promote item={promote} close={() => promoting(undefined)} show={showBoard} />}
+      {promote && (
+        <Promote
+          item={promote}
+          cancel={() => promoting(undefined)}
+          done={() => promoting(undefined)}
+          show={showBoard}
+        />
+      )}
       {importing && <ImportIssues items={list} close={() => showImport(false)} />}
     </div>
   );
 }
 
-function Edit({ item, close }: { item: PlanTodo; close: () => void }) {
+function Edit({ item, close, show }: { item: PlanTodo; close: () => void; show: (id: string) => void }) {
   const { api } = useApp();
+  // `base` is the last acknowledged version: what a save, or a promotion's save, wrote.
+  const [base, setBase] = useState(item);
   const [text, type] = useState(item.text);
   const [tags, tag] = useState(item.tags.join(' '));
+  const [moving, move] = useState(false);
+  const parsed = parseTodo(text, tags.split(/[ ,]+/));
+  const dirty = text !== base.text || tags !== base.tags.join(' ');
   const [save, busy] = useAction(async () => {
-    await api.call('plan.saveTodo', { ...version(item), ...parseTodo(text, tags.split(/[ ,]+/)) });
+    const saved = await api.call('plan.saveTodo', { ...version(base), ...parsed });
+    setBase(saved);
     close();
   });
   return (
-    <Modal
-      title="Edit to-do"
-      onClose={() => {
-        if (!busy) close();
-      }}
-      footer={
-        <>
-          <button type="button" className="btn ghost" disabled={busy} onClick={close}>
-            Cancel
-          </button>
-          <button type="submit" form="plan-edit" className="btn pri" disabled={busy || !text.trim()}>
-            Save
-          </button>
-        </>
-      }
-    >
-      <form
-        id="plan-edit"
-        className="plan-stack"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!busy) void save();
-        }}
-      >
-        <label className="plan-label">
-          To-do
-          <input
-            readOnly={busy}
-            className="plan-input"
-            value={text}
-            maxLength={500}
-            onChange={(e) => type(e.target.value)}
-          />
-        </label>
-        <label className="plan-label">
-          Tags
-          <input readOnly={busy} className="plan-input" value={tags} onChange={(e) => tag(e.target.value)} />
-        </label>
-      </form>
-    </Modal>
+    <>
+      {!moving && (
+        <Modal
+          title="Edit to-do"
+          className="plan-head"
+          onClose={() => {
+            if (!busy) close();
+          }}
+          actions={
+            <>
+              <CopyButton label="Copy to-do" text={text} />
+              <button
+                type="button"
+                className="btn ghost"
+                disabled={busy || !text.trim()}
+                onClick={() => move(true)}
+              >
+                <Icon name="toBoard" size="s" />
+                Move to board
+              </button>
+            </>
+          }
+          footer={
+            <>
+              <button type="button" className="btn ghost" disabled={busy} onClick={close}>
+                Cancel
+              </button>
+              <button type="submit" form="plan-edit" className="btn pri" disabled={busy || !text.trim()}>
+                Save
+              </button>
+            </>
+          }
+        >
+          <form
+            id="plan-edit"
+            className="plan-stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!busy) void save();
+            }}
+          >
+            <label className="plan-label">
+              To-do
+              <input
+                readOnly={busy}
+                className="plan-input"
+                value={text}
+                maxLength={500}
+                onChange={(e) => type(e.target.value)}
+              />
+            </label>
+            <label className="plan-label">
+              Tags
+              <input
+                readOnly={busy}
+                className="plan-input"
+                value={tags}
+                onChange={(e) => tag(e.target.value)}
+              />
+            </label>
+          </form>
+        </Modal>
+      )}
+      {moving && (
+        <Promote
+          item={base}
+          draft={dirty ? parsed : undefined}
+          editor
+          cancel={() => move(false)}
+          done={() => {
+            move(false);
+            close();
+          }}
+          saved={(next) => {
+            setBase(next);
+            type(next.text);
+            tag(next.tags.join(' '));
+          }}
+          show={show}
+        />
+      )}
+    </>
   );
 }
 
-function Promote({ item, close, show }: { item: PlanTodo; close: () => void; show: (id: string) => void }) {
+function Promote({
+  item,
+  draft,
+  editor = false,
+  cancel,
+  done,
+  saved,
+  show,
+}: {
+  item: PlanTodo;
+  /** Unsaved edits from the to-do editor: they are saved before the task is created. */
+  draft?: TodoDraft;
+  /** Opened from the to-do editor: the way back returns to it. */
+  editor?: boolean;
+  cancel: () => void;
+  done: () => void;
+  saved?: (todo: PlanTodo) => void;
+  show: (id: string) => void;
+}) {
   const { api, repo, repos, setRepo, labelOf, toast } = useApp();
   const choices = listedRepos(repos);
   const [id, choose] = useState(() => promotionCheckout(item, choices, repo?.id));
   const { openFolder, available } = useOpenRepository((r) => choose(r.id));
-  const tooLong = item.text.length > TASK_LIMITS.title;
+  const text = draft?.text ?? item.text;
+  const tooLong = text.length > TASK_LIMITS.title;
+  const destination = choices.find((r) => r.id === id);
   const [create, busy] = useAction(async () => {
-    const project = await api.call('repo.get', { repoId: id });
-    const result = await api.call('plan.promote', { ...version(item), repoId: id });
-    close();
-    setRepo(project);
+    const result = await promoteTodo(api, item, id, draft, saved);
+    done();
+    setRepo(result.project);
     show(result.taskId);
     toast('Task created', 'info', {
       label: 'Show task',
       run: () => {
-        setRepo(project);
+        setRepo(result.project);
         show(result.taskId);
       },
     });
   });
   return (
     <Modal
-      title="Create board task"
+      title="Move to board"
+      className="plan-head"
       onClose={() => {
-        if (!busy) close();
+        if (!busy) cancel();
       }}
       footer={
         <>
-          <button type="button" className="btn ghost" disabled={busy} onClick={close}>
-            Cancel
+          <button type="button" className="btn ghost" disabled={busy} onClick={cancel}>
+            {editor ? 'Back' : 'Cancel'}
           </button>
           <button
             type="button"
@@ -336,13 +413,13 @@ function Promote({ item, close, show }: { item: PlanTodo; close: () => void; sho
             onClick={() => create()}
             disabled={busy || !id || tooLong}
           >
-            {busy ? 'Creating…' : 'Create task'}
+            {busy ? (draft ? 'Saving…' : 'Creating…') : draft ? 'Save & move' : 'Move to board'}
           </button>
         </>
       }
     >
       <div className="plan-stack">
-        <b>{item.text}</b>
+        <b>{text}</b>
         {item.target && <span className="t2">Retry with any checkout of the original repository.</span>}
         {tooLong && <span role="alert">Shorten the title to {TASK_LIMITS.title} characters first.</span>}
         {choices.length > 0 ? (
@@ -368,6 +445,13 @@ function Promote({ item, close, show }: { item: PlanTodo; close: () => void; sho
             </button>
           )
         )}
+        {/* The destination is confirmed here, before anything is saved or created. */}
+        <div className="plan-destination">
+          Destination → Board{destination ? ` · ${labelOf(destination)}` : ''}
+          <span className="t2">
+            {draft ? 'Save your edits and create a linked task.' : 'Create a linked task using this title.'}
+          </span>
+        </div>
       </div>
     </Modal>
   );

@@ -7,6 +7,8 @@ textarea.plan-input{padding-block:var(--s2);line-height:1.5;resize:vertical}
 .plan-tags>span{display:block;color:var(--ac-text);background:var(--ac-soft);font-weight:550;font-size:var(--t-sm);padding:3px 7px;border-radius:6px;max-width:100%}
 .plan-tags>span:nth-child(even){color:var(--cold);background:color-mix(in srgb,var(--cold) 10%,transparent)}
 .plan-stack{display:flex;flex-direction:column;gap:var(--s3);min-height:0}
+/* A Plan dialog with header actions wraps them under the title instead of pushing them out of the box. */
+.modal.plan-head>.hd{flex-wrap:wrap;row-gap:var(--s1h)}
 .plan-row{display:flex;gap:var(--s2);align-items:center;min-width:0}
 .plan-row>.grow{min-width:0}
 .plan-label{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s1h);font-size:var(--t-sm);color:var(--text-2)}

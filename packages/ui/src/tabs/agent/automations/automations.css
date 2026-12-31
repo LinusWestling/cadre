@@ -409,11 +409,6 @@
   gap: var(--s1);
 }
 
-.auto-writerbar select {
-  color: var(--text);
-  padding-left: 3px;
-}
-
 .automations .auto-template {
   color: var(--ac-text);
 }

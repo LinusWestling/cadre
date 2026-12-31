@@ -8,6 +8,9 @@ export function IssueAccess() {
   const disabled = busy || !confirmed;
   return (
     <SettingsGroup title="Issue polling">
+      <div className="settings-block t2 sm">
+        Schedules use read access separate from MCP tools in chats and automation drafts.
+      </div>
       {error && (
         <div className="settings-block warn-t" role="alert">
           {error}{' '}
@@ -31,7 +34,13 @@ export function IssueAccess() {
       <div className="settings-row">
         <div className="stack grow">
           <b>Sentry</b>
-          <span className="t3 xs">{access.sentry ? 'Token saved · ' : ''}Unresolved issues</span>
+          <span className="t3 xs">
+            {loaded
+              ? access.sentry
+                ? 'Token saved · Read only'
+                : 'Disconnected · No issue reads'
+              : 'Unresolved issues'}
+          </span>
         </div>
         <IssueGrant
           service="sentry"

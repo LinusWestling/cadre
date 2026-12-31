@@ -7,13 +7,16 @@ import {
 } from '@aieditor/shared';
 import { useState } from 'react';
 import { useAction } from '../../api/action.ts';
+import { IconButton } from '../../design/controls.tsx';
 import { ConfirmModal, Modal } from '../../design/Modal.tsx';
 import { StatusNote } from '../../design/StatusNote.tsx';
+import { CopyButton } from '../../domains/CopyButton.tsx';
 import { CriteriaEditor } from '../../domains/sessions/components/TaskEditor.tsx';
 import { useTaskArchive } from '../../domains/sessions/data.ts';
 import { taskStatus } from '../../domains/sessions/task.ts';
 import { useApp } from '../../state/app.tsx';
 import { BoardChat } from './BoardChat.tsx';
+import { cardText } from './board.ts';
 
 export function BoardEditor({
   board,
@@ -102,22 +105,30 @@ export function BoardEditor({
       onClose={() => {
         if (!busy) close();
       }}
-      className="board-editor"
-      footer={
-        <>
-          {initial && (
-            <button
-              type="button"
-              className="btn ghost"
+      className="board-editor plan-head"
+      actions={
+        initial && (
+          <>
+            {/* Copy takes the draft in the editor, not the version the dialog opened with. */}
+            <CopyButton
+              label="Copy task"
+              text={() => cardText({ ...initial, title, description, criteria })}
+            />
+            <IconButton
+              icon="archive"
+              ghost
+              size="s"
+              label={dirty ? 'Save changes before archiving' : 'Archive task'}
               disabled={busy || dirty || stale}
               onClick={async () => {
                 if (await archive(board.repoId, initial.revision, initial.id)) close();
               }}
-            >
-              Archive
-            </button>
-          )}
-          <span className="sp" />
+            />
+          </>
+        )
+      }
+      footer={
+        <>
           <button type="button" className="btn ghost" disabled={busy} onClick={close}>
             Cancel
           </button>

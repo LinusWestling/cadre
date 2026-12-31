@@ -140,6 +140,25 @@ it('does not restart over new edits while another save finishes', async () => {
   expect(restart).toHaveBeenCalledOnce();
 });
 
+it('archives the revision a pending draft was saved at, and archives nothing when that save fails', async () => {
+  const { api, drafts } = setup();
+  api.answer('plan.archiveNote', (p) => ({ ...emptyNote(p.id), revision: p.revision, archivedAt: 1 }));
+  const note = { ...emptyNote('a'), revision: 3, text: 'saved' };
+  drafts.edit({ ...note, text: 'edited' });
+  const archived = await drafts.archive('a', note);
+  expect(api.calls.map((call) => call.method)).toEqual(['plan.saveNote', 'plan.archiveNote']);
+  expect(api.calls.at(-1)?.params).toEqual({ id: 'a', revision: 4, archived: true });
+  expect(archived?.archivedAt).toBe(1);
+
+  api.answer('plan.saveNote', () => {
+    throw new Error('offline');
+  });
+  drafts.edit({ ...note, text: 'again' });
+  expect(await drafts.archive('a', note)).toBeUndefined();
+  expect(api.callsOf('plan.archiveNote')).toBe(1);
+  expect(drafts.snapshot().get('a')).toMatchObject({ status: 'failed', note: { text: 'again' } });
+});
+
 it('copies a full note on demand and prefers local edits, but never a stale saved snapshot', async () => {
   const { api, drafts } = setup();
   const note = { ...emptyNote('a'), text: 'Title\nPreview\nFull body' };

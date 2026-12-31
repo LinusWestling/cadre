@@ -1,15 +1,19 @@
 import {
+  type AgentBackendInfo,
   type Automation,
   type AutomationInput,
   type AutomationState,
   automationInput,
+  type BackendId,
   type Connector,
-  PROVIDER_IDS,
-  PROVIDERS,
+  type ProviderId,
 } from '@aieditor/shared';
 import { useCallback, useRef, useState } from 'react';
 import { ChoiceRow, Icon, IconButton, Menu, Segmented, useNow } from '../../../design/index.ts';
+import { AgentPicker } from '../../../domains/agents/ModelPicker.tsx';
+import { lastPickFor, newChatPreset } from '../../../domains/agents/picks.ts';
 import { IssueGrant, type SaveGrant } from '../../../domains/automations/IssueGrant.tsx';
+import { readyForProvider, setupReady } from '../../../domains/onboarding/logic.ts';
 import {
   applyTemplate,
   changeScheduleKind,
@@ -75,6 +79,7 @@ function TemplateMenu({ onPick }: { onPick: (template: (typeof templates)[number
 }
 
 function EditorSchedule({
+  source,
   accessError,
   existing,
   schedule,
@@ -84,6 +89,7 @@ function EditorSchedule({
 }: {
   existing: Automation | undefined;
   accessError: string | null;
+  source: Source;
   schedule: Schedule;
   enabled: boolean;
   allowed: boolean | undefined;
@@ -178,9 +184,18 @@ function EditorSchedule({
         <div className="auto-upcoming" role="status">
           {accessError ? 'Access unavailable' : 'Checking access…'}
         </div>
+      ) : !allowed ? (
+        <div className="auto-upcoming" role="status">
+          {source.kind === 'github'
+            ? 'Enable GitHub issue reads under Input'
+            : source.kind === 'sentry'
+              ? 'Connect Sentry under Input'
+              : 'Choose an available connection under Input'}
+        </div>
       ) : (
         <Upcoming on={enabled} allowed={allowed} next={draftNextTime(schedule, now, existing)} now={now} />
       )}
+      <p className="sm t2 m0">Each run prepares a draft. You choose when to send it.</p>
     </section>
   );
 }
@@ -290,6 +305,7 @@ function EditorSource({
 }
 
 export function AutomationEditor({
+  agents = null,
   startingDraft,
   existing,
   repos,
@@ -305,6 +321,7 @@ export function AutomationEditor({
   onSave,
   onIntegrations,
 }: {
+  agents?: AgentBackendInfo[] | null;
   startingDraft: AutomationInput;
   existing: Automation | undefined;
   repos: { id: string; label: string }[];
@@ -322,6 +339,14 @@ export function AutomationEditor({
   onIntegrations: (name?: string) => void;
 }) {
   const [draft, setDraft] = useState(startingDraft);
+  const available = agents?.filter(setupReady) ?? null;
+  const [backends, setBackends] = useState<Partial<Record<ProviderId, BackendId>>>({});
+  const infoFor = (p: ProviderId) =>
+    readyForProvider(
+      available ?? [],
+      p,
+      backends[p] ?? (p === draft.provider ? draft.backend : undefined) ?? lastPickFor(p).backend,
+    );
   const [problem, setProblem] = useState('');
   const update = (patch: Partial<AutomationInput>) => {
     setProblem('');
@@ -431,20 +456,22 @@ export function AutomationEditor({
                 onChange={(e) => update({ prompt: e.target.value })}
               />
               <div className="auto-writerbar">
-                <span>
-                  <Icon name="agent" />
-                  <Pick
-                    aria-label="Agent"
-                    value={draft.provider}
-                    onChange={(e) => update({ provider: e.target.value as AutomationInput['provider'] })}
-                  >
-                    {PROVIDER_IDS.map((provider) => (
-                      <option key={provider} value={provider}>
-                        {PROVIDERS[provider].label}
-                      </option>
-                    ))}
-                  </Pick>
-                </span>
+                <AgentPicker
+                  agents={available}
+                  provider={draft.provider}
+                  model={draft.model}
+                  infoFor={infoFor}
+                  onBackend={(p, backend) => {
+                    if (backend === infoFor(p)?.backend) return;
+                    setBackends((current) => ({ ...current, [p]: backend }));
+                    if (p === draft.provider) update({ backend, model: undefined, effort: undefined });
+                  }}
+                  onPick={(p, model) => update(newChatPreset(p, model, infoFor(p)))}
+                  effort={{
+                    value: draft.effort,
+                    onChange: (effort) => update({ effort, backend: infoFor(draft.provider)?.backend }),
+                  }}
+                />
                 <span>
                   <Icon name="term" />
                   Manual send
@@ -469,6 +496,7 @@ export function AutomationEditor({
           </div>
           <div className="auto-stack">
             <EditorSchedule
+              source={draft.source}
               accessError={accessError}
               existing={existing}
               schedule={draft.schedule}

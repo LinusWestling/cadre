@@ -1,4 +1,4 @@
-import type { Automation, AutomationInput, AutomationRun } from '@aieditor/shared';
+import type { AgentBackendInfo, Automation, AutomationInput, AutomationRun } from '@aieditor/shared';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ConfirmModal, Empty, Icon, IconButton, Segmented, Toggle, useNow } from '../../../design/index.ts';
 import { useAutomations } from '../../../domains/automations/data.ts';
@@ -36,10 +36,12 @@ const TABS = [
 ] as const;
 
 export function Automations({
+  agents = null,
   initial,
   onContinue,
   onIntegrations,
 }: {
+  agents?: AgentBackendInfo[] | null;
   initial?: Partial<AutomationInput>;
   onContinue: (run: AutomationRun) => void;
   onIntegrations: (name?: string) => void;
@@ -141,6 +143,7 @@ export function Automations({
     }
     return (
       <AutomationEditor
+        agents={agents}
         existing={visibleJobs.find((job) => job.id === origin.existing?.id)}
         startingDraft={origin.draft}
         repos={repoOptions}

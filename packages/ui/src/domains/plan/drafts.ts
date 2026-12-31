@@ -49,6 +49,17 @@ export class NoteDrafts {
     if (draft && (draft.status !== 'saved' || draft.note.revision >= revision)) return draft.note.text;
     return this.#api.call('plan.readNote', { id }).then((note) => note.text);
   }
+  /**
+   * Archive a note from a row or the editor: save what is still unsaved first, then archive the
+   * revision that save acknowledged. Returns undefined when the draft could not be saved, so the
+   * caller keeps the text and the note stays where it is. Discarding the draft stays with the caller,
+   * which knows whether newer typing arrived meanwhile.
+   */
+  async archive(id: string, fallback: PlanVersion) {
+    if (!(await this.flush(id))) return undefined;
+    const note = this.#all.get(id)?.note ?? fallback;
+    return this.#api.call('plan.archiveNote', { ...version(note), archived: true });
+  }
   discard(id: string) {
     this.#stop(id);
     this.#publish(id);

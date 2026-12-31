@@ -6,6 +6,13 @@ import { usePref } from '../../design/hooks/usePref.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Modal } from '../../design/Modal.tsx';
 import { useBoardRoot, usePlanAccess } from '../../domains/plan/data.ts';
+import {
+  ACCESS_LEVELS,
+  ACCESS_SCOPES,
+  type AccessKey,
+  type AccessLevels,
+  accessChanges,
+} from '../../domains/plan/logic.ts';
 import { NotesView } from '../../domains/plan/NotesView.tsx';
 import { useApp } from '../../state/app.tsx';
 import { takeBoardRequest, usePlanMode } from '../../state/plan.ts';
@@ -18,23 +25,37 @@ const modes = [
   { value: 'notes', label: 'Notes', icon: 'notes' },
   { value: 'board', label: 'Board', icon: 'board' },
 ] as const;
-const grants = [
-  { value: 'none', label: 'None' },
-  { value: 'read', label: 'Read only' },
-  { value: 'admin', label: 'Admin' },
-] as const;
 function Access({ initial, close }: { initial: PlanAccess; close: () => void }) {
   const { api, repo, labelOf } = useApp();
   const [project] = useState(repo);
   const root = useBoardRoot(project?.id);
-  const [changes, set] = useState<Partial<Record<'todos' | 'notes' | 'board', PlanLevel>>>({});
+  const [changes, set] = useState<Partial<Record<AccessKey, PlanLevel>>>({});
   const board = root.data ? (initial.boards[root.data] ?? 'none') : 'none';
-  const levels = { todos: initial.todos, notes: initial.notes, board, ...changes };
+  const before: AccessLevels = { todos: initial.todos, notes: initial.notes, board };
+  const levels: AccessLevels = { ...before, ...changes };
   const [save, busy] = useAction(async () => {
     await api.call('plan.setAccess', { ...levels, repoId: root.data, revision: initial.revision });
     close();
   });
-  const dirty = levels.todos !== initial.todos || levels.notes !== initial.notes || levels.board !== board;
+  const pending = accessChanges(before, levels);
+  const grant = ({ key, label, icon, scope }: (typeof ACCESS_SCOPES)[number]) => (
+    <div className="plan-grant" key={key}>
+      <b>
+        <Icon name={icon} size="s" />
+        {label}
+      </b>
+      {scope === 'repository' && !root.data ? (
+        project && <span className="t2">{root.error?.message ?? 'Loading…'}</span>
+      ) : (
+        <Segmented
+          value={levels[key]}
+          options={busy ? ACCESS_LEVELS.map((level) => ({ ...level, disabled: true })) : ACCESS_LEVELS}
+          ariaLabel={label}
+          onChange={(v) => set({ ...changes, [key]: v })}
+        />
+      )}
+    </div>
+  );
   return (
     <Modal
       title="Agent access"
@@ -48,36 +69,31 @@ function Access({ initial, close }: { initial: PlanAccess; close: () => void }) 
           <button type="button" className="btn ghost" onClick={close} disabled={busy}>
             Cancel
           </button>
-          <button type="button" className="btn pri" onClick={() => save()} disabled={!dirty || busy}>
+          <button type="button" className="btn pri" onClick={() => save()} disabled={!pending.length || busy}>
             {busy ? 'Saving…' : 'Save changes'}
           </button>
         </>
       }
     >
-      {modes.map(({ label, value, icon }) => (
-        <div className="plan-grant" key={value}>
-          <div>
-            <b>
-              <Icon name={icon} size="s" />
-              {label}
-            </b>
-            <div className="t2 xs ell">
-              {value === 'board' ? (project ? labelOf(project) : 'Open a repository') : 'All repositories'}
-            </div>
-          </div>
-          {value !== 'board' || root.data ? (
-            <Segmented
-              value={levels[value]}
-              options={busy ? grants.map((g) => ({ ...g, disabled: true })) : grants}
-              ariaLabel={label}
-              onChange={(v) => set({ ...changes, [value]: v })}
-            />
-          ) : (
-            project && <span className="t2">{root.error?.message ?? 'Loading…'}</span>
-          )}
+      {/* The scope is the heading, not a subtitle: what is global and what belongs to this repository. */}
+      <div className="plan-access-group">
+        <h3>All repositories</h3>
+        {ACCESS_SCOPES.filter((scope) => scope.scope === 'global').map(grant)}
+      </div>
+      <div className="plan-access-group">
+        <h3>{project ? `This repository · ${labelOf(project)}` : 'This repository'}</h3>
+        {ACCESS_SCOPES.filter((scope) => scope.scope === 'repository').map(grant)}
+      </div>
+      {!!pending.length && (
+        <div className="plan-access-summary" role="status">
+          {pending.map((change) => (
+            <div key={change.key}>{change.text}</div>
+          ))}
         </div>
-      ))}
-      <div className="t2 sm">Admin can edit and archive. Permanent deletion needs your confirmation.</div>
+      )}
+      <div className="t2 sm plan-access-note">
+        Admin can edit and archive. Permanent deletion needs your confirmation.
+      </div>
     </Modal>
   );
 }
@@ -122,9 +138,15 @@ export function PlanTab() {
         </button>
       )}
       <Segmented size="navigation" value={mode} options={modes} onChange={select} ariaLabel="Plan" />
+    </div>
+  );
+  // Agent access belongs with the page actions, not with the view switch: it stays with them when
+  // the toolbar wraps onto a second row.
+  const pageActions = (
+    <div className="plan-actions">
       <button
         type="button"
-        className="btn ghost"
+        className="btn ghost access"
         aria-label="Agent access"
         title="Agent access"
         onClick={() => show(access.value)}
@@ -133,6 +155,7 @@ export function PlanTab() {
         <Icon name="spark" />
         <span>Agent access</span>
       </button>
+      <div className="plan-row" ref={slot} />
     </div>
   );
   return (
@@ -150,7 +173,7 @@ export function PlanTab() {
       )}
       <div className="plan-toolbar">
         {tools}
-        <div className="plan-row" ref={slot} />
+        {pageActions}
       </div>
       <Activity mode={mode === 'todos' ? 'visible' : 'hidden'}>
         <TodoView

@@ -7,6 +7,7 @@ import { AutomationDetail } from './AutomationDetail.tsx';
 import { Automations } from './Automations.tsx';
 import { automationDraft } from './model.ts';
 
+vi.mock('../../../domains/agents/data.ts', () => ({ useModels: () => [] }));
 vi.mock('../../../state/app.tsx', () => ({
   useApp: () => ({
     repos: [
@@ -157,10 +158,12 @@ it('distinguishes the first check, a failed check and a denied grant in the sche
     expect(failed).not.toContain('Access off');
     Object.assign(status, { loaded: true, confirmed: true, error: null });
     expect(editor()).toContain('aria-checked="false"');
+    expect(editor()).toContain('Enable GitHub issue reads under Input');
     status.github = true;
     const enabled = editor();
     expect(enabled).toContain('aria-checked="true"');
     expect(enabled).not.toContain('Access off');
+    expect(enabled).toContain('You choose when to send it.');
     expect(enabled).toMatch(/class="seg navigation"/);
     expect(enabled).not.toMatch(/type="submit"[^>]*disabled/);
   } finally {

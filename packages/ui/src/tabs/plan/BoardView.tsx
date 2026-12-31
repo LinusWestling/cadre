@@ -368,18 +368,40 @@ function Lanes({
                   }}
                   onDragEnd={clear}
                 >
-                  <button
-                    className="bare board-face"
-                    disabled={moving}
-                    type="button"
-                    onClick={() => edit(column.id, task)}
-                  >
-                    <strong>{task.title}</strong>
-                    <span className="sm t2">
-                      {taskRowText(task)}
-                      {status && ` · Chat ${chatStatus.get(status)}`}
+                  <div className="board-top row">
+                    <button
+                      className="bare board-face grow"
+                      disabled={moving}
+                      type="button"
+                      onClick={() => edit(column.id, task)}
+                    >
+                      <strong>{task.title}</strong>
+                      <span className="sm t2">
+                        {taskRowText(task)}
+                        {status && ` · Chat ${chatStatus.get(status)}`}
+                      </span>
+                    </button>
+                    {/* Copy and Archive own the top right; the footer below keeps movement only. */}
+                    <span className="board-card-actions">
+                      <CopyButton label="Copy card" text={() => cardText(task)} />
+                      <IconButton
+                        icon="archive"
+                        ghost
+                        size="s"
+                        label={`Archive ${task.title}`}
+                        disabled={archiving || !!moving}
+                        onClick={async () => {
+                          const next = column.taskIds[i + 1] ?? column.taskIds[i - 1];
+                          const lane = nodes.current.get(id)?.closest('section');
+                          if (await archive(board.repoId, task.revision, id))
+                            requestAnimationFrame(() => {
+                              if (document.activeElement === document.body)
+                                (nodes.current.get(next ?? '') ?? lane)?.querySelector('button')?.focus();
+                            });
+                        }}
+                      />
                     </span>
-                  </button>
+                  </div>
                   {moving ? (
                     <StatusNote
                       tone="busy"
@@ -387,7 +409,6 @@ function Lanes({
                     />
                   ) : (
                     <div className="board-controls row">
-                      <CopyButton label="Copy card" text={() => cardText(task)} />
                       <select
                         aria-label={`Move ${task.title} to column`}
                         value={column.id}
@@ -420,21 +441,6 @@ function Lanes({
                       >
                         ↓
                       </button>
-                      <IconButton
-                        icon="archive"
-                        ghost
-                        label={`Archive ${task.title}`}
-                        disabled={archiving}
-                        onClick={async () => {
-                          const next = column.taskIds[i + 1] ?? column.taskIds[i - 1];
-                          const lane = nodes.current.get(id)?.closest('section');
-                          if (await archive(board.repoId, task.revision, id))
-                            requestAnimationFrame(() => {
-                              if (document.activeElement === document.body)
-                                (nodes.current.get(next ?? '') ?? lane)?.querySelector('button')?.focus();
-                            });
-                        }}
-                      />
                     </div>
                   )}
                   {state?.failed &&
