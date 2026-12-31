@@ -92,6 +92,7 @@ const FULL = {
   backends: z.object(shape(BACKEND_IDS, backendEntry)).partial().strict(),
   providerConcurrency: z.object(shape(PROVIDER_IDS, providerCap)).partial().strict(),
   usageWarnPct: z.number().int().min(50).max(100),
+  usageWarn: z.boolean(),
   idleSleepMin: z.number().int().min(0).max(1440),
   memoryLimitMb: z.number().int().min(0).max(65536),
   memoryStopMb: z.number().int().min(0).max(262144),

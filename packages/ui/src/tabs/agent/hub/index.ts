@@ -3,8 +3,7 @@
  * - <ReportActions child /> for worktrees linked to session reports
  * - <AutoDelegateControl session sessions menuButton /> in the chat header
  * - <ChildBreadcrumb session sessions onOpenSession /> in a child's chat header (ag-child)
- * - <HandoffDialog session onClose onStarted /> from the limit banner (ag-limit → ag-handoff):
- *   <HandoffHost sessions /> in the Agent tab opens it on the strip's `app:handoff` event
+ * - <HandoffHost sessions /> in the Agent tab opens <HandoffDialog> on `requestHandoff` (the composer's model menu)
  */
 export { AutoDelegateControl } from './AutoDelegate.tsx';
 export { ChildBreadcrumb } from './ChildBreadcrumb.tsx';

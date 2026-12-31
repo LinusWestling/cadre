@@ -1,66 +1,97 @@
-import { type AgentBackendInfo, BACKEND_PROVIDER, type BackendId } from '@aieditor/shared';
+import {
+  type AgentBackendInfo,
+  BACKEND_PROVIDER,
+  type BackendId,
+  HARNESSES,
+  PROVIDER_IDS,
+} from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
-import { providerConnection } from './connections.ts';
+import { backendsOf, connectionLabel, connectionWays } from './connections.ts';
 
 function backend(
   id: BackendId,
-  status: AgentBackendInfo['login']['status'],
-  installed = true,
+  login: Partial<AgentBackendInfo['login']>,
+  over: Partial<AgentBackendInfo> = {},
 ): AgentBackendInfo {
   return {
     backend: id,
     provider: BACKEND_PROVIDER[id],
-    installed,
-    login: { status, method: null },
+    installed: true,
+    login: { status: 'unknown', method: null, ...login },
     modes: [],
     capabilities: { nestedSubagents: false, resume: false, list: false, fork: false, hub: false },
+    ...over,
   };
 }
+function ways(...list: AgentBackendInfo[]) {
+  const pair = connectionWays(list[0]!.provider, new Map(list.map((info) => [info.backend, info])));
+  return { label: connectionLabel(pair), ways: pair.map(({ text, action }) => [text, action]) };
+}
+const plan = { status: 'signed-in', method: 'subscription', plan: 'Max' } as const;
+const key = { status: 'signed-in', method: 'api-key' } as const;
 
 describe('provider connections', () => {
-  it('distinguishes an unchecked agent from an expired login and a missing installation', () => {
-    expect(providerConnection('kimi', new Map())).toEqual({ label: 'Not checked', setup: [] });
-    const expired = backend('kimi-acp', 'expired');
-    expect(providerConnection('kimi', new Map([[expired.backend, expired]]))).toEqual({
-      label: 'Installed, login expired',
-      setup: [expired],
+  it('gives every provider an account, and all but Copilot an API key', () => {
+    for (const id of PROVIDER_IDS) expect(backendsOf(id).account, id).toBeDefined();
+    expect(PROVIDER_IDS.filter((id) => !backendsOf(id).key)).toEqual(['copilot']);
+    expect(backendsOf('claude')).toEqual({ account: 'claude-native', key: 'claude-acp' });
+    expect(backendsOf('gemini')).toEqual({ account: 'antigravity-acp', key: 'gemini-cli-acp' });
+    for (const id of PROVIDER_IDS) {
+      const spec = backendsOf(id).key && HARNESSES[backendsOf(id).key!].apiKey;
+      if (spec) expect(spec.url, id).toMatch(/^https:/);
+    }
+  });
+
+  it('names the plan or the key an agent runs on', () => {
+    expect(ways(backend('codex-acp', plan))).toEqual({
+      label: 'Max',
+      ways: [
+        ['Max', undefined],
+        ['Not set', 'add-key'],
+      ],
     });
-    const missing = backend('codex-acp', 'signed-in', false);
-    expect(providerConnection('codex', new Map([[missing.backend, missing]]))).toEqual({
+    expect(ways(backend('codex-acp', { ...key, plan: 'OpenAI API key' }, { savedKey: true }))).toEqual({
+      label: 'API key',
+      ways: [
+        ['Not in use', undefined],
+        ['In use', 'remove-key'],
+      ],
+    });
+  });
+
+  it('does not offer to remove a key that came from the environment', () => {
+    expect(ways(backend('claude-acp', key)).ways[1]).toEqual(['In use, from your environment', undefined]);
+  });
+
+  it('shows both ways at once where each has its own CLI', () => {
+    const native = backend('claude-native', { ...plan, method: 'native' });
+    expect(ways(native, backend('claude-acp', key, { savedKey: true })).label).toBe('Max · API key');
+    expect(ways(native, backend('claude-acp', {}, { installed: false }))).toEqual({
+      label: 'Max',
+      ways: [
+        ['Max', undefined],
+        ['Not installed', 'connect'],
+      ],
+    });
+  });
+
+  it('offers one install where one CLI takes both', () => {
+    expect(ways(backend('grok-acp', {}, { installed: false }))).toEqual({
       label: 'Not installed',
-      setup: [missing],
+      ways: [
+        ['Not installed', 'connect'],
+        ['Not set', undefined],
+      ],
     });
   });
 
-  it('keeps API key setup visible next to a signed-in native backend', () => {
-    const native = backend('claude-native', 'signed-in');
-    const api = backend('claude-acp', 'signed-out');
-    expect(
-      providerConnection(
-        'claude',
-        new Map([
-          [api.backend, api],
-          [native.backend, native],
-        ]),
-      ),
-    ).toEqual({
-      label: '1 of 2 backends signed in',
-      setup: [api],
-    });
-  });
-
-  it('lists both setup actions in provider order and retains the active command through a refresh', () => {
-    const first = backend('antigravity-acp', 'unknown');
-    const second = backend('gemini-cli-acp', 'signed-out', false);
-    const agents = new Map([
-      [second.backend, second],
-      [first.backend, first],
+  it('says what is missing', () => {
+    expect(connectionLabel(connectionWays('kimi', new Map()))).toBe('Not checked');
+    expect(ways(backend('kimi-acp', { status: 'expired' })).label).toBe('Sign-in expired');
+    expect(ways(backend('kimi-acp', { status: 'signed-out' })).label).toBe('Not signed in');
+    expect(ways(backend('copilot-acp', {})).ways).toEqual([
+      ['Sign-in not confirmed', 'connect'],
+      ['Not offered', undefined],
     ]);
-    expect(providerConnection('gemini', agents).setup).toEqual([first, second]);
-    const ready = backend(first.backend, 'signed-in');
-    agents.set(first.backend, ready);
-    agents.set(second.backend, backend(second.backend, 'signed-in'));
-    expect(providerConnection('gemini', agents)).toEqual({ label: '2 backends signed in', setup: [] });
-    expect(providerConnection('gemini', agents, first.backend).setup).toEqual([ready]);
   });
 });

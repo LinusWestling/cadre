@@ -1,0 +1,52 @@
+/* Every provider is the same row, and opens to the same two lines and options. */
+.agent-conn-hd {
+  width: 100%;
+  min-height: 48px;
+  gap: var(--s3);
+  padding: 0 var(--s4);
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.agent-conn-hd > b {
+  font-weight: 500;
+}
+.agent-conn-hd > :is(.t2, .t3) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-conn-hd:focus-visible {
+  outline-offset: -2px;
+}
+/* Lines up with the name, past the logo. */
+.agent-conn-bd {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  padding: 0 var(--s4) var(--s3) calc(var(--s4) + 20px + var(--s3));
+}
+.agent-conn-way {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
+  min-height: 36px;
+  font-size: var(--t-md);
+}
+.agent-conn-way > .t2:first-child {
+  width: 72px;
+}
+.agent-conn-bd > .kn-g {
+  margin-inline: calc(-1 * var(--s2));
+}
+.agent-conn-bd .kn-gh,
+.agent-conn-bd .kn-gb {
+  padding-inline: var(--s2);
+}
+.agent-conn-bd .kn-gb :is(.kn-gh, .kn-gb) {
+  padding-inline: 0;
+}

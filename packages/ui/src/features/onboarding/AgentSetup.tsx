@@ -289,9 +289,11 @@ export function AgentSetup({
             </StatusNote>
           ) : (
             <p className="t2 sm">
-              {recommended?.installed
-                ? 'Sign in with your existing account. The agent handles authentication in its browser or terminal.'
-                : `Review the command first. ${APP_NAME} checks the CLI after it installs, then lets you sign in.`}
+              {recommended?.installed && !login
+                ? 'Paste your API key below.'
+                : recommended?.installed
+                  ? 'Sign in with your existing account. The agent handles authentication in its browser or terminal.'
+                  : `Review the command first. ${APP_NAME} checks the CLI after it installs, then lets you sign in.`}
             </p>
           )}
         </div>
@@ -312,7 +314,6 @@ export function AgentSetup({
             choose(backend);
             setOther(false);
           }}
-          onCopy={(command) => connect.copy(command, 'Environment command')}
         />
       )}
       <div className="row wrap gap-2">

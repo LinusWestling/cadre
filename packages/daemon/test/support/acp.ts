@@ -8,7 +8,7 @@ import { LiveSessionRegistry } from '../../src/modules/sessions/live.ts';
 import { SettingsStore } from '../../src/modules/settings/store.ts';
 import { tempDir } from './tmp.ts';
 
-const FIXTURE = fileURLToPath(new URL('../fixtures/acp-agent.mjs', import.meta.url));
+export const FIXTURE = fileURLToPath(new URL('../fixtures/acp-agent.mjs', import.meta.url));
 const log = createLogger('test', true);
 
 export async function setupAcp(env: Record<string, string> = {}, existingDataDir?: string) {

@@ -45,11 +45,14 @@ export function ConnectButtons({
   info,
   connect,
   compact,
+  quiet,
 }: {
   info: AgentBackendInfo | undefined;
   connect: ReturnType<typeof useConnect>;
   /** Hide the shared Re-check action when the surrounding view already provides it. */
   compact?: boolean;
+  /** One of several in a list: no accent on the button. */
+  quiet?: boolean;
 }) {
   const { api, repo } = useApp();
   const [confirmInstall, setConfirmInstall] = useState(false);
@@ -58,6 +61,7 @@ export function ConnectButtons({
   const wait = info && connect.wait?.backend === info.backend ? connect.wait : null;
   const blocked = !!connect.wait && !connect.wait.error && !connect.wait.stalled;
   const label = info ? PROVIDERS[info.provider].label : '';
+  const main = `btn sm${quiet ? '' : ' pri'}`;
   const waitingButton = (text: string) => (
     <button type="button" className="btn sm" disabled aria-busy="true">
       <span className="dot run" />
@@ -74,7 +78,7 @@ export function ConnectButtons({
         ) : installer.argv && api.role === 'desktop' ? (
           <button
             type="button"
-            className="btn sm pri"
+            className={main}
             title={`Runs ${installer.line} in the terminal`}
             disabled={blocked}
             onClick={() => setConfirmInstall(true)}
@@ -103,7 +107,7 @@ export function ConnectButtons({
         ) : (
           <button
             type="button"
-            className="btn sm pri"
+            className={main}
             title={`Runs ${loginCommandFor(info)?.join(' ')} in the terminal and opens your browser`}
             disabled={blocked}
             onClick={() => connect.signIn(info)}

@@ -14,6 +14,7 @@ import type {
 import { TASK_LIMITS } from '../domain/agents.ts';
 import { CONNECTOR_NAME_RE } from '../domain/connectors.ts';
 import type { GitOpResult } from '../domain/git.ts';
+import { API_KEY_RE } from '../domain/harnesses.ts';
 import type { PreviewItem } from '../domain/system.ts';
 import { def } from './def.ts';
 import { approvalMode, backendId, effortId, empty, providerId, repoId, sessionId } from './schemas.ts';
@@ -38,6 +39,19 @@ const criteria = z.array(
 export const sessionMethods = {
   /** `refresh` re-probes the CLIs instead of answering from the short cache. */
   'agents.list': def<AgentBackendInfo[]>()(z.object({ refresh: z.boolean().optional() }).strict(), 'device'),
+  /**
+   * Save the API key a backend runs on, or remove it (`null`). New CLI processes use it; the key is never sent
+   * back. The user can type it only at the computer.
+   */
+  'agents.setApiKey': def<null>()(
+    z
+      .object({
+        backend: backendId,
+        key: z.string().trim().regex(API_KEY_RE, 'That does not look like an API key.').nullable(),
+      })
+      .strict(),
+    'desktop',
+  ),
   /**
    * Models a backend offers (composer agent picker, ag-new). Cached per backend; the first call may start
    * the CLI once in a scratch folder (ACP session/new). Empty when it can't tell (e.g. signed out).

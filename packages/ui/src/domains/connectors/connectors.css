@@ -13,7 +13,7 @@
 .cn-mark.s svg.i { width: 13px; height: 13px; }
 .cn-mark[data-brand="sentry"] { color: var(--p-cx); }
 .cn-mark:is([data-brand="github"], [data-brand="21st"]) { color: var(--text); }
-.cn-mark[data-brand="posthog"] { color: var(--p-mi); }
+.cn-mark[data-brand="posthog"] { color: var(--p-mv); }
 .cn-mark:is([data-brand="linear"], [data-brand="playwright"]) { color: var(--p-gm); }
 .cn-mark[data-brand="figma"] { color: var(--p-cl); }
 .cn-mark:is([data-brand="context7"], [data-brand="supabase"]) { color: var(--ok); }

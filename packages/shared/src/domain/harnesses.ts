@@ -25,7 +25,9 @@ export interface HarnessSpec {
    * the resolved launch command (`agy acp --login`). `drop` is the server arguments the sign-in does without
    * (`mcode login`, not `mcode acp login`). Absent: no CLI sign-in (API key only).
    */
-  login?: { argv: string[] } | { launchArgs: string[]; drop?: string[] };
+  login?: HarnessCommand;
+  /** How the CLI takes an API key. Absent: it has none of its own (GitHub Copilot, Antigravity, native Claude). */
+  apiKey?: HarnessApiKey;
   /**
    * Sign-in check for an agent whose ACP has no `auth/status`: run `[command, ...args]` (command = the
    * resolved launch binary); signed in when stdout matches.
@@ -37,6 +39,29 @@ export interface HarnessSpec {
    * with optional commas). Its prompt and reply never show in the chat.
    */
   usageCommand?: { prompt: string; context: RegExp };
+}
+
+/** One line without spaces: a paste of something else is stopped before it reaches a CLI. */
+export const API_KEY_RE = /^[\x21-\x7e]{8,512}$/;
+
+/** A full argv, or args after the resolved launch command without its server arguments (`drop`). */
+export type HarnessCommand = { argv: string[] } | { launchArgs: string[]; drop?: string[] };
+
+export interface HarnessApiKey {
+  /** Where the user creates a key. */
+  url: string;
+  /** The variable the CLI reads the key from. Without `cli` the daemon keeps the key and sets this at every launch. */
+  env: string;
+  /** What else the CLI needs in its environment before it uses the key. */
+  with?: Record<string, string>;
+  /** The CLI's account sign-in wins over the key, so this runs before the key is kept. */
+  signOut?: HarnessCommand;
+  /** Saving a key ends the account sign-in: the CLI holds one or the other. */
+  endsSignIn?: boolean;
+  /** The CLI keeps the key itself: `save` gets it in `env`, or on stdin. */
+  cli?: { save: HarnessCommand; stdin?: boolean; remove: HarnessCommand };
+  /** For a CLI whose ACP does not say which one it uses: run like `loginCheck`, a match means the key. */
+  check?: { args: string[]; active: RegExp };
 }
 
 const npm = (...pkgs: string[]) => ['npm', 'install', '-g', ...pkgs];
@@ -54,12 +79,23 @@ export const HARNESSES: Record<BackendId, HarnessSpec> = {
     launch: { command: 'claude-agent-acp', args: ['--hide-claude-auth'] },
     install: { argv: npm('@agentclientprotocol/claude-agent-acp') },
     // API key only: ANTHROPIC_API_KEY (D22).
+    apiKey: { url: 'https://platform.claude.com/settings/keys', env: 'ANTHROPIC_API_KEY' },
   },
   'codex-acp': {
     name: 'Codex CLI',
     launch: { command: 'codex-acp', args: [] },
     install: { argv: npm('@openai/codex', '@agentclientprotocol/codex-acp') },
     login: { argv: ['codex', 'login'] },
+    apiKey: {
+      url: 'https://platform.openai.com/api-keys',
+      env: 'OPENAI_API_KEY',
+      endsSignIn: true,
+      cli: {
+        save: { argv: ['codex', 'login', '--with-api-key'] },
+        stdin: true,
+        remove: { argv: ['codex', 'logout'] },
+      },
+    },
   },
   'antigravity-acp': {
     name: 'Antigravity · Google account',
@@ -77,6 +113,7 @@ export const HARNESSES: Record<BackendId, HarnessSpec> = {
     launch: { command: 'gemini', args: ['--acp'] },
     install: { argv: npm('@google/gemini-cli') },
     login: { argv: ['gemini'] },
+    apiKey: { url: 'https://aistudio.google.com/apikey', env: 'GEMINI_API_KEY' },
   },
   'kimi-acp': {
     name: 'Kimi CLI',
@@ -85,6 +122,12 @@ export const HARNESSES: Record<BackendId, HarnessSpec> = {
     login: { launchArgs: ['--login'] },
     // Kimi Code 2.x has no ACP auth/status; `kimi provider list` shows `… source=oauth` once signed in.
     loginCheck: { args: ['provider', 'list'], signedIn: /\bsource=\w+/ },
+    // KIMI_API_KEY is not read from the environment. This is: it adds one model and leaves config.toml alone.
+    apiKey: {
+      url: 'https://platform.kimi.ai/console/api-keys',
+      env: 'KIMI_MODEL_API_KEY',
+      with: { KIMI_MODEL_NAME: 'kimi-k3.1-pro', KIMI_MODEL_MAX_CONTEXT_SIZE: '1048576' },
+    },
     // No usage_update over ACP; `/usage` answers locally: "Context: 1234 / 1048576 tokens (0%)".
     usageCommand: { prompt: '/usage', context: /Context:\s*(?<used>[\d,]+)\s*\/\s*(?<size>[\d,]+)/ },
   },
@@ -102,6 +145,16 @@ export const HARNESSES: Record<BackendId, HarnessSpec> = {
     },
     binDirs: ['.minimax-code/bin'],
     login: { launchArgs: ['login', '--region', 'global'], drop: ['acp'] },
+    apiKey: {
+      url: 'https://platform.minimax.io/console/keys',
+      env: 'MCODE_PROVIDER_API_KEY',
+      cli: {
+        save: { launchArgs: ['provider', 'set-minimax-key'], drop: ['acp'] },
+        // It has no command that forgets the key, only one that stops using it.
+        remove: { launchArgs: ['provider', 'use', 'token-plan'], drop: ['acp'] },
+      },
+      check: { args: ['provider', 'list'], active: /^\s*\*\s*minimax_api\b/m },
+    },
   },
   'grok-acp': {
     name: 'Grok Build',
@@ -113,6 +166,12 @@ export const HARNESSES: Record<BackendId, HarnessSpec> = {
     },
     binDirs: ['.local/bin', '.grok/bin'],
     login: { launchArgs: ['login'], drop: ['agent', 'stdio'] },
+    apiKey: {
+      url: 'https://console.x.ai',
+      env: 'XAI_API_KEY',
+      endsSignIn: true,
+      signOut: { launchArgs: ['logout'], drop: ['agent', 'stdio'] },
+    },
   },
   'muse-acp': {
     name: 'Muse Code',
@@ -124,6 +183,7 @@ export const HARNESSES: Record<BackendId, HarnessSpec> = {
     },
     binDirs: ['.local/bin'],
     login: { launchArgs: ['login'], drop: ['acp'] },
+    apiKey: { url: 'https://dev.meta.ai/docs/muse-code/auth', env: 'META_API_KEY' },
   },
   'copilot-acp': {
     name: 'GitHub Copilot CLI',
@@ -142,6 +202,12 @@ export const HARNESSES: Record<BackendId, HarnessSpec> = {
     },
     binDirs: ['.local/bin'],
     login: { argv: ['vibe', '--setup'] },
+    apiKey: {
+      url: 'https://console.mistral.ai/api-keys',
+      env: 'MISTRAL_API_KEY',
+      // Without this an account sign-in wins over the key.
+      with: { VIBE_AUTH_MECHANISM: 'api_key' },
+    },
   },
 };
 
@@ -164,8 +230,17 @@ export function harnessLogin(
   id: BackendId,
   launch?: { command: string; args: string[] },
 ): string[] | undefined {
-  const { login: l, launch: defaultLaunch } = HARNESSES[id];
-  if (!l) return undefined;
+  const { login } = HARNESSES[id];
+  return login && harnessArgv(id, login, launch);
+}
+
+/** One of a harness's own commands as an argv for its resolved launch. */
+export function harnessArgv(
+  id: BackendId,
+  l: HarnessCommand,
+  launch?: { command: string; args: string[] },
+): string[] {
+  const { launch: defaultLaunch } = HARNESSES[id];
   if ('argv' in l) return [...l.argv];
   const base = launch ?? defaultLaunch;
   const args = [...base.args];

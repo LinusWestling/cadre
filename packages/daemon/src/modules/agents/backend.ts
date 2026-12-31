@@ -72,6 +72,8 @@ export interface LaunchSpec {
   args: string[];
   /** Extra env for the child, merged over BackendStartOptions.env. */
   env?: Record<string, string>;
+  /** `env` carries the API key the user saved for this CLI. */
+  keyed?: boolean;
   /** True when this is the mock agent (dev/QA only). agents.list then shows plan 'Mock'. */
   mock: boolean;
 }

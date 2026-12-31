@@ -20,9 +20,10 @@ Shared behavior belongs in a domain, not in a feature.
 | `onboarding/AgentSetup.tsx` | Account-led agent choice, installation and sign-in progress, and focused recovery over the task draft. |
 | `settings/SettingsPage.tsx` | Grouped desktop navigation, compact section picker, URL/overlay state and section mounting. |
 | `settings/AgentsSettings.tsx` | Backend commands, defaults, model discovery, provider settings and when chat follow-ups interrupt. |
+| `settings/Connection.tsx` | One provider in Connections: its status, then account, API key and options. `connections.ts` holds what each line says. |
 | `settings/PromptSettings.tsx` | `PromptSettings` edits, disables and restores guidance. `PromptFaq` shows the current prompts in Help. `PromptReviews` shows pending revisions in Skills & guidance and the desktop shell. |
 | `settings/ApprovalsSettings.tsx` | Session default, effective backend modes, native capability table and Kimi delegation approval. |
-| `settings/LimitsSettings.tsx` | Usage warnings, recovery, process memory and hub/provider concurrency. |
+| `settings/LimitsSettings.tsx` | Recovery, process memory and hub/provider concurrency. |
 | `settings/NotificationsSettings.tsx` | Desktop notification guidance and each paired phone's push status. |
 | `settings/KnowledgeSettings.tsx` | Repository skills, instructions and memory, installed skills and the app's prompts. |
 | `settings/IntegrationsSettings.tsx` | The connected servers with one switch each, the services that can be connected, and the setup dialog (test, then save). A server whose key was turned away asks for a new key. |

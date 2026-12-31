@@ -72,7 +72,9 @@
 .settings-hd h2 { margin: var(--s1) 0 0; color: var(--text); font-size: var(--t-2xl); font-weight: 600; line-height: 1.2; }
 .settings-hd .t3 { color: var(--text-2); font-size: var(--t-md); }
 .settings-group { min-width: 0; overflow-wrap: anywhere; }
-.settings-group > h3 { margin: 0 0 var(--s2); font-size: var(--t-lg); font-weight: 600; }
+.settings-group h3 { margin: 0; font-size: var(--t-lg); font-weight: 600; }
+.settings-group > :is(h3, .settings-group-hd) { margin-bottom: var(--s2); }
+.settings-group-hd { display: flex; align-items: center; justify-content: space-between; }
 .settings-surface {
   min-width: 0;
   border: 1px solid var(--line-2);

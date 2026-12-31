@@ -10,10 +10,7 @@ import {
   lastTurnMs,
   meterTone,
   orbShape,
-  rereadWarning,
-  showsResetInline,
   stripActivity,
-  windowShort,
   withChildren,
 } from './statusbar.ts';
 
@@ -42,36 +39,23 @@ const plan = (...e: [string, 'pending' | 'in_progress' | 'completed', string?][]
 });
 
 describe('meter colouring', () => {
-  it('colours by how much is left: green, amber from two thirds of the warning, red from the warning', () => {
-    expect(meterTone(59, 90)).toBe('ok');
-    expect(meterTone(60, 90)).toBe('warn');
-    expect(meterTone(89, 90)).toBe('warn');
-    expect(meterTone(90, 90)).toBe('bad');
-    expect(meterTone(100, 90)).toBe('bad');
+  it('is amber from the chosen level and red only when it is used up', () => {
+    expect([0, 89, 90, 99, 100].map((pct) => meterTone(pct, 90))).toEqual([
+      'ok',
+      'ok',
+      'warn',
+      'warn',
+      'bad',
+    ]);
+    expect([74, 75].map((pct) => meterTone(pct, 75))).toEqual(['ok', 'warn']);
+    expect(meterTone(100, 100)).toBe('bad');
   });
-  it('follows a lower configured warning', () => {
-    expect(meterTone(49, 75)).toBe('ok');
-    expect(meterTone(50, 75)).toBe('warn');
-    expect(meterTone(74, 75)).toBe('warn');
-    expect(meterTone(75, 75)).toBe('bad');
+  it('has no amber with the warning off, and still shows a limit that was hit', () => {
+    expect([95, 100].map((pct) => meterTone(pct, null))).toEqual(['ok', 'bad']);
   });
-  it('keeps an unknown reading neutral, not green', () => {
+  it('stays neutral without a reading', () => {
     expect(meterTone(null, 90)).toBe('none');
-    expect(meterTone(undefined, 90)).toBe('none');
-  });
-  it('shows the reset inline from the configured threshold, not from amber', () => {
-    expect(showsResetInline(60, 90)).toBe(false);
-    expect(showsResetInline(89, 90)).toBe(false);
-    expect(showsResetInline(90, 90)).toBe(true);
-    expect(showsResetInline(60, 75)).toBe(false);
-    expect(showsResetInline(75, 75)).toBe(true);
-    expect(showsResetInline(75, 80)).toBe(false);
-    expect(showsResetInline(null, 90)).toBe(false);
-  });
-  it('shortens window labels', () => {
-    expect(windowShort({ id: 'session', label: '5-hour' })).toBe('5h');
-    expect(windowShort({ id: 'weekly', label: '7-day' })).toBe('7d');
-    expect(windowShort({ id: 'x', label: 'Spend limit (month)' })).toBe('spen');
+    expect(meterTone(undefined, null)).toBe('none');
   });
 });
 
@@ -108,22 +92,6 @@ describe('cache countdown', () => {
   it('formats long countdowns', () => {
     expect(fmtCache(3_725_000)).toBe('1:02:05');
     expect(fmtCache(-5)).toBe('0:00');
-  });
-});
-
-describe('re-read warning', () => {
-  const cold = cacheInfo({ cache: 'cold' }, T0);
-  const warm = cacheInfo({ cache: 'warm', updatedAt: new Date(T0).toISOString() }, T0);
-  it('needs a cold cache and a big context', () => {
-    expect(rereadWarning(cold, { usedTokens: 820_000, limitTokens: 1_000_000 })).toEqual({ tokens: 820_000 });
-    expect(rereadWarning(warm, { usedTokens: 820_000, limitTokens: 1_000_000 })).toBeNull();
-    expect(rereadWarning(null, { usedTokens: 820_000 })).toBeNull();
-  });
-  it('big = 150k tokens or half the window', () => {
-    expect(rereadWarning(cold, { usedTokens: 150_000 })).not.toBeNull();
-    expect(rereadWarning(cold, { usedTokens: 149_999 })).toBeNull();
-    expect(rereadWarning(cold, { usedTokens: 100_000, limitTokens: 200_000 })).not.toBeNull();
-    expect(rereadWarning(cold, { usedTokens: 40_000, limitTokens: 200_000 })).toBeNull();
   });
 });
 

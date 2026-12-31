@@ -1,10 +1,9 @@
-import { type AgentBackendInfo, APP_NAME, type BackendId, PROVIDERS, type Settings } from '@aieditor/shared';
+import { type AgentBackendInfo, type BackendId, PROVIDERS, type Settings } from '@aieditor/shared';
 import { Avatar } from '../../design/Icon.tsx';
 import { Disclosure } from '../../design/layout.tsx';
-import { StatusNote } from '../../design/StatusNote.tsx';
+import { ApiKeyForm } from '../../domains/agents/ApiKeyForm.tsx';
 import { statusText } from '../../domains/agents/connectLogic.ts';
 import { ACCOUNT_NOTE, ACCOUNT_OPTIONS, setupReady } from '../../domains/onboarding/logic.ts';
-import { desktop } from '../../state/desktop.ts';
 
 export function SetupAccounts({
   account,
@@ -16,7 +15,6 @@ export function SetupAccounts({
   onChoose,
   onToggle,
   onPick,
-  onCopy,
 }: {
   account: BackendId | '';
   selected: BackendId | undefined;
@@ -27,16 +25,9 @@ export function SetupAccounts({
   onChoose: (id: BackendId | '') => void;
   onToggle: () => void;
   onPick: (id: BackendId) => void;
-  onCopy: (command: string) => void;
 }) {
-  const apiKey =
-    selected === 'claude-acp'
-      ? 'ANTHROPIC_API_KEY'
-      : selected === 'gemini-cli-acp'
-        ? 'GEMINI_API_KEY'
-        : undefined;
-  const windows = desktop?.platform === 'win32';
-  const example = windows ? `$env:${apiKey} = "your-api-key"` : `export ${apiKey}="your-api-key"`;
+  const info = agents.find((agent) => agent.backend === selected);
+  const keyOnly = selected === 'claude-acp' || selected === 'gemini-cli-acp';
   return (
     <>
       <p className="sm t3">{ACCOUNT_NOTE}</p>
@@ -95,28 +86,13 @@ export function SetupAccounts({
           </button>
         </div>
       )}
-      {apiKey && !ready && (
-        <StatusNote title={`Set ${apiKey} in ${APP_NAME}’s launch environment`}>
-          {windows
-            ? `Set the key in PowerShell, fully quit ${APP_NAME}, then start the ${APP_NAME} executable from that same shell.`
-            : `Export the key in an external terminal, fully quit ${APP_NAME}, and launch the app from that same terminal.`}
-          {(desktop?.platform === 'darwin' || !desktop) && (
-            <p>
-              On macOS, run the {APP_NAME} executable inside <code>{APP_NAME}.app/Contents/MacOS</code> from
-              that terminal. Opening {APP_NAME} from the Dock does not inherit the key you exported.
-            </p>
-          )}
-          <div className="row gap-2 wrap mt-2">
-            <button type="button" className="btn sm" onClick={() => onCopy(example)}>
-              Copy example
-            </button>
-            {selected === 'claude-acp' && (
-              <button type="button" className="btn sm ghost" onClick={() => onChoose('claude-native')}>
-                Use subscription sign-in
-              </button>
-            )}
-          </div>
-        </StatusNote>
+      {!ready && keyOnly && info?.installed && <ApiKeyForm key={selected} backend={selected} />}
+      {!ready && selected === 'claude-acp' && (
+        <div>
+          <button type="button" className="btn sm ghost" onClick={() => onChoose('claude-native')}>
+            Use subscription sign-in
+          </button>
+        </div>
       )}
     </>
   );

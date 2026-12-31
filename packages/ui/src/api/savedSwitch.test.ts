@@ -26,12 +26,12 @@ describe('saved switch', () => {
     expect(store.getSnapshot()).toEqual({});
   });
 
-  it('goes back and says so when the save fails', async () => {
+  it('goes back, says so and keeps the lost choice when the save fails', async () => {
     const { saves, store, flip } = rig();
     flip(true);
     saves[0]!.fail();
     await settle();
-    expect(store.getSnapshot()).toEqual({ failed: 'refused' });
+    expect(store.getSnapshot()).toEqual({ failed: 'refused', lost: true });
   });
 
   it('saves quick flips one at a time and ends on the last', async () => {
@@ -53,7 +53,7 @@ describe('saved switch', () => {
     flip(true);
     saves[0]!.fail(new Error('disconnected'));
     await settle();
-    expect(store.getSnapshot()).toEqual({ failed: 'unconfirmed' });
+    expect(store.getSnapshot()).toEqual({ failed: 'unconfirmed', lost: true });
   });
 
   it('a switch closed and opened again joins the saves under way, so the last choice wins', async () => {
@@ -89,7 +89,7 @@ it('keeps a failed device grant local while another device is saving', async () 
   second.flip(false);
   first.saves[0]!.fail();
   await settle();
-  expect(first.store.getSnapshot()).toEqual({ failed: 'refused' });
+  expect(first.store.getSnapshot()).toEqual({ failed: 'refused', lost: true });
   expect(second.store.getSnapshot()).toEqual({ want: false });
   second.saves[0]!.done();
   await settle();
