@@ -174,6 +174,8 @@ export class PlanStore {
       const row = {
         ...item,
         ...p,
+        // An omitted link preserves the stored one; null unlinks, and a new item starts unlinked.
+        repoId: p.repoId === undefined ? (item?.repoId ?? null) : p.repoId,
         tags,
         createdAt: item?.createdAt ?? now,
         updatedAt: now,
@@ -219,7 +221,7 @@ export class PlanStore {
     });
   }
   importIssues(
-    { issues }: { issues: PlanIssue[] },
+    { issues, repoId }: { issues: PlanIssue[]; repoId?: string | null },
     sync?: { feed: IssueFeed; started: number; signal: AbortSignal },
   ) {
     return this.#run(async () => {
@@ -238,6 +240,7 @@ export class PlanStore {
           text: title,
           revision: 1,
           tags: ['github'],
+          ...(repoId ? { repoId } : {}),
           source,
           createdAt: now,
           updatedAt: now,

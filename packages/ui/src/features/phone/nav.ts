@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Origin } from '../../design/motion.ts';
 import type { DraftPreset } from '../../domains/agents/picks.ts';
-import { goToPage, openPage, type PageStack } from './logic.ts';
+import { goToPage, openPage, type PageStack, type SettingsTab } from './logic.ts';
 
 export type Route =
   | { v: 'home' }
   | { v: 'chat'; id: string; req?: string; task?: boolean; from?: Origin | undefined }
   | { v: 'new'; preset?: DraftPreset }
-  | { v: 'notes'; target?: { id: string; fresh?: boolean; tag?: string } }
-  | { v: 'profile' };
+  | { v: 'plan' }
+  | { v: 'profile'; tab?: SettingsTab };
 /** A page that is open: `key` keeps its state while it slides away. */
 export type Page = Route & { key: number };
 
@@ -17,8 +17,10 @@ export interface PhoneNav {
   chat(id: string, replace?: boolean, from?: Origin): void;
   task(id: string): void;
   newSession(preset?: DraftPreset): void;
-  notes(target?: { id: string; fresh?: boolean; tag?: string }): void;
-  profile(): void;
+  /** Plan, over the chats: its chat icon goes back with `back`. */
+  plan(): void;
+  /** Settings; `tab` is the pane it opens on (Account without one). */
+  profile(tab?: SettingsTab): void;
   back(): void;
 }
 
@@ -107,8 +109,8 @@ export function usePages(): { pages: Page[]; leaving: Page | null; nav: PhoneNav
     task: (id) => open({ v: 'chat', id, task: true }),
     chat: (id, replace, from) => open({ v: 'chat', id, from }, replace),
     newSession: (preset) => open({ v: 'new', ...(preset ? { preset } : {}) }),
-    notes: (target) => open({ v: 'notes', target }),
-    profile: () => open({ v: 'profile' }),
+    plan: () => open({ v: 'plan' }),
+    profile: (tab) => open({ v: 'profile', ...(tab ? { tab } : {}) }),
     back: () => {
       if (now.current.at === 0 || slide.current) return;
       slide.current = true;

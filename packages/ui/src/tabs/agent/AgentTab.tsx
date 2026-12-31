@@ -441,7 +441,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     if (mountDraft && runDraft?.key === draft.key) return selectDraft();
     if (runSending(draft.key)) return toast('This run is already starting.', 'info');
     if (!currentDraft(draft.key)) writeDraft(draft.key, draft.text);
-    startDraft(run.job.repoId, { provider: run.job.provider }, draft);
+    startDraft(run.job.repoId, draft.preset, draft);
   };
   const tree = narrow ? (
     <SessionRail
@@ -491,7 +491,12 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
       </SessionSidebar>
       {automation ? (
         <section className="panel grow ag-main">
-          <Automations {...automation} onContinue={continueRun} onIntegrations={overlays.openIntegrations} />
+          <Automations
+            agents={agents}
+            {...automation}
+            onContinue={continueRun}
+            onIntegrations={overlays.openIntegrations}
+          />
         </section>
       ) : pending ? (
         <SwitchingChat key={pending.id} session={pending} />

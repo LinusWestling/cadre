@@ -1,4 +1,10 @@
-import { type Automation, type AutomationRun, type AutomationState, PROVIDERS } from '@aieditor/shared';
+import {
+  type Automation,
+  type AutomationRun,
+  type AutomationState,
+  modelLabel,
+  PROVIDERS,
+} from '@aieditor/shared';
 import { Icon, Toggle } from '../../../design/index.ts';
 import {
   cadence,
@@ -21,6 +27,12 @@ import {
   SourceIcon,
   Upcoming,
 } from './parts.tsx';
+
+function agentLabel(job: Automation) {
+  return [PROVIDERS[job.provider].label, job.model && modelLabel(job.model, undefined), job.effort]
+    .filter(Boolean)
+    .join(' · ');
+}
 
 export function AutomationDetail({
   job,
@@ -159,7 +171,7 @@ export function AutomationDetail({
               </Meta>
             )}
             <Meta icon="agent" label="Agent">
-              {PROVIDERS[job.provider].label}
+              {agentLabel(job)}
             </Meta>
             <Meta icon="bell" label="Notify">
               {NOTIFICATIONS[job.notify]}
@@ -208,7 +220,7 @@ export function AutomationRunView({
       <Back onClick={onBack}>{run.job.name}</Back>
       <h1>{runTitle(run, true)}</h1>
       <p className="auto-run-meta">
-        {displayTime(run.at, now)} · {PROVIDERS[run.job.provider].label}
+        {displayTime(run.at, now)} · {agentLabel(run.job)}
         {issueSource(run.job.source) ? ' · Read only' : ' · Manual send'}
       </p>
       <div className="auto-stack">

@@ -1,10 +1,10 @@
 import { type ChatItem, formatTool, type ToolCall } from '@aieditor/shared';
 import { memo, useState } from 'react';
 import { Icon } from '../../../design/Icon.tsx';
-import { CopyButton } from '../../../domains/CopyButton.tsx';
 import { AgentMessage } from '../../../domains/sessions/components/AgentMessage.tsx';
 import { ChatImages } from '../../../domains/sessions/components/ChatImages.tsx';
 import { Markdown } from '../../../domains/sessions/components/Markdown.tsx';
+import { MessageBubble } from '../../../domains/sessions/components/MessageBubble.tsx';
 import { UserMessageStatus, useUnsent } from '../../../domains/sessions/components/UserMessageStatus.tsx';
 import { UserMessageText } from '../../../domains/sessions/components/UserMessageText.tsx';
 import { toolMeta } from '../../../domains/sessions/logic.ts';
@@ -78,10 +78,13 @@ function UserMsg({ it, sessionId }: { it: UserItem; sessionId: string }) {
           <ChatImages sessionId={sessionId} images={it.images} />
         </div>
       ) : null}
-      <div className={`msg me${d === 'queued' || d === 'not-sent' ? ' pending' : ''}`}>
+      <MessageBubble
+        copy={{ label: 'Copy message', text: it.text }}
+        className={`msg me${d === 'queued' || d === 'not-sent' ? ' pending' : ''}`}
+      >
         <UserMessageText text={it.text} />
-      </div>
-      <CopyButton label="Copy message" text={it.text} />
+      </MessageBubble>
+
       <UserMessageStatus
         itemId={it.id}
         delivery={d}
@@ -109,12 +112,12 @@ export const Item = memo(function Item({
       return <UserMsg it={it} sessionId={sessionId} />;
     case 'agent':
       return (
-        <>
-          <div className="msg">
-            <AgentMessage item={it} sessionId={sessionId} />
-          </div>
-          {!it.streaming && <CopyButton label="Copy reply" text={it.text} />}
-        </>
+        <MessageBubble
+          copy={it.streaming ? undefined : { label: 'Copy reply', text: it.text }}
+          className="msg"
+        >
+          <AgentMessage item={it} sessionId={sessionId} />
+        </MessageBubble>
       );
     case 'thought':
       return <div className="pthought">{it.text.slice(0, 280)}</div>;

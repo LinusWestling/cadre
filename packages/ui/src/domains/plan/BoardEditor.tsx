@@ -1,5 +1,7 @@
 import {
   type BoardTask,
+  PERSONAL_BOARD,
+  type RecentRepo,
   type RepoInfo,
   type SessionSummary,
   TASK_LIMITS,
@@ -7,16 +9,21 @@ import {
 } from '@aieditor/shared';
 import { useState } from 'react';
 import { useAction } from '../../api/action.ts';
+import { IconButton } from '../../design/controls.tsx';
 import { ConfirmModal, Modal } from '../../design/Modal.tsx';
 import { StatusNote } from '../../design/StatusNote.tsx';
+import { CopyButton } from '../../domains/CopyButton.tsx';
 import { CriteriaEditor } from '../../domains/sessions/components/TaskEditor.tsx';
-import { useTaskArchive } from '../../domains/sessions/data.ts';
+import { useBoard, useTaskArchive } from '../../domains/sessions/data.ts';
 import { taskStatus } from '../../domains/sessions/task.ts';
 import { useApp } from '../../state/app.tsx';
 import { BoardChat } from './BoardChat.tsx';
+import { cardText } from './board.ts';
+import { RepoPicker } from './RepoPicker.tsx';
 
 export function BoardEditor({
   board,
+  phone,
   initial,
   column,
   repo,
@@ -27,23 +34,34 @@ export function BoardEditor({
   board: TaskBoard;
   initial?: BoardTask;
   column: string;
-  repo: RepoInfo;
+  phone: boolean;
+  repo?: RepoInfo | RecentRepo;
   sessions: SessionSummary[];
   close: () => void;
-  saved: (id: string) => void;
+  saved: (id: string, destination: string) => void;
 }) {
   const { api } = useApp();
   const [operationId] = useState(() => crypto.randomUUID());
   const [title, name] = useState(initial?.title ?? '');
   const [description, describe] = useState(initial?.description ?? '');
   const [criteria, edit] = useState(initial?.criteria ?? []);
-  const [dest, select] = useState(column);
+  const sourceId = repo?.id ?? board.repoId;
+  const [link, setLink] = useState(initial ? sourceId : PERSONAL_BOARD);
+  const destination = useBoard(link);
+  const targetBoard = link === sourceId ? board : destination.data;
+  const transferring = !!initial && !!targetBoard && targetBoard.repoId !== board.repoId;
+  const [choice, select] = useState(column);
+  const dest = targetBoard?.columns.some((c) => c.id === choice)
+    ? choice
+    : initial?.completed
+      ? 'done'
+      : 'backlog';
   const [order] = useState(board.revision);
   const [confirm, ask] = useState(false);
   const [failed, fail] = useState(false);
   const { archive, busy: archiving } = useTaskArchive();
   const task = initial && board.tasks[initial.id];
-  const target = board.columns.find((c) => c.id === dest);
+  const target = targetBoard?.columns.find((c) => c.id === dest);
   const completed = target?.role === 'done';
   const changed = completed !== !!initial?.completed;
   const dirty =
@@ -51,35 +69,42 @@ export function BoardEditor({
     title !== initial.title ||
     description !== (initial.description ?? '') ||
     criteria !== initial.criteria ||
+    transferring ||
     dest !== column;
   const stale =
     (!!initial && task?.revision !== initial.revision) ||
-    ((!initial || dest !== column) && order !== board.revision);
+    ((transferring || dest !== column || (!initial && targetBoard === board)) && order !== board.revision);
   const { open } = taskStatus({ criteria, completed });
   const blocked = completed && !!open.length;
   const [save, saving] = useAction(async () => {
+    if (!targetBoard || !target) return false;
     const common = { title, description, criteria };
-    const move = { boardRevision: order, columnId: dest, confirm: changed };
+    const move = {
+      boardRevision: targetBoard === board ? order : targetBoard.revision,
+      columnId: dest,
+      confirm: changed,
+    };
     if (initial) {
       await api.call('session.changeBoard', {
-        repoId: repo.id,
+        repoId: sourceId,
         change: {
           kind: 'edit',
           taskId: initial.id,
           revision: initial.revision,
           ...common,
-          move: dest === column ? undefined : move,
+          transfer: transferring ? { repoId: link, sourceRevision: order } : undefined,
+          move: !transferring && dest === column ? undefined : move,
         },
       });
-      saved(initial.id);
+      saved(initial.id, targetBoard.repoId);
     } else {
       const result = await api.call('session.createBoardTask', {
-        repoId: repo.id,
+        repoId: link,
         operationId,
         ...common,
         ...move,
       });
-      saved(result.taskId);
+      saved(result.taskId, targetBoard.repoId);
     }
     return true;
   });
@@ -102,22 +127,32 @@ export function BoardEditor({
       onClose={() => {
         if (!busy) close();
       }}
-      className="board-editor"
+      className="board-editor plan-head"
+      actions={
+        initial && (
+          <>
+            {/* Copy takes the draft in the editor, not the version the dialog opened with. */}
+            <CopyButton
+              label="Copy task"
+              text={() => cardText({ ...initial, title, description, criteria })}
+            />
+            {!phone && (
+              <IconButton
+                icon="archive"
+                ghost
+                size="s"
+                label={dirty ? 'Save changes before archiving' : 'Archive task'}
+                disabled={busy || dirty || stale}
+                onClick={async () => {
+                  if (await archive(board.repoId, initial.revision, initial.id)) close();
+                }}
+              />
+            )}
+          </>
+        )
+      }
       footer={
         <>
-          {initial && (
-            <button
-              type="button"
-              className="btn ghost"
-              disabled={busy || dirty || stale}
-              onClick={async () => {
-                if (await archive(board.repoId, initial.revision, initial.id)) close();
-              }}
-            >
-              Archive
-            </button>
-          )}
-          <span className="sp" />
           <button type="button" className="btn ghost" disabled={busy} onClick={close}>
             Cancel
           </button>
@@ -153,6 +188,22 @@ export function BoardEditor({
             onChange={(e) => name(e.target.value)}
           />
         </label>
+        <div className="plan-stack">
+          Repository
+          <RepoPicker
+            value={link === PERSONAL_BOARD ? '' : link}
+            disabled={busy || !!initial?.sessionIds.length}
+            onChange={(v) => setLink(v || PERSONAL_BOARD)}
+          />
+          {initial?.sessionIds.length ? (
+            <span className="t2 sm">Linked chats keep this task in its repository.</span>
+          ) : null}
+          {link !== sourceId && destination.error && (
+            <button type="button" className="btn" onClick={() => destination.reload().catch(() => {})}>
+              Retry loading columns
+            </button>
+          )}
+        </div>
         <label className="plan-label">
           Column
           <select
@@ -161,7 +212,7 @@ export function BoardEditor({
             value={dest}
             onChange={(e) => select(e.target.value)}
           >
-            {board.columns.map((c) => (
+            {targetBoard?.columns.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
               </option>
@@ -206,7 +257,7 @@ export function BoardEditor({
             }
           />
         )}
-        {task && (
+        {task && repo && !phone && (
           <BoardChat
             board={board}
             repo={repo}
@@ -216,7 +267,9 @@ export function BoardEditor({
             close={close}
           />
         )}
-        {dirty && !!task && <div className="sm t2">Save changes before linking a chat or archiving.</div>}
+        {dirty && !!task && !phone && (
+          <div className="sm t2">Save changes before linking a chat or archiving.</div>
+        )}
       </div>
       {confirm && (
         <ConfirmModal

@@ -1,17 +1,15 @@
 import type { SessionSummary } from '@aieditor/shared';
 import { useMemo } from 'react';
 import { useSessions } from '../../domains/sessions/data.ts';
-import { useApp } from '../../state/app.tsx';
+import { sessionsInScope } from './logic.ts';
 
 /**
  * Phone-shaped views over the domain stores (domains/<domain>/data.ts). Everything else the phone reads
  * comes from the domain hooks directly.
  */
 
-/** Sessions of the open repository (all of them without one), oldest first. */
-export function useRepoSessions(): SessionSummary[] {
-  const { repo } = useApp();
+/** The chats of one project, or of every project while none is picked (`undefined`). */
+export function useRepoSessions(repoId?: string): SessionSummary[] {
   const { list } = useSessions();
-  const repoId = repo?.id;
-  return useMemo(() => (repoId ? list.filter((s) => s.repoId === repoId) : list), [list, repoId]);
+  return useMemo(() => sessionsInScope(list, repoId), [list, repoId]);
 }

@@ -8,7 +8,7 @@ another tab or feature. Shared components move to `domains/<domain>/`.
 | Screen | Entry | Domain backend |
 |---|---|---|
 | Agent | `agent/AgentTab.tsx` → `AgentTab` | `domains/sessions/`, `domains/agents/`; daemon `sessions`, `agents`, `hub`. |
-| Plan | `plan/PlanTab.tsx` → `PlanTab` | `domains/plan/`, `domains/sessions/`, `domains/git/` |
+| Plan | `plan/PlanTab.tsx` → shared `PlanWorkspace` | `domains/plan/`, `domains/sessions/`, `domains/git/` |
 | Code review | `review/ReviewTab.tsx` → `ReviewTab`; `review/FolderReview.tsx` for folder workspaces | `domains/git/`; daemon `git`, `fs`, `worktrees`. |
 | Preview | `preview/PreviewTab.tsx` → `PreviewTab` | `domains/preview/`; daemon `preview`, `devserver`. |
 
@@ -18,7 +18,7 @@ All other exports below are internal to their tab.
 
 | Path | Purpose |
 |---|---|
-| `automations/` | `Automations.tsx` mounts the global schedule list, editor and prepared run history. `model.ts` owns templates, calendar labels and access checks. |
+| `automations/` | `Automations.tsx` mounts the global schedule list, editor and prepared run history. `model.ts` owns templates, calendar labels and access checks. The editor uses the chat AgentPicker and carries the selected backend, model and effort from the run snapshot into the manual-send draft. |
 | `automationDraft.ts`, `DraftConnections.tsx` | Chat to schedule, prepared run to unsent draft and the new chat MCP picker. |
 | `AgentTab.tsx` | Session selection/repository switching, drafts, archive/close/resume and native-vs-chat composition. |
 | `SwitchingChat.tsx`, `TranscriptStatus.tsx` | Read-only destination messages and composer while a repository opens, and shared transcript loading, empty and error states. |

@@ -3,14 +3,24 @@ import { useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { ChoiceRow } from '../../design/controls.tsx';
 import { Modal } from '../../design/Modal.tsx';
-import { useIssueSource, useIssues } from '../../domains/git/data.ts';
-import { IssueSubscriptions } from '../../domains/plan/IssueSubscriptions.tsx';
-import { pollFrequency } from '../../domains/plan/logic.ts';
-import { useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { overlays } from '../../state/overlays.ts';
-export function ImportIssues({ items, close }: { items: PlanTodo[]; close: () => void }) {
+import { useIssueSource, useIssues } from '../git/data.ts';
+import { useSettings } from '../settings/data.ts';
+import { IssueSubscriptions } from './IssueSubscriptions.tsx';
+import { pollFrequency } from './logic.ts';
+import { RepoPicker } from './RepoPicker.tsx';
+export function ImportIssues({
+  items,
+  close,
+  onAdded,
+}: {
+  onAdded: (id: string) => void;
+  items: PlanTodo[];
+  close: () => void;
+}) {
   const { api, repo, toast } = useApp();
+  const [link, setLink] = useState('');
   const { settings } = useSettings();
   const source = useIssueSource(repo?.kind === 'repo' ? repo.id : undefined);
   const [override, change] = useState<string>();
@@ -23,7 +33,8 @@ export function ImportIssues({ items, close }: { items: PlanTodo[]; close: () =>
   const existing = new Set(items.map((x) => x.source?.key));
   const fresh = unseenImports(selected, existing);
   const [save, busy] = useAction(async () => {
-    const result = await api.call('plan.importIssues', { issues: fresh });
+    const result = await api.call('plan.importIssues', { issues: fresh, repoId: link || null });
+    if (result.added) onAdded(link);
     toast(result.added + ' added · ' + result.skipped + ' skipped');
     close();
   });
@@ -45,6 +56,10 @@ export function ImportIssues({ items, close }: { items: PlanTodo[]; close: () =>
       }
     >
       <div className="plan-stack">
+        <div className="plan-label">
+          Link imported to-dos to
+          <RepoPicker value={link} disabled={busy} onChange={setLink} />
+        </div>
         <form
           className="plan-stack"
           onSubmit={(e) => {

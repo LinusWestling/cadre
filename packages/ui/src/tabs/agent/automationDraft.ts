@@ -7,6 +7,9 @@ export function scheduleFromChat(s: SessionSummary, items: ChatItem[]): Partial<
     name: s.title.slice(0, 100),
     repoId: s.repoId,
     provider: s.provider,
+    backend: s.backend,
+    model: s.model,
+    effort: s.effort,
     prompt: prompt?.text.slice(0, 16000) ?? '',
     ...(names?.length === 1 && names[0] ? { source: { kind: 'mcp' as const, name: names[0] } } : {}),
   };
@@ -29,6 +32,7 @@ export function prepareDraft(run: AutomationRun) {
           context;
   return {
     name: job.name,
+    preset: { provider: job.provider, backend: job.backend, model: job.model, effort: job.effort },
     repoId: job.repoId,
     key: 'automation:' + run.id,
     text: [job.prompt, extra].filter(Boolean).join('\n\n'),

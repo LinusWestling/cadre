@@ -1,0 +1,36 @@
+[data-message] {
+  position: relative;
+}
+.ag-bubble:is(.me,.ag-agent)[data-message],
+.phone.app .ptranscript .msg[data-message][data-chat-copy] {
+  padding-inline-end: 42px;
+}
+[data-chat-copy] > .copy-text {
+  position: absolute;
+  inset-block-start: 5px;
+  inset-inline-end: 6px;
+  opacity: 0;
+  pointer-events: none;
+}
+[data-chat-copy] > .copy-text:focus-visible,
+[data-touch-copy]:focus-within > .copy-text {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: hover) {
+  [data-chat-copy]:hover > .copy-text {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+@media (pointer: coarse) {
+  [data-chat-copy] > .copy-text {
+    inset-block-start: 0;
+    inset-inline-end: 0;
+  }
+  .ag-bubble:is(.me,.ag-agent)[data-message],
+  .phone.app .ptranscript .msg[data-message][data-chat-copy] {
+    padding-inline-end: 48px;
+    min-height: 44px;
+  }
+}

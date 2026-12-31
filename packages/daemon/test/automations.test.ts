@@ -334,3 +334,17 @@ it('offers automations only the servers a draft can actually start', async () =>
     { name: 'posthog' },
   ]);
 });
+
+it('retains the chosen backend, model and effort on the original run after an edit', async () => {
+  const t = await setup();
+  const pick = { backend: 'codex-acp', model: 'mock-model', effort: 'high' } as const;
+  const job = await t.save({ ...t.input, ...pick });
+  await t.ok('automations.preview', ref(job));
+  await t.save({ ...t.input, ...pick, model: 'other' }, job);
+  const state = await t.list();
+  expect(state.runs[0]?.job).toMatchObject(pick);
+  expect(state.jobs[0]?.model).toBe('other');
+  expect(
+    await t.call('automations.save', { input: { ...t.input, ...pick, backend: 'claude-native' } }),
+  ).toMatchObject({ ok: false });
+});

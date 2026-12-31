@@ -216,6 +216,8 @@ export interface SessionTask {
 
 /** Repository tasks are available even when no session remains in a checkout. */
 export type BoardTask = SessionTask & { id: string };
+/** Local board with no checkout or repository agent grant. */
+export const PERSONAL_BOARD = '~personal';
 export interface BoardColumn {
   id: string;
   name: string;
@@ -697,4 +699,22 @@ export function resolveDefaultMode(
     settings.perProviderMode[BACKEND_PROVIDER[backend]] ??
     settings.defaultMode
   );
+}
+
+/** Shared empty layout for a board with no committed snapshot yet. */
+export function emptyTaskBoard(repoId: string): TaskBoard {
+  return {
+    repoId,
+    version: 0,
+    revision: 0,
+    columns: [
+      { id: 'backlog', name: 'Backlog', role: 'backlog', taskIds: [] },
+      { id: 'progress', name: 'In progress', role: 'progress', taskIds: [] },
+      { id: 'review', name: 'Review', role: 'review', taskIds: [] },
+      { id: 'done', name: 'Done', role: 'done', taskIds: [] },
+    ],
+    tasks: {},
+    archived: [],
+    bindings: {},
+  };
 }

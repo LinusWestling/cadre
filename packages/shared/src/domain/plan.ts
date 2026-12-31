@@ -68,7 +68,16 @@ export const planIssue = issueSource
     (i) => i.url.toLowerCase() === ('https://github.com/' + i.repo + '/issues/' + i.number).toLowerCase(),
   );
 export type PlanIssue = z.infer<typeof planIssue>;
-export const saveNote = planVersion.extend({ text: z.string().max(250000), tags: planTags });
+/**
+ * The optional repository link of a note or to-do. Omitted on an update keeps the stored link, `null`
+ * unlinks it, and an item created without one starts unlinked (personal).
+ */
+export const planRepoLink = z.string().min(1).max(200).nullable();
+export const saveNote = planVersion.extend({
+  text: z.string().max(250000),
+  tags: planTags,
+  repoId: planRepoLink.optional(),
+});
 export const saveTodo = saveNote.extend({ text: z.string().trim().min(1).max(500) });
 const times = { createdAt: z.number(), updatedAt: z.number(), archivedAt: z.number().nullable() };
 export const planNote = saveNote.extend(times);

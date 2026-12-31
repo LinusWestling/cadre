@@ -115,7 +115,6 @@ export const DESKTOP_ONLY_TOPICS: ReadonlySet<EventTopic> = new Set<EventTopic>(
   'plan.sync',
   'plan.access',
   'plan.deleteRequested',
-  'plan.todos',
   'devserver.activity',
   'terminal.opened',
   'terminal.data',
