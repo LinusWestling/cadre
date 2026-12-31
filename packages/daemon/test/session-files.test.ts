@@ -113,6 +113,21 @@ describe('signed chat files', () => {
     expect(await mint(path.join(outside, 'hidden.pdf'), sessionId, desktop)).toMatchObject({ ok: false });
   });
 
+  it.each([
+    ['preview:', 'wire frame.html'],
+    ['preview://', 'wire frame 2.html'],
+  ])('opens an agent %s link on the phone', async (scheme, name) => {
+    const file = path.join(workspace, name);
+    await writeFile(file, '<h1>Tide</h1>');
+    expect(await mint(file)).toMatchObject({ ok: false });
+    mention(`[Page](${scheme}${encodeURI(file)})`, 'user');
+    expect(await mint(file)).toMatchObject({ ok: false });
+    mention(`[Page](${scheme}${encodeURI(file)})`);
+    expect(await mint(file)).toMatchObject({
+      result: { url: expect.stringContaining(`/api/session-files/${encodeURIComponent(name)}?s=`) },
+    });
+  });
+
   it('opens a chat page with its folder inside a checkout, and alone outside one', async () => {
     const site = path.join(outside, 'site');
     await mkdir(site);

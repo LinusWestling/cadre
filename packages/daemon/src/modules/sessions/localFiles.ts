@@ -107,7 +107,7 @@ export function registerSessionFiles(router: Router, ctx: DaemonContext, signer:
       ctx.sessions.items(sessionId).some(
         (item) =>
           (item.kind === 'agent' || (item.kind === 'system' && item.code === 'claude-side-answer')) &&
-          mentionedChatFiles(item.text, desktop).some((ref) => {
+          mentionedChatFiles(item.text).some((ref) => {
             const candidate = localPath(ref, session.worktreePath, desktop);
             return candidate !== null && macPath(candidate) === macPath(original);
           }),
