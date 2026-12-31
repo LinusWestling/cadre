@@ -35,7 +35,7 @@ TestFlight. A change here to the daemon or `packages/shared` must keep installed
 | Agent chat / composer | `packages/ui/src/tabs/agent/Chat.tsx`, `packages/ui/src/tabs/agent/Composer.tsx`, `packages/ui/src/domains/sessions/data.ts` |
 | Send, retry, missing messages | `packages/ui/src/domains/sessions/sends.ts`, `packages/daemon/src/modules/sessions/promptDelivery.ts`, `packages/daemon/src/modules/sessions/timeline.ts`, `packages/ui/src/domains/sessions/timeline.ts` |
 | Session startup / shutdown | `packages/daemon/src/modules/sessions/live.ts`, `packages/daemon/src/modules/sessions/registry.ts`, `packages/daemon/test/sessions-lifecycle.test.ts` |
-| Task offers, updates, archive | `packages/daemon/src/modules/hub/taskTools.ts`, `packages/daemon/src/modules/sessions/sessionTasks.ts`, `packages/daemon/src/modules/sessions/repoTasks.ts`, `packages/ui/src/domains/sessions/task.ts` |
+| The user's tasks, suggestions, archive | `packages/daemon/src/modules/sessions/sessionTasks.ts`, `packages/daemon/src/modules/sessions/taskRecords.ts`, `packages/ui/src/domains/sessions/taskEdits.ts`, `packages/ui/src/tabs/agent/sidebar/TaskNavigation.tsx` |
 | Connectors | `packages/daemon/src/modules/connectors/index.ts`, `packages/daemon/src/modules/connectors/file.ts`, `packages/ui/src/domains/connectors/data.ts` |
 | Notifications / live activity | `packages/daemon/src/modules/remote/notify.ts`, `packages/daemon/src/modules/remote/activity.ts`, `packages/shared/src/domain/notificationPreferences.ts` |
 | Preview source navigation | `packages/ui/src/domains/git/navigation.ts`, `packages/ui/src/domains/git/importDefinition.ts`, `packages/ui/src/domains/preview/viewers/TextViewer.tsx` |
@@ -150,7 +150,7 @@ Also: no DI containers, no one-interface-per-file, no layer folders.
 ## Size
 Aim for fewer than 400 lines. Biome warns above 600. When touching a large file, keep new policy with the
 state it owns. Extract a coherent responsibility with its tests when possible. A bug fix can stay local.
-For example, task edits go in `sessionTasks.ts` and task rules in `repoTasks.ts`. Starting and closing a CLI
+For example, task edits go in `sessionTasks.ts` and task rules in `taskRecords.ts`. Starting and closing a CLI
 belong to `live.ts`.
 
 ## Tests

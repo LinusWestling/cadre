@@ -111,13 +111,12 @@ export function subCounts(tree: Tree, id: string, perms: ReadonlySet<string> = n
  * sub-agents outlive the parent's turn. Returns what its row says, or null when the parent speaks for itself.
  */
 export function parentActivity(
-  own: Pick<SessionSummary, 'state' | 'archived' | 'task'>,
+  own: Pick<SessionSummary, 'state' | 'archived'>,
   c: ReturnType<typeof subCounts>,
 ): { text: string; tone: 'run' | 'need' } | null {
   if (
     own.archived ||
     (c.active === 0 && c.waiting === 0) ||
-    (own.task && own.state === 'paused') ||
     own.state === 'error' ||
     own.state === 'login-needed' ||
     isLive(own)
@@ -159,13 +158,7 @@ export function autoResumeText(s: SessionSummary): string | null {
 /** Does the session, or what it ran lately, match the (lower-cased) filter text? */
 export function matchesFilter(s: SessionSummary, q: string): boolean {
   if (!q) return true;
-  const hay = [
-    s.title,
-    s.task?.title ?? '',
-    s.statusLine ?? '',
-    agentLabel(s),
-    ...(s.recent ?? []).map((r) => r.title),
-  ];
+  const hay = [s.title, s.statusLine ?? '', agentLabel(s), ...(s.recent ?? []).map((r) => r.title)];
   return hay.some((h) => h.toLowerCase().includes(q));
 }
 

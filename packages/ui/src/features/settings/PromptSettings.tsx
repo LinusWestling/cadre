@@ -27,18 +27,13 @@ const inWindow = (dialog: ReactNode) =>
   createPortal(dialog, document.querySelector('.win.app') ?? document.body);
 
 const prompts: Record<PromptKey, { title: string; when: string }> = {
-  taskOffer: { title: 'Task offer', when: 'On the first message, suggest tracking substantial work.' },
+  taskOffer: {
+    title: 'Task suggestion',
+    when: 'On the first message, let the agent suggest a task when the work is substantial.',
+  },
   modelFit: {
     title: 'Model fit',
     when: 'On the first message, check whether another model would be a better fit.',
-  },
-  taskCommand: {
-    title: '/task command',
-    when: 'When you use /task, create, update or remove the project task.',
-  },
-  taskProgress: {
-    title: 'Task progress',
-    when: 'When a task exists, record verified progress on related work.',
   },
 };
 

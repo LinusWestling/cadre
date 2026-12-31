@@ -103,21 +103,14 @@ export interface SessionRegistry {
     opts?: { confirmYolo?: boolean } & RelaunchOpts,
   ): Promise<SessionSummary>;
   setAutoDelegate(sessionId: string, enabled: boolean): SessionSummary;
-  bindTask(p: ParsedParams<'session.bindTask'>): Promise<SessionSummary>;
   listTasks(): RepoTaskSnapshot;
   archiveTask(repoId: string, revision: number, taskId?: string): Promise<void>;
   deleteArchivedTasks(tasks: ParsedParams<'session.deleteArchivedTasks'>['tasks']): Promise<void>;
   restoreTask(repoId: string, revision: number, taskId?: string): Promise<void>;
-  setTask(params: ParsedParams<'session.setTask'>): Promise<SessionSummary>;
-  setTaskOffer(sessionId: string, offer: HubToolInput<'offer_task'> | undefined): Promise<boolean>;
+  saveTask(p: ParsedParams<'session.saveTask'>): Promise<SessionTask>;
+  /** An agent suggests a new task. True when the user is shown it. */
+  offerTask(sessionId: string, offer: HubToolInput<'offer_task'>): boolean;
   dismissTaskOffer(sessionId: string, offerId: string): Promise<void>;
-  getRepoTask(sessionId: string): SessionTask | undefined;
-  updateRepoTask(
-    sessionId: string,
-    revision: number,
-    changes: Pick<SessionTask, 'title' | 'criteria' | 'completed'> | null,
-    options?: { user?: boolean; taskId?: string; check?: () => void },
-  ): Promise<void>;
   /** Switch a session's model (live where the backend supports it; a stopped one uses it on restart). */
   setModel(sessionId: string, model: string, opts?: RelaunchOpts): Promise<SessionSummary>;
   /** Switch a session's reasoning effort (live where the backend supports it; a stopped one uses it on restart). */

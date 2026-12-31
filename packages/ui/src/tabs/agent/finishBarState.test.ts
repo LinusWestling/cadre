@@ -6,12 +6,10 @@ import {
   ciLabel,
   mergeTarget,
   newestOutput,
-  readyTaskResult,
   resultStatus,
   reviewPrompt,
   reviewTarget,
   taskCheckout,
-  taskContext,
   turnOutcome,
 } from './finishBarState.ts';
 
@@ -67,12 +65,6 @@ describe('finish bar', () => {
   };
   const main = { ...worktree, isMain: true, repoId: 'main', path: '/repo', branch: 'main' };
 
-  it('only shows known branch, commit and preview counts for a task', () => {
-    expect(taskContext(worktree, 2)).toBe('task · 1 commit ahead · 2 previews');
-    expect(taskContext({ ...main, ahead: 0 }, 1)).toBe('main · 1 preview');
-    expect(taskContext(undefined)).toBe('');
-  });
-
   it('finds both the main checkout and a linked checkout, even with no local changes', () => {
     const clean = { ...main, changed: 0, ahead: 0 };
     expect(taskCheckout([worktree, clean], '/repo/')).toBe(clean);
@@ -113,14 +105,6 @@ describe('finish bar', () => {
       'Checks failed',
     );
     expect(resultStatus('Finished', { ...task, blocked: 'Conflict' }).label).toBe('Finished');
-  });
-
-  it('waits for a fresh checkout result before offering task review or check evidence', () => {
-    const loaded = { data: task, loading: false, error: undefined };
-    expect(readyTaskResult(undefined)).toBeUndefined();
-    expect(readyTaskResult({ ...loaded, loading: true })).toBeUndefined();
-    expect(readyTaskResult({ ...loaded, error: new Error('Unavailable') })).toBeUndefined();
-    expect(readyTaskResult(loaded)).toBe(task);
   });
 
   it('uses the comparison base for committed changes, and actual status paths for changes in place', () => {

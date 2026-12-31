@@ -100,7 +100,6 @@ export function registerSessions(
     if (!caller.connect) return fail('forbidden', 'This request requires Connect.');
     return connectSessionPage(reg.list(), after);
   });
-  router.register('session.bindTask', (p) => reg.bindTask(p));
   router.register('session.listTasks', () => reg.listTasks());
   router.register('session.archiveTask', async ({ repoId, revision, taskId }) => {
     await reg.archiveTask(repoId, revision, taskId);
@@ -114,15 +113,9 @@ export function registerSessions(
     await reg.restoreTask(repoId, revision, taskId);
     return null;
   });
-  router.register('session.setTask', (p) => reg.setTask(p));
+  router.register('session.saveTask', (p) => reg.saveTask(p));
   router.register('session.dismissTaskOffer', async ({ sessionId, offerId }) => {
     await reg.dismissTaskOffer(sessionId, offerId);
-    return null;
-  });
-  router.register('session.deleteTask', async ({ sessionId, revision, taskId }) => {
-    const s = reg.get(sessionId) ?? fail('not_found', 'no such session');
-    if (s.parentId || s.origin !== 'user') fail('bad_request', 'Only a parent chat can delete a task.');
-    await reg.updateRepoTask(sessionId, revision, null, { user: true, taskId });
     return null;
   });
   router.register('session.get', (p, caller) => {

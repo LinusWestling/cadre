@@ -4,12 +4,10 @@ import { createPortal } from 'react-dom';
 import { IconButton } from '../../../design/controls.tsx';
 import { Icon } from '../../../design/Icon.tsx';
 import { Modal } from '../../../design/Modal.tsx';
-import { RollingNumber } from '../../../design/RollingNumber.tsx';
 import { useApp } from '../../../state/app.tsx';
-import { useTaskArchive } from '../data.ts';
-import { taskRowText, taskStatus } from '../task.ts';
+import { useRestoreTask } from '../data.ts';
+import { taskStatus } from '../task.ts';
 import { DeleteArchivedTasks } from './DeleteArchivedTasks.tsx';
-import { TaskCriterion } from './TaskCriterion.tsx';
 import './task.css';
 
 // The adjacent text declares the progress to assistive technology.
@@ -36,19 +34,17 @@ export function TaskRing({ task }: { task: SessionTask }) {
   );
 }
 
-/** A chat is an optional shortcut. Tasks without a chat still show their criteria and evidence. */
-export function RepoTaskPin({
+/** A removed task in Archive. */
+export function ArchivedTaskPin({
   repoId,
   task,
-  archived,
-  onOpen,
+  onToggle,
   picked,
 }: {
   repoId: string;
   task: SessionTask;
-  archived: boolean;
-  onOpen?: (() => void) | undefined;
-  /** During archive selection, onOpen toggles the row. */
+  /** During archive selection a click picks the row. */
+  onToggle?: (() => void) | undefined;
   picked?: boolean | undefined;
 }) {
   const { repos, labelOf } = useApp();
@@ -56,22 +52,17 @@ export function RepoTaskPin({
   const name = repo ? labelOf(repo) : 'Unknown repository';
   const [deleting, setDeleting] = useState(false);
   const [open, setOpen] = useState(false);
-  const { archive, restore, busy } = useTaskArchive();
-  const action = archived ? 'Restore task' : 'Archive task';
-  const toggle = async () => {
-    if (await (archived ? restore : archive)(repoId, task.revision, task.id)) setOpen(false);
-  };
-  const details = open && taskStatus(task);
-  const show = onOpen ?? (() => setOpen(true));
+  const [restore, busy] = useRestoreTask();
+  const { count, total } = taskStatus(task);
   return (
     <>
-      <div className={`repo-task-pin${archived ? ' archived-pin' : ''}`}>
+      <div className="repo-task-pin archived-pin">
         <button
           type="button"
           className="bare task-pin"
           role="treeitem"
           aria-selected={picked}
-          onClick={show}
+          onClick={onToggle ?? (() => setOpen(true))}
           data-testid="task-pin"
           title={task.title}
         >
@@ -83,8 +74,8 @@ export function RepoTaskPin({
           <span className="grow">
             <span className="ell b">{task.title}</span>
             <span className="ell t2 sm">
-              {archived && `${name} · `}
-              {archived ? taskRowText(task) : <RollingNumber value={taskRowText(task)} />}
+              {name}
+              {total > 0 && ` · ${count}/${total}`}
             </span>
           </span>
           {picked === undefined && <Icon name="cr" size="s" />}
@@ -94,53 +85,52 @@ export function RepoTaskPin({
             <IconButton
               ghost
               size="s"
-              icon={archived ? 'undo' : 'archive'}
-              label={`${action} · ${task.title}`}
-              title={action}
+              icon="undo"
+              label={`Restore task · ${task.title}`}
+              title="Restore task"
               disabled={busy}
-              data-testid={archived ? 'task-restore' : 'task-archive'}
-              onClick={() => void toggle()}
+              data-testid="task-restore"
+              onClick={() => void restore(repoId, task)}
             />
-            {archived && (
-              <IconButton
-                ghost
-                size="s"
-                className="bad"
-                icon="trash"
-                label={`Delete archived task · ${task.title}`}
-                title="Delete archived task"
-                disabled={busy}
-                data-testid="task-delete-archived"
-                onClick={() => setDeleting(true)}
-              />
-            )}
+            <IconButton
+              ghost
+              size="s"
+              className="bad"
+              icon="trash"
+              label={`Delete archived task · ${task.title}`}
+              title="Delete archived task"
+              disabled={busy}
+              data-testid="task-delete-archived"
+              onClick={() => setDeleting(true)}
+            />
           </span>
         )}
       </div>
       {deleting && <DeleteArchivedTasks tasks={[{ repoId, task }]} onClose={() => setDeleting(false)} />}
-      {details &&
+      {open &&
         !deleting &&
         createPortal(
-          <Modal title={archived ? 'Archived task' : 'Repository task'} onClose={() => setOpen(false)}>
+          <Modal title={task.title} onClose={() => setOpen(false)}>
             <div className="stack gap-3">
-              <div>
-                <div className="sm t2">
-                  {name} · {taskRowText(task)}
+              {task.description && <div className="pre-wrap">{task.description}</div>}
+              {task.criteria.map(({ text, met }, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a read-only list whose items may share their text
+                <div key={index} className="archived-task-item">
+                  <span className={`chk${met ? ' on' : ''}`} role="img" aria-label={met ? 'Done' : 'Open'} />
+                  <span className="grow pre-wrap">{text}</span>
                 </div>
-                <strong className="lg">{task.title}</strong>
-                {task.description && <div className="pre-wrap">{task.description}</div>}
-              </div>
-              {[...details.open, ...details.verified].map(({ criterion, index }) => (
-                <TaskCriterion key={`${index}-${criterion.text}`} criterion={criterion} />
               ))}
-              <button type="button" className="btn" disabled={busy} onClick={() => void toggle()}>
-                {action}
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => void restore(repoId, task)}
+              >
+                Restore task
               </button>
-              {archived && (
-                <button type="button" className="btn bad" disabled={busy} onClick={() => setDeleting(true)}>
-                  Delete archived task…
-                </button>
-              )}
+              <button type="button" className="btn bad" disabled={busy} onClick={() => setDeleting(true)}>
+                Delete archived task…
+              </button>
             </div>
           </Modal>,
           document.body,

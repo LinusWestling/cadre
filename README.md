@@ -189,13 +189,13 @@ See the [Integrations guide](packages/daemon/src/modules/connectors/README.md) f
 
 ## Track work across chats
 
-Add **/task** before or after a request, or send it on its own to track the discussion so far. The agent can add criteria and record evidence as work progresses. Each repository shares one task across chats and worktrees. Open the task header to check progress or correct it. Archiving or deleting chats leaves the task active, even if you remove every chat.
+**Tasks** under each project in the sidebar is your own list for work that runs over many chats. Click it to add a task, give it a checklist, tick items off and finish it. Agents cannot read or change your tasks, and archiving or deleting chats leaves them alone.
 
-To put a task away, hover over its sidebar card and click **Archive task**, or open the **⋯** menu in a chat and choose **Archive task**. This frees the repository for a new task. Find the old task under **Archived tasks** and restore it when the repository has no active task. Use the trash button on an archived task to delete it permanently. On desktop, **Select** and **Delete all** apply to the archived tasks shown by the current filter. Confirming removes their criteria and evidence while keeping chats and active tasks.
+When a request is clearly bigger than one session, the agent may suggest a task once in that chat. Edit the suggestion and choose **Add to Tasks**, or **Not now**. You can also ask for one: "make a task of this".
 
-To permanently remove active tracking and keep the chats, send **/task delete** on its own.
+**Remove** in a task's **⋯** menu moves it to **Archive**, where you can restore it or delete it for good.
 
-Under **Settings → Skills & guidance → Cadre prompts**, customize the first-message task offer and model check, the task command and progress reminders. A model suggestion leaves the session unchanged. Ask an agent to propose a prompt change in chat and review the exact revision on desktop. It needs your approval even in Yolo.
+Under **Settings → Skills & guidance → Cadre prompts**, customize the first-message task suggestion and model check. A model suggestion leaves the session unchanged. Ask an agent to propose a prompt change in chat and review the exact revision on desktop. It needs your approval even in Yolo.
 
 ## Review a result
 

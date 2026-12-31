@@ -46,7 +46,6 @@ import { RecoveryGate } from './recoveryGate.ts';
 import { DONE_STATES, HubReports } from './reports.ts';
 import { HubRestartResumes } from './restartResumes.ts';
 import { HubSpawns, type SpawnAnswer } from './spawns.ts';
-import { repoTaskTool } from './taskTools.ts';
 import { usageCrossings, usageRecipients } from './usageNotices.ts';
 
 export { HubToolError } from './error.ts';
@@ -310,11 +309,7 @@ export class HubService {
       case 'list_sessions':
         return listSessions(this.#d, caller);
       case 'offer_task':
-        return { shown: await this.#d.sessions.setTaskOffer(caller.id, input as HubToolInput<'offer_task'>) };
-      case 'get_task':
-      case 'update_task':
-      case 'delete_task':
-        return repoTaskTool(this.#d.sessions, caller, name, input);
+        return { shown: this.#d.sessions.offerTask(caller.id, input as HubToolInput<'offer_task'>) };
       case 'list_model':
       case 'list_agents':
         return listAgents(this.#d.sessions, this.#d.usage, name === 'list_model');

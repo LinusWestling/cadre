@@ -10,6 +10,7 @@ import type {
   RepoTaskSnapshot,
   SessionFileData,
   SessionSummary,
+  SessionTask,
 } from '../domain/agents.ts';
 import { TASK_LIMITS } from '../domain/agents.ts';
 import { CONNECTOR_NAME_RE } from '../domain/connectors.ts';
@@ -28,6 +29,7 @@ export const PROMPT_TEXT_MAX = 1_000_000;
 const key = z.string().min(1).max(128);
 const taskRef = z.strictObject({ repoId, taskId: key.optional(), revision: z.number().int().positive() });
 const title = z.string().trim().min(1).max(TASK_LIMITS.title);
+/** What there is to do. `evidence` is kept from earlier versions and not shown. */
 const criteria = z.array(
   z.strictObject({
     text: z.string().trim().min(1).max(TASK_LIMITS.text),
@@ -67,14 +69,25 @@ export const sessionMethods = {
   ),
   'session.list': def<SessionSummary[]>()(z.object({ repoId: repoId.optional() }).strict(), 'device'),
   'session.listTasks': def<RepoTaskSnapshot>()(empty, 'device'),
-  'session.bindTask': def<SessionSummary>()(
-    z.strictObject({
-      repoId,
-      taskId: key,
-      revision: z.number().int().positive(),
-      sessionId,
-      previousId: key.nullable(),
-    }),
+  /**
+   * Add a task to a repository's list (no `taskId`), or save one at the revision it was read at. `offer` accepts an
+   * agent's suggestion in the same step. Only the user calls this: agents have no way to read or change a task.
+   */
+  'session.saveTask': def<SessionTask>()(
+    z
+      .strictObject({
+        repoId,
+        taskId: key.optional(),
+        revision: z.number().int().positive().optional(),
+        title,
+        criteria,
+        completed: z.boolean(),
+        offer: z.strictObject({ sessionId, offerId: key }).optional(),
+      })
+      .refine(
+        (p) => (p.taskId === undefined) === (p.revision === undefined),
+        'taskId and revision go together',
+      ),
     'device',
   ),
   'session.archiveTask': def<null>()(taskRef, 'device'),
@@ -83,36 +96,8 @@ export const sessionMethods = {
     'device',
   ),
   'session.restoreTask': def<null>()(taskRef, 'device'),
-  /** Match the repository's taskRevision (zero before the first task). Only the daemon links chats. */
-  'session.setTask': def<SessionSummary>()(
-    z
-      .object({
-        sessionId,
-        offerId: z.string().min(1).optional(),
-        revision: z.number().int().nonnegative(),
-        taskId: key.optional(),
-        title,
-        criteria: criteria.min(1),
-        completed: z.boolean(),
-      })
-      .strict()
-      // The daemon also checks the stored count. Merging legacy tasks can exceed the normal limit.
-      .refine(({ revision, criteria }) => revision > 0 || criteria.length <= TASK_LIMITS.criteria),
-    'device',
-  ),
   'session.dismissTaskOffer': def<null>()(
     z.object({ sessionId, offerId: z.string().min(1) }).strict(),
-    'device',
-  ),
-  'session.deleteTask': def<null>()(
-    z
-      .object({
-        sessionId,
-        taskId: key.optional(),
-        revision: z.number().int().positive(),
-        confirm: z.literal(true),
-      })
-      .strict(),
     'device',
   ),
   /**

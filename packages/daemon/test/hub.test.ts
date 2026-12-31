@@ -172,9 +172,6 @@ describe('hub MCP server through the stdio shim', () => {
         'list_model',
         'propose_prompt',
         'offer_task',
-        'get_task',
-        'update_task',
-        'delete_task',
         'list_permissions',
         'list_sessions',
         'read_session',
@@ -189,6 +186,9 @@ describe('hub MCP server through the stdio shim', () => {
     expect(list.tools.find((t) => t.name === 'spawn_session')?.inputSchema).toMatchObject({ type: 'object' });
     // An older client may still hold the previous tool list.
     for (const name of [
+      'get_task',
+      'update_task',
+      'delete_task',
       'list_board',
       'create_board_task',
       'move_board_task',
@@ -206,8 +206,8 @@ describe('hub MCP server through the stdio shim', () => {
     ]);
     const guide = await mcp.tool('app_guide', {});
     expect(init.result).toMatchObject({ instructions: expect.stringContaining('dev_preview') });
-    expect(init.result).toMatchObject({ instructions: expect.stringContaining('repository tasks') });
-    expect(guide.data.guide).toContain('get_task');
+    expect(guide.data.guide).toContain('offer_task');
+    expect(guide.data.guide).not.toMatch(/get_task|update_task|delete_task|\/task\b/);
     expect(guide.data.guide).not.toContain('notes_and_todos');
     expect(guide.data.guide).toContain('.cadre/run.json');
     expect(guide.data.guide).toContain('taskOffer');

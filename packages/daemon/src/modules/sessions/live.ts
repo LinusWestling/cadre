@@ -21,7 +21,6 @@ import {
   type QuestionAnswers,
   type SessionState,
   type SessionSummary,
-  type SessionTask,
   type ToolCall,
   type WhileWorking,
 } from '@aieditor/shared';
@@ -135,15 +134,17 @@ export class LiveSessionRegistry implements SessionRegistry {
   #stopping = false;
   /** Conversations whose CLI record is being erased (`backend:id`). */
   #erasing = new Set<string>();
-  /** Reserve a provider slot while a handoff's task link is written, before publishing the new chat. */
-  readonly #handoffs = new Set<SessionSummary>();
   /** Process operations can outlive a session entry or its live CLI handle. */
   readonly #processOperations = new Set<Promise<void>>();
 
   constructor(deps: LiveRegistryDeps) {
     this.#deps = deps;
     this.#store = new SessionStore(deps.dataDir, deps.log);
-    this.#tasks = new SessionTasks(this.#store, deps.bus);
+    this.#tasks = new SessionTasks(
+      this.#store,
+      deps.bus,
+      () => deps.settings.get().prompts.taskOffer.enabled,
+    );
     this.#catalog = new BackendCatalog(deps.dataDir, deps.log);
     this.#approvals = new Approvals(deps.bus);
     this.#delivery = new PromptDelivery({
@@ -151,16 +152,6 @@ export class LiveSessionRegistry implements SessionRegistry {
       log: deps.log,
       prompts: () => deps.settings.get().prompts,
       tasksAvailable: () => this.#store.tasksAvailable,
-      shared: (e) =>
-        this.list().some(
-          (s) =>
-            s.id !== e.summary.id &&
-            taskParent(s) &&
-            taskRepo(s) === taskRepo(e.summary) &&
-            !s.archived &&
-            (['starting', 'running', 'waiting'].includes(s.state) ||
-              (s.state === 'idle' && Boolean(this.#store.get(s.id)?.live))),
-        ),
       item: (e, op, item) => this.#item(e, op, item),
       update: (e, patch) => this.#update(e, patch),
       closeSignedOut: (e, live) => {
@@ -315,8 +306,8 @@ export class LiveSessionRegistry implements SessionRegistry {
     // A resumed or archived conversation is no longer a new chat, even if it started outside the composer.
     if (patch.state === 'paused' || patch.archived) {
       delete e.firstPrompt;
-      delete e.canOfferTask;
-      patch = { ...patch, taskOffer: undefined };
+      delete e.canAskTask;
+      if (patch.archived) patch = { ...patch, taskOffer: undefined };
     }
     if (patch.state === 'running' && !e.turnLimit && e.summary.origin === 'hub') {
       const hit = this.#providerUsage.get(e.summary.provider)?.limitHit;
@@ -597,9 +588,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       (scope ? this.#hubLimitFor?.(scope, `provider:${provider}`) : undefined) ??
       settings.providerConcurrency[provider];
     if (cap === undefined && !hub) return;
-    const active = [...this.list({}), ...this.#handoffs].filter(
-      (s) => s.id !== restartingId && providerSlotInUse(s),
-    );
+    const active = this.list({}).filter((s) => s.id !== restartingId && providerSlotInUse(s));
     const providerCount = active.filter((s) => s.provider === provider).length;
     if (cap !== undefined && providerCount >= cap) {
       const hint = hub ? HUB_LIMIT_RAISE_HINT : 'Close a session or archive a finished one to free a slot.';
@@ -688,23 +677,6 @@ export class LiveSessionRegistry implements SessionRegistry {
         : {}),
       ...(req.title?.trim() ? { userTitle: true } : {}),
     };
-    if (
-      this.#store.tasksAvailable &&
-      req.handoffFromId &&
-      from &&
-      taskRepo(from) === root &&
-      taskParent(summary) &&
-      taskParent(from)
-    ) {
-      if (this.#store.require(from.id).closing) fail('conflict', 'This session is closing.');
-      this.#handoffs.add(summary);
-      try {
-        await this.#tasks.linkHandoff(root, from.id, summary.id);
-      } finally {
-        this.#handoffs.delete(summary);
-      }
-      if (this.#stopping) fail('conflict', 'the app is shutting down');
-    }
     this.#store.add(e);
     this.#deps.bus.emit('session.created', e.summary);
     if (mode === 'yolo')
@@ -716,13 +688,6 @@ export class LiveSessionRegistry implements SessionRegistry {
         id,
         at: t,
         text: req.prompt,
-        ...(req.prompt.trim() === '/task delete'
-          ? {
-              deleteTaskId: e.summary.task?.id,
-              deleteTaskRevision: e.summary.taskRevision ?? 0,
-              deleteTaskRepoId: e.summary.taskRepoId ?? e.summary.repoId,
-            }
-          : {}),
         source: 'desktop',
         delivery: 'queued',
       });
@@ -1342,14 +1307,6 @@ export class LiveSessionRegistry implements SessionRegistry {
     const e = this.#store.require(sessionId);
     // Before any await: a start that settles meanwhile closes its own CLI (#start).
     e.closing = true;
-    if (this.#store.tasksAvailable && taskParent(e.summary)) {
-      try {
-        await this.#tasks.unlink(e.summary);
-      } catch (err) {
-        e.closing = false;
-        throw err;
-      }
-    }
     this.#blockHub(e, 'Session was closed');
     for (const child of this.list({ parentId: sessionId })) await this.close(child.id).catch(() => {});
     if (e.stopTimer) clearTimeout(e.stopTimer);
@@ -1489,20 +1446,21 @@ export class LiveSessionRegistry implements SessionRegistry {
     return e.summary;
   }
 
-  // Keep the registry contract shared by hub tools and RPCs. SessionTasks owns the write and event order.
-  setTaskOffer(sessionId: string, offer: HubToolInput<'offer_task'> | undefined) {
-    return this.#tasks.setTaskOffer(sessionId, offer);
+  // SessionTasks owns the write and event order.
+  offerTask(sessionId: string, offer: HubToolInput<'offer_task'>) {
+    return this.#tasks.offer(sessionId, offer);
   }
 
   dismissTaskOffer(sessionId: string, offerId: string) {
-    return this.#tasks.dismissTaskOffer(sessionId, offerId);
+    return this.#tasks.dismissOffer(sessionId, offerId);
   }
 
-  bindTask(p: ParsedParams<'session.bindTask'>) {
-    return this.#tasks.bindTask(p);
-  }
   listTasks() {
     return this.#tasks.listTasks();
+  }
+
+  saveTask(p: ParsedParams<'session.saveTask'>) {
+    return this.#tasks.saveTask(p);
   }
 
   archiveTask(repoId: string, revision: number, taskId?: string) {
@@ -1515,23 +1473,6 @@ export class LiveSessionRegistry implements SessionRegistry {
 
   restoreTask(repoId: string, revision: number, taskId?: string) {
     return this.#tasks.restoreTask(repoId, revision, taskId);
-  }
-
-  getRepoTask(sessionId: string) {
-    return this.#tasks.getRepoTask(sessionId);
-  }
-
-  updateRepoTask(
-    sessionId: string,
-    revision: number,
-    changes: Pick<SessionTask, 'title' | 'criteria' | 'completed'> | null,
-    options?: { user?: boolean; taskId?: string; check?: () => void },
-  ) {
-    return this.#tasks.updateRepoTask(sessionId, revision, changes, options);
-  }
-
-  setTask(params: ParsedParams<'session.setTask'>) {
-    return this.#tasks.setTask(params);
   }
 
   waitFor(

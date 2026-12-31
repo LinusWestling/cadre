@@ -7,6 +7,7 @@ import type {
   RepoTaskSnapshot,
   SessionLimitOverride,
   SessionSummary,
+  SessionTask,
   SpawnRequest,
 } from '@aieditor/shared';
 import { useMemo, useRef, useSyncExternalStore } from 'react';
@@ -28,6 +29,9 @@ import { useSettings } from '../settings/data.ts';
 import { type LaneSession, laneSessions } from './lanes.ts';
 import { autoResumeText } from './list.ts';
 import { transcriptSends } from './sends.ts';
+import { newItem, taskRepo, tasksIn } from './task.ts';
+import { TaskEdits } from './taskEdits.ts';
+import { type OfferCard, offerCard, offerCards } from './taskOffers.ts';
 
 /**
  * Live session data, one shared store each: every session of every repository, a session's transcript,
@@ -103,6 +107,45 @@ export function useRepoTasks() {
   return useLiveValue(repoTasks).value ?? emptyTasks;
 }
 
+const taskEdits = new WeakMap<LiveApi, TaskEdits>();
+export function editsOf(api: LiveApi): TaskEdits {
+  let edits = taskEdits.get(api);
+  if (!edits) {
+    const store = repoTasks(api);
+    edits = new TaskEdits(api, { read: () => store.getSnapshot().data, reload: store.reload });
+    taskEdits.set(api, edits);
+  }
+  return edits;
+}
+
+/** One repository's list as the user has it, including edits that are still being saved. */
+export function useTasks(repoId: string) {
+  const { api, toast } = useApp();
+  const { active } = useRepoTasks();
+  const edits = editsOf(api);
+  useSyncExternalStore(edits.subscribe, edits.version);
+  const undo = (label: string, run: () => Promise<unknown>) =>
+    toast(label, 'info', {
+      label: 'Undo',
+      run: () => void run().catch(() => toast('Couldn’t undo. Try again.', 'error')),
+    });
+  return {
+    ...tasksIn(
+      repoId,
+      active.map((e) => (e.repoId === repoId ? { repoId, task: edits.view(e.task) } : e)),
+    ),
+    edits,
+    undo,
+    add: (title: string) => api.call('session.saveTask', { repoId, title, criteria: [], completed: false }),
+    /** Into Archive, where it can still be restored or deleted. */
+    remove: async (task: SessionTask) => {
+      const { id: taskId, revision } = await edits.settled(repoId, task);
+      await api.call('session.archiveTask', { repoId, taskId, revision });
+      undo('Removed', () => api.call('session.restoreTask', { repoId, taskId, revision }));
+    },
+  };
+}
+
 export function useDeleteArchivedTasks() {
   const { api, toast } = useApp();
   return useAction(async (entries: RepoTaskSnapshot['archived']) => {
@@ -113,25 +156,13 @@ export function useDeleteArchivedTasks() {
   });
 }
 
-export function useTaskArchive() {
+export function useRestoreTask() {
   const { api, toast } = useApp();
-  const [toggle, busy] = useAction(
-    async (repoId: string, revision: number, restore: boolean, taskId?: string) => {
-      await api.call(restore ? 'session.restoreTask' : 'session.archiveTask', { repoId, revision, taskId });
-      toast(
-        restore ? 'Task restored' : 'Task archived',
-        'info',
-        // An archived task keeps its revision, so this names the same one.
-        restore ? undefined : { label: 'Undo', run: () => void toggle(repoId, revision, true, taskId) },
-      );
-      return true;
-    },
-  );
-  return {
-    busy,
-    archive: (repoId: string, revision: number, taskId?: string) => toggle(repoId, revision, false, taskId),
-    restore: (repoId: string, revision: number, taskId?: string) => toggle(repoId, revision, true, taskId),
-  };
+  return useAction(async (repoId: string, { id: taskId, revision }: SessionTask) => {
+    await api.call('session.restoreTask', { repoId, taskId, revision });
+    toast('Restored', 'info');
+    return true;
+  });
 }
 
 /** "Resumes at HH:MM" by session id for paused top-level sessions with an armed timer. */
@@ -346,27 +377,48 @@ export function useSessionActions(sessionId: string) {
 
 export type SessionActions = ReturnType<typeof useSessionActions>;
 
-export type TaskEdit = Omit<MethodParams<'session.setTask'>, 'sessionId'>;
-
-export function useDismissTaskOffer(sessionId: string) {
-  const { api } = useApp();
-  return useAction((offerId: string) => api.call('session.dismissTaskOffer', { sessionId, offerId }));
-}
-
-export function useSaveTask(sessionId: string) {
-  const { api } = useApp();
-  return useAction(
-    ({ title, revision, criteria, completed, offerId, taskId, id }: TaskEdit & { id?: string }) =>
-      api.call('session.setTask', {
-        sessionId,
-        title,
-        revision,
-        criteria,
-        completed,
-        offerId,
-        taskId: taskId ?? id,
-      }),
-  );
+/** An agent's suggestion in this chat, with the user's edits. */
+export function useTaskOffer(session: SessionSummary) {
+  const { api, toast } = useApp();
+  const id = session.id;
+  const repoId = taskRepo(session);
+  const kept = useSyncExternalStore(offerCards.subscribe, () => offerCards.get(id));
+  const card = offerCard(session.taskOffer, kept);
+  if (!card) return;
+  const set = (patch: Partial<OfferCard>) => offerCards.set(id, { ...card, ...patch });
+  const settle = (patch: Partial<OfferCard>) => offerCards.patch(id, card.id, patch);
+  return {
+    card,
+    repoId,
+    set,
+    async add() {
+      set({ saving: true, failed: false });
+      try {
+        const task = await api.call('session.saveTask', {
+          repoId,
+          title: card.title.trim(),
+          criteria: card.items.map(newItem),
+          completed: false,
+          ...(card.live ? { offer: { sessionId: id, offerId: card.id } } : {}),
+        });
+        settle({ saving: false, live: false, added: task.id });
+        return true;
+      } catch {
+        settle({ saving: false, failed: true });
+        return false;
+      }
+    },
+    async dismiss() {
+      set({ saving: true, failed: false });
+      try {
+        if (card.live) await api.call('session.dismissTaskOffer', { sessionId: id, offerId: card.id });
+        settle({ saving: false, live: false, shown: false });
+        toast('Dismissed', 'info', { label: 'Undo', run: () => settle({ shown: true }) });
+      } catch {
+        settle({ saving: false, failed: true });
+      }
+    },
+  };
 }
 
 /** An optimistic send belongs to the session, even while no chat or terminal view is open. */

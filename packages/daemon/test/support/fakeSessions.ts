@@ -8,6 +8,7 @@ import {
   DEFAULT_APPROVAL_MODE,
   type GitOpResult,
   type HubPromptResult,
+  type HubToolInput,
   type ModelOption,
   type ParsedParams,
   type PermissionRequest,
@@ -33,15 +34,12 @@ import {
   type ReadIntegrations,
   type SessionRegistry,
 } from '../../src/modules/sessions/registry.ts';
-import { editTask, taskRepo, withTask } from '../../src/modules/sessions/repoTasks.ts';
 import {
   archiveTask,
-  bindTask,
-  linkedTask,
   noTasks,
   type RepoTasks,
   restoreTask,
-  saveChatTask,
+  saveTask,
   taskSnapshot,
   withoutArchivedTasks,
 } from '../../src/modules/sessions/taskRecords.ts';
@@ -128,12 +126,6 @@ export class FakeSessionRegistry implements SessionRegistry {
     };
     if (BACKEND_PROVIDER[backend] !== req.provider)
       fail('bad_request', 'backend does not belong to provider');
-    const record = this.#tasks.get(taskRepo(summary));
-    if (record)
-      Object.assign(
-        summary,
-        withTask(summary, linkedTask(record, summary.parentId ?? summary.id) ?? { revision: record.version }),
-      );
     this.sessions.set(summary.id, { summary, items: [] });
     if (req.prompt) await this.prompt(summary.id, req.prompt, 'desktop');
     return summary;
@@ -225,74 +217,40 @@ export class FakeSessionRegistry implements SessionRegistry {
     e.summary = { ...e.summary, autoDelegate: enabled };
     return e.summary;
   }
-  async setTask({
-    sessionId,
-    revision,
-    ...fields
-  }: ParsedParams<'session.setTask'>): Promise<SessionSummary> {
-    await this.updateRepoTask(sessionId, revision, fields);
-    return this.#entry(sessionId).summary;
-  }
-  async setTaskOffer(
-    sessionId: string,
-    offer: Omit<NonNullable<SessionSummary['taskOffer']>, 'id'> | undefined,
-  ) {
-    const s = this.get(sessionId);
-    if (!s) return false;
-    s.taskOffer = offer && { ...offer, id: 'offer' };
+  offerTask(sessionId: string, { title, items }: HubToolInput<'offer_task'>) {
+    const s = this.#entry(sessionId).summary;
+    if (s.taskOffer) return false;
+    s.taskOffer = { id: 'offer', title, items };
     return true;
   }
-
   async dismissTaskOffer(sessionId: string, offerId: string) {
-    if (this.get(sessionId)?.taskOffer?.id === offerId) await this.setTaskOffer(sessionId, undefined);
+    const s = this.get(sessionId);
+    if (s?.taskOffer?.id === offerId) delete s.taskOffer;
   }
-
-  async bindTask(p: ParsedParams<'session.bindTask'>) {
-    this.#saveTask(p.repoId, bindTask(this.#repoTasks(p.repoId), p));
-    return this.#entry(p.sessionId).summary;
+  async saveTask({ repoId, offer: _, ...edit }: ParsedParams<'session.saveTask'>): Promise<SessionTask> {
+    const tasks = this.#repoTasks(repoId);
+    const task = saveTask(tasks, edit);
+    this.#setTasks(repoId, tasks);
+    return task;
   }
   listTasks() {
     return taskSnapshot(this.#tasks);
   }
   async archiveTask(repoId: string, revision: number) {
-    this.#saveTask(repoId, archiveTask(this.#repoTasks(repoId), revision));
+    this.#setTasks(repoId, archiveTask(this.#repoTasks(repoId), revision));
   }
   async deleteArchivedTasks(tasks: ParsedParams<'session.deleteArchivedTasks'>['tasks']) {
     this.#tasks = withoutArchivedTasks(this.#tasks, tasks);
     this.#bus?.emit('session.tasksChanged', this.listTasks());
   }
   async restoreTask(repoId: string, revision: number) {
-    this.#saveTask(repoId, restoreTask(this.#repoTasks(repoId), revision));
+    this.#setTasks(repoId, restoreTask(this.#repoTasks(repoId), revision));
   }
   #repoTasks(repoId: string): RepoTasks {
     return structuredClone(this.#tasks.get(repoId) ?? noTasks());
   }
-  getRepoTask(sessionId: string): SessionTask | undefined {
-    const s = this.get(sessionId);
-    return s && linkedTask(this.#repoTasks(taskRepo(s)), s.parentId ?? s.id);
-  }
-  async updateRepoTask(
-    sessionId: string,
-    revision: number,
-    changes: Pick<SessionTask, 'title' | 'criteria' | 'completed'> | null,
-  ): Promise<void> {
-    const s = this.#entry(sessionId).summary;
-    let parent = s;
-    while (parent.parentId) parent = this.#entry(parent.parentId).summary;
-    const record = editTask(s, this.getRepoTask(sessionId), revision, changes, parent.id);
-    const repoId = taskRepo(s);
-    this.#saveTask(repoId, saveChatTask(this.#repoTasks(repoId), record, parent.id));
-  }
-  #saveTask(repoId: string, tasks: RepoTasks) {
+  #setTasks(repoId: string, tasks: RepoTasks) {
     this.#tasks.set(repoId, tasks);
-    for (const e of this.sessions.values()) {
-      if (taskRepo(e.summary) !== repoId) continue;
-      e.summary = withTask(
-        e.summary,
-        linkedTask(tasks, e.summary.parentId ?? e.summary.id) ?? { revision: tasks.version },
-      );
-      this.#bus?.emit('session.updated', e.summary);
-    }
     this.#bus?.emit('session.tasksChanged', this.listTasks());
   }
   async resumeParentAfterLimit(): Promise<void> {}

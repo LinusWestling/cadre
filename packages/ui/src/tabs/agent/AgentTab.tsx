@@ -35,10 +35,8 @@ import type { DraftPreset } from '../../domains/agents/picks.ts';
 import { liveInSubtree } from '../../domains/sessions/archive.ts';
 import { archivedText, eachUntilError, undoSet } from '../../domains/sessions/archiving.ts';
 import type { LaneReveal } from '../../domains/sessions/components/AgentLanes.tsx';
-import { TaskHeader } from '../../domains/sessions/components/TaskHeader.tsx';
 import { chatSwitch, useDeleteArchivedTasks, usePermissions } from '../../domains/sessions/data.ts';
 import { sidebarAnchor } from '../../domains/sessions/lanes.ts';
-import { taskFor, taskRows } from '../../domains/sessions/task.ts';
 import { useSessionVisits } from '../../domains/sessions/visits.ts';
 import { overlays } from '../../state/overlays.ts';
 import { Automations } from './automations/Automations.tsx';
@@ -55,7 +53,6 @@ import { SessionRail, SessionTree } from './SessionTree.tsx';
 import { SwitchingChat } from './SwitchingChat.tsx';
 import type { OpeningSend } from './sendLift.ts';
 import { type Selection, sessionSelection } from './sessionSelection.ts';
-import { taskViewFor } from './taskView.ts';
 import { backTarget, follow, stepBack, type Trail } from './trail.ts';
 import { useSessionList } from './useSessions.ts';
 
@@ -106,7 +103,6 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const perms = usePermissions();
   const { agents, byBackend } = useAgentList();
   const narrow = useMedia('(max-width: 1100px)');
-  const [inspecting, setInspecting] = useState<string | null>(null);
   const [jump, setJump] = useState<{ id: string; item: string }>();
   const [picked, setSelectedState] = useState<Selection | null>(null);
   // A selection that belongs to another repository (the user switched repository) is replaced at once, in
@@ -242,7 +238,6 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
       // Ignore callbacks from the outgoing chat even before React commits the selection.
       from.current = id;
       if (id && lift) openingSend.current = { sessionId: id, lift };
-      setInspecting(null);
       setJump(id && item ? { id, item } : undefined);
       setSelectedState(id ? { id, archived: target?.archived } : null);
       setDraftActive(false);
@@ -403,8 +398,6 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const openChatId = automation || showDraft ? null : selected;
   // The chat's useSyncExternalStore subscription is active before the parent passive effect.
   useEffect(() => switching.mounted(openChatId));
-  const sidebar = useMemo(() => taskRows(all), [all]);
-  const taskView = taskViewFor(openChatId, inspecting, from, setInspecting);
   const showAutomations = () => {
     switching.cancel();
     setLoadingRepo(undefined);
@@ -417,7 +410,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
       visits={visits}
       onPress={switching.press}
       onCancelPress={switching.abandon}
-      sessions={sidebar}
+      sessions={all}
       selected={pending?.id ?? openChatId}
       perms={perms}
       onSelect={select}
@@ -427,7 +420,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   ) : (
     <SessionTree
       loaded={loaded}
-      sessions={sidebar}
+      sessions={all}
       visits={visits}
       onPress={switching.press}
       onCancelPress={switching.abandon}
@@ -475,7 +468,6 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
         <NativeSwitch
           key={cur.id}
           s={cur}
-          taskOpen={taskView.expanded}
           chat={(x) => (
             <Chat
               initialItem={jump?.id === cur.id ? jump.item : undefined}
@@ -483,8 +475,6 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
               s={cur}
               parent={parent}
               sessions={repoSessions}
-              taskSessions={all}
-              taskView={taskView}
               info={byBackend.get(cur.backend)}
               perms={perms}
               repoPath={repo?.path}
@@ -497,28 +487,14 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
             />
           )}
           terminal={(x) => (
-            <>
-              <NativeSessionView
-                s={cur}
-                taskView={taskView}
-                sessions={repoSessions}
-                info={byBackend.get(cur.backend)}
-                headerExtra={x.headerExtra}
-                onSelect={select}
-                onStartNew={openDraftWith}
-              />
-              {x.taskDialog && (
-                <TaskHeader
-                  {...taskView}
-                  dialogOnly
-                  session={cur}
-                  sessions={all}
-                  task={taskFor(cur, all)}
-                  creating={false}
-                  onOpen={select}
-                />
-              )}
-            </>
+            <NativeSessionView
+              s={cur}
+              sessions={repoSessions}
+              info={byBackend.get(cur.backend)}
+              headerExtra={x.headerExtra}
+              onSelect={select}
+              onStartNew={openDraftWith}
+            />
           )}
         />
       ) : cur ? (
@@ -529,8 +505,6 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
           s={cur}
           parent={parent}
           sessions={repoSessions}
-          taskSessions={all}
-          taskView={taskView}
           info={byBackend.get(cur.backend)}
           perms={perms}
           repoPath={repo?.path}

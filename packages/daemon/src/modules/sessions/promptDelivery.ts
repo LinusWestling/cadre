@@ -37,7 +37,6 @@ export interface DeliveryHost {
   dataDir: string;
   prompts(): Settings['prompts'];
   tasksAvailable(): boolean;
-  shared(e: Entry): boolean;
   log: Logger;
   item(e: Entry, op: 'append' | 'replace', item: ChatItem): void;
   update(e: Entry, patch: Partial<SessionSummary>): void;
@@ -160,13 +159,6 @@ export class PromptDelivery {
       at: now(),
       text,
       source: from,
-      ...(text.trim() === '/task delete'
-        ? {
-            deleteTaskId: e.summary.task?.id,
-            deleteTaskRevision: e.summary.taskRevision ?? 0,
-            deleteTaskRepoId: e.summary.taskRepoId ?? e.summary.repoId,
-          }
-        : {}),
       ...(clientSendId ? { clientSendId } : {}),
       ...(saved?.refs.length ? { images: saved.refs } : {}),
       delivery,
@@ -641,16 +633,14 @@ export class PromptDelivery {
     }
     const item = queuedId ? findItem(e, queuedId) : undefined;
     let waiting = item?.kind === 'user' && item.delivery === 'queued' ? queuedId : undefined;
-    let advice: ReturnType<typeof promptGuidance> | undefined;
+    let guidance = '';
+    let asks = false;
     let accepted = false;
     const started = () => {
       accepted = true;
-      // Queued commands can still be cancelled. Change offer eligibility only once the CLI takes the message.
-      if (advice) {
-        if (advice.replacesOffer && e.summary.taskOffer) this.#host.update(e, { taskOffer: undefined });
-        e.canOfferTask = advice.canOffer ? 'create' : advice.canExtend ? 'extend' : undefined;
-        advice = undefined;
-      }
+      // Only a message the CLI took can ask for a task.
+      if (asks) e.canAskTask = true;
+      asks = false;
       if (queuedId && e.firstPrompt === queuedId) delete e.firstPrompt;
       if (waiting) this.#mark(e, waiting, 'sent');
       waiting = undefined;
@@ -689,16 +679,15 @@ export class PromptDelivery {
         e.firstPrompt = queuedId;
         this.#host.save(e);
       }
-      const first = e.firstPrompt === queuedId;
-      advice = promptGuidance(
+      guidance = promptGuidance(
         text,
         this.#host.prompts(),
-        first,
-        this.#host.tasksAvailable() ? Boolean(e.summary.task) : undefined,
-        first && this.#host.shared(e),
+        e.firstPrompt === queuedId,
+        this.#host.tasksAvailable() && !e.taskOffered,
       );
+      asks = true;
     }
-    const result = live.prompt(notes + (advice?.prefix ?? '') + body, from, {
+    const result = live.prompt(notes + guidance + body, from, {
       onStart: started,
       canDeliver: canDeliver && (() => e.live === live && canDeliver()),
       images,

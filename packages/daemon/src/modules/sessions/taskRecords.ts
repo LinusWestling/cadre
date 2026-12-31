@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ParsedParams, RepoTaskSnapshot, SessionTask } from '@aieditor/shared';
+import { type ParsedParams, type RepoTaskSnapshot, type SessionTask, TASK_LIMITS } from '@aieditor/shared';
 import { fail } from '../../core/errors.ts';
 
 export type SavedTask = SessionTask & { id: string };
@@ -10,11 +10,11 @@ export interface RepoTasks {
   tasks: Record<string, SavedTask>;
   /** Newest first. */
   archived: SavedTask[];
-  /** The task each parent chat works on, by session id. */
+  /** Earlier versions linked chats to tasks. Kept as saved, never added to: by session id. */
   links: Record<string, string>;
-  /** Who worked on an archived task, by task id, to link again on restore. */
+  /** The links an archived task had, by task id, put back on restore. */
   unlinked: Record<string, string[]>;
-  /** A repository's only task is shown in every parent chat until there is a second one. Kept while archived. */
+  /** Earlier versions showed a repository's only task in every chat. */
   sharedId?: string;
 }
 export type TaskChange = (tasks: RepoTasks) => RepoTasks | undefined;
@@ -32,11 +32,6 @@ export function taskSnapshot(records: Map<string, RepoTasks>): RepoTaskSnapshot 
   return snapshot;
 }
 
-export function linkedTask(record: RepoTasks, parent: string) {
-  const id = record.links[parent] ?? record.sharedId;
-  return id ? record.tasks[id] : undefined;
-}
-
 const conflict = (): never => fail('conflict', 'The task changed. Review it and try again.');
 function target(record: RepoTasks, revision: number, id?: string) {
   const task = id ? record.tasks[id] : Object.values(record.tasks).find((t) => t.revision === revision);
@@ -44,32 +39,27 @@ function target(record: RepoTasks, revision: number, id?: string) {
   return task;
 }
 
-export function link(record: RepoTasks, task: SavedTask, parents: string[]) {
-  for (const id of parents) record.links[id] = task.id;
-  task.sessionIds = [...new Set([...task.sessionIds, ...parents])];
-  task.revision = ++record.version;
-}
+type TaskEdit = Pick<
+  ParsedParams<'session.saveTask'>,
+  'taskId' | 'revision' | 'title' | 'criteria' | 'completed'
+>;
 
-/** Point a chat at a task the repository already has. */
-export function bindTask(record: RepoTasks, p: ParsedParams<'session.bindTask'>) {
-  const task = target(record, p.revision, p.taskId);
-  if ((record.links[p.sessionId] ?? null) !== p.previousId) return conflict();
-  const old = p.previousId && record.tasks[p.previousId];
-  if (old && old !== task) old.revision = ++record.version;
-  link(record, task, [p.sessionId]);
-  return record;
-}
-
-export function saveChatTask(record: RepoTasks, edit: SessionTask | { revision: number }, parent: string) {
-  const old = linkedTask(record, parent);
-  if (!('title' in edit)) return archiveTask(record, edit.revision - 1, old?.id);
-  const id = old?.id ?? randomUUID();
-  const task = { ...edit, id };
-  record.tasks[id] = task;
-  if (!old && Object.keys(record.tasks).length === 1) record.sharedId = id;
-  else if (!old) delete record.sharedId;
-  link(record, task, [parent]);
-  return record;
+/** Add a task (no `taskId`) or save one at the revision the user saw. */
+export function saveTask(record: RepoTasks, { taskId, revision, ...fields }: TaskEdit): SavedTask {
+  const old = taskId === undefined ? undefined : target(record, revision ?? 0, taskId);
+  // Large imports can be edited in place or trimmed, but cannot grow further.
+  if (fields.criteria.length > Math.max(TASK_LIMITS.criteria, old?.criteria.length ?? 0))
+    return fail('bad_request', `A task can have up to ${TASK_LIMITS.criteria} items.`);
+  const task: SavedTask = {
+    ...old,
+    ...fields,
+    id: old?.id ?? randomUUID(),
+    sessionIds: old?.sessionIds ?? [],
+    revision: ++record.version,
+  };
+  record.tasks[task.id] = task;
+  if (!old) delete record.sharedId;
+  return task;
 }
 
 export function archiveTask(record: RepoTasks, revision: number, id?: string) {

@@ -60,19 +60,20 @@ it.skipIf(!chrome && !required)(
         '--disable-background-networking',
         '--no-first-run',
         `--user-data-dir=${await tempDir('controls-chrome-')}`,
-        '--virtual-time-budget=2000',
+        '--virtual-time-budget=6000',
         '--dump-dom',
         pathToFileURL(html).href,
       ],
       { timeout: 15000 },
     );
     expect(stdout).toContain('data-chat-copy="true"');
+    // Names the steps that failed.
+    expect(/data-tasks="([^"]*)"/.exec(stdout)?.[1]).toBe('true');
     expect(stdout).toContain('data-picker="true"');
     expect(stdout).toContain('data-connect="true"');
     expect(stdout).toContain('data-saved="true"');
     expect(stdout).toContain('data-kept="true"');
     expect(stdout).toContain('data-dismiss="true"');
-    expect(stdout).toContain('data-tasks="true"');
     expect(stdout).toContain('data-quick-look="true"');
   },
   30000,

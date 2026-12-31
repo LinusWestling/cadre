@@ -2,7 +2,7 @@ import type { PermissionRequest, SessionSummary } from '@aieditor/shared';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { mergeOrder, orderByAttention, type SessionVisits } from '../../../domains/sessions/attention.ts';
 import { useRepoTasks, useSpawnRequests } from '../../../domains/sessions/data.ts';
-import { taskPins } from '../../../domains/sessions/task.ts';
+import { reposWithoutChats } from '../../../domains/sessions/task.ts';
 import { useApp } from '../../../state/app.tsx';
 
 export function useAttentionOrder(
@@ -12,7 +12,7 @@ export function useAttentionOrder(
 ) {
   const { repos } = useApp();
   const { active, archived: archivedTasks } = useRepoTasks();
-  const pins = useMemo(() => taskPins(sessions, active), [sessions, active]);
+  const taskRepos = useMemo(() => reposWithoutChats(sessions, active), [sessions, active]);
   const spawns = useSpawnRequests();
   const { natural, ranks, spawnApprovals } = useMemo(() => {
     const spawnApprovals = spawns
@@ -23,10 +23,10 @@ export function useAttentionOrder(
       repos,
       [...perms, ...spawnApprovals],
       visits,
-      new Set(pins.keys()),
+      taskRepos,
     );
     return { spawnApprovals, natural: groups.map((group) => ({ ...group, foldRank: group.rank })), ranks };
-  }, [sessions, repos, perms, spawns, visits, pins]);
+  }, [sessions, repos, perms, spawns, visits, taskRepos]);
   const [locked, setLocked] = useState(false);
   const committed = useRef(natural);
   // Held for as long as the pointer is over the list, also when it rests there: a row must not move under a click.
@@ -55,7 +55,7 @@ export function useAttentionOrder(
   useLayoutEffect(() => setLocked(false), []);
   return {
     groups,
-    pins,
+    activeTasks: active,
     archivedTasks,
     spawnApprovals,
     ranks,

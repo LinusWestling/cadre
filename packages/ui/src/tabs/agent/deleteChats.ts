@@ -23,10 +23,7 @@ export function archiveDeletion(all: SessionSummary[], requested: string[], task
   const body = [
     chats &&
       `This removes ${chats === 1 ? 'the chat, its' : 'the chats, their'} images and sub-agents from this app and the agent’s history on this computer.`,
-    count &&
-      (count === 1
-        ? 'This permanently deletes the task, its criteria and evidence.'
-        : 'This permanently deletes the tasks, their criteria and evidence.'),
+    count && (count === 1 ? 'This permanently deletes the task.' : 'This permanently deletes the tasks.'),
     requested.length > ids.length && 'Chats with active sub-sessions will stay.',
     count && !chats ? 'Chats, files and active tasks stay.' : 'Files and active tasks stay.',
     'This cannot be undone.',

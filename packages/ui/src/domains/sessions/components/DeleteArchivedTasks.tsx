@@ -20,7 +20,7 @@ export function DeleteArchivedTasks({
   return createPortal(
     <ConfirmModal
       title={one ? `Delete “${one.task.title}”?` : `Delete ${tasks.length} archived tasks?`}
-      body={`This permanently deletes ${one ? 'the archived task and its' : 'these archived tasks and their'} criteria and evidence from ${where}. Chats, files and active tasks stay. This cannot be undone.`}
+      body={`This permanently deletes ${one ? 'the archived task' : 'these archived tasks'} from ${where}. Chats, files and active tasks stay. This cannot be undone.`}
       glyph="trash"
       glyphTone="bad"
       danger

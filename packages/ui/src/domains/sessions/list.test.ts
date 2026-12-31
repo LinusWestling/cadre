@@ -181,10 +181,6 @@ describe('parent follows its children', () => {
       tone: 'run',
     });
   });
-  it('keeps a paused task’s usage notice even with running children', () => {
-    const task = { title: 'Update', revision: 1, sessionIds: ['p'], criteria: [], completed: false };
-    expect(parentActivity({ state: 'paused', task }, subCounts(t, 'p'))).toBeNull();
-  });
   it('speaks for itself when running, errored, archived or childless', () => {
     const c = subCounts(t, 'p');
     expect(parentActivity({ state: 'running' }, c)).toBeNull();
