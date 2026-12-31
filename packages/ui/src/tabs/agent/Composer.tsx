@@ -35,6 +35,7 @@ import {
   withTaskDetails,
 } from '../../domains/sessions/slash.ts';
 import { verificationDraft } from '../../domains/sessions/task.ts';
+import { TextArea } from '../../domains/TextArea.tsx';
 import {
   clearSentDraft,
   DRAFT_SAVE_MS,
@@ -412,7 +413,7 @@ export const Composer = forwardRef<
       )}
       <div className={`ag-cmp-field${hasTokens ? ' has-tok' : ''}`}>
         {hasTokens && <TokenLayer ref={mirror} text={text} tokens={tokens} />}
-        <textarea
+        <TextArea
           ref={ta}
           placeholder={ph ?? p.placeholder}
           value={text}

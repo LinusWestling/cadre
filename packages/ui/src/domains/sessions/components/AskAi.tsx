@@ -1,6 +1,7 @@
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Menu, type MenuItem, PortalPopover } from '../../../design/Popover.tsx';
 import { useApp } from '../../../state/app.tsx';
+import { TextArea } from '../../TextArea.tsx';
 import {
   type AskSelection,
   type AskSource,
@@ -179,7 +180,7 @@ function AskPopup({
         {quotePreview(sel.text)}
       </div>
       <label className="in ta ask-in">
-        <textarea
+        <TextArea
           ref={focusBox}
           rows={3}
           value={question}

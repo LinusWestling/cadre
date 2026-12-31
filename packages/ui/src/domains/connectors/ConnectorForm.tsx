@@ -6,6 +6,7 @@ import { Icon } from '../../design/Icon.tsx';
 import { Disclosure } from '../../design/layout.tsx';
 import { Modal } from '../../design/Modal.tsx';
 import type { Origin } from '../../design/motion.ts';
+import { TextArea } from '../TextArea.tsx';
 import './connectors.css';
 import { ConnectorPaste } from './ConnectorPaste.tsx';
 import { canSaveConnector } from './health.ts';
@@ -275,7 +276,7 @@ export function ConnectorForm({
             </>
           ) : (
             <Field label="Command">
-              <textarea
+              <TextArea
                 rows={2}
                 spellCheck={false}
                 value={d.command}

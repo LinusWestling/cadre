@@ -212,3 +212,28 @@ it('cancels archive when another edit arrives during save', async () => {
   expect(api.callsOf('plan.archiveNote')).toBe(0);
   expect(drafts.snapshot().get('a')?.note.text).toBe('latest');
 });
+
+it('recognises its own save, so only revisions from another device are fetched', async () => {
+  const { api, drafts } = setup();
+  let finish!: (n: PlanNote) => void;
+  api.answer('plan.saveNote', () => new Promise<PlanNote>((resolve) => (finish = resolve)));
+  const n = { ...emptyNote('a'), text: 'mine', revision: 4 };
+  expect(await drafts.wrote('a', 5)).toBe(false);
+  drafts.edit(n);
+  void drafts.flush('a');
+  // The daemon announces revision 5 before it answers the save.
+  const own = drafts.wrote('a', 5);
+  finish({ ...n, revision: 5 });
+  expect(await own).toBe(true);
+  expect(await drafts.wrote('a', 6)).toBe(false);
+});
+
+it('fetches the other version when a save loses to another device', async () => {
+  const { api, drafts } = setup();
+  api.answer('plan.saveNote', () => {
+    throw new ApiError({ code: 'conflict', message: 'changed' });
+  });
+  drafts.edit({ ...emptyNote('a'), text: 'mine', revision: 4 });
+  void drafts.flush('a');
+  expect(await drafts.wrote('a', 5)).toBe(false);
+});

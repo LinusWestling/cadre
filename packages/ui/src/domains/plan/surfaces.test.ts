@@ -24,7 +24,7 @@ it('uses Plan fields for new and existing Board tasks and gives textareas vertic
   const editor = readFileSync(new URL('BoardEditor.tsx', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../../design/components.css', import.meta.url), 'utf8');
   expect(editor.match(/className="plan-label"/g)).toHaveLength(3);
-  expect(editor).toMatch(/<textarea\s+className="plan-input"\s+rows=\{3\}/);
+  expect(editor).toMatch(/<TextArea\s+className="plan-input"\s+rows=\{3\}/);
   expect(css).toMatch(/textarea\.in\s*\{[^}]*padding-block:var\(--s2\)/);
 });
 

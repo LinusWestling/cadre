@@ -1,5 +1,6 @@
 import { Icon } from '../../design/Icon.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
+import { TextArea } from '../../domains/TextArea.tsx';
 import { hint } from '../../state/desktop.ts';
 
 export type CommitProgress = { push: boolean; phase: 'commit' | 'push' };
@@ -36,7 +37,7 @@ export function CommitBar({
   return (
     <div className="commit-bar">
       <label className="in ta">
-        <textarea
+        <TextArea
           data-testid="commit-message"
           value={msg}
           placeholder={stagedCount ? `Commit message (${hint('⏎')})` : 'Stage changes to commit'}

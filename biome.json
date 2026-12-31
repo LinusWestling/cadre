@@ -33,7 +33,8 @@
       },
       "a11y": {
         "noStaticElementInteractions": "off",
-        "useKeyWithClickEvents": "off"
+        "useKeyWithClickEvents": "off",
+        "noLabelWithoutControl": { "level": "error", "options": { "inputComponents": ["TextArea"] } }
       }
     }
   },

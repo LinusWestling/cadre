@@ -6,6 +6,7 @@ import { Icon } from '../../../design/Icon.tsx';
 import { Modal } from '../../../design/Modal.tsx';
 import { Sheet } from '../../../design/Sheet.tsx';
 import { useApp } from '../../../state/app.tsx';
+import { TextArea } from '../../TextArea.tsx';
 import { type TaskEdit, useDismissTaskOffer, useRepoTasks, useSaveTask } from '../data.ts';
 import {
   type Criterion,
@@ -295,7 +296,7 @@ export function CriteriaEditor({
               {evidenceOnly ? (
                 <span className="pre-wrap">{criterion.text}</span>
               ) : (
-                <textarea
+                <TextArea
                   className="in grow"
                   rows={1}
                   aria-label={`Criterion ${index + 1}`}
@@ -318,7 +319,7 @@ export function CriteriaEditor({
               )}
             </div>
             {showEvidence && (
-              <textarea
+              <TextArea
                 className="in"
                 rows={1}
                 aria-label={`Evidence for criterion ${index + 1}`}

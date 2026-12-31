@@ -1,5 +1,6 @@
 import { MEMORY_TYPES } from '@aieditor/shared';
 import { useState } from 'react';
+import { TextArea } from '../../TextArea.tsx';
 import type { MemoryDraft } from './data.ts';
 
 /** Add or edit one memory: name, type, a one-line description and the body. */
@@ -51,7 +52,7 @@ export function MemoryForm({
           className="grow"
         />
       </label>
-      <textarea
+      <TextArea
         className="in kn-ta"
         value={d.body}
         onChange={set('body')}

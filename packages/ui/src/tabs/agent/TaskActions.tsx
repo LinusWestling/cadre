@@ -4,6 +4,7 @@ import { useAction } from '../../api/action.ts';
 import { ChoiceRow } from '../../design/controls.tsx';
 import { Modal } from '../../design/Modal.tsx';
 import { usePullRequest } from '../../domains/git/data.ts';
+import { TextArea } from '../../domains/TextArea.tsx';
 import { useApp } from '../../state/app.tsx';
 import { ciLabel } from './finishBarState.ts';
 
@@ -274,7 +275,7 @@ export function useTaskPullRequest({
               </label>
               <label className="stack gap-1">
                 Description
-                <textarea
+                <TextArea
                   className="in ta"
                   rows={4}
                   value={body}

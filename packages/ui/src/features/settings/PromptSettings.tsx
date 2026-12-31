@@ -17,6 +17,7 @@ import { Modal } from '../../design/Modal.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { usePromptProposals, useSettings } from '../../domains/settings/data.ts';
 import { promptEdit } from '../../domains/settings/prompts.ts';
+import { TextArea } from '../../domains/TextArea.tsx';
 import { useApp } from '../../state/app.tsx';
 import { overlays } from '../../state/overlays.ts';
 import './prompts.css';
@@ -95,7 +96,7 @@ function PromptEditor({
       </div>
       <label className="stack sm">
         Prompt text
-        <textarea
+        <TextArea
           className="in ta prompt-editor"
           rows={10}
           value={draft.text}

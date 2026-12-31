@@ -6,6 +6,7 @@ import { usePopover } from '../../../design/hooks/usePopover.ts';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
 import { Popover } from '../../../design/Popover.tsx';
 import { useApp } from '../../../state/app.tsx';
+import { TextArea } from '../../TextArea.tsx';
 import './hub.css';
 import { useAgentList, useModels } from '../../agents/data.ts';
 import { providerStatus } from '../../agents/providerStatus.ts';
@@ -224,7 +225,7 @@ export function SpawnCard({ req, phone }: { req: SpawnRequest; phone?: boolean }
         </div>
         <div className={field}>
           <span className="lbl t2 sm hub-lbl">Task</span>
-          <textarea
+          <TextArea
             className="in ta"
             value={task}
             rows={phone ? 4 : 3}
