@@ -12,6 +12,7 @@ import type { Destination } from '../../domains/git/importDefinition.ts';
 import { languageFor } from '../../domains/git/languages.ts';
 import { useAskAi } from '../../domains/sessions/components/AskAi.tsx';
 import { useApp } from '../../state/app.tsx';
+import { hint } from '../../state/desktop.ts';
 import { pushToast } from './gitToast.tsx';
 
 /** Unsaved edits survive switching files (kept per repo + path until saved or discarded). */
@@ -254,10 +255,10 @@ export function EditorPane({
         <span className="sp" />
         {dirty && (
           <button type="button" className="btn sm pri" onClick={() => void save()} data-testid="save-btn">
-            Save <span className="k">⌘S</span>
+            Save <span className="k">{hint('S')}</span>
           </button>
         )}
-        <span>⌘F find</span>
+        <span>{hint('F')} find</span>
       </div>
       {ask.layer}
     </>

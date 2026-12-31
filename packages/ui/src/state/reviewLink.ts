@@ -29,19 +29,37 @@ export const takeReviewOpen = (): ReviewOpen | null => {
   return req;
 };
 
-/** Select a session by id (detail = session id); AgentTab listens. */
-export const SELECT_SESSION = `${APP_NAME}:select-session`;
-let pendingSession: string | null = null;
 /**
- * Ask the Agent tab to open a session. The tab may be hidden (its listener is off then) or not mounted yet,
- * so the id is also kept until the tab takes it. The caller switches tab.
+ * Requests to the Agent tab. It may be hidden (its effects are off then) or not mounted yet, so the latest
+ * request is kept until the tab listens. The caller switches tab. The event stays private to this file: sent
+ * by hand it would be lost while the tab is hidden.
  */
-export const selectSession = (id: string): void => {
-  pendingSession = id;
-  window.dispatchEvent(new CustomEvent(SELECT_SESSION, { detail: id }));
-};
-export const takeSessionSelect = (): string | null => {
-  const id = pendingSession;
-  pendingSession = null;
-  return id;
-};
+function agentRequest<T>(name: string) {
+  const type = `${APP_NAME}:${name}`;
+  let waiting: { value: T } | null = null;
+  return {
+    send(value: T): void {
+      waiting = { value };
+      window.dispatchEvent(new Event(type));
+    },
+    /** Also hands over a request made before this. Returns the unsubscribe function. */
+    listen(take: (value: T) => void): () => void {
+      const on = () => {
+        const request = waiting;
+        waiting = null;
+        if (request) take(request.value);
+      };
+      window.addEventListener(type, on);
+      on();
+      return () => window.removeEventListener(type, on);
+    },
+  };
+}
+const session = agentRequest<string>('select-session');
+/** Ask the Agent tab to open a session by its id. */
+export const selectSession = session.send;
+export const onSessionSelect = session.listen;
+const draft = agentRequest<void>('new-session');
+/** Ask the Agent tab for a new session draft (⌘N). */
+export const requestNewSession = draft.send;
+export const onNewSession = draft.listen;

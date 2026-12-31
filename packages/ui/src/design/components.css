@@ -554,7 +554,6 @@ input.bare{cursor:text}
 .modal.w-m{width:520px}
 .modal.w-l{width:580px}
 .modal.w-xl{width:640px}
-.veil.high{align-items:flex-start;padding-top:96px}
 /* Kit component variants: Toggle size s, Segmented as <fieldset>, Sheet backdrop, Popover, Menu. */
 .tog.s{width:24px;height:14px}
 .tog.s::after{width:10px;height:10px}

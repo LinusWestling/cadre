@@ -71,14 +71,6 @@ export function UsageStrip({
     api.call('session.prompt', { sessionId: id, text: '/compact' }),
   );
 
-  // The command palette's "Usage: Show every provider".
-  useEffect(() => {
-    const on = (e: Event) =>
-      (e as CustomEvent<{ id: string }>).detail?.id === 'usage.open' && onOpenChange(true);
-    window.addEventListener('app:command', on);
-    return () => window.removeEventListener('app:command', on);
-  }, [onOpenChange]);
-
   const usage = snap.usage.find((x) => x.provider === provider);
   const warnPct = snap.settings?.usageWarnPct ?? 90;
   const rows = installedUsageRows(agents, snap.usage, warnPct);

@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { IconButton } from '../../../design/controls.tsx';
 import { Icon } from '../../../design/Icon.tsx';
+import { hint } from '../../../state/desktop.ts';
 import type { SidebarState } from './useSidebarState.ts';
 
 export function SidebarHead({
@@ -54,7 +55,7 @@ export function SidebarHead({
       <IconButton
         icon="plus"
         label="New session"
-        title="New session (⌘N) · Right-click for more options"
+        title={`New session (${hint('N')}) · Right-click for more options`}
         data-testid="new-session-btn"
         aria-expanded={menuOpen}
         onClick={onNew}

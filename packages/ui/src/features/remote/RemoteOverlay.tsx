@@ -10,7 +10,7 @@ import './remote.css';
 export type RemoteView = 'settings' | 'setup' | 'pair';
 const EVT = 'remote:open';
 
-/** Open the remote overlay from anywhere (pill, palette, profile menu). */
+/** Open the remote overlay from anywhere (pill, profile menu). */
 export function openRemote(view: RemoteView = 'settings'): void {
   window.dispatchEvent(new CustomEvent<RemoteView>(EVT, { detail: view }));
 }

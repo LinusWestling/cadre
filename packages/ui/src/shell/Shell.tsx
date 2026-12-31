@@ -11,7 +11,6 @@ import { useSettings } from '../domains/settings/data.ts';
 import { AgentSetup } from '../features/onboarding/AgentSetup.tsx';
 import { Onboarding, SetupBar } from '../features/onboarding/Onboarding.tsx';
 import { ProjectStep } from '../features/onboarding/ProjectStep.tsx';
-import { CommandPalette, useGlobalShortcuts } from '../features/palette/Palette.tsx';
 import { RemoteOverlay } from '../features/remote/RemoteOverlay.tsx';
 import { RemoteSettings } from '../features/remote/settings.tsx';
 import { PromptReviews } from '../features/settings/PromptSettings.tsx';
@@ -30,6 +29,7 @@ import { PlanDeletePrompt } from './PlanDeletePrompt.tsx';
 import { QuitModal, UpdateChip, UpdatePrompt } from './Prompts.tsx';
 import { TopBar } from './TopBar.tsx';
 import { TABS, useTabMotion, visitedTabs } from './tabMotion.ts';
+import { useGlobalShortcuts } from './useGlobalShortcuts.ts';
 
 /** App frame: top bar + the active tab's body (or settings), plus the shell's overlays. */
 export function Shell() {
@@ -88,7 +88,7 @@ export function Shell() {
   if (mounted !== visited) setVisited(mounted);
   useEffect(() => setStatus(statusRpc.data), [statusRpc.data]);
   useEvent('git.changed', (s) => s.repoId === view?.id && setStatus(s));
-  useGlobalShortcuts();
+  useGlobalShortcuts(firstRun);
   useEffect(
     () =>
       desktop?.onMenu?.((e) => {
@@ -222,9 +222,6 @@ export function Shell() {
         <TerminalDrawer />
       )}
       {api.role === 'desktop' && <RemoteOverlay />}
-      <RepoOverride repo={view}>
-        <CommandPalette status={status} />
-      </RepoOverride>
       <UpdatePrompt />
       <PlanDeletePrompt />
       <QuitModal />

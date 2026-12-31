@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 /**
- * When an overlay (palette, terminal drawer) closes and nothing else took the keyboard, give focus
+ * When an overlay (usage details, terminal drawer) closes and nothing else took the keyboard, give focus
  * back to what had it before. `inside` matches the overlay's own elements, which never count.
  */
 export function useFocusReturn(open: boolean, inside: string): void {

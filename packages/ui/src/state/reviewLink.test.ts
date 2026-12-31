@@ -1,40 +1,48 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SELECT_SESSION, selectSession, takeSessionSelect } from './reviewLink.ts';
+import { onNewSession, onSessionSelect, requestNewSession, selectSession } from './reviewLink.ts';
 
 // The channel only needs a `window` that takes events: Node's own EventTarget stands in for it.
 beforeEach(() => vi.stubGlobal('window', new EventTarget()));
 afterEach(() => {
-  takeSessionSelect();
+  onSessionSelect(() => {})();
+  onNewSession(() => {})();
   vi.unstubAllGlobals();
 });
 
 describe('selectSession (any screen → a session on the Agent tab)', () => {
-  it('keeps a request made before anything listens, for the tab to take when it is shown', () => {
-    // The Agent tab is hidden or not mounted: an event alone would be lost.
+  it('keeps a request made while the tab is hidden and hands it out once', () => {
     selectSession('s1');
-    expect(takeSessionSelect()).toBe('s1');
-  });
-
-  it('hands a request out once', () => {
-    selectSession('s1');
-    expect(takeSessionSelect()).toBe('s1');
-    expect(takeSessionSelect()).toBeNull();
+    const got = vi.fn();
+    onSessionSelect(got)();
+    onSessionSelect(got)();
+    expect(got.mock.calls).toEqual([['s1']]);
   });
 
   it('keeps only the latest request', () => {
     selectSession('s1');
     selectSession('s2');
-    expect(takeSessionSelect()).toBe('s2');
-    expect(takeSessionSelect()).toBeNull();
+    const got = vi.fn();
+    onSessionSelect(got)();
+    expect(got.mock.calls).toEqual([['s2']]);
   });
 
-  it('also tells a tab that is listening, which takes the request so it is not opened again later', () => {
-    const got: Array<string | null> = [];
-    const on = (e: Event) => got.push(takeSessionSelect() ?? (e as CustomEvent<string>).detail);
-    window.addEventListener(SELECT_SESSION, on);
+  it('tells a listening tab at once, and not again when it is shown later', () => {
+    const got = vi.fn();
+    const off = onSessionSelect(got);
     selectSession('s3');
-    window.removeEventListener(SELECT_SESSION, on);
-    expect(got).toEqual(['s3']);
-    expect(takeSessionSelect()).toBeNull();
+    off();
+    onSessionSelect(got)();
+    expect(got.mock.calls).toEqual([['s3']]);
   });
+});
+
+it('keeps a new session request for a hidden Agent tab, apart from a session to open', () => {
+  const draft = vi.fn();
+  const select = vi.fn();
+  requestNewSession();
+  onSessionSelect(select)();
+  onNewSession(draft)();
+  onNewSession(draft)();
+  expect(draft).toHaveBeenCalledTimes(1);
+  expect(select).not.toHaveBeenCalled();
 });

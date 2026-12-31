@@ -25,7 +25,7 @@ import {
   onboardingDraftNeeded,
   useIntegrationDraftRequest,
 } from '../../state/integrationDraft.ts';
-import { SELECT_SESSION, takeSessionSelect } from '../../state/reviewLink.ts';
+import { onNewSession, onSessionSelect } from '../../state/reviewLink.ts';
 import './agent.css';
 import { useAction } from '../../api/action.ts';
 import { useEvent } from '../../api/hooks.ts';
@@ -145,7 +145,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   );
   const [draftPreset, setDraftPreset] = useState<DraftPreset | undefined>(undefined);
   const [wantRepo, setWantRepo] = useState<{ id: string | null; n: number } | undefined>(undefined);
-  /** A session another screen asked for that is not shown yet (see the SELECT_SESSION effect below). */
+  /** A session another screen asked for that is not shown yet. */
   const [wanted, setWanted] = useState<string | null>(null);
   const startDraft = useCallback(
     (repoId?: string, preset?: DraftPreset, source?: typeof integrationDraft | typeof runDraft) => {
@@ -305,28 +305,13 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   // The request may come while this tab is hidden (the listener is off then) or before the list has the
   // session, so it is kept (`wanted`) until the session is there. Selecting something by hand (a session, a
   // new draft, the open draft) drops it.
-  useEffect(() => {
-    const on = (e: Event) => setWanted(takeSessionSelect() ?? (e as CustomEvent<string>).detail);
-    const waiting = takeSessionSelect();
-    if (waiting) setWanted(waiting);
-    window.addEventListener(SELECT_SESSION, on);
-    return () => window.removeEventListener(SELECT_SESSION, on);
-  }, []);
+  useEffect(() => onSessionSelect(setWanted), []);
   useEffect(() => {
     if (wanted && all.some((s) => s.id === wanted)) void select(wanted);
   }, [wanted, all, select]);
 
-  // ⌘N: new session.
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'n') {
-        e.preventDefault();
-        openDraft();
-      }
-    };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [openDraft]);
+  // ⌘N, from any screen.
+  useEffect(() => onNewSession(openDraft), [openDraft]);
 
   // Archive: stops the CLI but keeps the chat. A running session asks first.
   const [archiving, setArchiving] = useState<{ sessions: SessionSummary[]; title: string } | null>(null);

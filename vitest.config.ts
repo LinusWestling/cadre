@@ -14,7 +14,7 @@ const pureUi = [
   'domains/sessions/{lanes,list,nativeTrust,questions,repoGroups,slash,srcdocBase,task}',
   'domains/settings/prompts',
   'domains/terminal/logic',
-  'features/{palette/fuzzy,phone/phone,remote/logic,settings/limitOptions,settings/modeTable}',
+  'features/{phone/phone,remote/logic,settings/limitOptions,settings/modeTable}',
   'state/{accentTone,checkout,previewLink,repoLabel,repoPill,settingsSections,toast,updateChip,updateNotes}',
   'tabs/agent/{composerDraft,draftRepo,finishBarState,hub/handoff,mapActivity,relaunchNotice,sessionSelection}',
   'tabs/agent/{sidebar/childMotion,sidebar/layout,taskView,timeline/history,trail}',

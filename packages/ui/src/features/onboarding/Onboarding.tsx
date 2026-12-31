@@ -26,7 +26,6 @@ export function SetupBar({ actions }: { actions: ReactNode }) {
       <span className="t3 sm ell">{repo?.name}</span>
       <div className="r">
         {actions}
-        <IconButton icon="cmd" label="Commands" ghost onClick={() => overlays.setPalette(true)} />
         <IconButton icon="gear" label="Settings" ghost onClick={() => overlays.openSettings()} />
       </div>
     </header>

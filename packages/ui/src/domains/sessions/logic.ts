@@ -85,7 +85,7 @@ export const groupOpen = (folds: GroupFolds, id: string, fallback: boolean): boo
 
 /**
  * The folds after the selection changed to `selected`, which sits in the groups `holding`. A group that
- * has not seen this selection opens once, so a session picked from elsewhere (palette, deep link) is not
+ * has not seen this selection opens once, so a session picked from elsewhere (a toast, a deep link) is not
  * hidden; a group that already opened itself for it is left exactly as the user left it, so a click that
  * collapsed it holds. Groups without the selection forget their reveal. Returns the same object when
  * nothing changes, so a re-render or a data refresh never reopens a group. An explicit navigation
