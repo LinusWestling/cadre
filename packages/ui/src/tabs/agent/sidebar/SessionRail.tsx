@@ -64,7 +64,7 @@ export function SessionRail({
           aria-pressed={automation.active}
           onClick={automation.open}
         >
-          <Icon name="clock" />
+          <Icon name="cycle" />
         </button>
         {groups.map(({ g, tree }) => {
           const pin = pins.get(g.repoId);

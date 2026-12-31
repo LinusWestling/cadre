@@ -100,7 +100,7 @@ it.each(['desktop', 'self'])('pairs, filters and durably revokes (%s)', async (b
       error: { code: 'forbidden' },
     });
     expect(devices.notificationsAllowed(String(welcome.deviceId))).toBe(false);
-    expect(await call('session.board', { repoId: session.repoId })).toMatchObject({
+    expect(await call('session.listTasks', {})).toMatchObject({
       ok: false,
       error: { code: 'forbidden' },
     });

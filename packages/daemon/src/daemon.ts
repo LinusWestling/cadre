@@ -15,7 +15,6 @@ import { createLogger, daemonLogFile } from './core/log.ts';
 import { Router } from './core/router.ts';
 import { subagentHistory } from './modules/agents/index.ts';
 import { registerModules } from './modules/index.ts';
-import { PlanStore } from './modules/plan/index.ts';
 import type { ConnectDeps } from './modules/remote/index.ts';
 import { RepoRegistry } from './modules/repos/registry.ts';
 import { LiveSessionRegistry } from './modules/sessions/live.ts';
@@ -62,8 +61,6 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
     awake = on;
     host?.keepAwake(on);
   });
-  const plan = new PlanStore(config.dataDir, bus);
-  await plan.load();
   const settings = new SettingsStore(config.dataDir);
   const repos = new RepoRegistry(config.dataDir);
   await Promise.all([settings.load(), repos.load()]);
@@ -87,7 +84,6 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
       syncAtLogin();
   });
   const sessions = new LiveSessionRegistry({
-    plan,
     dataDir: config.dataDir,
     bus,
     log: log.child('sessions'),
@@ -98,7 +94,6 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
   await sessions.load();
   const auth = new ServerAuth();
   const ctx: DaemonContext = {
-    plan,
     config,
     bus,
     log,

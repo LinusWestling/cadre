@@ -18,5 +18,3 @@ The app frame that mounts tabs and features. `main.tsx` chooses `Shell` for a de
 State and native flow: `state/app.tsx` owns active repo/tab → `Shell` mounts `tabs/agent/AgentTab.tsx`,
 `tabs/review/ReviewTab.tsx` or `tabs/preview/PreviewTab.tsx`. Update UI uses `state/update.ts` →
 `state/desktop.ts` → `apps/desktop/src/preload.cts` → `apps/desktop/src/updater.ts`.
-
-Plan stays mounted across tab changes. Personal lists span repositories. Board uses the main workspace without a branch picker.

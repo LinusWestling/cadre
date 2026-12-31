@@ -41,7 +41,6 @@ describe('Track as task', () => {
       dataDir,
       bus,
       settings,
-      plan: { level: () => 'admin' as const },
       log: ctx.log,
       env: () => ({}),
     };
@@ -150,7 +149,6 @@ describe('Track as task', () => {
       dataDir,
       bus,
       settings,
-      plan: { level: () => 'admin' as const },
       log: ctx.log,
       env: () => ({}),
     };
@@ -247,7 +245,6 @@ describe('Track as task', () => {
       dataDir,
       bus,
       settings,
-      plan: { level: () => 'admin' as const },
       log: ctx.log,
     });
     await reg.load();
@@ -314,7 +311,6 @@ describe('Track as task', () => {
         dataDir,
         bus,
         settings,
-        plan: { level: () => 'admin' as const },
         log: ctx.log,
         repos: removed ? repos : undefined,
       });
@@ -324,8 +320,8 @@ describe('Track as task', () => {
       const migrated = (await reg.create({ ...req, cwd: project.path })).task;
       expect(migrated).toEqual({ ...task, id: expect.any(String) });
       expect(await readJson(path.join(dataDir, 'repo-tasks.json'), null)).toMatchObject({
-        format: 2,
-        boards: { [main.id]: { tasks: { [migrated?.id ?? '']: migrated } } },
+        format: 3,
+        repos: { [main.id]: { tasks: { [migrated?.id ?? '']: migrated } } },
       });
       await reg.stopAll();
     },
@@ -333,7 +329,7 @@ describe('Track as task', () => {
 
   it('merges old tasks once, preserving links, titles and evidence, without reviving deleted data', async () => {
     const { ctx, bus, dataDir, settings, sessions } = await testContext();
-    const deps = { dataDir, bus, settings, plan: { level: () => 'admin' as const }, log: ctx.log };
+    const deps = { dataDir, bus, settings, log: ctx.log };
     const req = { repoId: 'r', cwd: dataDir, provider: 'codex', backend: 'codex-acp' } as const;
     const a = await sessions.create(req);
     const b = await sessions.create({ ...req, cwd: path.join(dataDir, 'worktree') });
@@ -392,7 +388,6 @@ describe('Track as task', () => {
       dataDir,
       bus,
       settings,
-      plan: { level: () => 'admin' as const },
       log: ctx.log,
     });
     await reg.load();
@@ -412,8 +407,8 @@ describe('Track as task', () => {
     expect(stale).toMatchObject({ ok: false, error: { code: 'conflict' } });
     const task = { ...fields, id: reg.getRepoTask(id)?.id, revision: 1, sessionIds: [id] };
     expect(await readJson(file, null)).toMatchObject({
-      format: 2,
-      boards: { r: { tasks: { [task.id ?? '']: task } } },
+      format: 3,
+      repos: { r: { tasks: { [task.id ?? '']: task } } },
     });
     // A directory in the way reliably makes the atomic rename fail, even with elevated permissions.
     await rename(file, `${file}.backup`);
@@ -436,7 +431,7 @@ describe('Track as task', () => {
     await rename(`${file}.backup`, file);
     await expect(call('session.deleteTask', remove)).resolves.toMatchObject({ ok: true });
     expect(await readJson(file, null)).toMatchObject({
-      boards: { r: { version: 2, tasks: {}, archived: [task] } },
+      repos: { r: { version: 2, tasks: {}, archived: [task] } },
     });
     await reg.stopAll();
   });
@@ -447,7 +442,6 @@ describe('Track as task', () => {
       dataDir,
       bus,
       settings,
-      plan: { level: () => 'admin' as const },
       log: ctx.log,
     });
     await reg.load();
@@ -462,11 +456,11 @@ describe('Track as task', () => {
     const file = path.join(dataDir, 'repo-tasks.json');
     const key = reg.getRepoTask(id)?.id ?? '';
     expect(await readJson(file, null)).toMatchObject({
-      boards: { r: { tasks: { [key]: { ...fields, revision: 3, sessionIds: [id, a.id, b.id] } } } },
+      repos: { r: { tasks: { [key]: { ...fields, revision: 3, sessionIds: [id, a.id, b.id] } } } },
     });
     await Promise.all([reg.close(a.id), reg.close(b.id)]);
     expect(await readJson(file, null)).toMatchObject({
-      boards: { r: { tasks: { [key]: { ...fields, revision: 5, sessionIds: [id] } } } },
+      repos: { r: { tasks: { [key]: { ...fields, revision: 5, sessionIds: [id] } } } },
     });
     expect(reg.getRepoTask(id)?.revision).toBe(5);
     await reg.stopAll();
@@ -476,7 +470,7 @@ describe('Track as task', () => {
     'keeps chats usable and suppresses legacy tasks until a damaged file is restored (%s)',
     async (damaged) => {
       const { ctx, bus, dataDir, settings, sessions } = await testContext();
-      const deps = { dataDir, bus, settings, plan: { level: () => 'admin' as const }, log: ctx.log };
+      const deps = { dataDir, bus, settings, log: ctx.log };
       const req = { repoId: 'r', cwd: dataDir, provider: 'codex', backend: 'codex-acp' } as const;
       const old = await sessions.create(req);
       const task = { ...fields, revision: 2, sessionIds: [old.id] };
@@ -534,7 +528,6 @@ describe('Track as task', () => {
       dataDir,
       bus,
       settings,
-      plan: { level: () => 'admin' as const },
       log: ctx.log,
     });
     await reg.load();

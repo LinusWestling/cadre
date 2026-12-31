@@ -20,15 +20,15 @@ import { afterDiscard } from './guidance.ts';
 import { loadImages } from './images.ts';
 import type { PromptSource } from './registry.ts';
 import { mainTaskRepo, taskRepo, withTask } from './repoTasks.ts';
+import { loadTasks, taskData } from './taskMigration.ts';
 import {
-  blankBoard,
   linkedTask,
+  noTasks,
   type RepoTasks,
   type TaskChange,
   taskSnapshot,
   withoutArchivedTasks,
-} from './taskBoard.ts';
-import { loadBoards, taskData } from './taskMigration.ts';
+} from './taskRecords.ts';
 import { findItem, newTimeline, putItem, systemItem, type Timeline } from './timeline.ts';
 
 const SAVE_DELAY = 400;
@@ -166,7 +166,7 @@ export class SessionStore {
 
   add(e: Entry): void {
     const record = this.#tasks?.get(taskRepo(e.summary));
-    if (record) e.summary = this.#project(e.summary, record);
+    if (record) e.summary = this.#project(e.summary, taskRepo(e.summary), record);
     this.#entries.set(e.summary.id, e);
   }
 
@@ -178,7 +178,7 @@ export class SessionStore {
     if (!this.#tasks)
       return fail(
         'internal',
-        'Tasks are unavailable. Restore repo-tasks.json from backup (repo-tasks.json.v1 before migration) and restart.',
+        'Tasks are unavailable. Restore repo-tasks.json from backup (repo-tasks.json.v2 or .v1 before migration) and restart.',
       );
     return this.#tasks;
   }
@@ -187,18 +187,19 @@ export class SessionStore {
     return taskSnapshot(this.#records());
   }
 
-  board(repo: string) {
-    return this.#records().get(repo) ?? blankBoard(repo);
+  tasksOf(repo: string): RepoTasks {
+    return this.#records().get(repo) ?? noTasks();
   }
-  #project(s: SessionSummary, board: RepoTasks) {
+
+  #project(s: SessionSummary, repo: string, record: RepoTasks) {
     let parent = s;
     while (parent.parentId) {
       const next = this.get(parent.parentId)?.summary;
-      if (!next || taskRepo(next) !== board.repoId) break;
+      if (!next || taskRepo(next) !== repo) break;
       parent = next;
     }
-    const task = linkedTask(board, parent.id);
-    return withTask(s, task ?? { revision: board.version });
+    const task = linkedTask(record, parent.id);
+    return withTask(s, task ?? { revision: record.version });
   }
 
   async deleteArchivedTasks(tasks: ParsedParams<'session.deleteArchivedTasks'>['tasks']) {
@@ -206,7 +207,7 @@ export class SessionStore {
       await this.#commitTasks(withoutArchivedTasks(this.#records(), tasks));
       const updated: SessionSummary[] = [];
       for (const repo of new Set(tasks.map((t) => t.repoId)))
-        updated.push(...this.#refresh(repo, this.board(repo)));
+        updated.push(...this.#refresh(repo, this.tasksOf(repo)));
       return updated;
     });
   }
@@ -226,26 +227,21 @@ export class SessionStore {
   }
 
   /** One file for all projects. Check the revision and derive links inside the same queue as the write. */
-  saveTask(repo: string, change: TaskChange, transfer?: string): Promise<SessionSummary[] | undefined> {
+  saveTask(repo: string, change: TaskChange): Promise<SessionSummary[] | undefined> {
     return this.#writeTasks(async () => {
       const records = this.#records();
-      const previous = this.board(repo);
-      const destination = transfer ? structuredClone(this.board(transfer)) : undefined;
-      const record = change(structuredClone(previous), destination);
+      const record = change(structuredClone(this.tasksOf(repo)));
       if (!record) return;
-      const next = new Map(records).set(repo, record);
-      if (destination) next.set(destination.repoId, destination);
-      await this.#commitTasks(next);
-      return this.#refresh(repo, record).concat(
-        destination ? this.#refresh(destination.repoId, destination) : [],
-      );
+      await this.#commitTasks(new Map(records).set(repo, record));
+      return this.#refresh(repo, record);
     });
   }
+
   #refresh(repo: string, record: RepoTasks) {
     const updated: SessionSummary[] = [];
     for (const e of this.#entries.values()) {
       if (taskRepo(e.summary) !== repo) continue;
-      const projected = this.#project(e.summary, record);
+      const projected = this.#project(e.summary, repo, record);
       if (e.summary.taskRevision === projected.taskRevision && e.summary.task?.id === projected.task?.id)
         continue;
       if (e.summary.task?.id !== projected.task?.id) delete e.canOfferTask;
@@ -353,7 +349,7 @@ export class SessionStore {
       if (root !== s.repoId) s.taskRepoId = root;
     }
     try {
-      this.#tasks = await loadBoards(
+      this.#tasks = await loadTasks(
         this.#taskFile,
         entries.map((e) => e.summary),
       );
@@ -371,7 +367,7 @@ export class SessionStore {
     for (const e of entries) {
       const legacy = e.summary.task;
       const record = this.#tasks.get(taskRepo(e.summary));
-      if (record) e.summary = this.#project(e.summary, record);
+      if (record) e.summary = this.#project(e.summary, taskRepo(e.summary), record);
       if (legacy) this.save(e);
     }
   }

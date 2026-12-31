@@ -8,7 +8,6 @@ another tab or feature. Shared components move to `domains/<domain>/`.
 | Screen | Entry | Domain backend |
 |---|---|---|
 | Agent | `agent/AgentTab.tsx` → `AgentTab` | `domains/sessions/`, `domains/agents/`; daemon `sessions`, `agents`, `hub`. |
-| Plan | `plan/PlanTab.tsx` → shared `PlanWorkspace` | `domains/plan/`, `domains/sessions/`, `domains/git/` |
 | Code review | `review/ReviewTab.tsx` → `ReviewTab`; `review/FolderReview.tsx` for folder workspaces | `domains/git/`; daemon `git`, `fs`, `worktrees`. |
 | Preview | `preview/PreviewTab.tsx` → `PreviewTab` | `domains/preview/`; daemon `preview`, `devserver`. |
 
@@ -59,7 +58,7 @@ All other exports below are internal to their tab.
 | `hub/ChildBreadcrumb.tsx` | Parent/child session navigation. |
 | `sidebar/SessionRail.tsx` | Full session tree/rail composition and row actions. |
 | `sidebar/RepositoryGroup.tsx` | Framed repository with a sticky header, approval shortcut, draft and Tasks shortcut. |
-| `sidebar/TaskNavigation.tsx` | Groups active tasks in the tree and rail, restores focus and opens the owning repository’s Board. `sidebar/TaskInspector.tsx` shows the searchable task list and details in place. |
+| `sidebar/TaskNavigation.tsx` | Groups active tasks in the tree and rail, and restores focus. `sidebar/TaskInspector.tsx` shows the searchable task list and details in place. |
 | `sidebar/ArchiveDock.tsx` | One chat and task archive with a count and bulk selection scoped to the current search. `sidebar/archiveList.ts` pairs tasks with matching chats and resolves selected rows. |
 | `sidebar/SessionRow.tsx` | One session card: title, status, children, limits, permission and context actions. |
 | `sidebar/SidebarHead.tsx` | Search, Automations and new session. Right-click or press Down on + for per-repository creation and CLI resume. |

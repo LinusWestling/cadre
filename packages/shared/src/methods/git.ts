@@ -16,7 +16,6 @@ import type {
   GitTaskChecks,
   GitTaskResult,
 } from '../domain/git.ts';
-import { githubRepo, type PlanIssue } from '../domain/plan.ts';
 import { def } from './def.ts';
 import { gitRef, relPath, repoId, repoOnly, sessionId } from './schemas.ts';
 
@@ -40,19 +39,6 @@ export const gitMethods = {
   'git.trackedDiff': def<GitDiffFile[]>()(
     z.strictObject({ repoId, sessionId: sessionId.optional(), path: relPath, staged: z.boolean() }),
     'device',
-  ),
-  'git.issueSource': def<string | null>()(z.object({ repoId }).strict(), 'desktop'),
-  'git.cancelIssueSearch': def<null>()(z.strictObject({ searchId: z.uuid() }), 'desktop'),
-  'git.listIssues': def<{ issues: PlanIssue[]; more: boolean }>()(
-    z
-      .object({
-        searchId: z.uuid(),
-        github: githubRepo,
-        query: z.string().max(200),
-        limit: z.int().min(1).max(200),
-      })
-      .strict(),
-    'desktop',
   ),
   'git.task': def<GitTaskResult>()(z.object({ repoId, base: gitRef.optional() }).strict(), 'desktop'),
   'git.taskChecks': def<GitTaskChecks>()(

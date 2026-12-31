@@ -144,10 +144,7 @@ describe('tracked parent chats', () => {
 
   it('keeps one active task button across worktrees and targets the main repository for archive', () => {
     const linked = { ...next, repoId: 'checkout', taskRepoId: first.repoId, task };
-    const pins = taskPins(taskRows([first, linked]), [
-      { repoId: '~personal', task: { ...task, id: 'local' } },
-      { repoId: first.repoId, task },
-    ]);
+    const pins = taskPins(taskRows([first, linked]), [{ repoId: first.repoId, task }]);
     expect([...pins]).toEqual([['checkout', [{ repoId: first.repoId, task, chatId: next.id }]]]);
   });
 

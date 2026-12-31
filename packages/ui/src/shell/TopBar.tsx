@@ -6,7 +6,6 @@ import { RemotePill } from '../features/remote/RemotePill.tsx';
 import { TerminalButton } from '../features/terminal/Terminal.tsx';
 import { type TabId, useApp } from '../state/app.tsx';
 import { overlays, useOverlays } from '../state/overlays.ts';
-import { usePlanMode } from '../state/plan.ts';
 import { repoPill } from '../state/repoPill.ts';
 import { BranchPill } from '../tabs/review/BranchPill.tsx';
 import { GitToasts } from '../tabs/review/gitToast.tsx';
@@ -29,19 +28,13 @@ export function TopBar({ status, home }: { status: GitStatus | undefined; home: 
   // The Agent tab spans every repository: the pill is locked (it names the open session's repository). An open
   // chat says its own branch; without one the branch is shown here, read-only.
   const onAgent = !settings && tab === 'agent';
-  const [mode] = usePlanMode();
-  const inPlan = tab === 'plan';
-  const pill =
-    inPlan && mode !== 'board'
-      ? { locked: true, text: 'All repositories', title: undefined }
-      : repoPill(
-          onAgent ? 'agent' : tab,
-          home && { label: labelOf(home), path: (onAgent ? home : (repo ?? home)).path },
-          restoring,
-        );
+  const pill = repoPill(
+    onAgent ? 'agent' : tab,
+    home && { label: labelOf(home), path: (onAgent ? home : (repo ?? home)).path },
+    restoring,
+  );
   const tabs: Array<[TabId, string, string, number]> = [
     ['agent', 'Agent', 'workspaceAgent', 0],
-    ['plan', 'Plan', 'plan', 0],
     ['review', 'Code review', 'branch', changed],
     ['preview', 'Preview', 'workspacePreview', 0],
   ];
@@ -57,9 +50,7 @@ export function TopBar({ status, home }: { status: GitStatus | undefined; home: 
             data-testid="repo-pill"
             title={pill.title}
           >
-            {(onAgent || (inPlan && mode === 'board')) && home?.kind === 'folder' && (
-              <Icon name="folder" size="s" />
-            )}
+            {onAgent && home?.kind === 'folder' && <Icon name="folder" size="s" />}
             <b className="ell" style={{ maxWidth: 160 }}>
               {pill.text}
             </b>
@@ -84,7 +75,7 @@ export function TopBar({ status, home }: { status: GitStatus | undefined; home: 
                 </span>
               </span>
             )
-          : !inPlan && repo && repo.kind !== 'folder' && <BranchPill head={head} />}
+          : repo && repo.kind !== 'folder' && <BranchPill head={head} />}
       </div>
       <div className="tabs" role="tablist">
         {tabs.map(([id, label, icon, badge]) => (

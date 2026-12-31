@@ -224,15 +224,8 @@ function LinkTask({ session, onLinked }: { session: SessionSummary; onLinked: ()
     <div className="stack gap-2">
       <strong>Link an existing task</strong>
       {tasks.map(({ task }) => (
-        <button
-          type="button"
-          className="btn"
-          key={task.id}
-          disabled={busy || !task.criteria.length}
-          onClick={() => void link(task)}
-        >
+        <button type="button" className="btn" key={task.id} disabled={busy} onClick={() => void link(task)}>
           {task.title}
-          {!task.criteria.length && ' · Add criteria on Board first'}
         </button>
       ))}
       <strong>Or create a task</strong>

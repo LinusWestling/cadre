@@ -41,7 +41,7 @@ export function CopyButton({ label, text }: { label: string; text: Text }) {
   });
   useEffect(() => {
     if (!until) return;
-    // A hidden Plan tab suspends effects. Reopening it must not restart the checkmark.
+    // A hidden tab suspends effects. Reopening it must not restart the checkmark.
     const timer = setTimeout(() => setUntil(0), Math.max(0, until - Date.now()));
     return () => clearTimeout(timer);
   }, [until]);

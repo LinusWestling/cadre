@@ -591,7 +591,6 @@ header nav {
   mask-image: linear-gradient(90deg, #000, transparent 62%);
 }
 .still .ribbon path,
-.studio:not(.running) .ribbon path,
 .mobile:not(:has(.running)) .ribbon path {
   animation-play-state: paused;
 }
@@ -694,7 +693,6 @@ header nav {
 .map-art:before,
 .constellation:before,
 .mobile:before,
-.studio:before,
 .automation:before {
   content: '';
   position: absolute;
@@ -705,8 +703,7 @@ header nav {
 }
 .map-art:after,
 .constellation:after,
-.mobile:after,
-.studio:after {
+.mobile:after {
   content: '';
   position: absolute;
   inset: -7%;
@@ -733,23 +730,10 @@ header nav {
     0 12px 30px #0007,
     inset 0 1px 1px #ffffff10;
 }
-.studio,
 .mobile,
 .automation {
   position: relative;
   isolation: isolate;
-}
-.studio {
-  padding-block: var(--air);
-  background: linear-gradient(#060a0b, #081714 65%, #060a0b);
-}
-.studio:before {
-  inset: 13% -20% -6%;
-  background: radial-gradient(ellipse, #165f50 0%, #0b393293 34%, transparent 68%);
-}
-.studio:after {
-  inset: 18% 0 3%;
-  background-size: 18px 18px;
 }
 .center {
   text-align: center;
@@ -1164,8 +1148,7 @@ dialog p {
   }
   .chapter,
   .automation,
-  .install,
-  .studio {
+  .install {
     padding-block: 64px;
   }
   .chapter .copy {
@@ -1323,26 +1306,9 @@ dialog p {
   font-size: 12px;
   background: #0d1214;
 }
-.plan-art {
-  margin: 50px auto 0;
-  max-width: 1076px;
-}
-.board-note {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 15px;
-  margin-top: 27px;
-  color: var(--sub);
-  font-size: 15px;
-}
-.board-note .more {
-  margin-top: 0;
-}
 #review {
   grid-template-columns: 57% 37%;
   gap: 6%;
-  border-top: 0;
 }
 .reverse .copy {
   grid-column: 2;
@@ -1425,11 +1391,6 @@ dialog p {
     grid-template-columns: 43% 52%;
     gap: 5%;
   }
-  .board-note {
-    flex-wrap: wrap;
-    text-align: center;
-    gap: 8px;
-  }
 }
 @media (max-width: 760px) {
   .story,
@@ -1457,12 +1418,6 @@ dialog p {
     grid-column: auto;
     grid-row: auto;
   }
-  .plan-art {
-    margin-top: 30px;
-  }
-  .board-note {
-    margin-top: 18px;
-  }
   .kicker:has(svg) {
     font-size: 15px;
   }
@@ -1483,15 +1438,6 @@ dialog p {
     right: -1.3%;
     top: -6%;
   }
-  .plan-art .screen {
-    aspect-ratio: 1.08;
-  }
-  .plan-art .screen img {
-    width: 200%;
-    position: absolute;
-    top: 0;
-    left: -50%;
-  }
 }
 .tour-download {
   padding: 7px 12px;
@@ -1502,33 +1448,10 @@ dialog p {
   font-weight: 550;
 }
 @media (max-width: 600px) {
-  .shots:has(img[src='/card.png']):not(.zoomed) {
-    position: relative;
-    aspect-ratio: 580/765;
-    max-height: 52dvh;
-    margin: auto;
-  }
-  .shots:not(.zoomed) img[src='/card.png'] {
-    height: 118%;
-    position: relative;
-    top: -12%;
-    object-fit: cover;
-    object-position: 50% 50%;
-  }
   .story h2 {
     font-size: clamp(29px, 8.85vw, 50px);
   }
   .map-art {
     max-width: 500px;
   }
-}
-
-.shots.zoomed:has(img[src='/card.png']) img {
-  width: 100%;
-  min-width: 580px;
-  height: auto;
-  aspect-ratio: 580/765;
-  object-fit: cover;
-  margin: auto;
-  max-width: 690px;
 }

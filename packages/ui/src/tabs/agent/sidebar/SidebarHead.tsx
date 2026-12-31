@@ -47,7 +47,7 @@ export function SidebarHead({
         {filter.query && <IconButton icon="x" label="Clear search" ghost size="s" onClick={clear} />}
       </div>
       <IconButton
-        icon="clock"
+        icon="cycle"
         label="Automations"
         aria-pressed={automation.active}
         onClick={automation.open}

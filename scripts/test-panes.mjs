@@ -208,22 +208,18 @@ async function documents({ freeze, js, until, click, watch, type }) {
 async function workspaces({ click, watch }) {
   for (const visit of ['first visit', 'again'])
     for (const [from, to, n] of [
-      ['Agent', 'Plan', 1],
-      ['Plan', 'Code review', 2],
-      ['Code review', 'Preview', 3],
+      ['Agent', 'Code review', 1],
+      ['Code review', 'Preview', 2],
       ['Preview', 'Agent', 0],
     ])
       await watch(`${from} → ${to}, ${visit}`, tab(n));
-  await click(tab(1));
-  for (const mode of ['Notes', 'Board', 'To-do'])
-    await watch(`Plan: ${mode}`, text('.plan .seg button', mode));
   await click(css('.me-btn'));
   await watch('Open Settings', id('open-settings'), shown(id('settings-page')));
   await watch('Close Settings', label('Close settings'));
 }
 
 async function review({ js, click, exposed, watch }) {
-  await click(tab(2));
+  await click(tab(1));
   await watch('Code review: Commits', id('tab-commits'), shown(id('log-view')));
   await watch('Code review: Files', id('tab-files'));
   await watch('Code review: Changes', id('tab-changes'));

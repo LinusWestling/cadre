@@ -6,7 +6,6 @@ export function promptGuidance(
   first: boolean,
   tracked: boolean | undefined,
   shared: boolean,
-  taskAdmin = true,
 ) {
   const clean = text.trim();
   const command = /^\/task(?:\s|$)/.test(clean) || /\s\/task$/.test(clean);
@@ -16,15 +15,6 @@ export function promptGuidance(
     if (prompts[key].enabled) instructions.push(prompts[key].text);
   };
   if (first && clean !== '/task' && clean !== '/task delete') add('modelFit');
-  if (!taskAdmin)
-    return {
-      canOffer: false,
-      canExtend: false,
-      replacesOffer: false,
-      prefix: instructions.length
-        ? `[${APP_NAME} guidance]\n${instructions.join('\n')}\n[User message]\n`
-        : '',
-    };
   if (command) {
     add('taskCommand');
   } else {
