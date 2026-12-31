@@ -20,6 +20,8 @@ describe('provider plan limit notices', () => {
     ],
     ["You've hit your limit · resets 4pm (Europe/Stockholm)", 'session', '2026-12-12T15:00:00.000Z'],
     ["You've hit your weekly usage limit", 'weekly', undefined],
+    // Claude Code's own wording for the 5-hour window.
+    ["You've hit your session limit · resets 4pm (Europe/Stockholm)", 'session', '2026-12-12T15:00:00.000Z'],
   ])('parses %s', (message, windowId, resetsAt) => {
     expect(parseUsageLimit(message, now)).toEqual({ message, windowId, ...(resetsAt ? { resetsAt } : {}) });
     expect(classify(new Error(message)).code).toBe('limit');

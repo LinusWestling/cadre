@@ -1,7 +1,7 @@
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { MEMORY_TYPES, type MemoryEntry, type MemoryList, type MemoryType } from '@aieditor/shared';
-import { claudeConfigDir } from '../../core/paths.ts';
+import { claudeConfigDir, resolveInside } from '../../core/paths.ts';
 
 /**
  * Claude Code's memory store for one repository: `<claude dir>/projects/<repo path, every
@@ -139,9 +139,11 @@ export async function saveMemory(
   let id = m.id;
   if (!id) {
     const base = slug(m.name);
-    const taken = new Set(await readdir(dir).catch(() => [] as string[]));
+    // Compared without case: on macOS and Windows `memory.md` is the index file itself.
+    const names = await readdir(dir).catch(() => [] as string[]);
+    const taken = new Set([...names, INDEX].map((n) => n.toLowerCase()));
     id = `${base}.md`;
-    for (let n = 2; taken.has(id) || id === INDEX; n++) id = `${base}-${n}.md`;
+    for (let n = 2; taken.has(id); n++) id = `${base}-${n}.md`;
   } else if (!(await stat(path.join(dir, id)).catch(() => null))?.isFile()) {
     throw Object.assign(new Error('that memory no longer exists'), { code: 'not_found' });
   }
@@ -163,14 +165,17 @@ const SHARED_HEADING = '## Shared memory';
 export async function shareMemory(repoPath: string, id: string): Promise<{ file: string }> {
   const m = (await listMemories(repoPath)).memories.find((x) => x.id === id);
   if (!m) throw Object.assign(new Error('that memory no longer exists'), { code: 'not_found' });
-  const file = path.join(repoPath, 'AGENTS.md');
+  const at = path.join(repoPath, 'AGENTS.md');
+  // A linked AGENTS.md is written where it points, inside the checkout: a rename over it would replace the link.
+  const linked = (await lstat(at).catch(() => null))?.isSymbolicLink();
+  const file = linked ? await realpath(await resolveInside(repoPath, 'AGENTS.md')) : at;
   const text = await readFile(file, 'utf8').catch(() => '');
   const what = (m.description || m.body.split('\n').find((l) => l.trim()) || '').trim();
   const line = `- **${m.name}**${what ? `: ${what}` : ''}`;
-  if (text.includes(line)) return { file };
+  if (text.includes(line)) return { file: at };
   let next = text.replace(/\s*$/, '');
   if (!next.includes(SHARED_HEADING)) next += `${next ? '\n\n' : ''}${SHARED_HEADING}\n`;
   next += `\n${line}\n`;
   await writeAtomic(file, next);
-  return { file };
+  return { file: at };
 }

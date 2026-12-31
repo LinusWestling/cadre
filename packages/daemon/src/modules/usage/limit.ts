@@ -5,7 +5,7 @@ export function parseUsageLimit(message: string, now = Date.now()): UsageReport[
   const text = message.trim().replace(/^(?:API )?Error:\s*/i, '');
   if (/\b(?:HTTP|status)\s*:?\s*429\b/i.test(text)) return undefined;
   const notice = text.match(
-    /^(?:You(?:['’]ve| have) (?:hit|reached) (?:your|the) (?:(\d+-hour|\d+-day|weekly|monthly) )?(?:usage limit|limit)|(?:Claude )?usage limit (?:exceeded|reached)|quota (?:exceeded|reached))\b/i,
+    /^(?:You(?:['’]ve| have) (?:hit|reached) (?:your|the) (?:(\d+-hour|\d+-day|session|weekly|monthly) )?(?:usage limit|limit)|(?:Claude )?usage limit (?:exceeded|reached)|quota (?:exceeded|reached))\b/i,
   );
   if (!notice) return undefined;
   const window = notice[1]?.toLowerCase();

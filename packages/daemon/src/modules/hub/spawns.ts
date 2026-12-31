@@ -407,6 +407,11 @@ export class HubSpawns {
           })
         ).path;
       }
+      // Archived while the worktree was made: the registry would still take a child under it.
+      if (this.#d.sessions.get(parentId)?.archived) {
+        this.#denied(p, by, 'parent chat archived');
+        return;
+      }
       const req = {
         repoId: parent.repoId,
         cwd,
@@ -741,6 +746,24 @@ export class HubSpawns {
     const parents = new Set([...this.#pending.values()].map((p) => p.req.parentSessionId));
     if (refreshCardsFor !== undefined) parents.add(refreshCardsFor);
     for (const id of parents) this.#refreshCards(id);
+  }
+
+  /**
+   * Drop a session's requests that have not started: its cards and queued spawns (or only the queued
+   * ones, which would start by themselves). One already starting is settled with its child.
+   */
+  withdraw(parentId: string, reason: string, which: 'all' | 'queued' = 'all') {
+    for (const p of [...this.#pending.values()]) {
+      if (p.req.parentSessionId !== parentId || p.starting) continue;
+      if (which === 'queued' && p.req.state !== 'queued') continue;
+      p.resolve({ status: 'denied', request_id: p.req.id, reason });
+      this.#d.bus.emit('hub.spawnResolved', {
+        requestId: p.req.id,
+        approved: false,
+        by: 'desktop',
+        note: reason,
+      });
+    }
   }
 
   /** Withdraw the spawn requests of a closed parent. A gated child is settled by its own `gone`. */
