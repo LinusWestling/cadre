@@ -8,7 +8,7 @@ import type { MethodName } from './methods.ts';
  * - `full` (the default for a paired phone): what the same phone may do on a self-managed connection (Tailscale,
  *   Cloudflare). Every check that applies to all devices stays: desktop-only methods and topics, capability checks,
  *   explicit consent, trusted pairing and revocation.
- * - `limited`: read, reply and stop, the lists below.
+ * - `limited`: read, reply and stop, and this phone's own notifications. The lists below.
  *
  * The desktop stores the choice with the device and reads it again for every request. Either side can change it
  * unless the desktop locked it. The phone only reads it to avoid requests the desktop would refuse. A caller
@@ -37,6 +37,10 @@ const connectMethods: ReadonlySet<MethodName> = new Set<MethodName>([
   'devices.unpairSelf',
   'devices.access.get',
   'devices.access.set',
+  // These three concern only the phone that asks.
+  'devices.notificationPreferences.get',
+  'devices.notificationPreferences.set',
+  'push.status',
   'push.native.registration',
   'push.native.register',
   'push.native.summary',
@@ -53,6 +57,7 @@ const connectTopics: ReadonlySet<EventTopic> = new Set<EventTopic>([
   'toolcall.updated',
   'permission.requested',
   'permission.resolved',
+  'push.permissionChanged',
 ]);
 
 export const isConnectMethod = (method: MethodName, scope: ConnectScope = 'limited') =>

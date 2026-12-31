@@ -14,6 +14,8 @@ const allowedCalls = [
   ['session.list', { repoId: 'r' }],
   ['git.status', { repoId: 'r' }],
   ['permission.list', { sessionId: 's' }],
+  ['push.status', {}],
+  ['devices.notificationPreferences.get', {}],
 ] as const;
 
 /**
