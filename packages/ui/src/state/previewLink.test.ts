@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   beginPreviewLookup,
-  canOpenPreview,
   dirOf,
   locateStep,
   PREVIEW_SCHEME,
@@ -19,11 +18,6 @@ describe('preview: links', () => {
   it('recognises the scheme', () => {
     expect(PREVIEW_SCHEME.test('preview:docs/a.html')).toBe(true);
     expect(PREVIEW_SCHEME.test('https://x/preview:a')).toBe(false);
-  });
-  it('opens only on desktop', () => {
-    expect(canOpenPreview('desktop')).toBe(true);
-    expect(canOpenPreview(null)).toBe(true);
-    expect(canOpenPreview('device')).toBe(false);
   });
   it('extracts relative, absolute and encoded paths', () => {
     expect(previewPath('preview:docs/ui-rework/wireframe.html')).toBe('docs/ui-rework/wireframe.html');

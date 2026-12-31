@@ -8,7 +8,7 @@ import './design/settings.css';
 import './design/motion.css';
 import './design/skins.css';
 import { hasDesktopToken } from './api/client.ts';
-import { PhoneApp } from './features/phone/PhoneApp.tsx';
+import { OpenDesktopApp } from './shell/OpenDesktopApp.tsx';
 import { Shell } from './shell/Shell.tsx';
 import { StaleBuild } from './shell/StaleBuild.tsx';
 import { AppProvider } from './state/app.tsx';
@@ -39,17 +39,19 @@ const appearance = readAppearance();
 applyAppearance(appearance);
 // Windows and Linux: the native window buttons over the top bar follow the theme just applied.
 watchWindowControls();
-// A window with a desktop token (Electron, `npm run dev`) is the desktop UI; everything else is the
-// companion phone app (W5), which pairs and keeps its own device token.
+// Only a window with a desktop token (Electron, `npm run dev`) is the app. Phones use the iPhone app.
 const desktopUi = hasDesktopToken();
 watchSystemTheme();
 
 createRoot(document.getElementById('root') as HTMLElement).render(
   <StrictMode>
-    <AppProvider initialAppearance={appearance}>
-      {desktopUi ? <Shell /> : <PhoneApp />}
-      {/* The PWA stays open for days: an update on the computer removes its lazy chunks too. */}
-      <StaleBuild />
-    </AppProvider>
+    {desktopUi ? (
+      <AppProvider initialAppearance={appearance}>
+        <Shell />
+        <StaleBuild />
+      </AppProvider>
+    ) : (
+      <OpenDesktopApp />
+    )}
   </StrictMode>,
 );

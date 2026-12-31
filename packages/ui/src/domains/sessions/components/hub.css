@@ -1,4 +1,4 @@
-/* Hub dialogs and cards (ag-handoff, ag-spawn, ag-auto). Imported by the components: the phone mounts SpawnCard without agent.css. */
+/* Hub dialogs and cards (ag-handoff, ag-spawn, ag-auto). Imported by the components, so they need no agent.css. */
 .hub-lbl{padding-top:5px}
 .hub-lbl.at-chk{padding-top:3px}
 .pill.hub-pill{height:28px}

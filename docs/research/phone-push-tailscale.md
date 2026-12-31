@@ -1,5 +1,8 @@
 # Web Push to an iOS Home Screen PWA over Tailscale
 
+**Historical.** The web app and web push were removed (D124); the iPhone app uses native push (`docs/ARCHITECTURE.md`
+§4.7). Kept for the Tailscale and Cloudflare caveats, which still apply to remote access.
+
 Checked 2026-12-08 (D6, D7, D11, D14, D17, D21, D27). Desk research only; nothing was run on a device. Source URLs are defined at the bottom of the file.
 
 ## Answer

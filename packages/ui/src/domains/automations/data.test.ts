@@ -193,7 +193,7 @@ it('waits for the first answer and never confirms what failed or is offline', ()
   expect(readiness(false, false, undefined, 'open')).toEqual({ loading: true, confirmed: false });
   expect(readiness(false, false, new Error('no'), 'open')).toEqual({ loading: false, confirmed: false });
   expect(readiness(true, false, new Error('no'), 'open')).toEqual({ loading: false, confirmed: false });
-  expect(readiness(true, false, undefined, 'paused')).toEqual({ loading: false, confirmed: false });
+  expect(readiness(true, false, undefined, 'offline')).toEqual({ loading: false, confirmed: false });
   expect(readiness(true, false, undefined, 'open')).toEqual({ loading: false, confirmed: true });
 });
 

@@ -2,7 +2,7 @@ import type { Token, Tokens } from 'marked';
 import { memo, type ReactNode, useState } from 'react';
 import { Icon } from '../../../design/Icon.tsx';
 import { useAppOptional } from '../../../state/app.tsx';
-import { canOpenPreview, PREVIEW_SCHEME, previewPath, requestPreview } from '../../../state/previewLink.ts';
+import { PREVIEW_SCHEME, previewPath, requestPreview } from '../../../state/previewLink.ts';
 import { CodeSnippet } from '../../git/staticSyntax.tsx';
 import { chatFilePath, chatMarkdownTokens, decodeChatText as decode } from '../chatFiles.ts';
 import { chatFileParts } from '../logic.ts';
@@ -245,7 +245,7 @@ function inl(t: Token, key: number, opts: RenderOptions): ReactNode {
   }
 }
 
-/** A desktop `preview:<path>` link opens in the Preview tab; the phone shows only its label. */
+/** A `preview:<path>` link opens in the Preview tab. */
 function PreviewLink({
   href,
   children,
@@ -256,7 +256,6 @@ function PreviewLink({
   sessionId: string | undefined;
 }) {
   const app = useAppOptional();
-  if (!canOpenPreview(app?.api.role)) return <span>{children}</span>;
   if (app?.api.role === 'desktop' && sessionId)
     return (
       <ChatFileLink path={previewPath(href)} sessionId={sessionId} previewHref={href}>

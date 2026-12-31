@@ -17,13 +17,13 @@ import {
 import { useLogin } from './useLogin.ts';
 import './login.css';
 
-/** Provider login interruptions and upcoming expiry, mounted once on desktop and on each phone page that needs it. */
+/** Provider login interruptions and upcoming expiry, mounted once by the shell. */
 export function LoginNotices({ provider }: { provider?: ProviderId }) {
   const { list: sessions } = useSessions();
   const { agents = [], reload } = useAgents();
   const now = useNow(60_000);
   const notices = useMemo(() => loginNotices(sessions, agents, now), [sessions, agents, now]);
-  // A login renewed elsewhere (on the computer, while the phone shows this) takes its warning away.
+  // A login renewed elsewhere (in a terminal of its own) takes its warning away.
   const expiring = notices.some((n) => n.kind === 'expiring');
   // biome-ignore lint/correctness/useExhaustiveDependencies: `now` is the minute tick that asks again
   useEffect(() => {
@@ -41,13 +41,12 @@ export function LoginNotices({ provider }: { provider?: ProviderId }) {
 }
 
 function LoginNoticeRow({ notice, now }: { notice: LoginNotice; now: Date }) {
-  const { api, toast } = useApp();
+  const { toast } = useApp();
   const { agents = [] } = useAgents();
   const info = agents.find((a) => a.backend === notice.backend);
   const { command, logIn, loginDone, busy } = useLogin(notice.provider, info);
   const [dismissed, setDismissed] = usePref(loginExpiryKey(notice.provider), '');
   if (loginNoticeDismissed(notice, dismissed)) return null;
-  const phone = api.role !== 'desktop';
   const openLogin = () => {
     // No terminal drawer to run it in (the app is reconnecting).
     if (command && !logIn()) toast(`Run this in a terminal: ${command.join(' ')}`, 'error');
@@ -59,12 +58,9 @@ function LoginNoticeRow({ notice, now }: { notice: LoginNotice; now: Date }) {
       data-testid={`login-notice-${notice.kind}`}
     >
       <Icon name={notice.kind === 'needed' ? 'lock' : 'warn'} size="s" />
-      <span className="login-notice-text">
-        {loginNoticeText(notice, now)}
-        {phone ? ' Log in on your computer.' : ''}
-      </span>
+      <span className="login-notice-text">{loginNoticeText(notice, now)}</span>
       <div className="login-notice-actions">
-        {!phone && command && (
+        {command && (
           <button type="button" className="btn sm pri" onClick={openLogin} data-testid="notice-login">
             <Icon name="term" size="s" />
             Log in

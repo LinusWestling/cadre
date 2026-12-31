@@ -28,13 +28,3 @@
 .plan-notes[data-editing=true]>.note-sidebar,.plan-notes[data-editing=false]>.plan-empty{display:none}
 .plan-notes .btn.note-back{display:flex}
 }
-.plan-notes.mobile{flex-direction:column;min-height:0;padding-bottom:var(--ph-inset-b);font-size:1rem}
-.plan-notes.mobile>.note-head{padding-inline:10px}
-.plan-notes.mobile .note-sidebar{flex:1;width:100%;border:0}
-.plan-notes.mobile :is(.btn,input,select,.plan-select,.plan-options>button){min-height:44px}
-.plan-notes.mobile .btn.icon{min-width:44px}
-.plan-notes.mobile :is(input,textarea){font-size:max(16px,1rem)}
-.plan-notes.mobile .note-add{align-self:flex-end;padding:0 20px}
-.plan-notes.mobile .note-editor{padding:0 16px 12px}
-
-.plan-notes.mobile .note-editor{background:var(--sunk)}

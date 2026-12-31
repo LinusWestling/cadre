@@ -20,26 +20,6 @@ import { PushNotifier } from './notify.ts';
 import { type ProcessRunner, realRunner } from './proc.ts';
 import { RemoteService } from './service.ts';
 import { TailscaleProvider } from './tailscale.ts';
-import { loadOrCreateVapid, WebPushSender } from './webpush.ts';
-
-/**
- * Push services a subscription may point at. The daemon POSTs to the endpoint, so an arbitrary
- * URL from a device would be a request-forgery hole; only real push services are accepted.
- */
-const PUSH_HOSTS = [
-  /(^|\.)push\.apple\.com$/,
-  /^fcm\.googleapis\.com$/,
-  /^(updates\.)?push\.services\.mozilla\.com$/,
-  /(^|\.)notify\.windows\.com$/,
-];
-export const isPushEndpoint = (endpoint: string): boolean => {
-  try {
-    const u = new URL(endpoint);
-    return u.protocol === 'https:' && !u.port && PUSH_HOSTS.some((re) => re.test(u.hostname));
-  } catch {
-    return false;
-  }
-};
 
 export interface RemoteModuleOptions {
   /** The managed relay. Missing when nothing can protect its keys (a daemon without the desktop app). */
@@ -49,7 +29,6 @@ export interface RemoteModuleOptions {
   probe?: ConstructorParameters<typeof CloudflareProvider>[1]['probe'];
   /** Can the parent agent answer this request (hub policy)? Then the user is notified only if it does not. */
   agentMayAnswer?: (request: PermissionRequest) => boolean;
-  fetch?: ConstructorParameters<typeof WebPushSender>[0]['fetch'];
   nativeFetch?: RelayFetch;
 }
 
@@ -75,7 +54,7 @@ export function mockRunner(ctx: DaemonContext, env: NodeJS.ProcessEnv = process.
 
 /**
  * Remote access providers (tailscale serve in the foreground / cloudflared), QR pairing, device
- * tokens, VAPID web push (D2, D7, D17, D27). Owner: W5.
+ * tokens, native push (D2, D7, D17, D118). Owner: W5.
  */
 export function registerRemote(
   router: Router,
@@ -115,23 +94,6 @@ export function registerRemote(
   // A locked keychain can ask the user first. The list of devices does not wait for that.
   const opened = loaded.then(() => connect?.load());
 
-  let sender: Promise<WebPushSender> | null = null;
-  const getSender = () => {
-    sender ??= loadOrCreateVapid(ctx.config.dataDir).then(
-      (keys) =>
-        new WebPushSender({
-          keys,
-          // VAPID `sub`: a public https URL or mailto. The PWA's own origin while remote is on.
-          subject: () => service.appOrigin ?? `mailto:push@${APP_NAME}.invalid`,
-          ...(opts.fetch ? { fetch: opts.fetch } : {}),
-        }),
-    );
-    const pending = sender;
-    void pending.catch(() => {
-      if (sender === pending) sender = null;
-    });
-    return pending;
-  };
   let nativeSender: Promise<NativePushSender> | null = null;
   const getNativeSender = () => {
     nativeSender ??= loadOrCreateRelayKeys(ctx.config.dataDir).then(
@@ -152,10 +114,8 @@ export function registerRemote(
     bus: ctx.bus,
     log,
     devices,
-    sender: getSender,
-    nativeSender: getNativeSender,
+    sender: getNativeSender,
     repoName: (id) => ctx.repos.recent().find((r) => r.id === id)?.name ?? APP_NAME,
-    appOrigin: () => service.appOrigin ?? loopbackUrl,
     connectedDeviceIds: (topic) => ctx.auth.connectedDeviceIds(topic),
     sessions: () => ctx.sessions.list(),
     ...(opts.agentMayAnswer ? { agentMayAnswer: opts.agentMayAnswer } : {}),
@@ -186,14 +146,12 @@ export function registerRemote(
     await devices.close();
   });
 
+  // The pairing QR's address, opened by a camera app or a browser instead of the iPhone app.
   ctx.httpRoutes.push((req, res) => {
-    const url = new URL(req.url ?? '/', 'http://x');
-    if (url.pathname !== HTTP.manifest) return false;
-    res.writeHead(200, {
-      'content-type': 'application/manifest+json',
-      'cache-control': 'no-cache',
-    });
-    res.end(JSON.stringify(manifest()));
+    if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+    if (new URL(req.url ?? '/', 'http://x').pathname !== HTTP.install) return false;
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(`Scan this QR code with the ${APP_NAME} iPhone app to pair it with this computer.\n`);
     return true;
   });
 
@@ -290,21 +248,6 @@ export function registerRemote(
   });
 
   /* ---------------- push ---------------- */
-  router.register('push.vapidKey', async () => ({ publicKey: (await getSender()).publicKey }));
-  router.register('push.subscribe', async (sub, caller) => {
-    const id = caller.deviceId ?? fail('bad_request', 'Notifications are for paired devices');
-    if (!isPushEndpoint(sub.endpoint)) fail('bad_request', 'Not a known push service endpoint');
-    await devices.setPush(id, sub);
-    return null;
-  });
-  router.register('push.unsubscribe', async (_p, caller) => {
-    if (caller.deviceId) {
-      await devices.setPush(caller.deviceId, null);
-      const native = devices.get(caller.deviceId)?.nativePush;
-      if (native) await devices.dropNativePush(caller.deviceId, native);
-    }
-    return null;
-  });
   // The phone proves itself to the relay with App Attest (D120); the daemon holds no relay secret. `registered`
   // lets the phone skip the relay while this token's capability still stands (a 403 from the relay drops it).
   router.register('push.native.registration', async ({ deviceToken }, caller) => {
@@ -345,7 +288,7 @@ export function registerRemote(
   router.register('push.status', (_p, caller) => {
     const device = caller.deviceId ? devices.get(caller.deviceId) : undefined;
     return {
-      subscribed: !!(device?.push || device?.nativePush),
+      subscribed: !!device?.nativePush,
       allowed: !!device && devices.notificationsAllowed(device.id),
     };
   });
@@ -354,26 +297,5 @@ export function registerRemote(
     // Drop direct origins and stop Connect synchronously, before waiting for
     // either store or session shutdown.
     await Promise.all([service.stop(), connect?.close()]);
-  };
-}
-
-/** Web app manifest. No token anywhere: pairing happens inside the installed app (research). */
-export function manifest() {
-  return {
-    id: '/',
-    name: APP_NAME,
-    short_name: APP_NAME,
-    description: `${APP_NAME} companion: agents, approvals and file links from your phone`,
-    start_url: '/',
-    scope: '/',
-    display: 'standalone',
-    orientation: 'portrait',
-    background_color: '#0d0f13',
-    theme_color: '#0d0f13',
-    icons: [
-      { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-      { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-      { src: '/icons/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-    ],
   };
 }

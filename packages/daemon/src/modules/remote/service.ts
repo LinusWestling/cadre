@@ -41,7 +41,7 @@ export class RemoteService {
     return { ...this.#status, connectedDevices: this.#ctx.auth.connectedDeviceIds().size };
   }
 
-  /** The PWA's public origin while on, else null. */
+  /** The public origin while remote is on, else null. */
   get appOrigin(): string | null {
     return this.#appOrigin;
   }

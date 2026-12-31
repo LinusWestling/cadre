@@ -1,4 +1,4 @@
-/* Agent, model and effort picker, shared by desktop popovers and phone sheets. */
+/* Agent, model and effort picker. */
 button.ag-picker {
   font-size: var(--t-xs);
   color: var(--text-2);
@@ -18,9 +18,6 @@ button.ag-picker > span {
   min-width: 0;
   max-width: 100%;
 }
-.ag-agentpick.sheetpick {
-  position: static;
-}
 .ag-model-pop {
   left: 0;
   bottom: calc(100% + 6px);
@@ -36,13 +33,6 @@ button.ag-picker > span {
 .ag-model-pop .ag-ml-effort {
   flex: none;
 }
-.ag-model-sheet {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  gap: 2px;
-}
 .ag-ml-search {
   all: unset;
   box-sizing: border-box;
@@ -53,18 +43,12 @@ button.ag-picker > span {
   color: var(--text);
   border-bottom: 1px solid var(--line);
 }
-.ag-model-sheet .ag-ml-search {
-  font-size: max(16px, var(--t-lg));
-}
 .ag-ml-search::placeholder {
   color: var(--text-3);
 }
 .ag-ml-list {
   min-height: 0;
   overflow-y: auto;
-}
-.ag-model-sheet .ag-ml-list {
-  flex: 1;
 }
 .ag-ml-list:empty::after {
   content: 'No models match';
@@ -155,11 +139,4 @@ button.ag-picker > span {
 .pill.ag-cmp-agent.ag-locked {
   border-style: dashed;
   cursor: default;
-}
-.phone .ag-model-sheet .mi {
-  min-height: 44px;
-}
-/* Room for the model's name: on a phone the group's chat note does not fit beside it. */
-.phone .ag-model-sheet .mi > .m {
-  display: none;
 }

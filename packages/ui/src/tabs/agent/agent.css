@@ -150,8 +150,7 @@ button.opt.ag-off {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--ac) 18%, transparent);
   border-radius: var(--r1);
 }
-.ag-bubble.me .ag-skill-tok,
-.msg.me .ag-skill-tok {
+.ag-bubble.me .ag-skill-tok {
   color: inherit;
   font-weight: 500;
   background: color-mix(in srgb, currentColor 16%, transparent);

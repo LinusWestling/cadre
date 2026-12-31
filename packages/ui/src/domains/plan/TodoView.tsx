@@ -20,8 +20,6 @@ export function TodoView({
   showBoard,
   scope,
   onRevealAll,
-  phone = false,
-  createRequest = 0,
 }: {
   actions: HTMLElement | null;
   /** Open a created task on the board of `repoId`; a personal task is opened on the personal board. */
@@ -30,9 +28,6 @@ export function TodoView({
   scope?: string | undefined;
   /** Called after a save whose to-do is outside `scope`, so the workspace can show everything again. */
   onRevealAll?: () => void;
-  phone?: boolean;
-  /** Phone: the host's create counter. The new to-do entry takes focus when it grows, never on mount. */
-  createRequest?: number;
 }) {
   const { api, toast } = useApp();
   const { list, error, loaded, reload } = useTodos();
@@ -75,12 +70,6 @@ export function TodoView({
     setTags(filter);
     entry.current?.focus();
   });
-  const requested = useRef(createRequest);
-  useEffect(() => {
-    const before = requested.current;
-    requested.current = createRequest;
-    if (createRequest > before) entry.current?.focus();
-  }, [createRequest]);
   const [check] = useAction(async (item: PlanTodo, undo = false) => {
     mark((prev) => new Map(prev).set(item.id, { ...item, archivedAt: item.archivedAt ? null : Date.now() }));
     try {
@@ -143,15 +132,13 @@ export function TodoView({
         <CopyButton label="Copy to-do" text={item.text} />
         <Tags tags={item.tags} />
         {complete ? (
-          phone ? null : (
-            <IconButton
-              ghost
-              icon="trash"
-              disabled={pending.has(item.id)}
-              label={'Delete ' + item.text}
-              onClick={() => deleting([item])}
-            />
-          )
+          <IconButton
+            ghost
+            icon="trash"
+            disabled={pending.has(item.id)}
+            label={'Delete ' + item.text}
+            onClick={() => deleting([item])}
+          />
         ) : item.target ? (
           <button type="button" className="btn" onClick={() => promoting(item)}>
             Retry
@@ -168,10 +155,8 @@ export function TodoView({
     );
   }
   return (
-    <div className={'plan-scroll' + (phone ? ' phone' : '')} ref={body}>
-      {/* GitHub imports and permanent deletion are desktop-only RPCs. */}
-      {!phone &&
-        actions &&
+    <div className="plan-scroll" ref={body}>
+      {actions &&
         createPortal(
           <button type="button" className="btn" onClick={() => showImport(true)}>
             <Icon name="download" size="s" />
@@ -261,19 +246,15 @@ export function TodoView({
               >
                 <Icon name={expanded ? 'up' : 'cd'} size="s" /> Completed · {done.length}
               </button>
-              {!phone && (
-                <>
-                  <span className="grow" />
-                  <button
-                    type="button"
-                    className="btn ghost"
-                    disabled={done.some((x) => pending.has(x.id))}
-                    onClick={() => deleting(done)}
-                  >
-                    {filter ? 'Delete shown' : 'Delete all completed'}
-                  </button>
-                </>
-              )}
+              <span className="grow" />
+              <button
+                type="button"
+                className="btn ghost"
+                disabled={done.some((x) => pending.has(x.id))}
+                onClick={() => deleting(done)}
+              >
+                {filter ? 'Delete shown' : 'Delete all completed'}
+              </button>
             </div>
             {expanded && done.map(row)}
           </div>
@@ -288,7 +269,7 @@ export function TodoView({
           onRevealAll={onRevealAll}
         />
       )}
-      {!phone && remove && <DeleteItems items={remove} close={() => deleting(undefined)} />}
+      {remove && <DeleteItems items={remove} close={() => deleting(undefined)} />}
       {promote && (
         <Promote
           item={promote}
@@ -297,7 +278,7 @@ export function TodoView({
           show={showBoard}
         />
       )}
-      {!phone && importing && (
+      {importing && (
         <ImportIssues
           onAdded={(id) => {
             if (!inScope(id, scope)) onRevealAll?.();

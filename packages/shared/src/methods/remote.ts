@@ -91,18 +91,6 @@ export const remoteMethods = {
   'devices.access.get': def<ConnectAccess>()(empty, 'device'),
   'devices.access.set': def<ConnectAccess>()(z.strictObject({ access: connectScope }), 'device'),
   'devices.revoke': def<null>()(z.object({ deviceId: z.string() }).strict(), 'desktop'),
-  'push.vapidKey': def<{ publicKey: string }>()(empty, 'device'),
-  'push.subscribe': def<null>()(
-    z
-      .object({
-        endpoint: z.url().max(2048),
-        expirationTime: z.number().nullable().optional(),
-        keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }).strict(),
-      })
-      .strict(),
-    'device',
-  ),
-  'push.unsubscribe': def<null>()(empty, 'device'),
   /**
    * Where the native app registers this daemon's public key for relayed APNs pushes (it proves itself to the
    * relay with App Attest, D120). `registered`: this daemon already holds a capability for that APNs token.

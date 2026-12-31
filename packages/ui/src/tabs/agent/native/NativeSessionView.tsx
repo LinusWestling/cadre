@@ -59,7 +59,7 @@ import { SessionBranch } from '../SessionBranch.tsx';
  * Claude native mode (ag-native, ag-native-perm, ag-native-hide; D22). The real `claude` runs in
  * a PTY on the left; the rail on the right is a read-only structured view built from its hooks
  * and transcript. Approving here answers Claude's own pending prompt through the hook reply, never
- * with keystrokes (ARCHITECTURE §4.3 rule 8). The phone gets the rail only: no raw terminal (D15).
+ * with keystrokes (ARCHITECTURE §4.3 rule 8). A device client gets the rail only: no raw terminal (D15).
  */
 export function NativeSessionView({
   s,

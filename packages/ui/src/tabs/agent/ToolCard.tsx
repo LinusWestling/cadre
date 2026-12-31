@@ -6,7 +6,7 @@ import { KindLabel } from '../../domains/sessions/components/KindLabel.tsx';
 import { toolMeta } from '../../domains/sessions/logic.ts';
 import type { Inspection } from './InlineReview.tsx';
 
-// The kind label is shared with the phone; re-exported for the old import path.
+// The kind label lives in the sessions domain; re-exported for the old import path.
 export { KindLabel };
 
 /** Diff lines of a unified patch for the inline card (ag-chat) and the revert modal (ag-revert). */

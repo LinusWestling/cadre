@@ -10,11 +10,9 @@ import './questions.css';
 export function LimitRaiseQuestionCard({
   requestId,
   question,
-  stack,
 }: {
   requestId: string;
   question: LimitRaiseQuestion;
-  stack: boolean;
 }) {
   const { api } = useApp();
   const { limit, current, reason, suggested, provider } = question;
@@ -58,20 +56,11 @@ export function LimitRaiseQuestionCard({
             onChange={(event) => setDraft(event.currentTarget.value)}
           />
         </label>
-        <div className={stack ? 'stack gap-2' : 'acts'}>
-          <button
-            type="submit"
-            className={stack ? 'btn pri lg block' : 'btn pri'}
-            disabled={busy || value === undefined}
-          >
+        <div className="acts">
+          <button type="submit" className="btn pri" disabled={busy || value === undefined}>
             Apply for this session
           </button>
-          <button
-            type="button"
-            className={stack ? 'btn ghost lg block' : 'btn ghost'}
-            disabled={busy}
-            onClick={() => void answer(null)}
-          >
+          <button type="button" className="btn ghost" disabled={busy} onClick={() => void answer(null)}>
             Keep current limit
           </button>
         </div>

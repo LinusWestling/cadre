@@ -11,7 +11,6 @@ import type { NativeAlert, NativePushSender } from '../src/modules/remote/apns.t
 import type { Devices } from '../src/modules/remote/devices.ts';
 import { GATHER, type GatherTiming } from '../src/modules/remote/gather.ts';
 import { PushNotifier } from '../src/modules/remote/notify.ts';
-import type { DeclarativePush, WebPushSender } from '../src/modules/remote/webpush.ts';
 import { FakeSessionRegistry } from './support/fakeSessions.ts';
 
 /** Waiting for more news has its own tests. */
@@ -31,46 +30,35 @@ function rig(preferences = defaultPrefs(), gather: GatherTiming = AT_ONCE) {
   const bus = new EventBus();
   const registry = new FakeSessionRegistry(bus);
   const pushed: string[] = [];
-  const notes: DeclarativePush['notification'][] = [];
+  const sentTo: string[] = [];
   const listening = new Set<string>();
   const native: NativeAlert[] = [];
-  const webTargets = [{ deviceId: 'd1', sub: { endpoint: 'web' } }];
   const nativeTargets = [{ deviceId: 'native', registration: { deviceToken: 'phone', activities: {} } }];
   const connected = new Set(['d1', 'native']);
-  const webReady = vi.fn(async () => {});
-  const nativeReady = vi.fn(async () => {});
-  const sender = {
-    send: async (_sub: unknown, msg: DeclarativePush) => {
-      pushed.push(msg.notification.title);
-      notes.push(msg.notification);
-      return { ok: true, gone: false, status: 201 };
-    },
-  };
+  const keysReady = vi.fn(async () => {});
+  const nativeReady = vi.fn(async (_deviceToken: string) => {});
   notifier = new PushNotifier({
     gather,
     bus,
     log: createLogger('test', true),
     devices: {
-      pushTargets: () => webTargets,
       nativePushTargets: () => nativeTargets,
       notificationPreferences: () => preferences,
     } as unknown as Devices,
     sender: async () => {
-      await webReady();
-      return sender as unknown as WebPushSender;
-    },
-    nativeSender: async () =>
-      ({
-        sendAlert: async (_registration: unknown, alert: NativeAlert) => {
-          await nativeReady();
+      await keysReady();
+      return {
+        sendAlert: async (registration: { deviceToken: string }, alert: NativeAlert) => {
+          await nativeReady(registration.deviceToken);
+          pushed.push(alert.title);
+          sentTo.push(registration.deviceToken);
           native.push(alert);
           return { ok: true, status: 200 };
         },
-      }) as unknown as NativePushSender,
+      } as unknown as NativePushSender;
+    },
     repoName: () => 'repo',
-    appOrigin: () => 'https://h',
-    connectedDeviceIds: (topic) =>
-      listening.size && (!topic || listening.has(topic)) ? connected : new Set(),
+    connectedDeviceIds: (topic) => (listening.has(topic) ? connected : new Set()),
     sessions: () => registry.list(),
     // The real policy has its own test (hub.test.ts).
     agentMayAnswer: (r) => registry.get(r.sessionId)?.origin === 'hub' && !r.questions,
@@ -105,14 +93,13 @@ function rig(preferences = defaultPrefs(), gather: GatherTiming = AT_ONCE) {
   return {
     bus,
     pushed,
-    notes,
+    sentTo,
     native,
     listening,
     connected,
-    webReady,
+    keysReady,
     nativeReady,
     nativeTargets,
-    webTargets,
     set,
     ask,
     pass: (ms: number) => vi.advanceTimersByTimeAsync(ms),
@@ -120,7 +107,7 @@ function rig(preferences = defaultPrefs(), gather: GatherTiming = AT_ONCE) {
 }
 
 describe('phone notification: finished', () => {
-  it('respects disabled completion alerts on web push', async () => {
+  it('respects disabled completion alerts', async () => {
     const r = rig(notificationPreferencesSchema.parse({ standard: { finished: false } }));
     r.set('top', { state: 'running' });
     r.set('top', { state: 'done' });
@@ -271,10 +258,10 @@ it('keeps question text, commands and guidance out of alerts and links to the ri
   r.ask('b', 's', { detail: { command: 'secret' } });
   r.set('s', { state: 'idle', title: '[Cadre guidance] secret' });
   await r.pass(MIN);
-  expect(r.notes).toMatchObject([
-    { title: 'Questions', body: 'repo · Store review', navigate: 'https://h/?session=s&req=a' },
-    { title: 'Permission needed', body: 'repo · Store review', navigate: 'https://h/?session=s&req=b' },
-    { title: 'Completed', body: 'repo', navigate: 'https://h/?session=s' },
+  expect(r.native).toMatchObject([
+    { title: 'Questions', body: 'repo · Store review', path: '/?session=s&req=a' },
+    { title: 'Permission needed', body: 'repo · Store review', path: '/?session=s&req=b' },
+    { title: 'Completed', body: 'repo', path: '/?session=s' },
   ]);
 });
 
@@ -292,7 +279,7 @@ it('sends one Questions alert per Claude dialog, even when the cursor moves', as
   show('Resume this conversation?');
   show('Next page');
   await r.pass(0);
-  expect(r.notes).toMatchObject([{ title: 'Questions', body: 'repo', navigate: 'https://h/?session=chat' }]);
+  expect(r.native).toMatchObject([{ title: 'Questions', body: 'repo', path: '/?session=chat' }]);
   show(null);
   show('Another question');
   await r.pass(0);
@@ -324,16 +311,13 @@ describe('phone notification: questions', () => {
     ],
   } satisfies Partial<PermissionRequest>;
 
-  it('alerts both phones once when a socket sees only session updates, without answers or actions', async () => {
+  it('alerts once when a socket sees only session updates, without answers or actions', async () => {
     const r = rig();
     r.listening.add('session.updated');
     r.set('chat', { state: 'running' });
     r.ask('q', 'chat', question);
     r.ask('q', 'chat', question);
     await r.pass(0);
-    expect(r.notes).toMatchObject([
-      { title: 'Questions', body: 'repo · chat', navigate: 'https://h/?session=chat&req=q' },
-    ]);
     expect(r.native).toEqual([
       {
         version: 1,
@@ -344,7 +328,7 @@ describe('phone notification: questions', () => {
         path: '/?session=chat&req=q',
       },
     ]);
-    expect(JSON.stringify(r.notes)).not.toMatch(/Private|Secret/);
+    expect(JSON.stringify(r.native)).not.toMatch(/Private|Secret/);
   });
 
   it('sends a child question immediately even when only its kind identifies it', async () => {
@@ -355,37 +339,52 @@ describe('phone notification: questions', () => {
     expect(r.pushed).toEqual(['Questions']);
     expect(r.native).toMatchObject([{ title: 'Questions' }]);
     await r.pass(3 * MIN);
-    expect(r.notes).toHaveLength(1);
     expect(r.native).toHaveLength(1);
   });
 
-  it('drops queued alerts when the push destinations are replaced during setup', async () => {
+  const second = { deviceId: 'd1', registration: { deviceToken: 'other', activities: {} } };
+
+  it('drops queued alerts when the push destination is replaced during setup', async () => {
     const r = rig();
     r.ask('q', 'chat', question);
-    r.webTargets[0] = { deviceId: 'd1', sub: { endpoint: 'different' } };
     r.nativeTargets[0] = { deviceId: 'native', registration: { deviceToken: 'different', activities: {} } };
     await r.pass(0);
-    expect(r.notes).toEqual([]);
     expect(r.native).toEqual([]);
   });
 
-  it('does not drop the native alert during a Live Activity token refresh or wait for web delivery', async () => {
+  it('does not drop the alert during a Live Activity token refresh or hold up one phone for another', async () => {
     const r = rig();
+    r.nativeTargets.push(second);
     let release = () => {};
-    r.webReady.mockImplementationOnce(
-      () =>
-        new Promise<void>((resolve) => {
+    r.nativeReady.mockImplementation(async (token) => {
+      if (token === 'other')
+        await new Promise<void>((resolve) => {
           release = resolve;
-        }),
-    );
+        });
+    });
     r.ask('q', 'chat', question);
     r.nativeTargets[0] = {
       deviceId: 'native',
       registration: { deviceToken: 'phone', activities: { chat: 'new' } },
     };
     await r.pass(0);
-    expect(r.native).toMatchObject([{ title: 'Questions' }]);
-    expect(r.notes).toEqual([]);
+    expect(r.sentTo).toEqual(['phone']);
+    release();
+    await r.pass(0);
+    expect(r.sentTo).toEqual(['phone', 'other']);
+  });
+
+  it('sends nothing for a question answered while the keys load', async () => {
+    const r = rig();
+    let release = () => {};
+    r.keysReady.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    r.ask('q', 'chat', question);
+    await r.pass(0);
     r.bus.emit('permission.resolved', {
       sessionId: 'chat',
       requestId: 'q',
@@ -394,40 +393,37 @@ describe('phone notification: questions', () => {
     });
     release();
     await r.pass(0);
-    expect(r.notes).toEqual([]);
+    expect(r.native).toEqual([]);
   });
 
-  it('sends only to the phones still due an alert, even with both transports registered', async () => {
+  it('sends only to the phones still due an alert', async () => {
     const r = rig();
-    r.webTargets.push({ deviceId: 'native', sub: { endpoint: 'also-web' } });
+    r.nativeTargets.push(second);
     r.listening.add('permission.requested');
     r.connected.delete('native');
     r.ask('q', 'chat', question);
     await r.pass(0);
-    expect(r.native).toHaveLength(1);
-    expect(r.notes).toEqual([]);
+    expect(r.sentTo).toEqual(['phone']);
     r.connected.clear();
     r.bus.emit('devices.changed', []);
     await r.pass(0);
-    expect(r.native).toHaveLength(1);
-    expect(r.notes).toHaveLength(1);
+    expect(r.sentTo).toEqual(['phone', 'other']);
   });
 
-  it('retries failed web and native sends on a device change only while the question is open', async () => {
+  it.each([
+    ['the keys are unavailable', 'keysReady'],
+    ['the network is unavailable', 'nativeReady'],
+  ] as const)('retries on a device change while the question is open when %s', async (_why, step) => {
     const r = rig();
-    r.webReady.mockRejectedValueOnce(new Error('keys unavailable'));
-    r.nativeReady.mockRejectedValueOnce(new Error('network unavailable'));
+    r[step].mockRejectedValueOnce(new Error('unavailable'));
     r.ask('q', 'chat', question);
     await r.pass(0);
-    expect(r.notes).toHaveLength(0);
     expect(r.native).toHaveLength(0);
     r.bus.emit('devices.changed', []);
     await r.pass(0);
-    expect(r.notes).toHaveLength(1);
     expect(r.native).toHaveLength(1);
 
-    r.webReady.mockRejectedValueOnce(new Error('keys unavailable'));
-    r.nativeReady.mockRejectedValueOnce(new Error('network unavailable'));
+    r[step].mockRejectedValueOnce(new Error('unavailable'));
     r.ask('gone', 'chat', question);
     await r.pass(0);
     r.bus.emit('permission.resolved', {
@@ -438,7 +434,6 @@ describe('phone notification: questions', () => {
     });
     r.bus.emit('devices.changed', []);
     await r.pass(0);
-    expect(r.notes).toHaveLength(1);
     expect(r.native).toHaveLength(1);
   });
 
@@ -464,7 +459,6 @@ describe('phone notification: questions', () => {
     await r.pass(0);
     r.bus.emit('devices.changed', []);
     await r.pass(0);
-    expect(r.notes).toMatchObject([{ navigate: 'https://h/?session=chat&req=pending' }]);
     expect(r.native).toMatchObject([{ path: '/?session=chat&req=pending' }]);
   });
 
@@ -485,7 +479,6 @@ describe('phone notification: questions', () => {
     expect(r.native).toEqual([]);
     r.bus.emit('native.attention', { ...data, dialog });
     await r.pass(0);
-    expect(r.notes).toMatchObject([{ title: 'Questions', navigate: 'https://h/?session=chat' }]);
     expect(r.native).toMatchObject([{ title: 'Questions', path: '/?session=chat' }]);
   });
 
@@ -527,15 +520,13 @@ describe('phone notification: gathered', () => {
     await r.pass(19 * SEC);
     expect(r.pushed).toEqual([]);
     await r.pass(SEC);
-    expect(r.notes).toMatchObject([
-      {
-        title: 'Permission needed',
-        body: 'repo · b\nrepo · c\nQuestions: repo · d\n+1 more',
-        navigate: 'https://h/',
-      },
-    ]);
     expect(r.native).toHaveLength(1);
-    expect(r.native[0]).toMatchObject({ kind: 'approval', path: '/' });
+    expect(r.native[0]).toMatchObject({
+      kind: 'approval',
+      title: 'Permission needed',
+      body: 'repo · b\nrepo · c\nQuestions: repo · d\n+1 more',
+      path: '/',
+    });
     expect(r.native[0]).not.toHaveProperty('sessionId');
     await r.pass(10 * MIN);
     expect(r.native).toHaveLength(1);
