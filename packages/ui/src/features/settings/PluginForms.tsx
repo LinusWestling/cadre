@@ -14,6 +14,7 @@ import { CheckResult } from '../../domains/connectors/ConnectorForm.tsx';
 import type { CheckState, usePluginActions } from '../../domains/connectors/data.ts';
 import { canSaveConnector } from '../../domains/connectors/health.ts';
 import { editorText, type PluginReview, parsePlugin } from '../../domains/connectors/plugins.ts';
+import { TextArea } from '../../domains/TextArea.tsx';
 import { useApp } from '../../state/app.tsx';
 
 export function PluginBuilder({
@@ -67,7 +68,8 @@ export function PluginBuilder({
         </p>
         <label className="cn-fld">
           <span className="cn-lbl">{APP_NAME.toLowerCase()}-plugin.json</span>
-          <textarea
+          <TextArea
+            code
             className="in ta mono sm"
             rows={14}
             spellCheck={false}

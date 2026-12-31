@@ -266,3 +266,8 @@ it('keeps a restricted setup separate when another draft opens before its send s
   expect(readDraftConnections(task, s)).toEqual(['docs']);
   expect(readDraft('automation:one', s)).toBe('Scheduled');
 });
+
+it('reads an older draft with the lines the composer shows, so caret offsets match', () => {
+  const s = { getItem: () => 'a\u2028\nbc', setItem() {}, removeItem() {} };
+  expect(readDraft('older', s)).toBe('a\nbc');
+});

@@ -17,6 +17,7 @@ import { CriteriaEditor } from '../../domains/sessions/components/TaskEditor.tsx
 import { useBoard, useTaskArchive } from '../../domains/sessions/data.ts';
 import { taskStatus } from '../../domains/sessions/task.ts';
 import { useApp } from '../../state/app.tsx';
+import { TextArea } from '../TextArea.tsx';
 import { BoardChat } from './BoardChat.tsx';
 import { cardText } from './board.ts';
 import { RepoPicker } from './RepoPicker.tsx';
@@ -217,7 +218,7 @@ export function BoardEditor({
         </label>
         <label className="plan-label">
           Description
-          <textarea
+          <TextArea
             className="plan-input"
             rows={3}
             maxLength={20000}

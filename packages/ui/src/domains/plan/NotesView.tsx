@@ -1,4 +1,4 @@
-import type { NoteSummary, PlanNote } from '@aieditor/shared';
+import { type NoteSummary, noteSummary, type PlanNote } from '@aieditor/shared';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAction } from '../../api/action.ts';
@@ -8,6 +8,7 @@ import { Icon } from '../../design/Icon.tsx';
 import { Modal } from '../../design/Modal.tsx';
 import { useApp } from '../../state/app.tsx';
 import { CopyButton } from '../CopyButton.tsx';
+import { TextArea } from '../TextArea.tsx';
 import { useNote, useNoteSearch, useNotes } from './data.ts';
 import { emptyNote, useNoteDrafts } from './drafts.ts';
 import { DeleteItems, Filter, RepoChip, Tags } from './Fields.tsx';
@@ -69,15 +70,10 @@ export function NotesView({
     : active;
   for (const [id, d] of all) {
     if (d.status === 'saved') continue;
-    const { text, ...note } = d.note;
-    const [first, preview] = text
-      .trim()
-      .split(/\n\s*/, 2)
-      .map((line) => line.trimEnd());
-    const summary = { ...note, title: first || 'Untitled', preview: preview ?? '' };
+    const summary = noteSummary(d.note);
     active.set(id, summary);
     if (query) {
-      if (text.toLowerCase().includes(query.toLowerCase())) rows.set(id, summary);
+      if (d.note.text.toLowerCase().includes(query.toLowerCase())) rows.set(id, summary);
       else rows.delete(id);
     }
   }
@@ -282,7 +278,7 @@ export function NoteEditor({
   const { drafts, all } = useNoteDrafts();
   const { id } = target;
   const draft = all.get(id);
-  const { data, error, reload } = useNote(!target.fresh || exists ? id : undefined);
+  const { data, error, reload } = useNote(!target.fresh || exists ? id : undefined, drafts);
   const input = useRef<HTMLTextAreaElement>(null);
   const active = useRef(true);
   const generation = useRef(0);
@@ -439,7 +435,7 @@ export function NoteEditor({
           </div>
         </div>
       )}
-      <textarea
+      <TextArea
         ref={input}
         aria-label="Note text"
         placeholder="Start writing…"

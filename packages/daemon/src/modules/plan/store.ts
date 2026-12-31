@@ -3,7 +3,7 @@ import path from 'node:path';
 import {
   type IssueFeed,
   issueFeed,
-  type NoteSummary,
+  noteSummary,
   type ParsedParams,
   type PlanAccess,
   type PlanIssue,
@@ -33,13 +33,6 @@ const todoFile = z.object({
   dismissed: z.record(z.string(), z.number()).default({}),
 });
 const policyFile = z.object({ version: z.literal(1), access: planAccess });
-function summary({ text, ...note }: PlanNote): NoteSummary {
-  const [first, second] = text
-    .trim()
-    .split(/\n\s*/, 2)
-    .map((line) => line.trimEnd());
-  return { ...note, title: first?.slice(0, 120) || 'Untitled', preview: second?.slice(0, 180) ?? '' };
-}
 function conflict(): never {
   return fail('conflict', 'This item changed. Review the latest version and try again.');
 }
@@ -127,7 +120,7 @@ export class PlanStore {
   }
   notes(query = '') {
     const q = query.toLowerCase();
-    return this.#data.notes.filter((n) => !q || n.text.toLowerCase().includes(q)).map(summary);
+    return this.#data.notes.filter((n) => !q || n.text.toLowerCase().includes(q)).map(noteSummary);
   }
   readNote(id: string) {
     return this.#data.notes.find((x) => x.id === id) ?? fail('not_found', 'Note no longer available.');
@@ -141,7 +134,7 @@ export class PlanStore {
           !(x as PlanTodo).taskId &&
           x.text.toLowerCase().includes(query.toLowerCase()),
       )
-      .map((x) => (section === 'notes' ? summary(x) : x));
+      .map((x) => (section === 'notes' ? noteSummary(x) : x));
   }
   async #write(section: PlanSection, upsert: PlanTodo[], removed: string[] = [], feeds = this.#feeds) {
     const ids = new Set([...removed, ...upsert.map((x) => x.id)]);
@@ -161,7 +154,7 @@ export class PlanStore {
       this.#dismissed = dismissed;
     } else await writeJson(this.#file(section), { version: 1, rows }, 'compact');
     this.#data = next;
-    if (section === 'notes') this.#bus.emit('plan.notes', { upsert: upsert.map(summary), removed });
+    if (section === 'notes') this.#bus.emit('plan.notes', { upsert: upsert.map(noteSummary), removed });
     else if (upsert.length || removed.length) this.#bus.emit('plan.todos', { upsert, removed });
   }
   save(section: PlanSection, p: ParsedParams<'plan.saveNote'>, agent = false) {
@@ -171,11 +164,20 @@ export class PlanStore {
       if (item?.archivedAt || item?.target || (item?.revision ?? 0) !== p.revision) return conflict();
       const now = Date.now();
       const tags = [...new Map(p.tags.map((t) => [t.toLowerCase(), t])).values()];
+      // An omitted link preserves the stored one; null unlinks, and a new item starts unlinked.
+      const repoId = p.repoId === undefined ? (item?.repoId ?? null) : p.repoId;
+      // Typing that was undone, or a repeated save: nothing to write, and nothing to send to other devices.
+      if (
+        item &&
+        item.text === p.text &&
+        (item.repoId ?? null) === repoId &&
+        JSON.stringify(item.tags) === JSON.stringify(tags)
+      )
+        return item;
       const row = {
         ...item,
         ...p,
-        // An omitted link preserves the stored one; null unlinks, and a new item starts unlinked.
-        repoId: p.repoId === undefined ? (item?.repoId ?? null) : p.repoId,
+        repoId,
         tags,
         createdAt: item?.createdAt ?? now,
         updatedAt: now,

@@ -1,6 +1,7 @@
 import type { IssueSync, NoteSummary, PlanTodo } from '@aieditor/shared';
 import { useEvent, useRpc } from '../../api/hooks.ts';
 import { createLiveValue, liveFamily, useLiveList, useLiveValue } from '../../api/live.ts';
+import type { NoteDrafts } from './drafts.ts';
 import { applyChange } from './logic.ts';
 
 const todos = liveFamily<PlanTodo[]>(
@@ -35,15 +36,17 @@ export function useNoteSearch(query: string) {
   });
   return result;
 }
-export function useNote(id: string | undefined) {
+/** One note's text. `drafts` knows which revisions this device wrote, so its own saves are not fetched back. */
+export function useNote(id: string | undefined, drafts: Pick<NoteDrafts, 'wrote'>) {
   const result = useRpc('plan.readNote', id ? { id } : null);
   useEvent('plan.notes', (change) => {
-    if (
-      id &&
-      (change.removed.includes(id) ||
-        change.upsert.some((x) => x.id === id && x.revision > (result.data?.revision ?? 0)))
-    )
-      result.reload();
+    if (!id) return;
+    if (change.removed.includes(id)) return result.reload();
+    const next = change.upsert.find((x) => x.id === id);
+    if (!next || next.revision <= (result.data?.revision ?? 0)) return;
+    void drafts.wrote(id, next.revision).then((own) => {
+      if (!own) result.reload();
+    });
   });
   return result;
 }

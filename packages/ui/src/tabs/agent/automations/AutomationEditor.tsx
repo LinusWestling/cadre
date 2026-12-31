@@ -14,6 +14,7 @@ import { AgentPicker } from '../../../domains/agents/ModelPicker.tsx';
 import { lastPickFor, newChatPreset } from '../../../domains/agents/picks.ts';
 import { IssueGrant, type SaveGrant } from '../../../domains/automations/IssueGrant.tsx';
 import { readyForProvider, setupReady } from '../../../domains/onboarding/logic.ts';
+import { TextArea } from '../../../domains/TextArea.tsx';
 import {
   applyTemplate,
   changeScheduleKind,
@@ -446,7 +447,7 @@ export function AutomationEditor({
               >
                 Prompt
               </Cap>
-              <textarea
+              <TextArea
                 required
                 maxLength={16000}
                 rows={6}
