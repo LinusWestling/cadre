@@ -6,6 +6,7 @@ import {
   type ParsedParams,
   type QuestionAnswers,
   type SessionState,
+  WOKEN_TEXT,
 } from '@aieditor/shared';
 import { RpcFailure } from '../../../core/errors.ts';
 import type { Logger } from '../../../core/log.ts';
@@ -20,6 +21,7 @@ import type {
   RelaunchOpts,
 } from '../backend.ts';
 import { AttentionFeed } from './attention.ts';
+import { BackgroundTasks, taskNotes } from './background.ts';
 import { BLOCK_MESSAGES, GateError, GateState, isSideQuestion, isTerminalReport, showsWork } from './gate.ts';
 import type { HookPayload, HookRouter, HookTarget } from './hooks.ts';
 import { InterruptWatch } from './interrupt.ts';
@@ -30,13 +32,7 @@ import { logRelaunch } from './relaunchLog.ts';
 import { HubRewake } from './rewake.ts';
 import { HeadlessScreen } from './screen.ts';
 import { HOOK_TOKEN_ENV, prepareSessionFiles, type SessionFiles } from './settings.ts';
-import {
-  backgroundLeft,
-  endedTasks,
-  returnedAgent,
-  SubagentSessions,
-  stoppedTask,
-} from './subagentSessions.ts';
+import { endedTasks, returnedAgent, SubagentSessions, stoppedTask } from './subagentSessions.ts';
 import { DEFAULT_TIMING, type NativeTiming } from './timing.ts';
 import { ToolHooks } from './toolHooks.ts';
 import { OPT_ALLOW, oneLine } from './tools.ts';
@@ -119,8 +115,7 @@ export class NativeSession implements BackendSession, HookTarget {
   #compactInTurn = false;
   #turnGeneration = 0;
   #state: SessionState = 'starting';
-  /** Background tasks and scheduled prompts after the last turn, as reported. */
-  #background = 0;
+  readonly #background: BackgroundTasks;
   #statusLine: string | undefined;
   #closed = false;
   /** The model alias in use: `--model` at launch, then `/model` switches (survives a restart). */
@@ -138,6 +133,10 @@ export class NativeSession implements BackendSession, HookTarget {
     this.#opts = opts;
     this.#sink = sink;
     this.#deps = deps;
+    this.#background = new BackgroundTasks((left, types) => {
+      deps.log.info('background tasks changed', { session: opts.sessionId, ...left, types });
+      sink.info(left);
+    });
     this.#timing = { ...DEFAULT_TIMING, ...deps.timing };
     this.#log = deps.log;
     this.#mode = opts.mode;
@@ -595,6 +594,7 @@ export class NativeSession implements BackendSession, HookTarget {
     this.#rewake.close();
     this.#transcript.stop();
     this.#subagents.stopTails();
+    this.#background.dispose();
     this.#deps.hooks.unregister(this.#opts.sessionId, this);
     this.#generation += 1;
     this.#pty?.kill();
@@ -718,7 +718,7 @@ export class NativeSession implements BackendSession, HookTarget {
       this.#endCompact();
       return {};
     }
-    this.#setBackground(0);
+    this.#background.clear();
     this.#setState('idle', undefined);
     return {};
   }
@@ -747,12 +747,6 @@ export class NativeSession implements BackendSession, HookTarget {
     else this.#setState('idle', undefined);
   }
 
-  #setBackground(n: number): void {
-    if (n === this.#background) return;
-    this.#background = n;
-    this.#sink.info({ background: n });
-  }
-
   async #onPrompt(p: HookPayload): Promise<unknown> {
     const prompt = str(p.prompt) ?? '';
     if (this.#delivery.confirmSide(prompt)) return {};
@@ -767,18 +761,25 @@ export class NativeSession implements BackendSession, HookTarget {
         if (t.how === 'done') await this.#subagentDone(t.id);
         else this.#subagentEnded(t.id, t.how);
       }
-      // Not typed by the user: a muted line that also ends the previous turn in the chat, so the
-      // reply before it is not folded away as an in-between note of the notification's turn.
-      this.#sink.item('append', {
-        kind: 'system',
-        id: randomUUID(),
-        at: now(),
-        level: 'info',
-        text: 'A background task finished',
-        code: 'task-notification',
-      });
+      // Not typed by the user. The chat folds these lines away with the calls around them. Another agent's
+      // message has its own item: only the start of the turn is marked for it.
+      const notes = taskNotes(prompt);
+      const line = { kind: 'system', at: now() } as const;
+      for (const { text, failed } of notes) {
+        const level = failed ? 'warn' : 'info';
+        this.#sink.item('append', { ...line, id: randomUUID(), level, text, code: 'task-notification' });
+      }
+      if (!notes.length)
+        this.#sink.item('append', {
+          ...line,
+          id: randomUUID(),
+          level: 'info',
+          text: WOKEN_TEXT,
+          code: 'task-notification',
+        });
       return {};
     }
+    this.#sink.info({ scheduled: this.#background.isScheduled(prompt) });
     // Sent by us: the registry already recorded this prompt when session.prompt came in.
     if (this.#delivery.confirm(prompt)) return {};
     // Typed straight into the terminal.
@@ -844,7 +845,7 @@ export class NativeSession implements BackendSession, HookTarget {
     this.#endTurn();
     // Before the state: whoever sees the turn end also sees what goes on after it.
     // Not from a CLI that exited or was replaced meanwhile: its background tasks are gone.
-    if (gen === this.#generation && !this.gate.exited) this.#setBackground(backgroundLeft(p));
+    if (gen === this.#generation && !this.gate.exited) this.#background.turnEnded(p);
     this.#setState('idle', undefined);
     return {};
   }

@@ -1,6 +1,12 @@
 import { mkdir, readdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
-import type { ChatImage, ChatItem, ParsedParams, SessionSummary } from '@aieditor/shared';
+import {
+  type ChatImage,
+  type ChatItem,
+  hasTasks,
+  type ParsedParams,
+  type SessionSummary,
+} from '@aieditor/shared';
 import { fail } from '../../core/errors.ts';
 import { readJson, writeJson } from '../../core/jsonFile.ts';
 import type { Logger } from '../../core/log.ts';
@@ -264,8 +270,8 @@ export class SessionStore {
         // A queued restart does not survive the app: nothing is running to wait for any more.
         // Nor do background tasks: they ended with the CLI.
         const saved: SessionSummary =
-          p.summary.pendingRelaunch || p.summary.background
-            ? { ...p.summary, pendingRelaunch: undefined, background: undefined }
+          p.summary.pendingRelaunch || hasTasks(p.summary)
+            ? { ...p.summary, pendingRelaunch: undefined, background: undefined, lingering: undefined }
             : p.summary;
         const summary: SessionSummary = wasLive
           ? {

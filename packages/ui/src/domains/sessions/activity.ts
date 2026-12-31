@@ -1,5 +1,5 @@
 import type { ChatItem, SessionSummary } from '@aieditor/shared';
-import { type ActivityItem, elapsed, isFinished, type ToolItem } from './timeline.ts';
+import { type ActivityItem, elapsed, isFinished, type TaskNote, type ToolItem } from './timeline.ts';
 
 export type ActivityGroup = 'Needs review' | 'In progress' | 'Completed' | 'Conversations';
 export interface ActivityRow {
@@ -72,13 +72,20 @@ export function category(row: ActivityRow, child?: SessionSummary): ActivityGrou
   return 'Conversations';
 }
 
-export function activityLabel(rows: ActivityRow[]) {
+/** One background task has its name in the label; several are counted. The updates of one monitor are one task. */
+export function activityLabel(rows: ActivityRow[], notes: readonly TaskNote[] = []) {
   const peers = rows.filter((r) => r.peer).length;
   const calls = rows.reduce((n, r) => n + r.calls.length, 0);
   const messages = rows.reduce((n, r) => n + r.items.filter((it) => it.kind === 'hub').length, 0);
   const count = (n: number, s: string) => (n ? n + ' ' + s + (n === 1 ? '' : 's') : '');
+  const tasks = new Set(notes.map((n) => n.text)).size;
+  if (tasks === 1 && !rows.length) return notes[0]?.text ?? '';
   return (
-    [count(peers, 'agent'), count(calls, 'tool call') || count(messages, 'message')]
+    [
+      count(peers, 'agent'),
+      count(calls, 'tool call') || count(messages, 'message'),
+      count(tasks, 'background task'),
+    ]
       .filter(Boolean)
       .join(' · ') || 'Thinking'
   );

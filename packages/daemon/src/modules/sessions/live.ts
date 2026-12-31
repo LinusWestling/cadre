@@ -9,6 +9,7 @@ import {
   HUB_LIMIT_RAISE_HINT,
   type HubPromptResult,
   type HubToolInput,
+  hasTasks,
   INACTIVE_STATES,
   inactiveSince,
   type ModelOption,
@@ -354,7 +355,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (patch.state && patch.state !== 'starting') e.loginRetry = false;
     if (patch.state && patch.state !== 'starting' && patch.state !== 'error') e.loginUnfinished = false;
     // Its CLI is gone (asleep, exited, archived): what that had in the background went with it.
-    if (e.summary.background && !e.live) patch = { ...patch, background: undefined };
+    if (hasTasks(e.summary) && !e.live) patch = { ...patch, background: undefined, lingering: undefined };
     e.summary = { ...e.summary, ...patch, updatedAt: now() };
     this.#deps.bus.emit('session.updated', e.summary);
     this.#store.save(e);
@@ -467,7 +468,7 @@ export class LiveSessionRegistry implements SessionRegistry {
         this.#update(e, { externalId: id });
       },
       usage: (raw) => this.#recordUsage(e, raw),
-      info: ({ title, mode, model, models, effort, efforts, pendingRelaunch, background }) => {
+      info: ({ title, mode, model, models, effort, efforts, pendingRelaunch, ...left }) => {
         if (e.closing) return;
         this.#catalog.learn(e.summary.backend, models, efforts);
         const patch: Partial<SessionSummary> = {};
@@ -481,8 +482,12 @@ export class LiveSessionRegistry implements SessionRegistry {
           if (pendingRelaunch) patch.pendingRelaunch = pendingRelaunch;
           else if (e.summary.pendingRelaunch) patch.pendingRelaunch = undefined;
         }
-        if (background !== undefined && background !== (e.summary.background ?? 0))
-          patch.background = background || undefined;
+        for (const key of ['background', 'lingering'] as const) {
+          const n = left[key];
+          if (n !== undefined && n !== (e.summary[key] ?? 0)) patch[key] = n || undefined;
+        }
+        if (left.scheduled !== undefined && left.scheduled !== !!e.summary.scheduled)
+          patch.scheduled = left.scheduled || undefined;
         if (Object.keys(patch).length) this.#update(e, patch);
       },
       exited: (code, error) => this.#exited(e, code, error),
@@ -552,7 +557,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     // It waited for a login and still does: the next start uses the new one.
     if (e.summary.state === 'login-needed') {
       this.#settleTools(e);
-      if (e.summary.background) this.#update(e, {}); // clears it
+      if (hasTasks(e.summary)) this.#update(e, {}); // clears them
       this.#stopSubagents(e);
       return;
     }
@@ -569,7 +574,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     });
     if (e.summary.state !== 'paused')
       this.#update(e, { state: 'error', statusLine: `stopped${code !== null ? ` · exit ${code}` : ''}` });
-    else if (e.summary.background) this.#update(e, {}); // clears it
+    else if (hasTasks(e.summary)) this.#update(e, {}); // clears them
     this.#stopSubagents(e);
   }
 
@@ -1264,7 +1269,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       !e.summary.archived &&
       !!e.summary.externalId &&
       // A monitor, command or scheduled prompt would end with the CLI.
-      !e.summary.background &&
+      !hasTasks(e.summary) &&
       !e.pendingPrompts?.length &&
       !e.pendingHub?.some((p) => p.kind === 'report') &&
       // A message handed over a moment ago may still be on its way into the CLI.

@@ -1,7 +1,7 @@
 import type { ToolKind } from '@aieditor/shared';
 import { expect, it } from 'vitest';
 import { activityLabel, activityRows, category } from './activity.ts';
-import { type ActivityItem, groupTimeline } from './timeline.ts';
+import { type ActivityItem, groupTimeline, type TaskNote } from './timeline.ts';
 
 const at = '2026-01-01T10:00:00Z';
 const hub = (
@@ -65,6 +65,16 @@ it('preserves both directions, linked subagents and all tool kinds in a single a
   expect(rows.map((r) => category(r))).toEqual(['Completed', 'Conversations', 'Needs review']);
   expect(activityLabel(rows)).toBe('2 agents · ' + (kinds.length + 1) + ' tool calls');
   expect(rows[2]?.failed).toBe(1);
+});
+it('names a single background task and counts several', () => {
+  const note = (id: string, text: string) =>
+    ({ kind: 'system', level: 'info', code: 'task-notification', at, id, text }) as TaskNote;
+  const build = note('1', 'Build the website · finished');
+  expect(activityLabel([], [build])).toBe('Build the website · finished');
+  const updates = [note('2', 'CI · update'), note('3', 'CI · update')];
+  expect(activityLabel([], updates)).toBe('CI · update');
+  const rows = activityRows([tool('shell', 'execute')], 'a');
+  expect(activityLabel(rows, [build, ...updates])).toBe('1 tool call · 2 background tasks');
 });
 it('keeps a single hub event collapsed on either side while leaving warnings and the final reply visible', () => {
   const msg = hub('1', 'report', 'b', 'a');

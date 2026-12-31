@@ -9,7 +9,7 @@ import { samePath } from '../../state/checkout.ts';
 
 export function checkoutBusy(
   path: string,
-  chats: readonly Pick<SessionSummary, 'worktreePath' | 'state' | 'archived' | 'background'>[],
+  chats: readonly Pick<SessionSummary, 'worktreePath' | 'state' | 'archived' | 'background' | 'lingering'>[],
 ) {
   return chats.some((s) => sessionNeedsCheckout(s) && samePath(path, s.worktreePath));
 }

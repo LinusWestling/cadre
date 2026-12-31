@@ -484,6 +484,64 @@ describe('prompt delivery through the gate', () => {
     expect(r.pty.written.filter((w) => w.startsWith(PASTE_START))).toHaveLength(1);
   });
 
+  describe('messages with images', () => {
+    const image = { path: '/data/shot.png', mimeType: 'image/png', name: 'shot.png' };
+    const hooks = { images: [image] } as unknown as Parameters<NativeSession['prompt']>[2];
+    const SHOWN = 'Do what the pasted text asks: [Image #1] look';
+    /** Like the real TUI (2.1.358): Enter is ignored until the images of the paste are read. */
+    function readsSlowly(r: Rig, ms: number, ignored = 0) {
+      let ready = false;
+      let ignore = ignored;
+      const taken = { count: 0 };
+      r.pty.onWrite = (d) => {
+        if (d.startsWith(PASTE_START))
+          setTimeout(() => {
+            ready = true;
+            r.pty.emit(tui({ input: SHOWN }));
+          }, ms);
+        if (d !== ENTER || !ready || ignore-- > 0) return;
+        taken.count += 1;
+        r.pty.emit(tui());
+        void r.session.onHook(
+          { hook_event_name: 'UserPromptSubmit', prompt: `${SHOWN}\nAttached image:` },
+          signal(),
+        );
+      };
+      return taken;
+    }
+
+    it('presses Enter only once Claude has read the image', async () => {
+      const r = await rig({ claudeEchoes: false });
+      await start(r.session);
+      const taken = readsSlowly(r, 600);
+      await r.session.prompt('look', 'desktop', hooks);
+      expect(taken.count).toBe(1);
+      expect(r.pty.written.filter((w) => w === ENTER)).toHaveLength(1);
+      // Taken for ours: the chat does not get it a second time as typed in the terminal.
+      expect(r.sinkLog.items.filter((i) => i.item.kind === 'user')).toEqual([]);
+    });
+
+    it('presses Enter once more when the text is still in the box, and pastes only once', async () => {
+      const r = await rig({ claudeEchoes: false });
+      await start(r.session);
+      readsSlowly(r, 0, 1);
+      await r.session.prompt('look', 'desktop', hooks);
+      expect(r.pty.written.filter((w) => w === ENTER)).toHaveLength(2);
+      expect(r.pty.written.filter((w) => w.startsWith(PASTE_START))).toHaveLength(1);
+    });
+
+    it('leaves the box alone when somebody typed in it meanwhile', async () => {
+      const r = await rig({ claudeEchoes: false });
+      await start(r.session);
+      readsSlowly(r, 0, 1);
+      const sent = r.session.prompt('look', 'desktop', hooks);
+      await until(() => r.pty.written.includes(ENTER));
+      r.terminals.write(r.session.terminalId, 'x');
+      await expect(sent).rejects.toMatchObject({ data: { gate: 'not-confirmed' } });
+      expect(r.pty.written.filter((w) => w === ENTER)).toHaveLength(1);
+    });
+  });
+
   it('takes an emptied input box as sent: built-in commands like /compact send no UserPromptSubmit', async () => {
     const r = await rig({ claudeEchoes: false });
     await start(r.session);
@@ -535,7 +593,11 @@ describe('prompt delivery through the gate', () => {
     const r = await rig();
     await start(r.session);
     await r.session.onHook(
-      { hook_event_name: 'UserPromptSubmit', prompt: '<task-notification>agent done</task-notification>' },
+      {
+        hook_event_name: 'UserPromptSubmit',
+        prompt:
+          '<task-notification><task-id>a</task-id><status>completed</status><summary>Agent "Look" finished</summary></task-notification>',
+      },
       signal(),
     );
     expect(r.sinkLog.items.filter((i) => i.item.kind === 'user')).toEqual([]);
@@ -1456,11 +1518,12 @@ describe('structured view from hooks', () => {
     told();
     await stop({
       background_tasks: [task('shell'), task('monitor'), task('subagent'), task('shell', 'completed')],
-      session_crons: [{ id: 'c1' }],
+      session_crons: [{ id: 'c1', recurring: true }],
     });
-    expect(told()).toEqual([{ background: 3 }]);
+    // The command holds "finished" back. The monitor that only listens and the schedule do not.
+    expect(told()).toEqual([{ background: 1, lingering: 2 }]);
     await stop({ background_tasks: [], session_crons: [] });
-    expect(told()).toEqual([{ background: 0 }]);
+    expect(told()).toEqual([{ background: 0, lingering: 0 }]);
     // A version that does not tell: nothing changes.
     await stop({});
     expect(told()).toEqual([]);
@@ -1470,7 +1533,31 @@ describe('structured view from hooks', () => {
     await starts('compact');
     expect(told()).toEqual([]);
     await starts('resume');
-    expect(told()).toEqual([{ background: 0 }]);
+    expect(told()).toEqual([{ background: 0, lingering: 0 }]);
+  });
+
+  it('says whether a repeating schedule or the user started a turn, and names the tasks that ended', async () => {
+    const r = await rig();
+    await start(r.session);
+    const prompt = (text: string) =>
+      r.session.onHook({ hook_event_name: 'UserPromptSubmit', prompt: text }, signal());
+    await r.session.onHook(
+      { hook_event_name: 'Stop', session_crons: [{ id: 'c', recurring: true, prompt: 'check CI' }] },
+      signal(),
+    );
+    r.sinkLog.info.splice(0);
+    await prompt('check CI');
+    expect(r.sinkLog.info.splice(0)).toEqual([{ scheduled: true }]);
+    // A task of that turn wakes it: still the same scheduled work.
+    await prompt(
+      '<task-notification><task-id>t</task-id><status>failed</status><summary>Background command "Run tests" failed with exit code 1</summary></task-notification>',
+    );
+    expect(r.sinkLog.info.splice(0)).toEqual([]);
+    await prompt('hello');
+    expect(r.sinkLog.info.splice(0)).toEqual([{ scheduled: false }]);
+    expect(r.sinkLog.items.map((i) => i.item)).toContainEqual(
+      expect.objectContaining({ code: 'task-notification', level: 'warn', text: 'Run tests · failed' }),
+    );
   });
 
   it('drops the background tasks of a CLI that exits while its last turn is still being read', async () => {

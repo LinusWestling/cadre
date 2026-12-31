@@ -33,6 +33,8 @@
 .sa-message+.sa-message,.sa-call+.sa-call,.sa-file+.sa-file,.sa-event+.sa-event{border-top:1px solid var(--line)}
 .sa-message+.sa-message{padding-top:var(--s2)}
 .sa-event{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--s2);padding:var(--s2)}
+.sa-event .ag-sys{justify-content:flex-start;margin:0;padding:0;text-align:left;font-size:var(--t-sm)}
+.sa .sa-toggle .ell{max-width:100%}
 .sa-event time{font-size:var(--t-xs);color:var(--text-3)}
 .sa-file{padding:var(--s1) 0}
 .sa-file code,.sa-call summary .ell{flex:1;min-width:0}

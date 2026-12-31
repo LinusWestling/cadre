@@ -112,6 +112,7 @@ export class HubInactivity {
       (!!s.interruptedAt && s.origin !== 'subagent') ||
       // It stopped with the app while a usage limit held it: it continues after the reset.
       !!s.usagePause ||
+      !!s.background ||
       this.#verifying(s.id) ||
       this.#d.sessions.permissions(s.id).length > 0
     );

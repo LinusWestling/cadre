@@ -268,6 +268,8 @@ export class HubReports {
     }
     // A relaunch under way (the hub is checking the first turn) passes through idle: not a turn that ended.
     if (s.state !== 'idle' || !this.#worked.has(s.id) || verifying) return;
+    // A build or a timer is still going: it continues by itself, so it is not done yet.
+    if (s.background) return;
     // Its own children still run: it will be prompted with their reports, so it is not done yet.
     if (this.#running(s.id) > 0 || this.#d.sessions.permissions(s.id).some((p) => p.limitRaise)) return;
     this.#worked.delete(s.id);
@@ -391,7 +393,10 @@ export class HubReports {
         const finished = this.#finished.has(target.id) || !now || DONE_STATES.includes(now.state);
         if (now && now.state !== 'idle') sawActive = true;
         const idleNow =
-          now?.state === 'idle' && !this.#verifying(target.id) && (sawActive || Date.now() >= idleGraceUntil);
+          now?.state === 'idle' &&
+          !now.background &&
+          !this.#verifying(target.id) &&
+          (sawActive || Date.now() >= idleGraceUntil);
         const permissions = isChild ? childPermissions(this.#d, caller) : [];
         if (
           reports.length > 0 ||

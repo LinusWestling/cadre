@@ -13,7 +13,8 @@
  *  3. Prefix a space before `!` or `/`, except for a short /btw side question (the terminal is exempt:
  *     its keystrokes go straight to the PTY via terminal.write and never through this gate).
  *  4. Refuse when Claude's input box holds a draft (draft and paste would merge).
- *  5. Confirm delivery by the matching UserPromptSubmit hook; never retry blindly.
+ *  5. Confirm delivery by the matching UserPromptSubmit hook; never paste twice. Enter is pressed once more when
+ *     our text is still in the box: Claude ignores the key while it reads a paste.
  *  6. Deliver with bracketed paste + a separate Enter; long text gets one short typed lead line.
  *  7. Hub messages never come here (asyncRewake instead). 8. Approvals never come here (hook reply).
  */
@@ -95,6 +96,19 @@ export interface InjectionPlan {
   paste: string;
   /** Written separately after the gate is re-checked. */
   enter: string;
+}
+
+/** The TUI reads images from file paths in the prompt. */
+export const imageNote = (files: readonly string[]): string =>
+  files.length ? `\n\nAttached image${files.length > 1 ? 's' : ''}:\n${files.join('\n')}` : '';
+// Without a text of its own the message starts with the note.
+const IMAGE_PATHS = /((?:^|\n\n)Attached images?:)\n[\s\S]*$/;
+export const hasImages = (text: string): boolean => IMAGE_PATHS.test(text);
+
+/** Is more in the input box than the typed lead line? Claude shows a paste only once it has read its images. */
+export function pasteShown(draft: string, lead: string): boolean {
+  const squash = (s: string) => s.replace(/\s+/g, '');
+  return squash(draft).length > squash(lead).length;
 }
 
 /** Rule 6. `text` must come from `sanitizePrompt` (no ESC, so it can't end the paste early). */
@@ -448,8 +462,10 @@ export class GateState {
 /** Whitespace-insensitive compare used to match our paste against the UserPromptSubmit prompt. */
 export function promptMatches(sent: string, hookPrompt: string): boolean {
   const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
-  const a = norm(sent);
-  const b = norm(hookPrompt);
+  // Claude takes the image paths out and puts `[Image #1]` in front.
+  const images = hasImages(sent);
+  const a = norm(images ? sent.replace(IMAGE_PATHS, '$1') : sent);
+  const b = norm(images ? hookPrompt.replace(/\[Image #\d+\]/g, '') : hookPrompt);
   if (!a || !b) return false;
   if (b.includes(a)) return true;
   // Long pastes may reach the hook collapsed or with the typed lead line in front.

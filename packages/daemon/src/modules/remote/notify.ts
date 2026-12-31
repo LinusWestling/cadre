@@ -311,7 +311,10 @@ export class PushNotifier {
         const before = this.#sessions.get(s.id);
         this.#sessions.set(s.id, s);
         if (s.archived || s.state === 'stopped' || s.state === 'error') this.#clearQuestions(s.id);
-        if (before && turnFinished(before, s)) this.#owed.add(s.id);
+        if (before && turnFinished(before, s)) {
+          // Every run of a repeating schedule ends: only the turn that set it up was news.
+          if (!s.scheduled) this.#owed.add(s.id);
+        }
         // Stopped, failed or put away: the user did that, or sees it in the app.
         else if (s.archived || wasStopped(s) || (before && isWorking(before) && !isWorking(s)))
           this.#forget(s.id);

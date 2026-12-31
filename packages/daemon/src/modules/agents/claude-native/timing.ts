@@ -1,6 +1,8 @@
 export interface NativeTiming {
   /** Wait after the paste before re-checking the screen and pressing Enter. */
   settleMs: number;
+  /** How long Claude may take to read the images of a paste before Enter is pressed anyway. */
+  imagesMs: number;
   /** How long UserPromptSubmit may take to confirm a delivered prompt (rule 5). */
   confirmMs: number;
   /** How long a `/command` gets before the screen decides (built-ins send no UserPromptSubmit). */
@@ -17,6 +19,7 @@ export interface NativeTiming {
 
 export const DEFAULT_TIMING: NativeTiming = {
   settleMs: 120,
+  imagesMs: 10_000,
   confirmMs: 5000,
   commandConfirmMs: 1200,
   screenWaitMs: 3000,

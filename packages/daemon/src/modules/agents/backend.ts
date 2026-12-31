@@ -218,8 +218,11 @@ export interface BackendSink {
     /** Effort the CLI runs on, and the levels it offers (ACP config option). */
     effort?: string;
     efforts?: string[];
-    /** Background tasks and scheduled prompts left after the turn (`SessionSummary.background`). */
+    /** What goes on after the turn (`SessionSummary.background` and `lingering`). */
     background?: number;
+    lingering?: number;
+    /** A repeating schedule started this turn (`SessionSummary.scheduled`). */
+    scheduled?: boolean;
     /** A queued restart (null: none any more). */
     pendingRelaunch?: PendingRelaunch | null;
   }): void;

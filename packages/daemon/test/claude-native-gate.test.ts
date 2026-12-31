@@ -4,11 +4,13 @@ import {
   ENTER,
   GateError,
   GateState,
+  imageNote,
   isTerminalReport,
   LONG_PASTE_LEAD,
   PASTE_END,
   PASTE_START,
   parseDialog,
+  pasteShown,
   planInjection,
   promptMatches,
   type ScreenState,
@@ -492,5 +494,29 @@ describe('showsWork: may Esc interrupt this?', () => {
     expect(showsWork(await rowsOf(recorded('after-turn')))).toBe(false);
     expect(showsWork(await rowsOf(tui({ above: ['✻ Cogitated for 8s · done 6:39 AM'] })))).toBe(false);
     expect(showsWork(await rowsOf(tui()))).toBe(false);
+  });
+});
+
+describe('messages with images', () => {
+  const sent = (text: string, files: string[]) => sanitizePrompt(text + imageNote(files)).text;
+
+  it('knows its own message after Claude took the image paths out', () => {
+    expect(promptMatches(sent('Fix this', ['/a/1.png']), '[Image #4] Fix this\nAttached image:')).toBe(true);
+    expect(
+      promptMatches(
+        sent('Compare', ['/a/1.png', '/a/2.png']),
+        'Do what the pasted text asks: [Image #1] [Image #2] Compare\nAttached images:',
+      ),
+    ).toBe(true);
+    expect(promptMatches(sent('', ['/a/1.png']), '[Image #1] Attached image:')).toBe(true);
+    expect(promptMatches(sent('Fix this', ['/a/1.png']), '[Image #1] Something else')).toBe(false);
+  });
+
+  it('counts a paste as shown only when more than the typed lead line is in the box', () => {
+    const lead = 'Do what the pasted text asks: ';
+    expect(pasteShown('', lead)).toBe(false);
+    expect(pasteShown('Do what the pasted\n  text asks:', lead)).toBe(false);
+    expect(pasteShown('Do what the pasted text asks: [Image #1] Fix this', lead)).toBe(true);
+    expect(pasteShown('', '')).toBe(false);
   });
 });

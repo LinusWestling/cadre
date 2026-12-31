@@ -386,7 +386,9 @@ describe('putting an agent to sleep', () => {
     lives[0]?.sink.info({ background: 1 });
     expect(await sessions.sleep(id, 'note')).toBe(false);
     expect(lives[0]?.closes).toBe(0);
-    lives[0]?.sink.info({ background: 0 });
+    lives[0]?.sink.info({ background: 0, lingering: 1 });
+    expect(await sessions.sleep(id, 'note')).toBe(false);
+    lives[0]?.sink.info({ lingering: 0 });
     expect(await sessions.sleep(id, 'note')).toBe(true);
   });
 

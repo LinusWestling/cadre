@@ -7,10 +7,14 @@ import type { BackendSink, PromptHooks } from '../backend.ts';
 import {
   analyzeScreen,
   BLOCK_MESSAGES,
+  ENTER,
   type GateBlock,
   GateError,
   type GateState,
+  hasImages,
+  imageNote,
   isSideQuestion,
+  pasteShown,
   planInjection,
   promptMatches,
   sanitizePrompt,
@@ -117,12 +121,7 @@ export class PromptDelivery {
   async prompt(text: string, from: 'desktop' | 'device', hooks?: PromptHooks): Promise<void> {
     let clean: string;
     try {
-      // The TUI reads images from file paths in the prompt.
-      const files = hooks?.images?.map((i) => i.path) ?? [];
-      const note = files.length
-        ? `\n\nAttached image${files.length > 1 ? 's' : ''}:\n${files.join('\n')}`
-        : '';
-      clean = sanitizePrompt(text + note, true).text;
+      clean = sanitizePrompt(text + imageNote(hooks?.images?.map((i) => i.path) ?? []), true).text;
     } catch (e) {
       throw new RpcFailure('bad_request', (e as Error).message);
     }
@@ -375,6 +374,7 @@ export class PromptDelivery {
       if (plan.lead) pty.write(plan.lead);
       pty.write(plan.paste);
       await sleep(host.timing.settleMs);
+      if (hasImages(clean)) await this.#imagesRead(plan.lead, held);
       const again = host.gate.check(await host.screen.state(), Date.now(), 'enter');
       if (held.dropped) throw notSent();
       if (again) {
@@ -388,12 +388,14 @@ export class PromptDelivery {
       if (sideQuestion) {
         await this.#showSideAnswer(clean, generation, keyboardAt, onStart);
       } else {
-        await this.#confirmSent(
-          confirmed,
-          clean,
-          queuedInClaude,
-          queuedInClaude && held.delivery ? undefined : onStart,
-        );
+        // Only our own text, and only while nobody typed and no Stop took it back.
+        const mayRepeat = () =>
+          !!confirm &&
+          this.#confirms.has(confirm) &&
+          !held.dropped &&
+          host.gate.lastKeyboardAt === keyboardAt;
+        const started = queuedInClaude && held.delivery ? undefined : onStart;
+        await this.#confirmSent(confirmed, clean, queuedInClaude, started, mayRepeat);
       }
       accepted = true;
       return queuedInClaude;
@@ -409,6 +411,16 @@ export class PromptDelivery {
     }
   }
 
+  /** Claude ignores Enter while it reads the images of a paste: a big one takes a second, more on a busy computer. */
+  async #imagesRead(lead: string, held: Held): Promise<void> {
+    const host = this.#host;
+    const end = Date.now() + host.timing.imagesMs;
+    while (!host.closed() && !held.dropped && Date.now() < end) {
+      if (pasteShown((await host.screen.state()).input.draft, lead)) return;
+      await sleep(50);
+    }
+  }
+
   /**
    * Did Enter go through? UserPromptSubmit says so for ordinary prompts, but Claude's built-in
    * commands (`/compact`, `/clear`, `/model`, …) never fire it. So the input box is the fallback:
@@ -420,14 +432,16 @@ export class PromptDelivery {
     text: string,
     queuedInClaude: boolean,
     onStart: (() => void) | undefined,
+    mayRepeat: () => boolean,
   ): Promise<void> {
     const host = this.#host;
     let hooked = false;
+    let repeated = false;
     void confirmed.then(() => {
       hooked = true;
     });
     const command = text.trimStart().startsWith('/');
-    const t0 = Date.now();
+    let t0 = Date.now();
     for (;;) {
       if (hooked) {
         onStart?.();
@@ -438,8 +452,16 @@ export class PromptDelivery {
       if (
         waited >= host.timing.confirmMs ||
         ((command || queuedInClaude) && waited >= host.timing.commandConfirmMs)
-      )
-        break;
+      ) {
+        if (repeated || command || host.closed()) break;
+        const screen = await host.screen.state();
+        if (!screen.input.draft || host.gate.check(screen, Date.now(), 'enter')) break;
+        if (hooked || !mayRepeat()) break;
+        repeated = true;
+        host.log.info('pressing Enter again', { session: host.sessionId });
+        host.pty().write(ENTER);
+        t0 = Date.now();
+      }
       await sleep(Math.min(100, host.timing.confirmMs));
     }
     await sleep(0);
