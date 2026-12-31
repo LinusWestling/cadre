@@ -2,7 +2,6 @@ import type { ChatItem, PermissionRequest, SessionSummary } from '@aieditor/shar
 import { createElement, Fragment } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { laneBoard, laneSessions } from '../../domains/sessions/lanes.ts';
 import { AgentMap, useAgentView } from './AgentMap.tsx';
 import {
   directBranches,
@@ -119,7 +118,7 @@ describe('agent map', () => {
     expect(html).toContain('1 worker active');
   });
 
-  it('keeps each fork in creation order and drops only the expired worker', () => {
+  it('keeps each fork in creation order and drops only the archived worker', () => {
     const worker: SessionSummary = {
       ...child,
       id: 'worker',
@@ -132,23 +131,10 @@ describe('agent map', () => {
     const next = { ...worker, id: 'next', createdAt: later, archived: false };
     const sibling = { ...child, id: 'sibling', createdAt: later };
     const sessions = [next, sibling, lead, child, worker];
-    const family = (min: number) =>
-      mapFamily(
-        sessions,
-        lead.id,
-        laneBoard(
-          [{ kind: 'user', id: 'turn', at, text: 'Start', source: 'desktop' }],
-          laneSessions(sessions, lead.id),
-          new Set(),
-          undefined,
-          Date.parse(at) + min * 60000,
-        ),
-      );
-    expect(family(1).groups).toEqual([
-      { parent: child, workers: [worker, next] },
+    expect(mapFamily(sessions, lead.id).groups).toEqual([
+      { parent: child, workers: [next] },
       { parent: sibling, workers: [] },
     ]);
-    expect(family(16).branches).toEqual([child, next, sibling]);
     expect(
       mapFamily(
         sessions.filter((s) => s !== child),
@@ -178,17 +164,10 @@ describe('agent map', () => {
     expect(html).toContain('>Agent map</button>');
     expect(html).toContain('class="am-thread col">Transcript</div>');
   });
-  it.each(['subagent', 'hub'] as const)('keeps auto-archived %s results until the lane expires', (origin) => {
-    const done: SessionSummary = { ...child, origin, archived: true, state: 'done', inactiveAt: at };
-    const sessions = [lead, done];
-    const visible = (min: number) =>
-      directBranches(
-        sessions,
-        lead.id,
-        laneBoard([], laneSessions(sessions, lead.id), new Set(), undefined, Date.parse(at) + min * 60000),
-      );
-    expect(visible(1)).toEqual([done]);
-    expect(visible(16)).toEqual([]);
+  it.each(['subagent', 'hub'] as const)('drops a finished %s agent as soon as it is archived', (origin) => {
+    const done: SessionSummary = { ...child, origin, state: 'done', inactiveAt: at };
+    expect(directBranches([lead, done], lead.id)).toEqual([done]);
+    expect(directBranches([lead, { ...done, archived: true }], lead.id)).toEqual([]);
   });
   it('keeps a focused historical session and waiting agents inside the reader budget', () => {
     const all = Array.from({ length: 28 }, (_, i) => ({ ...child, id: String(i) }));
