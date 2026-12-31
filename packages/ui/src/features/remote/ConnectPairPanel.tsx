@@ -85,13 +85,11 @@ export function ConnectPairPanel({
   return (
     <div className="stack rpair" data-testid="connect-pair-panel">
       <div className="row rpair-main">
-        <div className="qrbox">
-          {invitation && !joined && !ended ? (
-            <QrCode text={invitation.qr} secret />
-          ) : (
-            <div className="qr-ph" />
-          )}
-        </div>
+        {!joined && (
+          <div className="qrbox">
+            {invitation && !ended ? <QrCode text={invitation.qr} secret /> : <div className="qr-ph" />}
+          </div>
+        )}
         <div className="stack grow rpair-steps">
           <div className="row">
             <span className="badge">1</span>

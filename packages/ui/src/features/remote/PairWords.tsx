@@ -48,7 +48,7 @@ export function PairDone({ name }: { name: string }) {
         </span>
         <b>{name}</b>&nbsp;is paired
       </div>
-      <div className="t3 sm">It can be revoked any time in Settings → Remote &amp; devices.</div>
+      <div className="t3 sm">You can remove it any time in Settings → Remote &amp; devices.</div>
     </div>
   );
 }

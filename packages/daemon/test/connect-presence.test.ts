@@ -48,7 +48,8 @@ async function clocked(over: Partial<ConnectHost> = {}) {
     state: (state: string) => states.push(state),
     ...over,
   };
-  const link = startConnect(host, vi.fn(), () => {
+  const accept = vi.fn();
+  const link = startConnect(host, accept, () => {
     const raw = new RelaySocket();
     const send = raw.send.bind(raw);
     raw.send = (data, options, sent) => {
@@ -74,7 +75,7 @@ async function clocked(over: Partial<ConnectHost> = {}) {
       if (texts.length > before) answer();
     }
   };
-  return { link, host, raws, texts, states, pass, answer };
+  return { link, host, raws, texts, states, pass, answer, accept, desktop, phone };
 }
 
 it('renews in place five minutes before the socket would end and keeps it open', async () => {
@@ -125,6 +126,39 @@ it('sends a text ping and replaces a socket that does not answer within ten seco
   expect(raws[0]!.terminate).toHaveBeenCalledOnce();
   await vi.advanceTimersByTimeAsync(200);
   expect(raws).toHaveLength(2);
+});
+
+it('waits longer for the pong while its own data is still leaving, but not for ever', async () => {
+  const { raws, accept, desktop, phone } = await clocked();
+  const raw = raws[0]!;
+  const { channel } = await connectProtocol();
+  const other = channel({
+    side: 'phone',
+    privateKey: phone.privateKey,
+    peer: desktop.id,
+    write: (data) => queueMicrotask(() => raw.emit('message', Buffer.from(data), true)),
+    ready: () => {},
+    message: () => {},
+    close: () => {},
+  });
+  raw.deliver = (data) => other.receive(data);
+  // The handshake needs real turns of the loop, not time.
+  while (!accept.mock.calls.length) await new Promise((resolve) => setImmediate(resolve));
+  const socket = accept.mock.calls[0]![0] as ConnectSocket;
+  const busy = async (seconds: number) => {
+    for (let i = 0; i < seconds; i++) {
+      socket.send('{"type":"event"}');
+      await vi.advanceTimersByTimeAsync(1000);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  await busy(35);
+  expect(raw.terminate).not.toHaveBeenCalled();
+  await busy(20);
+  expect(raw.terminate).not.toHaveBeenCalled();
+  await busy(10);
+  expect(raw.terminate).toHaveBeenCalledOnce();
+  other.close();
 });
 
 it.each<[string, (raw: RelaySocket) => void]>([

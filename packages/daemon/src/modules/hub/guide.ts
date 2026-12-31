@@ -134,10 +134,15 @@ Every session gets the hub MCP server. Through it an agent can:
 - Per-provider plan usage meters and limit state, refreshed live.
 
 ## Phone (remote access)
-- Use the same app from your phone as a web app, through Tailscale or Cloudflare tunnel. Pair a phone with a code,
+- Connect (Settings → Remote & devices) links the iPhone app through our relay, with nothing to set up on the network.
+  Turn it on, scan the QR in the iPhone app and check that both screens show the same words. Up to five phones. The
+  relay passes on encrypted data it cannot read. The computer must be awake and online. Each phone has Full access
+  (the same as on your own network) or Limited (read, reply and stop), changed in the device list or on the phone.
+  Copy the recovery code to move Connect to another computer. Turning it off removes its phones and the account.
+- Or use the same app from your phone as a web app, through Tailscale or Cloudflare tunnel. Pair a phone with a code,
   revoke devices, get push notifications: a request only the user can answer (or the parent agent did not answer within two
   minutes), and a session that is finished with everything it started. The computer stays awake while remote
-  access is on. The phone is for chatting with agents: start sessions, prompt them, answer approvals and watch
+  access is on or a Connect phone is paired. The phone is for chatting with agents: start sessions, prompt them, answer approvals and watch
   usage. Chats you opened stay in memory, so going back to one shows it at once and loads only what is new. The
   phone closes its connection while the app is not on screen and catches up on return. Review, preview, terminals and file editing are desktop only.
 

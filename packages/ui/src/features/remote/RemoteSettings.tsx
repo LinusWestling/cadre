@@ -41,7 +41,7 @@ export function RemoteSettings({
   });
   const [runRevoke, revoking] = useAction(async (d: PairedDevice) => {
     await api.call('devices.revoke', { deviceId: d.id });
-    toast(`${d.name} revoked`);
+    toast(`${d.name} ${d.connect ? 'removed' : 'revoked'}`);
     setRevoke(null);
   });
   const doRevoke = async () => {
@@ -173,7 +173,9 @@ export function RemoteSettings({
       <SettingsGroup title="Paired devices">
         <div className="settings-row">
           <span className="stack grow">
-            <b>{empty ? 'No paired devices' : 'Pair a device'}</b>
+            <b>
+              {empty ? 'No paired devices' : connect.data ? 'Pair over your own connection' : 'Pair a device'}
+            </b>
             <span className="t3 xs">
               {empty
                 ? on
@@ -184,7 +186,12 @@ export function RemoteSettings({
                 : 'Each device has its own token. Phones never get a terminal or the editor.'}
             </span>
           </span>
-          <button type="button" className="btn sm pri" onClick={onPair} data-testid="pair-btn">
+          <button
+            type="button"
+            className={connect.data ? 'btn sm' : 'btn sm pri'}
+            onClick={onPair}
+            data-testid="pair-btn"
+          >
             <Icon name="qr" size="s" />
             Pair a device
           </button>
@@ -218,7 +225,7 @@ export function RemoteSettings({
               </span>
               <NotificationConsent device={d} />
               <button type="button" className="btn sm ghost danger" onClick={() => setRevoke(d)}>
-                Revoke
+                {d.connect ? 'Remove' : 'Revoke'}
               </button>
             </div>
             <ConnectAccessRow device={d} />
@@ -234,11 +241,11 @@ export function RemoteSettings({
 
       {revoke && (
         <ConfirmModal
-          title={`Revoke “${revoke.name}”?`}
+          title={`${revoke.connect ? 'Remove' : 'Revoke'} “${revoke.name}”?`}
           body="It is disconnected now and stops getting notifications. Pairing it again needs a new code."
           glyph={revoke.kind === 'installed-app' ? 'phone' : 'monitor'}
           glyphTone="bad"
-          confirmLabel="Revoke"
+          confirmLabel={revoke.connect ? 'Remove' : 'Revoke'}
           danger
           busy={revoking}
           onConfirm={() => void doRevoke()}

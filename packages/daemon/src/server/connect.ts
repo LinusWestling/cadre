@@ -45,6 +45,8 @@ const OFFLINE_AFTER = 2;
 
 const PING_MS = 20_000;
 const PONG_MS = 10_000;
+/** Our own large reply can hold the ping back on a slow uplink. Wait this many times more while data still leaves. */
+const PONG_EXTRA = 3;
 /** Renew this long before the socket would end, and keep trying until it does. */
 const RENEW_BEFORE_MS = 5 * 60_000;
 const RENEW_RETRY_MS = 5000;
@@ -156,6 +158,7 @@ export function startConnect(
       const queue: Uint8Array[] = [];
       let pendingBytes = 0;
       let sending = false;
+      let sent = 0;
       let sendTimeout: NodeJS.Timeout | undefined;
       let bufferRecheck: NodeJS.Timeout | undefined;
       let drainPromise: Promise<void> | undefined;
@@ -211,6 +214,7 @@ export function startConnect(
             if (error) return finish();
             clearTimeout(sendTimeout);
             sendTimeout = undefined;
+            sent++;
             pendingBytes -= data.length;
             sending = false;
             if (pendingBytes === 0) drained();
@@ -222,7 +226,13 @@ export function startConnect(
       };
       const keepAlive = () => {
         ping = setTimeout(() => {
-          pong = setTimeout(finish, PONG_MS).unref();
+          const wait = (extra: number, before: number) => {
+            pong = setTimeout(() => {
+              if (extra > 0 && sent > before) wait(extra - 1, sent);
+              else finish();
+            }, PONG_MS).unref();
+          };
+          wait(PONG_EXTRA, sent);
           try {
             raw.send('ping', { binary: false, compress: false }, (error) => error && finish());
           } catch {
