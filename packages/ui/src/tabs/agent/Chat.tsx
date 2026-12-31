@@ -166,7 +166,7 @@ export function Chat({
       loaded ? laneBoard(items, lanes, new Set(ownPerms.map((p) => p.sessionId)), shown, now) : undefined,
     [loaded, items, lanes, ownPerms, shown, now],
   );
-  const map = useAgentView(s, sessions, ownPerms, board);
+  const map = useAgentView(s, sessions, ownPerms);
   const myPerms = ownPerms.filter((p) => p.sessionId === s.id || agentTitle.has(p.sessionId));
   const rows = useMemo(() => withoutAsked(linked, myPerms), [linked, myPerms]);
   const showLane = (lane: string) => setShown({ lane, n: Date.now() });

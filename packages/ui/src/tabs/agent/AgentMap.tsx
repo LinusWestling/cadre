@@ -12,7 +12,6 @@ import {
 import { Segmented } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { useTranscript } from '../../domains/sessions/data.ts';
-import type { LaneBoard } from '../../domains/sessions/lanes.ts';
 import { statusText } from '../../domains/sessions/list.ts';
 import { Art } from './MapArt.tsx';
 import { type FeedTarget, MapFeed, type OpenTranscript } from './MapFeed.tsx';
@@ -37,13 +36,8 @@ import './agentMap.css';
 
 export { directBranches } from './mapActivity.ts';
 
-export function useAgentView(
-  lead: SessionSummary,
-  sessions: SessionSummary[],
-  perms: PermissionRequest[],
-  board?: LaneBoard,
-) {
-  const { groups, branches } = useMemo(() => mapFamily(sessions, lead.id, board), [sessions, lead.id, board]);
+export function useAgentView(lead: SessionSummary, sessions: SessionSummary[], perms: PermissionRequest[]) {
+  const { groups, branches } = useMemo(() => mapFamily(sessions, lead.id), [sessions, lead.id]);
   const agents = useMemo(() => [lead, ...branches], [lead, branches]);
   const requests = useMemo(
     () => (branches.length ? visibleRequests(agents, perms) : []),
@@ -198,13 +192,7 @@ function Node({
     request?.title ??
     (working ? `${working} ${working === 1 ? 'worker' : 'workers'} active` : undefined) ??
     s.plan?.step ??
-    (last
-      ? last.kind === 'hub'
-        ? `Report · “${last.text}”`
-        : words(last)
-      : s.archived
-        ? 'Work complete'
-        : statusText(s, false).text);
+    (last ? (last.kind === 'hub' ? `Report · “${last.text}”` : words(last)) : statusText(s, false).text);
   const evidence = [
     request ? [request.kind, 'permission'].join(' ') : (tool?.title ?? s.recent?.at(-1)?.title),
     s.plan?.total ? `${s.plan.done}/${s.plan.total} steps` : null,
