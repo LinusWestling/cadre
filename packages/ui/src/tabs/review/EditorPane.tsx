@@ -13,10 +13,17 @@ import { languageFor } from '../../domains/git/languages.ts';
 import { useAskAi } from '../../domains/sessions/components/AskAi.tsx';
 import { useApp } from '../../state/app.tsx';
 import { hint } from '../../state/desktop.ts';
+import { setUnsaved } from '../../state/unsaved.ts';
 import { pushToast } from './gitToast.tsx';
 
 /** Unsaved edits survive switching files (kept per repo + path until saved or discarded). */
 const drafts = new Map<string, string>();
+/** They are only in memory and outlive the editor, so they hold the stale-build reload themselves. */
+function keepDraft(key: string, text: string | undefined) {
+  if (text === undefined) drafts.delete(key);
+  else drafts.set(key, text);
+  setUnsaved('editor-drafts', drafts.size > 0);
+}
 export function useReviewDraft(repoId: string) {
   return useCallback((candidate: string) => drafts.get(`${repoId}:${candidate}`), [repoId]);
 }
@@ -84,7 +91,8 @@ export function EditorPane({
       try {
         const f = await api.call('fs.read', { repoId, path });
         if (!live()) return;
-        if (discardDraft) drafts.delete(key);
+        // A draft the disk has caught up with holds nothing.
+        if (discardDraft || drafts.get(key) === f.content) keepDraft(key, undefined);
         setFile(f);
         setError(undefined);
         const draft = drafts.get(key);
@@ -167,10 +175,11 @@ export function EditorPane({
           content: tx,
           ...(overwrite ? {} : { expectedMtimeMs: f.mtimeMs }),
         });
-        drafts.delete(key);
+        // Typed while the save was on its way: that is still a draft.
+        if (drafts.get(key) === tx) keepDraft(key, undefined);
         setFile(saved);
         setStale(false);
-        onDirty(false);
+        onDirty(drafts.has(key));
         onSaved();
         setMarks(await loadMarks(api, repoId, path, tx.split('\n').length));
       } catch (e) {
@@ -236,8 +245,7 @@ export function EditorPane({
           onImport={onDefinition}
           onChange={(v) => {
             setText(v);
-            if (v === current.current.file?.content) drafts.delete(key);
-            else drafts.set(key, v);
+            keepDraft(key, v === current.current.file?.content ? undefined : v);
             onDirty(v !== current.current.file?.content);
           }}
           onSave={() => void save()}

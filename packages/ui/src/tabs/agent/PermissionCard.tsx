@@ -24,6 +24,20 @@ const CHIP: Partial<Record<PermissionRequest['kind'], { icon: string; label: str
   'outside-repo': { icon: 'folder', label: 'outside repo' },
 };
 
+/** The shell and a dialog have the keyboard to themselves. */
+const ELSEWHERE = '.xterm-host, [role="dialog"], [aria-modal="true"]';
+const FIELD = 'textarea, input:not([type="checkbox"]):not([type="radio"]), [contenteditable="true"]';
+
+/**
+ * Is the key meant for what has the keyboard? ⌘⌫ and Ctrl+Backspace delete text in a field that has some
+ * (to the line start, a word back). In an empty one there is nothing to delete, so they still deny.
+ */
+function keyIsTaken(e: KeyboardEvent): boolean {
+  const el = e.target as Partial<HTMLTextAreaElement> | null;
+  if (el?.closest?.(ELSEWHERE)) return true;
+  return e.key === 'Backspace' && !!el?.matches?.(FIELD) && !!(el.value || el.textContent);
+}
+
 /**
  * Permission prompt (ag-perm). Shell, network and anything outside the repo asks (D9).
  * Keyboard: ⌘⏎ allow once, ⌘⌫ deny (only for the first card on screen).
@@ -55,6 +69,7 @@ export function PermissionCard({
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
       if (e.key !== 'Enter' && e.key !== 'Backspace') return;
+      if (keyIsTaken(e)) return;
       e.preventDefault();
       // A held key answers once, not every request that follows.
       if (e.repeat) return;
