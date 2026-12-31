@@ -18,8 +18,8 @@ All other exports below are internal to their tab.
 
 | Path | Purpose |
 |---|---|
-| `automations/` | `Automations.tsx` mounts the global schedule list, editor and prepared run history. `model.ts` owns templates, calendar labels and access checks. The editor uses the chat AgentPicker and carries the selected backend, model and effort from the run snapshot into the manual-send draft. |
-| `automationDraft.ts`, `DraftConnections.tsx` | Chat to schedule, prepared run to unsent draft and the new chat MCP picker. |
+| `automations/` | `Automations.tsx` mounts the global schedule list, editor and prepared run history. `model.ts` owns templates, calendar labels and access checks. The editor uses the chat AgentPicker and carries the selected backend, model and effort from the run snapshot into the preview's manual-send draft. A scheduled run links to the session it started. |
+| `automationDraft.ts`, `DraftConnections.tsx` | Prepared run to unsent draft and the new chat MCP picker. |
 | `AgentTab.tsx` | Session selection/repository switching, drafts, archive/close/resume and native-vs-chat composition. |
 | `SwitchingChat.tsx`, `TranscriptStatus.tsx` | Read-only destination messages and composer while a repository opens, and shared transcript loading, empty and error states. |
 | `FinishBar.tsx`, `finishBarState.ts`, `TaskActions.tsx` | Checkout review button and actions in the chat status row, including local checks, file previews, merge and GitHub pull requests. |
@@ -62,7 +62,7 @@ All other exports below are internal to their tab.
 | `sidebar/TaskNavigation.tsx` | Groups active tasks in the tree and rail, restores focus and opens the owning repository’s Board. `sidebar/TaskInspector.tsx` shows the searchable task list and details in place. |
 | `sidebar/ArchiveDock.tsx` | One chat and task archive with a count and bulk selection scoped to the current search. `sidebar/archiveList.ts` pairs tasks with matching chats and resolves selected rows. |
 | `sidebar/SessionRow.tsx` | One session card: title, status, children, limits, permission and context actions. |
-| `sidebar/SidebarHead.tsx` | Search and new session. Right-click or press Down on + for per-repository creation and CLI resume. |
+| `sidebar/SidebarHead.tsx` | Search, Automations and new session. Right-click or press Down on + for per-repository creation and CLI resume. |
 | `sidebar/RowParts.tsx` | Recent command, inline approval, child history and finished-fold rows. |
 | `sidebar/ArchiveActions.tsx` | Archive/unarchive/delete actions for session rows/groups. |
 | `sidebar/useAttentionOrder.ts` | Shared desktop tree and rail ordering: repositories by name, parent sessions by importance, with pointer stability. |

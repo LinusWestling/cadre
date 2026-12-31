@@ -34,10 +34,6 @@ export function withLastReading(u: ProviderUsage): ProviderUsage {
   return { ...u, windows: u.windows.map((w) => ({ ...w, usedPct: w.usedPct ?? w.lastPct ?? null })) };
 }
 
-export function usageWindowText(w: UsageWindow): string {
-  return w.usedPct === null ? 'unknown' : `${Math.max(0, Math.round(w.usedPct))}%`;
-}
-
 /** Session/5-hour first, then weekly or monthly. Compact surfaces show at most the two plan windows. */
 export function compactWindows(u: ProviderUsage | undefined): UsageWindow[] {
   const windows = u?.windows ?? [];

@@ -328,19 +328,11 @@ export function SessionTree({
       <aside hidden={!!tasks.inspector} className="panel side sx" data-testid="session-tree">
         <SidebarHead
           filter={ui.filter}
+          automation={automation}
           onNew={onNew}
           onPlusMenu={plusMenu}
           menuOpen={menu?.testid === 'new-menu'}
         />
-        <button
-          type="button"
-          className="btn ghost sx-automations"
-          aria-pressed={automation.active}
-          onClick={automation.open}
-        >
-          <Icon name="clock" />
-          Automations
-        </button>
         <div className="sx-list" role="tree" aria-label="Sessions" onKeyDown={listKeys} {...pointer}>
           {draft && !draftGroup && draftRow}
           {none ? (

@@ -14,7 +14,7 @@ import {
   showsResetInline,
   windowShort,
 } from './statusbar.ts';
-import { ReadingTip, UsageRing } from './stripParts.tsx';
+import { UsageRing } from './stripParts.tsx';
 
 export function ChatUsageMeters({
   provider,
@@ -141,7 +141,6 @@ export function ChatUsageMeters({
           {!known && <span>Usage</span>}
           <Icon name="panel" size="s" />
         </button>
-        {!open && <ReadingTip windows={windows} context={context} cache={cache} now={now} />}
       </div>
     </div>
   );

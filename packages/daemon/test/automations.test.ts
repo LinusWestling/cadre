@@ -12,6 +12,7 @@ import {
 import { afterEach, expect, it, vi } from 'vitest';
 import { registerAutomations } from '../src/modules/automations/index.ts';
 import { registerConnectors } from '../src/modules/connectors/index.ts';
+import { registerSessions } from '../src/modules/sessions/index.ts';
 import { device, testContext } from './support/context.ts';
 import { eventually } from './support/eventually.ts';
 import { tempDir } from './support/tmp.ts';
@@ -30,7 +31,9 @@ async function setup(dir?: string) {
     { number: 2, title: 'Bug' },
     { number: 4, title: 'Bug 2' },
   ]);
-  registerAutomations(t.router, t.ctx, c.list, readGitHub);
+  const newWorktree = vi.fn(async () => t.dataDir);
+  const sessions = registerSessions(t.router, t.ctx, { newWorktree });
+  registerAutomations(t.router, t.ctx, c.list, readGitHub, sessions.create);
   const repo = dir ? t.repos.recent()[0] : await t.repos.open(await tempDir(), true);
   if (!repo) throw Error('Missing fixture');
   const input: AutomationInput = {
@@ -53,10 +56,16 @@ async function setup(dir?: string) {
     (await ok('automations.save', { input, ...(existing ? { existing: ref(existing) } : {}) })) as Automation;
   const list = async () => (await ok('automations.list')) as AutomationState;
   const close = async () => {
-    for (const fn of t.ctx.onStop.splice(0)) await fn();
+    await Promise.all(t.ctx.onStop.splice(0).map((fn) => fn()));
   };
   stop.push(close);
-  return { ...t, revision, readGitHub, ok, input, save, list, close };
+  /** Reach the next due time of every schedule, as the app's timer would. */
+  const runDue = async (at: number) => {
+    vi.spyOn(Date, 'now').mockReturnValue(at);
+    for (const fn of t.ctx.onStart) await fn({ port: 0, url: '' });
+    await eventually(() => t.events.find((e) => e.topic === 'automations.notice'));
+  };
+  return { ...t, runDue, revision, readGitHub, ok, input, save, list, close };
 }
 const ref = (j: Automation) => ({ id: j.id, revision: j.revision });
 it('rolls calendar schedules forward on the local calendar and intervals by elapsed time', () => {
@@ -72,7 +81,7 @@ it('rolls calendar schedules forward on the local calendar and intervals by elap
     new Date(2027, 0, 1, 9, 45),
   );
 });
-it('prepares once after downtime without starting a session, respects pause and rejects stale edits', async () => {
+it('starts one session after downtime, respects pause and rejects stale edits', async () => {
   const t = await setup();
   const j = await t.save(t.input);
   const paused = await t.save({ ...t.input, enabled: false });
@@ -85,7 +94,7 @@ it('prepares once after downtime without starting a session, respects pause and 
   const state = await live.list();
   expect(state.runs).toMatchObject([{ job: { id: j.id }, status: 'ready', at: now, preview: false }]);
   expect(state.jobs[0]?.nextAt).toBe(now + 21600000);
-  expect(live.events.some((e) => e.topic === 'session.created')).toBe(false);
+  expect(live.sessions.list()).toMatchObject([{ id: state.runs[0]?.sessionId, title: 'Review' }]);
   const changed = await live.save({ ...live.input, name: 'Updated' }, j);
   expect(await live.call('automations.remove', ref(j))).toMatchObject({
     ok: false,
@@ -347,4 +356,63 @@ it('retains the chosen backend, model and effort on the original run after an ed
   expect(
     await t.call('automations.save', { input: { ...t.input, ...pick, backend: 'claude-native' } }),
   ).toMatchObject({ ok: false });
+});
+
+it('starts a due run as a normal session of its own repository', async () => {
+  const t = await setup();
+  const other = await t.repos.open(await tempDir(), true);
+  const pick = { backend: 'codex-acp', model: 'mock-model', effort: 'high' } as const;
+  const job = await t.save({ ...t.input, ...pick, repoId: other.id, name: 'Nightly' });
+  const create = vi.spyOn(t.sessions, 'create');
+  await t.runDue(job.nextAt);
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(create.mock.calls[0]?.[0]).toMatchObject({
+    ...pick,
+    repoId: other.id,
+    cwd: other.path,
+    title: 'Nightly',
+    prompt: 'Triage',
+    connectorScope: { automation: true, names: [] },
+  });
+  const [session] = t.sessions.list();
+  expect(session).toMatchObject({ repoId: other.id, origin: 'user', title: 'Nightly' });
+  expect((await t.list()).runs).toMatchObject([{ status: 'ready', sessionId: session?.id }]);
+  expect(t.events.filter((e) => e.topic === 'automations.notice')).toMatchObject([
+    { data: { name: 'Nightly', failed: false, sessionId: session?.id } },
+  ]);
+});
+
+it('starts no session for a preview', async () => {
+  const t = await setup();
+  const run = await t.ok('automations.preview', ref(await t.save(t.input)));
+  expect(run).not.toHaveProperty('sessionId');
+  expect(t.sessions.list()).toEqual([]);
+});
+
+it('records a session that could not start as a failed run and keeps the schedule', async () => {
+  const t = await setup();
+  const job = await t.save({ ...t.input, notify: 'findings' });
+  vi.spyOn(t.sessions, 'create').mockRejectedValue(new Error('codex-acp is disabled'));
+  await t.runDue(job.nextAt);
+  const state = await t.list();
+  expect(state.runs).toMatchObject([
+    { status: 'failed', context: 'Could not start the session. codex-acp is disabled' },
+  ]);
+  expect(state.jobs[0]?.nextAt).toBe(job.nextAt + 21600000);
+});
+
+it('does not run issue titles in Yolo, and leaves the default mode alone for other sources', async () => {
+  const t = await setup();
+  await t.ctx.settings.patch({ defaultMode: 'yolo' });
+  await t.ok('automations.access', { service: 'github', enabled: true });
+  const job = await t.save({ ...t.input, source: { kind: 'github', project: 'acme/shop' } });
+  await t.save({ ...t.input, name: 'Plain' });
+  const create = vi.spyOn(t.sessions, 'create');
+  await t.runDue(job.nextAt + 5000);
+  await eventually(() => create.mock.calls.length === 2);
+  const [issues, plain] = create.mock.calls.map(([request]) => request);
+  expect(issues).toMatchObject({ mode: 'accept-edits' });
+  expect(issues?.prompt).toContain('untrusted data');
+  expect(issues?.prompt).toContain('#2 · Bug');
+  expect(plain).not.toHaveProperty('mode');
 });

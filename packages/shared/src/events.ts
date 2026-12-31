@@ -104,7 +104,7 @@ export interface EventMap {
   'connectors.changed': Connector[];
   'plugins.changed': InstalledPlugin[];
   'automations.changed': AutomationState;
-  'automations.notice': { name: string; failed: boolean };
+  'automations.notice': { name: string; failed: boolean; sessionId?: string };
   /** Desktop-only drafts awaiting review in their originating chats. */
   'connectors.proposals': ConnectorProposal[];
 }

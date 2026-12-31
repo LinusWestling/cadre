@@ -64,7 +64,11 @@ export function issueSource(source: Source): source is Extract<Source, { project
 }
 
 export function canContinue(run: AutomationRun, access: AutomationState['access']) {
-  return run.status === 'ready' && (run.job.source.kind !== 'mcp' || sourceAvailable(run.job.source, access));
+  return (
+    run.status === 'ready' &&
+    !run.sessionId &&
+    (run.job.source.kind !== 'mcp' || sourceAvailable(run.job.source, access))
+  );
 }
 
 export function currentRepoId(
@@ -226,7 +230,7 @@ export function runTitle(run: AutomationRun, detailed = false) {
     if (!run.count) return 'No open issues';
     return `${run.count} open ${run.count === 1 ? 'issue' : 'issues'}`;
   }
-  return run.preview ? 'Run preview' : 'Prompt prepared';
+  return run.preview ? 'Run preview' : run.sessionId ? 'Session started' : 'Prompt prepared';
 }
 
 /** A response may finish after the user left and reopened the same record. */

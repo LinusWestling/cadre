@@ -1,13 +1,6 @@
 import type { AgentBackendInfo, BackendId, ChatItem, ProviderId, ProviderUsage } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
-import {
-  compactWindows,
-  installedUsageRows,
-  planProgress,
-  planStepText,
-  usageWindowText,
-  withLastReading,
-} from './logic.ts';
+import { compactWindows, installedUsageRows, planProgress, planStepText, withLastReading } from './logic.ts';
 
 const backendFor: Record<ProviderId, BackendId> = {
   claude: 'claude-native',
@@ -67,8 +60,6 @@ describe('compact windows', () => {
   it('keeps unavailable percentages distinct from zero', () => {
     const u = usage('kimi', { windows: [window('monthly', null)] });
     expect(compactWindows(u)[0]?.usedPct).toBeNull();
-    expect(usageWindowText(u.windows[0]!)).toBe('unknown');
-    expect(usageWindowText(window('monthly', 0))).toBe('0%');
     expect(compactWindows(usage('kimi'))).toEqual([]);
   });
 });

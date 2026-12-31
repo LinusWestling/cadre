@@ -16,6 +16,7 @@ function Sidebar({ selected }: { selected: string | null }) {
     <>
       <SidebarHead
         filter={ui.filter}
+        automation={{ active: false, open: () => events.push('automations') }}
         onNew={() => events.push('new')}
         onPlusMenu={(x, y) => events.push([x, y])}
         menuOpen={false}

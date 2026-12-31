@@ -91,7 +91,7 @@ Every session gets the hub MCP server. Through it an agent can:
   (the new session can read the paused chat). This is never automatic.
 
 ## What it does NOT do (yet)
-- No scheduler: there are no cron jobs, timed prompts or reminders. Apart from the usage-limit, login
+- No cron expressions or one-time reminders: scheduled prompts are Automations. Apart from those and the usage-limit, login
   and restart recovery above, a stopped or paused session stays as it is until the user (or a parent through send_message)
   prompts it again.
 - No automatic switch to another provider on a usage limit (handoff is a manual click).
@@ -164,9 +164,11 @@ Every session gets the hub MCP server. Through it an agent can:
   review chat proposals on the computer.
 
 ## Automations
-- Open Automations in the Agent sidebar. Schedule a custom prompt by interval, day, week or month.
+- Open Automations with the clock icon beside the session search in the Agent sidebar. Schedule a custom prompt by interval, day, week or month.
   GitHub and Sentry can attach open issues using the read access configured in Settings → Integrations.
-  Scheduled runs prepare drafts locally. Continue in chat and press Send to start an agent and use MCP tools.
+  A due schedule starts a normal session in the automation's repository, named after the automation. An overdue
+  one starts once when the app opens. Preview run prepares a draft to review and send yourself. Runs that read
+  GitHub or Sentry issues start in Accept edits (or Ask) when the default is Yolo.
   Settings → Plan imports manages GitHub imports into Plan separately.
 
 ## Knowledge and settings

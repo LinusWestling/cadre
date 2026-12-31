@@ -1,6 +1,6 @@
-import type { AutomationRun, ChatItem, SessionSummary } from '@aieditor/shared';
+import type { AutomationRun } from '@aieditor/shared';
 import { expect, it } from 'vitest';
-import { prepareDraft, runSending, scheduleFromChat, sendRunDraft } from './automationDraft.ts';
+import { prepareDraft, runSending, sendRunDraft } from './automationDraft.ts';
 import { newDraftKey } from './composerDraft.ts';
 
 it('keeps scheduled drafts out of ordinary drafts and treats external context as data', () => {
@@ -18,20 +18,6 @@ it('keeps scheduled drafts out of ordinary drafts and treats external context as
   expect(
     prepareDraft({ ...run, job: { ...run.job, source: { kind: 'mcp', name: 'posthog' } } }).scope.names,
   ).toEqual(['posthog']);
-});
-it('uses the first user request and never copies agent output to a scheduled prompt', () => {
-  const session = { title: 'Review', provider: 'codex', repoId: 'repo' } as SessionSummary;
-  const items = [
-    { kind: 'agent', text: 'Assistant' },
-    { kind: 'user', text: 'Issue review' },
-    { kind: 'user', text: 'Continue' },
-  ] as ChatItem[];
-  expect(scheduleFromChat(session, items)).toEqual({
-    name: 'Review',
-    provider: 'codex',
-    repoId: 'repo',
-    prompt: 'Issue review',
-  });
 });
 
 it('blocks repeat sends while the same automation draft opens a session, then allows retry', async () => {
@@ -53,10 +39,8 @@ it('blocks repeat sends while the same automation draft opens a session, then al
   expect(await sendRunDraft(key, async () => true)).toBe(true);
 });
 
-it('carries the chat selection through a schedule into the prepared draft', () => {
+it('carries the scheduled agent selection into the prepared draft', () => {
   const preset = { provider: 'codex', backend: 'codex-acp', model: 'mock-model', effort: 'high' } as const;
-  const fields = scheduleFromChat({ ...preset, title: 'Test', repoId: 'repo' } as SessionSummary, []);
-  expect(fields).toMatchObject(preset);
-  const draft = prepareDraft({ job: { ...fields, source: { kind: 'none' } } } as AutomationRun);
+  const draft = prepareDraft({ job: { ...preset, source: { kind: 'none' } } } as AutomationRun);
   expect(draft.preset).toEqual(preset);
 });

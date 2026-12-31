@@ -1,6 +1,5 @@
 import {
   APP_NAME,
-  type AutomationInput,
   type AutomationRun,
   type GitStatus,
   type ProviderId,
@@ -123,7 +122,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
 
   // New session = a draft: an empty chat, created only when the user sends. An empty draft is dropped when
   // the user looks elsewhere; one with text or images stays in the list until sent or discarded.
-  const [automation, setAutomation] = useState<{ initial?: Partial<AutomationInput> }>();
+  const [automation, setAutomation] = useState(false);
   const [runDraft, setRunDraft] = useState<ReturnType<typeof prepareDraft>>();
   const [draftOpen, setDraftOpen] = useState(false);
   const [draftActive, setDraftActive] = useState(false);
@@ -152,7 +151,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     (repoId?: string, preset?: DraftPreset, source?: typeof integrationDraft | typeof runDraft) => {
       const run = source && 'scope' in source ? source : undefined;
       const integration = source && 'service' in source ? source : undefined;
-      setAutomation(undefined);
+      setAutomation(false);
       setRunDraft(run);
       // A draft is a choice made by hand: a session still waited for must not take its place later.
       switching.cancel();
@@ -174,7 +173,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     [draftOpen, draftUnsent, integrationDraft?.key, runDraft?.key, switching],
   );
   const selectDraft = useCallback(() => {
-    setAutomation(undefined);
+    setAutomation(false);
     switching.cancel();
     // The draft can already be active beneath a pending repository preview.
     setLoadingRepo(undefined);
@@ -219,7 +218,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   from.current = automation ? 'automations' : draftActive ? null : selected;
   const go = useCallback(
     async (id: string | null, lift?: OpeningSend, item?: string) => {
-      setAutomation(undefined);
+      setAutomation(false);
       setWanted(null);
       openingSend.current = null;
       const target = id ? allRef.current.find((s) => s.id === id) : undefined;
@@ -427,13 +426,13 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   useEffect(() => switching.mounted(openChatId));
   const sidebar = useMemo(() => taskRows(all), [all]);
   const taskView = taskViewFor(openChatId, inspecting, from, setInspecting);
-  const showAutomations = (initial?: Partial<AutomationInput>) => {
+  const showAutomations = () => {
     switching.cancel();
     setLoadingRepo(undefined);
     setWanted(null);
-    setAutomation(initial ? { initial } : {});
+    setAutomation(true);
   };
-  const automationNav = { active: !!automation, open: () => showAutomations() };
+  const automationNav = { active: automation, open: showAutomations };
   const continueRun = (run: AutomationRun) => {
     if (!repos.some((r) => r.id === run.job.repoId && !r.hidden))
       return toast('Reopen the repository to continue.', 'error');
@@ -493,8 +492,10 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
         <section className="panel grow ag-main">
           <Automations
             agents={agents}
-            {...automation}
             onContinue={continueRun}
+            onOpenSession={(id) =>
+              all.some((s) => s.id === id) ? select(id) : toast('This session was deleted.', 'info')
+            }
             onIntegrations={overlays.openIntegrations}
           />
         </section>
@@ -524,7 +525,6 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
               aboveComposer={x.aboveComposer}
               initialOpening={initialOpening}
               onStartNew={openDraftWith}
-              onAutomate={showAutomations}
             />
           )}
           terminal={(x) => (
@@ -570,7 +570,6 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
           reveal={reveal}
           initialOpening={initialOpening}
           onStartNew={openDraftWith}
-          onAutomate={showAutomations}
         />
       ) : (
         <section className="panel grow rel" aria-busy="true">
