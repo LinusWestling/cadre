@@ -130,8 +130,8 @@ export class ConnectPairing {
       }
       pairing.route = invited.route;
       const object = connectObject(session);
-      const life = Math.min(INVITE_MS, Math.max(0, invited.expiresAt - Date.now()) || INVITE_MS);
-      pairing.timer = setTimeout(() => this.#end('expired', pairing), life).unref();
+      // Our own clock from here on: this computer's and the relay's may disagree by minutes.
+      pairing.timer = setTimeout(() => this.#end('expired', pairing), INVITE_MS).unref();
       void this.#awaitPhone(pairing, invited.route, async ({ peer, mac }) => {
         if (!(await verifyConnectMac(pin, object, identity.id, peer, mac)) || peer === identity.id)
           return null;
@@ -149,7 +149,7 @@ export class ConnectPairing {
       this.#own.changed();
       return {
         qr: buildConnectQr({ object, desktop: identity.id, secret }),
-        expiresAt: new Date(Date.now() + life).toISOString(),
+        expiresAt: new Date(Date.now() + INVITE_MS).toISOString(),
       };
     } catch (error) {
       if (this.#open === pairing) this.#end();

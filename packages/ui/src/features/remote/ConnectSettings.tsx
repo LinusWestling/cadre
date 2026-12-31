@@ -160,11 +160,23 @@ export function ConnectSettings({ data, error, reload }: ReturnType<typeof useCo
       )}
       {turnOff && (
         <ConfirmModal
-          title="Turn Connect off?"
-          body="Every phone paired through Connect is removed and the Connect account is deleted. The recovery code stops working. Your chats stay on this computer."
+          title={data.state === 'no-storage' ? 'Start over?' : 'Turn Connect off?'}
+          body={
+            data.state === 'no-storage'
+              ? 'Every phone paired through Connect is removed from this computer. The old Connect account cannot be opened here, so it is not deleted now. It expires by itself when nobody uses it. Your chats stay on this computer.'
+              : 'Every phone paired through Connect is removed and the Connect account is deleted. The recovery code stops working. Your chats stay on this computer.'
+          }
           glyph="phone"
           glyphTone="bad"
-          confirmLabel={turningOff ? 'Turning off…' : 'Turn off'}
+          confirmLabel={
+            data.state === 'no-storage'
+              ? turningOff
+                ? 'Starting over…'
+                : 'Start over'
+              : turningOff
+                ? 'Turning off…'
+                : 'Turn off'
+          }
           danger
           busy={turningOff}
           onConfirm={() => void off()}

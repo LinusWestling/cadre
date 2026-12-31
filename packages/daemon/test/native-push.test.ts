@@ -325,6 +325,15 @@ describe('ActivityKit push planning and delivery', () => {
     return devices;
   }
 
+  it('remembers a bounded number of activities per phone and drops the oldest', async () => {
+    const devices = await devicesWithPush(new EventBus());
+    const id = devices.list()[0]?.id as string;
+    for (let i = 0; i < 70; i++) await devices.setNativeActivity(id, `k${i}`, 'd'.repeat(64));
+    const keys = Object.keys(devices.get(id)?.nativePush?.activities ?? {});
+    expect(keys).toHaveLength(64);
+    expect([keys[0], keys.at(-1)]).toEqual(['k6', 'k69']);
+  });
+
   it('keeps Connect approval alerts informational even when a direct phone would get buttons', async () => {
     const bus = new EventBus();
     const devices = await devicesWithPush(bus, 'fixture-peer');

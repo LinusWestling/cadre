@@ -137,3 +137,70 @@ it('follows the stored access per request: topics, methods and the scope the pho
     for (const stop of ctx.onStop) await stop();
   }
 });
+
+it('answers a request too many instead of closing, and takes back a device whose phone left', async () => {
+  const { ctx, bus, router } = await testContext();
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  router.register('push.status', async () => {
+    await held;
+    return { subscribed: false };
+  });
+  const revoked: string[] = [];
+  let confirm: (value: { deviceId: string; token: string } | null) => void = () => {};
+  ctx.auth.devices = {
+    has: (id) => id === DEVICE,
+    verify: async () => ({ deviceId: DEVICE }),
+    pair: async () => ({
+      pairingId: 'p',
+      words: ['a', 'b', 'c'],
+      expiresAt: new Date().toISOString(),
+      result: new Promise((resolve) => {
+        confirm = resolve;
+      }),
+      abandon() {},
+    }),
+    access: () => ({ access: 'full', locked: false }),
+    revoke: async (id) => !!revoked.push(id),
+  };
+  const server = new WsServer({
+    bus,
+    router,
+    log: ctx.log,
+    auth: ctx.auth,
+    desktopToken: TEST_TOKEN,
+    appInfo: (role) => ({ role }) as never,
+  });
+  const connect = () => {
+    const sent: Seen[] = [];
+    const closed: unknown[] = [];
+    const raw = {
+      send: (json: string) => !!sent.push(JSON.parse(json)),
+      close: (...args: unknown[]) => void closed.push(args),
+      receive() {},
+    };
+    const socket = new ConnectSocket('peer', raw as unknown as ConnectChannel, { bufferedAmount: 0 });
+    server.connect(socket);
+    const say = (frame: object) => socket.emit('message', JSON.stringify(frame), false);
+    return { sent, closed, socket, say };
+  };
+  const busy = connect();
+  busy.say({ type: 'hello', protocol: PROTOCOL_VERSION, token: TOKEN });
+  await eventually(() => busy.sent.some((f) => f.type === 'welcome'));
+  for (let id = 1; id <= 40; id++) busy.say({ type: 'req', id, method: 'push.status', params: {} });
+  await eventually(() => busy.sent.filter((f) => f.error?.code === 'rate_limited').length === 8);
+  release();
+  await eventually(() => busy.sent.filter((f) => f.type === 'res' && f.ok).length === 32);
+  expect(busy.closed).toEqual([]);
+
+  const strange = connect();
+  strange.say({ type: 'hello', protocol: PROTOCOL_VERSION, pairing: { code: { toString: 1 } } });
+  await eventually(() => strange.sent.some((f) => f.type === 'pairing'));
+  strange.socket.disconnected();
+  confirm({ deviceId: 'late', token: 't' });
+  await eventually(() => revoked.length);
+  expect(revoked).toEqual(['late']);
+  expect(strange.sent.some((f) => f.type === 'welcome')).toBe(false);
+});

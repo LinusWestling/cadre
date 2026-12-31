@@ -154,3 +154,58 @@ it('manages the account from the desktop only', async () => {
   for (const method of ['status', 'turnOn', 'turnOff', 'recoveryCode', 'pair', 'retry', 'plan'])
     expect(await phone.call(`connect.${method}`)).toMatchObject({ ok: false, error: { code: 'forbidden' } });
 });
+
+it('never deletes an account it recovered, also when it cannot be saved here', async () => {
+  const relay = await fakeRelay();
+  const old = await computer(relay);
+  await old.ok('connect.turnOn');
+  const { code } = await old.ok<{ code: string }>('connect.recoveryCode');
+  const vault = memoryVault();
+  const fresh = await computer(relay, vault);
+  vault.failWrites = true;
+  expect(await fresh.call('connect.recover', { code })).toMatchObject({
+    ok: false,
+    error: { message: expect.stringContaining('Write down the new recovery code') },
+  });
+  expect(await fresh.status()).toMatchObject({ state: 'on' });
+  expect(relay.accounts.size).toBe(1);
+  const next = await fresh.ok<{ code: string }>('connect.recoveryCode');
+  expect(vault.saved).toBeNull();
+  vault.failWrites = false;
+  await fresh.ok('connect.retry');
+  expect(JSON.parse(vault.saved ?? '{}').account.recovery).toBe(next.code);
+  await fresh.pair();
+});
+
+it('keeps a recovered account when the app closes in the middle of the move', async () => {
+  const relay = await fakeRelay();
+  const old = await computer(relay);
+  await old.ok('connect.turnOn');
+  const { code } = await old.ok<{ code: string }>('connect.recoveryCode');
+  const vault = memoryVault();
+  const fresh = await computer(relay, vault);
+  const write = vault.write;
+  let stopped: Promise<void> | undefined;
+  vault.write = async (value) => {
+    stopped ??= fresh.stop();
+    await write(value);
+  };
+  await fresh.call('connect.recover', { code });
+  await stopped;
+  vault.write = write;
+  expect(relay.accounts.size).toBe(1);
+  const again = await computer(relay, vault, fresh.dataDir);
+  expect(await again.status()).toMatchObject({ state: 'on' });
+  await again.pair();
+});
+
+it('deletes the account on the relay even when turning off cannot be saved', async () => {
+  const relay = await fakeRelay();
+  const vault = memoryVault();
+  const c = await computer(relay, vault);
+  await c.ok('connect.turnOn');
+  vault.failWrites = true;
+  expect(await c.call('connect.turnOff')).toMatchObject({ ok: false });
+  expect(await c.status()).toMatchObject({ state: 'off' });
+  expect(relay.accounts.size).toBe(0);
+});

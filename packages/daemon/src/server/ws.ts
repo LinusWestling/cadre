@@ -188,7 +188,10 @@ export class WsServer {
         if (helloSeen) return; // frames sent while a pairing waits are ignored
         helloSeen = true;
         clearTimeout(timer);
-        const hello = await this.#hello(conn, msg);
+        const hello = await this.#hello(conn, msg).catch(() => {
+          this.#deps.log.warn('a hello could not be handled', { peer: conn.peer.key });
+          return ws.close(CLOSE.protocol, 'bad hello');
+        });
         if (!hello || ws.readyState !== ws.OPEN) return;
         const { client: joined, deviceToken } = hello;
         const { role, deviceId } = joined;
@@ -221,7 +224,15 @@ export class WsServer {
       if (connect) {
         client.alive = true;
         if (!client.deviceId || !this.#deps.auth.devices.has(client.deviceId)) return ws.close(CLOSE.revoked);
-        if (!Number.isSafeInteger(msg.id) || inflight >= 32) return ws.close(CLOSE.protocol);
+        if (!Number.isSafeInteger(msg.id)) return ws.close(CLOSE.protocol);
+        // Closing would lose the answers to all of them, and the phone would ask again.
+        if (inflight >= 32)
+          return this.#send(ws, {
+            type: 'res',
+            id: msg.id as number,
+            ok: false,
+            error: { code: 'rate_limited', message: 'Too many requests at once. Try again in a moment.' },
+          });
       }
       if (msg.type !== 'req' || typeof msg.id !== 'number' || typeof msg.method !== 'string') return;
       if (msg.method === 'events.subscribe') {
@@ -328,9 +339,9 @@ export class WsServer {
       if (ms) return refuse(CLOSE.rateLimited, `retry in ${Math.ceil(ms / 1000)}s`);
       const p = msg.pairing as Record<string, unknown>;
       const attempt = await auth.devices.pair({
-        code: String(p.code ?? '').slice(0, 32),
+        code: typeof p.code === 'string' ? p.code.slice(0, 32) : '',
         deviceName:
-          String(p.deviceName ?? '')
+          (typeof p.deviceName === 'string' ? p.deviceName : '')
             .replace(/[\p{C}]/gu, '')
             .trim()
             .slice(0, 60) || 'Phone',
@@ -357,7 +368,11 @@ export class WsServer {
       });
       const paired = await attempt.result;
       conn.abandon = undefined;
-      if (ws.readyState !== ws.OPEN) return null;
+      if (ws.readyState !== ws.OPEN) {
+        // Its token can never reach it now. The device would only take up a place.
+        if (paired) await auth.devices.revoke?.(paired.deviceId);
+        return null;
+      }
       if (!paired) return refuse(CLOSE.forbidden, 'pairing not confirmed on the computer');
       auth.limiter.success(peer.key);
       role = 'device';

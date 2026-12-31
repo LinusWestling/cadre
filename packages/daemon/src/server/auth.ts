@@ -42,6 +42,8 @@ export interface DeviceAuthority {
   }): Promise<PairingAttempt | null>;
   /** What a Connect phone may do right now. Missing: the least. */
   access?(deviceId: string | undefined): ConnectAccess;
+  /** Take back a device whose phone never received its token. */
+  revoke?(deviceId: string): Promise<boolean>;
   /** Connection bookkeeping for `devices.list` (lastSeen, connected). */
   connected?(deviceId: string, live: boolean): void;
 }

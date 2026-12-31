@@ -18,6 +18,9 @@ import type { DeviceAuthority, PairingAttempt, PeerInfo } from '../../server/aut
 import { wordsFor } from './words.ts';
 
 /** ARCHITECTURE §4.1: about 8 characters, 5 minutes, single use, at most 5 failed attempts per code. */
+/** Lock Screen activities remembered for one phone. */
+const MAX_ACTIVITIES = 64;
+
 export const PAIRING = {
   codeDigits: 8,
   codeTtlMs: 5 * 60_000,
@@ -515,8 +518,12 @@ export class Devices implements DeviceAuthority {
       if (!token || registration.pushToStartToken === token) return;
       next.pushToStartToken = token;
     } else if ((registration.activities[key] ?? null) === token) return;
-    else if (token) next.activities[key] = token;
-    else delete next.activities[key];
+    else if (token) {
+      // iOS shows a handful. The oldest goes first, so a phone cannot make the file grow without end.
+      for (const old of Object.keys(next.activities).slice(0, -(MAX_ACTIVITIES - 1)))
+        delete next.activities[old];
+      next.activities[key] = token;
+    } else delete next.activities[key];
     await this.#replaceNative(device, next);
   }
 

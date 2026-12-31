@@ -98,6 +98,8 @@ export class ConnectService {
   #flushWait = RETRY_MS;
   #flushTimer?: NodeJS.Timeout;
   #planTimer?: NodeJS.Timeout;
+  /** The last write failed, so the disk holds something older. */
+  #unsaved = false;
   #unwatch?: () => void;
 
   constructor(
@@ -211,7 +213,9 @@ export class ConnectService {
   #save(): Promise<void> {
     const write = this.#writes.then(async () => {
       const { account, revoke, remove } = this.#saved;
+      this.#unsaved = true;
       await this.#vault.write(account || revoke.length || remove.length ? JSON.stringify(this.#saved) : null);
+      this.#unsaved = false;
     });
     this.#writes = write.catch(() => {
       this.#log.warn('the Connect account could not be saved');
@@ -273,7 +277,7 @@ export class ConnectService {
     return this.#exclusive(async () => {
       await this.#protected();
       if (this.#saved.account && !this.#gone) return this.status();
-      await this.#adopt(await this.#relay.register());
+      await this.#adopt(await this.#relay.register(), true);
       return this.status();
     });
   }
@@ -291,12 +295,13 @@ export class ConnectService {
         if (status === 401 || status === 403) return fail('bad_request', 'This recovery code does not work.');
         throw error;
       }
-      await this.#adopt(account);
+      await this.#adopt(account, false);
       return this.status();
     });
   }
 
-  async #adopt(account: { session: string; recovery: string }): Promise<void> {
+  /** `fresh`: nobody has used this account yet, so it can be given back. A recovered one must never be deleted here. */
+  async #adopt(account: { session: string; recovery: string }, fresh: boolean): Promise<void> {
     await this.#unpairAll();
     // Phones of an account that is gone have no route left to revoke.
     this.#saved = { ...this.#saved, account, phones: [], revoke: [] };
@@ -304,8 +309,14 @@ export class ConnectService {
     this.#needsPlan = false;
     try {
       await this.#save();
-      if (this.#closed) throw new Error('closed');
     } catch {
+      if (!fresh) {
+        this.#changed();
+        return fail(
+          'conflict',
+          'Connect moved here, but that could not be saved. Write down the new recovery code before you close the app, then choose Try again.',
+        );
+      }
       this.#saved = { ...this.#saved, account: null };
       void this.#relay.remove(account.session).catch(() => {});
       this.#changed();
@@ -330,11 +341,15 @@ export class ConnectService {
       this.#needsPlan = false;
       clearTimeout(this.#planTimer);
       this.#changed();
-      await this.#save().catch(() => fail('conflict', 'Connect is off, but that could not be saved.'));
+      const saved = await this.#save().then(
+        () => true,
+        () => false,
+      );
       // An unreadable record is gone now. The next Turn on starts clean.
-      this.#storage = true;
+      if (saved) this.#storage = true;
+      // The relay hears of it either way.
       await this.#flush();
-      return this.status();
+      return saved ? this.status() : fail('conflict', 'Connect is off, but that could not be saved.');
     });
   }
 
@@ -414,6 +429,7 @@ export class ConnectService {
 
   async retry(): Promise<ConnectStatus> {
     if (!this.#storage) await this.load();
+    else if (this.#unsaved) await this.#save().catch(() => {});
     this.#redial();
     return this.status();
   }

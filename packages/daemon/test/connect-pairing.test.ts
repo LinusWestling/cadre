@@ -134,3 +134,16 @@ it('drops a half-finished pairing after a shutdown in the middle of it', async (
   await eventually(() => relay.routes().length === 0);
   expect(await again.devices()).toEqual([]);
 });
+
+it('shows a QR for its full ten minutes on a computer whose clock is wrong', async () => {
+  const relay = await fakeRelay();
+  const c = await computer(relay);
+  await c.ok('connect.turnOn');
+  // As a relay answers whose clock is nine minutes behind this one.
+  relay.state.reply = (operation, real) =>
+    operation === 'invite'
+      ? { status: 200, body: { ...(real.body as object), expiresAt: Date.now() + 60_000 } }
+      : undefined;
+  const { expiresAt } = await c.ok<ConnectInvitation>('connect.pair');
+  expect(Date.parse(expiresAt) - Date.now()).toBeGreaterThan(9.5 * 60_000);
+});
