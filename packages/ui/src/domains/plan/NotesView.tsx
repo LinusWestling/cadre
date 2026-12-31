@@ -1,4 +1,4 @@
-import type { NoteSummary, PlanNote } from '@aieditor/shared';
+import { type NoteSummary, noteSummary, type PlanNote } from '@aieditor/shared';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAction } from '../../api/action.ts';
@@ -8,6 +8,7 @@ import { Icon } from '../../design/Icon.tsx';
 import { Modal } from '../../design/Modal.tsx';
 import { useApp } from '../../state/app.tsx';
 import { CopyButton } from '../CopyButton.tsx';
+import { TextArea } from '../TextArea.tsx';
 import { useNote, useNoteSearch, useNotes } from './data.ts';
 import { emptyNote, useNoteDrafts } from './drafts.ts';
 import { DeleteItems, Filter, RepoChip, Tags } from './Fields.tsx';
@@ -21,17 +22,12 @@ export function NotesView({
   actions,
   scope,
   onRevealAll,
-  phone = false,
-  createRequest = 0,
 }: {
   actions?: HTMLElement | null;
   /** undefined: every note; '': only unlinked notes; anything else: the notes of one repository. */
   scope?: string | undefined;
   /** Called after a save whose note is outside `scope`, so the workspace can show everything again. */
   onRevealAll?: () => void;
-  phone?: boolean;
-  /** Phone: the host's create counter. A new note opens when it grows, never on mount. */
-  createRequest?: number;
 }) {
   const { api, toast } = useApp();
   const { list, loaded, error, reload } = useNotes();
@@ -74,15 +70,10 @@ export function NotesView({
     : active;
   for (const [id, d] of all) {
     if (d.status === 'saved') continue;
-    const { text, ...note } = d.note;
-    const [first, preview] = text
-      .trim()
-      .split(/\n\s*/, 2)
-      .map((line) => line.trimEnd());
-    const summary = { ...note, title: first || 'Untitled', preview: preview ?? '' };
+    const summary = noteSummary(d.note);
     active.set(id, summary);
     if (query) {
-      if (text.toLowerCase().includes(query.toLowerCase())) rows.set(id, summary);
+      if (d.note.text.toLowerCase().includes(query.toLowerCase())) rows.set(id, summary);
       else rows.delete(id);
     }
   }
@@ -95,15 +86,6 @@ export function NotesView({
     // A new note starts unlinked, even while a repository filter is on.
     select({ id: crypto.randomUUID(), fresh: true, tag: filter });
   };
-  // Only a growing counter opens a note; the latest `newNote` is read through a ref.
-  const newNoteRef = useRef(newNote);
-  newNoteRef.current = newNote;
-  const requested = useRef(createRequest);
-  useEffect(() => {
-    const before = requested.current;
-    requested.current = createRequest;
-    if (createRequest > before) newNoteRef.current();
-  }, [createRequest]);
   const toolbar = (
     <>
       <button type="button" className="btn ghost" onClick={() => archive(true)}>
@@ -117,106 +99,98 @@ export function NotesView({
     </>
   );
   const current = target && list.find((n) => n.id === target.id);
-  const covered = phone && !target;
   useEffect(() => {
-    if (covered) return;
     for (const [id, d] of all) {
       if (d.status === 'saved' && id !== target?.id) drafts.discard(id);
     }
-  }, [all, drafts, target?.id, covered]);
+  }, [all, drafts, target?.id]);
   return (
-    <div className={'plan-notes' + (phone ? ' mobile' : '')} data-editing={!!target}>
-      {/* The phone has no archive: its header and create trigger belong to the workspace that mounts this. */}
-      {!phone && actions && createPortal(toolbar, actions)}
-      {(!phone || !target) && (
-        <aside className="note-sidebar">
-          <Filter value={filter} items={scoped} onChange={filterBy}>
-            <input
-              className="plan-input"
-              type="search"
-              aria-label="Search notes"
-              placeholder="Search notes"
-              maxLength={500}
-              value={inputQuery}
-              onChange={(e) => search(e.target.value)}
-            />
-          </Filter>
-          <div className="note-list">
-            {error || (query && searchResult.error) ? (
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  void reload();
-                  searchResult.reload();
-                }}
-              >
-                Retry loading notes
-              </button>
-            ) : !loaded || (query && searchResult.loading) ? (
-              <span role="status">Loading…</span>
-            ) : !visible.length ? (
-              <div className="plan-empty">
-                {query || filter || scope !== undefined ? 'No matching notes' : 'No notes yet'}
-              </div>
-            ) : (
-              visible.map((n) => (
-                <div key={n.id} className={'note-row' + (target?.id === n.id ? ' selected' : '')}>
-                  <button
-                    type="button"
-                    aria-current={target?.id === n.id}
-                    className="note-link"
-                    onClick={() => select({ id: n.id })}
-                  >
-                    <span className="plan-row">
-                      <b className="ell grow">{n.title}</b>
-                      <span className="xs t2">
-                        {all.get(n.id)?.error
-                          ? 'Unsaved'
-                          : n.updatedAt
-                            ? new Date(n.updatedAt).toLocaleDateString()
-                            : ''}
-                      </span>
+    <div className="plan-notes" data-editing={!!target}>
+      {actions && createPortal(toolbar, actions)}
+      <aside className="note-sidebar">
+        <Filter value={filter} items={scoped} onChange={filterBy}>
+          <input
+            className="plan-input"
+            type="search"
+            aria-label="Search notes"
+            placeholder="Search notes"
+            maxLength={500}
+            value={inputQuery}
+            onChange={(e) => search(e.target.value)}
+          />
+        </Filter>
+        <div className="note-list">
+          {error || (query && searchResult.error) ? (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                void reload();
+                searchResult.reload();
+              }}
+            >
+              Retry loading notes
+            </button>
+          ) : !loaded || (query && searchResult.loading) ? (
+            <span role="status">Loading…</span>
+          ) : !visible.length ? (
+            <div className="plan-empty">
+              {query || filter || scope !== undefined ? 'No matching notes' : 'No notes yet'}
+            </div>
+          ) : (
+            visible.map((n) => (
+              <div key={n.id} className={'note-row' + (target?.id === n.id ? ' selected' : '')}>
+                <button
+                  type="button"
+                  aria-current={target?.id === n.id}
+                  className="note-link"
+                  onClick={() => select({ id: n.id })}
+                >
+                  <span className="plan-row">
+                    <b className="ell grow">{n.title}</b>
+                    <span className="xs t2">
+                      {all.get(n.id)?.error
+                        ? 'Unsaved'
+                        : n.updatedAt
+                          ? new Date(n.updatedAt).toLocaleDateString()
+                          : ''}
                     </span>
-                    {n.preview && <span className="ell t2">{n.preview}</span>}
-                    <span className="plan-row">
-                      <Tags tags={n.tags} />
-                      <RepoChip repoId={n.repoId} />
-                    </span>
-                  </button>
-                  <span className="note-actions">
-                    <CopyButton label="Copy note" text={() => drafts.textForCopy(n)} />
-                    {!phone && (
-                      <IconButton
-                        ghost
-                        size="s"
-                        icon="archive"
-                        label={'Archive ' + n.title}
-                        disabled={archiving}
-                        onClick={() => archiveRow(n)}
-                      />
-                    )}
                   </span>
-                </div>
-              ))
-            )}
-          </div>
-        </aside>
-      )}
+                  {n.preview && <span className="ell t2">{n.preview}</span>}
+                  <span className="plan-row">
+                    <Tags tags={n.tags} />
+                    <RepoChip repoId={n.repoId} />
+                  </span>
+                </button>
+                <span className="note-actions">
+                  <CopyButton label="Copy note" text={() => drafts.textForCopy(n)} />
+                  <IconButton
+                    ghost
+                    size="s"
+                    icon="archive"
+                    label={'Archive ' + n.title}
+                    disabled={archiving}
+                    onClick={() => archiveRow(n)}
+                  />
+                </span>
+              </div>
+            ))
+          )}
+        </div>
+      </aside>
       {target ? (
         <NoteEditor
           key={target.id}
           target={target}
           exists={!!current && !current.archivedAt}
           close={close}
-          phone={phone}
           scope={scope}
           onRevealAll={onRevealAll}
         />
       ) : (
-        !phone && <div className="plan-empty grow">Select a note or create one.</div>
+        <div className="plan-empty grow">Select a note or create one.</div>
       )}
-      {!phone && archived && (
+      {archived && (
         <Modal
           title={'Archived notes · ' + saved.length}
           className="plan-head"
@@ -275,7 +249,7 @@ export function NotesView({
           </div>
         </Modal>
       )}
-      {!phone && remove && <DeleteItems notes items={remove} close={() => deleting(undefined)} />}
+      {remove && <DeleteItems notes items={remove} close={() => deleting(undefined)} />}
     </div>
   );
 }
@@ -291,14 +265,12 @@ export function NoteEditor({
   target,
   exists,
   close,
-  phone,
   scope,
   onRevealAll,
 }: {
   target: Target;
   exists: boolean;
   close: () => void;
-  phone: boolean;
   scope: string | undefined;
   onRevealAll?: () => void;
 }) {
@@ -306,7 +278,7 @@ export function NoteEditor({
   const { drafts, all } = useNoteDrafts();
   const { id } = target;
   const draft = all.get(id);
-  const { data, error, reload } = useNote(!target.fresh || exists ? id : undefined);
+  const { data, error, reload } = useNote(!target.fresh || exists ? id : undefined, drafts);
   const input = useRef<HTMLTextAreaElement>(null);
   const active = useRef(true);
   const generation = useRef(0);
@@ -375,7 +347,7 @@ export function NoteEditor({
     drafts.edit(n);
   }
   const back = (
-    <button type="button" className={'btn ghost ' + (phone ? '' : 'note-back')} onClick={close}>
+    <button type="button" className="btn ghost note-back" onClick={close}>
       ‹ Notes
     </button>
   );
@@ -410,15 +382,13 @@ export function NoteEditor({
         </span>
         <CopyButton label="Copy note" text={note.text} />
         <IconButton label="Export text" icon="download" ghost onClick={() => download(note)} />
-        {!phone && (
-          <IconButton
-            label="Archive note"
-            icon="archive"
-            ghost
-            disabled={busy || (!note.revision && !draft)}
-            onClick={() => archive(note)}
-          />
-        )}
+        <IconButton
+          label="Archive note"
+          icon="archive"
+          ghost
+          disabled={busy || (!note.revision && !draft)}
+          onClick={() => archive(note)}
+        />
       </div>
       {draft?.error && (
         <div className="note-error" role="alert">
@@ -465,7 +435,7 @@ export function NoteEditor({
           </div>
         </div>
       )}
-      <textarea
+      <TextArea
         ref={input}
         aria-label="Note text"
         placeholder="Start writing…"

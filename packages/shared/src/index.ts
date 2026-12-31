@@ -18,6 +18,7 @@ export * from './domain/notificationPreferences.ts';
 export * from './domain/plan.ts';
 export * from './domain/plugins.ts';
 export * from './domain/system.ts';
+export * from './domain/text.ts';
 export * from './domain/usage.ts';
 export * from './events.ts';
 export * from './hubTools.ts';

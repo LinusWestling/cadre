@@ -4,7 +4,7 @@ import { desktop, type UpdateEvent } from './desktop.ts';
 const IDLE: UpdateEvent = { state: 'none' };
 
 /**
- * Update state from the Electron updater (sh-update). In a browser or on the phone there is none.
+ * Update state from the Electron updater (sh-update). In a browser there is none.
  * QA: on a loopback origin, `?simulateUpdate=0.2.0` shows the "Update ready" state so the prompt can be clicked
  * without a feed; `?simulateUpdate=error` shows the calm "download from GitHub Releases" state.
  */

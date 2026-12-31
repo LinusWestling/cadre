@@ -170,19 +170,20 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   private MiniMax PTY.
 
 ### `remote`
-- **Owns:** Tailscale/Cloudflare processes, pairing/device tokens, desktop-only notification consent per device (off until granted, including legacy pairings), per-device notification preferences, VAPID
-  keys/subscriptions, native APNs registrations and push notifications. Tunnels retry with backoff; the daemon
+- **Owns:** Tailscale/Cloudflare processes, pairing/device tokens, desktop-only notification consent per device (off until granted, including legacy pairings), per-device notification preferences,
+  native APNs registrations and push notifications. Tunnels retry with backoff; the daemon
   opens and connects Tailscale once per run when it is down (D78).
-- **Entry / public:** `remote/index.ts` → `registerRemote`, `mockRunner`, `manifest`, `isPushEndpoint`.
+- **Entry / public:** `remote/index.ts` → `registerRemote`, `mockRunner`.
 - **Files:** `service.ts` remote state; `provider.ts`, `proc.ts` provider/process contracts;
   `tailscale.ts`, `cloudflare.ts`, `serve-supervisor.ts` tunnels; `devices.ts`, `words.ts` pairing;
   `connect*.ts`, `network.ts` the managed relay (see Connect below);
-  `notify.ts`, `webpush.ts` Web Push; `apns.ts` relay signing and AES-256-GCM alerts; `activity.ts` minimal ActivityKit pushes (one card per session tree, D121); `gather.ts` waits for more news before either sends (D123); `fake.ts` dev/QA provider double.
+  `notify.ts` what calls the user; `apns.ts` relay signing and AES-256-GCM alerts; `activity.ts` minimal ActivityKit pushes (one card per session tree, D121); `gather.ts` waits for more news before either sends (D123); `fake.ts` dev/QA provider double.
 - **RPCs:** `remote.status/providers/enable/disable`; `connect.*` (desktop only); `pairing.start/confirm/cancel`;
-  `devices.list/revoke/unpairSelf/setAccess`; `devices.access.get/set`; `devices.notificationPreferences.get/set`; `push.vapidKey/subscribe/unsubscribe/status`; `push.native.registration/register/summary/activity`.
+  `devices.list/revoke/unpairSelf/setAccess`; `devices.access.get/set`; `devices.notificationPreferences.get/set`; `push.status`; `push.native.registration/register/summary/activity`.
 - **Events:** `remote.status`, `connect.changed`, `pairing.pending/resolved`, `devices.changed`.
 - **Talks to:** `ctx.auth.devices`, `ctx.repos`, `ctx.sessions` and session/permission/spawn events for push (when it
-  calls the user: D104), **hub** for which requests a parent agent may answer; installs the PWA manifest route.
+  calls the user: D104), **hub** for which requests a parent agent may answer. Answers `HTTP.install`, the address in the pairing QR, in plain text
+  (the iPhone app scans it; no UI is served to a remote host, see `server/http.ts`).
 
 ### `skills`
 - **Owns:** shared skill discovery/linking, instruction import inspection/fixes and Claude plugin reads.

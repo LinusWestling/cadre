@@ -16,8 +16,8 @@ Sources are in the four files: [native mode](claude-native-mode.md) · [ACP agen
 | D9 | No agent mode matches exactly (Codex runs sandboxed shell unasked, Claude auto-runs `rm`/`mv` in scope, Kimi and Gemini fetch web unasked). Needs a per-agent table and honest UI wording. |
 | D23, D24 | Inject the hub over stdio for ACP agents and `--mcp-config` with `alwaysLoad` for native Claude. Few small tools. Codex sub-agents cannot reach it. **Enforce spawn approval in the daemon.** Treat agent-to-agent text as untrusted; deliver it to native Claude by a wake-up hook, not the keyboard. |
 | D26 | All CLIs read SKILL.md, so **drop the `list_skills`/`get_skill` fallback**. Canonical `.agents/skills`; link per skill into `.claude/skills` only (junctions on Windows). A repo skill's `allowed-tools` pre-approves tools in Claude: flag it. |
-| D6, D7, D27 | iOS has no approve/deny buttons on notifications: tapping opens the app, which needs Tailscale on. Use Declarative Web Push and re-check the subscription at each launch. |
-| D2, D17 | The installed iOS app does not share Safari's storage: **pair inside the installed app**. |
+| D6, D7, D27 | (web app removed, see D124) iOS has no approve/deny buttons on notifications: tapping opens the app, which needs Tailscale on. Use Declarative Web Push and re-check the subscription at each launch. |
+| D2, D17 | (web app removed, see D124) The installed iOS app does not share Safari's storage: **pair inside the installed app**. |
 | D11, D14, D21 | Dev preview on its own origin; `tailscale serve` in the foreground; a hostname change means reinstall, re-pair, resubscribe. |
 
 **Not covered:** D29–D31 were added while this ran. D30's usage strip needs its own research. One lead: Claude's status line input has 5-hour and 7-day limits and context % ([docs](https://code.claude.com/docs/en/statusline)), but a status line we pass would likely replace the user's own.

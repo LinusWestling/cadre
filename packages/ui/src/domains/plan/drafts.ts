@@ -63,6 +63,12 @@ export class NoteDrafts {
     const note = draft?.note ?? fallback;
     return this.#api.call('plan.archiveNote', { ...version(note), archived: true });
   }
+  /** Whether this device already holds `revision`, once a save on its way has been answered. */
+  async wrote(id: string, revision: number) {
+    await this.#running.get(id);
+    const draft = this.#all.get(id);
+    return !!draft && !draft.error && draft.note.revision >= revision;
+  }
   discard(id: string) {
     this.#stop(id);
     this.#publish(id);

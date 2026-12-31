@@ -17,13 +17,13 @@ import { CriteriaEditor } from '../../domains/sessions/components/TaskEditor.tsx
 import { useBoard, useTaskArchive } from '../../domains/sessions/data.ts';
 import { taskStatus } from '../../domains/sessions/task.ts';
 import { useApp } from '../../state/app.tsx';
+import { TextArea } from '../TextArea.tsx';
 import { BoardChat } from './BoardChat.tsx';
 import { cardText } from './board.ts';
 import { RepoPicker } from './RepoPicker.tsx';
 
 export function BoardEditor({
   board,
-  phone,
   initial,
   column,
   repo,
@@ -34,7 +34,6 @@ export function BoardEditor({
   board: TaskBoard;
   initial?: BoardTask;
   column: string;
-  phone: boolean;
   repo?: RepoInfo | RecentRepo;
   sessions: SessionSummary[];
   close: () => void;
@@ -136,18 +135,16 @@ export function BoardEditor({
               label="Copy task"
               text={() => cardText({ ...initial, title, description, criteria })}
             />
-            {!phone && (
-              <IconButton
-                icon="archive"
-                ghost
-                size="s"
-                label={dirty ? 'Save changes before archiving' : 'Archive task'}
-                disabled={busy || dirty || stale}
-                onClick={async () => {
-                  if (await archive(board.repoId, initial.revision, initial.id)) close();
-                }}
-              />
-            )}
+            <IconButton
+              icon="archive"
+              ghost
+              size="s"
+              label={dirty ? 'Save changes before archiving' : 'Archive task'}
+              disabled={busy || dirty || stale}
+              onClick={async () => {
+                if (await archive(board.repoId, initial.revision, initial.id)) close();
+              }}
+            />
           </>
         )
       }
@@ -221,7 +218,7 @@ export function BoardEditor({
         </label>
         <label className="plan-label">
           Description
-          <textarea
+          <TextArea
             className="plan-input"
             rows={3}
             maxLength={20000}
@@ -257,7 +254,7 @@ export function BoardEditor({
             }
           />
         )}
-        {task && repo && !phone && (
+        {task && repo && (
           <BoardChat
             board={board}
             repo={repo}
@@ -267,9 +264,7 @@ export function BoardEditor({
             close={close}
           />
         )}
-        {dirty && !!task && !phone && (
-          <div className="sm t2">Save changes before linking a chat or archiving.</div>
-        )}
+        {dirty && !!task && <div className="sm t2">Save changes before linking a chat or archiving.</div>}
       </div>
       {confirm && (
         <ConfirmModal

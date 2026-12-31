@@ -437,13 +437,6 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
     d.ctx.auth.policy.removeOrigin('https://studio-mac.tail1234.ts.net');
   });
 
-  it('serves the manifest with no token in it', async () => {
-    const r = await fetch(`${d.url}/manifest.webmanifest`);
-    expect(r.headers.get('content-type')).toContain('manifest+json');
-    const m = (await r.json()) as { start_url: string; display: string; id: string };
-    expect(m).toMatchObject({ start_url: '/', display: 'standalone', id: '/' });
-  });
-
   it('signals when the last question listener leaves a device with another socket open', async () => {
     const { desk, phone, token, deviceId } = await pairPhone('Multiple sockets');
     const background = await connect(d.url, { token });
@@ -538,36 +531,17 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
     ).toMatchObject({ ok: true });
     expect(await phone.call('push.native.summary', { enabled: true })).toMatchObject({ ok: true });
     expect(devices.get(deviceId).nativePush?.activities).toEqual({ 'cadre-inbox': signed('f') });
-    expect(await phone.call('push.unsubscribe')).toMatchObject({ ok: true });
-    expect(devices.get(deviceId).nativePush).toBeUndefined();
     desk.ws.close();
     phone.ws.close();
   });
 
-  it('push: only devices subscribe, only to real push services', async () => {
+  it('push: only the desktop allows notifications', async () => {
     const { desk, phone, deviceId } = await pairPhone('Push phone');
-    expect((await phone.call('push.status')).result).toMatchObject({ allowed: false });
+    expect((await phone.call('push.status')).result).toMatchObject({ subscribed: false, allowed: false });
     const permission = { deviceId, allowed: true };
     expect((await phone.call('devices.allowNotifications', permission)).ok).toBe(false);
     expect((await desk.call('devices.allowNotifications', permission)).ok).toBe(true);
     expect((await phone.call('push.status')).result).toMatchObject({ allowed: true });
-    const key = (await phone.call('push.vapidKey')).result as { publicKey: string };
-    expect(Buffer.from(key.publicKey, 'base64url')).toHaveLength(65);
-    const keys = { p256dh: key.publicKey, auth: 'AAAAAAAAAAAAAAAAAAAAAA' };
-    expect(
-      await phone.call('push.subscribe', { endpoint: 'https://169.254.169.254/latest', keys }),
-    ).toMatchObject({ ok: false, error: { code: 'bad_request' } });
-    expect(
-      await desk.call('push.subscribe', { endpoint: 'https://web.push.apple.com/abc', keys }),
-    ).toMatchObject({ ok: false, error: { code: 'bad_request' } });
-    expect(
-      await phone.call('push.subscribe', { endpoint: 'https://web.push.apple.com/abc', keys }),
-    ).toMatchObject({
-      ok: true,
-    });
-    expect(await phone.call('push.status')).toMatchObject({ result: { subscribed: true } });
-    await phone.call('push.unsubscribe');
-    expect(await phone.call('push.status')).toMatchObject({ result: { subscribed: false } });
     desk.ws.close();
     phone.ws.close();
   });

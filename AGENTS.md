@@ -3,13 +3,19 @@
 Read this before writing code. Then read the README of the area you touch. Architecture: `docs/ARCHITECTURE.md`
 (§2 module map, §9 known gaps). Decisions: `docs/DECISIONS.md`. Background research: `docs/research/`.
 
+## Phone UI lives only in cadrePhone
+
+**This repo has no phone UI. Do not add any.** It holds the desktop UI, the daemon and the shared contracts the
+iPhone app uses. Make phone changes in `LinusWestling/cadrePhone` (`packages/ui` there); they reach phones through
+TestFlight. A change here to the daemon or `packages/shared` must keep installed iPhone builds working.
+
 ## Start with the owner
 
 - Trace the failing path through the table below. Identify the state that changes, its writer, the event or
   return value that confirms the change, and the readers that can still be active. Check recent fixes and
   existing tests for that path. Reproduce the failure before changing behaviour.
 - Fix the first incorrect transition in its owner. A screen can change presentation. Shared policy, retries,
-  deduplication and recovery belong beside the state they govern. Check desktop, native view and phone consumers
+  deduplication and recovery belong beside the state they govern. Check desktop, native view and iPhone (cadrePhone) consumers
   before changing a shared contract. Keep unrelated cleanup separate.
 - For async work, decide who cancels it and which result wins. Cover both the successful path and the relevant
   interruption (switching chats or repos, reconnect, late reply, duplicate event, archive or shutdown).
@@ -43,7 +49,7 @@ Read this before writing code. Then read the README of the area you touch. Archi
 | Preview / dev server | `packages/ui/src/tabs/preview/PreviewTab.tsx`, `packages/ui/src/domains/preview/DevServerPane.tsx`, `packages/daemon/src/modules/devserver/index.ts` |
 | Settings | `packages/ui/src/features/settings/SettingsPage.tsx`, `packages/ui/src/domains/settings/data.ts`, `packages/daemon/src/modules/settings/index.ts` |
 | Theme / accent colour | `packages/ui/src/design/tokens.css` (`--accent-h`), `packages/ui/src/state/accentHue.ts`, `packages/ui/src/domains/settings/ThemeControl.tsx` |
-| Phone pairing / sessions / chat | `packages/ui/src/features/phone/PhoneApp.tsx`, `packages/ui/src/features/phone/PhoneMain.tsx`, `packages/ui/src/features/phone/README.md` |
+| iPhone app: pairing, access, push (screens are in cadrePhone) | `packages/daemon/src/modules/remote/index.ts`, `packages/shared/src/methods/remote.ts`, `packages/shared/src/connectAccess.ts` |
 | Remote access / devices | `packages/ui/src/features/remote/RemoteOverlay.tsx`, `packages/ui/src/domains/remote/data.ts`, `packages/daemon/src/modules/remote/index.ts` |
 | Electron shell / updater | `apps/desktop/src/main.ts`, `apps/desktop/src/daemon.ts`, `apps/desktop/src/updater.ts` |
 | Mock agent / scenarios | `packages/mock-agent/src/cli.ts`, `packages/mock-agent/src/personas.ts`, `packages/mock-agent/scenarios/README.md` |
@@ -71,7 +77,7 @@ Read this before writing code. Then read the README of the area you touch. Archi
 |---|---|---|
 | `packages/shared` | zod contracts: domain types, RPC tables (`src/methods/<domain>.ts`), events, protocol | nothing |
 | `packages/daemon` | Node process with all product logic | `shared` |
-| `packages/ui` | React app, same bundle on desktop and phone | `shared` only |
+| `packages/ui` | React app for the desktop window (no phone UI) | `shared` only |
 | `packages/mock-agent` | fake ACP agent + fake Claude TUI for dev/QA | `shared` |
 | `apps/desktop` | Electron shell: starts the daemon, opens the window. No product logic | `shared` |
 
@@ -91,7 +97,7 @@ the other files listed in `modules/README.md` as contracts (`agents/backend.ts`,
   |---|---|
   | `shell/` | Mounts tabs and features, including app prompts |
   | `tabs/<tab>/`, `features/<feature>/` | One screen each. No imports between screens. Use a request channel in state for cross-screen actions. |
-  | `domains/<domain>/` | Data hooks, shared behaviour and presentation. Put shared desktop and phone logic here. |
+  | `domains/<domain>/` | Data hooks, shared behaviour and presentation. Put logic that two screens need here. |
   | `state/` | App context, workspace selection, navigation, theme and cross-screen requests. No domain imports. |
   | `api/` | Connection, live stores, hooks and actions. `AppProvider` injects the client, connection status and error toast through `ApiContext`. |
   | `design/` | Kit and hooks. Only React, React DOM and shared types. |
@@ -106,7 +112,7 @@ the other files listed in `modules/README.md` as contracts (`agents/backend.ts`,
   paths in the diff.
 
 ## Before writing UI
-- Check `design/README.md` and `domains/*` first. Modal/ConfirmModal, Popover/PortalPopover/Menu, Sheet, Toggle,
+- Check `design/README.md` and `domains/*` first. Modal/ConfirmModal, Popover/PortalPopover/Menu, Toggle,
   Checkbox, Segmented, IconButton, PanelHeader, Disclosure, Empty, Glyph, Meter, Dot, Icon/Avatar and the hooks in
   `design/hooks/` (useEscape, usePopover, useMedia, useNow, usePref, useDragResize …) already exist.
 - Missing a building block? Extend the kit in `design/` (and its README), don't inline markup in a screen.
@@ -114,7 +120,6 @@ the other files listed in `modules/README.md` as contracts (`agents/backend.ts`,
   New domain data → add a store/hook to that domain's `data.ts`.
 - Mutations: `useAction` from `api/action.ts` (busy flag + error toast).
 - Pure logic: `domains/<domain>/logic.ts` (or a screen-local `*.ts`) with a colocated `*.test.ts`.
-- Desktop and phone render the same domain pieces; a phone view must not reimplement desktop logic.
 - Styles: tokens and classes from `design/*.css`. Inline `style` only for dynamic values (positions, `--v`, `--pc`).
 
 ## Before adding daemon code

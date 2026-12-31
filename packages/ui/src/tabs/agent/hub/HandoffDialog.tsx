@@ -12,6 +12,7 @@ import { Checkbox } from '../../../design/controls.tsx';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
 import { Modal } from '../../../design/Modal.tsx';
 import { useAgents } from '../../../domains/agents/data.ts';
+import { TextArea } from '../../../domains/TextArea.tsx';
 import { useApp } from '../../../state/app.tsx';
 import { handoffClash } from './handoff.ts';
 import '../../../domains/sessions/components/hub.css';
@@ -130,7 +131,7 @@ export function HandoffDialog({
       </div>
       <div className="field">
         <span className="lbl t2 sm hub-lbl">Summary</span>
-        <textarea
+        <TextArea
           className="in ta"
           rows={4}
           value={summary}

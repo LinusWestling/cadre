@@ -10,7 +10,7 @@ import { expect, it, vi } from 'vitest';
 import { OriginPolicy } from '../packages/daemon/src/server/auth.ts';
 import { createHttpHandler } from '../packages/daemon/src/server/http.ts';
 import { tempDir } from '../packages/daemon/test/support/tmp.ts';
-import { showChatHtml } from '../packages/ui/src/domains/sessions/deviceHtml.ts';
+import { showChatHtml } from '../packages/ui/src/domains/sessions/htmlFrame.ts';
 
 const chrome = [
   process.env.CHROME_BIN,

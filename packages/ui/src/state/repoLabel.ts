@@ -1,6 +1,6 @@
 /**
- * One name for a workspace everywhere it is shown (top-bar pill, switcher, sidebar group headings, folder review,
- * phone): its folder name, or "parent/name" when that alone would be ambiguous: the name is a generic one
+ * One name for a workspace everywhere it is shown (top-bar pill, switcher, sidebar group headings, folder
+ * review): its folder name, or "parent/name" when that alone would be ambiguous: the name is a generic one
  * ("app", "src", "web" ...) or another known workspace has the same name.
  */
 export interface Labelled {

@@ -16,7 +16,6 @@ import type { Logger } from '../../core/log.ts';
 import type { NativeAlert, NativePushSender } from './apns.ts';
 import type { Devices, NativePushRegistration } from './devices.ts';
 import { Gather, type GatherTiming } from './gather.ts';
-import type { DeclarativePush, WebPushSender } from './webpush.ts';
 
 /** What the lock screen may show (§4.7, NOTES q18): repo and session names only. Never commands or code. */
 export interface PushNote {
@@ -25,7 +24,7 @@ export interface PushNote {
   body: string;
   sessionId: string;
   approval?: Omit<NonNullable<NativeAlert['approval']>, 'authenticate'>;
-  /** Path + query inside the app, e.g. `/?session=abc`. */
+  /** Path + query inside the phone app, e.g. `/?session=abc`. */
   path: string;
   /** Replaces an undelivered push with the same topic. */
   topic: string;
@@ -132,7 +131,7 @@ type QuestionEvent = 'permission.requested' | 'native.attention';
 interface OpenQuestion {
   note: PushNote;
   event: QuestionEvent;
-  /** Only phones subscribed to push when the question arrived. Remove each before sending. */
+  /** Only phones registered for push when the question arrived. Remove each before sending. */
   waiting: Set<string>;
 }
 
@@ -145,13 +144,10 @@ export interface NotifierDeps {
   bus: EventBus;
   log: Logger;
   devices: Devices;
-  sender: () => Promise<WebPushSender>;
-  nativeSender?: () => Promise<NativePushSender>;
+  sender: () => Promise<NativePushSender>;
   repoName: (repoId: string) => string;
-  /** Remote app origin (navigate URLs must be absolute and on the PWA's origin). */
-  appOrigin: () => string;
   /** Devices receiving the event in the app. A background socket may not subscribe to it. */
-  connectedDeviceIds: (topic?: 'session.updated' | QuestionEvent) => Set<string>;
+  connectedDeviceIds: (topic: 'session.updated' | QuestionEvent) => Set<string>;
   sessions: () => SessionSummary[];
   /** Can the parent agent answer this request? */
   agentMayAnswer?: (request: PermissionRequest) => boolean;
@@ -397,11 +393,8 @@ export class PushNotifier {
     }
   }
 
-  /** Prefer native push when a paired phone also has a web subscription. */
   #targets() {
-    const d = this.#d;
-    const native = d.nativeSender ? d.devices.nativePushTargets() : [];
-    return new Map([...d.devices.pushTargets(), ...native].map((target) => [target.deviceId, target]));
+    return new Map(this.#d.devices.nativePushTargets().map((target) => [target.deviceId, target]));
   }
 
   /** Goes out with whatever else comes in the next seconds, unless it is dealt with first. */
@@ -413,20 +406,15 @@ export class PushNotifier {
       return;
     }
     const question = this.#questions.get(note.topic);
-    const targets = this.#targets();
-    const webLive = d.connectedDeviceIds(question?.event);
-    const nativeLive = question ? webLive : d.connectedDeviceIds('session.updated');
     // A phone that is on right now shows it in the app.
-    const to = [...(question?.waiting ?? targets.keys())].filter((id) => {
-      const target = targets.get(id);
-      return !target || !('registration' in target ? nativeLive : webLive).has(id);
-    });
+    const live = d.connectedDeviceIds(question?.event ?? 'session.updated');
+    const to = [...(question?.waiting ?? this.#targets().keys())].filter((id) => !live.has(id));
     if (!to.length) return;
     this.#queued.set(note.topic, { note, to: new Set(to) });
     this.#gather.add();
   }
 
-  /** One push per phone. Dispatch independently so an unavailable web endpoint cannot hold up an iPhone alert. */
+  /** One push per phone, each dispatched on its own. */
   #flush(): void {
     const d = this.#d;
     const queued = [...this.#queued.values()];
@@ -440,24 +428,21 @@ export class PushNotifier {
         continue;
       }
       const question = this.#questions.get(note.topic);
-      const webLive = d.connectedDeviceIds(question?.event);
-      const nativeLive = question ? webLive : d.connectedDeviceIds('session.updated');
+      const live = d.connectedDeviceIds(question?.event ?? 'session.updated');
       for (const id of question?.waiting ?? to) {
         const target = targets.get(id);
         if (!target || (question && !d.devices.notificationPreferences(id).standard.approval)) {
           question?.waiting.delete(id);
           continue;
         }
-        if (('registration' in target ? nativeLive : webLive).has(id)) continue;
+        if (live.has(id)) continue;
         question?.waiting.delete(id);
         byDevice.set(id, [...(byDevice.get(id) ?? []), { note, question }]);
       }
     }
     for (const [id, items] of byDevice) {
       const target = targets.get(id);
-      if (!target) continue;
-      if ('registration' in target) void this.#native(items, id, target.registration);
-      else void this.#web(items, id, target.sub.endpoint);
+      if (target) void this.#push(items, id, target.registration);
     }
   }
 
@@ -488,39 +473,13 @@ export class PushNotifier {
     return preferences;
   }
 
-  async #web(items: Item[], id: string, endpoint: string): Promise<void> {
-    const d = this.#d;
-    try {
-      const sender = await d.sender();
-      const sub = d.devices.pushTargets().find((t) => t.deviceId === id)?.sub;
-      if (!sub || sub.endpoint !== endpoint) return;
-      const note = this.#still(items, id);
-      if (!note) return;
-      const msg: DeclarativePush = {
-        web_push: 8030,
-        notification: {
-          title: note.title,
-          body: note.body,
-          navigate: new URL(note.path, d.appOrigin()).href,
-          tag: note.topic,
-        },
-      };
-      const r = await sender.send(sub, msg, { ttl: note.ttl, topic: note.topic });
-      if (r.gone) await d.devices.dropPushEndpoint(sub.endpoint);
-      if (!r.ok) d.log.warn('push refused', { status: r.status, device: id });
-    } catch (e) {
-      this.#again(items, id);
-      d.log.warn('push not sent', { device: id, error: String(e) });
-    }
-  }
-
-  async #native(all: Item[], id: string, original: NativePushRegistration): Promise<void> {
+  async #push(all: Item[], id: string, original: NativePushRegistration): Promise<void> {
     const d = this.#d;
     let items = all;
     try {
-      const sender = await d.nativeSender?.();
+      const sender = await d.sender();
       if (d.connectedDeviceIds('session.updated').has(id)) items = items.filter((i) => i.question);
-      if (!sender || !items.length) return;
+      if (!items.length) return;
       // ActivityKit token updates replace the registration object, but the phone is still paired.
       const target = d.devices.nativePushTargets().find((t) => t.deviceId === id);
       const registration = target?.registration;

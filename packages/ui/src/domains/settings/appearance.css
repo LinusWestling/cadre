@@ -27,7 +27,7 @@
 .look-gallery .look-label{margin:10px 0 5px}
 .look-caption{color:var(--text-2);font-size:12px}
 .look-caption b{color:var(--text);margin-right:6px}
-.look.quick .look-controls,.acct .look-controls,.pbody .look-controls{padding:0;border:0;background:none}
+.look.quick .look-controls,.acct .look-controls{padding:0;border:0;background:none}
 .quick .look-options{gap:5px}
 .quick .look-options button.bare{border:1px solid var(--line);border-radius:var(--r1);padding:7px;align-items:center}
 .quick .look-options button[aria-pressed=true]{background:var(--ac-soft);border-color:var(--ac-line)}

@@ -55,6 +55,13 @@ export const noDevices: DeviceAuthority = {
 };
 
 /**
+ * Is this request for a loopback name: Electron, `npm run dev`, or a tool on this computer? The remote providers
+ * keep the public Host, so anything else came through them.
+ */
+export const isLoopbackHost = (host: string | undefined): boolean =>
+  /^(127\.0\.0\.1|localhost|\[::1\]):\d+$/.test((host ?? '').toLowerCase());
+
+/**
  * Host header allow-list (DNS-rebinding defence) and Origin check (cross-site WebSocket
  * hijacking defence). A page on any other origin must never reach the daemon, even on loopback.
  */

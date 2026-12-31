@@ -31,7 +31,7 @@ function Decision({ req, open }: { req: PermissionRequest; open: OpenTranscript 
       </b>
       {detail.length > 0 && <pre>{detail.join('\n')}</pre>}
       {inline ? (
-        <PermissionButtons req={req} state={state} layout="stack" short />
+        <PermissionButtons req={req} state={state} layout="stack" />
       ) : (
         <button type="button" className="btn" onClick={() => open(req.sessionId)}>
           Review in Chat <Icon name="cr" />

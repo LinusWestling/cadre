@@ -23,7 +23,7 @@ export const connectorsStore = createLiveValue({
   on: { 'connectors.changed': (list) => list },
 });
 
-export function useConnectorList() {
+function useConnectorList() {
   const { value, error, reload, loading } = useLiveValue(connectorsStore);
   return { connectors: value, error, reload, loading };
 }

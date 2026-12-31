@@ -4,8 +4,8 @@ import { useAction } from '../../../api/action.ts';
 import { Checkbox, IconButton } from '../../../design/controls.tsx';
 import { Icon } from '../../../design/Icon.tsx';
 import { Modal } from '../../../design/Modal.tsx';
-import { Sheet } from '../../../design/Sheet.tsx';
 import { useApp } from '../../../state/app.tsx';
+import { TextArea } from '../../TextArea.tsx';
 import { type TaskEdit, useDismissTaskOffer, useRepoTasks, useSaveTask } from '../data.ts';
 import {
   type Criterion,
@@ -46,26 +46,17 @@ interface EditorProps {
   onClose: (saved: boolean) => void;
 }
 
-export function TaskEditor({ phone, ...props }: EditorProps & { phone?: boolean }) {
+export function TaskEditor(props: EditorProps) {
   const [initial] = useState(() => props.task);
   const title = props.evidenceOnly ? 'Attach evidence' : initial ? 'Edit task' : 'Create repository task';
   const [save, busy] = useSaveTask(props.session.id);
   const cancel = () => {
     if (!busy) props.onClose(false);
   };
-  const form = (
-    <>
+  return (
+    <Modal title={title} onClose={cancel} testId="task-edit">
       {!initial && !props.task && <LinkTask session={props.session} onLinked={() => props.onClose(true)} />}
       <TaskForm {...props} initial={initial} save={save} busy={busy} />
-    </>
-  );
-  return phone ? (
-    <Sheet title={title} onClose={cancel} testId="ph-task-edit">
-      {form}
-    </Sheet>
-  ) : (
-    <Modal title={title} onClose={cancel} testId="task-edit">
-      {form}
     </Modal>
   );
 }
@@ -295,7 +286,7 @@ export function CriteriaEditor({
               {evidenceOnly ? (
                 <span className="pre-wrap">{criterion.text}</span>
               ) : (
-                <textarea
+                <TextArea
                   className="in grow"
                   rows={1}
                   aria-label={`Criterion ${index + 1}`}
@@ -318,7 +309,7 @@ export function CriteriaEditor({
               )}
             </div>
             {showEvidence && (
-              <textarea
+              <TextArea
                 className="in"
                 rows={1}
                 aria-label={`Evidence for criterion ${index + 1}`}

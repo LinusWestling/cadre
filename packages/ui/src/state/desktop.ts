@@ -2,7 +2,7 @@ import type { DesktopBridge } from '@aieditor/shared';
 
 export type { DesktopBridge, UpdateEvent } from '@aieditor/shared';
 
-/** Bridge exposed by the Electron preload (apps/desktop/src/preload.cts). Absent in a browser or on the phone. */
+/** Bridge exposed by the Electron preload (apps/desktop/src/preload.cts). Absent in a browser. */
 export const desktop: DesktopBridge | undefined = (
   globalThis.window as (Window & { desktopBridge?: DesktopBridge }) | undefined
 )?.desktopBridge;

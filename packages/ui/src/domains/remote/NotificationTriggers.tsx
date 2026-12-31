@@ -10,21 +10,13 @@ const TRIGGERS = [
   },
 ];
 
-export function NotificationTriggers({ rows = false }: { rows?: boolean }) {
-  if (rows)
-    return TRIGGERS.map(({ title, description }) => (
-      <div className="settings-row" key={title}>
-        <span className="stack grow">
-          <b>{title}</b>
-          <span className="t3 xs">{description}</span>
-        </span>
-      </div>
-    ));
-  return (
-    <ul className="notification-triggers t2 sm">
-      <li>Permission needed</li>
-      <li>Questions</li>
-      <li>Completed</li>
-    </ul>
-  );
+export function NotificationTriggers() {
+  return TRIGGERS.map(({ title, description }) => (
+    <div className="settings-row" key={title}>
+      <span className="stack grow">
+        <b>{title}</b>
+        <span className="t3 xs">{description}</span>
+      </span>
+    </div>
+  ));
 }

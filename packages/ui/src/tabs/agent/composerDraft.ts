@@ -1,3 +1,4 @@
+import { plainText } from '@aieditor/shared';
 import { type PromptImage, restoreDraft } from '../../domains/sessions/logic.ts';
 
 /**
@@ -25,9 +26,9 @@ function local(): DraftStorage | null {
 export function readDraft(key: string | undefined, s: DraftStorage | null = local()): string {
   if (!key) return '';
   const pending = unsaved.get(key);
-  if (pending !== undefined) return pending;
+  if (pending !== undefined) return plainText(pending);
   try {
-    return s?.getItem(PREFIX + key) ?? '';
+    return plainText(s?.getItem(PREFIX + key) ?? '');
   } catch {
     return '';
   }
