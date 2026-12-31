@@ -7,17 +7,19 @@ import {
   type ClientRole,
   type ConnectScope,
   connectorSummary,
+  connectReplyTravel,
   DESKTOP_ONLY_TOPICS,
   type EventTopic,
   HELLO_TIMEOUT_MS,
   isConnectTopic,
   PROTOCOL_VERSION,
+  type RpcError,
   type RpcResponse,
   type ServerFrame,
   WS_PATH,
 } from '@aieditor/shared';
 import { type WebSocket, WebSocketServer } from 'ws';
-import { connectItem } from '../core/connectPolicy.ts';
+import { connectItem, fitsConnectMessage } from '../core/connectPolicy.ts';
 import type { EventBus } from '../core/events.ts';
 import type { Logger } from '../core/log.ts';
 import type { Router } from '../core/router.ts';
@@ -199,7 +201,7 @@ export class WsServer {
         if (connect) {
           joined.connect = connect;
           // Read per request, not once: an entitlement can expire or be withdrawn while this socket stays open.
-          joined.connectScope = () => this.#deps.entitlements?.scope(joined.deviceId) ?? 'restricted';
+          joined.connectScope = () => this.#deps.entitlements?.scope(joined.deviceId) ?? 'limited';
         }
         this.#clients.add(joined);
         ws.on('pong', () => {
@@ -228,7 +230,7 @@ export class WsServer {
         if (Array.isArray(topics)) {
           const role = client.role;
           const previous = client.topics;
-          const scope = client.connectScope?.() ?? 'restricted';
+          const scope = client.connectScope?.() ?? 'limited';
           client.topics = new Set(
             strings(topics).filter(
               (t) =>
@@ -240,7 +242,7 @@ export class WsServer {
           // A restricted Connect caller must name its sessions; parity may follow every session like a direct device.
           client.sessions = Array.isArray(sessions)
             ? new Set(strings(sessions))
-            : connect && scope === 'restricted'
+            : connect && scope === 'limited'
               ? new Set()
               : null;
           if (client.deviceId && droppedQuestions(previous, client.topics))
@@ -268,7 +270,7 @@ export class WsServer {
       if (ws.readyState !== ws.OPEN || (client.revoked && !self)) return;
       const reply: RpcResponse = { type: 'res', id: msg.id, ...out };
       if (client.revoked && ws instanceof ConnectSocket) return ws.endWithReply(CLOSE.revoked, reply);
-      this.#respond(client, reply, msg.method === 'git.status' && out.ok);
+      this.#respond(client, reply, msg.method);
       if (client.revoked) ws.close(CLOSE.revoked, 'revoked');
     });
     ws.on('close', () => {
@@ -408,9 +410,9 @@ export class WsServer {
     const json = eventJson(e);
     if (c.ws instanceof ConnectSocket) {
       // Both the subscription and the local entitlement can change while an event is queued.
-      const scope = c.connectScope?.() ?? 'restricted';
+      const scope = c.connectScope?.() ?? 'limited';
       if (c.connect?.signal.aborted || !isConnectTopic(e.topic, scope)) return;
-      const parity = scope === 'parity';
+      const parity = scope === 'full';
       const id = filteredSession(e);
       if (!c.topics.has(e.topic) && !(parity && c.topics.has('*'))) return;
       if (id !== null && !(c.sessions?.has(id) ?? parity)) return;
@@ -426,9 +428,17 @@ export class WsServer {
   }
 
   /** Answer a request, after the events that came before the answer. */
-  #respond(c: Client, frame: ServerFrame, status = false): void {
+  #respond(c: Client, frame: RpcResponse, method = '') {
     c.queue?.flush();
-    this.#send(c.ws, frame, status);
+    if (!(c.ws instanceof ConnectSocket)) return this.#send(c.ws, frame);
+    const json = JSON.stringify(frame);
+    if (c.ws.send(json, frame.ok ? connectReplyTravel(method, frame.result) : undefined)) return;
+    if (c.ws.readyState !== c.ws.OPEN) return;
+    // The phone still gets an answer, and the connection its other traffic.
+    const error: RpcError = fitsConnectMessage(json)
+      ? { code: 'rate_limited', message: 'Other files are still on their way. Try again in a moment.' }
+      : { code: 'unsupported', message: 'This is too large for the phone. Open it on the computer.' };
+    this.#send(c.ws, { type: 'res', id: frame.id, ok: false, error });
   }
 
   #pingAll(): void {
@@ -444,19 +454,8 @@ export class WsServer {
     }
   }
 
-  #send(ws: WebSocket | ConnectSocket, frame: ServerFrame, status = false): void {
-    const json = JSON.stringify(frame);
-    if (ws instanceof ConnectSocket && frame.type === 'res' && Buffer.byteLength(json) > 768 * 1024)
-      ws.send(
-        JSON.stringify({
-          type: 'res',
-          id: frame.id,
-          ok: false,
-          error: { code: 'unsupported', message: 'Open this large result on the desktop.' },
-        }),
-      );
-    else if (ws instanceof ConnectSocket) ws.send(json, status);
-    else ws.send(json);
+  #send(ws: WebSocket | ConnectSocket, frame: ServerFrame): void {
+    ws.send(JSON.stringify(frame));
   }
 
   /** Close a revoked device's connections at once (st-revoke). */

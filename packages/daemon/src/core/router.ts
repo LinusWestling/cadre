@@ -63,7 +63,7 @@ export class Router {
       if (!isMethodName(method)) throw new RpcFailure('not_found', `unknown method ${method}`);
       if (caller.connect) {
         // Revocation, role and pairing hold in every scope; only the Connect-only allowlist is scope-dependent.
-        const scope = caller.connectScope?.() ?? 'restricted';
+        const scope = caller.connectScope?.() ?? 'limited';
         if (
           caller.connect.aborted ||
           caller.role !== 'device' ||

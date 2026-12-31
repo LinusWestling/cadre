@@ -85,10 +85,10 @@ export class ConnectEntitlements {
   }
 
   scope(deviceId: string | undefined): ConnectScope {
-    if (!this.#enabled || this.#record?.account !== this.#account) return 'restricted';
+    if (!this.#enabled || this.#record?.account !== this.#account) return 'limited';
     const now = this.#now();
-    if (now < this.#readAt || now - this.#readAt >= REFRESH_MS) return 'restricted';
-    return entitled(this.#record, deviceId, now) ? 'parity' : 'restricted';
+    if (now < this.#readAt || now - this.#readAt >= REFRESH_MS) return 'limited';
+    return entitled(this.#record, deviceId, now) ? 'full' : 'limited';
   }
 
   async load(): Promise<void> {

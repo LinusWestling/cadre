@@ -5,8 +5,13 @@ import { peerIdFromPublicKey, peerIdFromString } from '@libp2p/peer-id';
 import { AbstractMessageStream } from '@libp2p/utils';
 import type { Uint8ArrayList } from 'uint8arraylist';
 import { APP_SLUG } from './app.ts';
-import { ConnectFrames } from './connectFrames.ts';
+import type { ConnectTravel } from './connectContent.ts';
+import { CONNECT_MESSAGE_MAX, ConnectFrames } from './connectFrames.ts';
+import { ConnectPacer } from './connectPace.ts';
 import type { RpcResponse } from './protocol.ts';
+
+export * from './connectPairing.ts';
+export { CONNECT_MESSAGE_MAX, ConnectPacer };
 
 export interface ConnectIdentity {
   privateKey: Uint8Array;
@@ -39,14 +44,19 @@ interface Options extends ConnectIdentity {
   side: 'phone' | 'desktop';
   /** Synchronously accept a bounded binary message or throw to disconnect. */
   write(data: Uint8Array): void;
-  /** Optional completion of writes accepted by the transport. */
+  /** Optional completion of writes accepted by the transport. The next message waits for it. */
   drain?(): Promise<void> | undefined;
+  /** One per route and direction, kept across redials. */
+  pacer?: ConnectPacer;
   ready(): void;
   message(json: string): void;
   close(authenticatedCode?: number, reason?: string): void;
 }
 
 const FINAL_DRAIN_MS = 250;
+/** What one Noise message carries. Each becomes one socket message, 18 bytes longer. */
+const NOISE_TEXT = 65519;
+const NOISE_OVERHEAD = 18;
 
 const noop = () => {};
 const silent: Logger = Object.assign(noop, {
@@ -58,18 +68,21 @@ const silent: Logger = Object.assign(noop, {
 
 class Wire extends AbstractMessageStream {
   private readonly write: Options['write'];
-  constructor(options: Options) {
+  private readonly pacer: ConnectPacer;
+  constructor(options: Options, pacer: ConnectPacer) {
     super({
       direction: options.side === 'phone' ? 'outbound' : 'inbound',
       maxReadBufferLength: 256 * 1024,
-      maxWriteBufferLength: 5 * 1024 * 1024,
+      maxWriteBufferLength: 256 * 1024,
       maxMessageSize: 65537,
       log: silent,
     });
     this.write = options.write;
+    this.pacer = pacer;
   }
 
   sendData(data: Uint8ArrayList) {
+    this.pacer.charge(data.byteLength);
     this.write(data.subarray());
     return { sentBytes: data.byteLength, canSendMore: true };
   }
@@ -84,12 +97,12 @@ class Wire extends AbstractMessageStream {
 
 /** One instance per open binary socket. No discovery, early data, muxers or resumption of crypto state. */
 export function channel(options: Options) {
-  const wire = new Wire(options);
+  const pacer = options.pacer ?? new ConnectPacer();
+  const wire = new Wire(options, pacer);
   const controller = new AbortController();
   const phone = options.side === 'phone';
   let frames: ConnectFrames | undefined;
   let timeout: ReturnType<typeof setTimeout> | undefined;
-  let sendFinal: ((code: number, reply?: RpcResponse, reason?: string) => void | Promise<void>) | undefined;
   let ending = false;
   let receivedCode: number | undefined;
   let receivedReason: string | undefined;
@@ -113,7 +126,7 @@ export function channel(options: Options) {
     const peerId = peerIdFromPublicKey(privateKey.publicKey);
     if (privateKey.type !== 'Ed25519' || remotePeer.type !== 'Ed25519' || peerId.equals(remotePeer))
       return close();
-    const protocol = noise({ prologueBytes: new TextEncoder().encode(`${APP_SLUG}-connect/v1`) })({
+    const protocol = noise({ prologueBytes: new TextEncoder().encode(`${APP_SLUG}-connect/v2`) })({
       privateKey,
       peerId,
       logger: { forComponent: () => silent },
@@ -126,38 +139,32 @@ export function channel(options: Options) {
     clearTimeout(timeout);
     const secure = result.connection;
     secure.addEventListener('close', close);
-    const send = (packet: Uint8Array) => {
-      if (!secure.send(packet)) throw new Error('Connect stream backpressure');
-      return options.drain?.();
+    // One Noise message at a time keeps a large packet from blocking the process or outrunning the relay.
+    const send = async (packet: Uint8Array) => {
+      for (let i = 0; i < packet.length; i += NOISE_TEXT) {
+        const part = packet.subarray(i, i + NOISE_TEXT);
+        await pacer.ready(part.length + NOISE_OVERHEAD);
+        if (controller.signal.aborted) return;
+        if (!secure.send(part)) throw new Error('Connect stream backpressure');
+        await options.drain?.();
+      }
     };
     frames = new ConnectFrames(
       phone,
       send,
       (json) => {
-        if (phone) {
-          const f = JSON.parse(json);
-          if (f.type === 'close') {
-            if (Number.isInteger(f.code) && f.code >= 4000 && f.code < 5000) {
-              receivedCode = f.code;
-              if (typeof f.reason === 'string') receivedReason = f.reason;
-            }
-            return close();
+        if (phone && json.startsWith('{"type":"close"')) {
+          const { code, reason } = JSON.parse(json);
+          if (Number.isInteger(code) && code >= 4000 && code < 5000) {
+            receivedCode = code;
+            if (typeof reason === 'string') receivedReason = reason;
           }
+          return close();
         }
         options.message(json);
       },
       close,
     );
-    if (!phone)
-      sendFinal = (code, reply, reason) => {
-        // Self-unpair may send its final receipt after packets already accepted by the transport.
-        const last = { type: 'close', code, reason };
-        const body = new TextEncoder().encode(JSON.stringify(reply ? [reply, last] : [last]));
-        const packet = new Uint8Array(body.length + 5);
-        new DataView(packet.buffer).setUint32(0, body.length + 1);
-        packet.set(body, 5);
-        return send(packet);
-      };
     secure.addEventListener('message', ({ data }) => {
       try {
         frames?.receive(data.subarray());
@@ -170,19 +177,14 @@ export function channel(options: Options) {
   void handshake().catch(close);
   return {
     close,
+    /** Desktop: an authenticated end. A self-unpair receipt may precede it in the same packet. */
     end(code: number, reply?: RpcResponse, reason?: string) {
       if (ending || controller.signal.aborted) return;
       ending = true;
-      frames?.stop();
-      try {
-        const pending = sendFinal?.(code, reply, reason);
-        if (pending) {
-          if (!controller.signal.aborted) timeout = setTimeout(close, FINAL_DRAIN_MS);
-          void pending.then(close, close);
-        } else close();
-      } catch {
-        close();
-      }
+      if (!frames || phone) return close();
+      const last = [...(reply ? [reply] : []), { type: 'close', code, reason }];
+      timeout = setTimeout(close, FINAL_DRAIN_MS);
+      void frames.finish(last.map((frame) => JSON.stringify(frame))).then(close, close);
     },
     receive(data: Uint8Array) {
       if (ending || controller.signal.aborted) return;
@@ -194,9 +196,11 @@ export function channel(options: Options) {
         close();
       }
     },
-    send(json: string, snapshot = false) {
-      if (!frames) return close();
-      frames.send(json, snapshot);
+    /** False: this frame is too large, or too much bulk already waits. The channel stays open. */
+    send(json: string, travel?: ConnectTravel): boolean {
+      if (frames) return frames.send(json, travel);
+      close();
+      return false;
     },
   };
 }

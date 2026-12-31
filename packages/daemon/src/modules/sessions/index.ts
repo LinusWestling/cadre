@@ -189,7 +189,7 @@ export function registerSessions(
   router.register('session.prompt', async (p, caller) => {
     const signal = caller.connect;
     const { sessionId } = p;
-    const parity = () => caller.connectScope?.() === 'parity';
+    const parity = () => caller.connectScope?.() === 'full';
     const needsParity =
       signal &&
       (!p.text.trim() ||

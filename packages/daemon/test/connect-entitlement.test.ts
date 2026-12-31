@@ -63,7 +63,7 @@ describe('entitled', () => {
 describe('ConnectEntitlements', () => {
   it('stays restricted without the beta switch, whatever the file says', async () => {
     const { entitlements } = await issued(record(), { enabled: false });
-    expect(entitlements.scope(DEVICE)).toBe('restricted');
+    expect(entitlements.scope(DEVICE)).toBe('limited');
   });
 
   it('reads the beta switch from the environment by default', async () => {
@@ -74,11 +74,11 @@ describe('ConnectEntitlements', () => {
       process.env[CONNECT_BETA_ENV] = '1';
       const on = new ConnectEntitlements({ dataDir, account: 'account-1', now: () => NOW });
       await on.load();
-      expect(on.scope(DEVICE)).toBe('parity');
+      expect(on.scope(DEVICE)).toBe('full');
       delete process.env[CONNECT_BETA_ENV];
       const off = new ConnectEntitlements({ dataDir, account: 'account-1', now: () => NOW });
       await off.load();
-      expect(off.scope(DEVICE)).toBe('restricted');
+      expect(off.scope(DEVICE)).toBe('limited');
     } finally {
       if (previous === undefined) delete process.env[CONNECT_BETA_ENV];
       else process.env[CONNECT_BETA_ENV] = previous;
@@ -90,7 +90,7 @@ describe('ConnectEntitlements', () => {
     for (const account of ['account-2', undefined]) {
       const current = new ConnectEntitlements({ dataDir, account, enabled: true, now: () => NOW });
       await current.load();
-      expect(current.scope(DEVICE)).toBe('restricted');
+      expect(current.scope(DEVICE)).toBe('limited');
     }
     vi.stubEnv('CADRE_PACKAGED', '1');
     try {
@@ -101,7 +101,7 @@ describe('ConnectEntitlements', () => {
         now: () => NOW,
       });
       await packaged.load();
-      expect(packaged.scope(DEVICE)).toBe('restricted');
+      expect(packaged.scope(DEVICE)).toBe('limited');
     } finally {
       vi.unstubAllEnvs();
     }
@@ -109,9 +109,9 @@ describe('ConnectEntitlements', () => {
 
   it('grants parity to the named device only', async () => {
     const { entitlements } = await issued(record());
-    expect(entitlements.scope(DEVICE)).toBe('parity');
-    expect(entitlements.scope('device-2')).toBe('restricted');
-    expect(entitlements.scope(undefined)).toBe('restricted');
+    expect(entitlements.scope(DEVICE)).toBe('full');
+    expect(entitlements.scope('device-2')).toBe('limited');
+    expect(entitlements.scope(undefined)).toBe('limited');
   });
 
   it('denies a missing, malformed, unknown or incomplete record', async () => {
@@ -127,16 +127,16 @@ describe('ConnectEntitlements', () => {
       null,
     ]) {
       const { entitlements } = await issued(contents as unknown);
-      expect(entitlements.scope(DEVICE)).toBe('restricted');
+      expect(entitlements.scope(DEVICE)).toBe('limited');
     }
   });
 
   it('drops the widened scope when the entitlement expires while a socket stays open', async () => {
     let now = NOW;
     const { entitlements } = await issued(record(), { now: () => now });
-    expect(entitlements.scope(DEVICE)).toBe('parity');
+    expect(entitlements.scope(DEVICE)).toBe('full');
     now = NOW + 2 * 60 * 60_000;
-    expect(entitlements.scope(DEVICE)).toBe('restricted');
+    expect(entitlements.scope(DEVICE)).toBe('limited');
   });
 
   it('refreshes while idle and cancels the refresh on shutdown', async () => {
@@ -144,11 +144,11 @@ describe('ConnectEntitlements', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     try {
       const stop = await entitlements.start();
-      expect(entitlements.scope(DEVICE)).toBe('parity');
+      expect(entitlements.scope(DEVICE)).toBe('full');
       await rm(path.join(dataDir, ENTITLEMENT_FILE));
       vi.advanceTimersByTime(1000);
       await stop();
-      expect(entitlements.scope(DEVICE)).toBe('restricted');
+      expect(entitlements.scope(DEVICE)).toBe('limited');
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
@@ -160,15 +160,15 @@ describe('ConnectEntitlements', () => {
     const { entitlements, dataDir } = await issued(record(), { now: () => now });
     await rm(path.join(dataDir, ENTITLEMENT_FILE));
     now += 60_000;
-    expect(entitlements.scope(DEVICE)).toBe('restricted');
+    expect(entitlements.scope(DEVICE)).toBe('limited');
     await entitlements.load();
   });
 
   it('drops the widened scope once the record is withdrawn', async () => {
     const { entitlements, dataDir } = await issued(record());
-    expect(entitlements.scope(DEVICE)).toBe('parity');
+    expect(entitlements.scope(DEVICE)).toBe('full');
     await rm(path.join(dataDir, ENTITLEMENT_FILE));
     await entitlements.load();
-    expect(entitlements.scope(DEVICE)).toBe('restricted');
+    expect(entitlements.scope(DEVICE)).toBe('limited');
   });
 });

@@ -1,6 +1,10 @@
 import type { ChatItem, MethodResult, SessionSummary } from '@aieditor/shared';
 import { fail } from './errors.ts';
 
+/** One encrypted message. The channel refuses a larger one, brackets included. */
+const MESSAGE_BYTES = 16 * 1024 * 1024;
+export const fitsConnectMessage = (json: string) => Buffer.byteLength(json) + 2 <= MESSAGE_BYTES;
+
 const ITEM_BYTES = 256 * 1024;
 const PAGE_BYTES = 512 * 1024;
 

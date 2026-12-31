@@ -3,6 +3,7 @@ import {
   APP_SLUG,
   type ConnectChannel,
   type ConnectIdentity,
+  type ConnectTravel,
   connectProtocol,
   type RpcResponse,
 } from '@aieditor/shared';
@@ -11,7 +12,6 @@ import WebSocket from 'ws';
 export interface ConnectHost {
   /** Supplied only by an opted-in, trusted host. No environment, renderer or relay configuration. */
   credentials(signal: AbortSignal): Promise<(ConnectIdentity & { grant: string; expiresAt?: number }) | null>;
-  compressStatus?: boolean;
 }
 
 /** Stop the transport, and restart it after sign-in, purchase, restore, recovery or a resumed computer. */
@@ -57,27 +57,21 @@ export class ConnectSocket extends EventEmitter {
   readyState = 1;
   readonly peer: string;
   readonly #channel: ConnectChannel;
-  readonly #compressStatus: boolean;
   readonly #raw: Pick<WebSocket, 'bufferedAmount'>;
 
-  constructor(
-    peer: string,
-    channel: ConnectChannel,
-    raw: Pick<WebSocket, 'bufferedAmount'>,
-    compressStatus: boolean,
-  ) {
+  constructor(peer: string, channel: ConnectChannel, raw: Pick<WebSocket, 'bufferedAmount'>) {
     super();
     this.peer = peer;
     this.#channel = channel;
     this.#raw = raw;
-    this.#compressStatus = compressStatus;
   }
 
   get bufferedAmount() {
     return this.#raw.bufferedAmount;
   }
-  send(json: string, status = false) {
-    if (this.readyState === this.OPEN) this.#channel.send(json, status && this.#compressStatus);
+  /** False: this frame was refused and nothing was sent. The connection stays. */
+  send(json: string, travel?: ConnectTravel): boolean {
+    return this.readyState === this.OPEN && this.#channel.send(json, travel);
   }
   close(code = 1000, reason?: string) {
     if (this.readyState !== this.OPEN) return;
@@ -251,7 +245,7 @@ export function startConnect(
           ready() {
             if (!secure || done) return;
             failures = 0;
-            session = new ConnectSocket(peer, secure, raw, host.compressStatus === true);
+            session = new ConnectSocket(peer, secure, raw);
             accept(session);
           },
           message(json) {

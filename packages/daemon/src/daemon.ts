@@ -130,7 +130,7 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
     role,
     hostname: os.hostname(),
     dev: config.dev,
-    ...(connect ? { connect: { scope: connect } } : {}),
+    ...(connect ? { connect: { access: connect, locked: false } } : {}),
   });
 
   const policy = auth.policy;

@@ -49,7 +49,7 @@ it.each(['desktop', 'self'])('pairs, filters and durably revokes (%s)', async (b
       queueMicrotask(() => phone.receive(data.slice()));
     },
     ready: () => {
-      socket = new ConnectSocket(p.id, desktop, { bufferedAmount: 0 }, false);
+      socket = new ConnectSocket(p.id, desktop, { bufferedAmount: 0 });
       server.connect(socket);
     },
     message: (json) => socket.emit('message', json, false),

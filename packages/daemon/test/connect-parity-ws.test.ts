@@ -14,7 +14,7 @@ interface Seen {
   id?: number;
   ok?: boolean;
   role?: string;
-  app?: { connect?: { scope: string } };
+  app?: { connect?: { access: string } };
   result?: { topics?: string[] };
   error?: { code: string };
 }
@@ -44,9 +44,9 @@ it('follows the desktop entitlement per request: topics, methods and the scope t
       role,
       hostname: 'host',
       dev: false,
-      ...(connect ? { connect: { scope: connect } } : {}),
+      ...(connect ? { connect: { access: connect, locked: false } } : {}),
     }),
-    entitlements: { scope: (id) => (granted && id === DEVICE ? 'parity' : 'restricted') },
+    entitlements: { scope: (id) => (granted && id === DEVICE ? 'full' : 'limited') },
   });
   const frames: Seen[] = [];
   let socket: ConnectSocket | undefined;
@@ -57,7 +57,7 @@ it('follows the desktop entitlement per request: topics, methods and the scope t
     peer: phoneIdentity.id,
     write: (data) => queueMicrotask(() => phone?.receive(data.slice())),
     ready: () => {
-      socket = new ConnectSocket(phoneIdentity.id, desktopChannel, { bufferedAmount: 0 }, false);
+      socket = new ConnectSocket(phoneIdentity.id, desktopChannel, { bufferedAmount: 0 });
       server.connect(socket);
     },
     message: (json) => socket?.emit('message', json, false),
@@ -83,7 +83,7 @@ it('follows the desktop entitlement per request: topics, methods and the scope t
     const welcome = await eventually(() => frames.find((f) => f.type === 'welcome'));
     expect(welcome.role).toBe('device');
     // The phone is told what the desktop decided; it is presentation only.
-    expect(welcome.app?.connect?.scope).toBe('restricted');
+    expect(welcome.app?.connect?.access).toBe('limited');
 
     expect(await call('events.subscribe', { topics })).toMatchObject({
       ok: true,

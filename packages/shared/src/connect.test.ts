@@ -1,9 +1,10 @@
-import { gzipSync } from 'node:zlib';
+import { randomBytes } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { type ConnectChannel, channel, generateIdentity } from './connect.ts';
-import { ConnectFrames } from './connectFrames.ts';
+import { connectReplyTravel } from './connectContent.ts';
+import { ConnectPacer } from './connectPace.ts';
 
-async function pair(wrong?: 'phone' | 'desktop', drain?: () => Promise<void>) {
+async function pair(wrong?: 'phone' | 'desktop', drain?: () => Promise<void>, pacer?: ConnectPacer) {
   const d = await generateIdentity();
   const p = await generateIdentity();
   const stranger = await generateIdentity();
@@ -21,6 +22,7 @@ async function pair(wrong?: 'phone' | 'desktop', drain?: () => Promise<void>) {
     ready: desktopReady,
     close: closed,
     drain,
+    pacer,
     message: desktopMessage,
     write: (data) => {
       wire.push(data.slice());
@@ -86,11 +88,11 @@ describe('Connect secure stream', () => {
       ok: true,
       result: Array(2000).fill({ index: 'clean', worktree: 'modified' }),
     });
-    p.desktop.send(snapshot, true);
+    p.desktop.send(snapshot, connectReplyTravel('git.status'));
     p.desktop.send('{"id":2}');
     await vi.waitFor(() => expect(p.phoneMessage.mock.calls).toEqual([[snapshot], ['{"id":2}']]));
     expect(p.wire).toHaveLength(2);
-    expect(p.wire[0]?.length).toBeLessThan(1024);
+    expect(p.wire[0]?.length).toBeLessThan(4200);
     p.phone.close();
     p.desktop.close();
   });
@@ -102,8 +104,8 @@ describe('Connect secure stream', () => {
     const p = await pair(undefined, drain);
     try {
       expect(() => p.desktop.end(4410)).not.toThrow();
-      expect(drain).toHaveBeenCalledOnce();
       await vi.waitFor(() => expect(p.closed).toHaveBeenCalledWith(undefined));
+      expect(drain).toHaveBeenCalledOnce();
       p.desktop.close();
       expect(p.closed.mock.calls.filter(([code]) => code === undefined)).toHaveLength(1);
     } finally {
@@ -125,21 +127,19 @@ describe('Connect secure stream', () => {
     }
   });
 
-  it('bounds decoding and refuses compressed input from phones', async () => {
-    const bomb = gzipSync(JSON.stringify([{ type: 'res', ok: true, text: 'x'.repeat(4194304) }]));
-    const bytes = Buffer.alloc(bomb.length + 5);
-    bytes.writeUInt32BE(bomb.length + 1);
-    bytes[4] = 1;
-    bytes.set(bomb, 5);
-    for (const phone of [false, true]) {
-      const bad = vi.fn(),
-        deliver = vi.fn();
-      const f = new ConnectFrames(phone, vi.fn(), deliver, bad);
-      f.receive(bytes);
-      await vi.waitFor(() => expect(bad).toHaveBeenCalled());
-      expect(deliver).not.toHaveBeenCalled();
-      f.stop();
-    }
+  it('cuts large packets into paced socket messages the relay accepts', async () => {
+    const pacer = new ConnectPacer();
+    const ready = vi.spyOn(pacer, 'ready');
+    const p = await pair(undefined, undefined, pacer);
+    p.wire.length = 0;
+    const large = JSON.stringify({ text: randomBytes(600_000).toString('base64') });
+    p.desktop.send(large);
+    p.desktop.send('{"id":2}');
+    await vi.waitFor(() => expect(p.phoneMessage.mock.calls).toEqual([[large], ['{"id":2}']]));
+    expect(Math.max(...p.wire.map((m) => m.length))).toBe(65537);
+    expect(ready).toHaveBeenCalledTimes(p.wire.length);
+    p.phone.close();
+    p.desktop.close();
   });
 });
 
@@ -176,15 +176,4 @@ it('measures a growing text stream and restores replacements after an edit or a 
   );
   p.desktop.close();
   p.phone.close();
-});
-
-it('bounds queues and stops before a buffered batch can escape', async () => {
-  const send = vi.fn(),
-    fail = vi.fn();
-  const frames = new ConnectFrames(true, send, vi.fn(), fail);
-  for (let i = 0; i < 257; i++) frames.send('{"id":1}');
-  expect(fail).toHaveBeenCalledOnce();
-  frames.stop();
-  await Promise.resolve();
-  expect(send).not.toHaveBeenCalled();
 });

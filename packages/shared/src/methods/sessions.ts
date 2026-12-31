@@ -8,6 +8,7 @@ import type {
   ExternalSession,
   ModelOption,
   RepoTaskSnapshot,
+  SessionFileData,
   SessionSummary,
   TaskBoard,
 } from '../domain/agents.ts';
@@ -173,6 +174,14 @@ export const sessionMethods = {
     desktopPath?: string;
     desktopPreview?: Pick<PreviewItem, 'kind' | 'size' | 'mtimeMs'>;
   }>()(z.object({ sessionId, path: z.string().min(1).max(8192) }).strict(), 'device'),
+  /**
+   * Connect has no HTTP: the bytes behind a URL that `session.imageUrl` or `session.fileUrl` minted, checked the
+   * same way. Ask again from `offset + length of data` until that is `size`.
+   */
+  'session.fileData': def<SessionFileData>()(
+    z.strictObject({ url: z.string().min(1).max(16_384), offset: z.int().min(0).optional() }),
+    'device',
+  ),
   'session.create': def<SessionSummary>()(
     z
       .object({

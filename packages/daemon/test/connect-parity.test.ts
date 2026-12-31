@@ -6,7 +6,7 @@ import { device, testContext } from './support/context.ts';
 /** A Connect caller without an entitlement: today's reviewed allowlist. */
 const restricted = { ...device, connect: new AbortController().signal };
 /** A Connect caller the desktop currently entitles to device parity. */
-const parity = { ...device, connect: new AbortController().signal, connectScope: () => 'parity' as const };
+const parity = { ...device, connect: new AbortController().signal, connectScope: () => 'full' as const };
 
 /** Device-accessible requests the reviewed Connect allowlist already permits. */
 const allowedCalls = [
@@ -93,7 +93,7 @@ it('keeps desktop-only methods closed in every scope', async () => {
 
 it('reads the scope on every request, so an entitlement can end mid-socket', async () => {
   const { router } = await testContext();
-  let scope: ConnectScope = 'restricted';
+  let scope: ConnectScope = 'limited';
   const caller = { ...device, connect: new AbortController().signal, connectScope: () => scope };
   const params = { sessionId: 's', mode: 'ask' };
   const method = 'session.setMode';
@@ -101,12 +101,12 @@ it('reads the scope on every request, so an entitlement can end mid-socket', asy
     ok: false,
     error: { code: 'forbidden' },
   });
-  scope = 'parity';
+  scope = 'full';
   expect(await router.dispatch(method, params, caller)).toMatchObject({
     ok: false,
     error: { code: 'not_implemented' },
   });
-  scope = 'restricted';
+  scope = 'limited';
   expect(await router.dispatch(method, params, caller)).toMatchObject({
     ok: false,
     error: { code: 'forbidden' },
@@ -124,13 +124,13 @@ it('refuses an entitled caller that is revoked, unpaired or not a device', async
       role: 'device' as const,
       clientId: 'p',
       connect: new AbortController().signal,
-      connectScope: () => 'parity' as const,
+      connectScope: () => 'full' as const,
     },
     {
       role: 'desktop' as const,
       clientId: 'd',
       connect: new AbortController().signal,
-      connectScope: () => 'parity' as const,
+      connectScope: () => 'full' as const,
     },
   ]) {
     expect(await router.dispatch('session.setMode', params, caller)).toMatchObject({
@@ -216,7 +216,7 @@ it('rechecks permission for a queued command when parity ends', async () => {
   const { sessions, ctx, router, call } = await testContext();
   registerSessions(router, ctx, { newWorktree: async () => '' });
   try {
-    let scope: ConnectScope = 'parity';
+    let scope: ConnectScope = 'full';
     const caller = { ...parity, connectScope: () => scope };
     const s = await sessions.create({
       repoId: 'r',
@@ -231,7 +231,7 @@ it('rechecks permission for a queued command when parity ends', async () => {
     });
     const check = prompt.mock.calls[0]?.[6];
     expect(check?.()).toBe(true);
-    scope = 'restricted';
+    scope = 'limited';
     expect(check?.()).toBe(false);
   } finally {
     for (const stop of ctx.onStop) await stop();

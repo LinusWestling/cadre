@@ -1,6 +1,6 @@
 import { APP_SLUG } from '../app.ts';
 import type { AssistantPrompt, PromptKey } from '../assistantPrompts.ts';
-import type { ConnectScope } from '../connectAccess.ts';
+import type { ConnectAccess } from '../connectAccess.ts';
 import type { ApprovalMode, BackendId, ProviderId } from './agents.ts';
 
 /* ---------------- preview + dev server (D11, D16) ---------------- */
@@ -357,5 +357,5 @@ export interface AppInfo {
    * Connect only: what this caller may do on this route, as the desktop decided it. Absent for the desktop and for
    * self-managed devices. Presentation only — the desktop enforces the scope on every request regardless.
    */
-  connect?: { scope: ConnectScope };
+  connect?: ConnectAccess;
 }

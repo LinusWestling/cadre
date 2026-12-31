@@ -1,5 +1,6 @@
 /** Remote access, paired devices and push (D2, D7, D17, D27). */
 import { z } from 'zod';
+import type { ConnectAccess } from '../connectAccess.ts';
 import {
   type NotificationPreferences,
   notificationPreferencesSchema,
@@ -18,6 +19,7 @@ const apnsToken = z.string().regex(/^[0-9a-f]{64,512}$/i);
 const activityAddress = z.string().regex(/^[a-f0-9]{64,512}\.[A-Za-z0-9_-]{86}$/);
 const nativeEnvironment = z.enum(['production', 'sandbox']);
 
+const connectScope = z.enum(['full', 'limited']);
 const pairingRoute = z.object({ connect: z.literal(true).optional() }).strict();
 
 export const remoteMethods = {
@@ -65,6 +67,16 @@ export const remoteMethods = {
     z.object({ deviceId: z.string(), allowed: z.boolean() }).strict(),
     'desktop',
   ),
+  /** Desktop: what one Connect phone may do, and whether that phone may change it. Applies at once. */
+  'devices.setAccess': def<null>()(
+    z
+      .strictObject({ deviceId: z.string(), access: connectScope.optional(), locked: z.boolean().optional() })
+      .refine((p) => p.access !== undefined || p.locked !== undefined, 'nothing to change'),
+    'desktop',
+  ),
+  /** Connect phone: its own access. Allowed in limited access too, so lowering it is never a one-way trip. */
+  'devices.access.get': def<ConnectAccess>()(empty, 'device'),
+  'devices.access.set': def<ConnectAccess>()(z.strictObject({ access: connectScope }), 'device'),
   'devices.revoke': def<null>()(z.object({ deviceId: z.string() }).strict(), 'desktop'),
   'push.vapidKey': def<{ publicKey: string }>()(empty, 'device'),
   'push.subscribe': def<null>()(

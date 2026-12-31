@@ -106,14 +106,15 @@ it.each(['drain', 'stop'] as const)(
   },
 );
 
-it('counts an in-flight response against the 8 MiB limit and drops a stalled socket on overflow', async () => {
+it('drops a stalled socket once 48 MiB of ordered traffic waits', async () => {
   const { socket, raw, history, cleanup } = await pair();
+  const large = (id: number) => JSON.stringify({ id, text: 'a'.repeat(3 * 1024 * 1024) });
   try {
     for (let id = 0; id < 15; id++) socket.send(large(id));
     await tick();
     expect(raw.terminate).not.toHaveBeenCalled();
     expect(raw.pending.length).toBeGreaterThan(0);
-    socket.send(large(15));
+    for (let id = 15; id < 18; id++) socket.send(large(id));
     expect(raw.terminate).toHaveBeenCalledOnce();
     raw.drain();
     expect(history).toEqual(['terminated']);
@@ -193,7 +194,7 @@ it.each(['close', 'endWithReply'] as const)(
         if (method === 'close') socket.close(CLOSE.revoked);
         else socket.endWithReply(CLOSE.revoked, receipt);
       }).not.toThrow();
-      expect(raw.terminate).toHaveBeenCalledOnce();
+      await vi.waitFor(() => expect(raw.terminate).toHaveBeenCalledOnce());
     } finally {
       cleanup();
     }
@@ -207,6 +208,7 @@ it.each(['callback error', 'socket error', 'shutdown', 'timeout'] as const)(
     try {
       vi.useFakeTimers();
       socket.endWithReply(CLOSE.revoked, receipt);
+      await vi.advanceTimersByTimeAsync(0);
       const [complete] = raw.pending;
       expect(complete).toBeDefined();
       expect(raw.terminate).not.toHaveBeenCalled();
@@ -224,6 +226,7 @@ it.each(['callback error', 'socket error', 'shutdown', 'timeout'] as const)(
           await vi.advanceTimersByTimeAsync(500);
           break;
       }
+      await vi.advanceTimersByTimeAsync(0);
       expect(raw.terminate).toHaveBeenCalledOnce();
       complete?.();
       expect(history).toEqual(['terminated']);
