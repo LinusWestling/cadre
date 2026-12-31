@@ -66,7 +66,6 @@ const list = (props: Partial<Parameters<typeof InspectorList>[0]> = {}) =>
       onQuery: noop,
       onOpen: noop,
       onClose: noop,
-      onBoard: noop,
       ...props,
     }),
   );
@@ -82,7 +81,6 @@ const detail = (props: Partial<Parameters<typeof InspectorDetail>[0]> = {}) =>
       onBack: noop,
       onClose: noop,
       onChat: noop,
-      onBoard: noop,
       onArchive: noop,
       ...props,
     }),
@@ -155,7 +153,6 @@ describe('inspector list', () => {
     expect(html).toContain('Polish the task editor');
     expect(html).toContain('stroke-dasharray="0.5 1"');
     expect(html).toContain('1/2');
-    expect(html).toContain('data-testid="inspector-board"');
   });
 
   it('shows only matching tasks and says when a search finds none', () => {
@@ -164,16 +161,15 @@ describe('inspector list', () => {
     expect(list({ query: 'nothing here' })).toContain('No matching tasks');
   });
 
-  it('offers no Board link and says so when the repository has no open task', () => {
+  it('says so when the repository has no open task', () => {
     const html = list({ pins: [] });
     expect(html).toContain('No open tasks');
     expect(html).toContain('0 open');
-    expect(html).not.toContain('data-testid="inspector-board"');
   });
 });
 
 describe('inspector detail', () => {
-  it('shows progress, criteria and evidence, with Board and the linked chat', () => {
+  it('shows progress, criteria and evidence, with the linked chat', () => {
     const html = detail();
     expect(html).toContain('data-testid="inspector-tasks"');
     expect(html).toContain('All tasks');
@@ -185,7 +181,6 @@ describe('inspector detail', () => {
     expect(html).toContain('Enable access in Settings');
     expect(html).toContain('Seen in Settings');
     expect(html).toContain('Verify after reopening');
-    expect(html).toContain('data-testid="inspector-show-board"');
     expect(html).toContain('data-testid="inspector-open-chat"');
     expect(html).toContain('data-testid="inspector-back-chats"');
   });
@@ -228,7 +223,6 @@ describe('TaskInspector', () => {
         pins: [pin(), other],
         onClose: noop,
         onChat: noop,
-        onBoard: noop,
       }),
     );
     expect(html).toContain('data-testid="sidebar-task-inspector"');

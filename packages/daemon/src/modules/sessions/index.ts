@@ -1,12 +1,6 @@
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
-import {
-  BACKEND_PROVIDER,
-  canConnectPrompt,
-  type ParsedParams,
-  PERSONAL_BOARD,
-  type SessionSummary,
-} from '@aieditor/shared';
+import { BACKEND_PROVIDER, canConnectPrompt, type ParsedParams, type SessionSummary } from '@aieditor/shared';
 import { connectSessionPage, connectTranscript } from '../../core/connectPolicy.ts';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
@@ -106,23 +100,6 @@ export function registerSessions(
     if (!caller.connect) return fail('forbidden', 'This request requires Connect.');
     return connectSessionPage(reg.list(), after);
   });
-  const boardRoot = async (id: string) =>
-    id === PERSONAL_BOARD ? id : mainTaskRepo(id, (await ctx.repos.requireLocation(id)).path);
-  router.register('session.board', async (p) => reg.board(await boardRoot(p.repoId)));
-  router.register('session.createBoardTask', async (p, caller) => {
-    if (caller.role !== 'desktop' && (p.sourceUrl || p.sourceTodoId))
-      return fail('forbidden', 'Use Move to board to link a to-do.');
-    return reg.createBoardTask({ ...p, repoId: await boardRoot(p.repoId) });
-  });
-  router.register('session.changeBoard', async (p, caller) => {
-    if (p.change.kind === 'columns' && caller.role !== 'desktop')
-      return fail('forbidden', 'Manage columns on desktop.');
-    if (p.change.kind === 'edit' && p.change.transfer)
-      p.change.transfer.repoId = await boardRoot(p.change.transfer.repoId);
-
-    await reg.changeBoard({ ...p, repoId: await boardRoot(p.repoId) });
-    return null;
-  });
   router.register('session.bindTask', (p) => reg.bindTask(p));
   router.register('session.listTasks', () => reg.listTasks());
   router.register('session.archiveTask', async ({ repoId, revision, taskId }) => {
@@ -156,7 +133,6 @@ export function registerSessions(
     return { summary, ...transcript };
   });
 
-  const starting = new Map<string, Promise<SessionSummary>>();
   async function create(p: ParsedParams<'session.create'>) {
     const repo = await ctx.repos.requireLocation(p.repoId);
     let cwd: string;
@@ -175,7 +151,6 @@ export function registerSessions(
     }
     return reg.create({
       repoId: p.repoId,
-      taskStart: p.taskStart,
       taskRepoId: await mainTaskRepo(p.repoId, repo.path),
       cwd,
       provider: p.provider,
@@ -190,18 +165,7 @@ export function registerSessions(
   }
   router.register('session.create', (p, caller) => {
     if (p.connectorScope && caller.role !== 'desktop') fail('forbidden', 'Select integrations on desktop.');
-    if (!p.taskStart) return create(p);
-    if (!p.prompt?.trim()) return fail('bad_request', 'Write an opening prompt.');
-    const key = p.repoId + ':' + p.taskStart.clientSendId;
-    const existing = reg
-      .list()
-      .find((s) => s.repoId === p.repoId && s.taskStartId === p.taskStart?.clientSendId);
-    if (existing) return existing;
-    const pending = starting.get(key);
-    if (pending) return pending;
-    const result = create(p).finally(() => starting.delete(key));
-    starting.set(key, result);
-    return result;
+    return create(p);
   });
 
   router.register('session.prompt', async (p, caller) => {

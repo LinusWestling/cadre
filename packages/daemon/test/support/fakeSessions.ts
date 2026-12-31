@@ -36,17 +36,15 @@ import {
 import { editTask, taskRepo, withTask } from '../../src/modules/sessions/repoTasks.ts';
 import {
   archiveTask,
-  bind,
-  blankBoard,
-  changeBoard,
-  createCard,
+  bindTask,
   linkedTask,
+  noTasks,
   type RepoTasks,
   restoreTask,
   saveChatTask,
   taskSnapshot,
   withoutArchivedTasks,
-} from '../../src/modules/sessions/taskBoard.ts';
+} from '../../src/modules/sessions/taskRecords.ts';
 
 /**
  * In-memory registry for tests of other modules (W3, W4) before or without real CLIs.
@@ -249,22 +247,8 @@ export class FakeSessionRegistry implements SessionRegistry {
     if (this.get(sessionId)?.taskOffer?.id === offerId) await this.setTaskOffer(sessionId, undefined);
   }
 
-  board(repo: string) {
-    return this.#repoTasks(repo);
-  }
-  async createBoardTask(p: ParsedParams<'session.createBoardTask'>, guard?: () => void) {
-    guard?.();
-    const board = this.#repoTasks(p.repoId);
-    const { taskId } = createCard(board, p);
-    this.#saveTask(p.repoId, board);
-    return { taskId };
-  }
-  async changeBoard(p: ParsedParams<'session.changeBoard'>, guard?: () => void) {
-    guard?.();
-    this.#saveTask(p.repoId, changeBoard(this.#repoTasks(p.repoId), p.change));
-  }
   async bindTask(p: ParsedParams<'session.bindTask'>) {
-    this.#saveTask(p.repoId, bind(this.#repoTasks(p.repoId), p));
+    this.#saveTask(p.repoId, bindTask(this.#repoTasks(p.repoId), p));
     return this.#entry(p.sessionId).summary;
   }
   listTasks() {
@@ -281,7 +265,7 @@ export class FakeSessionRegistry implements SessionRegistry {
     this.#saveTask(repoId, restoreTask(this.#repoTasks(repoId), revision));
   }
   #repoTasks(repoId: string): RepoTasks {
-    return structuredClone(this.#tasks.get(repoId) ?? blankBoard(repoId));
+    return structuredClone(this.#tasks.get(repoId) ?? noTasks());
   }
   getRepoTask(sessionId: string): SessionTask | undefined {
     const s = this.get(sessionId);

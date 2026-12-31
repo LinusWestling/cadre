@@ -20,7 +20,11 @@ import { afterExpiry, type Toast, type ToastAction, toastMs } from './toast.ts';
 
 export type { ToastAction } from './toast.ts';
 
-export type TabId = 'agent' | 'plan' | 'review' | 'preview';
+export type TabId = 'agent' | 'review' | 'preview';
+
+/** The tab to open with: a name that is no longer a tab opens Agent. */
+export const savedTab = (saved: string | null): TabId =>
+  saved === 'review' || saved === 'preview' ? saved : 'agent';
 
 interface AppState {
   api: ApiClient;
@@ -70,7 +74,7 @@ export function AppProvider({
   const [restoring, setRestoring] = useState(true);
   const [tab, setTabState] = useState<TabId>(() => {
     const t = localStorage.getItem(LAST_TAB);
-    return t === 'plan' || t === 'review' || t === 'preview' ? t : 'agent';
+    return savedTab(t);
   });
   const [repos, setRepos] = useState<RecentRepo[]>([]);
   const [appearance, setAppearance] = useState(initialAppearance);

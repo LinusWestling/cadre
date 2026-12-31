@@ -13,13 +13,7 @@ export function useApp() {
       document.body.dataset.look = JSON.stringify(patch);
       document.body.dataset.applied = 'yes';
     },
-    repo: document.querySelector('.phone.app') ? null : { id: document.body.dataset.repo ?? 'checkout' },
-    setRepo: (repo: { id: string }) => {
-      document.body.dataset.repo = repo.id;
-    },
-    setTab: (tab: string) => {
-      document.body.dataset.tab = tab;
-    },
+    repo: document.querySelector('.phone.app') ? null : { id: 'checkout' },
   };
 }
 export const useAppOptional = useApp;

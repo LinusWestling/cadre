@@ -1,5 +1,4 @@
-import type { GitPullRequest, ParsedParams, PlanIssue } from '@aieditor/shared';
-import { planIssue } from '@aieditor/shared';
+import { clippedIssueText, type GitPullRequest, type ParsedParams } from '@aieditor/shared';
 import { fail } from '../../core/errors.ts';
 import type { RepoRef } from './action.ts';
 import { runGit } from './runner.ts';
@@ -162,56 +161,30 @@ export async function createPullRequest(
   return { number, url: pullUrl(p.github, number), head: snapshot.head, base: p.base, ci: 'unknown' };
 }
 
-export function issuePage(
-  raw: string,
-  { github, limit }: Pick<ParsedParams<'git.listIssues'>, 'github' | 'limit'>,
-) {
-  return normalizeIssues(json(raw), github, limit);
+export interface GitHubIssue {
+  number: number;
+  /** Written by anyone on GitHub: untrusted, with hidden formatting made visible. */
+  title: string;
 }
-function normalizeIssues(rows: unknown, github: string, limit: number) {
-  if (!Array.isArray(rows)) return fail('git_failed', 'Could not read GitHub issues.');
-  const issues = rows.slice(0, limit).map((row) => {
-    if (
-      typeof row?.id !== 'string' ||
-      !row.id ||
-      typeof row.url !== 'string' ||
-      row.url.toLowerCase() !== `https://github.com/${github}/issues/${row.number}`.toLowerCase()
-    )
-      return fail('git_failed', 'Invalid GitHub issue source.');
-    const result = planIssue.safeParse({
-      title: row.title,
-      key: `github.com:${row.id}`,
-      repo: github,
-      number: row.number,
-      url: row.url,
-    });
-    if (!result.success) return fail('git_failed', 'Could not read GitHub issue metadata.');
-    return result.data;
-  });
-  return { issues, more: rows.length > limit };
-}
-export async function listIssues(path: string, p: ParsedParams<'git.listIssues'>, signal: AbortSignal) {
-  const args = [
-    'issue',
-    'list',
-    '--repo',
-    `github.com/${p.github}`,
-    '--state',
-    'open',
-    '--limit',
-    String(p.limit + 1),
-    '--json',
-    'id,title,url,number',
-  ];
-  if (p.query) args.push('--search', p.query);
-  return issuePage(await gh({ id: 'issues', path }, args, signal), p);
+function readIssue(node: { number?: unknown; title?: unknown; url?: unknown }, github: string): GitHubIssue {
+  const { number, title, url } = node;
+  if (
+    typeof number !== 'number' ||
+    !Number.isSafeInteger(number) ||
+    typeof url !== 'string' ||
+    url.toLowerCase() !== `https://github.com/${github}/issues/${number}`.toLowerCase()
+  )
+    return fail('git_failed', 'Invalid GitHub issue source.');
+  const text = typeof title === 'string' ? clippedIssueText(title, 500) : '';
+  if (!text) return fail('git_failed', 'Could not read GitHub issue metadata.');
+  return { number, title: text };
 }
 
 // Fetch only issue metadata. Search indexes can lag and the REST issues endpoint includes PRs and bodies.
 const recentIssuesQuery = `query($owner:String!, $name:String!, $cursor:String){
  repository(owner:$owner,name:$name){
    issues(states:[OPEN],first:50,orderBy:{field:CREATED_AT,direction:DESC},after:$cursor){
-     nodes{id number title url createdAt}
+     nodes{number title url createdAt}
      pageInfo{hasNextPage endCursor}
    }
  }
@@ -224,7 +197,7 @@ export async function recentIssues(
   run = gh,
 ) {
   const [owner, name] = github.split('/');
-  const issues: PlanIssue[] = [];
+  const issues: GitHubIssue[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < 20; page++) {
     signal.throwIfAborted();
@@ -255,15 +228,13 @@ export async function recentIssues(
       typeof info?.hasNextPage !== 'boolean'
     )
       return fail('git_failed', 'Incomplete GitHub issue page.');
-    const rows = [];
     let reached = false;
     for (const node of connection.nodes) {
       const time = Date.parse(node?.createdAt);
       if (!Number.isFinite(time)) return fail('git_failed', 'Missing issue date.');
       if (time < since) reached = true;
-      else rows.push(node);
+      else issues.push(readIssue(node, github));
     }
-    issues.push(...normalizeIssues(rows, github, 50).issues);
     if (reached || !info.hasNextPage) return issues;
     if (typeof info.endCursor !== 'string' || !info.endCursor || info.endCursor === cursor)
       return fail('git_failed', 'Invalid GitHub cursor.');

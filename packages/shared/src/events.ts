@@ -16,7 +16,6 @@ import type {
 import type { AutomationState } from './domain/automations.ts';
 import type { Connector } from './domain/connectors.ts';
 import type { GitStatus, RepoInfo } from './domain/git.ts';
-import type { IssueSync, NoteSummary, PlanAccess, PlanChange, PlanTodo } from './domain/plan.ts';
 import type { InstalledPlugin } from './domain/plugins.ts';
 import type {
   DevServerLog,
@@ -32,19 +31,6 @@ import type {
 import type { ProviderUsage } from './domain/usage.ts';
 import type { ConnectorProposal } from './hubTools.ts';
 export interface EventMap {
-  'plan.deleteRequested': {
-    section: 'todos' | 'notes' | 'board';
-    id: string;
-    revision: number;
-    repoId: string;
-    title: string;
-    session: string;
-    policy: number;
-  };
-  'plan.notes': PlanChange<NoteSummary>;
-  'plan.todos': PlanChange<PlanTodo>;
-  'plan.sync': IssueSync[];
-  'plan.access': PlanAccess;
   'repo.updated': RepoInfo;
   /** Taken off the project lists. */
   'repo.forgotten': { repoId: string };
@@ -115,9 +101,6 @@ export interface EventMap {
 export type EventTopic = keyof EventMap;
 
 export const DESKTOP_ONLY_TOPICS: ReadonlySet<EventTopic> = new Set<EventTopic>([
-  'plan.sync',
-  'plan.access',
-  'plan.deleteRequested',
   'preview.missing',
   'devserver.activity',
   'terminal.opened',

@@ -20,7 +20,7 @@ const conflict = { ok: false, error: { code: 'conflict' } };
 
 it('archives only on request, projects the next task and restores a selected version across restarts', async () => {
   const { ctx, bus, dataDir, settings, router, call, events } = await testContext();
-  const deps = { dataDir, bus, settings, plan: { level: () => 'admin' as const }, log: ctx.log };
+  const deps = { dataDir, bus, settings, log: ctx.log };
   const reg = new LiveSessionRegistry(deps);
   await reg.load();
   reg.registerBackend(fakeBackend().backend);
@@ -33,7 +33,7 @@ it('archives only on request, projects the next task and restores a selected ver
   const other = await reg.create({ ...req, repoId: 'other' });
   const snapshots = () => events.filter((e) => e.topic === 'session.tasksChanged').map((e) => e.data);
   const check = async (active: unknown[], archived: unknown[]) => {
-    const result = { active, archived, boards: expect.any(Array) };
+    const result = { active, archived, versions: expect.any(Object) };
     expect(await call('session.listTasks', {}, device)).toEqual({ ok: true, result });
     expect(snapshots().at(-1)).toEqual(result);
   };
@@ -108,7 +108,6 @@ it('keeps both lists usable with no chats and only removes deleted chat links', 
     dataDir,
     bus,
     settings,
-    plan: { level: () => 'admin' as const },
     log: ctx.log,
   });
   await reg.load();
@@ -160,7 +159,6 @@ it('expires a pending offer on archive and prevents acceptance after restore', a
     dataDir,
     bus,
     settings,
-    plan: { level: () => 'admin' as const },
     log: ctx.log,
     env: () => ({}),
   });
@@ -202,7 +200,6 @@ it('rejects duplicate or future archive revisions without overwriting the damage
       dataDir,
       bus,
       settings,
-      plan: { level: () => 'admin' as const },
       log: ctx.log,
     });
     await reg.load();
@@ -215,7 +212,7 @@ it('rejects duplicate or future archive revisions without overwriting the damage
 
 it('deletes only confirmed archive versions across repositories and rejects stale batches atomically', async () => {
   const { ctx, bus, dataDir, settings, router, call, events } = await testContext();
-  const deps = { dataDir, bus, settings, plan: { level: () => 'admin' as const }, log: ctx.log };
+  const deps = { dataDir, bus, settings, log: ctx.log };
   const reg = new LiveSessionRegistry(deps);
   await reg.load();
   reg.registerBackend(fakeBackend().backend);
@@ -242,7 +239,7 @@ it('deletes only confirmed archive versions across repositories and rejects stal
   expect(events).toEqual([]);
   await expect(remove([ref(1), other])).resolves.toEqual({ ok: true, result: null });
   const remaining = {
-    boards: expect.any(Array),
+    versions: expect.any(Object),
     active: before.active,
     archived: before.archived.filter((t) => t.task.revision === 3),
   };

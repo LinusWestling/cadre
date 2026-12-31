@@ -1,6 +1,5 @@
 import {
   type GitTaskResult,
-  PERSONAL_BOARD,
   PROVIDERS,
   type RepoTaskSnapshot,
   type SessionSummary,
@@ -56,7 +55,7 @@ export function taskFor(s: SessionSummary, sessions: readonly SessionSummary[]) 
 
 export const taskRevision = (s: SessionSummary, task?: SessionTask) => task?.revision ?? s.taskRevision ?? 0;
 
-// A new, unbound draft has no saved card to overwrite. Other board edits can advance its base.
+// A new, unbound draft has no saved task to overwrite. Other task changes can advance its base.
 export function currentDraft<T extends { revision: number }>(draft: T, revision: number, creating: boolean) {
   return creating && draft.revision !== revision ? { ...draft, revision } : draft;
 }
@@ -280,7 +279,6 @@ export function taskPins(rows: SessionSummary[], active: RepoTaskSnapshot['activ
   const byId = new Map(rows.filter((s) => !s.archived && canTrack(s)).map((s) => [s.id, s]));
   const pins = new Map<string, Array<{ repoId: string; task: SessionTask; chatId?: string }>>();
   for (const { repoId, task } of active) {
-    if (repoId === PERSONAL_BOARD) continue;
     const target = taskParents(task, byId).current;
     const chat = target && taskRepo(target) === repoId ? target : undefined;
     const key = chat?.repoId ?? repoId;

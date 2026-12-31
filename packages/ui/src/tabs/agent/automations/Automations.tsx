@@ -129,7 +129,7 @@ export function Automations({
       <div className="auto-toolbar">
         <Back onClick={() => go(back)}>Automations</Back>
       </div>
-      <Empty icon="clock" title={loading ? 'Loading…' : (error ?? name)}>
+      <Empty icon="cycle" title={loading ? 'Loading…' : (error ?? name)}>
         {error && !loading && (!loaded || screen.kind === 'edit') && (
           <button type="button" className="btn sm" onClick={retry}>
             Retry
@@ -289,7 +289,7 @@ export function Automations({
           </Pick>
         </div>
         {!loaded ? (
-          <Empty icon="clock" title={loading ? 'Loading…' : undefined}>
+          <Empty icon="cycle" title={loading ? 'Loading…' : undefined}>
             {error && (
               <>
                 <span role="alert">{error}</span>
@@ -309,7 +309,7 @@ export function Automations({
             />
           </div>
         ) : groups.length === 0 ? (
-          <Empty icon="clock" title={visibleRepos.length ? 'No automations yet' : 'No repositories'} />
+          <Empty icon="cycle" title={visibleRepos.length ? 'No automations yet' : 'No repositories'} />
         ) : (
           groups.map((r) => (
             <section className="auto-group" key={r.id}>

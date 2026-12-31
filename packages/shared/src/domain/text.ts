@@ -10,8 +10,3 @@ export function plainText(value: string): string {
       run.includes('\n') ? run.replace(/[\u2028\u2029]+/g, '') : '\n'.repeat(run.length),
     );
 }
-
-/** A title: every break or run of spaces becomes one space, as it is drawn. */
-export function singleLine(value: string): string {
-  return value.replace(/\s+/g, ' ').trim();
-}

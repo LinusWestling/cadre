@@ -14,7 +14,7 @@ describe('Settings deep links', () => {
   it('groups the original deep links by task in navigation order', () => {
     expect(SETTINGS_GROUPS.map(({ label, sections }) => [label, sections.map(([id]) => id)])).toEqual([
       ['Agents', ['agents', 'approvals', 'limits']],
-      ['Tools & guidance', ['knowledge', 'integrations', 'automations']],
+      ['Tools & guidance', ['knowledge', 'integrations']],
       ['Devices', ['remote', 'notifications']],
       ['Application', ['appearance', 'faq']],
     ]);
@@ -28,6 +28,10 @@ describe('Settings deep links', () => {
 
   it('keeps the previous Connectors deep link', () => {
     expect(settingsSection('?settings=connectors')).toBe('integrations');
+  });
+
+  it('opens Integrations for the removed Plan imports link', () => {
+    expect(settingsSection('?settings=automations')).toBe('integrations');
   });
 
   it('ignores a missing or unknown section', () => {

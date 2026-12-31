@@ -12,82 +12,47 @@ import { editTask, overlapsOffer, taskParent, taskRepo } from './repoTasks.ts';
 import type { SessionStore } from './store.ts';
 import {
   archiveTask,
-  bind,
-  boardView,
-  changeBoard,
-  createCard,
+  bindTask,
   filterTaskLinks,
   link,
   linkedTask,
   restoreTask,
   saveChatTask,
   type TaskChange,
-} from './taskBoard.ts';
-export type BoardPolicy = { level(section: 'board', repoId: string): 'none' | 'read' | 'admin' };
+} from './taskRecords.ts';
 
 /** Repository task changes share one write queue, including offers and chat links.
  * Publish the resulting summaries without touching CLI activity or waking an idle session. */
 export class SessionTasks {
   readonly #store: Pick<
     SessionStore,
-    'all' | 'get' | 'require' | 'listTasks' | 'deleteArchivedTasks' | 'board' | 'saveTask'
+    'all' | 'get' | 'require' | 'listTasks' | 'deleteArchivedTasks' | 'tasksOf' | 'saveTask'
   >;
   readonly #bus: EventBus;
 
-  readonly #plan?: BoardPolicy;
-  constructor(store: SessionStore, bus: EventBus, plan?: BoardPolicy) {
-    this.#plan = plan;
+  constructor(store: SessionStore, bus: EventBus) {
     this.#store = store;
     this.#bus = bus;
   }
 
-  #admin(repo: string) {
-    if (this.#plan?.level('board', repo) !== 'admin') fail('forbidden', 'Board admin access is required.');
-  }
-  board(repo: string) {
-    return boardView(this.#store.board(repo));
-  }
-  async createBoardTask(p: ParsedParams<'session.createBoardTask'>, guard?: () => void) {
-    let taskId = '';
-    await this.#saveTask(p.repoId, (board) => {
-      guard?.();
-      const result = createCard(board, p);
-      taskId = result.taskId;
-      return result.created ? board : undefined;
-    });
-    return { taskId };
-  }
-  changeBoard(p: ParsedParams<'session.changeBoard'>, guard?: () => void) {
-    return this.#saveTask(
-      p.repoId,
-      (board, destination) => {
-        guard?.();
-        return changeBoard(board, p.change, destination);
-      },
-      p.change.kind === 'edit' ? p.change.transfer?.repoId : undefined,
-    );
-  }
-  bindNew(p: ParsedParams<'session.bindTask'>) {
-    return this.#saveTask(p.repoId, (board) => bind(board, p));
-  }
   async bindTask(p: ParsedParams<'session.bindTask'>) {
-    await this.#saveTask(p.repoId, (board) => {
+    await this.#saveTask(p.repoId, (tasks) => {
       const e = this.#store.require(p.sessionId);
       if (e.closing || e.summary.archived || !taskParent(e.summary) || taskRepo(e.summary) !== p.repoId)
         return fail('conflict', 'Choose an active parent chat in this repository.');
-      return bind(board, p);
+      return bindTask(tasks, p);
     });
     return this.#store.require(p.sessionId).summary;
   }
   linkHandoff(repo: string, from: string, to: string) {
-    return this.#saveTask(repo, (board) => {
+    return this.#saveTask(repo, (tasks) => {
       const source = this.#store.require(from);
       if (source.closing || taskRepo(source.summary) !== repo)
         return fail('conflict', 'The parent chat changed.');
-      const task = linkedTask(board, from);
+      const task = linkedTask(tasks, from);
       if (!task) return;
-      link(board, task, [from, to]);
-      return board;
+      link(tasks, task, [from, to]);
+      return tasks;
     });
   }
 
@@ -110,7 +75,6 @@ export class SessionTasks {
     const e = this.#store.require(sessionId);
     const s = e.summary;
     if (offer) {
-      this.#admin(taskRepo(s));
       if (offer.taskId !== undefined && offer.taskId !== s.task?.id) return false;
       if (
         e.canOfferTask !== (s.task ? 'extend' : 'create') ||
@@ -162,11 +126,8 @@ export class SessionTasks {
     this.#bus.emit('session.tasksChanged', this.listTasks());
   }
 
-  restoreTask(repoId: string, revision: number, taskId?: string, guard?: () => void) {
-    return this.#saveTask(repoId, (tasks) => {
-      guard?.();
-      return restoreTask(tasks, revision, taskId);
-    });
+  restoreTask(repoId: string, revision: number, taskId?: string) {
+    return this.#saveTask(repoId, (tasks) => restoreTask(tasks, revision, taskId));
   }
 
   getRepoTask(sessionId: string): SessionTask | undefined {
@@ -176,12 +137,12 @@ export class SessionTasks {
     let parent = s;
     while (parent.parentId) parent = this.#store.require(parent.parentId).summary;
     if (taskParent(parent) && taskRepo(parent) === repo)
-      return linkedTask(this.#store.board(repo), parent.id);
+      return linkedTask(this.#store.tasksOf(repo), parent.id);
   }
 
   // A task edit isn't CLI activity. Keep updatedAt, inactivity timers and waiting state intact.
-  async #saveTask(repo: string, change: TaskChange, transfer?: string): Promise<void> {
-    const updated = await this.#store.saveTask(repo, change, transfer);
+  async #saveTask(repo: string, change: TaskChange): Promise<void> {
+    const updated = await this.#store.saveTask(repo, change);
     if (!updated) return;
     for (const summary of updated) this.#bus.emit('session.updated', summary);
     this.#bus.emit('session.tasksChanged', this.listTasks());
@@ -195,20 +156,19 @@ export class SessionTasks {
   ): Promise<void> {
     const e = this.#store.require(sessionId);
     const repo = taskRepo(e.summary);
-    await this.#saveTask(repo, (board) => {
+    await this.#saveTask(repo, (tasks) => {
       let parent = this.#store.require(sessionId);
       while (parent.summary.parentId) parent = this.#store.require(parent.summary.parentId);
       if (e.closing || parent.closing) fail('conflict', 'This session is closing.');
       if (!taskParent(parent.summary) || taskRepo(parent.summary) !== repo || taskRepo(e.summary) !== repo)
         fail('bad_request', 'This agent has no parent chat in the repository.');
-      if (!options?.user) this.#admin(repo);
       options?.check?.();
-      const task = linkedTask(board, parent.summary.id);
+      const task = linkedTask(tasks, parent.summary.id);
       if (
         (options?.taskId !== undefined && options.taskId !== task?.id) ||
-        (task?.revision ?? board.version) !== revision
+        (task?.revision ?? tasks.version) !== revision
       )
-        return fail('conflict', 'This task changed. Review the current card.');
+        return fail('conflict', 'This task changed. Review the current one.');
       if (options?.offerId && e.summary.taskOffer?.id !== options.offerId)
         return fail('conflict', 'This suggestion is no longer available.');
       const record = editTask(e.summary, task, revision, changes, parent.summary.id);
@@ -230,7 +190,7 @@ export class SessionTasks {
         )
           return fail('conflict', 'Only the user can accept a pending task proposal.');
       }
-      return saveChatTask(board, record, parent.summary.id);
+      return saveChatTask(tasks, record, parent.summary.id);
     });
   }
 
