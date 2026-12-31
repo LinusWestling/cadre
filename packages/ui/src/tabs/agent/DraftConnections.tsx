@@ -44,6 +44,7 @@ function ConnectionsPicker({
   return (
     <Modal
       title="Chat integrations"
+      origin={null}
       size="s"
       onClose={() => close()}
       footer={

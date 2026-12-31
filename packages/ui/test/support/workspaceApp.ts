@@ -1,10 +1,17 @@
 import { useApiContext } from '../../src/api/context.ts';
+import { defaults } from '../../src/state/appearance.ts';
 
 // Vite substitute for the shell. The browser fixture never opens a daemon connection.
 export function useApp() {
   return {
     ...useApiContext(),
-    repo: { id: document.body.dataset.repo ?? 'checkout' },
+    repos: [{ id: 'repo', name: 'Shop' }],
+    labelOf: (repo: { name: string }) => repo.name,
+    appearance: defaults,
+    commitAppearance: async () => {
+      document.body.dataset.applied = 'yes';
+    },
+    repo: document.querySelector('.phone.app') ? null : { id: document.body.dataset.repo ?? 'checkout' },
     setRepo: (repo: { id: string }) => {
       document.body.dataset.repo = repo.id;
     },

@@ -81,7 +81,7 @@ export const sessionMethods = {
       boardRevision: boardRevision.optional(),
       confirm: z.boolean().optional(),
     }),
-    'desktop',
+    'device',
   ),
   'session.changeBoard': def<null>()(
     z.strictObject({
@@ -99,11 +99,12 @@ export const sessionMethods = {
           ...card,
           ...content,
           move: z.strictObject(destination).optional(),
+          transfer: z.strictObject({ repoId, sourceRevision: boardRevision }).optional(),
         }),
         z.strictObject({ kind: z.literal('move'), ...card, ...destination }),
       ]),
     }),
-    'desktop',
+    'device',
   ),
   'session.bindTask': def<SessionSummary>()(
     z.strictObject({

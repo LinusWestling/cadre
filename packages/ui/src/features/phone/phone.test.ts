@@ -64,6 +64,24 @@ describe('the composer', () => {
   });
 });
 
+describe('the chats header', () => {
+  it('is one row: the selector on the left, the icons on the right', () => {
+    expect(declarations(phone, '.phone.app .phome-h .navrow')).toContain('display: flex');
+    expect(declarations(phone, '.phone.app .navrow .scope')).toContain('margin: 0 auto 0 0');
+  });
+
+  it('has no heading rule of its own', () => {
+    expect(phone).not.toContain('.phome-h h1');
+  });
+});
+
+describe('settings', () => {
+  it('switches between two panes under a header of its own height', () => {
+    expect(declarations(phone, '.phone.app .pswitch')).toContain('grid-template-columns: repeat(2');
+    expect(declarations(phone, '.phone.app .psettings-body')).toContain('var(--ph-top)');
+  });
+});
+
 describe('phone questions', () => {
   it('keeps answer fields at the 16px phone size to avoid focus zoom', () => {
     expect(declarations(phone, '.phone.app')).toContain('--t-lg: 16px');

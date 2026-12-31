@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   type BoardColumn,
   type BoardTask,
+  emptyTaskBoard,
   type ParsedParams,
   type RepoTaskSnapshot,
   type SessionTask,
@@ -16,21 +17,10 @@ export interface RepoTasks extends TaskBoard {
   positions: Record<string, { columnId: string; index: number; parents: string[] }>;
   receipts: Record<string, string>;
 }
-export type TaskChange = (board: RepoTasks) => RepoTasks | undefined;
+export type TaskChange = (board: RepoTasks, destination?: RepoTasks) => RepoTasks | undefined;
 export function blankBoard(repoId: string): RepoTasks {
   return {
-    repoId,
-    version: 0,
-    revision: 0,
-    columns: [
-      { id: 'backlog', name: 'Backlog', role: 'backlog', taskIds: [] },
-      { id: 'progress', name: 'In progress', role: 'progress', taskIds: [] },
-      { id: 'review', name: 'Review', role: 'review', taskIds: [] },
-      { id: 'done', name: 'Done', role: 'done', taskIds: [] },
-    ],
-    tasks: {},
-    archived: [],
-    bindings: {},
+    ...emptyTaskBoard(repoId),
     positions: {},
     receipts: {},
   };
@@ -104,7 +94,36 @@ export function createCard(board: RepoTasks, p: ParsedParams<'session.createBoar
   place(board, id, dest, 0);
   return { taskId: id, created: true };
 }
-export function changeBoard(board: RepoTasks, change: ParsedParams<'session.changeBoard'>['change']) {
+export function changeBoard(
+  board: RepoTasks,
+  change: ParsedParams<'session.changeBoard'>['change'],
+  destination?: RepoTasks,
+) {
+  if (change.kind === 'edit' && change.transfer) {
+    const { transfer, ...edit } = change;
+    const task = target(board, change.revision, change.taskId);
+    if (
+      !destination ||
+      !edit.move ||
+      destination.repoId !== transfer.repoId ||
+      destination.repoId === board.repoId ||
+      board.revision !== transfer.sourceRevision ||
+      task.sessionIds.length ||
+      board.sharedId === task.id ||
+      destination.tasks[task.id] ||
+      destination.archived.some((t) => t.id === task.id)
+    )
+      return conflict();
+    place(board, task.id);
+    delete board.tasks[task.id];
+    board.version++;
+    destination.version = Math.max(destination.version, task.revision);
+    destination.tasks[task.id] = task;
+    delete destination.sharedId;
+    changeBoard(destination, edit);
+    return board;
+  }
+
   if (change.kind === 'columns') {
     if (change.boardRevision !== board.revision) return conflict();
     const ids = new Set<string>(),

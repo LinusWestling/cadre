@@ -49,14 +49,15 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
   // Subscribed before any module starts: a saved provider re-enables while the daemon is starting.
   let awake = false;
   let tunnel = false;
-  let phones = 0;
+  /** Unknown until Connect has opened its sealed record. */
+  let phones: number | undefined;
   bus.onAny((topic, data) => {
     if (topic === 'remote.status') {
       const { state } = data as EventMap['remote.status'];
       tunnel = state === 'starting' || state === 'on';
     } else if (topic === 'connect.changed') phones = (data as EventMap['connect.changed']).phones;
     else return;
-    const on = tunnel || phones > 0;
+    const on = tunnel || !!phones;
     if (on === awake) return;
     awake = on;
     host?.keepAwake(on);
@@ -71,7 +72,10 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
   let atLogin: boolean | undefined;
   const syncAtLogin = () => {
     const { provider, openAtLogin } = settings.get().remote;
-    const on = provider !== null && openAtLogin !== false;
+    const wanted = openAtLogin !== false;
+    // At startup, do not take the login item away before Connect has answered, or while its record is locked.
+    if (wanted && provider === null && phones === undefined && atLogin === undefined) return;
+    const on = wanted && (provider !== null || !!phones);
     if (on === atLogin) return;
     atLogin = on;
     host?.openAtLogin?.(on);
@@ -79,7 +83,8 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
   syncAtLogin();
   // Remote access switches its own setting (remote.enable / remote.disable) and then reports its status.
   bus.onAny((topic) => {
-    if (topic === 'settings.changed' || topic === 'remote.status') syncAtLogin();
+    if (topic === 'settings.changed' || topic === 'remote.status' || topic === 'connect.changed')
+      syncAtLogin();
   });
   const sessions = new LiveSessionRegistry({
     plan,

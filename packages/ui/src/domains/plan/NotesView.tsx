@@ -3,38 +3,71 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAction } from '../../api/action.ts';
 import { ApiError } from '../../api/client.ts';
-import { IconButton } from '../../design/controls.tsx';
+import { Checkbox, IconButton } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { Modal } from '../../design/Modal.tsx';
 import { useApp } from '../../state/app.tsx';
 import { CopyButton } from '../CopyButton.tsx';
 import { useNote, useNoteSearch, useNotes } from './data.ts';
 import { emptyNote, useNoteDrafts } from './drafts.ts';
-import { DeleteItems, Filter, Tags } from './Fields.tsx';
-import { matches, tagList, version } from './logic.ts';
+import { DeleteItems, Filter, RepoChip, Tags } from './Fields.tsx';
+import { inScope, matches, tagList, version } from './logic.ts';
+import { RepoPicker } from './RepoPicker.tsx';
 import './notes.css';
 
 type Target = { id: string; fresh?: boolean; tag?: string };
-type Mobile = { back: () => void; open: (target: Target) => void; target?: Target };
-export function NotesView({ actions, mobile }: { actions?: HTMLElement | null; mobile?: Mobile }) {
+
+export function NotesView({
+  actions,
+  scope,
+  onRevealAll,
+  phone = false,
+  createRequest = 0,
+}: {
+  actions?: HTMLElement | null;
+  /** undefined: every note; '': only unlinked notes; anything else: the notes of one repository. */
+  scope?: string | undefined;
+  /** Called after a save whose note is outside `scope`, so the workspace can show everything again. */
+  onRevealAll?: () => void;
+  phone?: boolean;
+  /** Phone: the host's create counter. A new note opens when it grows, never on mount. */
+  createRequest?: number;
+}) {
   const { api, toast } = useApp();
   const { list, loaded, error, reload } = useNotes();
   const { drafts, all } = useNoteDrafts();
-  const [chosen, select] = useState<Target>();
-  const target = mobile ? mobile.target : chosen;
+  const [target, select] = useState<Target>();
   const [inputQuery, search] = useState('');
   const query = inputQuery.trim();
   const [filter, filterBy] = useState('');
   const [archived, archive] = useState(false);
+  const [managing, manage] = useState(false);
+  const [marked, mark] = useState<NoteSummary[]>([]);
   const [remove, deleting] = useState<NoteSummary[]>();
   const searchResult = useNoteSearch(query);
   const [restore, busy] = useAction(async (item: NoteSummary) => {
     await api.call('plan.archiveNote', { ...version(item), archived: false });
     toast('Note restored');
   });
-  const open = mobile?.open ?? select;
-  const close = mobile?.back ?? (() => select(undefined));
-  const saved = list.filter((x) => x.archivedAt);
+  const close = () => select(undefined);
+  const [undo] = useAction(async (n: PlanNote) => {
+    await api.call('plan.archiveNote', { ...version(n), archived: false });
+    toast('Note restored');
+  });
+  // A row archives through the same owner as the editor: unsaved text is saved first, and a note
+  // that could not be saved stays in the list with its draft.
+  const [archiveRow, archiving] = useAction(async (item: NoteSummary) => {
+    const result = await drafts.archive(item.id, item);
+    if (!result) return;
+    select((current) => (current?.id === item.id ? undefined : current));
+    toast('Note archived', 'info', { label: 'Undo', run: () => void undo(result) });
+  });
+  const closeArchive = () => {
+    archive(false);
+    manage(false);
+    mark([]);
+  };
+  const saved = list.filter((x) => x.archivedAt && inScope(x.repoId, scope));
   const active = new Map(list.filter((x) => !x.archivedAt).map((n) => [n.id, n]));
   const rows = query
     ? new Map((searchResult.data ?? []).filter((n) => !n.archivedAt).map((n) => [n.id, n]))
@@ -53,29 +86,38 @@ export function NotesView({ actions, mobile }: { actions?: HTMLElement | null; m
       else rows.delete(id);
     }
   }
+  const scoped = [...active.values()].filter((x) => inScope(x.repoId, scope));
   const visible = [...rows.values()]
-    .filter((x) => matches(x.tags, filter))
+    .filter((x) => matches(x.tags, filter) && inScope(x.repoId, scope))
     .sort((a, b) => b.updatedAt - a.updatedAt);
   const newNote = () => {
     search('');
-    open({ id: crypto.randomUUID(), fresh: true, tag: filter });
+    // A new note starts unlinked, even while a repository filter is on.
+    select({ id: crypto.randomUUID(), fresh: true, tag: filter });
   };
+  // Only a growing counter opens a note; the latest `newNote` is read through a ref.
+  const newNoteRef = useRef(newNote);
+  newNoteRef.current = newNote;
+  const requested = useRef(createRequest);
+  useEffect(() => {
+    const before = requested.current;
+    requested.current = createRequest;
+    if (createRequest > before) newNoteRef.current();
+  }, [createRequest]);
   const toolbar = (
     <>
       <button type="button" className="btn ghost" onClick={() => archive(true)}>
         <Icon name="archive" />
         Archived · {saved.length}
       </button>
-      {!mobile && (
-        <button type="button" className="btn pri" onClick={newNote}>
-          <Icon name="plus" />
-          New note
-        </button>
-      )}
+      <button type="button" className="btn pri" onClick={newNote}>
+        <Icon name="plus" />
+        New note
+      </button>
     </>
   );
   const current = target && list.find((n) => n.id === target.id);
-  const covered = !!mobile && !target;
+  const covered = phone && !target;
   useEffect(() => {
     if (covered) return;
     for (const [id, d] of all) {
@@ -83,20 +125,12 @@ export function NotesView({ actions, mobile }: { actions?: HTMLElement | null; m
     }
   }, [all, drafts, target?.id, covered]);
   return (
-    <div className={'plan-notes' + (mobile ? ' mobile' : '')} data-editing={!!target}>
-      {actions && createPortal(toolbar, actions)}
-      {mobile && !target && (
-        <div className="plan-row note-head">
-          <button type="button" className="btn ghost" onClick={mobile.back}>
-            ‹ Sessions
-          </button>
-          <b className="grow">Notes</b>
-          {toolbar}
-        </div>
-      )}
-      {(!mobile || !target) && (
+    <div className={'plan-notes' + (phone ? ' mobile' : '')} data-editing={!!target}>
+      {/* The phone has no archive: its header and create trigger belong to the workspace that mounts this. */}
+      {!phone && actions && createPortal(toolbar, actions)}
+      {(!phone || !target) && (
         <aside className="note-sidebar">
-          <Filter value={filter} items={[...active.values()]} onChange={filterBy}>
+          <Filter value={filter} items={scoped} onChange={filterBy}>
             <input
               className="plan-input"
               type="search"
@@ -122,15 +156,17 @@ export function NotesView({ actions, mobile }: { actions?: HTMLElement | null; m
             ) : !loaded || (query && searchResult.loading) ? (
               <span role="status">Loading…</span>
             ) : !visible.length ? (
-              <div className="plan-empty">{query || filter ? 'No matching notes' : 'No notes yet'}</div>
+              <div className="plan-empty">
+                {query || filter || scope !== undefined ? 'No matching notes' : 'No notes yet'}
+              </div>
             ) : (
               visible.map((n) => (
-                <div key={n.id} className="note-row">
+                <div key={n.id} className={'note-row' + (target?.id === n.id ? ' selected' : '')}>
                   <button
                     type="button"
                     aria-current={target?.id === n.id}
                     className="note-link"
-                    onClick={() => open({ id: n.id })}
+                    onClick={() => select({ id: n.id })}
                   >
                     <span className="plan-row">
                       <b className="ell grow">{n.title}</b>
@@ -143,39 +179,72 @@ export function NotesView({ actions, mobile }: { actions?: HTMLElement | null; m
                       </span>
                     </span>
                     {n.preview && <span className="ell t2">{n.preview}</span>}
-                    <Tags tags={n.tags} />
+                    <span className="plan-row">
+                      <Tags tags={n.tags} />
+                      <RepoChip repoId={n.repoId} />
+                    </span>
                   </button>
-                  <CopyButton label="Copy note" text={() => drafts.textForCopy(n)} />
+                  <span className="note-actions">
+                    <CopyButton label="Copy note" text={() => drafts.textForCopy(n)} />
+                    {!phone && (
+                      <IconButton
+                        ghost
+                        size="s"
+                        icon="archive"
+                        label={'Archive ' + n.title}
+                        disabled={archiving}
+                        onClick={() => archiveRow(n)}
+                      />
+                    )}
+                  </span>
                 </div>
               ))
             )}
           </div>
-          {mobile && (
-            <button type="button" className="btn pri note-add" onClick={newNote}>
-              <Icon name="plus" /> New note
-            </button>
-          )}
         </aside>
       )}
       {target ? (
-        <Editor
+        <NoteEditor
           key={target.id}
           target={target}
           exists={!!current && !current.archivedAt}
           close={close}
-          mobile={!!mobile}
+          phone={phone}
+          scope={scope}
+          onRevealAll={onRevealAll}
         />
       ) : (
-        !mobile && <div className="plan-empty grow">Select a note or create one.</div>
+        !phone && <div className="plan-empty grow">Select a note or create one.</div>
       )}
-      {archived && (
+      {!phone && archived && (
         <Modal
           title={'Archived notes · ' + saved.length}
-          onClose={() => archive(false)}
-          footer={
+          className="plan-head"
+          onClose={closeArchive}
+          actions={
             !!saved.length && (
-              <button type="button" className="btn danger" onClick={() => deleting(saved)}>
-                Delete all
+              <button
+                type="button"
+                className="btn ghost"
+                aria-pressed={managing}
+                onClick={() => {
+                  manage(!managing);
+                  mark([]);
+                }}
+              >
+                {managing ? 'Done' : 'Manage'}
+              </button>
+            )
+          }
+          footer={
+            managing && (
+              <button
+                type="button"
+                className="btn danger"
+                disabled={!marked.length}
+                onClick={() => deleting(marked)}
+              >
+                Delete selected · {marked.length}
               </button>
             )
           }
@@ -185,23 +254,28 @@ export function NotesView({ actions, mobile }: { actions?: HTMLElement | null; m
               ? 'No archived notes'
               : saved.map((n) => (
                   <div className="plan-row" key={n.id}>
+                    {managing && (
+                      <Checkbox
+                        on={marked.includes(n)}
+                        onChange={(on) => mark(on ? [...marked, n] : marked.filter((x) => x.id !== n.id))}
+                        label={'Select ' + n.title}
+                      />
+                    )}
                     <span className="ell grow">{n.title}</span>
-                    <CopyButton label="Copy note" text={() => drafts.textForCopy(n)} />
-                    <button type="button" className="btn" disabled={busy} onClick={() => restore(n)}>
-                      Restore
-                    </button>
-                    <IconButton
-                      icon="trash"
-                      label={'Delete ' + n.title}
-                      ghost
-                      onClick={() => deleting([n])}
-                    />
+                    {managing ? null : (
+                      <>
+                        <button type="button" className="btn" disabled={busy} onClick={() => restore(n)}>
+                          Restore
+                        </button>
+                        <CopyButton label="Copy note" text={() => drafts.textForCopy(n)} />
+                      </>
+                    )}
                   </div>
                 ))}
           </div>
         </Modal>
       )}
-      {remove && <DeleteItems notes items={remove} close={() => deleting(undefined)} />}
+      {!phone && remove && <DeleteItems notes items={remove} close={() => deleting(undefined)} />}
     </div>
   );
 }
@@ -213,16 +287,20 @@ function download(note: PlanNote) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
-function Editor({
+export function NoteEditor({
   target,
   exists,
   close,
-  mobile,
+  phone,
+  scope,
+  onRevealAll,
 }: {
   target: Target;
   exists: boolean;
   close: () => void;
-  mobile: boolean;
+  phone: boolean;
+  scope: string | undefined;
+  onRevealAll?: () => void;
 }) {
   const { api, toast, conn } = useApp();
   const { drafts, all } = useNoteDrafts();
@@ -257,15 +335,23 @@ function Editor({
       window.removeEventListener('pagehide', flush, true);
     };
   }, [drafts, id, target.fresh]);
+  // A save that lands outside the active filter asks the workspace to show everything, once per revision.
+  const revealed = useRef(0);
+  useEffect(() => {
+    const done = draft?.status === 'saved' ? draft.note : undefined;
+    if (!done || done.revision <= revealed.current) return;
+    revealed.current = done.revision;
+    if (!inScope(done.repoId, scope)) onRevealAll?.();
+  }, [draft, scope, onRevealAll]);
   const [undo] = useAction(async (n: PlanNote) => {
     await api.call('plan.archiveNote', { ...version(n), archived: false });
     toast('Note restored');
   });
   const [archive, busy] = useAction(async (n: PlanNote) => {
     const request = generation.current;
-    if (!(await drafts.flush(id)) || !active.current || generation.current !== request) return;
-    const snapshot = drafts.snapshot().get(id)?.note ?? n;
-    const result = await api.call('plan.archiveNote', { ...version(snapshot), archived: true });
+    const result = await drafts.archive(id, n);
+    if (!result) return;
+    // Text typed while the archive was on its way keeps its draft; the note itself is gone.
     if (active.current && request === generation.current) {
       drafts.discard(id);
       close();
@@ -273,7 +359,14 @@ function Editor({
     toast('Note archived', 'info', { label: 'Undo', run: () => undo(result) });
   });
   const [keep, copying] = useAction(async (n: PlanNote) => {
-    await api.call('plan.saveNote', { id: crypto.randomUUID(), revision: 0, tags: n.tags, text: n.text });
+    const saved = await api.call('plan.saveNote', {
+      id: crypto.randomUUID(),
+      revision: 0,
+      tags: n.tags,
+      text: n.text,
+      repoId: n.repoId ?? null,
+    });
+    if (!inScope(saved.repoId, scope)) onRevealAll?.();
     if (drafts.discardCopy(n) && active.current) close();
     toast('Saved a copy');
   });
@@ -282,7 +375,7 @@ function Editor({
     drafts.edit(n);
   }
   const back = (
-    <button type="button" className={'btn ghost ' + (mobile ? '' : 'note-back')} onClick={close}>
+    <button type="button" className={'btn ghost ' + (phone ? '' : 'note-back')} onClick={close}>
       ‹ Notes
     </button>
   );
@@ -315,14 +408,17 @@ function Editor({
                     ? 'Saved'
                     : 'New note'}
         </span>
+        <CopyButton label="Copy note" text={note.text} />
         <IconButton label="Export text" icon="download" ghost onClick={() => download(note)} />
-        <IconButton
-          label="Archive note"
-          icon="archive"
-          ghost
-          disabled={busy || (!note.revision && !draft)}
-          onClick={() => archive(note)}
-        />
+        {!phone && (
+          <IconButton
+            label="Archive note"
+            icon="archive"
+            ghost
+            disabled={busy || (!note.revision && !draft)}
+            onClick={() => archive(note)}
+          />
+        )}
       </div>
       {draft?.error && (
         <div className="note-error" role="alert">
@@ -378,7 +474,10 @@ function Editor({
         onChange={(e) => edit({ ...note, text: e.target.value })}
         onBlur={() => drafts.flush(id)}
       />
-      <CopyButton label="Copy note" text={note.text} />
+      <RepoPicker
+        value={note.repoId ?? ''}
+        onChange={(repoId) => edit({ ...note, repoId: repoId || null })}
+      />
       <input
         className="plan-input"
         aria-label="Note tags"

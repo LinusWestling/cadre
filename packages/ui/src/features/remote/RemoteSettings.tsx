@@ -109,7 +109,7 @@ export function RemoteSettings({
           </div>
         )}
         {/* A saved provider keeps this recovery setting reachable while the tunnel is down. */}
-        {settings?.remote.provider != null && keepsAwake && (
+        {settings && (settings.remote.provider != null || !!connect.data?.phones) && keepsAwake && (
           <div className="settings-row">
             <span className="stack grow">
               <b>Open {APP_NAME} when I log in</b>

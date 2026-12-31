@@ -16,6 +16,8 @@ export type GlyphTone = 'plain' | 'accent' | 'warn' | 'bad';
  * `bare`: the children fill the dialog (no header, body padding or footer; `title` is only its
  * accessible name). `top`: sits near the top of the window instead of centered (command palette).
  * `lead` is header content before the title when one glyph is not enough (e.g. two avatars).
+ * `actions` is header content after the title, in the top right (Copy, Archive …): it stays out of the
+ * footer, which keeps only the dialog's own confirm and cancel buttons.
  */
 export function Modal({
   title,
@@ -29,6 +31,7 @@ export function Modal({
   onClose,
   children,
   footer,
+  actions,
   closeButton,
   bare,
   top,
@@ -46,6 +49,8 @@ export function Modal({
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  /** Top-right header controls; the footer keeps the confirm and cancel buttons. */
+  actions?: ReactNode;
   closeButton?: boolean;
   bare?: boolean;
   top?: boolean;
@@ -87,12 +92,9 @@ export function Modal({
               <span className="ttl" id={titleId}>
                 {title}
               </span>
-              {closeButton && (
-                <>
-                  <span className="sp" />
-                  <IconButton icon="x" label="Close" size="s" ghost onClick={onClose} />
-                </>
-              )}
+              {(actions || closeButton) && <span className="sp" />}
+              {actions}
+              {closeButton && <IconButton icon="x" label="Close" size="s" ghost onClick={onClose} />}
             </div>
             <div className="bd">{children}</div>
             {footer && <div className="ft">{footer}</div>}
@@ -102,7 +104,7 @@ export function Modal({
     </div>
   );
   return origin !== undefined && typeof document !== 'undefined'
-    ? createPortal(dialog, document.querySelector('.win.app') ?? document.body)
+    ? createPortal(dialog, document.querySelector('.win.app, .phone.app') ?? document.body)
     : dialog;
 }
 

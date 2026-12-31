@@ -93,8 +93,39 @@ it('uses the acknowledged snapshot revision for subsequent typing after reconnec
   api.answer('plan.saveNote', (p) => ({ ...sent, ...p, revision: 7 }));
   await drafts.reconnect();
   await vi.advanceTimersByTimeAsync(1);
-  expect(api.calls.at(-1)?.params).toEqual({ id: 'a', text: 'newer', tags: ['latest'], revision: 6 });
+  expect(api.calls.at(-1)?.params).toEqual({
+    id: 'a',
+    text: 'newer',
+    tags: ['latest'],
+    revision: 6,
+    repoId: null,
+  });
   expect(drafts.snapshot().get('a')?.status).toBe('saved');
+});
+
+it('sends the repository link explicitly, so an unlinked draft unlinks', async () => {
+  const { api, drafts } = setup();
+  drafts.edit({ ...emptyNote('a'), text: 'x', repoId: 'repo' });
+  await drafts.flush('a');
+  expect(api.calls.at(-1)?.params).toMatchObject({ repoId: 'repo' });
+  drafts.edit({ ...emptyNote('a'), revision: 1, text: 'x', repoId: null });
+  await drafts.flush('a');
+  expect(api.calls.at(-1)?.params).toMatchObject({ repoId: null });
+});
+
+it('does not call a draft reconciled when only the repository link changed remotely', async () => {
+  const { api, drafts } = setup();
+  const n = { ...emptyNote('a'), text: 'mine', revision: 2 };
+  api.answer('plan.saveNote', () => {
+    throw Error('offline');
+  });
+  drafts.edit(n);
+  await drafts.flush('a');
+  api.answer('plan.readNote', () => ({ ...n, revision: 3, repoId: 'repo' }));
+  await drafts.reconnect();
+  expect(drafts.snapshot().get('a')?.error).toBeInstanceOf(ApiError);
+  expect(drafts.snapshot().get('a')?.note.repoId).toBeUndefined();
+  drafts.clear();
 });
 
 it('keeps text and tags typed while saving a conflict copy', async () => {
@@ -140,6 +171,25 @@ it('does not restart over new edits while another save finishes', async () => {
   expect(restart).toHaveBeenCalledOnce();
 });
 
+it('archives the revision a pending draft was saved at, and archives nothing when that save fails', async () => {
+  const { api, drafts } = setup();
+  api.answer('plan.archiveNote', (p) => ({ ...emptyNote(p.id), revision: p.revision, archivedAt: 1 }));
+  const note = { ...emptyNote('a'), revision: 3, text: 'saved' };
+  drafts.edit({ ...note, text: 'edited' });
+  const archived = await drafts.archive('a', note);
+  expect(api.calls.map((call) => call.method)).toEqual(['plan.saveNote', 'plan.archiveNote']);
+  expect(api.calls.at(-1)?.params).toEqual({ id: 'a', revision: 4, archived: true });
+  expect(archived?.archivedAt).toBe(1);
+
+  api.answer('plan.saveNote', () => {
+    throw new Error('offline');
+  });
+  drafts.edit({ ...note, text: 'again' });
+  expect(await drafts.archive('a', note)).toBeUndefined();
+  expect(api.callsOf('plan.archiveNote')).toBe(1);
+  expect(drafts.snapshot().get('a')).toMatchObject({ status: 'failed', note: { text: 'again' } });
+});
+
 it('copies a full note on demand and prefers local edits, but never a stale saved snapshot', async () => {
   const { api, drafts } = setup();
   const note = { ...emptyNote('a'), text: 'Title\nPreview\nFull body' };
@@ -150,4 +200,15 @@ it('copies a full note on demand and prefers local edits, but never a stale save
   await drafts.flush('a');
   expect(await drafts.textForCopy({ id: 'a', revision: 2 })).toBe(note.text);
   expect(api.calls.at(-1)).toEqual({ method: 'plan.readNote', params: { id: 'a' } });
+});
+
+it('cancels archive when another edit arrives during save', async () => {
+  const { api, drafts } = setup();
+  const a = { ...emptyNote('a'), text: 'first' };
+  drafts.edit(a);
+  const pending = drafts.archive('a', a);
+  drafts.edit({ ...a, text: 'latest', repoId: 'other' });
+  expect(await pending).toBeUndefined();
+  expect(api.callsOf('plan.archiveNote')).toBe(0);
+  expect(drafts.snapshot().get('a')?.note.text).toBe('latest');
 });

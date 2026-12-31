@@ -2,6 +2,7 @@ import {
   type ApprovalMode,
   type BoardTask,
   PROVIDERS,
+  type RecentRepo,
   type RepoInfo,
   type SessionSummary,
   type TaskBoard,
@@ -25,7 +26,7 @@ import { openingPrompt } from './board.ts';
 type Props = {
   board: TaskBoard;
   task: BoardTask;
-  repo: RepoInfo;
+  repo: RepoInfo | RecentRepo;
   sessions: SessionSummary[];
   locked: boolean;
   close: () => void;

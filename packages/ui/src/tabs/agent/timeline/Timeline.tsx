@@ -2,10 +2,10 @@ import type { ChatItem, FileChange, ProviderId, SessionSummary, ToolCall } from 
 import { Fragment, type ReactNode, useMemo } from 'react';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
-import { CopyButton } from '../../../domains/CopyButton.tsx';
 import { AgentMessage } from '../../../domains/sessions/components/AgentMessage.tsx';
 import { ChatImages } from '../../../domains/sessions/components/ChatImages.tsx';
 import { Markdown } from '../../../domains/sessions/components/Markdown.tsx';
+import { MessageBubble } from '../../../domains/sessions/components/MessageBubble.tsx';
 import { PendingSends } from '../../../domains/sessions/components/PendingSends.tsx';
 import { SessionActivity } from '../../../domains/sessions/components/SessionActivity.tsx';
 import { UserMessageStatus } from '../../../domains/sessions/components/UserMessageStatus.tsx';
@@ -188,14 +188,15 @@ function UserBubble({
   return (
     <div className={`ag-user${d === 'queued' || d === 'not-sent' ? ` ${d}` : ''}`} data-testid="msg-user">
       {sessionId && item.images?.length ? <ChatImages sessionId={sessionId} images={item.images} /> : null}
-      <div
+      <MessageBubble
+        copy={{ label: 'Copy message', text: item.text }}
         className="ag-bubble me"
         title={t.full}
         data-client-send-id={item.clientSendId}
         data-user-item-id={item.id}
       >
         <UserMessageText text={item.text} knownSkills={knownSkills} />
-      </div>
+      </MessageBubble>
       <div className="row">
         {d === 'queued' || d === 'unconfirmed' || d === 'not-sent' ? (
           <UserMessageStatus itemId={item.id} delivery={d} queueUntil={item.queueUntil} onUnsent={onUnsent} />
@@ -205,7 +206,6 @@ function UserBubble({
             {t.short}
           </span>
         )}
-        <CopyButton label="Copy message" text={item.text} />
       </div>
     </div>
   );
@@ -272,13 +272,15 @@ function DefaultItem({
       return <UserBubble item={it} knownSkills={knownSkills} />;
     case 'agent':
       return (
-        <>
-          <div className="ag-bubble ag-agent" data-testid="msg-agent" title={timeLabel(it.at).full}>
-            <AgentMessage item={it} rel={rel} sessionId={sessionId} />
-            {it.streaming && <span className="caret" />}
-          </div>
-          {!it.streaming && <CopyButton label="Copy reply" text={it.text} />}
-        </>
+        <MessageBubble
+          copy={it.streaming ? undefined : { label: 'Copy reply', text: it.text }}
+          className="ag-bubble ag-agent"
+          data-testid="msg-agent"
+          title={timeLabel(it.at).full}
+        >
+          <AgentMessage item={it} rel={rel} sessionId={sessionId} />
+          {it.streaming && <span className="caret" />}
+        </MessageBubble>
       );
     case 'thought':
       return (

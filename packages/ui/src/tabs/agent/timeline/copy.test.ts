@@ -6,7 +6,7 @@ import { Timeline } from './Timeline.tsx';
 vi.mock('../SlashMenu.tsx', () => ({ useSkills: () => [] }));
 vi.mock('../../../api/context.ts', () => ({ useApiContext: () => ({ toast: vi.fn() }) }));
 
-it('offers a single copy action under each sent message and finished reply, including collapsed text', () => {
+it('offers a single copy action inside each sent message and finished reply, including collapsed text', () => {
   const at = '2026-12-09T10:00:00.000Z';
   const html = renderToStaticMarkup(
     createElement(Timeline, {
@@ -19,6 +19,7 @@ it('offers a single copy action under each sent message and finished reply, incl
     }),
   );
   expect(html).toMatch(/<\/details>.*aria-label="Copy message"/s);
+  expect(html.match(/data-chat-copy/g)).toHaveLength(2);
   expect(html).toMatch(/Result.*aria-label="Copy reply"/s);
   expect(html.match(/aria-label="Copy /g)).toHaveLength(2);
 });

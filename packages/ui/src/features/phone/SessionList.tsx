@@ -2,101 +2,54 @@ import type { SessionSummary } from '@aieditor/shared';
 import { useMemo, useState } from 'react';
 import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
-import { useAgents } from '../../domains/agents/data.ts';
 import { LoginNotices } from '../../domains/agents/LoginNotices.tsx';
-import { RepoTaskPin } from '../../domains/sessions/components/TaskPin.tsx';
-import {
-  useAutoResumeLabels,
-  usePermissions,
-  useRepoTasks,
-  useSpawnRequests,
-} from '../../domains/sessions/data.ts';
+import { useAutoResumeLabels, usePermissions, useSpawnRequests } from '../../domains/sessions/data.ts';
 import { formatAgo } from '../../domains/sessions/list.ts';
-import { taskPinKey } from '../../domains/sessions/task.ts';
-import { useUsage } from '../../domains/usage/data.ts';
-import { highestWindow } from '../../domains/usage/logic.ts';
-import { meterTone } from '../../domains/usage/statusbar.ts';
 import { useApp } from '../../state/app.tsx';
+import { ChatHeader } from './ChatHeader.tsx';
 import { useRepoSessions } from './data.ts';
-import { agentsText, type HomeRow, homeSections, homeTasks, phoneStateDot, rowLine } from './logic.ts';
+import { agentsText, type HomeRow, homeSections, phoneStateDot, rowLine, scopeName } from './logic.ts';
 import { NeedsYou } from './NeedsYou.tsx';
 import type { PhoneNav } from './nav.ts';
-import { RepoSheet, UsageSheet } from './sheets.tsx';
+import { ChatScopeSheet } from './sheets.tsx';
 
-/** ph-sessions: what needs you (answered right here), what works, what is finished; the rest is put away. */
-export function SessionList({ nav }: { nav: PhoneNav }) {
-  const { repo, labelOf } = useApp();
-  const sessions = useRepoSessions();
-  const { active, archived } = useRepoTasks();
-  const pins = useMemo(
-    () => homeTasks(repo?.id, sessions, active, archived),
-    [repo?.id, sessions, active, archived],
-  );
-  const [showArchivedTasks, setShowArchivedTasks] = useState(false);
+/**
+ * ph-sessions: the chats. What needs you (answered right here), what works, what is finished; the rest is put
+ * away. It starts with every project's chats; the selector on the left of the header narrows them to one.
+ * Repository tasks are not pinned here: they belong to Plan.
+ */
+export function SessionList({ nav, onAccount }: { nav: PhoneNav; onAccount: () => void }) {
+  const { repo, repos, labelOf } = useApp();
+  const [scope, setScope] = useState<string | undefined>(undefined);
+  const picked = scope ? repos.find((r) => r.id === scope) : undefined;
+  const sessions = useRepoSessions(picked?.id);
   const perms = usePermissions();
   const spawns = useSpawnRequests();
   const resumes = useAutoResumeLabels(sessions);
   const now = useNow(30_000);
   const [showArch, setShowArch] = useState(false);
-  const [sheet, setSheet] = useState<'repo' | 'usage' | null>(null);
+  const [picking, setPicking] = useState(false);
   const { home, asking } = useMemo(() => {
     const ids = new Set(sessions.map((s) => s.id));
     const asking = spawns.filter((r) => r.state !== 'queued' && ids.has(r.parentSessionId));
     return { asking, home: homeSections(sessions, perms, asking) };
   }, [sessions, perms, spawns]);
   const needsYou = home.asks.length + asking.length + home.needs.length > 0;
-  const empty =
-    !pins.active.length &&
-    !pins.archived.length &&
-    !needsYou &&
-    !home.working.length &&
-    !home.finished.length;
+  const empty = !needsYou && !home.working.length && !home.finished.length;
   const rows = (list: HomeRow[]) =>
     list.map((r) => <Row key={r.s.id} row={r} resume={resumes.get(r.s.id)} now={now} nav={nav} />);
 
   return (
     <>
-      <header className="phome-h">
-        <div className="grow min0">
-          <h1>Sessions</h1>
-          <button
-            type="button"
-            className="prepo"
-            onClick={() => setSheet('repo')}
-            aria-label={`Project: ${repo ? labelOf(repo) : 'none'}. Change it`}
-            data-testid="ph-repo"
-          >
-            <span className="ell">{repo ? labelOf(repo) : 'No project'}</span>
-            <Icon name="cd" size="s" />
-          </button>
-        </div>
-        <UsagePill onOpen={() => setSheet('usage')} />
-        <button type="button" className="pround" onClick={() => nav.notes()} aria-label="Notes">
-          <Icon name="notes" size="l" />
-        </button>
-        <button
-          type="button"
-          className="pround"
-          onClick={nav.profile}
-          aria-label="Account"
-          data-testid="ph-me"
-        >
-          <Icon name="user" size="l" />
-        </button>
-      </header>
+      <ChatHeader
+        scope={scopeName(picked ? labelOf(picked) : undefined)}
+        onScope={() => setPicking(true)}
+        onPlan={nav.plan}
+        onAccount={onAccount}
+      />
       <div className="pbody">
         <div className="pscroll phome" data-testid="ph-sessions">
           <LoginNotices />
-          {pins.active.map(({ repoId, task, chatId }) => (
-            <RepoTaskPin
-              key={taskPinKey(repoId, task)}
-              phone
-              repoId={repoId}
-              task={task}
-              archived={false}
-              onOpen={chatId ? () => nav.task(chatId) : undefined}
-            />
-          ))}
           {needsYou && (
             <section aria-label="Needs you">
               <h2 className="need">Needs you</h2>
@@ -121,30 +74,6 @@ export function SessionList({ nav }: { nav: PhoneNav }) {
               <b>Nothing here yet</b>
               <span>Start a session below. You get asked here when it needs you.</span>
             </div>
-          )}
-          {pins.archived.length > 0 && (
-            <section aria-label="Archived tasks">
-              <button
-                type="button"
-                className="pfold-h"
-                aria-expanded={showArchivedTasks}
-                onClick={() => setShowArchivedTasks(!showArchivedTasks)}
-                data-testid="ph-archived-tasks"
-              >
-                Archived tasks ({pins.archived.length})
-                <Icon name={showArchivedTasks ? 'cu' : 'cd'} size="s" />
-              </button>
-              {showArchivedTasks &&
-                pins.archived.map(({ repoId, task }) => (
-                  <RepoTaskPin
-                    key={`${repoId}:${task.revision}`}
-                    phone
-                    repoId={repoId}
-                    task={task}
-                    archived
-                  />
-                ))}
-            </section>
           )}
           {home.archived.length > 0 && (
             <section aria-label="Archived chats">
@@ -175,7 +104,7 @@ export function SessionList({ nav }: { nav: PhoneNav }) {
         <button
           type="button"
           onClick={() => nav.newSession()}
-          disabled={!repo}
+          disabled={!repo && !repos.some((r) => !r.hidden)}
           data-testid="ph-new-btn"
           aria-label="New session"
         >
@@ -185,8 +114,7 @@ export function SessionList({ nav }: { nav: PhoneNav }) {
           </span>
         </button>
       </div>
-      {sheet === 'repo' && <RepoSheet onClose={() => setSheet(null)} />}
-      {sheet === 'usage' && <HomeUsage onClose={() => setSheet(null)} />}
+      {picking && <ChatScopeSheet scope={picked?.id} onPick={setScope} onClose={() => setPicking(false)} />}
     </>
   );
 }
@@ -255,38 +183,3 @@ const rowDot = (s: SessionSummary, agents: HomeRow['agents']): string =>
         : s.archived
           ? 'idle'
           : phoneStateDot(s.state, false);
-
-function UsagePill({ onOpen }: { onOpen: () => void }) {
-  const { usage, settings } = useUsage();
-  // The fullest window of every plan: the one that stops you first.
-  const top = usage
-    .filter((u) => u.available)
-    .flatMap((u) => highestWindow(u) ?? [])
-    .sort((a, b) => (b.usedPct ?? 0) - (a.usedPct ?? 0))[0];
-  const pct = top?.usedPct ?? null;
-  const tone = meterTone(pct, settings?.usageWarnPct ?? 90);
-  const shown = pct === null ? null : Math.round(Math.min(100, pct));
-  return (
-    <button
-      type="button"
-      className={`pusage ${tone}`}
-      onClick={onOpen}
-      aria-label={shown === null ? 'Plan usage' : `Plan usage: ${shown} percent of ${top?.label}`}
-      data-testid="ph-usage-row"
-    >
-      <svg aria-hidden="true" viewBox="0 0 18 18">
-        <circle cx="9" cy="9" r="7" />
-        <circle cx="9" cy="9" r="7" pathLength="100" strokeDasharray={`${shown ?? 0} 100`} />
-      </svg>
-      {shown === null ? 'Usage' : `${shown}%`}
-    </button>
-  );
-}
-
-function HomeUsage({ onClose }: { onClose: () => void }) {
-  const { usage, settings } = useUsage();
-  const { agents } = useAgents();
-  return (
-    <UsageSheet usage={usage} agents={agents} warnPct={settings?.usageWarnPct ?? 90} onClose={onClose} />
-  );
-}

@@ -126,6 +126,9 @@ export function useBoard(repoId: string) {
 
 const emptyTasks: RepoTaskSnapshot = { active: [], archived: [] };
 
+export function useTaskSnapshot() {
+  return useLiveValue(repoTasks);
+}
 export function useRepoTasks() {
   return useLiveValue(repoTasks).value ?? emptyTasks;
 }

@@ -212,6 +212,62 @@ function AgentCount({ group }: { group: RepoGroup | undefined }) {
   );
 }
 
+/**
+ * Which project's chats the sessions page shows; the first row is every project. It filters the chats only:
+ * the active project (what a new session works in) and Plan's own filter stay as they are.
+ */
+export function ChatScopeSheet({
+  scope,
+  onPick,
+  onClose,
+}: {
+  scope: string | undefined;
+  onPick: (repoId: string | undefined) => void;
+  onClose: () => void;
+}) {
+  const { repos, restoring, labelOf } = useApp();
+  const listed = listedRepos(repos);
+  const { list, loaded } = useSessions();
+  const counts = useMemo(() => {
+    const out = new Map<string, number>();
+    for (const s of list) out.set(s.repoId, (out.get(s.repoId) ?? 0) + 1);
+    return out;
+  }, [list]);
+  const pick = (repoId: string | undefined) => {
+    onPick(repoId);
+    onClose();
+  };
+  return (
+    <Sheet title="Show chats from" onClose={onClose} gap="2px" testId="ph-chat-scope">
+      <SheetRow
+        icon="layers"
+        title="All projects"
+        on={scope === undefined}
+        onClick={() => pick(undefined)}
+        end={loaded ? <span className="psheet-n">{list.length}</span> : undefined}
+        testId="ph-scope-all"
+      />
+      {listed.map((r) => (
+        <SheetRow
+          key={r.id}
+          icon="folder"
+          title={labelOf(r)}
+          on={scope === r.id}
+          onClick={() => pick(r.id)}
+          end={loaded ? <span className="psheet-n">{counts.get(r.id) ?? 0}</span> : undefined}
+          testId="ph-repo-row"
+        />
+      ))}
+      {listed.length === 0 && !restoring && (
+        <p className="t2 sm psheet-ft">Open a project on your computer first. It shows up here.</p>
+      )}
+      <p className="t2 sm psheet-ft">
+        Filters the chats only. Plan's filter and the project a new session works in stay the same.
+      </p>
+    </Sheet>
+  );
+}
+
 /** Which project the sessions page shows; on the new-session page also where the session works. */
 export function RepoSheet({ onClose, children }: { onClose: () => void; children?: ReactNode }) {
   const { api, repo, repos, restoring, setRepo, labelOf } = useApp();

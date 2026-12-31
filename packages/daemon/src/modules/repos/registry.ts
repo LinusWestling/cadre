@@ -39,6 +39,16 @@ export class RepoRegistry {
 
   async load(): Promise<void> {
     this.#recent = await readJson<RecentRepo[]>(this.#file, []);
+    // Backfill older entries only for checkouts whose .git is a file.
+    await Promise.all(
+      this.#recent.map(async (entry) => {
+        if (entry.mainRepoId || entry.kind === 'folder') return;
+        const marker = await stat(path.join(entry.path, '.git')).catch(() => undefined);
+        if (!marker?.isFile()) return;
+        const info = await this.inspectLocation(entry.path).catch(() => undefined);
+        if (info?.isWorktree) entry.mainRepoId = repoIdFor(info.mainPath);
+      }),
+    );
   }
 
   recent(): RecentRepo[] {
@@ -58,6 +68,7 @@ export class RepoRegistry {
     const info = await this.inspectFolder(inputPath, allowFolder);
     const entry: RecentRepo = {
       id: info.id,
+      ...(info.isWorktree ? { mainRepoId: repoIdFor(info.mainPath) } : {}),
       path: info.path,
       name: info.name,
       lastOpenedAt: new Date().toISOString(),

@@ -1,18 +1,22 @@
 import { type ReactNode, useLayoutEffect, useRef } from 'react';
 import { reducedMotion, settle } from '../../design/motion.ts';
-import { NotesView } from '../../domains/plan/NotesView.tsx';
+import { PlanWorkspace } from '../../domains/plan/PlanWorkspace.tsx';
+import { useAccountMenu } from './AccountMenu.tsx';
+import { PlanHeader } from './ChatHeader.tsx';
 import { PhoneChat } from './chat/PhoneChat.tsx';
 import { NewSession } from './NewSession.tsx';
 import { type Page, usePages } from './nav.ts';
-import { ProfilePage } from './ProfilePage.tsx';
 import { SessionList } from './SessionList.tsx';
+import { SettingsPage } from './SettingsPage.tsx';
 
 /**
- * The paired phone: the sessions page with the open page (chat, new session, account) on top of it. The sessions
- * page stays mounted, so it keeps its place in the list.
+ * The paired phone: the chats page with the open page (chat, new session, Plan, settings) on top of it. The
+ * chats page stays mounted, so it keeps its place in the list. The account menu belongs to the shell: the chats
+ * header and Plan open the same one.
  */
 export function PhoneMain({ onUnpaired }: { onUnpaired: () => void }) {
   const { pages, leaving, nav } = usePages();
+  const { onAccount, accountMenu } = useAccountMenu(nav);
   const top = pages.at(-1) as Page;
 
   const active = useRef<HTMLDivElement>(null);
@@ -42,18 +46,24 @@ export function PhoneMain({ onUnpaired }: { onUnpaired: () => void }) {
         return <PhoneChat showTask={!!p.task} sessionId={p.id} staleReq={p.req ?? null} nav={nav} />;
       case 'new':
         return <NewSession nav={nav} preset={p.preset} />;
-      case 'notes':
-        return <NotesView mobile={{ back: nav.back, open: nav.notes, target: p.target }} />;
+      case 'plan':
+        return (
+          <PlanWorkspace
+            phone={{
+              header: (picker) => <PlanHeader picker={picker} onChat={nav.back} onAccount={onAccount} />,
+            }}
+          />
+        );
       case 'profile':
-        return <ProfilePage nav={nav} onUnpaired={onUnpaired} />;
+        return <SettingsPage nav={nav} tab={p.tab ?? 'account'} onUnpaired={onUnpaired} />;
       case 'home':
         return null;
     }
   };
   const covered = top.v !== 'home';
-  const list = top.v === 'notes' && top.target ? pages.at(-2) : undefined;
+  const list = top.v === 'profile' ? pages.at(-2) : undefined;
   const over = [
-    ...(list?.v === 'notes' ? [list] : []),
+    ...(list?.v === 'plan' ? [list] : []),
     ...(covered ? [top] : []),
     ...(leaving ? [leaving] : []),
   ];
@@ -61,7 +71,7 @@ export function PhoneMain({ onUnpaired }: { onUnpaired: () => void }) {
   return (
     <>
       <div className="ppage" inert={covered}>
-        <SessionList nav={nav} />
+        <SessionList nav={nav} onAccount={onAccount} />
       </div>
       {over.map((p) => (
         <div
@@ -73,6 +83,7 @@ export function PhoneMain({ onUnpaired }: { onUnpaired: () => void }) {
           {body(p)}
         </div>
       ))}
+      {accountMenu}
     </>
   );
 }

@@ -8,6 +8,7 @@ import {
   type PlanTodo,
   planIssue,
   planLevel,
+  planRepoLink,
   planVersion,
   saveNote,
   saveTodo,
@@ -32,9 +33,9 @@ export const planMethods = {
       .strict(),
     'desktop',
   ),
-  'plan.listTodos': def<PlanTodo[]>()(empty, 'desktop'),
-  'plan.saveTodo': def<PlanTodo>()(saveTodo, 'desktop'),
-  'plan.archiveTodo': def<PlanTodo>()(archive, 'desktop'),
+  'plan.listTodos': def<PlanTodo[]>()(empty, 'device'),
+  'plan.saveTodo': def<PlanTodo>()(saveTodo, 'device'),
+  'plan.archiveTodo': def<PlanTodo>()(archive, 'device'),
   'plan.deleteTodos': def<null>()(purge, 'desktop'),
   'plan.syncStatus': def<IssueSync[]>()(empty, 'desktop'),
   'plan.syncIssues': def<null>()(
@@ -42,10 +43,10 @@ export const planMethods = {
     'desktop',
   ),
   'plan.importIssues': def<{ added: number; skipped: number }>()(
-    z.object({ issues: z.array(planIssue).min(1).max(500) }).strict(),
+    z.object({ issues: z.array(planIssue).min(1).max(500), repoId: planRepoLink.optional() }).strict(),
     'desktop',
   ),
-  'plan.promote': def<{ taskId: string }>()(planVersion.extend({ repoId: z.string().min(1) }), 'desktop'),
+  'plan.promote': def<{ taskId: string }>()(planVersion.extend({ repoId: z.string().max(64) }), 'device'),
   'plan.listNotes': def<NoteSummary[]>()(
     z.object({ query: z.string().max(500).optional() }).strict(),
     'device',

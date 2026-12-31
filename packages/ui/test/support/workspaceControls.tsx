@@ -1,7 +1,7 @@
 import '../../src/design/tokens.css';
 import '../../src/design/components.css';
 import '../../src/design/app.css';
-import '../../src/tabs/plan/board.css';
+import '../../src/domains/plan/board.css';
 import { TaskGroupButton, useTaskNavigation } from '../../src/tabs/agent/sidebar/TaskNavigation.tsx';
 import { PlanTab } from '../../src/tabs/plan/PlanTab.tsx';
 import '../../src/tabs/agent/agent.css';
@@ -13,6 +13,7 @@ import type { ApiClient } from '../../src/api/client.ts';
 import { ApiContext } from '../../src/api/context.ts';
 import { useAutomations } from '../../src/domains/automations/data.ts';
 import { Filter } from '../../src/domains/plan/Fields.tsx';
+import { MessageBubble } from '../../src/domains/sessions/components/MessageBubble.tsx';
 import { IssueAccess } from '../../src/features/settings/IssueAccess.tsx';
 import { AutomationEditor } from '../../src/tabs/agent/automations/AutomationEditor.tsx';
 import { automationDraft } from '../../src/tabs/agent/automations/model.ts';
@@ -76,6 +77,47 @@ document.body.dataset.board = String(
 
 const api = new FakeApi();
 api.state = 'open';
+const modelOptions = [{ id: 'mock-reasoning', label: 'Mock reasoning' }];
+api.answer('agents.models', () => modelOptions);
+const bubbles = document.createElement('div');
+document.body.append(bubbles);
+const bubbleRoot = createRoot(bubbles);
+flushSync(() =>
+  bubbleRoot.render(
+    <ApiContext.Provider value={{ api: api as unknown as ApiClient, conn: 'open', toast: () => {} }}>
+      {['first', 'second'].map((text) => (
+        <MessageBubble key={text} className="ag-bubble me" copy={{ text, label: 'Copy message' }}>
+          {text}
+        </MessageBubble>
+      ))}
+    </ApiContext.Provider>,
+  ),
+);
+const [one, two] = bubbles.querySelectorAll('button');
+const resting = getComputedStyle(one!).opacity === '0' && getComputedStyle(one!).pointerEvents === 'none';
+const firstMessage = bubbles.firstElementChild as HTMLElement;
+const height = bubbles.offsetHeight;
+firstMessage.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch', bubbles: true }));
+const tapped = getComputedStyle(one!).opacity === '1';
+one!.focus();
+document.body.dataset.chatCopy = String(
+  tapped &&
+    resting &&
+    getComputedStyle(one!).opacity === '1' &&
+    getComputedStyle(two!).opacity === '0' &&
+    bubbles.offsetHeight === height,
+);
+const wrapper = document.createElement('div');
+wrapper.className = 'phone app';
+bubbles.before(wrapper);
+wrapper.append(bubbles);
+bubbles.className = 'ptranscript';
+firstMessage.className = 'msg me';
+if (Number.parseFloat(getComputedStyle(firstMessage).paddingRight) < 42)
+  document.body.dataset.chatCopy = 'false';
+flushSync(() => bubbleRoot.unmount());
+wrapper.remove();
+bubbles.remove();
 let github = false;
 let sentry = false;
 let mcp: string[] = [];
@@ -93,6 +135,20 @@ function Editor() {
   const { access, loaded, confirmed, error, retry, busy, save, setAccess } = useAutomations();
   return (
     <AutomationEditor
+      agents={[
+        {
+          provider: 'codex',
+          backend: 'codex-acp',
+          installed: true,
+          mock: true,
+          login: { status: 'signed-in', method: null },
+          modes: [],
+          capabilities: { nestedSubagents: false, resume: false, list: false, fork: false, hub: false },
+          efforts: ['medium', 'high'],
+          defaultEffort: 'high',
+          models: modelOptions,
+        },
+      ]}
       startingDraft={automationDraft('repo', {
         name: 'Issues',
         prompt: 'Triage',
@@ -149,6 +205,12 @@ async function checkAccess() {
     !submit().disabled &&
     toggle().getAttribute('aria-checked') === 'true' &&
     !area.textContent?.includes('Access off');
+  const modelButton = area.querySelector<HTMLButtonElement>('[data-testid=agent-picker]')!;
+  flushSync(() => modelButton.click());
+  await flush();
+  const modelRow = area.querySelector<HTMLButtonElement>('[data-testid=model-mock-reasoning]');
+  flushSync(() => modelRow?.click());
+  flushSync(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
   const before = toggle();
   let resume!: () => void;
   api.answer(
@@ -175,6 +237,14 @@ async function checkAccess() {
   await flush();
   const revoked = submit().disabled;
   render(true);
+  const savedJob = api.calls.find((c) => c.method === 'automations.save')?.params as
+    | { input: { model?: string; backend?: string; effort?: string } }
+    | undefined;
+  document.body.dataset.picker = String(
+    savedJob?.input.model === 'mock-reasoning' &&
+      savedJob.input.backend === 'codex-acp' &&
+      savedJob.input.effort === 'high',
+  );
   document.body.dataset.access = String(
     unavailable &&
       blocked &&
@@ -350,7 +420,21 @@ async function checkTasks() {
   document.body.append(plan);
   api.answer('plan.access', () => ({ boards: {}, notes: 'none', todos: 'none', revision: 1 }));
   api.answer('plan.listTodos', () => []);
+  api.answer('plan.listNotes', () => [
+    {
+      id: 'one',
+      title: 'Release notes',
+      repoId: 'repo',
+      preview: 'Sample',
+      tags: [],
+      createdAt: 1,
+      updatedAt: 2,
+      archivedAt: null,
+      revision: 1,
+    },
+  ]);
   api.answer('session.list', () => []);
+  api.answer('session.listTasks', () => ({ boards: [], active: [], archived: [] }));
   api.answer('session.board', () => ({
     repoId: 'repo',
     version: 1,
@@ -380,7 +464,35 @@ async function checkTasks() {
   const shown =
     plan.querySelector('[data-card="0"] .board-face') === document.activeElement &&
     (plan.querySelector('.board-lanes')?.scrollLeft ?? 0) > 0;
+  const archive = plan.querySelector('.board-card-actions [aria-label^="Archive"]');
+  const controls = plan.querySelector('.board-controls');
+  const topRight =
+    archive && controls && archive.getBoundingClientRect().bottom <= controls.getBoundingClientRect().top;
   flushSync(() => plan.querySelector<HTMLButtonElement>('[aria-label="Back to chat"]')?.click());
+  plan.style.width = '1400px';
+  const notesTab = Array.from(plan.querySelectorAll<HTMLButtonElement>('.plan-tools button')).find((b) =>
+    b.textContent?.includes('Notes'),
+  );
+  flushSync(() => notesTab?.click());
+  await flush();
+  const bounds = (selector: string) => plan.querySelector(selector)?.getBoundingClientRect();
+  const access = bounds('.plan-actions .access');
+  const create = bounds('.plan-actions .btn.pri');
+  const actions = bounds('.note-actions');
+  const note = bounds('.note-row');
+  document.body.dataset.planControls = String(
+    !!(
+      topRight &&
+      access &&
+      create &&
+      Math.abs(access.top - create.top) < 4 &&
+      access.left < create.left &&
+      note &&
+      actions &&
+      actions.left > note.left + note.width / 2 &&
+      actions.bottom <= note.bottom
+    ),
+  );
   planRoot.unmount();
   pressEscape();
   const returned = document.activeElement === rows[0];
@@ -401,4 +513,118 @@ async function checkTasks() {
   );
   root.unmount();
 }
-void checkTasks().then(checkAccess);
+void checkTasks().then(checkAccess).then(checkPhone);
+
+import { PhoneMain } from '../../src/features/phone/PhoneMain.tsx';
+import '../../src/features/phone/phone.css';
+import '../../src/features/phone/chat/chat.css';
+
+async function checkPhone() {
+  // The file fixture cannot replace its own URL with the app's root path.
+  const replace = history.replaceState;
+  history.replaceState = (state, title) => replace.call(history, state, title);
+  const phone = document.createElement('div');
+  phone.className = 'phone app';
+  phone.style.cssText = 'position:fixed;inset:0;width:375px;height:680px';
+  document.body.append(phone);
+  const device = new FakeApi();
+  device.state = 'open';
+  device
+    .answer('session.list', () => [])
+    .answer('plan.listTodos', () => [])
+    .answer('plan.listNotes', () => [])
+    .answer('session.listTasks', () => ({ boards: [], active: [], archived: [] }))
+    .answer('session.board', ({ repoId }) => ({
+      repoId,
+      version: 0,
+      revision: 0,
+      archived: [],
+      bindings: {},
+      tasks: {},
+      columns: [{ id: 'backlog', name: 'Backlog', role: 'backlog', taskIds: [] }],
+    }));
+  const root = createRoot(phone, {
+    onUncaughtError: (e) => {
+      document.body.dataset.cause = String(e);
+    },
+  });
+  const get = (s: string) => document.querySelector<HTMLElement>(s);
+  const click = async (s: string) => {
+    const el = get(s);
+    if (!el) {
+      document.body.dataset.missing = s;
+      throw Error(s);
+    }
+    flushSync(() => el.click());
+    await flush();
+    await flush();
+  };
+  flushSync(() =>
+    root.render(
+      <ApiContext.Provider value={{ api: device as unknown as ApiClient, conn: 'open', toast: () => {} }}>
+        <div className="pmain">
+          <PhoneMain onUnpaired={() => {}} />
+        </div>
+      </ApiContext.Provider>,
+    ),
+  );
+  await flush();
+  const home =
+    get('[data-testid=ph-repo]')?.textContent?.trim() === 'All' &&
+    phone.querySelectorAll('.navrow button').length === 3 &&
+    !get('[data-testid=ph-new-btn]')?.hasAttribute('disabled');
+  await click('[data-testid=ph-plan]');
+  for (const animation of phone.getAnimations({ subtree: true }))
+    if (animation.effect?.getTiming().iterations === 1) animation.finish();
+  const scope = get('.plan-filter');
+  const fab = get('.plan-fab')?.getBoundingClientRect();
+  const layout =
+    scope?.textContent === 'All repositories' &&
+    phone.querySelectorAll('.plan-phone .navrow button').length === 3 &&
+    fab &&
+    fab.right <= 375 &&
+    fab.left > 260 &&
+    fab.top > 550;
+  await click('.plan-filter');
+  await click('[role=menuitem]:last-child');
+  const filtered = scope?.textContent === 'Shop';
+  await click('.plan-tools .seg button:first-child');
+  await click('.plan-fab');
+  const todo = document.activeElement?.getAttribute('aria-label') === 'New to-do';
+  await click('.plan-tools .seg button:nth-child(2)');
+  await click('.plan-fab');
+  const note = !!get('.plan-phone textarea') && !get('.plan-phone [aria-label^="Archive"]');
+  await click('.plan-tools .seg button:last-child');
+  await click('.plan-fab');
+  const personal = get('.board-editor .plan-link')?.textContent === 'No repository';
+  await click('.board-editor .plan-link');
+  await click('[role=menuitem]:last-child');
+  const linked = get('.board-editor .plan-link')?.textContent === 'Shop';
+  await click('.board-editor .ft button');
+  await click('.plan-phone [data-testid=ph-me]');
+  const menu = !!get('[data-testid=ph-account-usage]');
+  await click('[data-testid=ph-account-appearance]');
+  await click('.look-swatches button:nth-child(3)');
+  await click('[data-testid=apply-appearance]');
+  const appearance = document.body.dataset.applied === 'yes';
+  const permitted = !device.calls.some((c) => c.method === 'plan.access' || c.method === 'plan.syncStatus');
+  document.body.dataset.phonePlan = String(
+    !!(todo && note && home && layout && filtered && personal && linked && menu && appearance && permitted),
+  );
+  document.body.dataset.details = JSON.stringify({
+    todo,
+    note,
+    home,
+    layout,
+    filtered,
+    personal,
+    linked,
+    menu,
+    appearance,
+    permitted,
+    fab,
+  });
+  history.replaceState = replace;
+  root.unmount();
+  phone.remove();
+}

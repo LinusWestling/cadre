@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PROVIDER_IDS } from './agents.ts';
+import { BACKEND_IDS, EFFORT_ID_RE, PROVIDER_IDS, PROVIDERS } from './agents.ts';
 import { CONNECTOR_NAME_RE } from './connectors.ts';
 import { githubRepo } from './plan.ts';
 
@@ -9,6 +9,9 @@ export const automationInput = z
     prompt: z.string().trim().min(1).max(16000),
     repoId: z.string().min(1).max(256),
     provider: z.enum(PROVIDER_IDS),
+    backend: z.enum(BACKEND_IDS).optional(),
+    model: z.string().min(1).max(100).optional(),
+    effort: z.string().regex(EFFORT_ID_RE).optional(),
     enabled: z.boolean(),
     schedule: z
       .object({
@@ -32,7 +35,11 @@ export const automationInput = z
         .strict(),
     ]),
   })
-  .strict();
+  .strict()
+  .refine(({ provider, backend }) => !backend || PROVIDERS[provider].backends.includes(backend), {
+    path: ['backend'],
+    message: 'Choose a backend for the selected agent.',
+  });
 export type AutomationInput = z.infer<typeof automationInput>;
 export type Automation = AutomationInput & { id: string; nextAt: number; revision: number };
 export interface AutomationRun {

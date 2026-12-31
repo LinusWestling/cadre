@@ -1,6 +1,6 @@
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
-import { BACKEND_PROVIDER, canConnectPrompt } from '@aieditor/shared';
+import { BACKEND_PROVIDER, canConnectPrompt, PERSONAL_BOARD } from '@aieditor/shared';
 import { connectSessionPage, connectTranscript } from '../../core/connectPolicy.ts';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
@@ -96,12 +96,20 @@ export function registerSessions(
     if (!caller.connect) return fail('forbidden', 'This request requires Connect.');
     return connectSessionPage(reg.list(), after);
   });
-  const boardRoot = async (id: string) => mainTaskRepo(id, (await ctx.repos.requireLocation(id)).path);
+  const boardRoot = async (id: string) =>
+    id === PERSONAL_BOARD ? id : mainTaskRepo(id, (await ctx.repos.requireLocation(id)).path);
   router.register('session.board', async (p) => reg.board(await boardRoot(p.repoId)));
-  router.register('session.createBoardTask', async (p) =>
-    reg.createBoardTask({ ...p, repoId: await boardRoot(p.repoId) }),
-  );
-  router.register('session.changeBoard', async (p) => {
+  router.register('session.createBoardTask', async (p, caller) => {
+    if (caller.role !== 'desktop' && (p.sourceUrl || p.sourceTodoId))
+      return fail('forbidden', 'Use Move to board to link a to-do.');
+    return reg.createBoardTask({ ...p, repoId: await boardRoot(p.repoId) });
+  });
+  router.register('session.changeBoard', async (p, caller) => {
+    if (p.change.kind === 'columns' && caller.role !== 'desktop')
+      return fail('forbidden', 'Manage columns on desktop.');
+    if (p.change.kind === 'edit' && p.change.transfer)
+      p.change.transfer.repoId = await boardRoot(p.change.transfer.repoId);
+
     await reg.changeBoard({ ...p, repoId: await boardRoot(p.repoId) });
     return null;
   });

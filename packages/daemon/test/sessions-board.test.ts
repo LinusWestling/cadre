@@ -370,3 +370,45 @@ it('separates GitHub data in both MCP representations, through promotion and han
   await plan.setAccess({ ...policy, revision: 1, board: 'none' });
   await expect(hub.callTool(next.id, 'get_task', {})).rejects.toThrow(/access/);
 });
+
+it('allows paired card editing and transfers both boards atomically without granting column management', async () => {
+  const { reg, repoId, call, deps } = await setup();
+  const personal = '~personal';
+  const create = { repoId: personal, title: 'Draft', criteria: [] };
+  expect(await call('session.createBoardTask', { ...create, sourceTodoId: 'fake' }, device)).toMatchObject({
+    ok: false,
+    error: { code: 'forbidden' },
+  });
+  expect(await call('session.createBoardTask', create, device)).toMatchObject({ ok: true });
+  const source = reg.board(personal);
+  const task = Object.values(source.tasks)[0]!;
+  const change = {
+    kind: 'edit',
+    taskId: task.id,
+    title: 'Linked',
+    criteria: [],
+    revision: task.revision,
+    transfer: { repoId, sourceRevision: source.revision },
+    move: { columnId: 'backlog', boardRevision: reg.board(repoId).revision },
+  } as const;
+  expect(
+    await call(
+      'session.changeBoard',
+      { repoId: personal, change: { ...change, move: { ...change.move, boardRevision: 99 } } },
+      device,
+    ),
+  ).toMatchObject({ ok: false, error: { code: 'conflict' } });
+  expect(reg.board(personal).tasks[task.id]).toEqual(task);
+  expect(await call('session.changeBoard', { repoId: personal, change }, device)).toMatchObject({ ok: true });
+  const again = new LiveSessionRegistry(deps);
+  await again.load();
+  expect(again.board(personal).tasks).toEqual({});
+  expect(again.board(repoId).tasks[task.id]?.title).toBe('Linked');
+  expect(
+    await call(
+      'session.changeBoard',
+      { repoId, change: { kind: 'columns', boardRevision: 1, columns: [{ name: 'a' }, { name: 'b' }] } },
+      device,
+    ),
+  ).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+});
