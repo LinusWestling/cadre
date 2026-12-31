@@ -141,13 +141,15 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Talks to:** **sessions** registry/listener, **agents** account launch, **terminal** for MiniMax PTY.
 
 ### `preview`
-- **Owns:** previewable-file catalog, persisted agent-output feed and signed, sandboxed `/api/files/` responses.
+- **Owns:** previewable-file catalog, persisted agent-output feed, signed, sandboxed `/api/files/` responses and the
+  isolated origin HTML pages run on.
 - **Entry / public:** `preview/index.ts` → `registerPreview`, `walkFiles`, `linkedKind` (source text for direct links).
-- **Files:** `files.ts` signed route; `kinds.ts` preview type/safety classification.
-- **RPCs:** `preview.list/locate/url`.
-- **Events:** `preview.output` when a file is recorded, `preview.changed` when the list changes; consumes
+- **Files:** `files.ts` signed route; `pages.ts` HTML page server (one folder per opened page); `kinds.ts` preview type/safety classification.
+- **RPCs:** `preview.list/locate/url/page`.
+- **Events:** `preview.output` when a file is recorded, `preview.changed` when the list changes,
+  `preview.missing` with the files an open page did not get; consumes
   `toolcall.updated`, `session.updated` and `session.removed`. Completed commands use a bounded checkout scan.
-- **Talks to:** **git**, `ctx.repos`, `ctx.sessions`.
+- **Talks to:** **git**, **sessions** `chatFile` (the file behind a chat link), `ctx.repos`, `ctx.sessions`.
 
 ### `devserver`
 - **Owns:** `.cadre/run.json` configs, explicitly started processes/logs, detected external servers and isolated

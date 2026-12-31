@@ -167,6 +167,58 @@ describe('preview files + dev server isolation', () => {
     await rm(path.join(repo.dir, 'meta'));
   });
 
+  it('opens an HTML page on an isolated origin that reaches its own folder only', async () => {
+    await repo.write('site/index.html', '<script src="app.js"></script><img src="../doc.svg">');
+    await repo.write('site/app.js', 'run()');
+    await symlink(path.join(outside, 'secret.csv'), path.join(repo.dir, 'site', 'link.csv'));
+    const missing: string[][] = [];
+    const off = d.ctx.bus.onAny((topic, data) => {
+      if (topic === 'preview.missing') missing.push((data as { files: string[] }).files);
+    });
+    const opened = await rpc(d.url, 'preview.page', { repoId, path: 'site/index.html' });
+    const frame = opened.result as { id: string; url: string };
+    expect(new URL(frame.url).origin).not.toBe(new URL(d.url).origin);
+
+    const shell = await raw(frame.url);
+    expect(shell.body).toContain('sandbox="allow-scripts"');
+    expect(shell.body).not.toMatch(/<script|allow-same-origin/);
+    const src = /src="([^"]+)"/.exec(shell.body)?.[1] ?? '';
+    // The page can go nowhere but to its own address.
+    expect(shell.headers['content-security-policy']).toContain(`frame-src ${src};`);
+
+    const page = await raw(src);
+    const policy = String(page.headers['content-security-policy']).split('; ');
+    const own = src.replace(/site\/index\.html$/, '');
+    expect(policy).toEqual(
+      expect.arrayContaining([
+        'sandbox allow-scripts',
+        "default-src 'none'",
+        "connect-src 'none'",
+        "frame-src 'none'",
+        "worker-src 'none'",
+        "form-action 'none'",
+        `script-src 'unsafe-inline' ${own}`,
+      ]),
+    );
+    expect(page.headers['content-type']).toBe('text/html; charset=utf-8');
+
+    const script = await raw(new URL('app.js', src).href);
+    expect(script).toMatchObject({ status: 200, body: 'run()' });
+    expect(script.headers['content-type']).toMatch(/^text\/javascript/);
+    // An image the HTML names may lie elsewhere in the checkout. Nothing else there may be read.
+    expect((await raw(`${own}doc.svg`)).status).toBe(200);
+    for (const p of ['data.csv', 'site/link.csv', '..%2f..%2fetc%2fpasswd', 'site/gone.js', '.git/config'])
+      expect((await raw(own + p)).status, p).toBe(404);
+    expect((await raw(src, { headers: { host: 'rebound.example' } })).status).toBe(421);
+    expect((await raw(src.replace(frame.id, 'x'.repeat(32)))).status).toBe(404);
+    off();
+    expect(missing.at(-1)).toEqual(
+      expect.arrayContaining(['../data.csv', 'link.csv', 'gone.js', '../.git/config']),
+    );
+    expect(await rpc(d.url, 'preview.page', { repoId, path: 'data.csv' })).toMatchObject({ ok: false });
+    expect(await rpc(d.url, 'preview.page', { repoId, path: '../x.html' })).toMatchObject({ ok: false });
+  });
+
   it('round-trips run configs and rejects bad ones', async () => {
     const configs = [
       { id: 'web', name: 'web', command: 'node server.cjs', port: 0 + 47311 },

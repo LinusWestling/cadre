@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, realpath, rename, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer, get, type Server } from 'node:http';
@@ -6,6 +7,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { HTTP } from '@aieditor/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { registerPreview } from '../src/modules/preview/index.ts';
 import { registerSessions } from '../src/modules/sessions/index.ts';
 import { noDevices } from '../src/server/auth.ts';
 import { createHttpHandler } from '../src/server/http.ts';
@@ -28,7 +30,8 @@ describe('signed chat files', () => {
     const repo = await test.repos.open(workspace, true);
     sessionId = (await test.sessions.create({ repoId: repo.id, provider: 'claude', cwd: workspace })).id;
     test.ctx.auth.devices = { ...noDevices, has: (id) => devices.has(id) };
-    registerSessions(test.router, test.ctx, { newWorktree: async () => workspace });
+    const sessions = registerSessions(test.router, test.ctx, { newWorktree: async () => workspace });
+    registerPreview(test.router, test.ctx, { chatFile: sessions.chatFile });
     const policy = test.ctx.auth.policy;
     const uiDir = await tempDir('chat-ui-');
     await writeFile(path.join(uiDir, 'index.html'), '<!doctype html>');
@@ -61,7 +64,10 @@ describe('signed chat files', () => {
     }
   });
 
-  afterAll(() => server?.close());
+  afterAll(async () => {
+    server?.close();
+    for (const stop of test.ctx.onStop) await stop();
+  });
 
   const mint = (file: string, session = sessionId, caller = device) =>
     test.call('session.fileUrl', { sessionId: session, path: file }, caller);
@@ -105,6 +111,29 @@ describe('signed chat files', () => {
     expect(await mint(relative)).toMatchObject({ ok: false });
     expect(await mint(file)).toMatchObject({ ok: false });
     expect(await mint(path.join(outside, 'hidden.pdf'), sessionId, desktop)).toMatchObject({ ok: false });
+  });
+
+  it('opens a chat page with its folder inside a checkout, and alone outside one', async () => {
+    const site = path.join(outside, 'site');
+    await mkdir(site);
+    await writeFile(path.join(site, 'index.html'), '<script src="app.js"></script>');
+    await writeFile(path.join(site, 'app.js'), 'run()');
+    const file = path.join(site, 'index.html');
+    mention(`[Page](preview:${file})`);
+    const script = async () => {
+      const grant = await mint(file, sessionId, desktop);
+      const { url } = (grant as { result: { url: string } }).result;
+      const opened = await test.call('preview.page', { chatUrl: url });
+      const frame = await (await fetch((opened as { result: { url: string } }).result.url)).text();
+      const src = /src="([^"]+)"/.exec(frame)?.[1] ?? '';
+      expect(await (await fetch(src)).text()).toContain('<script src="app.js">');
+      return (await fetch(new URL('app.js', src))).status;
+    };
+    expect(await script()).toBe(404);
+    execFileSync('git', ['init', '-q'], { cwd: outside });
+    expect(await script()).toBe(200);
+    for (const chatUrl of ['/api/session-files/index.html?s=forged', 'https://example.invalid/x'])
+      expect(await test.call('preview.page', { chatUrl })).toMatchObject({ ok: false });
   });
 
   it('declines ambiguous relative paths and prioritizes a direct match', async () => {
@@ -178,32 +207,6 @@ describe('signed chat files', () => {
       }).on('error', reject);
     });
     expect(status).toBe(404);
-  });
-
-  it('returns only the fixed, scriptless frame, with an isolated child and no network sources', async () => {
-    const response = await fetch(`${base}${HTTP.chatHtmlFrame}?s=untrusted`);
-    expect(response.headers.get('referrer-policy')).toBe('no-referrer');
-    expect(response.headers.get('cache-control')).toBe('no-store');
-    const policy = response.headers.get('content-security-policy')?.split('; ');
-    expect(policy).toEqual(
-      expect.arrayContaining([
-        "frame-ancestors 'self'",
-        "frame-src 'none'",
-        "default-src 'none'",
-        "connect-src 'none'",
-        "form-action 'none'",
-        'base-uri about:',
-        "worker-src 'none'",
-        "script-src 'unsafe-inline'",
-        "style-src 'unsafe-inline'",
-        'img-src data:',
-        'media-src data:',
-      ]),
-    );
-    expect(policy?.join(' ')).not.toMatch(/https?:|blob:|unsafe-eval/);
-    const body = await response.text();
-    expect(body).toContain('sandbox="allow-scripts"');
-    expect(body).not.toMatch(/<script|untrusted|allow-same-origin|src=/);
   });
 
   it('accepts explicit relative file mentions only from the agent', async () => {

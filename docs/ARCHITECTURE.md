@@ -106,7 +106,7 @@ parsing parameters. A paired phone can respond to a permission request but canno
 snapshot and reconciles events that overtake it. See [live stores](../packages/ui/src/api/README.md).
 
 **HTTP routes.** [Protocol constants](../packages/shared/src/protocol.ts) distinguish health, signed Preview,
-session files and images, the empty HTML frame, native hooks and the pairing address (`/install`). Modules install
+session files and images, native hooks and the pairing address (`/install`). Modules install
 routes through the daemon context. HTTP authorization must be checked independently of RPC access. The UI is
 served to loopback hosts only: a remote host gets these routes and `/ws`, never the app bundle (`server/http.ts`).
 
@@ -181,8 +181,12 @@ From [research/claude-native-mode.md](research/claude-native-mode.md#3-injecting
 - A dev server runs untrusted code. It must **never** be served from the app origin, or its JS could read the app's storage and device token, or open `/ws`.
 - The desktop preview proxy listens on a **separate loopback port**. Dev servers are not exposed through remote providers.
 - Preview access uses a short-lived, read-only preview cookie scoped to that origin. It is minted by authenticated desktop dev-server calls and is not a device token.
-- The app's CSP `frame-src` allows loopback origins only: preview servers and the empty HTML frame Preview uses. The desktop dev-server iframe gets `sandbox="allow-scripts allow-forms allow-same-origin"`, which is safe because the origin is different.
+- The app's CSP `frame-src` allows loopback origins only: preview servers and the HTML page server. The desktop dev-server iframe gets `sandbox="allow-scripts allow-forms allow-same-origin"`, which is safe because the origin is different.
 - File previews (`/api/files/`) are served with `Content-Disposition` and a restrictive CSP (`sandbox`), and SVG and HTML are never served inline from the app origin. Desktop Preview uses these signed URLs.
+- An HTML file runs on another loopback port of its own (`preview.page`, `modules/preview/pages.ts`), sandboxed into an
+  opaque origin, with a CSP that allows only its own random address. That address reaches the page's folder and below,
+  plus images and styles elsewhere in the checkout that the HTML names. A page outside any checkout gets only itself.
+  The frame around it stops it from navigating away. Refused and missing files are reported as `preview.missing`.
 - The iPhone app opens chat files through `session.fileUrl` and `/api/session-files/`. The daemon checks the
   session, agent mention, pairing and file identity. HTML remains plain text with `nosniff`.
 

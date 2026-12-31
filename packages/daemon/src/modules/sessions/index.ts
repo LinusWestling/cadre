@@ -19,7 +19,7 @@ import { registerParentAutoResume } from './autoResume.ts';
 import { deleteArchived } from './deleteArchived.ts';
 import { createImagesRoute, signedImageUrl } from './images.ts';
 import { titleFrom } from './live.ts';
-import { registerSessionFiles } from './localFiles.ts';
+import { type ChatFile, registerSessionFiles } from './localFiles.ts';
 import { MemoryGuard } from './memoryGuard.ts';
 import { mainTaskRepo } from './repoTasks.ts';
 
@@ -34,6 +34,8 @@ export interface SessionsRuntime {
    * Empty on Windows.
    */
   agentProcesses: (repoId: string) => ReadonlyMap<number, string>;
+  /** The file behind a desktop's chat link, for Preview. */
+  chatFile: ChatFile;
   /** What `session.create` does, for modules that start a normal session for the user. */
   create: (params: ParsedParams<'session.create'>) => Promise<SessionSummary>;
 }
@@ -91,7 +93,7 @@ export function registerSessions(
     });
   }
   const signer = new Signer();
-  registerSessionFiles(router, ctx, signer);
+  const chatFile = registerSessionFiles(router, ctx, signer);
   ctx.httpRoutes.push(createImagesRoute(signer, ctx.config.dataDir));
   router.register('session.imageUrl', (p) => {
     if (!reg.get(p.sessionId)) fail('not_found', 'no such session');
@@ -289,7 +291,7 @@ export function registerSessions(
     await reg.unsent(p.sessionId, p.itemId, p.action);
     return null;
   });
-  return { agentProcesses, create };
+  return { agentProcesses, chatFile, create };
 }
 
 export { mainTaskRepo };

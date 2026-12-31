@@ -58,33 +58,44 @@ export function createFilesRoute(signer: Signer, repos: RepoRegistry) {
       'cross-origin-resource-policy': 'same-origin',
       'referrer-policy': 'no-referrer',
       'cache-control': 'private, no-store',
-      'accept-ranges': 'bytes',
       'content-disposition': `${inlineKinds.has(kind) ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(path.basename(abs))}`,
     };
-    let start = 0;
-    let end = st.size - 1;
-    let status = 200;
-    const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
-    if (range && st.size > 0) {
-      const [, a, b] = range;
-      if (a === '' && b !== '') start = Math.max(0, st.size - Number(b));
-      else {
-        start = Number(a);
-        if (b !== '') end = Math.min(end, Number(b));
-      }
-      if (start > end || start >= st.size) {
-        res.writeHead(416, { 'content-range': `bytes */${st.size}` }).end();
-        return true;
-      }
-      status = 206;
-      base['content-range'] = `bytes ${start}-${end}/${st.size}`;
-    }
-    base['content-length'] = st.size === 0 ? 0 : end - start + 1;
-    res.writeHead(status, base);
-    if (req.method === 'HEAD' || st.size === 0) res.end();
-    // Unlike `pipe`, this closes the file when the client goes away (every seek in a video), and ends the
-    // response if the file cannot be read.
-    else pipeline(createReadStream(abs, { start, end }), res, () => {});
+    sendFile(req, res, abs, st.size, base);
     return true;
   };
+}
+
+/** Answer with a file of `size` bytes, or with the byte range the browser asked for (seeking in media). */
+export function sendFile(
+  req: IncomingMessage,
+  res: ServerResponse,
+  abs: string,
+  size: number,
+  base: Record<string, string | number>,
+): void {
+  const headers: typeof base = { ...base, 'accept-ranges': 'bytes' };
+  let start = 0;
+  let end = size - 1;
+  let status = 200;
+  const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
+  if (range && size > 0) {
+    const [, a, b] = range;
+    if (a === '' && b !== '') start = Math.max(0, size - Number(b));
+    else {
+      start = Number(a);
+      if (b !== '') end = Math.min(end, Number(b));
+    }
+    if (start > end || start >= size) {
+      res.writeHead(416, { 'content-range': `bytes */${size}` }).end();
+      return;
+    }
+    status = 206;
+    headers['content-range'] = `bytes ${start}-${end}/${size}`;
+  }
+  headers['content-length'] = size === 0 ? 0 : end - start + 1;
+  res.writeHead(status, headers);
+  if (req.method === 'HEAD' || size === 0) res.end();
+  // Unlike `pipe`, this closes the file when the client goes away (every seek in a video), and ends the
+  // response if the file cannot be read.
+  else pipeline(createReadStream(abs, { start, end }), res, () => {});
 }

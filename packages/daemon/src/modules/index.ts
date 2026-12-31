@@ -50,7 +50,7 @@ export function registerModules(
     worktrees,
     usage: () => usage.snapshot(),
   });
-  registerPreview(router, ctx);
+  registerPreview(router, ctx, { chatFile: sessions.chatFile });
   const terminals = registerTerminal(router, ctx);
   registerAgents(router, ctx, { terminals });
   const stopRemote = registerRemote(router, ctx, {
