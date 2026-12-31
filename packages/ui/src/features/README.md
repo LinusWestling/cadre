@@ -36,6 +36,7 @@ Shared behavior belongs in a domain, not in a feature.
 | `settings/IntegrationImport.tsx` | Review discovered user and project MCP configs, resolve duplicates, and test a standalone copy. |
 | `settings/modeTable.ts` | Static approval-mode labels/mappings used by the settings table. |
 | `remote/RemoteOverlay.tsx` | Modal host for settings, provider setup and pairing; global `openRemote` request. |
+| `remote/ConnectSetup.tsx` | Optional private Connect beta. Verify a phone invitation, compare words in PairPanel and remove or replace the pairing. |
 | `remote/RemoteSettings.tsx` | Detailed remote provider, pairing and paired-device management. |
 | `remote/settings.tsx` | Settings-page adapter for remote/device management. |
 | `remote/RemoteSetup.tsx` | Tailscale/Cloudflare detection, login, tunnel, DNS and access-test wizard. |

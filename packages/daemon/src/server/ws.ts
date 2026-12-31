@@ -5,6 +5,7 @@ import {
   type AppInfo,
   CLOSE,
   type ClientRole,
+  type ConnectScope,
   connectorSummary,
   DESKTOP_ONLY_TOPICS,
   type EventTopic,
@@ -47,6 +48,8 @@ interface Client {
   unpairing?: boolean;
   revoked?: boolean;
   connect?: AbortController;
+  /** Connect only: what this caller may do right now. Absent means the reviewed restricted allowlist. */
+  connectScope?: () => ConnectScope;
 }
 
 /** Another socket can keep a phone connected after it stops receiving a question topic. */
@@ -81,7 +84,9 @@ export interface WsDeps {
   log: Logger;
   auth: ServerAuth;
   desktopToken: string;
-  appInfo: (role: ClientRole) => AppInfo;
+  appInfo: (role: ClientRole, connect?: ConnectScope) => AppInfo;
+  /** Local, expiring beta entitlements. Absent: every Connect caller stays restricted. */
+  entitlements?: { scope(deviceId?: string): ConnectScope };
   /** Tests: the ping interval (default 25 s). */
   pingMs?: number;
 }
@@ -191,7 +196,11 @@ export class WsServer {
         if (role === 'device' && (!deviceId || !this.#deps.auth.devices.has(deviceId)))
           return ws.close(CLOSE.revoked);
         client = joined;
-        if (connect) client.connect = connect;
+        if (connect) {
+          joined.connect = connect;
+          // Read per request, not once: an entitlement can expire or be withdrawn while this socket stays open.
+          joined.connectScope = () => this.#deps.entitlements?.scope(joined.deviceId) ?? 'restricted';
+        }
         this.#clients.add(joined);
         ws.on('pong', () => {
           joined.alive = true;
@@ -200,7 +209,7 @@ export class WsServer {
           type: 'welcome',
           protocol: PROTOCOL_VERSION,
           role,
-          app: this.#deps.appInfo(role),
+          app: this.#deps.appInfo(role, connect ? joined.connectScope?.() : undefined),
           ...(role === 'device' ? { requestParts: true } : {}),
           ...(deviceId ? { deviceId } : {}),
           ...(deviceToken ? { deviceToken } : {}),
@@ -219,14 +228,21 @@ export class WsServer {
         if (Array.isArray(topics)) {
           const role = client.role;
           const previous = client.topics;
+          const scope = client.connectScope?.() ?? 'restricted';
           client.topics = new Set(
             strings(topics).filter(
               (t) =>
                 role === 'desktop' ||
-                (!DESKTOP_ONLY_TOPICS.has(t as EventTopic) && (!connect || isConnectTopic(t as EventTopic))),
+                (!DESKTOP_ONLY_TOPICS.has(t as EventTopic) &&
+                  (!connect || isConnectTopic(t as EventTopic, scope))),
             ),
           );
-          client.sessions = Array.isArray(sessions) ? new Set(strings(sessions)) : connect ? new Set() : null;
+          // A restricted Connect caller must name its sessions; parity may follow every session like a direct device.
+          client.sessions = Array.isArray(sessions)
+            ? new Set(strings(sessions))
+            : connect && scope === 'restricted'
+              ? new Set()
+              : null;
           if (client.deviceId && droppedQuestions(previous, client.topics))
             this.#deps.auth.devices.connected?.(client.deviceId, true);
         }
@@ -245,6 +261,7 @@ export class WsServer {
         clientId: client.id,
         deviceId: client.deviceId,
         ...(connect ? { connect: connect.signal } : {}),
+        ...(client.connectScope ? { connectScope: client.connectScope } : {}),
       });
       inflight--;
       if (self) client.unpairing = false;
@@ -390,9 +407,13 @@ export class WsServer {
     }
     const json = eventJson(e);
     if (c.ws instanceof ConnectSocket) {
-      // A subscription may have changed while a coalesced item was waiting.
+      // Both the subscription and the local entitlement can change while an event is queued.
+      const scope = c.connectScope?.() ?? 'restricted';
+      if (c.connect?.signal.aborted || !isConnectTopic(e.topic, scope)) return;
+      const parity = scope === 'parity';
       const id = filteredSession(e);
-      if (!c.topics.has(e.topic) || (id !== null && !c.sessions?.has(id))) return;
+      if (!c.topics.has(e.topic) && !(parity && c.topics.has('*'))) return;
+      if (id !== null && !(c.sessions?.has(id) ?? parity)) return;
       if (e.topic === 'session.item') {
         const item = connectItem(e.data.item, Buffer.byteLength(json));
         if (item !== e.data.item) {

@@ -69,3 +69,10 @@ export function ago(iso: string | undefined, now = Date.now()): string {
   if (d < 14) return `${d} days ago`;
   return `${Math.round(d / 7)} weeks ago`;
 }
+
+export function useConnectEnrollment() {
+  const request = useRpc('connect.enrollment', { action: 'status' });
+  useEvent('devices.changed', request.reload);
+  useEvent('connect.changed', request.reload);
+  return request;
+}

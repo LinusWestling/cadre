@@ -88,3 +88,12 @@ export interface OpenAtLoginMessage {
   type: 'openAtLogin';
   on: boolean;
 }
+
+/** Utility process to Electron main only. Never available through preload or RPC. */
+export type ConnectVaultRequest = {
+  type: 'connect.vault';
+  id: string;
+  operation: 'seal' | 'open';
+  value: string;
+};
+export type ConnectVaultReply = { type: 'connect.vault.reply'; id: string; value: string | null };

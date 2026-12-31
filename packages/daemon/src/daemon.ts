@@ -1,8 +1,15 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
-import { APP_NAME, type EventMap, PROTOCOL_VERSION, type PreviewDriver } from '@aieditor/shared';
+import {
+  APP_NAME,
+  type ConnectScope,
+  type EventMap,
+  PROTOCOL_VERSION,
+  type PreviewDriver,
+} from '@aieditor/shared';
 import type { DaemonConfig } from './core/config.ts';
+import { ConnectEntitlements } from './core/connectEntitlement.ts';
 import type { DaemonContext } from './core/context.ts';
 import { EventBus } from './core/events.ts';
 import { createLogger, daemonLogFile } from './core/log.ts';
@@ -10,6 +17,7 @@ import { Router } from './core/router.ts';
 import { subagentHistory } from './modules/agents/index.ts';
 import { registerModules } from './modules/index.ts';
 import { PlanStore } from './modules/plan/index.ts';
+import type { DesktopBetaHost } from './modules/remote/index.ts';
 import { RepoRegistry } from './modules/repos/registry.ts';
 import { LiveSessionRegistry } from './modules/sessions/live.ts';
 import { SettingsStore } from './modules/settings/store.ts';
@@ -29,6 +37,7 @@ export interface RunningDaemon {
 export interface DaemonHost {
   /** Unreleased. Only an explicit host integration can supply pinned peer credentials. */
   connect?: ConnectHost;
+  beta?: DesktopBetaHost;
   preview?: PreviewDriver;
   /** Remote access started needing, or stopped needing, an awake computer (D47). */
   keepAwake(on: boolean): void;
@@ -95,11 +104,25 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
     auth,
   };
 
-  const router = new Router(log.child('rpc'));
-  router.register('app.info', (_p, caller) => appInfo(caller.role));
-  const { stopRemote } = registerModules(router, ctx, host?.preview);
+  // Local beta only: nothing widens a Connect caller unless the owner both set the switch and issued a record.
+  const entitlements = new ConnectEntitlements({
+    dataDir: config.dataDir,
+    account: host?.beta?.desktop.account,
+  });
+  if (host?.beta || host?.connect) ctx.onStop.push(await entitlements.start());
 
-  const appInfo = (role: 'desktop' | 'device') => ({
+  const router = new Router(log.child('rpc'));
+  router.register('app.info', (_p, caller) =>
+    appInfo(caller.role, caller.connect ? caller.connectScope?.() : undefined),
+  );
+  const { stopRemote } = registerModules(
+    router,
+    ctx,
+    host?.preview,
+    host?.beta ? { host: host.beta, accept: (socket) => ws.connect(socket) } : undefined,
+  );
+
+  const appInfo = (role: 'desktop' | 'device', connect?: ConnectScope) => ({
     name: APP_NAME,
     version: config.version,
     protocol: PROTOCOL_VERSION,
@@ -107,6 +130,7 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
     role,
     hostname: os.hostname(),
     dev: config.dev,
+    ...(connect ? { connect: { scope: connect } } : {}),
   });
 
   const policy = auth.policy;
@@ -118,6 +142,7 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
     auth,
     desktopToken: config.desktopToken,
     appInfo,
+    entitlements,
   });
   const server: Server = createServer(
     createHttpHandler({
@@ -144,7 +169,8 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
     }
   }
 
-  const stopConnect = host?.connect ? startConnect(host.connect, (socket) => ws.connect(socket)) : undefined;
+  const stopConnect =
+    host?.connect && !host.beta ? startConnect(host.connect, (socket) => ws.connect(socket)) : undefined;
   return {
     port,
     url,

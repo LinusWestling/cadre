@@ -1,5 +1,6 @@
 import { APP_SLUG } from '../app.ts';
 import type { AssistantPrompt, PromptKey } from '../assistantPrompts.ts';
+import type { ConnectScope } from '../connectAccess.ts';
 import type { ApprovalMode, BackendId, ProviderId } from './agents.ts';
 
 /* ---------------- preview + dev server (D11, D16) ---------------- */
@@ -158,7 +159,15 @@ export interface RemoteProviderInfo {
 }
 
 /** A phone that sent a valid code and waits for the desktop to compare words (ob-pair step 3). */
+export type ConnectEnrollment = {
+  account: string;
+  state: 'off' | 'waiting' | 'paired' | 'unavailable';
+  desktopId?: string;
+  needsAccess?: boolean;
+};
+
 export interface PendingPairing {
+  connect?: true;
   pairingId: string;
   deviceName: string;
   kind: 'installed-app' | 'browser';
@@ -344,4 +353,9 @@ export interface AppInfo {
   role: ClientRole;
   hostname: string;
   dev: boolean;
+  /**
+   * Connect only: what this caller may do on this route, as the desktop decided it. Absent for the desktop and for
+   * self-managed devices. Presentation only — the desktop enforces the scope on every request regardless.
+   */
+  connect?: { scope: ConnectScope };
 }

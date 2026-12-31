@@ -189,25 +189,29 @@ export function registerSessions(
   router.register('session.prompt', async (p, caller) => {
     const signal = caller.connect;
     const { sessionId } = p;
-    // The session, approval state and socket may all change while waiting for a CLI to start.
+    const parity = () => caller.connectScope?.() === 'parity';
+    const needsParity =
+      signal &&
+      (!p.text.trim() ||
+        p.text.trimStart().startsWith('/') ||
+        Array.from(p.text).some((c) => c !== '\n' && c !== '\t' && /\p{Cc}/u.test(c)));
+    // A queued command must still be permitted when the CLI is ready to accept it.
     const canDeliver = signal
       ? () => {
           const session = reg.get(sessionId);
+          if (signal.aborted || !session) return false;
           return (
-            !signal.aborted && !!session && canConnectPrompt(session) && !reg.permissions(sessionId).length
+            parity() || (!needsParity && canConnectPrompt(session) && !reg.permissions(sessionId).length)
           );
         }
       : undefined;
-    if (
-      canDeliver &&
-      (!canDeliver() ||
-        !fitsConnectPrompt(p.text, p.clientSendId) ||
-        p.images?.length ||
-        !p.text.trim() ||
-        p.text.trimStart().startsWith('/') ||
-        Array.from(p.text).some((c) => c !== '\n' && c !== '\t' && /\p{Cc}/u.test(c)))
-    )
-      fail('forbidden', 'Send this message from the desktop.');
+    if (canDeliver) {
+      if (!canDeliver()) fail('forbidden', 'Send this message from the desktop.');
+      if (p.images?.length || !fitsConnectPrompt(p.text, p.clientSendId)) {
+        if (parity()) fail('unsupported', 'Send this from the desktop.');
+        fail('forbidden', 'Send this message from the desktop.');
+      }
+    }
     await reg.prompt(sessionId, p.text, caller.role, p.images, false, p.clientSendId, canDeliver);
     return null;
   });

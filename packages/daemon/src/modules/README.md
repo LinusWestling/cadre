@@ -275,10 +275,31 @@ children use `devserver/index.ts` `childEnv`, which drops them too.
 
 ## Optional Connect transport (unreleased)
 
-`DaemonHost.connect` opts a trusted host into an outbound, pinned encrypted session. No shipped entry point
-supplies grants or keys. Do not source them from a renderer, CLI arguments, environment variables, QR links
-or the relay. The production integration still needs secure key provisioning, rotation and explicit opt-in.
-The existing self-managed access paths continue to use their normal protocol.
+`DaemonHost.connect` accepts a previously provisioned host. For **local simulation only**, an unpackaged
+Electron harness can call `installLocalBeta({ desktop, open })` before importing daemon main. Supply the
+operator-approved desktop session and a loopback dialer. Main supplies the encrypted vault over the
+private utility port. In-process tests can inject `DaemonHost.beta` with a fake vault instead.
+
+Unpackaged Electron can opt in to the complimentary managed relay with `CADRE_CONNECT_PRIVATE_BETA=1`.
+[`connectBeta.ts`](../connectBeta.ts) consumes the operator's one-use desktop code through the
+[private invite file](../../../../apps/desktop/README.md#private-connect-beta) and seals the account and session
+in `connect-beta-account.json` using Electron safeStorage. A boot with no account and no valid invite sends no
+request. [`betaAccount.ts`](../betaAccount.ts) authenticates desktop redemption, claim, grant and revoke at the fixed
+HTTPS beta API. A validated grant opens the existing WSS transport. Self-managed access works independently.
+
+`remote/enrollment.ts` owns the desktop link. Only the desktop can call `connect.enrollment` and subscribe
+to `connect.changed`. Copy the one-use invitation directly from the phone and check it before linking.
+The desktop generates its own Ed25519 key. Its QR shows only the public computer ID for the phone owner
+to verify in person. `pairing.start` with `connect: true` scopes the short-lived code to the invited peer.
+Local word confirmation is mandatory. Restart restores only a paired and still enrolled device. Removal
+withdraws local device authority first. A transient revoke failure keeps the sealed route for retry. An invalid
+account session still permits local removal, though the relay may retain the route. An authenticated HTTP 410
+retires the pairing. Grant denial or timeout preserves local pairing. Reconnect after restoring beta access.
+Start with a new phone invitation to rotate pairing keys.
+
+Verify locally with `packages/daemon/test/beta-account.test.ts`, `packages/daemon/test/connect-beta-boot.test.ts`
+and `packages/daemon/test/connect-enrollment.test.ts`. Live activation, native platform QA and independent
+review remain pending.
 
 `server/connect.ts` owns the outbound socket, handshake, retry and shutdown. `server/ws.ts` admits a
 Connect caller only as a paired device. The device registry binds a separate token hash to the verified
@@ -299,6 +320,16 @@ mode changes, blocks admission before the first wait and cancels older Connect t
 switches back. A rejected queued prompt becomes `not-sent`. Pending Connect sends do not resume from disk.
 A turn already handed to an agent stays under the desktop's control. The desktop retains its normal session history.
 Native alerts for Connect are informational. Self-managed devices keep their existing APNs actions.
+
+`core/connectEntitlement.ts` holds the local, manually issued beta entitlements that widen a Connect caller to
+`parity`: each record must name both the enrolled desktop account and one paired device. It expires within a day.
+Only an unpackaged desktop with the beta switch (`envVar('CONNECT_BETA')`) set can use it. The enabled beta host refreshes the local record every second.
+A missing record or a snapshot two seconds old returns the device to restricted access. RPC dispatch,
+event delivery and queued prompts check current access and expiry even on an open socket. Everything
+that applies to every device stays enforced: desktop-only methods and topics, device verification, revocation and
+the ACP mode-confirmation checks. Attachments and oversized prompts stay refused on the route in both scopes,
+because that is transport capacity rather than authority: an entitled caller is answered `unsupported`, while a
+restricted caller keeps the reviewed `forbidden` answer the phone and the relay tests already expect.
 
 `git.status` uses a read without a new watcher. `git.trackedDiff` returns a staged or unstaged diff up to
 256 KiB for a literal path, with external diff and text conversion disabled. No arbitrary revisions or untracked

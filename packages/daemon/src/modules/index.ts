@@ -11,7 +11,7 @@ import { registerHub } from './hub/index.ts';
 import { registerKnowledge } from './knowledge/index.ts';
 import { registerPlan } from './plan/index.ts';
 import { registerPreview } from './preview/index.ts';
-import { registerRemote } from './remote/index.ts';
+import { type RemoteModuleOptions, registerRemote } from './remote/index.ts';
 import { registerRepos } from './repos/index.ts';
 import { registerSessions } from './sessions/index.ts';
 import { registerSettings } from './settings/index.ts';
@@ -28,6 +28,7 @@ export function registerModules(
   router: Router,
   ctx: DaemonContext,
   preview?: PreviewDriver,
+  beta?: RemoteModuleOptions['beta'],
 ): { stopRemote: () => Promise<void> } {
   registerRepos(router, ctx);
   registerPlan(router, ctx, recentIssues);
@@ -52,7 +53,10 @@ export function registerModules(
   registerPreview(router, ctx);
   const terminals = registerTerminal(router, ctx);
   registerAgents(router, ctx, { terminals });
-  const stopRemote = registerRemote(router, ctx, { agentMayAnswer: (r) => hub.service.agentMayAnswer(r) });
+  const stopRemote = registerRemote(router, ctx, {
+    beta,
+    agentMayAnswer: (r) => hub.service.agentMayAnswer(r),
+  });
   registerSkills(router, ctx);
   registerKnowledge(router, ctx, { connectors: connectors.list });
   registerSettings(router, ctx);
