@@ -40,7 +40,8 @@ export interface ClientHello {
   type: 'hello';
   protocol: number;
   token?: string;
-  pairing?: { code: string; deviceName: string; kind: 'installed-app' | 'browser' };
+  /** `secret` from a scanned QR, `code` when typed or over Connect. */
+  pairing?: { code?: string; secret?: string; deviceName: string; kind: 'installed-app' | 'browser' };
 }
 
 export interface ServerWelcome {
@@ -113,9 +114,4 @@ export const HTTP = {
   sessionFiles: '/api/session-files/',
   /** Claude native hooks (loopback only + per-session token). */
   claudeHooks: '/hooks/claude/',
-  /**
-   * The address in the pairing QR. It is wire format: the iPhone app, installed builds included, takes a direct
-   * address only when its path is exactly `/install`. Opened in a browser it only says to use that app.
-   */
-  install: '/install',
 } as const;

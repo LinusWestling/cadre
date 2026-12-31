@@ -17,7 +17,7 @@ documents the current components and design tokens.
 ┌──────────── daemon (packages/daemon, Node) ──┐     ┌──── UI (packages/ui, React) ────┐
 │ 127.0.0.1:<random>                           │◄────┤ the desktop window only         │
 │  HTTP: built UI, /api/health, /api/files/,   │ WS  │ talks only to /ws (+ signed     │
-│        /hooks/claude/, /install              │     │ file URLs)                      │
+│        /hooks/claude/                        │     │ file URLs)                      │
 │  WS /ws: RPC + events (one API, D8)          │     └─────────────────────────────────┘
 │  children: agent CLIs (ACP stdio / PTY),     │
 │  git, dev servers, tailscale serve /         │◄── iPhone app via tailscale serve or
@@ -83,7 +83,7 @@ Per-folder detail: [shared contracts](../packages/shared/src/README.md), [daemon
 The whole API is typed in [`packages/shared/src/methods/`](../packages/shared/src/methods/) (one table per domain, composed in `methods.ts`) and [`events.ts`](../packages/shared/src/events.ts).
 
 **Transport.** There is one WebSocket at `/ws`, the same for the desktop and the phone (D8).
-1. The client sends `{type:'hello', protocol:1, token}` within 5 s. The token travels in the hello frame, outside the WebSocket URL. A phone can send `pairing:{code, deviceName, kind}` instead.
+1. The client sends `{type:'hello', protocol:1, token}` within 5 s. The token travels in the hello frame, outside the WebSocket URL. A phone can send `pairing:{secret or code, deviceName, kind}` instead.
 2. Pairing requires a word comparison and desktop confirmation before welcome. See `ServerPairing`, `ServerWelcome` and `CLOSE` in `protocol.ts` for all fields and rejection codes.
 3. Requests are `{type:'req', id, method, params}`. Responses are `{type:'res', id, ok, result|error}`.
 4. Events are `{type:'event', topic, data, seq}`, sent only for topics the client subscribed to with `events.subscribe`.
@@ -106,7 +106,7 @@ parsing parameters. A paired phone can respond to a permission request but canno
 snapshot and reconciles events that overtake it. See [live stores](../packages/ui/src/api/README.md).
 
 **HTTP routes.** [Protocol constants](../packages/shared/src/protocol.ts) distinguish health, signed Preview,
-session files and images, native hooks and the pairing address (`/install`). Modules install
+session files and images, and native hooks. Modules install
 routes through the daemon context. HTTP authorization must be checked independently of RPC access. The UI is
 served to loopback hosts only: a remote host gets these routes and `/ws`, never the app bundle (`server/http.ts`).
 
@@ -120,8 +120,10 @@ Threats: the remote route is internet- or tailnet-facing (D1, D17). Agent CLIs r
 ### 4.1 Clients, tokens and device pairing (D2, D17)
 - **Desktop token.** Electron makes 32 random bytes per launch. The token exists only in Electron's memory, the daemon env and the renderer's `sessionStorage`. It reaches the UI in the URL *fragment*, which is never sent over HTTP, and the UI removes it with `history.replaceState`. Role `desktop`.
 - **Device tokens**.
-  - On the desktop, `pairing.start` (desktop-only) creates a one-time code: about 8 characters, valid for 5 minutes, single use, with at most 5 failed attempts per code.
-  - The QR holds this computer's address ending in `/install`, and **no token**. The iPhone app reads the address from it, and the code is typed in the app. The path is wire format: installed builds accept no other.
+  - On the desktop, `pairing.start` (desktop-only) creates an invitation: valid for 5 minutes, single use, with at most 5 failed attempts. A new one replaces it.
+  - The QR is `cadre://pair` with this computer's address and 16 random bytes, and **no device token**. It is wire format (`PAIRING_QR`). The UI draws it and never logs, copies or stores it.
+  - A phone that cannot scan types the address and eight digits. They exist only when the user asks for them, and that ends the QR.
+  - Either way both screens show the same three words, and only the desktop can confirm them. This is what stops someone who photographed the QR.
   - On success the daemon returns a 256-bit device token once in `welcome.deviceToken`. It stores only its SHA-256 hash in `<dataDir>/devices.json` (mode 0600, written atomically). Role `device`.
   - `devices.revoke` deletes the hash and closes live sockets with 4410 (`WsServer.dropDevice`).
 - **Comparison.** `secretEquals` (SHA-256, then `timingSafeEqual`).

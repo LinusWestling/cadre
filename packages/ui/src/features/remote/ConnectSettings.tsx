@@ -9,25 +9,14 @@ import { copyText } from '../../domains/CopyButton.tsx';
 import { type useConnect, useConnectPlan } from '../../domains/remote/data.ts';
 import { checkoutCurrency, connectSummary } from '../../domains/remote/logic.ts';
 import { useApp } from '../../state/app.tsx';
-import { ConnectPairPanel } from './ConnectPairPanel.tsx';
 
-/** The managed relay for people who do not want to set up a network: turn on, scan, compare words. */
+/** The managed relay. Pairing a phone turns it on (`PairPhone`); this is its state, recovery and end. */
 export function ConnectSettings({ data, error, reload }: ReturnType<typeof useConnect>) {
   const { api } = useApp();
-  const [pairing, setPairing] = useState(false);
   const [more, setMore] = useState(false);
   const [turnOff, setTurnOff] = useState(false);
 
-  const [on, turningOn] = useAction(async () => {
-    try {
-      await api.call('connect.turnOn', {});
-      setPairing(true);
-    } finally {
-      reload();
-    }
-  });
   const [off, turningOff] = useAction(async () => {
-    setPairing(false);
     await api.call('connect.turnOff', {});
     setTurnOff(false);
     setMore(false);
@@ -49,39 +38,16 @@ export function ConnectSettings({ data, error, reload }: ReturnType<typeof useCo
       </SettingsGroup>
     ) : null;
 
-  const turnOnButton = (label: string) => (
-    <button
-      type="button"
-      className="btn sm pri"
-      disabled={turningOn}
-      aria-busy={turningOn}
-      onClick={() => void on()}
-      data-testid="connect-on"
-    >
-      {turningOn ? 'Turning on…' : label}
-    </button>
-  );
   const move = (
     <Disclosure label="Move Connect from another computer" open={more} onToggle={() => setMore(!more)}>
       <Recover onDone={reload} />
     </Disclosure>
   );
   const summary = connectSummary(data);
-  const full = data.phones >= data.maxPhones;
 
   return (
     <SettingsGroup title={`${APP_NAME} Connect`}>
-      {data.state === 'off' && (
-        <>
-          <Line
-            title={`Use ${APP_NAME} on your iPhone, from anywhere`}
-            text="Nothing to set up on your network. Everything is encrypted between this computer and your phone, so our relay cannot read it."
-          >
-            {turnOnButton('Turn on')}
-          </Line>
-          {move}
-        </>
-      )}
+      {data.state === 'off' && move}
       {data.state === 'no-storage' && (
         <Line
           title="This computer cannot keep the keys safe"
@@ -100,11 +66,9 @@ export function ConnectSettings({ data, error, reload }: ReturnType<typeof useCo
         <>
           <Line
             title="Connect ended on this computer"
-            text="It was moved to another computer or removed. Your phones no longer reach this one. Turn it on again to pair them here."
+            text="It was moved to another computer or removed. Your phones no longer reach this one. Pair them again here."
             warn
-          >
-            {turnOnButton('Turn on again')}
-          </Line>
+          />
           {move}
         </>
       )}
@@ -124,25 +88,8 @@ export function ConnectSettings({ data, error, reload }: ReturnType<typeof useCo
                 {retrying ? 'Trying…' : 'Try now'}
               </button>
             )}
-            {!pairing && !data.needsPlan && (
-              <button
-                type="button"
-                className={data.phones ? 'btn sm' : 'btn sm pri'}
-                disabled={full}
-                title={full ? `Up to ${data.maxPhones} phones can be paired. Remove one first.` : undefined}
-                onClick={() => setPairing(true)}
-                data-testid="connect-pair"
-              >
-                {data.phones ? 'Pair another phone' : 'Pair a phone'}
-              </button>
-            )}
           </Line>
           {data.needsPlan && <Subscription />}
-          {pairing && !data.needsPlan && (
-            <div className="settings-block">
-              <ConnectPairPanel state={data.pairing} onClose={() => setPairing(false)} />
-            </div>
-          )}
           <Disclosure label="Recovery code and turning off" open={more} onToggle={() => setMore(!more)}>
             <div className="stack gap-3">
               <RecoveryCode />
@@ -270,7 +217,7 @@ function Recover({ onDone }: { onDone: () => void }) {
 }
 
 /** Mounted only while the relay asks for a subscription. */
-function Subscription() {
+export function Subscription() {
   const { api } = useApp();
   const plan = useConnectPlan();
   const [open, busy] = useAction(async (choice: 'monthly' | 'annual') => {

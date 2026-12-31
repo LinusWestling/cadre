@@ -1,11 +1,13 @@
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import {
+  APP_SLUG,
   type ConnectAccess,
   type NotificationPreferences,
   notificationPreferencesSchema,
+  PAIRING_QR,
   type PairedDevice,
-  type PairingCode,
+  type PairingInvitation,
   type PendingPairing,
 } from '@aieditor/shared';
 import { fail } from '../../core/errors.ts';
@@ -67,6 +69,8 @@ interface DevicesFile {
 
 interface ActiveCode {
   code: string;
+  /** From a QR. Otherwise digits, typed or derived from the Connect QR. */
+  secret?: boolean;
   expiresAt: number;
   failures: number;
 }
@@ -89,8 +93,8 @@ export interface DeviceAuthorityDeps {
   /** Close a device's live sockets with 4410. */
   dropDevice: (id: string) => void;
   connectedDeviceIds: () => Set<string>;
-  /** Base for the QR install URL: the remote app origin when on, else loopback. */
-  installBase: () => string;
+  /** Where a phone reaches this computer: the remote app origin when on, else loopback. */
+  address: () => string;
   now?: () => number;
 }
 
@@ -106,7 +110,7 @@ export class Devices implements DeviceAuthority {
   #deps: DeviceAuthorityDeps;
   #now: () => number;
   #devices: StoredDevice[] = [];
-  /** A code typed on a self-managed phone. */
+  /** The open invitation for a self-managed phone: a QR's secret or a typed code. */
   #code: ActiveCode | null = null;
   /** The code of the open Connect QR, and the only peer that may use it. */
   #connectCode: (ActiveCode & { peer: string }) | null = null;
@@ -142,17 +146,18 @@ export class Devices implements DeviceAuthority {
 
   /* ---------------- pairing (desktop side) ---------------- */
 
-  /** New one-time code; any older code stops working. */
-  start(): PairingCode {
-    let code = '';
-    for (let i = 0; i < PAIRING.codeDigits; i++) code += String(randomInt(10));
-    const expiresAt = this.#now() + PAIRING.codeTtlMs;
-    this.#code = { code, expiresAt, failures: 0 };
-    return {
-      code,
-      installUrl: `${this.#deps.installBase().replace(/\/$/, '')}/install`,
-      expiresAt: new Date(expiresAt).toISOString(),
-    };
+  /** A new invitation; any older one stops working. A QR carries 128 random bits, a typed code eight digits. */
+  start(typed = false): PairingInvitation {
+    const address = new URL(this.#deps.address()).origin;
+    const code = typed
+      ? Array.from({ length: PAIRING.codeDigits }, () => randomInt(10)).join('')
+      : randomBytes(PAIRING_QR.secretBytes).toString('base64url');
+    const until = this.#now() + PAIRING.codeTtlMs;
+    this.#code = { code, secret: !typed, expiresAt: until, failures: 0 };
+    const expiresAt = new Date(until).toISOString();
+    if (typed) return { typed: { address, code }, expiresAt };
+    const query = new URLSearchParams({ v: PAIRING_QR.version, secret: code, host: address });
+    return { qr: `${APP_SLUG}://pair?${query}`, expiresAt };
   }
 
   /** A pinned Connect phone may send this code, derived from the QR it scanned. Nobody types it. */
@@ -221,7 +226,8 @@ export class Devices implements DeviceAuthority {
   /* ---------------- DeviceAuthority (WS hello) ---------------- */
 
   async pair(req: {
-    code: string;
+    code?: string;
+    secret?: string;
     deviceName: string;
     kind: 'installed-app' | 'browser';
     peer: PeerInfo;
@@ -229,7 +235,6 @@ export class Devices implements DeviceAuthority {
     // A code belongs to one kind of connection. Trying it on the other neither works nor uses it up.
     const connect = req.peer.connectPeer;
     const active = connect ? this.#connectCode : this.#code;
-    const typed = req.code.replace(/\D/g, '');
     const drop = () => {
       if (connect) this.#connectCode = null;
       else this.#code = null;
@@ -239,7 +244,9 @@ export class Devices implements DeviceAuthority {
       drop();
       return null;
     }
-    if (!secretEquals(typed, active.code)) {
+    // A QR's secret and a typed code are never taken for one another.
+    const sent = active.secret ? req.secret : req.code?.replace(/\D/g, '');
+    if (!sent || !secretEquals(sent, active.code)) {
       active.failures += 1;
       if (active.failures >= PAIRING.maxFailuresPerCode) {
         drop();

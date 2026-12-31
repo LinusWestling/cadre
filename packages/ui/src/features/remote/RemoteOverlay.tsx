@@ -2,46 +2,38 @@ import type { RemoteProviderId } from '@aieditor/shared';
 import { useEffect, useState } from 'react';
 import { IconButton } from '../../design/controls.tsx';
 import { Modal } from '../../design/Modal.tsx';
-import { PairPanel } from './PairPanel.tsx';
+import { providerNames } from './logic.ts';
+import { PairPhone } from './PairPhone.tsx';
 import { RemoteSettings } from './RemoteSettings.tsx';
 import { RemoteSetup } from './RemoteSetup.tsx';
 import './remote.css';
 
-export type RemoteView = 'settings' | 'setup' | 'pair';
+type RemoteView = 'settings' | 'pair' | RemoteProviderId;
 const EVT = 'remote:open';
 
-/** Open the remote overlay from anywhere (pill, profile menu). */
-export function openRemote(view: RemoteView = 'settings'): void {
-  window.dispatchEvent(new CustomEvent<RemoteView>(EVT, { detail: view }));
+/** Open the remote overlay from anywhere (the top bar's pill). */
+export function openRemote(): void {
+  window.dispatchEvent(new CustomEvent(EVT));
 }
 
-/**
- * Desktop host for st-remote / ob-remote / ob-pair until W7's Settings page and onboarding mount
- * `RemoteSettings`, `RemoteSetup` and `PairPanel` themselves. Mounted once in the shell.
- */
+/** Remote & devices over the current screen. Mounted once in the shell. */
 export function RemoteOverlay() {
   const [view, setView] = useState<RemoteView | null>(null);
-  const [setupProvider, setSetupProvider] = useState<RemoteProviderId>();
-  const setup = (provider?: RemoteProviderId) => {
-    setSetupProvider(provider);
-    setView('setup');
-  };
+  const settings = () => setView('settings');
   useEffect(() => {
-    const on = (e: Event) => {
-      setSetupProvider(undefined);
-      setView((e as CustomEvent<RemoteView>).detail);
-    };
-    window.addEventListener(EVT, on);
-    return () => window.removeEventListener(EVT, on);
+    const open = () => setView('settings');
+    window.addEventListener(EVT, open);
+    return () => window.removeEventListener(EVT, open);
   }, []);
   if (!view) return null;
-  const title = view === 'pair' ? 'Pair your phone' : view === 'setup' ? 'Remote access' : 'Remote & devices';
+  const title =
+    view === 'settings' ? 'Remote & devices' : view === 'pair' ? 'Pair phone' : providerNames[view];
   return (
     <Modal
       title={
         <>
           {view !== 'settings' && (
-            <IconButton icon="cl" label="Back" size="s" ghost onClick={() => setView('settings')} />
+            <IconButton icon="cl" label="Back to Remote & devices" size="s" ghost onClick={settings} />
           )}
           {title}
         </>
@@ -52,16 +44,13 @@ export function RemoteOverlay() {
       onClose={() => setView(null)}
       testId="remote-overlay"
     >
-      {view === 'settings' && <RemoteSettings onPair={() => setView('pair')} onSetup={setup} />}
-      {view === 'setup' && (
-        <RemoteSetup
-          initialProvider={setupProvider}
-          onDone={() => setView('settings')}
-          onSkip={() => setView('settings')}
-          onPair={() => setView('pair')}
-        />
+      {view === 'settings' ? (
+        <RemoteSettings onPair={() => setView('pair')} onSetup={setView} />
+      ) : view === 'pair' ? (
+        <PairPhone onDone={settings} />
+      ) : (
+        <RemoteSetup provider={view} onBack={settings} />
       )}
-      {view === 'pair' && <PairPanel />}
     </Modal>
   );
 }

@@ -11,6 +11,7 @@ import { ago, useConnect, useDevices, useRemoteStatus } from '../../domains/remo
 import { useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { ConnectAccessRow, ConnectSettings } from './ConnectSettings.tsx';
+import { providerNames } from './logic.ts';
 import './remote.css';
 
 /** Remote provider, reachability, pairing and paired-device management. */
@@ -19,7 +20,7 @@ export function RemoteSettings({
   onSetup,
 }: {
   onPair: () => void;
-  onSetup: (provider?: RemoteProviderId) => void;
+  onSetup: (provider: RemoteProviderId) => void;
 }) {
   const { api, toast } = useApp();
   const s = useRemoteStatus();
@@ -28,16 +29,14 @@ export function RemoteSettings({
   const { settings, patch } = useSettings();
   const configured = s.provider ?? settings?.remote.lastProvider;
   const [revoke, setRevoke] = useState<PairedDevice | null>(null);
-  const [showSetup, setShowSetup] = useState(false);
-  const [pairingSteps, setPairingSteps] = useState(false);
   const on = s.state === 'on' || s.state === 'starting';
   const keepsAwake = api.app?.platform === 'darwin' || api.app?.platform === 'win32';
 
   const [toggle, toggling] = useAction(async () => {
     if (on) await api.call('remote.disable', {});
+    else if (!configured) return;
     else if (s.state === 'error') onSetup(configured);
-    else if (configured) await api.call('remote.enable', { provider: configured });
-    else onSetup();
+    else await api.call('remote.enable', { provider: configured });
   });
   const [runRevoke, revoking] = useAction(async (d: PairedDevice) => {
     await api.call('devices.revoke', { deviceId: d.id });
@@ -71,129 +70,18 @@ export function RemoteSettings({
 
   return (
     <div className="stack rset" data-testid="remote-settings">
-      <ConnectSettings {...connect} />
-      <SettingsGroup title={connect.data ? 'Self-managed access' : 'Remote access'}>
+      <SettingsGroup title="Phones">
         <div className="settings-row">
-          <span className="stack grow">
-            <b>
-              {s.state === 'on'
-                ? 'Remote access is on'
-                : s.state === 'starting'
-                  ? 'Remote access is starting'
-                  : s.state === 'error'
-                    ? 'Remote access needs attention'
-                    : connect.data
-                      ? 'Self-managed access is off'
-                      : 'Remote access is off'}
-            </b>
-            <span className="t3 xs">
-              {connect.data
-                ? 'This switch only controls Tailscale and Cloudflare.'
-                : on
-                  ? `On while ${APP_NAME} is open`
-                  : 'Your iPhone cannot reach this computer.'}
-            </span>
-          </span>
-          <Toggle
-            on={on}
-            label="Remote access"
-            disabled={toggling}
-            testId="remote-toggle"
-            onChange={() => void toggle()}
-          />
-        </div>
-        {on && keepsAwake && (
-          <div className="settings-block t3 xs">
-            This computer won’t sleep when idle; the screen can still turn off and lock. Choosing Sleep,
-            closing the lid or signing out can still cut access.
-          </div>
-        )}
-        {/* A saved provider keeps this recovery setting reachable while the tunnel is down. */}
-        {settings && (settings.remote.provider != null || !!connect.data?.phones) && keepsAwake && (
-          <div className="settings-row">
-            <span className="stack grow">
-              <b>Open {APP_NAME} when I log in</b>
-              <span className="t3 xs">
-                After this computer restarts, remote access comes back by itself once you are logged in.
-              </span>
-            </span>
-            <Toggle
-              on={settings.remote.openAtLogin !== false}
-              label={`Open ${APP_NAME} when I log in`}
-              testId="remote-open-at-login"
-              onChange={() => void patch({ remote: { openAtLogin: settings.remote.openAtLogin === false } })}
-            />
-          </div>
-        )}
-        {configured && (
-          <div className="settings-row">
-            <span className="stack grow">
-              <b>{configured === 'tailscale' ? 'Tailscale' : 'Cloudflare Tunnel + Access'}</b>
-              {s.appUrl && <span className="sm t2">{s.appUrl}</span>}
-            </span>
-            {chip}
-          </div>
-        )}
-        {s.error && s.state === 'error' && (
-          <div className="settings-row">
-            <span className="warn-t sm grow">{s.error}</span>
-            <button type="button" className="btn sm" onClick={() => onSetup(configured)}>
-              Open setup
-            </button>
-          </div>
-        )}
-        {s.warning && <div className="settings-block sm t2">{s.warning}</div>}
-        <Disclosure
-          label="Set up a connection"
-          meta="Tailscale or Cloudflare"
-          open={showSetup}
-          onToggle={() => setShowSetup(!showSetup)}
-        >
-          <div className="stack gap-2" role="radiogroup" aria-label="Remote provider">
-            <ChoiceRow
-              on={configured === 'tailscale'}
-              onClick={() => onSetup('tailscale')}
-              label="Tailscale"
-              description={
-                s.provider === 'tailscale' && s.appUrl ? s.appUrl : 'Private network · no domain needed'
-              }
-            />
-            <ChoiceRow
-              on={configured === 'cloudflare'}
-              onClick={() => onSetup('cloudflare')}
-              label="Cloudflare Tunnel + Access"
-              description={
-                s.provider === 'cloudflare' && s.appUrl ? s.appUrl : 'Requires a domain on Cloudflare'
-              }
-            />
-          </div>
-        </Disclosure>
-      </SettingsGroup>
-
-      <SettingsGroup title="Paired devices">
-        <div className="settings-row">
-          <span className="stack grow">
-            <b>
-              {empty ? 'No paired devices' : connect.data ? 'Pair over your own connection' : 'Pair a device'}
-            </b>
-            <span className="t3 xs">
-              {empty
-                ? on
-                  ? 'Pair your phone to connect to this computer.'
-                  : connect.data
-                    ? `Turn on ${APP_NAME} Connect above, or set up your own connection.`
-                    : 'For a phone, set up remote access first.'
-                : 'Each device has its own token. Phones never get a terminal or the editor.'}
-            </span>
-          </span>
+          <b className="grow">{empty ? 'No paired phones' : 'Paired phones'}</b>
           <button
             type="button"
-            className={connect.data ? 'btn sm' : 'btn sm pri'}
+            className={empty ? 'btn sm pri' : 'btn sm'}
+            disabled={devices.loading}
             onClick={onPair}
             data-testid="pair-btn"
           >
             <Icon name="qr" size="s" />
-            Pair a device
+            Pair phone
           </button>
         </div>
         {devices.loading && <div className="settings-block t3 sm">Loading devices…</div>}
@@ -231,13 +119,62 @@ export function RemoteSettings({
             <ConnectAccessRow device={d} />
           </Fragment>
         ))}
-        <Disclosure label="Pairing steps" open={pairingSteps} onToggle={() => setPairingSteps(!pairingSteps)}>
-          <div className="t3 sm">
-            Scan the QR code with the {APP_NAME} iPhone app → enter the expiring code → check that both
-            devices show the same words → confirm.
-          </div>
-        </Disclosure>
       </SettingsGroup>
+      <ConnectSettings {...connect} />
+      {(configured || !!connect.data?.phones) && (
+        <SettingsGroup title="Your own connection">
+          {configured && (
+            <div className="settings-row">
+              <span className="stack grow">
+                <b>{providerNames[configured]}</b>
+                {s.appUrl && <span className="t3 xs">{s.appUrl}</span>}
+              </span>
+              {chip}
+              <button type="button" className="btn sm" onClick={() => onSetup(configured)}>
+                Set up
+              </button>
+              <Toggle
+                on={on}
+                label="Remote access"
+                disabled={toggling}
+                testId="remote-toggle"
+                onChange={() => void toggle()}
+              />
+            </div>
+          )}
+          {on && keepsAwake && (
+            <div className="settings-block t3 xs">
+              This computer won’t sleep when idle; the screen can still turn off and lock. Choosing Sleep,
+              closing the lid or signing out can still cut access.
+            </div>
+          )}
+          {/* A saved provider keeps this recovery setting reachable while the tunnel is down. */}
+          {settings && (settings.remote.provider != null || !!connect.data?.phones) && keepsAwake && (
+            <div className="settings-row">
+              <span className="stack grow">
+                <b>Open {APP_NAME} when I log in</b>
+                <span className="t3 xs">
+                  After this computer restarts, remote access comes back by itself once you are logged in.
+                </span>
+              </span>
+              <Toggle
+                on={settings.remote.openAtLogin !== false}
+                label={`Open ${APP_NAME} when I log in`}
+                testId="remote-open-at-login"
+                onChange={() =>
+                  void patch({ remote: { openAtLogin: settings.remote.openAtLogin === false } })
+                }
+              />
+            </div>
+          )}
+          {s.error && s.state === 'error' && (
+            <div className="settings-row">
+              <span className="warn-t sm grow">{s.error}</span>
+            </div>
+          )}
+          {s.warning && <div className="settings-block sm t2">{s.warning}</div>}
+        </SettingsGroup>
+      )}
 
       {revoke && (
         <ConfirmModal

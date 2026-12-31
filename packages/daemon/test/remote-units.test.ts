@@ -141,11 +141,11 @@ describe('push notifier', () => {
       log,
       dropDevice: noop,
       connectedDeviceIds: () => live,
-      installBase: () => 'https://h',
+      address: () => 'https://h',
     });
     await devices.load();
     devices.start();
-    const code = devices.start().code;
+    const code = devices.start(true).typed!.code;
     const attempt = await devices.pair({ code, deviceName: 'P', kind: 'installed-app', peer: { key: 'k' } });
     if (!attempt) throw new Error('pair failed');
     await devices.confirm(attempt.pairingId, true);
@@ -303,10 +303,10 @@ describe('device authority', () => {
       log,
       dropDevice: noop,
       connectedDeviceIds: () => new Set(),
-      installBase: () => 'https://h',
+      address: () => 'https://h',
       now: () => now,
     });
-    const { code } = devices.start();
+    const { code } = devices.start(true).typed!;
     now += 5 * 60_000 + 1;
     expect(await devices.pair({ code, deviceName: 'x', kind: 'browser', peer: { key: 'k' } })).toBeNull();
     expect(new Set(WORDS).size).toBe(256);
@@ -357,7 +357,7 @@ describe('device authority', () => {
       log: { ...log, warn: (m: string) => void warnings.push(m) },
       dropDevice: noop,
       connectedDeviceIds: () => new Set(),
-      installBase: () => 'https://h',
+      address: () => 'https://h',
     });
     await devices.load();
     const defaults = {
@@ -385,9 +385,9 @@ describe('device authority', () => {
       log,
       dropDevice: noop,
       connectedDeviceIds: () => new Set(),
-      installBase: () => 'https://h',
+      address: () => 'https://h',
     });
-    const { code } = devices.start();
+    const { code } = devices.start(true).typed!;
     const a = await devices.pair({ code, deviceName: 'x', kind: 'browser', peer: { key: 'k' } });
     a?.abandon();
     expect(await a?.result).toBeNull();

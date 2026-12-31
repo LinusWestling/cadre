@@ -14,9 +14,7 @@ export function PairWords({
 }) {
   return (
     <>
-      <div className="t3 xs">
-        {pairing.deviceName} · {pairing.kind === 'installed-app' ? 'installed app' : 'browser'}
-      </div>
+      <b>Same words on {pairing.deviceName}?</b>
       <PairBridge />
       <div className="words" data-testid="pair-words">
         {pairing.words.map((w, i) => (
@@ -28,10 +26,10 @@ export function PairWords({
       </div>
       <div className="acts">
         <button type="button" className="btn pri" disabled={busy} onClick={() => answer(true)}>
-          Words match · pair
+          Yes, pair
         </button>
         <button type="button" className="btn ghost" disabled={busy} onClick={() => answer(false)}>
-          They don’t match
+          No
         </button>
       </div>
     </>
@@ -40,7 +38,7 @@ export function PairWords({
 
 export function PairDone({ name }: { name: string }) {
   return (
-    <div className="stack rpair done" data-testid="pair-done">
+    <div className="stack rpair" role="status" data-testid="pair-done">
       <PairBridge paired />
       <div className="ck">
         <span className="ic ok">
@@ -48,7 +46,6 @@ export function PairDone({ name }: { name: string }) {
         </span>
         <b>{name}</b>&nbsp;is paired
       </div>
-      <div className="t3 sm">You can remove it any time in Settings → Remote &amp; devices.</div>
     </div>
   );
 }

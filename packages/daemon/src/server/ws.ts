@@ -338,7 +338,9 @@ export class WsServer {
       if (ms) return refuse(CLOSE.rateLimited, `retry in ${Math.ceil(ms / 1000)}s`);
       const p = msg.pairing as Record<string, unknown>;
       const attempt = await auth.devices.pair({
-        code: typeof p.code === 'string' ? p.code.slice(0, 32) : '',
+        ...(typeof p.secret === 'string'
+          ? { secret: p.secret.slice(0, 64) }
+          : { code: typeof p.code === 'string' ? p.code.slice(0, 32) : '' }),
         deviceName:
           (typeof p.deviceName === 'string' ? p.deviceName : '')
             .replace(/[\p{C}]/gu, '')

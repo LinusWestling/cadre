@@ -2,10 +2,9 @@ import { useMemo } from 'react';
 import { encodeQr, qrPath } from './qr.ts';
 
 /**
- * A pairing QR. The one for a self-managed phone only holds this computer's address. One that holds a secret is `secret`:
- * its text is drawn and nothing else, so no attribute or screen reader repeats it.
+ * A pairing QR. Its text holds a secret: it is drawn and nothing else, so no attribute or screen reader repeats it.
  */
-export function QrCode({ text, size = 176, secret }: { text: string; size?: number; secret?: boolean }) {
+export function QrCode({ text, size = 176 }: { text: string; size?: number }) {
   const { d, view } = useMemo(() => qrPath(encodeQr(text)), [text]);
   return (
     <svg
@@ -15,8 +14,7 @@ export function QrCode({ text, size = 176, secret }: { text: string; size?: numb
       viewBox={`0 0 ${view} ${view}`}
       shapeRendering="crispEdges"
       role="img"
-      aria-label={secret ? 'QR code for your phone' : `QR code for ${text}`}
-      {...(secret ? {} : { 'data-qr': text })}
+      aria-label="QR code for your phone"
     >
       <rect width={view} height={view} fill="#fff" />
       <path d={d} fill="#0b0d12" />

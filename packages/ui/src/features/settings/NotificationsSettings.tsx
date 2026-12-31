@@ -28,7 +28,7 @@ export function NotificationsSettings() {
               <span className="t3 xs">Pair your phone to receive notifications.</span>
             </span>
             <button type="button" className="btn sm pri" onClick={overlays.openPairing}>
-              Pair a device
+              Pair phone
             </button>
           </div>
         )}
