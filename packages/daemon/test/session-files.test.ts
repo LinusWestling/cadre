@@ -120,7 +120,7 @@ describe('signed chat files', () => {
     const file = path.join(workspace, name);
     await writeFile(file, '<h1>Tide</h1>');
     expect(await mint(file)).toMatchObject({ ok: false });
-    mention(`[Page](${scheme}${file})`, 'user');
+    mention(`[Page](${scheme}${encodeURI(file)})`, 'user');
     expect(await mint(file)).toMatchObject({ ok: false });
     mention(`[Page](${scheme}${encodeURI(file)})`);
     expect(await mint(file)).toMatchObject({
