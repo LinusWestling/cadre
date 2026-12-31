@@ -220,6 +220,10 @@ describe('preview files + dev server isolation', () => {
     await truncate(big, 100 * 1024 * 1024 + 1);
     expect((await raw(`${own}site/big.html`)).status).toBe(413);
     expect(missing.at(-1)?.[0]).toBe('big.html (over 100 MB)');
+    // A page that grows past the limit after it was opened is refused too, never read whole.
+    await truncate(path.join(repo.dir, 'site', 'index.html'), 100 * 1024 * 1024 + 1);
+    expect((await raw(src)).status).toBe(413);
+    expect(missing.at(-1)?.[0]).toBe('index.html (over 100 MB)');
     off();
     expect(await rpc(d.url, 'preview.page', { repoId, path: 'site/big.html' })).toMatchObject({
       ok: false,

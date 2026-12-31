@@ -52,15 +52,41 @@ function decoded(p: string): string | null {
   }
 }
 
-/** Files named by an <img>, <source> or <link>, resolved against the page's own folder inside the checkout. */
+/** An element that can name a file, and an attribute that holds the name. */
+const NAMES = /^(?:img|source|link|video)\b/i;
+const ATTR = /\s(src|href|srcset|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
+
+/**
+ * Files named by an <img>, <source>, <link> or <video poster>, resolved against the page's own folder inside the
+ * checkout. One tag at a time: matching the whole document instead made every `<` after an unterminated `<img`
+ * rescan the rest of the page, which takes minutes per megabyte and holds the daemon's event loop throughout.
+ */
 export function namedFiles(html: string, rel: string): Set<string> {
   const out = new Set<string>();
-  const attr = /<(?:img|source|link)\b[^>]*?\s(?:src|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
-  for (const [, a, b, c] of html.matchAll(attr)) {
-    const ref = (a ?? b ?? c ?? '').trim();
-    if (!ref || /^(?:[a-z][a-z0-9+.-]*:|[/\\#?])/i.test(ref)) continue;
-    const name = decoded(ref.split(/[?#]/)[0] ?? '');
-    if (name) out.add(path.posix.join(path.posix.dirname(rel), name));
+  const dir = path.posix.dirname(rel);
+  const add = (ref: string): void => {
+    const value = ref.trim();
+    if (!value || /^(?:[a-z][a-z0-9+.-]*:|[/\\#?])/i.test(value)) return;
+    // A browser reads `\` as `/` in a path, so a name written for Windows resolves as the page resolved it.
+    const name = decoded(value.split(/[?#]/)[0]?.replaceAll('\\', '/') ?? '');
+    if (name) out.add(path.posix.join(dir, name));
+  };
+  for (let at = html.indexOf('<'); at >= 0; at = html.indexOf('<', at + 1)) {
+    const end = html.indexOf('>', at + 1);
+    if (end < 0) break;
+    const tag = html.slice(at + 1, end);
+    at = end;
+    if (!NAMES.test(tag)) continue;
+    for (const [, attr = '', a, b, c] of tag.matchAll(ATTR)) {
+      const value = a ?? b ?? c ?? '';
+      if (attr.toLowerCase() !== 'srcset') {
+        add(value);
+        continue;
+      }
+      // A srcset is a comma-separated list of candidates, each naming a file. A data: URL holds commas of its own.
+      if (/^[a-z][a-z0-9+.-]*:/i.test(value.trim())) continue;
+      for (const candidate of value.split(',')) add(candidate.trim().split(/\s/)[0] ?? '');
+    }
   }
   return out;
 }
@@ -121,6 +147,8 @@ export class PageServer {
       named: root ? namedFiles(await readFile(file, 'utf8'), rel) : new Set(),
       missing: new Set(),
     };
+    // A stop between the first await and here closed the server: the address would answer nothing.
+    if (this.#stopped) fail('internal', 'shutting down');
     this.#pages.set(page.id, page);
     for (const id of this.#pages.keys()) {
       if (this.#pages.size <= MAX_PAGES) break;
@@ -149,8 +177,9 @@ export class PageServer {
           res.end();
         });
       });
-      server.once('error', (error) => {
-        this.#server = null;
+      server.on('error', (error) => {
+        // Once it listens it stays ours to close: a connection it could not accept does not end it.
+        if (!server.listening) this.#server = null;
         failed(error);
       });
       server.listen(0, '127.0.0.1', () =>
@@ -186,6 +215,11 @@ export class PageServer {
       this.#miss(page, nameIn(page, rel ?? rest.join('/')));
       return deny(404);
     }
+    // Ahead of the page itself: one that grew past the limit since it was opened must not be read whole.
+    if (size > MAX_BYTES) {
+      this.#miss(page, `${nameIn(page, rel ?? '')} (over ${MAX_MB} MB)`, true);
+      return deny(413);
+    }
     if (file === page.file) {
       const html = `${PRELUDE}${(await readFile(file, 'utf8')).replace(/^\uFEFF/, '')}`;
       res.writeHead(200, {
@@ -197,10 +231,6 @@ export class PageServer {
       });
       res.end(req.method === 'HEAD' ? undefined : html);
       return;
-    }
-    if (size > MAX_BYTES) {
-      this.#miss(page, `${nameIn(page, rel ?? '')} (over ${MAX_MB} MB)`, true);
-      return deny(413);
     }
     sendFile(req, res, file, size, {
       ...FILE_HEADERS,

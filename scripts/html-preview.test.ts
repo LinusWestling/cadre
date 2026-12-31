@@ -2,11 +2,11 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdir, symlink, truncate, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, get } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { PageServer } from '../packages/daemon/src/modules/preview/pages.ts';
+import { namedFiles, PageServer } from '../packages/daemon/src/modules/preview/pages.ts';
 import { tempDir } from '../packages/daemon/test/support/tmp.ts';
 
 const chrome = [
@@ -100,6 +100,57 @@ async function show(
   });
   return { result: await answered, missing: () => [...missing].sort(), hits };
 }
+
+/** What the page server answers for a name, as the browser would ask for it once the page resolved it. */
+const statusOf = (url: string) =>
+  new Promise<number>((resolve, reject) => {
+    get(url, (res) => {
+      res.resume();
+      res.on('end', () => resolve(res.statusCode ?? 0));
+    }).on('error', reject);
+  });
+
+it('reads the names of a large page in one pass', () => {
+  // An unterminated tag once made every `<` after it rescan the rest of the document: a minute per megabyte.
+  const started = Date.now();
+  expect(namedFiles('<img '.repeat(200_000), 'docs/index.html').size).toBe(0);
+  expect(Date.now() - started).toBeLessThan(1000);
+});
+
+it('reaches every image a page names, however it is written', async () => {
+  const root = await tempDir('preview-named-');
+  for (const dir of ['docs', 'shared']) await mkdir(path.join(root, dir), { recursive: true });
+  for (const name of ['logo.gif', 'wide.gif', 'tall.gif', 'poster.gif'])
+    await writeFile(path.join(root, 'shared', name), PIXEL);
+  await writeFile(
+    path.join(root, 'docs', 'index.html'),
+    [
+      '<img src="..\\shared\\logo.gif">',
+      '<img srcset="../shared/wide.gif 1x, ../shared/tall.gif 2x">',
+      '<video poster="../shared/poster.gif"></video>',
+      '<script src="../shared/nothing.js"></script>',
+    ].join(''),
+  );
+  const pages = new PageServer(() => {});
+  stops.push(() => pages.stop());
+  const { id, url } = await pages.open(path.join(root, 'docs', 'index.html'), root);
+  const own = `${new URL(url).origin}/page/${id}/`;
+  // A backslash is a separator to the browser, a srcset names a file per candidate, and a poster is an image.
+  for (const name of ['logo.gif', 'wide.gif', 'tall.gif', 'poster.gif'])
+    expect(await statusOf(`${own}shared/${name}`), name).toBe(200);
+  // Only images and styles may lie outside the page's folder, wherever the page names them.
+  expect(await statusOf(`${own}shared/nothing.js`)).toBe(404);
+});
+
+it('refuses a page that opens while the server is stopping', async () => {
+  const root = await tempDir('preview-stop-');
+  await writeFile(path.join(root, 'index.html'), '<p>Hi</p>');
+  const pages = new PageServer(() => {});
+  stops.push(() => pages.stop());
+  const opening = pages.open(path.join(root, 'index.html'), root);
+  await pages.stop();
+  await expect(opening).rejects.toThrow('shutting down');
+});
 
 // Only a browser applies the policy, runs scripts in order and navigates after a link handler.
 // The Linux CI runner includes Chrome. Other local environments can point CHROME_BIN at Chromium.
