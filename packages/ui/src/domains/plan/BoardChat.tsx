@@ -21,6 +21,7 @@ import { canTrack, taskRepo } from '../../domains/sessions/task.ts';
 import { useDefaultMode } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { selectSession } from '../../state/reviewLink.ts';
+import { TextArea } from '../TextArea.tsx';
 import { openingPrompt } from './board.ts';
 
 type Props = {
@@ -309,7 +310,7 @@ function StartChat({
           <span className="t2 sm">External GitHub issue · Review it and write your own instructions.</span>
         )}
         Opening prompt
-        <textarea
+        <TextArea
           className="in"
           rows={5}
           value={prompt}

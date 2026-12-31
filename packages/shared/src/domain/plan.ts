@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { plainText, singleLine } from './text.ts';
 
 export const planLevel = z.enum(['none', 'read', 'admin']);
 export type PlanLevel = z.infer<typeof planLevel>;
@@ -74,11 +75,11 @@ export type PlanIssue = z.infer<typeof planIssue>;
  */
 export const planRepoLink = z.string().min(1).max(200).nullable();
 export const saveNote = planVersion.extend({
-  text: z.string().max(250000),
+  text: z.string().max(250000).overwrite(plainText),
   tags: planTags,
   repoId: planRepoLink.optional(),
 });
-export const saveTodo = saveNote.extend({ text: z.string().trim().min(1).max(500) });
+export const saveTodo = saveNote.extend({ text: z.string().overwrite(singleLine).min(1).max(500) });
 const times = { createdAt: z.number(), updatedAt: z.number(), archivedAt: z.number().nullable() };
 export const planNote = saveNote.extend(times);
 export const planTodo = saveTodo.extend({
@@ -91,6 +92,14 @@ export const planTodo = saveTodo.extend({
 export type PlanNote = z.infer<typeof planNote>;
 export type PlanTodo = z.infer<typeof planTodo>;
 export type NoteSummary = Omit<PlanNote, 'text'> & { title: string; preview: string };
+/** A note's row in a list: its first two lines with text. */
+export function noteSummary({ text, ...note }: PlanNote): NoteSummary {
+  const [title, preview] = plainText(text)
+    .trim()
+    .split(/\n\s*/, 2)
+    .map((line) => line.trimEnd());
+  return { ...note, title: title?.slice(0, 120) || 'Untitled', preview: preview?.slice(0, 180) ?? '' };
+}
 export type PlanChange<T> = { upsert: T[]; removed: string[] };
 export type PlanSection = 'todos' | 'notes';
 

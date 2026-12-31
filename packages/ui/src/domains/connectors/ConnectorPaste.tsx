@@ -3,6 +3,7 @@ import { Icon } from '../../design/Icon.tsx';
 import { Disclosure } from '../../design/layout.tsx';
 import { Modal } from '../../design/Modal.tsx';
 import type { Origin } from '../../design/motion.ts';
+import { TextArea } from '../TextArea.tsx';
 import { type ConnectorDraft, parseSnippet, pastedSetup } from './logic.ts';
 
 const examples = {
@@ -82,7 +83,8 @@ export function ConnectorPaste({
         </p>
         <label className="cn-fld">
           <span className="cn-lbl">MCP setup</span>
-          <textarea
+          <TextArea
+            code
             className="in kn-ta mono"
             rows={5}
             spellCheck={false}

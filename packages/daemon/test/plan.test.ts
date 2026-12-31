@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DESKTOP_ONLY_TOPICS } from '@aieditor/shared';
 import { expect, it, vi } from 'vitest';
@@ -193,4 +193,38 @@ it('resumes a recorded promotion when its checkout no longer exists', async () =
   await expect(ctx.plan.promote(p, sessions, false, 'removed')).rejects.toThrow('interrupted');
   expect(await call('plan.promote', p)).toMatchObject({ ok: true });
   expect(Object.values(sessions.board('main').tasks)).toHaveLength(1);
+});
+
+it('serves older notes with their intended lines and leaves the file alone until an edit', async () => {
+  const { dataDir } = await testContext();
+  const file = join(dataDir, 'plan', 'notes.json');
+  const old = {
+    ...note(),
+    tags: [],
+    text: 'Kinslope:\u2028\nBillback:\n\u2028Taskie: Done',
+    revision: 71,
+    createdAt: 1,
+    updatedAt: 1,
+    archivedAt: null,
+  };
+  await mkdir(join(dataDir, 'plan'), { recursive: true });
+  const stored = JSON.stringify({ version: 1, rows: [old] });
+  await writeFile(file, stored);
+  const { ctx } = await testContext({ dataDir });
+  expect(ctx.plan.readNote(old.id)).toMatchObject({
+    text: 'Kinslope:\nBillback:\nTaskie: Done',
+    revision: 71,
+  });
+  expect(await readFile(file, 'utf8')).toBe(stored);
+});
+
+it('neither writes nor announces a save that changes nothing', async () => {
+  const { ctx, events } = await testContext();
+  const p = note();
+  const saved = await ctx.plan.save('notes', p);
+  const sent = events.length;
+  expect(await ctx.plan.save('notes', { ...p, revision: 1 })).toEqual(saved);
+  expect(events).toHaveLength(sent);
+  expect(await ctx.plan.save('notes', { ...p, revision: 1, text: 'new' })).toMatchObject({ revision: 2 });
+  expect(events).toHaveLength(sent + 1);
 });
