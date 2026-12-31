@@ -155,6 +155,23 @@ describe('phone notification: finished', () => {
     expect(r.pushed).toHaveLength(1);
   });
 
+  it('does not wait for a server or a watch, and tells of a repeating schedule only once', async () => {
+    const r = rig();
+    r.set('top', { state: 'running' });
+    r.set('top', { lingering: 2 });
+    r.set('top', { state: 'idle' });
+    await r.pass(31 * SEC);
+    expect(r.pushed).toHaveLength(1);
+    r.set('top', { state: 'running', scheduled: true });
+    r.set('top', { state: 'idle' });
+    await r.pass(10 * MIN);
+    expect(r.pushed).toHaveLength(1);
+    r.set('top', { state: 'running', scheduled: undefined });
+    r.set('top', { state: 'idle' });
+    await r.pass(31 * SEC);
+    expect(r.pushed).toHaveLength(2);
+  });
+
   it('waits for a spawn request without an answer, and for a child on a usage limit', async () => {
     const r = rig();
     r.set('top', { state: 'running' });

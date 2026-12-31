@@ -1,12 +1,16 @@
 import { javascript } from '@codemirror/lang-javascript';
 import { python } from '@codemirror/lang-python';
+import { ensureSyntaxTree } from '@codemirror/language';
 import { EditorState, Text } from '@codemirror/state';
 import { describe, expect, it } from 'vitest';
 import { definitionAt, namedExport, SYMBOL_LIMIT } from './symbols.ts';
 
 const ts = javascript({ typescript: true });
 function editor(doc: string, extensions = ts) {
-  return EditorState.create({ doc, extensions });
+  const state = EditorState.create({ doc, extensions });
+  // A new state parses for 20 ms at most: too short for the first parse on a busy computer.
+  if (!ensureSyntaxTree(state, state.doc.length, 10_000)) throw Error('the sample was not parsed');
+  return state.update({}).state;
 }
 
 describe('definitionAt', () => {

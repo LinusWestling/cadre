@@ -11,7 +11,7 @@ import {
 } from '../activity.ts';
 import { useTranscript } from '../data.ts';
 import { toolMeta } from '../logic.ts';
-import { type ActivityItem, type ToolItem, timeLabel } from '../timeline.ts';
+import { type ActivityItem, isTaskNote, type ToolItem, timeLabel } from '../timeline.ts';
 import './sessionActivity.css';
 
 interface Context {
@@ -26,7 +26,11 @@ const count = (n: number, label: string) => n + ' ' + label + (n === 1 ? '' : 's
 
 export function SessionActivity({ items, ...ctx }: Context & { items: ActivityItem[] }) {
   const [view, setView] = useState<'groups' | 'errors' | 'history' | null>(null);
-  const rows = activityRows(items, ctx.viewer);
+  const notes = items.filter(isTaskNote);
+  const rows = activityRows(
+    items.filter((it) => !isTaskNote(it)),
+    ctx.viewer,
+  );
   const failures = rows.flatMap((r) => r.calls.filter((i) => i.toolCall.status === 'failed'));
   const stopped = rows.reduce((n, r) => n + r.stopped, 0);
   const live = rows.reduce((n, r) => n + r.live, 0);
@@ -52,7 +56,7 @@ export function SessionActivity({ items, ...ctx }: Context & { items: ActivityIt
         >
           <Icon name={grouped ? 'cd' : 'cr'} size="s" />
           <Icon name={rows.some((r) => r.peer) ? 'hub' : 'layers'} size="s" />
-          {activityLabel(rows)}
+          <span className="ell">{activityLabel(rows, notes)}</span>
           {live > 0 && <span className="sa-live">{live} running</span>}
           {stopped > 0 && <span className="warn-t">{stopped} stopped</span>}
         </button>
@@ -100,22 +104,38 @@ export function SessionActivity({ items, ...ctx }: Context & { items: ActivityIt
                     </div>
                   </div>
                 ))
-              : sections.map((section, i) => {
-                  const matches = entries.filter((e) => e.group === section);
-                  return (
-                    matches.length > 0 && (
-                      <div key={section} data-section={section}>
-                        <div className="sa-group">
-                          <Icon name={icons[i] ?? 'layers'} size="s" />
-                          {section} <span>{matches.length}</span>
-                        </div>
-                        {matches.map(({ row, peer, child }) => (
-                          <SessionRow key={row.peer ?? ''} row={row} ctx={ctx} peer={peer} child={child} />
-                        ))}
+              : [
+                  notes.length > 0 && (
+                    <div key="tasks" data-section="Background tasks">
+                      <div className="sa-group">
+                        <Icon name="clock" size="s" />
+                        Background tasks <span>{notes.length}</span>
                       </div>
-                    )
-                  );
-                })}
+                      {notes.map((n) => (
+                        <div key={n.id} className="sa-event">
+                          <time>{timeLabel(n.at).short}</time>
+                          <div className="min0">{ctx.render(n)}</div>
+                        </div>
+                      ))}
+                    </div>
+                  ),
+                  ...sections.map((section, i) => {
+                    const matches = entries.filter((e) => e.group === section);
+                    return (
+                      matches.length > 0 && (
+                        <div key={section} data-section={section}>
+                          <div className="sa-group">
+                            <Icon name={icons[i] ?? 'layers'} size="s" />
+                            {section} <span>{matches.length}</span>
+                          </div>
+                          {matches.map(({ row, peer, child }) => (
+                            <SessionRow key={row.peer ?? ''} row={row} ctx={ctx} peer={peer} child={child} />
+                          ))}
+                        </div>
+                      )
+                    );
+                  }),
+                ]}
         </div>
       )}
     </div>

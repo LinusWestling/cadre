@@ -1,4 +1,10 @@
-import type { ChatItem, PermissionRequest, ToolCall, ToolKind } from '@aieditor/shared';
+import {
+  type ChatItem,
+  type PermissionRequest,
+  type ToolCall,
+  type ToolKind,
+  WOKEN_TEXT,
+} from '@aieditor/shared';
 
 /**
  * The timeline's plain event model is the shared `ChatItem[]` (any backend can feed it: ACP, Claude
@@ -119,7 +125,18 @@ export type Part =
   /** Session activity, including both sides of hub exchanges. */
   | { t: 'fold'; id: string; items: ActivityItem[]; calls: ToolCall[] };
 
-export type ActivityItem = Extract<ChatItem, { kind: 'tool' | 'hub' | 'thought' }>;
+export type TaskNote = Extract<ChatItem, { kind: 'system' }>;
+export type ActivityItem = Extract<ChatItem, { kind: 'tool' | 'hub' | 'thought' }> | TaskNote;
+
+/** "Build the website · finished": Claude Code told its agent about a background task, which starts a turn. */
+export const isTaskNote = (it: ChatItem): it is TaskNote =>
+  it.kind === 'system' && it.code === 'task-notification';
+
+const foldable = (it: ChatItem): it is ActivityItem =>
+  (it.kind === 'tool' && it.toolCall.status !== 'awaiting-permission') ||
+  it.kind === 'hub' ||
+  it.kind === 'thought' ||
+  isTaskNote(it);
 
 export type Block =
   | { t: 'user'; item: Extract<ChatItem, { kind: 'user' }> }
@@ -152,8 +169,11 @@ export function groupTimeline(items: ChatItem[]): Block[] {
       flush(false);
       out.push({ t: 'user', item: it });
     } else {
-      // A background task notification starts a new Claude Code turn.
-      if (it.kind === 'system' && it.code === 'task-notification') flush(false);
+      // The message that woke the agent is an item of its own.
+      if (isTaskNote(it) && it.text === WOKEN_TEXT) continue;
+      // A task that ended starts a new turn, but without a reply in between it is more of the same work.
+      const last = turn.at(-1);
+      if (isTaskNote(it) && last && !foldable(last)) flush(false);
       turn.push(it);
     }
   }
@@ -162,10 +182,6 @@ export function groupTimeline(items: ChatItem[]): Block[] {
 }
 
 function foldTurn(items: ChatItem[]): Part[] {
-  const foldable = (it: ChatItem): it is ActivityItem =>
-    (it.kind === 'tool' && it.toolCall.status !== 'awaiting-permission') ||
-    it.kind === 'hub' ||
-    it.kind === 'thought';
   const parts: Part[] = [];
   let run: ActivityItem[] = [];
   const end = () => {

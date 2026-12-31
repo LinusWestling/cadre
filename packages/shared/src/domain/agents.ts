@@ -300,10 +300,17 @@ export interface SessionSummary {
   plan?: PlanProgress | undefined;
   autoDelegate: boolean;
   /**
-   * What its CLI still has going after the turn, as far as it says: background commands, monitors and scheduled
-   * prompts (not sub-agents, they have their own sessions). Any of them can start a new turn.
+   * What its CLI still has going after the turn that ends by itself and then brings the chat back: builds, tests,
+   * waits and one-time timers (not sub-agents, they have their own sessions). The chat is not finished meanwhile.
    */
   background?: number | undefined;
+  /**
+   * What else runs in its CLI: servers, watches and repeating schedules. It holds nothing back, but it would end
+   * with the CLI, so the CLI is not put to sleep and its checkout stays.
+   */
+  lingering?: number | undefined;
+  /** A repeating schedule started the latest turn: its end is no news. */
+  scheduled?: boolean | undefined;
   /** Since when it has not worked (idle, done, failed or stopped). Absent while it works or waits; see `inactiveSince`. */
   inactiveAt?: string | undefined;
   /** Put away: its CLI is stopped, the chat is kept and the tree lists it under Archived. */
@@ -318,9 +325,21 @@ export interface SessionSummary {
 export const INACTIVE_STATES: readonly SessionState[] = ['idle', 'done', 'error', 'stopped'];
 
 /** Work that can continue on its own still needs its checkout. Saved history does not. */
-export function sessionNeedsCheckout(s: Pick<SessionSummary, 'state' | 'archived' | 'background'>) {
-  return !s.archived && (!INACTIVE_STATES.includes(s.state) || !!s.background);
+export function sessionNeedsCheckout(
+  s: Pick<SessionSummary, 'state' | 'archived' | 'background' | 'lingering'>,
+) {
+  return !s.archived && (!INACTIVE_STATES.includes(s.state) || hasTasks(s));
 }
+
+/**
+ * Text of the `task-notification` item that only marks a turn which a message from another agent started. The
+ * message has an item of its own, so the chat leaves this one out.
+ */
+export const WOKEN_TEXT = 'Message received';
+
+/** Anything still runs in its CLI after the turn, whether or not the chat counts as finished. */
+export const hasTasks = (s: Pick<SessionSummary, 'background' | 'lingering'>): boolean =>
+  !!(s.background || s.lingering);
 
 /** An agent inactive for this long leaves the agent board; its parent is asked to archive it (D102). */
 export const INACTIVE_AFTER_MS = 15 * 60_000;

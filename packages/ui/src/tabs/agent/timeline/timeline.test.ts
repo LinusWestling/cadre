@@ -5,6 +5,7 @@ import {
   type ToolCall,
   type ToolKind,
   type ToolStatus,
+  WOKEN_TEXT,
 } from '@aieditor/shared';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -67,6 +68,24 @@ describe('groupTimeline', () => {
     const first = turns[0];
     if (first?.t !== 'turn') throw new Error('turn');
     expect(first.parts.some((p) => p.t === 'item' && p.item === reply)).toBe(true);
+  });
+
+  it('folds task lines with the calls around them, without a header for each', () => {
+    const note = (id: string, text = `${id} · finished`): ChatItem => ({
+      kind: 'system',
+      id,
+      at,
+      level: 'info',
+      text,
+      code: 'task-notification',
+    });
+    const reply = agent('All in.');
+    const items = [user('go'), tool('read'), note('a'), note('w', WOKEN_TEXT), note('b'), reply, note('c')];
+    const turns = groupTimeline(items).flatMap((b) => (b.t === 'turn' ? [b.parts] : []));
+    expect(turns.map((parts) => parts.map((p) => (p.t === 'fold' ? p.items.length : p.t)))).toEqual([
+      [3, 'item'],
+      [1],
+    ]);
   });
 
   it('splits user bubbles and agent turns', () => {

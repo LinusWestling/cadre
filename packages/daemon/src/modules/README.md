@@ -100,7 +100,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   `env.ts` (`agentEnv`), `editPatch.ts` (reverse patches).
 - **Files:** `acp/` generic JSON-RPC process/session/permissions/options plus per-CLI profiles;
   `acp/codexHistory.ts` and `claude-native/deleteHistory.ts` erase a deleted chat from the CLI's own history (D112);
-  `claude-native/` PTY session, hooks, transcripts, sub-agents, screen gate, relaunch and attention.
+  `claude-native/` PTY session, hooks, transcripts, sub-agents, background tasks (what holds "finished" back, D126), screen gate, relaunch and attention.
 - **RPCs:** `native.attention`, `native.answer` (current dialog only); session/model RPCs remain in **sessions**.
 - **ACP permissions:** Outside explicitly enabled Yolo, every ACP permission request goes through the approval
   queue, including requests named after Cadre hub tools. ACP provides no authenticated binding between the request

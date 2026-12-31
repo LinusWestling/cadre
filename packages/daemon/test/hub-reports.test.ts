@@ -503,4 +503,21 @@ describe('hub children that work again', () => {
       r.service.callTool(parent.id, 'wait', { session_id: child.id, timeout_s: 1 }),
     ).resolves.toMatchObject({ state: 'running', finished: false, timed_out: true });
   });
+
+  it('a child whose build still runs has not finished; a server it left does not matter', async () => {
+    const r = await rig();
+    const parent = await r.session();
+    const child = await r.session(parent.id);
+    const patch = (over: Partial<SessionSummary>) => {
+      Object.assign(r.sessions.get(child.id) as SessionSummary, over);
+      r.bus.emit('session.updated', r.sessions.get(child.id) as SessionSummary);
+    };
+    move(r, child.id, 'running');
+    patch({ background: 1 });
+    move(r, child.id, 'idle');
+    const wait = () => r.service.callTool(parent.id, 'wait', { session_id: child.id, timeout_s: 1 });
+    await expect(wait()).resolves.toMatchObject({ reports: [], finished: false, timed_out: true });
+    patch({ background: undefined, lingering: 1 });
+    await expect(wait()).resolves.toMatchObject({ finished: true, timed_out: false });
+  });
 });

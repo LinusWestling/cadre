@@ -204,7 +204,7 @@ export function laneBoard(
   wanted?: { lane: string; n: number },
   now = Date.now(),
 ): LaneBoard | undefined {
-  // Turns begin at a user message the agent received, or at a turn Claude Code injects (a background task finished).
+  // Turns begin at a user message the agent received, or at a turn Claude Code injects (a background task ended, a message came).
   const starts = items
     .filter(
       (it) =>
