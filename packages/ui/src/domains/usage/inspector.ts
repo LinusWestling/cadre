@@ -1,7 +1,7 @@
 import type { ProviderId, ProviderUsage, SessionUsage, UsageWindow } from '@aieditor/shared';
 import { fmtMoney, fmtReset } from './format.ts';
-import type { InstalledUsageRow } from './logic.ts';
-import { fmtResetLong, type MeterTone, meterTone } from './statusbar.ts';
+import { highestWindow, type InstalledUsageRow } from './logic.ts';
+import { fmtResetLong } from './statusbar.ts';
 
 /** The provider summary may carry the context and cache of a different chat. */
 export function sessionReading(usage: ProviderUsage | undefined, sessionId: string | undefined) {
@@ -26,28 +26,29 @@ export function inspectorRows(rows: readonly InstalledUsageRow[], provider: Prov
     .sort((a, b) => rank(a) - rank(b));
 }
 
-/** The CLI said this window is used up, whatever its last percentage was. */
-const hitWindow = (usage: ProviderUsage | undefined, w: UsageWindow) => usage?.limitHit?.windowId === w.id;
-
-export function windowTone(
-  usage: ProviderUsage | undefined,
-  w: UsageWindow,
-  warnPct: number | null,
-): MeterTone {
-  return hitWindow(usage, w) ? 'bad' : meterTone(w.usedPct, warnPct);
+/**
+ * The plan windows with a reported limit put into them: that window is used up until the time the CLI named,
+ * whatever its last reading was. A limit without a window of its own becomes one.
+ */
+export function planWindows(usage: ProviderUsage | undefined): UsageWindow[] {
+  const windows = usage?.windows ?? [];
+  const hit = usage?.limitHit;
+  if (!hit) return windows;
+  const reset = hit.resetsAt ? { resetsAt: hit.resetsAt } : {};
+  if (!windows.some((w) => w.id === hit.windowId))
+    return [...windows, { id: 'limit', label: 'Limit', usedPct: 100, ...reset }];
+  return windows.map((w) => {
+    if (w.id !== hit.windowId) return w;
+    const { stale: _, ...rest } = w;
+    return { ...rest, usedPct: 100, ...reset };
+  });
 }
 
-/** The one plan window worth a glance: the one that is used up, else the fullest. */
+/** The one plan window worth a glance: the one the CLI said is used up, else the fullest. */
 export function tightestWindow(usage: ProviderUsage | undefined): UsageWindow | undefined {
-  const windows = usage?.windows ?? [];
-  const hit = windows.find((w) => hitWindow(usage, w));
-  if (hit) return hit;
-  return windows
-    .filter((w) => w.usedPct !== null)
-    .reduce<UsageWindow | undefined>(
-      (a, b) => (a && (a.usedPct ?? 0) >= (b.usedPct ?? 0) ? a : b),
-      undefined,
-    );
+  const windows = planWindows(usage);
+  const hit = usage?.limitHit && windows.find((w) => w.id === usage.limitHit?.windowId || w.id === 'limit');
+  return hit ?? highestWindow({ windows });
 }
 
 /** "18:10", "Mon 08:00", and only the date once it is further off. */

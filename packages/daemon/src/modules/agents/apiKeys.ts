@@ -70,7 +70,9 @@ export class ApiKeys {
   async #change(backend: BackendId, key: string | null, launch: LaunchSpec & { installed?: boolean }) {
     const spec = HARNESSES[backend].apiKey;
     if (!spec) throw new RpcFailure('unsupported', 'This agent does not take an API key.');
-    if (launch.installed === false) throw new RpcFailure('unsupported', 'Install the agent first.');
+    // Taking a key out of our own file needs no CLI.
+    if (launch.installed === false && (key || spec.cli))
+      throw new RpcFailure('unsupported', 'Install the agent first.');
     // The mock has no key store: a real CLI must never be changed from a dev or QA run.
     if (spec.cli && !launch.mock) {
       await (key

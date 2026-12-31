@@ -49,7 +49,12 @@ export function Connection({
       {expanded && (
         <div className="agent-conn-bd">
           {ways.map((way) => (
-            <WayRow key={way.kind} way={way} connect={connect} />
+            <WayRow
+              key={way.kind}
+              way={way}
+              connect={connect}
+              ownCli={way.kind === 'account' || way.backend !== ways[0].backend}
+            />
           ))}
           {backends.map((id) => (
             <Disclosure
@@ -71,29 +76,40 @@ export function Connection({
   );
 }
 
-function WayRow({ way, connect }: { way: Way; connect: ReturnType<typeof useConnect> }) {
+function WayRow({
+  way,
+  connect,
+  ownCli,
+}: {
+  way: Way;
+  connect: ReturnType<typeof useConnect>;
+  /** Its CLI is installed and signed in from this line, not from the one above. */
+  ownCli: boolean;
+}) {
   const { api } = useApp();
   const [adding, setAdding] = useState(false);
   const [setKey, busy] = useSetApiKey();
-  const { backend, info, action } = way;
+  const { backend, info, action, removable } = way;
   const desktop = api.role === 'desktop';
-  const running = !!backend && connect.wait?.backend === backend;
+  // A command keeps its Stop and its hint until it ends, also when a check already found what it installed.
+  const running = ownCli && !!backend && connect.wait?.backend === backend;
   return (
     <>
       <div className="agent-conn-way" data-testid={`way-${way.kind}`}>
         <span className="t2">{KIND[way.kind]}</span>
         <span className={`grow${way.active ? '' : ' t3'}`}>{way.text}</span>
-        {action === 'connect' && <ConnectButtons info={info} connect={connect} compact quiet />}
+        {(action === 'connect' || running) && <ConnectButtons info={info} connect={connect} compact quiet />}
         {action === 'add-key' && desktop && !adding && (
           <button type="button" className="btn sm" onClick={() => setAdding(true)} data-testid="add-key">
             Add key
           </button>
         )}
-        {action === 'remove-key' && desktop && backend && (
+        {removable && desktop && backend && (
           <button
             type="button"
             className="btn sm"
             disabled={busy}
+            aria-busy={busy}
             onClick={() => void setKey(backend, null)}
             data-testid="remove-key"
           >
@@ -108,7 +124,7 @@ function WayRow({ way, connect }: { way: Way; connect: ReturnType<typeof useConn
           onClose={() => setAdding(false)}
         />
       )}
-      {action === 'connect' && running && <ConnectHint info={info} connect={connect} />}
+      {running && <ConnectHint info={info} connect={connect} />}
     </>
   );
 }

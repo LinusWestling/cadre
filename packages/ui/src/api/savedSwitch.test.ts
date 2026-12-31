@@ -34,6 +34,26 @@ describe('saved switch', () => {
     expect(store.getSnapshot()).toEqual({ failed: 'refused', lost: true });
   });
 
+  it('tries the newest choice again as a whole, a false in it included', async () => {
+    const store = createSavedSwitch<{ on: boolean; pct: number }>();
+    const sent: unknown[] = [];
+    let fail: (e: Error) => void = () => {};
+    const save = (v: unknown) => {
+      sent.push(v);
+      return new Promise<void>((_, reject) => {
+        fail = reject;
+      });
+    };
+    void store.flip({ on: true, pct: 80 }, save);
+    void store.flip({ on: false, pct: 70 }, save);
+    fail(new Error('disconnected'));
+    await settle();
+    const { lost } = store.getSnapshot();
+    expect(lost).toEqual({ on: false, pct: 70 });
+    void store.flip(lost!, save);
+    expect(sent.at(-1)).toEqual({ on: false, pct: 70 });
+  });
+
   it('saves quick flips one at a time and ends on the last', async () => {
     const { saves, store, flip } = rig();
     flip(true);

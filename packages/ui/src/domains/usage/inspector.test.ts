@@ -6,12 +6,12 @@ import {
   atPlanLimit,
   contextPct,
   inspectorRows,
+  planWindows,
   resetText,
   sessionReading,
   spendText,
   tightestWindow,
   warnLevel,
-  windowTone,
 } from './inspector.ts';
 import type { InstalledUsageRow } from './logic.ts';
 import { UsageInspector } from './UsageInspector.tsx';
@@ -72,10 +72,19 @@ describe('desktop usage inspector', () => {
     expect(tightestWindow(snapshot([session, quota(15)]))?.id).toBe('session');
     expect(tightestWindow(snapshot([session, quota(95)]))?.id).toBe('weekly');
     const hit = { ...snapshot([session, quota(null)]), limitHit: { windowId: 'weekly' } };
-    expect(tightestWindow(hit)?.id).toBe('weekly');
-    expect(windowTone(hit, quota(null), 90)).toBe('bad');
+    expect(tightestWindow(hit)).toMatchObject({ id: 'weekly', usedPct: 100 });
     expect(tightestWindow(snapshot([quota(null)]))).toBeUndefined();
     expect(tightestWindow(undefined)).toBeUndefined();
+  });
+
+  it('puts a reported limit into its window, or beside the others when it has none', () => {
+    const resetsAt = '2026-12-30T10:00:00.000Z';
+    const hit = { ...snapshot([quota(null, true)]), limitHit: { windowId: 'weekly', resetsAt } };
+    expect(planWindows(hit)).toEqual([{ id: 'weekly', label: quota(0).label, usedPct: 100, resetsAt }]);
+    const other = { ...snapshot([quota(15)]), limitHit: { windowId: 'session', resetsAt } };
+    expect(planWindows(other)).toHaveLength(2);
+    expect(tightestWindow(other)).toEqual({ id: 'limit', label: 'Limit', usedPct: 100, resetsAt });
+    expect(planWindows(undefined)).toEqual([]);
   });
 
   it('keeps reset times short: the clock while it is near, the date after that', () => {

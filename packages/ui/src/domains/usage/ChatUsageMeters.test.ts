@@ -48,6 +48,14 @@ it('adds the reset time from the warning level, and not when the warning is off'
   expect(render(usage(53, 92), null)).not.toContain('<small>');
 });
 
+it('keeps the reset time at 100 %, unless the status beside it already names it', () => {
+  expect(render(usage(53, 100), null)).toMatch(/meter-weekly.*<small>resets /);
+  const resetsAt = new Date(now + 3_600_000).toISOString();
+  const paused = render({ ...usage(53, 100), limitHit: { windowId: 'weekly', resetsAt } });
+  expect(paused).toContain('data-tone="bad"');
+  expect(paused).not.toContain('<small>');
+});
+
 it('works without a plan reading', () => {
   expect(render(undefined)).toContain('aria-label="Usage. Context 17% used"');
 });

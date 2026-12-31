@@ -64,12 +64,14 @@ export function useSetApiKey(): [
   set: (backend: BackendId, key: string | null) => Promise<boolean>,
   busy: boolean,
 ] {
-  const { api } = useApp();
+  const { api, toast } = useApp();
   const { recheck } = useAgents();
   const [run, busy] = useAction(async (backend: BackendId, key: string | null) => {
     await api.call('agents.setApiKey', { backend, key });
-    // The key is kept by now. A check that fails says so on the list itself.
-    await recheck(true).catch(() => {});
+    // The change is made by now, only what the list shows is old.
+    await recheck(true).catch(() =>
+      toast(`The key was ${key ? 'saved' : 'removed'}, but the check failed. Choose Check again.`, 'error'),
+    );
     return true;
   });
   const set = useCallback(

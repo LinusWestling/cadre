@@ -8,6 +8,7 @@ import {
   BACKEND_PROVIDER,
   type ExternalSession,
   HARNESSES,
+  harnessArgv,
   harnessLogin,
   type LoginStatus,
   type ModelOption,
@@ -204,6 +205,8 @@ export class AcpBackend implements AgentBackend {
       return base;
     }
     base.command = [launch.command, ...launch.args].join(' ');
+    // Whatever the CLI makes of it, or says about it: a key kept here can be removed.
+    if (launch.keyed) base.savedKey = true;
     if ('installed' in launch && launch.installed === false) return base;
     const proc = this.#spawn(launch, os.tmpdir(), {
       ...(this.#deps.env?.() ?? agentEnv()),
@@ -280,7 +283,7 @@ export class AcpBackend implements AgentBackend {
         !launch.mock &&
         keyCheck.active.test(
           (await runCheck(
-            [launch.command, ...keyCheck.args],
+            harnessArgv(this.profile.backend, keyCheck.command, launch),
             { ...(this.#deps.env?.() ?? agentEnv()), ...(launch.env ?? {}) },
             8000,
           )) ?? '',
@@ -300,8 +303,9 @@ export class AcpBackend implements AgentBackend {
                 : this.profile.loginMethod,
         ...(active && !launch.mock && !keyed ? { plan: active.label } : {}),
       };
-      const kept = HARNESSES[this.profile.backend].apiKey?.cli && base.login.method === 'api-key';
-      if (launch.keyed || (kept && !launch.mock)) base.savedKey = true;
+      // In the CLI's own store. MiniMax still names the source when its key is refused.
+      const kept = keyCheck ? onKey : base.login.method === 'api-key';
+      if (HARNESSES[this.profile.backend].apiKey?.cli && kept && !launch.mock) base.savedKey = true;
       const cmd = loginCommand(this.profile, launch, init.authMethods ?? []);
       if (cmd) base.loginCommand = cmd;
       if (launch.mock) base.mock = true;

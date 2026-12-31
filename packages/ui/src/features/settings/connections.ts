@@ -17,8 +17,12 @@ export interface Way {
   active: boolean;
   text: string;
   /** What there is to do about it. `connect` is an install or a sign-in, whichever the CLI needs. */
-  action?: 'connect' | 'add-key' | 'remove-key';
+  action?: 'connect' | 'add-key';
+  /** There is a key to remove. */
+  removable?: boolean;
 }
+
+const REFUSED = 'Not accepted';
 
 const onKey = (info: AgentBackendInfo | undefined) =>
   !!info?.installed && info.login.status === 'signed-in' && info.login.method === 'api-key';
@@ -32,7 +36,8 @@ export function backendsOf(provider: ProviderId): { account: BackendId; key: Bac
 
 function accountWay(backend: BackendId, info: AgentBackendInfo | undefined): Way {
   const way = { kind: 'account', backend, info, active: false } as const;
-  if (onKey(info)) return { ...way, text: 'Not in use' };
+  // One CLI for both runs on the key. Claude's own sign-in can be an API account, and is still its own.
+  if (HARNESSES[backend].apiKey && onKey(info)) return { ...way, text: 'Not in use' };
   const connect = { ...way, action: 'connect' } as const;
   switch (info ? connectState(info) : 'unchecked') {
     case 'unchecked':
@@ -52,18 +57,20 @@ function accountWay(backend: BackendId, info: AgentBackendInfo | undefined): Way
 
 function keyWay(backend: BackendId | undefined, info: AgentBackendInfo | undefined, own: boolean): Way {
   if (!backend) return { kind: 'api-key', active: false, text: 'Not offered' };
-  const way = { kind: 'api-key', backend, info, active: false } as const;
+  const saved = !!info?.savedKey;
+  const way = {
+    kind: 'api-key',
+    backend,
+    info,
+    active: false,
+    ...(saved ? { removable: true } : {}),
+  } as const;
   if (!info) return { ...way, text: 'Not checked' };
-  if (!info.installed)
-    return own ? { ...way, text: 'Not installed', action: 'connect' } : { ...way, text: 'Not set' };
-  if (!onKey(info))
-    return info.savedKey
-      ? { ...way, text: 'Not accepted', action: 'remove-key' }
-      : { ...way, text: 'Not set', action: 'add-key' };
+  if (!info.installed && own) return { ...way, text: 'Not installed', action: 'connect' };
   // A key from the shell the app was started in is not ours to remove.
-  return info.savedKey
-    ? { ...way, active: true, text: 'In use', action: 'remove-key' }
-    : { ...way, active: true, text: 'In use, from your environment' };
+  if (onKey(info)) return { ...way, active: true, text: saved ? 'In use' : 'In use, from your environment' };
+  if (saved) return { ...way, text: /signed-out|expired/.test(info.login.status) ? REFUSED : 'Saved' };
+  return info.installed ? { ...way, text: 'Not set', action: 'add-key' } : { ...way, text: 'Not set' };
 }
 
 /** The same two lines for every provider. */
@@ -79,5 +86,5 @@ export function connectionWays(
 export function connectionLabel([account, key]: readonly [Way, Way]): string {
   const active = [account.active && account.text, key.active && 'API key'].filter(Boolean);
   if (active.length) return active.join(' · ');
-  return key.action === 'remove-key' ? 'API key not accepted' : account.text;
+  return key.text === REFUSED ? 'API key not accepted' : account.text;
 }

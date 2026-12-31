@@ -161,8 +161,7 @@
 }
 :is(.usage-line, .usage-meter)[data-tone="warn"] > b {color: var(--warn);}
 :is(.usage-line, .usage-meter)[data-tone="bad"] > b {color: var(--bad);}
-[data-stale] > .usage-bar,
-[data-stale] > b {
+[data-stale] > .usage-bar {
   opacity: .55;
 }
 

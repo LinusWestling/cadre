@@ -9,7 +9,7 @@ import { Avatar, Icon } from '../../design/Icon.tsx';
 import { Modal } from '../../design/Modal.tsx';
 import { overlays } from '../../state/overlays.ts';
 import { fmtAgo, fmtTokens, orderWindows, quotaReadingLabel, roundPct } from './format.ts';
-import { contextPct, inspectorRows, resetText, spendText, windowName, windowTone } from './inspector.ts';
+import { contextPct, inspectorRows, planWindows, resetText, spendText, windowName } from './inspector.ts';
 import type { InstalledUsageRow, PlanProgress } from './logic.ts';
 import { type CacheInfo, fmtCache, type MeterTone, meterTone } from './statusbar.ts';
 import { UsageWarn, type useUsageWarn } from './UsageWarn.tsx';
@@ -198,11 +198,9 @@ function AgentRows({
   now: number;
 }) {
   const { provider, usage, urgency } = row;
-  const windows = orderWindows(usage?.windows ?? []);
+  const windows = orderWindows(planWindows(usage));
   const spend = spendText(usage, sessionSpend);
   const date = new Date(now);
-  // A limit the CLI named without a window of its own.
-  const limit = usage?.limitHit && !windows.some((w) => w.id === usage.limitHit?.windowId) && usage.limitHit;
   return (
     <section className="usage-agent" data-testid={`usage-agent-${provider}`}>
       <h3 className="row">
@@ -215,15 +213,14 @@ function AgentRows({
           key={w.id}
           label={windowName(w.label)}
           pct={w.usedPct}
-          tone={windowTone(usage, w, level)}
+          tone={meterTone(w.usedPct, level)}
           rest={resetText(w.resetsAt, date)}
           stale={w.stale}
           title={quotaReadingLabel(w)}
         />
       ))}
-      {limit && <Line label="Limit" pct={100} tone="bad" rest={resetText(limit.resetsAt, date)} />}
       {spend && <p className="usage-note">{spend}</p>}
-      {!windows.length && !limit && !spend && (
+      {!windows.length && !spend && (
         <p className="usage-note" title={usage?.unavailableReason}>
           {urgency === 'sign-in' ? 'Not signed in' : 'No usage reported'}
         </p>

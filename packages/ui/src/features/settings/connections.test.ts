@@ -25,7 +25,13 @@ function backend(
 }
 function ways(...list: AgentBackendInfo[]) {
   const pair = connectionWays(list[0]!.provider, new Map(list.map((info) => [info.backend, info])));
-  return { label: connectionLabel(pair), ways: pair.map(({ text, action }) => [text, action]) };
+  return {
+    label: connectionLabel(pair),
+    ways: pair.map(({ text, action, removable }) => [
+      text,
+      removable ? `remove ${action ?? ''}`.trim() : action,
+    ]),
+  };
 }
 const plan = { status: 'signed-in', method: 'subscription', plan: 'Max' } as const;
 const key = { status: 'signed-in', method: 'api-key' } as const;
@@ -54,7 +60,7 @@ describe('provider connections', () => {
       label: 'API key',
       ways: [
         ['Not in use', undefined],
-        ['In use', 'remove-key'],
+        ['In use', 'remove'],
       ],
     });
   });
@@ -65,7 +71,7 @@ describe('provider connections', () => {
 
   it('keeps a saved key the CLI turns away in sight, to remove it', () => {
     const refused = ways(backend('claude-acp', { status: 'signed-out' }, { savedKey: true }));
-    expect(refused.ways[1]).toEqual(['Not accepted', 'remove-key']);
+    expect(refused.ways[1]).toEqual(['Not accepted', 'remove']);
     expect(refused.label).toBe('API key not accepted');
   });
 
@@ -89,6 +95,23 @@ describe('provider connections', () => {
         ['Not set', undefined],
       ],
     });
+  });
+
+  it('keeps a saved key removable while its CLI is missing or does not start', () => {
+    const gone = { installed: false, savedKey: true };
+    expect(ways(backend('mistral-acp', {}, gone))).toEqual({
+      label: 'Not installed',
+      ways: [
+        ['Not installed', 'connect'],
+        ['Saved', 'remove'],
+      ],
+    });
+    expect(ways(backend('claude-acp', {}, gone)).ways[1]).toEqual(['Not installed', 'remove connect']);
+    expect(ways(backend('mistral-acp', {}, { savedKey: true })).ways[1]).toEqual(['Saved', 'remove']);
+  });
+
+  it('shows Claude signed in with an API account as signed in', () => {
+    expect(ways(backend('claude-native', key)).label).toBe('Signed in');
   });
 
   it('says what is missing', () => {

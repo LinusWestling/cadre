@@ -61,7 +61,7 @@ export interface HarnessApiKey {
   /** The CLI keeps the key itself: `save` gets it in `env`, or on stdin. */
   cli?: { save: HarnessCommand; stdin?: boolean; remove: HarnessCommand };
   /** For a CLI whose ACP does not say which one it uses: run like `loginCheck`, a match means the key. */
-  check?: { args: string[]; active: RegExp };
+  check?: { command: HarnessCommand; active: RegExp };
 }
 
 const npm = (...pkgs: string[]) => ['npm', 'install', '-g', ...pkgs];
@@ -153,7 +153,10 @@ export const HARNESSES: Record<BackendId, HarnessSpec> = {
         // It has no command that forgets the key, only one that stops using it.
         remove: { launchArgs: ['provider', 'use', 'token-plan'], drop: ['acp'] },
       },
-      check: { args: ['provider', 'list'], active: /^\s*\*\s*minimax_api\b/m },
+      check: {
+        command: { launchArgs: ['provider', 'list'], drop: ['acp'] },
+        active: /^\s*\*\s*minimax_api\b/m,
+      },
     },
   },
   'grok-acp': {

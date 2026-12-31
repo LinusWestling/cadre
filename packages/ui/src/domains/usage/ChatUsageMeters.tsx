@@ -3,7 +3,7 @@ import type { ReactNode, RefObject } from 'react';
 import { Avatar } from '../../design/Icon.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { fmtMoney, fmtReset, fmtTokens, roundPct } from './format.ts';
-import { contextPct, tightestWindow, windowName, windowTone } from './inspector.ts';
+import { contextPct, tightestWindow, windowName } from './inspector.ts';
 import { type MeterTone, meterTone } from './statusbar.ts';
 import { UsageBar } from './usageParts.tsx';
 
@@ -35,8 +35,10 @@ export function ChatUsageMeters({
   panelId: string;
 }) {
   const plan = tightestWindow(usage);
-  const planTone = plan ? windowTone(usage, plan, level) : 'none';
+  const planTone = meterTone(plan?.usedPct, level);
   const reset = plan && fmtReset(plan.resetsAt, new Date(now));
+  // The status beside it already says until when a reported limit pauses the agent.
+  const showReset = reset && (planTone === 'warn' || (planTone === 'bad' && !usage?.limitHit?.resetsAt));
   const spend = usage?.spend;
   const amount = plan ? undefined : (sessionSpend ?? spend?.today ?? spend?.month);
   const money = amount === undefined ? '' : fmtMoney(amount, spend?.currency);
@@ -45,7 +47,7 @@ export function ChatUsageMeters({
     context &&
       (pct === null ? `Context ${fmtTokens(context.usedTokens)} tokens` : `Context ${roundPct(pct)}% used`),
     plan &&
-      `${PROVIDERS[provider].label} ${plan.label} limit ${plan.usedPct === null ? 'reached' : `${roundPct(plan.usedPct)}% used`}${plan.stale ? ' (old reading)' : ''}${reset ? `, resets ${reset}` : ''}`,
+      `${PROVIDERS[provider].label} ${plan.label} limit ${roundPct(plan.usedPct ?? 0)}% used${plan.stale ? ' (old reading)' : ''}${reset ? `, resets ${reset}` : ''}`,
     money && `${PROVIDERS[provider].label} ${money}`,
   ]
     .filter(Boolean)
@@ -76,7 +78,7 @@ export function ChatUsageMeters({
           logo={provider}
           stale={plan.stale}
         >
-          {planTone === 'warn' && reset && <small>resets {reset}</small>}
+          {showReset && <small>resets {reset}</small>}
         </Meter>
       )}
       {money && (

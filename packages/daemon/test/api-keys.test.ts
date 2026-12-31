@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { envVar, HARNESSES } from '@aieditor/shared';
+import { envVar, HARNESSES, harnessArgv } from '@aieditor/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLogger } from '../src/core/log.ts';
 import { AcpBackend } from '../src/modules/agents/acp/backend.ts';
@@ -45,6 +45,8 @@ async function onlyFakes(PATH: string) {
   vi.stubEnv(envVar('MOCK_AGENTS'), '');
   vi.stubEnv('PATH', PATH);
   vi.stubEnv('HOME', await tempDir());
+  // The fakes write these down, and the developer may have their own.
+  for (const name of ['OPENAI_API_KEY', 'XAI_API_KEY', 'MCODE_PROVIDER_API_KEY']) vi.stubEnv(name, '');
 }
 
 async function store() {
@@ -128,6 +130,39 @@ describe('API keys', () => {
     const { keys, launch } = await store();
     await expect(keys.set('copilot-acp', KEY, launch('copilot-acp'))).rejects.toThrow('does not take');
     await expect(keys.set('mistral-acp', KEY, launch('mistral-acp'))).rejects.toThrow('Install the agent');
+  });
+
+  it('removes a key from our file also when its CLI is gone, and says there is one', async () => {
+    await onlyFakes(await tempDir());
+    const { keys, launch } = await store();
+    await keys.set('mistral-acp', KEY, { ...launch('mistral-acp'), installed: true });
+    const agent = new AcpBackend(ACP_PROFILES['mistral-acp'], {
+      resolveLaunch: () => launch('mistral-acp'),
+      log,
+      appVersion: 'test',
+    });
+    expect(await agent.probe()).toMatchObject({ installed: false, savedKey: true });
+    await keys.set('mistral-acp', null, launch('mistral-acp'));
+    expect(keys.env('mistral-acp')).toBeNull();
+    expect((await agent.probe()).savedKey).toBeUndefined();
+  });
+
+  it('still says there is a key when the CLI does not start', async () => {
+    const broken = new AcpBackend(ACP_PROFILES['mistral-acp'], {
+      resolveLaunch: () => ({ command: process.execPath, args: ['-e', ''], mock: false, keyed: true }),
+      log,
+      appVersion: 'test',
+      timeouts: { kill: 500 },
+    });
+    expect(await broken.probe()).toMatchObject({ installed: true, savedKey: true });
+  });
+
+  it('asks MiniMax about the profile its key was saved in', () => {
+    const check = HARNESSES['minimax-acp'].apiKey?.check;
+    const launch = { command: 'mcode', args: ['acp', '--profile', 'work'] };
+    expect(check && harnessArgv('minimax-acp', check.command, launch).join(' ')).toMatch(
+      /^mcode (?=.*--profile work)(?=.*provider list)(?!.*acp)/,
+    );
   });
 
   posix('leaves the real CLIs alone in a run with mock agents', async () => {

@@ -54,7 +54,13 @@ export function ApiKeyForm({
         }}
         data-testid="api-key"
       />
-      <button type="submit" className="btn pri" disabled={busy || !key.trim()} data-testid="save-key">
+      <button
+        type="submit"
+        className="btn pri"
+        disabled={busy || !key.trim()}
+        aria-busy={busy}
+        data-testid="save-key"
+      >
         {busy ? 'Saving…' : 'Save'}
       </button>
       {onClose && (
