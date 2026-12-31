@@ -150,8 +150,7 @@ export function HtmlViewer({ url, item, onReady }: ViewerProps) {
           src={HTTP.chatHtmlFrame}
           onLoad={(e) => {
             loaded.current = true;
-            if (!showChatHtml(e.currentTarget, html)) return setFailed(true);
-            onReady();
+            if (!showChatHtml(e.currentTarget, html, onReady)) setFailed(true);
           }}
           data-testid="pv-html"
           className="pv-iframe"

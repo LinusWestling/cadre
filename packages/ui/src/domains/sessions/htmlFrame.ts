@@ -1,8 +1,8 @@
 import { HTTP } from '@aieditor/shared';
 import { withSrcdocBase } from './srcdocBase.ts';
 
-/** Fail closed on a stale daemon, an unexpected redirect or a missing sandbox. */
-export function showChatHtml(frame: HTMLIFrameElement, html: string): boolean {
+/** Fail closed on a stale daemon, an unexpected redirect or a missing sandbox. `onShown` runs once the page is in. */
+export function showChatHtml(frame: HTMLIFrameElement, html: string, onShown?: () => void): boolean {
   const doc = frame.contentDocument;
   if (!doc || doc.URL !== new URL(HTTP.chatHtmlFrame, location.origin).href) return false;
   const child = doc.querySelector('iframe');
@@ -12,6 +12,7 @@ export function showChatHtml(frame: HTMLIFrameElement, html: string): boolean {
   // CSP stops a link from reaching another document, but Chromium replaces the page with
   // about:blank#blocked in the process. Cancel that default action inside the opaque child.
   // Leave click handlers and native fragment navigation (scroll, :target, hashchange) intact.
+  if (onShown) child.addEventListener('load', onShown, { once: true });
   child.srcdoc = `<!doctype html><meta name="referrer" content="no-referrer">
 <meta http-equiv="x-dns-prefetch-control" content="off">
 <script>for (const name of ['RTCPeerConnection','webkitRTCPeerConnection','mozRTCPeerConnection'])

@@ -5,8 +5,11 @@ export interface Held<T> {
   value: T;
 }
 
-/** A slow successor takes over anyway after this long, with whatever it says about loading. */
-export const HANDOVER_MS = 1000;
+/**
+ * A successor with nothing to show takes over anyway after this long, with whatever it says about loading. Long:
+ * on a busy computer an answer can take over a second, and an empty pane then flashes the wallpaper.
+ */
+export const HANDOVER_MS = 3000;
 
 /** What is on screen after `next` was asked for: still the old view, unless there is nothing to wait for. */
 export function heldAfter<T>(held: Held<T>, next: Held<T>, waits: boolean): Held<T> {

@@ -1,11 +1,11 @@
 // npm run build && npx electron scripts/test-panes.mjs
 //
 // Opens the built app with mock agents and reads every frame Chromium paints. The wallpaper is painted magenta and
-// the panes blurred black glass, as in the Frost skin: bright magenta where a pane stands both before and after an
-// action is the wallpaper showing through. Pass the URL of a running `npm run qa:serve` to use that instead of a
-// server of its own.
+// the panes black glass (no blur: over one flat colour it only costs frames). Bright magenta where a pane stands both
+// before and after an action is the wallpaper showing through. Pass the URL of a running `npm run qa:serve` to use
+// that instead of a server of its own.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -15,7 +15,7 @@ const [WIDTH, HEIGHT, STEP] = [1280, 800, 4];
 /** Share of the window. The gutter that travels with a sidebar being resized is under 1%. */
 const LIMIT = 0.02;
 const PAINT = `html[data-skin][data-theme]{--page:#f0f!important;--bg:#f0f!important;--skin-wallpaper:#f0f!important;
-  --glass:#000000d9!important;--pop-solid:#000!important;--pop:#000!important;--skin-filter:blur(24px) saturate(135%)!important;
+  --glass:#000000d9!important;--pop-solid:#000!important;--pop:#000!important;--skin-filter:none!important;
   --skin-pattern:none!important;--paper:#000!important}`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -36,6 +36,10 @@ const text = (selector, start) =>
 /** The document on screen, not one still loading behind it. */
 const viewer = (kind) => css(`[data-testid=preview-viewer][data-kind=${kind}]:not([data-incoming])`);
 const shown = (find) => `!!${find}?.offsetWidth`;
+
+/** How well this computer kept up: frames painted, over the time watched. */
+let painted = 0;
+let watched = 0;
 
 /** One hidden window of the app: a pointer, and a check of every frame it paints. */
 async function openWindow(url, results) {
@@ -91,10 +95,13 @@ async function openWindow(url, results) {
     const before = latest;
     assert(before, 'the window has painted nothing yet');
     frames = [];
+    const since = Date.now();
     await act();
     if (done) await until(done);
     await sleep(600);
     const after = latest;
+    painted += frames.length;
+    watched += Date.now() - since;
     return Math.max(
       0,
       ...frames.map((frame) => {
@@ -124,12 +131,20 @@ async function openWindow(url, results) {
   if (await js(`!!${setup}`)) await click(setup);
   await until(css('.top .tabs'));
   assert.equal(await js("matchMedia('(prefers-reduced-motion: reduce)').matches"), false);
-  return { js, until, click, exposed, watch, type: (value) => wc.insertText(value) };
+  return {
+    close: () => win.destroy(),
+    js,
+    until,
+    click,
+    exposed,
+    watch,
+    type: (value) => wc.insertText(value),
+  };
 }
 
 /* ---------------- the flows, one window each ---------------- */
 
-async function documents({ js, until, click, watch, type }) {
+async function documents({ freeze, js, until, click, watch, type }) {
   const link = text('[data-testid=chat] :is(a,button)', 'Open the note');
   await click(css('[data-testid=composer] textarea'));
   await sleep(200);
@@ -166,6 +181,16 @@ async function documents({ js, until, click, watch, type }) {
   };
   for (const [file, kind] of Object.entries(files))
     await watch(`Preview: file tree → ${file}`, text('[data-tree-kind=file]', file), shown(viewer(kind)));
+  // A busy computer: the document on screen stays while the app waits for an answer.
+  if (freeze)
+    await watch(
+      'Preview: file tree, backend frozen for 1.5 s',
+      async () => {
+        freeze(1500);
+        await click(text('[data-tree-kind=file]', 'harbor.jpg'));
+      },
+      shown(viewer('image')),
+    );
   const burst = async () => {
     for (const file of ['tide-notes.md', 'tide-theory.pdf', 'harbor.jpg'])
       await click(text('[data-tree-kind=file]', file));
@@ -236,7 +261,15 @@ function serve(out) {
     });
     child.once('exit', (code) => reject(new Error(`qa:serve exited with ${code}`)));
   });
-  return { child, url };
+  const freeze = (ms) => {
+    const daemon = Number.parseInt(
+      execFileSync('pgrep', ['-P', String(child.pid)], { encoding: 'utf8' }),
+      10,
+    );
+    process.kill(daemon, 'SIGSTOP');
+    setTimeout(() => process.kill(daemon, 'SIGCONT'), ms);
+  };
+  return { child, url, freeze };
 }
 
 async function test() {
@@ -246,9 +279,21 @@ async function test() {
   try {
     url ??= await server.url;
     const results = [];
-    const first = await openWindow(url, results);
-    const rest = [await openWindow(url, results), await openWindow(url, results)];
-    await Promise.all([documents(first), workspaces(rest[0]), review(rest[1])]);
+    const freeze = server?.freeze;
+    const flows = [documents, workspaces, review];
+    if (process.env.CI) {
+      // Shared runners draw without a GPU: side by side, the windows paint too few frames to see a leak.
+      for (const flow of flows) {
+        const window = await openWindow(url, results);
+        await flow({ ...window, freeze });
+        window.close();
+      }
+    } else {
+      const windows = [];
+      for (const _ of flows) windows.push(await openWindow(url, results));
+      await Promise.all(flows.map((flow, i) => flow({ ...windows[i], freeze })));
+    }
+    console.log(`${Math.round(painted / (watched / 1000))} frames a second`);
     const leaks = results.filter((r) => r.worst > LIMIT).map((r) => r.name);
     assert.deepEqual(leaks, [], 'the wallpaper showed through a pane');
     console.log(`${results.length} flows, no wallpaper through a pane`);
@@ -262,6 +307,8 @@ async function test() {
   }
 }
 
+// Closing one flow's window must not end the run, and with it the verdict.
+app.on('window-all-closed', () => {});
 app
   .whenReady()
   .then(test)
