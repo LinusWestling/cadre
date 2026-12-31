@@ -13,7 +13,7 @@ import type {
   SpawnRequest,
   SpawnResolution,
 } from './domain/approvals.ts';
-import type { AutomationState } from './domain/automations.ts';
+import type { AutomationProposal, AutomationState } from './domain/automations.ts';
 import type { Connector } from './domain/connectors.ts';
 import type { GitStatus, RepoInfo } from './domain/git.ts';
 import type { InstalledPlugin } from './domain/plugins.ts';
@@ -94,6 +94,8 @@ export interface EventMap {
   'plugins.changed': InstalledPlugin[];
   'automations.changed': AutomationState;
   'automations.notice': { name: string; failed: boolean; sessionId?: string };
+  /** Desktop only: automations agents drafted, waiting for the user in their chats. */
+  'automations.proposals': AutomationProposal[];
   /** Desktop-only drafts awaiting review in their originating chats. */
   'connectors.proposals': ConnectorProposal[];
 }
@@ -115,4 +117,5 @@ export const DESKTOP_ONLY_TOPICS: ReadonlySet<EventTopic> = new Set<EventTopic>(
   'plugins.changed',
   'automations.changed',
   'automations.notice',
+  'automations.proposals',
 ]);

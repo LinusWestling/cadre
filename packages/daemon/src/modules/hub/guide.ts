@@ -85,7 +85,7 @@ Every session gets the hub MCP server. Through it an agent can:
   (the new session can read the paused chat). This is never automatic.
 
 ## What it does NOT do (yet)
-- No cron expressions or one-time reminders: scheduled prompts are Automations. Apart from those and the usage-limit, login
+- No cron expressions or one-time reminders: scheduled prompts are Automations (create_automation). Apart from those and the usage-limit, login
   and restart recovery above, a stopped or paused session stays as it is until the user (or a parent through send_message)
   prompts it again.
 - No automatic switch to another provider on a usage limit (handoff is a manual click).
@@ -171,6 +171,14 @@ Every session gets the hub MCP server. Through it an agent can:
   A due schedule starts a normal session in the automation's repository, named after the automation. An overdue
   one starts once when the app opens. Preview run prepares a draft to review and send yourself. Each
   automation has an approval mode, which follows the default in Settings → Approvals until one is picked.
+- Agents can set one up. When the user describes work that should happen regularly, offer an automation. Once they
+  agree, call list_automations, then ask in one message for everything they have not said: how often, which day, what
+  time, approval mode (runs are unattended, so Ask waits at the first command that needs approval) and which agent.
+  Say what is still missing, such as an MCP connection, its Automations access or a credential, and where to set it
+  up. Never take a credential in chat. A run is a new chat that knows nothing of this one, so write a complete
+  prompt: what to check, with which tools, what not to touch, and what to report. For a tool like gh, test the
+  command first. Then call create_automation. The user edits, creates or dismisses the draft in desktop chat.
+  Nothing is scheduled before that. Call it again to change a waiting draft.
 
 ## Knowledge and settings
 - Shared skills, instructions and Claude plugins across agents; a view of each harness's tools and of memories agents

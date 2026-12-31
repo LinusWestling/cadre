@@ -6,19 +6,22 @@ import {
   type AutomationRun,
   type AutomationState,
   type Connector,
+  cadence,
+  modelLabel,
   nextAutomationTime,
+  PROVIDERS,
   type RecentRepo,
   automationSourceAvailable as sourceAvailable,
+  WEEKDAYS,
 } from '@aieditor/shared';
 
 import { connectorCatalog, endpointEntry } from '../../../domains/connectors/catalog.ts';
 
-export { sourceAvailable };
+export { cadence, sourceAvailable, WEEKDAYS };
 
 type Source = AutomationInput['source'];
 type Schedule = AutomationInput['schedule'];
 
-export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 export const NOTIFICATIONS = { findings: 'Issues or errors', always: 'Every run', never: 'Never' } as const;
 
 export const sources = {
@@ -69,6 +72,20 @@ export function canContinue(run: AutomationRun, access: AutomationState['access'
     !run.sessionId &&
     (run.job.source.kind !== 'mcp' || sourceAvailable(run.job.source, access))
   );
+}
+
+/** Servers the editor lists: those the user connected (a plugin's are for chats) and those already granted. */
+export function connectorChoices(
+  connectors: readonly Pick<Connector, 'name' | 'plugin'>[] | undefined,
+  access: AutomationState['access'],
+) {
+  return [...new Set([...(connectors ?? []).filter((c) => !c.plugin).map((c) => c.name), ...access.mcp])];
+}
+
+export function agentLabel(job: Pick<AutomationInput, 'provider' | 'model' | 'effort'>) {
+  return [PROVIDERS[job.provider].label, job.model && modelLabel(job.model, undefined), job.effort]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 export function currentRepoId(
@@ -177,19 +194,6 @@ export function supportedMode(
   info: Pick<AgentBackendInfo, 'modes'> | undefined,
 ) {
   return info?.modes.find((row) => row.mode === mode)?.native === null ? undefined : mode;
-}
-
-export function cadence(s: Schedule) {
-  switch (s.kind) {
-    case 'interval':
-      return s.hours === 1 ? 'Every hour' : `Every ${s.hours} hours`;
-    case 'daily':
-      return `Daily at ${s.time}`;
-    case 'weekly':
-      return `${WEEKDAYS[s.day - 1]} at ${s.time}`;
-    case 'monthly':
-      return `Monthly on day ${s.day} at ${s.time}`;
-  }
 }
 
 export function changeScheduleKind(schedule: Schedule, kind: Schedule['kind']): Schedule {

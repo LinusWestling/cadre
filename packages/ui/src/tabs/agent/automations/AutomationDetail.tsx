@@ -1,14 +1,8 @@
-import {
-  APP_NAME,
-  type Automation,
-  type AutomationRun,
-  type AutomationState,
-  modelLabel,
-  PROVIDERS,
-} from '@aieditor/shared';
+import { APP_NAME, type Automation, type AutomationRun, type AutomationState } from '@aieditor/shared';
 import { Icon, Toggle } from '../../../design/index.ts';
 import { MODES } from '../../../domains/sessions/logic.ts';
 import {
+  agentLabel,
   cadence,
   canContinue,
   displayTime,
@@ -29,12 +23,6 @@ import {
   SourceIcon,
   Upcoming,
 } from './parts.tsx';
-
-function agentLabel(job: Automation) {
-  return [PROVIDERS[job.provider].label, job.model && modelLabel(job.model, undefined), job.effort]
-    .filter(Boolean)
-    .join(' · ');
-}
 
 function OpenSession({
   id,

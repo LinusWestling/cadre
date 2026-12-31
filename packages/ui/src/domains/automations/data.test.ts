@@ -1,7 +1,9 @@
-import type { Automation, AutomationInput, AutomationState } from '@aieditor/shared';
+import type { Automation, AutomationInput, AutomationProposal, AutomationState } from '@aieditor/shared';
 import { expect, it } from 'vitest';
 import { FakeApi, flush } from '../../../test/support/fakeApi.ts';
 import {
+  answerProposal,
+  automationProposalsStore,
   automationStore,
   previewAutomation,
   readiness,
@@ -209,5 +211,38 @@ it('keeps a successful save when only the follow-up refresh fails', async () => 
   await expect(saveAutomation(api, input)).resolves.toEqual(job);
   expect(store.getSnapshot().error?.message).toBe('Refresh failed');
   expect(api.callsOf('automations.save')).toBe(1);
+  off();
+});
+
+it('drops an answered draft and shows the new automation when both events were missed', async () => {
+  const proposal: AutomationProposal = { id: job.id, sessionId: 'chat', input };
+  const api = new FakeApi()
+    .answer('automations.list', () => blank)
+    .answer('automations.proposals', () => [proposal])
+    .answer('automations.respond', () => job);
+  api.state = 'open';
+  const drafts = automationProposalsStore(api);
+  const store = automationStore(api);
+  const off = [drafts.subscribe(() => {}), store.subscribe(() => {})];
+  await flush();
+  expect(drafts.getSnapshot().data).toEqual([proposal]);
+  api.answer('automations.proposals', () => []).answer('automations.list', () => ({ ...blank, jobs: [job] }));
+  expect(await answerProposal(api, proposal, input)).toEqual({ job });
+  expect(drafts.getSnapshot().data).toEqual([]);
+  expect(store.getSnapshot().data?.jobs).toEqual([job]);
+  for (const stop of off) stop();
+});
+
+it('keeps the draft when saving it fails', async () => {
+  const proposal: AutomationProposal = { id: job.id, sessionId: 'chat', input };
+  const api = new FakeApi()
+    .answer('automations.proposals', () => [proposal])
+    .answer('automations.respond', () => Promise.reject(new Error('Access off')));
+  api.state = 'open';
+  const drafts = automationProposalsStore(api);
+  const off = drafts.subscribe(() => {});
+  await flush();
+  await expect(answerProposal(api, proposal, input)).rejects.toThrow('Access off');
+  expect(drafts.getSnapshot().data).toEqual([proposal]);
   off();
 });

@@ -199,7 +199,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 
 ### `automations`
 - **Owns** local schedules, the latest 100 prepared inputs and issue-read credentials in `automations.json` (mode 0600).
-- **Entry** `automations/index.ts` registers desktop-only `automations.list/save/remove/preview/access` and publishes
+- **Entry** `automations/index.ts` registers desktop-only `automations.list/save/remove/preview/access/proposals/respond` and publishes
   `automations.changed` and `automations.notice` to desktops. Only access flags leave the daemon for credentials.
 - **Timing** Interval schedules use elapsed hours. Daily, weekly and monthly schedules follow the local calendar.
   An overdue schedule runs once on startup. A preview leaves the next scheduled time intact.
@@ -207,6 +207,11 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Input** `issues.ts` uses the existing GitHub CLI reader or reads up to ten pages from Sentry, stopping when a
   page link points at a page already read. Each issue list is clipped at 24,000 characters, never inside a character.
   MCP access uses the shared `automationConnectorNames` and `canLaunchConnector` checks.
+- **Agent drafts** `proposals.ts` keeps one unsaved draft per chat in memory. The hub reaches it through the returned
+  `AutomationAgentAccess` (`overview`, `propose`), never `automations.save`. A new draft from the same chat replaces the
+  old one, whose id then conflicts. `automations.proposals/respond` are desktop-only: `respond` with an input saves
+  through the same checks as the editor, without one it dismisses. `overview` names connections and missing access,
+  never a credential.
 - **Sessions** `startSession.ts` turns a due run into a normal session through `SessionsRuntime.create`: the job's
   repository, agent, name and connector scope, in its own worktree while the repository is busy. The run and its
   next time are saved first, so a crash never repeats it. The job's own approval mode applies,

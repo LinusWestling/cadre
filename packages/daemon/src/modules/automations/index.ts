@@ -15,7 +15,16 @@ import { fail } from '../../core/errors.ts';
 import { readJson, writeJson } from '../../core/jsonFile.ts';
 import type { Router } from '../../core/router.ts';
 import { type GitHubReader, githubIssues, sentryIssues } from './issues.ts';
+import {
+  type AutomationAgentAccess,
+  automationOverview,
+  automationProposals,
+  draftFor,
+  missingSetup,
+} from './proposals.ts';
 import { type CreateSession, startAutomationSession } from './startSession.ts';
+
+export type { AutomationAgentAccess } from './proposals.ts';
 
 interface Data {
   jobs: Automation[];
@@ -36,7 +45,7 @@ export function registerAutomations(
   connectors: () => Promise<Connector[]>,
   readGitHub: GitHubReader,
   createSession: CreateSession,
-) {
+): AutomationAgentAccess {
   const file = path.join(ctx.config.dataDir, 'automations.json');
   let cached: Data | undefined;
   let queue: Promise<unknown> = Promise.resolve();
@@ -78,23 +87,34 @@ export function registerAutomations(
       return null;
     }),
   );
+  async function saveJob(data: Data, input: AutomationInput, old?: Automation): Promise<Automation> {
+    if (!old && data.jobs.length >= 100) fail('bad_request', 'Limit of 100 automations reached.');
+    const problem = await check(data, input);
+    if (input.enabled && problem) fail('bad_request', problem);
+    const job = {
+      ...input,
+      id: old?.id ?? randomUUID(),
+      revision: (old?.revision ?? 0) + 1,
+      nextAt: nextAutomationTime(input.schedule, Date.now(), old),
+    };
+    await commit({
+      ...data,
+      jobs: old ? data.jobs.map((j) => (j === old ? job : j)) : [...data.jobs, job],
+    });
+    active.get(job.id)?.abort();
+    return job;
+  }
   router.register('automations.save', ({ input, existing }) =>
+    serial((data) => saveJob(data, input, existing && requireJob(data, existing))),
+  );
+  // An agent only leaves a draft. Saving one is the user's answer, on this computer.
+  const proposals = automationProposals(ctx);
+  router.register('automations.proposals', proposals.list);
+  router.register('automations.respond', ({ id, input }) =>
     serial(async (data) => {
-      const old = existing ? requireJob(data, existing) : undefined;
-      if (!old && data.jobs.length >= 100) fail('bad_request', 'Limit of 100 automations reached.');
-      const problem = await check(data, input);
-      if (input.enabled && problem) fail('bad_request', problem);
-      const job = {
-        ...input,
-        id: old?.id ?? randomUUID(),
-        revision: (old?.revision ?? 0) + 1,
-        nextAt: nextAutomationTime(input.schedule, Date.now(), old),
-      };
-      await commit({
-        ...data,
-        jobs: old ? data.jobs.map((j) => (j === old ? job : j)) : [...data.jobs, job],
-      });
-      active.get(job.id)?.abort();
+      const proposal = proposals.require(id);
+      const job = input ? await saveJob(data, input) : null;
+      proposals.remove(proposal);
       return job;
     }),
   );
@@ -252,4 +272,23 @@ export function registerAutomations(
     for (const controller of active.values()) controller.abort();
     await Promise.allSettled([...running, queue]);
   });
+
+  return {
+    overview: (repoId) =>
+      serial(async (data) =>
+        automationOverview(
+          repoId,
+          { jobs: data.jobs, access: await grants(data) },
+          await connectors(),
+          ctx.settings.get(),
+        ),
+      ),
+    propose: (session, request) =>
+      serial(async (data) => {
+        const input = draftFor(session.repoId, request);
+        if (!visible(input)) fail('bad_request', 'This repository is not open in the app.');
+        const needs = missingSetup(input.source, await grants(data), await connectors());
+        return { id: proposals.put(session.id, input), needs };
+      }),
+  };
 }

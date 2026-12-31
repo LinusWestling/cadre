@@ -40,11 +40,12 @@ export function registerModules(
   // Usage first: the hub shows its plan windows in list_agents.
   const usage = registerUsage(router, ctx);
   const connectors = registerConnectors(router, ctx);
-  registerAutomations(router, ctx, connectors.list, recentIssues, sessions.create);
+  const automations = registerAutomations(router, ctx, connectors.list, recentIssues, sessions.create);
   const devServer = registerDevServer(router, ctx, { agentProcesses: sessions.agentProcesses, preview });
   const hub = registerHub(router, ctx, {
     devPreview: devServer.interact,
     proposeConnector: connectors.propose,
+    automations,
     worktrees,
     usage: () => usage.snapshot(),
   });

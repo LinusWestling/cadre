@@ -3,6 +3,7 @@ import {
   type AgentBackendRow,
   type AgentProviderRow,
   type AgentUsageRow,
+  type ApprovalMode,
   type BackendId,
   type ChildPermission,
   type HubSessionRow,
@@ -135,6 +136,24 @@ export async function checkTarget(
       `refused: ${chosen.backend} takes these effort levels: ${chosen.efforts.join(', ')} (not "${input.effort}").`,
     );
   return input.backend;
+}
+
+/** An automation runs unattended: a mode its agent lacks would fail every run, so say so while someone listens. */
+export async function checkMode(
+  sessions: SessionRegistry,
+  input: { provider: ProviderId; backend?: BackendId | undefined; mode: ApprovalMode | 'default' },
+): Promise<void> {
+  const usable = (await sessions.probeAll()).filter(
+    (i) => i.provider === input.provider && (!input.backend || i.backend === input.backend) && isUsable(i),
+  );
+  const chosen = usable.find((i) => i.login.status === 'signed-in') ?? usable[0];
+  if (chosen?.modes.find((m) => m.mode === input.mode)?.native === null)
+    throw new HubToolError(
+      `refused: ${chosen.backend} has no ${input.mode} mode. It has: ${chosen.modes
+        .filter((m) => m.native !== null)
+        .map((m) => m.mode)
+        .join(', ')}, or default.`,
+    );
 }
 
 /** Pure: a provider's plan windows for list_agents, or nothing when the CLI reported none. */

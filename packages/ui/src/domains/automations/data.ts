@@ -1,4 +1,4 @@
-import type { Automation, AutomationInput, MethodParams } from '@aieditor/shared';
+import type { Automation, AutomationInput, AutomationProposal, MethodParams } from '@aieditor/shared';
 import { useAction } from '../../api/action.ts';
 import type { ConnState } from '../../api/client.ts';
 import { useApiContext } from '../../api/context.ts';
@@ -28,6 +28,30 @@ export async function saveAutomation(api: LiveApi, input: AutomationInput, exist
     state.jobs.some((j) => j.id === job.id && j.revision === job.revision),
   );
   return job;
+}
+
+/** Drafts that agents left in their chats. */
+export const automationProposalsStore = createLiveValue({
+  method: 'automations.proposals',
+  params: {},
+  on: { 'automations.proposals': (pending) => pending },
+});
+
+/** The user's answer to a draft: saved as shown or as edited, or dismissed when there is no input. */
+export async function answerProposal(api: LiveApi, { id }: AutomationProposal, input?: AutomationInput) {
+  const job = await api.call('automations.respond', { id, ...(input ? { input } : {}) });
+  await automationProposalsStore(api).refreshAfterWrite((pending) => !pending.some((p) => p.id === id));
+  if (job) await automationStore(api).refreshAfterWrite((state) => state.jobs.some((j) => j.id === job.id));
+  return { job };
+}
+
+export function useAutomationProposal(sessionId: string) {
+  const { api } = useApiContext();
+  const { value } = useLiveValue(automationProposalsStore);
+  const [answer, answering] = useAction((proposal: AutomationProposal, input?: AutomationInput) =>
+    answerProposal(api, proposal, input),
+  );
+  return { proposal: value?.find((p) => p.sessionId === sessionId), answer, answering };
 }
 
 export async function removeAutomation(api: LiveApi, job: Automation) {

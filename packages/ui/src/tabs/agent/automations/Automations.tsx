@@ -11,6 +11,7 @@ import {
   automationFields,
   cadence,
   canContinue,
+  connectorChoices,
   currentRepoId,
   finishOnOrigin,
   inVisibleRepos,
@@ -71,9 +72,7 @@ export function Automations({
   const repoOptions = visibleRepos.map((r) => ({ id: r.id, label: labelOf(r) }));
   const visibleJobs = inVisibleRepos(jobs, visibleRepos, (job) => job.repoId);
   const visibleRuns = inVisibleRepos(runs, visibleRepos, (run) => run.job.repoId).sort((a, b) => b.at - a.at);
-  const connectorNames = [
-    ...new Set([...(connectors ?? []).filter((c) => !c.plugin).map((c) => c.name), ...access.mcp]),
-  ];
+  const connectorNames = connectorChoices(connectors, access);
   const [screen, setScreen] = useState<Screen>(() => {
     const back: List = { kind: 'list', tab: 'scheduled' };
     return initial

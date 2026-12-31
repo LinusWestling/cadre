@@ -758,3 +758,24 @@
   color: var(--warn);
   margin-top: var(--s3);
 }
+
+/* An agent's draft in the chat, and the editor it opens. */
+.auto-offer {
+  padding: var(--s3);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r2);
+}
+
+.auto-offer-prompt {
+  max-height: 180px;
+  overflow: auto;
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r1);
+  background: var(--sunk);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.auto-dialog > .automations {
+  padding: var(--s5);
+}
