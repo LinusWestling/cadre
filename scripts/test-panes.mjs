@@ -27,12 +27,18 @@ const LOOSE = `[...document.querySelectorAll('.body .panel,.body .pane')].flatMa
 
 /* ---------------- finding things on the page (source for executeJavaScript) ---------------- */
 
-const css = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
+/** A value as a JavaScript literal. JSON leaves alone what can end a script or, in older engines, a line. */
+const literal = (value) =>
+  JSON.stringify(value).replace(
+    /[<>/\u2028\u2029]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
+const css = (selector) => `document.querySelector(${literal(selector)})`;
 const id = (name) => css(`[data-testid="${name}"]`);
 const label = (name) => css(`[aria-label="${name}"]`);
 const tab = (n) => css(`.top .tabs>button:nth-of-type(${n + 1})`);
 const text = (selector, start) =>
-  `[...document.querySelectorAll(${JSON.stringify(selector)})].find(e=>e.offsetWidth&&e.textContent.trim().startsWith(${JSON.stringify(start)}))`;
+  `[...document.querySelectorAll(${literal(selector)})].find(e=>e.offsetWidth&&e.textContent.trim().startsWith(${literal(start)}))`;
 /** The document on screen, not one still loading behind it. */
 const viewer = (kind) => css(`[data-testid=preview-viewer][data-kind=${kind}]:not([data-incoming])`);
 const shown = (find) => `!!${find}?.offsetWidth`;
@@ -228,7 +234,7 @@ async function review({ js, click, exposed, watch }) {
   await watch('Open the terminal', id('terminal-button'));
   await watch('Close the terminal', id('terminal-button'));
   const animate = (selector, frames) => () =>
-    js(`document.querySelectorAll('${selector}').forEach(e=>e.animate(${JSON.stringify(frames)},300));0`);
+    js(`document.querySelectorAll(${literal(selector)}).forEach(e=>e.animate(${literal(frames)},300));0`);
   for (const [what, from] of [
     ['fades', { opacity: 0 }],
     ['clips', { clipPath: 'inset(45%)' }],
