@@ -552,6 +552,7 @@ describe('file names that look like patterns', () => {
     await r.write('[id].tsx', 'new route\n');
     await r.write('i.tsx', 'other new file\n');
     expect((await ops.discard(r.ref, ['[id].tsx'])).ok).toBe(true);
+    await expect(readFile(path.join(r.dir, '[id].tsx'))).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await readFile(path.join(r.dir, 'i.tsx'), 'utf8')).toBe('other new file\n');
   });
 

@@ -1,6 +1,18 @@
-import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  readlink,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { MEMORY_TYPES, type MemoryEntry, type MemoryList, type MemoryType } from '@aieditor/shared';
+import { fail } from '../../core/errors.ts';
 import { claudeConfigDir, resolveInside } from '../../core/paths.ts';
 
 /**
@@ -106,6 +118,14 @@ async function writeAtomic(file: string, text: string): Promise<void> {
   await rename(tmp, file);
 }
 
+/** `memory.md` is a memory of its own on Linux, but the index itself where names ignore case (macOS, Windows). */
+async function notTheIndex(dir: string, id: string): Promise<void> {
+  if (id.toLowerCase() !== INDEX.toLowerCase()) return;
+  const [a, b] = await Promise.all([id, INDEX].map((n) => stat(path.join(dir, n)).catch(() => null)));
+  if (id === INDEX || (a && b && a.ino === b.ino && a.dev === b.dev))
+    fail('bad_request', 'not a memory file');
+}
+
 const slug = (s: string) =>
   s
     .toLowerCase()
@@ -146,7 +166,7 @@ export async function saveMemory(
     for (let n = 2; taken.has(id); n++) id = `${base}-${n}.md`;
   } else if (!(await stat(path.join(dir, id)).catch(() => null))?.isFile()) {
     throw Object.assign(new Error('that memory no longer exists'), { code: 'not_found' });
-  }
+  } else await notTheIndex(dir, id);
   await writeAtomic(path.join(dir, id), renderMemory(m));
   await updateIndex(dir, id, indexLine(id, m.name, m.description));
   return listMemories(repoPath);
@@ -154,6 +174,7 @@ export async function saveMemory(
 
 export async function deleteMemory(repoPath: string, id: string): Promise<MemoryList> {
   const dir = memoryDir(repoPath);
+  await notTheIndex(dir, id);
   await rm(path.join(dir, id), { force: true });
   await updateIndex(dir, id, null);
   return listMemories(repoPath);
@@ -168,7 +189,9 @@ export async function shareMemory(repoPath: string, id: string): Promise<{ file:
   const at = path.join(repoPath, 'AGENTS.md');
   // A linked AGENTS.md is written where it points, inside the checkout: a rename over it would replace the link.
   const linked = (await lstat(at).catch(() => null))?.isSymbolicLink();
-  const file = linked ? await realpath(await resolveInside(repoPath, 'AGENTS.md')) : at;
+  if (linked) await resolveInside(repoPath, 'AGENTS.md');
+  // A target that does not exist yet is created where the link points.
+  const file = linked ? await realpath(at).catch(async () => path.resolve(repoPath, await readlink(at))) : at;
   const text = await readFile(file, 'utf8').catch(() => '');
   const what = (m.description || m.body.split('\n').find((l) => l.trim()) || '').trim();
   const line = `- **${m.name}**${what ? `: ${what}` : ''}`;

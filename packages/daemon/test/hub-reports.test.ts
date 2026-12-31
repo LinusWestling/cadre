@@ -1,5 +1,6 @@
 import type { EventTopic, PermissionRequest, SessionState, SessionSummary } from '@aieditor/shared';
 import { afterEach, describe, expect, it } from 'vitest';
+import { fail } from '../src/core/errors.ts';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
 import { HubService, type HubWorktrees } from '../src/modules/hub/service.ts';
@@ -23,6 +24,7 @@ async function rig(
   usageWarnPct?: () => number,
   kimiAgentApproval = false,
   beforeWorktree?: () => Promise<void>,
+  remove: HubWorktrees['remove'] = async () => fail('unsupported', 'no worktree to remove'),
 ): Promise<Rig> {
   const bus = new EventBus();
   const sessions = new FakeSessionRegistry(bus);
@@ -43,6 +45,7 @@ async function rig(
         return { path: fromCheckout, branch: 'wt/child', baseBranch: null };
       },
       tag: async () => undefined,
+      remove,
       hasRepository: async () => true,
       mainPathOf: async () => '/repo',
     },
@@ -429,10 +432,20 @@ describe('hub requests of sessions that are put away', () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const r = await rig(undefined, undefined, false, () => {
-      entered();
-      return gate;
-    });
+    const removed: unknown[][] = [];
+    const r = await rig(
+      undefined,
+      undefined,
+      false,
+      () => {
+        entered();
+        return gate;
+      },
+      async (...args) => {
+        removed.push(args);
+        return { ok: true, command: '', stdout: '', stderr: '', exitCode: 0 };
+      },
+    );
     const parent = await r.session(undefined, true);
     const spawning = r.service.callTool(parent.id, 'spawn_session', { ...task, worktree: 'new' });
     await making;
@@ -443,6 +456,8 @@ describe('hub requests of sessions that are put away', () => {
 
     await expect(spawning).resolves.toMatchObject({ status: 'denied', reason: 'parent chat archived' });
     expect(r.sessions.list({ parentId: parent.id })).toEqual([]);
+    // The checkout made for it goes too, with its branch, and never by force.
+    expect(removed).toEqual([['repo', '/repo', false, true]]);
   });
 
   it('stop_session drops the queued spawns of what it stops, so none starts in the freed slot', async () => {

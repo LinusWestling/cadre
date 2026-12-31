@@ -9,7 +9,7 @@ import { backendId, repoId, repoOnly } from './schemas.ts';
 const memoryId = z
   .string()
   .regex(/^[\w][\w.-]{0,99}\.md$/, 'not a memory file')
-  .refine((s) => s.toLowerCase() !== 'memory.md', 'not a memory file');
+  .refine((s) => s !== 'MEMORY.md', 'not a memory file');
 
 export const knowledgeMethods = {
   /** What a harness can use: its built-in tools and the MCP servers its own config files declare (read-only). */

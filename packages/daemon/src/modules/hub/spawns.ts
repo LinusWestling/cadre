@@ -398,6 +398,17 @@ export class HubSpawns {
     }
     const parentId = parent.id;
     this.#starting.set(p.req.id, { parentId, provider: p.input.provider });
+    // Made for this child and not yet its own: goes again if the child never comes.
+    let unused: string | undefined;
+    const dropUnused = async () => {
+      if (!unused) return;
+      const path = unused;
+      unused = undefined;
+      // Without force: git keeps a checkout that holds changes.
+      await this.#d.worktrees
+        .remove(parent.repoId, path, false, true)
+        .catch((e: unknown) => this.#d.log.warn('unused worktree kept', { path, error: String(e) }));
+    };
     try {
       let cwd = parent.worktreePath;
       if (p.input.worktree === 'new') {
@@ -406,9 +417,11 @@ export class HubSpawns {
             sessionTitle: p.input.title,
           })
         ).path;
+        unused = cwd;
       }
       // Archived while the worktree was made: the registry would still take a child under it.
       if (this.#d.sessions.get(parentId)?.archived) {
+        await dropUnused();
         this.#denied(p, by, 'parent chat archived');
         return;
       }
@@ -431,6 +444,7 @@ export class HubSpawns {
         if ((e as { code?: string }).code !== 'unsupported') throw e;
         return this.#d.sessions.create(req);
       });
+      unused = undefined;
       this.#starting.delete(p.req.id);
       if (p.input.worktree === 'new') {
         await this.#d.worktrees
@@ -486,6 +500,7 @@ export class HubSpawns {
           );
       } else void firstTurn().catch(failed);
     } catch (e) {
+      await dropUnused();
       const reason = `could not start: ${(e as Error).message}`;
       this.#denied(p, by, reason);
       this.#d.log.warn('spawn failed', { parent: parentId, error: String(e) });

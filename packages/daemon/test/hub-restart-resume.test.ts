@@ -66,6 +66,7 @@ async function boot(dataDir: string, account: ProviderUsage[] = [], restartRetry
     {
       worktrees: {
         createForSession: unsupported,
+        remove: unsupported,
         previewBranch: unsupported,
         tag: unsupported,
         branchOf: async () => 'main',

@@ -1,4 +1,13 @@
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { type Connector, envVar, HUB_MCP_NAME } from '@aieditor/shared';
@@ -358,10 +367,24 @@ describe('memory files stay apart from what they must not replace', () => {
   it('no client can name the index in another case', async () => {
     const t = await testContext({ dataDir: path.join(dir, 'data') });
     registerKnowledge(t.router, t.ctx, { connectors: async () => [] });
-    await expect(t.call('memory.delete', { repoId: 'r', id: 'memory.md' })).resolves.toMatchObject({
+    await expect(t.call('memory.delete', { repoId: 'r', id: 'MEMORY.md' })).resolves.toMatchObject({
       ok: false,
       error: { code: 'bad_request' },
     });
+    claude();
+    await saveMemory(repo, { type: 'project', name: 'Note', description: 'd', body: 'b' });
+    const store = memoryDir(repo);
+    const index = readFileSync(path.join(store, 'MEMORY.md'), 'utf8');
+    // Where names ignore case this is the index; elsewhere it is a memory an older version made.
+    const sameFile = existsSync(path.join(store, 'memory.md'));
+    if (sameFile)
+      await expect(deleteMemory(repo, 'memory.md')).rejects.toMatchObject({ code: 'bad_request' });
+    else {
+      writeFileSync(path.join(store, 'memory.md'), 'old');
+      await deleteMemory(repo, 'memory.md');
+      expect(existsSync(path.join(store, 'memory.md'))).toBe(false);
+    }
+    expect(readFileSync(path.join(store, 'MEMORY.md'), 'utf8')).toBe(index);
   });
 
   it('sharing through a linked AGENTS.md writes the linked file and keeps the link', async () => {
@@ -369,6 +392,18 @@ describe('memory files stay apart from what they must not replace', () => {
     const [note] = (await saveMemory(repo, { type: 'project', name: 'Note', description: 'd', body: 'b' }))
       .memories;
     writeFileSync(path.join(repo, 'CLAUDE.md'), '# Rules\n');
+    symlinkSync('CLAUDE.md', path.join(repo, 'AGENTS.md'));
+
+    await shareMemory(repo, note!.id);
+
+    expect(lstatSync(path.join(repo, 'AGENTS.md')).isSymbolicLink()).toBe(true);
+    expect(readFileSync(path.join(repo, 'CLAUDE.md'), 'utf8')).toContain('- **Note**: d');
+  });
+
+  it('sharing through an AGENTS.md whose linked file is missing creates that file', async () => {
+    claude();
+    const [note] = (await saveMemory(repo, { type: 'project', name: 'Note', description: 'd', body: 'b' }))
+      .memories;
     symlinkSync('CLAUDE.md', path.join(repo, 'AGENTS.md'));
 
     await shareMemory(repo, note!.id);

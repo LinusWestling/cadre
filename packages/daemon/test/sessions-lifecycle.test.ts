@@ -31,13 +31,14 @@ async function rig(log: Logger = quiet) {
   await reg.load();
   const fb = fakeBackend();
   reg.registerBackend(fb.backend);
-  const create = (prompt?: string) =>
+  const create = (prompt?: string, over: { model?: string; effort?: string } = {}) =>
     reg.create({
       repoId: 'r',
       cwd: dataDir,
       provider: 'codex',
       backend: 'codex-acp',
       ...(prompt ? { prompt } : {}),
+      ...over,
     });
   return { reg, fb, dataDir, create, settings };
 }
@@ -538,6 +539,32 @@ describe('model and effort picked while the CLI starts', () => {
       await switched;
       expect(picked).toEqual(['high']);
       expect(reg.get(s.id)?.[method === 'setModel' ? 'model' : 'effort']).toBe('high');
+      await reg.stopAll();
+    },
+  );
+
+  it.each(['setModel', 'setEffort'] as const)(
+    '%s back to the first choice during the start wins over the change before it',
+    async (method) => {
+      const { reg, fb, create } = await rig();
+      const kind = method === 'setModel' ? 'model' : 'effort';
+      const picked: string[] = [];
+      const start = fb.backend.start;
+      fb.backend.start = async (opts, sink) =>
+        Object.assign(await start(opts, sink), {
+          [method]: async (value: string) => void picked.push(value),
+        });
+      const held = fb.hold();
+      const s = await create(undefined, { [kind]: 'low' });
+      await eventually(() => fb.starts.length);
+      const first = reg[method](s.id, 'high');
+      await tick();
+      const back = reg[method](s.id, 'low');
+      await tick();
+      held.release();
+      await Promise.all([first, back]);
+      expect(picked).toEqual([]);
+      expect(reg.get(s.id)?.[kind]).toBe('low');
       await reg.stopAll();
     },
   );

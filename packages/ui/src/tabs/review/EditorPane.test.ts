@@ -54,11 +54,11 @@ function findEditor(node: ReactNode): EditorProps | undefined {
 }
 
 /** Open a file in a fresh editor instance, as the review tab does when the path changes. */
-async function open(path: string) {
+async function open(path: string, onDirty = vi.fn()) {
   const render = () => {
     hooks.i = 0;
     hooks.effects = [];
-    return findEditor(EditorPane({ path, onDefinition: vi.fn(), onDirty: vi.fn(), onSaved: vi.fn() }));
+    return findEditor(EditorPane({ path, onDefinition: vi.fn(), onDirty, onSaved: vi.fn() }));
   };
   hooks.slots = [];
   render();
@@ -105,4 +105,31 @@ it('keeps what was typed while a save was on its way', async () => {
 
   expect(hasUnsavedWork()).toBe(true);
   expect((await open('b.ts'))().value).toBe('two, saved and more');
+});
+
+it('drops a draft the disk has caught up with', async () => {
+  vi.stubGlobal('document', { querySelectorAll: () => [] });
+  vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  files['c.ts'] = 'three';
+  const before = hasUnsavedWork();
+  (await open('c.ts'))().onChange('three, edited');
+  files['c.ts'] = 'three, edited';
+  await open('c.ts');
+  expect(hasUnsavedWork()).toBe(before);
+});
+
+it('a save that finishes after the editor closed says nothing about the next file', async () => {
+  vi.stubGlobal('document', { querySelectorAll: () => [] });
+  vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  files['d.ts'] = 'four';
+  const onDirty = vi.fn();
+  const d = await open('d.ts', onDirty);
+  d().onChange('four, saved');
+  // The effects of this render: the first one's cleanup is the unmount.
+  const close = hooks.effects[0]?.() as () => void;
+  d().onSave();
+  close();
+  onDirty.mockClear();
+  await new Promise((r) => setTimeout(r, 0));
+  expect(onDirty).not.toHaveBeenCalled();
 });

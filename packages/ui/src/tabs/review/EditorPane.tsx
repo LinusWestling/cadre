@@ -83,7 +83,15 @@ export function EditorPane({
   // An older read (previous repo, or an fs.changed reload racing the first load) must never land last: `save`
   // would write its text to the current file.
   const [reads] = useState(latest);
-  useEffect(() => () => reads.cancel(), [reads]);
+  // The file on screen: a save may finish after the editor moved on, and must not mark the next file.
+  const shown = useRef(key);
+  useEffect(() => {
+    shown.current = key;
+    return () => {
+      shown.current = '';
+      reads.cancel();
+    };
+  }, [reads, key]);
 
   const load = useCallback(
     async (discardDraft: boolean) => {
@@ -177,10 +185,11 @@ export function EditorPane({
         });
         // Typed while the save was on its way: that is still a draft.
         if (drafts.get(key) === tx) keepDraft(key, undefined);
+        onSaved();
+        if (shown.current !== key) return;
         setFile(saved);
         setStale(false);
         onDirty(drafts.has(key));
-        onSaved();
         setMarks(await loadMarks(api, repoId, path, tx.split('\n').length));
       } catch (e) {
         if (e instanceof ApiError && e.code === 'conflict') setStale(true);

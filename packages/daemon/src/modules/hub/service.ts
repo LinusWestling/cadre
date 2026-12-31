@@ -52,6 +52,8 @@ export interface HubWorktrees {
     title: string,
     tag?: { sessionId?: string; sessionTitle?: string },
   ): Promise<{ path: string; branch: string; baseBranch: string | null }>;
+  /** Removes a linked checkout; without `force` git keeps one that holds changes. */
+  remove(repoId: string, path: string, force?: boolean, deleteBranch?: boolean): Promise<unknown>;
   previewBranch(fromCheckout: string, title: string): Promise<string>;
   /** False in a plain folder (a workspace of several repositories): its sessions all work in the folder. */
   hasRepository(dir: string): Promise<boolean>;

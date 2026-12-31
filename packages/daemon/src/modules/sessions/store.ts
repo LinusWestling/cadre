@@ -87,6 +87,10 @@ export interface Entry extends Omit<Persisted, 'pendingPrompt' | 'items'>, Timel
   /** The ACP child id when this is a CLI sub-agent (origin 'subagent'). */
   childExternalId?: string;
   starting?: Promise<void>;
+  /** That start has handed its options to the CLI: a model or effort changed now is not in them. */
+  launched?: boolean;
+  /** The latest model and effort chosen while such a start is under way. */
+  picked?: { model?: string; effort?: string };
   hubStop?: AbortController;
   /** When a prompt or hub message was last handed to this session (the memory guard leaves it alone a while). */
   inputAt?: number;

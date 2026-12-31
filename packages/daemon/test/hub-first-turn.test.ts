@@ -36,6 +36,7 @@ async function setup(opts: { firstTurnMs?: number; stallMs?: number } = {}) {
     {
       worktrees: {
         createForSession: unsupported,
+        remove: unsupported,
         previewBranch: unsupported,
         tag: unsupported,
         branchOf: async () => 'main',

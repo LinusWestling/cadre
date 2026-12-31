@@ -48,4 +48,15 @@ describe('desktop:openPath', () => {
   it.runIf(process.platform === 'win32')('never opens scripts Windows would interpret', async () => {
     for (const name of ['x.js', 'x.py', 'x.pyw']) expect(await opened(name), name).toBe(false);
   });
+
+  // `a.exe.` and `a.exe ` name the same file as `a.exe` there.
+  it('sees through trailing dots and spaces on Windows', async () => {
+    vi.stubGlobal('process', { ...process, platform: 'win32' });
+    try {
+      for (const name of ['y.exe.', 'y.exe ', 'y.py. .']) expect(await opened(name), name).toBe(false);
+      expect(await opened('notes.md.')).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
