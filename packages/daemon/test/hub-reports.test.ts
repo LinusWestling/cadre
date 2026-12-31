@@ -25,6 +25,7 @@ async function rig(
   kimiAgentApproval = false,
   beforeWorktree?: () => Promise<void>,
   remove: HubWorktrees['remove'] = async () => fail('unsupported', 'no worktree to remove'),
+  usageWarn?: () => boolean,
 ): Promise<Rig> {
   const bus = new EventBus();
   const sessions = new FakeSessionRegistry(bus);
@@ -37,6 +38,7 @@ async function rig(
     limits: () => ({ maxDepth: 2, maxRunningChildren: 4, maxRunningTotal: 20 }),
     kimiAgentApproval: () => kimiAgentApproval,
     ...(usageWarnPct ? { usageWarnPct } : {}),
+    ...(usageWarn ? { usageWarn } : {}),
     worktrees: {
       branchOf: branchOf ?? (async () => null),
       previewBranch: async () => 'wt/child',
@@ -371,6 +373,21 @@ it('delivers one hub notice to the parent when usage crosses 90%', async () => {
       text: `Hub notice: Codex 5-hour usage is at 92%. Your children on Codex: ${child.title}, ${sibling.title}. Consider pausing or moving work to another provider.`,
     },
   ]);
+});
+
+it('says nothing about usage while the warning is off, and does not catch up when it is turned on', async () => {
+  let on = false;
+  const r = await rig(undefined, undefined, false, undefined, undefined, () => on);
+  const parent = await r.session();
+  await r.session(parent.id);
+  updateUsage(r.bus, 88);
+  updateUsage(r.bus, 92);
+  on = true;
+  updateUsage(r.bus, 94);
+  expect(r.sessions.delivered).toEqual([]);
+  updateUsage(r.bus, 40);
+  updateUsage(r.bus, 91);
+  expect(r.sessions.delivered).toHaveLength(1);
 });
 
 it('returns a warning at the configured threshold through an active wait without prompting twice', async () => {

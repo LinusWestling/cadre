@@ -68,7 +68,8 @@ Every session gets the hub MCP server. Through it an agent can:
 - A child that has not worked for 15 minutes is put to its parent as a question: archive it (archive_session), or do
   nothing to keep it. A CLI's own finished sub-agents are archived without a question. Archived agents leave the
   agent board above the message box 15 minutes after they last worked; their chats are kept.
-- Parents are told when a provider's plan usage reaches 90%.
+- Parents are told when a provider's plan usage reaches the level under "Warn at" in the Usage panel (90% unless
+  changed). Turning that switch off turns off the message too.
 - While the app is open, parent sessions resume automatically two minutes after their usage limit resets.
   The user can turn this off in Settings → Limits & resources.
 - When a provider's login expires, its sessions show the state login-needed (with login_needed: provider and since,
@@ -128,7 +129,10 @@ Every session gets the hub MCP server. Through it an agent can:
 - Built-in terminals (desktop only; never from the phone).
 
 ## Usage
-- Per-provider plan usage meters and limit state, refreshed live.
+- Above the message box: this chat's context and the plan window closest to its limit. Clicking it opens the Usage panel
+  with every agent's windows and reset times. "Warn at" at its bottom sets, or turns off, when the bars turn amber.
+- Settings → Agents & models → Connections lists every agent. Each opens to its account sign-in and an API key field.
+  GitHub Copilot takes no API key. Keys are typed there only: never ask for one in chat.
 
 ## Phone (remote access)
 - Connect (Settings → Remote & devices) links the iPhone app through our relay, with nothing to set up on the network.

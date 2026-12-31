@@ -1,0 +1,23 @@
+.key-form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.key-form > .in {
+  flex: 1 1 14rem;
+}
+.key-form-link {
+  padding-inline: var(--s1);
+  color: var(--text-2);
+  font-size: var(--t-sm);
+}
+.key-form-link:hover {
+  color: var(--text);
+}
+.key-form-note {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--t-sm);
+}

@@ -26,12 +26,32 @@ describe('saved switch', () => {
     expect(store.getSnapshot()).toEqual({});
   });
 
-  it('goes back and says so when the save fails', async () => {
+  it('goes back, says so and keeps the lost choice when the save fails', async () => {
     const { saves, store, flip } = rig();
     flip(true);
     saves[0]!.fail();
     await settle();
-    expect(store.getSnapshot()).toEqual({ failed: 'refused' });
+    expect(store.getSnapshot()).toEqual({ failed: 'refused', lost: true });
+  });
+
+  it('tries the newest choice again as a whole, a false in it included', async () => {
+    const store = createSavedSwitch<{ on: boolean; pct: number }>();
+    const sent: unknown[] = [];
+    let fail: (e: Error) => void = () => {};
+    const save = (v: unknown) => {
+      sent.push(v);
+      return new Promise<void>((_, reject) => {
+        fail = reject;
+      });
+    };
+    void store.flip({ on: true, pct: 80 }, save);
+    void store.flip({ on: false, pct: 70 }, save);
+    fail(new Error('disconnected'));
+    await settle();
+    const { lost } = store.getSnapshot();
+    expect(lost).toEqual({ on: false, pct: 70 });
+    void store.flip(lost!, save);
+    expect(sent.at(-1)).toEqual({ on: false, pct: 70 });
   });
 
   it('saves quick flips one at a time and ends on the last', async () => {
@@ -53,7 +73,7 @@ describe('saved switch', () => {
     flip(true);
     saves[0]!.fail(new Error('disconnected'));
     await settle();
-    expect(store.getSnapshot()).toEqual({ failed: 'unconfirmed' });
+    expect(store.getSnapshot()).toEqual({ failed: 'unconfirmed', lost: true });
   });
 
   it('a switch closed and opened again joins the saves under way, so the last choice wins', async () => {
@@ -89,7 +109,7 @@ it('keeps a failed device grant local while another device is saving', async () 
   second.flip(false);
   first.saves[0]!.fail();
   await settle();
-  expect(first.store.getSnapshot()).toEqual({ failed: 'refused' });
+  expect(first.store.getSnapshot()).toEqual({ failed: 'refused', lost: true });
   expect(second.store.getSnapshot()).toEqual({ want: false });
   second.saves[0]!.done();
   await settle();

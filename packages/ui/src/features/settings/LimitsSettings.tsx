@@ -78,7 +78,6 @@ export function LimitsSettings() {
   return (
     <>
       <SettingsGroup title="Usage & recovery">
-        {selectLimit('usageWarnPct', 'Warn at provider usage', 'Shown in the bottom usage strip.')}
         <div className="settings-row" data-testid="auto-resume-parents">
           <div className="stack grow gap-1">
             <b>Resume after a limit reset</b>

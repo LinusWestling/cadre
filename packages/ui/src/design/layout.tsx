@@ -29,10 +29,26 @@ export function PanelHeader({
   );
 }
 
-export function SettingsGroup({ title, children }: { title: string; children: ReactNode }) {
+export function SettingsGroup({
+  title,
+  action,
+  children,
+}: {
+  title: string;
+  /** One control for the whole group, beside its title. */
+  action?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <section className="settings-group">
-      <h3>{title}</h3>
+      {action ? (
+        <div className="settings-group-hd">
+          <h3>{title}</h3>
+          {action}
+        </div>
+      ) : (
+        <h3>{title}</h3>
+      )}
       <div className="settings-surface">{children}</div>
     </section>
   );

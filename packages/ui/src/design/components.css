@@ -127,14 +127,15 @@ html[data-theme=dark] .tog.on::after{background:var(--ac-ink)}
 .dot.ok{background:var(--ok)}
 .dot.cold{background:var(--cold)}
 .pdot{width:7px;height:7px;border-radius:50%;flex:none;display:inline-block;background:var(--pc);opacity:.85}
-.pdot.cl{--pc:var(--p-cl)}.pdot.cx{--pc:var(--p-cx)}.pdot.gm{--pc:var(--p-gm)}.pdot.km{--pc:var(--p-km)}.pdot.mx{--pc:var(--p-mx)}.pdot.gr{--pc:var(--p-gr)}.pdot.mu{--pc:var(--p-mu)}.pdot.gh{--pc:var(--p-gh)}.pdot.mi{--pc:var(--p-mi)}
+.pdot.cl{--pc:var(--p-cl)}.pdot.cx{--pc:var(--p-cx)}.pdot.gm{--pc:var(--p-gm)}.pdot.km{--pc:var(--p-km)}.pdot.mx{--pc:var(--p-mx)}.pdot.gr{--pc:var(--p-gr)}.pdot.mu{--pc:var(--p-mu)}.pdot.gh{--pc:var(--p-gh)}.pdot.mv{--pc:var(--p-mv)}
 @keyframes pulse{50%{opacity:.45}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 .av{width:20px;height:20px;min-width:20px;box-sizing:border-box;overflow:hidden;border-radius:min(6px,var(--r1));flex:none;display:inline-flex;align-items:center;justify-content:center;font:600 9.5px/1 var(--font);letter-spacing:.02em;color:var(--pc);background:color-mix(in srgb,var(--pc) 16%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--pc) 38%,transparent)}
-.av.cl{--pc:var(--p-cl)}.av.cx{--pc:var(--p-cx)}.av.gm{--pc:var(--p-gm)}.av.km{--pc:var(--p-km)}.av.mx{--pc:var(--p-mx)}.av.gr{--pc:var(--p-gr)}.av.mu{--pc:var(--p-mu)}.av.gh{--pc:var(--p-gh)}.av.mi{--pc:var(--p-mi)}
+.av.cl{--pc:var(--p-cl)}.av.cx{--pc:var(--p-cx)}.av.gm{--pc:var(--p-gm)}.av.km{--pc:var(--p-km)}.av.mx{--pc:var(--p-mx)}.av.gr{--pc:var(--p-gr)}.av.mu{--pc:var(--p-mu)}.av.gh{--pc:var(--p-gh)}.av.mv{--pc:var(--p-mv)}
 .av.s{width:16px;height:16px;min-width:16px;border-radius:min(5px,var(--r1));font-size:8px}
 .av.l{width:28px;height:28px;min-width:28px;border-radius:min(8px,var(--r1));font-size:11px}
 .av.xl{width:36px;height:36px;min-width:36px;border-radius:var(--r2);font-size:13px}
+.av.logo{background:none;box-shadow:none;border-radius:0;overflow:visible;color:var(--text)}
 
 /* ---------- top-bar profile ---------- */
 .me-btn{width:32px;height:32px;border-radius:50%;position:relative;flex:none;cursor:pointer;display:flex;align-items:center;justify-content:center}
@@ -244,7 +245,6 @@ html[data-theme=dark]{--us-bg:#0b0e12}html[data-theme=light]{--us-bg:#fff}
 .sb-dots i{width:5px;height:5px;border-radius:50%;background:var(--text-3)}
 .sb-dots i.r{background:var(--ac)}
 .sb-grp{display:flex;align-items:center;gap:var(--s3);position:relative}
-.sb-ring{--p:0;--c:var(--text-3);width:16px;height:16px;border-radius:50%;flex:none;background:conic-gradient(var(--c) calc(var(--p)*1%),var(--track) 0);-webkit-mask:radial-gradient(circle,transparent 4.6px,#000 5px);mask:radial-gradient(circle,transparent 4.6px,#000 5px)}
 .us-spend{display:flex;align-items:flex-start;gap:var(--s2)}
 .sb-plan{display:flex;flex-direction:column;gap:6px;padding:var(--s2) var(--s3);border-radius:var(--r2);border:1px solid var(--line)}
 .sb-plan ol{list-style:none;display:flex;flex-direction:column;gap:2px;font-size:var(--t-sm);color:var(--text-3)}

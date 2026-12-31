@@ -108,6 +108,7 @@ export interface HubDeps {
   usage?: () => ProviderUsage[];
   /** Plan usage warning threshold. Default 90 percent. */
   usageWarnPct?: () => number;
+  usageWarn?: () => boolean;
 }
 
 /** States in which `archive_session` (and the auto-archive of sub-agents) may put a session away. */
@@ -215,7 +216,8 @@ export class HubService {
       this.#d.usageWarnPct?.() ?? 90,
     );
     this.#usageWarnings.set(provider, state);
-    if (!crossed.length) return;
+    // Crossings are counted while it is off, so turning it on does not announce an old one.
+    if (!crossed.length || this.#d.usageWarn?.() === false) return;
 
     const label = PROVIDERS[provider].label;
     const recipients = usageRecipients(provider, this.#d.sessions.list(), this.#reports.finished);

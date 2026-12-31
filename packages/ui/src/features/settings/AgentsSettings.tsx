@@ -6,16 +6,15 @@ import {
   HARNESSES,
   PROVIDER_IDS,
   PROVIDERS,
-  type ProviderId,
 } from '@aieditor/shared';
 import { useState } from 'react';
 import { attempt } from '../../api/action.ts';
 import { useSavedSwitch } from '../../api/savedSwitch.ts';
 import { Checkbox, SwitchFailed, Toggle } from '../../design/controls.tsx';
-import { Avatar, Icon } from '../../design/Icon.tsx';
+import { Icon } from '../../design/Icon.tsx';
 import { Disclosure, SettingsGroup } from '../../design/layout.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
-import { ConnectButtons, ConnectHint, useConnect } from '../../domains/agents/AgentConnect.tsx';
+import { useConnect } from '../../domains/agents/AgentConnect.tsx';
 import { useAgents, useModelDiscovery } from '../../domains/agents/data.ts';
 import { effortName } from '../../domains/agents/effort.ts';
 import { HarnessCapabilities } from '../../domains/agents/knowledge/HarnessCapabilities.tsx';
@@ -25,7 +24,7 @@ import { useHiddenModels } from '../../domains/agents/modelPrefs.ts';
 import { useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { overlays } from '../../state/overlays.ts';
-import { connectionLabel, providerConnection } from './connections.ts';
+import { Connection } from './Connection.tsx';
 import { BACKEND_LABEL } from './modeTable.ts';
 
 function Harness({
@@ -185,85 +184,6 @@ function Harness({
   );
 }
 
-function ProviderRow({
-  provider,
-  agents,
-  connect,
-}: {
-  provider: ProviderId;
-  agents: ReturnType<typeof useAgents>['byBackend'];
-  connect: ReturnType<typeof useConnect>;
-}) {
-  const [open, setOpen] = useState(false);
-  const [backend, setBackend] = useState<BackendId>();
-  const spec = PROVIDERS[provider];
-  const multi = spec.backends.length > 1;
-  const { label, setup } = providerConnection(provider, agents, connect.wait?.backend);
-
-  return (
-    <div data-testid={`agent-${provider}`}>
-      <div className="row wrap gap-1">
-        <button type="button" className="it kn-gh grow" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <Avatar provider={provider} />
-          <span className="stack gap-1 grow">
-            <b>{spec.label}</b>
-            <span className="t3 xs">{label}</span>
-          </span>
-          <Icon name={open ? 'cd' : 'cr'} size="s" />
-        </button>
-        {!multi && setup[0] && (
-          <div className="settings-block">
-            <ConnectButtons info={setup[0]} connect={connect} compact />
-          </div>
-        )}
-      </div>
-      {setup.map(
-        (info) =>
-          (multi || connect.wait?.backend === info.backend) && (
-            <div key={info.backend} className="kn-gb">
-              {multi && (
-                <div className="row wrap">
-                  <span className="sm grow">
-                    {HARNESSES[info.backend].name} · {connectionLabel(info)}
-                  </span>
-                  <ConnectButtons info={info} connect={connect} compact />
-                </div>
-              )}
-              <ConnectHint info={info} connect={connect} />
-              {info.backend === 'claude-acp' && info.installed && info.login.status === 'signed-out' && (
-                <div className="t3 xs">
-                  Set ANTHROPIC_API_KEY in the environment {APP_NAME} launches this backend from, then check
-                  again.
-                </div>
-              )}
-            </div>
-          ),
-      )}
-      {open && (
-        <div className="kn-gb">
-          {spec.backends.map((id) => {
-            const info = agents.get(id);
-            const controls = <Harness key={id} id={id} info={info} connect={connect} />;
-            return multi ? (
-              <Disclosure
-                key={id}
-                label={HARNESSES[id].name}
-                meta={connectionLabel(info)}
-                open={backend === id}
-                onToggle={() => setBackend(backend === id ? undefined : id)}
-              >
-                {controls}
-              </Disclosure>
-            ) : (
-              controls
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
 const followUps = { interrupt: 'Interrupt and send now', queue: 'Wait for the current step' };
 
 function SessionPreferences() {
@@ -334,45 +254,49 @@ export function AgentsSettings() {
   const connect = useConnect(recheck);
   return (
     <>
-      <SettingsGroup title="Connections">
-        <div className="settings-row">
-          <div className="grow">
-            <b>Available providers</b>
-            <div className="t3 xs">Sign-in opens the provider’s terminal.</div>
-          </div>
+      <SettingsGroup
+        title="Connections"
+        action={
           <button
             type="button"
-            className="btn sm"
+            className="btn sm ghost"
             disabled={connect.checking}
             onClick={() => void connect.check()}
             data-testid="connect-recheck"
           >
             <Icon name="refresh" size="s" /> {connect.checking ? 'Checking…' : 'Check again'}
           </button>
-        </div>
+        }
+      >
         {error && (
           <div role="alert" className="settings-block warn-t sm">
             {error.message}
           </div>
         )}
         {PROVIDER_IDS.map((p) => (
-          <ProviderRow key={p} provider={p} agents={byBackend} connect={connect} />
+          <Connection
+            key={p}
+            provider={p}
+            agents={byBackend}
+            connect={connect}
+            options={(id) => <Harness id={id} info={byBackend.get(id)} connect={connect} />}
+          />
         ))}
-        <div className="settings-row" data-testid="rerun-onboarding">
-          <div className="grow">
-            <b>Guided setup</b>
-            <div className="t3 xs">Connect an agent or change projects.</div>
-          </div>
-          <button type="button" className="btn sm" onClick={overlays.openOnboarding}>
-            Open setup
-          </button>
-        </div>
       </SettingsGroup>
       <SessionPreferences />
       <div className="row wrap sm t2">
         Looking for {APP_NAME} prompts?
         <button type="button" className="btn ghost sm" onClick={overlays.openPrompts}>
           Skills &amp; guidance →
+        </button>
+        <span className="grow" />
+        <button
+          type="button"
+          className="btn ghost sm"
+          onClick={overlays.openOnboarding}
+          data-testid="rerun-onboarding"
+        >
+          Guided setup →
         </button>
       </div>
     </>

@@ -38,7 +38,9 @@ export function ActivityView({
     ? `Paused until ${a.until ? fmtReset(a.until, new Date(now)) : 'the limit resets'}`
     : a.text;
   const label = paused
-    ? 'Limit reached'
+    ? a.until
+      ? text
+      : 'Limit reached'
     : a.kind === 'working' && elapsed
       ? 'Working'
       : a.kind === 'done'

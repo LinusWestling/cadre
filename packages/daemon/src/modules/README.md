@@ -90,12 +90,15 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Owns:** backend implementations and launch resolution, not session state: generic ACP profiles and Claude native
   PTY/hooks/input gate.
 - **Entry / public:** `agents/index.ts` → `registerAgents({ terminals })`, `subagentHistory`; contracts
-  `backend.ts` (`AgentBackend`, launch types), `launch.ts` (`resolveLaunch`, `launcherFor`, account launch),
+  `backend.ts` (`AgentBackend`, launch types), `launch.ts` (`resolveLaunch`, `resolveArgv`, `launcherFor`, account launch),
   `env.ts` (`agentEnv`), `editPatch.ts` (reverse patches).
 - **Files:** `acp/` generic JSON-RPC process/session/permissions/options plus per-CLI profiles;
   `acp/codexHistory.ts` and `claude-native/deleteHistory.ts` erase a deleted chat from the CLI's own history (D112);
   `claude-native/` PTY session, hooks, transcripts, sub-agents, background tasks (what holds "finished" back, D126), screen gate, relaunch and attention.
-- **RPCs:** `native.attention`, `native.answer` (current dialog only); session/model RPCs remain in **sessions**.
+  `apiKeys.ts` keeps API keys (D132): in the CLI's own store where it has one, else in `agent-keys.json` (0600), set in
+  the CLI's environment at launch. What each CLI takes is `apiKey` in `packages/shared/src/domain/harnesses.ts`.
+- **RPCs:** `agents.setApiKey` (desktop only; a key is never sent back), `native.attention`, `native.answer` (current
+  dialog only); session/model RPCs remain in **sessions**.
 - **ACP permissions:** Outside explicitly enabled Yolo, every ACP permission request goes through the approval
   queue, including requests named after Cadre hub tools. ACP provides no authenticated binding between the request
   and a specific hub operation. A Connect phone with limited access may view the request and must use the desktop to answer it.

@@ -17,28 +17,14 @@ import { type PlanProgress, planStepText } from './logic.ts';
 export type MeterTone = 'ok' | 'warn' | 'bad' | 'none';
 
 /**
- * How much is left, not which provider it is: green while there is plenty, amber from two thirds of the
- * configured warning (60 at the default 90), red from the warning itself. A reading that is not reported
- * stays neutral grey ('none'), never green.
+ * How much is left, not which provider it is: green, amber from the level the user wants a warning at, red once
+ * it is used up. `warnPct` is null when that warning is off. A reading that is not reported stays neutral grey
+ * ('none'), never green.
  */
-export function meterTone(pct: number | null | undefined, warnPct: number): MeterTone {
+export function meterTone(pct: number | null | undefined, warnPct: number | null): MeterTone {
   if (pct === null || pct === undefined) return 'none';
-  return pct >= warnPct ? 'bad' : pct >= (warnPct * 2) / 3 ? 'warn' : 'ok';
-}
-
-/**
- * The reset time is shown inline next to a window only once it reaches the configured warning: the amber
- * tone starts earlier, but it does not bring the reset time with it.
- */
-export const showsResetInline = (pct: number | null | undefined, warnPct: number): boolean =>
-  pct !== null && pct !== undefined && pct >= warnPct;
-
-/** Short label for a window: the 5-hour and weekly windows read "5h" / "7d", others keep a short form of their own. */
-export function windowShort(w: { id: string; label: string }): string {
-  if (w.id === 'session') return '5h';
-  if (w.id === 'weekly') return '7d';
-  const l = w.label.trim();
-  return l.length <= 4 ? l : (l.split(/[\s-]/)[0] ?? l).slice(0, 4).toLowerCase();
+  if (pct >= 100) return 'bad';
+  return warnPct !== null && pct >= warnPct ? 'warn' : 'ok';
 }
 
 /* ---------------- cache ---------------- */
@@ -86,26 +72,6 @@ export function fmtCache(ms: number): string {
   const m = Math.floor((s % 3600) / 60);
   const sec = String(s % 60).padStart(2, '0');
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
-}
-
-/** "5 min", "1 h" */
-export const fmtTtl = (sec: number): string =>
-  sec >= 3600 ? `${Math.round(sec / 3600)} h` : `${Math.round(sec / 60)} min`;
-
-/** The context size from which a cold cache is worth warning about: this many tokens or half the window. */
-export const REREAD_TOKENS = 150_000;
-export const REREAD_FRACTION = 0.5;
-
-/** The one warning: the cache is cold and the next message has to re-read a big context. */
-export function rereadWarning(
-  cache: CacheInfo | null,
-  ctx: { usedTokens: number; limitTokens?: number } | undefined,
-): { tokens: number } | null {
-  if (cache?.state !== 'cold' || !ctx) return null;
-  const big =
-    ctx.usedTokens >= REREAD_TOKENS ||
-    (ctx.limitTokens ? ctx.usedTokens / ctx.limitTokens >= REREAD_FRACTION : false);
-  return big ? { tokens: ctx.usedTokens } : null;
 }
 
 /* ---------------- activity ---------------- */

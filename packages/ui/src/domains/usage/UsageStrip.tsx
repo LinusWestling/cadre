@@ -1,28 +1,26 @@
 import type { ChatItem, PermissionRequest, SessionSummary } from '@aieditor/shared';
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useId, useMemo, useRef } from 'react';
 import { useAction } from '../../api/action.ts';
 import { useNow } from '../../design/hooks/useNow.ts';
-import { useApp } from '../../state/app.tsx';
 import { useAgents } from '../agents/data.ts';
 import { subsTarget } from '../sessions/lanes.ts';
 import { buildTree, subCounts } from '../sessions/list.ts';
 import { ActivityView } from './ActivityView.tsx';
-import { ChatUsageMeters, ChatUsageWarning } from './ChatUsageMeters.tsx';
+import { ChatUsageMeters } from './ChatUsageMeters.tsx';
 import { useUsage } from './data.ts';
-import { HandoffConfirm, useHandoff } from './handoff.tsx';
-import { atPlanLimit, contextReading, sessionReading, usageWarning } from './inspector.ts';
+import { atPlanLimit, sessionReading } from './inspector.ts';
 import { installedUsageRows, planProgress } from './logic.ts';
 import {
   cacheInfo,
   deriveActivity,
   fmtElapsed,
   orbShape,
-  rereadWarning,
   stripActivity,
   turnStart,
   withChildren,
 } from './statusbar.ts';
 import { UsageInspector } from './UsageInspector.tsx';
+import { useUsageWarn } from './UsageWarn.tsx';
 import type { useUsageInspector } from './useUsageInspector.ts';
 import './inspector.css';
 
@@ -59,32 +57,19 @@ export function UsageStrip({
 }: Props) {
   const snap = useUsage();
   const { agents } = useAgents();
-  const { api } = useApp();
   const { open, wide, onOpenChange, overlayHost } = inspector;
   const panelId = useId();
   const usageButton = useRef<HTMLButtonElement>(null);
   const [refresh, refreshing] = useAction(snap.refresh);
-  const [dismissed, setDismissed] = useState<string>();
-  const handoff = useHandoff();
-  const { id, provider, backend, state } = session;
-  const [compact, compacting] = useAction(() =>
-    api.call('session.prompt', { sessionId: id, text: '/compact' }),
-  );
+  const warn = useUsageWarn();
+  const { id, provider, state } = session;
 
   const usage = snap.usage.find((x) => x.provider === provider);
-  const warnPct = snap.settings?.usageWarnPct ?? 90;
-  const rows = installedUsageRows(agents, snap.usage, warnPct);
+  const rows = installedUsageRows(agents, snap.usage, warn.pct);
   const reading = sessionReading(usage, id);
-  const context = contextReading(reading?.context);
   const working = state === 'running' || state === 'starting';
-  const now = useNow(working || reading?.cache === 'warm' ? 1000 : 60_000);
+  const now = useNow(working || (open && reading?.cache === 'warm') ? 1000 : 60_000);
   const cache = cacheInfo(reading, now);
-  const reread = rereadWarning(cache, reading?.context);
-  const warning = usageWarning(usage, context, reread, working);
-  // Once the condition clears, a later occurrence can warn again.
-  useEffect(() => {
-    if (!warning) setDismissed(undefined);
-  }, [warning]);
 
   const plan = useMemo(() => planProgress(items), [items]);
   const tree = useMemo(() => buildTree(snap.sessions), [snap.sessions]);
@@ -105,31 +90,8 @@ export function UsageStrip({
     ),
     result,
     !!onApproval,
-    warning === 'limit',
+    atPlanLimit(usage),
   );
-  const handoffTarget =
-    session.origin !== 'subagent' &&
-    rows.find(
-      (row) =>
-        row.provider !== provider &&
-        !atPlanLimit(row.usage) &&
-        row.backends.some((agent) => agent.login.status === 'signed-in'),
-    )?.provider;
-  const planHandoff = handoffTarget
-    ? () => {
-        if (!wide && open) {
-          usageButton.current?.focus();
-          onOpenChange(false);
-        }
-        handoff.request(id, handoffTarget);
-      }
-    : undefined;
-  const compactChat =
-    backend === 'claude-native' && session.origin !== 'subagent'
-      ? () => {
-          if (!compacting) void compact();
-        }
-      : undefined;
   const toggle = () => onOpenChange(!open);
   const startedAt = working ? turnStart(items) : undefined;
   const chipTarget = subsTarget(snap.sessions, id, !!onLanes);
@@ -150,31 +112,9 @@ export function UsageStrip({
         session={reading}
         plan={plan}
         cache={cache}
-        warnPct={warnPct}
+        warn={warn}
         refreshing={refreshing}
         onRefresh={() => void refresh()}
-        onHandoff={planHandoff}
-        onCompact={compactChat}
-        warning={
-          warning &&
-          (warning !== dismissed || warning === 'limit') && (
-            <ChatUsageWarning
-              warning={warning}
-              provider={provider}
-              usage={usage}
-              context={context}
-              rereadTokens={reread?.tokens}
-              onDismiss={() => {
-                usageButton.current?.focus();
-                setDismissed(warning);
-              }}
-              onRefresh={() => void refresh(provider)}
-              refreshing={refreshing}
-              onCompact={compactChat}
-              onHandoff={planHandoff}
-            />
-          )
-        }
       />
       <div className="sb-wrap usage-chat-strip" data-testid="usage-strip" data-state={activity.kind}>
         <div className="sb" data-tone={activity.kind}>
@@ -221,12 +161,9 @@ export function UsageStrip({
             provider={provider}
             usage={usage}
             context={reading?.context}
-            cache={cache}
             sessionSpend={reading?.spend}
-            working={working}
-            warnPct={warnPct}
+            level={warn.level}
             now={now}
-            warning={!!warning && warning !== dismissed && warning !== 'limit'}
             button={usageButton}
             open={open}
             wide={wide}
@@ -235,7 +172,6 @@ export function UsageStrip({
           />
         </div>
       </div>
-      <HandoffConfirm handoff={handoff} />
     </>
   );
 }

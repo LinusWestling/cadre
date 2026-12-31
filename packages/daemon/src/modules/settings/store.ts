@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultEfforts: {},
   backends: {},
   usageWarnPct: 90,
+  usageWarn: true,
   idleSleepMin: 30,
   memoryLimitMb: 2048,
   memoryStopMb: 6144,

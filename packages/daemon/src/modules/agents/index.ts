@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { DaemonContext } from '../../core/context.ts';
 import { RpcFailure } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
@@ -5,6 +6,7 @@ import type { TerminalHost } from '../terminal/index.ts';
 import { AcpBackend } from './acp/backend.ts';
 import { codexHasSession } from './acp/codexHistory.ts';
 import { ACP_PROFILES } from './acp/profiles.ts';
+import { ApiKeys } from './apiKeys.ts';
 import type { LaunchSpec } from './backend.ts';
 import { ClaudeNativeBackend } from './claude-native/backend.ts';
 import { HookRouter } from './claude-native/hooks.ts';
@@ -24,7 +26,8 @@ export interface AgentsModuleOptions {
  * registry once. Native mode also mounts its hook route and answers `native.attention`.
  */
 export function registerAgents(router: Router, ctx: DaemonContext, opts: AgentsModuleOptions): void {
-  const launcher = launcherFor(ctx.settings);
+  const keys = new ApiKeys(path.join(ctx.config.dataDir, 'agent-keys.json'), ctx.log.child('api-keys'));
+  const launcher = launcherFor(ctx.settings, (backend) => keys.env(backend));
   const resolveAcp = opts.resolveLaunch ?? launcher;
   for (const profile of Object.values(ACP_PROFILES)) {
     ctx.sessions.registerBackend(
@@ -60,7 +63,12 @@ export function registerAgents(router: Router, ctx: DaemonContext, opts: AgentsM
     if (topic === 'session.removed') void native.forget((data as { sessionId: string }).sessionId);
   });
   ctx.onStop.push(() => native.stopAll());
+  ctx.onStop.push(() => keys.stop());
 
+  router.register('agents.setApiKey', async ({ backend, key }) => {
+    await keys.set(backend, key, launcher(backend));
+    return null;
+  });
   router.register('native.answer', async ({ sessionId, dialogId, action }) => {
     const session = native.session(sessionId);
     if (!session) throw new RpcFailure('not_found', 'Claude is no longer running');

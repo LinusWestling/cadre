@@ -67,6 +67,8 @@ export function useSettings(): {
     p: Record<string, unknown>,
     expectedPrompts?: MethodParams<'settings.set'>['expectedPrompts'],
   ) => Promise<boolean>;
+  /** Save without a toast, for a control that says itself that it failed. Rejects when it was not saved. */
+  save: (p: Record<string, unknown>) => Promise<void>;
   /** Change one backend's settings after the edits before it. Rejects when it was not saved. */
   saveBackend: (id: BackendId, change: Partial<BackendSettings>) => Promise<void>;
 } {
@@ -80,6 +82,10 @@ export function useSettings(): {
     },
     [api, toast, set],
   );
+  const save = useCallback(
+    async (p: Record<string, unknown>) => set(await api.call('settings.set', { patch: p })),
+    [api, set],
+  );
   const saveBackend = useCallback(
     (id: BackendId, change: Partial<BackendSettings>) =>
       editBackend(
@@ -90,7 +96,7 @@ export function useSettings(): {
       ),
     [api, set],
   );
-  return { settings: value, patch, saveBackend };
+  return { settings: value, patch, save, saveBackend };
 }
 
 const FALLBACK: Parameters<typeof resolveDefaultMode>[0] = {

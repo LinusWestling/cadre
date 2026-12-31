@@ -1,8 +1,18 @@
 import type { ProviderUsage } from '@aieditor/shared';
 import { createElement, createRef } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
-import { atPlanLimit, contextReading, inspectorRows, sessionReading, usageWarning } from './inspector.ts';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  atPlanLimit,
+  contextPct,
+  inspectorRows,
+  planWindows,
+  resetText,
+  sessionReading,
+  spendText,
+  tightestWindow,
+  warnLevel,
+} from './inspector.ts';
 import type { InstalledUsageRow } from './logic.ts';
 import { UsageInspector } from './UsageInspector.tsx';
 
@@ -35,53 +45,69 @@ describe('desktop usage inspector', () => {
     const usage = {
       ...snapshot(),
       context: { usedTokens: 243_000, limitTokens: 258_000 },
-      cache: 'cold' as const,
       bySession: {
-        other: {
-          context: { usedTokens: 243_000, limitTokens: 258_000 },
-          cache: 'cold' as const,
-          updatedAt: date,
-        },
+        other: { context: { usedTokens: 243_000, limitTokens: 258_000 }, updatedAt: date },
         current: { context: { usedTokens: 178_000, limitTokens: 258_000 }, updatedAt: date },
       },
     };
     expect(sessionReading(usage, 'new')).toBeUndefined();
     expect(sessionReading(usage, 'current')).toEqual(usage.bySession.current);
-    expect(sessionReading(usage, 'other')).toEqual(usage.bySession.other);
-    expect(contextReading(sessionReading(usage, 'current')?.context)).toEqual({
-      pct: expect.closeTo(69, 0),
-      remaining: 80_000,
-    });
-    expect(contextReading({ usedTokens: 12_000 })).toEqual({ pct: null, remaining: null });
-    expect(contextReading({ usedTokens: 260_000, limitTokens: 258_000 })).toEqual({ pct: 100, remaining: 0 });
+    expect(contextPct(sessionReading(usage, 'current')?.context)).toBeCloseTo(69, 0);
+    expect(contextPct({ usedTokens: 12_000 })).toBeNull();
+    expect(contextPct({ usedTokens: 260_000, limitTokens: 258_000 })).toBe(100);
   });
 
-  it('orders the current agent first and highlights only fresh or explicit limit hits', () => {
+  it('lists the current agent first, then those at a limit, and leaves out agents without a sign-in', () => {
     const previousLimit = snapshot([quota(100, true)]);
     const hit = { ...snapshot([quota(12, true)]), limitHit: { windowId: 'weekly' } };
-    expect(atPlanLimit(previousLimit)).toBe(false);
-    expect(atPlanLimit(hit)).toBe(true);
-    expect(atPlanLimit(snapshot([quota(100)]))).toBe(true);
-    const rows = [row('minimax', previousLimit), row('kimi', hit), row('codex', snapshot())];
+    expect([previousLimit, hit, snapshot([quota(100)])].map(atPlanLimit)).toEqual([false, true, true]);
+    const signedOut = { ...row('grok', snapshot()), urgency: 'sign-in' as const };
+    const rows = [row('minimax', previousLimit), row('kimi', hit), signedOut, row('codex', snapshot())];
     expect(inspectorRows(rows, 'codex').map((r) => r.provider)).toEqual(['codex', 'kimi', 'minimax']);
-    expect(rows[0]?.provider).toBe('minimax');
+    expect(inspectorRows(rows, 'grok')[0]).toBe(signedOut);
   });
 
-  it('gives real limits priority and exposes stale, context and cache warnings without mixing them', () => {
-    const near = contextReading({ usedTokens: 243_000, limitTokens: 258_000 });
-    const roomy = contextReading({ usedTokens: 178_000, limitTokens: 258_000 });
-    const reread = { tokens: 178_000 };
-    const stale = snapshot([quota(100, true)]);
-    expect(usageWarning(snapshot([quota(100)]), near, reread, true)).toBe('limit');
-    expect(usageWarning(stale, near, reread, false)).toBe('context');
-    expect(usageWarning(stale, roomy, reread, false)).toBe('cache');
-    expect(usageWarning(stale, roomy, null, false)).toBe('stale');
-    expect(usageWarning(stale, near, reread, true)).toBeUndefined();
-    expect(usageWarning(snapshot([quota(15)]), roomy, null, false)).toBeUndefined();
+  it('picks the window that is used up, else the fullest, for the strip', () => {
+    const session = { id: 'session', label: '5-hour', usedPct: 74 };
+    expect(tightestWindow(snapshot([session, quota(15)]))?.id).toBe('session');
+    expect(tightestWindow(snapshot([session, quota(95)]))?.id).toBe('weekly');
+    const hit = { ...snapshot([session, quota(null)]), limitHit: { windowId: 'weekly' } };
+    expect(tightestWindow(hit)).toMatchObject({ id: 'weekly', usedPct: 100 });
+    expect(tightestWindow(snapshot([quota(null)]))).toBeUndefined();
+    expect(tightestWindow(undefined)).toBeUndefined();
   });
 
-  it('renders context, period details and provider disclosure controls in the docked panel', () => {
-    const html = renderToStaticMarkup(
+  it('puts a reported limit into its window, or beside the others when it has none', () => {
+    const resetsAt = '2026-12-30T10:00:00.000Z';
+    const hit = { ...snapshot([quota(null, true)]), limitHit: { windowId: 'weekly', resetsAt } };
+    expect(planWindows(hit)).toEqual([{ id: 'weekly', label: quota(0).label, usedPct: 100, resetsAt }]);
+    const other = { ...snapshot([quota(15)]), limitHit: { windowId: 'session', resetsAt } };
+    expect(planWindows(other)).toHaveLength(2);
+    expect(tightestWindow(other)).toEqual({ id: 'limit', label: 'Limit', usedPct: 100, resetsAt });
+    expect(planWindows(undefined)).toEqual([]);
+  });
+
+  it('keeps reset times short: the clock while it is near, the date after that', () => {
+    const now = new Date(2026, 11, 28, 12);
+    const at = (day: number, hour: number) => new Date(2026, 11, day, hour).toISOString();
+    expect(resetText(at(28, 18), now)).toBe('18:00');
+    expect(resetText(at(30, 8), now)).toBe('Wed 08:00');
+    expect(resetText(at(44, 7), now)).toBe('Jan 13');
+    expect(resetText(undefined, now)).toBe('');
+  });
+
+  it('says what was spent where there is no plan', () => {
+    const usage = { ...snapshot(), spend: { currency: 'USD', today: 1.24, month: 18.4, budget: 50 } };
+    expect(spendText(usage, 0.5)).toBe('$0.50 this session · $1.24 today · $18.40 of $50.00 this month');
+    expect(spendText(snapshot())).toBe('');
+  });
+
+  it('takes a whole number from 50 to 100 as the warning level', () => {
+    expect(['80', '7', '400', ''].map(warnLevel)).toEqual([80, 50, 100, undefined]);
+  });
+
+  const render = (enabled: boolean) =>
+    renderToStaticMarkup(
       createElement(UsageInspector, {
         id: 'usage',
         open: true,
@@ -91,28 +117,32 @@ describe('desktop usage inspector', () => {
         provider: 'codex',
         rows: [
           row('kimi', { ...snapshot([quota(100)]), limitHit: { windowId: 'weekly' } }),
-          row('codex', snapshot([quota(null)])),
+          row('codex', snapshot([quota(92)])),
         ],
         session: { updatedAt: date, context: { usedTokens: 178_000, limitTokens: 258_000 } },
         plan: undefined,
-        cache: null,
-        warnPct: 90,
+        cache: { state: 'cold', remainingMs: 0, ttlSec: 300, estimated: false },
+        warn: { enabled, pct: 90, level: enabled ? 90 : null, ready: true, set: vi.fn(), retry: undefined },
         refreshing: false,
         onRefresh: () => {},
-        onHandoff: () => {},
-        onCompact: undefined,
       }),
     );
-    expect(html).toContain('<aside');
-    expect(html).toContain('178k of 258k tokens used');
-    expect(html).toContain('80k tokens remaining');
-    expect(html.indexOf('usage-card-codex')).toBeLessThan(html.indexOf('usage-card-kimi'));
-    expect(html).toContain('Current');
-    expect(html).toContain('Limit hit');
-    expect(html).toContain('Limit details');
-    expect(html).toContain('Not reported');
-    expect(html).toContain('Collapse all');
-    expect(html).toContain('Warn at 90% used');
-    expect(html).toContain('Plan a handoff');
+
+  it('shows context and every agent as lines, with the warning control below', () => {
+    const html = render(true);
+    expect(html).toContain('178k of 258k');
+    expect(html).toContain('Cache cold');
+    expect(html.indexOf('usage-agent-codex')).toBeLessThan(html.indexOf('usage-agent-kimi'));
+    expect(html.match(/data-tone="(warn|bad)"/g)).toEqual(['data-tone="warn"', 'data-tone="bad"']);
+    expect(html).toContain('aria-label="Warn at percent used"');
+    for (const gone of ['Signed in', 'Limit details', 'Collapse', 'handoff', 'Compact'])
+      expect(html).not.toContain(gone);
+  });
+
+  it('keeps only the red of a used-up plan when the warning is off', () => {
+    const html = render(false);
+    expect(html).not.toContain('data-tone="warn"');
+    expect(html).toContain('data-tone="bad"');
+    expect(html).not.toContain('usage-level');
   });
 });

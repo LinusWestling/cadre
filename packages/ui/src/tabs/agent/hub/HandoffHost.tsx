@@ -2,7 +2,7 @@ import type { ProviderId, SessionSummary } from '@aieditor/shared';
 import { useEffect, useState } from 'react';
 import { HandoffDialog } from './HandoffDialog.tsx';
 
-/** Event the usage strip (W7, ag-limit) fires for "Continue with …"; cancelable so it can fall back. */
+/** What `requestHandoff` fires; cancelable, so the caller learns whether a host took it. */
 export const HANDOFF_EVENT = 'app:handoff';
 export interface HandoffEventDetail {
   sessionId: string;
@@ -10,7 +10,7 @@ export interface HandoffEventDetail {
 }
 
 /**
- * Opens the handoff dialog (ag-handoff) when the limit banner asks for one. Never starts anything
+ * Opens the handoff dialog (ag-handoff) when something asks for one. Never starts anything
  * by itself (D35): the dialog waits for the user's Start.
  */
 export function HandoffHost({

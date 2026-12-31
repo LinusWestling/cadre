@@ -1,6 +1,6 @@
 import type { AgentBackendInfo, BackendId, ChatItem, ProviderId, ProviderUsage } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
-import { compactWindows, installedUsageRows, planProgress, planStepText, withLastReading } from './logic.ts';
+import { installedUsageRows, planProgress, planStepText, withLastReading } from './logic.ts';
 
 const backendFor: Record<ProviderId, BackendId> = {
   claude: 'claude-native',
@@ -46,24 +46,6 @@ const window = (id: string, usedPct: number | null, resetsAt?: string) => ({
   ...(resetsAt ? { resetsAt } : {}),
 });
 
-describe('compact windows', () => {
-  it('keeps session and weekly together without duplicating weekly', () => {
-    const u = usage('codex', { windows: [window('weekly', 48), window('session', 24)] });
-    expect(compactWindows(u).map((w) => w.id)).toEqual(['session', 'weekly']);
-  });
-
-  it('uses monthly as the second window when a provider has no weekly window', () => {
-    const u = usage('kimi', { windows: [window('monthly', 27), window('session', 16)] });
-    expect(compactWindows(u).map((w) => w.id)).toEqual(['session', 'monthly']);
-  });
-
-  it('keeps unavailable percentages distinct from zero', () => {
-    const u = usage('kimi', { windows: [window('monthly', null)] });
-    expect(compactWindows(u)[0]?.usedPct).toBeNull();
-    expect(compactWindows(usage('kimi'))).toEqual([]);
-  });
-});
-
 describe('installed provider rows', () => {
   it('derives rows from the provider catalog, including MiniMax', () => {
     const rows = installedUsageRows(
@@ -85,7 +67,7 @@ describe('installed provider rows', () => {
     });
     const [row] = installedUsageRows([agent('minimax')], [snapshot], 90);
     expect(row?.usage?.windows).toHaveLength(2);
-    expect(compactWindows(row?.usage).map((w) => [w.label, w.usedPct])).toEqual([
+    expect(row?.usage?.windows.map((w) => [w.label, w.usedPct])).toEqual([
       ['5-hour', 75],
       ['7-day', 32],
     ]);

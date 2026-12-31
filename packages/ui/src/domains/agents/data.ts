@@ -1,5 +1,6 @@
 import type { AgentBackendInfo, BackendId, ModelOption } from '@aieditor/shared';
 import { useCallback, useEffect, useMemo } from 'react';
+import { useAction } from '../../api/action.ts';
 import {
   createLiveValue,
   type LiveSnapshot,
@@ -56,6 +57,28 @@ export function useAgents(): Agents {
     return m;
   }, [value]);
   return { agents: value, byBackend, loaded, loading, error, reload, recheck };
+}
+
+/** Save or remove (`null`) the API key a CLI runs on, then look at the CLI again. False when it was not kept. */
+export function useSetApiKey(): [
+  set: (backend: BackendId, key: string | null) => Promise<boolean>,
+  busy: boolean,
+] {
+  const { api, toast } = useApp();
+  const { recheck } = useAgents();
+  const [run, busy] = useAction(async (backend: BackendId, key: string | null) => {
+    await api.call('agents.setApiKey', { backend, key });
+    // The change is made by now, only what the list shows is old.
+    await recheck(true).catch(() =>
+      toast(`The key was ${key ? 'saved' : 'removed'}, but the check failed. Choose Check again.`, 'error'),
+    );
+    return true;
+  });
+  const set = useCallback(
+    async (backend: BackendId, key: string | null) => !!(await run(backend, key)),
+    [run],
+  );
+  return [set, busy];
 }
 
 /**

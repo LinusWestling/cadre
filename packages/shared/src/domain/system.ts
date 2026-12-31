@@ -307,6 +307,8 @@ export interface Settings {
   backends: Partial<Record<BackendId, AgentBackendSettings>>;
   /** Usage warn threshold in percent (NOTES §5 q8). */
   usageWarnPct: number;
+  /** Off: nothing turns amber near a limit and the hub does not tell agents about it. */
+  usageWarn: boolean;
   /**
    * Minutes an agent may sit idle before its CLI process is closed to free memory (0: never). The chat stays
    * and the next message resumes the CLI.

@@ -3,12 +3,11 @@ import { limitOptions } from './limitOptions.ts';
 
 describe('limitOptions', () => {
   it('keeps saved thresholds in order and includes each preset only once', () => {
-    expect(limitOptions('usageWarnPct', 85).map((o) => o.value)).toEqual([70, 80, 85, 90, 95, 100]);
-    expect(limitOptions('usageWarnPct', 90).map((o) => o.value)).toEqual([70, 80, 90, 95, 100]);
+    expect(limitOptions('idleSleepMin', 45).map((o) => o.value)).toEqual([0, 10, 30, 45, 60, 120]);
+    expect(limitOptions('idleSleepMin', 30).map((o) => o.value)).toEqual([0, 10, 30, 60, 120]);
   });
 
   it.each([
-    ['usageWarnPct', 100, 'At the limit'],
     ['idleSleepMin', 0, 'Never'],
     ['idleSleepMin', 30, 'After 30 min'],
     ['idleSleepMin', 90, 'After 90 min'],

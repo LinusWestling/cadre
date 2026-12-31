@@ -41,6 +41,7 @@ const connectDeniedCalls = [
 ] as const;
 
 const desktopOnlyCalls = [
+  ['agents.setApiKey', { backend: 'codex-acp', key: null }],
   ['terminal.write', { terminalId: 't', data: 'x' }],
   ['pairing.confirm', { pairingId: 'p', accept: true }],
   ['devices.revoke', { deviceId: 'd' }],

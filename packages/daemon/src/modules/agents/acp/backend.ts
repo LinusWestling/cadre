@@ -8,6 +8,7 @@ import {
   BACKEND_PROVIDER,
   type ExternalSession,
   HARNESSES,
+  harnessArgv,
   harnessLogin,
   type LoginStatus,
   type ModelOption,
@@ -204,6 +205,8 @@ export class AcpBackend implements AgentBackend {
       return base;
     }
     base.command = [launch.command, ...launch.args].join(' ');
+    // Whatever the CLI makes of it, or says about it: a key kept here can be removed.
+    if (launch.keyed) base.savedKey = true;
     if ('installed' in launch && launch.installed === false) return base;
     const proc = this.#spawn(launch, os.tmpdir(), {
       ...(this.#deps.env?.() ?? agentEnv()),
@@ -271,19 +274,38 @@ export class AcpBackend implements AgentBackend {
         fork: Boolean(caps?.fork),
       };
       const active = status?.accounts?.find((a) => a.active) ?? status?.accounts?.[0];
+      // Most CLIs cannot say whether they have a key. One that answers `auth/status` is taken at its word.
+      const asked = Boolean(init.agentCapabilities?.auth?.status) && !launch.mock;
+      const keyed = Boolean(launch.keyed) && !(asked && status?.state === 'unauthenticated');
+      const keyCheck = HARNESSES[this.profile.backend].apiKey?.check;
+      const onKey =
+        !!keyCheck &&
+        !launch.mock &&
+        keyCheck.active.test(
+          (await runCheck(
+            harnessArgv(this.profile.backend, keyCheck.command, launch),
+            { ...(this.#deps.env?.() ?? agentEnv()), ...(launch.env ?? {}) },
+            8000,
+          )) ?? '',
+        );
       // A mock without auth/status counts as signed in; one that answers is taken at its word (ag-login QA).
-      const login = launch.mock && !status ? 'signed-in' : authToLogin(status);
+      const login = keyed || (launch.mock && !status) ? 'signed-in' : authToLogin(status);
       base.login = {
         status: login,
         // Codex signed in with ChatGPT is a subscription, not the profile's default API key.
         method:
           login !== 'signed-in'
             ? null
-            : active && /chatgpt/i.test(active.label)
-              ? 'subscription'
-              : this.profile.loginMethod,
-        ...(active && !launch.mock ? { plan: active.label } : {}),
+            : keyed || onKey
+              ? 'api-key'
+              : active && /chatgpt/i.test(active.label)
+                ? 'subscription'
+                : this.profile.loginMethod,
+        ...(active && !launch.mock && !keyed ? { plan: active.label } : {}),
       };
+      // In the CLI's own store. MiniMax still names the source when its key is refused.
+      const kept = keyCheck ? onKey : base.login.method === 'api-key';
+      if (HARNESSES[this.profile.backend].apiKey?.cli && kept && !launch.mock) base.savedKey = true;
       const cmd = loginCommand(this.profile, launch, init.authMethods ?? []);
       if (cmd) base.loginCommand = cmd;
       if (launch.mock) base.mock = true;

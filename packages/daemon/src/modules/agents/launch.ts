@@ -143,6 +143,22 @@ export function resolveDeleteLaunch(
   );
 }
 
+/** Another command of the same product (`codex` next to `codex-acp`), by its name on PATH. */
+export function resolveArgv(argv: string[], env: NodeJS.ProcessEnv = process.env): ResolvedLaunch {
+  const [command = '', ...args] = argv;
+  const found = findOnPath(command, env);
+  return withShim(
+    {
+      command: found ?? command,
+      args,
+      mock: false,
+      installed: found !== null,
+      source: found ? 'path' : 'missing',
+    },
+    env,
+  );
+}
+
 /** The binary in a folder its installer uses that may not be on PATH (Antigravity: ~/.local/bin). */
 function findInBinDirs(backend: BackendId, env: NodeJS.ProcessEnv): string | null {
   const home = env.HOME ?? env.USERPROFILE;
@@ -280,12 +296,15 @@ export function findOnPath(command: string, env: NodeJS.ProcessEnv = process.env
   return null;
 }
 
-/** Convenience for the session module: resolve with the user's command override from settings. */
-export function launcherFor(settings: {
-  get(): { backends: Partial<Record<BackendId, { command?: string }>> };
-}) {
+/** Resolve with the user's command override from settings, and with the API key the daemon keeps for the CLI. */
+export function launcherFor(
+  settings: { get(): { backends: Partial<Record<BackendId, { command?: string }>> } },
+  keyEnv?: (backend: BackendId) => Record<string, string> | null,
+) {
   return (backend: BackendId): ResolvedLaunch => {
     const override = settings.get().backends[backend]?.command;
-    return resolveLaunch(backend, override ? { commandOverride: override } : {});
+    const launch = resolveLaunch(backend, override ? { commandOverride: override } : {});
+    const key = keyEnv?.(backend);
+    return key ? { ...launch, env: { ...launch.env, ...key }, keyed: true } : launch;
   };
 }

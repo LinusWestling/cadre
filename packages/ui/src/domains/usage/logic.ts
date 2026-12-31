@@ -34,15 +34,6 @@ export function withLastReading(u: ProviderUsage): ProviderUsage {
   return { ...u, windows: u.windows.map((w) => ({ ...w, usedPct: w.usedPct ?? w.lastPct ?? null })) };
 }
 
-/** Session/5-hour first, then weekly or monthly. Compact surfaces show at most the two plan windows. */
-export function compactWindows(u: ProviderUsage | undefined): UsageWindow[] {
-  const windows = u?.windows ?? [];
-  const session = windows.find((w) => w.id === 'session');
-  const rest = windows.filter((w) => w !== session);
-  const rank = (w: UsageWindow) => (w.id === 'weekly' ? 0 : w.id === 'monthly' ? 1 : 2);
-  return [...(session ? [session] : []), ...rest.sort((a, b) => rank(a) - rank(b))].slice(0, 2);
-}
-
 export function highestWindow(u: Pick<ProviderUsage, 'windows'> | undefined): UsageWindow | undefined {
   return u?.windows.filter((w) => w.usedPct !== null).sort((a, b) => (b.usedPct ?? 0) - (a.usedPct ?? 0))[0];
 }
