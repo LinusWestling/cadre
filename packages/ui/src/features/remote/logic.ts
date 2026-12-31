@@ -1,11 +1,13 @@
 import type {
   ConnectStatus,
+  EventMap,
   PairedDevice,
   RemoteProviderId,
   RemoteProviderInfo,
   RemoteStatus,
   Settings,
 } from '@aieditor/shared';
+import type { LiveApi } from '../../api/live.ts';
 
 export type PairMethod = 'connect' | RemoteProviderId;
 
@@ -78,4 +80,33 @@ export function tailscaleConsentUrl(value: string | undefined): string | undefin
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Start the picked provider if it can start now. It asks for what is true at this moment, and a failed answer starts
+ * nothing. Returns the provider whose phones would lose their way in: ask first, then call again with `confirmed`.
+ */
+export async function startProvider(
+  api: Pick<LiveApi, 'call'>,
+  to: RemoteProviderId,
+  confirmed: boolean,
+): Promise<RemoteProviderId | undefined> {
+  const [status, devices, found, settings] = await Promise.all([
+    api.call('remote.status', {}),
+    api.call('devices.list', {}),
+    api.call('remote.providers', {}),
+    api.call('settings.get', {}),
+  ]);
+  const from = confirmed ? undefined : switchesFrom(status, to, devices);
+  if (from) return from;
+  const params = savedStart(to, status, found, settings.remote);
+  if (params) await api.call('remote.enable', params);
+}
+
+/**
+ * Whether the phone at the word check needs a new QR. One that lost its connection to Connect comes back by itself;
+ * over the user's own network its invitation was used up when it answered.
+ */
+export function pairingLost(relay: boolean, outcome: EventMap['pairing.resolved']['outcome']): boolean {
+  return outcome === 'expired' || (outcome === 'cancelled' && !relay);
 }

@@ -6,9 +6,12 @@ import type {
   Settings,
 } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
+import { FakeApi } from '../../../test/support/fakeApi.ts';
 import {
   connectBlocked,
+  pairingLost,
   savedStart,
+  startProvider,
   switchesFrom,
   tailscaleConsentUrl,
   tailscaleSetupCheck,
@@ -86,6 +89,43 @@ describe('picking a pairing method', () => {
     expect(switchesFrom(using, 'cloudflare', [relayed])).toBeUndefined();
     expect(switchesFrom(using, 'tailscale', [phone])).toBeUndefined();
     expect(switchesFrom(off, 'cloudflare', [phone])).toBeUndefined();
+  });
+
+  const ready = (devices: () => PairedDevice[]) => {
+    const api = new FakeApi();
+    api.setState('open');
+    const using: RemoteStatus = { ...off, provider: 'tailscale', state: 'on' };
+    return api
+      .answer('remote.status', () => using)
+      .answer('devices.list', devices)
+      .answer('remote.providers', () => [ts, cf])
+      .answer('settings.get', () => ({ remote: { ...saved, hostname: 'code.example.com' } }) as Settings)
+      .answer('remote.enable', () => ({ ...using, provider: 'cloudflare' as const }));
+  };
+
+  it('switches away from paired phones only once confirmed', async () => {
+    const api = ready(() => [{ id: 'p' } as PairedDevice]);
+    expect(await startProvider(api, 'cloudflare', false)).toBe('tailscale');
+    expect(api.callsOf('remote.enable')).toBe(0);
+    expect(await startProvider(api, 'cloudflare', true)).toBeUndefined();
+    expect(api.callsOf('remote.enable')).toBe(1);
+  });
+
+  it('does not switch when the paired phones cannot be read', async () => {
+    const api = ready(() => {
+      throw new Error('no answer');
+    });
+    await expect(startProvider(api, 'cloudflare', false)).rejects.toThrow('no answer');
+    expect(api.callsOf('remote.enable')).toBe(0);
+  });
+
+  it('keeps a Connect phone that lost its connection, and asks for a new QR otherwise', () => {
+    expect(pairingLost(true, 'cancelled')).toBe(false);
+    expect(pairingLost(false, 'cancelled')).toBe(true);
+    for (const relay of [true, false]) {
+      expect(pairingLost(relay, 'expired')).toBe(true);
+      expect(pairingLost(relay, 'paired')).toBe(false);
+    }
   });
 
   it('says why Connect cannot take another phone', () => {

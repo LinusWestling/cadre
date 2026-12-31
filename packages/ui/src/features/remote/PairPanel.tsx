@@ -7,7 +7,7 @@ import { Icon } from '../../design/Icon.tsx';
 import { usePendingPairings } from '../../domains/remote/data.ts';
 import { connectPairingEnd } from '../../domains/remote/logic.ts';
 import { useApp } from '../../state/app.tsx';
-import { fmtCode, mmss } from './logic.ts';
+import { fmtCode, mmss, pairingLost } from './logic.ts';
 import { PairDone, PairWords } from './PairWords.tsx';
 import { QrCode } from './QrCode.tsx';
 import { BackButton } from './RemoteSetup.tsx';
@@ -65,10 +65,8 @@ export function PairPanel({
     };
   }, [api, fresh, relay]);
 
-  // The phone went away or took too long. Its invitation was used up when it answered.
   useEvent('pairing.resolved', (r) => {
-    if (r.pairingId === pairing?.pairingId && (r.outcome === 'expired' || r.outcome === 'cancelled'))
-      setOpen('ended');
+    if (r.pairingId === pairing?.pairingId && pairingLost(relay, r.outcome)) setOpen('ended');
   });
 
   const [answer, busy] = useAction(async (accept: boolean) => {

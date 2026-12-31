@@ -85,8 +85,11 @@ describe('pairing, device tokens and device limits over the real WebSocket', () 
     expect((await (await attempt({ secret }, 11)).closed).code).toBe(CLOSE.unauthorized);
 
     // Asking for a typed code ends the QR, and the other way around.
+    const unused = (await desk.call('pairing.start')).result as PairingInvitation;
     const code = await typedCode(desk);
-    expect((await (await attempt({ secret: code }, 12)).closed).code).toBe(CLOSE.unauthorized);
+    const replaced = new URL(unused.qr!).searchParams.get('secret')!;
+    expect((await (await attempt({ secret: replaced }, 12)).closed).code).toBe(CLOSE.unauthorized);
+    expect((await (await attempt({ secret: code }, 14)).closed).code).toBe(CLOSE.unauthorized);
     await desk.call('pairing.start');
     expect((await (await attempt({ code }, 13)).closed).code).toBe(CLOSE.unauthorized);
     await desk.call('pairing.cancel');
