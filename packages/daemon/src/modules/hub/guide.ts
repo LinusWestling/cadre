@@ -116,7 +116,12 @@ Every session gets the hub MCP server. Through it an agent can:
 - A web server an agent or a terminal started is listed by itself, in a git repository and in a plain folder alike:
   on Windows use a loopback listener in the checkout with a readable working directory. On macOS and Linux
   a server outside the folder that an agent still holds can also appear after about 20 seconds.
-- A link written as [label](preview:/absolute/path/file.html) in a reply opens that file in the Preview tab.
+- A link written as [label](preview:/absolute/path/file.html) in a reply opens that file in the Preview tab, and on
+  the user's phone when they tap it. This is how to show the user a page, image, PDF or text file: they may be reading
+  on the phone. Write the link in the reply itself. Do not send them to claude.ai, ChatGPT or another website for it.
+- On the phone an HTML page opens alone: put its styles, scripts and images (as data URLs) in the one file, up to 16 MB.
+  A localhost address does not open there: save a screenshot or a self-contained page and link that. Web links open in
+  the phone's browser.
 - An HTML file runs with the scripts, styles, images and fonts (100 MB each) in its folder and below, by relative path.
   It has no network (no CDN, no fetch), storage or workers: use a dev server for those. Preview names files that did
   not load.
@@ -141,7 +146,8 @@ Every session gets the hub MCP server. Through it an agent can:
   access is on or a Connect phone is paired. Paired phones can be revoked. The iPhone app is in beta testing and is
   the only phone app (no Android or browser access). It is for chatting with agents: start sessions, prompt them, answer approvals and watch
   usage. Chats you opened stay in memory, so going back to one shows it at once and loads only what is new. The
-  phone closes its connection while the app is not on screen and catches up on return. Review, preview, terminals and file editing are desktop only.
+  phone closes its connection while the app is not on screen and catches up on return. Files an agent links open there too. Review, dev servers,
+  terminals and file editing are desktop only.
 
 ## Integrations (MCP servers)
 - Settings → Integrations lists the connected servers and offers known ones. Add takes an address, a start command,

@@ -59,7 +59,7 @@ export function bareChatFiles(text: string): ChatFileReference[] {
 }
 
 /** All explicit file references in renderable message content, excluding code blocks and HTML. */
-export function mentionedChatFiles(text: string, desktop = false): string[] {
+export function mentionedChatFiles(text: string): string[] {
   const files: string[] = [];
   const visit = (tokens: Token[]) => {
     for (const token of tokens) {
@@ -67,7 +67,7 @@ export function mentionedChatFiles(text: string, desktop = false): string[] {
         case 'link':
         case 'image': {
           const href = (token as Tokens.Link | Tokens.Image).href;
-          const path = chatFilePath(desktop ? href.replace(/^preview:(?:\/\/(?=\/))?/i, '') : href, true);
+          const path = chatFilePath(href.replace(/^preview:(?:\/\/(?=\/))?/i, ''), true);
           if (path) files.push(path);
           break;
         }

@@ -173,6 +173,8 @@ in the app's Preview tab before anything else:
   a background task that keeps running, and say it is under Preview → Dev server. Use `dev_preview` on the visible page.
   On Windows use a loopback listener in this checkout. If Windows blocks discovery, stop your own background
   server, add a run configuration to `.cadre/run.json` and ask the user to press Start there.
+- The link also opens on the owner's phone, where an HTML page loads no other files: keep it to one file. Do not publish
+  it to claude.ai or another website unless asked.
 - Do not open a browser window or send the user to a `localhost` address when Preview can show it.
 
 ## Commands and workflow
