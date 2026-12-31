@@ -17,7 +17,7 @@ const chrome = [
 
 // Mount the real hook, controls and portal with a disposable profile. No daemon or agent.
 it.skipIf(!chrome)(
-  'restores folds, dispatches the plus actions and keeps the workspace tooltip reachable',
+  'restores folds, dispatches the plus actions and opens a menu at the slash, up or down by the room below',
   async () => {
     if (!chrome) return;
     const dir = await mkdtemp(path.join(tmpdir(), 'sidebar-interactions-'));
@@ -40,7 +40,7 @@ it.skipIf(!chrome)(
       const page = path.join(dir, 'index.html');
       await writeFile(
         page,
-        '<!doctype html><body class="win app"><div id="root"></div><script src="./sidebar.js"></script>',
+        '<!doctype html><body class="win app" style="margin:0;height:600px;position:relative"><style>.pop{position:absolute}</style><div id="root"></div><script src="./sidebar.js"></script>',
       );
       const { stdout } = await promisify(execFile)(
         chrome,
@@ -60,7 +60,6 @@ it.skipIf(!chrome)(
       expect.soft(result.folds).toEqual([false, false, true]);
       expect.soft(result.events).toEqual(['new', [42, 72], result.below, result.below]);
       expect.soft(result.defaults).toEqual([false, false, false, true]);
-      expect(result).toMatchObject({ hovered: true, left: false, focused: true, escaped: true });
     } finally {
       await rm(dir, { recursive: true, maxRetries: 3 });
     }

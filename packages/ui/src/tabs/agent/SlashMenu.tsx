@@ -21,9 +21,10 @@ export function slashOptionId(listId: string, index: number): string {
 /** Its header and the full list (agent.css .ag-slash-list). */
 const SLASH_MENU_H = 330;
 
-/** Pop-up next to the composer while a `/word` is typed (at the start or after a space): ↑↓ move, ⏎/⇥ insert, esc closes. */
+/** Pop-up at the slash or the Skills button while a `/word` is typed (at the start or after a space): ↑↓ move, ⏎/⇥ insert, esc closes. */
 export function SlashMenu({
   anchor,
+  from,
   id,
   items,
   provider,
@@ -34,6 +35,8 @@ export function SlashMenu({
 }: {
   /** The composer. */
   anchor: HTMLElement;
+  /** What opened it: the typed slash or the Skills button. */
+  from: HTMLElement;
   id: string;
   items: SkillInfo[];
   provider: ProviderId;
@@ -50,6 +53,7 @@ export function SlashMenu({
   return (
     <PortalPopover
       anchor={anchor}
+      from={from}
       width={Math.min(560, anchor.offsetWidth)}
       fit={SLASH_MENU_H}
       onClose={onClose}

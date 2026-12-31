@@ -26,7 +26,7 @@ vi.mock('../../../design/hooks/usePref.ts', () => ({
 }));
 vi.mock('../Composer.tsx', () => ({ Composer: ({ header }: { header: ReactNode }) => header }));
 
-it('keeps only the project and checkout controls above a fresh draft, with the warning on an info button', () => {
+it('keeps only the project and checkout controls above a fresh draft', () => {
   const html = renderToStaticMarkup(
     createElement(DraftChat, {
       agents: [],
@@ -38,10 +38,9 @@ it('keeps only the project and checkout controls above a fresh draft, with the w
     }),
   );
   expect(html).toContain('draft-repo"');
-  expect(html).toContain('New worktree');
+  expect(html).toMatch(/ag-cmp-where.*>Checkout<.*Worktree</);
   expect(html).not.toMatch(/<h1|<p[ >]|starter-tasks|>Where<|draft-repo-add/);
-  expect(html).toContain('aria-label="Another session is working in the project folder"');
-  expect(html).not.toContain('>Another session');
+  expect(html).not.toMatch(/Integrations|Another session/);
 });
 
 it('keeps Automations as an icon between search and new session', () => {

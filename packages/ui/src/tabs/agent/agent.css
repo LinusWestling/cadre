@@ -1824,18 +1824,8 @@ button.sx-rg-count:hover {
   border-radius: var(--r3) var(--r3) 0 0;
   background: var(--hover);
 }
-.ag-cmp-hd .btn.ag-cmp-busy {
+.ag-cmp-hd .ag-cmp-where {
   margin-left: auto;
-  color: var(--warn);
-  background: var(--warn-soft);
-  border-color: var(--warn-line);
-  border-radius: 50%;
-}
-.pop.ag-workspace-tip {padding: 0;}
-.ag-workspace-tip > [role=tooltip] {padding: var(--s2);}
-.ag-cmp-busy .i {
-  width: 18px;
-  height: 18px;
 }
 button.mode.ag-wt.need {
   border-color: var(--ac);
