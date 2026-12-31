@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { chmod, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { type DevServerState, envVar, type PreviewItem, REPO_CONFIG_DIR } from '@aieditor/shared';
@@ -211,10 +211,20 @@ describe('preview files + dev server isolation', () => {
       expect((await raw(own + p)).status, p).toBe(404);
     expect((await raw(src, { headers: { host: 'rebound.example' } })).status).toBe(421);
     expect((await raw(src.replace(frame.id, 'x'.repeat(32)))).status).toBe(404);
-    off();
     expect(missing.at(-1)).toEqual(
       expect.arrayContaining(['../data.csv', 'link.csv', 'gone.js', '../.git/config']),
     );
+    // Too big comes first, so the short message in the UI always names it.
+    const big = path.join(repo.dir, 'site', 'big.html');
+    await writeFile(big, '');
+    await truncate(big, 100 * 1024 * 1024 + 1);
+    expect((await raw(`${own}site/big.html`)).status).toBe(413);
+    expect(missing.at(-1)?.[0]).toBe('big.html (over 100 MB)');
+    off();
+    expect(await rpc(d.url, 'preview.page', { repoId, path: 'site/big.html' })).toMatchObject({
+      ok: false,
+      error: { message: 'the file is over 100 MB' },
+    });
     expect(await rpc(d.url, 'preview.page', { repoId, path: 'data.csv' })).toMatchObject({ ok: false });
     expect(await rpc(d.url, 'preview.page', { repoId, path: '../x.html' })).toMatchObject({ ok: false });
   });

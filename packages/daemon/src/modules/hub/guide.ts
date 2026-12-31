@@ -126,7 +126,7 @@ Every session gets the hub MCP server. Through it an agent can:
   on Windows use a loopback listener in the checkout with a readable working directory. On macOS and Linux
   a server outside the folder that an agent still holds can also appear after about 20 seconds.
 - A link written as [label](preview:/absolute/path/file.html) in a reply opens that file in the Preview tab.
-- An HTML file runs with the scripts, styles, images and fonts (3 MB each) in its folder and below, by relative path.
+- An HTML file runs with the scripts, styles, images and fonts (100 MB each) in its folder and below, by relative path.
   It has no network (no CDN, no fetch), storage or workers: use a dev server for those. Preview names files that did
   not load.
 

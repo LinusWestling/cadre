@@ -10,8 +10,9 @@ import { isWithin, resolveOutsideGit } from '../../core/paths.ts';
 import { sendFile } from './files.ts';
 import { kindOf } from './kinds.ts';
 
-/** Largest file a page may load. */
-const MAX_ASSET = 3 * 1024 * 1024;
+/** Largest file a page may load, and largest page. Files are streamed: this only stops a runaway one. */
+const MAX_MB = 100;
+const MAX_BYTES = MAX_MB * 1024 * 1024;
 /** Pages that keep answering. The one unused for longest goes first: a view does not say when it closes. */
 const MAX_PAGES = 32;
 const MAX_MISSING = 50;
@@ -110,6 +111,7 @@ export class PageServer {
     const file = await realpath(abs);
     const base = root ? await realpath(root) : path.dirname(file);
     if (kindOf(file) !== 'html' || !isWithin(base, file)) fail('bad_request', 'not an HTML file');
+    if ((await stat(file)).size > MAX_BYTES) fail('bad_request', `the file is over ${MAX_MB} MB`);
     const rel = slashed(path.relative(base, file));
     const page: Page = {
       id: randomBytes(24).toString('base64url'),
@@ -196,8 +198,8 @@ export class PageServer {
       res.end(req.method === 'HEAD' ? undefined : html);
       return;
     }
-    if (size > MAX_ASSET) {
-      this.#miss(page, `${nameIn(page, rel ?? '')} (over 3 MB)`);
+    if (size > MAX_BYTES) {
+      this.#miss(page, `${nameIn(page, rel ?? '')} (over ${MAX_MB} MB)`, true);
       return deny(413);
     }
     sendFile(req, res, file, size, {
@@ -228,10 +230,11 @@ export class PageServer {
     } else this.#miss(page, decoded(url.pathname) ?? url.pathname);
   }
 
-  #miss(page: Page, name: string): void {
+  /** `first`: ahead of the rest, so a short message still names it. */
+  #miss(page: Page, name: string, first = false): void {
     const short = name.slice(0, 300);
     if (page.missing.has(short) || page.missing.size >= MAX_MISSING) return;
-    page.missing.add(short);
+    page.missing = new Set(first ? [short, ...page.missing] : [...page.missing, short]);
     this.#onMissing(page.id, [...page.missing]);
   }
 }

@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, symlink, truncate, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -25,12 +25,12 @@ const POLL = { timeout: 10_000 };
 const PIXEL = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 
 /**
- * Show `file` of a checkout with `files` in real Chrome, framed as the app frames it, and return what the page
+ * Show `file` of a checkout with `files` (a number makes an empty file of that size) in real Chrome, framed as the app frames it, and return what the page
  * posted, what Preview is told is missing, and every request the app got. `APP` in a file becomes the app's own origin.
  */
 async function show(
   file: string,
-  files: Record<string, string | Buffer>,
+  files: Record<string, string | Buffer | number>,
   links: Record<string, string> = {},
 ) {
   if (!chrome) throw new Error('Set CHROME_BIN for the HTML preview test');
@@ -63,10 +63,11 @@ async function show(
   const root = await tempDir('preview-checkout-');
   for (const [name, content] of Object.entries(files)) {
     await mkdir(path.dirname(path.join(root, name)), { recursive: true });
-    await writeFile(
-      path.join(root, name),
-      typeof content === 'string' ? content.replaceAll('APP', origin) : content,
-    );
+    const at = path.join(root, name);
+    if (typeof content === 'number') {
+      await writeFile(at, '');
+      await truncate(at, content);
+    } else await writeFile(at, typeof content === 'string' ? content.replaceAll('APP', origin) : content);
   }
   for (const [name, target] of Object.entries(links)) await symlink(target, path.join(root, name));
 
@@ -138,21 +139,24 @@ inChrome('runs a page with the scripts, styles, images and fonts beside it', { t
 });
 
 inChrome('names what a page could not load', { timeout: 30000 }, async () => {
-  const { missing } = await show('docs/index.html', {
+  const { result, missing } = await show('docs/index.html', {
     'docs/index.html': `<script src="gone.js"></script><script src="../outside.js"></script>
       <script src="https://cdn.example.invalid/lib.js?x=1"></script>
-      <script src="big.js"></script><link rel="stylesheet" href="/root.css">
-      <script>fetch('data.json').catch(() => {}); onload = () => top.postMessage(1, '*')</script>`,
-    'docs/big.js': `//${'x'.repeat(3 * 1024 * 1024)}`,
+      <script src="big.js"></script><script src="large.js"></script><link rel="stylesheet" href="/root.css">
+      <script>fetch('data.json').catch(() => {}); onload = () => top.postMessage(window.large, '*')</script>`,
+    'docs/big.js': 100 * 1024 * 1024 + 1,
+    'docs/large.js': `//${'x'.repeat(8 * 1024 * 1024)}\nwindow.large = true`,
     'docs/data.json': '{}',
     'outside.js': '1',
   });
+  // A big script still runs.
+  expect(result).toBe(true);
   await expect
     .poll(missing, POLL)
     .toEqual([
       '../outside.js',
       '/root.css',
-      'big.js (over 3 MB)',
+      'big.js (over 100 MB)',
       'cdn.example.invalid/lib.js',
       'data.json',
       'gone.js',
