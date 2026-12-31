@@ -104,7 +104,7 @@ export function SessionList({ nav, onAccount }: { nav: PhoneNav; onAccount: () =
         <button
           type="button"
           onClick={() => nav.newSession()}
-          disabled={!repo}
+          disabled={!repo && !repos.some((r) => !r.hidden)}
           data-testid="ph-new-btn"
           aria-label="New session"
         >

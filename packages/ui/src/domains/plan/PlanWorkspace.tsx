@@ -185,7 +185,11 @@ function Workspace({ phone, access }: { phone?: Phone; access?: ReturnType<typeo
     </div>
   );
   return (
-    <section className={phone ? 'plan plan-phone grow' : 'panel plan grow'} aria-label="Plan">
+    <section
+      data-mode={mode}
+      className={phone ? 'plan plan-phone grow' : 'panel plan grow'}
+      aria-label="Plan"
+    >
       {access?.error && (
         <button type="button" className="btn" onClick={() => access.reload()}>
           Retry loading agent access

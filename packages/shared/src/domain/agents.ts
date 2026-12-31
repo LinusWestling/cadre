@@ -700,3 +700,21 @@ export function resolveDefaultMode(
     settings.defaultMode
   );
 }
+
+/** Shared empty layout for a board with no committed snapshot yet. */
+export function emptyTaskBoard(repoId: string): TaskBoard {
+  return {
+    repoId,
+    version: 0,
+    revision: 0,
+    columns: [
+      { id: 'backlog', name: 'Backlog', role: 'backlog', taskIds: [] },
+      { id: 'progress', name: 'In progress', role: 'progress', taskIds: [] },
+      { id: 'review', name: 'Review', role: 'review', taskIds: [] },
+      { id: 'done', name: 'Done', role: 'done', taskIds: [] },
+    ],
+    tasks: {},
+    archived: [],
+    bindings: {},
+  };
+}

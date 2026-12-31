@@ -23,7 +23,7 @@ import { useApp } from '../../state/app.tsx';
 import { BoardEditor } from './BoardEditor.tsx';
 import { cardText, dropBefore, type Move, moveCard, retryMove, stepCard } from './board.ts';
 import { ColumnsDialog } from './ColumnsDialog.tsx';
-import { combineBoards } from './combined.ts';
+import { checkoutFor, combineBoards } from './combined.ts';
 import './board.css';
 
 type Props = {
@@ -49,7 +49,7 @@ export default BoardView;
 function Project({ scope, phone, createRequest, onRevealAll, actions, request }: Props) {
   const { repos = [], labelOf, repo } = useApp();
   const label = (id: string) => {
-    const r = repos.find((r) => r.id === id);
+    const r = checkoutFor(id, repos, scope);
     return id === PERSONAL_BOARD ? 'No repository' : r ? labelOf(r) : 'Unknown repository';
   };
   const source = useBoard(scope || PERSONAL_BOARD);
@@ -72,7 +72,9 @@ function Project({ scope, phone, createRequest, onRevealAll, actions, request }:
     }
   }, [createRequest]);
   const current = editing?.task ? view?.owner(editing.task.id) : view?.primary;
-  const project = current?.repoId === repo?.id ? repo : repos.find((r) => r.id === current?.repoId);
+  const checkout = (id: string) => checkoutFor(id, repos, scope)?.id ?? id;
+  const project =
+    current && (checkout(current.repoId) === repo?.id ? repo : checkoutFor(current.repoId, repos, scope));
   const [dialog, show] = useState<'columns' | 'archive'>();
   const [jump, setJump] = useState(false);
   const [position] = useState(() => {
@@ -167,6 +169,7 @@ function Project({ scope, phone, createRequest, onRevealAll, actions, request }:
             <Lanes
               board={board}
               owner={view.owner}
+              checkout={checkout}
               phone={phone}
               label={aggregate ? label : undefined}
               selected={selected}
@@ -190,14 +193,18 @@ function Project({ scope, phone, createRequest, onRevealAll, actions, request }:
               sessions={list}
               close={() => edit(undefined)}
               saved={(id, destination) => {
-                if (scope !== undefined && (scope || PERSONAL_BOARD) !== destination) onRevealAll(id);
+                if (scope !== undefined && view.primary.repoId !== destination) onRevealAll(id);
                 edit(undefined);
                 setReveal(id);
               }}
             />
           )}
           {dialog === 'columns' && (
-            <ColumnsDialog board={view.primary} project={view.primary.repoId} close={() => show(undefined)} />
+            <ColumnsDialog
+              board={view.primary}
+              project={checkout(view.primary.repoId)}
+              close={() => show(undefined)}
+            />
           )}
           {dialog === 'archive' && <Archive owner={view.owner} board={board} close={() => show(undefined)} />}
         </>
@@ -243,6 +250,7 @@ function Archive({
 function Lanes({
   board,
   owner,
+  checkout,
   phone,
   label,
   selected,
@@ -253,6 +261,7 @@ function Lanes({
 }: {
   board: TaskBoard;
   owner: (id: string) => TaskBoard;
+  checkout: (id: string) => string;
   phone: boolean;
   label?: (id: string) => string;
   selected?: string;
@@ -284,7 +293,7 @@ function Lanes({
     set((prev) => ({ ...prev, [id]: { move, failed: false } }));
     let ok = false;
     try {
-      await api.call('session.changeBoard', { repoId: owner(id).repoId, change: move });
+      await api.call('session.changeBoard', { repoId: checkout(owner(id).repoId), change: move });
       ok = true;
       requestAnimationFrame(() => {
         const node = nodes.current.get(id);

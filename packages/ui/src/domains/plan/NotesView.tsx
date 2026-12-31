@@ -59,7 +59,7 @@ export function NotesView({
   const [archiveRow, archiving] = useAction(async (item: NoteSummary) => {
     const result = await drafts.archive(item.id, item);
     if (!result) return;
-    if (target?.id === item.id) close();
+    select((current) => (current?.id === item.id ? undefined : current));
     toast('Note archived', 'info', { label: 'Undo', run: () => void undo(result) });
   });
   const closeArchive = () => {

@@ -80,4 +80,4 @@ Respect reduced motion in both CSS and Web Animations.
 
 The Plan workspace uses the `plan`, `notes`, `board` and `toBoard` glyphs from Icon.
 
-Modal and Menu target the active desktop or phone app container. Use the same controls for both shells.
+Menu uses the active desktop or phone app container. Modal renders inline by default. Supply an `origin` to portal to the app container and avoid clipping by scrolling ancestors. Use `origin={null}` to portal without an animation origin.

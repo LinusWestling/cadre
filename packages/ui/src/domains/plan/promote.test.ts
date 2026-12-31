@@ -94,6 +94,16 @@ it('carries an edited repository link into the save before promotion', async () 
 
 it('retries the recorded checkout, including the personal board', () => {
   expect(promotionDestination({ ...todo, target: '~personal' })).toBe('');
-  expect(promotionDestination({ ...todo, target: 'main', checkout: 'tree' })).toBe('tree');
+  expect(promotionDestination({ ...todo, target: 'main', checkout: 'tree' })).toBe('main');
   expect(promotionDestination(todo)).toBe('');
+});
+
+it('labels a retry by its available checkout while always submitting the verified owner', async () => {
+  const api = setup();
+  const pending = { ...todo, target: 'main', checkout: 'tree' };
+  expect(promotionDestination(pending, [{ id: 'main' }])).toBe('main');
+  expect(promotionDestination(pending, [{ id: 'tree' }])).toBe('tree');
+  await promoteTodo(api, pending, 'tree');
+  expect(api.calls.map((c) => c.method)).toEqual(['plan.promote']);
+  expect(api.calls[0]?.params).toMatchObject({ repoId: 'main' });
 });

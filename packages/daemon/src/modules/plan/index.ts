@@ -25,14 +25,18 @@ export function registerPlan(router: Router, ctx: DaemonContext, read: IssueRead
   router.register('plan.archiveTodo', (p) => plan.archive('todos', p));
   router.register('plan.deleteTodos', (p) => plan.purge('todos', p.items));
   router.register('plan.importIssues', (p) => plan.importIssues(p));
-  router.register('plan.promote', async (p) =>
-    plan.promote(
+  router.register('plan.promote', async (p) => {
+    // A durable pending promotion already has a verified owner. A removed checkout
+    // must not strand the to-do. The write queue still checks the exact target.
+    const item = plan.todos().find((t) => t.id === p.id);
+    if (item?.target && p.repoId === item.target) return plan.promote(p, sessions, false, item.checkout);
+    return plan.promote(
       { ...p, repoId: p.repoId ? await root(p.repoId) : PERSONAL_BOARD },
       sessions,
       false,
       p.repoId,
-    ),
-  );
+    );
+  });
   router.register('plan.listNotes', (p) => plan.notes(p.query));
   router.register('plan.readNote', (p) => plan.readNote(p.id));
   router.register('plan.saveNote', (p) => plan.save('notes', p));

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   type BoardColumn,
   type BoardTask,
+  emptyTaskBoard,
   type ParsedParams,
   type RepoTaskSnapshot,
   type SessionTask,
@@ -19,18 +20,7 @@ export interface RepoTasks extends TaskBoard {
 export type TaskChange = (board: RepoTasks, destination?: RepoTasks) => RepoTasks | undefined;
 export function blankBoard(repoId: string): RepoTasks {
   return {
-    repoId,
-    version: 0,
-    revision: 0,
-    columns: [
-      { id: 'backlog', name: 'Backlog', role: 'backlog', taskIds: [] },
-      { id: 'progress', name: 'In progress', role: 'progress', taskIds: [] },
-      { id: 'review', name: 'Review', role: 'review', taskIds: [] },
-      { id: 'done', name: 'Done', role: 'done', taskIds: [] },
-    ],
-    tasks: {},
-    archived: [],
-    bindings: {},
+    ...emptyTaskBoard(repoId),
     positions: {},
     receipts: {},
   };

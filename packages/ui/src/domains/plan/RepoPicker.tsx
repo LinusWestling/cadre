@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { Menu } from '../../design/Popover.tsx';
 import { useApp } from '../../state/app.tsx';
@@ -11,6 +11,7 @@ type Props = { disabled?: boolean } & (
 export function RepoPicker(props: Props) {
   const { repos = [], labelOf } = useApp();
   const [anchor, open] = useState<HTMLButtonElement>();
+  const close = useCallback(() => open(undefined), []);
   const options = [
     { id: '', label: 'No repository' },
     ...repos.filter((r) => !r.hidden || r.id === props.value).map((r) => ({ id: r.id, label: labelOf(r) })),
@@ -45,7 +46,7 @@ export function RepoPicker(props: Props) {
         <span className="ell">{label}</span>
         <Icon name="cd" size="s" />
       </button>
-      {anchor && <Menu anchor={anchor} items={items} onClose={() => open(undefined)} />}
+      {anchor && <Menu anchor={anchor} items={items} onClose={close} />}
     </>
   );
 }

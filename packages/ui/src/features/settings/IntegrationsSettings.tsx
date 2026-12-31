@@ -1,6 +1,6 @@
 import type { Connector, InstalledPlugin } from '@aieditor/shared';
 import { APP_NAME } from '@aieditor/shared';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { Segmented } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
@@ -103,6 +103,7 @@ export function IntegrationsSettings({
     setPage(next);
   };
   const usingAgent = useStartConnectorSetup();
+  const closeAdd = useCallback(() => openAdd(null), []);
   const [addAnchor, openAdd] = useState<HTMLButtonElement | null>(null);
   useEffect(() => {
     // Opening issue access must never start an MCP command or contact a saved endpoint.
@@ -182,7 +183,7 @@ export function IntegrationsSettings({
                 <Menu
                   anchor={addAnchor}
                   align="right"
-                  onClose={() => openAdd(null)}
+                  onClose={closeAdd}
                   items={[
                     { label: 'Browse catalog', icon: 'search', run: () => switchPage('discover') },
                     { label: 'Add manually', icon: 'plus', testid: 'connector-add', run: manual },

@@ -1,9 +1,15 @@
 import { PERSONAL_BOARD, type PlanTodo } from '@aieditor/shared';
 import type { ApiClient } from '../../api/client.ts';
-import { version } from './logic.ts';
+import { promotionCheckout, version } from './logic.ts';
 
-export function promotionDestination(item: PlanTodo) {
-  return item.target === PERSONAL_BOARD ? '' : (item.checkout ?? item.target ?? '');
+export function promotionDestination(item: PlanTodo, choices: { id: string }[] = []) {
+  if (!item.target || item.target === PERSONAL_BOARD) return '';
+  return (
+    promotionCheckout(
+      item,
+      choices.filter((r) => r.id === item.checkout || r.id === item.target),
+    ) || item.target
+  );
 }
 export type TodoDraft = { text: string; tags: string[]; repoId?: string | null };
 
@@ -22,7 +28,10 @@ export async function promoteTodo(
 ) {
   const saved = draft ? await api.call('plan.saveTodo', { ...version(item), ...draft }) : undefined;
   if (saved) onSaved?.(saved);
-  const project = repoId ? await api.call('repo.get', { repoId }) : undefined;
-  const { taskId } = await api.call('plan.promote', { ...version(saved ?? item), repoId });
+  const project = repoId && !item.target ? await api.call('repo.get', { repoId }) : undefined;
+  const { taskId } = await api.call('plan.promote', {
+    ...version(saved ?? item),
+    repoId: item.target === PERSONAL_BOARD ? '' : (item.target ?? repoId),
+  });
   return { project, taskId, saved };
 }

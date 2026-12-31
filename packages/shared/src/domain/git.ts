@@ -52,6 +52,8 @@ export interface RepoInfo {
 }
 
 export interface RecentRepo {
+  /** Canonical Board owner for a linked checkout. */
+  mainRepoId?: string;
   id: RepoId;
   path: string;
   name: string;

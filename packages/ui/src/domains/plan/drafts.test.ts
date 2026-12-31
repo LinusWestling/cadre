@@ -201,3 +201,14 @@ it('copies a full note on demand and prefers local edits, but never a stale save
   expect(await drafts.textForCopy({ id: 'a', revision: 2 })).toBe(note.text);
   expect(api.calls.at(-1)).toEqual({ method: 'plan.readNote', params: { id: 'a' } });
 });
+
+it('cancels archive when another edit arrives during save', async () => {
+  const { api, drafts } = setup();
+  const a = { ...emptyNote('a'), text: 'first' };
+  drafts.edit(a);
+  const pending = drafts.archive('a', a);
+  drafts.edit({ ...a, text: 'latest', repoId: 'other' });
+  expect(await pending).toBeUndefined();
+  expect(api.callsOf('plan.archiveNote')).toBe(0);
+  expect(drafts.snapshot().get('a')?.note.text).toBe('latest');
+});

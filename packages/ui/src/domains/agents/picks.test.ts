@@ -1,6 +1,7 @@
 import type { AgentBackendInfo, Settings } from '@aieditor/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  automationPickBlocked,
   draftDefaults,
   draftProvider,
   lastPick,
@@ -89,4 +90,11 @@ describe('fresh draft defaults', () => {
       'remembered',
     );
   });
+});
+
+it('requires a new pick if the run backend disappeared or resolved to a fallback', () => {
+  expect(automationPickBlocked('gemini-cli-acp', 'antigravity-acp')).toBe(true);
+  expect(automationPickBlocked('gemini-cli-acp', undefined)).toBe(true);
+  expect(automationPickBlocked('antigravity-acp', 'antigravity-acp')).toBe(false);
+  expect(automationPickBlocked(undefined, 'antigravity-acp')).toBe(false);
 });

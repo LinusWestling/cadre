@@ -58,7 +58,9 @@ export class NoteDrafts {
    */
   async archive(id: string, fallback: PlanVersion) {
     if (!(await this.flush(id))) return undefined;
-    const note = this.#all.get(id)?.note ?? fallback;
+    const draft = this.#all.get(id);
+    if (draft && draft.status !== 'saved') return;
+    const note = draft?.note ?? fallback;
     return this.#api.call('plan.archiveNote', { ...version(note), archived: true });
   }
   discard(id: string) {

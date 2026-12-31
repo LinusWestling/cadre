@@ -107,7 +107,16 @@ document.body.dataset.chatCopy = String(
     getComputedStyle(two!).opacity === '0' &&
     bubbles.offsetHeight === height,
 );
+const wrapper = document.createElement('div');
+wrapper.className = 'phone app';
+bubbles.before(wrapper);
+wrapper.append(bubbles);
+bubbles.className = 'ptranscript';
+firstMessage.className = 'msg me';
+if (Number.parseFloat(getComputedStyle(firstMessage).paddingRight) < 42)
+  document.body.dataset.chatCopy = 'false';
 flushSync(() => bubbleRoot.unmount());
+wrapper.remove();
 bubbles.remove();
 let github = false;
 let sentry = false;
@@ -508,6 +517,7 @@ void checkTasks().then(checkAccess).then(checkPhone);
 
 import { PhoneMain } from '../../src/features/phone/PhoneMain.tsx';
 import '../../src/features/phone/phone.css';
+import '../../src/features/phone/chat/chat.css';
 
 async function checkPhone() {
   // The file fixture cannot replace its own URL with the app's root path.
@@ -561,7 +571,8 @@ async function checkPhone() {
   await flush();
   const home =
     get('[data-testid=ph-repo]')?.textContent?.trim() === 'All' &&
-    phone.querySelectorAll('.navrow button').length === 3;
+    phone.querySelectorAll('.navrow button').length === 3 &&
+    !get('[data-testid=ph-new-btn]')?.hasAttribute('disabled');
   await click('[data-testid=ph-plan]');
   for (const animation of phone.getAnimations({ subtree: true }))
     if (animation.effect?.getTiming().iterations === 1) animation.finish();

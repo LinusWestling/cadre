@@ -101,7 +101,7 @@ it('copies a card including its description and criteria without exposing intern
   expect(openingPrompt(card)).toBe('');
 });
 
-import { combineBoards } from './combined.ts';
+import { checkoutFor, combineBoards } from './combined.ts';
 
 it('combines lanes without sharing ordering, archived ownership or revisions', () => {
   const base: TaskBoard = {
@@ -126,8 +126,11 @@ it('combines lanes without sharing ordering, archived ownership or revisions', (
   const result = combineBoards(
     base,
     {
-      boards: [layout],
-      active: [{ repoId: 'app', task: { ...task, id: 'a' } }],
+      boards: [base, layout],
+      active: [
+        { repoId: base.repoId, task },
+        { repoId: 'app', task: { ...task, id: 'a' } },
+      ],
       archived: [{ repoId: 'app', task: { ...task, id: 'z' } }],
     },
     (id) => id,
@@ -136,5 +139,19 @@ it('combines lanes without sharing ordering, archived ownership or revisions', (
   expect(result.board.columns[1]?.name).toBe('QA · app');
   expect(result.owner('a').revision).toBe(17);
   expect(result.owner('z').repoId).toBe('app');
+  const stale = combineBoards(base, {
+    boards: [{ ...layout, columns: [{ ...layout.columns[0]!, taskIds: ['b'] }] }],
+    active: [{ repoId: 'app', task }],
+    archived: [],
+  });
+  expect(stale.board.columns[0]?.taskIds).toEqual(['b']);
+  expect(stale.owner('b').repoId).toBe('app');
   expect(result.owner('b').columns[0]?.taskIds).toEqual(['b']);
+});
+
+it('keeps an addressable worktree for an unopened main checkout', () => {
+  const tree = { id: 'linked', mainRepoId: 'main', path: '/tree', name: 'tree', lastOpenedAt: '' };
+  expect(checkoutFor('main', [tree])).toBe(tree);
+  expect(checkoutFor('main', [{ ...tree, id: 'main' }, tree], 'linked')).toBe(tree);
+  expect(checkoutFor('other', [tree])).toBeUndefined();
 });

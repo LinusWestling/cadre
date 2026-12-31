@@ -162,8 +162,10 @@ describe('Track as task', () => {
     const repo = await newRepo();
     const checkout = path.join(dataDir, 'linked');
     repo.git('worktree', 'add', '-q', '-b', 'linked', checkout);
-    const main = await ctx.repos.open(repo.dir);
     const linked = await ctx.repos.open(checkout);
+    const mainLocation = await ctx.repos.inspect(repo.dir);
+    expect(ctx.repos.recent().find((r) => r.id === linked.id)).toMatchObject({ mainRepoId: mainLocation.id });
+    const main = await ctx.repos.open(repo.dir);
     const req = { repoId: main.id, cwd: main.path, provider: 'codex', backend: 'codex-acp' } as const;
     const first = await reg.create(req);
     const other = await reg.create({ ...req, cwd: linked.path, title: 'Unrelated' });

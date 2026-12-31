@@ -17,6 +17,7 @@ import { clampEffort } from '../../domains/agents/effort.ts';
 import { AgentPicker } from '../../domains/agents/ModelPicker.tsx';
 import { useHiddenModels } from '../../domains/agents/modelPrefs.ts';
 import {
+  automationPickBlocked,
   type DraftPreset,
   draftBackend,
   draftDefaults,
@@ -129,11 +130,17 @@ export function DraftChat({
         )
       : draftBackend(p, available, chosen[p]);
   const info = infoFor(provider);
+  const [requiredBackend, requireBackend] = useState(runDraft ? preset?.backend : undefined);
+  const needsPick = automationPickBlocked(requiredBackend, info?.backend);
   const usable = desktop ? !!info : backendReady(info).ok;
   const last = useMemo(() => lastPickFor(provider), [provider]);
   const { hidden } = useHiddenModels(provider, info?.backend);
   const defaults = draftDefaults(last, info, settings, hidden);
-  const model = pick?.provider === provider && !hidden.has(pick.model ?? '') ? pick.model : defaults.model;
+  const model = needsPick
+    ? undefined
+    : pick?.provider === provider && !hidden.has(pick.model ?? '')
+      ? pick.model
+      : defaults.model;
   const wanted = pick?.provider === provider ? pick.effort : defaults.effort;
   // What this backend takes; the wish itself is kept, so switching back restores it.
   const effort = clampEffort(wanted, info?.efforts, info?.defaultEffort);
@@ -209,7 +216,7 @@ export function DraftChat({
   );
 
   const [send, busy] = useAction(async (text: string, images?: ComposerImage[], origin?: Origin) => {
-    if (!repoId || !info || !usable) return false;
+    if (!repoId || !info || !usable || needsPick) return false;
     onStarting();
     setError('');
     const preview = { origin, text, images: images?.length ?? 0, startedAt: performance.now() };
@@ -314,6 +321,11 @@ export function DraftChat({
       )}
       <div className="ag-draft-body" hidden={busy && !!opening}>
         <div className="ag-draft-col">
+          {needsPick && (
+            <StatusNote tone="warn" title="The scheduled backend is unavailable">
+              Choose a model to replace {requiredBackend} before sending.
+            </StatusNote>
+          )}
           {error && (
             <StatusNote tone="error" title="Your task wasn’t sent">
               Your draft is still here. {error}
@@ -360,14 +372,15 @@ export function DraftChat({
               keepDraftUntilSent
               attach
               picker={
-                usable && (
+                (usable || !!(runDraft && available?.length)) && (
                   <AgentPicker
                     agents={available}
                     provider={provider}
                     model={model}
                     infoFor={infoFor}
                     onBackend={(p, b) => {
-                      if (b === infoFor(p)?.backend) return;
+                      if (b === infoFor(p)?.backend && !(needsPick && p === provider)) return;
+                      if (runDraft && p === provider) requireBackend(b);
                       setChoseAgent(true);
                       if (p === provider) setPick({ provider, model: undefined, effort: wanted });
                       const own = b === providerStatus(p, available).backend ? undefined : b;
@@ -380,6 +393,7 @@ export function DraftChat({
                       setChoseAgent(true);
                       const prev = lastPickFor(p);
                       const to = infoFor(p);
+                      if (runDraft) requireBackend(to?.backend);
                       const e =
                         (m ? prev.efforts?.[m] : undefined) ??
                         (p === provider
@@ -430,9 +444,11 @@ export function DraftChat({
                   ? 'Starting session…'
                   : !repoId
                     ? 'Choose a project first'
-                    : !usable
-                      ? 'Set up an agent to send'
-                      : undefined
+                    : needsPick
+                      ? 'Choose a model to continue'
+                      : !usable
+                        ? 'Set up an agent to send'
+                        : undefined
               }
               onUnsent={onUnsent}
               {...(onDiscard

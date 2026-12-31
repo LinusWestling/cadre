@@ -51,7 +51,9 @@ it('keeps Agent access with the page actions and out of the view switch', () => 
 
 it('names the access scope in a heading and summarises what a save would change', () => {
   const tab = readFileSync(new URL('PlanWorkspace.tsx', import.meta.url), 'utf8');
-  const dialog = tab.slice(tab.indexOf('function Access('), tab.indexOf('export function PlanTab'));
+  const dialog = tab.slice(tab.indexOf('function Access('), tab.indexOf('export function PlanWorkspace'));
+  expect(dialog).toContain('All repositories');
+  expect(dialog).toContain('This repository');
   expect(dialog.indexOf('All repositories')).toBeLessThan(dialog.indexOf('This repository'));
   expect(dialog).toContain('plan-access-summary');
   expect(dialog).toContain('accessChanges(before, levels)');

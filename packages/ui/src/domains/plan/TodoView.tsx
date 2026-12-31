@@ -403,7 +403,7 @@ function Edit({
             </label>
             <div className="plan-label">
               Repository · optional
-              <RepoPicker value={repoId} onChange={link} />
+              <RepoPicker disabled={busy} value={repoId} onChange={link} />
             </div>
           </form>
         </Modal>
@@ -452,14 +452,14 @@ function Promote({
 }) {
   const { api, repos, labelOf, toast } = useApp();
   // A retry stays at the destination the first attempt recorded; a new promotion starts personal.
-  const [id, choose] = useState(promotionDestination(item));
+  const [id, choose] = useState(promotionDestination(item, repos));
   const text = draft?.text ?? item.text;
   const tooLong = text.length > TASK_LIMITS.title;
-  const destination = repos.find((r) => r.id === id);
+  const destination = repos.find((r) => r.id === id || r.mainRepoId === id);
   const [create, busy] = useAction(async () => {
     const result = await promoteTodo(api, item, id, draft, saved);
     done();
-    const board = result.project?.id ?? PERSONAL_BOARD;
+    const board = result.project?.id ?? item.target ?? PERSONAL_BOARD;
 
     show(result.taskId, board);
     toast('Task created', 'info', {
@@ -491,10 +491,11 @@ function Promote({
         <b>{text}</b>
         {item.target && <span className="t2">Retrying at the destination of the first attempt.</span>}
         {tooLong && <span role="alert">Shorten the title to {TASK_LIMITS.title} characters first.</span>}
-        {item.target ? null : <RepoPicker value={id} onChange={choose} />}
+        {item.target ? null : <RepoPicker disabled={busy} value={id} onChange={choose} />}
         {/* The destination is confirmed here, before anything is saved or created. */}
         <div className="plan-destination">
-          Destination → Board · {destination ? labelOf(destination) : 'No repository'}
+          Destination → Board ·{' '}
+          {destination ? labelOf(destination) : id ? 'Original repository' : 'No repository'}
           <span className="t2">
             {draft ? 'Save your edits and create a linked task.' : 'Create a linked task using this title.'}
           </span>

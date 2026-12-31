@@ -11,7 +11,7 @@ export function useApp() {
     commitAppearance: async () => {
       document.body.dataset.applied = 'yes';
     },
-    repo: { id: document.body.dataset.repo ?? 'checkout' },
+    repo: document.querySelector('.phone.app') ? null : { id: document.body.dataset.repo ?? 'checkout' },
     setRepo: (repo: { id: string }) => {
       document.body.dataset.repo = repo.id;
     },

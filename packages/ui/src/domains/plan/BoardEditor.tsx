@@ -45,9 +45,10 @@ export function BoardEditor({
   const [title, name] = useState(initial?.title ?? '');
   const [description, describe] = useState(initial?.description ?? '');
   const [criteria, edit] = useState(initial?.criteria ?? []);
-  const [link, setLink] = useState(initial ? board.repoId : PERSONAL_BOARD);
+  const sourceId = repo?.id ?? board.repoId;
+  const [link, setLink] = useState(initial ? sourceId : PERSONAL_BOARD);
   const destination = useBoard(link);
-  const targetBoard = link === board.repoId ? board : destination.data;
+  const targetBoard = link === sourceId ? board : destination.data;
   const transferring = !!initial && !!targetBoard && targetBoard.repoId !== board.repoId;
   const [choice, select] = useState(column);
   const dest = targetBoard?.columns.some((c) => c.id === choice)
@@ -85,7 +86,7 @@ export function BoardEditor({
     };
     if (initial) {
       await api.call('session.changeBoard', {
-        repoId: board.repoId,
+        repoId: sourceId,
         change: {
           kind: 'edit',
           taskId: initial.id,
@@ -197,7 +198,7 @@ export function BoardEditor({
           {initial?.sessionIds.length ? (
             <span className="t2 sm">Linked chats keep this task in its repository.</span>
           ) : null}
-          {link !== board.repoId && destination.error && (
+          {link !== sourceId && destination.error && (
             <button type="button" className="btn" onClick={() => destination.reload().catch(() => {})}>
               Retry loading columns
             </button>

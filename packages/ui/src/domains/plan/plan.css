@@ -86,7 +86,7 @@
 .plan-phone .board-lane{scroll-snap-align:start;padding-bottom:100px}
 .plan-phone .board-face{min-height:48px}
 
-.plan-phone:has(.plan-notes[data-editing=true]:not([style*="display: none"])) .plan-fab{display:none}
+.plan-phone[data-mode=notes]:has(.plan-notes[data-editing=true]) .plan-fab{display:none}
 .plan-phone .note-list,.plan-phone .plan-todos{padding-bottom:calc(86px + var(--ph-inset-b))}
 .phone.app .plan-link,.phone.app .board-controls :is(select,button),.phone.app .pop .it{min-height:44px}
 .phone.app .plan-head :is(input,textarea,select){min-height:44px;font-size:16px}

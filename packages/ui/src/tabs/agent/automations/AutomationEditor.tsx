@@ -462,7 +462,10 @@ export function AutomationEditor({
                   model={draft.model}
                   infoFor={infoFor}
                   onBackend={(p, backend) => {
-                    if (backend === infoFor(p)?.backend) return;
+                    if (backend === infoFor(p)?.backend) {
+                      if (p === draft.provider && draft.backend !== backend) update({ backend });
+                      return;
+                    }
                     setBackends((current) => ({ ...current, [p]: backend }));
                     if (p === draft.provider) update({ backend, model: undefined, effort: undefined });
                   }}

@@ -158,3 +158,39 @@ it('exposes hidden formatting in issue titles and rejects mismatched manual impo
   });
   expect(ctx.plan.todos()).toEqual([]);
 });
+
+it('refuses a personal Board grant even for the desktop', async () => {
+  const { ctx, router, call, events } = await testContext();
+  registerPlan(router, ctx, async () => []);
+  expect(
+    await call('plan.setAccess', {
+      repoId: '~personal',
+      revision: 0,
+      board: 'admin',
+      notes: 'none',
+      todos: 'none',
+    }),
+  ).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+  expect(ctx.plan.access.revision).toBe(0);
+  expect(events.some((e) => e.topic === 'plan.access')).toBe(false);
+  expect(
+    await call('plan.setAccess', {
+      repoId: 'repo',
+      revision: 0,
+      board: 'admin',
+      notes: 'none',
+      todos: 'none',
+    }),
+  ).toMatchObject({ ok: true, result: { boards: { repo: 'admin' } } });
+  expect(events.at(-1)?.topic).toBe('plan.access');
+});
+it('resumes a recorded promotion when its checkout no longer exists', async () => {
+  const { ctx, router, call, sessions } = await testContext();
+  registerPlan(router, ctx, async () => []);
+  const item = await ctx.plan.save('todos', { ...note(), text: 'Retry me' });
+  vi.spyOn(sessions, 'createBoardTask').mockRejectedValueOnce(Error('interrupted'));
+  const p = { id: item.id, revision: 1, repoId: 'main' };
+  await expect(ctx.plan.promote(p, sessions, false, 'removed')).rejects.toThrow('interrupted');
+  expect(await call('plan.promote', p)).toMatchObject({ ok: true });
+  expect(Object.values(sessions.board('main').tasks)).toHaveLength(1);
+});
