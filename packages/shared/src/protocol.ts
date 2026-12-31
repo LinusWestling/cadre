@@ -112,8 +112,6 @@ export const HTTP = {
   sessionImages: '/api/session-images/',
   /** Signed URLs for local files opened from a chat message. */
   sessionFiles: '/api/session-files/',
-  /** Empty document that supplies the inherited policy of the desktop's HTML sandbox. */
-  chatHtmlFrame: '/api/chat-html-frame',
   /** Claude native hooks (loopback only + per-session token). */
   claudeHooks: '/hooks/claude/',
 } as const;

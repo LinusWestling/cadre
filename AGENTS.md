@@ -167,8 +167,9 @@ in the app's Preview tab before anything else:
 - Save it inside the checkout you work in, in a folder git does not ignore, as a type Preview shows
   (`packages/daemon/src/modules/preview/kinds.ts`). Not in a temp folder. Leave it out of the commit unless it belongs there.
 - Link it in your reply with its absolute path: `[Open the wireframe](preview:/abs/path/wireframe.html)`.
-- HTML files run their inline scripts in an isolated frame (no storage, no network, no access to the app). A page
-  that loads scripts from files or needs a server goes through a dev server: start it from inside the checkout as
+- HTML files run in an isolated frame (no storage, no network, no access to the app). Scripts, styles, images and
+  fonts load by relative path from the page's folder and below, also at runtime. Preview names what did not load.
+  A page that uses `fetch`, a CDN, workers or a server goes through a dev server: start it from inside the checkout as
   a background task that keeps running, and say it is under Preview → Dev server. Use `dev_preview` on the visible page.
   On Windows use a loopback listener in this checkout. If Windows blocks discovery, stop your own background
   server, add a run configuration to `.cadre/run.json` and ask the user to press Start there.

@@ -12,6 +12,17 @@ export const previewMethods = {
     'desktop',
   ),
   /**
+   * Open an HTML file, with the files beside it, on the isolated preview origin. `url` is the frame to show.
+   * `chatUrl` is the desktop's grant from `session.fileUrl`. `preview.missing` names what the page did not get.
+   */
+  'preview.page': def<{ id: string; url: string }>()(
+    z.union([
+      z.strictObject({ repoId, path: relPath }),
+      z.strictObject({ chatUrl: z.string().min(1).max(16_384) }),
+    ]),
+    'desktop',
+  ),
+  /**
    * Where does a file named by a `preview:` link live? Absolute paths are looked up as given; relative ones are
    * tried in this repo, in repositories nested inside it, then in the other recent repos. `repoId` is set when the
    * folder is a known repository (otherwise the desktop app opens it from `abs`).

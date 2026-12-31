@@ -67,7 +67,7 @@ describe('a remote host, as the iPhone app uses it', () => {
     });
 
   it('serves no UI to a remote host, and the whole UI on loopback', async () => {
-    for (const pathname of ['/', '/index.html', '/assets/index.js', '/api/chat-html-frame', '/sw.js']) {
+    for (const pathname of ['/', '/index.html', '/assets/index.js', '/sw.js']) {
       const remote = await fetchAs(HOST, pathname);
       expect({ pathname, status: remote.status }).toEqual({ pathname, status: 404 });
       expect(remote.body).not.toContain('Desktop shell');

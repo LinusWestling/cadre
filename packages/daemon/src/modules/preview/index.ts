@@ -5,13 +5,14 @@ import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import { readJson, writeJson } from '../../core/jsonFile.ts';
 import { nearbyFile, sensitivePath } from '../../core/linkedFiles.ts';
-import { isSkippedDir, isWithin, resolveInside } from '../../core/paths.ts';
+import { isSkippedDir, isWithin, resolveInside, resolveOutsideGit } from '../../core/paths.ts';
 import type { Router } from '../../core/router.ts';
 import { Signer } from '../../core/signing.ts';
 import { git } from '../git/runner.ts';
 import { commandOutputs } from './commandOutputs.ts';
 import { createFilesRoute, signedFileUrl } from './files.ts';
 import { isPreviewable, kindOf, linkedKind } from './kinds.ts';
+import { PageServer } from './pages.ts';
 
 export { linkedKind };
 
@@ -28,9 +29,13 @@ interface StoredOutput {
 /**
  * Preview tab backend (D11): the file list, the agent-outputs feed and signed file URLs.
  * Files are served by `files.ts` from /api/files/ with a sandboxing CSP; HTML and SVG are never
- * executed on the app origin.
+ * executed on the app origin. An HTML page runs on the isolated origin of `pages.ts`.
  */
-export function registerPreview(router: Router, ctx: DaemonContext): void {
+export function registerPreview(
+  router: Router,
+  ctx: DaemonContext,
+  opts: { chatFile?: (link: string) => Promise<string | null> } = {},
+): void {
   const signer = new Signer();
   const store = path.join(ctx.config.dataDir, 'preview-outputs.json');
   let outputs: StoredOutput[] = [];
@@ -43,6 +48,8 @@ export function registerPreview(router: Router, ctx: DaemonContext): void {
     () => undefined,
   );
   ctx.httpRoutes.push(createFilesRoute(signer, ctx.repos));
+  const pages = new PageServer((pageId, files) => ctx.bus.emit('preview.missing', { pageId, files }));
+  ctx.onStop.push(() => pages.stop());
 
   const item = async (repoRoot: string, o: StoredOutput): Promise<PreviewItem | null> => {
     const abs = await resolveInside(repoRoot, o.path).catch(() => null);
@@ -234,7 +241,7 @@ export function registerPreview(router: Router, ctx: DaemonContext): void {
     const isFile = async (p: string) => (await stat(p).catch(() => null))?.isFile() ?? false;
     // The repository a file belongs to is its git toplevel, which may be nested inside `repo`.
     const found = async (abs: string) => {
-      const top = (await git(path.dirname(abs), ['rev-parse', '--show-toplevel']).catch(() => '')).trim();
+      const top = await toplevel(abs);
       const owner = [repo, ...known].find((r) =>
         top ? r.path === top : r.kind === 'folder' && isWithin(r.path, abs),
       );
@@ -260,7 +267,23 @@ export function registerPreview(router: Router, ctx: DaemonContext): void {
     if (!st?.isFile()) fail('not_found', 'not a file');
     return signedFileUrl(signer, repoId, path.relative(repo.path, abs));
   });
+
+  router.register('preview.page', async (target) => {
+    if ('chatUrl' in target) {
+      const file = (await opts.chatFile?.(target.chatUrl)) ?? fail('not_found', 'File is unavailable');
+      // Outside a checkout there is no saying what else lies in the folder: the page gets only itself.
+      return pages.open(file, await toplevel(file));
+    }
+    const repo = await ctx.repos.requireLocation(target.repoId);
+    const abs = await resolveOutsideGit(repo.path, target.path);
+    if (!(await stat(abs).catch(() => null))?.isFile()) fail('not_found', 'not a file');
+    return pages.open(abs, repo.path);
+  });
 }
+
+/** The checkout a file belongs to, or null outside any. */
+const toplevel = async (abs: string): Promise<string | null> =>
+  (await git(path.dirname(abs), ['rev-parse', '--show-toplevel']).catch(() => '')).trim() || null;
 
 /** Git repositories nested inside `root` (git lists an untracked one as a single `dir/` entry). */
 async function nestedRepos(root: string): Promise<string[]> {

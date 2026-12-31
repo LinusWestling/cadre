@@ -71,7 +71,10 @@ function bytes(range: string | undefined, size: number): { start: number; end: n
   return start <= end ? { start, end } : null;
 }
 
-export function registerSessionFiles(router: Router, ctx: DaemonContext, signer: Signer): void {
+/** The absolute path behind a desktop's `session.fileUrl` link, or null when the link no longer holds. */
+export type ChatFile = (link: string) => Promise<string | null>;
+
+export function registerSessionFiles(router: Router, ctx: DaemonContext, signer: Signer): ChatFile {
   router.register('session.fileUrl', async ({ sessionId, path: input }, caller) => {
     const session = ctx.sessions.get(sessionId) ?? fail('not_found', 'No such session');
     if (caller.role === 'device' && (!caller.deviceId || !ctx.auth.devices.has(caller.deviceId))) {
@@ -277,4 +280,12 @@ export function registerSessionFiles(router: Router, ctx: DaemonContext, signer:
       await handle.close().catch(() => {});
     }
   });
+
+  return async (link) => {
+    const url = URL.canParse(link, ORIGIN) ? new URL(link, ORIGIN) : null;
+    const opened = url && url.origin === ORIGIN ? await openSigned(url) : null;
+    if (!opened || typeof opened === 'number') return null;
+    await opened.handle.close().catch(() => {});
+    return opened.file;
+  };
 }

@@ -34,7 +34,7 @@ const CSP = [
   "frame-ancestors 'none'",
   "base-uri 'none'",
   "form-action 'none'",
-  // Dev-server previews live on their own loopback origins (one port each).
+  // Dev-server previews and HTML files live on their own loopback origins.
   'frame-src http://127.0.0.1:* http://localhost:*',
   "worker-src 'self'",
 ].join('; ');
@@ -69,38 +69,6 @@ export function createHttpHandler(deps: HttpDeps) {
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405).end();
-      return;
-    }
-    if (url.pathname === HTTP.chatHtmlFrame) {
-      // No request data, file bytes or scripts here. The app sets only the sandboxed child's
-      // srcdoc (HTML shown in Preview). It inherits this policy, and frame-src
-      // also blocks navigating that child away. base-uri allows only `about:` so a page's own
-      // `<base href="about:srcdoc">` keeps its `#section` links inside the page.
-      res.writeHead(200, {
-        'content-type': 'text/html; charset=utf-8',
-        'cache-control': 'no-store',
-        'x-dns-prefetch-control': 'off',
-        'cross-origin-resource-policy': 'same-origin',
-        'content-security-policy': [
-          "default-src 'none'",
-          "frame-ancestors 'self'",
-          "frame-src 'none'",
-          'base-uri about:',
-          "form-action 'none'",
-          "connect-src 'none'",
-          "worker-src 'none'",
-          "script-src 'unsafe-inline'",
-          "style-src 'unsafe-inline'",
-          'img-src data:',
-          'font-src data:',
-          'media-src data:',
-          "webrtc 'block'",
-        ].join('; '),
-      });
-      res.end(
-        '<!doctype html><style>body{margin:0}iframe{display:block;width:100%;height:100vh;border:0}</style>' +
-          '<iframe title="HTML content" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>',
-      );
       return;
     }
     await serveStatic(deps.uiDir, url.pathname, res);
