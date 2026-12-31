@@ -1,3 +1,5 @@
+import { APP_NAME, type ConnectStatus } from '@aieditor/shared';
+
 /** A subscription can exist while the desktop still blocks delivery. */
 export function pushStatus(subscribed: boolean, allowed?: boolean) {
   if (!subscribed) return 'off';
@@ -5,3 +7,52 @@ export function pushStatus(subscribed: boolean, allowed?: boolean) {
 }
 export const approvalHint =
   'On your desktop, open Settings → Remote & devices and allow notifications for this phone.';
+
+type Tone = 'ok' | 'run' | 'warn' | 'idle';
+
+/** What the desktop says about Connect while it is on. */
+export function connectSummary(s: ConnectStatus): { title: string; text: string; tone: Tone } {
+  if (s.needsPlan)
+    return {
+      title: 'A subscription is needed',
+      text: 'Your phones stay paired and connect again when it is active.',
+      tone: 'warn',
+    };
+  if (s.link === 'idle')
+    return {
+      title: 'Connect is on',
+      text: 'Pair a phone to reach this computer from anywhere.',
+      tone: 'idle',
+    };
+  if (s.link === 'ready')
+    return {
+      title: 'Connect is on',
+      text: `Your ${s.phones === 1 ? 'phone' : 'phones'} can reach this computer while it is awake and online.`,
+      tone: 'ok',
+    };
+  if (s.link === 'connecting')
+    return { title: 'Connecting…', text: 'This takes a few seconds.', tone: 'run' };
+  return {
+    title: 'Not connected',
+    text: 'Check the internet connection. It is tried again by itself.',
+    tone: 'warn',
+  };
+}
+
+/** Why an open QR ended, in words for the person holding the phone. */
+export const connectPairingEnd = {
+  expired: 'This code is no longer valid. Show a new one.',
+  tampered: 'Something other than your phone answered. Nothing was paired. Show a new code and try again.',
+  failed: `The phone could not be paired. Show a new code and try again, or restart ${APP_NAME}.`,
+};
+
+/** The three prices exist in these currencies. Euro where it is used, US dollars everywhere else. */
+export function checkoutCurrency(locale: string): 'SEK' | 'EUR' | 'USD' {
+  const euro = 'AT BE BG CY DE EE ES FI FR GR HR IE IT LT LU LV MT NL PT SI SK'.split(' ');
+  try {
+    const { region } = new Intl.Locale(locale).maximize();
+    return region === 'SE' ? 'SEK' : euro.includes(region ?? '') ? 'EUR' : 'USD';
+  } catch {
+    return 'USD';
+  }
+}
