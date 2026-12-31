@@ -1,4 +1,10 @@
-import { type Appearance, type AppearancePatch, type Skin, skins } from '../../state/appearance.ts';
+import {
+  type Appearance,
+  type AppearancePatch,
+  mergeAppearance,
+  type Skin,
+  skins,
+} from '../../state/appearance.ts';
 
 type Look = Pick<Appearance, 'theme' | 'skin' | 'hue' | 'off'>;
 export type LookPatch = Partial<Look>;
@@ -27,5 +33,50 @@ export function surpriseLook(value: Appearance, hues: number[], random = Math.ra
     skin: pick<Skin>(skins.filter((skin) => skin !== value.skin)),
     hue: pick(hues.filter((hue) => value.off || hue !== value.hue)),
     off: false,
+  };
+}
+
+/**
+ * Looks applied on click, one after the other. A click can arrive while the previous one is still saving, so
+ * each change and its undo are worked out from what is really saved when its turn comes. A failed save leaves
+ * the last undo in place. Both actions resolve to whether there is something to undo.
+ */
+export function lookEditor(commit: (patch: LookPatch) => Promise<void>) {
+  let saved: Appearance;
+  let undo: LookPatch | null = null;
+  let waiting = 0;
+  let queue: Promise<unknown> = Promise.resolve();
+  function enqueue(step: () => Promise<void>): Promise<boolean> {
+    waiting++;
+    const run = queue
+      .then(step)
+      .then(() => undo !== null)
+      .finally(() => {
+        waiting--;
+      });
+    queue = run.catch(() => {});
+    return run;
+  }
+  async function apply(patch: LookPatch) {
+    const change = lookChange(saved, patch);
+    if (!change) return null;
+    await commit(change.next);
+    saved = mergeAppearance(saved, change.next);
+    return change.undo;
+  }
+  return {
+    /** The app's appearance, which can also change elsewhere. Ignored while changes are on their way. */
+    sync(value: Appearance) {
+      if (!waiting) saved = value;
+    },
+    edit: (patch: LookPatch | ((value: Appearance) => LookPatch)) =>
+      enqueue(async () => {
+        undo = (await apply(typeof patch === 'function' ? patch(saved) : patch)) ?? undo;
+      }),
+    undo: () =>
+      enqueue(async () => {
+        if (undo) await apply(undo);
+        undo = null;
+      }),
   };
 }

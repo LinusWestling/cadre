@@ -3,41 +3,39 @@ import { useAction } from '../../api/action.ts';
 import { Segmented } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { useApp } from '../../state/app.tsx';
-import { type AppearancePatch, skins } from '../../state/appearance.ts';
+import { skins } from '../../state/appearance.ts';
 import { styles, Thumbnail } from './AppearancePreview.tsx';
-import { type LookPatch, lookChange, surpriseLook } from './quickLook.ts';
+import { type LookPatch, lookEditor, surpriseLook } from './quickLook.ts';
 import { AccentSwatches, hues } from './ThemeControl.tsx';
 import './appearance.css';
 
 /** The profile menu's look controls. A click changes the app at once; Undo takes back the last one. */
 export function QuickAppearance({ onMore }: { onMore: () => void }) {
   const { appearance, commitAppearance } = useApp();
-  const [undo, setUndo] = useState<LookPatch | null>(null);
+  const [editor] = useState(() => lookEditor(commitAppearance));
+  editor.sync(appearance);
+  const [canUndo, setCanUndo] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const [commit] = useAction(async (patch: LookPatch, back: LookPatch | null) => {
+  const [run] = useAction(async (change: () => Promise<boolean>) => {
     try {
-      await commitAppearance(patch);
+      setCanUndo(await change());
     } catch {
       throw new Error('Could not save appearance. Please try again.');
     }
-    setUndo(back);
   });
-  const edit = (patch: AppearancePatch) => {
-    const change = lookChange(appearance, patch);
-    if (change) void commit(change.next, change.undo);
-  };
+  const edit = (patch: LookPatch) => void run(() => editor.edit(patch));
   return (
     <div className="look look-now" data-testid="quick-appearance" ref={root}>
       <div className="look-label">
         <b>Appearance</b>
-        {undo && (
+        {canUndo && (
           <button
             type="button"
             className="btn ghost sm"
             onClick={() => {
               // The button goes away with the undo: keep keyboard focus in the menu.
               root.current?.querySelector<HTMLElement>('.seg button')?.focus();
-              void commit(undo, null);
+              void run(editor.undo);
             }}
           >
             Undo
@@ -74,7 +72,7 @@ export function QuickAppearance({ onMore }: { onMore: () => void }) {
         <button
           type="button"
           className="btn ghost sm"
-          onClick={() => edit(surpriseLook(appearance, Object.values(hues)))}
+          onClick={() => void run(() => editor.edit((value) => surpriseLook(value, Object.values(hues))))}
         >
           <Icon name="shuffle" size="s" />
           Surprise me
