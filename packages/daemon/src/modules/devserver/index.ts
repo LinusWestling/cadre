@@ -274,23 +274,47 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
     return f.proxyStart;
   }
 
+  /** A kill in progress: a second caller (Stop, then quit) waits for it instead of finding the shell gone. */
+  const dying = new WeakMap<ChildProcess, Promise<void>>();
+
   async function killTree(r: Run): Promise<void> {
     const p = r.proc;
+    if (!p) return;
+    const pending = dying.get(p);
+    if (pending) return pending;
     // No pid: the spawn failed, nothing runs (and kill() would signal pid 0, our own process group).
-    if (!p?.pid || p.exitCode !== null || p.signalCode !== null) return;
+    if (!p.pid || p.exitCode !== null || p.signalCode !== null) return;
+    const done = endTree(p, p.pid);
+    dying.set(p, done);
+    return done;
+  }
+
+  async function endTree(p: ChildProcess, pid: number): Promise<void> {
     const exited = new Promise<void>((resolve) => p.once('exit', () => resolve()));
+    const group = process.platform !== 'win32';
     const send = (sig: NodeJS.Signals) => {
       try {
-        if (process.platform !== 'win32' && p.pid) process.kill(-p.pid, sig);
+        if (group) process.kill(-pid, sig);
         else p.kill(sig);
       } catch {
         /* already gone */
       }
     };
+    const left = () => {
+      try {
+        return group && process.kill(-pid, 0);
+      } catch {
+        return false;
+      }
+    };
+    const deadline = performance.now() + KILL_GRACE_MS;
     send('SIGTERM');
     const timer = setTimeout(() => send('SIGKILL'), KILL_GRACE_MS);
     await exited;
     clearTimeout(timer);
+    // The shell can be gone before what it started: that gets the rest of the grace period, then the same end.
+    while (left() && performance.now() < deadline) await new Promise((res) => setTimeout(res, 50));
+    if (left()) send('SIGKILL');
   }
 
   async function findConfig(repoId: string, configId: string) {
@@ -368,21 +392,24 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
 
   async function waitReady(r: Run, proc: ChildProcess): Promise<void> {
     const deadline = Date.now() + READY_TIMEOUT_MS;
-    while (r.proc === proc && proc.exitCode === null && Date.now() < deadline) {
+    // Over as soon as the run is stopped or gone. A process ended by a signal has no exit code, so that alone
+    // would keep probing, and adopt whatever listens on the port next.
+    const starting = () => r.proc === proc && r.status === 'starting' && !r.stopping;
+    while (starting() && Date.now() < deadline) {
       for (const host of ['127.0.0.1', '::1']) {
         if (await probe(host, r.config.port)) {
           r.target = { host, port: r.config.port };
-          r.proxy = await startPreviewProxy({
+          const proxy = await startPreviewProxy({
             signer,
             scope: r.scope,
             target: () => r.target,
             allowedHosts,
           });
-          if (r.proc !== proc || proc.exitCode !== null) {
-            void r.proxy.close();
-            r.proxy = undefined;
+          if (!starting()) {
+            void proxy.close();
             return;
           }
+          r.proxy = proxy;
           r.status = 'running';
           publish(r);
           return;
@@ -390,7 +417,7 @@ export function registerDevServer(router: Router, ctx: DaemonContext, opts: DevS
       }
       await new Promise((res) => setTimeout(res, 300));
     }
-    if (r.proc === proc && proc.exitCode === null) {
+    if (starting()) {
       append(
         r,
         `\nNothing listened on port ${r.config.port} after ${READY_TIMEOUT_MS / 1000}s. Stopping it.\n`,

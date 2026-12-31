@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, rename, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { EventMap, EventTopic } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
@@ -475,6 +475,53 @@ describe('fs methods', () => {
       error: { code: 'forbidden' },
     });
     expect(await call('fs.write', { path: '.git/hooks/pre-commit', content: 'x' })).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
+  });
+
+  it('refuses to write through a link to a file that does not exist yet outside the checkout', async () => {
+    const { repo, call } = await setup();
+    const outside = await tempDir();
+    await symlink(path.join(outside, 'created'), path.join(repo.dir, 'dangling'));
+    await symlink('dangling', path.join(repo.dir, 'chain'));
+    for (const name of ['dangling', 'chain']) {
+      expect(await call('fs.write', { path: name, content: 'x' }), name).toMatchObject({
+        ok: false,
+        error: { code: 'forbidden' },
+      });
+    }
+    await expect(stat(path.join(outside, 'created'))).rejects.toThrow('ENOENT');
+    // A link whose missing target stays inside the checkout is an ordinary write.
+    await symlink('later.txt', path.join(repo.dir, 'inside'));
+    expect(await call('fs.write', { path: 'inside', content: 'x' })).toMatchObject({ ok: true });
+    expect(await readFile(path.join(repo.dir, 'later.txt'), 'utf8')).toBe('x');
+  });
+
+  it('still lets Git remove a link that leads outside the checkout, without touching the target', async () => {
+    const { repo, call } = await setup();
+    const outside = await tempDir();
+    await writeFile(path.join(outside, 'secret'), 's');
+    await symlink(path.join(outside, 'gone'), path.join(repo.dir, 'dangling'));
+    await symlink(path.join(outside, 'secret'), path.join(repo.dir, 'live'));
+    expect(await call('git.discard', { paths: ['dangling', 'live'] })).toMatchObject({ ok: true });
+    await expect(lstat(path.join(repo.dir, 'dangling'))).rejects.toThrow('ENOENT');
+    await expect(lstat(path.join(repo.dir, 'live'))).rejects.toThrow('ENOENT');
+    expect(await readFile(path.join(outside, 'secret'), 'utf8')).toBe('s');
+  });
+
+  it('keeps git internals closed under another spelling or through a link', async () => {
+    const { repo, call } = await setup();
+    await symlink('.git', path.join(repo.dir, 'meta'));
+    for (const caller of [device, desktop]) {
+      // On a case-sensitive disk `.GIT` names nothing, which is as closed as it gets.
+      for (const file of ['.GIT/config', 'meta/config']) {
+        const r = await call('fs.read', { path: file }, caller);
+        expect(r.ok, file).toBe(false);
+      }
+      expect((await call('fs.list', { dir: 'meta' }, caller)).ok).toBe(false);
+    }
+    expect(await call('fs.write', { path: 'meta/hooks/pre-commit', content: 'x' })).toMatchObject({
       ok: false,
       error: { code: 'forbidden' },
     });

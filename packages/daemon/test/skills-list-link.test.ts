@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { lstat, mkdir, readFile, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { APP_NAME, type SkillInfo } from '@aieditor/shared';
@@ -366,5 +367,22 @@ describe('link helpers', () => {
     expect(removeExcludeLine(a, '/.claude/skills/a')).toBe('node_modules\n');
     expect(removeExcludeLine(a, '/.claude/skills/zzz')).toBe(a);
     expect(addExcludeLine('', '/.claude/skills/a')).toBe(`# ${APP_NAME} skill links\n/.claude/skills/a\n`);
+  });
+});
+
+describe('skills in a plain folder (no git repository)', () => {
+  it('links and unlinks without failing on the missing info/exclude', async () => {
+    const folder = path.join(h.home, 'workspace');
+    await mkdir(path.join(folder, 'app'), { recursive: true });
+    execFileSync('git', ['init', '-q'], { cwd: path.join(folder, 'app') });
+    await writeSkill(path.join(folder, '.agents', 'skills'), 'deploy', skillText('deploy', 'Ship it'));
+    const opened = await h.rpc('repo.open', { path: folder, folder: true });
+    expect(opened.kind).toBe('folder');
+
+    const args = { repoId: opened.id, name: 'deploy', scope: 'repo' } as const;
+    const linked = await h.rpc('skills.link', args);
+    expect(byName(linked, 'deploy', 'repo')?.claude).toBe('linked');
+    const unlinked = await h.rpc('skills.unlink', args);
+    expect(byName(unlinked, 'deploy', 'repo')?.claude).toBe('missing');
   });
 });

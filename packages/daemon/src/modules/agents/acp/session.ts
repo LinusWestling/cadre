@@ -275,6 +275,12 @@ export class AcpSession implements BackendSession {
 
   async #drain(): Promise<void> {
     if (this.#steering || this.#closing) return;
+    if (this.#proc.peer.closed) {
+      // It takes nothing more, so the queue waits for #onExit. stdout can close before the exit event:
+      // give that time to report its code, then stop a process that stayed without a connection.
+      setTimeout(() => this.#retireConnection('The agent closed its connection.'), 500).unref();
+      return;
+    }
     // Any urgent turn can interrupt the active one. Recheck the whole queue before
     // choosing an interrupt, steering or dispatch, including requeued steering fallbacks.
     this.#dropRevoked();
@@ -674,7 +680,9 @@ export class AcpSession implements BackendSession {
 
   #onExit(): void {
     this.#permissions.cancelAll();
-    for (const t of this.#queue.splice(0)) t.reject(new Error('agent exited'));
+    // Still queued here: the CLI never saw these.
+    for (const t of this.#queue.splice(0))
+      t.reject(Object.assign(new Error('agent exited'), { notSent: true }));
     if (this.#closing) return;
     const code =
       this.#proc.exitCode ?? (this.#proc.exitSignal === 'SIGKILL' ? 137 : this.#proc.exitSignal ? 143 : null);

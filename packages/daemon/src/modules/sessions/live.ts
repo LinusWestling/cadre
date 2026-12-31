@@ -226,10 +226,25 @@ export class LiveSessionRegistry implements SessionRegistry {
     return this.#catalog.probeAll(force);
   }
 
+  /**
+   * A CLI launched with the old model or effort is switched once it is up. Before the launch the change is just
+   * recorded, and the launch takes it. False: a later choice took this one's place, or it is already in force.
+   */
+  async #takesPick(e: Entry, kind: 'model' | 'effort', value: string): Promise<boolean> {
+    if (!e.starting || !e.launched) return true;
+    e.picked = { ...e.picked, [kind]: value };
+    await e.starting;
+    if (this.#store.get(e.summary.id) !== e) fail('conflict', 'The session closed during the change.');
+    if (e.picked?.[kind] !== value) return false;
+    delete e.picked[kind];
+    return e.summary[kind] !== value;
+  }
+
   async setModel(sessionId: string, model: string, opts: RelaunchOpts = {}): Promise<SessionSummary> {
     const e = this.#store.require(sessionId);
     if (e.childExternalId) fail('unsupported', "a sub-agent uses its parent's model");
-    if (e.summary.model === model) return e.summary;
+    if ((e.picked?.model ?? e.summary.model) === model) return e.summary;
+    if (!(await this.#takesPick(e, 'model', model))) return e.summary;
     if (!e.live) {
       // Not running: used when it starts again (retry / resume).
       this.#update(e, { model });
@@ -246,10 +261,11 @@ export class LiveSessionRegistry implements SessionRegistry {
     const e = this.#store.require(sessionId);
     if (e.childExternalId) fail('unsupported', "a sub-agent uses its parent's effort");
     if (!EFFORT_ID_RE.test(effort)) fail('bad_request', 'not an effort level');
-    if (e.summary.effort === effort) return e.summary;
+    if ((e.picked?.effort ?? e.summary.effort) === effort) return e.summary;
     const levels = await this.#catalog.effortLevels(e.summary.backend);
     if (levels && !levels.includes(effort))
       fail('bad_request', `${e.summary.backend} takes these effort levels: ${levels.join(', ')}`);
+    if (!(await this.#takesPick(e, 'effort', effort))) return e.summary;
     if (!e.live) {
       // Not running: used when it starts again (retry / resume).
       this.#update(e, { effort });
@@ -625,6 +641,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     this.#assertSlot(req.provider, req.origin === 'hub', req.parentId);
     const parent = req.parentId ? this.#store.require(req.parentId) : undefined;
     if (parent?.closing) fail('conflict', 'The parent chat is closing.');
+    if (parent?.summary.archived && req.origin === 'hub') fail('conflict', 'The parent chat is archived.');
     if (req.resumeExternalId && this.#erasing.has(`${backendId}:${req.resumeExternalId}`))
       fail('conflict', 'This conversation is being deleted');
     const t = now();
@@ -768,6 +785,7 @@ export class LiveSessionRegistry implements SessionRegistry {
         if (!this.#stopping && !e.closing) await start();
       } finally {
         e.starting = undefined;
+        e.launched = false;
       }
     });
     return e.starting;
@@ -806,6 +824,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       };
       if (stopped()) return;
       const hub = this.#hub?.(e.summary) ?? null;
+      e.launched = true;
       const live = await backend.start(
         {
           sessionId: e.summary.id,

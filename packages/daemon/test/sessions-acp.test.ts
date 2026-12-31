@@ -11,6 +11,7 @@ import { registerSessions } from '../src/modules/sessions/index.ts';
 import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
 import { setupAcp } from './support/acp.ts';
 import { device, testContext } from './support/context.ts';
+import { eventually } from './support/eventually.ts';
 import { emptyRepo } from './support/git.ts';
 import { tempDir } from './support/tmp.ts';
 
@@ -494,6 +495,49 @@ describe('ACP sessions against the fixture agent', () => {
     await reg.prompt(s.id, 'hello again', 'desktop');
     await waitIdle(reg, s.id);
     expect(texts(reg.items(s.id)).at(-1)).toBe('agent:Hello (workspace-write)');
+  });
+
+  it('a message still waiting for its turn when the CLI dies is offered again', async () => {
+    const { reg } = await make();
+    const s = await reg.create({
+      repoId: 'r',
+      cwd: repo.dir,
+      provider: 'codex',
+      backend: 'codex-acp',
+      prompt: 'slow',
+    });
+    await reg.waitFor(s.id, ['running'], { timeoutMs: 5000 });
+    await reg.prompt(s.id, 'after that', 'desktop');
+    process.kill(reg.processes()[0]!.pid, 'SIGKILL');
+    await reg.waitFor(s.id, ['error'], { timeoutMs: 5000 });
+    // It never reached the agent, so it keeps its Send now / Discard.
+    const waiting = () => reg.items(s.id).find((i) => i.kind === 'user' && i.text === 'after that')!;
+    expect(waiting()).toMatchObject({ delivery: 'not-sent' });
+    await reg.unsent(s.id, waiting().id, 'send');
+    await waitIdle(reg, s.id);
+    expect(waiting()).toMatchObject({ delivery: 'sent' });
+    expect(texts(reg.items(s.id)).at(-1)).toBe('agent:Hello (workspace-write)');
+  });
+
+  it('a CLI that closed its connection but kept running is stopped, and the message is not sent', async () => {
+    const { reg } = await make();
+    const s = await reg.create({
+      repoId: 'r',
+      cwd: repo.dir,
+      provider: 'codex',
+      backend: 'codex-acp',
+      prompt: 'hangup',
+    });
+    await waitIdle(reg, s.id);
+    await new Promise((r) => setTimeout(r, 100));
+    await reg.prompt(s.id, 'still there?', 'desktop');
+    await reg.waitFor(s.id, ['error'], { timeoutMs: 5000 });
+    // The message is released once the kill that follows has finished.
+    await eventually(() =>
+      reg
+        .items(s.id)
+        .some((i) => i.kind === 'user' && i.text === 'still there?' && i.delivery === 'not-sent'),
+    );
   });
 
   it('an auth error marks the session signed out and keeps the message', async () => {

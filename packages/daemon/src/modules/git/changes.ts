@@ -18,8 +18,9 @@ import { STATE } from './status.ts';
 
 const MAX_UNTRACKED_DIFF = 1_000_000;
 
+/** For Git writes, which act on a link itself and never on what it points at. */
 async function confineAll(root: string, paths: string[]): Promise<void> {
-  for (const p of paths) await resolveInside(root, p);
+  for (const p of paths) await resolveInside(root, p, 'entry');
 }
 
 async function untrackedDiff(cwd: string, rel: string): Promise<ParsedDiffFile | undefined> {
@@ -305,11 +306,20 @@ async function applyHunks(
   return opResult(repo, last ?? { stdout: '', stderr: '', exitCode: 0, command: 'git apply' }, display);
 }
 
+/**
+ * A write on files the user picked. The names are names, never patterns: without this `pages/[id].tsx` also
+ * matches `pages/i.tsx`, and discarding the first would throw away the work in the second.
+ */
+const onFiles = (repo: RepoRef, args: string[], paths: string[]) =>
+  act(repo, ['--literal-pathspecs', ...args, '--', ...paths], {
+    display: `git ${[...args, '--', ...paths].join(' ')}`,
+  });
+
 export async function stage(repo: RepoRef, paths?: string[], hunks?: HunkSel[]): Promise<GitOpResult> {
   if (hunks?.length) return applyHunks(repo, hunks, 'stage');
   if (paths?.length) {
     await confineAll(repo.path, paths);
-    return act(repo, ['add', '--', ...paths]);
+    return onFiles(repo, ['add'], paths);
   }
   return act(repo, ['add', '-A']);
 }
@@ -318,7 +328,7 @@ export async function unstage(repo: RepoRef, paths?: string[], hunks?: HunkSel[]
   if (hunks?.length) return applyHunks(repo, hunks, 'unstage');
   if (paths?.length) {
     await confineAll(repo.path, paths);
-    return act(repo, ['reset', '-q', '--', ...paths]);
+    return onFiles(repo, ['reset', '-q'], paths);
   }
   return act(repo, ['reset', '-q']);
 }
@@ -333,10 +343,10 @@ export async function discard(repo: RepoRef, paths?: string[], hunks?: HunkSel[]
     const restore = paths.filter((p) => !isUntracked(p));
     let res: GitOpResult | undefined;
     if (restore.length) {
-      res = await act(repo, ['restore', '--', ...restore]);
+      res = await onFiles(repo, ['restore'], restore);
       if (!res.ok) return res;
     }
-    if (clean.length) res = await act(repo, ['clean', '-fd', '--', ...clean]);
+    if (clean.length) res = await onFiles(repo, ['clean', '-fd'], clean);
     return res ?? act(repo, ['status', '--short']);
   }
   // Discard everything: staged and unstaged changes and untracked files (not ignored files).

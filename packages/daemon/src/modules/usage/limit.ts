@@ -5,9 +5,13 @@ export function parseUsageLimit(message: string, now = Date.now()): UsageReport[
   const text = message.trim().replace(/^(?:API )?Error:\s*/i, '');
   if (/\b(?:HTTP|status)\s*:?\s*429\b/i.test(text)) return undefined;
   const notice = text.match(
-    /^(?:You(?:['’]ve| have) (?:hit|reached) (?:your|the) (?:(\d+-hour|\d+-day|weekly|monthly) )?(?:usage limit|limit)|(?:Claude )?usage limit (?:exceeded|reached)|quota (?:exceeded|reached))\b/i,
+    /^(?:You(?:['’]ve| have) (?:hit|reached) (?:your|the) (?:(\d+-hour|\d+-day|session|weekly|monthly) )?(?:usage limit|limit)|(?:Claude )?usage limit (?:exceeded|reached)|quota (?:exceeded|reached))\b/i,
   );
   if (!notice) return undefined;
+  // "You've hit your session limit" also opens ordinary replies: alone or with its reset time it is the CLI's.
+  const rest = text.slice(notice[0].length);
+  if (/^session$/i.test(notice[1] ?? '') && !/^\W*(?:$|resets?\b|(?:please )?try again at\b)/i.test(rest))
+    return undefined;
   const window = notice[1]?.toLowerCase();
   const windowId =
     window === 'monthly' ? 'monthly' : window === 'weekly' || window === '7-day' ? 'weekly' : 'session';

@@ -3,14 +3,11 @@ import path from 'node:path';
 import type { FileContent, FileEntry } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
-import { resolveInside } from '../../core/paths.ts';
+import { isGitInternal, resolveOutsideGit } from '../../core/paths.ts';
 import type { Router } from '../../core/router.ts';
 
 const MAX_TEXT = 10_000_000;
 const MAX_BINARY = 2_000_000;
-
-/** Segments the editor must never touch: git internals. */
-const isGitInternal = (rel: string): boolean => rel.split(/[\\/]/).includes('.git');
 
 const looksBinary = (b: Buffer): boolean => b.subarray(0, 8000).includes(0);
 
@@ -53,7 +50,7 @@ export function registerFs(router: Router, ctx: DaemonContext): void {
     const repo = await ctx.repos.requireLocation(repoId);
     const rel = dir === '' || dir === '.' ? '.' : dir;
     if (isGitInternal(rel)) fail('forbidden', '.git is not browsable');
-    const abs = await resolveInside(repo.path, rel);
+    const abs = await resolveOutsideGit(repo.path, rel);
     let names: import('node:fs').Dirent[];
     try {
       names = await readdir(abs, { withFileTypes: true });
@@ -65,7 +62,7 @@ export function registerFs(router: Router, ctx: DaemonContext): void {
     }
     const entries: FileEntry[] = [];
     for (const d of names) {
-      if (d.name === '.git') continue;
+      if (isGitInternal(d.name)) continue;
       const p = rel === '.' ? d.name : path.posix.join(rel, d.name);
       if (d.isSymbolicLink()) {
         entries.push({ name: d.name, path: p, type: 'symlink' });
@@ -88,13 +85,13 @@ export function registerFs(router: Router, ctx: DaemonContext): void {
   router.register('fs.read', async ({ repoId, path: rel }) => {
     const repo = await ctx.repos.requireLocation(repoId);
     if (isGitInternal(rel)) fail('forbidden', '.git is not readable');
-    return readContent(await resolveInside(repo.path, rel), rel);
+    return readContent(await resolveOutsideGit(repo.path, rel), rel);
   });
 
   router.register('fs.write', async ({ repoId, path: rel, content, expectedMtimeMs }) => {
     const repo = await ctx.repos.requireLocation(repoId);
     if (isGitInternal(rel)) fail('forbidden', '.git is not writable');
-    const abs = await resolveInside(repo.path, rel);
+    const abs = await resolveOutsideGit(repo.path, rel);
     const st = await stat(abs).catch(() => null);
     if (st && !st.isFile()) fail('bad_request', `${rel} is not a file`);
     if (st && expectedMtimeMs !== undefined && Math.abs(st.mtimeMs - expectedMtimeMs) > 1) {

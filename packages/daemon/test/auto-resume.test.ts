@@ -49,6 +49,7 @@ async function setup(dataDir?: string, resumable = false) {
   registerHub(t.router, ctx, {
     worktrees: {
       createForSession: unsupported,
+      remove: unsupported,
       previewBranch: unsupported,
       tag: unsupported,
       branchOf: async () => 'main',

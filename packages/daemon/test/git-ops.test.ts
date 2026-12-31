@@ -526,3 +526,42 @@ describe('merge and conflicts', () => {
     expect(await ops.conflicts(r.ref)).toEqual([]);
   });
 });
+
+describe('file names that look like patterns', () => {
+  // A Next.js route file: as a pattern, `[id].tsx` also matches `i.tsx` and `d.tsx`.
+  const files = { 'pages/[id].tsx': 'route\n', 'pages/i.tsx': 'mine\n' };
+  const dirty = async () => {
+    const r = await newRepo(files);
+    await r.write('pages/[id].tsx', 'route edited\n');
+    await r.write('pages/i.tsx', 'unsaved work\n');
+    return r;
+  };
+  const staged = (r: Awaited<ReturnType<typeof dirty>>) => r.git('diff', '--cached', '--name-only').trim();
+
+  it('discards only the named file', async () => {
+    const r = await dirty();
+    await r.write('pages/d.tsx', 'not yet added\n');
+    expect((await ops.discard(r.ref, ['pages/[id].tsx'])).ok).toBe(true);
+    expect(await readFile(path.join(r.dir, 'pages/[id].tsx'), 'utf8')).toBe('route\n');
+    expect(await readFile(path.join(r.dir, 'pages/i.tsx'), 'utf8')).toBe('unsaved work\n');
+    expect(await readFile(path.join(r.dir, 'pages/d.tsx'), 'utf8')).toBe('not yet added\n');
+  });
+
+  it('deletes only the named untracked file', async () => {
+    const r = await newRepo();
+    await r.write('[id].tsx', 'new route\n');
+    await r.write('i.tsx', 'other new file\n');
+    expect((await ops.discard(r.ref, ['[id].tsx'])).ok).toBe(true);
+    await expect(readFile(path.join(r.dir, '[id].tsx'))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(path.join(r.dir, 'i.tsx'), 'utf8')).toBe('other new file\n');
+  });
+
+  it('stages and unstages only the named file', async () => {
+    const r = await dirty();
+    expect((await ops.stage(r.ref, ['pages/[id].tsx'])).ok).toBe(true);
+    expect(staged(r)).toBe('pages/[id].tsx');
+    r.git('add', '-A');
+    expect((await ops.unstage(r.ref, ['pages/[id].tsx'])).ok).toBe(true);
+    expect(staged(r)).toBe('pages/i.tsx');
+  });
+});

@@ -1,5 +1,6 @@
-import type { EventTopic, PermissionRequest, SessionSummary } from '@aieditor/shared';
+import type { EventTopic, PermissionRequest, SessionState, SessionSummary } from '@aieditor/shared';
 import { afterEach, describe, expect, it } from 'vitest';
+import { fail } from '../src/core/errors.ts';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
 import { HubService, type HubWorktrees } from '../src/modules/hub/service.ts';
@@ -22,6 +23,8 @@ async function rig(
   branchOf?: HubWorktrees['branchOf'],
   usageWarnPct?: () => number,
   kimiAgentApproval = false,
+  beforeWorktree?: () => Promise<void>,
+  remove: HubWorktrees['remove'] = async () => fail('unsupported', 'no worktree to remove'),
 ): Promise<Rig> {
   const bus = new EventBus();
   const sessions = new FakeSessionRegistry(bus);
@@ -37,12 +40,12 @@ async function rig(
     worktrees: {
       branchOf: branchOf ?? (async () => null),
       previewBranch: async () => 'wt/child',
-      createForSession: async (fromCheckout) => ({
-        path: fromCheckout,
-        branch: 'wt/child',
-        baseBranch: null,
-      }),
+      createForSession: async (fromCheckout) => {
+        await beforeWorktree?.();
+        return { path: fromCheckout, branch: 'wt/child', baseBranch: null };
+      },
       tag: async () => undefined,
+      remove,
       hasRepository: async () => true,
       mainPathOf: async () => '/repo',
     },
@@ -388,4 +391,116 @@ it('returns a warning at the configured threshold through an active wait without
   expect(r.sessions.delivered).toEqual([
     expect.objectContaining({ fromSessionId: child.id, toSessionId: parent.id, deliver: false }),
   ]);
+});
+
+/** A state change as the real registry publishes it. */
+function move(r: Rig, id: string, state: SessionState) {
+  r.sessions.setState(id, state);
+  r.sessions.emitUpdated(id);
+}
+
+describe('hub requests of sessions that are put away', () => {
+  const task = { provider: 'claude', title: 'Child', task: 'Task', worktree: 'parent' } as const;
+
+  it('archiving the parent withdraws its spawn request', async () => {
+    const r = await rig();
+    const parent = await r.session();
+    const spawning = r.service.callTool(parent.id, 'spawn_session', task);
+    const request = await until(() => r.service.listRequests()[0]);
+
+    await r.sessions.archive(parent.id, true);
+    r.sessions.emitUpdated(parent.id);
+
+    expect(r.service.listRequests()).toEqual([]);
+    await expect(spawning).resolves.toMatchObject({ status: 'denied', reason: 'parent chat archived' });
+    await expect(r.service.respond(request.id, { approve: true }, 'desktop')).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    expect(r.sessions.list({ parentId: parent.id })).toEqual([]);
+    expect(r.events).toContainEqual({
+      topic: 'hub.spawnResolved',
+      data: { requestId: request.id, approved: false, by: 'desktop', note: 'parent chat archived' },
+    });
+  });
+
+  it('a parent archived while the worktree is made gets no child', async () => {
+    let entered!: () => void;
+    let release!: () => void;
+    const making = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const removed: unknown[][] = [];
+    const r = await rig(
+      undefined,
+      undefined,
+      false,
+      () => {
+        entered();
+        return gate;
+      },
+      async (...args) => {
+        removed.push(args);
+        return { ok: true, command: '', stdout: '', stderr: '', exitCode: 0 };
+      },
+    );
+    const parent = await r.session(undefined, true);
+    const spawning = r.service.callTool(parent.id, 'spawn_session', { ...task, worktree: 'new' });
+    await making;
+
+    await r.sessions.archive(parent.id, true);
+    r.sessions.emitUpdated(parent.id);
+    release();
+
+    await expect(spawning).resolves.toMatchObject({ status: 'denied', reason: 'parent chat archived' });
+    expect(r.sessions.list({ parentId: parent.id })).toEqual([]);
+    // The checkout made for it goes too, with its branch, and never by force.
+    expect(removed).toEqual([['repo', '/repo', false, true]]);
+  });
+
+  it('stop_session drops the queued spawns of what it stops, so none starts in the freed slot', async () => {
+    const r = await rig();
+    const root = await r.session();
+    const child = await r.session(root.id);
+    const busy = [];
+    for (let i = 0; i < 4; i++) busy.push(await r.session(child.id));
+    for (const s of [child, ...busy]) move(r, s.id, 'running');
+    // As the real registry: a cancelled turn is published, which is what frees a slot.
+    const cancel = r.sessions.cancel.bind(r.sessions);
+    r.sessions.cancel = async (id) => {
+      await cancel(id);
+      r.sessions.emitUpdated(id);
+    };
+    const spawning = r.service.callTool(child.id, 'spawn_session', task);
+    const request = await until(() => r.service.listRequests()[0]);
+    await r.service.respond(request.id, { approve: true, queue: true }, 'desktop');
+    await spawning;
+
+    await r.service.callTool(root.id, 'stop_session', { session_id: child.id });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(r.service.listRequests()).toEqual([]);
+    expect(r.sessions.list({ parentId: child.id })).toHaveLength(busy.length);
+  });
+});
+
+describe('hub children that work again', () => {
+  it('a finished child that starts its CLI again for a new turn counts as running', async () => {
+    const r = await rig();
+    const parent = await r.session();
+    const child = await r.session(parent.id);
+    move(r, child.id, 'running');
+    move(r, child.id, 'idle');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    // A prompt to a CLI that sleeps: the registry goes from starting straight to running.
+    move(r, child.id, 'starting');
+    move(r, child.id, 'running');
+
+    await expect(
+      r.service.callTool(parent.id, 'wait', { session_id: child.id, timeout_s: 1 }),
+    ).resolves.toMatchObject({ state: 'running', finished: false, timed_out: true });
+  });
 });

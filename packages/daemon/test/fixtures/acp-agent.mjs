@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Tiny ACP v1 agent for W2's protocol tests (W0's mock-agent personas cover the full stories).
-// Prompt commands: "edit <file> <text>", "shell <cmd>", "fetch <url>", "sub", "crash", "auth",
+// Prompt commands: "edit <file> <text>", "shell <cmd>", "fetch <url>", "sub", "crash", "hangup", "auth",
 // "rate", "slow", anything else streams a short reply. Env: FIXTURE_MODES (comma list),
 // FIXTURE_ASK_FREE (comma list of modes that never ask), FIXTURE_EDIT_ASK (the one mode
 // that asks before edits; default the first), FIXTURE_SIGNED_OUT=1.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 
@@ -103,6 +103,10 @@ async function prompt(params) {
   if (cmd === 'auth') throw { code: -32000, message: 'Authentication required: run `codex login`' };
   if (cmd === 'rate' && rateHits++ === 0)
     throw { code: 429, message: '429 RESOURCE_EXHAUSTED', data: { retryAfter: 1 } };
+  if (cmd === 'hangup') {
+    setTimeout(() => closeSync(1), 20);
+    return { stopReason: 'end_turn' };
+  }
   if (cmd === 'crash') {
     update(s, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'about to fail' } });
     process.stderr.write('fatal: runtime: out of memory\n');
