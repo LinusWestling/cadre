@@ -27,6 +27,7 @@ function rig(autoArchive = true) {
       branchOf: async () => null,
       previewBranch: async () => 'wt/child',
       createForSession: async (path) => ({ path, branch: 'wt/child', baseBranch: null }),
+      remove: async () => ({ ok: true, command: '', stdout: '', stderr: '', exitCode: 0 }),
       tag: async () => undefined,
       hasRepository: async () => true,
       mainPathOf: async () => '/repo',

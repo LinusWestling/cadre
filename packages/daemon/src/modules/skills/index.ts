@@ -32,7 +32,8 @@ export function registerSkills(router: Router, ctx: DaemonContext): void {
   async function roots(repoId: string | undefined): Promise<ScanRoots> {
     const base = { home: homeDir(), claudeDir: claudeConfigDir() };
     if (!repoId) return base;
-    return { ...base, repoPath: (await ctx.repos.requireLocation(repoId)).path };
+    const repo = await ctx.repos.requireLocation(repoId);
+    return { ...base, repoPath: repo.path, plainFolder: repo.kind === 'folder' };
   }
 
   async function list(r: ScanRoots): Promise<SkillInfo[]> {
@@ -70,14 +71,15 @@ export function registerSkills(router: Router, ctx: DaemonContext): void {
   router.register('skills.link', async ({ repoId, name, scope }) => {
     const t = await target(repoId, scope, name, true);
     const created = await linkSkill(t.claudeSkills, name, t.skillDir);
-    if (created && scope === 'repo' && t.r.repoPath) await addToExclude(t.r.repoPath, name);
+    if (created && scope === 'repo' && t.r.repoPath && !t.r.plainFolder)
+      await addToExclude(t.r.repoPath, name);
     return list(t.r);
   });
 
   router.register('skills.unlink', async ({ repoId, name, scope }) => {
     const t = await target(repoId, scope, name, false);
     await unlinkSkill(t.claudeSkills, name, t.skillDir);
-    if (scope === 'repo' && t.r.repoPath) await removeFromExclude(t.r.repoPath, name);
+    if (scope === 'repo' && t.r.repoPath && !t.r.plainFolder) await removeFromExclude(t.r.repoPath, name);
     return list(t.r);
   });
 

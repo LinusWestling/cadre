@@ -1,5 +1,6 @@
 import type { AgentBackendInfo, BackendId, SessionSummary } from '@aieditor/shared';
 import { useEffect, useMemo, useState } from 'react';
+import { useAction } from '../../api/action.ts';
 import { useRpc } from '../../api/hooks.ts';
 import { Segmented } from '../../design/controls.tsx';
 import { Avatar, Icon } from '../../design/Icon.tsx';
@@ -33,7 +34,7 @@ export function ResumeList({
   onCreated: (s: SessionSummary) => void;
   onNew: () => void;
 }) {
-  const { api, toast } = useApp();
+  const { api } = useApp();
   const can = useMemo(() => (agents ?? []).filter((a) => a.installed && a.capabilities.list), [agents]);
   // Two backends of one CLI (Claude native and ACP) need telling apart.
   const chip = (b: BackendId) => {
@@ -48,6 +49,10 @@ export function ResumeList({
   const past = useRpc('session.external.list', backend ? { repoId, backend } : null);
   const list = past.data ?? null;
   const err = past.error?.message ?? null;
+  // The daemon makes a new session for every call: one at a time.
+  const [resume, resuming] = useAction(async (backend: BackendId, externalId: string) =>
+    onCreated(await api.call('session.resume', { repoId, backend, externalId })),
+  );
   return (
     <div className="stack gap-3" data-testid="resume-list">
       {can.length === 0 ? (
@@ -88,11 +93,8 @@ export function ResumeList({
                 type="button"
                 key={x.externalId}
                 className="opt ag-row"
-                onClick={() =>
-                  api
-                    .call('session.resume', { repoId, backend: x.backend, externalId: x.externalId })
-                    .then(onCreated, (e: Error) => toast(e.message, 'error'))
-                }
+                disabled={resuming}
+                onClick={() => void resume(x.backend, x.externalId)}
               >
                 <Icon name="history" size="s" />
                 <div className="grow">

@@ -1,0 +1,62 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
+  openPath: vi.fn(async () => ''),
+}));
+
+vi.mock('electron', () => ({
+  dialog: {},
+  ipcMain: {
+    handle: (channel: string, handler: (event: unknown, ...args: unknown[]) => unknown) =>
+      mocks.handlers.set(channel, handler),
+    on: () => {},
+  },
+  shell: { openPath: mocks.openPath },
+}));
+
+import { registerIpc } from './ipc.ts';
+
+registerIpc({} as Parameters<typeof registerIpc>[0]);
+const dir = mkdtempSync(path.join(tmpdir(), 'ipc-open-'));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+const opened = async (name: string) => {
+  const file = path.join(dir, name);
+  writeFileSync(file, 'x');
+  mocks.openPath.mockClear();
+  await mocks.handlers.get('desktop:openPath')?.({}, file);
+  return mocks.openPath.mock.calls.length > 0;
+};
+
+describe('desktop:openPath', () => {
+  it('opens documents', async () => {
+    for (const name of ['notes.md', 'report.pdf', 'photo.png', 'data.csv', 'main.ts'])
+      expect(await opened(name), name).toBe(true);
+  });
+
+  // The files an agent can write: opening one of these from a preview would run it.
+  it('never opens what the system would run', async () => {
+    const mac = ['x.sh', 'x.command', 'x.terminal', 'x.tool', 'x.fileloc', 'x.inetloc'];
+    const windows = ['x.com', 'x.pif', 'x.hta', 'x.wsf', 'x.reg', 'x.msc', 'x.cpl'];
+    for (const name of [...mac, ...windows]) expect(await opened(name), name).toBe(false);
+  });
+
+  it.runIf(process.platform === 'win32')('never opens scripts Windows would interpret', async () => {
+    for (const name of ['x.js', 'x.py', 'x.pyw']) expect(await opened(name), name).toBe(false);
+  });
+
+  // `a.exe.` and `a.exe ` name the same file as `a.exe` there.
+  it('sees through trailing dots and spaces on Windows', async () => {
+    vi.stubGlobal('process', { ...process, platform: 'win32' });
+    try {
+      for (const name of ['y.exe.', 'y.exe ', 'y.py. .']) expect(await opened(name), name).toBe(false);
+      expect(await opened('notes.md.')).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

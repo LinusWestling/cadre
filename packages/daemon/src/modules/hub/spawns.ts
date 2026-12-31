@@ -398,6 +398,17 @@ export class HubSpawns {
     }
     const parentId = parent.id;
     this.#starting.set(p.req.id, { parentId, provider: p.input.provider });
+    // Made for this child and not yet its own: goes again if the child never comes.
+    let unused: string | undefined;
+    const dropUnused = async () => {
+      if (!unused) return;
+      const path = unused;
+      unused = undefined;
+      // Without force: git keeps a checkout that holds changes.
+      await this.#d.worktrees
+        .remove(parent.repoId, path, false, true)
+        .catch((e: unknown) => this.#d.log.warn('unused worktree kept', { path, error: String(e) }));
+    };
     try {
       let cwd = parent.worktreePath;
       if (p.input.worktree === 'new') {
@@ -406,6 +417,13 @@ export class HubSpawns {
             sessionTitle: p.input.title,
           })
         ).path;
+        unused = cwd;
+      }
+      // Archived while the worktree was made: the registry would still take a child under it.
+      if (this.#d.sessions.get(parentId)?.archived) {
+        await dropUnused();
+        this.#denied(p, by, 'parent chat archived');
+        return;
       }
       const req = {
         repoId: parent.repoId,
@@ -426,6 +444,7 @@ export class HubSpawns {
         if ((e as { code?: string }).code !== 'unsupported') throw e;
         return this.#d.sessions.create(req);
       });
+      unused = undefined;
       this.#starting.delete(p.req.id);
       if (p.input.worktree === 'new') {
         await this.#d.worktrees
@@ -481,6 +500,7 @@ export class HubSpawns {
           );
       } else void firstTurn().catch(failed);
     } catch (e) {
+      await dropUnused();
       const reason = `could not start: ${(e as Error).message}`;
       this.#denied(p, by, reason);
       this.#d.log.warn('spawn failed', { parent: parentId, error: String(e) });
@@ -741,6 +761,24 @@ export class HubSpawns {
     const parents = new Set([...this.#pending.values()].map((p) => p.req.parentSessionId));
     if (refreshCardsFor !== undefined) parents.add(refreshCardsFor);
     for (const id of parents) this.#refreshCards(id);
+  }
+
+  /**
+   * Drop a session's requests that have not started: its cards and queued spawns (or only the queued
+   * ones, which would start by themselves). One already starting is settled with its child.
+   */
+  withdraw(parentId: string, reason: string, which: 'all' | 'queued' = 'all') {
+    for (const p of [...this.#pending.values()]) {
+      if (p.req.parentSessionId !== parentId || p.starting) continue;
+      if (which === 'queued' && p.req.state !== 'queued') continue;
+      p.resolve({ status: 'denied', request_id: p.req.id, reason });
+      this.#d.bus.emit('hub.spawnResolved', {
+        requestId: p.req.id,
+        approved: false,
+        by: 'desktop',
+        note: reason,
+      });
+    }
   }
 
   /** Withdraw the spawn requests of a closed parent. A gated child is settled by its own `gone`. */

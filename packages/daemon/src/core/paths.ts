@@ -1,4 +1,4 @@
-import { realpath } from 'node:fs/promises';
+import { readlink, realpath } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { envVar } from '@aieditor/shared';
@@ -24,22 +24,36 @@ export async function resolveInside(
   mode: 'target' | 'entry' = 'target',
 ): Promise<string> {
   const abs = resolveRelative(root, rel);
-  // Resolve symlinks of the deepest existing ancestor.
   // Git can inspect a directory entry (including a symlink) without opening its target.
   // Never opt into this for a content read or write.
-  let probe = mode === 'entry' && abs !== path.resolve(root) ? path.dirname(abs) : abs;
+  const entry = mode === 'entry';
+  const real = await deepestReal(entry && abs !== path.resolve(root) ? path.dirname(abs) : abs, entry);
+  if (real !== null && !isWithin(await realpath(root), real))
+    fail('forbidden', 'path escapes the repository');
+  return abs;
+}
+
+/**
+ * Where the deepest existing part of a path really is, symlinks followed. A link whose target does not exist yet
+ * is followed too: writing to it would create that target, wherever it is. `null`: no part of it exists.
+ * `entry`: a regular file among the ancestors counts as missing (a historical Git path).
+ */
+export async function deepestReal(target: string, entry = false): Promise<string | null> {
+  let probe = target;
   for (;;) {
     try {
-      const real = await realpath(probe);
-      const rootReal = await realpath(root);
-      if (!isWithin(rootReal, real)) fail('forbidden', 'path escapes the repository');
-      return abs;
+      return await realpath(probe);
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
-      // A historical Git path may now have a regular file as an ancestor.
-      if (code !== 'ENOENT' && !(mode === 'entry' && code === 'ENOTDIR')) throw e;
+      if (code !== 'ENOENT' && !(entry && code === 'ENOTDIR')) throw e;
+      const link = await readlink(probe).catch(() => null);
+      if (link !== null) {
+        // Not normalised: `..` after another link must be resolved on disk, not in the string.
+        probe = path.isAbsolute(link) ? link : `${await realpath(path.dirname(probe))}${path.sep}${link}`;
+        continue;
+      }
       const up = path.dirname(probe);
-      if (up === probe) return abs;
+      if (up === probe) return null;
       probe = up;
     }
   }
@@ -74,4 +88,17 @@ export function projectParents(root: string): string[] {
 export function claudeConfigDir(env: NodeJS.ProcessEnv = process.env): string {
   const fromEnv = env.CLAUDE_CONFIG_DIR;
   return fromEnv ? path.resolve(fromEnv) : path.join(homeDir(env), '.claude');
+}
+
+/** Segments the editor and preview must never touch: git internals, in any spelling a case-insensitive disk accepts. */
+export const isGitInternal = (rel: string): boolean =>
+  rel.split(/[\\/]/).some((part) => part.toLowerCase() === '.git');
+
+/** `resolveInside`, and a link that leads into `.git` is as closed as `.git` itself. */
+export async function resolveOutsideGit(root: string, rel: string): Promise<string> {
+  const abs = await resolveInside(root, rel);
+  const real = await deepestReal(abs);
+  if (real !== null && isGitInternal(path.relative(await realpath(root), real)))
+    fail('forbidden', '.git is out of reach');
+  return abs;
 }

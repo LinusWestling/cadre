@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 import { APP_NAME, HTTP, PROTOCOL_VERSION } from '@aieditor/shared';
 import { isWithin } from '../core/paths.ts';
 import type { OriginPolicy } from './auth.ts';
@@ -156,5 +157,6 @@ async function serveStatic(
     headers['x-frame-options'] = 'DENY';
   }
   res.writeHead(200, headers);
-  createReadStream(file).pipe(res);
+  // Unlike `pipe`, this closes the file when the client goes away, and ends the response if it cannot be read.
+  pipeline(createReadStream(file), res, () => {});
 }

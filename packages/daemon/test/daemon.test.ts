@@ -4,6 +4,7 @@ import { type GitStatus, PROTOCOL_VERSION, type RepoInfo } from '@aieditor/share
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { resolveInside } from '../src/core/paths.ts';
 import { type RunningDaemon, startDaemon } from '../src/daemon.ts';
+import { abortedDownload } from './support/abortedDownload.ts';
 import { TEST_TOKEN as TOKEN, testConfig } from './support/context.ts';
 import { emptyRepo } from './support/git.ts';
 import { tempDir } from './support/tmp.ts';
@@ -47,6 +48,12 @@ describe('daemon over WebSocket', () => {
     const oldAsset = await fetch(`${d.url}/assets/index-previous.js`);
     expect(oldAsset.status).toBe(404);
     expect(oldAsset.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it.skipIf(process.platform === 'win32')('closes an asset when the client stops loading it', async () => {
+    const file = path.join(dataDir, 'ui', 'assets', 'large.js');
+    await writeFile(file, Buffer.alloc(32 * 1024 * 1024));
+    await abortedDownload(`${d.url}/assets/large.js`, file);
   });
 
   it('rejects a wrong token', async () => {

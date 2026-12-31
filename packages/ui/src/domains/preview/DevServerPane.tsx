@@ -55,6 +55,8 @@ export function DevServerPane({
   const [frameKey, setFrameKey] = useState(0);
 
   const list = configs.data ?? [];
+  // Save replaces run.json: not before the file has been read (still loading, or broken).
+  const editable = !!configs.data;
   // Servers an agent or a terminal started in the repo: listed after the configured ones.
   const found = (states.data ?? []).filter((s) => s.detected);
   const stateOf = (id: string) => states.data?.find((s) => s.configId === id);
@@ -247,6 +249,7 @@ export function DevServerPane({
           label="Run configurations"
           size="s"
           ghost
+          disabled={!editable}
           onClick={() => setEditing(true)}
           data-testid="dev-config-open"
         />
@@ -351,7 +354,12 @@ export function DevServerPane({
                   A server an agent starts in this repo (npm run dev and the like) shows up here by itself. Or
                   save its command and port to start it from here.
                 </span>
-                <button type="button" className="btn pri" onClick={() => setEditing(true)}>
+                <button
+                  type="button"
+                  className="btn pri"
+                  disabled={!editable}
+                  onClick={() => setEditing(true)}
+                >
                   <Icon name="plus" size="s" />
                   Add configuration
                 </button>

@@ -1,4 +1,13 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { type Connector, envVar, HUB_MCP_NAME } from '@aieditor/shared';
@@ -337,5 +346,81 @@ TOKEN = 'PRIVATE-ENV'
       { name: 'sse', disabled: true },
     ]);
     expect(tools.mcp[2]?.skipped).toBeUndefined();
+  });
+});
+
+describe('memory files stay apart from what they must not replace', () => {
+  const claude = () => setEnv('CLAUDE_CONFIG_DIR', path.join(dir, 'claude'));
+
+  it('a new memory never takes the index file, however its name slugs', async () => {
+    claude();
+    await saveMemory(repo, { type: 'project', name: 'First', description: 'kept', body: 'one' });
+    // No latin letters or digits: the slug falls back to "memory", which is MEMORY.md on macOS and Windows.
+    const list = await saveMemory(repo, { type: 'project', name: '記憶', description: '', body: 'two' });
+
+    expect(list.memories.map((m) => m.id.toLowerCase())).not.toContain('memory.md');
+    const index = readFileSync(path.join(memoryDir(repo), 'MEMORY.md'), 'utf8');
+    expect(index.split('\n')[0]).toBe('- [First](first.md) — kept');
+    expect(index).toContain('[記憶](');
+  });
+
+  it('no client can name the index in another case', async () => {
+    const t = await testContext({ dataDir: path.join(dir, 'data') });
+    registerKnowledge(t.router, t.ctx, { connectors: async () => [] });
+    await expect(t.call('memory.delete', { repoId: 'r', id: 'MEMORY.md' })).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'bad_request' },
+    });
+    claude();
+    await saveMemory(repo, { type: 'project', name: 'Note', description: 'd', body: 'b' });
+    const store = memoryDir(repo);
+    const index = readFileSync(path.join(store, 'MEMORY.md'), 'utf8');
+    // Where names ignore case this is the index; elsewhere it is a memory an older version made.
+    const sameFile = existsSync(path.join(store, 'memory.md'));
+    if (sameFile)
+      await expect(deleteMemory(repo, 'memory.md')).rejects.toMatchObject({ code: 'bad_request' });
+    else {
+      writeFileSync(path.join(store, 'memory.md'), 'old');
+      await deleteMemory(repo, 'memory.md');
+      expect(existsSync(path.join(store, 'memory.md'))).toBe(false);
+    }
+    expect(readFileSync(path.join(store, 'MEMORY.md'), 'utf8')).toBe(index);
+  });
+
+  it('sharing through a linked AGENTS.md writes the linked file and keeps the link', async () => {
+    claude();
+    const [note] = (await saveMemory(repo, { type: 'project', name: 'Note', description: 'd', body: 'b' }))
+      .memories;
+    writeFileSync(path.join(repo, 'CLAUDE.md'), '# Rules\n');
+    symlinkSync('CLAUDE.md', path.join(repo, 'AGENTS.md'));
+
+    await shareMemory(repo, note!.id);
+
+    expect(lstatSync(path.join(repo, 'AGENTS.md')).isSymbolicLink()).toBe(true);
+    expect(readFileSync(path.join(repo, 'CLAUDE.md'), 'utf8')).toContain('- **Note**: d');
+  });
+
+  it('sharing through an AGENTS.md whose linked file is missing creates that file', async () => {
+    claude();
+    const [note] = (await saveMemory(repo, { type: 'project', name: 'Note', description: 'd', body: 'b' }))
+      .memories;
+    symlinkSync('CLAUDE.md', path.join(repo, 'AGENTS.md'));
+
+    await shareMemory(repo, note!.id);
+
+    expect(lstatSync(path.join(repo, 'AGENTS.md')).isSymbolicLink()).toBe(true);
+    expect(readFileSync(path.join(repo, 'CLAUDE.md'), 'utf8')).toContain('- **Note**: d');
+  });
+
+  it('refuses to share into an AGENTS.md that links out of the repository', async () => {
+    claude();
+    const [note] = (await saveMemory(repo, { type: 'project', name: 'Note', description: 'd', body: 'b' }))
+      .memories;
+    writeFileSync(path.join(dir, 'global.md'), '# Mine\n');
+    symlinkSync(path.join(dir, 'global.md'), path.join(repo, 'AGENTS.md'));
+
+    await expect(shareMemory(repo, note!.id)).rejects.toMatchObject({ code: 'forbidden' });
+    expect(lstatSync(path.join(repo, 'AGENTS.md')).isSymbolicLink()).toBe(true);
+    expect(readFileSync(path.join(dir, 'global.md'), 'utf8')).toBe('# Mine\n');
   });
 });

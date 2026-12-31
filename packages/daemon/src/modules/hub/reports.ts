@@ -53,6 +53,8 @@ export class HubReports {
   readonly #finished = new Set<string>();
   /** Last state seen per hub child, to tell a new turn (idle → running) from the same one. */
   readonly #lastState = new Map<string, SessionState>();
+  /** Last state of each hub child apart from `starting`: a CLI that starts again is not yet a turn. */
+  readonly #turnState = new Map<string, SessionState>();
   /** Last state seen per session, to spot the end of a parent's turn (sub-agent auto-archive). */
   readonly #subPrev = new Map<string, SessionState>();
   /** Hub children that worked (running / waiting) since they last went idle. */
@@ -223,6 +225,8 @@ export class HubReports {
   #trackTurn(s: SessionSummary, verifying = false) {
     const prev = this.#lastState.get(s.id);
     this.#lastState.set(s.id, s.state);
+    const before = this.#turnState.get(s.id);
+    if (s.state !== 'starting') this.#turnState.set(s.id, s.state);
     if (s.archived) {
       this.#worked.delete(s.id);
       return;
@@ -254,7 +258,7 @@ export class HubReports {
       return;
     }
     if (s.state === 'running' || s.state === 'waiting') {
-      if (prev !== 'running' && prev !== 'waiting' && prev !== 'starting') {
+      if (before !== 'running' && before !== 'waiting') {
         // A new turn after the last one ended: it is at work again.
         this.#finished.delete(s.id);
         this.#reportedThisTurn.delete(s.id);
@@ -469,6 +473,7 @@ export class HubReports {
     this.#subPrev.delete(sessionId);
     this.#reports.delete(sessionId);
     this.#lastState.delete(sessionId);
+    this.#turnState.delete(sessionId);
     this.#worked.delete(sessionId);
     this.#reportedThisTurn.delete(sessionId);
     for (const [requestId, childId] of this.#permissionNotices) {

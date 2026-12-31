@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, realpath } from 'node:fs/promises';
+import { chmod, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import type { DevServerLog, DevServerState, PreviewDriver } from '@aieditor/shared';
@@ -616,4 +616,51 @@ describe('devserver process races', () => {
       t.events.some((e) => e.topic === 'devserver.state' && (e.data as DevServerState).status === 'stopped'),
     ).toBe(true);
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'a server stopped while still starting stays stopped when something else takes its port',
+    async () => {
+      const port = await freePort();
+      const configs = [{ id: 'web', name: 'web', port, command: 'exec sleep 30' }];
+      await t.call('devserver.saveConfigs', { repoId, configs });
+      expect((await t.call('devserver.start', { repoId, configId: 'web' })).ok).toBe(true);
+      await t.call('devserver.stop', { repoId, configId: 'web' });
+
+      const other = net.createServer();
+      await new Promise<void>((resolve) => other.listen(port, '127.0.0.1', resolve));
+      try {
+        // Longer than the interval the stopped run used to go on probing with.
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        expect((await states()).find((s) => s.configId === 'web')?.status).toBe('stopped');
+        expect(startPreviewProxy).not.toHaveBeenCalled();
+      } finally {
+        other.close();
+      }
+    },
+  );
+
+  // The shell of a compound command dies on SIGTERM while the server it started does not.
+  it.skipIf(process.platform === 'win32')(
+    'kills a server that ignores SIGTERM even though its shell has already exited',
+    async () => {
+      const code =
+        "process.on('SIGTERM',()=>{});require('fs').writeFileSync('pid',String(process.pid));setInterval(()=>{},1000)";
+      await writeFile(path.join(repoDir, 'stubborn.cjs'), code);
+      const configs = [
+        { id: 'web', name: 'web', port: await freePort(), command: 'node stubborn.cjs; true' },
+      ];
+      await t.call('devserver.saveConfigs', { repoId, configs });
+      expect((await t.call('devserver.start', { repoId, configId: 'web' })).ok).toBe(true);
+      const pid = await eventually(
+        async () => Number(await readFile(path.join(repoDir, 'pid'), 'utf8').catch(() => '')) || undefined,
+        { timeoutMs: 8000, what: 'the server to start' },
+      );
+      strays.push(pid);
+
+      await stopDaemon();
+      // Nothing is left once shutdown has returned.
+      await eventually(() => !alive(pid), { timeoutMs: 500, what: 'the stubborn server to be killed' });
+    },
+    15_000,
+  );
 });

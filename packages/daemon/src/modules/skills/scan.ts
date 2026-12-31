@@ -15,6 +15,8 @@ const MAX_FILE_BYTES = 256 * 1024;
 export interface ScanRoots {
   /** The checkout root, when a repo is in view. */
   repoPath?: string;
+  /** The workspace is a folder of repositories, not a checkout: git keeps no exclude list for it. */
+  plainFolder?: boolean;
   home: string;
   claudeDir: string;
 }

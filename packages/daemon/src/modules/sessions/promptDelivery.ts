@@ -726,7 +726,7 @@ export class PromptDelivery {
           e.rate = undefined;
         }
       },
-      (err: Error & { failure?: ErrorClass; cancelled?: boolean }) => {
+      (err: Error & { failure?: ErrorClass; cancelled?: boolean; notSent?: boolean }) => {
         if (guidance && e.live === live) e.pluginGuidance = guidance;
         if (err.cancelled) {
           if (waiting || (heldTask && !accepted)) restoreNotes();
@@ -760,8 +760,10 @@ export class PromptDelivery {
           this.#keep(e, failed);
           return;
         }
-        if (e.closing || !e.live) {
-          if (waiting) this.#mark(e, waiting, 'unconfirmed');
+        // `notSent`: the CLI exited before the backend handed this one over, so it can be sent again.
+        if (err.notSent || e.closing || !e.live) {
+          if (err.notSent && (waiting || (heldTask && !accepted))) restoreNotes();
+          if (waiting) this.#mark(e, waiting, err.notSent ? 'not-sent' : 'unconfirmed');
           return;
         }
         const f = err.failure ?? { code: 'agent-error' };

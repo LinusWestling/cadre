@@ -52,6 +52,8 @@ export interface HubWorktrees {
     title: string,
     tag?: { sessionId?: string; sessionTitle?: string },
   ): Promise<{ path: string; branch: string; baseBranch: string | null }>;
+  /** Removes a linked checkout; without `force` git keeps one that holds changes. */
+  remove(repoId: string, path: string, force?: boolean, deleteBranch?: boolean): Promise<unknown>;
   previewBranch(fromCheckout: string, title: string): Promise<string>;
   /** False in a plain folder (a workspace of several repositories): its sessions all work in the folder. */
   hasRepository(dir: string): Promise<boolean>;
@@ -163,6 +165,8 @@ export class HubService {
         const session = data as SessionSummary;
         if (session.archived || DONE_STATES.includes(session.state))
           this.limitOverrides.sessionEnded(session.id);
+        // Before the reports: they free slots, and nothing may start under an archived chat.
+        if (session.archived) this.#spawns.withdraw(session.id, 'parent chat archived');
         this.#reports.sessionChanged(session);
         this.#logins.sessionChanged(session);
         this.#resumes.schedule();
@@ -442,6 +446,9 @@ export class HubService {
     const working = [t, ...this.#descendants(t.id)].filter(
       (s) => !s.archived && STOPPABLE_STATES.includes(s.state),
     );
+    // A queued spawn starts by itself once a slot frees, which this very stop does: drop those first.
+    for (const s of [t, ...this.#descendants(t.id)])
+      this.#spawns.withdraw(s.id, 'the session was stopped', 'queued');
     // Deepest first: a parent's turn may be waiting on its children.
     for (const s of working.reverse()) await this.#d.sessions.cancel(s.id).catch(() => {});
     this.#d.log.info('stopped by hub tool', { caller: caller.id, target: t.id, count: working.length });
