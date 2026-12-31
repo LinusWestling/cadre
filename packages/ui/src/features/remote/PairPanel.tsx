@@ -1,123 +1,155 @@
-import { APP_NAME, type PairingCode } from '@aieditor/shared';
-import { useCallback, useEffect, useState } from 'react';
-import { useAction } from '../../api/action.ts';
+import { APP_NAME, type ConnectStatus, type PairingInvitation } from '@aieditor/shared';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { toastError, useAction } from '../../api/action.ts';
 import { useEvent } from '../../api/hooks.ts';
 import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
-import { usePendingPairings, useRemoteStatus } from '../../domains/remote/data.ts';
+import { usePendingPairings } from '../../domains/remote/data.ts';
+import { connectPairingEnd } from '../../domains/remote/logic.ts';
 import { useApp } from '../../state/app.tsx';
-import { TAILSCALE_PHONE_SETUP } from './logic.ts';
+import { fmtCode, mmss } from './logic.ts';
 import { PairDone, PairWords } from './PairWords.tsx';
 import { QrCode } from './QrCode.tsx';
+import { BackButton } from './RemoteSetup.tsx';
 import './remote.css';
 
-export const fmtCode = (c: string) => `${c.slice(0, 4)} ${c.slice(4)}`;
-export const mmss = (ms: number) => {
-  const s = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
-
 /**
- * ob-pair: the QR the iPhone app scans for this computer's address, the one-time code, and the word check. The code is cancelled
- * when this panel closes, so a code never outlives the screen that shows it.
+ * Show the QR, then the words, for one phone. The QR holds a one-time secret: it lives in this panel only and stops
+ * working when the panel closes.
  */
-export function PairPanel() {
+export function PairPanel({
+  route,
+  state,
+  onBack,
+  onDone,
+}: {
+  /** `direct`: over the user's own Tailscale or Cloudflare. */
+  route: 'connect' | 'direct';
+  state?: ConnectStatus['pairing'];
+  onBack: () => void;
+  onDone: () => void;
+}) {
   const { api, toast } = useApp();
-  const remote = useRemoteStatus();
-  const pending = usePendingPairings();
-  const [code, setCode] = useState<PairingCode | null>(null);
-  const now = useNow(1000);
+  const relay = route === 'connect';
+  const [open, setOpen] = useState<PairingInvitation | 'loading' | 'failed' | 'ended'>('loading');
   const [paired, setPaired] = useState<string | null>(null);
+  const pairing = usePendingPairings().find((p) => !!p.connect === relay);
+  const now = useNow(1000);
+  /** Only the newest request may show its QR. An older one was replaced or its panel is gone. */
+  const latest = useRef(0);
 
-  const fresh = useCallback(() => {
-    api.call('pairing.start', {}).then(setCode, (e: Error) => toast(e.message, 'error'));
-  }, [api, toast]);
+  const fresh = useCallback(
+    (typed = false) => {
+      const mine = ++latest.current;
+      setOpen('loading');
+      const start: Promise<PairingInvitation> = relay
+        ? api.call('connect.pair', {})
+        : api.call('pairing.start', typed ? { typed } : {});
+      start.then(
+        (invitation) => mine === latest.current && setOpen(invitation),
+        (error) => {
+          if (mine !== latest.current) return;
+          setOpen('failed');
+          toastError(error, toast);
+        },
+      );
+    },
+    [api, toast, relay],
+  );
 
   useEffect(() => {
     fresh();
     return () => {
-      api.call('pairing.cancel', {}).catch(() => {});
+      latest.current++;
+      api.call('pairing.cancel', relay ? { connect: true } : {}).catch(() => {});
     };
-  }, [api, fresh]);
+  }, [api, fresh, relay]);
 
+  // The phone went away or took too long. Its invitation was used up when it answered.
   useEvent('pairing.resolved', (r) => {
-    if (r.outcome === 'expired') toast('The phone waited too long. Start again.', 'error');
+    if (r.pairingId === pairing?.pairingId && (r.outcome === 'expired' || r.outcome === 'cancelled'))
+      setOpen('ended');
   });
 
-  const left = code ? new Date(code.expiresAt).getTime() - now : 0;
-  const expired = !!code && left <= 0;
-  const p = pending.find((item) => !item.connect);
-
   const [answer, busy] = useAction(async (accept: boolean) => {
-    if (!p) return;
-    await api.call('pairing.confirm', { pairingId: p.pairingId, accept });
-    if (accept) setPaired(p.deviceName);
+    if (!pairing) return;
+    await api.call('pairing.confirm', { pairingId: pairing.pairingId, accept });
+    if (accept) setPaired(pairing.deviceName);
     else fresh();
   });
 
-  if (paired) return <PairDone name={paired} />;
+  if (paired)
+    return (
+      <div className="stack rpair">
+        <PairDone name={paired} />
+        <button type="button" className="btn pri" onClick={onDone}>
+          Done
+        </button>
+      </div>
+    );
+  if (pairing)
+    return (
+      <div className="stack rpair" data-testid="pair-panel">
+        <PairWords pairing={pairing} busy={busy} answer={(accept) => void answer(accept)} />
+      </div>
+    );
+
+  const invitation = typeof open === 'object' ? open : null;
+  const joined = relay && state === 'joined' && open !== 'ended';
+  // The clock ticks once a second, so it can be a moment behind the invitation.
+  const left = invitation ? new Date(invitation.expiresAt).getTime() - Math.max(now, Date.now()) : 0;
+  const ended =
+    open === 'failed'
+      ? 'No code could be made.'
+      : open === 'ended'
+        ? connectPairingEnd.expired
+        : relay && (state === 'tampered' || state === 'failed' || state === 'expired')
+          ? connectPairingEnd[state]
+          : invitation && !joined && left <= 0
+            ? connectPairingEnd.expired
+            : null;
 
   return (
     <div className="stack rpair" data-testid="pair-panel">
-      {remote.state !== 'on' && (
-        <div className="chip warn">
-          <Icon name="warn" size="s" />
-          Remote access is off: your iPhone cannot reach this computer.
+      {ended ? (
+        <>
+          <span className="warn-t sm" role="alert">
+            {ended}
+          </span>
+          <button type="button" className="btn pri" onClick={() => fresh()}>
+            <Icon name="refresh" size="s" />
+            New code
+          </button>
+        </>
+      ) : joined ? (
+        <div className="ck" role="status">
+          <span className="ic run" />
+          Phone found
         </div>
+      ) : invitation?.typed ? (
+        <>
+          <b>Type this in {APP_NAME} on your iPhone</b>
+          <span className="mono sm">{invitation.typed.address}</span>
+          <span className="mono rpair-code" data-testid="pair-code">
+            {fmtCode(invitation.typed.code)}
+          </span>
+        </>
+      ) : (
+        <>
+          <b>Scan with {APP_NAME} on your iPhone</b>
+          <div className="qrbox">
+            {invitation?.qr ? <QrCode text={invitation.qr} /> : <div className="qr-ph" />}
+          </div>
+        </>
       )}
-      {remote.provider === 'tailscale' && remote.state === 'on' && (
-        <div className="t2 sm">{TAILSCALE_PHONE_SETUP}</div>
-      )}
-      <div className="row rpair-main">
-        <div className="qrbox">{code ? <QrCode text={code.installUrl} /> : <div className="qr-ph" />}</div>
-        <div className="stack grow rpair-steps">
-          <div className="row">
-            <span className="badge">1</span>
-            <div className="sm">
-              Scan with the <b>{APP_NAME} iPhone app</b>.
-              {code && <div className="mono xs t3 ell">{code.installUrl}</div>}
-            </div>
-          </div>
-          <div className="row">
-            <span className="badge">2</span>
-            <div className="stack sm">
-              Then type this code in the app
-              <div className="row">
-                <span className={`mono rpair-code${expired ? ' t3 expired' : ''}`} data-testid="pair-code">
-                  {code ? fmtCode(code.code) : '···· ····'}
-                </span>
-                {code && !expired && (
-                  <span className="chip">
-                    <Icon name="clock" size="s" />
-                    {mmss(left)}
-                  </span>
-                )}
-                {expired && (
-                  <button type="button" className="btn sm" onClick={fresh}>
-                    <Icon name="refresh" size="s" />
-                    New code
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-          <div className="row">
-            <span className="badge">3</span>
-            <div className="stack sm">
-              {p
-                ? 'Check this computer and the phone show the same words'
-                : 'After you type the code, this screen and the phone show the same words. Check they match.'}
-              {p ? (
-                <PairWords pairing={p} busy={busy} answer={(accept) => void answer(accept)} />
-              ) : (
-                <div className="ck t3">
-                  <span className="ic todo" />
-                  Waiting for the phone…
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+      {invitation && !ended && !joined && <span className="mono xs t3">{mmss(left)}</span>}
+      <div className="row rpair-foot">
+        <BackButton onClick={onBack} />
+        {!relay && invitation && !ended && (
+          <button type="button" className="btn ghost" onClick={() => fresh(!invitation.typed)}>
+            {invitation.typed ? 'Show QR' : 'Can’t scan?'}
+          </button>
+        )}
       </div>
     </div>
   );

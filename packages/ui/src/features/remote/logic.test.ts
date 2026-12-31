@@ -1,6 +1,18 @@
-import type { RemoteProviderInfo } from '@aieditor/shared';
+import type {
+  ConnectStatus,
+  PairedDevice,
+  RemoteProviderInfo,
+  RemoteStatus,
+  Settings,
+} from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
-import { tailscaleConsentUrl, tailscaleSetupCheck } from './logic.ts';
+import {
+  connectBlocked,
+  savedStart,
+  switchesFrom,
+  tailscaleConsentUrl,
+  tailscaleSetupCheck,
+} from './logic.ts';
 
 const running: RemoteProviderInfo = { id: 'tailscale', installed: true, ready: true };
 
@@ -35,5 +47,52 @@ describe('tailscaleConsentUrl', () => {
     ]) {
       expect(tailscaleConsentUrl(url)).toBeUndefined();
     }
+  });
+});
+
+describe('picking a pairing method', () => {
+  const off: RemoteStatus = { provider: null, state: 'off', connectedDevices: 0 };
+  const saved = { provider: null } as Settings['remote'];
+  const ts = { ...running, httpsReady: true };
+  const cf: RemoteProviderInfo = { id: 'cloudflare', installed: true, ready: true };
+
+  it('starts Tailscale at once when this computer is ready, and asks for setup otherwise', () => {
+    expect(savedStart('tailscale', off, [ts, cf], saved)).toEqual({ provider: 'tailscale' });
+    expect(savedStart('tailscale', off, [running], saved)).toBeUndefined();
+    expect(savedStart('tailscale', off, [{ ...ts, ready: false }], saved)).toBeUndefined();
+    expect(savedStart('tailscale', off, [], saved)).toBeUndefined();
+  });
+
+  it('starts Cloudflare only with a hostname from an earlier setup', () => {
+    expect(savedStart('cloudflare', off, [cf], saved)).toBeUndefined();
+    expect(savedStart('cloudflare', off, [cf], { ...saved, hostname: 'code.example.com' })).toEqual({
+      provider: 'cloudflare',
+      hostname: 'code.example.com',
+    });
+  });
+
+  it('leaves a provider that already runs alone, and tries a failed one again', () => {
+    const at = (state: RemoteStatus['state']): RemoteStatus => ({ ...off, provider: 'tailscale', state });
+    expect(savedStart('tailscale', at('on'), [ts], saved)).toBeUndefined();
+    expect(savedStart('tailscale', at('starting'), [ts], saved)).toBeUndefined();
+    expect(savedStart('tailscale', at('error'), [ts], saved)).toEqual({ provider: 'tailscale' });
+  });
+
+  it('asks before a switch only when phones would lose their way in', () => {
+    const using: RemoteStatus = { ...off, provider: 'tailscale', state: 'on' };
+    const phone = { id: 'p' } as PairedDevice;
+    const relayed = { ...phone, connect: { access: 'full', locked: false } } as PairedDevice;
+    expect(switchesFrom(using, 'cloudflare', [phone])).toBe('tailscale');
+    expect(switchesFrom(using, 'cloudflare', [relayed])).toBeUndefined();
+    expect(switchesFrom(using, 'tailscale', [phone])).toBeUndefined();
+    expect(switchesFrom(off, 'cloudflare', [phone])).toBeUndefined();
+  });
+
+  it('says why Connect cannot take another phone', () => {
+    const connect: ConnectStatus = { state: 'on', link: 'ready', needsPlan: false, phones: 4, maxPhones: 5 };
+    expect(connectBlocked(connect)).toBeUndefined();
+    expect(connectBlocked({ ...connect, state: 'off', phones: 0 })).toBeUndefined();
+    expect(connectBlocked({ ...connect, phones: 5 })).toContain('Up to 5 phones');
+    expect(connectBlocked({ ...connect, state: 'no-storage' })).toContain('password store');
   });
 });

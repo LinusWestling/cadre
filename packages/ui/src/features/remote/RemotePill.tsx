@@ -22,7 +22,7 @@ export function RemotePill() {
       className="pill ghost desk"
       title={title}
       aria-label={title}
-      onClick={() => openRemote('settings')}
+      onClick={() => openRemote()}
       data-testid="remote-pill"
     >
       <span className={`dot ${dot}`} />

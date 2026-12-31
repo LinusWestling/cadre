@@ -17,22 +17,20 @@
 .rset>.opt{align-items:center}
 .rset>.card{overflow:hidden}
 .rset .tbl td.end{text-align:right}
-.rpair{gap:var(--s3)}
-.rpair.done{align-items:flex-start}
-.rpair .chip.warn,.rsetup .chip.warn,.rsetup .chip.bad.fit{align-self:flex-start}
-.rpair-main{gap:var(--s8);align-items:flex-start}
-.rpair-steps{gap:var(--s4)}
-.rpair-steps>.row{align-items:flex-start}
-.rpair-steps .stack{gap:var(--s2)}
-.rpair-code{font-size:22px;letter-spacing:.06em}
-.rpair-code.expired{text-decoration:line-through}
+.rpair{gap:var(--s3);align-items:center;text-align:center;padding:var(--s4) 0 var(--s2)}
+.rpair>.stack.rpair{padding:0}
+.rpair .qrbox{width:232px;height:232px}
+.rpair-foot{margin-top:var(--s2)}
+.rmethods{gap:var(--s2)}
+.rmethod{align-items:center;padding:var(--s3) var(--s4)}
+.rsetup .chip.warn,.rsetup .chip.bad.fit{align-self:flex-start}
+.rpair-code{font-size:28px;letter-spacing:.06em}
 .words .w{display:contents}
 .rsetup{gap:var(--s3);flex:1;min-height:0}
 .rsetup .sub{margin-top:4px}
 .rsetup .card.stack{gap:var(--s2)}
 .rsetup .chip.bad.fit{white-space:normal;height:auto;padding:var(--s2) var(--s3)}
-.rsetup .row.end{justify-content:flex-end}
-.rsetup .opt .stack{gap:6px}
+.rsetup .ft{display:flex;gap:var(--s2);justify-content:flex-end}
 .rback{align-self:flex-start}
 .rsub{gap:var(--s3)}
 

@@ -182,8 +182,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   `devices.list/revoke/unpairSelf/setAccess`; `devices.access.get/set`; `devices.notificationPreferences.get/set`; `push.status`; `push.native.registration/register/summary/activity`.
 - **Events:** `remote.status`, `connect.changed`, `pairing.pending/resolved`, `devices.changed`.
 - **Talks to:** `ctx.auth.devices`, `ctx.repos`, `ctx.sessions` and session/permission/spawn events for push (when it
-  calls the user: D104), **hub** for which requests a parent agent may answer. Answers `HTTP.install`, the address in the pairing QR, in plain text
-  (the iPhone app scans it; no UI is served to a remote host, see `server/http.ts`).
+  calls the user: D104), **hub** for which requests a parent agent may answer.
 
 ### `skills`
 - **Owns:** shared skill discovery/linking, instruction import inspection/fixes and Claude plugin reads.
