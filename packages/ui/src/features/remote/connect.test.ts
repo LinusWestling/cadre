@@ -75,7 +75,7 @@ it('draws the pairing QR without repeating its secret in the page', () => {
   const html = renderToStaticMarkup(createElement(QrCode, { text, secret: true }));
   expect(html).toContain('<path');
   expect(html).not.toContain(secret);
-  expect(html).not.toContain('cadre-connect');
+  expect(html).not.toContain(text.slice(0, 16));
 });
 
 it('says the state in plain words', () => {

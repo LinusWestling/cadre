@@ -1,5 +1,6 @@
 import { createHash, createHmac } from 'node:crypto';
 import { expect, it } from 'vitest';
+import { APP_SLUG } from './app.ts';
 import { generateIdentity } from './connect.ts';
 import {
   buildConnectQr,
@@ -19,9 +20,9 @@ const secret = Uint8Array.from({ length: 32 }, (_, i) => i);
 it('derives what the contract names, checked against Node crypto', async () => {
   const hmac = (label: string) => createHmac('sha256', secret).update(label).digest();
   const keys = await deriveConnectPairing(secret);
-  expect(keys.join).toBe(hmac('cadre-connect/v2/join').toString('base64url'));
-  expect(Buffer.from(keys.pin)).toEqual(hmac('cadre-connect/v2/pin'));
-  const digits = hmac('cadre-connect/v2/code').readUInt32BE(0) % 1e8;
+  expect(keys.join).toBe(hmac(`${APP_SLUG}-connect/v2/join`).toString('base64url'));
+  expect(Buffer.from(keys.pin)).toEqual(hmac(`${APP_SLUG}-connect/v2/pin`));
+  const digits = hmac(`${APP_SLUG}-connect/v2/code`).readUInt32BE(0) % 1e8;
   expect(keys.code).toBe(String(digits).padStart(8, '0'));
   // Fixed values, so the phone's copy can be compared with this one.
   expect(keys.code).toMatch(/^\d{8}$/);
@@ -33,7 +34,7 @@ it('round-trips a QR and refuses everything else', async () => {
   const desktop = (await generateIdentity()).id;
   const fresh = newConnectSecret();
   const text = buildConnectQr({ object, desktop, secret: fresh });
-  expect(text).toBe(`cadre-connect:2:${object}:${desktop}:${Buffer.from(fresh).toString('base64url')}`);
+  expect(text).toBe(`${APP_SLUG}-connect:2:${object}:${desktop}:${Buffer.from(fresh).toString('base64url')}`);
   expect(parseConnectQr(text)).toEqual({ object, desktop, secret: fresh });
   for (const bad of [
     '',

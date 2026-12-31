@@ -302,7 +302,8 @@ describe('ActivityKit push planning and delivery', () => {
     // Drain final token writes before tempDir removes the fixture at the end of the suite.
     onTestFinished(() => devices.close());
     await devices.load();
-    const code = devices.start().code;
+    const code = connectPeer ? '12345678' : devices.start().code;
+    if (connectPeer) devices.startConnect(connectPeer, code);
     const attempt = await devices.pair({
       code,
       deviceName: 'Phone',
