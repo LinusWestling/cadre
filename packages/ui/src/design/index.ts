@@ -19,4 +19,3 @@ export { Orb } from './Orb.tsx';
 export { Menu, type MenuItem, Popover, PortalPopover } from './Popover.tsx';
 export { ProviderDot } from './ProviderDot.tsx';
 export { RollingNumber } from './RollingNumber.tsx';
-export { Sheet } from './Sheet.tsx';

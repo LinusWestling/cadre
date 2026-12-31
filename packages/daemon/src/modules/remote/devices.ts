@@ -7,7 +7,6 @@ import {
   type PairedDevice,
   type PairingCode,
   type PendingPairing,
-  type WebPushSubscription,
 } from '@aieditor/shared';
 import { fail } from '../../core/errors.ts';
 import type { EventBus } from '../../core/events.ts';
@@ -58,7 +57,6 @@ export interface StoredDevice {
   identity?: string;
   notificationsAllowed?: boolean;
   notificationPreferences?: NotificationPreferences;
-  push?: WebPushSubscription & { createdAt: string };
   nativePush?: NativePushRegistration;
 }
 
@@ -98,7 +96,7 @@ export interface DeviceAuthorityDeps {
 
 /**
  * Pairing codes, device tokens (hash at rest in `<dataDir>/devices.json`, mode 0600, atomic
- * writes), revoke, and push subscriptions per device. Implements the WS hello's DeviceAuthority.
+ * writes), revoke, and each device's native push registration. Implements the WS hello's DeviceAuthority.
  */
 export class Devices implements DeviceAuthority {
   #revoking = new Set<string>();
@@ -320,7 +318,7 @@ export class Devices implements DeviceAuthority {
       ...(d.lastSeenAt ? { lastSeenAt: d.lastSeenAt } : {}),
       notificationsAllowed: this.#allowed(d),
       revokePending: this.#revoking.has(d.id),
-      push: !!(d.push || d.nativePush),
+      push: !!d.nativePush,
       connected: live.has(d.id),
       ...(d.connectPeer ? { connect: this.access(d.id) } : {}),
     }));
@@ -377,7 +375,7 @@ export class Devices implements DeviceAuthority {
     return this.access(id);
   }
 
-  /** Token dies, sockets close with 4410, the push subscription goes with the record (st-revoke). */
+  /** Token dies, sockets close with 4410, the push registration goes with the record (st-revoke). */
   async revoke(id: string): Promise<boolean> {
     if (this.#closed) fail('conflict', 'The app is closing.');
     if (!this.#devices.some((d) => d.id === id)) return false;
@@ -441,36 +439,7 @@ export class Devices implements DeviceAuthority {
     return preferences;
   }
 
-  /* ---------------- push subscriptions ---------------- */
-
-  async setPush(id: string, sub: WebPushSubscription | null): Promise<void> {
-    const d = this.#devices.find((x) => x.id === id);
-    if (!d) return;
-    if (sub) d.push = { ...sub, createdAt: new Date(this.#now()).toISOString() };
-    else delete d.push;
-    await this.#save();
-    this.#changed();
-  }
-
-  /** Remove a subscription the push service said is gone (404/410), by endpoint. */
-  async dropPushEndpoint(endpoint: string): Promise<void> {
-    let hit = false;
-    for (const d of this.#devices)
-      if (d.push?.endpoint === endpoint) {
-        delete d.push;
-        hit = true;
-      }
-    if (hit) {
-      await this.#save();
-      this.#changed();
-    }
-  }
-
-  pushTargets(): Array<{ deviceId: string; sub: WebPushSubscription }> {
-    return this.#devices.flatMap((d) =>
-      this.#allowed(d) && d.push ? [{ deviceId: d.id, sub: d.push }] : [],
-    );
-  }
+  /* ---------------- native push ---------------- */
 
   async setNativePush(
     id: string,

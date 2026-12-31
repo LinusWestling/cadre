@@ -93,8 +93,6 @@ const slides = {
   automations: ['Automations', 'Schedule a brief with the right context, then decide when to send it.'],
   github: ['GitHub triage', 'Review open GitHub issues each morning and draft next steps.'],
   sentry: ['Sentry errors', 'Check unresolved production issues every six hours and surface regressions.'],
-  phone: ['Mobile sessions', 'See which sessions are still running and which ones need you.'],
-  mobile: ['Mobile chat', 'Read the same report and reply from your paired phone.'],
 };
 // Detail images open at the matching chapter without interrupting the main tour.
 const chapter = { card: 'plan', staged: 'review', github: 'automations', sentry: 'automations' };

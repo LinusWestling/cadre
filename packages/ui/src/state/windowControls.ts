@@ -6,7 +6,7 @@ import { observeTheme } from './theme.ts';
  * `data-shell` on <html>: how the desktop window's own buttons sit on the top bar (design/app.css).
  * `mac`: traffic lights over its left end. `overlay`: the native minimize / maximize / close buttons drawn
  * over it by Windows and Linux (the platforms of `hasControlsOverlay` in apps/desktop/src/chrome.ts).
- * Nothing in a browser or on a phone, where no platform is given.
+ * Nothing in a browser, where no platform is given.
  */
 export function shellKind(platform: string | undefined): 'mac' | 'overlay' | undefined {
   if (platform === 'darwin') return 'mac';
@@ -53,7 +53,7 @@ const pageEnv = (): WindowControlsEnv => ({
 /**
  * Keep the native window buttons in the UI's theme: now, and whenever the theme or accent changes
  * (`data-theme`, `data-accent` and the accent custom properties on <html>). Does nothing without the
- * desktop bridge (browser, phone) and on macOS, whose traffic lights are not ours to colour.
+ * desktop bridge (browser) and on macOS, whose traffic lights are not ours to colour.
  * Main checks what it is sent (`parseOverlayColors` in apps/desktop/src/chrome.ts).
  */
 export function watchWindowControls(env: WindowControlsEnv = pageEnv()): () => void {

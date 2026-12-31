@@ -1,5 +1,5 @@
 import { APP_NAME, type PlanAccess, type PlanLevel } from '@aieditor/shared';
-import { Activity, type ReactNode, useLayoutEffect, useState } from 'react';
+import { Activity, useLayoutEffect, useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { IconButton, Segmented } from '../../design/controls.tsx';
 import { usePref } from '../../design/hooks/usePref.ts';
@@ -99,19 +99,11 @@ function Access({ initial, close, scope }: { scope?: string; initial: PlanAccess
   );
 }
 
-type Phone = { header: (picker: ReactNode) => ReactNode };
-export function PlanWorkspace({ phone }: { phone?: Phone }) {
-  return phone ? <Workspace phone={phone} /> : <DesktopPlan />;
-}
-function DesktopPlan() {
+export function PlanWorkspace() {
   const access = usePlanAccess();
-  return <Workspace access={access} />;
-}
-function Workspace({ phone, access }: { phone?: Phone; access?: ReturnType<typeof usePlanAccess> }) {
   const [scope, filter] = useState<string>();
-  const [creates, create] = useState({ todos: 0, notes: 0, board: 0 });
   const reset = () => filter(undefined);
-  const shared = { scope, phone: !!phone, onRevealAll: reset };
+  const shared = { scope, onRevealAll: reset };
   const picker = (
     <RepoPicker
       filter
@@ -131,7 +123,6 @@ function Workspace({ phone, access }: { phone?: Phone; access?: ReturnType<typeo
   const [origin, remember] = useState<ReturnType<typeof takeBoardRequest>>();
   const [reveal, setReveal] = useState<{ id: string }>();
   useLayoutEffect(() => {
-    if (phone) return;
     const request = takeBoardRequest(repo?.id);
     if (request) {
       filter(request.repoId);
@@ -142,7 +133,7 @@ function Workspace({ phone, access }: { phone?: Phone; access?: ReturnType<typeo
       remember(undefined);
       setReveal(undefined);
     }
-  }, [repo?.id, mode, select, origin, phone]);
+  }, [repo?.id, mode, select, origin]);
   const [dismissed, dismiss] = usePref(`${APP_NAME}.plan.notice`, false, (v) => v === 'true');
   const tools = (
     <div className="plan-tools">
@@ -168,7 +159,7 @@ function Workspace({ phone, access }: { phone?: Phone; access?: ReturnType<typeo
   );
   // Agent access belongs with the page actions, not with the view switch: it stays with them when
   // the toolbar wraps onto a second row.
-  const pageActions = access && (
+  const pageActions = (
     <div className="plan-actions">
       <button
         type="button"
@@ -185,46 +176,26 @@ function Workspace({ phone, access }: { phone?: Phone; access?: ReturnType<typeo
     </div>
   );
   return (
-    <section
-      data-mode={mode}
-      className={phone ? 'plan plan-phone grow' : 'panel plan grow'}
-      aria-label="Plan"
-    >
-      {access?.error && (
+    <section data-mode={mode} className="panel plan grow" aria-label="Plan">
+      {access.error && (
         <button type="button" className="btn" onClick={() => access.reload()}>
           Retry loading agent access
         </button>
       )}
-      {!dismissed && access?.value?.revision === 0 && (
+      {!dismissed && access.value?.revision === 0 && (
         <div className="plan-notice">
           Agents now need access to read or update tasks. Choose permissions in Agent access.
           <IconButton label="Dismiss" icon="x" ghost onClick={() => dismiss(true)} />
         </div>
       )}
-      {phone ? (
-        <>
-          {phone.header(picker)}
-          {tools}
-          <button
-            type="button"
-            className="btn pri plan-fab"
-            aria-label={mode === 'board' ? 'New task' : mode === 'todos' ? 'New to-do' : 'New note'}
-            onClick={() => create((prev) => ({ ...prev, [mode]: prev[mode] + 1 }))}
-          >
-            <Icon name="plus" size="l" />
-          </button>
-        </>
-      ) : (
-        <div className="plan-toolbar">
-          {tools}
-          {picker}
-          {pageActions}
-        </div>
-      )}
+      <div className="plan-toolbar">
+        {tools}
+        {picker}
+        {pageActions}
+      </div>
       <Activity mode={mode === 'todos' ? 'visible' : 'hidden'}>
         <TodoView
           {...shared}
-          createRequest={creates.todos}
           actions={mode === 'todos' ? actions : null}
           showBoard={(id) => {
             reset();
@@ -234,7 +205,7 @@ function Workspace({ phone, access }: { phone?: Phone; access?: ReturnType<typeo
         />
       </Activity>
       <Activity mode={mode === 'notes' ? 'visible' : 'hidden'}>
-        <NotesView {...shared} createRequest={creates.notes} actions={mode === 'notes' ? actions : null} />
+        <NotesView {...shared} actions={mode === 'notes' ? actions : null} />
       </Activity>
       <Activity mode={mode === 'board' ? 'visible' : 'hidden'}>
         <BoardView
@@ -243,7 +214,6 @@ function Workspace({ phone, access }: { phone?: Phone; access?: ReturnType<typeo
             reset();
             setReveal({ id });
           }}
-          createRequest={creates.board}
           actions={mode === 'board' ? actions : null}
           request={reveal}
         />

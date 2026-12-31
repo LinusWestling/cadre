@@ -1,5 +1,8 @@
 # Easier phone pairing: design proposal
 
+**Historical.** The web app it describes was removed (D124); the iPhone app lives in cadrePhone. The pairing, relay
+and security reasoning still explains today's flow.
+
 Proposal only, nothing built. 2026-12-18. Answers the owner's question: "How could we make a more easily configured solution for connecting the phone?"
 
 ## 1. What a user has to do today
@@ -134,7 +137,7 @@ Stage 1:
 - `packages/ui/src/features/remote/RemoteSetup.tsx`, `RemoteSettings.tsx`, `logic.ts`: entry into the card; the checklist rules move to `logic.ts` and get tests.
 - `packages/ui/src/features/remote/QrCode.tsx`: unchanged.
 - `packages/ui/src/domains/remote/data.ts`: hooks for the checklist.
-- `packages/ui/src/features/phone/PhoneGate.tsx`, `PhoneApp.tsx`: Scan button and secret pairing; new `scan.ts` next to `push.ts`.
+- The phone screens (in the removed web app at the time; now cadrePhone): Scan button and secret pairing.
 - `packages/ui/src/api/client.ts`: `pair()` takes a secret or a code.
 - `docs/DECISIONS.md`: append a decision; do not edit D17.
 
@@ -172,7 +175,7 @@ Stage 3: `apps/phone` (Capacitor), native push replacing `push.ts`.
 
 ## Sources
 
-- Code in this checkout: `packages/daemon/src/modules/remote/`, `packages/daemon/src/server/`, `packages/shared/src/methods/remote.ts`, `packages/shared/src/protocol.ts`, `packages/ui/src/features/remote/`, `packages/ui/src/features/phone/`, `packages/ui/src/api/client.ts`.
+- Code in this checkout: `packages/daemon/src/modules/remote/`, `packages/daemon/src/server/`, `packages/shared/src/methods/remote.ts`, `packages/shared/src/protocol.ts`, `packages/ui/src/features/remote/`, `packages/ui/src/api/client.ts`.
 - `docs/ARCHITECTURE.md` sections 4.1 and 4.7.
 - `docs/DECISIONS.md`: D1, D2, D6, D7, D14, D17, D21, D27, D47, D63, D78, D105.
 - `docs/research/phone-push-tailscale.md` for the iOS and Tailscale caveats.

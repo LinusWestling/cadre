@@ -15,12 +15,12 @@ documents the current components and design tokens.
         │ utilityProcess.fork                 │ BrowserWindow (sandbox, contextIsolation)
         ▼                                     ▼
 ┌──────────── daemon (packages/daemon, Node) ──┐     ┌──── UI (packages/ui, React) ────┐
-│ 127.0.0.1:<random>                           │◄────┤ same bundle on desktop + phone  │
+│ 127.0.0.1:<random>                           │◄────┤ the desktop window only         │
 │  HTTP: built UI, /api/health, /api/files/,   │ WS  │ talks only to /ws (+ signed     │
 │        /hooks/claude/, /install              │     │ file URLs)                      │
 │  WS /ws: RPC + events (one API, D8)          │     └─────────────────────────────────┘
 │  children: agent CLIs (ACP stdio / PTY),     │
-│  git, dev servers, tailscale serve /         │◄── phone PWA via tailscale serve or
+│  git, dev servers, tailscale serve /         │◄── iPhone app via tailscale serve or
 │  cloudflared, hub MCP shim                   │    cloudflared → 127.0.0.1 (D17, D21)
 └──────────────────────────────────────────────┘
 ```
@@ -52,14 +52,14 @@ Per-folder detail: [shared contracts](../packages/shared/src/README.md), [daemon
 | Shared | Domain types, Zod request schemas, roles, events, protocol and hub tool inputs | No workspace imports. Other packages use public exports. The version helper needs Node. |
 | Daemon | Persistent data, sessions, tools and child processes | `daemon.ts` creates the context and server. `modules/index.ts` registers modules and connects services. |
 | Desktop | Window lifecycle, menu, preload, daemon startup and updates | Uses the shared bridge and starts the daemon as a separate process. |
-| UI | Renders desktop and phone from the same API | `main.tsx` picks the host. The shell mounts screens. Screens use domains, state, API and design. |
+| UI | Renders the desktop window from the API. Phone UI lives in cadrePhone | `main.tsx` picks the host. The shell mounts screens. Screens use domains, state, API and design. |
 | Mock agent | Scripted ACP, native PTY and hub scenarios | The daemon selects it at launch in development and QA. |
 
 ### How to trace a regression
 
 | Symptom | Follow the transition | Check the other end |
 |---|---|---|
-| A message disappeared or appeared twice | `domains/sessions/sends.ts` tracks the client send ID. `sessions/promptDelivery.ts` owns daemon delivery. Each backend translates its own acknowledgements. | Follow `session.item` into the transcript store, then `domains/sessions/timeline.ts`. Check a view switch, a delayed confirmation and phone reconnect. |
+| A message disappeared or appeared twice | `domains/sessions/sends.ts` tracks the client send ID. `sessions/promptDelivery.ts` owns daemon delivery. Each backend translates its own acknowledgements. | Follow `session.item` into the transcript store, then `domains/sessions/timeline.ts`. Check a view switch, a delayed confirmation and a reconnect. |
 | An agent survives closing a chat | `sessions/live.ts` tracks starts and closes through shutdown. `agents/backend.ts` defines the process contract. | Check close during connector loading, removal during start and archive during close. |
 | Task progress differs between chats | `hub/taskTools.ts` validates agent edits. `sessions/sessionTasks.ts` coordinates edits, offers and chat links. `repoTasks.ts` defines revision and migration rules. | `sessions/store.ts` serializes writes. Check both `session.updated` and `session.tasksChanged`, including a linked checkout. |
 | A chat cannot restart | Sessions own provider admission and parent resume. Hub owns spawn policy, first-turn verification and child recovery. Usage supplies readings. | Check provider caps and fresh readings, including the clock fallback in `hub/limitResumes.ts`. |
@@ -106,10 +106,12 @@ parsing parameters. A paired phone can respond to a permission request but canno
 snapshot and reconciles events that overtake it. See [live stores](../packages/ui/src/api/README.md).
 
 **HTTP routes.** [Protocol constants](../packages/shared/src/protocol.ts) distinguish health, signed Preview,
-session files and images, the empty HTML frame, native hooks, install page and manifest. Modules install routes
-through the daemon context. HTTP authorization must be checked independently of RPC access.
+session files and images, the empty HTML frame, native hooks and the pairing address (`/install`). Modules install
+routes through the daemon context. HTTP authorization must be checked independently of RPC access. The UI is
+served to loopback hosts only: a remote host gets these routes and `/ws`, never the app bundle (`server/http.ts`).
 
-**Versioning.** `PROTOCOL_VERSION = 1`. A breaking change bumps it, and the daemon refuses a mismatched hello. This matters because an installed phone PWA can be older than the desktop.
+**Versioning.** A breaking change bumps `PROTOCOL_VERSION` (`protocol.ts`), and the daemon refuses a mismatched hello.
+This matters because an installed iPhone app can be older than the desktop.
 
 ## 4. Security model
 
@@ -119,7 +121,7 @@ Threats: the remote route is internet- or tailnet-facing (D1, D17). Agent CLIs r
 - **Desktop token.** Electron makes 32 random bytes per launch. The token exists only in Electron's memory, the daemon env and the renderer's `sessionStorage`. It reaches the UI in the URL *fragment*, which is never sent over HTTP, and the UI removes it with `history.replaceState`. Role `desktop`.
 - **Device tokens**.
   - On the desktop, `pairing.start` (desktop-only) creates a one-time code: about 8 characters, valid for 5 minutes, single use, with at most 5 failed attempts per code.
-  - The QR opens `/install`, which carries **no token**: the iOS Home Screen app has its own storage, so the code is entered or scanned *inside* the installed PWA.
+  - The QR holds this computer's address ending in `/install`, and **no token**. The iPhone app reads the address from it, and the code is typed in the app. The path is wire format: installed builds accept no other.
   - On success the daemon returns a 256-bit device token once in `welcome.deviceToken`. It stores only its SHA-256 hash in `<dataDir>/devices.json` (mode 0600, written atomically). Role `device`.
   - `devices.revoke` deletes the hash and closes live sockets with 4410 (`WsServer.dropDevice`).
 - **Comparison.** `secretEquals` (SHA-256, then `timingSafeEqual`).
@@ -179,19 +181,17 @@ From [research/claude-native-mode.md](research/claude-native-mode.md#3-injecting
 - A dev server runs untrusted code. It must **never** be served from the app origin, or its JS could read the app's storage and device token, or open `/ws`.
 - The desktop preview proxy listens on a **separate loopback port**. Dev servers are not exposed through remote providers.
 - Preview access uses a short-lived, read-only preview cookie scoped to that origin. It is minted by authenticated desktop dev-server calls and is not a device token.
-- The app's CSP `frame-src` allows loopback preview origins and the fixed phone chat frame below. The desktop dev-server iframe gets `sandbox="allow-scripts allow-forms allow-same-origin"`, which is safe because the origin is different.
+- The app's CSP `frame-src` allows loopback origins only: preview servers and the empty HTML frame Preview uses. The desktop dev-server iframe gets `sandbox="allow-scripts allow-forms allow-same-origin"`, which is safe because the origin is different.
 - File previews (`/api/files/`) are served with `Content-Disposition` and a restrictive CSP (`sandbox`), and SVG and HTML are never served inline from the app origin. Desktop Preview uses these signed URLs.
-- The paired phone opens chat files through `session.fileUrl` and `/api/session-files/`. The daemon checks the
-  session, agent mention, pairing and file identity. HTML remains plain text with `nosniff`. The app fetches
-  the file on tap and passes only its contents to the sandbox described in the [phone README](../packages/ui/src/features/phone/README.md#chat-file-links).
+- The iPhone app opens chat files through `session.fileUrl` and `/api/session-files/`. The daemon checks the
+  session, agent mention, pairing and file identity. HTML remains plain text with `nosniff`.
 
-### 4.7 Push (D7, D27)
-- One VAPID key pair per install, stored in the data dir.
-- Declarative Web Push JSON (`web_push: 8030`) with `navigate` to the session.
+### 4.7 Push (D7)
+- Native push to the iPhone app only (D118, D120). The phone registers its APNs token and a relay capability
+  (`push.native.*`); the daemon encrypts each alert for that phone.
 - Alert titles are **Permission needed**, **Questions** and **Completed**. **Working** is live progress only. Sign-in and usage pauses stay in the app. A Claude dialog triggers one question alert until it closes.
 - Payloads carry repo and session names only, never commands or secrets (they show on the lock screen; NOTES q18).
-- A short `TTL` and a `Topic` per request id. Delete the subscription on 410.
-- The UI re-checks `getSubscription()` on every launch.
+- Each alert has a short TTL and a topic. A registration the relay reports gone or revoked is dropped.
 
 ## 5. Approval-mode mapping per agent (D9, D34)
 
@@ -234,8 +234,8 @@ real accounts.
   answers and events. Check unsubscribe, re-entry and stale responses when changing asynchronous flows.
 - **Access and isolation.** Test role rejection, pairing and revocation, terminal input gates, spawn admission
   and preview origin separation when touching those paths. Include denied operations as well as successful ones.
-- **Interaction checks.** Use the seeded QA app for affected flows. Verify the relevant desktop and phone
-  layouts, themes, focus and recovery paths. Record what you exercised and any gaps in the PR.
+- **Interaction checks.** Use the seeded QA app for affected flows. Verify the relevant desktop
+  layouts (including a narrow window), themes, focus and recovery paths. Record what you exercised and any gaps in the PR.
 - **CI.** [.github/workflows/ci.yml](../.github/workflows/ci.yml) builds shared and runs lint, typecheck,
   Vitest and import checks on macOS, with a separate Windows PTY job. See the [local commands](../README.md#develop).
 

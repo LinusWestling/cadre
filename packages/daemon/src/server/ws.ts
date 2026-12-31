@@ -25,7 +25,7 @@ import type { EventBus } from '../core/events.ts';
 import type { Logger } from '../core/log.ts';
 import type { Router } from '../core/router.ts';
 import { secretEquals } from '../core/signing.ts';
-import { type PeerInfo, peerInfo, type ServerAuth } from './auth.ts';
+import { isLoopbackHost, type PeerInfo, peerInfo, type ServerAuth } from './auth.ts';
 import { ConnectSocket } from './connect.ts';
 import { EventQueue, eventJson, type OutEvent } from './eventQueue.ts';
 
@@ -34,7 +34,6 @@ const MAX_FRAME = 4 * 1024 * 1024;
 export const WS_PING_MS = 25_000;
 /** A client this far behind on events (a frozen phone behind a proxy that still accepts bytes) is dropped. */
 export const MAX_BUFFERED = 8 * 1024 * 1024;
-const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\]):\d+$/;
 
 interface Client {
   id: string;
@@ -136,7 +135,7 @@ export class WsServer {
     }
     const conn = {
       peer: peerInfo(req),
-      loopback: LOOPBACK_HOST.test((req.headers.host ?? '').toLowerCase()),
+      loopback: isLoopbackHost(req.headers.host),
     };
     this.#wss.handleUpgrade(req, socket, head, (ws) => this.#onConnection({ ws, ...conn }));
   }

@@ -1,5 +1,5 @@
 /**
- * Orchestration UI (W4), mounted by the Agent tab (W2) and the phone chat (W5):
+ * Orchestration UI (W4), mounted by the Agent tab (W2):
  * - <ReportActions child /> for worktrees linked to session reports
  * - <AutoDelegateControl session sessions menuButton /> in the chat header
  * - <ChildBreadcrumb session sessions onOpenSession /> in a child's chat header (ag-child)

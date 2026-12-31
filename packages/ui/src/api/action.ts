@@ -1,14 +1,13 @@
 import { useCallback, useRef, useState } from 'react';
-import { PausedError } from './client.ts';
 import { useApiContext } from './context.ts';
 
 export type Attempt<R> = { ok: true; value: R } | { ok: false; error: Error };
 
 type ShowToast = (text: string, level: 'error') => void;
 
-/** Toast what went wrong. Says nothing when the phone only put the app away before the answer came. */
+/** Toast what went wrong. */
 export function toastError(e: unknown, toast: ShowToast): void {
-  if (!(e instanceof PausedError)) toast(e instanceof Error ? e.message : String(e), 'error');
+  toast(e instanceof Error ? e.message : String(e), 'error');
 }
 
 /** Run `fn`; an error is shown with `toast` instead of thrown. */

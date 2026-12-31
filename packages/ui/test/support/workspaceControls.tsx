@@ -108,16 +108,7 @@ document.body.dataset.chatCopy = String(
     getComputedStyle(two!).opacity === '0' &&
     bubbles.offsetHeight === height,
 );
-const wrapper = document.createElement('div');
-wrapper.className = 'phone app';
-bubbles.before(wrapper);
-wrapper.append(bubbles);
-bubbles.className = 'ptranscript';
-firstMessage.className = 'msg me';
-if (Number.parseFloat(getComputedStyle(firstMessage).paddingRight) < 42)
-  document.body.dataset.chatCopy = 'false';
 flushSync(() => bubbleRoot.unmount());
-wrapper.remove();
 bubbles.remove();
 let github = false;
 let sentry = false;
@@ -514,121 +505,7 @@ async function checkTasks() {
   );
   root.unmount();
 }
-void checkTasks().then(checkAccess).then(checkPhone).then(checkQuickAppearance);
-
-import { PhoneMain } from '../../src/features/phone/PhoneMain.tsx';
-import '../../src/features/phone/phone.css';
-import '../../src/features/phone/chat/chat.css';
-
-async function checkPhone() {
-  // The file fixture cannot replace its own URL with the app's root path.
-  const replace = history.replaceState;
-  history.replaceState = (state, title) => replace.call(history, state, title);
-  const phone = document.createElement('div');
-  phone.className = 'phone app';
-  phone.style.cssText = 'position:fixed;inset:0;width:375px;height:680px';
-  document.body.append(phone);
-  const device = new FakeApi();
-  device.state = 'open';
-  device
-    .answer('session.list', () => [])
-    .answer('plan.listTodos', () => [])
-    .answer('plan.listNotes', () => [])
-    .answer('session.listTasks', () => ({ boards: [], active: [], archived: [] }))
-    .answer('session.board', ({ repoId }) => ({
-      repoId,
-      version: 0,
-      revision: 0,
-      archived: [],
-      bindings: {},
-      tasks: {},
-      columns: [{ id: 'backlog', name: 'Backlog', role: 'backlog', taskIds: [] }],
-    }));
-  const root = createRoot(phone, {
-    onUncaughtError: (e) => {
-      document.body.dataset.cause = String(e);
-    },
-  });
-  const get = (s: string) => document.querySelector<HTMLElement>(s);
-  const click = async (s: string) => {
-    const el = get(s);
-    if (!el) {
-      document.body.dataset.missing = s;
-      throw Error(s);
-    }
-    flushSync(() => el.click());
-    await flush();
-    await flush();
-  };
-  flushSync(() =>
-    root.render(
-      <ApiContext.Provider value={{ api: device as unknown as ApiClient, conn: 'open', toast: () => {} }}>
-        <div className="pmain">
-          <PhoneMain onUnpaired={() => {}} />
-        </div>
-      </ApiContext.Provider>,
-    ),
-  );
-  await flush();
-  const home =
-    get('[data-testid=ph-repo]')?.textContent?.trim() === 'All' &&
-    phone.querySelectorAll('.navrow button').length === 3 &&
-    !get('[data-testid=ph-new-btn]')?.hasAttribute('disabled');
-  await click('[data-testid=ph-plan]');
-  for (const animation of phone.getAnimations({ subtree: true }))
-    if (animation.effect?.getTiming().iterations === 1) animation.finish();
-  const scope = get('.plan-filter');
-  const fab = get('.plan-fab')?.getBoundingClientRect();
-  const layout =
-    scope?.textContent === 'All repositories' &&
-    phone.querySelectorAll('.plan-phone .navrow button').length === 3 &&
-    fab &&
-    fab.right <= 375 &&
-    fab.left > 260 &&
-    fab.top > 550;
-  await click('.plan-filter');
-  await click('[role=menuitem]:last-child');
-  const filtered = scope?.textContent === 'Shop';
-  await click('.plan-tools .seg button:first-child');
-  await click('.plan-fab');
-  const todo = document.activeElement?.getAttribute('aria-label') === 'New to-do';
-  await click('.plan-tools .seg button:nth-child(2)');
-  await click('.plan-fab');
-  const note = !!get('.plan-phone textarea') && !get('.plan-phone [aria-label^="Archive"]');
-  await click('.plan-tools .seg button:last-child');
-  await click('.plan-fab');
-  const personal = get('.board-editor .plan-link')?.textContent === 'No repository';
-  await click('.board-editor .plan-link');
-  await click('[role=menuitem]:last-child');
-  const linked = get('.board-editor .plan-link')?.textContent === 'Shop';
-  await click('.board-editor .ft button');
-  await click('.plan-phone [data-testid=ph-me]');
-  const menu = !!get('[data-testid=ph-account-usage]');
-  await click('[data-testid=ph-account-appearance]');
-  await click('.look-swatches button:nth-child(3)');
-  await click('[data-testid=apply-appearance]');
-  const appearance = document.body.dataset.applied === 'yes';
-  const permitted = !device.calls.some((c) => c.method === 'plan.access' || c.method === 'plan.syncStatus');
-  document.body.dataset.phonePlan = String(
-    !!(todo && note && home && layout && filtered && personal && linked && menu && appearance && permitted),
-  );
-  document.body.dataset.details = JSON.stringify({
-    todo,
-    note,
-    home,
-    layout,
-    filtered,
-    personal,
-    linked,
-    menu,
-    appearance,
-    permitted,
-    fab,
-  });
-  history.replaceState = replace;
-  root.unmount();
-  phone.remove();
-}
+void checkTasks().then(checkAccess).then(checkQuickAppearance);
 
 /** The profile menu's look controls save on click, and Undo saves only the previous value back. */
 async function checkQuickAppearance() {

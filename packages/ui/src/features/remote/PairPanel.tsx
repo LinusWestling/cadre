@@ -18,7 +18,7 @@ export const mmss = (ms: number) => {
 };
 
 /**
- * ob-pair: QR to the install page, the one-time code, and the word check. The code is cancelled
+ * ob-pair: the QR the iPhone app scans for this computer's address, the one-time code, and the word check. The code is cancelled
  * when this panel closes, so a code never outlives the screen that shows it.
  */
 export function PairPanel() {
@@ -62,7 +62,7 @@ export function PairPanel() {
       {remote.state !== 'on' && (
         <div className="chip warn">
           <Icon name="warn" size="s" />
-          Remote access is off: only a browser on this computer can reach {APP_NAME}.
+          Remote access is off: your iPhone cannot reach this computer.
         </div>
       )}
       {remote.provider === 'tailscale' && remote.state === 'on' && (
@@ -74,14 +74,14 @@ export function PairPanel() {
           <div className="row">
             <span className="badge">1</span>
             <div className="sm">
-              Scan with the phone camera and <b>Add to Home Screen</b>. This code only opens the install page.
+              Scan with the <b>{APP_NAME} iPhone app</b>.
               {code && <div className="mono xs t3 ell">{code.installUrl}</div>}
             </div>
           </div>
           <div className="row">
             <span className="badge">2</span>
             <div className="stack sm">
-              Open {APP_NAME} from the Home Screen, then type
+              Then type this code in the app
               <div className="row">
                 <span className={`mono rpair-code${expired ? ' t3 expired' : ''}`} data-testid="pair-code">
                   {code ? fmtCode(code.code) : '···· ····'}

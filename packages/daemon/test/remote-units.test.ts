@@ -1,11 +1,11 @@
-import { createDecipheriv, createECDH, createHmac, createPublicKey, verify } from 'node:crypto';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { PermissionRequest, SessionSummary, SpawnRequest, WebPushSubscription } from '@aieditor/shared';
+import type { PermissionRequest, SessionSummary, SpawnRequest } from '@aieditor/shared';
 import { envVar, notificationPreferencesSchema } from '@aieditor/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
+import type { NativeAlert, NativePushSender } from '../src/modules/remote/apns.ts';
 import { CloudflareProvider, judgeProbe } from '../src/modules/remote/cloudflare.ts';
 import { Devices } from '../src/modules/remote/devices.ts';
 import {
@@ -15,10 +15,9 @@ import {
   FakeRunner,
   tailscaleScript,
 } from '../src/modules/remote/fake.ts';
-import { isPushEndpoint, MockRemoteRefused, mockRunner } from '../src/modules/remote/index.ts';
+import { MockRemoteRefused, mockRunner } from '../src/modules/remote/index.ts';
 import { approvalNote, PushNotifier } from '../src/modules/remote/notify.ts';
 import { CT_WARNING, servePids, serveTargets, TailscaleProvider } from '../src/modules/remote/tailscale.ts';
-import { encryptPayload, loadOrCreateVapid, vapidJwt, WebPushSender } from '../src/modules/remote/webpush.ts';
 import { WORDS, wordsFor } from '../src/modules/remote/words.ts';
 import { HelloLimiter } from '../src/server/auth.ts';
 import { eventually } from './support/eventually.ts';
@@ -27,144 +26,24 @@ import { tempDir } from './support/tmp.ts';
 /** Waiting for more news has its own tests. */
 const AT_ONCE = { quietMs: 0, maxMs: 0 };
 const log = createLogger('test', true);
-const b64u = (s: string) => Buffer.from(s, 'base64url');
 const noop = () => {};
 const defaultPrefs = () => notificationPreferencesSchema.parse({});
 
-/** Reverse of RFC 8291 encryption, as a user agent would do it. */
-function decrypt(body: Buffer, uaPriv: Buffer, authSecret: Buffer): Buffer {
-  const salt = body.subarray(0, 16);
-  const idlen = body[20] as number;
-  const asPublic = body.subarray(21, 21 + idlen);
-  const ct = body.subarray(21 + idlen);
-  const ecdh = createECDH('prime256v1');
-  ecdh.setPrivateKey(uaPriv);
-  const uaPublic = ecdh.getPublicKey();
-  const secret = ecdh.computeSecret(asPublic);
-  const h = (k: Buffer, d: Buffer) => createHmac('sha256', k).update(d).digest();
-  const ikm = h(
-    h(authSecret, secret),
-    Buffer.concat([Buffer.from('WebPush: info\0'), uaPublic, asPublic, Buffer.from([1])]),
+/** A registered iPhone, and a sender that keeps what it would have sent to it. */
+const registration = {
+  deviceToken: 'ab'.repeat(32),
+  capability: 'capability',
+  encryptionKey: Buffer.alloc(32, 1).toString('base64url'),
+  environment: 'sandbox' as const,
+  activities: {},
+};
+const phone = { deviceId: 'd1', registration };
+function fakeSender(gone: () => boolean = () => false) {
+  const sendAlert = vi.fn(async (_registration: unknown, _alert: NativeAlert) =>
+    gone() ? { ok: false, gone: true, status: 410 } : { ok: true, gone: false, status: 200 },
   );
-  const prk = h(salt, ikm);
-  const cek = h(prk, Buffer.from('Content-Encoding: aes128gcm\0\x01', 'binary')).subarray(0, 16);
-  const nonce = h(prk, Buffer.from('Content-Encoding: nonce\0\x01', 'binary')).subarray(0, 12);
-  const d = createDecipheriv('aes-128-gcm', cek, nonce);
-  d.setAuthTag(ct.subarray(ct.length - 16));
-  const plain = Buffer.concat([d.update(ct.subarray(0, ct.length - 16)), d.final()]);
-  return plain.subarray(0, plain.lastIndexOf(2));
+  return { sendAlert, sender: async () => ({ sendAlert }) as unknown as NativePushSender };
 }
-
-function uaKeys() {
-  const ua = createECDH('prime256v1');
-  ua.generateKeys();
-  const auth = Buffer.alloc(16, 7);
-  const sub: WebPushSubscription = {
-    endpoint: 'https://web.push.apple.com/QGuQyavX',
-    keys: { p256dh: ua.getPublicKey().toString('base64url'), auth: auth.toString('base64url') },
-  };
-  return { sub, priv: ua.getPrivateKey(), auth };
-}
-
-describe('web push (RFC 8291 / 8292)', () => {
-  it('matches the RFC 8291 Appendix A test vector', () => {
-    const body = encryptPayload(
-      {
-        endpoint: 'https://push.example.net/x',
-        keys: {
-          p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4',
-          auth: 'BTBZMqHH6r4Tts7J_aSIgg',
-        },
-      },
-      Buffer.from('When I grow up, I want to be a watermelon'),
-      {
-        salt: b64u('DGv6ra1nlYgDCS1FRnbzlw'),
-        serverKeys: {
-          priv: b64u('yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw'),
-          pub: b64u(
-            'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8',
-          ),
-        },
-      },
-    );
-    expect(body.toString('base64url')).toBe(
-      'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN',
-    );
-  });
-
-  it('round-trips with a fresh key and signs an ES256 VAPID JWT', async () => {
-    const dir = await tempDir();
-    const keys = await loadOrCreateVapid(dir);
-    expect(await loadOrCreateVapid(dir)).toEqual(keys); // one pair per install
-    const { sub, priv, auth } = uaKeys();
-    expect(decrypt(encryptPayload(sub, Buffer.from('{"hi":1}')), priv, auth).toString()).toBe('{"hi":1}');
-
-    const jwt = vapidJwt(keys, 'https://web.push.apple.com', 'https://studio-mac.tail1234.ts.net', 1_000_000);
-    const [h, c, s] = jwt.split('.') as [string, string, string];
-    const pub = b64u(keys.publicKey);
-    const key = createPublicKey({
-      key: {
-        kty: 'EC',
-        crv: 'P-256',
-        x: pub.subarray(1, 33).toString('base64url'),
-        y: pub.subarray(33).toString('base64url'),
-      },
-      format: 'jwk',
-    });
-    expect(verify('sha256', Buffer.from(`${h}.${c}`), { key, dsaEncoding: 'ieee-p1363' }, b64u(s))).toBe(
-      true,
-    );
-    const claims = JSON.parse(b64u(c).toString());
-    expect(claims).toMatchObject({
-      aud: 'https://web.push.apple.com',
-      sub: 'https://studio-mac.tail1234.ts.net',
-    });
-    expect(claims.exp - 1_000_000).toBeLessThanOrEqual(86_400);
-    await rm(dir, { recursive: true, force: true });
-  });
-
-  it('sends TTL, Topic, aes128gcm and reports 410 as gone', async () => {
-    const dir = await tempDir();
-    const keys = await loadOrCreateVapid(dir);
-    const seen: Array<{ url: string; headers: Record<string, string>; body: Buffer }> = [];
-    let status = 201;
-    const sender = new WebPushSender({
-      keys,
-      subject: () => 'mailto:a@example.com',
-      fetch: async (url, init) => {
-        seen.push({ url, headers: init.headers, body: init.body });
-        return { status };
-      },
-    });
-    const { sub, priv, auth } = uaKeys();
-    const msg = { web_push: 8030 as const, notification: { title: 't', navigate: 'https://h/x' } };
-    expect(await sender.send(sub, msg, { ttl: 600, topic: '3f1c-a9e2-uuid' })).toMatchObject({
-      ok: true,
-      gone: false,
-    });
-    const req = seen[0];
-    expect(req?.headers).toMatchObject({
-      ttl: '600',
-      topic: '3f1ca9e2uuid',
-      'content-encoding': 'aes128gcm',
-    });
-    expect(req?.headers.authorization).toMatch(/^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=[\w-]+$/);
-    expect(JSON.parse(decrypt(req?.body as Buffer, priv, auth).toString())).toEqual(msg);
-    status = 410;
-    expect(await sender.send(sub, msg, { ttl: 1 })).toMatchObject({ gone: true, ok: false });
-    await rm(dir, { recursive: true, force: true });
-  });
-
-  it('accepts only real push-service endpoints', () => {
-    expect(isPushEndpoint('https://web.push.apple.com/abc')).toBe(true);
-    expect(isPushEndpoint('https://fcm.googleapis.com/fcm/send/abc')).toBe(true);
-    expect(isPushEndpoint('https://updates.push.services.mozilla.com/wpush/v2/x')).toBe(true);
-    expect(isPushEndpoint('http://web.push.apple.com/abc')).toBe(false);
-    expect(isPushEndpoint('https://web.push.apple.com:8443/abc')).toBe(false);
-    expect(isPushEndpoint('https://push.apple.com.evil.example/abc')).toBe(false);
-    expect(isPushEndpoint('https://127.0.0.1/abc')).toBe(false);
-  });
-});
 
 /** The sessions as the registry has them, from the same events. */
 function seen(bus: EventBus): () => SessionSummary[] {
@@ -184,31 +63,23 @@ describe('push notifier', () => {
   });
   afterEach(async () => rm(dir, { recursive: true, force: true }));
 
-  it.each([
-    ['the keys cannot be read', { sender: () => Promise.reject(new Error('no keys')) }],
-    ['there is no address to link to', { appOrigin: () => '' }],
-  ])('skips a notification with a warning when %s', async (_why, broken) => {
+  it('skips a notification with a warning when the keys cannot be read', async () => {
     const bus = new EventBus();
     const warnings: string[] = [];
-    const send = vi.fn(async () => ({ ok: true, gone: false, status: 201 }));
     const unhandled = vi.fn();
     process.on('unhandledRejection', unhandled);
-    const sub = uaKeys().sub;
     new PushNotifier({
       gather: AT_ONCE,
       bus,
       log: { ...log, warn: (m: string) => void warnings.push(m) },
       devices: {
-        pushTargets: () => [{ deviceId: 'd1', sub }],
-        nativePushTargets: () => [],
+        nativePushTargets: () => [phone],
         notificationPreferences: defaultPrefs,
       } as unknown as Devices,
-      sender: async () => ({ send }) as unknown as WebPushSender,
+      sender: () => Promise.reject(new Error('no keys')),
       repoName: () => 'tide-table',
-      appOrigin: () => 'https://h',
       connectedDeviceIds: () => new Set(),
       sessions: () => [],
-      ...broken,
     });
     bus.emit('permission.requested', {
       id: 'req-1',
@@ -223,26 +94,23 @@ describe('push notifier', () => {
     await eventually(() => warnings.length > 0 || unhandled.mock.calls.length > 0);
     await new Promise((r) => setImmediate(r));
     process.off('unhandledRejection', unhandled);
-    expect(warnings).toEqual(['push not sent']);
-    expect(send).not.toHaveBeenCalled();
+    expect(warnings).toEqual(['native push not sent']);
     expect(unhandled).not.toHaveBeenCalled();
   });
 
   it('keeps provider login notices in the app', async () => {
     const bus = new EventBus();
-    const send = vi.fn(async (..._args: unknown[]) => ({ ok: true, gone: false, status: 201 }));
+    const { sender, sendAlert } = fakeSender();
     const notifier = new PushNotifier({
       gather: AT_ONCE,
       bus,
       log,
       devices: {
-        pushTargets: () => [{ deviceId: 'd1', sub: uaKeys().sub }],
-        nativePushTargets: () => [],
+        nativePushTargets: () => [phone],
         notificationPreferences: defaultPrefs,
       } as unknown as Devices,
-      sender: async () => ({ send }) as unknown as WebPushSender,
+      sender,
       repoName: () => 'tide-table',
-      appOrigin: () => 'https://h',
       connectedDeviceIds: () => new Set(),
       sessions: seen(bus),
       timing: { settleMs: 0, parentMs: 0 },
@@ -260,7 +128,7 @@ describe('push notifier', () => {
     bus.emit('session.created', session);
     bus.emit('session.updated', { ...session, state: 'login-needed' });
     await new Promise((resolve) => setImmediate(resolve));
-    expect(send).not.toHaveBeenCalled();
+    expect(sendAlert).not.toHaveBeenCalled();
     notifier.dispose();
   });
 
@@ -282,30 +150,20 @@ describe('push notifier', () => {
     if (!attempt) throw new Error('pair failed');
     await devices.confirm(attempt.pairingId, true);
     const paired = await attempt.result;
-    const { sub, priv, auth } = uaKeys();
-    await devices.setPush(paired?.deviceId as string, sub);
+    await devices.setNativePush(paired?.deviceId as string, registration);
 
-    expect(devices.pushTargets()).toHaveLength(0);
+    expect(devices.nativePushTargets()).toHaveLength(0);
     await devices.allowNotifications(paired!.deviceId, true);
-    const bodies: Buffer[] = [];
-    let status = 201;
-    const keys = await loadOrCreateVapid(dir);
-    const sender = new WebPushSender({
-      keys,
-      subject: () => 'https://h',
-      fetch: async (_u, init) => {
-        bodies.push(init.body);
-        return { status };
-      },
-    });
+    let gone = false;
+    const { sender, sendAlert } = fakeSender(() => gone);
+    const sent = () => sendAlert.mock.calls.map(([, alert]) => alert);
     const notifier = new PushNotifier({
       gather: AT_ONCE,
       bus,
       log,
       devices,
-      sender: async () => sender,
+      sender,
       repoName: () => 'tide-table',
-      appOrigin: () => 'https://studio-mac.tail1234.ts.net',
       connectedDeviceIds: () => live,
       sessions: seen(bus),
       timing: { settleMs: 0, parentMs: 0 },
@@ -334,18 +192,14 @@ describe('push notifier', () => {
       body: 'tide-table · Interpolation tests',
     });
     bus.emit('permission.requested', req);
-    await eventually(() => bodies.length === 1);
-    const text = decrypt(bodies[0] as Buffer, priv, auth).toString();
-    expect(text).not.toContain('npm');
-    expect(JSON.parse(text)).toMatchObject({
-      web_push: 8030,
-      notification: { navigate: `https://studio-mac.tail1234.ts.net/?session=s1&req=${req.id}` },
-    });
+    await eventually(() => sent().length === 1);
+    expect(JSON.stringify(sent()[0])).not.toContain('npm');
+    expect(sent()[0]).toMatchObject({ path: `/?session=s1&req=${req.id}` });
 
     live.add(paired?.deviceId as string);
     bus.emit('permission.requested', { ...req, id: 'req-2' });
     await new Promise((r) => setImmediate(r));
-    expect(bodies).toHaveLength(1);
+    expect(sent()).toHaveLength(1);
     live.clear();
 
     const child: SessionSummary = { ...session, id: 's2', parentId: session.id, origin: 'hub' };
@@ -353,20 +207,18 @@ describe('push notifier', () => {
     bus.emit('session.created', child);
     bus.emit('session.created', subagent);
     bus.emit('permission.requested', { ...req, id: 'req-child', sessionId: child.id });
-    await eventually(() => bodies.length === 2);
-    expect(JSON.parse(decrypt(bodies[1] as Buffer, priv, auth).toString())).toMatchObject({
-      notification: { navigate: 'https://studio-mac.tail1234.ts.net/?session=s2&req=req-child' },
-    });
+    await eventually(() => sent().length === 2);
+    expect(sent()[1]).toMatchObject({ path: '/?session=s2&req=req-child' });
 
     const idle = { ...session, state: 'idle', statusLine: 'your turn' } as const;
     bus.emit('session.updated', { ...child, state: 'idle' });
     bus.emit('session.updated', { ...subagent, state: 'idle' });
     bus.emit('session.updated', idle);
     bus.emit('session.updated', { ...idle, title: 'Updated title' });
-    await eventually(() => bodies.length === 3);
+    await eventually(() => sent().length === 3);
     bus.emit('session.updated', session);
     bus.emit('session.updated', idle);
-    await eventually(() => bodies.length === 4);
+    await eventually(() => sent().length === 4);
 
     bus.emit('session.updated', session);
     bus.emit('session.updated', { ...session, state: 'done' });
@@ -401,7 +253,7 @@ describe('push notifier', () => {
     });
     // Nothing is sent: longer than the (zero) wait before "finished".
     await new Promise((r) => setTimeout(r, 20));
-    expect(bodies).toHaveLength(4);
+    expect(sent()).toHaveLength(4);
 
     const spawn: SpawnRequest = {
       id: 'sp-1',
@@ -417,28 +269,26 @@ describe('push notifier', () => {
     };
     bus.emit('hub.spawnRequested', { ...spawn, state: 'queued' });
     await new Promise((r) => setImmediate(r));
-    expect(bodies).toHaveLength(4);
+    expect(sent()).toHaveLength(4);
 
     bus.emit('hub.spawnRequested', spawn);
     bus.emit('hub.spawnRequested', { ...spawn, runningChildren: 2 });
     await new Promise((r) => setImmediate(r));
-    expect(bodies).toHaveLength(5);
-    expect(JSON.parse(decrypt(bodies[4] as Buffer, priv, auth).toString())).toMatchObject({
-      notification: {
-        title: 'Permission needed',
-        body: 'tide-table · Interpolation tests',
-        navigate: 'https://studio-mac.tail1234.ts.net/?session=s1',
-      },
+    expect(sent()).toHaveLength(5);
+    expect(sent()[4]).toMatchObject({
+      title: 'Permission needed',
+      body: 'tide-table · Interpolation tests',
+      path: '/?session=s1',
     });
 
     bus.emit('hub.spawnResolved', { requestId: spawn.id, approved: false, by: 'desktop' });
     bus.emit('hub.spawnRequested', spawn);
     await new Promise((r) => setImmediate(r));
-    expect(bodies).toHaveLength(6);
+    expect(sent()).toHaveLength(6);
 
-    status = 410;
+    gone = true;
     bus.emit('permission.requested', { ...req, id: 'req-gone' });
-    await eventually(() => devices.pushTargets().length === 0);
+    await eventually(() => devices.nativePushTargets().length === 0);
     notifier.dispose();
   });
 });

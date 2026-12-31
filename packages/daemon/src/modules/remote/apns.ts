@@ -10,7 +10,6 @@ import path from 'node:path';
 import { type APP_NAME, APP_SLUG, type NotificationPreferences, PHONE_STATUS } from '@aieditor/shared';
 import { readJson, writeJson } from '../../core/jsonFile.ts';
 import type { NativePushRegistration } from './devices.ts';
-import type { PushResult } from './webpush.ts';
 
 export interface RelayKeys {
   /** DER SubjectPublicKeyInfo, base64url. Registered by the phone with its APNs token. */
@@ -115,6 +114,13 @@ export interface NativeActivityPush {
 }
 
 type RelayBody = Record<string, unknown> | NativeActivityPush;
+
+export interface PushResult {
+  status: number;
+  /** The token is gone: delete the registration. */
+  gone: boolean;
+  ok: boolean;
+}
 
 /** `revoked`: the relay no longer honours this registration's capability (D120); the phone must register again. */
 export type NativePushResult = PushResult & { revoked: boolean; apnsStatus?: number };

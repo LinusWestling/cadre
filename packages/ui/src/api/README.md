@@ -1,15 +1,16 @@
 # UI API layer
 
 Typed WebSocket access and live client state. This layer sits above `design/` and below `domains/`; it contains no
-screen markup. Domain hooks in `domains/<domain>/data.ts` are the normal consumer.
+screen markup. Domain hooks in `domains/<domain>/data.ts` are the normal consumer. It serves the desktop window only;
+the iPhone app has its own client in cadrePhone.
 
 | File | Public entry points / purpose |
 |---|---|
-| `client.ts` | `ApiClient` (`call`, `on`, `onState`, `follow`, `pause`/`wake`, reconnect/pairing), `ApiError`, `PausedError`, token helpers and connection timing. |
+| `client.ts` | `ApiClient` (`call`, `on`, `onState`, `wake`, reconnect), `ApiError`, desktop token helpers and connection timing. |
 | `context.ts` | `AppProvider` supplies the client, connection status and error toast through `ApiContext`. API hooks use `useApiContext` and stay independent of app state. |
-| `foreground.ts` | `watchForeground`: page visibility and network events → `pause()`/`wake()`; mounted by `state/app.tsx`. |
+| `foreground.ts` | `watchForeground`: page visibility and network events → `wake()`; mounted by `state/app.tsx`. |
 | `live.ts` | `LiveStore` (including `refreshAfterWrite` for missed mutation events), `liveFamily`, `useLiveStore`; `createLiveStore`/`useLiveList` and `createLiveValue`/`useLiveValue` for snapshot + event state. |
-| `action.ts` | `useAction`: busy state and error toast for screen mutations; `attempt`, `toastError` (silent for `PausedError`); `Attempt` result type. |
+| `action.ts` | `useAction`: busy state and error toast for screen mutations; `attempt`, `toastError`; `Attempt` result type. |
 | `savedSwitch.ts` | `useSavedSwitch`: a switch that moves at once, saves one choice at a time per setting (also when it is closed and opened again) and goes back when the save fails (`SwitchFailed` in the kit says so). |
 | `hooks.ts` | `useRpc` for request/reload state (passing null disables it and drops its last result), `useEvent` for subscriptions, `isNotImplemented`. |
 | `latest.ts` | `latest()` request gate: only the newest overlapping request may publish its result. |
@@ -25,16 +26,6 @@ the data as it was when the store stopped following, not into what is shown: an 
 be newer than items still missing. At most `max` unread stores stay, `dropOn` names events that drop one, and
 `unauthorized` (unpaired, revoked) drops all. `whenCurrent()` resolves when a store has caught up.
 
-**Large device requests.** A welcome advertising `requestParts` lets the phone split large requests into
-ordered parts. One authenticated socket holds at most one incomplete request. Disconnect discards it.
-The complete request still passes through the usual size limit and method validation.
-
-**Subscription.** `events.subscribe` is sent once per tick, before the calls made in that tick, and only when it changed. A
-phone also sends `sessions`: the ones with a reader (`follow`, done by stores with `ofSession`). The desktop gets all.
-
-**Pause.** A phone (a client with a device token) has no socket while its app is hidden: state `paused`, not `offline`.
-The socket closes at once, or when the calls in flight are answered (at most `PAUSE_GRACE_MS`); a call cut off by it
-rejects with `PausedError`, which is never shown. `wake()` connects at once and calls made meanwhile wait for it. The
-desktop and a phone that is pairing never pause.
+**Subscription.** `events.subscribe` is sent once per tick, before the calls made in that tick, and only when it changed.
 
 Do not add ad-hoc `api.call` effects to screens; add or extend the owning domain's `data.ts` instead.

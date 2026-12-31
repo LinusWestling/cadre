@@ -153,7 +153,7 @@ describe('LiveStore (list)', () => {
     api.state = 'open';
     const store = make(api);
     store.subscribe(() => {});
-    api.state = 'paused';
+    api.state = 'offline';
     fail(new Error('disconnected'));
     await flush();
     expect(store.getSnapshot()).toMatchObject({ loaded: false, error: undefined });

@@ -7,14 +7,6 @@ button.chat-file-link {
   overflow-wrap: anywhere;
 }
 
-.chat-html-frame {
-  flex: 1;
-  width: 100%;
-  min-height: 0;
-  border: 0;
-  background: white;
-}
-
 button.chat-file-link:has(.i){display:inline-flex;align-items:baseline;gap:5px;vertical-align:bottom;padding:3px 7px;border-radius:var(--r1);border:1px solid var(--ac-line);text-decoration:none}
 button.chat-file-link:has(.i):hover{background:var(--sel)}
 @media(prefers-reduced-motion:no-preference){button.chat-file-link .i{transition:scale .18s var(--settle)}button.chat-file-link:hover .i{scale:1.2}}

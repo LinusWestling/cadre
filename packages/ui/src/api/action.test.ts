@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { attempt } from './action.ts';
-import { PausedError } from './client.ts';
 
 describe('attempt', () => {
   it('returns the value and shows nothing on success', async () => {
@@ -24,16 +23,6 @@ describe('attempt', () => {
     );
     expect(r.ok).toBe(false);
     expect(toasts).toEqual([['nope', 'error']]);
-  });
-
-  it('says nothing about a call the app was put away for', async () => {
-    const toasts: string[] = [];
-    const r = await attempt(
-      () => Promise.reject(new PausedError()),
-      (t) => toasts.push(t),
-    );
-    expect(r.ok).toBe(false);
-    expect(toasts).toEqual([]);
   });
 
   it('turns a non-Error rejection into an Error', async () => {

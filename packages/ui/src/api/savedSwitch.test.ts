@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError, PausedError } from './client.ts';
+import { ApiError } from './client.ts';
 import { createSavedSwitch, savedSwitch } from './savedSwitch.ts';
 
 function rig(store = createSavedSwitch()) {
@@ -48,16 +48,12 @@ describe('saved switch', () => {
     expect(store.getSnapshot()).toEqual({});
   });
 
-  it('does not claim a lost answer was a refusal, and says nothing when the phone was put away', async () => {
+  it('does not claim a lost answer was a refusal', async () => {
     const { saves, store, flip } = rig();
     flip(true);
     saves[0]!.fail(new Error('disconnected'));
     await settle();
     expect(store.getSnapshot()).toEqual({ failed: 'unconfirmed' });
-    flip(true);
-    saves[1]!.fail(new PausedError());
-    await settle();
-    expect(store.getSnapshot()).toEqual({});
   });
 
   it('a switch closed and opened again joins the saves under way, so the last choice wins', async () => {

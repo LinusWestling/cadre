@@ -5,8 +5,6 @@ export function pushStatus(subscribed: boolean, allowed?: boolean) {
   if (!subscribed) return 'off';
   return allowed ? 'on' : 'pending';
 }
-export const approvalHint =
-  'On your desktop, open Settings → Remote & devices and allow notifications for this phone.';
 
 type Tone = 'ok' | 'run' | 'warn' | 'idle';
 

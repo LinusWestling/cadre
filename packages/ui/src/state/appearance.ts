@@ -65,7 +65,7 @@ export function parseAppearance(raw: string | null): Appearance | null {
   }
 }
 
-// Browser/phone storage is per origin. Electron's loopback port can change on every launch.
+// Browser storage is per origin. Electron's loopback port can change on every launch.
 export function readAppearance(
   bridge: Pick<DesktopBridge, 'readAppearance' | 'saveAppearance'> | undefined = desktop,
 ): Appearance {

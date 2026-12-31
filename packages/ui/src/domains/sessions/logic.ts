@@ -15,7 +15,7 @@ import {
 } from '@aieditor/shared';
 import { bareChatFiles } from './chatFiles.ts';
 
-/** Pure sessions-domain logic shared by the desktop agent tab and the phone. No React, no I/O. */
+/** Pure sessions-domain logic. No React, no I/O. */
 
 /** Split message text into ordinary runs and local file references. */
 export function chatFileParts(text: string): { text: string; path?: string }[] {
@@ -308,7 +308,7 @@ export interface PermissionAction {
 }
 
 /**
- * The buttons for a permission request, in display order, with one wording for desktop and phone.
+ * The buttons for a permission request, in display order, with one wording.
  * Plan approval (`detail.tool === 'switch_mode'`) keeps the CLI's own labels ("Yes, and auto-accept edits",
  * "No, keep planning"). Otherwise: Allow once (⌘⏎), Allow "<cmd>" this session, any other options with their
  * own labels, then Deny (⌘⌫). `allowKey`/`denyKey` are the option ids ⌘⏎ / ⌘⌫ answer with.
@@ -384,10 +384,10 @@ export function permissionActions(req: PermissionRequest): {
 }
 
 /**
- * The phone's answer buttons: "Deny" and "Allow once" side by side, everything else full width below. A plan's
- * answers are sentences, so they all get a row of their own.
+ * A narrow card's answer buttons: "Deny" and "Allow once" side by side, else every answer on a row of its own.
+ * A plan's answers are sentences, so they never pair.
  */
-export function phoneAnswers(actions: readonly PermissionAction[]): {
+export function splitAnswers(actions: readonly PermissionAction[]): {
   /** Deny first, then allow; empty when the request does not offer exactly that choice. */
   pair: PermissionAction[];
   rest: PermissionAction[];
@@ -458,8 +458,6 @@ export interface PendingSend {
   at: string;
   images?: PromptImage[];
   source?: 'desktop' | 'device';
-  /** Reuses an earlier attempt's id. Its original confirmation can arrive during catch-up. */
-  resubmitted?: boolean;
   /** Waiting for the transcript. No deadline until the RPC goes out. */
   held?: boolean;
 }
@@ -471,7 +469,7 @@ export interface FailedSend extends PendingSend {
 
 /** Only a refused request or a send still held locally is known not to have landed. */
 export function canRetrySend(send: FailedSend): boolean {
-  return !send.resubmitted && (send.held === true || send.reason === 'error');
+  return send.held === true || send.reason === 'error';
 }
 
 export interface SendState {
@@ -512,7 +510,7 @@ function confirm(state: SendState, items: ChatItem[]): SendState {
     seen.add(it.id);
     if (it.kind !== 'user') continue;
     const matches = (p: PendingSend) =>
-      (!p.held || p.resubmitted === true) &&
+      !p.held &&
       p.clientSendId === it.clientSendId &&
       p.text === it.text &&
       (!p.source || p.source === it.source) &&

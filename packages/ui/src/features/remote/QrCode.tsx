@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { encodeQr, qrPath } from './qr.ts';
 
 /**
- * A pairing QR. The one for a self-managed phone only opens the install page. One that holds a secret is `secret`:
+ * A pairing QR. The one for a self-managed phone only holds this computer's address. One that holds a secret is `secret`:
  * its text is drawn and nothing else, so no attribute or screen reader repeats it.
  */
 export function QrCode({ text, size = 176, secret }: { text: string; size?: number; secret?: boolean }) {

@@ -34,7 +34,6 @@ describe('Connect desktop authority', () => {
       'git.stage',
       'git.diff',
       'native.input',
-      'push.subscribe',
     ]) {
       const out = await router.dispatch(method, { confirmYolo: true, role: 'desktop', accept: true }, phone);
       expect(out.ok).toBe(false);

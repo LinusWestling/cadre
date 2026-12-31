@@ -93,8 +93,8 @@ describe('check-boundaries', () => {
 
   it('checks Vite source-root imports and query suffixes, and keeps Node out of browser code', () => {
     const root = fixture({
-      [`${U}/tabs/a/A.tsx`]: "import '/src/features/phone/Panel?raw'; import 'node:fs';",
-      [`${U}/features/phone/Panel.tsx`]: '',
+      [`${U}/tabs/a/A.tsx`]: "import '/src/features/sample/Panel?raw'; import 'node:fs';",
+      [`${U}/features/sample/Panel.tsx`]: '',
       [`${U}/state/read.test.ts`]: "import 'node:fs';",
       [`${U}/api/loader.ts`]: "import '../state/app.tsx?raw';",
       [`${U}/state/app.tsx`]: '',
@@ -105,7 +105,7 @@ describe('check-boundaries', () => {
       'packages/daemon/src/main.ts -> @aieditor/shared/src/index.ts (workspace-import)',
       `${U}/api/loader.ts -> ${U}/state/app.tsx (api-imports-up)`,
       `${U}/tabs/a/A.tsx -> node:fs (ui-imports-node)`,
-      `${U}/tabs/a/A.tsx -> ${U}/features/phone/Panel.tsx (screen-imports-screen)`,
+      `${U}/tabs/a/A.tsx -> ${U}/features/sample/Panel.tsx (screen-imports-screen)`,
     ]);
   });
 
@@ -163,11 +163,11 @@ describe('check-boundaries', () => {
       [`${U}/tabs/a/A.tsx`]: "import { B } from '../b/B';\nimport { s } from '../../state/app';",
       [`${U}/tabs/b/B.tsx`]: '',
       [`${U}/state/app.tsx`]: '',
-      [`${U}/shell/Shell.tsx`]: "import { A } from '../tabs/a/A';\nimport { P } from '../features/phone/P';",
-      [`${U}/features/phone/P.tsx`]: "import { A } from '../../tabs/a/A';",
+      [`${U}/shell/Shell.tsx`]: "import { A } from '../tabs/a/A';\nimport { P } from '../features/sample/P';",
+      [`${U}/features/sample/P.tsx`]: "import { A } from '../../tabs/a/A';",
     });
     expect(edges(root)).toEqual([
-      `${U}/features/phone/P.tsx -> ${U}/tabs/a/A.tsx (screen-imports-screen)`,
+      `${U}/features/sample/P.tsx -> ${U}/tabs/a/A.tsx (screen-imports-screen)`,
       `${U}/tabs/a/A.tsx -> ${U}/tabs/b/B.tsx (screen-imports-screen)`,
     ]);
   });

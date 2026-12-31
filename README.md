@@ -11,7 +11,7 @@ Run Claude Code, Codex, Gemini and other coding agents side by side in your own 
 - [Use Claude Code and Codex together](https://cadre.norrbits.com/guides/claude-code-and-codex/) to implement a change and independently review the staged patch.
 - [Run parallel Git worktrees](https://cadre.norrbits.com/features/git-worktrees/) when two agents need to edit files at once.
 - [Share MCP servers](https://cadre.norrbits.com/integrations/shared-mcp/) across new chats or [manage connections from a terminal](#manage-mcp-connectors-from-a-terminal).
-- [Pair a phone](https://cadre.norrbits.com/features/mobile/) to answer questions while the agents run on your computer.
+- [Pair your iPhone](https://cadre.norrbits.com/features/mobile/) (app in beta testing) to answer questions while the agents run on your computer.
 
 <details>
 <summary>Watch an agent delegate a release review (8 seconds)</summary>
@@ -45,8 +45,9 @@ For QA, use `npm run qa:serve` or `npm run qa:desktop`. Both use a seeded reposi
 `npm run dev` starts the daemon and Vite. `npm run app` builds and opens the packaged desktop app.
 Those commands can use installed agent accounts.
 
-The Electron shell starts the daemon. The daemon owns sessions, repositories and processes. Desktop and phone
-share one React app. All three use [shared contracts](packages/shared/src/README.md). The product name lives in
+The Electron shell starts the daemon. The daemon owns sessions, repositories and processes. The React app here is
+the desktop window; the iPhone app lives in its own repository. All of them use the
+[shared contracts](packages/shared/src/README.md). The product name lives in
 `packages/shared/src/app.ts`.
 
 Working on Cadre in Cadre: open this folder (the one with `package.json`) as the repository, not its parent, so agents see the git history.

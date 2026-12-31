@@ -91,7 +91,7 @@ export function RemoteSettings({
                 ? 'This switch only controls Tailscale and Cloudflare.'
                 : on
                   ? `On while ${APP_NAME} is open`
-                  : `Only a browser on this computer can reach ${APP_NAME}.`}
+                  : 'Your iPhone cannot reach this computer.'}
             </span>
           </span>
           <Toggle
@@ -233,8 +233,8 @@ export function RemoteSettings({
         ))}
         <Disclosure label="Pairing steps" open={pairingSteps} onToggle={() => setPairingSteps(!pairingSteps)}>
           <div className="t3 sm">
-            Scan the install QR code → add {APP_NAME} to the Home Screen → enter the expiring code → check
-            that both devices show the same words → confirm.
+            Scan the QR code with the {APP_NAME} iPhone app → enter the expiring code → check that both
+            devices show the same words → confirm.
           </div>
         </Disclosure>
       </SettingsGroup>

@@ -1,6 +1,6 @@
 # UI features
 
-Desktop panels, overlays and the phone application. Features are screens: they may use `design/`, `api/`, `domains/`
+Desktop panels and overlays. Features are screens: they may use `design/`, `api/`, `domains/`
 and `state/`, but not another screen or `tabs/`. There is no barrel; import a listed entry point from its exact file.
 Shared behavior belongs in a domain, not in a feature.
 
@@ -11,7 +11,6 @@ Shared behavior belongs in a domain, not in a feature.
 | `remote/RemoteOverlay.tsx` | `RemoteOverlay`, `openRemote`; `RemotePill` opens it from the top bar. |
 | `terminal/Terminal.tsx` | `TerminalDrawer`, `TerminalButton`; listens for `state/terminalLink.ts` requests. |
 | `worktrees/WorktreeSection.tsx` | `WorktreeSection` inside the repository switcher. |
-| `phone/PhoneApp.tsx` | `PhoneApp`: entire companion PWA; see `phone/README.md`. |
 
 ## File map
 
@@ -24,7 +23,7 @@ Shared behavior belongs in a domain, not in a feature.
 | `settings/PromptSettings.tsx` | `PromptSettings` edits, disables and restores guidance. `PromptFaq` shows the current prompts in Help. `PromptReviews` shows pending revisions in Skills & guidance and the desktop shell. |
 | `settings/ApprovalsSettings.tsx` | Session default, effective backend modes, native capability table and Kimi delegation approval. |
 | `settings/LimitsSettings.tsx` | Usage warnings, recovery, process memory and hub/provider concurrency. |
-| `settings/NotificationsSettings.tsx` | Desktop notification guidance and phone push status/actions. |
+| `settings/NotificationsSettings.tsx` | Desktop notification guidance and each paired phone's push status. |
 | `settings/KnowledgeSettings.tsx` | Repository skills, instructions and memory, installed skills and Cadre prompts. |
 | `settings/AutomationsSettings.tsx` | GitHub CLI setup, access check, polling interval and repository subscriptions. |
 | `settings/PluginDialog.tsx` and `settings/PluginForms.tsx` | Manifest editor, plugin review, credential test, updates and removal. `SettingsPage` carries a public review to Skills & guidance and back. |
@@ -47,7 +46,6 @@ Shared behavior belongs in a domain, not in a feature.
 | `terminal/Terminal.tsx` | Desktop terminal list and drawer, xterm lifecycle and acknowledged command launch requests. |
 | `terminal/terminal.css` | Drawer, tabs and terminal layout. |
 | `worktrees/WorktreeSection.tsx` | List/create/remove worktrees and request Code review comparison. |
-| `phone/` | Complete phone flow and phone-only adapters; file-by-file map in `phone/README.md`. |
 
 The shell mounts features; features never mount each other. Cross-screen requests go through `state/` channels or the
 small exported request functions above.
