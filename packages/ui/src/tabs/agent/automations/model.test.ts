@@ -11,6 +11,7 @@ import {
   runTitle,
   sourceName,
   stepHours,
+  supportedMode,
   templates,
 } from './model.ts';
 
@@ -135,4 +136,16 @@ it('matches a template by its own provider and keeps the configured name for gra
     applyTemplate(draft, templates[1], ['posthog'], [{ name: 'posthog', url: 'https://mcp.sentry.dev/mcp' }])
       .source,
   ).toEqual({ kind: 'mcp', name: '' });
+});
+
+it('drops a mode the newly picked agent lacks and keeps one it has', () => {
+  const info = {
+    modes: [
+      { mode: 'ask' as const, native: 'default' },
+      { mode: 'yolo' as const, native: null },
+    ],
+  };
+  expect(supportedMode('yolo', info)).toBeUndefined();
+  expect(supportedMode('ask', info)).toBe('ask');
+  expect(supportedMode('yolo', undefined)).toBe('yolo');
 });

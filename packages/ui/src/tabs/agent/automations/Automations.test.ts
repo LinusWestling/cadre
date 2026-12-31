@@ -8,6 +8,7 @@ import { Automations } from './Automations.tsx';
 import { automationDraft } from './model.ts';
 
 vi.mock('../../../domains/agents/data.ts', () => ({ useModels: () => [] }));
+vi.mock('../../../domains/settings/data.ts', () => ({ useDefaultMode: () => 'yolo' }));
 vi.mock('../../../state/app.tsx', () => ({
   useApp: () => ({
     repos: [
@@ -197,6 +198,15 @@ it('keeps a failed refresh retryable without taking the granted toggle away', ()
   } finally {
     Object.assign(status, defaults);
   }
+});
+
+it('shows the default approval mode until the automation has its own', () => {
+  expect(editor()).toMatch(/data-testid="mode-pill"[^>]*aria-haspopup="menu"/);
+  expect(editor()).toContain('Yolo');
+  const own = renderToStaticMarkup(createElement(Automations, { ...props, initial: { mode: 'ask' } }));
+  expect(own).toContain('Ask all');
+  expect(own).not.toContain('Yolo');
+  for (const label of ['Read only', 'Open issues', 'Manual send']) expect(editor()).not.toContain(label);
 });
 
 it('wraps the schedule frequency control into two columns in a narrow editor', () => {

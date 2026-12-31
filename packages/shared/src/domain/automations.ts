@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BACKEND_IDS, EFFORT_ID_RE, PROVIDER_IDS, PROVIDERS } from './agents.ts';
+import { APPROVAL_MODES, BACKEND_IDS, EFFORT_ID_RE, PROVIDER_IDS, PROVIDERS } from './agents.ts';
 import { CONNECTOR_NAME_RE } from './connectors.ts';
 import { githubRepo } from './issues.ts';
 
@@ -12,6 +12,8 @@ export const automationInput = z
     backend: z.enum(BACKEND_IDS).optional(),
     model: z.string().min(1).max(100).optional(),
     effort: z.string().regex(EFFORT_ID_RE).optional(),
+    /** Absent: runs follow the default approval mode from Settings. */
+    mode: z.enum(APPROVAL_MODES).optional(),
     enabled: z.boolean(),
     schedule: z
       .object({

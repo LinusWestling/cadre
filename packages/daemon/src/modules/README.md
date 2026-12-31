@@ -207,8 +207,9 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   MCP access uses the shared `automationConnectorNames` and `canLaunchConnector` checks.
 - **Sessions** `startSession.ts` turns a due run into a normal session through `SessionsRuntime.create`: the job's
   repository, agent, name and connector scope, in its own worktree while the repository is busy. The run and its
-  next time are saved first, so a crash never repeats it. Issue sources do not inherit Yolo. A preview starts
-  nothing: Continue in chat opens a draft for the user to review and send.
+  next time are saved first, so a crash never repeats it. The job's own approval mode applies,
+  else the default from Settings, for issue sources too. A preview starts nothing: Continue in chat opens a
+  draft in the same mode for the user to review and send.
 
 ### `connectors`
 - [Cadre plugins](connectors/README.md) use the same lock and file. `plugins.ts` owns the installed packages,

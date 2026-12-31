@@ -9,7 +9,7 @@ import { useEffect, useRef } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { Modal } from '../../design/Modal.tsx';
 import { PortalPopover } from '../../design/Popover.tsx';
-import { MODE_ORDER, MODES } from '../../domains/sessions/logic.ts';
+import { MODE_ORDER, MODES, resolveDraftMode } from '../../domains/sessions/logic.ts';
 import { useDefaultMode } from '../../domains/settings/data.ts';
 import { overlays } from '../../state/overlays.ts';
 
@@ -19,8 +19,11 @@ export function ModePill({
   pending,
   open,
   lockedReason,
+  automation,
 }: {
   mode: ApprovalMode;
+  /** Set in the automation editor: the mode is for every run, and ⇧⇥ does not switch it. */
+  automation?: boolean;
   /** The mode menu is open (aria-expanded). */
   open?: boolean;
   onClick: () => void;
@@ -33,7 +36,11 @@ export function ModePill({
       className={`mode${mode === 'yolo' ? ' yolo' : ''}${lockedReason ? ' ag-locked' : ''}`}
       title={
         lockedReason ??
-        (mode === 'yolo' ? 'Yolo · no tool approvals (⇧⇥)' : 'Approval mode for this session (⇧⇥)')
+        (automation
+          ? 'Approval mode for this automation'
+          : mode === 'yolo'
+            ? 'Yolo · no tool approvals (⇧⇥)'
+            : 'Approval mode for this session (⇧⇥)')
       }
       aria-label={mode === 'yolo' && !pending ? 'Yolo · no tool approvals' : undefined}
       onClick={onClick}
@@ -75,6 +82,7 @@ export function ModeMenu({
   provider,
   onPick,
   onClose,
+  inherit,
 }: {
   anchor: HTMLElement;
   cur: ApprovalMode;
@@ -82,6 +90,8 @@ export function ModeMenu({
   provider: ProviderId;
   onPick: (m: ApprovalMode) => void;
   onClose: () => void;
+  /** An automation can follow the default from Settings instead of keeping a mode of its own. */
+  inherit?: { on: boolean; onPick: () => void };
 }) {
   const def = useDefaultMode(info?.backend);
   const label = PROVIDERS[provider].label;
@@ -120,20 +130,44 @@ export function ModeMenu({
         data-testid="mode-menu"
       >
         <div className="row ag-mode-hd">
-          <span className="cap">Approval mode · this session</span>
+          <span className="cap">Approval mode · this {inherit ? 'automation' : 'session'}</span>
           <span className="sp" />
-          <span className="kbd">⇧⇥</span>
+          {!inherit && <span className="kbd">⇧⇥</span>}
         </div>
+        {inherit && (
+          <button
+            type="button"
+            className={`mi${inherit.on ? ' on' : ''}`}
+            role="menuitemradio"
+            aria-checked={inherit.on}
+            onClick={inherit.onPick}
+          >
+            <Icon name="gear" size="s" />
+            <div>
+              <b className="sm">{APP_NAME} default</b>
+              <div className="t3 xs">Follows Settings → Approvals</div>
+            </div>
+            <span className="m">
+              {MODES[resolveDraftMode(null, undefined, def, info?.modes)].label}
+              {inherit.on && (
+                <div className="acc ag-mode-on">
+                  <Icon name="check" size="s" />
+                </div>
+              )}
+            </span>
+          </button>
+        )}
         {MODE_ORDER.map((m) => {
           const row = info?.modes.find((r) => r.mode === m);
           const off = row?.native === null;
+          const on = m === cur && !inherit?.on;
           return (
             <button
               type="button"
               key={m}
-              className={`mi${m === cur ? ' on' : ''}${off ? ' off' : ''}`}
+              className={`mi${on ? ' on' : ''}${off ? ' off' : ''}`}
               role="menuitemradio"
-              aria-checked={m === cur}
+              aria-checked={on}
               disabled={off}
               title={row?.note}
               onClick={() => !off && onPick(m)}
@@ -141,7 +175,7 @@ export function ModeMenu({
               <Icon name={MODES[m].icon} size="s" />
               <div>
                 <b className="sm">{MODES[m].label}</b>
-                {m === def && <span className="t3 xs"> default</span>}
+                {m === def && !inherit && <span className="t3 xs"> default</span>}
                 <div className="t3 xs">
                   {off ? (row?.note ?? `${label} has no such mode`) : MODES[m].desc}
                   {!off && row?.note ? ` · ${row.note}` : ''}
@@ -150,7 +184,7 @@ export function ModeMenu({
               </div>
               <span className="m">
                 {off ? '—' : (row?.native ?? '')}
-                {m === cur && (
+                {on && (
                   <div className="acc ag-mode-on">
                     <Icon name="check" size="s" />
                   </div>
@@ -166,24 +200,27 @@ export function ModeMenu({
               {label} runs with <span className="mono">{curNative}</span>.{' '}
             </>
           ) : null}
-          A change applies from the next step. Your {label} config is never edited.
+          {inherit ? 'A change applies from the next run.' : 'A change applies from the next step.'} Your{' '}
+          {label} config is never edited.
         </div>
-        <button
-          type="button"
-          className="mi ag-mode-def"
-          role="menuitem"
-          onClick={() => {
-            onClose();
-            overlays.openSettings('approvals');
-          }}
-        >
-          <Icon name="gear" size="s" />
-          <span className="sm">Default for new sessions</span>
-          <span className="m row">
-            {MODES[def].label}
-            <Icon name="cd" size="s" />
-          </span>
-        </button>
+        {!inherit && (
+          <button
+            type="button"
+            className="mi ag-mode-def"
+            role="menuitem"
+            onClick={() => {
+              onClose();
+              overlays.openSettings('approvals');
+            }}
+          >
+            <Icon name="gear" size="s" />
+            <span className="sm">Default for new sessions</span>
+            <span className="m row">
+              {MODES[def].label}
+              <Icon name="cd" size="s" />
+            </span>
+          </button>
+        )}
       </div>
     </PortalPopover>
   );
@@ -194,10 +231,12 @@ export function YoloConfirm({
   title,
   provider,
   native,
+  automation,
   onCancel,
   onConfirm,
 }: {
   title: string;
+  automation?: boolean;
   provider: ProviderId;
   native: string | null | undefined;
   onCancel: () => void;
@@ -251,13 +290,13 @@ export function YoloConfirm({
         <div className="row sm">
           <Icon name="key" size="s" />
           <span>
-            {label} switches to <span className="mono">{native ?? 'its no-prompt mode'}</span> for this
-            session. Your {label} config is not changed.
+            {label} switches to <span className="mono">{native ?? 'its no-prompt mode'}</span> for{' '}
+            {automation ? 'every run' : 'this session'}. Your {label} config is not changed.
           </span>
         </div>
       </div>
       <div className="t3 xs">
-        The session stays marked{' '}
+        {automation ? 'Each session it starts is marked' : 'The session stays marked'}{' '}
         <span className="yolo-tag ag-yolo-inline">
           <Icon name="bolt" />
           YOLO

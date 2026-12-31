@@ -2,11 +2,9 @@ import {
   type AutomationRun,
   automationRequest,
   type ParsedParams,
-  resolveDefaultMode,
   type SessionSummary,
 } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
-import { defaultBackend } from '../sessions/registry.ts';
 
 export type CreateSession = (params: ParsedParams<'session.create'>) => Promise<SessionSummary>;
 
@@ -28,19 +26,10 @@ export function startAutomationSession(ctx: DaemonContext, create: CreateSession
     ...(job.backend ? { backend: job.backend } : {}),
     ...(job.model ? { model: job.model } : {}),
     ...(job.effort ? { effort: job.effort } : {}),
-    ...supervised(ctx, job),
+    ...(job.mode ? { mode: job.mode } : {}),
     connectorScope: scope,
     worktree: busy ? 'new' : 'main',
     title: job.name,
     prompt: text,
   });
-}
-
-/** Strangers write issue titles, and nobody reads them before the run starts: Yolo is not inherited there. */
-function supervised(ctx: DaemonContext, { source, provider, backend }: AutomationRun['job']) {
-  if (source.kind !== 'github' && source.kind !== 'sentry') return {};
-  const id = backend ?? defaultBackend(provider);
-  if (resolveDefaultMode(ctx.settings.get(), id) !== 'yolo') return {};
-  const edits = ctx.sessions.backend(id)?.modes.find((m) => m.mode === 'accept-edits');
-  return { mode: edits?.native === null ? ('ask' as const) : ('accept-edits' as const) };
 }
