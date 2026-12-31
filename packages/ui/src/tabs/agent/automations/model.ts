@@ -1,4 +1,6 @@
 import {
+  type AgentBackendInfo,
+  type ApprovalMode,
   type Automation,
   type AutomationInput,
   type AutomationRun,
@@ -27,7 +29,6 @@ export const sources = {
     field: 'GitHub repository',
     placeholder: 'owner/repo',
     detail: 'Repository',
-    context: 'Open issues',
   },
   sentry: {
     label: 'Sentry',
@@ -35,12 +36,11 @@ export const sources = {
     field: 'Sentry project',
     placeholder: 'org/project',
     detail: 'Project',
-    context: 'Unresolved issues',
   },
   mcp: { label: 'MCP', icon: 'gauge' },
 } as const satisfies Record<
   Source['kind'],
-  { label: string; icon: string; field?: string; placeholder?: string; detail?: string; context?: string }
+  { label: string; icon: string; field?: string; placeholder?: string; detail?: string }
 >;
 
 const brands = [...connectorCatalog.map((entry) => entry.name), 'Slack', 'Discord'];
@@ -169,6 +169,14 @@ export function applyTemplate(
         : source,
     schedule: { kind, hours: 6, time: '08:00', day: 1 },
   };
+}
+
+/** A mode the newly picked agent lacks falls back to the default instead of failing every run. */
+export function supportedMode(
+  mode: ApprovalMode | undefined,
+  info: Pick<AgentBackendInfo, 'modes'> | undefined,
+) {
+  return info?.modes.find((row) => row.mode === mode)?.native === null ? undefined : mode;
 }
 
 export function cadence(s: Schedule) {

@@ -44,3 +44,9 @@ it('carries the scheduled agent selection into the prepared draft', () => {
   const draft = prepareDraft({ job: { ...preset, source: { kind: 'none' } } } as AutomationRun);
   expect(draft.preset).toEqual(preset);
 });
+
+it('opens the draft in the mode the scheduled run would use', () => {
+  const job = { provider: 'codex', source: { kind: 'none' } };
+  expect(prepareDraft({ job: { ...job, mode: 'yolo' } } as AutomationRun).mode).toBe('yolo');
+  expect(prepareDraft({ job } as AutomationRun).mode).toBeUndefined();
+});

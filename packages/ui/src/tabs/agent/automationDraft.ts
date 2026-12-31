@@ -5,6 +5,7 @@ export function prepareDraft(run: AutomationRun) {
   return {
     name: job.name,
     preset: { provider: job.provider, backend: job.backend, model: job.model, effort: job.effort },
+    mode: job.mode,
     repoId: job.repoId,
     key: 'automation:' + run.id,
     ...automationRequest(run),

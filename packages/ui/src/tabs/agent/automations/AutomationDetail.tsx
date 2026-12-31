@@ -1,4 +1,5 @@
 import {
+  APP_NAME,
   type Automation,
   type AutomationRun,
   type AutomationState,
@@ -6,6 +7,7 @@ import {
   PROVIDERS,
 } from '@aieditor/shared';
 import { Icon, Toggle } from '../../../design/index.ts';
+import { MODES } from '../../../domains/sessions/logic.ts';
 import {
   cadence,
   canContinue,
@@ -173,25 +175,15 @@ export function AutomationDetail({
               {job.source.kind === 'none' ? 'Repository only' : sourceName(job.source)}
             </Meta>
             {issueSource(job.source) && (
-              <>
-                <Meta icon="read" label={sources[job.source.kind].detail}>
-                  {job.source.project}
-                </Meta>
-                <Meta icon="file" label="Context">
-                  {sources[job.source.kind].context}
-                </Meta>
-                <Meta icon="shield" label="Access">
-                  {allowed ? 'Read only' : 'Access off'}
-                </Meta>
-              </>
-            )}
-            {job.source.kind === 'mcp' && (
-              <Meta icon="file" label="Context">
-                MCP tools in chat
+              <Meta icon="read" label={sources[job.source.kind].detail}>
+                {job.source.project}
               </Meta>
             )}
             <Meta icon="agent" label="Agent">
               {agentLabel(job)}
+            </Meta>
+            <Meta icon="shield" label="Approval mode">
+              {job.mode ? MODES[job.mode].label : `${APP_NAME} default`}
             </Meta>
             <Meta icon="bell" label="Notify">
               {NOTIFICATIONS[job.notify]}
@@ -243,7 +235,7 @@ export function AutomationRunView({
       <h1>{runTitle(run, true)}</h1>
       <p className="auto-run-meta">
         {displayTime(run.at, now)} · {agentLabel(run.job)}
-        {issueSource(run.job.source) ? ' · Read only' : run.sessionId ? '' : ' · Manual send'}
+        {run.status === 'ready' && !run.sessionId && ' · Manual send'}
       </p>
       <div className="auto-stack">
         <section className="auto-tile auto-run-context">

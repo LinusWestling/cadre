@@ -150,8 +150,8 @@ export function DraftChat({
   const [picked, setPicked] = useState<{ provider: ProviderId; mode: ApprovalMode } | null>(null);
   const mode = resolveDraftMode(
     picked?.provider === provider ? picked.mode : null,
-    runDraft ? 'plan' : last.mode,
-    runDraft ? 'ask' : def,
+    runDraft ? runDraft.mode : last.mode,
+    def,
     info?.modes,
   );
   const chooseMode = (m: ApprovalMode) => {

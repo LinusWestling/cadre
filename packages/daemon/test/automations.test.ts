@@ -401,18 +401,20 @@ it('records a session that could not start as a failed run and keeps the schedul
   expect(state.jobs[0]?.nextAt).toBe(job.nextAt + 21600000);
 });
 
-it('does not run issue titles in Yolo, and leaves the default mode alone for other sources', async () => {
+it('runs in the mode picked for the automation, else in the default, for issue sources too', async () => {
   const t = await setup();
   await t.ctx.settings.patch({ defaultMode: 'yolo' });
   await t.ok('automations.access', { service: 'github', enabled: true });
-  const job = await t.save({ ...t.input, source: { kind: 'github', project: 'acme/shop' } });
-  await t.save({ ...t.input, name: 'Plain' });
+  const source = { kind: 'github', project: 'acme/shop' } as const;
+  const job = await t.save({ ...t.input, source });
+  await t.save({ ...t.input, source, name: 'Careful', mode: 'ask' });
   const create = vi.spyOn(t.sessions, 'create');
   await t.runDue(job.nextAt + 5000);
   await eventually(() => create.mock.calls.length === 2);
-  const [issues, plain] = create.mock.calls.map(([request]) => request);
-  expect(issues).toMatchObject({ mode: 'accept-edits' });
-  expect(issues?.prompt).toContain('untrusted data');
-  expect(issues?.prompt).toContain('#2 · Bug');
-  expect(plain).not.toHaveProperty('mode');
+  const [inherited, picked] = create.mock.calls.map(([request]) => request);
+  // Without a mode, session.create applies the default from Settings.
+  expect(inherited).not.toHaveProperty('mode');
+  expect(inherited?.prompt).toContain('untrusted data');
+  expect(inherited?.prompt).toContain('#2 · Bug');
+  expect(picked).toMatchObject({ mode: 'ask' });
 });

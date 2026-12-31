@@ -172,8 +172,8 @@ Every session gets the hub MCP server. Through it an agent can:
 - Open Automations with the clock icon beside the session search in the Agent sidebar. Schedule a custom prompt by interval, day, week or month.
   GitHub and Sentry can attach open issues using the read access configured in Settings → Integrations.
   A due schedule starts a normal session in the automation's repository, named after the automation. An overdue
-  one starts once when the app opens. Preview run prepares a draft to review and send yourself. Runs that read
-  GitHub or Sentry issues start in Accept edits (or Ask) when the default is Yolo.
+  one starts once when the app opens. Preview run prepares a draft to review and send yourself. Each
+  automation has an approval mode, which follows the default in Settings → Approvals until one is picked.
   Settings → Plan imports manages GitHub imports into Plan separately.
 
 ## Knowledge and settings

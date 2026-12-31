@@ -15,6 +15,7 @@ import { lastPickFor, newChatPreset } from '../../../domains/agents/picks.ts';
 import { IssueGrant, type SaveGrant } from '../../../domains/automations/IssueGrant.tsx';
 import { readyForProvider, setupReady } from '../../../domains/onboarding/logic.ts';
 import { TextArea } from '../../../domains/TextArea.tsx';
+import { AutomationMode } from './AutomationMode.tsx';
 import {
   applyTemplate,
   changeScheduleKind,
@@ -25,6 +26,7 @@ import {
   sourceName,
   sources,
   stepHours,
+  supportedMode,
   templates,
   WEEKDAYS,
 } from './model.ts';
@@ -245,43 +247,33 @@ function EditorSource({
         </Pick>
       </Meta>
       {issueSource(source) && (
-        <>
-          <Meta icon="file" label="Context">
-            {sources[source.kind].context} {allowed && '· Read only'}
-          </Meta>
-          <Meta icon="read" label={sources[source.kind].field}>
-            <input
-              required
-              aria-label={sources[source.kind].field}
-              placeholder={sources[source.kind].placeholder}
-              maxLength={201}
-              value={source.project}
-              onChange={(e) => onChange({ ...source, project: e.target.value })}
-            />
-          </Meta>
-        </>
+        <Meta icon="read" label={sources[source.kind].field}>
+          <input
+            required
+            aria-label={sources[source.kind].field}
+            placeholder={sources[source.kind].placeholder}
+            maxLength={201}
+            value={source.project}
+            onChange={(e) => onChange({ ...source, project: e.target.value })}
+          />
+        </Meta>
       )}
       {source.kind === 'mcp' && (
-        <>
-          <Meta icon="file" label="Context">
-            MCP tools in chat
-          </Meta>
-          <Meta icon="link" label="Connection">
-            <Pick
-              aria-label="Connection"
-              required
-              value={source.name}
-              onChange={(e) => onChange({ kind: 'mcp', name: e.target.value })}
-            >
-              <option value="">Choose connection</option>
-              {names.map((name) => (
-                <option key={name} value={name}>
-                  {sourceName({ kind: 'mcp', name })}
-                </option>
-              ))}
-            </Pick>
-          </Meta>
-        </>
+        <Meta icon="link" label="Connection">
+          <Pick
+            aria-label="Connection"
+            required
+            value={source.name}
+            onChange={(e) => onChange({ kind: 'mcp', name: e.target.value })}
+          >
+            <option value="">Choose connection</option>
+            {names.map((name) => (
+              <option key={name} value={name}>
+                {sourceName({ kind: 'mcp', name })}
+              </option>
+            ))}
+          </Pick>
+        </Meta>
       )}
       {issueSource(source) ? (
         <Meta icon="link" label="Issue reads for all automations">
@@ -468,18 +460,35 @@ export function AutomationEditor({
                       return;
                     }
                     setBackends((current) => ({ ...current, [p]: backend }));
-                    if (p === draft.provider) update({ backend, model: undefined, effort: undefined });
+                    if (p === draft.provider)
+                      update({
+                        backend,
+                        model: undefined,
+                        effort: undefined,
+                        mode: supportedMode(
+                          draft.mode,
+                          available?.find((a) => a.backend === backend),
+                        ),
+                      });
                   }}
-                  onPick={(p, model) => update(newChatPreset(p, model, infoFor(p)))}
+                  onPick={(p, model) =>
+                    update({
+                      ...newChatPreset(p, model, infoFor(p)),
+                      mode: supportedMode(draft.mode, infoFor(p)),
+                    })
+                  }
                   effort={{
                     value: draft.effort,
                     onChange: (effort) => update({ effort, backend: infoFor(draft.provider)?.backend }),
                   }}
                 />
-                <span>
-                  <Icon name="term" />
-                  Manual send
-                </span>
+                <AutomationMode
+                  name={draft.name}
+                  provider={draft.provider}
+                  info={infoFor(draft.provider)}
+                  mode={draft.mode}
+                  onChange={(mode) => update({ mode })}
+                />
               </div>
             </section>
             <EditorSource
