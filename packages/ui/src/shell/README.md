@@ -1,7 +1,7 @@
 # Desktop shell
 
 The app frame that mounts tabs and features. `main.tsx` chooses `Shell` for a desktop-token window and
-`features/phone/PhoneApp.tsx` otherwise. Shell components may compose screens; screens do not import the shell.
+`OpenDesktopApp.tsx` (a page saying to open the desktop app) otherwise. Shell components may compose screens; screens do not import the shell.
 
 | File | Public entry points / owns |
 |---|---|

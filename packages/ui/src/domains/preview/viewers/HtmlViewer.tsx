@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useReady } from '../../../design/hooks/useHandover.ts';
 import { Empty } from '../../../design/layout.tsx';
 import { useApp } from '../../../state/app.tsx';
-import { showChatHtml } from '../../sessions/deviceHtml.ts';
+import { showChatHtml } from '../../sessions/htmlFrame.ts';
 import { useFetched } from '../useSignedUrl.ts';
 import type { ViewerProps } from './types.ts';
 
@@ -89,7 +89,7 @@ async function withAssets(
 }
 
 /**
- * Static HTML preview in the daemon's isolated frame (`HTTP.chatHtmlFrame`, shared with the phone chat viewer):
+ * Static HTML preview in the daemon's isolated frame (`HTTP.chatHtmlFrame`):
  * the page runs in a `sandbox="allow-scripts"` child with an opaque origin and inherits that frame's CSP, so its
  * inline scripts run (JS-drawn prototypes render) while it has no storage, network or access to the app.
  * Script files and server-backed pages need the dev server.

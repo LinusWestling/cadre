@@ -5,7 +5,6 @@ import { IconButton } from '../../../design/controls.tsx';
 import { Icon } from '../../../design/Icon.tsx';
 import { Modal } from '../../../design/Modal.tsx';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
-import { Sheet } from '../../../design/Sheet.tsx';
 import { useApp } from '../../../state/app.tsx';
 import { useTaskArchive } from '../data.ts';
 import { taskRowText, taskStatus } from '../task.ts';
@@ -44,7 +43,6 @@ export function RepoTaskPin({
   archived,
   onOpen,
   picked,
-  phone = false,
 }: {
   repoId: string;
   task: SessionTask;
@@ -52,7 +50,6 @@ export function RepoTaskPin({
   onOpen?: (() => void) | undefined;
   /** During archive selection, onOpen toggles the row. */
   picked?: boolean | undefined;
-  phone?: boolean;
 }) {
   const { repos, labelOf } = useApp();
   const repo = repos.find((r) => r.id === repoId);
@@ -64,16 +61,16 @@ export function RepoTaskPin({
   const toggle = async () => {
     if (await (archived ? restore : archive)(repoId, task.revision, task.id)) setOpen(false);
   };
-  const Panel = phone ? Sheet : Modal;
   const details = open && taskStatus(task);
   const show = onOpen ?? (() => setOpen(true));
   return (
     <>
-      <div className={`repo-task-pin${archived ? ' archived-pin' : ''}${phone ? ' phone-pin' : ''}`}>
+      <div className={`repo-task-pin${archived ? ' archived-pin' : ''}`}>
         <button
           type="button"
           className="bare task-pin"
-          {...(!phone && { role: 'treeitem', 'aria-selected': picked })}
+          role="treeitem"
+          aria-selected={picked}
           onClick={show}
           data-testid="task-pin"
           title={task.title}
@@ -86,7 +83,7 @@ export function RepoTaskPin({
           <span className="grow">
             <span className="ell b">{task.title}</span>
             <span className="ell t2 sm">
-              {(archived || phone) && `${name} · `}
+              {archived && `${name} · `}
               {archived ? taskRowText(task) : <RollingNumber value={taskRowText(task)} />}
             </span>
           </span>
@@ -124,7 +121,7 @@ export function RepoTaskPin({
       {details &&
         !deleting &&
         createPortal(
-          <Panel title={archived ? 'Archived task' : 'Repository task'} onClose={() => setOpen(false)}>
+          <Modal title={archived ? 'Archived task' : 'Repository task'} onClose={() => setOpen(false)}>
             <div className="stack gap-3">
               <div>
                 <div className="sm t2">
@@ -134,7 +131,7 @@ export function RepoTaskPin({
                 {task.description && <div className="pre-wrap">{task.description}</div>}
               </div>
               {[...details.open, ...details.verified].map(({ criterion, index }) => (
-                <TaskCriterion key={`${index}-${criterion.text}`} criterion={criterion} phone={phone} />
+                <TaskCriterion key={`${index}-${criterion.text}`} criterion={criterion} />
               ))}
               <button type="button" className="btn" disabled={busy} onClick={() => void toggle()}>
                 {action}
@@ -145,7 +142,7 @@ export function RepoTaskPin({
                 </button>
               )}
             </div>
-          </Panel>,
+          </Modal>,
           document.body,
         )}
     </>

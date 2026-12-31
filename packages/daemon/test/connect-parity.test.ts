@@ -37,7 +37,6 @@ const connectDeniedCalls = [
     'native.answer',
     { sessionId: 's', dialogId: '00000000-0000-4000-8000-000000000000', action: { option: 1 } },
   ],
-  ['push.subscribe', { endpoint: 'https://example.com/push', keys: { p256dh: 'a', auth: 'b' } }],
   ['fs.list', { repoId: 'r', dir: '' }],
 ] as const;
 

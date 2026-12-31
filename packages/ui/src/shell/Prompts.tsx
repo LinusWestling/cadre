@@ -195,7 +195,6 @@ export function QuitModal() {
           Nothing is running. {APP_NAME} keeps nothing in the background after you quit.
         </div>
       )}
-      {api.role !== 'desktop' && <div className="t3 xs">Only the desktop app can quit.</div>}
     </Modal>
   );
 }

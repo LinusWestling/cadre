@@ -13,7 +13,6 @@ import { usePref } from '../../design/hooks/usePref.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { Disclosure } from '../../design/layout.tsx';
 import { ProviderDot } from '../../design/ProviderDot.tsx';
-import { Sheet } from '../../design/Sheet.tsx';
 import { useApp } from '../../state/app.tsx';
 import { agentParts } from '../sessions/list.ts';
 import { useSettings } from '../settings/data.ts';
@@ -43,7 +42,6 @@ export function AgentPicker({
   onBackend,
   onPick,
   effort,
-  presentation,
 }: {
   agents: AgentBackendInfo[] | null;
   provider: ProviderId;
@@ -54,8 +52,6 @@ export function AgentPicker({
   onPick: (provider: ProviderId, model: string | undefined) => void;
   /** Effort lives in the same menu (the chip says "Opus · Medium effort"). */
   effort?: { value: string | undefined; onChange: (effort: string) => void };
-  /** `sheet`: the phone's bottom sheet. */
-  presentation?: 'popover' | 'sheet';
 }) {
   const info = infoFor(provider);
   const models = useModels(info);
@@ -82,7 +78,6 @@ export function AgentPicker({
         ) : undefined
       }
       chipClass="ag-picker"
-      {...(presentation ? { presentation } : {})}
       chipTestId="agent-picker"
       menuTestId="agent-menu"
       ariaLabel={`Agent: ${label}${model ? `, model ${modelLabel(model, models ?? undefined)}` : ''}`}
@@ -109,7 +104,6 @@ export function ModelPicker({
   ariaLabel,
   title,
   footer,
-  presentation = 'popover',
   newChat = false,
   modelLockedReason,
 }: {
@@ -129,14 +123,13 @@ export function ModelPicker({
   title?: string;
   /** Under the list, e.g. the effort control. */
   footer?: ReactNode;
-  presentation?: 'popover' | 'sheet';
   /** Other harnesses open a preselected draft instead of changing this session. */
   newChat?: boolean;
   /** The current harness's model rows stay visible but disabled. */
   modelLockedReason?: string | undefined;
 }) {
   // Outside click closes it; Escape closes it and gives the focus back to the chip.
-  const { open, setOpen, ref } = usePopover<HTMLDivElement>(presentation !== 'sheet');
+  const { open, setOpen, ref } = usePopover<HTMLDivElement>();
   const [query, setQuery] = useState('');
   const trigger = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -152,7 +145,7 @@ export function ModelPicker({
   // The inspector and sidebar can resize the panel independently of the window.
   useLayoutEffect(() => {
     const chip = ref.current;
-    if (!open || presentation === 'sheet' || !chip) return;
+    if (!open || !chip) return;
     const panel = chip.closest('.panel');
     const composer = chip.closest('.cmp');
     const placeMenu = () => {
@@ -180,14 +173,14 @@ export function ModelPicker({
     if (panel) observer.observe(panel);
     if (composer) observer.observe(composer);
     return () => observer.disconnect();
-  }, [open, presentation, ref]);
+  }, [open, ref]);
 
   const close = () => {
     setOpen(false);
     trigger.current?.focus();
   };
 
-  useEscape(close, open && presentation === 'popover');
+  useEscape(close, open);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
@@ -253,9 +246,9 @@ export function ModelPicker({
   return (
     <div
       ref={ref}
-      className={`ag-agentpick${presentation === 'sheet' ? ' sheetpick' : ''}`}
+      className="ag-agentpick"
       onBlur={(e) => {
-        if (presentation === 'popover' && open && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+        if (open && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
       }}
     >
       <button
@@ -276,29 +269,22 @@ export function ModelPicker({
         <span className="xs t2 ell">{chip}</span>
         <Icon name="cd" size="s" />
       </button>
-      {open &&
-        (presentation === 'sheet' ? (
-          <Sheet title="Model & effort" onClose={close} tall testId={menuTestId}>
-            <div className="ag-model-sheet" onKeyDown={onKeyDown}>
-              {choices}
-            </div>
-          </Sheet>
-        ) : (
-          <div
-            className="pop ag-model-pop"
-            role="dialog"
-            aria-label="Choose a model"
-            style={place}
-            onKeyDown={onKeyDown}
-            // Clicks on headers and gaps keep the focus (and the keyboard) in the menu.
-            onMouseDown={(e) => {
-              if (e.target !== search.current && e.target !== list.current) e.preventDefault();
-            }}
-            data-testid={menuTestId}
-          >
-            {choices}
-          </div>
-        ))}
+      {open && (
+        <div
+          className="pop ag-model-pop"
+          role="dialog"
+          aria-label="Choose a model"
+          style={place}
+          onKeyDown={onKeyDown}
+          // Clicks on headers and gaps keep the focus (and the keyboard) in the menu.
+          onMouseDown={(e) => {
+            if (e.target !== search.current && e.target !== list.current) e.preventDefault();
+          }}
+          data-testid={menuTestId}
+        >
+          {choices}
+        </div>
+      )}
     </div>
   );
 }

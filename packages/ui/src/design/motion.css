@@ -1,6 +1,5 @@
 :root{--settle:cubic-bezier(.2,.8,.2,1)}
 @keyframes surface-rise{from{opacity:0;transform:translateY(12px)}}
-@keyframes surface-drawer{from{transform:translateY(95%);opacity:.5}}
 @keyframes surface-open{from{opacity:.2;transform:scale(.9,.75)}}
 @keyframes surface-pass{from{transform:translateX(-110%)}to{transform:translateX(300%)}}
 @keyframes surface-send{
@@ -8,17 +7,13 @@
  65%{opacity:1;translate:0 -2px;scale:1}
 }
 @media(prefers-reduced-motion:no-preference){
- .sheet{animation:surface-drawer 320ms var(--settle);transition:translate 290ms var(--settle)}
- .veil.sheet-backdrop{background:color-mix(in srgb,var(--veil),transparent var(--pull,0%))}
- .sheet-grab:active::before{background:var(--ac);width:48px}
- .sheet-grab::before{transition:width 150ms var(--settle)}
  .pop.inline{transform-origin:top left}
  .pop.inline.right{transform-origin:top right}
  .pop.inline.pointer-open{animation:surface-open 180ms var(--settle)}
  fieldset.seg>button.on{isolation:isolate;position:relative;background:none;box-shadow:none}
  fieldset.seg>button.on::before{content:'';position:absolute;inset:0;background:var(--tab-on);box-shadow:var(--tab-on-sh);z-index:-1;transform-origin:left center;border-radius:inherit;pointer-events:none}
  .send-lift{animation:surface-send .33s var(--settle) backwards;transform-origin:bottom right}
- .pneed,.pjump,.ag-latest{animation:surface-rise .26s var(--settle)}
+ .ag-latest{animation:surface-rise .26s var(--settle)}
  .pair-bridge i:after{animation:surface-pass 1.8s linear infinite}
  .pair-bridge.paired span,.pair-bridge + .words>*{animation:surface-rise .32s var(--settle) backwards}
  .pair-bridge + .words>:nth-child(2){animation-delay:55ms}

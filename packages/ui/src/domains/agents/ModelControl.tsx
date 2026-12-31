@@ -15,20 +15,18 @@ import { providerStatus } from './providerStatus.ts';
 
 const PROVIDER_IDS = Object.keys(PROVIDERS) as ProviderId[];
 
-/** The model and effort chip shared by desktop and phone sessions. */
+/** The model and effort chip of a session. */
 export function ModelControl({
   s,
   info,
   onStartNew,
   onHandoff,
-  presentation = 'popover',
   lockedReason,
 }: {
   s: SessionSummary;
   info: AgentBackendInfo | undefined;
   onHandoff?: (() => void) | undefined;
   onStartNew: (preset: DraftPreset) => void;
-  presentation?: 'popover' | 'sheet';
   lockedReason?: string | undefined;
 }) {
   const { api } = useApp();
@@ -51,7 +49,7 @@ export function ModelControl({
   const fixedReason =
     unavailable ??
     (!canModel && !canEffort ? 'This agent keeps its model and effort for the whole session' : undefined);
-  const testId = presentation === 'sheet' ? 'ph-model-chip' : 'composer-model';
+  const testId = 'composer-model';
 
   const infoFor = (p: ProviderId) => {
     if (p === s.provider) return info;
@@ -87,13 +85,12 @@ export function ModelControl({
       chip={chip}
       chipClass="ag-picker"
       chipTestId={testId}
-      menuTestId={presentation === 'sheet' ? 'ph-model-sheet' : 'model-menu'}
+      menuTestId="model-menu"
       title={
         onHandoff
           ? 'Model, effort, handoff and auto-delegation'
           : 'Switch model or start a new chat with another agent'
       }
-      presentation={presentation}
       newChat
       modelLockedReason={canModel ? undefined : 'This agent keeps its model for the whole session'}
       onPick={(p, m) => {

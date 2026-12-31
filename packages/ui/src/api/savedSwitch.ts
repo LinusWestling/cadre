@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { ApiError, PausedError } from './client.ts';
+import { ApiError } from './client.ts';
 
 /** `refused`: the computer said no. `unconfirmed`: no answer came, so the choice may have been kept. */
 export type SwitchFailure = 'refused' | 'unconfirmed';
@@ -44,9 +44,7 @@ export function createSavedSwitch() {
         }
         set({});
       } catch (e) {
-        // A phone that was put away reads the saved value again when it is back.
-        if (e instanceof PausedError) set({});
-        else set({ failed: e instanceof ApiError ? 'refused' : 'unconfirmed' });
+        set({ failed: e instanceof ApiError ? 'refused' : 'unconfirmed' });
       } finally {
         saving = false;
       }

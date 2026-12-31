@@ -94,13 +94,12 @@ vi.mock('./RepoPicker.tsx', () => ({
     createElement('span', { className: 'repo-picker' }, value || 'No repository'),
 }));
 
-const editor = (phone: boolean) =>
+const editor = () =>
   renderToStaticMarkup(
     createElement(NoteEditor, {
       target: { id: 'one' },
       exists: true,
       close: vi.fn(),
-      phone,
       scope: undefined,
     }),
   );
@@ -115,15 +114,11 @@ it('keeps copying and archiving outside the button that opens a note', () => {
 });
 
 it('keeps Copy, Export and Archive in the note editor header and off the note body', () => {
-  const html = editor(false);
+  const html = editor();
   expect(html).toMatch(
     /class="plan-row note-head">[\s\S]*?aria-label="Copy note"[\s\S]*?aria-label="Export text"[\s\S]*?aria-label="Archive note"/,
   );
   expect(html.slice(html.indexOf('aria-label="Note text"'))).not.toContain('aria-label="Copy note"');
-  // The phone has no archive at all: not in the header, not on a row, not in a dialog.
-  expect(editor(true)).not.toContain('aria-label="Archive note"');
-  const phone = renderToStaticMarkup(createElement(NotesView, { phone: true }));
-  expect(phone).not.toContain('Archive');
 });
 
 it('offers an inline tag disclosure in Notes and To-do', () => {
@@ -169,23 +164,18 @@ it('shows every note, only unlinked ones, or the notes of one repository', () =>
   expect(none).toContain('No matching notes');
 });
 
-it('filters to-dos by repository link and keeps desktop-only actions off the phone', () => {
+it('filters to-dos by repository link', () => {
   const repo = renderToStaticMarkup(
     createElement(TodoView, { actions: null, showBoard: vi.fn(), scope: 'repo' }),
   );
   expect(repo).toContain('Task');
   expect(repo).not.toContain('Finished');
-  const phone = renderToStaticMarkup(
-    createElement(TodoView, { actions: null, showBoard: vi.fn(), phone: true }),
-  );
-  expect(phone).not.toContain('Import from GitHub');
-  expect(phone).not.toContain('Delete');
-  const desktop = renderToStaticMarkup(createElement(TodoView, { actions: null, showBoard: vi.fn() }));
-  expect(desktop).toContain('Delete all completed');
+  const every = renderToStaticMarkup(createElement(TodoView, { actions: null, showBoard: vi.fn() }));
+  expect(every).toContain('Delete all completed');
 });
 
 it('offers the repository link in both editors, with no repository as the empty choice', () => {
-  expect(editor(false)).toContain('<span class="repo-picker">repo</span>');
+  expect(editor()).toContain('<span class="repo-picker">repo</span>');
   const list = renderToStaticMarkup(createElement(TodoView, { actions: null, showBoard: vi.fn() }));
   expect(list).toContain('aria-label="New to-do"');
 });

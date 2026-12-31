@@ -57,7 +57,7 @@ A failed save rejects and leaves the last successful value available to new rend
 
 | Path | Purpose |
 |---|---|
-| `resources/icon.png` | Packaged application icon. Drawn, with the phone and browser icons, by `npx electron scripts/make-icons.mjs`: change the logo there. |
+| `resources/icon.png` | Packaged application icon. Drawn, with the window's favicon, by `npx electron scripts/make-icons.mjs`: change the logo there. |
 | `tsconfig.json` | Main/preload TypeScript build configuration. |
 | `.gitignore` | Excludes local build output. |
 

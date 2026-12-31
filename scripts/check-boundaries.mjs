@@ -112,7 +112,7 @@ const packageName = (spec) =>
     .slice(0, spec.startsWith('@') ? 2 : 1)
     .join('/');
 
-/** `tabs/agent`, `features/phone`, `shell`, or null when the UI path is not a screen. */
+/** `tabs/agent`, `features/remote`, `shell`, or null when the UI path is not a screen. */
 function uiScreen(parts) {
   if (parts[0] === 'shell') return 'shell';
   if ((parts[0] === 'tabs' || parts[0] === 'features') && parts.length > 2) return `${parts[0]}/${parts[1]}`;

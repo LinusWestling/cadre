@@ -55,7 +55,7 @@ const skillsFamily = createLiveStore({
 
 /**
  * The skills the agents can load (D26), and link/unlink into Claude Code. `skills` is undefined until the first
- * answer and when it failed. `active: false` reads nothing (the phone has no skills page).
+ * answer and when it failed. `active: false` reads nothing (a composer whose controls are locked).
  */
 export function useSkills(repoId: string | undefined, active = true) {
   const { api } = useApp();

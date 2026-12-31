@@ -39,12 +39,10 @@ export interface LiveSource<S> {
   replay?: LiveHandlers<S>;
   /** Makes the store keepable: everything without `kept`, else `kept` with what changed since folded in. */
   loadSince?: (kept: Kept<S> | undefined) => Promise<Kept<S>>;
-  /** The session whose `session.item` events this store needs while it is read (ApiClient.follow). */
-  session?: string;
 }
 
 /** The narrow part of ApiClient a store uses (tests pass a fake). */
-export type LiveApi = Pick<ApiClient, 'state' | 'call' | 'on' | 'onState' | 'follow'>;
+export type LiveApi = Pick<ApiClient, 'state' | 'call' | 'on' | 'onState'>;
 
 interface StoreLife {
   /** The first reader came. */
@@ -133,7 +131,7 @@ export class LiveStore<S> {
    */
   whenCurrent(): Promise<void> | undefined {
     const { state } = this.#api;
-    const coming = state === 'connecting' || state === 'paused' || (state === 'open' && this.#inFlight);
+    const coming = state === 'connecting' || (state === 'open' && this.#inFlight);
     if (!this.#offs || !coming) return undefined;
     return new Promise((resolve) => this.#waiting.push(resolve));
   }
@@ -213,7 +211,6 @@ export class LiveStore<S> {
       }
     };
     const offs = [this.#api.onState(onState)];
-    if (this.#source.session !== undefined) offs.push(this.#api.follow(this.#source.session));
     for (const topic of Object.keys(this.#source.on) as EventTopic[]) {
       const apply = this.#source.on[topic] as (s: S, d: unknown) => S;
       const again = (this.#source.replay?.[topic] as typeof apply | undefined) ?? apply;
@@ -367,8 +364,6 @@ export interface LiveListSpec<M extends MethodName, T> {
   sort?: (a: T, b: T) => number;
   /** Told of every whole list the daemon answers. */
   onLoad?: (api: LiveApi, list: T[]) => void;
-  /** The key is a session: its `session.item` events are asked for while the list is read. */
-  ofSession?: boolean;
   /** Keep a key's list in memory while nobody reads it, and after that load only what changed. */
   keep?: KeepUnread & {
     /** Params that ask for what changed after `cursor`. */
@@ -463,7 +458,6 @@ export function listSource<M extends MethodName, T>(
     ...(spec.onLoad ? { onLoad: (list: T[]) => spec.onLoad?.(api, list) } : {}),
     on: on as LiveHandlers<T[]>,
     replay: replay as LiveHandlers<T[]>,
-    ...(spec.ofSession ? { session: key } : {}),
     ...(keep
       ? {
           loadSince: async (kept) => {

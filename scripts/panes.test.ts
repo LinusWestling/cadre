@@ -3,11 +3,11 @@ import { expect, it } from 'vitest';
 
 const src = new URL('../packages/ui/src/', import.meta.url);
 const read = (file: string) => readFileSync(new URL(file, src), 'utf8');
-/** Onboarding cards arrive over the wallpaper by design. The phone has pages, not panes. */
+/** Onboarding cards arrive over the wallpaper by design. */
 const sources = readdirSync(src, { recursive: true, encoding: 'utf8' })
   .map((file) => file.replaceAll('\\', '/'))
   .filter((file) => /^(design|shell|tabs|domains|features)\/.*(?<!\.test)\.tsx?$/.test(file))
-  .filter((file) => !/^features\/(phone|onboarding)\//.test(file));
+  .filter((file) => !file.startsWith('features/onboarding/'));
 const screens = sources.filter((file) => !file.startsWith('design/'));
 
 it('pins every property that could bare the wallpaper, above any animation', () => {

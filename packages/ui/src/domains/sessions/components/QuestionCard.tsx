@@ -55,32 +55,25 @@ export function useQuestionAnswer(req: PermissionRequest): {
 }
 
 /**
- * Claude's AskUserQuestion as a card (desktop chat, native activity rail, phone): one tab per question
+ * Claude's AskUserQuestion as a card (desktop chat, native activity rail): one tab per question
  * (its header chip), options with descriptions (checkboxes when multi-select), the free-text "Other"
  * Claude Code always offers, then Submit or Skip. `keys`: ⌘⏎ submits once every question has an answer.
- * `stack`: the phone's full-width buttons.
  */
 interface QuestionCardProps {
   req: PermissionRequest;
   provider?: ProviderId;
-  layout?: 'inline' | 'stack';
   keys?: boolean;
 }
 
 export function QuestionCard(props: QuestionCardProps) {
-  const { req, layout } = props;
+  const { req } = props;
   if (req.limitRaise) {
-    return <LimitRaiseQuestionCard requestId={req.id} question={req.limitRaise} stack={layout === 'stack'} />;
+    return <LimitRaiseQuestionCard requestId={req.id} question={req.limitRaise} />;
   }
   return <ChoiceQuestionCard {...props} />;
 }
 
-function ChoiceQuestionCard({
-  req,
-  provider = 'claude',
-  layout = 'inline',
-  keys = false,
-}: QuestionCardProps) {
+function ChoiceQuestionCard({ req, provider = 'claude', keys = false }: QuestionCardProps) {
   const qs = req.questions ?? [];
   const { submit, skip, busy } = useQuestionAnswer(req);
   const [drafts, setDrafts] = useState<QuestionDraft[]>(() => emptyDrafts(qs));
@@ -112,7 +105,6 @@ function ChoiceQuestionCard({
     }
   };
   const who = PROVIDERS[provider].label;
-  const stack = layout === 'stack';
   return (
     <div className="tc ask qcard" data-testid="question-card">
       <div className="h">
@@ -178,27 +170,27 @@ function ChoiceQuestionCard({
             </div>
           )}
         </div>
-        <div className={stack ? 'stack gap-2' : 'acts'}>
+        <div className="acts">
           <button
             type="button"
-            className={`btn pri${stack ? ' lg block' : ''}`}
+            className="btn pri"
             disabled={busy || !answers}
             title={answers ? undefined : 'Answer every question first'}
             onClick={() => answers && submit(answers)}
             data-testid="question-submit"
           >
             {qs.length > 1 ? 'Submit answers' : 'Submit'}
-            {keys && !stack && (
+            {keys && (
               <>
                 {' '}
                 <span className="k">{hint('⏎')}</span>
               </>
             )}
           </button>
-          {!stack && <span className="sp" />}
+          <span className="sp" />
           <button
             type="button"
-            className={`btn ghost${stack ? ' lg block' : ''}`}
+            className="btn ghost"
             disabled={busy}
             onClick={() => void skip()}
             data-testid="question-skip"

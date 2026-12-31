@@ -19,8 +19,7 @@ import { measureGrid, XtermView } from '../../domains/terminal/XtermView.tsx';
 
 /**
  * Terminal drawer (D15, sh-terminal): slides up under any tab, one shell per repo or worktree,
- * ⌃` toggles it. Desktop only: the phone build never shows it and the daemon refuses
- * `terminal.*` for device clients.
+ * ⌃` toggles it. Desktop only: the daemon refuses `terminal.*` for device clients.
  */
 
 /* Open/closed state shared by the top-bar button and the drawer (mounted in different places). */

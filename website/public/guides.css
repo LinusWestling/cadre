@@ -74,8 +74,6 @@
 }
 .book figure { margin: 32px 0; }
 .book figure img { width: 100%; display: block; border-radius: 12px; border: 1px solid var(--line); }
-.book .phones { display: flex; justify-content: center; gap: 5%; }
-.book .phones a { width: min(41%,230px); }
 .book figcaption { color: var(--sub); margin-top: 12px; font-size: 14px; }
 .book blockquote {
   border-left: 2px solid var(--mint);

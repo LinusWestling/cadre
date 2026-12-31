@@ -26,7 +26,6 @@ import {
   noSends,
   type PendingSend,
   permissionActions,
-  phoneAnswers,
   requestReason,
   resolveDraftMode,
   restoreDraft,
@@ -37,6 +36,7 @@ import {
   sendReducer,
   sessionLimitAnswer,
   sessionLimitLabel,
+  splitAnswers,
   stateDot,
   toolCalls,
   toolMeta,
@@ -322,10 +322,10 @@ describe('limitCountdown', () => {
   });
 });
 
-describe('phoneAnswers', () => {
+describe('splitAnswers', () => {
   const opt = (kind: string, label = kind) => ({ id: kind, kind, label });
   const split = (options: ReturnType<typeof opt>[], tool?: string) => {
-    const r = phoneAnswers(
+    const r = splitAnswers(
       permissionActions({ options, detail: tool ? { tool } : {} } as unknown as PermissionRequest).actions,
     );
     return [r.pair.map((a) => a.optionId), r.rest.map((a) => a.optionId)];

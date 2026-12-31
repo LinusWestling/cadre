@@ -12,10 +12,9 @@ import './task.css';
 interface ChatTask {
   session: SessionSummary;
   task?: SessionTask;
-  phone?: boolean;
 }
 
-export function TaskOffer({ session, task, phone }: ChatTask) {
+export function TaskOffer({ session, task }: ChatTask) {
   const { repos, labelOf } = useApp();
   // A concurrent save removes the server offer. Keep the form mounted while it contains user input.
   const edited = useSyncExternalStore(offerDrafts.subscribe, () => offerDrafts.get(session.id));
@@ -32,7 +31,7 @@ export function TaskOffer({ session, task, phone }: ChatTask) {
         {repo && <span className="ell">{labelOf(repo)}</span>}
       </div>
       {change ? (
-        <TaskChange session={session} task={task} offer={offer} phone={phone} />
+        <TaskChange session={session} task={task} offer={offer} />
       ) : (
         <SuggestedTask
           key={offer.id}
@@ -47,7 +46,7 @@ export function TaskOffer({ session, task, phone }: ChatTask) {
   );
 }
 
-function TaskChange({ session, task, offer, phone }: ChatTask & { task: SessionTask; offer: Offer }) {
+function TaskChange({ session, task, offer }: ChatTask & { task: SessionTask; offer: Offer }) {
   const [save, saving] = useSaveTask(session.id);
   const [dismiss, dismissing] = useDismissTaskOffer(session.id);
   const busy = saving || dismissing || offer.revision !== task.revision;
@@ -64,7 +63,7 @@ function TaskChange({ session, task, offer, phone }: ChatTask & { task: SessionT
       </div>
       <div>
         {proposal.criteria.slice(task.criteria.length).map((c) => (
-          <TaskCriterion key={c.text} criterion={c} phone={phone} prefix={<Icon name="plus" />} />
+          <TaskCriterion key={c.text} criterion={c} prefix={<Icon name="plus" />} />
         ))}
       </div>
       <details>
@@ -74,7 +73,7 @@ function TaskChange({ session, task, offer, phone }: ChatTask & { task: SessionT
         </summary>
         {task.criteria.map((c, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: stored criteria can share text, matched by index and text
-          <TaskCriterion key={`${index}-${c.text}`} criterion={c} phone={phone} />
+          <TaskCriterion key={`${index}-${c.text}`} criterion={c} />
         ))}
       </details>
       <div className="row wrap">

@@ -49,14 +49,14 @@ export function NotificationsSettings() {
               <div>Open Manage paired devices and allow notifications for each trusted device.</div>
             )}
             {rows.some((d) => d.status === 'off') && (
-              <div>Open Account on the paired phone to enable push.</div>
+              <div>Turn on notifications in {APP_NAME} on your iPhone to enable push.</div>
             )}
             {rows.every((d) => d.status === 'on') && 'Push is on for every paired device.'}
           </div>
         )}
       </SettingsGroup>
       <SettingsGroup title={`When ${APP_NAME} sends an alert`}>
-        <NotificationTriggers rows />
+        <NotificationTriggers />
       </SettingsGroup>
       <div>
         <button type="button" className="btn sm ghost" onClick={() => overlays.openSettings('remote')}>

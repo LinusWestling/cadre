@@ -9,7 +9,6 @@ import { Disclosure } from '../../../design/layout.tsx';
 import { ConfirmModal, Modal } from '../../../design/Modal.tsx';
 import { Menu, type MenuItem } from '../../../design/Popover.tsx';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
-import { Sheet } from '../../../design/Sheet.tsx';
 import { useApp } from '../../../state/app.tsx';
 import { useSaveTask, useTaskArchive } from '../data.ts';
 import { laneSessions } from '../lanes.ts';
@@ -31,7 +30,6 @@ import './task.css';
 interface TaskProps {
   session: SessionSummary;
   task?: SessionTask;
-  phone?: boolean;
   dialogOnly?: boolean;
   checks?: string;
   sessions: SessionSummary[];
@@ -47,7 +45,7 @@ interface TaskProps {
 }
 
 export function TaskHeader(props: TaskProps) {
-  const { session, task, phone, checks, creating, setExpanded, onCancel } = props;
+  const { session, task, checks, creating, setExpanded, onCancel } = props;
   const [confirm, setConfirm] = useState<TaskConfirmation>();
   const [editing, setEditing] = useState<'edit' | 'evidence'>();
   useEffect(() => {
@@ -60,7 +58,6 @@ export function TaskHeader(props: TaskProps) {
         <TaskEditor
           session={session}
           task={task}
-          phone={phone}
           checks={checks}
           evidenceOnly={editing === 'evidence'}
           onClose={(saved) => {
@@ -102,7 +99,7 @@ function TrackedTask(
     onEdit: (mode: 'edit' | 'evidence') => void;
   },
 ) {
-  const { session, task, phone, expanded: showing, setExpanded, onEdit, setConfirm } = props;
+  const { session, task, expanded: showing, setExpanded, onEdit, setConfirm } = props;
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const [save, busy] = useSaveTask(session.id);
   const setComplete = async () => {
@@ -113,13 +110,13 @@ function TrackedTask(
   useLayoutEffect(() => {
     // Measure the whole chat panel, including the inspector, as the sessions divider moves.
     const panel = header.current?.closest('.panel');
-    if (!panel || phone) return;
+    if (!panel) return;
     const measure = () => setWide(panel.clientWidth >= 820);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(panel);
     return () => observer.disconnect();
-  }, [phone]);
+  }, []);
   const close = () => setExpanded(false);
   const closeButton = useRef<HTMLButtonElement>(null);
   useFocusReturn(showing && wide, '.task-inspector');
@@ -208,10 +205,10 @@ function TrackedTask(
                 {next && !task.completed ? `Next · ${next.text}` : label}
               </span>
             </span>
-            {!phone && <span className="sm t2">{showing ? 'Hide details' : 'Details'}</span>}
+            <span className="sm t2">{showing ? 'Hide details' : 'Details'}</span>
             <Icon name={showing ? 'cl' : 'cr'} size="s" />
           </button>
-          {task.completed && !phone && !showing && (
+          {task.completed && !showing && (
             <button className="btn sm" type="button" disabled={busy} onClick={() => void setComplete()}>
               Reopen task
             </button>
@@ -219,11 +216,7 @@ function TrackedTask(
         </div>
       )}
       {showing &&
-        (phone ? (
-          <Sheet title={title} onClose={close} tall testId="ph-task">
-            {details}
-          </Sheet>
-        ) : wide ? (
+        (wide ? (
           <aside className="task-inspector" aria-label="Task details" data-testid="task-inspector">
             <div className="row task-inspector-head">
               {title}
@@ -236,27 +229,9 @@ function TrackedTask(
             {details}
           </Modal>
         ))}
-      {showing &&
-        menu &&
-        (phone ? (
-          <Sheet title="Task actions" onClose={() => setMenu(null)}>
-            {actions.map((item) => (
-              <button
-                key={item.label}
-                className={`btn${item.danger ? ' danger' : ''}`}
-                type="button"
-                onClick={() => {
-                  setMenu(null);
-                  item.run();
-                }}
-              >
-                {item.label}
-              </button>
-            ))}
-          </Sheet>
-        ) : (
-          <Menu anchor={menu} align="right" width={260} items={actions} onClose={() => setMenu(null)} />
-        ))}
+      {showing && menu && (
+        <Menu anchor={menu} align="right" width={260} items={actions} onClose={() => setMenu(null)} />
+      )}
     </>
   );
 }
@@ -350,7 +325,6 @@ function TaskDetails({
   task,
   sessions,
   session,
-  phone,
   checkout,
   onOpen,
   onContinue,
@@ -402,7 +376,6 @@ function TaskDetails({
             key={`${index}-${criterion.text}`}
             criterion={criterion}
             index={index}
-            phone={phone}
             busy={busy}
             onToggle={() => void toggle(index)}
           />

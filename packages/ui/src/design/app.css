@@ -10,7 +10,7 @@ body{background:var(--page)}
 html[data-shell=mac] .top>.l{padding-left:72px}
 /* Windows and Linux: the native minimize / maximize / close buttons are drawn over one end of the bar
    (Window Controls Overlay, apps/desktop/src/chrome.ts). `titlebar-area-*` is the part left for the app;
-   keep clear of the rest. Unset in a browser, on a phone and on macOS: both margins are then 0. */
+   keep clear of the rest. Unset in a browser and on macOS: both margins are then 0. */
 .top>.l{margin-left:env(titlebar-area-x,0px)}
 .top>.r{margin-right:calc(100vw - env(titlebar-area-x,0px) - env(titlebar-area-width,100vw))}
 /* The buttons take room from the right side only: its column never gets narrower than what it holds,
@@ -51,7 +51,7 @@ button.pill.ghost{border-color:transparent}
 .toast.app.act>.btn{flex:none}
 .flist .frow{justify-content:flex-start}
 .flist .frow .ell{flex:1}
-/* Phone (≤700 px): companion layout (D6). Tabs move to a bottom bar; side panels collapse. */
+/* A narrow window (≤700 px, e.g. zoomed far in): tabs move to a bottom bar; side panels collapse. */
 @media (max-width:700px){
   .top{grid-template-columns:1fr auto;padding:0 var(--s3);padding-top:env(safe-area-inset-top)}
   html[data-shell=mac] .top>.l{padding-left:0}

@@ -1,6 +1,6 @@
 # design/ — the UI kit
 
-Reusable components, hooks and CSS for desktop and phone. The kit imports nothing from the app (only React,
+Reusable components, hooks and CSS for the desktop app. The kit imports nothing from the app (only React,
 `react-dom` and `@aieditor/shared` types). Import from `design/index.ts` or the file itself. Before writing
 markup for one of the things below, use the kit; if something is missing, add it here instead of inlining it.
 
@@ -17,7 +17,7 @@ Keep action state independent of animation completion.
   label ending in "…": the shared style keeps it lit. Do not add a busy style of your own.
 - `settings.css` — grouped settings surfaces, controls and responsive navigation. Use `.settings-toolbar` for rows of actions, search and segmented controls. The shared SettingsPage owns the heading, width and centering.
 - `panes.css` — pins workspace surfaces and hides incoming content, see `Pane` and `useHandover`.
-- `app.css` — app-shell layout and the phone breakpoints.
+- `app.css` — app-shell layout and the narrow-window breakpoint.
 - Utilities: `.bare` (unstyled button), `.rel`, `.min0`, `.gap-1/-1h/-2/-3`, `.mt-2`, `.scroll`, `.scroll-x`, `.pre-wrap`, `.m0`, `.ttl.plain` (sans title in a mono card), `.glyph.l` (36px tile), `.modal.w-s/w-m/w-l/w-xl` (460/520/580/640 px; not `.xl`, which is a type size), `input.bare` (text cursor), `.veil.top`.
 - Inline `style` only for dynamic values (positions, `--v`, `--pc`).
 
@@ -36,7 +36,6 @@ Keep action state independent of animation completion.
 | `Popover` | Popover.tsx | `.pop` dropped under its trigger inside a `.rel` wrapper; pair with `usePopover` | `width`, `align?`, `maxHeight?`, `testId?` |
 | `PortalPopover` | Popover.tsx | Popover under an anchor or at a point (next to a context menu), rendered in the app window so clipping panels can't cut it; at a point it is measured and kept inside the window; placed again when the window is resized | `anchor` or `at: {x, y}`, `width`, `onClose`, `onEscape?` (separate dismissal with keyboard focus return), `fit?` (height it needs: opens above when it does not fit below, scrolls inside the window), `align?`, `className?`, `testId?` |
 | `Menu` | Popover.tsx | Action menu at a point (context menu) or under an anchor; arrow keys, Escape, blur close | `items: {label, run, hint?, icon?, danger?, disabled?, testid?, divider?}[]` (`hint`: secondary text such as a path), `at?` or `anchor?`, `onClose`, `width?` |
-| `Sheet` | Sheet.tsx | Phone bottom sheet with a pinned header and scrollable body. Close with the header button, Escape, the backdrop, or a tap or downward swipe on the handle. | `title`, `onClose`, `gap?` (body spacing), `tall?` (fills the available height while leaving a backdrop above), `testId?` |
 | `Toggle` | controls.tsx | On/off switch (`role=switch`) | `on`, `onChange`, `label`, `size?: 's'`, `disabled?` |
 | `SwitchFailed` | controls.tsx | Under a switch whose save failed | `failed` |
 | `Checkbox` | controls.tsx | Wireframe checkbox (`.chk`) | `on`, `onChange`, `label`, `disabled?` |
@@ -61,7 +60,7 @@ Keep action state independent of animation completion.
 | Name | Use it for | Signature |
 |---|---|---|
 | `useEscape` | Close a layer on Escape. Capture phase, so a focused terminal never sees it; layers stack and only the newest one closes; an Escape that ends an IME composition is left alone | `useEscape(onEscape, active = true)` |
-| `usePopover` | Open state + ref for an inline popover; outside click and Escape close it (`outsideClose: false` for a portaled sheet) | `usePopover<T>(outsideClose?) → {open, setOpen, toggle, ref}` |
+| `usePopover` | Open state + ref for an inline popover; outside click and Escape close it | `usePopover<T>() → {open, setOpen, toggle, ref}` |
 | `useHandover` | Keep a pane's content on screen until its replacement is ready (Preview documents). The newcomer loads hidden with `data-incoming` | `useHandover(value, key, waits) → {shown, ready(key)}` |
 | `useReady` | Report that a newcomer has something to see | `useReady(onReady, done)` |
 | `useDialogFocus` | Mounted once by the shell: focus into every `.veil`, Tab trap, focus return | `useDialogFocus()` |
@@ -78,7 +77,7 @@ Panes stand still and their content moves. Give `PaneContent` or `Modal` the poi
 `npm run build && npx electron scripts/test-panes.mjs` reads every painted frame while it opens documents, tabs and sidebars, and fails when the wallpaper shows through a pane or a pane stands in anything but `Panes`.
 An origin-aware `Modal` portals to the app window so a scrolling ancestor cannot clip the dialog.
 Call `useFoldMotion().prepare` before an explicit fold to animate a compact group without animating automatic tree changes.
-`motion.css` owns shared timing, sheet and pending-message animation, and inline popover entrances.
+`motion.css` owns shared timing, pending-message animation, and inline popover entrances.
 Anchored `Menu` and `PortalPopover` entrances use Web Animations in `Popover.tsx` with their own timing.
 Respect reduced motion in both CSS and Web Animations.
 `PairBridge` connects the computer and phone during word matching. Set `paired` only after confirmation.
@@ -87,4 +86,4 @@ Respect reduced motion in both CSS and Web Animations.
 
 The Plan workspace uses the `plan`, `notes`, `board` and `toBoard` glyphs from Icon.
 
-Menu uses the active desktop or phone app container. Modal renders inline by default. Supply an `origin` to portal to the app container and avoid clipping by scrolling ancestors. Use `origin={null}` to portal without an animation origin.
+Menu uses the app container. Modal renders inline by default. Supply an `origin` to portal to the app container and avoid clipping by scrolling ancestors. Use `origin={null}` to portal without an animation origin.

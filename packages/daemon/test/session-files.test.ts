@@ -166,19 +166,18 @@ describe('signed chat files', () => {
     expect((await fetch(url)).status).toBe(403);
   });
 
-  it('permits only the empty frame on the paired HTTPS host and keeps app scripts restricted', async () => {
+  it('keeps app scripts restricted and serves no app page to a paired HTTPS host', async () => {
     const host = 'phone.example';
     test.ctx.auth.policy.allowOrigin(`https://${host}`);
-    const csp = await new Promise<string | undefined>((resolve, reject) => {
+    const local = await fetch(base);
+    expect(local.headers.get('content-security-policy')?.split('; ')).toContain("script-src 'self'");
+    const status = await new Promise<number | undefined>((resolve, reject) => {
       get(base, { headers: { host } }, (res) => {
         res.resume();
-        resolve(res.headersDistinct['content-security-policy']?.[0]);
+        resolve(res.statusCode);
       }).on('error', reject);
     });
-    expect(csp?.split('; ')).toContain("script-src 'self'");
-    expect(csp?.split('; ')).toContain(
-      `frame-src http://127.0.0.1:* http://localhost:* https://${host}${HTTP.chatHtmlFrame}`,
-    );
+    expect(status).toBe(404);
   });
 
   it('returns only the fixed, scriptless frame, with an isolated child and no network sources', async () => {

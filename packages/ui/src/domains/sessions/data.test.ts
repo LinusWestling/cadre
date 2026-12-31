@@ -1,7 +1,7 @@
 import type { ChatItem, PermissionRequest, SessionSummary, SpawnRequest } from '@aieditor/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { FakeApi, flush } from '../../../test/support/fakeApi.ts';
-import { ApiError, PausedError } from '../../api/client.ts';
+import { ApiError } from '../../api/client.ts';
 import {
   attentionStores,
   chatSwitch,
@@ -28,7 +28,7 @@ const open = () => {
 };
 const ids = (l: Array<{ id: string }>) => l.map((x) => x.id);
 
-it('keeps the newest Claude dialog for this chat and clears it on a phone reconnect', async () => {
+it('keeps the newest Claude dialog for this chat and clears it on a reconnect', async () => {
   const api = open().answer('native.attention', () => null);
   const store = attentionStores(api, 's');
   const stop = store.subscribe(() => {});
@@ -43,7 +43,7 @@ it('keeps the newest Claude dialog for this chat and clears it on a phone reconn
   api.emit('native.attention', { ...prompt, sessionId: 'other', dialog: null });
   await flush();
   expect(store.getSnapshot().data).toEqual(prompt);
-  api.setState('paused');
+  api.setState('offline');
   api.setState('open');
   await flush();
   expect(store.getSnapshot().data).toBeNull();
@@ -134,6 +134,16 @@ function daemon() {
 }
 const texts = (store: { getSnapshot(): { data: ChatItem[] } }) =>
   store.getSnapshot().data.map((i) => (i as unknown as { text: string }).text);
+let probes = 0;
+/** Which of these transcripts are being read: a probe item reaches only a store that is listening. */
+const reading = (d: ReturnType<typeof daemon>, ...sessionIds: string[]) =>
+  sessionIds.filter((sessionId) => {
+    const store = transcriptStores(d.api, sessionId);
+    const before = store.getSnapshot();
+    const probe = item(`probe-${probes++}`, 'probe');
+    d.api.emit('session.item', { sessionId, op: 'append', item: probe });
+    return store.getSnapshot() !== before;
+  });
 /** Read a chat and leave it again. */
 const visit = async (d: ReturnType<typeof daemon>, id: string) => {
   const off = transcriptStores(d.api, id).subscribe(() => {});
@@ -142,55 +152,6 @@ const visit = async (d: ReturnType<typeof daemon>, id: string) => {
 };
 
 describe('session sends', () => {
-  it('holds a phone image retry through slow catch-up and accepts a late original', async () => {
-    const d = daemon();
-    Object.assign(d.api, { role: 'device', requestParts: true });
-    let id: string | undefined;
-    d.api.answer('session.prompt', ({ clientSendId }) => {
-      id = clientSendId;
-      throw new Error('dropped');
-    });
-    const chat = sendStore(d.api, 's');
-    const off = chat.subscribe(() => {});
-    await flush();
-    const images = [{ mimeType: 'image/jpeg' as const, data: 'a' }];
-    await chat.send('photo', images);
-    off();
-    d.hold = true;
-    const retry = chat.send('photo', images);
-    expect(chat.getSnapshot().pending[0]?.held).toBe(true);
-    d.put(
-      's',
-      { ...landed('photo', id), source: 'device', images: [{ mimeType: 'image/jpeg' }] } as ChatItem,
-      false,
-    );
-    await d.release();
-    await expect(retry).resolves.toBe(true);
-    expect(d.api.callsOf('session.prompt')).toBe(1);
-  });
-
-  it('reuses the phone id only for an explicitly resubmitted unchanged image draft', async () => {
-    const d = daemon();
-    Object.assign(d.api, { role: 'device', requestParts: true });
-    const ids: (string | undefined)[] = [];
-    d.api.answer('session.prompt', ({ clientSendId }) => {
-      ids.push(clientSendId);
-      throw new Error('dropped');
-    });
-    const chat = sendStore(d.api, 's');
-    const off = chat.subscribe(() => {});
-    await flush();
-    const images = [{ mimeType: 'image/jpeg' as const, data: 'a' }];
-    await chat.send('photo', images);
-    const previous = chat.getSnapshot().failed[0]?.id;
-    await chat.send('photo', [...images]);
-    expect(chat.getSnapshot().failed[0]?.id).not.toBe(previous);
-    await chat.send('edited', images);
-    expect(ids[0]).toBeTruthy();
-    expect(ids[1]).toBe(ids[0]);
-    expect(ids[2]).not.toBe(ids[0]);
-    off();
-  });
   const landed = (text: string, clientSendId: string | undefined): ChatItem => ({
     kind: 'user',
     id: 'landed',
@@ -232,7 +193,7 @@ describe('session sends', () => {
     const result = chat.send('hello');
     const [pending] = chat.getSnapshot().pending;
     leave();
-    expect(d.api.followed).toEqual(['s']);
+    expect(reading(d, 's', 'other')).toEqual(['s']);
 
     const terminal = sendStore(d.api, 's');
     expect(terminal.getSnapshot().pending).toEqual([pending]);
@@ -243,7 +204,7 @@ describe('session sends', () => {
     d.put('s', landed('hello', pending?.clientSendId));
     await expect(result).resolves.toBe(true);
     expect(terminal.getSnapshot().pending).toEqual([]);
-    expect(d.api.followed).toEqual([]);
+    expect(d.api.listeners('session.item')).toBe(0);
   });
 
   it('settles an error after the view leaves and keeps the failed send for the next view', async () => {
@@ -257,13 +218,13 @@ describe('session sends', () => {
     leave();
     reject(new ApiError({ code: 'agent_failed', message: 'Refused' }));
     await expect(result).resolves.toBe(false);
-    expect(d.api.followed).toEqual([]);
+    expect(d.api.listeners('session.item')).toBe(0);
     expect(sendStore(d.api, 's').getSnapshot().failed).toMatchObject([
       { text: 'recover this', reason: 'error' },
     ]);
   });
 
-  it('still times out after leaving the view, and remains pending while the phone is paused', async () => {
+  it('still times out after leaving the view', async () => {
     const d = daemon();
     d.api.answer('session.prompt', () => null);
     const chat = sendStore(d.api, 's');
@@ -273,36 +234,13 @@ describe('session sends', () => {
     try {
       const result = chat.send('wait for me');
       leave();
-      d.api.setState('paused');
-      await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS * 2);
-      expect(chat.getSnapshot().pending).toHaveLength(1);
-      d.api.setState('open');
       await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS);
       await expect(result).resolves.toBe(false);
       expect(chat.getSnapshot().failed).toMatchObject([{ reason: 'timeout' }]);
-      expect(d.api.followed).toEqual([]);
+      expect(d.api.listeners('session.item')).toBe(0);
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it('confirms a send on return when the phone missed the RPC answer and transcript item', async () => {
-    const d = daemon();
-    d.api.answer('session.prompt', ({ text, clientSendId }) => {
-      d.api.setState('paused');
-      d.put('s', landed(text, clientSendId), false);
-      throw new PausedError();
-    });
-    const chat = sendStore(d.api, 's');
-    const leave = chat.subscribe(() => {});
-    await flush();
-    const result = chat.send('landed while away');
-    leave();
-    await flush();
-    expect(chat.getSnapshot().pending).toHaveLength(1);
-    d.api.setState('open');
-    await expect(result).resolves.toBe(true);
-    expect(d.api.followed).toEqual([]);
   });
 
   it('finishes catch-up and sends once when the last view leaves before the transcript is current', async () => {
@@ -321,7 +259,7 @@ describe('session sends', () => {
     await d.release();
     await expect(result).resolves.toBe(true);
     expect(d.api.callsOf('session.prompt')).toBe(1);
-    expect(d.api.followed).toEqual([]);
+    expect(d.api.listeners('session.item')).toBe(0);
   });
 });
 
@@ -334,7 +272,7 @@ describe('kept transcripts', () => {
     await flush();
     d.put('s1', item('3', 'three'));
     off();
-    expect(d.api.followed).toEqual([]);
+    expect(d.api.listeners('session.item')).toBe(0);
     expect(d.api.listeners('session.item')).toBe(0);
     d.put('s1', item('2', 'two, edited'));
     d.put('s1', item('4', 'four'));
@@ -344,7 +282,7 @@ describe('kept transcripts', () => {
     expect(before.loaded).toBe(true);
     expect(texts(store)).toEqual(['one', 'two', 'three']);
     store.subscribe(() => {});
-    expect(d.api.followed).toEqual(['s1']);
+    expect(d.api.listeners('session.item')).toBe(1);
     await flush();
     expect(d.gets()).toEqual([{ sessionId: 's1' }, { sessionId: 's1', since: '2' }]);
     expect(texts(store)).toEqual(['one', 'two, edited', 'three', 'four']);
@@ -469,7 +407,7 @@ describe('kept transcripts', () => {
     const seen: string[][] = [];
     store.subscribe(() => seen.push(texts(store)));
     d.put('s1', item('2', 'two'));
-    d.api.setState('paused');
+    d.api.setState('offline');
     d.put('s1', item('3', 'three'), false);
     d.api.setState('connecting');
     d.api.setState('open');
@@ -575,9 +513,8 @@ describe('kept transcripts', () => {
     expect(store.whenCurrent()).toBeUndefined();
 
     // Away and back: still waiting, until the load of the new connection is in.
-    d.api.setState('paused');
-    void store.whenCurrent()?.then(() => log.push('back'));
     d.api.setState('connecting');
+    void store.whenCurrent()?.then(() => log.push('back'));
     d.api.setState('open');
     await flush();
     expect(log).toEqual(['loaded']);
@@ -623,18 +560,18 @@ describe('selecting a chat', () => {
     const current = selection.begin('first');
     selection.press('other');
     expect(current()).toBe(true);
-    expect(d.api.followed).toContain('other');
+    expect(reading(d, 'other')).toEqual(['other']);
     selection.abandon();
-    expect(d.api.followed).toEqual(['first']);
+    expect(reading(d, 'first', 'other')).toEqual(['first']);
     selection.press('second');
     expect(d.gets()).toHaveLength(3);
     selection.begin('second');
     selection.abandon();
     expect(d.gets()).toHaveLength(3);
-    expect(d.api.followed).toEqual(['second']);
+    expect(reading(d, 'first', 'second')).toEqual(['second']);
     selection.press('third');
     hide();
-    expect(d.api.followed).toEqual([]);
+    expect(d.api.listeners('session.item')).toBe(0);
     await flush();
   });
 
@@ -645,10 +582,10 @@ describe('selecting a chat', () => {
       const selection = chatSwitch(d.api);
       selection.press('a');
       selection.press('b');
-      expect(d.api.followed).toEqual(['b']);
+      expect(reading(d, 'a', 'b')).toEqual(['b']);
       expect(selection.pending()).toBe(false);
       vi.advanceTimersByTime(2000);
-      expect(d.api.followed).toEqual([]);
+      expect(d.api.listeners('session.item')).toBe(0);
     } finally {
       vi.useRealTimers();
     }
@@ -671,7 +608,7 @@ describe('selecting a chat', () => {
     expect(d.gets()).toHaveLength(1);
     expect(texts(store)).toEqual(['during selection']);
     leave();
-    expect(d.api.followed).toEqual([]);
+    expect(d.api.listeners('session.item')).toBe(0);
   });
 
   it('preserves a selection made while hidden without retaining a reader', () => {
@@ -683,11 +620,11 @@ describe('selecting a chat', () => {
     expect(old()).toBe(false);
     const created = selection.begin('created');
     expect(created()).toBe(true);
-    expect(d.api.followed).toEqual([]);
+    expect(d.api.listeners('session.item')).toBe(0);
     expect(d.gets()).toHaveLength(1);
     const leave = selection.show();
     selection.begin('next');
-    expect(d.api.followed).toEqual(['next']);
+    expect(reading(d, 'old', 'next')).toEqual(['next']);
     leave();
   });
 
@@ -699,10 +636,10 @@ describe('selecting a chat', () => {
     const fast = selection.begin('fast');
     selection.mounted('slow');
     expect(slow()).toBe(false);
-    expect(d.api.followed).toEqual(['fast']);
+    expect(reading(d, 'slow', 'fast')).toEqual(['fast']);
     selection.cancel();
     await d.release();
     expect(fast()).toBe(false);
-    expect(d.api.followed).toEqual([]);
+    expect(d.api.listeners('session.item')).toBe(0);
   });
 });

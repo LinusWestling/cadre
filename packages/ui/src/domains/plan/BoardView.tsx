@@ -28,8 +28,6 @@ import './board.css';
 
 type Props = {
   scope?: string;
-  phone: boolean;
-  createRequest: number;
   onRevealAll: (id: string) => void;
   actions: HTMLElement | null;
   request?: { id: string };
@@ -46,7 +44,7 @@ export function BoardView(props: Props) {
 }
 export default BoardView;
 
-function Project({ scope, phone, createRequest, onRevealAll, actions, request }: Props) {
+function Project({ scope, onRevealAll, actions, request }: Props) {
   const { repos = [], labelOf, repo } = useApp();
   const label = (id: string) => {
     const r = checkoutFor(id, repos, scope);
@@ -63,14 +61,7 @@ function Project({ scope, phone, createRequest, onRevealAll, actions, request }:
   const error = source.error ?? (aggregate ? all.error : undefined);
   const reload = () => Promise.all([source.reload(), all.reload()]);
   const key = scope ?? '*';
-  const prev = useRef(createRequest);
   const [editing, edit] = useState<{ task?: BoardTask; column: string }>();
-  useLayoutEffect(() => {
-    if (createRequest !== prev.current) {
-      prev.current = createRequest;
-      edit({ column: 'backlog' });
-    }
-  }, [createRequest]);
   const current = editing?.task ? view?.owner(editing.task.id) : view?.primary;
   const checkout = (id: string) => checkoutFor(id, repos, scope)?.id ?? id;
   const project =
@@ -170,7 +161,6 @@ function Project({ scope, phone, createRequest, onRevealAll, actions, request }:
               board={board}
               owner={view.owner}
               checkout={checkout}
-              phone={phone}
               label={aggregate ? label : undefined}
               selected={selected}
               position={position}
@@ -186,7 +176,6 @@ function Project({ scope, phone, createRequest, onRevealAll, actions, request }:
           {editing && current && (
             <BoardEditor
               board={current}
-              phone={phone}
               initial={editing.task}
               column={editing.column}
               repo={project ?? undefined}
@@ -251,7 +240,6 @@ function Lanes({
   board,
   owner,
   checkout,
-  phone,
   label,
   selected,
   position,
@@ -262,7 +250,6 @@ function Lanes({
   board: TaskBoard;
   owner: (id: string) => TaskBoard;
   checkout: (id: string) => string;
-  phone: boolean;
   label?: (id: string) => string;
   selected?: string;
   position: Position;
@@ -384,14 +371,12 @@ function Lanes({
               <span className={`board-symbol ${column.role}`} aria-hidden="true" />
               <strong className="grow">{column.name}</strong>
               <span className="sm t2">{column.taskIds.length}</span>
-              {!phone && (
-                <IconButton
-                  label={`Add task to ${column.name}`}
-                  icon="plus"
-                  ghost
-                  onClick={() => edit(column.id)}
-                />
-              )}
+              <IconButton
+                label={`Add task to ${column.name}`}
+                icon="plus"
+                ghost
+                onClick={() => edit(column.id)}
+              />
             </header>
             {!!pending.length && <div className="board-cue">Moving here…</div>}
             {!column.taskIds.length && <div className="board-blank t2 sm">No tasks</div>}
@@ -415,7 +400,7 @@ function Lanes({
                   }}
                   data-card={id}
                   className={`board-card${selected === id ? ' selected' : ''}${drag?.id === id ? ' lifted' : ''}${over?.beforeId === id ? ' before' : ''}`}
-                  draggable={!phone && !moving}
+                  draggable={!moving}
                   onDragStart={(e) => {
                     dragRevision.current = local.revision;
                     lift(task);
@@ -439,27 +424,25 @@ function Lanes({
                       </span>
                     </button>
                     {/* Copy and Archive own the top right; the footer below keeps movement only. */}
-                    {!phone && (
-                      <span className="board-card-actions">
-                        <CopyButton label="Copy card" text={() => cardText(task)} />
-                        <IconButton
-                          icon="archive"
-                          ghost
-                          size="s"
-                          label={`Archive ${task.title}`}
-                          disabled={archiving || !!moving}
-                          onClick={async () => {
-                            const next = column.taskIds[i + 1] ?? column.taskIds[i - 1];
-                            const lane = nodes.current.get(id)?.closest('section');
-                            if (await archive(local.repoId, task.revision, id))
-                              requestAnimationFrame(() => {
-                                if (document.activeElement === document.body)
-                                  (nodes.current.get(next ?? '') ?? lane)?.querySelector('button')?.focus();
-                              });
-                          }}
-                        />
-                      </span>
-                    )}
+                    <span className="board-card-actions">
+                      <CopyButton label="Copy card" text={() => cardText(task)} />
+                      <IconButton
+                        icon="archive"
+                        ghost
+                        size="s"
+                        label={`Archive ${task.title}`}
+                        disabled={archiving || !!moving}
+                        onClick={async () => {
+                          const next = column.taskIds[i + 1] ?? column.taskIds[i - 1];
+                          const lane = nodes.current.get(id)?.closest('section');
+                          if (await archive(local.repoId, task.revision, id))
+                            requestAnimationFrame(() => {
+                              if (document.activeElement === document.body)
+                                (nodes.current.get(next ?? '') ?? lane)?.querySelector('button')?.focus();
+                            });
+                        }}
+                      />
+                    </span>
                   </div>
                   {moving ? (
                     <StatusNote
@@ -513,12 +496,10 @@ function Lanes({
                 </article>
               );
             })}
-            {!phone && (
-              <button className="btn ghost sm" type="button" onClick={() => edit(column.id)}>
-                <Icon name="plus" size="s" />
-                Add task
-              </button>
-            )}
+            <button className="btn ghost sm" type="button" onClick={() => edit(column.id)}>
+              <Icon name="plus" size="s" />
+              Add task
+            </button>
           </section>
         );
       })}

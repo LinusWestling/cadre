@@ -1,9 +1,8 @@
 import type { PermissionRequest } from '@aieditor/shared';
 import { useRef, useState } from 'react';
-import { PausedError } from '../../../api/client.ts';
 import { useApp } from '../../../state/app.tsx';
 import { hint } from '../../../state/desktop.ts';
-import { permissionActions, phoneAnswers } from '../logic.ts';
+import { permissionActions, splitAnswers } from '../logic.ts';
 import { ANSWER_FAILED, answeringLabel, createAnswerGuard, type SentAnswer } from '../permissionAnswer.ts';
 
 const guard = createAnswerGuard();
@@ -35,10 +34,10 @@ export function usePermissionAnswer(req: PermissionRequest, receipt = false): Pe
       guard.answered(req.id);
       if (receipt) toast('Response sent');
       return true;
-    } catch (e) {
+    } catch {
       inFlight.current = false;
       setSent(null);
-      setFailed(!(e instanceof PausedError));
+      setFailed(true);
       return false;
     }
   };
@@ -55,10 +54,10 @@ export function AnswerFailed({ failed }: { failed: boolean }) {
 }
 
 /**
- * The answer buttons of a permission request, from `permissionActions` (one wording on desktop and phone,
- * including plan approval). `inline`: the desktop card's row, allow choices left and deny right, with key
- * hints (`hints={false}` where the keys are not bound). `stack`: the phone's deny and allow side by side, the
- * rest full width below.
+ * The answer buttons of a permission request, from `permissionActions` (one wording everywhere, including
+ * plan approval). `inline`: the card's row, allow choices left and deny right, with key hints (`hints={false}`
+ * where the keys are not bound). `stack`: the map's narrow card, only deny and allow once side by side where
+ * the request offers both.
  */
 export function PermissionButtons({
   req,
@@ -66,7 +65,6 @@ export function PermissionButtons({
   locked = false,
   layout,
   hints = true,
-  short = false,
   onDenyWithNote,
 }: {
   req: PermissionRequest;
@@ -76,9 +74,7 @@ export function PermissionButtons({
   layout: 'inline' | 'stack';
   /** Show the ⌘⏎ / ⌘⌫ key hints (inline layout). */
   hints?: boolean;
-  /** Only deny and allow once, where the request offers both (stack layout). */
-  short?: boolean;
-  /** Deny, then let the user tell the agent why. */
+  /** Deny, then let the user tell the agent why (inline layout). */
   onDenyWithNote?: (() => void) | undefined;
 }) {
   const { actions, plan } = permissionActions(req);
@@ -90,8 +86,7 @@ export function PermissionButtons({
     if (await answer(optionId, true)) onDenyWithNote?.();
   };
   if (layout === 'stack') {
-    const { pair, rest } = phoneAnswers(actions);
-    const deny = pair[0];
+    const { pair, rest } = splitAnswers(actions);
     const big = (a: (typeof actions)[number], cls: string) => (
       <button
         type="button"
@@ -104,7 +99,7 @@ export function PermissionButtons({
         {chosen(a.optionId) ? answeringLabel(a, plan) : a.label}
       </button>
     );
-    if (!deny)
+    if (!pair.length)
       return (
         <div className="pa">
           <AnswerFailed failed={failed} />
@@ -115,22 +110,6 @@ export function PermissionButtons({
       <div className="pa">
         <AnswerFailed failed={failed} />
         <div className="pa-pair">{pair.map((a) => big(a, a.primary ? 'pri' : ''))}</div>
-        {!short && (
-          <div className="pa-more">
-            {onDenyWithNote && (
-              <button
-                type="button"
-                className="btn lg ghost"
-                disabled={busy}
-                aria-busy={chosen(deny.optionId, true)}
-                onClick={() => denyWithNote(deny.optionId)}
-              >
-                {chosen(deny.optionId, true) ? 'Denying…' : 'Deny and say why'}
-              </button>
-            )}
-            {rest.map((a) => big(a, 'ghost'))}
-          </div>
-        )}
       </div>
     );
   }
