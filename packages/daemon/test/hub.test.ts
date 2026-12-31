@@ -207,6 +207,10 @@ describe('hub MCP server through the stdio shim', () => {
     const guide = await mcp.tool('app_guide', {});
     expect(init.result).toMatchObject({ instructions: expect.stringContaining('dev_preview') });
     expect(init.result).toMatchObject({ instructions: expect.stringContaining('(preview:/absolute/path/') });
+    expect(init.result).toMatchObject({
+      instructions: expect.stringContaining('such as a ZIP, give the path'),
+    });
+    expect(guide.data.guide).toContain('such as a ZIP, give the path');
     expect(guide.data.guide).toContain('offer_task');
     expect(guide.data.guide).not.toMatch(/get_task|update_task|delete_task|\/task\b/);
     expect(guide.data.guide).not.toContain('notes_and_todos');
