@@ -18,12 +18,6 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Events:** `repo.updated` on open; `repo.forgotten` when a project is taken off the lists (kept as `hidden`).
 - **Talks to:** **git** (`readHead`, runner); exposes `ctx.repos` to all modules.
 
-### `plan`
-- **Owns** versioned personal notes, to-dos, import identities and agent access in the desktop data directory.
-- **Public** `plan/index.ts` exports registerPlan, PlanStore and pollImports. See [automatic imports](plan/README.md) for the read and commit contract, trust boundary and recovery. Paired devices can read and edit notes and to-dos, promote items and edit Board cards. Access management, column changes and issue imports stay on desktop. Missing repository links preserve existing assignments on edit. An explicit null unlinks them. Sessions owns the personal Board and transfers between boards within one revision-checked write.
-- **Writes** validate revisions inside a queue and publish only after atomic persistence. Promotion records its target before requesting an idempotent card from sessions. Git owns read-only issue lookup.
-- **Access** defaults to none per section, with a separate board level for each repository. Hub checks the daemon policy for each call. The grants govern Cadre tools. They do not sandbox processes with arbitrary filesystem access.
-
 ### `git`
 - **Owns:** Git argv execution, status/diff/refs/history/stash/merge/conflicts, serialized index writes and watchers.
 - **Entry / public:** `git/index.ts` → `registerGit`, `readHead`, `recentIssues`; contract `runner.ts` → `runGit`, `git`, `GitError`.
@@ -67,7 +61,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   and their in-memory revisions (`SessionRegistry.transcript`: `session.get` with `since` answers only what changed);
   `approvals.ts` permission queue; `promptDelivery.ts`, `guidance.ts`, `longPrompt.ts` prompt paths;
   `sessionTasks.ts` coordinates task offers, edits, archive, restoration, chat links and publication through the single write queue in `store.ts`.
-  `repoTasks.ts` owns repository identity, revision and merge rules, file shape and migration. `backendCatalog.ts` probes/models;
+  `taskRecords.ts` owns the saved record and its link, archive and revision rules. `taskMigration.ts` owns the file shape and earlier formats. `repoTasks.ts` owns repository identity. `backendCatalog.ts` probes/models;
   `revertEdit.ts` edit reversal; `subagentBackfill.ts` CLI child backfill; `waiters.ts` hub waits;
   `autoResume.ts` top-level usage-limit timers;
   `deleteArchived.ts` deletion; `chatFiles.ts`, `localFiles.ts`, `images.ts` signed file/image access.

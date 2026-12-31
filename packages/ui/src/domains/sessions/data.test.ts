@@ -7,6 +7,7 @@ import {
   chatSwitch,
   KEPT_CHATS,
   permissionStore,
+  repoTasks,
   sendStore,
   sessionStore,
   spawnStore,
@@ -47,6 +48,21 @@ it('keeps the newest Claude dialog for this chat and clears it on a reconnect', 
   api.setState('open');
   await flush();
   expect(store.getSnapshot().data).toBeNull();
+  stop();
+});
+
+it('never replaces repository tasks with an older snapshot', async () => {
+  const snapshot = (versions: Record<string, number>) => ({ versions, active: [], archived: [] });
+  const api = open().answer('session.listTasks', () => snapshot({ a: 2, b: 1 }));
+  const store = repoTasks(api);
+  const stop = store.subscribe(() => {});
+  await flush();
+  for (const stale of [snapshot({ a: 1, b: 5 }), snapshot({ a: 3 })]) {
+    api.emit('session.tasksChanged', stale);
+    expect(store.getSnapshot().data?.versions).toEqual({ a: 2, b: 1 });
+  }
+  api.emit('session.tasksChanged', snapshot({ a: 3, b: 1, c: 1 }));
+  expect(store.getSnapshot().data?.versions).toEqual({ a: 3, b: 1, c: 1 });
   stop();
 });
 

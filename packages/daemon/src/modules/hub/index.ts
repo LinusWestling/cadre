@@ -67,7 +67,6 @@ export function registerHub(
   const log = ctx.log.child('hub');
   const tokens = new HubTokens();
   const service = new HubService({
-    plan: ctx.plan,
     ...(proposeConnector ? { proposeConnector } : {}),
     devPreview,
     sessions: ctx.sessions,

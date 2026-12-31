@@ -5,7 +5,7 @@ import { METHODS, type SessionSummary, type SessionTask } from '@aieditor/shared
 import { z } from 'zod';
 import { readJson, writeJson } from '../../core/jsonFile.ts';
 import { taskParent, taskRepo } from './repoTasks.ts';
-import { blankBoard, filterTaskLinks as filterBoardLinks, type RepoTasks } from './taskBoard.ts';
+import { filterTaskLinks as filterLinks, noTasks, type RepoTasks } from './taskRecords.ts';
 
 /** Archive and deletion both leave a version so an old editor cannot overwrite the next task. */
 type TaskRecord = SessionTask | { revision: number };
@@ -120,82 +120,78 @@ const card = task.extend({
   id: key,
   criteria: z.array(criteria.element),
   description: z.string().optional(),
-  sourceTodoId: key.optional(),
   sourceUrl: z
     .string()
     .url()
     .regex(/^https?:\/\//i)
     .optional(),
 });
-const boardSchema = z
+/** Every link points at a saved task, and no id or revision is used twice. */
+function consistent(r: RepoTasks): boolean {
+  const all = [...Object.values(r.tasks), ...r.archived];
+  const gone = new Set(r.archived.map((t) => t.id));
+  return (
+    Object.entries(r.tasks).every(([id, t]) => t.id === id) &&
+    new Set(all.map((t) => t.id)).size === all.length &&
+    new Set(all.map((t) => t.revision)).size === all.length &&
+    all.every((t) => t.revision <= r.version) &&
+    (!r.sharedId || ((!!r.tasks[r.sharedId] || gone.has(r.sharedId)) && Object.keys(r.tasks).length <= 1)) &&
+    Object.entries(r.links).every(([s, id]) => r.tasks[id]?.sessionIds.includes(s)) &&
+    Object.keys(r.unlinked).length === gone.size &&
+    r.archived.every((t) => r.unlinked[t.id]?.every((s) => t.sessionIds.includes(s)))
+  );
+}
+const record = z
   .strictObject({
-    repoId: key,
     version: count,
-    revision: count,
-    sharedId: key.optional(),
     tasks: z.record(key, card),
     archived: z.array(card),
-    columns: z.array(
-      z.strictObject({
-        id: key,
-        name: key,
-        role: z.enum(['backlog', 'progress', 'review', 'done', 'custom']),
-        taskIds: z.array(key),
-      }),
-    ),
-    bindings: z.record(key, key),
-    receipts: z.record(key, key),
-    positions: z.record(key, z.strictObject({ columnId: key, index: count, parents: z.array(key) })),
+    links: z.record(key, key),
+    unlinked: z.record(key, z.array(key)),
+    sharedId: key.optional(),
   })
-  .refine((b) => {
-    const ids = new Set<string>(),
-      columns = new Set<string>(),
-      versions = new Set<number>();
-    for (const c of b.columns) {
-      if (columns.has(c.id) || (c.role !== 'custom' && c.role !== c.id)) return false;
-      columns.add(c.id);
-      for (const id of c.taskIds) {
-        const t = b.tasks[id];
-        if (ids.has(id) || !t || t.id !== id || t.completed !== (c.role === 'done')) return false;
-        ids.add(id);
-      }
-    }
-    if (
-      !['backlog', 'done'].every((role) => b.columns.some((c) => c.role === role)) ||
-      ids.size !== Object.keys(b.tasks).length
-    )
-      return false;
-    for (const t of b.archived) {
-      if (
-        ids.has(t.id) ||
-        !b.positions[t.id] ||
-        b.positions[t.id]?.parents.some((s) => !t.sessionIds.includes(s))
-      )
-        return false;
-      ids.add(t.id);
-    }
-    for (const t of [...Object.values(b.tasks), ...b.archived]) {
-      if (versions.has(t.revision) || t.revision > b.version) return false;
-      versions.add(t.revision);
-    }
-    return (
-      b.revision <= b.version &&
-      Object.keys(b.positions).length === b.archived.length &&
-      (!b.sharedId || (ids.has(b.sharedId) && Object.keys(b.tasks).length <= 1)) &&
-      Object.entries(b.bindings).every(([s, id]) => b.tasks[id]?.sessionIds.includes(s))
-    );
-  });
-const fileSchema = z
-  .strictObject({ format: z.literal(2), boards: z.record(key, boardSchema) })
-  .refine(({ boards }) => Object.entries(boards).every(([id, b]) => b.repoId === id));
+  .refine(consistent);
+const fileSchema = z.strictObject({ format: z.literal(3), repos: z.record(key, record) });
+
 export function taskData(records: Map<string, RepoTasks>) {
-  const data = { format: 2, boards: Object.fromEntries(records) };
+  const data = { format: 3, repos: Object.fromEntries(records) };
   fileSchema.parse(data);
   return data;
 }
-function convert(repoId: string, { current, archived }: LegacyTasks) {
-  const board = blankBoard(repoId);
-  board.version = current.revision;
+
+/** Tasks saved while repositories had a board. Its columns, order and personal cards are dropped. */
+const PERSONAL = '~personal';
+const boardCard = card.extend({ sourceTodoId: key.optional() }).transform(({ sourceTodoId: _, ...t }) => t);
+const boardFile = z.strictObject({
+  format: z.literal(2),
+  boards: z.record(
+    key,
+    z
+      .object({
+        version: count,
+        sharedId: key.optional(),
+        tasks: z.record(key, boardCard),
+        archived: z.array(boardCard),
+        bindings: z.record(key, key),
+        positions: z.record(key, z.object({ parents: z.array(key) })),
+      })
+      .transform(({ version, sharedId, tasks, archived, bindings, positions }): RepoTasks => {
+        const unlinked = Object.fromEntries(Object.entries(positions).map(([id, p]) => [id, p.parents]));
+        return {
+          version,
+          tasks,
+          archived,
+          links: bindings,
+          unlinked,
+          ...(sharedId ? { sharedId } : {}),
+        };
+      })
+      .refine(consistent),
+  ),
+});
+
+function convert(repoId: string, { current, archived }: LegacyTasks): RepoTasks {
+  const saved = { ...noTasks(), version: current.revision };
   function identify(t: SessionTask) {
     const id = createHash('sha256')
       .update(JSON.stringify([repoId, t.revision]))
@@ -204,37 +200,35 @@ function convert(repoId: string, { current, archived }: LegacyTasks) {
   }
   if ('title' in current) {
     const t = identify(current);
-    board.tasks[t.id] = t;
-    board.sharedId = t.id;
-    for (const s of t.sessionIds) board.bindings[s] = t.id;
-    board.columns.find((c) => c.role === (t.completed ? 'done' : 'progress'))?.taskIds.push(t.id);
+    saved.tasks[t.id] = t;
+    for (const s of t.sessionIds) saved.links[s] = t.id;
+    saved.archived = archived.map(identify);
+    for (const a of saved.archived) saved.unlinked[a.id] = a.sessionIds;
+    return { ...saved, sharedId: t.id };
   }
-  board.archived = archived.map((t) => {
-    const saved = identify(t);
-    board.positions[saved.id] = {
-      columnId: t.completed ? 'done' : 'progress',
-      index: 0,
-      parents: t.sessionIds,
-    };
-    return saved;
-  });
-  return board;
+  saved.archived = archived.map(identify);
+  for (const a of saved.archived) saved.unlinked[a.id] = a.sessionIds;
+  return saved;
 }
 
-/** Never treat a missing v2 store as a new installation. A retained v1 copy is also a migration marker. */
-export async function loadBoards(file: string, sessions: SessionSummary[]) {
+/** Never treat a missing store as a new installation. The copy kept by a migration also marks that there was one. */
+export async function loadTasks(file: string, sessions: SessionSummary[]) {
   const raw = await readJson<unknown>(file, undefined);
-  const backup = file + '.v1';
-  if (raw === undefined && (await readJson(backup, undefined)) !== undefined)
-    throw new Error('Missing task store. Restore ' + backup);
+  const format = raw && typeof raw === 'object' && 'format' in raw ? raw.format : 1;
+  if (raw === undefined)
+    for (const copy of [file + '.v2', file + '.v1'])
+      if ((await readJson(copy, undefined)) !== undefined)
+        throw new Error('Missing task store. Restore ' + copy);
   let records: Map<string, RepoTasks>;
   let snapshot: unknown = raw;
-  let changed = false;
-  if (raw && typeof raw === 'object' && 'format' in raw) {
-    records = new Map(Object.entries(fileSchema.parse(raw).boards));
+  let changed = format !== 3;
+  if (format !== 1) {
+    records = new Map(
+      Object.entries(format === 2 ? boardFile.parse(raw).boards : fileSchema.parse(raw).repos),
+    );
+    records.delete(PERSONAL);
     const parents = new Map(sessions.filter(taskParent).map((s) => [s.id, taskRepo(s)]));
-    for (const [repo, b] of records)
-      if (filterBoardLinks(b, (id) => parents.get(id) === repo)) changed = true;
+    for (const [repo, r] of records) if (filterLinks(r, (id) => parents.get(id) === repo)) changed = true;
   } else {
     const legacy = new Map(Object.entries(legacyFile.parse(raw === undefined ? {} : raw)));
     for (const s of sessions) if (s.task && taskParent(s) && !legacy.has(taskRepo(s))) task.parse(s.task);
@@ -245,9 +239,8 @@ export async function loadBoards(file: string, sessions: SessionSummary[]) {
   }
   if (changed) {
     const data = taskData(records);
-    if (raw === undefined || !(raw && typeof raw === 'object' && 'format' in raw)) {
-      if ((await readJson(backup, undefined)) === undefined) await writeJson(backup, snapshot);
-    }
+    const backup = format === 3 ? undefined : file + '.v' + format;
+    if (backup && (await readJson(backup, undefined)) === undefined) await writeJson(backup, snapshot);
     try {
       await writeJson(file, data);
       const saved = fileSchema.parse(await readJson(file, null));
@@ -257,7 +250,7 @@ export async function loadBoards(file: string, sessions: SessionSummary[]) {
       if (raw !== undefined) await writeJson(file, raw);
       else {
         await unlink(file).catch(() => {});
-        await unlink(backup).catch(() => {});
+        if (backup) await unlink(backup).catch(() => {});
       }
       throw error;
     }

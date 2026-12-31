@@ -72,9 +72,7 @@ it('skips the offer when the task file cannot be read', () => {
 
 it('guides both first send paths once, merges progress, rejects stale or unauthorized removal', async () => {
   const { ctx, bus, dataDir, settings, router } = await testContext();
-  await ctx.plan.setAccess({ revision: 0, repoId: 'r', board: 'admin', todos: 'none', notes: 'none' });
   const reg = new LiveSessionRegistry({
-    plan: ctx.plan,
     dataDir,
     bus,
     settings,
@@ -186,9 +184,7 @@ it('guides both first send paths once, merges progress, rejects stale or unautho
 
 it('proposes only added scope, keeps live evidence and serializes a decline against stale acceptance', async () => {
   const { ctx, bus, dataDir, settings, router } = await testContext();
-  await ctx.plan.setAccess({ revision: 0, repoId: 'r', board: 'admin', todos: 'none', notes: 'none' });
   const reg = new LiveSessionRegistry({
-    plan: ctx.plan,
     dataDir,
     bus,
     settings,
@@ -263,9 +259,7 @@ it('proposes only added scope, keeps live evidence and serializes a decline agai
 
 it('orders batched offers and updates, reserving only the proposed additions for the user', async () => {
   const { ctx, bus, dataDir, settings, router } = await testContext();
-  await ctx.plan.setAccess({ revision: 0, repoId: 'r', board: 'admin', todos: 'none', notes: 'none' });
   const reg = new LiveSessionRegistry({
-    plan: ctx.plan,
     dataDir,
     bus,
     settings,
@@ -359,9 +353,7 @@ it('orders batched offers and updates, reserving only the proposed additions for
 
 it('keeps a pending offer when a queued /task command is cancelled before delivery', async () => {
   const { ctx, bus, dataDir, settings, router } = await testContext();
-  await ctx.plan.setAccess({ revision: 0, repoId: 'r', board: 'admin', todos: 'none', notes: 'none' });
   const reg = new LiveSessionRegistry({
-    plan: ctx.plan,
     dataDir,
     bus,
     settings,
@@ -406,9 +398,7 @@ it('keeps the first model check when the task command is off', () => {
 
 it('frees first-turn guidance when a failed send is discarded', async () => {
   const { ctx, bus, dataDir, settings, router } = await testContext();
-  await ctx.plan.setAccess({ revision: 0, repoId: 'r', board: 'admin', todos: 'none', notes: 'none' });
   const reg = new LiveSessionRegistry({
-    plan: ctx.plan,
     dataDir,
     bus,
     settings,
@@ -458,15 +448,4 @@ it('releases legacy discarded reservations on load without repeating a completed
   await store.load(() => {});
   expect(store.get('empty')?.firstPrompt).toBe(true);
   expect(store.get('started')?.firstPrompt).toBeUndefined();
-});
-
-it('retains model guidance but never advertises tasks without Admin', () => {
-  const p = DEFAULT_PROMPTS;
-  for (const text of ['Build search', '/task add evidence']) {
-    const result = guidance(text, p, true, true, true, false);
-    expect(result).toMatchObject({ canOffer: false, canExtend: false, replacesOffer: false });
-    expect(result.prefix).toContain(p.modelFit.text);
-    for (const key of ['taskCommand', 'taskOffer', 'taskProgress'] as const)
-      expect(result.prefix).not.toContain(p[key].text);
-  }
 });

@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { noteSummary, saveNote, saveTodo } from './plan.ts';
-import { plainText, singleLine } from './text.ts';
-
-const id = '8fb68ba6-ed21-4711-bc60-76ac5f468304';
+import { plainText } from './text.ts';
 
 describe('plainText', () => {
   it.each([
@@ -20,23 +17,4 @@ describe('plainText', () => {
     const text = '  a\n\n\nb  \n\tc ”normal”\n';
     expect(plainText(text)).toBe(text);
   });
-});
-
-it('applies the rule to every saved note, and one line to every to-do', () => {
-  const item = { id, revision: 0, tags: [] };
-  expect(saveNote.parse({ ...item, text: 'a\u2028\nb' }).text).toBe('a\nb');
-  expect(saveTodo.parse({ ...item, text: ' a\u2028b\n c ' }).text).toBe('a b c');
-  expect(saveTodo.safeParse({ ...item, text: '\u2028' }).success).toBe(false);
-  expect(singleLine('a\n\nb')).toBe('a b');
-});
-
-it('summarises a note the same way for the daemon and unsaved drafts', () => {
-  const note = { id, revision: 1, tags: [], createdAt: 0, updatedAt: 0, archivedAt: null };
-  expect(noteSummary({ ...note, text: 'Phases:\u2028\u2028-\n\u20281.' })).toEqual({
-    ...note,
-    title: 'Phases:',
-    preview: '-',
-  });
-  expect(noteSummary({ ...note, text: ' \n' })).toMatchObject({ title: 'Untitled', preview: '' });
-  expect(noteSummary({ ...note, text: 'x'.repeat(200) }).title).toHaveLength(120);
 });

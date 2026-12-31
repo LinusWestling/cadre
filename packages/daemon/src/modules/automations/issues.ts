@@ -1,11 +1,12 @@
-import { clippedIssueText, type PlanIssue } from '@aieditor/shared';
+import { clippedIssueText } from '@aieditor/shared';
+import type { GitHubIssue } from '../git/index.ts';
 
 export type GitHubReader = (
   dir: string,
   repo: string,
   since: number,
   signal: AbortSignal,
-) => Promise<PlanIssue[]>;
+) => Promise<GitHubIssue[]>;
 
 function batch(lines: string[]) {
   const limit = 24000;

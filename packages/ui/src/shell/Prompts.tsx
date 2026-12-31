@@ -9,7 +9,6 @@ import { Glyph } from '../design/layout.tsx';
 import { Modal } from '../design/Modal.tsx';
 import { Popover } from '../design/Popover.tsx';
 import { useSetupCommand } from '../domains/agents/useConnect.ts';
-import { useNoteDrafts } from '../domains/plan/drafts.ts';
 import { isBusy } from '../domains/sessions/logic.ts';
 import { useApp } from '../state/app.tsx';
 import { desktop } from '../state/desktop.ts';
@@ -67,53 +66,11 @@ function useRunning(active: boolean): Running | null {
   return r;
 }
 
-function UnsavedNotes({ close }: { close: () => void }) {
-  const { drafts, dirty } = useNoteDrafts();
-  return (
-    <Modal
-      title="Unsaved notes"
-      onClose={close}
-      footer={
-        <>
-          <button type="button" className="btn" onClick={close}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="btn danger"
-            disabled={dirty.some((d) => d.status === 'saving')}
-            onClick={() => drafts.clear()}
-          >
-            Discard edits
-          </button>
-          <button type="button" className="btn pri" onClick={() => drafts.flushAll(true)}>
-            Retry
-          </button>
-        </>
-      }
-    >
-      {dirty.map(({ note, error }) => (
-        <div key={note.id} className="plan-row">
-          <span className="ell grow">{note.text || 'Untitled'}</span>
-          <span>{error?.message ?? 'Saving…'}</span>
-          <button type="button" className="btn" onClick={() => navigator.clipboard.writeText(note.text)}>
-            Copy text
-          </button>
-        </div>
-      ))}
-    </Modal>
-  );
-}
-
 /** sh-quit: nothing keeps running in the background, so quitting says exactly what stops. */
 export function QuitModal() {
   const { quit } = useOverlays();
   const { api } = useApp();
-  const { drafts, dirty } = useNoteDrafts();
   const running = useRunning(quit);
-  useEffect(() => {
-    if (quit) void drafts.flushAll();
-  }, [drafts, quit]);
   const setup = useSetupCommand();
   const terminal = useRpc('terminal.list', quit && api.role === 'desktop' ? {} : null);
   const commands = (terminal.data ?? []).filter((t) => t.command && t.alive);
@@ -129,7 +86,6 @@ export function QuitModal() {
   useEffect(() => {
     if (
       quit &&
-      !dirty.length &&
       running &&
       !terminal.loading &&
       !commands.length &&
@@ -144,7 +100,6 @@ export function QuitModal() {
     }
   });
   if (!quit || !running || (terminal.loading && api.state === 'open' && api.role === 'desktop')) return null;
-  if (dirty.length) return <UnsavedNotes close={close} />;
   const items: string[] = commands.map((t) => t.title);
   if (!items.length && activeSetup)
     items.push(setup.kind === 'install' ? 'Agent installation' : 'Agent sign-in');
@@ -203,7 +158,6 @@ export function QuitModal() {
 export function UpdateChip() {
   const u = useUpdate();
   const { api, toast } = useApp();
-  const { drafts } = useNoteDrafts();
   const whenIdle = useIdleRestart();
   const [openOrInstall, checkingSessions] = useAction(async () => {
     if (u.state !== 'downloaded' || !desktop || whenIdle) {
@@ -216,7 +170,7 @@ export function UpdateChip() {
       return;
     }
     overlays.setUpdate(true);
-    await drafts.whenSaved(() => desktop?.restartForUpdate());
+    desktop.restartForUpdate();
   });
   useEffect(() => {
     if (u.installError) toast(`Could not install the update: ${u.installError}`, 'error');
@@ -243,7 +197,6 @@ export function UpdateChip() {
 /** sh-update: macOS and Linux. Because quitting stops everything (D14), the default is to restart when idle. */
 export function UpdatePrompt() {
   const { update } = useOverlays();
-  const { drafts, dirty } = useNoteDrafts();
   const u = useUpdate();
   const { api } = useApp();
   const whenIdle = useIdleRestart();
@@ -265,18 +218,17 @@ export function UpdatePrompt() {
         async () => (await api.call('session.list', {})).some((s) => isBusy(s.state)),
         () => {
           overlays.setUpdate(true);
-          void drafts.whenSaved(() => desktop?.restartForUpdate());
+          desktop?.restartForUpdate();
         },
       );
     const t = setInterval(() => void look(), 3000);
     return () => clearInterval(t);
-  }, [whenIdle, api, drafts]);
+  }, [whenIdle, api]);
 
   const close = () => overlays.setUpdate(false);
-  useEscape(close, update && !dirty.length);
+  useEscape(close, update);
   if (!update) return null;
   const ready = u.state === 'downloaded';
-  if (ready && dirty.length) return <UnsavedNotes close={close} />;
   const installed = desktop?.appVersion ?? api.app?.version;
   const notes = ready ? parseUpdateNotes(u.notes, u.releasesUrl) : [];
   const compareUrl = ready ? updateCompareUrl(u.releasesUrl, installed, u.version) : undefined;
@@ -375,7 +327,7 @@ export function UpdatePrompt() {
               className="btn"
               disabled={u.installing}
               onClick={() => {
-                void drafts.whenSaved(() => desktop?.restartForUpdate());
+                desktop?.restartForUpdate();
               }}
             >
               {u.installing ? 'Updating…' : 'Restart now'}

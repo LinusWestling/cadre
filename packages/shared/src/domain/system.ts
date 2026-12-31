@@ -325,8 +325,6 @@ export interface Settings {
   memoryStopMb: number;
   /** Resume top-level sessions two minutes after their provider usage limit resets. */
   autoResumeParents: boolean;
-  /** Desktop-wide cadence for enabled GitHub issue imports. */
-  githubPollMinutes: number;
   /** Missing providers have no cap. */
   providerConcurrency: Partial<Record<ProviderId, number>>;
   hub: {

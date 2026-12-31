@@ -30,16 +30,15 @@ const bad = async (patch: Record<string, unknown>, mention: string) => {
 };
 
 describe('settings.set validation', () => {
-  it('defaults older installs to hourly imports and validates custom minutes', async () => {
-    await writeFile(path.join(h.dataDir, 'settings.json'), JSON.stringify({ theme: 'dark' }));
-    expect((await new SettingsStore(h.dataDir).load()).githubPollMinutes).toBe(60);
-    for (const value of [0, 4, 1441, 10.5, '15', null])
-      await bad({ githubPollMinutes: value }, 'githubPollMinutes');
-    for (const value of [5, 17, 1440])
-      expect(await set({ githubPollMinutes: value })).toMatchObject({
-        ok: true,
-        result: { githubPollMinutes: value },
-      });
+  it('loads settings saved with the removed GitHub import interval', async () => {
+    await writeFile(
+      path.join(h.dataDir, 'settings.json'),
+      JSON.stringify({ theme: 'dark', githubPollMinutes: 45 }),
+    );
+    const store = new SettingsStore(h.dataDir);
+    expect(await store.load()).toMatchObject({ theme: 'dark', idleSleepMin: DEFAULT_SETTINGS.idleSleepMin });
+    expect(await store.patch({ usageWarnPct: 75 })).toMatchObject({ theme: 'dark', usageWarnPct: 75 });
+    expect(await new SettingsStore(h.dataDir).load()).toMatchObject({ theme: 'dark', usageWarnPct: 75 });
   });
   it('starts from the defaults', async () => {
     expect(await h.rpc('settings.get')).toEqual(DEFAULT_SETTINGS);
@@ -88,7 +87,6 @@ describe('settings.set validation', () => {
       idleSleepMin: 60,
       memoryLimitMb: 4096,
       memoryStopMb: 8192,
-      githubPollMinutes: 45,
       autoResumeParents: false,
       providerConcurrency: { codex: 3 },
       hub: {

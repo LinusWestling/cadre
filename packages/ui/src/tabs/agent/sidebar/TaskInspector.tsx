@@ -61,7 +61,6 @@ export function InspectorList({
   onQuery,
   onOpen,
   onClose,
-  onBoard,
   backRef,
   rowRef,
 }: {
@@ -71,12 +70,10 @@ export function InspectorList({
   onQuery: (value: string) => void;
   onOpen: (key: string) => void;
   onClose: () => void;
-  onBoard: (repoId: string, taskId?: string) => void;
   backRef?: (el: HTMLButtonElement | null) => void;
   rowRef?: (key: string, el: HTMLButtonElement | null) => void;
 }) {
   const rows = matchingPins(pins, query);
-  const project = pins[0]?.repoId;
   return (
     <>
       <button
@@ -133,19 +130,6 @@ export function InspectorList({
           <p className="ti-none sm t2">{pins.length ? 'No matching tasks' : 'No open tasks'}</p>
         )}
       </div>
-      <div className="ti-rule" />
-      {project && (
-        <button
-          type="button"
-          className="bare ti-back"
-          data-testid="inspector-board"
-          onClick={() => onBoard(project)}
-        >
-          <Icon name="board" size="s" />
-          <span className="grow">Open Board</span>
-          <Icon name="cr" size="s" />
-        </button>
-      )}
     </>
   );
 }
@@ -159,7 +143,6 @@ export function InspectorDetail({
   onBack,
   onClose,
   onChat,
-  onBoard,
   onArchive,
   backRef,
 }: {
@@ -172,7 +155,6 @@ export function InspectorDetail({
   onBack: () => void;
   onClose: () => void;
   onChat: (chatId: string) => void;
-  onBoard: (repoId: string, taskId?: string) => void;
   onArchive: () => void;
   backRef?: (el: HTMLButtonElement | null) => void;
 }) {
@@ -217,16 +199,8 @@ export function InspectorDetail({
         ) : (
           <p className="sm t2">No criteria added</p>
         )}
-        <div className="ti-actions">
-          <button
-            type="button"
-            className="btn"
-            data-testid="inspector-show-board"
-            onClick={() => onBoard(pin.repoId, task.id)}
-          >
-            Show on Board
-          </button>
-          {chatId && (
+        {chatId && (
+          <div className="ti-actions">
             <button
               type="button"
               className="btn"
@@ -235,8 +209,8 @@ export function InspectorDetail({
             >
               Open chat
             </button>
-          )}
-        </div>
+          </div>
+        )}
         <div className="ti-rule" />
         {pending ? (
           <div className="sm t2" role="status" data-testid="inspector-archiving">
@@ -265,26 +239,22 @@ export function InspectorDetail({
 }
 
 export interface TaskInspectorProps {
-  cancelBoard?: () => void;
   repoName: string;
   pins: readonly InspectorPin[];
   onClose: () => void;
   onChat: (chatId: string) => void;
-  onBoard: (repoId: string, taskId?: string) => void;
 }
 
 /**
  * The sidebar's task inspector: the repository's open tasks, and one task's progress, criteria and
- * evidence. It fills the sidebar column and hands every crossing (chat, Board, back to chats) to its host.
+ * evidence. It fills the sidebar column and hands every crossing (chat, back to chats) to its host.
  */
-export function TaskInspector({ repoName, pins, onClose, onChat, onBoard, cancelBoard }: TaskInspectorProps) {
+export function TaskInspector({ repoName, pins, onClose, onChat }: TaskInspectorProps) {
   const [view, setView] = useState<InspectorView>({ level: 'list', query: '' });
   const [pending, setPending] = useState<string>();
   const [failed, setFailed] = useState<string>();
   const { archive } = useTaskArchive();
   const pin = view.level === 'task' ? pinAt(pins, view.key) : undefined;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a lookup belongs to one list or detail view.
-  useLayoutEffect(() => cancelBoard, [cancelBoard, view.level, view.key]);
   const close = useRef(onClose);
   close.current = onClose;
   const seen = useRef(pins.length > 0);
@@ -367,7 +337,6 @@ export function TaskInspector({ repoName, pins, onClose, onChat, onBoard, cancel
           onQuery={(value) => setView((state) => inspectorView(state, { type: 'query', value }))}
           onOpen={open}
           onClose={onClose}
-          onBoard={onBoard}
           backRef={(el) => {
             listBack.current = el;
           }}
@@ -388,7 +357,6 @@ export function TaskInspector({ repoName, pins, onClose, onChat, onBoard, cancel
             onBack={leave}
             onClose={onClose}
             onChat={onChat}
-            onBoard={onBoard}
             onArchive={() => void run(pin)}
             backRef={(el) => {
               detailBack.current = el;

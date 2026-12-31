@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { APPROVAL_MODES, BACKEND_IDS, EFFORT_ID_RE, PROVIDER_IDS, PROVIDERS } from './agents.ts';
 import { CONNECTOR_NAME_RE } from './connectors.ts';
-import { githubRepo } from './plan.ts';
+import { githubRepo } from './issues.ts';
 
 export const automationInput = z
   .object({

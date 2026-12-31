@@ -37,7 +37,7 @@ it('moves only the indicator on tab switches, skipping startup, settings and res
   expect(panel).not.toHaveBeenCalled();
   render('agent');
   render(null);
-  render('plan');
+  render('preview');
   expect(indicator).toHaveBeenCalledTimes(2);
   expect(panel).not.toHaveBeenCalled();
 });

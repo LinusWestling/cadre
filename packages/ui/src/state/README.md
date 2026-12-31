@@ -34,5 +34,3 @@ in `domains/`; component-local state stays with the component. Import directly f
 Request flow: caller uses `openInReview`, `requestPreview` or `runInTerminal` → channel retains/dispatches the request →
 `tabs/review/ReviewTab.tsx`, `tabs/preview/PreviewTab.tsx` or `features/terminal/Terminal.tsx` consumes it. This avoids
 screen-to-screen imports.
-
-`plan.ts` keeps the last Plan section across desktop navigation, shared by Plan and the workspace switcher. It also retains the latest Board destination from Agent until Plan becomes visible, including the repository to return to.

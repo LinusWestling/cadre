@@ -63,12 +63,12 @@ it('each workspace view has an independent section, in the same order as the tou
     ...page
       .replace(/<section id="providers"[\s\S]*?<\/section>/, '')
       .matchAll(/<section[^>]*\sid="([^"]+)"[^>]*>([\s\S]*?)<\/section>/g),
-  ].slice(0, 5);
+  ].slice(0, 4);
   assert.deepEqual(
     sections.map(([, id]) => id),
-    ['chat', 'agent-map', 'plan', 'review', 'preview'],
+    ['chat', 'agent-map', 'review', 'preview'],
   );
-  const views = ['workspace', 'map', 'plan', 'review', 'preview'];
+  const views = ['workspace', 'map', 'review', 'preview'];
   const script = readFileSync(publicFile('home.js'), 'utf8');
   for (const [, shot] of page.matchAll(/data-see="([a-z]+)"/g)) {
     expect(readFileSync(publicFile(`${shot}.png`)).length).toBeGreaterThan(0);
@@ -189,7 +189,7 @@ it('attributes a download to the first path in a tab even after returning home',
 
 it('offers lighter previews while the tour keeps its full-size screenshots', () => {
   const page = readFileSync(publicFile('index.html'), 'utf8');
-  for (const image of ['workspace', 'plan', 'review']) {
+  for (const image of ['workspace', 'review']) {
     expect(page).toContain(`srcset="/${image}.webp 1280w, /${image}.png 2560w"`);
     expect(readFileSync(publicFile(`${image}.webp`)).length).toBeLessThan(
       readFileSync(publicFile(`${image}.png`)).length,

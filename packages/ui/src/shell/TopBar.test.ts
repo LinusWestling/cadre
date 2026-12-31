@@ -5,7 +5,6 @@ import { expect, it, vi } from 'vitest';
 import { TopBar } from './TopBar.tsx';
 
 vi.mock('../state/app.tsx', () => ({ useApp: () => ({ tab: 'agent' }) }));
-vi.mock('../state/plan.ts', () => ({ usePlanMode: () => ['todos'] }));
 vi.mock('../state/overlays.ts', () => ({ useOverlays: () => ({}) }));
 vi.mock('../features/terminal/Terminal.tsx', () => ({ TerminalButton: () => null }));
 vi.mock('../features/remote/RemotePill.tsx', () => ({ RemotePill: () => null }));
