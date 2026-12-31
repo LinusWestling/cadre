@@ -40,9 +40,7 @@ import type { Transcript } from './timeline.ts';
  */
 export type HubLimitFor = (parentId: string, limit: HubLimit) => number | undefined;
 
-export type ReadIntegrations = (
-  scope?: SessionSummary['connectorScope'],
-) => Promise<{ mcpServers: McpServerLaunch[]; guidance: string }>;
+export type ReadIntegrations = (scope?: SessionSummary['connectorScope']) => Promise<McpServerLaunch[]>;
 
 export interface SessionRegistry {
   /* ---- backends ---- */
@@ -157,7 +155,7 @@ export interface SessionRegistry {
   observeUsage(usage: ProviderUsage): void;
   /** W4 sets this once: how each session reaches the hub MCP server. Until then sessions get no hub. */
   setHubLauncher(fn: (session: SessionSummary) => HubLaunch | null): void;
-  /** Connectors sets this once: one snapshot of servers and plugin guidance per CLI start. */
+  /** Connectors sets this once: one snapshot of servers per CLI start. */
   setIntegrations(fn: ReadIntegrations): void;
   /** W7 sets this once: raw usage reports from backends (§6). */
   setUsageListener(fn: (session: SessionSummary, raw: unknown) => void): void;

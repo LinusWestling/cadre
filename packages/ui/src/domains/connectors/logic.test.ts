@@ -11,6 +11,7 @@ import {
   parseSnippet,
   pastedSetup,
   proposedDraft,
+  readSetup,
   splitCommand,
   toSaveParams,
 } from './logic.ts';
@@ -92,7 +93,7 @@ describe('editing a connector', () => {
     expect(draftProblem(ok)).toBeNull();
     expect(draftProblem({ ...ok, name: '' })).toMatch(/name/);
     expect(draftProblem({ ...ok, name: 'has space' })).toMatch(/letters/);
-    expect(draftProblem(ok, ['Magic'])).toMatch(/Another/);
+    expect(draftProblem(ok, ['Magic'])).toMatch(/taken/);
     expect(draftProblem({ ...ok, command: '  ' })).toMatch(/command/);
     expect(draftProblem({ ...ok, transport: 'http', url: 'x.dev' })).toMatch(/address/);
     expect(draftProblem({ ...ok, secrets: [{ key: 'NEW', value: '', kept: false }] })).toMatch(
@@ -167,6 +168,79 @@ describe('parseSnippet', () => {
   });
 });
 
+describe('readSetup', () => {
+  const saved = EMPTY_DRAFT;
+  const config = JSON.stringify({
+    mcpServers: {
+      docs: { command: 'npx', args: ['-y', '@team/docs'], env: { TEAM_KEY: 'k' } },
+    },
+  });
+
+  it('fills the form from an address or a command line and leaves the text as typed', () => {
+    const address = readSetup('https://mcp.sentry.dev/mcp', EMPTY_DRAFT, saved, false);
+    expect(address.text).toBe('https://mcp.sentry.dev/mcp');
+    expect(address.draft).toMatchObject({
+      name: 'sentry',
+      transport: 'http',
+      url: 'https://mcp.sentry.dev/mcp',
+      command: '',
+    });
+    const command = readSetup('uvx mcp-server-git', EMPTY_DRAFT, saved, false);
+    expect(command.text).toBe('uvx mcp-server-git');
+    expect(command.draft).toMatchObject({
+      name: 'mcp-server-git',
+      transport: 'stdio',
+      command: 'uvx mcp-server-git',
+      url: '',
+    });
+  });
+
+  it('takes the name and the keys out of a config, and leaves only the command in the field', () => {
+    const read = readSetup(config, EMPTY_DRAFT, saved, false);
+    expect(read.text).toBe('npx -y @team/docs');
+    expect(read.draft).toMatchObject({
+      name: 'docs',
+      transport: 'stdio',
+      command: 'npx -y @team/docs',
+      secrets: [{ key: 'TEAM_KEY', value: 'k', kept: false }],
+    });
+  });
+
+  it('keeps a name the user typed', () => {
+    const typed = { ...EMPTY_DRAFT, name: 'our-docs' };
+    expect(readSetup(config, typed, saved, true).draft.name).toBe('our-docs');
+    expect(readSetup('https://mcp.sentry.dev/mcp', typed, saved, true).draft.name).toBe('our-docs');
+  });
+
+  it('reads an address that ends in /sse as the older transport', () => {
+    const read = readSetup('https://example.test/sse', EMPTY_DRAFT, saved, false);
+    expect(read.draft).toMatchObject({ transport: 'sse', url: 'https://example.test/sse' });
+  });
+
+  it('keeps the transport an unchanged saved address was saved with', () => {
+    const savedSse = { ...EMPTY_DRAFT, transport: 'sse' as const, url: 'https://example.test/mcp' };
+    expect(readSetup('https://example.test/mcp', EMPTY_DRAFT, savedSse, false).draft.transport).toBe('sse');
+    // A different address is read on its own terms.
+    expect(readSetup('https://other.test/mcp', EMPTY_DRAFT, savedSse, false).draft.transport).toBe('http');
+    const savedHttp = { ...EMPTY_DRAFT, transport: 'http' as const, url: 'https://example.test/sse' };
+    expect(readSetup('https://example.test/sse', EMPTY_DRAFT, savedHttp, false).draft.transport).toBe('http');
+  });
+
+  it('drops the keys of the other kind when the setup changes from a command to an address', () => {
+    const typed = {
+      ...EMPTY_DRAFT,
+      transport: 'stdio' as const,
+      command: 'npx -y old',
+      secrets: [{ key: 'OLD', value: '', kept: true }],
+    };
+    const read = readSetup('https://example.test/mcp', typed, saved, true);
+    expect(read.draft.secrets).toEqual([]);
+    // The same kind keeps what was entered.
+    const same = readSetup('npx -y new', typed, saved, true);
+    expect(same.draft.secrets).toEqual(typed.secrets);
+  });
+});
+
 describe('connectorDetail', () => {
   it('shows the command or the host, never a value', () => {
     expect(connectorDetail(stored)).toBe('npx -y @21st-dev/magic@latest');
@@ -209,7 +283,7 @@ describe('guidance', () => {
     const ready = { ...draft, secrets: draft.secrets.map((r) => ({ ...r, value: 'Bearer token' })) };
     expect(draftProblem(ready)).toBeNull();
     expect(toSaveParams(ready).connector.headers).toEqual({ Authorization: 'Bearer token' });
-    expect(draftProblem(ready, ['Docs'])).toContain('Another connector');
+    expect(draftProblem(ready, ['Docs'])).toMatch(/taken/);
   });
 
   it('keeps command arguments together when reviewing an agent proposal', () => {

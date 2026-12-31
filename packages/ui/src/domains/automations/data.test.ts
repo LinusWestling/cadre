@@ -1,18 +1,22 @@
-import type { Automation, AutomationInput, AutomationProposal, AutomationState } from '@aieditor/shared';
+import type {
+  Automation,
+  AutomationInput,
+  AutomationProposal,
+  AutomationRun,
+  AutomationState,
+} from '@aieditor/shared';
 import { expect, it } from 'vitest';
 import { FakeApi, flush } from '../../../test/support/fakeApi.ts';
 import {
   answerProposal,
   automationProposalsStore,
   automationStore,
-  previewAutomation,
-  readiness,
   removeAutomation,
-  saveAccess,
+  runAutomation,
   saveAutomation,
 } from './data.ts';
 
-const blank: AutomationState = { jobs: [], runs: [], access: { github: false, sentry: false, mcp: [] } };
+const blank: AutomationState = { jobs: [], runs: [] };
 const input: AutomationInput = {
   name: 'Issues',
   prompt: 'Triage',
@@ -20,15 +24,14 @@ const input: AutomationInput = {
   provider: 'codex',
   enabled: true,
   schedule: { kind: 'daily', hours: 6, time: '08:00', day: 1 },
-  notify: 'always',
-  source: { kind: 'none' },
 };
 const job: Automation = { ...input, id: '11111111-1111-4111-8111-111111111111', revision: 1, nextAt: 1 };
-const run = { id: 'run', job, at: 1, preview: true, status: 'ready' as const, context: '', count: 0 };
+const run: AutomationRun = { id: 'run', automationId: job.id, at: 1, status: 'started', sessionId: 'chat' };
+/** The last call of a method: a write is followed by a refresh, so it is not always the last one. */
+const sent = (api: FakeApi, method: string) => api.calls.filter((c) => c.method === method).at(-1);
 
-it('applies access updates over a pending snapshot and reloads on reconnect while away', async () => {
-  const state: AutomationState = { jobs: [], runs: [], access: { github: false, sentry: false, mcp: [] } };
-  const updated = { ...state, access: { ...state.access, github: true } };
+it('applies a change that arrives before the first answer, and loads again on reconnect while away', async () => {
+  const updated: AutomationState = { jobs: [job], runs: [] };
   let resolve!: (s: AutomationState) => void;
   const api = new FakeApi().answer(
     'automations.list',
@@ -41,55 +44,21 @@ it('applies access updates over a pending snapshot and reloads on reconnect whil
   const store = automationStore(api);
   const off = store.subscribe(() => {});
   api.emit('automations.changed', updated);
-  resolve(state);
+  resolve(blank);
   await flush();
   expect(store.getSnapshot().data).toEqual(updated);
   off();
   api.setState('offline');
-  api.answer('automations.list', () => state);
+  api.answer('automations.list', () => blank);
   api.setState('open');
   const again = automationStore(api);
   const stop = again.subscribe(() => {});
   await flush();
-  expect(again.getSnapshot().data).toEqual(state);
+  expect(again.getSnapshot().data).toEqual(blank);
   stop();
 });
 
-it('confirms GitHub access after a missed event without overriding a later revocation', async () => {
-  const state = (github: boolean): AutomationState => ({
-    jobs: [],
-    runs: [],
-    access: { github, sentry: false, mcp: [] },
-  });
-  const api = new FakeApi()
-    .answer('automations.list', () => state(false))
-    .answer('automations.access', () => null);
-  api.state = 'open';
-  const store = automationStore(api);
-  const off = store.subscribe(() => {});
-  await flush();
-  api.answer('automations.list', () => state(true));
-  await saveAccess(api, { service: 'github', enabled: true });
-  expect(store.getSnapshot().data?.access.github).toBe(true);
-  api.emit('automations.changed', state(false));
-  let finish!: (value: AutomationState) => void;
-  api.answer(
-    'automations.list',
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
-  const pending = saveAccess(api, { service: 'github', enabled: true });
-  await flush();
-  api.emit('automations.changed', state(false));
-  finish(state(true));
-  await pending;
-  expect(store.getSnapshot().data?.access.github).toBe(false);
-  off();
-});
-
-it('loads a save, a preview and a removal again when their change event never arrived', async () => {
+it('loads a save, a run and a removal again when their change event never arrived', async () => {
   let state = blank;
   const api = new FakeApi()
     .answer('automations.list', () => state)
@@ -97,7 +66,7 @@ it('loads a save, a preview and a removal again when their change event never ar
       state = { ...state, jobs: [job] };
       return job;
     })
-    .answer('automations.preview', () => {
+    .answer('automations.run', () => {
       state = { ...state, runs: [run] };
       return run;
     })
@@ -111,17 +80,51 @@ it('loads a save, a preview and a removal again when their change event never ar
   await flush();
   expect(api.callsOf('automations.list')).toBe(1);
 
-  await saveAutomation(api, input);
+  expect(await saveAutomation(api, input)).toEqual(job);
   expect(store.getSnapshot().data?.jobs).toEqual([job]);
   expect(api.callsOf('automations.list')).toBe(2);
 
-  await previewAutomation(api, job);
+  expect(await runAutomation(api, job)).toEqual(run);
   expect(store.getSnapshot().data?.runs).toEqual([run]);
   expect(api.callsOf('automations.list')).toBe(3);
 
-  await removeAutomation(api, job);
+  expect(await removeAutomation(api, job)).toBe(true);
   expect(store.getSnapshot().data?.jobs).toEqual([]);
   expect(api.callsOf('automations.list')).toBe(4);
+  off();
+});
+
+it('sends what the user asked for: the edited fields, the automation to change, run or remove', async () => {
+  const api = new FakeApi()
+    .answer('automations.list', () => blank)
+    .answer('automations.save', () => job)
+    .answer('automations.run', () => run)
+    .answer('automations.remove', () => null);
+  api.state = 'open';
+  const store = automationStore(api);
+  const off = store.subscribe(() => {});
+  await flush();
+
+  await saveAutomation(api, input);
+  expect(sent(api, 'automations.save')).toEqual({ method: 'automations.save', params: { input } });
+  const renamed = { ...input, name: 'Renamed' };
+  await saveAutomation(api, renamed, job);
+  expect(sent(api, 'automations.save')).toEqual({
+    method: 'automations.save',
+    params: { input: renamed, existing: { id: job.id, revision: job.revision } },
+  });
+
+  await runAutomation(api, job);
+  expect(sent(api, 'automations.run')).toEqual({
+    method: 'automations.run',
+    params: { id: job.id, revision: job.revision },
+  });
+
+  await removeAutomation(api, job);
+  expect(sent(api, 'automations.remove')).toEqual({
+    method: 'automations.remove',
+    params: { id: job.id, revision: job.revision },
+  });
   off();
 });
 
@@ -133,6 +136,16 @@ it('does not load again when the change event already showed the write', async (
       state = { ...state, jobs: [job] };
       api.emit('automations.changed', state);
       return job;
+    })
+    .answer('automations.run', () => {
+      state = { ...state, runs: [run] };
+      api.emit('automations.changed', state);
+      return run;
+    })
+    .answer('automations.remove', () => {
+      state = { ...state, jobs: [] };
+      api.emit('automations.changed', state);
+      return null;
     });
   api.state = 'open';
   const store = automationStore(api);
@@ -140,63 +153,12 @@ it('does not load again when the change event already showed the write', async (
   await flush();
   await saveAutomation(api, input);
   expect(store.getSnapshot().data?.jobs).toEqual([job]);
+  await runAutomation(api, job);
+  expect(store.getSnapshot().data?.runs).toEqual([run]);
+  await removeAutomation(api, job);
+  expect(store.getSnapshot().data?.jobs).toEqual([]);
   expect(api.callsOf('automations.list')).toBe(1);
   off();
-});
-
-it('keeps GitHub access and the schedules while a reconnect load is in flight, unconfirmed', async () => {
-  let answer!: (s: AutomationState) => void;
-  const api = new FakeApi().answer(
-    'automations.list',
-    () =>
-      new Promise<AutomationState>((resolve) => {
-        answer = resolve;
-      }),
-  );
-  api.state = 'open';
-  const store = automationStore(api);
-  const off = store.subscribe(() => {});
-  const state: AutomationState = { jobs: [job], runs: [], access: { github: true, sentry: false, mcp: [] } };
-  answer(state);
-  await flush();
-  expect(readiness(store.getSnapshot().loaded, store.getSnapshot().loading, undefined, api.state)).toEqual({
-    loading: false,
-    confirmed: true,
-  });
-
-  api.setState('offline');
-  const offline = store.getSnapshot();
-  expect(offline.data).toEqual(state);
-  expect(readiness(offline.loaded, offline.loading, offline.error, api.state)).toEqual({
-    loading: false,
-    confirmed: false,
-  });
-
-  api.setState('open');
-  const pending = store.getSnapshot();
-  expect(pending.loading).toBe(true);
-  expect(pending.data).toEqual(state);
-  expect(readiness(pending.loaded, pending.loading, pending.error, api.state)).toEqual({
-    loading: false,
-    confirmed: false,
-  });
-
-  answer(state);
-  await flush();
-  const settled = store.getSnapshot();
-  expect(readiness(settled.loaded, settled.loading, settled.error, api.state)).toEqual({
-    loading: false,
-    confirmed: true,
-  });
-  off();
-});
-
-it('waits for the first answer and never confirms what failed or is offline', () => {
-  expect(readiness(false, false, undefined, 'open')).toEqual({ loading: true, confirmed: false });
-  expect(readiness(false, false, new Error('no'), 'open')).toEqual({ loading: false, confirmed: false });
-  expect(readiness(true, false, new Error('no'), 'open')).toEqual({ loading: false, confirmed: false });
-  expect(readiness(true, false, undefined, 'offline')).toEqual({ loading: false, confirmed: false });
-  expect(readiness(true, false, undefined, 'open')).toEqual({ loading: false, confirmed: true });
 });
 
 it('keeps a successful save when only the follow-up refresh fails', async () => {
@@ -216,6 +178,7 @@ it('keeps a successful save when only the follow-up refresh fails', async () => 
 
 it('drops an answered draft and shows the new automation when both events were missed', async () => {
   const proposal: AutomationProposal = { id: job.id, sessionId: 'chat', input };
+  const edited = { ...input, prompt: 'Triage and label' };
   const api = new FakeApi()
     .answer('automations.list', () => blank)
     .answer('automations.proposals', () => [proposal])
@@ -227,9 +190,39 @@ it('drops an answered draft and shows the new automation when both events were m
   await flush();
   expect(drafts.getSnapshot().data).toEqual([proposal]);
   api.answer('automations.proposals', () => []).answer('automations.list', () => ({ ...blank, jobs: [job] }));
-  expect(await answerProposal(api, proposal, input)).toEqual({ job });
+  expect(await answerProposal(api, proposal, edited)).toEqual({ job });
+  expect(sent(api, 'automations.respond')).toEqual({
+    method: 'automations.respond',
+    params: { id: proposal.id, input: edited },
+  });
   expect(drafts.getSnapshot().data).toEqual([]);
   expect(store.getSnapshot().data?.jobs).toEqual([job]);
+  for (const stop of off) stop();
+});
+
+it('drops a dismissed draft without adding an automation', async () => {
+  const proposal: AutomationProposal = { id: job.id, sessionId: 'chat', input };
+  let pending: AutomationProposal[] = [proposal];
+  const api = new FakeApi()
+    .answer('automations.list', () => blank)
+    .answer('automations.proposals', () => pending)
+    .answer('automations.respond', () => {
+      pending = [];
+      return null;
+    });
+  api.state = 'open';
+  const drafts = automationProposalsStore(api);
+  const store = automationStore(api);
+  const off = [drafts.subscribe(() => {}), store.subscribe(() => {})];
+  await flush();
+  expect(await answerProposal(api, proposal)).toEqual({ job: null });
+  expect(sent(api, 'automations.respond')).toEqual({
+    method: 'automations.respond',
+    params: { id: proposal.id },
+  });
+  expect(drafts.getSnapshot().data).toEqual([]);
+  expect(store.getSnapshot().data?.jobs).toEqual([]);
+  expect(api.callsOf('automations.list')).toBe(1);
   for (const stop of off) stop();
 });
 

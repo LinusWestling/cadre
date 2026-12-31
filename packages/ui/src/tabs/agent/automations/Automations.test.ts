@@ -1,14 +1,22 @@
-import { readFileSync } from 'node:fs';
-import type { AutomationRun } from '@aieditor/shared';
+import type { Automation, AutomationRun, Connector, SessionSummary } from '@aieditor/shared';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
-import { AutomationDetail, AutomationRunView } from './AutomationDetail.tsx';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Automations } from './Automations.tsx';
-import { automationDraft } from './model.ts';
+import { draftOf } from './model.ts';
+import { keepDraft } from './unsaved.ts';
 
 vi.mock('../../../domains/agents/data.ts', () => ({ useModels: () => [] }));
-vi.mock('../../../domains/settings/data.ts', () => ({ useDefaultMode: () => 'yolo' }));
+vi.mock('../../../domains/settings/data.ts', () => ({
+  useDefaultMode: () => 'yolo',
+  useSettings: () => ({ settings: undefined }),
+}));
+vi.mock('../../../domains/connectors/data.ts', () => ({
+  useConnectors: () => ({ connectors: state.connectors }),
+  useTurnOn: () => [() => {}, false],
+}));
+vi.mock('../../../domains/connectors/IntegrationSetup.tsx', () => ({ IntegrationSetup: () => null }));
+vi.mock('../../../state/appearance.ts', () => ({ appearanceStyle: () => ({}) }));
 vi.mock('../../../state/app.tsx', () => ({
   useApp: () => ({
     repos: [
@@ -17,239 +25,149 @@ vi.mock('../../../state/app.tsx', () => ({
     ],
     repo: { id: 'hidden' },
     labelOf: (repo: { name: string }) => repo.name,
+    toast: () => {},
+    appearance: {},
   }),
 }));
-
-vi.mock('../../../domains/connectors/data.ts', () => ({
-  useConnectors: () => ({
-    connectors: [
-      { name: 'posthog', enabled: true },
-      { name: 'bundled', enabled: true, plugin: { id: 'kit', revision: 'one' } },
-    ],
-  }),
-}));
-
-const defaults = {
-  loading: false,
-  loaded: true,
-  confirmed: true,
-  error: null as string | null,
-  github: false,
-};
-const status = { ...defaults };
 vi.mock('../../../domains/automations/data.ts', () => ({
+  useSaveAutomation: () => ({ busy: false, error: null }),
   useAutomations: () => ({
-    loading: status.loading,
-    loaded: status.loaded,
-    confirmed: status.confirmed,
-    error: status.error,
+    ...state,
     retry: () => {},
-    busy: false,
-    jobs: [
-      {
-        ...automationDraft('visible', { name: 'Saved issue triage' }),
-        id: 'saved',
-        revision: 1,
-        nextAt: 900000,
-      },
-    ],
-    runs: [],
-    access: { github: status.github, sentry: false, mcp: ['posthog'] },
-    save: () => {},
-    remove: () => {},
-    preview: () => {},
-    setAccess: () => {},
+    removing: false,
+    on: (job: Automation) => job.enabled,
   }),
 }));
 
-const props = { onContinue: vi.fn(), onOpenSession: vi.fn(), onIntegrations: vi.fn() };
-const editor = () =>
+const HOUR = 3_600_000;
+const job = (patch: Partial<Automation> = {}): Automation => ({
+  id: 'triage',
+  revision: 1,
+  nextAt: Date.now() + 5 * HOUR,
+  name: 'Issue triage',
+  prompt: 'Look at new crashes in PostHog.',
+  repoId: 'visible',
+  provider: 'claude',
+  enabled: true,
+  schedule: { kind: 'daily', hours: 6, time: '08:00', day: 1 },
+  integration: 'posthog',
+  ...patch,
+});
+const run = (patch: Partial<AutomationRun>): AutomationRun => ({
+  id: 'run',
+  automationId: 'triage',
+  at: Date.now() - HOUR,
+  status: 'started',
+  ...patch,
+});
+const posthog = { name: 'posthog', enabled: true, transport: 'http', url: 'https://mcp.posthog.com/mcp' };
+const empty = {
+  jobs: [] as Automation[],
+  runs: [] as AutomationRun[],
+  loaded: true,
+  error: null as string | null,
+  connectors: [posthog] as Connector[],
+};
+const state = { ...empty };
+const render = (sessions: Partial<SessionSummary>[] = []) =>
   renderToStaticMarkup(
-    createElement(Automations, { ...props, initial: { source: { kind: 'github', project: 'acme/shop' } } }),
+    createElement(Automations, {
+      agents: [],
+      sessions: sessions as SessionSummary[],
+      onOpenSession: vi.fn(),
+    }),
   );
 
-describe('Automations', () => {
-  it('omits hidden repositories from the list filter', () => {
-    const html = renderToStaticMarkup(createElement(Automations, props));
-    expect(html).toContain('Storefront');
+beforeEach(() => {
+  Object.assign(state, empty);
+  vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  keepDraft(undefined);
+});
+
+describe('the first automation', () => {
+  it('starts with the question, in a repository the user can see', () => {
+    const html = render();
+    expect(html).toContain('What should happen while you’re away?');
+    expect(html).toContain('value="visible" selected=""');
     expect(html).not.toContain('Private repository');
   });
 
-  it('shows that MCP tools are for chat, and defaults to a visible repository', () => {
-    const html = renderToStaticMarkup(
-      createElement(Automations, { ...props, initial: { source: { kind: 'mcp', name: 'posthog' } } }),
-    );
-    expect(html).not.toContain('Read only');
-    expect(html).toContain('value="visible" selected=""');
-    expect(html).toContain('PostHog');
-    expect(html).not.toContain('bundled');
-  });
-
-  it('keeps the schedules and offers a retry when a refresh fails', () => {
-    try {
-      Object.assign(status, { confirmed: false, error: 'Disconnected' });
-      const html = renderToStaticMarkup(createElement(Automations, props));
-      expect(html).toContain('Disconnected');
-      expect(html).toContain('Retry');
-      expect(html).toContain('Saved issue triage');
-      expect(html).toMatch(/aria-label="Enable Saved issue triage"[^>]*disabled/);
-    } finally {
-      Object.assign(status, defaults);
-    }
+  it('waits until it is known whether there are any', () => {
+    state.loaded = false;
+    expect(render()).not.toContain('What should happen');
+    state.error = 'Disconnected';
+    expect(render()).toContain('Disconnected');
   });
 });
 
-it('renders collected issues in the latest run and shows only older runs in history', () => {
-  const job = {
-    ...automationDraft('visible', { name: 'Production', source: { kind: 'sentry', project: 'shop/web' } }),
-    id: 'prod',
-    revision: 1,
-    nextAt: 900_000,
-  };
-  const latest: AutomationRun = {
-    id: 'latest',
-    job,
-    at: 120_000,
-    preview: false,
-    status: 'ready',
-    count: 2,
-    context: 'WEB-1 · <script>\nWEB-2 · Session expiry',
-  };
-  const action = vi.fn();
-  const html = renderToStaticMarkup(
-    createElement(AutomationDetail, {
-      job,
-      repo: 'Storefront',
-      runs: [latest, { ...latest, id: 'prior', at: 60_000, count: 0, context: '' }],
-      now: 0,
-      access: { github: false, sentry: false, mcp: [] },
-      allowed: false,
-      busy: false,
-      previewing: false,
-      onBack: action,
-      onEdit: action,
-      onPreview: action,
-      onToggle: action,
-      onRemove: action,
-      onOpenRun: action,
-      onContinue: action,
-      onOpenSession: action,
-      onIntegrations: action,
-    }),
-  );
-  expect(html).toContain('Latest run');
-  expect(html).toContain('2 open issues');
-  expect(html).toContain('&lt;script&gt;');
-  expect(html).toContain('WEB-2');
-  expect(html).toContain('Earlier runs');
-  expect(html).toContain('No open issues');
-  expect(html).toContain('Access off');
-  expect(html).toContain('Continue in chat');
-  expect(action).not.toHaveBeenCalled();
-});
+describe('the list', () => {
+  it('leaves out automations of hidden repositories', () => {
+    state.jobs = [job(), job({ id: 'other', name: 'Secret job', repoId: 'hidden' })];
+    const html = render();
+    expect(html).toContain('Storefront');
+    expect(html).toContain('Issue triage');
+    expect(html).not.toContain('Secret job');
+  });
 
-it('distinguishes the first check, a failed check and a denied grant in the schedule editor', () => {
-  try {
-    Object.assign(status, { loading: true, loaded: false, confirmed: false });
-    expect(editor()).toContain('Checking access');
-    expect(editor()).not.toContain('Access off');
-    Object.assign(status, { loading: false, error: 'Disconnected' });
-    const failed = editor();
-    expect(failed).toContain('Disconnected');
-    expect(failed).toContain('Retry');
-    expect(failed).not.toContain('Access off');
-    Object.assign(status, { loaded: true, confirmed: true, error: null });
-    expect(editor()).toContain('aria-checked="false"');
-    expect(editor()).toContain('Enable GitHub issue reads under Input');
-    status.github = true;
-    const enabled = editor();
-    expect(enabled).toContain('aria-checked="true"');
-    expect(enabled).not.toContain('Access off');
-    expect(enabled).toContain('Each run starts a session in this repository');
-    expect(enabled).toMatch(/class="seg navigation"/);
-    expect(enabled).not.toMatch(/type="submit"[^>]*disabled/);
-  } finally {
-    Object.assign(status, defaults);
-  }
-});
+  it('says when it runs next, or that it is paused', () => {
+    state.jobs = [job()];
+    expect(render()).toContain('in 5 h');
+    state.jobs = [job({ enabled: false })];
+    expect(render()).toContain('Paused');
+  });
 
-it('keeps the granted toggle and the schedule while a refresh is unconfirmed, and holds writes back', () => {
-  try {
-    Object.assign(status, { github: true, confirmed: false });
-    const html = editor();
-    expect(html).toContain('aria-checked="true"');
-    expect(html).toMatch(/class="seg navigation"/);
-    expect(html).not.toContain('Checking access');
-    expect(html).toMatch(/role="switch"[^>]*disabled/);
-    expect(html).toMatch(/type="submit"[^>]*disabled/);
-  } finally {
-    Object.assign(status, defaults);
-  }
-});
+  it('puts what needs the user before the next run, from the newest run only', () => {
+    state.jobs = [job()];
+    state.runs = [
+      run({ id: 'old', at: 1, status: 'failed' }),
+      run({ id: 'new', sessionId: 'chat' }),
+      run({ id: 'older', at: 0, status: 'failed' }),
+    ];
+    expect(render([{ id: 'chat', state: 'waiting' }])).toContain('Needs your approval');
+    const finished = render([{ id: 'chat', state: 'idle' }]);
+    expect(finished).toContain('in 5 h');
+    expect(finished).not.toContain('Did not start');
+  });
 
-it('keeps a failed refresh retryable without taking the granted toggle away', () => {
-  try {
-    Object.assign(status, { github: true, confirmed: false, error: 'Disconnected' });
-    const html = editor();
+  it('stays, with a retry, when a refresh fails', () => {
+    state.jobs = [job()];
+    state.error = 'Disconnected';
+    const html = render();
     expect(html).toContain('Disconnected');
     expect(html).toContain('Retry');
-    expect(html).toContain('aria-checked="true"');
-    expect(html).toMatch(/type="submit"[^>]*disabled/);
-  } finally {
-    Object.assign(status, defaults);
-  }
+    expect(html).toContain('Issue triage');
+  });
 });
 
-it('shows the default approval mode until the automation has its own', () => {
-  expect(editor()).toMatch(/data-testid="mode-pill"[^>]*aria-haspopup="menu"/);
-  expect(editor()).toContain('Yolo');
-  const own = renderToStaticMarkup(createElement(Automations, { ...props, initial: { mode: 'ask' } }));
-  expect(own).toContain('Ask all');
-  expect(own).not.toContain('Yolo');
-  for (const label of ['Read only', 'Open issues', 'Manual send']) expect(editor()).not.toContain(label);
-});
-
-it('wraps the schedule frequency control into two columns in a narrow editor', () => {
-  const css = readFileSync(new URL('./automations.css', import.meta.url), 'utf8').replace(/\s/g, '');
-  expect(css).toContain('.auto-tile>.seg.navigation{width:100%;}');
-  expect(css).toMatch(
-    /@containerautomation\(max-width:290px\)\{\.auto-tile>\.seg\.navigation\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,
-  );
-});
-
-it('opens the session a scheduled run started instead of offering to send it again', () => {
-  const job = {
-    ...automationDraft('visible', { name: 'Review' }),
-    id: 'review',
-    revision: 1,
-    nextAt: 900_000,
+describe('an automation’s page', () => {
+  const open = (edited: Partial<Automation> = { prompt: 'Something else.' }) => {
+    const base = job();
+    keepDraft({ draft: { ...draftOf(base), ...edited }, base });
+    return render([{ id: 'chat', state: 'waiting' }]);
   };
-  const preview: AutomationRun = {
-    id: 'run',
-    job,
-    at: 0,
-    preview: true,
-    status: 'ready',
-    count: 0,
-    context: '',
-  };
-  const action = vi.fn();
-  const render = (run: AutomationRun) =>
-    renderToStaticMarkup(
-      createElement(AutomationRunView, {
-        run,
-        now: 0,
-        access: { github: false, sentry: false, mcp: [] },
-        onBack: action,
-        onContinue: action,
-        onOpenSession: action,
-        onIntegrations: action,
-      }),
-    );
-  const started = render({ ...preview, preview: false, sessionId: 'chat' });
-  expect(started).toContain('Session started');
-  expect(started).toContain('Open session');
-  expect(started).not.toContain('Continue in chat');
-  expect(render(preview)).toContain('Continue in chat');
-  expect(render(preview)).not.toContain('Open session');
+
+  it('comes back to the text that was left there', () => {
+    state.jobs = [job()];
+    const html = open();
+    expect(html).toContain('Something else.');
+    expect(html).toContain('Unsaved changes');
+    // It would run what is saved, not what is on screen.
+    expect(/<button[^>]*title="Save your changes first"[^>]*>/.exec(html)?.[0]).toContain('disabled');
+  });
+
+  it('says why a run did not start and offers what would help', () => {
+    state.jobs = [job()];
+    state.runs = [run({ status: 'failed', problem: 'PostHog refused its key.' })];
+    expect(open()).toContain('PostHog refused its key.');
+    expect(open()).toContain('Run again');
+    state.connectors = [{ ...posthog, keyRejected: true } as Connector];
+    expect(open()).toContain('>Fix<');
+  });
+
+  it('says so when it was deleted meanwhile', () => {
+    expect(open()).toContain('This automation was deleted.');
+  });
 });

@@ -4,8 +4,6 @@ import {
   type AutomationInput,
   type AutomationProposal,
   type AutomationRequestInput,
-  type AutomationState,
-  automationSourceAvailable,
   BACKEND_IDS,
   type Connector,
   cadence,
@@ -28,10 +26,10 @@ export interface AutomationAgentAccess {
 }
 
 const SETUP =
-  'A missing service: call add_connector, and the user enters its credentials in the review. access_off: the user opens Settings → Integrations, picks the server and turns on Automations. chats_only servers come with a plugin and cannot run in automations. GitHub and Sentry issue access is turned on in the same place. Sentry needs a read-only token there. A command-line tool the user is already signed in to, such as gh, needs no connection: put its commands in the prompt. Never ask for a credential in chat.';
+  'A missing integration: call add_connector, and the user enters its key in the review. off: the user turns it on, and key_rejected: the user enters a new key, both in the draft or in Settings → Integrations. A command-line tool the user is already signed in to, such as gh, needs no integration: put its commands in the prompt. Never ask for a credential in chat.';
 
 const HOW_TO =
-  'Ask in one message for everything the user has not said: how often, which weekday or day of the month, what time (local, see now), approval mode, and which agent (list_agents has providers, models and effort). Runs are unattended: in ask mode one waits at the first command that needs approval. mode default follows their settings. Name anything still missing from setup. source is optional: an MCP server by name, or a GitHub owner/repo or Sentry org/project whose open issues each run gets. A run knows nothing of this chat, so make the prompt complete: what to check, with which tools, what not to touch, what to report. Try commands such as gh here first.';
+  'Ask in one message for everything the user has not said: how often, which weekday or day of the month, what time (local, see now), approval mode, and which agent (list_agents has providers, models and effort). Runs are unattended: in ask mode one waits at the first command that needs approval. mode default follows their settings. Name anything still missing from setup. integration is optional: the one server the work is about, by name. A run can still use the others that are ready. A run knows nothing of this chat, so make the prompt complete: what to check, in which project, with which tools, what not to touch, what to report. Try commands such as gh here first.';
 
 /** Drafts live in memory, one per chat, until the user answers or the chat is removed. */
 export function automationProposals(ctx: DaemonContext) {
@@ -68,30 +66,23 @@ export function draftFor(repoId: string, request: AutomationRequestInput): Autom
   try {
     return proposedAutomation(repoId, request);
   } catch {
-    const form = { mcp: 'a server name', github: 'owner/repo', sentry: 'org/project' };
-    const { source } = request;
-    return fail('bad_request', source ? `source.name must be ${form[source.kind]}.` : 'Invalid automation.');
+    return fail('bad_request', 'Invalid automation.');
   }
 }
 
-/** What the user has to do before this source works, in words the agent can pass on. */
-export function missingSetup(
-  source: AutomationInput['source'],
-  access: AutomationState['access'],
-  connectors: readonly Connector[],
-): string[] {
-  if (automationSourceAvailable(source, access)) return [];
-  switch (source.kind) {
-    case 'github':
-      return ['Turn on GitHub issue reads in the review or in Settings → Integrations.'];
-    case 'sentry':
-      return ['Connect Sentry with a read-only token in the review or in Settings → Integrations.'];
-    case 'mcp': {
-      const found = connectors.find((c) => c.name === source.name);
-      if (!found) return [`Connect ${source.name} first (add_connector).`];
-      if (found.plugin) return [`${source.name} comes with a plugin and works in chats only.`];
-      return [`Turn on Automations for ${source.name} in Settings → Integrations.`];
-    }
+const statusOf = (c: Connector) =>
+  !canLaunchConnector(c) ? 'off' : c.keyRejected ? 'key_rejected' : 'ready';
+
+/** What the user has to do before this server works, in words the agent can pass on. */
+export function missingSetup(integration: string | undefined, connectors: readonly Connector[]): string[] {
+  if (!integration) return [];
+  const found = connectors.find((c) => c.name === integration);
+  if (!found) return [`Connect ${integration} first (add_connector).`];
+  switch (statusOf(found)) {
+    case 'off':
+      return [`Turn on ${integration} in the draft or in Settings → Integrations.`];
+    case 'key_rejected':
+      return [`Enter a new key for ${integration} in the draft or in Settings → Integrations.`];
     default:
       return [];
   }
@@ -99,11 +90,11 @@ export function missingSetup(
 
 export function automationOverview(
   repoId: string,
-  { jobs, access }: Pick<AutomationState, 'jobs' | 'access'>,
+  jobs: readonly Automation[],
   connectors: readonly Connector[],
   settings: Settings,
 ): ListAutomationsResult {
-  const problem = (job: Automation) => missingSetup(job.source, access, connectors)[0];
+  const problem = (job: Automation) => missingSetup(job.integration, connectors)[0];
   return {
     now: new Date().toString(),
     default_mode: settings.defaultMode,
@@ -121,11 +112,7 @@ export function automationOverview(
         enabled: job.enabled,
         ...(problem(job) ? { problem: problem(job) } : {}),
       })),
-    issue_access: { github: access.github, sentry: access.sentry },
-    connections: connectors.map((c) => ({
-      name: c.name,
-      status: c.plugin ? 'chats_only' : canLaunchConnector(c, 'automation') ? 'ready' : 'access_off',
-    })),
+    integrations: connectors.map((c) => ({ name: c.name, status: statusOf(c) })),
     setup: SETUP,
     how_to: HOW_TO,
   };

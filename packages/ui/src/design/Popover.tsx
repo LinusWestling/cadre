@@ -204,6 +204,12 @@ export interface MenuItem {
   testid?: string;
   /** A separator line above this item. */
   divider?: boolean;
+  /** A small caption above this item, for it and the ones after it. */
+  heading?: string;
+  /** Drawn instead of `icon`. */
+  mark?: ReactNode;
+  /** One of a set to choose from: whether it is the current one. */
+  checked?: boolean;
 }
 
 /**
@@ -248,7 +254,11 @@ export function Menu({
     document.addEventListener('mousedown', down);
     document.addEventListener('keydown', key);
     window.addEventListener('blur', onClose);
-    ref.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    const menu = ref.current;
+    (
+      menu?.querySelector<HTMLButtonElement>('[aria-checked=true]') ??
+      menu?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+    )?.focus();
     return () => {
       document.removeEventListener('mousedown', down);
       document.removeEventListener('keydown', key);
@@ -257,7 +267,11 @@ export function Menu({
   }, [anchor, onClose, ref]);
   if (!host) return null;
   const h = host.getBoundingClientRect();
-  const height = menuHeight(items.length, items.filter((it) => it.divider).length);
+  const height = menuHeight(
+    items.length,
+    items.filter((it) => it.divider).length,
+    items.filter((it) => it.heading).length,
+  );
   const pos = anchor
     ? nearAnchor(anchor.getBoundingClientRect(), h, width, height, align)
     : { ...atPoint(at?.x ?? 0, at?.y ?? 0, h, width, height + 8), maxHeight: h.height - 16 };
@@ -272,9 +286,12 @@ export function Menu({
       {items.map((it) => (
         <Fragment key={it.testid ?? it.label}>
           {it.divider && <hr className="d" />}
+          {it.heading && <div className="it-cap">{it.heading}</div>}
           <button
             type="button"
-            role="menuitem"
+            {...(it.checked === undefined
+              ? { role: 'menuitem' }
+              : { role: 'menuitemradio', 'aria-checked': it.checked })}
             className={`it${it.danger ? ' danger' : ''}`}
             disabled={it.disabled}
             data-testid={it.testid}
@@ -283,9 +300,10 @@ export function Menu({
               it.run();
             }}
           >
-            {it.icon && <Icon name={it.icon} size="s" />}
+            {it.mark ?? (it.icon && <Icon name={it.icon} size="s" />)}
             {it.hint ? <span className="ell">{it.label}</span> : it.label}
             {it.hint && <span className="it-hint ell">{`\u200e${it.hint}\u200e`}</span>}
+            {it.checked && <Icon name="check" size="s" />}
           </button>
         </Fragment>
       ))}

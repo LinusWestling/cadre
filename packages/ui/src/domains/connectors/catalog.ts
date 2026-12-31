@@ -6,7 +6,8 @@ export interface CatalogEntry {
   id: string;
   name: string;
   description: string;
-  icon: string;
+  /** What the service calls the key it asks for. */
+  keyLabel?: string;
   setup?: Partial<ConnectorDraft>;
 }
 
@@ -18,63 +19,56 @@ export const connectorCatalog: readonly CatalogEntry[] = [
   {
     id: 'linear',
     name: 'Linear',
-    description: 'Find issues, update projects and plan the next sprint.',
-    icon: 'check',
+    description: 'Issues, projects and sprints',
   },
   {
     id: 'figma',
     name: 'Figma',
-    description: 'Bring frames, components and variables into chat.',
-    icon: 'shape',
+    description: 'Frames, components and variables',
   },
   {
     id: 'sentry',
     name: 'Sentry',
-    description:
-      'Investigate exceptions and inspect stack traces. Use a Sentry API token for MCP. Scheduled issue polling has separate access.',
-    icon: 'warn',
+    description: 'Errors, traces and releases',
+    keyLabel: 'API token',
     setup: tokenServer('https://mcp.sentry.dev/mcp', 'Sentry-Bearer '),
   },
   {
     id: 'posthog',
     name: 'PostHog',
-    description:
-      'Explore funnels, trends and experiments. Use a personal API key with the MCP Server preset.',
-    icon: 'gauge',
+    description: 'Funnels, trends and experiments',
+    keyLabel: 'Personal API key',
     setup: tokenServer('https://mcp.posthog.com/mcp'),
   },
   {
     id: 'context7',
     name: 'Context7',
-    description: 'Look up library documentation and code examples.',
-    icon: 'read',
+    description: 'Library docs and examples',
     setup: { transport: 'http', url: 'https://mcp.context7.com/mcp' },
   },
   {
     id: 'github',
     name: 'GitHub',
-    description: 'Review pull requests, manage issues and browse code.',
-    icon: 'branch',
+    description: 'Pull requests, issues and code',
+    keyLabel: 'Access token',
     setup: tokenServer('https://api.githubcopilot.com/mcp/'),
   },
   {
     id: 'supabase',
     name: 'Supabase',
-    description: 'Inspect tables, migrations and project logs.',
-    icon: 'bolt',
+    description: 'Tables, migrations and logs',
   },
   {
     id: 'playwright',
     name: 'Playwright',
-    description: 'Inspect a page and test browser interactions.',
-    icon: 'monitor',
+    description: 'Browser pages and tests',
     setup: { transport: 'stdio', command: 'npx -y @playwright/mcp@latest' },
   },
   {
     id: '21st',
     name: '21st.dev',
-    description: 'Find UI components and examples.',
-    icon: 'shape',
+    description: 'UI components and examples',
+    keyLabel: 'API key',
     setup: {
       transport: 'http',
       url: 'https://21st.dev/api/mcp',
@@ -113,19 +107,15 @@ export function catalogEditDraft(connector: Connector): ConnectorDraft {
 }
 
 export function installedEntry(entry: CatalogEntry, connectors: readonly Connector[]): Connector | undefined {
-  return connectors.find((c) => {
-    const known = endpointEntry(c.url);
-    return known ? known.id === entry.id : c.name.toLowerCase() === entry.id;
-  });
+  return connectors.find((c) => entryOf(c) === entry);
 }
 
-export function matchesIntegration(query: string, ...text: string[]): boolean {
-  const haystack = text.join(' ').toLowerCase();
-  return query
-    .toLowerCase()
-    .trim()
-    .split(/\s+/)
-    .every((word) => haystack.includes(word));
+/** The service behind a connected server, for its name and mark. */
+export function entryOf(connector: Pick<Connector, 'name' | 'url'>): CatalogEntry | undefined {
+  return connectorCatalog.find((entry) => {
+    const known = endpointEntry(connector.url);
+    return known ? known === entry : connector.name.toLowerCase() === entry.id;
+  });
 }
 
 export function connectorSetupPrompt(service?: string): string {

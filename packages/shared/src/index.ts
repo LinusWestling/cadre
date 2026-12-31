@@ -16,7 +16,6 @@ export * from './domain/knowledge.ts';
 export * from './domain/liveSummary.ts';
 export * from './domain/mcpToml.ts';
 export * from './domain/notificationPreferences.ts';
-export * from './domain/plugins.ts';
 export * from './domain/system.ts';
 export * from './domain/text.ts';
 export * from './domain/usage.ts';

@@ -272,7 +272,7 @@ async function probeHttp(c: StoredConnector, timeoutMs: number): Promise<Connect
   const post = (body: unknown, extra: Record<string, string> = {}) =>
     fetch(c.url ?? '', {
       method: 'POST',
-      ...(c.plugin || hasHeaders(c) ? { redirect: 'error' } : {}),
+      ...(hasHeaders(c) ? { redirect: 'error' } : {}),
       signal,
       headers: {
         ...c.headers,

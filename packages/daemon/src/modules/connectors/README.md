@@ -1,77 +1,75 @@
-# Cadre plugins
+# Integrations
 
-A `cadre-plugin.json` file describes one shareable package. A plugin can supply instructions, text skills and one optional MCP server. Installation applies to this computer. Only install packages from sources you trust. Publishers identify themselves and Cadre does not verify signatures.
+An integration is an MCP server the user connected in Cadre. Agents use it in chats and in
+automations. Its name is its own name in Cadre, and that name is what an automation picks.
 
-## Import a standalone server
+Claude Code's own plugins are a different thing. They and their skills are read for Skills &
+guidance and are not integrations.
 
-Open **Settings → Integrations → Import**. Cadre reads Codex `config.toml`, Claude `.claude.json` and
-`.mcp.json`, and Gemini `settings.json`, including the selected project's configuration when available.
-Discovery does not run commands or edit the original files. Open an existing setup or rename the copy
-when a name or endpoint matches an installed server, including one owned by a plugin.
+## Where they are
 
-Review each copy, enter omitted values and select **Test connection** before saving. Discovered drafts
-omit saved credential values, arbitrary arguments, executable paths and URLs that may contain credentials.
-**Add manually** accepts an address, command, JSON or Codex-style TOML MCP table. New or restarted sessions
-receive enabled servers for supported transports. Opening settings never probes a server.
-Open a standalone server in **Installed** to set **Chats** and **Automations** independently. Automation
-access starts off. Changing the server name, target, command or credentials clears that grant, and a server
-that cannot be started (a setup line saved by an older build) is never offered to automations. A chat's
-explicit selection limits the servers it can use, including a selection of none. Automation drafts use
-only their chosen server, if any. Bundled servers are available to chats only. Phone Account shows their configured or off state.
+**Settings → Integrations** holds the connected servers. Every row has one switch and, when the
+server is on, its state. **Add** opens the setup dialog for a new server, **Connect** does the same
+for a service from the catalog, and **Import** reads the servers the user's agents already use.
 
-## Install, edit and remove
+## One switch
 
-1. Open **Settings → Integrations → Discover → Plugins**. Review **Release kit** for a GitHub example, or select **Create a Cadre plugin** to edit the local template or paste a complete manifest.
-2. Select **Review plugin**. Verify the publisher, instructions, requirements and destination. Use **Skills & guidance** to read bundled skills, then **Back to plugin** to continue. Requirements are informational. Cadre runs no installer.
-3. For an MCP server, select **Set up plugin**. Enter the complete header value when required, such as a token prefixed with `Bearer ` for a service that uses bearer authentication. **Test connection** sends the value to the displayed endpoint. Cadre refuses redirects during this test. If a server without a header requires interactive sign-in, complete that in the agent.
-4. Select **Install plugin**. Open **Installed → Plugins** to check the connection, replace a credential, copy the portable JSON or use the package as a template. A copy needs its own plugin ID, server name and credentials.
-5. For updates, select **Edit or update**. Edit or paste a newer manifest with the same ID. Check the version comparison and supply credentials again. The editor keeps existing bundled skills outside the prefilled text. Supplying `skills` replaces them, including `[]` to remove them. **Copy cadre-plugin.json** includes the complete skill definitions.
-6. **Remove** deletes the package, its saved credential and bundled server together. Restart running agents to pick up changes. Existing conversation history and provider-side credentials remain. Revoke a token with its issuer when appropriate.
+The switch is the whole state of a server. On, it is available to new chats and to automations.
+Off, it is used by neither. There is no second switch for automations.
 
-## Version 1 manifest
+The switch moves at once and is saved behind it. Several quick taps are settled by one more save,
+and a failed save puts the switch back where it was.
 
-This example works without a server or token.
+## The setup dialog
 
-```json
-{
-  "schemaVersion": 1,
-  "id": "review-kit",
-  "name": "Review kit",
-  "version": "1.0.0",
-  "author": "Local",
-  "description": "Review a change before opening a pull request.",
-  "requires": [],
-  "instructions": "When reviewing changes, include file references.",
-  "skills": [
-    {
-      "name": "review-diff",
-      "description": "Check a diff for regressions.",
-      "instructions": "Trace the changed code to its callers. Suggest one test for each uncovered risk."
-    }
-  ],
-  "mcpServers": []
-}
-```
+One dialog tests the setup and then saves what answered. The test runs first: the daemon connects
+the way an agent would (an MCP handshake, then the tool list) and answers in plain words. A server
+that answers is saved with the settings that answered. Editing after a test asks for a new test.
 
-All fields above are required in a portable file. Use `""` for no instructions and `[]` for empty lists. Include at least one contribution. IDs and skill names use lowercase letters, digits and single hyphens between words, up to 64 characters. Use a numeric three-part release version, with no prefixes, prereleases or leading zeroes. A package can include up to eight named skills and eight requirements. The combined limit is 32 installed packages, 12,000 characters of rendered guidance and 32 MCP servers including manual entries.
+A service from the catalog only asks for its key; its address is known. A server the user adds
+asks for a name, the transport, an address or a command, and the keys to send.
 
-For a remote server put one object in `mcpServers`, for example
+A server that needs a browser sign-in has none of this: an agent sets it up in a chat and the user
+approves it there.
 
-```json
-{
-  "name": "team-docs",
-  "transport": "http",
-  "url": "https://docs.example.org/mcp",
-  "credential": "Authorization"
-}
-```
+## A refused key
 
-Use a unique server name across Cadre plugins and manual connectors. Supply a canonical HTTPS address without login details, query parameters, placeholders or fragments. The optional credential name is `Authorization` or `X-API-Key`. V1 accepts no scripts, file paths, local commands, custom setup steps or arbitrary header maps. **Treat every manifest field as public**, including URL paths and instruction text. Only enter secret values in the separate password field.
+A server that turned its key away is marked. The list then asks for a new key instead of showing a
+state, and an automation that uses that server does not start.
 
-## How agents receive the package
+## Import
 
-Cadre reads one snapshot per agent launch. ACP agents receive HTTP servers when they advertise HTTP support. Claude native receives them through its session MCP configuration. The server and agent receive the configured header value. Credentialed health checks omit server-supplied names, tool lists and error bodies that might echo it.
+**Import** reads Codex `config.toml`, Claude `.claude.json` and `.mcp.json`, and Gemini
+`settings.json`, including the selected project's configuration when there is one. Discovery does
+not run commands and does not edit the original files.
 
-Cadre includes instructions and skills as prompt text with the first regular message or delegated task after launch. A slash command, side question or background continuation leaves them available for the next regular message. Ask for a skill by its qualified name, such as `review-kit/review-diff`, or describe the task. This adds context to the conversation and the model decides how to use it. It creates no native slash commands, skill folders, links or provider configuration entries.
+A copy whose name or address matches an installed server is reviewed first: open the installed
+setup, or give the copy another name. Review each copy, enter the omitted values and test the
+connection before saving. Discovered drafts leave out saved credential values, arbitrary arguments,
+executable paths and URLs that may carry credentials.
 
-The daemon persists the optional `plugins` array in its private `connectors.json` alongside manual servers (mode 0600 on Unix). The shared writer checks the reviewed revision under the existing file lock before atomic replacement. An update, credential replacement or reinstallation issues a new revision. Stored keys are bound to the reviewed server definition. Manual connector commands cannot modify plugin servers. Use Settings for package edits. Share only the exported manifest.
+## Rules
+
+- A command that chains commands or installs something (`npm i -g`, `brew install`, `curl` …) is
+  refused as a start command. Run it once in a terminal instead (D72).
+- Credential values stay in the daemon. Clients get the names of the environment variables and the
+  headers, never their values.
+- A saved key belongs to the server it was reviewed with. Cadre never writes a CLI's own
+  configuration, and never sends a key to another address.
+- A chat's explicit selection limits the servers it can use, including a selection of none. An
+  automation has one optional integration: the run gets every integration that is on, and starts
+  with the picked one.
+- The phone shows a server's configured or off state only.
+
+## The file
+
+`connectors.json` (mode 0600 on Unix) holds the servers with their environment and header values.
+One writer holds `connectors.json.lock` across the read and the write. The `npm run connectors`
+command edits the same file, and every agent launch reads it directly.
+
+## Old files
+
+A file from before D130 is upgraded when it is read (`legacy.ts`). A second switch, for automations,
+becomes the one `enabled` switch, and a server that came with a plugin becomes an ordinary
+integration with its key, when the reviewed server still matches. A plugin's own instructions and
+skills are not carried over.

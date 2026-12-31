@@ -23,15 +23,9 @@ const draft = {
 async function setup() {
   const t = await testContext();
   const connectors = registerConnectors(t.router, t.ctx);
-  const automations = registerAutomations(
-    t.router,
-    t.ctx,
-    connectors.list,
-    async () => [],
-    async () => {
-      throw new Error('No run is due in these tests');
-    },
-  );
+  const automations = registerAutomations(t.router, t.ctx, connectors, async () => {
+    throw new Error('No run is due in these tests');
+  });
   const { service } = registerHub(t.router, t.ctx, {
     worktrees: createWorktreeService(t.ctx),
     proposeConnector: connectors.propose,
@@ -71,8 +65,6 @@ it('schedules nothing until the user creates the draft on the desktop, even from
     mode: 'ask',
     repoId: t.repo.id,
     enabled: true,
-    source: { kind: 'none' },
-    notify: 'always',
     schedule: { kind: 'weekly', day: 2, time: '09:30', hours: 6 },
   };
   expect(await t.ok('automations.proposals')).toEqual([{ id, sessionId: t.sessionId, input }]);
@@ -106,9 +98,7 @@ it('refuses a draft that leaves out something only the user can decide', async (
     ['weekday', { every: 'day', time: '09:30', weekday: 'Tuesday' }],
   ])
     await expect(t.create({ ...draft, schedule })).rejects.toThrow(`arguments: schedule.${field}`);
-  await expect(t.create({ ...draft, source: { kind: 'github', name: 'shop' } })).rejects.toThrow(
-    'source.name must be owner/repo.',
-  );
+  await expect(t.create({ ...draft, integration: 'not a name' })).rejects.toThrow('arguments: integration');
   expect(await t.ok('automations.proposals')).toEqual([]);
 });
 
@@ -145,35 +135,30 @@ it('says what is missing, keeps the draft while it is, and never shows a credent
       name: 'posthog',
       transport: 'http',
       url: 'https://example.org/mcp',
-      enabled: true,
+      enabled: false,
       headers: { Authorization: secret },
     },
   });
-  const posthog = { ...draft, source: { kind: 'mcp', name: 'posthog' } };
-  expect((await t.create({ ...draft, source: { kind: 'mcp', name: 'linear' } })).needs).toEqual([
+  const posthog = { ...draft, integration: 'posthog' };
+  expect((await t.create({ ...draft, integration: 'linear' })).needs).toEqual([
     'Connect linear first (add_connector).',
   ]);
-  expect((await t.create({ ...draft, source: { kind: 'github', name: 'acme/shop' } })).needs).toHaveLength(1);
-  expect(await t.ok('automations.proposals')).toMatchObject([
-    { input: { source: { kind: 'github', project: 'acme/shop' }, notify: 'findings' } },
-  ]);
   const { request_id: id, needs } = await t.create(posthog);
-  expect(needs).toEqual(['Turn on Automations for posthog in Settings → Integrations.']);
+  expect(needs).toEqual(['Turn on posthog in the draft or in Settings → Integrations.']);
   expect(await t.overview()).toMatchObject({
-    connections: [{ name: 'posthog', status: 'access_off' }],
-    issue_access: { github: false, sentry: false },
+    integrations: [{ name: 'posthog', status: 'off' }],
   });
   const [proposal] = (await t.ok('automations.proposals')) as { input: object }[];
   expect((await t.call('automations.respond', { id, input: proposal?.input })).ok).toBe(false);
   expect(await t.ok('automations.proposals')).toHaveLength(1);
 
   const [{ revision }] = (await t.ok('connectors.list')) as [{ revision: string }];
-  await t.ok('connectors.setEnabled', { name: 'posthog', revision, enabled: true, automation: true });
+  await t.ok('connectors.setEnabled', { name: 'posthog', revision, enabled: true });
   await t.ok('automations.respond', { id, input: proposal?.input });
   const overview = await t.overview();
   expect(overview).toMatchObject({
-    connections: [{ name: 'posthog', status: 'ready' }],
-    automations: [{ name: draft.name, schedule: 'Tuesday at 09:30', enabled: true }],
+    integrations: [{ name: 'posthog', status: 'ready' }],
+    automations: [{ name: draft.name, schedule: 'Tuesdays at 09:30', enabled: true }],
   });
   expect(JSON.stringify([overview, t.events])).not.toContain(secret);
 });

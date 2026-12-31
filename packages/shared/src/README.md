@@ -36,9 +36,8 @@ workspace code. Domain data and wire contracts live here; product behavior stays
 | `harnesses.ts` | `HARNESSES` CLI capabilities plus install/login command helpers. |
 | `knowledge.ts` | Agent tools/MCP capabilities, sanitized discovery drafts and memory entries/types. |
 | `mcpToml.ts` | Reads Codex-style MCP tables for discovery and manual paste. |
-| `connectors.ts` | Per-chat and automation MCP access and launch eligibility. Shared checks require no credential values. |
-| `plugins.ts` | Portable v1 Cadre plugin manifests, setup validation and installed revisions. |
-| `automations.ts` | Automation inputs, source grant checks, local schedule calculation, prepared runs and desktop state. |
+| `connectors.ts` | The MCP servers a user connected, their one switch and their launch eligibility. Shared checks require no credential values. |
+| `automations.ts` | Automation inputs, the optional integration a run starts with, local schedule calculation, runs and desktop state. |
 | `liveSummary.ts` | One inbox activity key and session counts for the native phone and desktop sender. |
 | `notificationPreferences.ts` | Validated standard and visual notification preferences for a paired device. |
 | `system.ts` | Preview, dev server, terminal, native attention, remote/pairing, skills and settings contracts. |
@@ -70,8 +69,8 @@ owning table, then register its handler in the matching daemon module. `methods.
 | `settings.ts` | `settingsMethods`: settings get/set and desktop prompt proposal review. |
 | `skills.ts` | `skillMethods`: skills, links and instruction fixes. |
 | `knowledge.ts` | `knowledgeMethods`: agent tools, desktop-only MCP import discovery and memory CRUD/share. |
-| `connectors.ts` | `connectorMethods`: list, save, test, enable and remove connectors, review chat proposals. Desktop-only Cadre plugin list, test, save and removal. |
-| `automations.ts` | `automationMethods` for desktop schedules, previews and issue access. |
+| `connectors.ts` | `connectorMethods`: list, save, test, enable and remove connectors, review chat proposals. |
+| `automations.ts` | `automationMethods` for desktop schedules, `automations.run` (Run now) and agent drafts. |
 
 ### Device notification preferences
 

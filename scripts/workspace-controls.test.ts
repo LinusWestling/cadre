@@ -18,7 +18,7 @@ const chrome = [
 // The Linux CI job must actually exercise the browser assertions.
 const required = process.env.GITHUB_ACTIONS === 'true' && process.platform === 'linux';
 it.skipIf(!chrome && !required)(
-  'checks sidebar task navigation and automation access',
+  'checks sidebar task navigation and automation editing',
   async () => {
     if (!chrome) throw Error('Set CHROME_BIN to run the workspace interaction checks');
     const dir = await tempDir('workspace-controls-');
@@ -68,8 +68,8 @@ it.skipIf(!chrome && !required)(
     );
     expect(stdout).toContain('data-chat-copy="true"');
     expect(stdout).toContain('data-picker="true"');
-    expect(stdout).toContain('data-access="true"');
-    expect(stdout).toContain('data-integrations="true"');
+    expect(stdout).toContain('data-connect="true"');
+    expect(stdout).toContain('data-saved="true"');
     expect(stdout).toContain('data-dismiss="true"');
     expect(stdout).toContain('data-tasks="true"');
     expect(stdout).toContain('data-quick-look="true"');

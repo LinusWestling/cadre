@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Icon } from '../../design/Icon.tsx';
-import { Glyph } from '../../design/layout.tsx';
 import type { Origin } from '../../design/motion.ts';
 import { StatusNote } from '../../design/StatusNote.tsx';
 import { overlays } from '../../state/overlays.ts';
 import { ConnectorForm } from './ConnectorForm.tsx';
 import { useConnectorChecks, useConnectorProposal, useConnectors, useStartConnectorSetup } from './data.ts';
+import { IntegrationMark } from './IntegrationMark.tsx';
 import { connectorDetail, connectorKind, proposedDraft } from './logic.ts';
 
 export function ConnectorOffer({ sessionId }: { sessionId: string }) {
@@ -18,10 +18,10 @@ export function ConnectorOffer({ sessionId }: { sessionId: string }) {
       {proposal && (
         <div className="cn-offer stack gap-2">
           <div className="row gap-2">
-            <Glyph icon="link" size="l" />
+            <IntegrationMark name={proposal.name} connectors={undefined} />
             <div className="stack grow min0">
               <b>Connect {proposal.name}?</b>
-              <span className="sm t2">{connectorKind(proposal)} · Available in new sessions</span>
+              <span className="sm t2">{connectorKind(proposal)}</span>
             </div>
           </div>
           <div className="cn-address mono sm t2">{connectorDetail(proposal)}</div>
@@ -46,7 +46,7 @@ export function ConnectorOffer({ sessionId }: { sessionId: string }) {
                 })
               }
             >
-              Review setup
+              Connect
             </button>
           </div>
           {review?.id === proposal.id && (
@@ -54,7 +54,6 @@ export function ConnectorOffer({ sessionId }: { sessionId: string }) {
               key={proposal.id}
               origin={review.origin}
               draft={proposedDraft(proposal)}
-              busy={busy}
               onClose={() => setReview(null)}
               onSave={async (draft, check) => {
                 const saved = await respond(proposal.id, { draft, check });
@@ -67,9 +66,10 @@ export function ConnectorOffer({ sessionId }: { sessionId: string }) {
       )}
       {receipt && (
         <div className="cn-offer stack gap-2">
-          <StatusNote title={`${receipt.name} saved`} tone="ok">
-            {receipt.connected ? 'Connected.' : 'Sign in through your agent’s MCP sign-in flow.'}
-            {' Available in new sessions and after running agents restart.'}
+          <StatusNote title={`${receipt.name} ${receipt.connected ? 'connected' : 'saved'}`} tone="ok">
+            {receipt.connected
+              ? 'New sessions can use it.'
+              : 'Sign in from a new session, with your agent’s MCP sign-in.'}
           </StatusNote>
           <div className="row wrap gap-2">
             <button
@@ -90,14 +90,14 @@ export function ConnectorOffer({ sessionId }: { sessionId: string }) {
 }
 
 function Review(
-  props: Pick<React.ComponentProps<typeof ConnectorForm>, 'draft' | 'busy' | 'onClose' | 'onSave' | 'origin'>,
+  props: Pick<React.ComponentProps<typeof ConnectorForm>, 'draft' | 'onClose' | 'onSave' | 'origin'>,
 ) {
   const { connectors } = useConnectors();
   const { testDraft } = useConnectorChecks();
   return (
     <ConnectorForm
       {...props}
-      source="Agent proposal"
+      title={`Connect ${props.draft.name}`}
       taken={connectors?.map((c) => c.name) ?? []}
       onTest={testDraft}
     />

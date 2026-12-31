@@ -788,10 +788,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     });
     const stopped = () => e.closing || this.#stopping || signal?.aborted;
     try {
-      const { mcpServers, guidance } = (await this.#integrations?.(e.summary.connectorScope)) ?? {
-        mcpServers: [],
-        guidance: '',
-      };
+      const mcpServers = (await this.#integrations?.(e.summary.connectorScope)) ?? [];
       if (stopped()) return;
       const hub = this.#hub?.(e.summary) ?? null;
       e.launched = true;
@@ -816,7 +813,6 @@ export class LiveSessionRegistry implements SessionRegistry {
         );
         return;
       }
-      e.pluginGuidance = guidance;
       e.hubConnected = Boolean(hub);
       e.live = live;
       if (e.summary.interruptedAt) this.#update(e, { interruptedAt: undefined });

@@ -185,7 +185,7 @@ echo '{"name":"local","enabled":true,"transport":"stdio","command":"my-mcp-serve
 
 In a build that includes this CLI, **Settings → Integrations** refreshes automatically and new sessions pick up saved changes immediately. Existing agent processes keep their launch configuration. Quit older builds before editing because they cache connectors and do not share the write lock. If a crash leaves the folder `connectors.json.lock` behind, close Cadre and all connector commands before removing that empty folder.
 
-See the [Integrations and Cadre plugin guide](packages/daemon/src/modules/connectors/README.md) for import, review, and plugin setup.
+See the [Integrations guide](packages/daemon/src/modules/connectors/README.md) for setup and import.
 
 ## Track work across chats
 

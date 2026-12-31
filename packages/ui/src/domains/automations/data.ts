@@ -1,8 +1,9 @@
-import type { Automation, AutomationInput, AutomationProposal, MethodParams } from '@aieditor/shared';
+import type { Automation, AutomationInput, AutomationProposal } from '@aieditor/shared';
+import { useState } from 'react';
 import { useAction } from '../../api/action.ts';
-import type { ConnState } from '../../api/client.ts';
 import { useApiContext } from '../../api/context.ts';
 import { createLiveValue, type LiveApi, useLiveValue } from '../../api/live.ts';
+import { useSwitches } from '../../api/switches.ts';
 
 export const automationStore = createLiveValue({
   method: 'automations.list',
@@ -11,13 +12,6 @@ export const automationStore = createLiveValue({
 });
 
 const ref = ({ id, revision }: Automation) => ({ id, revision });
-
-export async function saveAccess(api: LiveApi, params: MethodParams<'automations.access'>) {
-  await api.call('automations.access', params);
-  const expected = params.service === 'github' ? params.enabled : !!params.token;
-  await automationStore(api).refreshAfterWrite((state) => state.access[params.service] === expected);
-  return true;
-}
 
 export async function saveAutomation(api: LiveApi, input: AutomationInput, existing?: Automation) {
   const job = await api.call('automations.save', {
@@ -48,10 +42,8 @@ export async function answerProposal(api: LiveApi, { id }: AutomationProposal, i
 export function useAutomationProposal(sessionId: string) {
   const { api } = useApiContext();
   const { value } = useLiveValue(automationProposalsStore);
-  const [answer, answering] = useAction((proposal: AutomationProposal, input?: AutomationInput) =>
-    answerProposal(api, proposal, input),
-  );
-  return { proposal: value?.find((p) => p.sessionId === sessionId), answer, answering };
+  const [dismiss, dismissing] = useAction((proposal: AutomationProposal) => answerProposal(api, proposal));
+  return { proposal: value?.find((p) => p.sessionId === sessionId), dismiss, dismissing };
 }
 
 export async function removeAutomation(api: LiveApi, job: Automation) {
@@ -60,62 +52,70 @@ export async function removeAutomation(api: LiveApi, job: Automation) {
   return true;
 }
 
-export async function previewAutomation(api: LiveApi, job: Automation) {
-  const run = await api.call('automations.preview', ref(job));
+export async function runAutomation(api: LiveApi, job: Automation) {
+  const run = await api.call('automations.run', ref(job));
   await automationStore(api).refreshAfterWrite((state) => state.runs.some((r) => r.id === run.id));
   return run;
 }
 
-export interface Readiness {
-  /** Nothing has arrived yet: the first answer is still on its way. */
-  loading: boolean;
-  /** The daemon has confirmed what is shown; only then may it be written. */
-  confirmed: boolean;
+/** The fields the user edits. */
+export function automationFields({ id: _id, revision: _revision, nextAt: _nextAt, ...fields }: Automation) {
+  return fields;
 }
 
-/**
- * The first load has nothing to show and waits; every later load keeps the data it has (a reconnect, a missed
- * event) and only holds writes back until the daemon confirms it again.
- */
-export function readiness(
-  loaded: boolean,
-  loading: boolean,
-  error: Error | undefined,
-  conn: ConnState,
-): Readiness {
-  return {
-    loading: !loaded && !error,
-    confirmed: loaded && !loading && !error && conn === 'open',
+/** A save whose error stays beside the text it could not save, instead of in a toast. */
+function useSaving<A extends unknown[]>(write: (api: LiveApi, ...args: A) => Promise<Automation | null>) {
+  const { api } = useApiContext();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  /** `saved` runs before the busy state ends, so a screen can move on without showing itself once more. */
+  const save = async (saved: (job: Automation) => void, ...args: A): Promise<boolean> => {
+    setBusy(true);
+    setError(null);
+    try {
+      const job = await write(api, ...args);
+      if (job) saved(job);
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
   };
+  return { save, busy, error };
 }
+
+/** Create an automation, or change `existing`. */
+export const useSaveAutomation = () => useSaving(saveAutomation);
+
+/** Create what an agent drafted, as shown or as edited. */
+export const useCreateProposal = () =>
+  useSaving(async (api, proposal: AutomationProposal, input: AutomationInput) => {
+    const { job } = await answerProposal(api, proposal, input);
+    return job;
+  });
 
 export function useAutomations() {
-  const { api, conn } = useApiContext();
-  const { value, error, loading, reload } = useLiveValue(automationStore);
-  // A failed initial load also marks the live store loaded, without confirming any permission.
-  const loaded = value !== undefined;
-  const state = readiness(loaded, loading, error, conn);
-  const [save, saving] = useAction((input: AutomationInput, existing?: Automation) =>
-    saveAutomation(api, input, existing),
-  );
+  const { api } = useApiContext();
+  const { value, error, reload } = useLiveValue(automationStore);
   const [remove, removing] = useAction((job: Automation) => removeAutomation(api, job));
-  const [preview, running] = useAction((job: Automation) => previewAutomation(api, job));
-  const [setAccess, connecting] = useAction((params: MethodParams<'automations.access'>) =>
-    saveAccess(api, params),
+  const [run] = useAction((job: Automation) => runAutomation(api, job));
+  const { on, flip } = useSwitches<Automation>(
+    (job) => job.id,
+    (job, enabled) => saveAutomation(api, { ...automationFields(job), enabled }, job),
   );
   return {
     jobs: value?.jobs ?? [],
     runs: value?.runs ?? [],
-    access: value?.access ?? { github: false, sentry: false, mcp: [] as string[] },
-    loaded,
-    loading: state.loading,
-    confirmed: state.confirmed,
-    retry: () => void reload().catch(() => {}),
+    loaded: value !== undefined,
     error: error?.message ?? null,
-    busy: saving || removing || running || connecting,
-    save,
+    retry: () => void reload().catch(() => {}),
     remove,
-    preview,
-    setAccess,
+    removing,
+    run,
+    /** What each switch shows. */
+    on,
+    flip,
   };
 }

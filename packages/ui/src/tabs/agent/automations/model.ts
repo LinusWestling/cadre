@@ -4,82 +4,95 @@ import {
   type Automation,
   type AutomationInput,
   type AutomationRun,
-  type AutomationState,
-  type Connector,
-  cadence,
   modelLabel,
   nextAutomationTime,
   PROVIDERS,
   type RecentRepo,
-  automationSourceAvailable as sourceAvailable,
-  WEEKDAYS,
+  type SessionSummary,
 } from '@aieditor/shared';
+import type { DotTone } from '../../../design/index.ts';
+import type { OrbShape } from '../../../design/orb.ts';
+import { noticeTool, type Tool, type ToolPick } from '../../../domains/connectors/tools.ts';
 
-import { connectorCatalog, endpointEntry } from '../../../domains/connectors/catalog.ts';
-
-export { cadence, sourceAvailable, WEEKDAYS };
-
-type Source = AutomationInput['source'];
 type Schedule = AutomationInput['schedule'];
+const HOUR = 3_600_000;
 
-export const NOTIFICATIONS = { findings: 'Issues or errors', always: 'Every run', never: 'Never' } as const;
+/** What the prompt box edits. The integration also remembers whether the text picked it. */
+export type Draft = Omit<AutomationInput, 'integration'> & ToolPick;
 
-export const sources = {
-  none: { label: 'None', icon: 'clock' },
-  github: {
-    label: 'GitHub',
-    icon: 'branch',
-    field: 'GitHub repository',
-    placeholder: 'owner/repo',
-    detail: 'Repository',
-  },
-  sentry: {
-    label: 'Sentry',
-    icon: 'warn',
-    field: 'Sentry project',
-    placeholder: 'org/project',
-    detail: 'Project',
-  },
-  mcp: { label: 'MCP', icon: 'gauge' },
-} as const satisfies Record<
-  Source['kind'],
-  { label: string; icon: string; field?: string; placeholder?: string; detail?: string }
->;
-
-const brands = [...connectorCatalog.map((entry) => entry.name), 'Slack', 'Discord'];
-function connectorBrand(name: string) {
-  const words = name.toLowerCase().split(/[-_]/);
-  return brands.find((brand) => words.includes(brand.toLowerCase()));
+/** The text to edit, of a saved automation or of one that is yet to be created. */
+export function draftOf(saved: AutomationInput | Automation): Draft {
+  // What the daemon keeps about it is not the user's to edit, and it refuses to get it back.
+  const { integration, id: _id, revision: _revision, nextAt: _nextAt, ...input } = saved as Automation;
+  return { ...input, integration, auto: false };
 }
 
-export function sourceBrand(source: Source) {
-  return source.kind === 'mcp' ? connectorBrand(source.name) : sources[source.kind].label;
+export function inputOf({ integration, auto: _auto, ...input }: Draft): AutomationInput {
+  return {
+    ...input,
+    name: input.name.trim() || nameFromPrompt(input.prompt),
+    ...(integration ? { integration } : {}),
+  };
 }
 
-export function sourceName(source: Source) {
-  if (source.kind !== 'mcp') return sources[source.kind].label;
-  const brand = connectorBrand(source.name);
-  return brand && brand.toLowerCase() === source.name.toLowerCase() ? brand : source.name || 'MCP';
+export function newDraft(start: Pick<AutomationInput, 'repoId' | 'provider'> & Partial<AutomationInput>) {
+  return draftOf({
+    name: '',
+    prompt: '',
+    enabled: true,
+    schedule: { kind: 'weekly', hours: 6, time: '08:00', day: 1 },
+    ...start,
+  });
 }
 
-export function issueSource(source: Source): source is Extract<Source, { project: string }> {
-  return 'project' in source;
+export function writePrompt(draft: Draft, prompt: string, tools: readonly Tool[]): Draft {
+  const { integration, auto } = noticeTool(draft, draft.prompt, prompt, tools);
+  return { ...draft, prompt, integration, auto };
 }
 
-export function canContinue(run: AutomationRun, access: AutomationState['access']) {
+/** Words a name cannot end on. */
+const OPEN_ENDED = new Set(
+  'a an the and or of in on at to for from with by since that which my our its all any every is are has have when if then'.split(
+    ' ',
+  ),
+);
+
+/** The first words of the prompt, for an automation created without a name. */
+export function nameFromPrompt(prompt: string) {
+  const first =
+    prompt
+      .trim()
+      .split(/[\n!?]|\.(?:\s|$)/)
+      .find((s) => s.trim()) ?? '';
+  const words = first.trim().split(/\s+/).slice(0, 5);
+  while (words.length > 1 && OPEN_ENDED.has(words.at(-1)?.toLowerCase() ?? '')) words.pop();
+  return words
+    .join(' ')
+    .replace(/[,;:]$/, '')
+    .slice(0, 100);
+}
+
+const EDITED = [
+  'name',
+  'prompt',
+  'repoId',
+  'provider',
+  'backend',
+  'model',
+  'effort',
+  'mode',
+  'integration',
+] as const;
+
+/** Whether an edit would change anything. The switch is saved on its own. */
+export function sameFields(a: AutomationInput | Draft, b: AutomationInput | Draft) {
   return (
-    run.status === 'ready' &&
-    !run.sessionId &&
-    (run.job.source.kind !== 'mcp' || sourceAvailable(run.job.source, access))
+    EDITED.every((key) => a[key] === b[key]) &&
+    a.schedule.kind === b.schedule.kind &&
+    a.schedule.time === b.schedule.time &&
+    a.schedule.day === b.schedule.day &&
+    a.schedule.hours === b.schedule.hours
   );
-}
-
-/** Servers the editor lists: those the user connected (a plugin's are for chats) and those already granted. */
-export function connectorChoices(
-  connectors: readonly Pick<Connector, 'name' | 'plugin'>[] | undefined,
-  access: AutomationState['access'],
-) {
-  return [...new Set([...(connectors ?? []).filter((c) => !c.plugin).map((c) => c.name), ...access.mcp])];
 }
 
 export function agentLabel(job: Pick<AutomationInput, 'provider' | 'model' | 'effort'>) {
@@ -104,90 +117,6 @@ export function inVisibleRepos<T>(
   return items.filter((item) => ids.has(idOf(item)));
 }
 
-export function automationDraft(repoId: string, initial?: Partial<AutomationInput>): AutomationInput {
-  return {
-    name: '',
-    prompt: '',
-    provider: 'codex',
-    enabled: true,
-    schedule: { kind: 'weekly', hours: 6, time: '08:00', day: 1 },
-    notify: initial?.source && issueSource(initial.source) ? 'findings' : 'always',
-    source: { kind: 'none' },
-    ...initial,
-    repoId,
-  };
-}
-
-export function automationFields({ id: _id, revision: _revision, nextAt: _nextAt, ...fields }: Automation) {
-  return fields;
-}
-
-type Template = { name: string; prompt: string; kind: Schedule['kind']; source: Source };
-
-export const templates = [
-  {
-    name: 'Review production errors',
-    prompt:
-      'Group open issues by cause. Flag regressions affecting multiple customers and identify the likely code paths.',
-    kind: 'interval',
-    source: { kind: 'sentry', project: '' },
-  },
-  {
-    name: 'Monthly product insights',
-    prompt:
-      'Compare activation and checkout completion with last month. Use only aggregate funnel metrics. Suggest one experiment for the largest drop.',
-    kind: 'monthly',
-    source: { kind: 'mcp', name: 'posthog' },
-  },
-  {
-    name: 'Triage GitHub issues',
-    prompt:
-      'Group open issues by priority, flag duplicates and suggest the next step for each. Leave all replies as drafts.',
-    kind: 'daily',
-    source: { kind: 'github', project: '' },
-  },
-  {
-    name: 'Weekly code review',
-    prompt: 'Review changes since last Monday. Summarize risky changes and gaps in test coverage.',
-    kind: 'weekly',
-    source: { kind: 'none' },
-  },
-] as const satisfies readonly Template[];
-
-export function applyTemplate(
-  draft: AutomationInput,
-  template: Template,
-  connectors: string[],
-  installed: readonly Pick<Connector, 'name' | 'url'>[] = [],
-) {
-  const { name, prompt, source, kind } = template;
-  const matches =
-    source.kind === 'mcp'
-      ? connectors.filter((name) => {
-          const url = installed.find((c) => c.name === name)?.url;
-          const provider =
-            endpointEntry(url)?.id ?? connectorBrand(name)?.toLowerCase() ?? name.toLowerCase();
-          return provider === source.name.toLowerCase();
-        })
-      : [];
-  return {
-    ...draft,
-    name,
-    prompt,
-    notify:
-      draft.notify === 'never'
-        ? draft.notify
-        : issueSource(source)
-          ? ('findings' as const)
-          : ('always' as const),
-    source:
-      source.kind === 'mcp'
-        ? { kind: 'mcp' as const, name: matches.length === 1 ? matches[0]! : '' }
-        : source,
-    schedule: { kind, hours: 6, time: '08:00', day: 1 },
-  };
-}
-
 /** A mode the newly picked agent lacks falls back to the default instead of failing every run. */
 export function supportedMode(
   mode: ApprovalMode | undefined,
@@ -198,13 +127,15 @@ export function supportedMode(
 
 export function changeScheduleKind(schedule: Schedule, kind: Schedule['kind']): Schedule {
   if (schedule.kind === kind) return schedule;
-  return { kind, day: 1, hours: stepHours(schedule.hours, 0), time: schedule.time || '08:00' };
+  return {
+    kind,
+    day: 1,
+    hours: Math.min(720, Math.max(1, schedule.hours)),
+    time: schedule.time || '08:00',
+  };
 }
 
-export function stepHours(hours: number, step: number) {
-  return Math.min(720, Math.max(1, hours + step));
-}
-
+/** `null` while a field is empty or out of range. */
 export function draftNextTime(schedule: Schedule, now: number, existing?: Automation) {
   if (schedule.kind === 'interval') {
     if (!Number.isInteger(schedule.hours) || schedule.hours < 1 || schedule.hours > 720) return null;
@@ -214,38 +145,59 @@ export function draftNextTime(schedule: Schedule, now: number, existing?: Automa
   return nextAutomationTime(schedule, now, existing);
 }
 
-const DAY_FORMAT = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
-const TIME_FORMAT = new Intl.DateTimeFormat(undefined, {
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
+const two = (n: number) => String(n).padStart(2, '0');
+export function clock(at: number) {
+  const d = new Date(at);
+  return `${two(d.getHours())}:${two(d.getMinutes())}`;
+}
 
+/** `Today 08:00`, `Monday 08:00`, `14 Jan 08:00`. */
 export function displayTime(at: number, now: number) {
   const date = new Date(at);
-  const today = new Date(now);
-  const tomorrow = new Date(now);
-  tomorrow.setDate(tomorrow.getDate() + 1);
+  const midnight = (t: number) => new Date(t).setHours(0, 0, 0, 0);
+  // Rounded: a day is 23 or 25 hours when the clocks change.
+  const days = Math.round((midnight(at) - midnight(now)) / (24 * HOUR));
   const day =
-    date.toDateString() === today.toDateString()
+    days === 0
       ? 'Today'
-      : date.toDateString() === tomorrow.toDateString()
+      : days === 1
         ? 'Tomorrow'
-        : DAY_FORMAT.format(date);
-  return `${day} · ${TIME_FORMAT.format(date)}`;
+        : days === -1
+          ? 'Yesterday'
+          : days > 1 && days < 7
+            ? date.toLocaleDateString('en', { weekday: 'long' })
+            : `${date.getDate()} ${date.toLocaleDateString('en', { month: 'short' })}`;
+  return `${day} ${clock(at)}`;
 }
 
-export function runTitle(run: AutomationRun, detailed = false) {
-  if (run.status === 'failed') return run.preview ? 'Preview failed' : 'Run failed';
-  if (run.preview && !detailed) return 'Preview';
-  if (issueSource(run.job.source)) {
-    if (!run.count) return 'No open issues';
-    return `${run.count} open ${run.count === 1 ? 'issue' : 'issues'}`;
-  }
-  return run.preview ? 'Run preview' : run.sessionId ? 'Session started' : 'Prompt prepared';
+/** `in 3 d 17 h`, `in 40 min`. */
+export function untilTime(at: number, now: number) {
+  const minutes = Math.max(0, Math.round((at - now) / 60_000));
+  if (minutes < 1) return 'now';
+  if (minutes < 60) return `in ${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `in ${hours} h`;
+  const days = Math.floor(hours / 24);
+  const rest = hours % 24;
+  return `in ${days} d${rest && days < 7 ? ` ${rest} h` : ''}`;
 }
 
-/** A response may finish after the user left and reopened the same record. */
-export function finishOnOrigin<T>(screen: T, origin: T, destination: T) {
-  return screen === origin ? destination : screen;
+export interface RunStatus {
+  label: string;
+  shape: OrbShape;
+  tone?: Extract<DotTone, 'run' | 'warn' | 'err'>;
+}
+
+/** What a run is doing now: its session knows. Without one it is over, or it never started. */
+export function runStatus(run: AutomationRun, sessions: readonly SessionSummary[]): RunStatus {
+  if (run.status === 'failed') return { label: 'Did not start', shape: 'failed', tone: 'err' };
+  const state = sessions.find((s) => s.id === run.sessionId)?.state;
+  if (run.status === 'starting' || state === 'starting' || state === 'running')
+    return { label: 'Working', shape: 'think', tone: 'run' };
+  if (state === 'waiting') return { label: 'Needs your approval', shape: 'wait', tone: 'warn' };
+  if (state === 'login-needed') return { label: 'Needs you to sign in', shape: 'wait', tone: 'warn' };
+  if (state === 'paused') return { label: 'Waiting for your plan’s limit', shape: 'wait', tone: 'warn' };
+  if (state === 'error') return { label: 'Stopped by an error', shape: 'failed', tone: 'err' };
+  if (state === 'stopped') return { label: 'Stopped', shape: 'rest' };
+  return { label: 'Finished', shape: 'done' };
 }

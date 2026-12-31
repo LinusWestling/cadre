@@ -384,7 +384,7 @@ export class FakeSessionRegistry implements SessionRegistry {
   mcpServers: ((scope?: SessionSummary['connectorScope']) => Promise<McpServerLaunch[]>) | null = null;
   setCheckoutRecovery() {}
   setIntegrations(fn: ReadIntegrations): void {
-    this.mcpServers = async (scope) => (await fn(scope)).mcpServers;
+    this.mcpServers = (scope) => fn(scope);
   }
   observeUsage(): void {}
   setHubLimitReader(_read: HubLimitFor): void {}

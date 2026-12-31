@@ -99,7 +99,7 @@ export const HUB_TOOLS = {
   },
   list_automations: {
     description:
-      'List the scheduled, recurring automations of this repository and what a new one can use: MCP connections, GitHub and Sentry issue access, what is still missing and how the user sets it up. Call it before create_automation.',
+      'List the scheduled, recurring automations of this repository and which integrations (MCP servers) a new one can use, what is still missing and how the user sets it up. Call it before create_automation.',
     input: z.object({}).strict(),
   },
   propose_prompt: {
@@ -473,9 +473,8 @@ export interface ListAutomationsResult {
     /** Something it needs is off, so its runs fail. */
     problem?: string;
   }>;
-  issue_access: { github: boolean; sentry: boolean };
-  /** MCP servers by name. Only `ready` ones work in an automation. */
-  connections: Array<{ name: string; status: 'ready' | 'access_off' | 'chats_only' }>;
+  /** MCP servers by name. A run can use every `ready` one. */
+  integrations: Array<{ name: string; status: 'ready' | 'off' | 'key_rejected' }>;
   setup: string;
   /** What to settle with the user, and how to fill in create_automation. */
   how_to: string;

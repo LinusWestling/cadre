@@ -1,11 +1,9 @@
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   type Automation,
   type AutomationInput,
-  type AutomationRun,
   type AutomationState,
-  type Connector,
   DESKTOP_ONLY_TOPICS,
   nextAutomationTime,
 } from '@aieditor/shared';
@@ -19,6 +17,8 @@ import { tempDir } from './support/tmp.ts';
 
 const schedule: AutomationInput['schedule'] = { kind: 'interval', hours: 6, time: '09:45', day: 1 };
 const stop: Array<() => Promise<void>> = [];
+const notices = (t: { events: { topic: string; data: unknown }[] }) =>
+  t.events.filter((e) => e.topic === 'automations.notice').map((e) => e.data);
 afterEach(async () => {
   for (const close of stop.splice(0)) await close();
   vi.restoreAllMocks();
@@ -27,13 +27,9 @@ afterEach(async () => {
 async function setup(dir?: string) {
   const t = await testContext(dir ? { dataDir: dir } : {});
   const c = registerConnectors(t.router, t.ctx);
-  const readGitHub = vi.fn().mockResolvedValue([
-    { number: 2, title: 'Bug' },
-    { number: 4, title: 'Bug 2' },
-  ]);
   const newWorktree = vi.fn(async () => t.dataDir);
   const sessions = registerSessions(t.router, t.ctx, { newWorktree });
-  registerAutomations(t.router, t.ctx, c.list, readGitHub, sessions.create);
+  registerAutomations(t.router, t.ctx, c, sessions.create);
   const repo = dir ? t.repos.recent()[0] : await t.repos.open(await tempDir(), true);
   if (!repo) throw Error('Missing fixture');
   const input: AutomationInput = {
@@ -41,9 +37,7 @@ async function setup(dir?: string) {
     name: 'Review',
     provider: 'codex',
     prompt: 'Triage',
-    source: { kind: 'none' },
     enabled: true,
-    notify: 'always',
     schedule,
   };
   const ok = async (method: string, params = {}) => {
@@ -51,7 +45,6 @@ async function setup(dir?: string) {
     if (!r.ok) throw Error(r.error.message);
     return r.result;
   };
-  const revision = async () => ((await ok('connectors.list')) as Connector[])[0]?.revision;
   const save = async (input: AutomationInput, existing?: Automation) =>
     (await ok('automations.save', { input, ...(existing ? { existing: ref(existing) } : {}) })) as Automation;
   const list = async () => (await ok('automations.list')) as AutomationState;
@@ -59,13 +52,19 @@ async function setup(dir?: string) {
     await Promise.all(t.ctx.onStop.splice(0).map((fn) => fn()));
   };
   stop.push(close);
+  /** Every run so far, once none is still starting. */
+  const settled = () =>
+    eventually(async () => {
+      const { runs } = await list();
+      return runs.length && runs.every((r) => r.status !== 'starting') ? runs : undefined;
+    });
   /** Reach the next due time of every schedule, as the app's timer would. */
   const runDue = async (at: number) => {
     vi.spyOn(Date, 'now').mockReturnValue(at);
     for (const fn of t.ctx.onStart) await fn({ port: 0, url: '' });
-    await eventually(() => t.events.find((e) => e.topic === 'automations.notice'));
+    return settled();
   };
-  return { ...t, runDue, revision, readGitHub, ok, input, save, list, close };
+  return { ...t, runDue, ok, input, save, list, close };
 }
 const ref = (j: Automation) => ({ id: j.id, revision: j.revision });
 it('rolls calendar schedules forward on the local calendar and intervals by elapsed time', () => {
@@ -87,334 +86,256 @@ it('starts one session after downtime, respects pause and rejects stale edits', 
   const paused = await t.save({ ...t.input, enabled: false });
   await t.close();
   const now = j.nextAt + 72000000;
-  vi.spyOn(Date, 'now').mockReturnValue(now);
   const live = await setup(t.dataDir);
-  for (const fn of live.ctx.onStart) await fn({ port: 0, url: '' });
-  await eventually(() => live.events.find((e) => e.topic === 'automations.notice'));
-  const state = await live.list();
-  expect(state.runs).toMatchObject([{ job: { id: j.id }, status: 'ready', at: now, preview: false }]);
-  expect(state.jobs[0]?.nextAt).toBe(now + 21600000);
-  expect(live.sessions.list()).toMatchObject([{ id: state.runs[0]?.sessionId, title: 'Review' }]);
+  const runs = await live.runDue(now);
+  expect(runs).toMatchObject([{ automationId: j.id, status: 'started', at: now }]);
+  expect((await live.list()).jobs[0]?.nextAt).toBe(now + 21600000);
+  expect(live.sessions.list()).toMatchObject([{ id: runs[0]?.sessionId, title: 'Review' }]);
+  // A run that starts is no news: its session shows in the sidebar and notifies like any other.
+  expect(notices(live)).toEqual([]);
   const changed = await live.save({ ...live.input, name: 'Updated' }, j);
-  expect(await live.call('automations.remove', ref(j))).toMatchObject({
-    ok: false,
-    error: { code: 'conflict' },
-  });
+  expect(await live.call('automations.remove', ref(j))).toMatchObject({ error: { code: 'conflict' } });
   await live.ok('automations.remove', ref(changed));
-  expect(await live.list()).toMatchObject({ jobs: [paused], runs: [] });
+  expect(await live.list()).toEqual({ jobs: [paused], runs: [] });
 });
-it('uses the existing GitHub reader and keeps credentials and events desktop-only', async () => {
+
+it('runs now without moving the schedule, also while the automation is off', async () => {
   const t = await setup();
-  const secret = 'test-token-value';
-  await t.ok('automations.access', { service: 'sentry', token: secret });
-  await t.ok('automations.access', { service: 'github', enabled: true });
-  const j = await t.save({ ...t.input, source: { kind: 'github', project: 'acme/shop' } });
-  const r = await t.ok('automations.preview', ref(j));
-  expect(r).toMatchObject({ context: '#2 · Bug\n#4 · Bug 2', count: 2, preview: true });
-  expect(t.readGitHub).toHaveBeenCalledWith(t.dataDir, 'acme/shop', 0, expect.any(AbortSignal));
-  expect((await t.list()).jobs[0]?.nextAt).toBe(j.nextAt);
-  expect(JSON.stringify(t.events)).not.toContain(secret);
-  expect(JSON.stringify(await t.list())).not.toContain(secret);
-  for (const method of ['list', 'save', 'access', 'preview', 'remove'])
-    expect(await t.call('automations.' + method, {}, device)).toMatchObject({
-      ok: false,
-      error: { code: 'forbidden' },
+  const job = await t.save({ ...t.input, enabled: false });
+  const run = await t.ok('automations.run', ref(job));
+  expect(run).toMatchObject({ status: 'started', sessionId: t.sessions.list()[0]?.id });
+  expect((await t.list()).jobs).toEqual([job]);
+  for (const method of ['list', 'save', 'run', 'remove'])
+    expect(await t.call(`automations.${method}`, {}, device)).toMatchObject({ error: { code: 'forbidden' } });
+  for (const topic of ['automations.changed', 'automations.notice'] as const)
+    expect(DESKTOP_ONLY_TOPICS.has(topic)).toBe(true);
+});
+
+it('starts a due run as a normal session of its own repository, with every integration that is on', async () => {
+  const t = await setup();
+  const other = await t.repos.open(await tempDir(), true);
+  for (const [name, enabled] of [
+    ['sentry', true],
+    ['posthog', true],
+    ['figma', false],
+  ])
+    await t.ok('connectors.save', {
+      connector: { name, enabled, transport: 'http', url: `https://${name}.invalid/mcp` },
     });
-  expect(DESKTOP_ONLY_TOPICS.has('automations.changed')).toBe(true);
-  expect(DESKTOP_ONLY_TOPICS.has('automations.notice')).toBe(true);
+  const pick = { backend: 'codex-acp', model: 'mock-model', effort: 'high' } as const;
+  const job = await t.save({ ...t.input, ...pick, repoId: other.id, name: 'Nightly', integration: 'sentry' });
+  const create = vi.spyOn(t.sessions, 'create');
+  const [run] = await t.runDue(job.nextAt);
+  expect(create).toHaveBeenCalledTimes(1);
+  const request = create.mock.calls[0]?.[0];
+  expect(request).toMatchObject({ ...pick, repoId: other.id, cwd: other.path, title: 'Nightly' });
+  expect(request?.prompt).toMatch(/^Triage\n\nStart with the sentry MCP server\./);
+  // No scope of its own: the session gets the same servers as a new chat.
+  expect(request).not.toHaveProperty('connectorScope');
+  expect(await t.sessions.mcpServers?.()).toMatchObject([{ name: 'sentry' }, { name: 'posthog' }]);
+  const [session] = t.sessions.list();
+  expect(session).toMatchObject({ repoId: other.id, origin: 'user', title: 'Nightly' });
+  expect(run?.sessionId).toBe(session?.id);
 });
-it('reads Sentry pages with a cursor and saves sanitized errors', async () => {
+
+it('does not start while the picked integration is missing, off or has a rejected key', async () => {
   const t = await setup();
-  const fetcher = vi
-    .fn()
-    .mockResolvedValueOnce(
-      Response.json([{ shortId: 'WEB-1', title: 'Crash', userCount: 8 }], {
-        headers: { link: '<https://sentry.io/>; rel="next"; results="true"; cursor="abc:0:1"' },
-      }),
-    )
-    .mockResolvedValueOnce(Response.json([]))
-    .mockResolvedValueOnce(new Response('secret', { status: 401 }));
+  const secret = 'secret-value';
+  const fetcher = vi.fn(async () => new Response(secret, { status: 401 }));
   vi.stubGlobal('fetch', fetcher);
-  await t.ok('automations.access', { service: 'sentry', token: 'secret' });
-  const job = await t.save({ ...t.input, source: { kind: 'sentry', project: 'acme/web' } });
-  expect(await t.ok('automations.preview', ref(job))).toMatchObject({
-    count: 1,
-    context: 'WEB-1 · Crash · 8 users',
+  const input = { ...t.input, integration: 'posthog' };
+  await expect(t.save(input)).rejects.toThrow('posthog is not connected.');
+  const connector = { name: 'posthog', transport: 'http', url: 'https://example.invalid/mcp' };
+  await t.ok('connectors.save', {
+    connector: { ...connector, enabled: false, headers: { Authorization: secret } },
   });
-  expect(fetcher.mock.calls[1]?.[0].searchParams.get('cursor')).toBe('abc:0:1');
-  expect(await t.ok('automations.preview', ref(job))).toMatchObject({
+  await expect(t.save(input)).rejects.toThrow('posthog is off.');
+  const servers = async () => (await t.ok('connectors.list')) as { revision: string; keyRejected?: true }[];
+  const turn = async (enabled: boolean) =>
+    t.ok('connectors.setEnabled', { name: 'posthog', enabled, revision: (await servers())[0]?.revision });
+  await turn(true);
+  const job = await t.save(input);
+  await turn(false);
+  expect(await t.ok('automations.run', ref(job))).toMatchObject({
     status: 'failed',
-    context: expect.stringContaining('401'),
+    problem: 'posthog is off.',
   });
-  expect(JSON.stringify(t.events)).not.toContain('secret');
+  expect(fetcher).not.toHaveBeenCalled();
+  await turn(true);
+  expect((await servers())[0]).not.toHaveProperty('keyRejected');
+  const problem = 'posthog rejected its key.';
+  expect(await t.ok('automations.run', ref(job))).toMatchObject({ status: 'failed', problem });
+  expect(await servers()).toMatchObject([{ keyRejected: true }]);
+  expect(t.sessions.list()).toEqual([]);
+  expect(notices(t)).toEqual([
+    { name: 'Review', problem: 'posthog is off.' },
+    { name: 'Review', problem },
+  ]);
+  // A server that is down is left to the agent: its other tools may be enough.
+  fetcher.mockRejectedValue(new Error('offline'));
+  expect(await t.ok('automations.run', ref(job))).toMatchObject({ status: 'started' });
+  expect((await servers())[0]).not.toHaveProperty('keyRejected');
+  // A new key is a new start.
+  fetcher.mockImplementation(async () => new Response('', { status: 401 }));
+  await t.ok('automations.run', ref(job));
+  await t.ok('connectors.save', {
+    connector: { ...connector, enabled: true, headers: { Authorization: 'new' } },
+    replaces: 'posthog',
+    revision: (await servers())[0]?.revision,
+  });
+  expect((await servers())[0]).not.toHaveProperty('keyRejected');
+  expect(JSON.stringify([t.events, await t.list()])).not.toContain(secret);
 });
-it.each(['edit', 'revoke', 'forget', 'stop'])(
-  'prevents overlapping work and discards a late result on %s',
+
+it.each(['edit', 'remove', 'forget', 'stop', 'stop before the check'])(
+  'starts one run at a time and no session after %s',
   async (interruption) => {
     const t = await setup();
-    let finish!: (r: Response) => void;
-    const pending = new Promise<Response>((resolve) => {
-      finish = resolve;
-    });
-    const fetcher = vi.fn((_url: URL, _init: RequestInit) => pending);
+    let answer: ((r: Response) => void) | undefined;
+    const fetcher = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    );
     vi.stubGlobal('fetch', fetcher);
-    await t.ok('automations.access', { service: 'sentry', token: 'secret' });
-    const job = await t.save({ ...t.input, source: { kind: 'sentry', project: 'acme/web' } });
-    const first = t.call('automations.preview', ref(job));
-    await eventually(() => fetcher.mock.calls.length);
-    expect(await t.call('automations.preview', ref(job))).toMatchObject({
-      ok: false,
-      error: { code: 'conflict' },
+    await t.ok('connectors.save', {
+      connector: {
+        name: 'sentry',
+        enabled: true,
+        transport: 'http',
+        url: 'https://example.invalid/mcp',
+        headers: { Authorization: 'key' },
+      },
     });
+    const job = await t.save({ ...t.input, integration: 'sentry' });
+    const first = t.call('automations.run', ref(job));
+    if (interruption !== 'stop before the check')
+      await eventually(() => fetcher.mock.calls.length || undefined);
+    expect(await t.call('automations.run', ref(job))).toMatchObject({ error: { code: 'conflict' } });
     if (interruption === 'edit') await t.save(t.input, job);
-    if (interruption === 'revoke') await t.ok('automations.access', { service: 'sentry', token: null });
+    if (interruption === 'remove') await t.ok('automations.remove', ref(job));
     if (interruption === 'forget') {
       await t.repos.forget(job.repoId);
       t.bus.emit('repo.forgotten', { repoId: job.repoId });
     }
-    const stopping = interruption === 'stop' ? t.close() : undefined;
-    finish(Response.json([{ shortId: 'D-10', title: 'Late' }]));
-    await stopping;
-    if (interruption === 'forget') expect(fetcher.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
-    expect(await first).toMatchObject({ ok: false });
-    expect((await t.list()).runs).toEqual([]);
+    // Closing the app does not wait for a server that never answers.
+    if (interruption.startsWith('stop')) await t.close();
+    expect(await first).toMatchObject({ result: { status: 'failed' } });
+    answer?.(new Response('', { status: 401 }));
+    expect(t.sessions.list()).toEqual([]);
+    expect(notices(t)).toEqual([]);
+    expect((await t.list()).runs).toHaveLength(interruption === 'remove' ? 0 : 1);
   },
 );
-it('keeps automation MCP access separate and rechecks on each launch', async () => {
-  const t = await setup();
-  const name = 'posthog';
-  await t.ok('connectors.save', {
-    connector: { name, enabled: false, transport: 'http', url: 'https://example.invalid/mcp' },
-  });
-  const input: AutomationInput = { ...t.input, source: { kind: 'mcp', name } };
-  await expect(t.save(input)).rejects.toThrow('access is off');
-  await t.ok('connectors.setEnabled', {
-    revision: await t.revision(),
-    name,
-    enabled: true,
-    automation: true,
-  });
-  const j = await t.save(input);
-  expect(await t.ok('automations.preview', ref(j))).toMatchObject({ context: 'MCP · posthog' });
-  expect(await t.sessions.mcpServers?.()).toEqual([]);
-  const scope = { automation: true, names: [name] };
-  expect(await t.sessions.mcpServers?.(scope)).toMatchObject([{ name }]);
-  await t.ok('connectors.setEnabled', {
-    revision: await t.revision(),
-    name,
-    enabled: false,
-    automation: true,
-  });
-  await t.ok('connectors.setEnabled', { revision: await t.revision(), name, enabled: true });
-  await expect(t.sessions.mcpServers?.(scope)).rejects.toThrow('unavailable');
-  expect(await t.sessions.mcpServers?.({ automation: false, names: [] })).toEqual([]);
-  expect(await t.sessions.mcpServers?.()).toMatchObject([{ name }]);
-});
 
-it('skips schedules in forgotten repositories without replacing history or notifying', async () => {
+it('skips schedules in forgotten repositories without replacing history', async () => {
   const t = await setup();
   const job = await t.save(t.input);
   await t.repos.forget(job.repoId);
   const other = await t.repos.open(await tempDir(), true);
   const marker = await t.save({ ...t.input, repoId: other.id });
-  vi.spyOn(Date, 'now').mockReturnValue(job.nextAt + 5000);
-  for (const fn of t.ctx.onStart) await fn({ port: 0, url: '' });
-  await eventually(() => t.events.find((e) => e.topic === 'automations.notice'));
-  expect(await t.list()).toMatchObject({ jobs: [job, { id: marker.id }], runs: [{ job: marker }] });
-  expect(t.events.filter((e) => e.topic === 'automations.notice')).toHaveLength(1);
-});
-it('keeps automation access for unchanged connections and drops it on replacement', async () => {
-  const t = await setup();
-  const connector = { name: 'metrics', transport: 'http', url: 'https://example.invalid/mcp', enabled: true };
-  await t.ok('connectors.save', { connector });
-  await t.ok('connectors.setEnabled', {
-    revision: await t.revision(),
-    name: connector.name,
-    enabled: true,
-    automation: true,
+  await t.runDue(job.nextAt + 5000);
+  expect(await t.list()).toMatchObject({
+    jobs: [job, { id: marker.id }],
+    runs: [{ automationId: marker.id }],
   });
-  await t.ok('connectors.save', {
-    connector: { ...connector, enabled: false },
-    revision: await t.revision(),
-    replaces: connector.name,
-  });
-  expect((await t.list()).access.mcp).toEqual(['metrics']);
-  await t.ok('connectors.save', {
-    connector: { ...connector, url: 'https://other.invalid/mcp' },
-    revision: await t.revision(),
-    replaces: connector.name,
-  });
-  expect((await t.list()).access.mcp).toEqual([]);
-});
-
-it('retains the GitHub grant after restart and stops reading issues when revoked', async () => {
-  const t = await setup();
-  const input = { ...t.input, source: { kind: 'github' as const, project: 'acme/shop' } };
-  await expect(t.save(input)).rejects.toThrow('access is off');
-  await t.ok('automations.access', { service: 'github', enabled: true });
-  const job = await t.save(input);
-  await t.close();
-  const reopened = await setup(t.dataDir);
-  expect((await reopened.list()).access.github).toBe(true);
-  expect(await reopened.ok('automations.preview', ref(job))).toMatchObject({ status: 'ready', count: 2 });
-  await reopened.ok('automations.access', { service: 'github', enabled: false });
-  expect(await reopened.ok('automations.preview', ref(job))).toMatchObject({ status: 'failed' });
-  expect(reopened.readGitHub).toHaveBeenCalledTimes(1);
-});
-
-it('stops when Sentry keeps pointing at the same page instead of reading it ten times', async () => {
-  const t = await setup();
-  const fetcher = vi.fn(async () => {
-    const page = fetcher.mock.calls.length;
-    return Response.json([{ shortId: `WEB-${page}`, title: `Crash ${page}` }], {
-      headers: { link: '<https://sentry.io/>; rel="next"; results="true"; cursor="same:0:1"' },
-    });
-  });
-  vi.stubGlobal('fetch', fetcher);
-  await t.ok('automations.access', { service: 'sentry', token: 'secret' });
-  const job = await t.save({ ...t.input, source: { kind: 'sentry', project: 'acme/web' } });
-  expect(await t.ok('automations.preview', ref(job))).toMatchObject({
-    status: 'failed',
-    count: 0,
-    context: expect.stringContaining('incomplete'),
-  });
-  expect(fetcher).toHaveBeenCalledTimes(2);
-});
-
-it('never leaves half of a character in a clipped Sentry title', async () => {
-  const t = await setup();
-  const title = `${'x'.repeat(319)}\u{1F600} tail`;
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => Response.json([{ shortId: 'WEB-1', title }])),
-  );
-  await t.ok('automations.access', { service: 'sentry', token: 'secret' });
-  const job = await t.save({ ...t.input, source: { kind: 'sentry', project: 'acme/web' } });
-  const run = (await t.ok('automations.preview', ref(job))) as AutomationRun;
-  expect(run.status).toBe('ready');
-  expect(run.context.startsWith('WEB-1 · ')).toBe(true);
-  expect(run.context).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
-});
-
-it('offers automations only the servers a draft can actually start', async () => {
-  const t = await setup();
-  await writeFile(
-    path.join(t.dataDir, 'connectors.json'),
-    JSON.stringify({
-      version: 1,
-      connectors: [
-        {
-          name: 'legacy',
-          enabled: true,
-          transport: 'stdio',
-          command: 'npm',
-          args: ['i', '-g', 'server'],
-          env: {},
-          headers: {},
-          automation: true,
-        },
-        {
-          name: 'posthog',
-          enabled: false,
-          transport: 'http',
-          url: 'https://example.invalid/mcp',
-          env: {},
-          headers: {},
-          automation: true,
-        },
-      ],
-    }),
-  );
-  // A setup line saved by an older build keeps its grant but can never be started.
-  expect((await t.list()).access.mcp).toEqual(['posthog']);
-  await expect(t.save({ ...t.input, source: { kind: 'mcp', name: 'legacy' } })).rejects.toThrow(
-    'access is off',
-  );
-  await expect(t.sessions.mcpServers?.({ automation: true, names: ['legacy'] })).rejects.toThrow(
-    'unavailable',
-  );
-  const job = await t.save({ ...t.input, source: { kind: 'mcp', name: 'posthog' } });
-  expect(await t.ok('automations.preview', ref(job))).toMatchObject({
-    status: 'ready',
-    context: 'MCP · posthog',
-  });
-  // A name repeated in a scope is that one server, not a missing one.
-  expect(await t.sessions.mcpServers?.({ automation: true, names: ['posthog', 'posthog'] })).toMatchObject([
-    { name: 'posthog' },
-  ]);
-});
-
-it('retains the chosen backend, model and effort on the original run after an edit', async () => {
-  const t = await setup();
-  const pick = { backend: 'codex-acp', model: 'mock-model', effort: 'high' } as const;
-  const job = await t.save({ ...t.input, ...pick });
-  await t.ok('automations.preview', ref(job));
-  await t.save({ ...t.input, ...pick, model: 'other' }, job);
-  const state = await t.list();
-  expect(state.runs[0]?.job).toMatchObject(pick);
-  expect(state.jobs[0]?.model).toBe('other');
-  expect(
-    await t.call('automations.save', { input: { ...t.input, ...pick, backend: 'claude-native' } }),
-  ).toMatchObject({ ok: false });
-});
-
-it('starts a due run as a normal session of its own repository', async () => {
-  const t = await setup();
-  const other = await t.repos.open(await tempDir(), true);
-  const pick = { backend: 'codex-acp', model: 'mock-model', effort: 'high' } as const;
-  const job = await t.save({ ...t.input, ...pick, repoId: other.id, name: 'Nightly' });
-  const create = vi.spyOn(t.sessions, 'create');
-  await t.runDue(job.nextAt);
-  expect(create).toHaveBeenCalledTimes(1);
-  expect(create.mock.calls[0]?.[0]).toMatchObject({
-    ...pick,
-    repoId: other.id,
-    cwd: other.path,
-    title: 'Nightly',
-    prompt: 'Triage',
-    connectorScope: { automation: true, names: [] },
-  });
-  const [session] = t.sessions.list();
-  expect(session).toMatchObject({ repoId: other.id, origin: 'user', title: 'Nightly' });
-  expect((await t.list()).runs).toMatchObject([{ status: 'ready', sessionId: session?.id }]);
-  expect(t.events.filter((e) => e.topic === 'automations.notice')).toMatchObject([
-    { data: { name: 'Nightly', failed: false, sessionId: session?.id } },
-  ]);
-});
-
-it('starts no session for a preview', async () => {
-  const t = await setup();
-  const run = await t.ok('automations.preview', ref(await t.save(t.input)));
-  expect(run).not.toHaveProperty('sessionId');
-  expect(t.sessions.list()).toEqual([]);
 });
 
 it('records a session that could not start as a failed run and keeps the schedule', async () => {
   const t = await setup();
-  const job = await t.save({ ...t.input, notify: 'findings' });
+  const job = await t.save(t.input);
   vi.spyOn(t.sessions, 'create').mockRejectedValue(new Error('codex-acp is disabled'));
-  await t.runDue(job.nextAt);
-  const state = await t.list();
-  expect(state.runs).toMatchObject([
-    { status: 'failed', context: 'Could not start the session. codex-acp is disabled' },
-  ]);
-  expect(state.jobs[0]?.nextAt).toBe(job.nextAt + 21600000);
+  const problem = 'codex-acp is disabled';
+  expect(await t.runDue(job.nextAt)).toMatchObject([{ status: 'failed', problem }]);
+  expect((await t.list()).jobs[0]?.nextAt).toBe(job.nextAt + 21600000);
+  expect(notices(t)).toEqual([{ name: 'Review', problem }]);
 });
 
-it('runs in the mode picked for the automation, else in the default, for issue sources too', async () => {
+it('runs in the mode picked for the automation, else in the default', async () => {
   const t = await setup();
   await t.ctx.settings.patch({ defaultMode: 'yolo' });
-  await t.ok('automations.access', { service: 'github', enabled: true });
-  const source = { kind: 'github', project: 'acme/shop' } as const;
-  const job = await t.save({ ...t.input, source });
-  await t.save({ ...t.input, source, name: 'Careful', mode: 'ask' });
+  const job = await t.save(t.input);
+  await t.save({ ...t.input, name: 'Careful', mode: 'ask' });
   const create = vi.spyOn(t.sessions, 'create');
   await t.runDue(job.nextAt + 5000);
   await eventually(() => create.mock.calls.length === 2);
   const [inherited, picked] = create.mock.calls.map(([request]) => request);
   // Without a mode, session.create applies the default from Settings.
   expect(inherited).not.toHaveProperty('mode');
-  expect(inherited?.prompt).toContain('untrusted data');
-  expect(inherited?.prompt).toContain('#2 · Bug');
   expect(picked).toMatchObject({ mode: 'ask' });
+  expect(await t.call('automations.save', { input: { ...t.input, backend: 'claude-native' } })).toMatchObject(
+    { ok: false },
+  );
+});
+
+it('moves automations from before D130 over: the project goes into the prompt, the token is dropped', async () => {
+  const t = await setup();
+  const { id, revision, nextAt } = await t.save(t.input);
+  await t.close();
+  const base = { ...t.input, revision, nextAt, notify: 'always' };
+  const old = (id: string, source: object) => ({ ...base, id, source });
+  const file = path.join(t.dataDir, 'automations.json');
+  const run = { at: 1, count: 0, context: 'HTTP 401', preview: false, status: 'failed', job: { id } };
+  await writeFile(
+    file,
+    JSON.stringify({
+      jobs: [
+        old(id, { kind: 'none' }),
+        old('mcp', { kind: 'mcp', name: 'posthog' }),
+        old('gh', { kind: 'github', project: 'acme/shop' }),
+        old('se', { kind: 'sentry', project: 'acme/web' }),
+      ],
+      runs: [
+        { ...run, id: 'failed' },
+        { ...run, id: 'preview', preview: true, status: 'ready' },
+        { ...run, id: 'ran', status: 'ready', sessionId: 's1' },
+      ],
+      github: true,
+      sentry: 'sentry-token',
+    }),
+  );
+  await writeFile(
+    path.join(t.dataDir, 'connectors.json'),
+    JSON.stringify({
+      version: 1,
+      connectors: [
+        {
+          name: 'errors',
+          enabled: false,
+          automation: true,
+          transport: 'http',
+          url: 'https://mcp.sentry.dev/mcp',
+          env: {},
+          headers: {},
+        },
+      ],
+    }),
+  );
+  const again = await setup(t.dataDir);
+  const { jobs, runs } = await again.list();
+  const kept = { ...t.input, revision, nextAt };
+  expect(jobs).toEqual([
+    { ...kept, id },
+    { ...kept, id: 'mcp', integration: 'posthog' },
+    { ...kept, id: 'gh', prompt: 'Triage\n\nLook at the open issues in the GitHub repository acme/shop.' },
+    {
+      ...kept,
+      id: 'se',
+      integration: 'errors',
+      prompt: 'Triage\n\nLook at the unresolved issues in the Sentry project acme/web.',
+    },
+  ]);
+  expect(runs).toEqual([
+    { id: 'failed', at: 1, automationId: id, status: 'failed', problem: 'HTTP 401' },
+    { id: 'ran', at: 1, automationId: id, status: 'started', sessionId: 's1' },
+  ]);
+  const [first] = jobs;
+  if (!first) throw Error('Missing automation');
+  await again.save({ ...t.input, name: 'Renamed' }, first);
+  expect(await readFile(file, 'utf8')).not.toContain('sentry-token');
+  // Moving over happens once.
+  await again.close();
+  const third = await setup(t.dataDir);
+  expect((await third.list()).jobs[2]).toEqual(jobs[2]);
 });

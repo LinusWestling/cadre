@@ -1,18 +1,13 @@
-import {
-  automationConnectorNames,
-  type Connector,
-  type ConnectorCheck,
-  type ParsedParams,
-} from '@aieditor/shared';
+import type { Connector, ConnectorCheck } from '@aieditor/shared';
 import { useCallback, useSyncExternalStore } from 'react';
 import { useAction } from '../../api/action.ts';
 import { useRpc } from '../../api/hooks.ts';
 import type { LiveApi } from '../../api/live.ts';
 import { createLiveValue, useLiveValue } from '../../api/live.ts';
+import { useSwitches } from '../../api/switches.ts';
 import { useApp } from '../../state/app.tsx';
 import { integrationDraftRequests } from '../../state/integrationDraft.ts';
 import { overlays } from '../../state/overlays.ts';
-import { automationStore } from '../automations/data.ts';
 import { connectorSetupPrompt } from './catalog.ts';
 import { type ConnectorDraft, toSaveParams } from './logic.ts';
 
@@ -37,20 +32,14 @@ type ReviewedConnector = Pick<Connector, 'name' | 'revision'>;
 /** The reply identifies the committed configuration. Only events or a fresh read update the live list. */
 export async function connectorWrite(api: LiveApi, write: Promise<Connector[]>) {
   const result = await write;
-  const names = automationConnectorNames(result);
-  await Promise.all([
-    automationStore(api).refreshAfterWrite(
-      ({ access }) => access.mcp.length === names.length && names.every((name) => access.mcp.includes(name)),
-    ),
-    connectorsStore(api).refreshAfterWrite(
-      (current) =>
-        current.length === result.length &&
-        result.every(
-          (item, i) =>
-            item.name === current[i]?.name && !!item.revision && item.revision === current[i]?.revision,
-        ),
-    ),
-  ]);
+  await connectorsStore(api).refreshAfterWrite(
+    (current) =>
+      current.length === result.length &&
+      result.every(
+        (item, i) =>
+          item.name === current[i]?.name && !!item.revision && item.revision === current[i]?.revision,
+      ),
+  );
   return result;
 }
 
@@ -58,7 +47,7 @@ export async function connectorWrite(api: LiveApi, write: Promise<Connector[]>) 
 export function useConnectors() {
   const { api } = useApp();
   const list = useConnectorList();
-  const [save, saving] = useAction(
+  const [save] = useAction(
     async (d: ConnectorDraft, reviewed?: ReviewedConnector, reviewedEndpoints?: string[]) =>
       connectorWrite(
         api,
@@ -68,17 +57,32 @@ export function useConnectors() {
         }),
       ),
   );
-  const [setEnabled, changing] = useAction(
-    async ({ name, revision }: ReviewedConnector, enabled: boolean, automation: boolean) => {
-      if (!revision) throw new Error('Reopen the connector to review its current setup.');
-      return connectorWrite(api, api.call('connectors.setEnabled', { name, revision, enabled, automation }));
-    },
-  );
   const [remove, removing] = useAction(async ({ name, revision }: ReviewedConnector) => {
     if (!revision) throw new Error('Reopen the connector to review its current setup.');
     return connectorWrite(api, api.call('connectors.remove', { name, revision }));
   });
-  return { ...list, save, saving, setEnabled, changing, remove, removing };
+  return { ...list, save, remove, removing };
+}
+
+async function setEnabled(api: LiveApi, connector: Connector, enabled: boolean) {
+  const { name, revision } = connector;
+  if (!revision) throw new Error('Reopen Integrations and try again.');
+  const list = await connectorWrite(api, api.call('connectors.setEnabled', { name, revision, enabled }));
+  return list.find((c) => c.name === name) ?? { ...connector, enabled };
+}
+
+/** Turn on a server from where it is needed. */
+export function useTurnOn() {
+  const { api } = useApp();
+  return useAction((connector: Connector) => setEnabled(api, connector, true));
+}
+
+export function useConnectorSwitches() {
+  const { api } = useApp();
+  return useSwitches<Connector>(
+    (c) => c.name,
+    (c, enabled) => setEnabled(api, c, enabled),
+  );
 }
 
 /** A test's state: running, or what it found. Kept for the app's lifetime, per connector name. */
@@ -150,6 +154,8 @@ export function createConnectorActivity(api: LiveApi) {
       return () => watchers.delete(fn);
     },
     checks: () => checks,
+    /** What the test before a save found. */
+    record,
     receipt: (sessionId: string) => receipts.get(sessionId),
     observe: (list: Connector[]) => {
       known ??= configOf(list);
@@ -218,7 +224,7 @@ export function useConnectorChecks() {
         .catch(failed),
     [api],
   );
-  return { checks, test: activity.test, testDraft, observe: activity.observe };
+  return { checks, testDraft, record: activity.record, observe: activity.observe };
 }
 
 export const connectorProposalsStore = createLiveValue({
@@ -244,29 +250,4 @@ export function useStartConnectorSetup() {
     setTab('agent');
     overlays.closeSettings();
   };
-}
-
-/** One desktop snapshot shared by Integrations and Skills & guidance. No credentials in the cache. */
-export const pluginsStore = createLiveValue({
-  method: 'plugins.list',
-  params: {},
-  on: { 'plugins.changed': (plugins) => plugins },
-});
-
-export function usePlugins() {
-  return useLiveValue(pluginsStore);
-}
-
-export function usePluginActions() {
-  const { api } = useApp();
-  const [save, saving] = useAction(async (setup: ParsedParams<'plugins.save'>) => {
-    await api.call('plugins.save', setup);
-    return true;
-  });
-  const [remove, removing] = useAction(async (params: ParsedParams<'plugins.remove'>) => {
-    await api.call('plugins.remove', params);
-    return true;
-  });
-  const test = (setup: ParsedParams<'plugins.test'>) => api.call('plugins.test', setup).catch(failed);
-  return { save, remove, test, busy: saving || removing };
 }

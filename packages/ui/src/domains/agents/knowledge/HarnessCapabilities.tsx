@@ -74,9 +74,8 @@ function McpServers({ servers }: { servers: McpServerInfo[] }) {
               const check = m.scope === 'app' ? checks.get(m.name) : undefined;
               const health = m.skipped
                 ? ({ label: 'Skipped', tone: 'warn' } as const)
-                : !m.disabled && !check
-                  ? ({ label: 'Configured', tone: 'idle' } as const)
-                  : connectorHealth(!m.disabled, check);
+                : (connectorHealth({ enabled: !m.disabled }, check) ??
+                  ({ label: 'Configured', tone: 'idle' } as const));
               return (
                 <div
                   key={`${m.scope}:${m.name}`}

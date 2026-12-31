@@ -1,214 +1,301 @@
-import type { Automation, AutomationInput, AutomationProposal } from '@aieditor/shared';
-import { useState } from 'react';
-import { Modal, useNow } from '../../../design/index.ts';
+import {
+  type Automation,
+  type AutomationInput,
+  type AutomationProposal,
+  automationInput,
+  cadence,
+} from '@aieditor/shared';
+import { type RefObject, useRef, useState } from 'react';
+import { Icon, Modal, useNow } from '../../../design/index.ts';
 import type { Origin } from '../../../design/motion.ts';
 import { StatusNote } from '../../../design/StatusNote.tsx';
 import { useAgents } from '../../../domains/agents/data.ts';
-import { useAutomationProposal, useAutomations } from '../../../domains/automations/data.ts';
-import { IssueGrant } from '../../../domains/automations/IssueGrant.tsx';
-import { useConnectors } from '../../../domains/connectors/data.ts';
+import {
+  useAutomationProposal,
+  useAutomations,
+  useCreateProposal,
+} from '../../../domains/automations/data.ts';
+import { IntegrationMark } from '../../../domains/connectors/IntegrationMark.tsx';
+import { toolNeeds, toolOf } from '../../../domains/connectors/tools.ts';
 import { readyForProvider, setupReady } from '../../../domains/onboarding/logic.ts';
 import { MODES } from '../../../domains/sessions/logic.ts';
 import { useDefaultMode } from '../../../domains/settings/data.ts';
 import { useApp } from '../../../state/app.tsx';
-import { overlays } from '../../../state/overlays.ts';
 import { YoloConfirm } from '../Modes.tsx';
-import { AutomationEditor } from './AutomationEditor.tsx';
 import {
   agentLabel,
-  cadence,
-  connectorChoices,
+  type Draft,
   displayTime,
   draftNextTime,
-  issueSource,
-  NOTIFICATIONS,
-  sourceAvailable,
-  sourceName,
-  sources,
+  draftOf,
+  inputOf,
+  sameFields,
+  untilTime,
 } from './model.ts';
-import { Meta, SourceIcon, SourceMark } from './parts.tsx';
+import { Opening } from './Opening.tsx';
+import { PromptBox } from './PromptBox.tsx';
+import { NotSaved } from './parts.tsx';
+import { SceneLayer } from './Scene.tsx';
+import { markOpeningSeen, openingSeen } from './unsaved.ts';
+import { useHorizon } from './useHorizon.ts';
+import { useToolSetup } from './useToolSetup.tsx';
+import { When } from './When.tsx';
 import './automations.css';
 
-/** An agent's draft in the chat it came from. Only Create, here or in the editor, schedules anything. */
+/** An agent's draft in the chat it came from. Only the user's Create schedules anything. */
 export function AutomationOffer({ sessionId }: { sessionId: string }) {
-  const { proposal, answer, answering } = useAutomationProposal(sessionId);
+  const { proposal, dismiss, dismissing } = useAutomationProposal(sessionId);
+  /** Answered, but still on screen: being created, or playing its opening. */
+  const [held, setHeld] = useState<AutomationProposal>();
   const [saved, setSaved] = useState<Automation>();
-  const now = useNow(30_000, !!saved);
-  if (proposal)
+  const now = useNow(30_000);
+  const shown = held ?? proposal;
+  if (shown)
     return (
       <Offer
-        key={proposal.id}
-        proposal={proposal}
-        answering={answering}
-        onDismiss={() => void answer(proposal)}
-        onSave={async (input) => {
-          const result = await answer(proposal, input);
-          if (result?.job) setSaved(result.job);
+        key={shown.id}
+        proposal={shown}
+        now={now}
+        dismissing={dismissing}
+        onDismiss={() => void dismiss(shown)}
+        onHold={(hold) => setHeld(hold ? shown : undefined)}
+        onDone={(job) => {
+          setSaved(job);
+          setHeld(undefined);
         }}
       />
     );
   if (!saved) return null;
   return (
     <StatusNote title={`${saved.name} is scheduled`} tone="ok">
-      {cadence(saved.schedule)} · Next: {displayTime(saved.nextAt, now)}
+      {displayTime(saved.nextAt, now)}, {untilTime(saved.nextAt, now)}
     </StatusNote>
   );
 }
 
 function Offer({
   proposal,
-  answering,
+  now,
+  dismissing,
   onDismiss,
-  onSave,
+  onHold,
+  onDone,
 }: {
   proposal: AutomationProposal;
-  answering: boolean;
+  now: number;
+  dismissing: boolean;
   onDismiss: () => void;
-  onSave: (input: AutomationInput) => Promise<void>;
+  onHold: (hold: boolean) => void;
+  onDone: (job: Automation) => void;
 }) {
-  const { input } = proposal;
-  const { source } = input;
-  const { access, loaded, confirmed, error, retry, busy, setAccess } = useAutomations();
-  const { connectors } = useConnectors();
-  const { agents } = useAgents();
-  const { repos, labelOf } = useApp();
+  const [draft, setDraft] = useState(() => draftOf(proposal.input));
   const [editor, setEditor] = useState<{ origin: Origin | null }>();
   const [yolo, setYolo] = useState<AutomationInput>();
-  const now = useNow(30_000);
-  const info = readyForProvider(agents?.filter(setupReady) ?? [], input.provider, input.backend);
+  const [opening, setOpening] = useState<Automation>();
+  const { save, busy, error } = useCreateProposal();
+  const { jobs, loaded } = useAutomations();
+  const { agents } = useAgents();
+  const { repos, labelOf, toast } = useApp();
+  const tools = useToolSetup();
+  const card = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const prompt = useRef<HTMLParagraphElement>(null);
+
+  const info = readyForProvider(agents?.filter(setupReady) ?? [], draft.provider, draft.backend);
   const defaultMode = useDefaultMode(info?.backend);
-  const allowed = loaded ? sourceAvailable(source, access) : undefined;
-  const blocked = answering || busy || !confirmed;
-  const next = draftNextTime(input.schedule, now);
-  // The editor asks when Yolo is picked there. A draft that arrives in Yolo was never asked about.
-  const save = (edited: AutomationInput) => {
-    if (edited.mode === 'yolo' && input.mode === 'yolo') setYolo(edited);
-    else void onSave(edited);
+  const next = draftNextTime(draft.schedule, now);
+  const needs = toolNeeds(draft.integration, tools.connectors);
+  const repoOptions = repos.filter((r) => !r.hidden).map((r) => ({ id: r.id, label: labelOf(r) }));
+  const repoName = repoOptions.find((r) => r.id === draft.repoId)?.label ?? '';
+  const change = (nextDraft: (draft: Draft) => Draft) => setDraft(nextDraft);
+
+  const write = async (input: AutomationInput) => {
+    const isFirst = loaded && !jobs.length && !openingSeen();
+    setEditor(undefined);
+    onHold(true);
+    const ok = await save(
+      (job) => {
+        if (!isFirst) return onDone(job);
+        markOpeningSeen();
+        setOpening(job);
+      },
+      proposal,
+      input,
+    );
+    if (!ok) onHold(false);
   };
-  const integrations = (name?: string) =>
-    overlays.openIntegrations(name && connectors?.some((c) => c.name === name) ? name : undefined);
+  const create = () => {
+    const ready = tools.prepare(draft.integration, (name) =>
+      setDraft((d) => ({ ...d, integration: name, auto: false })),
+    );
+    if (!ready) return;
+    const input = automationInput.safeParse(inputOf(draft));
+    if (!input.success) return toast(input.error.issues[0]?.message ?? 'Check the fields.', 'error');
+    // Picking Yolo in the editor asks. A draft that arrived in Yolo was never asked about.
+    if (input.data.mode === 'yolo' && proposal.input.mode === 'yolo') setYolo(input.data);
+    else void write(input.data);
+  };
+
   return (
-    <div className="auto-offer stack gap-3" data-testid="automation-offer">
-      <div className="row gap-3">
-        <SourceMark source={source} />
-        <div className="stack grow min0">
-          <b>{input.name}</b>
-          <span className="sm t2">
-            {cadence(input.schedule)}
-            {next && ` · Next: ${displayTime(next, now)}`}
+    <div className="auto-scene auto-offer" ref={card} data-testid="automation-offer">
+      <div ref={body} className="auto-offer-body" inert={!!opening}>
+        <div className="row gap-3">
+          <IntegrationMark name={draft.integration} connectors={tools.connectors} />
+          <div className="grow">
+            <b>{inputOf(draft).name}</b>
+            <div className="sm t2">
+              {cadence(draft.schedule)}
+              {next && ` · ${untilTime(next, now)}`}
+            </div>
+          </div>
+        </div>
+        <p ref={prompt} className="auto-offer-prompt">
+          {draft.prompt}
+        </p>
+        <div className="auto-facts">
+          {draft.integration && (
+            <span className={needs ? 'warn-t' : undefined}>
+              <IntegrationMark name={draft.integration} connectors={tools.connectors} size="s" />
+              {toolOf(draft.integration, tools.connectors).label}
+              {needs && ` · ${needs}`}
+            </span>
+          )}
+          <span>
+            <Icon name="agent" size="s" />
+            {agentLabel(draft)}
+          </span>
+          <span className={(draft.mode ?? defaultMode) === 'yolo' ? 'bad-t' : undefined}>
+            <Icon name="shield" size="s" />
+            {draft.mode ? MODES[draft.mode].label : `${MODES[defaultMode].label} (default)`}
+          </span>
+          <span>
+            <Icon name="read" size="s" />
+            {repoName}
           </span>
         </div>
-      </div>
-      <p className="auto-offer-prompt m0">{input.prompt}</p>
-      <div>
-        <Meta icon="agent" label="Agent">
-          {agentLabel(input)}
-        </Meta>
-        <Meta icon="shield" label="Approval mode">
-          <span className={(input.mode ?? defaultMode) === 'yolo' ? 'bad-t' : undefined}>
-            {input.mode ? MODES[input.mode].label : `Your default (${MODES[defaultMode].label})`}
-          </span>
-        </Meta>
-        {source.kind !== 'none' && (
-          <Meta icon={<SourceIcon source={source} />} label={issueSource(source) ? 'Issues' : 'Connection'}>
-            {issueSource(source) ? `${sources[source.kind].label} · ${source.project}` : sourceName(source)}
-          </Meta>
+        {error && !busy && (
+          <NotSaved reason={error} onRetry={create}>
+            Not created. The draft is still here.
+          </NotSaved>
         )}
-        <Meta icon="bell" label="Notify">
-          {NOTIFICATIONS[input.notify]}
-        </Meta>
-        {allowed === false &&
-          (issueSource(source) ? (
-            <Meta icon="link" label="Issue reads for all automations">
-              <IssueGrant service={source.kind} granted={false} disabled={blocked} setAccess={setAccess} />
-            </Meta>
-          ) : (
-            <div className="auto-access">
-              Access off
+        <div className="row wrap gap-2">
+          <span className="sp" />
+          <button type="button" className="btn ghost sm" disabled={busy || dismissing} onClick={onDismiss}>
+            Dismiss
+          </button>
+          <button
+            type="button"
+            className="btn sm"
+            disabled={busy || dismissing}
+            onClick={(e) => setEditor({ origin: e.detail ? e.currentTarget.getBoundingClientRect() : null })}
+          >
+            Edit
+          </button>
+          <button
+            type="button"
+            className="btn sm pri"
+            disabled={busy || dismissing || !tools.connectors}
+            aria-busy={busy}
+            onClick={create}
+          >
+            {busy ? 'Creating…' : 'Create'}
+          </button>
+        </div>
+      </div>
+      <SceneLayer ref={layer}>
+        {opening && (
+          <SmallOpening
+            job={opening}
+            repo={repoName}
+            connectors={tools.connectors}
+            card={card}
+            layer={layer}
+            editor={body}
+            box={prompt}
+            onDone={() => onDone(opening)}
+          />
+        )}
+      </SceneLayer>
+      {editor && (
+        <Modal
+          title="Edit automation"
+          origin={editor.origin}
+          width={720}
+          closeButton
+          onClose={() => setEditor(undefined)}
+        >
+          <form
+            className="auto-dialog"
+            onSubmit={(e) => {
+              e.preventDefault();
+              create();
+            }}
+          >
+            <input
+              className="auto-name"
+              aria-label="Name"
+              placeholder="Name"
+              maxLength={100}
+              value={draft.name}
+              onChange={(e) => {
+                const name = e.currentTarget.value;
+                change((d) => ({ ...d, name }));
+              }}
+            />
+            <PromptBox
+              draft={draft}
+              agents={agents ?? null}
+              repos={repoOptions}
+              tools={tools}
+              onChange={change}
+            />
+            <div className="auto-when">
+              <When schedule={draft.schedule} onChange={(schedule) => change((d) => ({ ...d, schedule }))} />
+              <button type="submit" className="btn pri auto-create" disabled={busy || !tools.connectors}>
+                Create
+              </button>
+            </div>
+            {!sameFields(draft, proposal.input) && (
               <button
                 type="button"
                 className="btn ghost sm"
-                onClick={() => integrations(source.kind === 'mcp' ? source.name : undefined)}
+                onClick={() => setDraft(draftOf(proposal.input))}
               >
-                Manage access
+                Undo changes
               </button>
-            </div>
-          ))}
-      </div>
-      <div className="row wrap gap-2">
-        <span className="sp" />
-        <button type="button" className="btn sm" disabled={answering} onClick={onDismiss}>
-          Dismiss
-        </button>
-        <button
-          type="button"
-          className="btn sm"
-          disabled={answering}
-          onClick={(event) =>
-            setEditor({ origin: event.detail ? event.currentTarget.getBoundingClientRect() : null })
-          }
-        >
-          Edit
-        </button>
-        <button
-          type="button"
-          className="btn sm pri"
-          disabled={blocked || !allowed}
-          aria-busy={answering}
-          onClick={() => save(input)}
-        >
-          {answering ? 'Saving…' : 'Create'}
-        </button>
-      </div>
-      {editor && (
-        <Modal
-          bare
-          title="Edit automation"
-          origin={editor.origin}
-          width={960}
-          className="auto-dialog"
-          onClose={() => setEditor(undefined)}
-        >
-          <div className="automations">
-            <div className="auto-wrap">
-              <AutomationEditor
-                agents={agents}
-                existing={undefined}
-                startingDraft={input}
-                repos={repos.filter((r) => !r.hidden).map((r) => ({ id: r.id, label: labelOf(r) }))}
-                connectors={connectorChoices(connectors, access)}
-                installed={connectors}
-                access={loaded ? access : undefined}
-                accessError={error}
-                onRetry={retry}
-                onAccess={setAccess}
-                busy={blocked}
-                saving={answering}
-                onCancel={() => setEditor(undefined)}
-                onIntegrations={integrations}
-                onSave={save}
-              />
-            </div>
-          </div>
+            )}
+          </form>
         </Modal>
       )}
+      {tools.dialog}
       {yolo && (
         <YoloConfirm
           automation
           title={yolo.name}
           provider={yolo.provider}
-          native={
-            readyForProvider(agents?.filter(setupReady) ?? [], yolo.provider, yolo.backend)?.modes.find(
-              (row) => row.mode === 'yolo',
-            )?.native
-          }
+          native={info?.modes.find((row) => row.mode === 'yolo')?.native}
           onCancel={() => setYolo(undefined)}
           onConfirm={() => {
             setYolo(undefined);
-            void onSave(yolo);
+            void write(yolo);
           }}
         />
       )}
     </div>
   );
+}
+
+/** The horizon exists only while it plays, so an ordinary draft costs no canvas. */
+function SmallOpening({
+  job,
+  card,
+  layer,
+  ...opening
+}: Omit<Parameters<typeof Opening>[0], 'horizon' | 'small'> & {
+  card: RefObject<HTMLDivElement | null>;
+  layer: RefObject<HTMLDivElement | null>;
+}) {
+  const horizon = useHorizon(card, layer, { next: job.nextAt, base: 0.5, rise: 0, small: true });
+  return horizon ? <Opening {...opening} job={job} horizon={horizon} small /> : null;
 }

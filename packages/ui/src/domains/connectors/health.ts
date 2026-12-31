@@ -1,17 +1,15 @@
-import type { ConnectorCheck } from '@aieditor/shared';
+import type { Connector, ConnectorCheck } from '@aieditor/shared';
 import type { CheckState } from './data.ts';
 
-export function connectorHealth(enabled: boolean, check?: CheckState) {
-  if (!enabled) return { label: 'Off', tone: 'idle' } as const;
-  if (!check) return { label: 'Not verified', tone: 'idle' } as const;
-  if (check === 'testing') return { label: 'Testing…', tone: 'run' } as const;
-  if (check.ok) {
-    if (check.tools === null) return { label: 'Connected', tone: 'ok' } as const;
-    const count = check.tools.length;
-    return { label: `Connected · ${count} ${count === 1 ? 'tool' : 'tools'}`, tone: 'ok' } as const;
-  }
+/** What a row says about a server. Nothing when it has not been used or checked since the app started. */
+export function connectorHealth(c: Pick<Connector, 'enabled' | 'keyRejected'>, check?: CheckState) {
+  if (!c.enabled) return { label: 'Off', tone: 'idle' } as const;
+  if (c.keyRejected) return { label: 'Key rejected', tone: 'warn' } as const;
+  if (!check) return;
+  if (check === 'testing') return { label: 'Connecting…', tone: 'run' } as const;
+  if (check.ok) return { label: 'Connected', tone: 'ok' } as const;
   if (check.kind === 'sign_in') return { label: 'Sign-in needed', tone: 'warn' } as const;
-  return { label: 'Connection failed', tone: 'warn' } as const;
+  return { label: 'No answer', tone: 'warn' } as const;
 }
 
 /** A failed sign-in probe on an uncredentialed HTTP server can be resolved by the agent's CLI. */
@@ -19,6 +17,6 @@ export function canSaveConnector(
   check: ConnectorCheck | null | undefined,
   remote: boolean,
   hasKeys: boolean,
-): boolean {
+): check is ConnectorCheck {
   return !!check && (check.ok || (check.kind === 'sign_in' && remote && !hasKeys));
 }
