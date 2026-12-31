@@ -37,7 +37,7 @@ export const HTTP_HOOK_EVENTS = [
 const TOOL_EVENTS = new Set(['PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure']);
 
 /** Read-only hub tools run without a prompt; spawn approval is enforced by the daemon anyway (§4.4). */
-export const HUB_PREALLOWED = ['list_sessions', 'read_session', 'wait'].map(
+export const HUB_PREALLOWED = ['list_sessions', 'read_session', 'wait', 'list_automations'].map(
   (t) => `mcp__${HUB_MCP_NAME}__${t}`,
 );
 

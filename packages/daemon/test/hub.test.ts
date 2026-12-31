@@ -162,6 +162,8 @@ describe('hub MCP server through the stdio shim', () => {
     expect(list.tools.map((t) => t.name).sort()).toEqual(
       [
         'add_connector',
+        'create_automation',
+        'list_automations',
         'answer_permission',
         'app_guide',
         'dev_preview',

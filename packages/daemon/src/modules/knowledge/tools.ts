@@ -170,7 +170,7 @@ function connectorInfo(c: Connector, supports?: RemoteMcpSupport): McpServerInfo
   return {
     name: c.name,
     transport: c.transport,
-    source: c.plugin ? `${APP_NAME} plugin · ${c.plugin.id}` : `connected in ${APP_NAME}`,
+    source: `connected in ${APP_NAME}`,
     scope: 'app',
     ...(d ? { detail: d } : {}),
     ...(c.enabled ? {} : { disabled: true }),

@@ -47,6 +47,7 @@ import { XtermView } from '../../../domains/terminal/XtermView.tsx';
 import { UsageStrip } from '../../../domains/usage/UsageStrip.tsx';
 import { useUsageInspector } from '../../../domains/usage/useUsageInspector.ts';
 import { useApp } from '../../../state/app.tsx';
+import { AutomationOffer } from '../automations/AutomationOffer.tsx';
 import { Composer, type ComposerHandle, type ComposerImage } from '../Composer.tsx';
 import { useDraftSends } from '../draftSends.ts';
 import { FinishBar, useFinishBar } from '../FinishBar.tsx';
@@ -227,6 +228,7 @@ export function NativeSessionView({
           />
         </div>
         {desktop && <ConnectorOffer sessionId={s.id} />}
+        {desktop && <AutomationOffer sessionId={s.id} />}
         {canTrack(s) && <TaskOffer session={s} task={s.task} />}
         {tracking && (
           <TaskEditor

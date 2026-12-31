@@ -1,7 +1,6 @@
 import type { Connector, ConnectorCheck, ConnectorProposal } from '@aieditor/shared';
 import { expect, it } from 'vitest';
 import { FakeApi, flush } from '../../../test/support/fakeApi.ts';
-import { automationStore } from '../automations/data.ts';
 import { connectorProposalsStore, connectorsStore, connectorWrite, createConnectorActivity } from './data.ts';
 import { EMPTY_DRAFT } from './logic.ts';
 
@@ -148,8 +147,8 @@ it.each(['remove', 'replace', 'reconnect'] as const)(
 );
 
 it('recovers a missed connector event without rolling back a later revocation', async () => {
-  const granted = { ...docs, name: 'posthog', revision: 'granted', automation: true };
-  const revoked = { ...granted, revision: 'revoked', automation: false };
+  const granted = { ...docs, name: 'posthog', revision: 'granted' };
+  const revoked = { ...granted, revision: 'revoked' };
   const api = new FakeApi().answer('connectors.list', () => [revoked]);
   api.state = 'open';
   const store = connectorsStore(api);
@@ -168,24 +167,16 @@ it('recovers a missed connector event without rolling back a later revocation', 
   off();
 });
 
-it('refreshes both retained snapshots if the user leaves before a grant is confirmed', async () => {
-  const granted = { ...docs, name: 'posthog', revision: 'granted', automation: true };
-  let mcp: string[] = [];
-  const api = new FakeApi()
-    .answer('connectors.list', () => (mcp.length ? [granted] : []))
-    .answer('automations.list', () => ({
-      jobs: [],
-      runs: [],
-      access: { sentry: false, github: false, mcp },
-    }));
+it('still catches up a screen the user left before the change event arrived', async () => {
+  const granted = { ...docs, name: 'posthog', revision: 'granted' };
+  let list: Connector[] = [];
+  const api = new FakeApi().answer('connectors.list', () => list);
   api.state = 'open';
   const connectors = connectorsStore(api);
-  const schedules = automationStore(api);
-  const leave = [connectors.subscribe(() => {}), schedules.subscribe(() => {})];
+  const leave = connectors.subscribe(() => {});
   await flush();
-  for (const off of leave) off();
-  mcp = ['posthog'];
+  leave();
+  list = [granted];
   await connectorWrite(api, Promise.resolve([granted]));
   expect(connectors.getSnapshot().data).toEqual([granted]);
-  expect(schedules.getSnapshot().data?.access.mcp).toEqual(mcp);
 });

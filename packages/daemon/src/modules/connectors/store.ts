@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'node:util';
 import {
   CONNECTOR_NAME_RE,
   CONNECTOR_TRANSPORTS,
@@ -18,8 +17,6 @@ import type { McpServerLaunch } from '../agents/backend.ts';
 export interface StoredConnector {
   /** Identity of a saved manual entry, renewed by add and replace. Older entries may omit it. */
   generation?: string;
-  plugin?: Connector['plugin'];
-  automation?: boolean;
   name: string;
   enabled: boolean;
   transport: ConnectorTransport;
@@ -41,9 +38,7 @@ const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 export function toPublic(c: StoredConnector): Connector {
   return {
     name: c.name,
-    ...(c.plugin ? { plugin: c.plugin } : {}),
     enabled: c.enabled,
-    ...(c.automation ? { automation: true } : {}),
     transport: c.transport,
     ...(c.transport === 'stdio' ? { command: c.command, args: c.args ?? [] } : { url: c.url }),
     env: Object.keys(c.env),
@@ -59,7 +54,7 @@ export function toLaunch(
   const out: McpServerLaunch[] = [];
   for (const c of list) {
     if (scope && !scope.names.includes(c.name)) continue;
-    if (!canLaunchConnector(c, scope?.automation ? 'automation' : 'chat')) continue;
+    if (!canLaunchConnector(c)) continue;
     if (c.transport === 'stdio' && c.command)
       out.push({ name: c.name, transport: 'stdio', command: c.command, args: c.args ?? [], env: c.env });
     else if (c.transport !== 'stdio' && c.url)
@@ -103,7 +98,6 @@ export function saveInto(
   const at = replaces === undefined ? -1 : list.findIndex((c) => c.name === replaces);
   if (replaces !== undefined && at < 0) fail('not_found', `No connector named ${replaces}`);
   const old = list[at];
-  if (old?.plugin) fail('conflict', 'Manage this server through its plugin.');
   if (sameName(input.name, HUB_MCP_NAME)) fail('bad_request', `${HUB_MCP_NAME} is the app’s own server`);
   if (list.some((c, i) => i !== at && sameName(c.name, input.name)))
     fail('conflict', `There is already a connector named ${input.name}`);
@@ -154,11 +148,6 @@ export function saveInto(
       headers: values(input.headers, old?.url === url ? old.headers : {}, 'header'),
     };
   }
-  // A changed endpoint or credential requires a fresh automation grant.
-  if (old?.automation) {
-    const { generation: _generation, automation: _automation, ...previous } = old;
-    if (isDeepStrictEqual(previous, { ...next, enabled: old.enabled })) next.automation = true;
-  }
   return at < 0 ? [...list, next] : list.map((c, i) => (i === at ? next : c));
 }
 
@@ -180,7 +169,6 @@ export function normalizeStored(raw: unknown): StoredConnector[] {
     if (!transport) continue;
     const base = {
       name,
-      ...(it.automation === true ? { automation: true } : {}),
       enabled: it.enabled !== false,
       transport,
       ...(typeof it.generation === 'string' ? { generation: it.generation } : {}),

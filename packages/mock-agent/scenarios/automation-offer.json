@@ -1,0 +1,28 @@
+{
+  "name": "automation-offer",
+  "title": "Weekly security check",
+  "summary": "Look at what automations can use, then leave a draft for the user to review.",
+  "screens": ["ag-chat"],
+  "steps": [
+    {
+      "type": "hub",
+      "tool": "list_automations",
+      "title": "Check automations and connections",
+      "save": "current",
+      "args": {}
+    },
+    {
+      "type": "hub",
+      "tool": "create_automation",
+      "title": "Draft a weekly security check",
+      "args": {
+        "name": "Weekly security check",
+        "prompt": "List the open code scanning, Dependabot and secret scanning alerts with gh api. Read only: change nothing and dismiss nothing.\n\nStart with the count by severity, then the smallest fix for each.",
+        "schedule": { "every": "week", "weekday": "Monday", "time": "08:00" },
+        "provider": "codex",
+        "mode": "yolo"
+      }
+    },
+    { "type": "text", "text": "The draft is ready. Check it and choose Create." }
+  ]
+}

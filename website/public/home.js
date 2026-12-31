@@ -87,7 +87,7 @@ const slides = {
     'Staged fix',
     'Only the zero-visit check is staged. The weekly comparison is still in the working tree.',
   ],
-  integrations: ['Shared MCP', 'Discover and configure MCP servers and reusable plugins for your agents.'],
+  integrations: ['Shared MCP', 'Discover and configure MCP servers for your agents.'],
   automations: ['Automations', 'Schedule a brief with the right context, then decide when to send it.'],
   github: ['GitHub triage', 'Review open GitHub issues each morning and draft next steps.'],
   sentry: ['Sentry errors', 'Check unresolved production issues every six hours and surface regressions.'],

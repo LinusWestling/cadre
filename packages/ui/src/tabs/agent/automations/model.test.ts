@@ -1,141 +1,212 @@
-import { type Automation, type AutomationRun, nextAutomationTime } from '@aieditor/shared';
-import { describe, expect, it } from 'vitest';
 import {
-  applyTemplate,
-  automationDraft,
-  canContinue,
+  type Automation,
+  type AutomationRun,
+  automationInput,
+  nextAutomationTime,
+  type SessionState,
+  type SessionSummary,
+} from '@aieditor/shared';
+import { describe, expect, it } from 'vitest';
+import { knownTools } from '../../../domains/connectors/tools.ts';
+import {
   changeScheduleKind,
+  type Draft,
+  displayTime,
   draftNextTime,
-  finishOnOrigin,
+  draftOf,
+  inputOf,
   inVisibleRepos,
-  runTitle,
-  sourceName,
-  stepHours,
+  nameFromPrompt,
+  newDraft,
+  runStatus,
+  sameFields,
   supportedMode,
-  templates,
+  untilTime,
+  writePrompt,
 } from './model.ts';
 
-describe('automation editor', () => {
-  it('fills all four presets and resolves the installed PostHog connection', () => {
-    const draft = automationDraft('storefront', { provider: 'claude' });
-    const presets = templates.map((template) => applyTemplate(draft, template, ['PostHog-prod']));
-    expect(presets.map(({ schedule }) => schedule.kind)).toEqual(['interval', 'monthly', 'daily', 'weekly']);
-    expect(presets.map(({ notify }) => notify)).toEqual(['findings', 'always', 'findings', 'always']);
-    expect(presets.map(({ source }) => source)).toEqual([
-      { kind: 'sentry', project: '' },
-      { kind: 'mcp', name: 'PostHog-prod' },
-      { kind: 'github', project: '' },
-      { kind: 'none' },
-    ]);
-    for (const preset of presets) {
-      expect(preset.prompt.length).toBeGreaterThan(35);
-      expect(preset.repoId).toBe('storefront');
-      expect(preset.provider).toBe('claude');
-    }
+const HOUR = 3_600_000;
+const base = (): Draft => ({
+  ...newDraft({ repoId: 'storefront', provider: 'codex' }),
+  name: 'Morning triage',
+  prompt: 'Triage the new issues',
+});
+
+describe('what the editor saves', () => {
+  it('names an automation after the first words of its prompt', () => {
+    expect(nameFromPrompt('  Triage new Sentry issues.\nThen label them!  ')).toBe(
+      'Triage new Sentry issues',
+    );
+    expect(nameFromPrompt('Check the deploy, then tell me\nwhat broke')).toBe('Check the deploy, then tell');
+    // Not cut off in the middle of a thought.
+    expect(nameFromPrompt('Look at new crashes in Sentry since yesterday')).toBe('Look at new crashes');
+    expect(nameFromPrompt('The')).toBe('The');
+    expect(nameFromPrompt('')).toBe('');
+    expect(nameFromPrompt('x'.repeat(150))).toHaveLength(100);
   });
 
-  it('distinguishes multiple PostHog connections and requires a choice', () => {
-    const names = ['posthog-prod', 'posthog-test'];
-    expect(names.map((name) => sourceName({ kind: 'mcp', name }))).toEqual(names);
-    const draft = applyTemplate(automationDraft('store'), templates[1], names);
-    expect(draft.source).toEqual({ kind: 'mcp', name: '' });
+  it('saves an empty name as the prompt’s first words, and never saves its own bookkeeping', () => {
+    const draft: Draft = { ...base(), name: '   ', integration: 'sentry', auto: true };
+    const saved = inputOf(draft);
+    expect(saved.name).toBe('Triage the new issues');
+    expect(saved).not.toHaveProperty('auto');
+    expect(saved.integration).toBe('sentry');
+    expect(inputOf({ ...draft, name: '  Morning triage  ' }).name).toBe('Morning triage');
+    // No integration chosen is no integration in the saved automation.
+    expect(inputOf({ ...draft, integration: undefined })).not.toHaveProperty('integration');
+  });
+
+  it('can be saved again after editing a saved automation', () => {
+    const saved = { ...inputOf(base()), id: 'one', revision: 3, nextAt: 1 };
+    expect(automationInput.safeParse(inputOf(draftOf(saved))).error).toBeUndefined();
+  });
+
+  it('keeps what is typed when it names no integration', () => {
+    const typed = writePrompt(base(), 'Tidy the changelog', knownTools([]));
+    expect(typed).toEqual({ ...base(), prompt: 'Tidy the changelog' });
+    const picked = { ...base(), integration: 'sentry', auto: false };
+    expect(writePrompt(picked, 'Tidy it', knownTools([])).prompt).toBe('Tidy it');
+  });
+
+  it('picks the integration the prompt names, and leaves a choice made by hand', () => {
+    const tools = knownTools([]);
+    const empty = newDraft({ repoId: 'storefront', provider: 'codex' });
+    const typed = writePrompt(empty, 'Triage Sentry issues', tools);
+    expect(typed).toMatchObject({ prompt: 'Triage Sentry issues', integration: 'sentry', auto: true });
+    expect(writePrompt(typed, 'Triage the issues', tools).integration).toBeUndefined();
+    const byHand: Draft = { ...empty, prompt: 'Triage Sentry issues', integration: 'posthog', auto: false };
+    expect(writePrompt(byHand, 'Triage Sentry issues', tools)).toMatchObject({ integration: 'posthog' });
+  });
+
+  it('sees no change when only the switch differs', () => {
+    const a = base();
+    expect(sameFields(a, { ...a, enabled: false })).toBe(true);
+    expect(sameFields(a, { ...a, auto: true })).toBe(true);
+    expect(sameFields(a, { ...a, prompt: 'Something else' })).toBe(false);
+    expect(sameFields(a, { ...a, name: 'Something else' })).toBe(false);
+    expect(sameFields(a, { ...a, integration: 'sentry' })).toBe(false);
+    expect(sameFields(a, { ...a, schedule: { ...a.schedule, time: '09:00' } })).toBe(false);
+    expect(sameFields(a, { ...a, schedule: { ...a.schedule, kind: 'daily' } })).toBe(false);
+  });
+});
+
+describe('when the next run is', () => {
+  const now = new Date(2026, 11, 30, 12).getTime();
+  const weekly = newDraft({ repoId: 'storefront', provider: 'codex' }).schedule;
+  const interval = changeScheduleKind(weekly, 'interval');
+
+  it('uses the shared clock calculation', () => {
+    const monthly = { ...changeScheduleKind(weekly, 'monthly'), day: 28 };
+    expect(draftNextTime(weekly, now)).toBe(nextAutomationTime(weekly, now));
+    expect(draftNextTime(monthly, now)).toBe(nextAutomationTime(monthly, now));
+    expect(draftNextTime(interval, now)).toBe(now + 6 * HOUR);
+    expect(changeScheduleKind({ ...monthly, time: '' }, 'interval').time).toBe('08:00');
+  });
+
+  it('has none while a field is empty or out of range', () => {
+    for (const hours of [0, 721, 2.5, Number.NaN])
+      expect(draftNextTime({ ...interval, hours }, now), String(hours)).toBeNull();
+    for (const time of ['', '24:00', '8:00', '08:60'])
+      expect(draftNextTime({ ...weekly, time }, now), time).toBeNull();
   });
 
   it('keeps the existing deadline when editing a running interval', () => {
-    const schedule = changeScheduleKind(automationDraft('store').schedule, 'interval');
-    const saved = { ...automationDraft('store'), id: 'job', revision: 2, schedule, nextAt: 120000 };
-    expect(draftNextTime(schedule, 60000, saved)).toBe(saved.nextAt);
-    expect(draftNextTime({ ...schedule, hours: 2 }, 60000, saved)).toBe(7260000);
-    expect(draftNextTime(schedule, 60000, { ...saved, enabled: false })).toBe(21660000);
-  });
-
-  it('uses the shared clock calculation and handles empty or out-of-range hours', () => {
-    const now = new Date(2026, 11, 30, 12).getTime();
-    const weekly = automationDraft('storefront').schedule;
-    const monthly = { ...changeScheduleKind(weekly, 'monthly'), day: 28 };
-    const interval = changeScheduleKind(weekly, 'interval');
-    expect(draftNextTime(weekly, now)).toBe(nextAutomationTime(weekly, now));
-    expect(draftNextTime(monthly, now)).toBe(nextAutomationTime(monthly, now));
-    expect(draftNextTime(interval, now)).toBe(now + 6 * 3_600_000);
-    expect(draftNextTime({ ...interval, hours: 0 }, now)).toBeNull();
-    expect(draftNextTime({ ...interval, hours: 721 }, now)).toBeNull();
-    expect(draftNextTime({ ...monthly, time: '' }, now)).toBeNull();
-    expect(stepHours(1, -1)).toBe(1);
-    expect(stepHours(720, 1)).toBe(720);
-    expect(changeScheduleKind({ ...monthly, time: '' }, 'interval').time).toBe('08:00');
+    const saved: Automation = {
+      ...inputOf(base()),
+      id: 'job',
+      revision: 2,
+      schedule: interval,
+      nextAt: 120000,
+    };
+    expect(draftNextTime(interval, 60000, saved)).toBe(saved.nextAt);
+    expect(draftNextTime({ ...interval, hours: 2 }, 60000, saved)).toBe(7260000);
+    expect(draftNextTime(interval, 60000, { ...saved, enabled: false })).toBe(21660000);
   });
 });
 
-describe('automation run navigation', () => {
-  const job: Automation = {
-    ...automationDraft('storefront', {
-      source: { kind: 'sentry', project: 'shop/web' },
-      name: 'Production issues',
-    }),
-    id: 'automation',
-    revision: 1,
-    nextAt: 1,
-  };
+describe('saying when', () => {
+  const now = new Date(2026, 0, 14, 9, 30).getTime();
+  const at = (day: number, hour = 8, minute = 0) => new Date(2026, 0, 14 + day, hour, minute).getTime();
+
+  it('names the day the way a person would', () => {
+    expect(displayTime(at(0), now)).toBe('Today 08:00');
+    expect(displayTime(at(1), now)).toBe('Tomorrow 08:00');
+    expect(displayTime(at(-1), now)).toBe('Yesterday 08:00');
+    const weekday = new Date(at(2));
+    expect(displayTime(at(2), now)).toBe(`${weekday.toLocaleDateString('en', { weekday: 'long' })} 08:00`);
+    const far = new Date(at(20));
+    expect(displayTime(at(20), now)).toBe(
+      `${far.getDate()} ${far.toLocaleDateString('en', { month: 'short' })} 08:00`,
+    );
+    expect(displayTime(at(0, 21, 5), now)).toBe('Today 21:05');
+  });
+
+  it('counts down in the largest unit that still helps', () => {
+    expect(untilTime(now, now)).toBe('now');
+    expect(untilTime(now + 20_000, now)).toBe('now');
+    expect(untilTime(now - 5 * 60_000, now)).toBe('now');
+    expect(untilTime(now + 40 * 60_000, now)).toBe('in 40 min');
+    expect(untilTime(now + 3 * HOUR, now)).toBe('in 3 h');
+    expect(untilTime(now + (3 * 24 + 17) * HOUR, now)).toBe('in 3 d 17 h');
+    expect(untilTime(now + (10 * 24 + 5) * HOUR, now)).toBe('in 10 d');
+  });
+});
+
+describe('what a run is doing', () => {
   const run: AutomationRun = {
-    job,
     id: 'run',
+    automationId: 'job',
     at: 1,
-    preview: false,
-    count: 2,
-    context: 'WEB-1 · Checkout crash\nWEB-2 · Session expiry',
-    status: 'ready',
+    status: 'started',
+    sessionId: 'chat',
   };
-
-  it('uses actual issue counts and preserves access to issues already collected', () => {
-    const access = { github: false, sentry: false, mcp: [] };
-    expect(runTitle(run)).toBe('2 open issues');
-    expect(runTitle({ ...run, count: 1 })).toBe('1 open issue');
-    expect(canContinue(run, access)).toBe(true);
-    expect(canContinue({ ...run, status: 'failed' }, access)).toBe(false);
+  const session = (state: SessionState): SessionSummary => ({
+    id: 'chat',
+    repoId: 'storefront',
+    worktreePath: '/storefront',
+    provider: 'codex',
+    backend: 'codex-acp',
+    title: 'chat',
+    state,
+    mode: 'ask',
+    origin: 'user',
+    depth: 0,
+    autoDelegate: false,
+    createdAt: '2026-01-14T08:00:00.000Z',
+    updatedAt: '2026-01-14T08:00:00.000Z',
   });
 
-  it('requires current MCP access before continuing in chat', () => {
-    const mcpRun: AutomationRun = { ...run, job: { ...job, source: { kind: 'mcp', name: 'posthog' } } };
-    expect(canContinue(mcpRun, { github: false, sentry: false, mcp: [] })).toBe(false);
-    expect(canContinue(mcpRun, { github: false, sentry: false, mcp: ['posthog'] })).toBe(true);
+  it.each([
+    ['starting', 'Working', 'think'],
+    ['running', 'Working', 'think'],
+    ['waiting', 'Needs your approval', 'wait'],
+    ['login-needed', 'Needs you to sign in', 'wait'],
+    ['paused', 'Waiting for your plan’s limit', 'wait'],
+    ['error', 'Stopped by an error', 'failed'],
+    ['stopped', 'Stopped', 'rest'],
+    ['idle', 'Finished', 'done'],
+    ['done', 'Finished', 'done'],
+  ] as const)('says a %s session is: %s', (state, label, shape) => {
+    expect(runStatus(run, [session(state)])).toMatchObject({ label, shape });
   });
 
-  it('filters a historical run when its repository is hidden or missing', () => {
-    const hidden = { ...run, job: { ...job, repoId: 'private' } };
-    expect(inVisibleRepos([run, hidden], [{ id: 'storefront' }], (item) => item.job.repoId)).toEqual([run]);
+  it('is over when the run has no session, and never started when it failed', () => {
+    expect(runStatus(run, [])).toEqual({ label: 'Finished', shape: 'done' });
+    expect(runStatus({ ...run, sessionId: undefined }, [])).toEqual({ label: 'Finished', shape: 'done' });
+    expect(runStatus({ ...run, status: 'failed' }, [session('running')])).toEqual({
+      label: 'Did not start',
+      shape: 'failed',
+      tone: 'err',
+    });
   });
 
-  it('discards a delayed preview after leaving and reopening the same automation', async () => {
-    const origin = { kind: 'detail', id: job.id };
-    const reopened = { ...origin };
-    const destination = { kind: 'run', id: run.id };
-    const reply = Promise.resolve(destination);
-    expect(finishOnOrigin(reopened, origin, await reply)).toBe(reopened);
-    expect(finishOnOrigin(origin, origin, await reply)).toBe(destination);
+  it('is working from the moment it starts, whatever its session says', () => {
+    expect(runStatus({ ...run, status: 'starting' }, [])).toMatchObject({ label: 'Working' });
+    expect(runStatus({ ...run, status: 'starting' }, [session('done')])).toMatchObject({ label: 'Working' });
+    expect(runStatus(run, [session('idle'), { ...session('running'), id: 'other' }])).toMatchObject({
+      label: 'Finished',
+    });
   });
-});
-
-it('matches a template by its own provider and keeps the configured name for grants', () => {
-  const source = { kind: 'mcp' as const, name: 'sentry' };
-  const template = { ...templates[1], source };
-  const draft = automationDraft('store');
-  expect(applyTemplate(draft, template, ['posthog', 'sentry-prod']).source).toEqual({
-    kind: 'mcp',
-    name: 'sentry-prod',
-  });
-  expect(applyTemplate(draft, template, ['posthog']).source).toEqual({ kind: 'mcp', name: '' });
-  expect(
-    applyTemplate(
-      draft,
-      templates[1],
-      ['analytics'],
-      [{ name: 'analytics', url: 'https://mcp.posthog.com/mcp' }],
-    ).source,
-  ).toEqual({ kind: 'mcp', name: 'analytics' });
-  expect(
-    applyTemplate(draft, templates[1], ['posthog'], [{ name: 'posthog', url: 'https://mcp.sentry.dev/mcp' }])
-      .source,
-  ).toEqual({ kind: 'mcp', name: '' });
 });
 
 it('drops a mode the newly picked agent lacks and keeps one it has', () => {
@@ -148,4 +219,11 @@ it('drops a mode the newly picked agent lacks and keeps one it has', () => {
   expect(supportedMode('yolo', info)).toBeUndefined();
   expect(supportedMode('ask', info)).toBe('ask');
   expect(supportedMode('yolo', undefined)).toBe('yolo');
+});
+
+it('filters a historical run when its repository is hidden or missing', () => {
+  const job = inputOf(base());
+  const hidden: Automation = { ...job, repoId: 'private', id: 'hidden', revision: 1, nextAt: 1 };
+  const shown: Automation = { ...job, id: 'shown', revision: 1, nextAt: 1 };
+  expect(inVisibleRepos([shown, hidden], [{ id: 'storefront' }], (item) => item.repoId)).toEqual([shown]);
 });

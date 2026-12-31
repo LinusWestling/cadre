@@ -21,7 +21,7 @@ export const SETTINGS_SECTIONS = [
     'integrations',
     'link',
     'Integrations',
-    'Manage MCP connections, plugins and automation access.',
+    'Tools and services your agents can use, in chats and automations.',
     'Tools & guidance',
   ],
   ['remote', 'phone', 'Remote & devices', 'Connect another device to this computer.', 'Devices'],

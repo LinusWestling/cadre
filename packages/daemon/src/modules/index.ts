@@ -6,7 +6,7 @@ import { registerAutomations } from './automations/index.ts';
 import { registerConnectors } from './connectors/index.ts';
 import { registerDevServer } from './devserver/index.ts';
 import { registerFs } from './fs/index.ts';
-import { recentIssues, registerGit } from './git/index.ts';
+import { registerGit } from './git/index.ts';
 import { registerHub } from './hub/index.ts';
 import { registerKnowledge } from './knowledge/index.ts';
 import { registerPreview } from './preview/index.ts';
@@ -40,11 +40,12 @@ export function registerModules(
   // Usage first: the hub shows its plan windows in list_agents.
   const usage = registerUsage(router, ctx);
   const connectors = registerConnectors(router, ctx);
-  registerAutomations(router, ctx, connectors.list, recentIssues, sessions.create);
+  const automations = registerAutomations(router, ctx, connectors, sessions.create);
   const devServer = registerDevServer(router, ctx, { agentProcesses: sessions.agentProcesses, preview });
   const hub = registerHub(router, ctx, {
     devPreview: devServer.interact,
     proposeConnector: connectors.propose,
+    automations,
     worktrees,
     usage: () => usage.snapshot(),
   });

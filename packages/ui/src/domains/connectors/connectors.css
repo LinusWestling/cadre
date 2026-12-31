@@ -1,10 +1,22 @@
-/* Connectors: the setup form and the list rows. */
-.cn-help {
-  margin: 0;
-  font-size: var(--t-xs);
-  color: var(--text-3);
-  line-height: 1.5;
+/* Connectors: marks, the setup form and what a check found. */
+.cn-mark {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: var(--r1);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: var(--text-2);
 }
+.cn-mark.s { width: 20px; height: 20px; border-radius: 5px; }
+.cn-mark.s svg.i { width: 13px; height: 13px; }
+.cn-mark[data-brand="sentry"] { color: var(--p-cx); }
+.cn-mark:is([data-brand="github"], [data-brand="21st"]) { color: var(--text); }
+.cn-mark[data-brand="posthog"] { color: var(--p-mi); }
+.cn-mark:is([data-brand="linear"], [data-brand="playwright"]) { color: var(--p-gm); }
+.cn-mark[data-brand="figma"] { color: var(--p-cl); }
+.cn-mark:is([data-brand="context7"], [data-brand="supabase"]) { color: var(--ok); }
 .cn-fld {
   display: flex;
   flex-direction: column;
@@ -16,8 +28,6 @@
   font-weight: 500;
   color: var(--text-2);
 }
-.seg.cn-where {display:flex}
-.cn-where button {flex:1}
 .cn-offer {padding:var(--s3);border:1px solid var(--line-2);border-radius:var(--r2)}
 /* A test result: a quiet box with a coloured mark, never a coloured fill. */
 .cn-check {
@@ -46,20 +56,6 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.cn-tools {
-  font-size: var(--t-xs);
-  color: var(--text-3);
-}
-.cn-row-main {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: 1;
-  min-width: 0;
-}
-.cn-row-main .ell {
-  display: block;
-}
 .cn-state {
   display: inline-flex;
   align-items: center;
@@ -77,10 +73,8 @@
   padding: 0;
   border: 0;
 }
-.cn-tool-list {
-  margin: 0;
-  padding-inline-start: var(--s4);
-  overflow-wrap: anywhere;
-}
 .cn-address { overflow-wrap: anywhere; }
+
+.cn-key { flex: 0 0 42%; min-width: 0; }
+.cn-dialog textarea { width: 100%; max-height: 45vh; resize: vertical; }
 .cn-dialog > .ft { flex-wrap: wrap; }

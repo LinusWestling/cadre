@@ -83,7 +83,7 @@ export function draftProblem(d: ConnectorDraft, taken: readonly string[] = []): 
   const name = d.name.trim();
   if (!name) return 'Give it a name.';
   if (!CONNECTOR_NAME_RE.test(name)) return 'The name can have letters, digits, - and _.';
-  if (taken.some((t) => t.toLowerCase() === name.toLowerCase())) return 'Another connector has that name.';
+  if (taken.some((t) => t.toLowerCase() === name.toLowerCase())) return 'That name is taken.';
   if (d.transport === 'stdio') {
     const words = splitCommand(d.command);
     if (!words.length) return 'Enter the command that starts the server.';
@@ -137,7 +137,7 @@ export function proposedDraft(server: ConnectorProposal): ConnectorDraft {
   };
 }
 
-/** One line for a test result: what the row and the form show. */
+/** One line for a test result. */
 export function checkSummary(c: ConnectorCheck): string {
   if (!c.ok) return c.message;
   const who = c.server ? `Connected to ${c.server}` : 'Connected';
@@ -146,9 +146,9 @@ export function checkSummary(c: ConnectorCheck): string {
   return `${who}: ${c.tools.length} ${c.tools.length === 1 ? 'tool' : 'tools'}.`;
 }
 
-/** A row's plain description of how the server is reached. */
+/** How the server is reached, worked out from what was entered. */
 export function connectorKind(c: Pick<Connector, 'transport'>): string {
-  return c.transport === 'stdio' ? 'Runs on this computer' : 'On the web';
+  return c.transport === 'stdio' ? 'Runs on this computer' : 'Remote server';
 }
 
 /** `connectors.save` params: an empty field of a stored value is sent as `null` (keep it). */
@@ -218,7 +218,12 @@ export function parseSnippet(text: string): ConnectorDraft | null {
     } catch {
       return null;
     }
-    return { ...EMPTY_DRAFT, name: safeName(host), transport: 'http', url: t };
+    return {
+      ...EMPTY_DRAFT,
+      name: safeName(host),
+      transport: /\/sse\/?(?:\?|$)/.test(t) ? 'sse' : 'http',
+      url: t,
+    };
   }
   if (/^(?:#[^\n]*\n\s*)*\[\s*mcp_servers\s*\./.test(t)) {
     const first = [...readMcpToml(t)].find(([, s]) => s.command || s.url);
@@ -272,10 +277,11 @@ export function parseSnippet(text: string): ConnectorDraft | null {
       };
     }
     const url = String(s.url ?? s.httpUrl);
+    const address = parseSnippet(url);
     return {
       ...EMPTY_DRAFT,
-      name: safeName(name) || (parseSnippet(url)?.name ?? ''),
-      transport: s.type === 'sse' ? 'sse' : 'http',
+      name: safeName(name) || (address?.name ?? ''),
+      transport: s.type === 'sse' || (!s.type && address?.transport === 'sse') ? 'sse' : 'http',
       url,
       secrets: rows(s.headers),
     };
@@ -291,6 +297,29 @@ export function parseSnippet(text: string): ConnectorDraft | null {
   return { ...EMPTY_DRAFT, name: nameFromCommand(cmd), command: joinCommand(cmd[0] as string, cmd.slice(1)) };
 }
 
+/** The one field of the form: an address, a command, or a config whose name and keys go to their own fields. */
+export function readSetup(text: string, d: ConnectorDraft, saved: ConnectorDraft, named: boolean) {
+  const read = parseSnippet(text);
+  if (!read) return { text, draft: { ...d, url: '', command: '' } };
+  const { url, command, secrets } = read;
+  const local = read.transport === 'stdio';
+  // The saved address keeps the transport it was saved with.
+  const transport = !local && url === saved.url ? saved.transport : read.transport;
+  const sameKind = local === (d.transport === 'stdio');
+  const config = /^\s*(?:#|["{[])/.test(text);
+  return {
+    text: config ? url || command : text,
+    draft: {
+      ...d,
+      transport,
+      url,
+      command,
+      name: named ? d.name : read.name,
+      secrets: secrets.length ? secrets : sameKind ? d.secrets : [],
+    },
+  };
+}
+
 /**
  * Pasted text that is a one-time setup line for a terminal (`npm i -g some-cli && some-cli login`), with
  * what to tell the user; null when it is something else.
@@ -301,7 +330,7 @@ export function pastedSetup(text: string): string | null {
   const words = splitCommand(t);
   const cut = words.indexOf('--');
   return setupCommandProblem(words) || setupCommandProblem(cut >= 0 ? words.slice(cut + 1) : words)
-    ? 'That is a setup line for a terminal, not a server. Run it once in the terminal (the >_ button in the top bar). If it installs a command-line tool, your agents can use that tool right away and no connector is needed. Add a connector only if the docs also give a server address or an “mcpServers” block.'
+    ? 'That is a setup line for a terminal, not a server. Run it once in the terminal (the >_ button in the top bar). Agents can use a command-line tool right away, without an integration.'
     : null;
 }
 

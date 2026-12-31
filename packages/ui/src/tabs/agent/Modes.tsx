@@ -245,6 +245,7 @@ export function YoloConfirm({
   const label = PROVIDERS[provider].label;
   return (
     <Modal
+      origin={null}
       title={`Turn on Yolo for “${title}”?`}
       glyph="bolt"
       danger

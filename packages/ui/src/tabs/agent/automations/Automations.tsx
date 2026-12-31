@@ -1,387 +1,317 @@
-import type { AgentBackendInfo, Automation, AutomationInput, AutomationRun } from '@aieditor/shared';
-import { useLayoutEffect, useRef, useState } from 'react';
-import { ConfirmModal, Empty, Icon, IconButton, Segmented, Toggle, useNow } from '../../../design/index.ts';
-import { useAutomations } from '../../../domains/automations/data.ts';
-import { useConnectors } from '../../../domains/connectors/data.ts';
-import { useApp } from '../../../state/app.tsx';
-import { AutomationDetail, AutomationRunView } from './AutomationDetail.tsx';
-import { AutomationEditor } from './AutomationEditor.tsx';
 import {
-  automationDraft,
-  automationFields,
-  cadence,
-  canContinue,
+  type AgentBackendInfo,
+  type Automation,
+  automationInput,
+  type SessionSummary,
+} from '@aieditor/shared';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Empty, useNow } from '../../../design/index.ts';
+import type { Origin } from '../../../design/motion.ts';
+import { draftDefaults, draftProvider, lastPickFor } from '../../../domains/agents/picks.ts';
+import { useAutomations, useSaveAutomation } from '../../../domains/automations/data.ts';
+import { readyForProvider, setupReady } from '../../../domains/onboarding/logic.ts';
+import { useSettings } from '../../../domains/settings/data.ts';
+import { useApp } from '../../../state/app.tsx';
+import { type Arrival, AutomationList } from './AutomationList.tsx';
+import { AutomationPage } from './AutomationPage.tsx';
+import { FirstAutomation } from './FirstAutomation.tsx';
+import {
   currentRepoId,
-  finishOnOrigin,
+  type Draft,
+  draftOf,
+  inputOf,
   inVisibleRepos,
-  runTitle,
-  sourceAvailable,
+  newDraft,
+  sameFields,
 } from './model.ts';
-import { Back, Cap, Pick, RunRows, SourceMark } from './parts.tsx';
+import { keepDraft, keptDraft, markOpeningSeen, openingSeen, type Unsaved } from './unsaved.ts';
+import { useToolSetup } from './useToolSetup.tsx';
 import './automations.css';
 
-type List = { kind: 'list'; tab: 'scheduled' | 'runs' };
-type Detail = { kind: 'detail'; id: string; back: List };
-type Run = { kind: 'run'; id: string; back: List | Detail };
-type Edit = { kind: 'edit'; draft: AutomationInput; existing?: Automation; back: List | Detail | Run };
-type Screen = List | Detail | Run | Edit;
-
-function listScreen(screen: List | Detail | Run): List {
-  return screen.kind === 'list' ? screen : listScreen(screen.back);
-}
-
-const TABS = [
-  { value: 'scheduled', label: 'Scheduled' },
-  { value: 'runs', label: 'Runs' },
-] as const;
+type View = { kind: 'list'; arrival?: Arrival } | { kind: 'new' } | { kind: 'page'; id: string };
 
 export function Automations({
-  agents = null,
-  initial,
-  onContinue,
+  agents,
+  sessions,
   onOpenSession,
-  onIntegrations,
 }: {
-  agents?: AgentBackendInfo[] | null;
-  initial?: Partial<AutomationInput>;
-  onContinue: (run: AutomationRun) => void;
+  agents: AgentBackendInfo[] | null;
+  sessions: readonly SessionSummary[];
   onOpenSession: (id: string) => void;
-  onIntegrations: (name?: string) => void;
 }) {
-  const {
-    jobs,
-    runs,
-    access,
-    loaded,
-    loading,
-    confirmed,
-    error,
-    retry,
-    busy,
-    save,
-    remove,
-    preview,
-    setAccess,
-  } = useAutomations();
-  // A refresh keeps what is shown; writes wait until the daemon has confirmed it again.
-  const blocked = busy || !confirmed;
-  const { repos, repo, labelOf } = useApp();
-  const { connectors } = useConnectors();
+  const { jobs, runs, loaded, error, retry, remove, removing, run, on, flip } = useAutomations();
+  const writing = useSaveAutomation();
+  const { repos, repo, labelOf, toast } = useApp();
+  const { settings } = useSettings();
+  const tools = useToolSetup();
+  const now = useNow(30_000);
+  /** One text at a time, for a new automation or an existing one. It survives a visit to a chat. */
+  const [edit, setEdit] = useState<Unsaved | undefined>(keptDraft);
+  const [view, setView] = useState<View>(() => {
+    if (!edit) return { kind: 'list' };
+    return edit.base ? { kind: 'page', id: edit.base.id } : { kind: 'new' };
+  });
+  /** The first automation holds the screen until its opening is over. */
+  const [first, setFirst] = useState<{ job?: Automation }>();
+  const scroller = useRef<HTMLDivElement>(null);
+  const here = useRef(false);
+  /** What is on screen now, for a save that began with an earlier text. */
+  const latest = useRef(edit);
+
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  useLayoutEffect(() => {
+    latest.current = edit;
+  }, [edit]);
+  // What is being written, or has been, is no longer the user's to lose.
+  const settled = writing.busy || !!first?.job;
+  useEffect(() => keepDraft(settled ? undefined : edit), [settled, edit]);
+  useEffect(() => {
+    if (jobs.length && !first) markOpeningSeen();
+  }, [jobs.length, first]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another screen starts at its top
+  useLayoutEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [view.kind]);
+
   const visibleRepos = repos.filter((r) => !r.hidden);
   const repoOptions = visibleRepos.map((r) => ({ id: r.id, label: labelOf(r) }));
   const visibleJobs = inVisibleRepos(jobs, visibleRepos, (job) => job.repoId);
-  const visibleRuns = inVisibleRepos(runs, visibleRepos, (run) => run.job.repoId).sort((a, b) => b.at - a.at);
-  const connectorNames = [
-    ...new Set([...(connectors ?? []).filter((c) => !c.plugin).map((c) => c.name), ...access.mcp]),
-  ];
-  const [screen, setScreen] = useState<Screen>(() => {
-    const back: List = { kind: 'list', tab: 'scheduled' };
-    return initial
-      ? {
-          kind: 'edit',
-          back,
-          draft: automationDraft(
-            initial.repoId
-              ? (visibleRepos.find((r) => r.id === initial.repoId)?.id ?? '')
-              : currentRepoId(visibleRepos, repo?.id),
-            initial,
-          ),
-        }
-      : back;
-  });
-  const [requestedRepo, setRequestedRepo] = useState('');
-  const [deleting, setDeleting] = useState<Automation>();
-  const [pending, setPending] = useState<{ screen: Screen; kind: 'save' | 'preview' }>();
-  const filter = visibleRepos.some((r) => r.id === requestedRepo) ? requestedRepo : '';
-  const scroller = useRef<HTMLDivElement>(null);
-  const now = useNow(30_000, screen.kind !== 'edit');
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: restart scrolling on navigation
-  useLayoutEffect(() => {
-    if (scroller.current) scroller.current.scrollTop = 0;
-  }, [screen]);
-
-  const go = (next: Screen) => {
-    setDeleting(undefined);
-    // A return to the same route starts a new visit. The previous request may still finish.
-    setScreen({ ...next });
-  };
-  const settle = (origin: Screen, next: Screen) => {
-    setScreen((current) => finishOnOrigin(current, origin, next));
-  };
-  const edit = (back: List | Detail | Run, job?: Automation) =>
-    go({
-      kind: 'edit',
-      draft: job ? automationFields(job) : automationDraft(currentRepoId(visibleRepos, filter, repo?.id)),
-      existing: job,
-      back,
+  const blank = (): Draft => {
+    const ready = agents?.filter(setupReady) ?? [];
+    const provider = draftProvider(ready, settings?.defaultProvider, settings);
+    const last = lastPickFor(provider);
+    const info = readyForProvider(ready, provider, last.backend);
+    return newDraft({
+      repoId: currentRepoId(visibleRepos, repo?.id),
+      provider,
+      backend: info?.backend,
+      ...draftDefaults(last, info, settings, new Set()),
     });
-  const manageAccess = (name?: string) =>
-    onIntegrations(name && connectors?.some((c) => !c.plugin && c.name === name) ? name : undefined);
-  const continueRun = (run: AutomationRun) => {
-    if (canContinue(run, access) && visibleRepos.some((r) => r.id === run.job.repoId)) onContinue(run);
   };
-  const toggle = (job: Automation, enabled: boolean) => {
-    void save({ ...automationFields(job), enabled }, job);
-  };
-  const missing = (back: List | Detail | Run, name: string) => (
-    <>
-      <div className="auto-toolbar">
-        <Back onClick={() => go(back)}>Automations</Back>
-      </div>
-      <Empty icon="cycle" title={loading ? 'Loading…' : (error ?? name)}>
-        {error && !loading && (!loaded || screen.kind === 'edit') && (
-          <button type="button" className="btn sm" onClick={retry}>
-            Retry
-          </button>
-        )}
-      </Empty>
-    </>
-  );
+  const change = (next: (draft: Draft) => Draft, base?: Automation) =>
+    setEdit((e) => ({ draft: next(e?.draft ?? (base ? draftOf(base) : blank())), base: e?.base ?? base }));
 
-  function renderEdit(origin: Edit) {
-    if (origin.existing && !visibleJobs.some((job) => job.id === origin.existing?.id)) {
-      return missing(origin.back, 'Automation unavailable');
+  const leave = () => {
+    const left = edit;
+    const from = view;
+    setView({ kind: 'list' });
+    setEdit(undefined);
+    writing.clear();
+    if (!left || (left.base ? sameFields(left.draft, left.base) : !left.draft.prompt.trim())) return;
+    toast('Changes not saved', 'info', {
+      label: 'Undo',
+      run: () => {
+        // Undone from another screen: it is waiting here when the user comes back.
+        keepDraft(left);
+        setEdit(left);
+        setView(from);
+      },
+    });
+  };
+
+  const save = async (draft: Draft, base: Automation | undefined, saved: (job: Automation) => void) => {
+    // An integration that is not ready would fail every run. An old pick may be repaired later.
+    if (!base || draft.integration !== base.integration) {
+      const ready = tools.prepare(draft.integration, (name) =>
+        change((d) => ({ ...d, integration: name, auto: false }), base),
+      );
+      if (!ready) return false;
     }
-    return (
-      <AutomationEditor
-        agents={agents}
-        existing={visibleJobs.find((job) => job.id === origin.existing?.id)}
-        startingDraft={origin.draft}
-        repos={repoOptions}
-        connectors={connectorNames}
-        installed={connectors}
-        access={loaded ? access : undefined}
-        accessError={error}
-        onRetry={retry}
-        onAccess={setAccess}
-        busy={blocked}
-        saving={pending?.screen === origin && pending.kind === 'save'}
-        onCancel={() => go(origin.back)}
-        onIntegrations={manageAccess}
-        onSave={async (draft) => {
-          setPending({ screen: origin, kind: 'save' });
-          try {
-            const saved = await save(draft, origin.existing);
-            if (saved) {
-              settle(origin, { kind: 'detail', id: saved.id, back: listScreen(origin.back) });
-            }
-          } finally {
-            setPending(undefined);
-          }
-        }}
-      />
-    );
-  }
+    const current = base && jobs.find((job) => job.id === base.id);
+    const input = automationInput.safeParse({
+      ...inputOf(draft),
+      enabled: current?.enabled ?? draft.enabled,
+    });
+    if (!input.success) {
+      toast(input.error.issues[0]?.message ?? 'Check the fields.', 'error');
+      return false;
+    }
+    // A switch or a run since the editing began is no conflict; another text is, and the daemon says so.
+    const existing = current && base && sameFields(base, current) ? current : base;
+    const ok = await writing.save(saved, input.data, existing);
+    if (!ok && !here.current) {
+      keepDraft({ draft, base });
+      toast(`${input.data.name} was not saved. Your text is kept in Automations.`, 'error');
+    }
+    // Refused because of a change made elsewhere: the user has now been told, so trying again replaces it.
+    if (!ok && current && existing !== current) setEdit((e) => e && { ...e, base: current });
+    return ok;
+  };
 
-  function renderDetail(origin: Detail) {
-    const job = visibleJobs.find(({ id }) => id === origin.id);
-    const repository = repoOptions.find(({ id }) => id === job?.repoId);
-    if (!job || !repository) return missing(origin.back, 'Automation unavailable');
+  const arrive = (id: string, from: Origin | undefined, how: Arrival['how']) => {
+    setFirst(undefined);
+    setEdit(undefined);
+    setView({ kind: 'list', ...(from ? { arrival: { id, from, how } } : {}) });
+  };
 
-    return (
-      <>
-        <AutomationDetail
-          job={job}
-          repo={repository.label}
-          runs={visibleRuns.filter((run) => run.job.id === job.id)}
-          now={now}
-          access={access}
-          allowed={sourceAvailable(job.source, access)}
-          busy={blocked}
-          previewing={pending?.screen === origin && pending.kind === 'preview'}
-          onBack={() => go(origin.back)}
-          onEdit={() => edit(origin, job)}
-          onPreview={async () => {
-            setPending({ screen: origin, kind: 'preview' });
-            try {
-              const run = await preview(job);
-              if (run) settle(origin, { kind: 'run', id: run.id, back: origin });
-            } finally {
-              setPending(undefined);
-            }
+  const create = async (draft: Draft, isFirst: boolean) => {
+    if (isFirst) setFirst({});
+    const ok = await save(draft, undefined, (job) => {
+      if (!here.current) return toast(`${job.name} created`);
+      // Typed while it was being created: unsaved changes to what now exists.
+      const typed = latest.current?.draft;
+      if (typed && !sameFields(typed, draft)) {
+        setFirst(undefined);
+        setEdit({ draft: typed, base: job });
+        return setView({ kind: 'page', id: job.id });
+      }
+      if (isFirst && !openingSeen()) {
+        markOpeningSeen();
+        return setFirst({ job });
+      }
+      arrive(job.id, scroller.current?.querySelector('.auto-box')?.getBoundingClientRect(), 'fold');
+    });
+    if (!ok) setFirst(undefined);
+  };
+
+  const update = (draft: Draft, base: Automation) =>
+    save(draft, base, (job) => {
+      if (!here.current) return toast(`${job.name} saved`);
+      // Typed while it was being saved: still unsaved, on top of what was.
+      setEdit((e) => (e && !sameFields(e.draft, draft) ? { draft: e.draft, base: job } : undefined));
+    });
+
+  const runNow = (job: Automation) => {
+    if (tools.prepare(job.integration, (name) => name === job.integration && void run(job))) void run(job);
+  };
+
+  function screen() {
+    if (!loaded)
+      return (
+        <Empty icon="cycle" title={error ? undefined : 'Loading…'}>
+          {error && (
+            <>
+              <span role="alert">{error}</span>
+              <button type="button" className="btn sm" onClick={retry}>
+                Retry
+              </button>
+            </>
+          )}
+        </Empty>
+      );
+    if (!visibleRepos.length) return <Empty icon="cycle" title="No repositories" />;
+    const draft = edit?.draft ?? blank();
+    const editing = { agents, repos: repoOptions, tools, now, busy: writing.busy, error: writing.error };
+    if (first || (!visibleJobs.length && view.kind !== 'page'))
+      return (
+        <FirstAutomation
+          {...editing}
+          draft={draft}
+          created={first?.job}
+          onChange={change}
+          onCreate={() => void create(draft, true)}
+          onDone={(job, title, start) => {
+            arrive(job.id, title, 'title');
+            if (start) runNow(job);
           }}
-          onToggle={(enabled) => toggle(job, enabled)}
-          onRemove={() => setDeleting(job)}
-          onOpenRun={(run) => go({ kind: 'run', id: run.id, back: origin })}
-          onContinue={continueRun}
-          onOpenSession={onOpenSession}
-          onIntegrations={() => manageAccess(job.source.kind === 'mcp' ? job.source.name : undefined)}
         />
-        {deleting?.id === job.id && (
-          <ConfirmModal
-            title="Delete automation?"
-            body={
-              <>
-                Delete <strong>{deleting.name}</strong> and its run history?
-              </>
+      );
+    if (view.kind === 'new')
+      return (
+        <AutomationPage
+          {...editing}
+          draft={draft}
+          onChange={change}
+          onSubmit={() => void create(draft, false)}
+          onBack={leave}
+        />
+      );
+    if (view.kind === 'page') {
+      const job = visibleJobs.find((j) => j.id === view.id);
+      const base = edit?.base ?? job;
+      if (!job || !base)
+        return (
+          <Empty
+            icon="cycle"
+            title={
+              jobs.some((j) => j.id === view.id)
+                ? 'Its repository is hidden.'
+                : 'This automation was deleted.'
             }
-            confirmLabel="Delete automation"
-            danger
-            glyph="trash"
-            busy={busy}
-            confirmDisabled={!confirmed}
-            onCancel={() => setDeleting(undefined)}
-            onConfirm={async () => {
-              if (await remove(deleting)) {
-                setDeleting((current) => (current === deleting ? undefined : current));
-                settle(origin, origin.back);
-              }
-            }}
-          />
-        )}
-      </>
-    );
-  }
-
-  function renderRun(origin: Run) {
-    const run = visibleRuns.find(({ id }) => id === origin.id);
-    if (!run) return missing(listScreen(origin.back), 'Run unavailable');
-    const job = visibleJobs.find(({ id }) => id === run.job.id);
-    const back = origin.back.kind === 'detail' && !job ? origin.back.back : origin.back;
-    return (
-      <AutomationRunView
-        run={run}
-        now={now}
-        access={access}
-        onBack={() => go(back)}
-        onEdit={job ? () => edit(origin, job) : undefined}
-        onContinue={() => continueRun(run)}
-        onOpenSession={onOpenSession}
-        onIntegrations={() => manageAccess(run.job.source.kind === 'mcp' ? run.job.source.name : undefined)}
-      />
-    );
-  }
-
-  function renderList(origin: List) {
-    const filteredRuns = visibleRuns.filter((run) => !filter || run.job.repoId === filter);
-    const scope = filter ? repoOptions.filter((r) => r.id === filter) : repoOptions;
-    const groups = scope
-      .map((r) => ({ ...r, jobs: visibleJobs.filter((job) => job.repoId === r.id) }))
-      .filter((r) => r.jobs.length > 0);
-    const lastRuns = new Map<string, AutomationRun>();
-    for (const run of visibleRuns) {
-      if (!lastRuns.has(run.job.id)) lastRuns.set(run.job.id, run);
-    }
-    return (
-      <>
-        <div className="auto-title">
-          <h1>Automations</h1>
-          <button type="button" className="btn pri" onClick={() => edit(origin)}>
-            <Icon name="plus" />
-            New automation
-          </button>
-        </div>
-        <div className="auto-nav">
-          <Segmented
-            ariaLabel="Automation view"
-            value={origin.tab}
-            options={TABS}
-            onChange={(tab) => go({ kind: 'list', tab })}
-          />
-          <Pick aria-label="Repository" value={filter} onChange={(e) => setRequestedRepo(e.target.value)}>
-            <option value="">All repositories</option>
-            {repoOptions.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.label}
-              </option>
-            ))}
-          </Pick>
-        </div>
-        {!loaded ? (
-          <Empty icon="cycle" title={loading ? 'Loading…' : undefined}>
-            {error && (
-              <>
-                <span role="alert">{error}</span>
-                <button type="button" className="btn sm" onClick={retry}>
-                  Retry
-                </button>
-              </>
+          >
+            <button type="button" className="btn sm" onClick={leave}>
+              Automations
+            </button>
+            {edit && (
+              <button
+                type="button"
+                className="btn sm pri"
+                onClick={() => {
+                  setEdit({ draft: edit.draft });
+                  setView({ kind: 'new' });
+                }}
+              >
+                Use the text in a new one
+              </button>
             )}
           </Empty>
-        ) : origin.tab === 'runs' ? (
-          <div className="auto-runs">
-            <RunRows
-              runs={filteredRuns}
-              now={now}
-              showJob
-              onOpen={(run) => go({ kind: 'run', id: run.id, back: origin })}
-            />
-          </div>
-        ) : groups.length === 0 ? (
-          <Empty icon="cycle" title={visibleRepos.length ? 'No automations yet' : 'No repositories'} />
-        ) : (
-          groups.map((r) => (
-            <section className="auto-group" key={r.id}>
-              <Cap>
-                <Icon name="read" />
-                {r.label}
-              </Cap>
-              <div className="auto-records">
-                {r.jobs.map((job) => {
-                  const allowed = sourceAvailable(job.source, access);
-                  const last = lastRuns.get(job.id);
-                  return (
-                    <div className="auto-job" key={job.id}>
-                      <button
-                        className="bare auto-jobname"
-                        type="button"
-                        onClick={() => go({ kind: 'detail', id: job.id, back: origin })}
-                      >
-                        <SourceMark source={job.source} />
-                        <span className="grow">
-                          <b>{job.name}</b>
-                          <small>
-                            {!allowed
-                              ? 'Access off'
-                              : !job.enabled
-                                ? 'Paused'
-                                : last
-                                  ? runTitle(last)
-                                  : 'No runs yet'}
-                          </small>
-                        </span>
-                        <span className="auto-frequency">{cadence(job.schedule)}</span>
-                      </button>
-                      <IconButton
-                        icon="edit"
-                        label={`Edit ${job.name}`}
-                        ghost
-                        onClick={() => edit(origin, job)}
-                      />
-                      <Toggle
-                        label={`Enable ${job.name}`}
-                        on={job.enabled}
-                        disabled={blocked || (!allowed && !job.enabled)}
-                        onChange={(on) => toggle(job, on)}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          ))
-        )}
-      </>
+        );
+      const shown = edit?.draft ?? draftOf(job);
+      return (
+        <AutomationPage
+          key={job.id}
+          {...editing}
+          draft={shown}
+          onChange={(next) => change(next, job)}
+          onSubmit={() => void update(shown, base)}
+          onBack={leave}
+          existing={{
+            job,
+            on: on(job),
+            onFlip: (enabled) => flip(job, enabled),
+            dirty: !!edit && !sameFields(edit.draft, base),
+            onDiscard: () => setEdit(undefined),
+            runs: runs.filter((r) => r.automationId === job.id).sort((a, b) => b.at - a.at),
+            sessions,
+            onRun: () => runNow(job),
+            onOpenSession,
+            removing,
+            onRemove: async () => {
+              if (!(await remove(job))) return;
+              setEdit(undefined);
+              setView({ kind: 'list' });
+            },
+          }}
+        />
+      );
+    }
+    return (
+      <AutomationList
+        jobs={visibleJobs}
+        repos={repoOptions}
+        runs={runs}
+        sessions={sessions}
+        connectors={tools.connectors}
+        now={now}
+        arrival={view.arrival}
+        on={on}
+        onFlip={flip}
+        onOpen={(id) => setView({ kind: 'page', id })}
+        onNew={() => setView({ kind: 'new' })}
+      />
     );
   }
 
   return (
     <div className="automations" ref={scroller}>
-      <div className="auto-wrap">
-        {loaded && error && screen.kind !== 'edit' && (
-          <div className="auto-form-error" role="alert">
-            Could not refresh automations. {error}{' '}
-            <button type="button" className="btn sm" onClick={retry}>
-              Retry
-            </button>
-          </div>
-        )}
-        {screen.kind === 'edit' && renderEdit(screen)}
-        {screen.kind === 'detail' && renderDetail(screen)}
-        {screen.kind === 'run' && renderRun(screen)}
-        {screen.kind === 'list' && renderList(screen)}
-      </div>
+      {loaded && error && (
+        <div className="auto-error auto-stale" role="alert">
+          <span className="grow">
+            Could not refresh. <span className="t2">{error}</span>
+          </span>
+          <button type="button" className="btn sm" onClick={retry}>
+            Retry
+          </button>
+        </div>
+      )}
+      {screen()}
+      {tools.dialog}
     </div>
   );
 }

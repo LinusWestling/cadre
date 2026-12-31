@@ -26,7 +26,6 @@ const sourceOf = (incoming: McpImportDraft) => `${PROVIDERS[incoming.provider].l
 export function IntegrationImport({
   repoId,
   installed,
-  saving,
   onExisting,
   onTest,
   onSave,
@@ -35,10 +34,9 @@ export function IntegrationImport({
 }: {
   repoId: string | undefined;
   installed: Connector[] | undefined;
-  saving: boolean;
   onExisting: (connector: Connector) => void;
   onTest: (draft: ConnectorDraft, reviewed: string[]) => Promise<ConnectorCheck>;
-  onSave: (draft: ConnectorDraft, reviewed: string[]) => Promise<boolean>;
+  onSave: (draft: ConnectorDraft, reviewed: string[], check: ConnectorCheck) => Promise<boolean>;
   onSaved: (name: string) => void;
   onClose: () => void;
 }) {
@@ -70,22 +68,19 @@ export function IntegrationImport({
     return (
       <ConnectorForm
         draft={draft}
-        source={sourceOf(incoming)}
-        reviewNote={[omitted, 'Enter any required credentials to test the connection.']
-          .filter(Boolean)
-          .join(' ')}
+        title={`Import ${incoming.name}`}
+        note={[`From ${sourceOf(incoming)}.`, omitted].filter(Boolean).join(' ')}
         taken={[HUB_MCP_NAME, ...(installed ?? []).map((c) => c.name)]}
         validate={(next) =>
           !installed || unreviewedEndpoint(next, installed, reviewed)
-            ? 'Return to Import to review the current installed connections.'
+            ? 'Go back to Import: your integrations changed.'
             : null
         }
-        busy={saving}
         onClose={back}
         onTest={(d) => onTest(d, reviewed)}
-        onSave={async (d) => {
+        onSave={async (d, check) => {
           const current = completion.begin();
-          const saved = await onSave(d, reviewed);
+          const saved = await onSave(d, reviewed, check);
           if (saved && current()) onSaved(d.name.trim());
           return saved;
         }}
@@ -134,11 +129,8 @@ export function IntegrationImport({
                   className="settings-row cn-entry"
                   onClick={() => onExisting(c)}
                 >
-                  <span className="grow">
-                    {c.name}
-                    {c.plugin ? ` · ${c.plugin.id} plugin` : ''}
-                  </span>
-                  <span>View existing</span>
+                  <span className="grow">{c.name}</span>
+                  <span>Open</span>
                 </button>
               ))}
             </SettingsGroup>
@@ -162,10 +154,6 @@ export function IntegrationImport({
       }
     >
       <div className="stack gap-3">
-        <p className="m0 sm t2">
-          Copy a server configuration into {APP_NAME} for compatible agents. Review it and enter credentials
-          before saving. Your agent files stay untouched.
-        </p>
         {(loading || (!installed && !error)) && (
           <span className="sm t2" role="status">
             {loading ? 'Reading agent configurations…' : 'Waiting for installed integrations…'}

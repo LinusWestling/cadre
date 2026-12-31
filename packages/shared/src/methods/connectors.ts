@@ -1,4 +1,4 @@
-/** Connectors: MCP servers available to chats and automation drafts. */
+/** Connectors: MCP servers agents can use in chats and automations. */
 import { z } from 'zod';
 import {
   CONNECTOR_NAME_RE,
@@ -6,7 +6,6 @@ import {
   type Connector,
   type ConnectorCheck,
 } from '../domain/connectors.ts';
-import { type InstalledPlugin, pluginSetup } from '../domain/plugins.ts';
 import type { ConnectorProposal } from '../hubTools.ts';
 import { def } from './def.ts';
 import { empty } from './schemas.ts';
@@ -31,10 +30,6 @@ const connector = z
   .strict();
 
 export const connectorMethods = {
-  'plugins.list': def<InstalledPlugin[]>()(empty, 'desktop'),
-  'plugins.save': def<null>()(pluginSetup, 'desktop'),
-  'plugins.test': def<ConnectorCheck>()(pluginSetup, 'desktop'),
-  'plugins.remove': def<null>()(z.object({ id: name, revision: z.string().uuid() }).strict(), 'desktop'),
   'connectors.proposals': def<ConnectorProposal[]>()(empty, 'desktop'),
   'connectors.respond': def<Pick<Connector, 'name' | 'revision'> | null>()(
     z.object({ id: z.string().uuid(), connector: connector.optional() }).strict(),
@@ -74,7 +69,7 @@ export const connectorMethods = {
     'desktop',
   ),
   'connectors.setEnabled': def<Connector[]>()(
-    z.object({ name, revision, enabled: z.boolean(), automation: z.boolean().optional() }).strict(),
+    z.object({ name, revision, enabled: z.boolean() }).strict(),
     'desktop',
   ),
   'connectors.remove': def<Connector[]>()(z.object({ name, revision }).strict(), 'desktop'),

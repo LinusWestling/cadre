@@ -42,7 +42,7 @@ async function main(args: string[]) {
   switch (command) {
     case 'list': {
       // Even URLs and command arguments may contain credentials.
-      const list = (await file.load())
+      const list = (await file.read())
         .map(toPublic)
         .map(({ name, enabled, transport, env, headers }) => ({ name, enabled, transport, env, headers }));
       return console.log(JSON.stringify(list, null, 2));

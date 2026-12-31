@@ -18,7 +18,6 @@ import { clampEffort } from '../../domains/agents/effort.ts';
 import { AgentPicker } from '../../domains/agents/ModelPicker.tsx';
 import { useHiddenModels } from '../../domains/agents/modelPrefs.ts';
 import {
-  automationPickBlocked,
   type DraftPreset,
   draftBackend,
   draftDefaults,
@@ -35,7 +34,6 @@ import { resolveDraftMode } from '../../domains/sessions/logic.ts';
 import { useDefaultMode, useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { overlays, useOverlays } from '../../state/overlays.ts';
-import { type prepareDraft, sendRunDraft } from './automationDraft.ts';
 import { Composer, type ComposerHandle, type ComposerImage } from './Composer.tsx';
 import {
   newDraftKey,
@@ -68,7 +66,6 @@ export function DraftChat({
   onUnsent,
   onDiscard,
   wantRepo,
-  runDraft,
   preset,
   integration,
   onRegularDraft,
@@ -88,7 +85,6 @@ export function DraftChat({
   /** Start in this repository (the sidebar's + on a repository heading); `n` makes a repeat pick count. */
   wantRepo?: { id: string | null; n: number } | undefined;
   /** Another harness picked in a running chat's model menu. */
-  runDraft?: ReturnType<typeof prepareDraft> | undefined;
   preset?: DraftPreset | undefined;
   integration?: { key: string; service: string | undefined; repoId: string | undefined } | undefined;
   onRegularDraft?: () => void;
@@ -114,7 +110,7 @@ export function DraftChat({
   const setupPick = !preset && available?.find((a) => a.backend === first.backend);
   const preferred = !choseAgent && setupPick ? setupPick.provider : pick?.provider;
   const provider =
-    preferred && (runDraft || providerStatus(preferred, available).ok)
+    preferred && providerStatus(preferred, available).ok
       ? preferred
       : draftProvider(available, settings?.defaultProvider);
   const [chosen, setChosen] = useState<Partial<Record<ProviderId, BackendId | undefined>>>(() =>
@@ -131,17 +127,11 @@ export function DraftChat({
         )
       : draftBackend(p, available, chosen[p]);
   const info = infoFor(provider);
-  const [requiredBackend, requireBackend] = useState(runDraft ? preset?.backend : undefined);
-  const needsPick = automationPickBlocked(requiredBackend, info?.backend);
   const usable = desktop ? !!info : backendReady(info).ok;
   const last = useMemo(() => lastPickFor(provider), [provider]);
   const { hidden } = useHiddenModels(provider, info?.backend);
   const defaults = draftDefaults(last, info, settings, hidden);
-  const model = needsPick
-    ? undefined
-    : pick?.provider === provider && !hidden.has(pick.model ?? '')
-      ? pick.model
-      : defaults.model;
+  const model = pick?.provider === provider && !hidden.has(pick.model ?? '') ? pick.model : defaults.model;
   const wanted = pick?.provider === provider ? pick.effort : defaults.effort;
   // What this backend takes; the wish itself is kept, so switching back restores it.
   const effort = clampEffort(wanted, info?.efforts, info?.defaultEffort);
@@ -150,7 +140,7 @@ export function DraftChat({
   const [picked, setPicked] = useState<{ provider: ProviderId; mode: ApprovalMode } | null>(null);
   const mode = resolveDraftMode(
     picked?.provider === provider ? picked.mode : null,
-    runDraft ? runDraft.mode : last.mode,
+    last.mode,
     def,
     info?.modes,
   );
@@ -179,10 +169,8 @@ export function DraftChat({
     setPickedRepo(wantRepo.id);
     setWt(null);
   }, [integration, wantRepo]);
-  const repoId = runDraft
-    ? repos.find((r) => r.id === runDraft.repoId && !r.hidden)?.id
-    : draftRepoId(pickedRepo ?? first.repoId ?? null, repos);
-  const draftKey = runDraft?.key ?? integration?.key ?? newDraftKey(repoId);
+  const repoId = draftRepoId(pickedRepo ?? first.repoId ?? null, repos);
+  const draftKey = integration?.key ?? newDraftKey(repoId);
   const [connections, setConnections] = useState(() => readDraftConnections(draftKey));
   // The composer's layout effect moves a draft to an empty destination before this runs.
   useLayoutEffect(() => setConnections(readDraftConnections(draftKey)), [draftKey]);
@@ -192,8 +180,8 @@ export function DraftChat({
   };
   const reposKnown = repos.length > 0;
   useEffect(() => {
-    if (reposKnown && !integration && !runDraft) rememberDraftRepo(repoId ?? null);
-  }, [integration, repoId, reposKnown, runDraft]);
+    if (reposKnown && !integration) rememberDraftRepo(repoId ?? null);
+  }, [integration, repoId, reposKnown]);
   useEffect(() => onRepo?.(repoId), [repoId, onRepo]);
   const target = repos.find((r) => r.id === repoId);
   const inWindow = !!repo && repo.id === repoId;
@@ -205,7 +193,7 @@ export function DraftChat({
   const cancelStart = useRef(false);
   /** The session made by a try whose first prompt failed, by the settings it was made with. */
   const held = useRef<{ key: string; session: SessionSummary } | null>(null);
-  const isFirstTask = !integration && !runDraft && !!repoId && first.repoId === repoId;
+  const isFirstTask = !integration && !!repoId && first.repoId === repoId;
   const [opening, setOpening] = useState<OpeningSend>();
   const submittedFrom = useRef<Origin | undefined>(undefined);
   // biome-ignore lint/correctness/useExhaustiveDependencies: discard the origin when the draft is hidden or moves checkout
@@ -217,7 +205,7 @@ export function DraftChat({
   );
 
   const [send, busy] = useAction(async (text: string, images?: ComposerImage[], origin?: Origin) => {
-    if (!repoId || !info || !usable || needsPick) return false;
+    if (!repoId || !info || !usable) return false;
     onStarting();
     setError('');
     const preview = { origin, text, images: images?.length ?? 0, startedAt: performance.now() };
@@ -231,11 +219,7 @@ export function DraftChat({
         repoId,
         provider,
         backend: info.backend,
-        ...(runDraft
-          ? { connectorScope: runDraft.scope }
-          : connections
-            ? { connectorScope: { automation: false, names: connections } }
-            : {}),
+        ...(connections ? { connectorScope: { automation: false, names: connections } } : {}),
         mode,
         worktree: ownWt ? ('new' as const) : ('main' as const),
         ...(model ? { model } : {}),
@@ -322,11 +306,6 @@ export function DraftChat({
       )}
       <div className="ag-draft-body" hidden={busy && !!opening}>
         <div className="ag-draft-col">
-          {needsPick && (
-            <StatusNote tone="warn" title="The scheduled backend is unavailable">
-              Choose a model to replace {requiredBackend} before sending.
-            </StatusNote>
-          )}
           {error && (
             <StatusNote tone="error" title="Your task wasn’t sent">
               Your draft is still here. {error}
@@ -352,12 +331,6 @@ export function DraftChat({
               </div>
             </div>
           )}
-          {runDraft && (
-            <div className="stack gap-1">
-              <span className="t3 xs">Automation draft</span>
-              <strong>{runDraft.name}</strong>
-            </div>
-          )}
           <div className="ag-draft-cmp">
             <Composer
               ref={composer}
@@ -373,15 +346,14 @@ export function DraftChat({
               keepDraftUntilSent
               attach
               picker={
-                (usable || !!(runDraft && available?.length)) && (
+                usable && (
                   <AgentPicker
                     agents={available}
                     provider={provider}
                     model={model}
                     infoFor={infoFor}
                     onBackend={(p, b) => {
-                      if (b === infoFor(p)?.backend && !(needsPick && p === provider)) return;
-                      if (runDraft && p === provider) requireBackend(b);
+                      if (b === infoFor(p)?.backend) return;
                       setChoseAgent(true);
                       if (p === provider) setPick({ provider, model: undefined, effort: wanted });
                       const own = b === providerStatus(p, available).backend ? undefined : b;
@@ -394,7 +366,6 @@ export function DraftChat({
                       setChoseAgent(true);
                       const prev = lastPickFor(p);
                       const to = infoFor(p);
-                      if (runDraft) requireBackend(to?.backend);
                       const e =
                         (m ? prev.efforts?.[m] : undefined) ??
                         (p === provider
@@ -415,16 +386,8 @@ export function DraftChat({
               }
               header={
                 <>
-                  {runDraft ? (
-                    <span className="chip">
-                      {target?.name} · {runDraft.scope.names.join(', ') || 'No MCP'}
-                    </span>
-                  ) : (
-                    <>
-                      <DraftRepoPicker repoId={repoId} onPick={pickRepo} />
-                      <DraftConnections names={connections} change={changeConnections} />
-                    </>
-                  )}
+                  <DraftRepoPicker repoId={repoId} onPick={pickRepo} />
+                  <DraftConnections names={connections} change={changeConnections} />
                   {!folder && repoId && (
                     <Segmented
                       value={ownWt ? 'new' : 'main'}
@@ -445,27 +408,22 @@ export function DraftChat({
                   ? 'Starting session…'
                   : !repoId
                     ? 'Choose a project first'
-                    : needsPick
-                      ? 'Choose a model to continue'
-                      : !usable
-                        ? 'Set up an agent to send'
-                        : undefined
+                    : !usable
+                      ? 'Set up an agent to send'
+                      : undefined
               }
               onUnsent={onUnsent}
               {...(onDiscard
                 ? {
                     onEscapeEmpty: () => {
-                      if (!runDraft) changeConnections(undefined);
+                      changeConnections(undefined);
                       onDiscard();
                     },
                   }
                 : {})}
               onMode={(m) => (m === 'yolo' ? setYoloAsk(true) : chooseMode(m))}
               measureSend
-              onSend={(text, images, origin) => {
-                const start = async () => !busy && (await send(text, images, origin)) === true;
-                return runDraft ? sendRunDraft(runDraft.key, start) : start();
-              }}
+              onSend={async (text, images, origin) => !busy && (await send(text, images, origin)) === true}
             />
           </div>
         </div>

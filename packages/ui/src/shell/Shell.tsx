@@ -20,7 +20,6 @@ import { TerminalButton, TerminalDrawer } from '../features/terminal/Terminal.ts
 import { RepoOverride, useApp, useView } from '../state/app.tsx';
 import { desktop } from '../state/desktop.ts';
 import { overlays, useOverlays } from '../state/overlays.ts';
-import { selectSession } from '../state/reviewLink.ts';
 import { AgentTab } from '../tabs/agent/AgentTab.tsx';
 import { PreviewTab } from '../tabs/preview/PreviewTab.tsx';
 import { FolderReview } from '../tabs/review/FolderReview.tsx';
@@ -33,21 +32,9 @@ import { useGlobalShortcuts } from './useGlobalShortcuts.ts';
 /** App frame: top bar + the active tab's body (or settings), plus the shell's overlays. */
 export function Shell() {
   const { api, conn, repo, restoring, tab, setTab, toastMsg, toast: notifyAutomation } = useApp();
-  useEvent('automations.notice', ({ name, failed, sessionId }) =>
-    notifyAutomation(
-      name + (failed ? ' · Run failed' : sessionId ? ' · Session started' : ' · Ready for review'),
-      failed ? 'error' : 'info',
-      sessionId
-        ? {
-            label: 'Open session',
-            run: () => {
-              overlays.closeSettings();
-              setTab('agent');
-              selectSession(sessionId);
-            },
-          }
-        : undefined,
-    ),
+  // A session that starts, waits or finishes notifies as any other. Only a run without one is told here.
+  useEvent('automations.notice', ({ name, problem }) =>
+    notifyAutomation(`${name} did not start. ${problem}`, 'error'),
   );
   const { settings, patch } = useSettings();
   const { settings: settingsPage, onboarding } = useOverlays();

@@ -13,10 +13,9 @@ const incoming: McpImportDraft = {
   keys: ['Authorization'],
   matchingServers: [],
 };
-const pluginServer: Connector = {
+const savedServer: Connector = {
   name: 'Help',
   enabled: true,
-  plugin: { id: 'help-kit', revision: 'v1' },
   transport: 'sse',
   url: 'https://DOCS.example/MCP/?token=test',
   headers: ['Authorization'],
@@ -24,8 +23,8 @@ const pluginServer: Connector = {
 };
 
 it('finds case-insensitive names and endpoints across manual and bundled servers', () => {
-  const sameName = { ...pluginServer, name: 'DOCS', url: 'https://different.example/mcp' };
-  const sameEndpoint = { ...pluginServer };
+  const sameName = { ...savedServer, name: 'DOCS', url: 'https://different.example/mcp' };
+  const sameEndpoint = { ...savedServer };
   const list = [sameName, sameEndpoint, { ...sameName, name: 'DOCS-COPY' }];
   const matches = importConflicts(incoming, list);
   expect(matches).toEqual([sameName, sameEndpoint]);
@@ -40,6 +39,6 @@ it('finds case-insensitive names and endpoints across manual and bundled servers
 it('blocks a duplicate endpoint introduced while the draft is open until reviewed', () => {
   const draft = importDraft(incoming, [], false);
   expect(unreviewedEndpoint(draft, [], [])).toBe(false);
-  expect(unreviewedEndpoint(draft, [pluginServer], [])).toBe(true);
-  expect(unreviewedEndpoint(draft, [pluginServer], [pluginServer.name])).toBe(false);
+  expect(unreviewedEndpoint(draft, [savedServer], [])).toBe(true);
+  expect(unreviewedEndpoint(draft, [savedServer], [savedServer.name])).toBe(false);
 });

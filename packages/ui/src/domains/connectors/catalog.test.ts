@@ -1,4 +1,4 @@
-import type { ConnectorCheck } from '@aieditor/shared';
+import type { Connector, ConnectorCheck } from '@aieditor/shared';
 import { expect, it } from 'vitest';
 import {
   catalogDraft,
@@ -6,7 +6,6 @@ import {
   connectorCatalog,
   connectorSetupPrompt,
   installedEntry,
-  matchesIntegration,
 } from './catalog.ts';
 import { canSaveConnector, connectorHealth } from './health.ts';
 import { toSaveParams } from './logic.ts';
@@ -19,28 +18,23 @@ it('makes a placeholder in the generic setup request and names the catalog servi
   expect(linear).not.toContain('connect [service name]');
 });
 
-it('searches curated services and retains the known command and token formats', () => {
+it('retains the known command and token formats and finds the service behind a connected server', () => {
   const github = connectorCatalog.find((entry) => entry.id === 'github')!;
-  expect(matchesIntegration('GitHub   requests', github.name, github.description)).toBe(true);
-  expect(matchesIntegration('release notes skill', github.name, github.description)).toBe(false);
   const draft = catalogDraft(github);
   const [authorization] = draft.secrets;
   expect(authorization?.key).toBe('Authorization');
   draft.secrets = [{ key: 'Authorization', value: 'sample', kept: false, prefix: 'Bearer ' }];
   const config = toSaveParams(draft).connector;
   expect(config.headers).toEqual({ Authorization: 'Bearer sample' });
-  expect(
-    installedEntry(github, [
-      {
-        name: 'personal-github',
-        enabled: true,
-        transport: 'http',
-        url: config.url!,
-        env: [],
-        headers: ['Authorization'],
-      },
-    ])?.name,
-  ).toBe('personal-github');
+  const connected: Connector = {
+    name: 'personal-github',
+    enabled: true,
+    transport: 'http',
+    url: config.url!,
+    env: [],
+    headers: ['Authorization'],
+  };
+  expect(installedEntry(github, [connected])?.name).toBe('personal-github');
 
   const playwright = connectorCatalog.find((entry) => entry.id === 'playwright')!;
   expect(toSaveParams(catalogDraft(playwright)).connector).toMatchObject({
@@ -57,9 +51,25 @@ it('allows unverified remote OAuth setup while keeping failed and disabled state
   expect(canSaveConnector(auth, true, true)).toBe(false);
   expect(canSaveConnector(auth, false, false)).toBe(false);
   expect(canSaveConnector(refused, true, false)).toBe(false);
-  expect(connectorHealth(true, auth).label).toBe('Sign-in needed');
-  expect(connectorHealth(true, refused).label).toBe('Connection failed');
-  expect(connectorHealth(false, auth).label).toBe('Off');
+
+  const on = { enabled: true, keyRejected: false };
+  expect(connectorHealth(on, auth)?.label).toBe('Sign-in needed');
+  expect(connectorHealth(on, refused)?.label).toBe('No answer');
+  expect(connectorHealth({ ...on, enabled: false }, auth)?.label).toBe('Off');
+});
+
+it('says what a row knows about a server, and nothing before it was used or checked', () => {
+  const on = { enabled: true, keyRejected: false };
+  const ok: ConnectorCheck = { ok: true, kind: 'ok', message: 'Connected', tools: ['search'] };
+  const refused: ConnectorCheck = { ok: false, kind: 'refused', message: 'Refused', tools: null };
+  expect(connectorHealth(on)).toBeUndefined();
+  expect(connectorHealth(on, 'testing')?.label).toBe('Connecting…');
+  expect(connectorHealth(on, ok)?.label).toBe('Connected');
+  expect(connectorHealth(on, refused)?.label).toBe('No answer');
+  // A rejected key is known without a test, and an off server is off before anything else.
+  expect(connectorHealth({ ...on, keyRejected: true })?.label).toBe('Key rejected');
+  expect(connectorHealth({ ...on, keyRejected: true }, ok)?.label).toBe('Key rejected');
+  expect(connectorHealth({ enabled: false, keyRejected: true }, ok)?.label).toBe('Off');
 });
 
 it.each([
@@ -73,10 +83,10 @@ it.each([
   draft.secrets[0]!.value = 'sample';
   expect(toSaveParams(draft).connector.headers).toEqual({ Authorization: prefix + 'sample' });
   expect(catalogDraft(entry).secrets[0]!.value).toBe('');
-  const saved = {
+  const saved: Connector = {
     name: 'team',
     url,
-    transport: 'http' as const,
+    transport: 'http',
     enabled: true,
     env: [],
     headers: ['Authorization'],
@@ -93,10 +103,10 @@ it.each([
 });
 
 it('recognizes configured aliases by the shared endpoint identity before comparing a display name', () => {
-  const analytics = {
+  const analytics: Connector = {
     name: 'sentry',
     enabled: true,
-    transport: 'http' as const,
+    transport: 'http',
     url: 'https://mcp.posthog.com/mcp/?region=eu',
     headers: [],
     env: [],

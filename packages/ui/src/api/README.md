@@ -12,6 +12,7 @@ the iPhone app has its own client in cadrePhone.
 | `live.ts` | `LiveStore` (including `refreshAfterWrite` for missed mutation events), `liveFamily`, `useLiveStore`; `createLiveStore`/`useLiveList` and `createLiveValue`/`useLiveValue` for snapshot + event state. |
 | `action.ts` | `useAction`: busy state and error toast for screen mutations; `attempt`, `toastError`; `Attempt` result type. |
 | `savedSwitch.ts` | `useSavedSwitch`: a switch that moves at once, saves one choice at a time per setting (also when it is closed and opened again) and goes back when the save fails (`SwitchFailed` in the kit says so). |
+| `switches.ts` | `useSwitches` / `createSwitches`: the same for a switch in a list (a row of integrations, of automations). It moves at once, settles quick taps with one more save on top of what the last one returned, and goes back when a save fails. |
 | `hooks.ts` | `useRpc` for request/reload state (passing null disables it and drops its last result), `useEvent` for subscriptions, `isNotImplemented`. |
 | `latest.ts` | `latest()` request gate: only the newest overlapping request may publish its result. |
 | `live.test.ts`, `client.test.ts`, `foreground.test.ts`, `action.test.ts`, `latest.test.ts` | Connection, race, live-reducer and mutation tests. |

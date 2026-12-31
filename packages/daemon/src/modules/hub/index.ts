@@ -40,6 +40,7 @@ export function registerHub(
   ctx: DaemonContext,
   {
     proposeConnector,
+    automations,
     devPreview,
     worktrees,
     usage,
@@ -53,6 +54,7 @@ export function registerHub(
   }: {
     devPreview?: HubDeps['devPreview'];
     proposeConnector?: HubDeps['proposeConnector'];
+    automations?: HubDeps['automations'];
     worktrees: HubWorktrees;
     usage?: () => ProviderUsage[];
     restartRetryMs?: number[];
@@ -68,6 +70,7 @@ export function registerHub(
   const tokens = new HubTokens();
   const service = new HubService({
     ...(proposeConnector ? { proposeConnector } : {}),
+    ...(automations ? { automations } : {}),
     devPreview,
     sessions: ctx.sessions,
     settings: ctx.settings,

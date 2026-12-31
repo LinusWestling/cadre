@@ -50,6 +50,7 @@ import { useUsageInspector } from '../../domains/usage/useUsageInspector.ts';
 import { useApp } from '../../state/app.tsx';
 import { openInReview } from '../../state/reviewLink.ts';
 import { AgentMap, useAgentView } from './AgentMap.tsx';
+import { AutomationOffer } from './automations/AutomationOffer.tsx';
 import { Composer, type ComposerHandle, type ComposerImage } from './Composer.tsx';
 import { useDraftSends } from './draftSends.ts';
 import { CrashCard, LoginCard, RateCard } from './Failures.tsx';
@@ -468,6 +469,7 @@ export function Chat({
                   )}
                   <TaskUpdates key={s.id} updateKey={taskUpdateKey(items, sends.pending)} task={task} />
                   <ConnectorOffer sessionId={s.id} />
+                  <AutomationOffer sessionId={s.id} />
                   <TaskOffer session={s} task={task} />
                   <SpawnCards requests={spawnReqs} />
                 </Timeline>

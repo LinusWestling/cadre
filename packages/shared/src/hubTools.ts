@@ -14,6 +14,7 @@
 import { z } from 'zod';
 import { PROMPT_KEYS, PROMPT_TEXT_MAX } from './assistantPrompts.ts';
 import {
+  type ApprovalMode,
   BACKEND_IDS,
   type BackendId,
   EFFORT_ID_RE,
@@ -24,6 +25,7 @@ import {
   TASK_LIMITS,
 } from './domain/agents.ts';
 import type { HubLimit } from './domain/approvals.ts';
+import { automationRequestInput } from './domain/automations.ts';
 import { CONNECTOR_NAME_RE, CONNECTOR_TRANSPORTS } from './domain/connectors.ts';
 
 export const hubLimit = z.enum([
@@ -89,6 +91,16 @@ export const HUB_TOOLS = {
         keys: z.array(z.string().min(1).max(256)).max(32).optional(),
       })
       .strict(),
+  },
+  create_automation: {
+    description:
+      'Schedule recurring work (every N hours, day, week or month, like a cron job): each run starts a new agent session here. Offer it when the user describes something to do regularly. Call list_automations first. Ask the user, never guess: how often, which day, what time, approval mode and which agent. The user reviews and saves the draft in desktop chat. Calling again replaces it.',
+    input: automationRequestInput,
+  },
+  list_automations: {
+    description:
+      'List the scheduled, recurring automations of this repository and which integrations (MCP servers) a new one can use, what is still missing and how the user sets it up. Call it before create_automation.',
+    input: z.object({}).strict(),
   },
   propose_prompt: {
     description:
@@ -447,12 +459,40 @@ export type PreviewDriver = (
   signal: AbortSignal,
 ) => Promise<PreviewResult>;
 
+export interface ListAutomationsResult {
+  /** The clock schedules follow, as local time with its zone. */
+  now: string;
+  /** What `mode: "default"` means right now, and for the backends where it is another one. */
+  default_mode: ApprovalMode;
+  default_mode_by_backend: Partial<Record<BackendId, ApprovalMode>>;
+  automations: Array<{
+    name: string;
+    schedule: string;
+    provider: ProviderId;
+    enabled: boolean;
+    /** Something it needs is off, so its runs fail. */
+    problem?: string;
+  }>;
+  /** MCP servers by name. A run can use every `ready` one. */
+  integrations: Array<{ name: string; status: 'ready' | 'off' | 'key_rejected' }>;
+  setup: string;
+  /** What to settle with the user, and how to fill in create_automation. */
+  how_to: string;
+}
+
 export interface HubToolResultMap {
   dev_preview: PreviewResult;
   list_sessions: ListSessionsResult;
   list_agents: ListAgentsResult;
   list_model: ListAgentsResult;
   add_connector: { status: 'pending_desktop_review'; request_id: string };
+  create_automation: {
+    status: 'pending_desktop_review';
+    request_id: string;
+    /** What the user must set up before it can be saved. */
+    needs: string[];
+  };
+  list_automations: ListAutomationsResult;
   propose_prompt: { status: 'pending'; request_id: string };
   offer_task: { shown: boolean };
   get_task: { task: SessionTask | null; revision: number };

@@ -1,6 +1,5 @@
 import {
   APP_NAME,
-  type AutomationRun,
   type GitStatus,
   type ProviderId,
   type RepoTaskSnapshot,
@@ -42,7 +41,6 @@ import { sidebarAnchor } from '../../domains/sessions/lanes.ts';
 import { taskFor, taskRows } from '../../domains/sessions/task.ts';
 import { useSessionVisits } from '../../domains/sessions/visits.ts';
 import { overlays } from '../../state/overlays.ts';
-import { prepareDraft, runSending } from './automationDraft.ts';
 import { Automations } from './automations/Automations.tsx';
 import { Chat } from './Chat.tsx';
 import { clearDraft, currentDraft, prepareIntegrationDraft, writeDraft } from './composerDraft.ts';
@@ -124,7 +122,6 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   // New session = a draft: an empty chat, created only when the user sends. An empty draft is dropped when
   // the user looks elsewhere; one with text or images stays in the list until sent or discarded.
   const [automation, setAutomation] = useState(false);
-  const [runDraft, setRunDraft] = useState<ReturnType<typeof prepareDraft>>();
   const [draftOpen, setDraftOpen] = useState(false);
   const [draftActive, setDraftActive] = useState(false);
   const [draftUnsent, setDraftUnsent] = useState(false);
@@ -149,18 +146,15 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   /** A session another screen asked for that is not shown yet. */
   const [wanted, setWanted] = useState<string | null>(null);
   const startDraft = useCallback(
-    (repoId?: string, preset?: DraftPreset, source?: typeof integrationDraft | typeof runDraft) => {
-      const run = source && 'scope' in source ? source : undefined;
-      const integration = source && 'service' in source ? source : undefined;
+    (repoId?: string, preset?: DraftPreset, integration?: typeof integrationDraft) => {
       setAutomation(false);
-      setRunDraft(run);
       // A draft is a choice made by hand: a session still waited for must not take its place later.
       switching.cancel();
       setLoadingRepo(undefined);
       setWanted(null);
       openingSend.current = null;
       // A repository's + names it; the general + clears an earlier pick, unless it leads back to an unsent draft.
-      const differentDraft = source?.key !== (integrationDraft?.key ?? runDraft?.key);
+      const differentDraft = integration?.key !== integrationDraft?.key;
       if (differentDraft && !repoId && !preset) setWantRepo(undefined);
       else if (repoId || preset || (!draftUnsent && !integration))
         setWantRepo({ id: repoId ?? null, n: Date.now() });
@@ -171,7 +165,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
       setDraftOpen(true);
       setDraftActive(true);
     },
-    [draftOpen, draftUnsent, integrationDraft?.key, runDraft?.key, switching],
+    [draftOpen, draftUnsent, integrationDraft?.key, switching],
   );
   const selectDraft = useCallback(() => {
     setAutomation(false);
@@ -188,7 +182,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   useLayoutEffect(() => {
     const normal = !!draftRequest && lastDraftRequest.current !== draftRequest;
     if (draftRequest) lastDraftRequest.current = draftRequest;
-    if (onboardingDraftNeeded(normal, !!integrationDraft || !!runDraft, !!integrationRequest)) openDraft();
+    if (onboardingDraftNeeded(normal, !!integrationDraft, !!integrationRequest)) openDraft();
     if (!integrationRequest) return;
     if (!integrationDraftRequests.take(integrationRequest)) return;
     const { service, prompt } = integrationRequest;
@@ -197,13 +191,12 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
         ? integrationDraft.key
         : prepareIntegrationDraft(service, prompt);
     startDraft(undefined, undefined, { key, service, repoId: repo?.id });
-  }, [draftRequest, integrationDraft, integrationRequest, openDraft, repo?.id, runDraft, startDraft]);
+  }, [draftRequest, integrationDraft, integrationRequest, openDraft, repo?.id, startDraft]);
   const openDraftWith = useCallback((preset: DraftPreset) => startDraft(undefined, preset), [startDraft]);
   /** The + on a repository heading (All repositories): a new session that starts in that repository. */
   const openDraftIn = useCallback((repoId: string) => startDraft(repoId), [startDraft]);
   const dropDraft = useCallback(() => {
     setDraftKey(++activeDraft.current);
-    setRunDraft(undefined);
     setDraftOpen(false);
     setDraftActive(false);
     setDraftUnsent(false);
@@ -419,15 +412,6 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
     setAutomation(true);
   };
   const automationNav = { active: automation, open: showAutomations };
-  const continueRun = (run: AutomationRun) => {
-    if (!repos.some((r) => r.id === run.job.repoId && !r.hidden))
-      return toast('Reopen the repository to continue.', 'error');
-    const draft = prepareDraft(run);
-    if (mountDraft && runDraft?.key === draft.key) return selectDraft();
-    if (runSending(draft.key)) return toast('This run is already starting.', 'info');
-    if (!currentDraft(draft.key)) writeDraft(draft.key, draft.text);
-    startDraft(run.job.repoId, draft.preset, draft);
-  };
   const tree = narrow ? (
     <SessionRail
       visits={visits}
@@ -478,11 +462,10 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
         <Pane className="grow ag-main">
           <Automations
             agents={agents}
-            onContinue={continueRun}
+            sessions={all}
             onOpenSession={(id) =>
               all.some((s) => s.id === id) ? select(id) : toast('This session was deleted.', 'info')
             }
-            onIntegrations={overlays.openIntegrations}
           />
         </Pane>
       ) : pending ? (
@@ -576,7 +559,6 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
             integration={integrationDraft}
             onRegularDraft={openDraft}
             autoFocus={!automation && showDraft && !pending}
-            runDraft={runDraft}
             onProvider={setDraftProv}
             onUnsent={(unsent) => {
               setDraftUnsent(unsent);

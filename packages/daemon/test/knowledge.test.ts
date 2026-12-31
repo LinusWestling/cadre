@@ -216,19 +216,11 @@ describe('agents.mcpImport', () => {
     const project = await t.repos.open(repo, true);
     const connectors = registerConnectors(t.router, t.ctx);
     registerKnowledge(t.router, t.ctx, { connectors: connectors.list });
-    const plugin = {
-      schemaVersion: 1,
-      id: 'help-kit',
-      name: 'Help kit',
-      version: '1.0.0',
-      author: 'Team',
-      description: 'Docs helpers',
-      requires: [],
-      instructions: '',
-      skills: [],
-      mcpServers: [{ name: 'Docs', transport: 'http', url: 'https://docs.example/mcp' }],
-    };
-    expect(await t.call('plugins.save', { manifest: plugin })).toMatchObject({ ok: true });
+    expect(
+      await t.call('connectors.save', {
+        connector: { name: 'Docs', enabled: true, transport: 'http', url: 'https://docs.example/mcp' },
+      }),
+    ).toMatchObject({ ok: true });
     const remote = `[mcp_servers.docs] # enabled in Codex
 url = 'https://DOCS.example/mcp/'
 bearer_token_env_var = "SECRET_ENV_NAME"

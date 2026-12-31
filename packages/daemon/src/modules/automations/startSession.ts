@@ -1,9 +1,4 @@
-import {
-  type AutomationRun,
-  automationRequest,
-  type ParsedParams,
-  type SessionSummary,
-} from '@aieditor/shared';
+import { type Automation, automationPrompt, type ParsedParams, type SessionSummary } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
 
 export type CreateSession = (params: ParsedParams<'session.create'>) => Promise<SessionSummary>;
@@ -11,12 +6,10 @@ export type CreateSession = (params: ParsedParams<'session.create'>) => Promise<
 const WORKING = new Set<SessionSummary['state']>(['starting', 'running', 'waiting']);
 
 /**
- * A due run becomes a normal session of its repository. Like a new chat, it gets its own worktree while
- * another session works in the repository.
+ * A run becomes a normal session of its repository, with every integration that is on. Like a new chat, it
+ * gets its own worktree while another session works in the repository.
  */
-export function startAutomationSession(ctx: DaemonContext, create: CreateSession, run: AutomationRun) {
-  const { job } = run;
-  const { text, scope } = automationRequest(run);
+export function startAutomationSession(ctx: DaemonContext, create: CreateSession, job: Automation) {
   const busy = ctx.sessions
     .list({ repoId: job.repoId })
     .some((s) => s.origin !== 'subagent' && !s.archived && WORKING.has(s.state));
@@ -27,9 +20,8 @@ export function startAutomationSession(ctx: DaemonContext, create: CreateSession
     ...(job.model ? { model: job.model } : {}),
     ...(job.effort ? { effort: job.effort } : {}),
     ...(job.mode ? { mode: job.mode } : {}),
-    connectorScope: scope,
     worktree: busy ? 'new' : 'main',
     title: job.name,
-    prompt: text,
+    prompt: automationPrompt(job),
   });
 }

@@ -72,6 +72,9 @@ describe('menuHeight', () => {
   it('adds room for each rule above an item', () => {
     expect(menuHeight(4, 1)).toBe(163);
   });
+  it('adds room for each heading', () => {
+    expect(menuHeight(2, 0, 1)).toBe(112);
+  });
   it('keeps a menu opened at the bottom edge inside the window', () => {
     const h = menuHeight(4, 1);
     const { top } = atPoint(500, 745, host, 180, h + 8);

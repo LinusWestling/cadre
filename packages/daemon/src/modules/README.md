@@ -198,35 +198,42 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Talks to:** **skills** plugins, `ctx.repos`; the connector list is passed in from `modules/index.ts`.
 
 ### `automations`
-- **Owns** local schedules, the latest 100 prepared inputs and issue-read credentials in `automations.json` (mode 0600).
-- **Entry** `automations/index.ts` registers desktop-only `automations.list/save/remove/preview/access` and publishes
-  `automations.changed` and `automations.notice` to desktops. Only access flags leave the daemon for credentials.
+- **Owns** local schedules, the saved automations and the latest 100 runs in `automations.json` (mode 0600).
+- **Entry** `automations/index.ts` registers desktop-only `automations.list/save/remove/run/proposals/respond` and publishes
+  `automations.changed` and `automations.notice` to desktops. A notice is sent only for a run that started no session.
 - **Timing** Interval schedules use elapsed hours. Daily, weekly and monthly schedules follow the local calendar.
-  An overdue schedule runs once on startup. A preview leaves the next scheduled time intact.
-  Edits, removal, credential replacement and shutdown invalidate in-flight reads.
-- **Input** `issues.ts` uses the existing GitHub CLI reader or reads up to ten pages from Sentry, stopping when a
-  page link points at a page already read. Each issue list is clipped at 24,000 characters, never inside a character.
-  MCP access uses the shared `automationConnectorNames` and `canLaunchConnector` checks.
+  An overdue schedule runs once on startup. `automations.run` (Run now) starts a session at once and leaves the schedule as it is.
+  Edits, removal and shutdown invalidate a run under way.
+- **Input** An automation has one optional `integration`: the exact name of an MCP server in Integrations. The daemon reads no
+  issues itself. A run gets every integration that is on, and the picked one is where the agent starts
+  (`automationPrompt` in shared). A server that is not connected or is off stops the run with a `problem`, and so does a
+  key that was turned away.
+- **Agent drafts** `proposals.ts` keeps one unsaved draft per chat in memory. The hub reaches it through the returned
+  `AutomationAgentAccess` (`overview`, `propose`), never `automations.save`. A new draft from the same chat replaces the
+  old one, whose id then conflicts. `automations.proposals/respond` are desktop-only: `respond` with an input saves
+  through the same checks as the editor, without one it dismisses. `overview` names connections and missing access,
+  never a credential.
 - **Sessions** `startSession.ts` turns a due run into a normal session through `SessionsRuntime.create`: the job's
-  repository, agent, name and connector scope, in its own worktree while the repository is busy. The run and its
-  next time are saved first, so a crash never repeats it. The job's own approval mode applies,
-  else the default from Settings, for issue sources too. A preview starts nothing: Continue in chat opens a
-  draft in the same mode for the user to review and send.
+  repository, agent and name, in its own worktree while the repository is busy. The run and its next time are saved first,
+  so a crash never repeats it. The job's own approval mode applies, else the default from Settings. A run is
+  `starting`, `started` (with the session id; the session's own state says the rest) or `failed` (with a `problem`).
+- **Old files** `stored.ts` upgrades a file from before D130 when it is read: a source and its project become a line in the
+  prompt and, where a matching server is connected, the integration of today; a preview run is dropped; a run that was
+  starting when the app closed becomes a failed run.
 
 ### `connectors`
-- [Cadre plugins](connectors/README.md) use the same lock and file. `plugins.ts` owns the installed packages,
-  revision checks, bundled server projections and prompt text. Desktop RPCs `plugins.list/save/test/remove` and
-  `plugins.changed` expose public manifests. Session delivery takes guidance from the same launch snapshot.
 - **Owns:** `connectors.json` (mode 0600, one writer): the MCP servers the user connected in the app or locally by CLI, with their
-  env/header values. Checks chat and automation grants independently on each launch. Explicit selections restrict a session to its chosen servers. Plugin servers are chat-only. Never writes a CLI's own config.
-- **Entry / public:** `connectors/index.ts` → `registerConnectors` → `Connectors` (`list()`, values left out, and `propose()` for agent drafts).
+  env/header values. One switch per server: it is on for chats and automations alike. Explicit selections restrict a session to its chosen servers. A server whose key was turned away is marked `keyRejected`. Never writes a CLI's own config.
+- **Entry / public:** `connectors/index.ts` → `registerConnectors` → `Connectors` (`list()`, values left out, `keyWorks()` for one server, and `propose()` for agent drafts).
 - **Files:** `store.ts` validation, save/merge rules (a value sent as `null` is kept), public and launch shapes, and
-  the shared `canLaunchConnector` check for both chat and automation scopes.
+  the shared `canLaunchConnector` check.
   `file.ts` owns reads and atomic writes for both the daemon and `cli.ts` (`npm run connectors`). Writers hold
   `connectors.json.lock` across the read and update. Each agent launch reads the current file directly.
   Manual edits, draft tests and removals verify the reviewed revision under the lock. The daemon watches
   atomic replacements and publishes a new opaque revision when a connector or its credentials change.
-- **RPCs:** `connectors.list` (device sees summary metadata), `connectors.save/setEnabled/remove/test/proposals/respond` (desktop). `test` connects to one
+  `legacy.ts` upgrades a file from before D130 when it is read: a second switch for automations becomes `enabled`, and a
+  server that came with a plugin becomes an ordinary connector with its key.
+- **RPCs:** `connectors.list` (device sees summary metadata), `connectors.save/setEnabled/remove/test/proposals/respond` (desktop). `setEnabled` is the one switch. `test` connects to one
   server on explicit request (`probe.ts`: MCP handshake and tool list; a command is started, then stopped, and any
   still running is killed on `ctx.onStop`) and answers with a `ConnectorCheck` in plain words (D69). A setup line
   (`setupCommandProblem` in shared: chained or installing commands) is refused on save and never launched (D72).

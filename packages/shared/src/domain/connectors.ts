@@ -1,4 +1,4 @@
-/* ---------------- connectors: MCP servers available to chats and automation drafts ---------------- */
+/* ---------------- connectors: MCP servers agents can use in chats and automations ---------------- */
 
 export const CONNECTOR_TRANSPORTS = ['stdio', 'http', 'sse'] as const;
 export type ConnectorTransport = (typeof CONNECTOR_TRANSPORTS)[number];
@@ -72,9 +72,8 @@ export interface ConnectorCheck {
 export interface Connector {
   /** Opaque configuration revision, supplied to desktop clients only. */
   revision?: string;
-  /** Bundled servers are managed only through their plugin. */
-  plugin?: { id: string; revision: string };
-  automation?: boolean;
+  /** The server turned the saved key away the last time it was used. */
+  keyRejected?: boolean;
   name: string;
   enabled: boolean;
   transport: ConnectorTransport;
@@ -89,22 +88,15 @@ export interface Connector {
   headers: string[];
 }
 
-type LaunchConfig = Pick<
-  Connector,
-  'transport' | 'command' | 'args' | 'url' | 'plugin' | 'enabled' | 'automation'
->;
+type LaunchConfig = Pick<Connector, 'transport' | 'command' | 'args' | 'url' | 'enabled'>;
 
-/** The daemon rechecks the same grant and server configuration that the picker displayed. */
-export function canLaunchConnector(c: LaunchConfig, scope: 'chat' | 'automation'): boolean {
-  if (scope === 'automation' ? c.plugin || !c.automation : !c.enabled) return false;
+/** One switch for chats and automations. The daemon rechecks what the picker displayed. */
+export function canLaunchConnector(c: LaunchConfig): boolean {
+  if (!c.enabled) return false;
   // Older configurations can contain installer commands. Never execute one at session start.
   return c.transport === 'stdio'
     ? !!c.command && !setupCommandProblem([c.command, ...(c.args ?? [])])
     : !!c.url;
-}
-
-export function automationConnectorNames(connectors: readonly Connector[]) {
-  return connectors.filter((c) => canLaunchConnector(c, 'automation')).map((c) => c.name);
 }
 
 /** Identity of a remote endpoint for duplicate review, including HTTP/SSE aliases. */
@@ -120,7 +112,6 @@ export function connectorSummary(c: Connector): Connector {
     name: c.name,
     enabled: c.enabled,
     transport: c.transport,
-    ...(c.plugin ? { plugin: c.plugin } : {}),
     env: [],
     headers: [],
   };

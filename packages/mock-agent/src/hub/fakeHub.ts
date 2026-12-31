@@ -62,6 +62,16 @@ export function runFakeHub({ input, output, env = process.env }: FakeHubOptions)
     update_task: () => 'Task changes require a live repository.',
     delete_task: () => 'Task changes require a live repository.',
     add_connector: () => ({ status: 'pending_desktop_review', request_id: 'connector' }),
+    create_automation: () => ({ status: 'pending_desktop_review', request_id: 'automation', needs: [] }),
+    list_automations: () => ({
+      now: new Date(0).toString(),
+      default_mode: 'accept-edits',
+      default_mode_by_backend: {},
+      automations: [],
+      integrations: [],
+      setup: 'Settings → Integrations',
+      how_to: 'Ask how often, which day, what time, approval mode and which agent.',
+    }),
     propose_prompt: () => ({ status: 'pending', request_id: 'proposal' }),
     list_agents: () => ({
       model_guide: 'Use higher effort for complex work at the cost of more time.',

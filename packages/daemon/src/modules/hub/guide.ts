@@ -85,7 +85,7 @@ Every session gets the hub MCP server. Through it an agent can:
   (the new session can read the paused chat). This is never automatic.
 
 ## What it does NOT do (yet)
-- No cron expressions or one-time reminders: scheduled prompts are Automations. Apart from those and the usage-limit, login
+- No cron expressions or one-time reminders: scheduled prompts are Automations (create_automation). Apart from those and the usage-limit, login
   and restart recovery above, a stopped or paused session stays as it is until the user (or a parent through send_message)
   prompts it again.
 - No automatic switch to another provider on a usage limit (handoff is a manual click).
@@ -143,34 +143,36 @@ Every session gets the hub MCP server. Through it an agent can:
   usage. Chats you opened stay in memory, so going back to one shows it at once and loads only what is new. The
   phone closes its connection while the app is not on screen and catches up on return. Review, preview, terminals and file editing are desktop only.
 
-## Integrations (MCP servers and ${APP_NAME} plugins)
-- Settings → Integrations has Installed and Discover. Use Connect using agent to open an editable chat draft.
-  When asked to add a connector, call add_connector with credential names only. The user reviews the setup,
-  enters credentials and tests it in desktop chat. A pending review has not saved or started anything.
-- Add manually accepts an address, start command, JSON or Codex-style TOML. Import reads MCP server definitions
-  in Codex, Claude and Gemini user files and the selected project. Review each copy before testing and saving.
-  Enter any omitted commands, arguments, URLs or credentials in the form. Open an existing connection or rename
-  the copy when there is a duplicate. ${APP_NAME} never edits the original CLI files.
-- Open a standalone server in Installed to choose Chats and Automations separately. Automation access starts
-  off and resets on changes to the name, endpoint, command or credentials. Plugin servers are for chats only.
-  New chats use chat-enabled servers by default. A selection in the composer limits that chat to those servers.
-- Test connection checks the server before saving. For OAuth, complete sign-in in the agent CLI. Turn a server
-  off, edit it or remove it in Installed. New or restarted sessions pick up changes. A harness can skip a
-  transport it does not support. See each harness's MCP list under Agents & models.
-- Discover offers the Release kit and a ${APP_NAME} plugin builder. Paste or edit a ${APP_NAME.toLowerCase()}-plugin.json manifest, then
-  review its publisher, requirements and configuration. Preview bundled skills in Skills & guidance. Test the
-  plugin's optional server and enter its credentials during setup. In Installed → Plugins, replace credentials,
-  compare and apply a newer version, copy the portable manifest, or remove the package. Update or remove bundled
-  servers through the owning plugin.
+## Integrations (MCP servers)
+- Settings → Integrations lists the connected servers and offers known ones. Add takes an address, a start command,
+  JSON or Codex-style TOML in one field and works out the rest. Connect checks the server before it saves.
+  Set up in chat opens an editable chat draft instead. When asked to add a connector, call add_connector with
+  credential names only. The user reviews the setup and enters the keys in desktop chat. A pending review has not
+  saved or started anything.
+- Import reads MCP server definitions in Codex, Claude and Gemini user files and the selected project. Enter any
+  omitted keys in the form. Rename the copy when there is a duplicate. ${APP_NAME} never edits the original CLI files.
+- Each server has one switch, for chats and automations. A selection in the composer limits that chat to those
+  servers. Key rejected means the server turned the saved key away: enter a new one there. For OAuth, complete
+  sign-in in the agent CLI. New or restarted sessions pick up changes. A harness can skip a transport it does not
+  support. See each harness's MCP list under Agents & models.
 - The phone's Account page shows a read-only summary of configured and off servers. Manage integrations and
   review chat proposals on the computer.
 
 ## Automations
 - Open Automations with the circling arrows beside the session search in the Agent sidebar. Schedule a custom prompt by interval, day, week or month.
-  GitHub and Sentry can attach open issues using the read access configured in Settings → Integrations.
+  Pick the integration the work is about in the prompt box, or name it in the prompt and it is picked. A run
+  starts with that one and can still use every other integration that is on.
   A due schedule starts a normal session in the automation's repository, named after the automation. An overdue
-  one starts once when the app opens. Preview run prepares a draft to review and send yourself. Each
-  automation has an approval mode, which follows the default in Settings → Approvals until one is picked.
+  one starts once when the app opens. Run now starts one at once. Each automation lists its runs and has an
+  approval mode, which follows the default in Settings → Approvals until one is picked.
+- Agents can set one up. When the user describes work that should happen regularly, offer an automation. Once they
+  agree, call list_automations, then ask in one message for everything they have not said: how often, which day, what
+  time, approval mode (runs are unattended, so Ask waits at the first command that needs approval) and which agent.
+  Say what is still missing, such as an integration that is not connected, is off or needs a new key, and where to set it
+  up. Never take a credential in chat. A run is a new chat that knows nothing of this one, so write a complete
+  prompt: what to check, with which tools, what not to touch, and what to report. For a tool like gh, test the
+  command first. Then call create_automation. The user edits, creates or dismisses the draft in desktop chat.
+  Nothing is scheduled before that. Call it again to change a waiting draft.
 
 ## Knowledge and settings
 - Shared skills, instructions and Claude plugins across agents; a view of each harness's tools and of memories agents

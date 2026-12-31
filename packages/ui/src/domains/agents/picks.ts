@@ -35,12 +35,6 @@ export interface DraftPreset {
   effort?: string | undefined;
 }
 
-// A scheduled handoff pins the explicitly chosen backend, even if discovery
-// later starts recommending a different one for the same provider.
-export function automationPickBlocked(expected: BackendId | undefined, available: BackendId | undefined) {
-  return !!expected && expected !== available;
-}
-
 /** Preselect another harness in a new draft, restoring its model's last supported effort. */
 export function newChatPreset(
   provider: ProviderId,

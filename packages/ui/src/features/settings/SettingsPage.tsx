@@ -1,9 +1,8 @@
 import { APP_NAME } from '@aieditor/shared';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { PanelHeader } from '../../design/layout.tsx';
 import { Pane } from '../../design/Pane.tsx';
-import type { PluginReview } from '../../domains/connectors/plugins.ts';
 import { ThemeControl } from '../../domains/settings/ThemeControl.tsx';
 import { useApp } from '../../state/app.tsx';
 import { desktop } from '../../state/desktop.ts';
@@ -22,11 +21,6 @@ import { PromptFaq } from './PromptSettings.tsx';
 /** The settings pages (st-*): a side list and the page body. Replaces the tab body while open. */
 export function SettingsPage({ remote }: { remote: ReactNode }) {
   const { settings } = useOverlays();
-  // The round trip to Skills & guidance retains only the public review, never form credentials.
-  const [preview, setPreview] = useState<PluginReview>();
-  useEffect(() => {
-    if (settings !== 'knowledge') setPreview(undefined);
-  }, [settings]);
   const { api } = useApp();
   const update = useUpdate();
   const open = settings !== null;
@@ -57,16 +51,8 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
     approvals: <ApprovalsSettings />,
     limits: <LimitsSettings />,
     notifications: <NotificationsSettings />,
-    knowledge: <KnowledgeSettings preview={preview} />,
-    integrations: (
-      <IntegrationsSettings
-        resume={preview}
-        onPreview={(review) => {
-          setPreview(review);
-          overlays.openSettings('knowledge');
-        }}
-      />
-    ),
+    knowledge: <KnowledgeSettings />,
+    integrations: <IntegrationsSettings />,
     remote,
     faq: <PromptFaq />,
   }[settings];

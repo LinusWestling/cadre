@@ -433,13 +433,10 @@ export class PromptDelivery {
       this.#host.claimSlot(to);
       if (nativeReport) return; // Queue outside the race: a Stop during persistence must not enqueue twice.
       const live = to.live;
-      const guidance = msg.direction === 'task' ? to.pluginGuidance : undefined;
-      if (guidance) delete to.pluginGuidance;
       handedOver = true;
       await live
-        .deliverHubMessage((guidance ?? '') + body, msg.fromSessionId, signal)
+        .deliverHubMessage(body, msg.fromSessionId, signal)
         .catch((error: Error & { failure?: ErrorClass }) => {
-          if (guidance && to.live === live) to.pluginGuidance = guidance;
           backendFailure = error.failure;
           if (error.failure?.code === 'auth-expired') this.#closeSignedOut(to, live);
           throw error;
@@ -648,7 +645,6 @@ export class PromptDelivery {
     let accepted = false;
     const started = () => {
       accepted = true;
-      guidance = undefined;
       // Queued commands can still be cancelled. Change offer eligibility only once the CLI takes the message.
       if (advice) {
         if (advice.replacesOffer && e.summary.taskOffer) this.#host.update(e, { taskOffer: undefined });
@@ -661,11 +657,6 @@ export class PromptDelivery {
     };
     const sideQuestion = !images?.length && live.isSideQuestion?.(text.trim()) === true;
     const heldTask = !sideQuestion && e.heldHub === 'task' && !!e.notes?.length;
-    const regularPrompt =
-      queuedId && !prompt.background && !text.trimStart().startsWith('/') && text.trim() !== STARTER_TOUR;
-    let guidance = !sideQuestion && (heldTask || regularPrompt) ? e.pluginGuidance : undefined;
-    // A batch can dispatch several queued prompts before the first onStart arrives.
-    if (guidance) delete e.pluginGuidance;
     const notes = !sideQuestion && e.notes?.length ? `${e.notes.join('\n')}\n\n` : '';
     const taken = notes ? { notes: e.notes ?? [], hub: e.heldHub } : undefined;
     if (notes) {
@@ -707,8 +698,7 @@ export class PromptDelivery {
         first && this.#host.shared(e),
       );
     }
-    const prefix = heldTask ? (guidance ?? '') + notes : notes + (guidance ?? '');
-    const result = live.prompt(prefix + (advice?.prefix ?? '') + body, from, {
+    const result = live.prompt(notes + (advice?.prefix ?? '') + body, from, {
       onStart: started,
       canDeliver: canDeliver && (() => e.live === live && canDeliver()),
       images,
@@ -725,7 +715,6 @@ export class PromptDelivery {
         }
       },
       (err: Error & { failure?: ErrorClass; cancelled?: boolean; notSent?: boolean }) => {
-        if (guidance && e.live === live) e.pluginGuidance = guidance;
         if (err.cancelled) {
           if (waiting || (heldTask && !accepted)) restoreNotes();
           // Stopped before the CLI ever saw it: say so and offer Send / Discard (never lose it silently).

@@ -39,7 +39,7 @@ function ConnectionsPicker({
   close: () => void;
 }) {
   const { connectors } = useConnectors();
-  const available = connectors?.filter((c) => canLaunchConnector(c, 'chat')).map((c) => c.name) ?? [];
+  const available = connectors?.filter((c) => canLaunchConnector(c)).map((c) => c.name) ?? [];
   const selected = names ?? available;
   return (
     <Modal

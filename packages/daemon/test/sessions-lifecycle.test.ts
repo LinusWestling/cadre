@@ -252,7 +252,7 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
       releaseConnectors = () => resolve([]);
     });
     const readConnectors = vi.fn(() => connectors);
-    reg.setIntegrations(async () => ({ mcpServers: await readConnectors(), guidance: '' }));
+    reg.setIntegrations(readConnectors);
     const s = await create('hello');
     await eventually(() => readConnectors.mock.calls.length === 1);
 
@@ -1020,7 +1020,7 @@ describe('deleteArchived and the CLI’s own history', () => {
     const { reg, fb, dataDir } = await rig();
     const base = { repoId: 'r', provider: 'codex', backend: 'codex-acp', cwd: dataDir } as const;
     const connectorScope = { automation: true, names: [] };
-    const launches = vi.fn(async () => ({ mcpServers: [], guidance: '' }));
+    const launches = vi.fn(async () => []);
     reg.setIntegrations(launches);
     try {
       const first = await reg.create({ ...base, connectorScope });

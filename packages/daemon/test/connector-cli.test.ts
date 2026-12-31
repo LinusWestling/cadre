@@ -106,7 +106,7 @@ it('serializes competing read-modify-write operations across independent writers
     run(dir, ['add'], JSON.stringify(local)),
     ...['a', 'b', 'c'].map((name) => connectorFile(dir).save({ connector: { ...local, name } })),
   ]);
-  const rows = await connectorFile(dir).load();
+  const rows = await connectorFile(dir).read();
   expect(rows.map((c) => c.name).sort()).toEqual(['a', 'b', 'c', 'local', 'team']);
   expect(rows.find((c) => c.name === 'team')?.headers).toEqual(remote.headers);
 });
@@ -124,7 +124,7 @@ it('publishes while locked and reports a committed save even if cleanup fails', 
     (message) => warnings.push(message),
   );
   expect(await file.save({ connector: local })).toMatchObject([{ name: 'local' }]);
-  expect(await file.load()).toMatchObject([{ name: 'local' }]);
+  expect(await file.read()).toMatchObject([{ name: 'local' }]);
   expect(warnings).toHaveLength(1);
   expect(warnings[0]).toContain('connectors.json.lock');
 });
