@@ -289,7 +289,7 @@ export function AgentSetup({
             </StatusNote>
           ) : (
             <p className="t2 sm">
-              {recommended?.installed && !login
+              {recommended?.installed && !login && !active
                 ? 'Paste your API key below.'
                 : recommended?.installed
                   ? 'Sign in with your existing account. The agent handles authentication in its browser or terminal.'

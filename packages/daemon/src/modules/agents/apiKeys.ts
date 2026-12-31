@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import {
@@ -29,6 +29,8 @@ export class ApiKeys {
   #keys: Partial<Record<BackendId, string>> = {};
   /** One change at a time: a removal must not overtake the save before it. */
   #tail: Promise<unknown> = Promise.resolve();
+  #running = new Set<ChildProcess>();
+  #stopped = false;
 
   constructor(file: string, log: Logger) {
     this.#file = file;
@@ -58,6 +60,13 @@ export class ApiKeys {
     return change;
   }
 
+  /** The daemon stops: end the CLI command that runs, and start no more. */
+  async stop(): Promise<void> {
+    this.#stopped = true;
+    for (const child of this.#running) child.kill();
+    await this.#tail;
+  }
+
   async #change(backend: BackendId, key: string | null, launch: LaunchSpec & { installed?: boolean }) {
     const spec = HARNESSES[backend].apiKey;
     if (!spec) throw new RpcFailure('unsupported', 'This agent does not take an API key.');
@@ -69,11 +78,19 @@ export class ApiKeys {
         : this.#run(backend, spec.cli.remove, launch));
       return;
     }
-    if (key && spec.signOut && !launch.mock) await this.#run(backend, spec.signOut, launch);
-    const next = { ...this.#keys };
+    const before = this.#keys;
+    const next = { ...before };
     if (key) next[backend] = key;
     else delete next[backend];
+    // The key is safe on disk before the account is given up for it.
     await writeJson(this.#file, next);
+    if (key && spec.signOut && !launch.mock)
+      try {
+        await this.#run(backend, spec.signOut, launch);
+      } catch (e) {
+        await writeJson(this.#file, before);
+        throw e;
+      }
     this.#keys = next;
   }
 
@@ -83,6 +100,7 @@ export class ApiKeys {
     launch: LaunchSpec,
     secret?: { env: string; key: string; stdin?: boolean | undefined },
   ): Promise<void> {
+    if (this.#stopped) return Promise.reject(new RpcFailure('agent_failed', 'The app is closing.'));
     const argv = harnessArgv(backend, command, launch);
     const target =
       'argv' in command
@@ -95,6 +113,7 @@ export class ApiKeys {
       timeout: COMMAND_MS,
       windowsHide: true,
     });
+    this.#running.add(child);
     // A CLI that ends without reading its input closes the pipe: its exit code says what happened.
     child.stdin.on('error', () => {});
     child.stdin.end(secret?.stdin ? secret.key : undefined);
@@ -105,10 +124,15 @@ export class ApiKeys {
         const { label } = PROVIDERS[BACKEND_PROVIDER[backend]];
         reject(new RpcFailure('agent_failed', `${label} did not accept the change. ${why}`));
       };
-      child.on('error', (e) => failed((e as NodeJS.ErrnoException).code ?? 'It could not start.'));
-      child.on('close', (code, signal) =>
-        code === 0 ? resolve() : failed(signal ? 'It took too long.' : `It ended with code ${code}.`),
-      );
+      child.on('error', (e) => {
+        this.#running.delete(child);
+        failed((e as NodeJS.ErrnoException).code ?? 'It could not start.');
+      });
+      child.on('close', (code, signal) => {
+        this.#running.delete(child);
+        if (code === 0) resolve();
+        else failed(signal ? 'It was stopped before it was done.' : `It ended with code ${code}.`);
+      });
     });
   }
 }

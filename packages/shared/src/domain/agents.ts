@@ -100,7 +100,7 @@ export interface AgentBackendInfo {
   command?: string;
   /** `expiresAt`: when the login itself runs out and the user has to sign in again (ISO), if the CLI says so. */
   login: { status: LoginStatus; method: LoginMethod | null; plan?: string; expiresAt?: string };
-  /** It runs on an API key the user saved here, which `agents.setApiKey` can remove. */
+  /** There is an API key `agents.setApiKey` can remove: one kept here, or in the CLI's own store whoever put it there. */
   savedKey?: boolean;
   modes: ModeMapping[];
   capabilities: {

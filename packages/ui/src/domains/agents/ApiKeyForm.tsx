@@ -1,5 +1,5 @@
 import { API_KEY_RE, type BackendId, HARNESSES } from '@aieditor/shared';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useSetApiKey } from './data.ts';
 import './apiKey.css';
 
@@ -16,6 +16,7 @@ export function ApiKeyForm({
   onClose?: () => void;
 }) {
   const [key, setKey] = useState('');
+  const note = useId();
   const [wrong, setWrong] = useState(false);
   const [save, busy] = useSetApiKey();
   const spec = HARNESSES[backend].apiKey;
@@ -46,6 +47,7 @@ export function ApiKeyForm({
         value={key}
         disabled={busy}
         aria-invalid={wrong || undefined}
+        aria-describedby={wrong ? note : undefined}
         onChange={(e) => {
           setKey(e.currentTarget.value);
           setWrong(false);
@@ -64,7 +66,7 @@ export function ApiKeyForm({
         Get a key
       </a>
       {wrong && (
-        <p className="key-form-note bad-t" role="alert">
+        <p className="key-form-note bad-t" role="alert" id={note}>
           That doesn’t look like an API key.
         </p>
       )}

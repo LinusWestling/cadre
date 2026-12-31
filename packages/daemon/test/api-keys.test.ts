@@ -11,6 +11,7 @@ import { launcherFor } from '../src/modules/agents/launch.ts';
 import type { TerminalHost } from '../src/modules/terminal/index.ts';
 import { FIXTURE } from './support/acp.ts';
 import { device, testContext } from './support/context.ts';
+import { eventually } from './support/eventually.ts';
 import { tempDir } from './support/tmp.ts';
 
 const KEY = 'sk-test-0123456789';
@@ -29,6 +30,7 @@ async function clis(...names: string[]) {
 [ "$2" = "--with-api-key" ] && in=$(cat)
 echo "${name} $* | stdin=$in | env=$MCODE_PROVIDER_API_KEY$XAI_API_KEY$OPENAI_API_KEY" >> "${calls}"
 echo "bad key $in$MCODE_PROVIDER_API_KEY" >&2
+[ -n "$FAKE_HANG" ] && exec sleep 15
 exit \${FAKE_EXIT:-0}
 `,
     );
@@ -87,16 +89,29 @@ describe('API keys', () => {
     expect(existsSync(file)).toBe(false);
   });
 
-  posix('signs Grok out of its account first, and keeps no key when that fails', async () => {
+  posix('signs Grok out of its account for the key, and keeps none when that fails', async () => {
     const { calls } = await clis('grok');
-    const { keys, launch } = await store();
+    const { file, keys, launch } = await store();
     vi.stubEnv('FAKE_EXIT', '3');
     await expect(keys.set('grok-acp', KEY, launch('grok-acp'))).rejects.toThrow('code 3');
     expect(keys.env('grok-acp')).toBeNull();
+    expect(readFileSync(file, 'utf8')).not.toContain(KEY);
     vi.stubEnv('FAKE_EXIT', '0');
     await keys.set('grok-acp', KEY, launch('grok-acp'));
     expect(keys.env('grok-acp')).toEqual({ XAI_API_KEY: KEY });
     expect(calls()).toEqual(['grok logout | stdin= | env=', 'grok logout | stdin= | env=']);
+  });
+
+  posix('ends a key command that still runs when the app closes', async () => {
+    const { calls } = await clis('codex', 'codex-acp');
+    const { keys, launch } = await store();
+    vi.stubEnv('FAKE_HANG', '1');
+    const saving = expect(keys.set('codex-acp', KEY, launch('codex-acp'))).rejects.toThrow('stopped before');
+    await eventually(() => calls().length === 1);
+    await keys.stop();
+    await saving;
+    await expect(keys.set('codex-acp', null, launch('codex-acp'))).rejects.toThrow('closing');
+    expect(calls()).toHaveLength(1);
   });
 
   posix('does not repeat the key when the CLI refuses it', async () => {

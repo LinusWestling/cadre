@@ -63,6 +63,12 @@ describe('provider connections', () => {
     expect(ways(backend('claude-acp', key)).ways[1]).toEqual(['In use, from your environment', undefined]);
   });
 
+  it('keeps a saved key the CLI turns away in sight, to remove it', () => {
+    const refused = ways(backend('claude-acp', { status: 'signed-out' }, { savedKey: true }));
+    expect(refused.ways[1]).toEqual(['Not accepted', 'remove-key']);
+    expect(refused.label).toBe('API key not accepted');
+  });
+
   it('shows both ways at once where each has its own CLI', () => {
     const native = backend('claude-native', { ...plan, method: 'native' });
     expect(ways(native, backend('claude-acp', key, { savedKey: true })).label).toBe('Max · API key');

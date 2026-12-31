@@ -63,6 +63,7 @@ export function registerAgents(router: Router, ctx: DaemonContext, opts: AgentsM
     if (topic === 'session.removed') void native.forget((data as { sessionId: string }).sessionId);
   });
   ctx.onStop.push(() => native.stopAll());
+  ctx.onStop.push(() => keys.stop());
 
   router.register('agents.setApiKey', async ({ backend, key }) => {
     await keys.set(backend, key, launcher(backend));

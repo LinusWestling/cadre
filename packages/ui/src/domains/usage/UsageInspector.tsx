@@ -148,7 +148,10 @@ function Line({
       <span className="usage-line-label">{label}</span>
       <UsageBar pct={pct} />
       <b>{pct === null ? '—' : `${roundPct(pct)}%`}</b>
-      <span className="usage-line-rest">{rest}</span>
+      <span className="usage-line-rest">
+        {rest}
+        {stale && <span className="vh"> {title}</span>}
+      </span>
     </div>
   );
 }

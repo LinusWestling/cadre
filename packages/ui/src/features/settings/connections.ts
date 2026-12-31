@@ -56,7 +56,10 @@ function keyWay(backend: BackendId | undefined, info: AgentBackendInfo | undefin
   if (!info) return { ...way, text: 'Not checked' };
   if (!info.installed)
     return own ? { ...way, text: 'Not installed', action: 'connect' } : { ...way, text: 'Not set' };
-  if (!onKey(info)) return { ...way, text: 'Not set', action: 'add-key' };
+  if (!onKey(info))
+    return info.savedKey
+      ? { ...way, text: 'Not accepted', action: 'remove-key' }
+      : { ...way, text: 'Not set', action: 'add-key' };
   // A key from the shell the app was started in is not ours to remove.
   return info.savedKey
     ? { ...way, active: true, text: 'In use', action: 'remove-key' }
@@ -75,5 +78,6 @@ export function connectionWays(
 /** The one status on a provider's row: what its agents run on, else what is missing. */
 export function connectionLabel([account, key]: readonly [Way, Way]): string {
   const active = [account.active && account.text, key.active && 'API key'].filter(Boolean);
-  return active.length ? active.join(' · ') : account.text;
+  if (active.length) return active.join(' · ');
+  return key.action === 'remove-key' ? 'API key not accepted' : account.text;
 }
