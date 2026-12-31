@@ -75,7 +75,7 @@ it.each([
   );
 });
 
-it('copies the daemon’s PowerShell installer on a phone', () => {
+it('copies the daemon’s PowerShell installer when the window cannot run it', () => {
   api = { role: 'device', app: { platform: 'win32' } };
   const clipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
   vi.stubGlobal('navigator', { clipboard });

@@ -33,7 +33,7 @@ export function NativeSwitch({
     raw === 'terminal' ? 'terminal' : 'chat',
   );
   const broken = attention?.transcript === 'broken';
-  // The phone has no raw terminal (D15): it always gets the chat.
+  // Only the desktop has a raw terminal (D15). A device client always gets the chat.
   const desktop = api.role === 'desktop';
   const { view, taskDialog } = nativeLayout(picked, desktop, broken, taskOpen);
   const stop = () => void actions.cancel();

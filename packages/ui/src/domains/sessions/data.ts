@@ -64,7 +64,7 @@ export const sessionStore = createLiveStore({
   upsertOn: { 'session.created': true, 'session.updated': true },
   removeOn: { 'session.removed': (e) => e.sessionId },
   sort: byCreated,
-  // A removal can be missed while the phone was away: no transcript outlives its session.
+  // A removal can be missed while the connection was down: no transcript outlives its session.
   onLoad: (api, list) =>
     transcriptStores.keepOnly(
       api,
@@ -192,7 +192,6 @@ export const transcriptStores = createLiveStore({
   select: (r) => r.items,
   id: (i: ChatItem) => i.id,
   upsertOn: { 'session.item': (e, sessionId) => (e.sessionId === sessionId ? e.item : null) },
-  ofSession: true,
   keep: {
     max: KEPT_CHATS,
     since: (sessionId, since) => ({ sessionId, since }),

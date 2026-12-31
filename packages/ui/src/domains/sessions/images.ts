@@ -1,6 +1,6 @@
 import type { PromptImage } from './logic.ts';
 
-/** Reading the images a user attaches to a message (desktop and phone composers). */
+/** Reading the images a user attaches to a message (the composer). */
 
 export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 export const MAX_IMAGES = 5;

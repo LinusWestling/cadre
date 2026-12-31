@@ -23,9 +23,6 @@ const subs = new Set<() => void>();
 /** Links written as `[label](preview:docs/x.html)` or `[label](preview:/abs/path/x.html)`. */
 export const PREVIEW_SCHEME = /^preview:/i;
 
-/** Preview links are desktop-only; the phone renders their labels without opening a file. */
-export const canOpenPreview = (role: 'desktop' | 'device' | null | undefined): boolean => role !== 'device';
-
 /** The file path inside a `preview:` href: `preview:docs/x.html`, `preview:///abs/x.html`, `%20` decoded. */
 export function previewPath(href: string): string {
   const raw = href

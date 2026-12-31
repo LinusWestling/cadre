@@ -84,11 +84,11 @@ describe('a failed message and its copy in the composer', () => {
   it('exposes an optimistic bubble to the measured desktop handoff', () => {
     const pending = { id: 'pending:c1', clientSendId: 'c1', text: 'run the tests', at: '' };
     const props = { pending: [pending], failed: [], onRetry: () => {}, onDismiss: () => {} };
-    const desktop = renderToStaticMarkup(createElement(PendingSends, { ...props, measuredLift: true }));
-    expect(desktop).toContain('data-client-send-id="c1"');
-    expect(desktop).not.toContain('send-lift');
-    const phone = renderToStaticMarkup(createElement(PendingSends, { ...props, phone: true }));
-    expect(phone).toContain('send-lift');
+    const measured = renderToStaticMarkup(createElement(PendingSends, { ...props, measuredLift: true }));
+    expect(measured).toContain('data-client-send-id="c1"');
+    expect(measured).not.toContain('send-lift');
+    const plain = renderToStaticMarkup(createElement(PendingSends, props));
+    expect(plain).toContain('send-lift');
   });
 
   it('says where the text is, and offers Retry only for the message as it was', () => {

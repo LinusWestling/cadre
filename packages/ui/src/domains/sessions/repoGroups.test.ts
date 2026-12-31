@@ -1,6 +1,6 @@
 import type { RecentRepo, SessionSummary } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
-import { counterText, counterTone, countsText, groupByRepo } from './repoGroups.ts';
+import { countsText, groupByRepo } from './repoGroups.ts';
 
 let n = 0;
 const mk = (repoId: string, o: Partial<SessionSummary> = {}): SessionSummary => {
@@ -87,7 +87,7 @@ describe('groupByRepo with sub-agents', () => {
     const g = groupByRepo([parent, sub], repos)[0];
     expect(g?.sessions.map((s) => s.id)).toEqual([parent.id]);
     expect(g?.sessions.some((s) => s.origin === 'subagent')).toBe(false);
-    expect(g && counterText(g)).toBe('1/1');
+    expect([g?.active, g?.sessions.length]).toEqual([1, 1]);
   });
 
   it('counts an idle session with a running sub-agent as active and as running', () => {
@@ -95,7 +95,7 @@ describe('groupByRepo with sub-agents', () => {
     const sub = mk('a', { state: 'running', origin: 'subagent', parentId: parent.id, depth: 1 });
     const g = groupByRepo([parent, sub], repos)[0];
     expect(g).toMatchObject({ running: 1, needs: 0, total: 1, active: 1 });
-    expect(g && counterText(g)).toBe('1/1');
+    expect([g?.active, g?.sessions.length]).toEqual([1, 1]);
   });
 
   it('never lists a sub-agent whose session is archived, not even as a group of its own', () => {
@@ -113,11 +113,11 @@ describe('groupByRepo with sub-agents', () => {
     const hub = mk('a', { state: 'running', origin: 'hub', parentId: parent.id, depth: 1 });
     const g = groupByRepo([parent, hub], repos)[0];
     expect(g?.sessions.map((s) => s.id)).toEqual([parent.id, hub.id]);
-    expect(g && counterText(g)).toBe('2/2');
+    expect([g?.active, g?.sessions.length]).toEqual([2, 2]);
   });
 });
 
-describe('counterText', () => {
+describe("a group's active count", () => {
   it('counts active sessions and sub-agents over every non-archived one in the repository', () => {
     const parent = mk('a', { state: 'idle' });
     const kid = mk('a', { state: 'running', parentId: parent.id, depth: 1 });
@@ -126,7 +126,7 @@ describe('counterText', () => {
     const gone = mk('a', { state: 'running', archived: true });
     const g = groupByRepo([parent, kid, done, waiting, gone], repos)[0];
     expect(g).toMatchObject({ active: 2 });
-    expect(g && counterText(g)).toBe('2/4');
+    expect([g?.active, g?.sessions.length]).toEqual([2, 4]);
   });
 });
 
@@ -137,14 +137,5 @@ describe('countsText', () => {
     expect(countsText({ running: 0, needs: 3, total: 4 })).toBe('3 needs you');
     expect(countsText({ running: 0, needs: 0, total: 3 })).toBe('3 sessions');
     expect(countsText({ running: 0, needs: 0, total: 1 })).toBe('1 session');
-  });
-});
-
-describe('counterTone', () => {
-  it('is the user first, then work, then nothing (also for a repository without sessions)', () => {
-    expect(counterTone({ needs: 1, active: 2 })).toBe('need');
-    expect(counterTone({ needs: 0, active: 1 })).toBe('run');
-    expect(counterTone({ needs: 0, active: 0 })).toBeUndefined();
-    expect(counterTone(undefined)).toBeUndefined();
   });
 });

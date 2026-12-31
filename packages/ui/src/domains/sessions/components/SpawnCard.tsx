@@ -18,9 +18,8 @@ const PROVIDER_IDS = Object.keys(PROVIDERS) as ProviderId[];
  * Spawn approval card (ag-spawn, ag-spawn-kimi, ag-auto limit card). The hub daemon holds the
  * request; nothing starts until this card says so (D24). Agent, model, task and workspace are
  * editable before approving. The task was written by an agent: shown as plain text, never HTML.
- * `phone` lays the same card out for 375 px (W5 mounts it in the phone chat).
  */
-export function SpawnCard({ req, phone }: { req: SpawnRequest; phone?: boolean }) {
+export function SpawnCard({ req }: { req: SpawnRequest }) {
   const { api, toast } = useApp();
   const [provider, setProvider] = useState<ProviderId>(req.provider);
   const [model, setModel] = useState(req.model ?? '');
@@ -73,9 +72,6 @@ export function SpawnCard({ req, phone }: { req: SpawnRequest; phone?: boolean }
   const maxKids = req.maxRunningChildren ?? 4;
   const maxDepth = req.maxDepth ?? 2;
   const footer = `${running} of ${maxKids} children · depth ${req.depth} of ${maxDepth}`;
-  // The phone stacks caption over control.
-  const field = phone ? 'field one' : 'field';
-
   if (limit && !queued && provider === req.provider && (!kimi || req.hardLimit)) {
     // ag-auto: auto-delegate never goes past the limit; the human decides.
     return (
@@ -136,13 +132,13 @@ export function SpawnCard({ req, phone }: { req: SpawnRequest; phone?: boolean }
               : `${parent} wants to start a new session`}
         </span>
         <span className="sp" />
-        {req.parentAutoDelegate && !phone && (
+        {req.parentAutoDelegate && (
           <span className="chip ac">
             <Icon name="hub" size="s" />
             auto-delegate on
           </span>
         )}
-        {!phone && <span className="chip mono">hub.spawn_session</span>}
+        <span className="chip mono">hub.spawn_session</span>
       </div>
       <div className="bd stack gap-3">
         {kimi && (
@@ -155,7 +151,7 @@ export function SpawnCard({ req, phone }: { req: SpawnRequest; phone?: boolean }
           </div>
         )}
         {limit && !queued && !kimi && <div className="note-k">{req.reason}</div>}
-        <div className={field}>
+        <div className="field">
           <span className="lbl t2 sm hub-lbl">Agent</span>
           <div className="row wrap">
             <div ref={pick.ref} className="rel">
@@ -223,18 +219,18 @@ export function SpawnCard({ req, phone }: { req: SpawnRequest; phone?: boolean }
             {provider === req.provider && <span className="t3 xs">suggested by {parent}</span>}
           </div>
         </div>
-        <div className={field}>
+        <div className="field">
           <span className="lbl t2 sm hub-lbl">Task</span>
           <TextArea
             className="in ta"
             value={task}
-            rows={phone ? 4 : 3}
+            rows={3}
             onChange={(e) => setTask(e.target.value)}
             aria-label="Task"
             data-testid="spawn-task"
           />
         </div>
-        <div className={field}>
+        <div className="field">
           <span className="lbl t2 sm hub-lbl at-chk">Workspace</span>
           {req.inFolder ? (
             <span className="sm">Same folder as the parent</span>
@@ -335,11 +331,11 @@ export function TaskQuote({ text, max }: { text: string; max?: number }) {
 }
 
 /** All open spawn cards of one parent session, for the bottom of its chat. */
-export function SpawnCards({ requests, phone }: { requests: SpawnRequest[]; phone?: boolean }) {
+export function SpawnCards({ requests }: { requests: SpawnRequest[] }) {
   return (
     <>
       {requests.map((r) => (
-        <SpawnCard key={`${r.id}:${r.state}:${r.limitReached}`} req={r} phone={phone} />
+        <SpawnCard key={`${r.id}:${r.state}:${r.limitReached}`} req={r} />
       ))}
     </>
   );

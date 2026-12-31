@@ -4,7 +4,7 @@ import { isLive } from './archive.ts';
 import { sidebarAnchor, sidebarSessions } from './lanes.ts';
 import { buildTree, subCounts } from './list.ts';
 
-/** Repository membership and active totals shared by the phone and desktop. Both keep this name order. The desktop orders the parent sessions inside each one. */
+/** Repository membership and active totals kept in name order. The sidebar orders the parent sessions inside each one. */
 export interface RepoGroup {
   repoId: string;
   name: string;
@@ -32,9 +32,6 @@ export function countsText(g: Pick<RepoGroup, 'running' | 'needs' | 'total'>): s
   if (parts.length > 0) return parts.join(' · ');
   return `${g.total} session${g.total === 1 ? '' : 's'}`;
 }
-
-/** The heading's counter: active sessions over every non-archived one, "1/4". */
-export const counterText = (g: Pick<RepoGroup, 'active' | 'sessions'>) => `${g.active}/${g.sessions.length}`;
 
 /**
  * Group sessions by repository. `perms` is the set of session ids with a pending permission. A repository that is
@@ -90,8 +87,3 @@ export function groupByRepo(
   }
   return groups.sort((a, b) => a.name.localeCompare(b.name) || a.repoId.localeCompare(b.repoId));
 }
-
-/** The counter's colour: something here waits on the user, something works, or nothing does. */
-export const counterTone = (
-  g: Pick<RepoGroup, 'needs' | 'active'> | undefined,
-): 'need' | 'run' | undefined => (g && g.needs > 0 ? 'need' : g && g.active > 0 ? 'run' : undefined);

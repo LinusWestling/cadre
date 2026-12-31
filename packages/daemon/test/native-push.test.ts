@@ -203,12 +203,8 @@ describe('native routing and preferences', () => {
       bus,
       log,
       devices,
-      sender: async () => {
-        throw new Error('web push must not be loaded');
-      },
-      nativeSender: async () => nativeSender as unknown as NativePushSender,
+      sender: async () => nativeSender as unknown as NativePushSender,
       repoName: () => 'repo',
-      appOrigin: () => 'https://host',
       connectedDeviceIds: () => live,
       sessions: () => sessions,
       timing: { settleMs: 0, parentMs: 0 },
@@ -347,10 +343,7 @@ describe('ActivityKit push planning and delivery', () => {
       bus,
       log,
       devices,
-      sender: async () => {
-        throw new Error('unexpected web push');
-      },
-      nativeSender: async () =>
+      sender: async () =>
         ({
           sendAlert: async (_r: unknown, alert: NativeAlert) => {
             alerts.push(alert);
@@ -358,7 +351,6 @@ describe('ActivityKit push planning and delivery', () => {
           },
         }) as unknown as NativePushSender,
       repoName: () => 'repo',
-      appOrigin: () => 'https://host',
       connectedDeviceIds: () => new Set(),
       sessions: () => [],
     });
@@ -412,12 +404,8 @@ describe('ActivityKit push planning and delivery', () => {
       bus,
       devices,
       log,
-      nativeSender: async () => sender,
-      sender: async () => {
-        throw Error('unexpected web push');
-      },
+      sender: async () => sender,
       repoName: () => 'Private',
-      appOrigin: () => 'https://example.test',
       connectedDeviceIds: () => new Set(),
       sessions: () => [a, b],
     });
@@ -1504,15 +1492,11 @@ describe('relay revocation (D120)', () => {
       bus,
       log,
       devices,
-      sender: async () => {
-        throw new Error('web push must not be loaded');
-      },
-      nativeSender: async () =>
+      sender: async () =>
         ({
           sendAlert: async () => ({ status: 403, ok: false, gone: false, revoked: true }),
         }) as unknown as NativePushSender,
       repoName: () => 'repo',
-      appOrigin: () => 'https://host',
       connectedDeviceIds: () => new Set(),
       sessions: () => [],
       timing: { settleMs: 0, parentMs: 0 },

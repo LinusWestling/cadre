@@ -152,7 +152,7 @@ export interface RemoteProviderInfo {
   ready: boolean;
   /** Tailscale: MagicDNS name of this machine, e.g. studio-mac.tail1234.ts.net. */
   hostname?: string;
-  /** Tailscale: HTTPS certificates enabled for the tailnet (needed for the PWA + push). */
+  /** Tailscale: HTTPS certificates enabled for the tailnet (needed for remote access). */
   httpsReady?: boolean;
   /** Plain-language problem, e.g. "Tailscale is stopped". */
   problem?: string;
@@ -200,9 +200,9 @@ export interface PendingPairing {
 }
 
 export interface PairingCode {
-  /** One-time code typed or scanned inside the installed PWA. */
+  /** One-time code typed in the iPhone app after it scanned the QR. */
   code: string;
-  /** Install page URL for the QR. Carries no token (research: iOS storage split). */
+  /** The QR's address, ending in `HTTP.install`. Carries no token. */
   installUrl: string;
   expiresAt: string;
 }
@@ -219,12 +219,6 @@ export interface PairedDevice {
   /** Only on phones paired through the managed relay. */
   connect?: ConnectAccess;
   connected: boolean;
-}
-
-export interface WebPushSubscription {
-  endpoint: string;
-  expirationTime?: number | null;
-  keys: { p256dh: string; auth: string };
 }
 
 /* ---------------- skills (D26) ---------------- */

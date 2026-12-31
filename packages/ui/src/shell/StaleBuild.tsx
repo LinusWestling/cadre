@@ -56,8 +56,8 @@ export function StaleBuild() {
   }, [mark]);
 
   // Connected: is the daemon serving another UI build than this window loaded? Also on the first
-  // connect (the shell may come from the service worker's cache), and when the daemon speaks another
-  // protocol (4400), which an old build can only fix by reloading.
+  // connect, and when the daemon speaks another protocol (4400), which an old build can only fix by
+  // reloading.
   const outdated = conn === 'offline' && api.lastClose?.code === 4400;
   useEffect(() => {
     if (conn !== 'open' && !outdated) return;

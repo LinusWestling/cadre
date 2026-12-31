@@ -111,12 +111,13 @@ export const HTTP = {
   sessionImages: '/api/session-images/',
   /** Signed URLs for local files opened from a chat message. */
   sessionFiles: '/api/session-files/',
-  /** Empty document that supplies the phone chat HTML sandbox's inherited policy. */
+  /** Empty document that supplies the inherited policy of the desktop's HTML sandbox. */
   chatHtmlFrame: '/api/chat-html-frame',
   /** Claude native hooks (loopback only + per-session token). */
   claudeHooks: '/hooks/claude/',
-  /** PWA install page reached from the pairing QR. */
+  /**
+   * The address in the pairing QR. It is wire format: the iPhone app, installed builds included, takes a direct
+   * address only when its path is exactly `/install`. Opened in a browser it only says to use that app.
+   */
   install: '/install',
-  /** Web app manifest (name from APP_NAME, no token in start_url). */
-  manifest: '/manifest.webmanifest',
 } as const;

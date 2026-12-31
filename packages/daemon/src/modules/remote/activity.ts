@@ -68,7 +68,7 @@ export interface PushedTree {
 }
 
 /**
- * The content-state of a tree's card, as the app's `deriveState` (features/phone/live/plan.ts) shows it, cut to what
+ * The content-state of a tree's card, as the iPhone app's `deriveState` (cadrePhone) shows it, cut to what
  * may cross the relay (D118, D121): ActivityKit content-state cannot be decrypted by the service extension, so it
  * carries generic step text, opaque ids, and counts and times, never titles, commands, plan steps or providers.
  */

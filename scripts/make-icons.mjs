@@ -19,11 +19,8 @@ const ICONS = [
     radius: 185 / 1024,
     shadow: true,
   },
-  { file: 'packages/ui/public/icons/icon-512.png', size: 512, inset: 0, radius: 0.225 },
+  // The window's favicon and the mark on the first-run page.
   { file: 'packages/ui/public/icons/icon-192.png', size: 192, inset: 0, radius: 0.225 },
-  // The phone cuts these two itself; a round cut keeps 40% from the middle, and the mark stays inside that.
-  { file: 'packages/ui/public/icons/maskable-512.png', size: 512, inset: 0, radius: 0 },
-  { file: 'packages/ui/public/icons/apple-touch-icon.png', size: 180, inset: 0, radius: 0 },
 ];
 
 /** The mark, as shares of the tile: dot radius, half the base, the height, and how far it sits above the middle. */

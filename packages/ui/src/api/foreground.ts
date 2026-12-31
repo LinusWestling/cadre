@@ -1,24 +1,15 @@
 import type { ApiClient } from './client.ts';
 
-/**
- * Tell the client when the app leaves the screen and when it is back or the network returned. `pagehide` and
- * `pageshow` cover a page that is put away without a visibility change.
- */
-export function watchForeground(api: Pick<ApiClient, 'pause' | 'wake'>): () => void {
-  const hidden = () => document.visibilityState === 'hidden';
-  const pause = () => api.pause();
+/** Tell the client when the window is back on screen or the network returned (a laptop that slept). */
+export function watchForeground(api: Pick<ApiClient, 'wake'>): () => void {
   const wake = () => {
-    if (!hidden()) api.wake();
+    if (document.visibilityState !== 'hidden') api.wake();
   };
-  const onVisibility = () => (hidden() ? pause() : wake());
-  document.addEventListener('visibilitychange', onVisibility);
-  window.addEventListener('pagehide', pause);
+  document.addEventListener('visibilitychange', wake);
   window.addEventListener('pageshow', wake);
   window.addEventListener('online', wake);
-  if (hidden()) pause();
   return () => {
-    document.removeEventListener('visibilitychange', onVisibility);
-    window.removeEventListener('pagehide', pause);
+    document.removeEventListener('visibilitychange', wake);
     window.removeEventListener('pageshow', wake);
     window.removeEventListener('online', wake);
   };

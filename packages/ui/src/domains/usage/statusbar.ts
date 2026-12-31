@@ -8,7 +8,7 @@ import {
 import type { OrbShape } from '../../design/orb.ts';
 import { backgroundLabel } from '../sessions/list.ts';
 import { roundPct } from './format.ts';
-import { highestWindow, type PlanProgress, planStepText } from './logic.ts';
+import { type PlanProgress, planStepText } from './logic.ts';
 
 /** Pure parts of the status bar. Nothing here invents a number. */
 
@@ -39,32 +39,6 @@ export function windowShort(w: { id: string; label: string }): string {
   if (w.id === 'weekly') return '7d';
   const l = w.label.trim();
   return l.length <= 4 ? l : (l.split(/[\s-]/)[0] ?? l).slice(0, 4).toLowerCase();
-}
-
-/**
- * A single quota reading for the session's provider, with an explicit limit notice taking precedence.
- * The tone follows how much is left, but "Limit · resets …" is said only for a limit that is really
- * reached (a reported hit or 100%), never from the warning threshold.
- */
-export function usagePill(
-  usage: Pick<ProviderUsage, 'windows' | 'limitHit'> | undefined,
-  warnAt: number,
-  now: Date,
-): { text: string; tone: MeterTone } {
-  const window = highestWindow(usage);
-  const pct = window?.usedPct;
-  const hit = usage?.limitHit;
-  const reached = !!hit || (pct !== null && pct !== undefined && pct >= 100);
-  const tone: MeterTone = reached ? 'bad' : meterTone(pct, warnAt);
-  if (reached) {
-    const limited = hit ? usage?.windows.find((w) => w.id === hit.windowId) : window;
-    const reset = fmtResetLong(
-      hit?.resetsAt ?? (limited?.stale && limited.usedPct === null ? undefined : limited?.resetsAt),
-      now,
-    );
-    return { text: reset ? `Limit · resets ${reset}` : 'Limit', tone };
-  }
-  return { text: window && pct != null ? `${roundPct(pct)}% · ${windowShort(window)}` : 'Usage', tone };
 }
 
 /* ---------------- cache ---------------- */

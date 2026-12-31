@@ -1,4 +1,4 @@
-// Small sessions-domain renderers shared by the desktop agent tab and the phone.
+// Small sessions-domain renderers.
 
 export { KindLabel } from './KindLabel.tsx';
 export { LimitCard } from './LimitCard.tsx';
