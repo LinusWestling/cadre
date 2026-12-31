@@ -72,6 +72,7 @@ jobs:
       - run: npm run build -w @aieditor/daemon
       - run: npm run build -w @aieditor/ui
       - run: npx --no-install electron scripts/test-panes.mjs
+        timeout-minutes: 5
 
   # Terminals are native code of their own on Windows (ConPTY): a crash there ends the daemon (issue #60).
   windows-terminals:

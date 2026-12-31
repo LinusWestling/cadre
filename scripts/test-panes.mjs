@@ -112,6 +112,11 @@ async function openWindow(url, results) {
   };
 
   await win.loadURL(url);
+  // CI computers ask for reduced motion, which would leave nothing to check.
+  wc.debugger.attach('1.3');
+  await wc.debugger.sendCommand('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
+  });
   await wc.insertCSS(PAINT);
   // A fresh run still shows onboarding.
   const setup = text('button', 'Continue to first task');
