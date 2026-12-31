@@ -24,6 +24,8 @@ import { HelloLimiter } from '../src/server/auth.ts';
 import { eventually } from './support/eventually.ts';
 import { tempDir } from './support/tmp.ts';
 
+/** Waiting for more news has its own tests. */
+const AT_ONCE = { quietMs: 0, maxMs: 0 };
 const log = createLogger('test', true);
 const b64u = (s: string) => Buffer.from(s, 'base64url');
 const noop = () => {};
@@ -193,6 +195,7 @@ describe('push notifier', () => {
     process.on('unhandledRejection', unhandled);
     const sub = uaKeys().sub;
     new PushNotifier({
+      gather: AT_ONCE,
       bus,
       log: { ...log, warn: (m: string) => void warnings.push(m) },
       devices: {
@@ -229,6 +232,7 @@ describe('push notifier', () => {
     const bus = new EventBus();
     const send = vi.fn(async (..._args: unknown[]) => ({ ok: true, gone: false, status: 201 }));
     const notifier = new PushNotifier({
+      gather: AT_ONCE,
       bus,
       log,
       devices: {
@@ -295,6 +299,7 @@ describe('push notifier', () => {
       },
     });
     const notifier = new PushNotifier({
+      gather: AT_ONCE,
       bus,
       log,
       devices,

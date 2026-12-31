@@ -26,6 +26,8 @@ import { approvalActions, PushNotifier } from '../src/modules/remote/notify.ts';
 import { eventually } from './support/eventually.ts';
 import { tempDir } from './support/tmp.ts';
 
+/** Waiting for more news has its own tests. */
+const AT_ONCE = { quietMs: 0, maxMs: 0 };
 const log = createLogger('test', true);
 const key = Buffer.alloc(32, 4).toString('base64url');
 const registration: NativePushRegistration = {
@@ -197,6 +199,7 @@ describe('native routing and preferences', () => {
       dropNativePush: vi.fn(),
     } as unknown as Devices;
     const notifier = new PushNotifier({
+      gather: AT_ONCE,
       bus,
       log,
       devices,
@@ -340,6 +343,7 @@ describe('ActivityKit push planning and delivery', () => {
     const id = devices.nativePushTargets()[0]!.deviceId;
     const alerts: NativeAlert[] = [];
     const notifier = new PushNotifier({
+      gather: AT_ONCE,
       bus,
       log,
       devices,
@@ -396,6 +400,7 @@ describe('ActivityKit push planning and delivery', () => {
       },
     } as unknown as NativePushSender;
     const notifier = new NativeActivityNotifier({
+      gather: AT_ONCE,
       bus,
       devices,
       sender: async () => sender,
@@ -403,6 +408,7 @@ describe('ActivityKit push planning and delivery', () => {
       log,
     });
     const notes = new PushNotifier({
+      gather: AT_ONCE,
       bus,
       devices,
       log,
@@ -484,6 +490,80 @@ describe('ActivityKit push planning and delivery', () => {
     expect(new Set(pushes.map((p) => p.timestamp)).size).toBe(pushes.length);
   });
 
+  it('gathers card changes into one push, and sends none for what cancels out or for tool calls', async () => {
+    vi.useFakeTimers();
+    const bus = new EventBus();
+    const devices = await devicesWithPush(bus);
+    const id = devices.nativePushTargets()[0]!.deviceId;
+    await devices.setSummary(id, true);
+    await devices.setNativeActivity(id, 'cadre-inbox', 'd'.repeat(64));
+    const pushes: NativeActivityPush[] = [];
+    const notifier = new NativeActivityNotifier({
+      bus,
+      devices,
+      sender: async () =>
+        ({
+          sendActivity: async (_r: unknown, push: NativeActivityPush) => {
+            pushes.push(push);
+            return { ok: true, status: 200, gone: false };
+          },
+        }) as unknown as NativePushSender,
+      connectedDeviceIds: () => new Set(),
+      log,
+    });
+    onTestFinished(() => {
+      notifier.dispose();
+      vi.useRealTimers();
+    });
+    const now = new Date().toISOString();
+    const session = (key: string, over: Partial<SessionSummary> = {}) =>
+      ({
+        id: key,
+        repoId: 'repo',
+        state: 'running',
+        createdAt: now,
+        updatedAt: now,
+        ...over,
+      }) as SessionSummary;
+    for (const key of ['a', 'b', 'c']) bus.emit('session.created', session(key));
+    await vi.advanceTimersByTimeAsync(19_000);
+    expect(pushes).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(pushes.map((p) => p.contentState.summary)).toEqual([
+      { working: 3, waiting: 0, done: 0, projects: 1 },
+    ]);
+
+    // An hour of tool calls, and a question answered at the desk.
+    for (let i = 1; i <= 360; i++) {
+      bus.emit('session.updated', session('a', { toolCount: i }));
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+    const ask = (requestId: string) =>
+      bus.emit('permission.requested', {
+        id: requestId,
+        sessionId: 'a',
+        kind: 'shell',
+        detail: {},
+        options: [],
+        createdAt: now,
+      } as unknown as PermissionRequest);
+    ask('one');
+    await vi.advanceTimersByTimeAsync(10_000);
+    bus.emit('permission.resolved', {
+      sessionId: 'a',
+      requestId: 'one',
+      outcome: 'selected',
+      by: 'desktop',
+    } as never);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(pushes).toHaveLength(1);
+
+    ask('two');
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(pushes).toHaveLength(2);
+    expect(pushes[1]).toMatchObject({ notify: true, contentState: { kind: 'waiting' } });
+  });
+
   it('retries a refused summary alert, stops once answered and drops expired chats by itself', async () => {
     vi.useFakeTimers();
     const bus = new EventBus();
@@ -494,6 +574,7 @@ describe('ActivityKit push planning and delivery', () => {
     const pushes: NativeActivityPush[] = [];
     let status = 503;
     const notifier = new NativeActivityNotifier({
+      gather: AT_ONCE,
       bus,
       devices,
       sender: async () =>
@@ -602,6 +683,7 @@ describe('ActivityKit push planning and delivery', () => {
     let hold = true;
     const live = new Set<string>();
     const notifier = new NativeActivityNotifier({
+      gather: AT_ONCE,
       bus,
       devices,
       sender: async () =>
@@ -777,6 +859,7 @@ describe('ActivityKit push planning and delivery', () => {
       return { status: 200, ok: true, gone: false };
     });
     const notifier = new NativeActivityNotifier({
+      gather: AT_ONCE,
       bus,
       devices,
       sender: async () => ({ sendActivity }) as unknown as NativePushSender,
@@ -813,6 +896,7 @@ describe('ActivityKit push planning and delivery', () => {
     );
     const sendActivity = vi.fn(async () => ({ status: 200, ok: true, gone: false }));
     const notifier = new NativeActivityNotifier({
+      gather: AT_ONCE,
       bus,
       devices,
       sender: async () => ({ sendActivity }) as unknown as NativePushSender,
@@ -853,6 +937,7 @@ describe('ActivityKit push planning and delivery', () => {
       },
     };
     const notifier = new NativeActivityNotifier({
+      gather: AT_ONCE,
       bus,
       devices,
       sender: async () => sender as unknown as NativePushSender,
@@ -944,6 +1029,7 @@ describe('ActivityKit push planning and delivery', () => {
       },
     };
     const notifier = new NativeActivityNotifier({
+      gather: AT_ONCE,
       bus,
       devices,
       sender: async () => sender as unknown as NativePushSender,
@@ -979,6 +1065,7 @@ describe('ActivityKit push planning and delivery', () => {
     };
     vi.useFakeTimers();
     const notifier = new NativeActivityNotifier({
+      gather: AT_ONCE,
       bus,
       devices,
       sender: async () => sender as unknown as NativePushSender,
@@ -1025,6 +1112,7 @@ describe('ActivityKit push planning and delivery', () => {
     };
     vi.useFakeTimers();
     const notifier = new NativeActivityNotifier({
+      gather: AT_ONCE,
       bus,
       devices,
       sender: async () => sender as unknown as NativePushSender,
@@ -1088,6 +1176,7 @@ describe('ActivityKit push planning and delivery', () => {
       sendActivity: async () => ({ status: 403, ok: false, gone: false, revoked: true }),
     };
     const notifier = new NativeActivityNotifier({
+      gather: AT_ONCE,
       bus,
       devices,
       sender: async () => sender as unknown as NativePushSender,
@@ -1189,6 +1278,7 @@ describe('ActivityKit push planning and delivery', () => {
         },
       };
       const notifier = new NativeActivityNotifier({
+        gather: AT_ONCE,
         bus,
         devices,
         sender: async () => sender as unknown as NativePushSender,
@@ -1230,6 +1320,7 @@ describe('ActivityKit push planning and delivery', () => {
         },
       };
       const notifier = new NativeActivityNotifier({
+        gather: AT_ONCE,
         bus,
         devices,
         sender: async () => sender as unknown as NativePushSender,
@@ -1409,6 +1500,7 @@ describe('relay revocation (D120)', () => {
       dropNativePush,
     } as unknown as Devices;
     const notifier = new PushNotifier({
+      gather: AT_ONCE,
       bus,
       log,
       devices,

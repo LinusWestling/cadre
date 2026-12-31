@@ -177,7 +177,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Files:** `service.ts` remote state; `provider.ts`, `proc.ts` provider/process contracts;
   `tailscale.ts`, `cloudflare.ts`, `serve-supervisor.ts` tunnels; `devices.ts`, `words.ts` pairing;
   `connect*.ts`, `network.ts` the managed relay (see Connect below);
-  `notify.ts`, `webpush.ts` Web Push; `apns.ts` relay signing and AES-256-GCM alerts; `activity.ts` minimal ActivityKit pushes (one card per session tree, D121); `fake.ts` dev/QA provider double.
+  `notify.ts`, `webpush.ts` Web Push; `apns.ts` relay signing and AES-256-GCM alerts; `activity.ts` minimal ActivityKit pushes (one card per session tree, D121); `gather.ts` waits for more news before either sends (D123); `fake.ts` dev/QA provider double.
 - **RPCs:** `remote.status/providers/enable/disable`; `connect.*` (desktop only); `pairing.start/confirm/cancel`;
   `devices.list/revoke/unpairSelf/setAccess`; `devices.access.get/set`; `devices.notificationPreferences.get/set`; `push.vapidKey/subscribe/unsubscribe/status`; `push.native.registration/register/summary/activity`.
 - **Events:** `remote.status`, `connect.changed`, `pairing.pending/resolved`, `devices.changed`.
