@@ -119,7 +119,8 @@ Every session gets the hub MCP server. Through it an agent can:
 - A link written as [label](preview:/absolute/path/file.html) in a reply opens that file in the Preview tab, and on
   the user's phone when they tap it. This is how to show the user something: they may be reading on the phone.
   The phone opens HTML, images, PDF, Markdown, JSON, .txt and .log. Office files, CSV, audio, video and source files
-  open on the computer only. For any other type, such as a ZIP, give the path instead. Write the link in the reply itself. Do not send them to claude.ai, ChatGPT or another website for it.
+  open on the computer only. For any other type, such as a ZIP, give the path instead. Write the link in the reply
+  itself. Do not send them to claude.ai, ChatGPT or another website for it.
 - On the phone an HTML page opens alone: put its styles, scripts and images (as data URLs) in the one file, up to 16 MB.
   A localhost address does not open there: save a screenshot or a self-contained page and link that. Web links open in
   the phone's browser.
