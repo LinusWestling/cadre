@@ -2,7 +2,7 @@
 
 `sessions/components/MessageBubble.tsx` owns hover, keyboard and tap access to Copy. `CopyButton.tsx` copies plain text for chat and Plan using the kit’s IconButton. Pass a function for text fetched only on demand.
 
-`TextArea.tsx` is the only multi-line field. It applies the shared line-break rule to pasted and saved text, so a note has the same lines on iPhone and computer. A test rejects a raw `<textarea>`.
+`TextArea.tsx` is the only multi-line field. It applies the shared line-break rule to pasted and saved text, so a note has the same lines on iPhone and computer. Set `code` for commands and JSON. A test rejects a raw `<textarea>`.
 
 A domain folder holds what more than one screen needs about one subject:
 - `data.ts`: live stores and hooks built on `api/live.ts` (snapshot + events, one store per ApiClient). Screens read

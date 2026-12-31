@@ -84,6 +84,7 @@ export function ConnectorPaste({
         <label className="cn-fld">
           <span className="cn-lbl">MCP setup</span>
           <TextArea
+            code
             className="in kn-ta mono"
             rows={5}
             spellCheck={false}

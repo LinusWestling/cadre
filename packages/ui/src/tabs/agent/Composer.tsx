@@ -1,4 +1,10 @@
-import type { AgentBackendInfo, ApprovalMode, ProviderId, SessionTask } from '@aieditor/shared';
+import {
+  type AgentBackendInfo,
+  type ApprovalMode,
+  type ProviderId,
+  plainText,
+  type SessionTask,
+} from '@aieditor/shared';
 import {
   forwardRef,
   type ReactNode,
@@ -153,7 +159,8 @@ export const Composer = forwardRef<
     latest.current = next.text;
     setText(next.text);
   }, [draftKey]);
-  const showRecoveredDraft = useCallback((next: string) => {
+  const showRecoveredDraft = useCallback((recovered: string) => {
+    const next = plainText(recovered);
     latest.current = next;
     setText(next);
     setCaret(next.length);

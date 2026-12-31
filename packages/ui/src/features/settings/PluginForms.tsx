@@ -69,6 +69,7 @@ export function PluginBuilder({
         <label className="cn-fld">
           <span className="cn-lbl">{APP_NAME.toLowerCase()}-plugin.json</span>
           <TextArea
+            code
             className="in ta mono sm"
             rows={14}
             spellCheck={false}

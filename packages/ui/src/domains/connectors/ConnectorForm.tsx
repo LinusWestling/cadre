@@ -277,6 +277,7 @@ export function ConnectorForm({
           ) : (
             <Field label="Command">
               <TextArea
+                code
                 rows={2}
                 spellCheck={false}
                 value={d.command}
