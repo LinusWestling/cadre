@@ -6,6 +6,7 @@ const pages = new Set([
   '/integrations/shared-mcp/',
   '/features/mobile/',
   '/compare/conductor/',
+  '/privacy/',
 ]);
 
 export default {

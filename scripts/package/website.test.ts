@@ -87,12 +87,12 @@ it('each workspace view has an independent section, in the same order as the tou
   }
 });
 
-it('links the seven canonical pages, including on-site docs, with unique search and sharing metadata', () => {
+it('links the eight canonical pages, including on-site docs, with unique search and sharing metadata', () => {
   const read = (file: string) => readFileSync(publicFile(file), 'utf8');
   const host = `https://${APP_SLUG}.norrbits.com`;
   const sitemap = read('sitemap.xml');
   const paths = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(([, href]) => new URL(href).pathname);
-  expect(new Set(paths).size).toBe(7);
+  expect(new Set(paths).size).toBe(8);
   expect(paths).toContain('/docs/');
   expect(read('robots.txt')).toContain(`Sitemap: ${host}/sitemap.xml`);
   const titles = new Set();
