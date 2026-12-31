@@ -31,14 +31,14 @@ Shared behavior belongs in a domain, not in a feature.
 | `settings/IntegrationImport.tsx` | Review discovered user and project MCP configs, resolve duplicates, and test a standalone copy. |
 | `settings/modeTable.ts` | Static approval-mode labels/mappings used by the settings table. |
 | `remote/RemoteOverlay.tsx` | Modal host for settings, provider setup and pairing; global `openRemote` request. |
-| `remote/ConnectSettings.tsx` | The managed relay: turn on, state, recovery, subscription, turning off, and what each Connect phone may do. |
-| `remote/ConnectPairPanel.tsx` | QR and word check for a Connect phone. |
-| `remote/PairWords.tsx` | The word check and the paired note, shared by both pairing panels. |
+| `remote/ConnectSettings.tsx` | The managed relay after pairing: state, recovery, subscription, turning off, and what each Connect phone may do. |
+| `remote/PairPhone.tsx` | The one way to pair: pick a method, set up what is missing, then `PairPanel`. |
+| `remote/PairWords.tsx` | The word check and the paired note. |
 | `remote/RemoteSettings.tsx` | Detailed remote provider, pairing and paired-device management. |
 | `remote/settings.tsx` | Settings-page adapter for remote/device management. |
-| `remote/RemoteSetup.tsx` | Tailscale/Cloudflare detection, login, tunnel, DNS and access-test wizard. |
+| `remote/RemoteSetup.tsx` | What Tailscale or Cloudflare still needs on this computer: detection, login, tunnel, DNS and access test. |
 | `remote/RemotePill.tsx` | Top-bar connection status and overlay trigger. |
-| `remote/PairPanel.tsx` | Pairing-code display, word confirmation and pending-pairing resolution. |
+| `remote/PairPanel.tsx` | QR (or typed code) and then the word check, for all three methods. |
 | `remote/QrCode.tsx` | SVG QR renderer. |
 | `remote/qr.ts` | Dependency-free QR matrix encoding and SVG path generation. |
 | `remote/logic.ts` | Pure provider-choice/setup URL helpers; `logic.test.ts` covers them. |

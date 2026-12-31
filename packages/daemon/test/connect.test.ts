@@ -301,7 +301,7 @@ it('a duplicate or abandoned confirmation cannot leave a registered Connect devi
     log: ctx.log,
     dropDevice: vi.fn(),
     connectedDeviceIds: () => new Set(),
-    installBase: () => '',
+    address: () => '',
   });
   try {
     const code = '12345678';

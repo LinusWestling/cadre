@@ -11,6 +11,7 @@ import {
   envVar,
   HUB_MCP_NAME,
   type MethodName,
+  type PairingInvitation,
   type PermissionRequest,
   type ProviderUsage,
   type SessionSummary,
@@ -1246,8 +1247,8 @@ describe('hub in the real daemon', () => {
 
     const desk = await connectWs(d.url, { token: TEST_TOKEN });
     await desk.next();
-    const { code } = (await desk.call('pairing.start')).result as { code: string };
-    const phone = await connectWs(d.url, { pairing: { code, deviceName: 'Phone' } });
+    const { typed } = (await desk.call('pairing.start', { typed: true })).result as PairingInvitation;
+    const phone = await connectWs(d.url, { pairing: { code: typed!.code, deviceName: 'Phone' } });
     const { pairingId } = await phone.next();
     expect((await desk.call('pairing.confirm', { pairingId, accept: true })).ok).toBe(true);
     expect(await phone.next()).toMatchObject({ type: 'welcome', role: 'device' });

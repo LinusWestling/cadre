@@ -129,13 +129,12 @@ Every session gets the hub MCP server. Through it an agent can:
 
 ## Phone (remote access)
 - Connect (Settings → Remote & devices) links the iPhone app through our relay, with nothing to set up on the network.
-  Turn it on, scan the QR in the iPhone app and check that both screens show the same words. Up to five phones. The
-  relay passes on encrypted data it cannot read. The computer must be awake and online. Each phone has Full access
+  Up to five phones. The relay passes on encrypted data it cannot read. The computer must be awake and online. Each phone has Full access
   (the same as on your own network) or Limited (read, reply and stop), changed in the device list or on the phone.
   Copy the recovery code to move Connect to another computer. Turning it off removes its phones and the account.
-- Or let the iPhone app reach this computer directly, through a Tailscale or Cloudflare tunnel: scan the QR with it,
-  type the code and compare the words. Get push notifications: a request only the user can answer (or the parent agent did not answer within two
-  minutes), and a session that is finished with everything it started. The computer stays awake while remote
+- Or let the iPhone app reach this computer directly, through Tailscale or Cloudflare. All three start the same way:
+  Settings → Remote & devices → Pair phone, pick the method, scan the QR and compare the words. Get
+  push notifications: a request only the user can answer (or the parent agent did not answer within two minutes), and a session that is finished with everything it started. The computer stays awake while remote
   access is on or a Connect phone is paired. Paired phones can be revoked. The iPhone app is in beta testing and is
   the only phone app (no Android or browser access). It is for chatting with agents: start sessions, prompt them, answer approvals and watch
   usage. Chats you opened stay in memory, so going back to one shows it at once and loads only what is new. The

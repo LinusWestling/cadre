@@ -35,7 +35,8 @@ export interface DeviceAuthority {
   has(deviceId: string): boolean;
   verify(token: string, connectPeer?: string): Promise<{ deviceId: string } | null>;
   pair(req: {
-    code: string;
+    code?: string;
+    secret?: string;
     deviceName: string;
     kind: 'installed-app' | 'browser';
     peer: PeerInfo;

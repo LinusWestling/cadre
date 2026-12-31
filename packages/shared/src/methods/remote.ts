@@ -10,7 +10,7 @@ import type {
   ConnectPlan,
   ConnectStatus,
   PairedDevice,
-  PairingCode,
+  PairingInvitation,
   RemoteProviderInfo,
   RemoteStatus,
 } from '../domain/system.ts';
@@ -62,7 +62,8 @@ export const remoteMethods = {
   ),
   'remote.disable': def<RemoteStatus>()(empty, 'desktop'),
   'remote.providers': def<RemoteProviderInfo[]>()(empty, 'desktop'),
-  'pairing.start': def<PairingCode>()(empty, 'desktop'),
+  /** A new invitation over Tailscale or Cloudflare. The previous one stops working. */
+  'pairing.start': def<PairingInvitation>()(z.strictObject({ typed: z.literal(true).optional() }), 'desktop'),
   /** Desktop compares the words with the phone's screen (ob-pair step 3). */
   'pairing.confirm': def<null>()(
     z.object({ pairingId: z.string().min(1).max(64), accept: z.boolean() }).strict(),

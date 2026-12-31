@@ -199,11 +199,15 @@ export interface PendingPairing {
   expiresAt: string;
 }
 
-export interface PairingCode {
-  /** One-time code typed in the iPhone app after it scanned the QR. */
-  code: string;
-  /** The QR's address, ending in `HTTP.install`. Carries no token. */
-  installUrl: string;
+/** The pairing QR for the user's own connection. Wire format: every iPhone build reads it. */
+export const PAIRING_QR = { version: '1', secretBytes: 16 } as const;
+
+/** One invitation for one phone. A new one replaces it, whichever kind it is. */
+export interface PairingInvitation {
+  /** Holds the one-time secret: draw it, never log, copy or store it. */
+  qr?: string;
+  /** Asked for by hand, for a phone that cannot scan. Never beside a QR: a short code is easier to guess. */
+  typed?: { address: string; code: string };
   expiresAt: string;
 }
 

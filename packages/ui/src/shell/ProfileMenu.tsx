@@ -53,7 +53,7 @@ export function ProfileMenu({ onClose }: { onClose: () => void }) {
           onClick={go(() => (unpaired ? overlays.openPairing() : overlays.openSettings('remote')))}
         >
           <Icon name="phone" size="s" />
-          <span className="grow">{unpaired ? 'Pair a phone' : 'Devices'}</span>
+          <span className="grow">{unpaired ? 'Pair phone' : 'Devices'}</span>
         </button>
         <button
           type="button"

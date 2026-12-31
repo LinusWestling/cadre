@@ -48,7 +48,7 @@ it('shows the ready version in place of the update check', () => {
 });
 
 it('offers pairing only when the device list is known to be empty', () => {
-  expect(render()).toContain('Pair a phone');
+  expect(render()).toContain('Pair phone');
   for (const devices of [
     { list: [{}], loading: false, error: undefined },
     { list: [], loading: true, error: undefined },
@@ -56,6 +56,6 @@ it('offers pairing only when the device list is known to be empty', () => {
   ]) {
     shown.devices = devices;
     expect(render()).toContain('Devices');
-    expect(render()).not.toContain('Pair a phone');
+    expect(render()).not.toContain('Pair phone');
   }
 });

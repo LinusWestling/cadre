@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import os from 'node:os';
-import { APP_NAME, envVar, HTTP, type PermissionRequest } from '@aieditor/shared';
+import { APP_NAME, envVar, type PermissionRequest } from '@aieditor/shared';
 import { isPackaged } from '../../core/config.ts';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
@@ -79,7 +79,7 @@ export function registerRemote(
     log,
     dropDevice: (id) => ctx.auth.dropDevice(id),
     connectedDeviceIds: () => ctx.auth.connectedDeviceIds(),
-    installBase: () => service.appOrigin ?? loopbackUrl,
+    address: () => service.appOrigin ?? loopbackUrl,
   });
   ctx.auth.devices = devices;
   const connect = opts.connect
@@ -146,15 +146,6 @@ export function registerRemote(
     await devices.close();
   });
 
-  // The pairing QR's address, opened by a camera app or a browser instead of the iPhone app.
-  ctx.httpRoutes.push((req, res) => {
-    if (req.method !== 'GET' && req.method !== 'HEAD') return false;
-    if (new URL(req.url ?? '/', 'http://x').pathname !== HTTP.install) return false;
-    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
-    res.end(`Scan this QR code with the ${APP_NAME} iPhone app to pair it with this computer.\n`);
-    return true;
-  });
-
   /* ---------------- remote ---------------- */
   router.register('remote.status', () => service.status());
   router.register('remote.providers', () => service.providers());
@@ -180,9 +171,9 @@ export function registerRemote(
   router.register('connect.retry', async () => (await managed()).retry());
   router.register('connect.plan', async () => (await managed()).plan());
   router.register('connect.checkout', async (choice) => (await managed()).checkout(choice));
-  router.register('pairing.start', async () => {
+  router.register('pairing.start', async ({ typed }) => {
     await loaded;
-    return devices.start();
+    return devices.start(typed);
   });
   router.register('pairing.confirm', async ({ pairingId, accept }) => {
     if (!(await devices.confirm(pairingId, accept))) fail('not_found', 'That pairing is no longer waiting');
