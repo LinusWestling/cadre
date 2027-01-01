@@ -332,3 +332,6 @@ Native alerts for Connect phones have no answer buttons, because those answer ov
 
 Test with `packages/daemon/test/support/connectRelay.ts` (a relay and a phone on loopback) and
 `connectComputer.ts`. Never test against a deployed relay.
+
+The daemon entry point forwards bounded errors through the Electron utility-process port while the shell
+allows crash reporting. The existing handlers still log locally and keep the daemon running.

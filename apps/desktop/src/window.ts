@@ -31,6 +31,7 @@ export interface WindowOptions {
   origin: string;
   /** The close button was pressed. Call `preventDefault` to keep the window. */
   onClose(e: Electron.Event): void;
+  onRendererExit(reason: string, code: number): void;
 }
 
 export const hasWindow = (): boolean => !!win && !win.isDestroyed();
@@ -107,6 +108,7 @@ export async function createWindow(opts: WindowOptions): Promise<void> {
     uiUnresponsive = false;
     menuSubscribers = 0;
     console.error(`The window's process ended (${reason}, ${exitCode})`);
+    opts.onRendererExit(reason, exitCode);
     const next = recover(reason);
     // After this event: Chromium is still taking the old process down while it runs.
     if (next !== 'ignore')

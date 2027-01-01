@@ -12,6 +12,9 @@ Shared behavior belongs in a domain, not in a feature.
 | `terminal/Terminal.tsx` | `TerminalDrawer`, `TerminalButton`; listens for `state/terminalLink.ts` requests. |
 | `worktrees/WorktreeSection.tsx` | `WorktreeSection` inside the repository switcher. |
 
+The first-run onboarding displays the desktop crash-report choice when the packaged shell makes it
+available. Settings → Help uses the same switch to change the saved choice.
+
 ## File map
 
 | Path | Purpose / entry points |

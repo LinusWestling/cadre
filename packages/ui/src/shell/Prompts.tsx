@@ -10,6 +10,12 @@ import { Modal } from '../design/Modal.tsx';
 import { Popover } from '../design/Popover.tsx';
 import { useSetupCommand } from '../domains/agents/useConnect.ts';
 import { isBusy } from '../domains/sessions/logic.ts';
+import {
+  CRASH_REPORT_DETAIL,
+  CRASH_REPORT_TITLE,
+  useCrashReportChoice,
+  useCrashReportQuestion,
+} from '../domains/settings/CrashReports.tsx';
 import { useApp } from '../state/app.tsx';
 import { desktop } from '../state/desktop.ts';
 import { idleRestart, restartIfIdle, useIdleRestart } from '../state/idleRestart.ts';
@@ -362,5 +368,31 @@ export function UpdatePrompt() {
         </button>
       </div>
     </Popover>
+  );
+}
+
+export function CrashReportPrompt() {
+  const choice = useCrashReportChoice();
+  const question = useCrashReportQuestion();
+  const [dismissed, dismiss] = useState(desktop?.crashReportPromptDismissed ?? false);
+  if (choice !== null || dismissed) return null;
+  return (
+    <Modal
+      title={CRASH_REPORT_TITLE}
+      size="s"
+      closeButton
+      onClose={() => {
+        if (question.busy) return;
+        desktop?.dismissCrashReportPrompt?.();
+        dismiss(true);
+      }}
+      testId="crash-report-prompt"
+      footer={question.continueButton}
+    >
+      <div className="row gap-3">
+        <p className="t2 sm grow">{CRASH_REPORT_DETAIL}</p>
+        {question.toggle}
+      </div>
+    </Modal>
   );
 }

@@ -1,4 +1,4 @@
-import { APP_NAME } from '@aieditor/shared';
+import { APP_NAME, describeCrashError } from '@aieditor/shared';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './design/tokens.css';
@@ -44,7 +44,31 @@ watchWindowControls();
 const desktopUi = hasDesktopToken();
 watchSystemTheme();
 
-createRoot(document.getElementById('root') as HTMLElement).render(
+function reportRendererCrash(error: unknown) {
+  try {
+    if (desktop?.crashReportingEnabled?.()) desktop.reportCrash?.(describeCrashError(error));
+  } catch {
+    // A report must not change how the window handles the error.
+  }
+}
+
+if (desktop?.reportCrash) {
+  window.addEventListener('error', (event) => reportRendererCrash(event.error));
+  window.addEventListener('unhandledrejection', (event) => reportRendererCrash(event.reason));
+}
+
+createRoot(
+  document.getElementById('root') as HTMLElement,
+  desktop?.reportCrash
+    ? {
+        // React sends uncaught render errors to the window's error event. Boundaries handle their own.
+        onCaughtError(error) {
+          reportRendererCrash(error);
+          console.error(error);
+        },
+      }
+    : undefined,
+).render(
   <StrictMode>
     {desktopUi ? (
       <AppProvider initialAppearance={appearance}>

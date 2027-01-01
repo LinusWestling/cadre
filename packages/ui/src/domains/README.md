@@ -43,3 +43,5 @@ subscription until a transcript item confirms it or the send fails, including wh
 request or a message still held locally. After a timeout or a disconnect during delivery, check the chat first
 because the message may have arrived. The composer restores failed text into the latest draft for that session.
 Adding a domain: create `domains/<name>/` with `data.ts` and/or `logic.ts` (+ test), add a row here.
+
+The settings domain shares the desktop crash-report choice and controls through the preload bridge.
