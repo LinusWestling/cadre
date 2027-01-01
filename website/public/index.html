@@ -66,7 +66,6 @@
     <script defer src="/waves.js"></script>
     <script type="module" src="/home.js"></script>
     <script defer src="/site.js"></script>
-    <script type="module" src="/pricing.js"></script>
   </head>
   <body id="top">
     <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -108,7 +107,7 @@
       >
       <nav id="nav" aria-label="Main">
         <a href="#chat">Workspace</a><a href="#integrations">Integrations</a
-        ><a href="#automations">Automations</a><a href="#phone">iPhone</a><a href="#pricing" data-pricing hidden>Pricing</a><a href="/docs/">Docs</a>
+        ><a href="#automations">Automations</a><a href="#phone">iPhone</a><a href="#pricing">Pricing</a><a href="/docs/">Docs</a>
       </nav>
       <div class="right">
         <a class="source" href="https://github.com/LinusWestling/cadre"
@@ -425,11 +424,10 @@
           </div>
         </div>
       </section>
-      <!-- Shown by pricing.js once the prices there are set. -->
-      <section id="pricing" class="wide pricing" aria-labelledby="pricing-title" data-pricing hidden>
+      <section id="pricing" class="wide pricing" aria-labelledby="pricing-title">
         <div class="copy">
           <h2 id="pricing-title">Cadre is <em>free.</em></h2>
-          <p>Connect is the one thing that costs money. It runs on our servers.</p>
+          <p>Connect runs on our servers. Free while in beta; subscriptions are not yet available outside testing.</p>
         </div>
         <div class="plans">
           <div>
@@ -442,8 +440,8 @@
           </div>
           <div>
             <h3>Cadre Connect</h3>
-            <p class="price"><b data-price="monthly"></b> a month, or <b data-price="annual"></b> a year</p>
-            <p class="trial">New subscribers get 14 days free on either plan.</p>
+            <p class="price"><b>$4.99</b> a month, or <b>$39.99</b> a year</p>
+            <p class="trial">Both plans will include 14 days free for new subscribers.</p>
             <ul>
               <li>Check on your agents from anywhere</li>
               <li>Pair with one QR</li>
@@ -452,10 +450,10 @@
             </ul>
             <ol>
               <li><a href="#download">Download Cadre</a> and choose Pair phone → Connect.</li>
-              <li>Scan the QR with the phone app and start your free trial.</li>
+              <li>Scan the QR with the phone app.</li>
             </ol>
             <p class="fine">
-              After the trial it renews until you cancel. You see your price before you subscribe.
+              Your local price will be shown before you subscribe.
               <a href="/terms/">Terms</a>
             </p>
           </div>

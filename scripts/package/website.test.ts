@@ -3,7 +3,6 @@ import { runInNewContext } from 'node:vm';
 import { assert, expect, it, vi } from 'vitest';
 import { APP_SLUG, APP_NAME as name } from '../../packages/shared/src/app.ts';
 import { PROVIDERS } from '../../packages/shared/src/domain/agents.ts';
-import { checkoutCurrency } from '../../packages/ui/src/domains/remote/logic.ts';
 
 const publicFile = (name: string) => new URL(`../../website/public/${name}`, import.meta.url);
 
@@ -131,25 +130,16 @@ it('links the nine canonical pages, including on-site docs, with unique search a
   expect(readFileSync(publicFile('social.png')).length).toBeGreaterThan(0);
 });
 
-it('keeps every price in one file, hidden until it is set, in the currency of the checkout', async () => {
-  const { prices, priceTexts, currencyOf } = await import('../../website/public/pricing.js');
+it('shows Connect pricing without JavaScript and does not offer checkout', () => {
   const page = readFileSync(publicFile('index.html'), 'utf8');
   const section = page.match(/<section id="pricing"[^>]*>[\s\S]*?<\/section>/)?.[0] ?? '';
-  expect(section).toMatch(/^<section[^>]* data-pricing hidden>/);
-  expect(page).toContain('<a href="#pricing" data-pricing hidden>');
-  expect(section).not.toMatch(/[$€]|\bkr\b|\d+[.,]\d\d/);
-  // Nothing on the website can pay: it does not know which Connect account a purchase is for.
+  expect(section).not.toMatch(/ hidden/);
+  expect(page).toContain('<a href="#pricing">Pricing</a>');
+  expect(section).toContain('$4.99');
+  expect(section).toContain('$39.99');
+  expect(section).toContain('14 days free for new subscribers');
+  expect(section).toContain('subscriptions are not yet available outside testing');
   expect(page).not.toMatch(/rev\.cat|stripe/i);
-  expect(section).toContain('New subscribers get 14 days free on either plan.');
-  expect(section).toContain('Pair with one QR');
-  expect(page).not.toMatch(/nothing to set up/i);
-  for (const price of Object.values(prices) as { monthly: number | null; annual: number | null }[])
-    expect(price.monthly === null).toBe(price.annual === null);
-  const table = { USD: { monthly: 1, annual: 10.5 }, EUR: { monthly: 2, annual: null }, SEK: prices.SEK };
-  expect(priceTexts('en-US', table)).toEqual({ monthly: '$1', annual: '$10.50' });
-  expect(priceTexts('de-DE', table)).toBeNull();
-  for (const locale of ['sv-SE', 'sv', 'de-DE', 'fi', 'en-IE', 'en-US', 'en-GB', 'ja', '!'])
-    expect(currencyOf(locale)).toBe(checkoutCurrency(locale));
 });
 
 it('does not steer people to paying on the web on the pages that the phone apps open', () => {
