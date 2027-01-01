@@ -248,7 +248,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   gets `list` from `modules/index.ts` for the tool list.
 
 ### `settings`
-- **Owns:** validated `settings.json` (one writer), first-run repository discovery.
+- **Owns:** validated `settings.json` (one writer), first-run repository discovery. Desktop onboarding completion and the reserved analytics preference are saved here. Crash-report consent belongs to the Electron main process.
 - **Entry / public:** `settings/index.ts` → `registerSettings`, `SettingsStore`.
 - **Files:** `store.ts` atomic settings state; `validate.ts` patch validation; `discover.ts` first-run scan/init.
 - **RPCs:** `settings.get/set`, desktop-only `settings.prompt.list/respond`, `hub.kimiAgentApproval.set`, `repo.discover/init`.

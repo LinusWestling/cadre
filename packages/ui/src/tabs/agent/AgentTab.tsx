@@ -37,10 +37,9 @@ import { archivedText, eachUntilError, undoSet } from '../../domains/sessions/ar
 import { chatSwitch, useDeleteArchivedTasks, usePermissions } from '../../domains/sessions/data.ts';
 import { hostSession } from '../../domains/sessions/subagents.ts';
 import { useSessionVisits } from '../../domains/sessions/visits.ts';
-import { overlays } from '../../state/overlays.ts';
 import { Automations } from './automations/Automations.tsx';
 import { Chat } from './Chat.tsx';
-import { clearDraft, currentDraft, prepareIntegrationDraft, writeDraft } from './composerDraft.ts';
+import { clearDraft, prepareIntegrationDraft } from './composerDraft.ts';
 import { DraftChat } from './DraftChat.tsx';
 import { archiveDeletion, deleteArchived } from './deleteChats.ts';
 import { busyRepoIds } from './draftRepo.ts';
@@ -82,8 +81,15 @@ const lastKey = (repoId: string) => `${APP_NAME}.session.${repoId}`;
  * Agent tab (W2): session tree, chat with tool cards and approvals, composer with approval modes,
  * new-session dialog, failure states. Native Claude views live in ./native (W3), hub cards in ./hub (W4).
  */
-export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draftRequest?: number }) {
-  const { api, repo, repos, setRepo, followChat, toast } = useApp();
+export function AgentTab({
+  draftRequest,
+  deferDraftFocus,
+}: {
+  status: GitStatus | undefined;
+  draftRequest?: number;
+  deferDraftFocus?: boolean;
+}) {
+  const { api, repo, setRepo, followChat, toast } = useApp();
   // The sidebar shows every repository's sessions; the rest of the tab only deals with the window's repository.
   const { list: all, loaded } = useSessionList();
   const visits = useSessionVisits(all, loaded);
@@ -518,7 +524,10 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
           </PaneContent>
         )}
         {mountDraft && (
-          <div style={{ display: !automation && showDraft && !pending ? 'contents' : 'none' }}>
+          <div
+            data-entrance-ready={loaded && agents !== null && !pending ? '' : undefined}
+            style={{ display: !automation && showDraft && !pending ? 'contents' : 'none' }}
+          >
             <DraftChat
               key={draftKey}
               agents={agents}
@@ -528,6 +537,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
               preset={draftPreset}
               integration={integrationDraft}
               onRegularDraft={openDraft}
+              deferFocus={deferDraftFocus}
               autoFocus={!automation && showDraft && !pending}
               onProvider={setDraftProv}
               onUnsent={(unsent) => {

@@ -40,10 +40,6 @@
 .setup-project-path{display:block;overflow-wrap:anywhere}
 .setup-project-footer{display:flex;justify-content:flex-end}
 @keyframes setup-row{from{opacity:.05;transform:translateY(8px)}to{opacity:1;transform:none}}
-.setup-workspace-exit{position:absolute;inset:52px 0 0;z-index:5;pointer-events:none;background:var(--bg);animation:setup-workspace-exit 280ms var(--settle) both}
-@keyframes setup-workspace-exit{to{opacity:0;transform:translateY(-16px) scale(.99)}}
-@media(prefers-reduced-motion:reduce){.setup-workspace-exit{animation:none}}
-
 .setup-scroll[hidden]{display:none}
 .setup-step{--setup-step-top:clamp(8px,2vh,20px);width:min(580px,100%);margin:var(--setup-step-top) auto auto;min-width:0}
 .setup-layer.setup-layer-agent{grid-template-rows:minmax(0,1fr);padding-block-end:clamp(16px,3vw,36px)}
@@ -79,3 +75,18 @@
 .setup-scroll .btn,.setup-recovery .btn,.setup-scroll .choice{transition:background-color 160ms,transform 120ms}
 .setup-scroll .btn:active:not(:disabled),.setup-recovery .btn:active:not(:disabled),.setup-scroll .choice:active:not(:disabled){transform:translateY(1px)}
 @media(prefers-reduced-motion:reduce){.setup-scroll *,.setup-recovery *{animation:none!important;transition:none!important}}
+.setup-sharing:focus{outline:none}
+.setup-sharing-choices{display:grid;gap:var(--s2)}
+.setup-sharing-choices .toggle-row{min-height:46px;padding:0 var(--s3);border:1px solid var(--line-2);border-radius:var(--r2);background:var(--card)}
+.setup-sharing-choices .toggle-row:hover:enabled{background:var(--hover)}
+
+.setup-stage{display:contents}
+.setup-departure,.workspace-entrance{position:absolute;inset:0;pointer-events:none}
+.setup-departure{display:flex;flex-direction:column;z-index:16;animation:setup-dissolve 150ms ease-out both}
+.workspace-entrance{z-index:15}
+.workspace-entrance-curtain,.workspace-entrance canvas{position:absolute;inset:0;width:100%;height:100%}
+.workspace-entrance-curtain{background:var(--bg)}
+.workspace-entrance canvas{display:block;color:var(--ac)}
+.workspace-entrance[hidden]{display:none}
+@keyframes setup-dissolve{to{opacity:0}}
+.setup-departure.setup-crossfade{animation:none;background:var(--bg)}

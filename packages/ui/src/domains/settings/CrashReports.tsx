@@ -24,13 +24,15 @@ function updateChoice(next: boolean) {
   for (const listener of listeners) listener();
 }
 
+export async function saveCrashReportChoice(next: boolean) {
+  if (!desktop?.saveCrashReportChoice) throw new Error('Crash reporting is unavailable.');
+  if (choice === true && !next) updateChoice(false);
+  await desktop.saveCrashReportChoice(next);
+  updateChoice(next);
+}
+
 function useSaveChoice() {
-  return useAction(async (next: boolean) => {
-    if (!desktop?.saveCrashReportChoice) return;
-    if (choice !== null && !next) updateChoice(false);
-    await desktop.saveCrashReportChoice(next);
-    updateChoice(next);
-  });
+  return useAction(saveCrashReportChoice);
 }
 
 export function useCrashReportQuestion() {

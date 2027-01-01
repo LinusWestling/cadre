@@ -45,3 +45,4 @@ because the message may have arrived. The composer restores failed text into the
 Adding a domain: create `domains/<name>/` with `data.ts` and/or `logic.ts` (+ test), add a row here.
 
 The settings domain shares the desktop crash-report choice and controls through the preload bridge.
+`PrivacySettings` also edits the daemon-owned analytics sharing preference. It shows off until the person answers, and the settings store distinguishes an absent choice from an explicit off. The app has no analytics sender.

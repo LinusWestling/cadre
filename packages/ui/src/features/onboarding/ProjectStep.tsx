@@ -197,7 +197,7 @@ export function ProjectStep({
     panel
   ) : (
     <div className="setup-step">
-      <SetupSteps step="project" />
+      <SetupSteps step={1} />
       {panel}
     </div>
   );

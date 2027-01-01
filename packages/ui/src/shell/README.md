@@ -21,3 +21,5 @@ State and native flow: `state/app.tsx` owns active repo/tab → `Shell` mounts `
 `state/desktop.ts` → `apps/desktop/src/preload.cts` → `apps/desktop/src/updater.ts`.
 
 The desktop crash-report prompt in `Prompts.tsx` asks existing users once per launch until they answer.
+First-run choices go through Sharing before the shell saves completion. The shell mounts the workspace under
+the first-run entrance overlay. Normal starts and Guided setup use the workspace directly.

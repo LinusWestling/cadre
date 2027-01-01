@@ -61,3 +61,12 @@ it('keeps the workspace tab label class to the top bar, so no screen can stretch
     .filter((file) => file.endsWith('.css') && new RegExp(`\\.${label}(?![\\w-])`).test(read(file)));
   expect(styled).toEqual(['design/app.css']);
 });
+
+it('renders the entrance beside the laid-out workspace as a pointer-transparent overlay', () => {
+  const shell = read('shell/Shell.tsx');
+  expect(shell).toMatch(/<Panes className="body"[\s\S]*?<\/Panes>[\s\S]*?{entrance && <WorkspaceEntrance/);
+  const css = read('features/onboarding/onboarding.css');
+  expect(css).toMatch(
+    /\.setup-departure,\.workspace-entrance\{[^}]*position:absolute[^}]*pointer-events:none/,
+  );
+});

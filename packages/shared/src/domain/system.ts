@@ -297,6 +297,8 @@ export interface Settings {
   whileWorking: WhileWorking;
   /** false until the first-run flow (ob-*) has been finished or skipped. */
   onboarded: boolean;
+  /** Desktop analytics preference. Absent until the person answers. */
+  shareAnalytics?: boolean;
   /**
    * The in-app "Getting started" checklist (D42): hidden for good once dismissed. `reviewed`/`previewed` record
    * the two steps only a visit shows; the others are read from live state.

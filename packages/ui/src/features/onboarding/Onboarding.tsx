@@ -4,15 +4,13 @@ import { IconButton } from '../../design/controls.tsx';
 import { useMedia } from '../../design/hooks/useMedia.ts';
 import { SetupPanel } from '../../design/SetupPanel.tsx';
 import { StatusNote } from '../../design/StatusNote.tsx';
-import {
-  CRASH_REPORT_DETAIL,
-  CRASH_REPORT_TITLE,
-  useCrashReportQuestion,
-} from '../../domains/settings/CrashReports.tsx';
+import { useCrashReportChoice } from '../../domains/settings/CrashReports.tsx';
+import { useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { overlays } from '../../state/overlays.ts';
 import { AgentSetup } from './AgentSetup.tsx';
 import { ProjectStep } from './ProjectStep.tsx';
+import { SharingStep } from './SharingStep.tsx';
 import { WelcomeMark } from './WelcomeMark.tsx';
 import './onboarding.css';
 
@@ -59,7 +57,7 @@ function Welcome({ onStart, leaving, visible }: { onStart: () => void; leaving: 
   );
 }
 
-const steps = ['welcome', 'project', 'agent'] as const;
+const steps = ['welcome', 'project', 'agent', 'sharing'] as const;
 type Step = (typeof steps)[number];
 const initialMotion = (step: Step) => ({ step, previous: null as Step | null, direction: 1, duration: 0 });
 
@@ -67,15 +65,13 @@ export function Onboarding({
   onDone,
   hidden,
   leaving,
-  askCrashReports,
   disconnected,
   finishing,
   error,
 }: {
-  onDone: (agent?: AgentBackendInfo) => void;
+  onDone: (crash: boolean | undefined, analytics: boolean, agent?: AgentBackendInfo) => void;
   hidden: boolean;
   leaving: boolean;
-  askCrashReports: boolean;
   disconnected: boolean;
   finishing: boolean;
   error: string;
@@ -83,13 +79,19 @@ export function Onboarding({
   const { conn, repo } = useApp();
   const reduced = useMedia('(prefers-reduced-motion: reduce)');
   const [motion, setMotion] = useState(() => initialMotion(repo ? 'agent' : 'welcome'));
-  const crashQuestion = useCrashReportQuestion();
+  const savedCrash = useCrashReportChoice();
+  const { settings } = useSettings();
+  const [crashDraft, setCrashDraft] = useState<boolean>();
+  const [analyticsDraft, setAnalyticsDraft] = useState<boolean>();
+  const [agent, setAgent] = useState<AgentBackendInfo>();
+  const crash = savedCrash === undefined ? undefined : (crashDraft ?? savedCrash ?? true);
+  const analytics = analyticsDraft ?? settings?.shareAnalytics ?? false;
   const [started, setStarted] = useState(!!repo);
   const [lastConnected, setLastConnected] = useState<BackendId>();
   const [seededPath, setSeededPath] = useState(repo?.path);
   const { step, previous, direction, duration } = motion;
   const online = conn === 'open';
-  const blocked = disconnected || askCrashReports;
+  const blocked = disconnected && !leaving;
   const projectLayer = useRef<HTMLDivElement>(null);
   const flow = useRef<HTMLDivElement>(null);
   const welcomeControls = useRef<{ opacity: string; transform: string }>(null);
@@ -143,24 +145,12 @@ export function Onboarding({
   };
   return (
     <main
-      className={`setup-scroll${leaving ? ' setup-workspace-exit' : ''}`}
+      className="setup-scroll"
       hidden={hidden}
       inert={leaving}
       data-testid={`onboarding-${step === 'agent' ? 'agents' : step}`}
     >
-      {disconnected ? (
-        <SetupConnection />
-      ) : askCrashReports ? (
-        <div className="setup-connection" data-testid="onboarding-crash-reports">
-          <SetupPanel
-            title={CRASH_REPORT_TITLE}
-            description={CRASH_REPORT_DETAIL}
-            footer={crashQuestion.continueButton}
-          >
-            {crashQuestion.toggle}
-          </SetupPanel>
-        </div>
-      ) : null}
+      {blocked && <SetupConnection />}
       <div
         hidden={blocked}
         inert={blocked || hidden}
@@ -180,7 +170,8 @@ export function Onboarding({
           const active = name === step;
           const leaving = previous === name;
           const visible = active || leaving;
-          if (!visible && (name !== 'project' || !started)) return null;
+          if (!visible && !(started && (name === 'project' || (name === 'agent' && step === 'sharing'))))
+            return null;
           const sample = previous ? handoff.current.get(name) : undefined;
           return (
             <div
@@ -220,9 +211,28 @@ export function Onboarding({
                   onConnected={setLastConnected}
                   active={active && !hidden && !leaving}
                   finishing={finishing}
-                  finishError={error}
                   onBack={() => go('project')}
-                  onFinish={onDone}
+                  onFinish={(selected) => {
+                    setAgent(selected);
+                    go('sharing');
+                  }}
+                />
+              )}
+              {name === 'sharing' && (
+                <SharingStep
+                  active={active && !hidden && !leaving}
+                  crash={crash}
+                  analytics={analytics}
+                  onCrash={setCrashDraft}
+                  onAnalytics={setAnalyticsDraft}
+                  onBack={() => go('agent')}
+                  onNext={() => {
+                    setCrashDraft(crash);
+                    setAnalyticsDraft(analytics);
+                    onDone(crash, analytics, agent);
+                  }}
+                  busy={finishing || !online}
+                  error={error}
                 />
               )}
             </div>

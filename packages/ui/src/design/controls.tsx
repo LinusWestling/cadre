@@ -12,18 +12,34 @@ interface ChoiceProps {
 }
 
 /** On/off switch (`.tog`); `size="s"` is the compact one. */
-export function Toggle({ on, onChange, label, disabled, size, testId }: ChoiceProps & { size?: 's' }) {
+export function Toggle({
+  on,
+  onChange,
+  label,
+  disabled,
+  size,
+  testId,
+  showLabel,
+}: ChoiceProps & { size?: 's'; showLabel?: boolean }) {
+  const track = `tog${on ? ' on' : ''}${size ? ` ${size}` : ''}`;
   return (
     <button
       type="button"
       role="switch"
       aria-checked={on}
       aria-label={label}
-      className={`tog${on ? ' on' : ''}${size ? ` ${size}` : ''}`}
+      className={showLabel ? 'toggle-row' : track}
       disabled={disabled}
       onClick={() => onChange(!on)}
       data-testid={testId}
-    />
+    >
+      {showLabel && (
+        <>
+          <span>{label}</span>
+          <span className={track} aria-hidden />
+        </>
+      )}
+    </button>
   );
 }
 

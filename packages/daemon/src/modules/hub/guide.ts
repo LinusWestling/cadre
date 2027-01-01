@@ -16,8 +16,11 @@ side by side, with review, preview and phone access. Everything runs locally; ag
 - **Agents** lists Codex, Claude Code and Gemini. **Show more** reveals the other providers.
   **Install** offers **API** or **Subscription** where both are available. The terminal runs installation and
   subscription sign-in. API setup opens a key field.
-- **Next** opens the workspace with the last agent connected during setup, or the first ready agent.
-  You can also continue without connecting an agent. **Guided setup** in Settings reopens the list.
+- After **Agents**, **Sharing** saves your choices when you press **Next**. Crash reports are available in
+  packaged builds with reporting enabled. The analytics choice is saved locally. ${APP_NAME} sends no analytics.
+  You can change both choices in **Settings → Privacy**.
+- The workspace opens with the last agent connected during setup, or the first ready agent. You can continue
+  without connecting an agent. **Guided setup** in Settings reopens the Agents list.
 
 ## Repositories and worktrees
 - Open several repositories; the session list groups sessions under their repository, with active/total counts.

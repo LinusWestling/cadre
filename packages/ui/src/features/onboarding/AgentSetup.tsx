@@ -27,7 +27,6 @@ import { SetupSteps } from './SetupSteps.tsx';
 export function AgentSetup({
   active = true,
   finishing = false,
-  finishError,
   last,
   onConnected,
   onBack,
@@ -38,7 +37,6 @@ export function AgentSetup({
 }: {
   active?: boolean;
   finishing?: boolean;
-  finishError?: string;
   last: BackendId | undefined;
   onConnected: (backend: BackendId) => void;
   onBack: () => void;
@@ -279,11 +277,6 @@ export function AgentSetup({
       >
         {more ? 'Show less' : 'Show more'}
       </button>
-      {finishError && (
-        <span className="bad-t sm" role="alert">
-          {finishError}
-        </span>
-      )}
     </div>
   );
 
@@ -309,7 +302,7 @@ export function AgentSetup({
   }
   return (
     <div className="setup-step">
-      <SetupSteps step="agent" />
+      <SetupSteps step={2} />
       <Pane className="setup-project setup-agent-panel" aria-labelledby="setup-agents-title">
         <div className="setup-project-content">
           <h1 className="xxl" tabIndex={-1} ref={heading} id="setup-agents-title">

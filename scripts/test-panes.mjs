@@ -166,20 +166,39 @@ async function openWindow(url, results) {
   });
   await wc.insertCSS(PAINT);
   // A fresh run still shows onboarding.
-  const setup = shown(css('[data-testid="onboarding-agents"] [data-testid="ob-continue"]'));
-  const consent = css('[data-testid="onboarding-crash-reports"] footer button');
-  await until(
-    `${css('.top .tabs')}||${setup}||${consent}||${shown(id('ob-start'))}||${shown(id('onboarding-project'))}`,
-  );
-  if (await js(`!!${consent}`)) await click(consent);
-  await until(`${css('.top .tabs')}||${setup}||${shown(id('ob-start'))}||${shown(id('onboarding-project'))}`);
+  const setup = css('[data-step="agent"] [data-testid="ob-continue"]');
+  const sharing = id('ob-sharing-next');
+  const first = [
+    css('.top .tabs'),
+    shown(setup),
+    shown(sharing),
+    shown(id('ob-start')),
+    shown(id('onboarding-project')),
+  ].join('||');
+  await until(first);
   if (await js(shown(id('ob-start')))) await click(id('ob-start'));
   if (await js(shown(id('onboarding-project')))) {
     await click(css('[data-testid="onboarding-project"] [data-testid="ob-found"]'));
     await click(css('[data-testid="onboarding-project"] [data-testid="ob-continue"]'));
-    await until(setup);
+    await until(shown(setup));
   }
-  if (await js(`!!${setup}`)) await click(setup);
+  if (await js(shown(setup))) await click(setup);
+  if (await js(shown(sharing))) {
+    await click(sharing);
+    await until(id('workspace-entrance'));
+    const pinned = await js(`new Promise(resolve => {
+      const current = () => [...document.querySelectorAll('.body .pane')];
+      const initial = current();
+      const checkFrame = () => {
+        if (initial.some((pane, index) => current()[index] !== pane || getComputedStyle(pane).opacity !== '1'))
+          return resolve(false);
+        if (!${id('workspace-entrance')}) return resolve(true);
+        requestAnimationFrame(checkFrame);
+      };
+      checkFrame();
+    })`);
+    assert.equal(pinned, true, 'the entrance leaves the workspace panes mounted and opaque');
+  }
   await until(css('.top .tabs'));
   assert.equal(await js("matchMedia('(prefers-reduced-motion: reduce)').matches"), false);
   return {

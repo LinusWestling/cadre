@@ -33,7 +33,10 @@ export function registerCrashIpc(opts: {
     if (trusted(event) && reports?.choice() === null) dismissed = true;
   });
   ipcMain.handle('desktop:crash-save', async (event, enabled: unknown) => {
-    if (trusted(event) && typeof enabled === 'boolean') await reports?.saveChoice(enabled);
+    if (!trusted(event) || typeof enabled !== 'boolean' || reports?.choice() === undefined) {
+      throw new Error('Crash reporting is unavailable.');
+    }
+    await reports.saveChoice(enabled);
   });
   ipcMain.on('desktop:crash-error', (event, generation: unknown, error: unknown) => {
     if (trusted(event)) reports?.capture('renderer', generation, error, opts.files());

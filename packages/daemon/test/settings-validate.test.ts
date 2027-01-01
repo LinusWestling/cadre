@@ -44,6 +44,23 @@ describe('settings.set validation', () => {
     expect(await h.rpc('settings.get')).toEqual(DEFAULT_SETTINGS);
   });
 
+  it('keeps unanswered analytics sharing separate from both saved choices', async () => {
+    expect(await h.rpc('settings.get')).not.toHaveProperty('shareAnalytics');
+    await writeFile(path.join(h.dataDir, 'settings.json'), JSON.stringify({ onboarded: true }));
+    const store = new SettingsStore(h.dataDir);
+    expect(await store.load()).not.toHaveProperty('shareAnalytics');
+    await store.patch({ usageWarnPct: 75 });
+    expect(await new SettingsStore(h.dataDir).load()).not.toHaveProperty('shareAnalytics');
+    await bad({ shareAnalytics: 'yes' }, 'shareAnalytics');
+    for (const shareAnalytics of [true, false]) {
+      expect(await h.rpc('settings.set', { patch: { shareAnalytics } })).toMatchObject({ shareAnalytics });
+      const restarted = new SettingsStore(h.dataDir);
+      expect(await restarted.load()).toMatchObject({ shareAnalytics });
+      await restarted.patch({ usageWarnPct: 80 });
+      expect(await new SettingsStore(h.dataDir).load()).toMatchObject({ shareAnalytics });
+    }
+  });
+
   it('moves saved notification defaults to Norrbits and preserves custom relays', async () => {
     const current = 'https://relay.cadre.norrbits.com';
     expect(h.ctx.settings.get().remote.pushRelayUrl).toBe(current);
@@ -74,6 +91,7 @@ describe('settings.set validation', () => {
       theme: 'dark',
       whileWorking: 'queue',
       onboarded: true,
+      shareAnalytics: true,
       checklist: { dismissed: false, reviewed: true, previewed: false },
       defaultMode: 'plan',
       perProviderMode: { claude: 'ask', kimi: 'yolo' },

@@ -45,7 +45,7 @@ describe('crash report messages from the window', () => {
     expect(call('desktop:crash-state', own).returnValue).toMatchObject({ dismissed: true });
     await call('desktop:crash-save', own, true).result;
     expect(reports.saveChoice).toHaveBeenCalledWith(true);
-    await call('desktop:crash-save', own, 'yes').result;
+    await expect(call('desktop:crash-save', own, 'yes').result).rejects.toThrow();
     expect(reports.saveChoice).toHaveBeenCalledTimes(1);
     call('desktop:crash-error', own, 1, {});
     expect(reports.capture).toHaveBeenCalledTimes(1);
@@ -59,7 +59,7 @@ describe('crash report messages from the window', () => {
   ])('ignores %s', async (_who, event) => {
     expect(call('desktop:crash-state', event).returnValue).toBeNull();
     call('desktop:crash-dismiss', event);
-    await call('desktop:crash-save', event, true).result;
+    await expect(call('desktop:crash-save', event, true).result).rejects.toThrow();
     call('desktop:crash-error', event, 1, {});
     expect(reports.saveChoice).not.toHaveBeenCalled();
     expect(reports.capture).not.toHaveBeenCalled();

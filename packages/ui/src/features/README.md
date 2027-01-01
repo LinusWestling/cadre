@@ -12,8 +12,9 @@ Shared behavior belongs in a domain, not in a feature.
 | `terminal/Terminal.tsx` | `TerminalDrawer`, `TerminalButton`; listens for `state/terminalLink.ts` requests. |
 | `worktrees/WorktreeSection.tsx` | `WorktreeSection` inside the repository switcher. |
 
-The first-run onboarding displays the desktop crash-report choice when the packaged shell makes it
-available, after the daemon and settings load and before Get started. Settings → Privacy uses the same switch to change the saved choice.
+The desktop first run goes from Get started to Project, Agents and Sharing. On the final Next,
+the shell saves the native crash choice when available, then saves the analytics preference and completes onboarding
+in one settings write. Settings → Privacy can change both choices. Guided setup still returns directly from Agents.
 
 ## File map
 
@@ -21,7 +22,9 @@ available, after the daemon and settings load and before Get started. Settings �
 |---|---|
 | `onboarding/ProjectStep.tsx` | First-run multi-select and single-project picking during setup replay. Discovery and the folder picker share the list, with a path fallback. |
 | `onboarding/AgentSetup.tsx` | Provider rows shared by first-run and Guided setup. Installation and subscription sign-in open the terminal, while API setup opens a key form in the row. |
-| `onboarding/SetupSteps.tsx` | The shared numbered markers for Project and Agents. |
+| `onboarding/SetupSteps.tsx` | The numbered markers for Project, Agents and Sharing. |
+| `onboarding/SharingStep.tsx` | The first-run crash and analytics choices, with inline save feedback. |
+| `onboarding/WorkspaceEntrance.tsx` | The one-time overlay that reveals the laid-out workspace, measured in the DOM. It shares the welcome mark’s geometry and camera in `markGeometry.ts`. |
 | `settings/SettingsPage.tsx` | Grouped desktop navigation, compact section picker, URL/overlay state and section mounting. |
 | `settings/AgentsSettings.tsx` | Agent connections, defaults, model visibility and follow-up behaviour. |
 | `settings/Connection.tsx` | Provider disclosure with account and API key actions and each agent’s settings. `connections.ts` derives connection state from the agent probe. |

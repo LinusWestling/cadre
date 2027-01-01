@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { SETTINGS_GROUPS, SETTINGS_SECTIONS, settingsSection, settingsUrl } from './settingsSections.ts';
 
 describe('Settings deep links', () => {
@@ -16,7 +16,7 @@ describe('Settings deep links', () => {
       ['Agents', ['agents', 'approvals', 'limits']],
       ['Tools & guidance', ['knowledge', 'integrations']],
       ['Devices', ['remote']],
-      ['Application', ['appearance']],
+      ['Application', ['appearance', 'privacy']],
     ]);
   });
 
@@ -29,16 +29,8 @@ describe('Settings deep links', () => {
     expect(settingsSection(`?settings=${old}`)).toBe(page);
   });
 
-  it('has Privacy only in an app that can send crash reports', async () => {
-    expect(settingsSection('?settings=privacy')).toBeNull();
-    for (const crashReportChoice of [null, false]) {
-      vi.resetModules();
-      vi.doMock('./desktop.ts', () => ({ desktop: { crashReportChoice } }));
-      const app = await import('./settingsSections.ts');
-      expect(app.settingsSection('?settings=privacy')).toBe('privacy');
-      expect(app.SETTINGS_GROUPS.at(-1)?.sections.map(([id]) => id)).toEqual(['appearance', 'privacy']);
-    }
-    vi.doUnmock('./desktop.ts');
+  it('opens the desktop Privacy page even when crash reporting is unavailable', () => {
+    expect(settingsSection('?settings=privacy')).toBe('privacy');
   });
 
   it('ignores a missing or unknown section', () => {

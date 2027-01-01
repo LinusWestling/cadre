@@ -1,18 +1,18 @@
 import type { AgentBackendInfo, BackendId, GitStatus } from '@aieditor/shared';
-import { Activity, useEffect, useState } from 'react';
+import { Activity, useCallback, useEffect, useRef, useState } from 'react';
 import { useEvent, useRpc } from '../api/hooks.ts';
 import { useDialogFocus } from '../design/hooks/useDialogFocus.ts';
 import { Modal } from '../design/Modal.tsx';
-import { reducedMotion } from '../design/motion.ts';
 import { Pane, Panes } from '../design/Pane.tsx';
 import { LoginNotices } from '../domains/agents/LoginNotices.tsx';
 import { chooseSetupAgent } from '../domains/onboarding/data.ts';
 import { PreviewDock, usePreviewDock } from '../domains/preview/workspace.ts';
-import { useCrashReportChoice } from '../domains/settings/CrashReports.tsx';
+import { saveCrashReportChoice } from '../domains/settings/CrashReports.tsx';
 import { useSettings } from '../domains/settings/data.ts';
 import { AgentSetup } from '../features/onboarding/AgentSetup.tsx';
 import { Onboarding, SetupBar, SetupConnection } from '../features/onboarding/Onboarding.tsx';
 import { ProjectStep } from '../features/onboarding/ProjectStep.tsx';
+import { WorkspaceEntrance } from '../features/onboarding/WorkspaceEntrance.tsx';
 import { RemoteOverlay } from '../features/remote/RemoteOverlay.tsx';
 import { RemoteSettings } from '../features/remote/settings.tsx';
 import { PromptReviews } from '../features/settings/PromptSettings.tsx';
@@ -38,8 +38,7 @@ export function Shell() {
   useEvent('automations.notice', ({ name, problem }) =>
     notifyAutomation(`${name} did not start. ${problem}`, 'error'),
   );
-  const { settings, error: settingsError, reload, patch } = useSettings();
-  const crashChoice = useCrashReportChoice();
+  const { settings, error: settingsError, reload, save } = useSettings();
   const { settings: settingsPage, onboarding } = useOverlays();
   // Code review, Preview and the commands act on the checkout the open chat works in.
   const { repo: view, pending } = useView();
@@ -69,7 +68,10 @@ export function Shell() {
   const [changingProject, setChangingProject] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [finishError, setFinishError] = useState('');
-  const [setupExit, setSetupExit] = useState(false);
+  const [entrance, setEntrance] = useState(false);
+  const savingSetup = useRef(false);
+  const windowFrame = useRef<HTMLDivElement>(null);
+  const endEntrance = useCallback(() => setEntrance(false), []);
   const [draftRequest, setDraftRequest] = useState(0);
   const returnToTask = (agent?: AgentBackendInfo) => {
     setLastConnected(undefined);
@@ -78,22 +80,25 @@ export function Shell() {
     setDraftRequest((n) => n + 1);
     overlays.closeOnboarding();
   };
-  const finish = async (agent?: AgentBackendInfo) => {
-    if (finishing) return;
+  const finish = async (crash: boolean | undefined, shareAnalytics: boolean, agent?: AgentBackendInfo) => {
+    if (savingSetup.current) return;
+    savingSetup.current = true;
     setFinishing(true);
     setFinishError('');
-    if (await patch({ onboarded: true })) {
+    try {
+      if (crash !== undefined) await saveCrashReportChoice(crash);
+      await save({ onboarded: true, shareAnalytics });
+      overlays.closeSettings();
+      setEntrance(true);
       setSetup(false);
-      setSetupExit(!reducedMotion());
       returnToTask(agent);
-    } else setFinishError('Couldn’t save setup.');
-    setFinishing(false);
+    } catch {
+      setFinishError('Couldn’t save your choices.');
+    } finally {
+      savingSetup.current = false;
+      setFinishing(false);
+    }
   };
-  useEffect(() => {
-    if (!setupExit) return;
-    const timer = setTimeout(() => setSetupExit(false), 280);
-    return () => clearTimeout(timer);
-  }, [setupExit]);
   const closeSetup = () => {
     setChangingProject(false);
     setLastConnected(undefined);
@@ -137,17 +142,28 @@ export function Shell() {
     return <div className="win app">{startup === 'connection' && <SetupConnection />}</div>;
   }
   return (
-    <div className={`win app${firstRun ? ' setup-window' : ''}`}>
-      {firstRun ? (
-        <SetupBar
-          actions={
-            <>
-              <TerminalButton />
-              <UpdateChip />
-            </>
-          }
-        />
-      ) : (
+    <div className={`win app${firstRun ? ' setup-window' : ''}`} ref={windowFrame}>
+      {(firstRun || entrance) && (
+        <div className={firstRun ? 'setup-stage' : 'setup-departure'} inert={entrance}>
+          <SetupBar
+            actions={
+              <>
+                <TerminalButton />
+                <UpdateChip />
+              </>
+            }
+          />
+          <Onboarding
+            leaving={entrance}
+            onDone={(crash, analytics, agent) => void finish(crash, analytics, agent)}
+            hidden={!!settingsPage}
+            disconnected={showConnection}
+            finishing={finishing}
+            error={finishError}
+          />
+        </div>
+      )}
+      {!firstRun && (
         <RepoOverride repo={view}>
           <TopBar status={status} home={repo} />
         </RepoOverride>
@@ -165,17 +181,6 @@ export function Shell() {
             </button>
           )}
         </span>
-      )}
-      {(firstRun || finishing || setupExit) && (
-        <Onboarding
-          leaving={!firstRun}
-          onDone={(agent) => void finish(agent)}
-          hidden={!!settingsPage}
-          askCrashReports={crashChoice === null}
-          disconnected={showConnection}
-          finishing={finishing}
-          error={finishError}
-        />
       )}
       {(!firstRun || settingsPage) && (
         <PreviewDock.Provider value={dock}>
@@ -199,7 +204,9 @@ export function Shell() {
                       : 'hidden'
                   }
                 >
-                  {t === 'agent' && <AgentTab status={status} draftRequest={draftRequest} />}
+                  {t === 'agent' && (
+                    <AgentTab status={status} draftRequest={draftRequest} deferDraftFocus={entrance} />
+                  )}
                   {t === 'review' && (
                     <RepoOverride repo={view}>
                       {view?.kind === 'folder' ? (
@@ -242,7 +249,8 @@ export function Shell() {
         <TerminalDrawer />
       )}
       {api.role === 'desktop' && settingsPage !== 'remote' && <RemoteOverlay />}
-      {settings?.onboarded === true && <CrashReportPrompt />}
+      {!firstRun && !entrance && settings?.onboarded === true && <CrashReportPrompt />}
+      {entrance && <WorkspaceEntrance workspace={windowFrame} onDone={endEntrance} />}
       <UpdatePrompt />
       <QuitModal />
       {toast}

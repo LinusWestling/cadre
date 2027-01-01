@@ -1,16 +1,22 @@
-export function SetupSteps({ step }: { step: 'project' | 'agent' }) {
+const labels = ['Project', 'Agents', 'Sharing'] as const;
+export type SetupStep = 1 | 2 | 3;
+
+export function SetupSteps({ step }: { step: SetupStep }) {
   return (
     <ol className="setup-steps" aria-label="Setup steps">
-      <li
-        aria-current={step === 'project' ? 'step' : undefined}
-        aria-label={step === 'agent' ? 'Project complete' : 'Project'}
-        data-complete={step === 'agent'}
-      >
-        <span aria-hidden="true">{step === 'agent' ? '✓' : '1'}</span>
-      </li>
-      <li aria-current={step === 'agent' ? 'step' : undefined} aria-label="Agents">
-        <span aria-hidden="true">2</span>
-      </li>
+      {labels.map((label, index) => {
+        const number = index + 1;
+        return (
+          <li
+            key={label}
+            aria-current={step === number ? 'step' : undefined}
+            aria-label={label}
+            data-complete={number < step}
+          >
+            <span aria-hidden="true">{number}</span>
+          </li>
+        );
+      })}
     </ol>
   );
 }

@@ -63,6 +63,7 @@ export function DraftChat({
   integration,
   onRegularDraft,
   autoFocus = true,
+  deferFocus = false,
 }: {
   agents: ReturnType<typeof useAgentList>['agents'];
   /** Repositories where another session is working: a new session there starts in its own worktree. */
@@ -82,6 +83,7 @@ export function DraftChat({
   integration?: { key: string; service: string | undefined; repoId: string | undefined } | undefined;
   onRegularDraft?: () => void;
   autoFocus?: boolean;
+  deferFocus?: boolean;
 }) {
   const { api, repo, repos } = useApp();
   const { onboarding } = useOverlays();
@@ -89,8 +91,10 @@ export function DraftChat({
   const desktop = api.role === 'desktop';
   const { settings } = useSettings();
   const composer = useRef<ComposerHandle>(null);
+  const focusDeferred = useRef(deferFocus);
+  focusDeferred.current = deferFocus;
   useEffect(() => {
-    if (autoFocus && !onboarding) composer.current?.focus();
+    if (autoFocus && !onboarding && !focusDeferred.current) composer.current?.focus();
   }, [autoFocus, onboarding]);
 
   const [pick, setPick] = useState<{
