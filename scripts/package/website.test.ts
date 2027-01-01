@@ -138,7 +138,7 @@ it('shows Connect pricing without JavaScript and does not offer checkout', () =>
   expect(section).toContain('$4.99');
   expect(section).toContain('$39.99');
   expect(section).toContain('14 days free for new subscribers');
-  expect(section).toContain('subscriptions are not yet available outside testing');
+  expect(section).toContain('free during the beta');
   expect(page).not.toMatch(/rev\.cat|stripe/i);
 });
 
