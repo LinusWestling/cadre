@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   checkForUpdates: vi.fn(),
+  installed: '0.2.42',
   downloadUpdate: vi.fn(),
   quitAndInstall: vi.fn(),
   setFeedURL: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock('electron', () => {
   return {
     app: {
       isPackaged: true,
+      getVersion: () => mocks.installed,
       getAppPath: () => '/missing',
       relaunch: vi.fn(),
       exit: vi.fn(),
@@ -134,6 +136,29 @@ describe('createUpdater checks', () => {
     await updater.check();
     expect(events).toHaveLength(1);
     expect(updater.state()).toMatchObject({ state: 'downloaded', version: newest, notes: fullNotes });
+  });
+
+  it('lists only what is new to this app, from its own channel', async () => {
+    const noted = (...versions: string[]) =>
+      versions.map((version) => ({ version, note: `Change in ${version}` }));
+    const all = noted('1.1.0', '1.1.0-beta.11', '1.1.0-beta.10', '1.1.0-beta.9', '1.0.61');
+    const notesFor = async (installed: string, version: string) => {
+      mocks.installed = installed;
+      mocks.checkForUpdates.mockImplementation(async () => ({
+        ...offer(version),
+        updateInfo: { version, releaseNotes: all },
+      }));
+      mocks.downloadUpdate.mockRejectedValue(new Error('not needed'));
+      const { events } = await setup();
+      return events.find((e) => e.state === 'available')?.notes?.map((n) => n.version);
+    };
+    try {
+      expect(await notesFor('1.1.0-beta.9', '1.1.0-beta.11')).toEqual(['1.1.0-beta.11', '1.1.0-beta.10']);
+      expect(await notesFor('1.0.61', '1.1.0')).toEqual(['1.1.0']);
+      expect(autoUpdater.allowPrerelease).toBe(false);
+    } finally {
+      mocks.installed = '0.2.42';
+    }
   });
 
   it('keeps the ready release for the same or older version, no update, or a feed error', async () => {

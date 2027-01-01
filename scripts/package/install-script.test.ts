@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as app from '../../packages/shared/src/app.ts';
-import { buildConfig } from './builder-config.mjs';
+import { BETA_FEED, buildConfig } from './builder-config.mjs';
 
 /**
  * scripts/install.ps1 is a standalone PowerShell file: it cannot import the product constants, the
@@ -20,9 +20,9 @@ const code = script
   .join('\n');
 const assigned = (name: string) => code.match(new RegExp(`\\$${name} = '([^']*)'`))?.[1];
 
-/** A PowerShell `-like` pattern with `$app` filled in, as a RegExp. */
-function like(pattern: string): RegExp {
-  const filled = pattern.replaceAll('$app', app.APP_NAME);
+/** A PowerShell `-like` pattern with `$file` filled in, as a RegExp. */
+function like(pattern: string, file = `${app.APP_NAME}-Setup`): RegExp {
+  const filled = pattern.replaceAll('$file', file);
   const escaped = filled.replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*');
   return new RegExp(`^${escaped}$`, 'i');
 }
@@ -59,6 +59,16 @@ describe('scripts/install.ps1', () => {
     ]) {
       expect(matches.test(other), other).toBe(false);
     }
+  });
+
+  it('installs the beta from its own releases when the workflow publishes it with one', () => {
+    expect(assigned('channel')).toBe('stable');
+    expect(workflow).toContain(`sed -i "s/channel = 'stable'/channel = 'beta'/" install.ps1`);
+    const pattern = code.match(/\.name -like "([^"]+)"/)?.[1] as string;
+    const beta = artifact(buildConfig(app, { env: {}, version: '1.2.3-beta.4' }).nsis.artifactName, 'exe');
+    expect(like(pattern, `${app.APP_NAME}-Beta-Setup`).test(beta)).toBe(true);
+    expect(like(pattern).test(beta)).toBe(false);
+    expect(code).toContain('$file = "$app-Beta-Setup"');
   });
 
   it('checks the SHA-256 file the release workflow publishes, and the workflow attaches the script', () => {
@@ -131,5 +141,8 @@ describe('scripts/install.ps1', () => {
     const line = `irm https://github.com/${repo}/releases/latest/download/install.ps1 | iex`;
     expect(readme).toContain(line);
     expect(script).toContain(line);
+    const beta = `irm https://github.com/${repo}/releases/download/${BETA_FEED}/install.ps1 | iex`;
+    expect(readme).toContain(beta);
+    expect(script).toContain(beta);
   });
 });

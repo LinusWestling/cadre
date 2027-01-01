@@ -2,11 +2,12 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  APP_ID,
   APP_NAME,
   envVar,
   LEGACY_APP_NAMES,
   type MenuEvent,
+  releaseId,
+  releaseName,
   type UpdateEvent,
 } from '@aieditor/shared';
 import { versionFromGit } from '@aieditor/shared/version';
@@ -29,10 +30,14 @@ import { createWindow, hasWindow, menuSubscribe, send, setOverlayColors, showWin
  */
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-app.setName(APP_NAME);
+// A checkout uses the official app's data folder, whatever tag it was made from.
+const installedVersion = app.isPackaged ? app.getVersion() : '';
+const name = releaseName(installedVersion);
+app.setName(name);
 // Before the single-instance lock: it lives in the data folder this may move (D41).
-adoptLegacyData(app.getPath('appData'), APP_NAME, LEGACY_APP_NAMES);
-if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
+// Only the official app: the beta starts with data of its own.
+if (name === APP_NAME) adoptLegacyData(app.getPath('appData'), name, LEGACY_APP_NAMES);
+if (process.platform === 'win32') app.setAppUserModelId(releaseId(installedVersion));
 if (!app.requestSingleInstanceLock()) app.quit();
 
 const token = randomBytes(32).toString('base64url');
@@ -82,7 +87,7 @@ app.whenReady().then(async () => {
     const openAtLogin = createOpenAtLogin(app, { packaged: app.isPackaged, platform: process.platform });
     port = await startDaemon({ token, version: appVersion, keepAwake, openAtLogin });
   } catch (e) {
-    dialog.showErrorBox(APP_NAME, `Could not start: ${(e as Error).message}`);
+    dialog.showErrorBox(name, `Could not start: ${(e as Error).message}`);
     app.exit(1);
     return;
   }

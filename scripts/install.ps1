@@ -2,6 +2,10 @@
 #
 #   irm https://github.com/LinusWestling/cadre/releases/latest/download/install.ps1 | iex
 #
+# The beta, which installs beside it as an app of its own:
+#
+#   irm https://github.com/LinusWestling/cadre/releases/download/beta-feed/install.ps1 | iex
+#
 # Why a script: the installer is not code-signed yet. A web browser marks every file it saves as
 # "from the internet", and Windows SmartScreen stops an unsigned installer that carries that mark
 # ("Windows protected your PC"). A file fetched by PowerShell carries no such mark, so the same
@@ -32,6 +36,10 @@ function Install-Cadre {
 
     $app = 'Cadre'
     $repo = 'LinusWestling/cadre'
+    # The release workflow writes 'beta' here in the copy it publishes with a beta.
+    $channel = 'stable'
+    $file = "$app-Setup"
+    if ($channel -eq 'beta') { $file = "$app-Beta-Setup" }
 
     if ($env:OS -ne 'Windows_NT') { throw "This script installs $app on Windows only." }
 
@@ -54,15 +62,23 @@ function Install-Cadre {
     try {
         Write-Host "Looking up the latest $app release..."
         try {
-            $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers @{ Accept = 'application/vnd.github+json' }
+            if ($channel -eq 'beta') {
+                $releases = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases?per_page=60" -Headers @{ Accept = 'application/vnd.github+json' }
+                $release = $releases | Where-Object { $_.tag_name -match '^v\d+\.\d+\.\d+-beta\.\d+$' } |
+                    Sort-Object { [version]($_.tag_name.Substring(1) -replace '-beta', '') } | Select-Object -Last 1
+                if (-not $release) { throw 'There is no beta right now.' }
+            }
+            else {
+                $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers @{ Accept = 'application/vnd.github+json' }
+            }
         }
         catch {
             throw "Could not ask GitHub for the latest release: $($_.Exception.Message) Check the connection and try again. Nothing was downloaded."
         }
 
-        $installers = @($release.assets | Where-Object { $_.name -like "$app-Setup-*.exe" })
+        $installers = @($release.assets | Where-Object { $_.name -like "$file-*.exe" })
         if ($installers.Count -ne 1) {
-            throw "Release $($release.tag_name) does not have exactly one Windows installer ($app-Setup-x.y.z.exe). Nothing was downloaded."
+            throw "Release $($release.tag_name) does not have exactly one Windows installer ($file-x.y.z.exe). Nothing was downloaded."
         }
         $installer = $installers[0]
         $checksum = $release.assets | Where-Object { $_.name -eq "$($installer.name).sha256" } | Select-Object -First 1

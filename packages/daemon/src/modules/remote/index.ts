@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import os from 'node:os';
-import { APP_NAME, envVar, type PermissionRequest } from '@aieditor/shared';
+import { APP_NAME, envVar, type PermissionRequest, releaseName } from '@aieditor/shared';
 import { isPackaged } from '../../core/config.ts';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
@@ -69,7 +69,11 @@ export function registerRemote(
     (mocked ? async () => ({ status: 302, location: 'https://team.cloudflareaccess.com/' }) : undefined);
   const service = new RemoteService(ctx, {
     tailscale: new TailscaleProvider(runner),
-    cloudflare: new CloudflareProvider(runner, { dataDir: ctx.config.dataDir, probe }),
+    cloudflare: new CloudflareProvider(runner, {
+      dataDir: ctx.config.dataDir,
+      name: releaseName(ctx.config.version),
+      probe,
+    }),
   });
 
   let loopbackUrl = 'http://127.0.0.1';

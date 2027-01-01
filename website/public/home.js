@@ -18,11 +18,6 @@ document.addEventListener('keydown', (e) => {
     menu.focus();
   }
 });
-$('.release span').textContent = $('#version').textContent;
-const release = new MutationObserver(() => {
-  $('.release span').textContent = $('#version').textContent;
-});
-release.observe($('#version'), { childList: true });
 const all = (selector) => [...document.querySelectorAll(selector)];
 const icon = (name) => '<svg aria-hidden="true"><use href="/marks.svg#' + name + '"/></svg>';
 const popup = $('#providers');
@@ -251,3 +246,28 @@ const observer = new IntersectionObserver(
   { threshold: 0.08 },
 );
 for (const section of all('.chapter,.automation,.connect,.install')) observer.observe(section);
+// Say that it is the beta before the download starts. Without JavaScript the links simply download.
+const notice = $('dialog.beta');
+let chosen = null;
+document.addEventListener(
+  'click',
+  (event) => {
+    const link = event.target.closest?.('a[data-os]');
+    if (!link || link === chosen || event.button) return;
+    // Before the link's own listeners, so that only a confirmed download counts as one.
+    event.preventDefault();
+    event.stopPropagation();
+    notice.returnValue = '';
+    notice.onclose = () => {
+      if (notice.returnValue !== 'ok') return;
+      chosen = link;
+      link.click();
+      chosen = null;
+    };
+    notice.showModal();
+  },
+  true,
+);
+notice.onclick = (event) => {
+  if (event.target === notice) notice.close();
+};

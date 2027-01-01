@@ -59,6 +59,7 @@ A failed save rejects and leaves the last successful value available to new rend
 | Path | Purpose |
 |---|---|
 | `resources/icon.png` | Packaged application icon. Drawn, with the window's favicon, by `npx electron scripts/make-icons.mjs`: change the logo there. |
+| `resources/icon-beta.png` | The beta's icon: the same logo with a badge, from the same script. |
 | `tsconfig.json` | Main/preload TypeScript build configuration. |
 | `.gitignore` | Excludes local build output. |
 
@@ -80,6 +81,13 @@ pointer are still valid. Electron-updater can clear the pending cache on failure
 Cadre keeps running and can retry the update. On macOS, Squirrel stages the selected zip before daemon
 shutdown. If native staging times out, Cadre waits for its outstanding result before replacing the zip.
 Ordinary quit never installs an update.
+
+**Two channels (D140).** A version `X.Y.Z-beta.N` packages **Cadre Beta**: `releaseName`/`releaseId` in
+`packages/shared/src/app.ts` and `scripts/package/builder-config.mjs` derive its name, id, data folder, icon and
+feed from the version, so it installs beside the official app. Cadre reads GitHub's latest release, which is never
+a pre-release. Cadre Beta reads `beta*.yml` in the fixed release `beta-feed`, which `release.yml` and
+`scripts/package/beta-feed.mjs` point at the newest beta and nothing else. Both on one computer cannot share
+Tailscale's port 443: turn remote access on in one of them.
 
 ## Release signing
 

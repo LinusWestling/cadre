@@ -8,11 +8,14 @@ images=(*.dmg)
 archives=(*.zip)
 [[ ${#images[@]} == 1 && ${#archives[@]} == 1 ]] || { echo "Expected one DMG and one ZIP"; exit 1; }
 image=${images[0]}
-if grep -Fq '.dmg' latest-mac.yml; then
-  echo "Stapling would invalidate the disk image checksum in latest-mac.yml"
+# A beta's feed file is named after its channel.
+feed=latest-mac.yml
+[[ -f beta-mac.yml ]] && feed=beta-mac.yml
+if grep -Fq '.dmg' "$feed"; then
+  echo "Stapling would invalidate the disk image checksum in $feed"
   exit 1
 fi
-grep -Fq -- "${archives[0]}" latest-mac.yml
+grep -Fq -- "${archives[0]}" "$feed"
 
 verify_identity() {
   codesign --verify --deep --strict "$1"

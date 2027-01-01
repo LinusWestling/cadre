@@ -21,10 +21,17 @@ it('publishes the README download target on the custom domain only', () => {
   });
 });
 
-it('links only published installers and keeps the release fallback for missing assets', async () => {
+it('links only the newest beta’s published installers and keeps the release fallback for missing assets', async () => {
   const source = readFileSync(new URL('../../website/public/site.js', import.meta.url), 'utf8');
   const links = ['mac', 'linux', 'win'].map((os) => ({ dataset: { os }, href: 'fallback' }));
-  const assets = [{ name: `${name}-1.2.3-mac-arm64.dmg` }, { name: `${name}-Setup-1.2.3.exe` }];
+  const v = '1.3.0-beta.10';
+  const assets = [{ name: `${name}-Beta-${v}-mac-arm64.dmg` }, { name: `${name}-Beta-Setup-${v}.exe` }];
+  const releases = [
+    { tag_name: 'v1.2.9', assets: [] },
+    { tag_name: 'v1.3.0-beta.9', assets: [] },
+    { tag_name: `v${v}`, assets },
+    { tag_name: 'beta-feed', assets: [] },
+  ];
   await runInNewContext(source, {
     document: {
       querySelectorAll: (selector: string) => (selector === '[data-os]' ? links : []),
@@ -34,11 +41,11 @@ it('links only published installers and keeps the release fallback for missing a
     ResizeObserver: class {
       observe() {}
     },
-    fetch: async () => ({ json: () => ({ tag_name: 'v1.2.3', assets }) }),
+    fetch: async () => ({ json: () => releases }),
   });
-  expect(links[0].href).toContain(`/download/v1.2.3/${assets[0].name}`);
+  expect(links[0].href).toContain(`/download/v${v}/${assets[0].name}`);
   expect(links[1].href).toBe('fallback');
-  expect(links[2].href).toContain(`/download/v1.2.3/${assets[1].name}`);
+  expect(links[2].href).toContain(`/download/v${v}/${assets[1].name}`);
 });
 
 it('names the three featured CLIs in the hero and keeps the full list in the popup', () => {
@@ -152,7 +159,9 @@ it('shows Connect pricing without JavaScript and does not offer checkout', () =>
   for (const path of ['index', 'features/mobile/index', 'compare/conductor/index']) {
     const text = readFileSync(publicFile(`${path}.html`), 'utf8').replace(/ class="[^"]*"/g, '');
     expect(text).toMatch(/coming soon/i);
-    expect(text).not.toMatch(/beta|testflight/i);
+    // The desktop app is in beta and says so; the iPhone app's test build is not offered.
+    expect(text).not.toMatch(/testflight/i);
+    if (path !== 'index') expect(text).not.toMatch(/beta/i);
   }
   expect(section).not.toMatch(/buy now|subscribe now|checkout/i);
   expect(page).not.toMatch(/rev\.cat|stripe/i);

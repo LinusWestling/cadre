@@ -13,7 +13,10 @@
  *                      neither = the build has no update feed
  */
 
-/** @typedef {{ APP_NAME: string, APP_ID: string, envVar: (name: string) => string }} AppConstants */
+/** @typedef {{ APP_NAME: string, APP_ID: string, envVar: (name: string) => string, isBeta: (version: string) => boolean, releaseName: (version: string) => string, releaseId: (version: string) => string }} AppConstants */
+
+/** The release that holds only the beta's update feed (release.yml keeps it on the newest beta). */
+export const BETA_FEED = 'beta-feed';
 
 /** Lower-case, npm-safe name derived from the product name. */
 export const slugOf = (/** @type {string} */ appName) =>
@@ -51,7 +54,14 @@ export function missingStoreEnv(app, env = process.env) {
  * @param {{ env?: NodeJS.ProcessEnv, version?: string, electronVersion?: string, githubRepo?: string }} [opts]
  */
 export function buildConfig(app, { env = process.env, version, electronVersion, githubRepo } = {}) {
-  const { APP_NAME: appName, APP_ID: appId, envVar } = app;
+  const { envVar } = app;
+  // A beta version makes a separate app (D140): other name, id, data folder, icon and update feed.
+  const beta = app.isBeta(version ?? '');
+  const appName = app.releaseName(version ?? '');
+  const appId = app.releaseId(version ?? '');
+  // File names without a space: GitHub would rename the asset, and the update feed would not find it.
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: electron-builder macro
+  const file = beta ? appName.replaceAll(' ', '-') : '${productName}';
   const slug = slugOf(appName);
 
   // --- macOS signing / notarization -------------------------------------------------------
@@ -115,12 +125,21 @@ export function buildConfig(app, { env = process.env, version, electronVersion, 
     // The owner's rule: no native rebuilds as a side effect of packaging. W3 handles node-pty's ABI once.
     npmRebuild: false,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: electron-builder macro
-    artifactName: '${productName}-${version}-${os}-${arch}.${ext}',
+    artifactName: file + '-${version}-${os}-${arch}.${ext}',
+    ...(beta ? { icon: 'resources/icon-beta.png' } : {}),
     ...(present(updateUrl)
       ? { publish: [{ provider: 'generic', url: updateUrl }] }
       : github
         ? {
-            publish: [{ provider: 'github', owner: github.owner, repo: github.repo, releaseType: 'release' }],
+            publish: [
+              beta
+                ? {
+                    provider: 'generic',
+                    url: `https://github.com/${github.owner}/${github.repo}/releases/download/${BETA_FEED}`,
+                    channel: 'beta', // beta.yml, beta-mac.yml, beta-linux.yml
+                  }
+                : { provider: 'github', owner: github.owner, repo: github.repo, releaseType: 'release' },
+            ],
           }
         : { publish: null }),
     // Ad-hoc builds: a designated requirement the next version can satisfy, so auto-update installs it.
@@ -153,7 +172,7 @@ export function buildConfig(app, { env = process.env, version, electronVersion, 
       createStartMenuShortcut: true,
       deleteAppDataOnUninstall: false, // projects, sessions and settings survive an uninstall
       // biome-ignore lint/suspicious/noTemplateCurlyInString: electron-builder macro
-      artifactName: '${productName}-Setup-${version}.${ext}',
+      artifactName: file + '-Setup-${version}.${ext}',
     },
     appx: {
       applicationId: appxId,
@@ -171,6 +190,6 @@ export function buildConfig(app, { env = process.env, version, electronVersion, 
       desktop: { entry: { Name: appName, StartupWMClass: appName, Categories: 'Development;' } },
     },
     // biome-ignore lint/suspicious/noTemplateCurlyInString: electron-builder macro
-    appImage: { artifactName: '${productName}-${version}-${arch}.${ext}' },
+    appImage: { artifactName: file + '-${version}-${arch}.${ext}' },
   };
 }

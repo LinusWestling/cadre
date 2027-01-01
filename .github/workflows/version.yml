@@ -1,13 +1,15 @@
-# Every push to main (a merged PR, or the owner's own push) becomes a release (D43):
-#   1. pick the version: "Version: X.Y.Z" in the merged PR's description, else the next patch
-#   2. tag the commit vX.Y.Z
+# Every merge becomes a release (D43, D140):
+#   beta -> vX.Y.Z-beta.N, for the beta app
+#   main -> vX.Y.Z, the official app: the version its betas led up to, else the next patch
+#   1. pick the version: "Version: X.Y.Z" in the merged PR's description wins when it is newer
+#   2. tag the commit
 #   3. start release.yml on that tag (a tag pushed with GITHUB_TOKEN does not start workflows by itself)
 # Skipped when the commit already has a v* tag, or its message contains [skip release].
 name: version
 
 on:
   push:
-    branches: [main]
+    branches: [main, beta]
 
 permissions:
   contents: write
@@ -37,7 +39,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           git fetch --tags --force
-          tagged="$(git tag --points-at "$GITHUB_SHA" | grep '^v' | head -1 || true)"
+          # The same commit may carry the other channel's tag: only this branch's own kind counts.
+          kind='^v[0-9]+\.[0-9]+\.[0-9]+$'
+          [ "$GITHUB_REF_NAME" = beta ] && kind='^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$'
+          tagged="$(git tag --points-at "$GITHUB_SHA" | grep -E "$kind" | head -1 || true)"
           if [ -n "$tagged" ]; then
             # A re-run after the tag was pushed: release it if that never started (dispatch failed, runner died).
             if gh release view "$tagged" >/dev/null 2>&1 || [ -n "$(gh run list --workflow release.yml --branch "$tagged" --limit 1 --json databaseId --jq '.[].databaseId')" ]; then
@@ -49,10 +54,12 @@ jobs:
             exit 0
           fi
           # Separate steps so a failure fails the job (a failing $(…) inside echo would not).
-          PR_BODY="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0].body // ""')"
+          # A commit can belong to several PRs (its own, and later beta -> main): take the one into this branch.
+          PR_BODY="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq "[.[] | select(.base.ref == \"$GITHUB_REF_NAME\")][0].body // \"\"")"
           export PR_BODY
-          version="$(node scripts/version/next-version.mjs)"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad version: '$version'"; exit 1; }
+          if [ "$GITHUB_REF_NAME" = beta ]; then channel=beta suffix='-beta\.[0-9]+'; else channel='' suffix=''; fi
+          version="$(node scripts/version/next-version.mjs $channel)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+${suffix}$ ]] || { echo "bad version: '$version'"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Tag and release

@@ -1809,3 +1809,45 @@ dialog p {
     display: none;
   }
 }
+.kicker .soon {
+  display: inline-block;
+  margin-right: 6px;
+}
+dialog.beta {
+  margin: auto;
+  width: min(92vw, 420px);
+  padding: 28px;
+  border-radius: 22px;
+}
+dialog.beta .soon {
+  display: inline-block;
+}
+dialog.beta h3 {
+  margin: 14px 0 0;
+  font-size: 23px;
+  font-weight: 500;
+}
+dialog.beta p {
+  min-height: 0;
+  margin: 10px 0 24px;
+  text-align: left;
+  line-height: 1.55;
+}
+dialog.beta form {
+  display: flex;
+  gap: 10px;
+}
+dialog.beta button {
+  flex: 1;
+  min-height: 46px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: #fff;
+  font-weight: 550;
+}
+dialog.beta button[value="ok"] {
+  flex: 1.6;
+  border-color: transparent;
+  background: #a6f4d5;
+  color: #06130f;
+}

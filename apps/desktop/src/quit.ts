@@ -1,4 +1,4 @@
-import { APP_NAME, type MenuEvent } from '@aieditor/shared';
+import type { MenuEvent } from '@aieditor/shared';
 import { app, dialog } from 'electron';
 import { currentWindow, send, uiCanAnswer } from './window.ts';
 
@@ -57,8 +57,8 @@ export function requestQuit(): void {
       buttons: ['Cancel', 'Quit'],
       defaultId: 0,
       cancelId: 0,
-      title: APP_NAME,
-      message: `Quit ${APP_NAME}?`,
+      title: app.name,
+      message: `Quit ${app.name}?`,
       detail: 'Running agent sessions, dev servers and remote access stop.',
     })
     .then((r) => {
