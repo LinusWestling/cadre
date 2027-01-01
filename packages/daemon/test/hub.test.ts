@@ -207,6 +207,16 @@ describe('hub MCP server through the stdio shim', () => {
     const guide = await mcp.tool('app_guide', {});
     expect(init.result).toMatchObject({ instructions: expect.stringContaining('dev_preview') });
     expect(init.result).toMatchObject({ instructions: expect.stringContaining('(preview:/absolute/path/') });
+    const { instructions } = init.result as { instructions: string };
+    expect(instructions).toContain('an HTML page, image, PDF, Markdown or plain text file, save it');
+    expect(guide.data.guide).toContain('The phone opens HTML, images, PDF, Markdown, JSON, .txt and .log.');
+    for (const text of [instructions, guide.data.guide]) {
+      const flat = text.replace(/\s+/g, ' ');
+      expect(flat).toContain(
+        'Word (.docx), Excel (.xlsx), PowerPoint (.pptx), CSV, audio, video and source files open on the computer only.',
+      );
+      expect(flat).toContain('For any other type, such as .doc or a ZIP, give the path instead.');
+    }
     expect(guide.data.guide).toContain('offer_task');
     expect(guide.data.guide).not.toMatch(/get_task|update_task|delete_task|\/task\b/);
     expect(guide.data.guide).not.toContain('notes_and_todos');
