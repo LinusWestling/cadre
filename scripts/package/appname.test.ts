@@ -88,8 +88,31 @@ describe('electron-builder config', () => {
 
   it('the shipped config file is the generator applied to the real constants', async () => {
     const cfg = (await import('../../apps/desktop/electron-builder.config.mjs')).default;
-    expect(cfg.productName).toBe(OLD);
-    expect(cfg.appId).toBe(realApp.APP_ID);
+    // A checkout made from a beta tag packages the beta app.
+    const { version } = cfg.extraMetadata;
+    expect(cfg.productName).toBe(realApp.releaseName(version));
+    expect(cfg.appId).toBe(realApp.releaseId(version));
+  });
+
+  it('a beta version makes an app of its own, with a feed that lists only betas', () => {
+    const cfg = buildConfig(zebra, { env: {}, version: '1.2.0-beta.3', githubRepo: 'someone/zebra-app' });
+    expect(cfg).toMatchObject({
+      productName: `${NEW} Beta`,
+      appId: `${NEW_PREFIX}.desktop.beta`,
+      icon: 'resources/icon-beta.png',
+      extraMetadata: { name: `${NEW}-beta`, productName: `${NEW} Beta` },
+      publish: [
+        {
+          provider: 'generic',
+          url: 'https://github.com/someone/zebra-app/releases/download/beta-feed',
+          channel: 'beta',
+        },
+      ],
+    });
+    for (const name of [cfg.artifactName, cfg.nsis.artifactName, cfg.appImage.artifactName])
+      expect(name.startsWith(`${NEW}-Beta-`)).toBe(true);
+    // A build a few commits after a release is still the official app.
+    expect(buildConfig(zebra, { env: {}, version: '1.2.0-3-gabc1234' }).productName).toBe(NEW);
   });
 
   it('unsigned local mac build needs no env; secrets come only from env', () => {
@@ -185,6 +208,9 @@ describe('electron-builder config', () => {
       APP_NAME: 'Snapshot App',
       APP_ID: 'test.snapshot.desktop',
       envVar: (n: string) => `SNAPSHOT_APP_${n}`,
+      isBeta: () => false,
+      releaseName: () => 'Snapshot App',
+      releaseId: () => 'test.snapshot.desktop',
     };
     const cfg = buildConfig(fake, { env: {}, version: '1.2.3' });
     expect(cfg).toMatchSnapshot();
@@ -208,12 +234,47 @@ describe('bundles', () => {
     const plain = await bundleShell({ sharedEntry, write: false });
     // A module shared with a dynamic import may have a separate declaration and initializer.
     expect(plain).toMatch(/^(?:const |\s*)APP_NAME = "zebra-test";/m);
-    expect(plain).toMatch(/app\.setName\(APP_NAME\)/);
+    expect(plain).toMatch(
+      /releaseName = \(version\) => isBeta\(version\) \? `\$\{APP_NAME\} Beta` : APP_NAME/,
+    );
+    expect(plain).toMatch(/app\.setName\(name\)/);
     const min = await bundleShell({ sharedEntry, write: false, minify: true });
     expect(min).toContain(NEW);
     expect(containsOld(min)).toBe(false);
     expect(min).not.toMatch(/from\s*["']@aieditor/);
     expect(min).toContain('zebra-version-src');
+  });
+
+  it('only embeds the packaging DSN when supplied and stages maps outside the shell and daemon', async () => {
+    const dsn = 'http://fake@127.0.0.1:8137/42';
+    const asset = 'assets/index-safe-build.js';
+    const daemon = path.join(tmp, 'bundle-daemon');
+    const maps = path.join(tmp, 'maps');
+    const plain = await bundleShell({ sharedEntry, write: false });
+    expect(plain).not.toContain('__DESKTOP_SENTRY_DSN__');
+    expect(plain).not.toContain(dsn);
+    const enabled = await bundleShell({
+      sharedEntry,
+      sentryDsn: dsn,
+      crashAssets: [asset],
+      write: false,
+      sourceMapsDir: path.join(maps, 'build/app'),
+    });
+    expect(enabled).toContain(dsn);
+    expect(enabled).toContain(asset);
+    expect(enabled).not.toContain('//# sourceMappingURL=main.mjs.map');
+    const daemonCode = await bundleDaemon({
+      outFile: path.join(daemon, 'daemon.mjs'),
+      sharedEntry,
+      write: false,
+      sourceMapsDir: path.join(maps, 'daemon'),
+    });
+    expect(daemonCode).not.toContain('//# sourceMappingURL=daemon.mjs.map');
+    for (const map of ['build/app/main.mjs.map', 'daemon/daemon.mjs.map']) {
+      const parsed = JSON.parse(readFileSync(path.join(maps, map), 'utf8'));
+      expect(parsed.mappings).toBeTruthy();
+      expect(parsed.sources).toEqual(expect.arrayContaining([expect.stringMatching(/src\/main\.ts$/)]));
+    }
   });
 
   it('built UI: title, html and js carry the new name only', async () => {

@@ -29,6 +29,15 @@ export function needsSetup(desktop: boolean, onboarded: boolean | undefined, has
   return desktop && (onboarded === false || (onboarded === undefined && !hasRepo));
 }
 
+/**
+ * Where setup stands with the unanswered crash report question. Without a connection it is not asked, so that
+ * the recovery guidance shows. It waits for the settings, which tell whether this is a first start at all.
+ */
+export function crashQuestion(unanswered: boolean, connected: boolean, settingsLoaded: boolean) {
+  if (!unanswered || !connected) return null;
+  return settingsLoaded ? 'ask' : 'wait';
+}
+
 /** Strict readiness applies to both the setup badge and desktop draft. Other entry points may try an unconfirmed CLI. */
 export function setupReady(info?: AgentBackendInfo): boolean {
   if (!info || info.error || !backendReady(info).ok) return false;

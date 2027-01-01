@@ -14,6 +14,7 @@ Name the regression test and any paths you could not verify with mocks. -->
 - [ ] Behaviour changes and fixes come with a test
 
 <!--
-Merging releases the next patch version automatically. To release another version, write it on its own line:
+Open pull requests against `beta`. Merging there releases the next beta. Only `beta` itself (or `hotfix/...`) goes
+into `main`, which releases the official version. To release another version, write it on its own line:
 Version: 0.2.0
 -->

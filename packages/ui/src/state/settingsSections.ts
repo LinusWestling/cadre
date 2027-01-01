@@ -1,5 +1,6 @@
-/** Id, icon, name and navigation group of every Settings page. */
-export const SETTINGS_SECTIONS = [
+import { desktop } from './desktop.ts';
+
+const SECTIONS = [
   ['agents', 'agent', 'Agents & models', 'Agents'],
   ['approvals', 'shield', 'Approvals', 'Agents'],
   ['limits', 'clock', 'Limits & resources', 'Agents'],
@@ -7,14 +8,20 @@ export const SETTINGS_SECTIONS = [
   ['integrations', 'link', 'Integrations', 'Tools & guidance'],
   ['remote', 'phone', 'Remote & devices', 'Devices'],
   ['appearance', 'sun', 'Appearance', 'Application'],
+  ['privacy', 'lock', 'Privacy', 'Application'],
 ] as const;
+
+/** Id, icon, name and navigation group of every Settings page. Privacy needs an app that can send crash reports. */
+export const SETTINGS_SECTIONS = SECTIONS.filter(
+  ([id]) => id !== 'privacy' || desktop?.crashReportChoice !== undefined,
+);
 
 export const SETTINGS_GROUPS = [...new Set(SETTINGS_SECTIONS.map((section) => section[3]))].map((label) => ({
   label,
   sections: SETTINGS_SECTIONS.filter((section) => section[3] === label),
 }));
 
-export type SettingsSection = (typeof SETTINGS_SECTIONS)[number][0];
+export type SettingsSection = (typeof SECTIONS)[number][0];
 
 /** Pages that are part of another one now. Their links still work. */
 const MOVED: Partial<Record<string, SettingsSection>> = {

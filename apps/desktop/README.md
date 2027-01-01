@@ -18,6 +18,7 @@ everything on quit or update. Product behavior belongs in `packages/daemon` and 
 |---|---|
 | `src/daemon.ts` | The one daemon utility process: `startDaemon`, env, `requestDaemonShutdown`, `stopDaemon`. |
 | `src/preview.ts`, `src/previewPage.ts`, `src/previewFeedback.ts` | `dev_preview` on the visible dev-server iframe. The main process checks the frame against daemon-approved proxy origins and captures its viewport. The child page receives only individual selector steps. Navigation status and temporary target markers live in the parent. Markers are removed before the action is checked again or the viewport is captured. |
+| `src/crashIpc.ts` | Crash report messages from the window, accepted only from the app's own page; `registerCrashIpc`. |
 | `src/supervisor.ts` | Ready handshake, restart after a crash (same port, at most 3 in 10 minutes) and the exit line in `daemon.log`; `DaemonSupervisor`. |
 | `src/window.ts` | The one `BrowserWindow`, navigation/context menus, renderer readiness, `createWindow`, `send`, `showWindow`, `setOverlayColors`. |
 | `src/windowRecovery.ts` | Whether to load the UI again after its process ended (at most 3 times in a minute); `createWindowRecovery`. |
@@ -59,6 +60,7 @@ A failed save rejects and leaves the last successful value available to new rend
 | Path | Purpose |
 |---|---|
 | `resources/icon.png` | Packaged application icon. Drawn, with the window's favicon, by `npx electron scripts/make-icons.mjs`: change the logo there. |
+| `resources/icon-beta.png` | The beta's icon: the same logo with a badge, from the same script. |
 | `tsconfig.json` | Main/preload TypeScript build configuration. |
 | `.gitignore` | Excludes local build output. |
 
@@ -80,6 +82,34 @@ pointer are still valid. Electron-updater can clear the pending cache on failure
 Cadre keeps running and can retry the update. On macOS, Squirrel stages the selected zip before daemon
 shutdown. If native staging times out, Cadre waits for its outstanding result before replacing the zip.
 Ordinary quit never installs an update.
+
+**Two channels (D140).** A version `X.Y.Z-beta.N` packages **Cadre Beta**: `releaseName`/`releaseId` in
+`packages/shared/src/app.ts` and `scripts/package/builder-config.mjs` derive its name, id, data folder, icon and
+feed from the version, so it installs beside the official app. Cadre reads GitHub's latest release, which is never
+a pre-release. Cadre Beta reads `beta*.yml` in the fixed release `beta-feed`, which `release.yml` and
+`scripts/package/beta-feed.mjs` point at the newest beta and nothing else. Both on one computer cannot share
+Tailscale's port 443: turn remote access on in one of them.
+
+## Crash reports
+
+The Electron main process owns the choice in `crash-reports` under its app data folder and reads it before
+starting the daemon. The first-run step and the prompt for existing users start with the switch on and save
+only when the person presses Continue. Settings → Privacy can change that choice. Opt-out takes effect at once,
+including cancellation of in-flight requests. Nothing is queued on disk, retried or flushed on quit.
+
+Main sends the allowlisted error envelopes directly to Sentry. The renderer and daemon forward bounded
+local error data only while allowed. The one sender deduplicates and caps reports at 12 per app launch.
+It includes the beta or official channel, the release, OS version, CPU architecture, process and known
+app locations. Unrecognized functions, error text and paths are dropped. Terminated renderer and daemon
+processes can report a reason and code. Native crashes of main itself cannot run the sender.
+
+The release workflow injects the repository variable `CADRE_SENTRY_DSN` for official and beta tags. Enable
+**Prevent Storing of IP Addresses** in the project’s Security & Privacy settings before shipping. The envelope
+also disables IP inference. No DSN is read from the installed app’s environment.
+
+For readable stacks, optionally create an organization auth token with the `org:ci` scope and put it in the
+GitHub Actions secret `SENTRY_AUTH_TOKEN`. Tagged builds then upload the main, daemon and renderer source maps
+to the EU project under the app release. The maps stay out of packages. Absence of the secret skips the upload.
 
 ## Release signing
 

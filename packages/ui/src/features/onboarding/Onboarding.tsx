@@ -6,6 +6,11 @@ import { Glyph } from '../../design/layout.tsx';
 import { SetupPanel } from '../../design/SetupPanel.tsx';
 import { StatusNote } from '../../design/StatusNote.tsx';
 import { ACCOUNT_NOTE, STARTER_TASK } from '../../domains/onboarding/logic.ts';
+import {
+  CRASH_REPORT_DETAIL,
+  CRASH_REPORT_TITLE,
+  useCrashReportQuestion,
+} from '../../domains/settings/CrashReports.tsx';
 import { useApp } from '../../state/app.tsx';
 import { overlays } from '../../state/overlays.ts';
 import { AgentSetup } from './AgentSetup.tsx';
@@ -98,15 +103,18 @@ function Welcome({ onStart }: { onStart: () => void }) {
 export function Onboarding({
   onDone,
   hidden,
+  askCrashReports,
   finishing,
   error,
 }: {
   onDone: (agent?: AgentBackendInfo) => void;
   hidden: boolean;
+  askCrashReports: boolean;
   finishing: boolean;
   error: string;
 }) {
   const { api, conn, repo, restoring } = useApp();
+  const crashQuestion = useCrashReportQuestion();
   const [step, setStep] = useState<'welcome' | 'project' | 'agent'>(() => (repo ? 'agent' : 'welcome'));
   const [path, setPath] = useState<string | null>(repo?.path ?? null);
   const [started, setStarted] = useState(!!repo);
@@ -123,6 +131,19 @@ export function Onboarding({
     setPath(opened.path);
     setStep('agent');
   };
+  if (askCrashReports) {
+    return (
+      <main className="setup-scroll" hidden={hidden} data-testid="onboarding-crash-reports">
+        <SetupPanel
+          title={CRASH_REPORT_TITLE}
+          description={CRASH_REPORT_DETAIL}
+          footer={crashQuestion.continueButton}
+        >
+          {crashQuestion.toggle}
+        </SetupPanel>
+      </main>
+    );
+  }
   return (
     <main
       className="setup-scroll"

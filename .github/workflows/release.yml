@@ -1,6 +1,7 @@
 # Builds the installers and publishes them to a GitHub Release.
-#   push a tag  vX.Y.Z   -> build Windows, macOS, Linux, then create/update the Release for that tag
+#   push a tag  vX.Y.Z or vX.Y.Z-beta.N -> build Windows, macOS, Linux, then create/update the Release for that tag
 #   workflow_dispatch    -> select a branch for build only; selecting a v* tag publishes
+# A beta tag builds the separate beta app, as a pre-release. Its update feed is the fixed release `beta-feed` (D140).
 # Signing is optional until provisioned. See apps/desktop/README.md.
 # The Windows installer is published with its SHA-256 and with scripts/install.ps1, which downloads it,
 # checks it against that file and starts it (README, "Install on Windows").
@@ -36,6 +37,7 @@ jobs:
               apps/desktop/release/*-Setup-*.exe.sha256
               apps/desktop/release/install.ps1
               apps/desktop/release/latest.yml
+              apps/desktop/release/beta.yml
           - name: macos
             os: macos-latest
             script: package:mac
@@ -45,12 +47,14 @@ jobs:
               apps/desktop/release/*.zip
               apps/desktop/release/*.zip.blockmap
               apps/desktop/release/latest-mac.yml
+              apps/desktop/release/beta-mac.yml
           - name: linux
             os: ubuntu-latest
             script: package:linux
             files: |
               apps/desktop/release/*.AppImage
               apps/desktop/release/latest-linux.yml
+              apps/desktop/release/beta-linux.yml
     steps:
       - uses: actions/checkout@v5
 
@@ -67,6 +71,8 @@ jobs:
       - name: Package
         shell: bash
         env:
+          CADRE_SENTRY_DSN: ${{ github.repository == 'LinusWestling/cadre' && vars.CADRE_SENTRY_DSN || '' }}
+          SENTRY_AUTH_TOKEN: ${{ github.repository == 'LinusWestling/cadre' && secrets.SENTRY_AUTH_TOKEN || '' }}
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
           REQUIRE_MACOS_SIGNING: ${{ vars.REQUIRE_MACOS_SIGNING }}
           REQUIRE_WINDOWS_SIGNING: ${{ vars.REQUIRE_WINDOWS_SIGNING }}
@@ -81,6 +87,9 @@ jobs:
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             export CADRE_BUILD_VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          if ! [[ "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+            unset CADRE_SENTRY_DSN SENTRY_AUTH_TOKEN
           fi
           node scripts/package/signing.mjs "${{ matrix.name }}"
           if [[ -n "${CSC_LINK:-}" ]]; then
@@ -118,6 +127,10 @@ jobs:
             cat "$f.sha256"
           done
           cp ../../../scripts/install.ps1 install.ps1
+          if [[ "$GITHUB_REF_NAME" == *-beta.* ]]; then
+            sed -i "s/channel = 'stable'/channel = 'beta'/" install.ps1
+            grep -q "channel = 'beta'" install.ps1
+          fi
 
       - name: List what was built
         shell: bash
@@ -157,6 +170,15 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+
       - uses: actions/download-artifact@v7
         with:
           path: dist
@@ -175,8 +197,34 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$TAG" dist/* --title "$TAG" --generate-notes --verify-tag --latest=false "${prerelease[@]}"
+            # The notes start at the previous release of the same kind; the first beta starts at the official one.
+            kind='^v[0-9]+\.[0-9]+\.[0-9]+$'
+            tags="$(gh release list --exclude-drafts --limit 200 --json tagName --jq '.[].tagName')"
+            previous=""
+            [[ "$TAG" == *-beta.* ]] && previous="$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$' <<< "$tags" | sort -V | tail -1 || true)"
+            [ -n "$previous" ] || previous="$(grep -E "$kind" <<< "$tags" | sort -V | tail -1 || true)"
+            since=()
+            [ -n "$previous" ] && since=(--notes-start-tag "$previous")
+            gh release create "$TAG" dist/* --title "$TAG" --generate-notes "${since[@]}" --verify-tag --latest=false "${prerelease[@]}"
           fi
           # "Latest" is what the in-app updater reads: always the highest version, whichever build finished last.
           highest="$(gh release list --exclude-pre-releases --exclude-drafts --limit 100 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)"
           [ -n "$highest" ] && gh release edit "$highest" --latest
+
+      # Installed betas read only this release. It follows the highest beta, whichever build finished last.
+      - name: Point the beta feed at this version
+        if: contains(github.ref_name, '-beta.')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          RELEASES="$(gh api "repos/$GH_REPO/releases?per_page=60" --jq '[.[] | select(.draft | not) | select(.tag_name | test("^v[0-9]+[.][0-9]+[.][0-9]+-beta[.][0-9]+$")) | {tag_name, body}]')"
+          export RELEASES
+          highest="$(jq -r '.[].tag_name' <<< "$RELEASES" | sort -V | tail -1)"
+          [ "$highest" = "$TAG" ] || { echo "$highest is newer: the feed stays there"; exit 0; }
+          node scripts/package/beta-feed.mjs dist "$GH_REPO" "$TAG"
+          gh release view beta-feed >/dev/null 2>&1 || gh release create beta-feed --prerelease --latest=false \
+            --target "$GITHUB_SHA" --title "Beta update feed" \
+            --notes "Installed betas look here for updates. To download the beta, take the newest release marked Pre-release with a version number."
+          gh release upload beta-feed dist/beta.yml dist/beta-mac.yml dist/beta-linux.yml dist/install.ps1 --clobber

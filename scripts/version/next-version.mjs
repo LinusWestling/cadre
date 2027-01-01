@@ -1,5 +1,5 @@
-// Picks the version a push to main releases as (D43). Run by .github/workflows/version.yml:
-//   PR_BODY="<description of the merged PR>" node scripts/version/next-version.mjs   -> prints X.Y.Z
+// Picks the version a push to main or beta releases as (D43, D140). Run by .github/workflows/version.yml:
+//   PR_BODY="<description of the merged PR>" node scripts/version/next-version.mjs [beta]   -> prints X.Y.Z[-beta.N]
 // A line "Version: X.Y.Z" in the PR description wins when it is newer than the latest release;
 // otherwise the latest vX.Y.Z tag's patch number goes up by one.
 import { execFileSync } from 'node:child_process';
@@ -36,9 +36,50 @@ export function nextVersion(tags, body) {
   return { version: `${major}.${minor}.${patch + 1}`, from: wish ? 'ignored-not-newer' : 'patch' };
 }
 
+const BETA = /^v?(\d+\.\d+\.\d+)-beta\.(\d+)$/;
+
+/** The betas that lead up to a release nobody has yet: `{ base, n }`, newest last. */
+function openBetas(tags, latest) {
+  return tags
+    .map((tag) => BETA.exec(tag.trim()))
+    .filter(Boolean)
+    .map((m) => ({ base: parse(m[1]), n: Number(m[2]) }))
+    .filter(({ base, n }) => base && Number.isSafeInteger(n + 1) && compare(base, latest) > 0)
+    .sort((a, b) => compare(a.base, b.base) || a.n - b.n);
+}
+
+/**
+ * Next beta: counts up towards the next minor release, or the version a beta PR names when that is newer.
+ * The first beta after a release starts the next round.
+ */
+export function nextBeta(tags, body) {
+  const latest = tags.map(parse).filter(Boolean).sort(compare).at(-1) ?? [0, 0, 0];
+  const last = openBetas(tags, latest).at(-1);
+  const base = last?.base ?? [latest[0], latest[1] + 1, 0];
+  const wish = suggested(body);
+  if (wish && compare(wish, base) > 0) return `${wish.join('.')}-beta.1`;
+  return `${base.join('.')}-beta.${(last?.n ?? 0) + 1}`;
+}
+
+/** The version the betas contained in a commit on main were leading up to, so the official release gets it. */
+export function promoted(tags, contained) {
+  const latest = tags.map(parse).filter(Boolean).sort(compare).at(-1) ?? [0, 0, 0];
+  return openBetas(contained, latest).at(-1)?.base.join('.') ?? null;
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const tags = execFileSync('git', ['tag', '--list', 'v*'], { encoding: 'utf8' }).split('\n').filter(Boolean);
-  const { version, from } = nextVersion(tags, process.env.PR_BODY);
+  const list = (...args) =>
+    execFileSync('git', ['tag', '--list', 'v*', ...args], { encoding: 'utf8' })
+      .split('\n')
+      .filter(Boolean);
+  const tags = list();
+  if (process.argv[2] === 'beta') {
+    process.stdout.write(nextBeta(tags, process.env.PR_BODY));
+    process.exit();
+  }
+  const next = nextVersion(tags, process.env.PR_BODY);
+  const beta = next.from === 'pr' ? null : promoted(tags, list('--merged', 'HEAD'));
+  const { version, from } = beta ? { version: beta, from: 'beta' } : next;
   if (from === 'ignored-not-newer')
     console.error('The version in the PR is not newer than the latest release; using the next patch.');
   process.stdout.write(version);

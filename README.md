@@ -4,7 +4,7 @@ Run Claude Code, Codex, Gemini and other coding agents side by side in your own 
 
 [Download Cadre](https://cadre.norrbits.com/#download) · [Setup guide](https://cadre.norrbits.com/docs/) · [Build from source](#run-from-source) · [Develop](#develop) · [Architecture](docs/ARCHITECTURE.md) · [License](#license)
 
-[![Cadre desktop showing an agent session and a release review](website/public/workspace.png)](https://cadre.norrbits.com/)
+[![Cadre desktop showing an agent session and a release review](https://cadre.norrbits.com/workspace.png)](https://cadre.norrbits.com/)
 
 ## Working with agents
 
@@ -16,7 +16,7 @@ Run Claude Code, Codex, Gemini and other coding agents side by side in your own 
 <details>
 <summary>Watch an agent delegate a release review (8 seconds)</summary>
 
-![The Agent map shows delegated checks finishing in a sample release review](website/agent-map.gif)
+![The Agent map shows delegated checks finishing in a sample release review](docs/agent-map.gif)
 
 Recorded with the [mock agent](packages/mock-agent/README.md).
 
@@ -35,7 +35,7 @@ npm run lint && npm run typecheck && npm test && npm run check:boundaries
 ```
 
 The required CI check runs on Ubuntu. Separate jobs cover macOS processes and file paths, Windows
-terminals and Windows CLI launchers. A merge to `main` reuses a successful PR test run only for an
+terminals and Windows CLI launchers. A merge to `beta` or `main` reuses a successful PR test run only for an
 identical Git tree. New tests get an isolated worker by default. Only the stateless UI tests listed
 in `vitest.config.ts` share workers. Run `npm test -- --project ui-logic --sequence.shuffle.files` to
 check those tests in a different order.
@@ -52,11 +52,11 @@ the desktop window; the iPhone app lives in its own repository. All of them use 
 
 Working on Cadre in Cadre: open this folder (the one with `package.json`) as the repository, not its parent, so agents see the git history.
 
-Contributing: `main` is protected. Changes come in through a pull request that needs the owner's approval and a green CI.
+Contributing: open pull requests against `beta`. They need a green CI, and only the owner merges. `main` holds the official release and accepts pull requests only from `beta`, or from `hotfix/...` for an urgent fix.
 
-The [Security workflow](.github/workflows/security.yml) runs on pull requests, pushes to `main` and every Monday. CodeQL scans JavaScript, TypeScript and GitHub Actions workflows. The npm audit job reports known vulnerabilities and fails on high or critical findings in production dependencies or critical findings in development dependencies. To reproduce it locally, run the two `npm audit` commands in the workflow.
+The [Security workflow](.github/workflows/security.yml) runs on pull requests, pushes to `beta` and `main` and every Monday. CodeQL scans JavaScript, TypeScript and GitHub Actions workflows. The npm audit job reports known vulnerabilities and fails on high or critical findings in production dependencies or critical findings in development dependencies. To reproduce it locally, run the two `npm audit` commands in the workflow.
 
-Versions and releases: the version is the latest `vX.Y.Z` git tag (between tags a checkout shows e.g. `0.1.1-3-gabc1234`); the `version` fields in package.json are unused placeholders. Every merge to `main` tags the next patch version and builds the installers in GitHub Actions (`.github/workflows/version.yml`, `release.yml`). Put `Version: X.Y.Z` in a PR description to release a different version.
+Versions and releases: the version is the latest `vX.Y.Z` git tag (between tags a checkout shows e.g. `0.1.1-3-gabc1234`); the `version` fields in package.json are unused placeholders. Every merge to `beta` tags the next `vX.Y.Z-beta.N` and releases **Cadre Beta**, an app of its own with its own data and updates. Merging `beta` into `main` releases that `vX.Y.Z` as the official app; a hotfix releases the next patch. GitHub Actions builds the installers (`.github/workflows/version.yml`, `release.yml`). Put `Version: X.Y.Z` in a PR description to release a different version.
 
 A release's Windows installer comes with its SHA-256 (`Cadre-Setup-x.y.z.exe.sha256`) and the install script (`scripts/install.ps1`), both added by `release.yml`.
 
@@ -66,9 +66,17 @@ Packaging by hand: `npm run package:win` (NSIS installer), `package:mac`, `packa
 
 [Windows](#install-on-windows) · [macOS](#install-on-macos) · [Linux](#install-on-linux) · [Agent CLI setup](#before-you-start) · [First run](#first-run) · [Updating](#updating)
 
+The downloads are **Cadre Beta** for now: it is updated often, and things can break. It is an app of its own, with its own sessions and settings, beside the official Cadre. Take the newest version marked **Pre-release** on the [Releases](../../releases) page.
+
 ## Install on Windows
 
 Open **PowerShell** (Start menu, type "PowerShell") and paste this one line:
+
+```powershell
+irm https://github.com/LinusWestling/cadre/releases/download/beta-feed/install.ps1 | iex
+```
+
+That installs **Cadre Beta**, the version to use right now. The official version installs beside it:
 
 ```powershell
 irm https://github.com/LinusWestling/cadre/releases/latest/download/install.ps1 | iex
@@ -92,11 +100,11 @@ It installs for your user only, so there is no administrator prompt. Your sessio
 
 ## Install on macOS
 
-Download **`Cadre-x.y.z-mac-arm64.dmg`** from [Releases](../../releases/latest) (Apple silicon) and drag Cadre to Applications. It is signed with a Developer ID and notarized by Apple.
+Download **`Cadre-Beta-x.y.z-beta.n-mac-arm64.dmg`** from [Releases](../../releases) (Apple silicon) and drag Cadre Beta to Applications. It is signed with a Developer ID and notarized by Apple.
 
 ## Install on Linux
 
-Download **`Cadre-x.y.z-x86_64.AppImage`** from [Releases](../../releases/latest), then `chmod +x` it and run it.
+Download **`Cadre-Beta-x.y.z-beta.n-x86_64.AppImage`** from [Releases](../../releases), then `chmod +x` it and run it.
 
 ## Run from source
 
@@ -123,7 +131,7 @@ npm run app
 
 Notes:
 
-- A source build and an installed release use the same data folder, so your sessions and settings carry over between them. Run only one of them at a time.
+- A source build shares its data folder with the installed app of the same name, so your sessions and settings carry over. Run only one of them at a time. A build from the `beta` branch is Cadre Beta.
 - On macOS a local build is not quarantined, so it opens without the right-click step. You can also drag `apps/desktop/release/mac-arm64/Cadre.app` (`mac/` on Intel) to Applications, but it will still not update itself.
 - To get automatic updates later, install a release instead (see above).
 

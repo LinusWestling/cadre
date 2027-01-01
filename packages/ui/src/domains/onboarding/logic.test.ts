@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { projectOpenParams } from '../git/open.ts';
 import {
   ACCOUNT_OPTIONS,
+  crashQuestion,
   firstTaskResult,
   needsSetup,
   readyForProvider,
@@ -24,6 +25,14 @@ const agent = (
   login: { status, method: null },
   modes: [],
   capabilities: { nestedSubagents: false, resume: false, list: false, fork: false, hub: false },
+});
+
+it('asks about crash reports only with a connection, so that a failed one shows how to recover', () => {
+  expect(crashQuestion(true, false, false)).toBeNull();
+  expect(crashQuestion(true, false, true)).toBeNull();
+  expect(crashQuestion(true, true, false)).toBe('wait');
+  expect(crashQuestion(true, true, true)).toBe('ask');
+  expect(crashQuestion(false, true, true)).toBeNull();
 });
 
 describe('desktop setup', () => {

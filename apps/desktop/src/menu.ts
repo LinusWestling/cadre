@@ -1,4 +1,3 @@
-import { APP_NAME } from '@aieditor/shared';
 import { app, Menu, type MenuItemConstructorOptions } from 'electron';
 
 export interface MenuActions {
@@ -8,7 +7,7 @@ export interface MenuActions {
 }
 
 /**
- * Application menu. Every visible name comes from APP_NAME (D20).
+ * Application menu. Every visible name is the installed app's own (D20, D140).
  * Windows and Linux: the window has no title bar (chrome.ts), so this menu is never drawn there and Alt
  * does not bring it up. It is still installed for its accelerators (Settings, Quit, zoom, the edit roles):
  * Electron registers those with the window whether or not a menu bar exists. Everything in it must also
@@ -23,7 +22,7 @@ export function installMenu(a: MenuActions): void {
   };
   const updates: MenuItemConstructorOptions = { label: 'Check for Updates…', click: a.checkForUpdates };
   const quit: MenuItemConstructorOptions = {
-    label: mac ? `Quit ${APP_NAME}` : 'Quit',
+    label: mac ? `Quit ${app.name}` : 'Quit',
     accelerator: 'CmdOrCtrl+Q',
     click: a.quit,
   };
@@ -45,7 +44,7 @@ export function installMenu(a: MenuActions): void {
   const template: MenuItemConstructorOptions[] = mac
     ? [
         {
-          label: APP_NAME,
+          label: app.name,
           submenu: [
             { role: 'about' },
             updates,

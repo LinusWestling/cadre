@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { APP_NAME, type ConnectVaultRequest, envVar } from '@aieditor/shared';
 import { app, dialog, safeStorage, utilityProcess } from 'electron';
 import { vaultReply } from './connectVault.ts';
+import type { CrashFiles } from './crashEvent.ts';
+import type { CrashReporter } from './crashReports.ts';
 import type { KeepAwake } from './keepAwake.ts';
 import type { OpenAtLogin } from './loginItem.ts';
 import { attachPreview } from './preview.ts';
@@ -47,6 +49,8 @@ export function startDaemon(opts: {
   version: string;
   keepAwake: KeepAwake;
   openAtLogin: OpenAtLogin;
+  crashReports?: CrashReporter;
+  daemonFiles: CrashFiles;
 }): Promise<number> {
   keepAwake = opts.keepAwake;
   const entry = daemonEntry();
@@ -75,9 +79,25 @@ export function startDaemon(opts: {
       },
     });
     attachPreview(child, currentWindow);
-    child.on('message', (m: { type?: string; on?: boolean }) => {
+    const crash = opts.crashReports;
+    const updateCrashGeneration = (generation: number) => {
+      child.postMessage({ type: 'crash.consent', generation });
+    };
+    if (crash?.choice() !== undefined) {
+      const unsubscribe = crash.subscribe(updateCrashGeneration);
+      child.on('spawn', () => {
+        try {
+          updateCrashGeneration(crash.generation());
+        } catch {
+          // A disappearing utility process cannot acknowledge the choice.
+        }
+      });
+      child.once('exit', unsubscribe);
+    }
+    child.on('message', (m: { type?: string; on?: boolean; generation?: unknown; error?: unknown }) => {
       if (m?.type === 'connect.vault') child.postMessage(vaultReply(safeStorage, m as ConnectVaultRequest));
       if (m?.type === 'keepAwake') opts.keepAwake.set(m.on === true);
+      if (m?.type === 'crash.error') crash?.capture('daemon', m.generation, m.error, opts.daemonFiles);
       if (m?.type === 'openAtLogin') opts.openAtLogin.set(m.on === true);
     });
     // Released, not closed: a restarted daemon asks for it again.
@@ -87,6 +107,7 @@ export function startDaemon(opts: {
   supervisor = new DaemonSupervisor({
     fork,
     log: logExit,
+    onUnexpectedExit: (code) => opts.crashReports?.exit('daemon', 'unexpected-exit', code),
     gaveUp: (code) =>
       dialog.showErrorBox(
         APP_NAME,

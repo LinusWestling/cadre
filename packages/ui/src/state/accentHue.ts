@@ -43,9 +43,11 @@ export function parseAccentOff(raw: string | null): boolean {
 
 export function getAccentOff(): boolean {
   try {
-    return parseAccentOff(localStorage.getItem(OFF_KEY));
+    const off = localStorage.getItem(OFF_KEY);
+    if (off !== null) return parseAccentOff(off);
+    return localStorage.getItem(KEY) === null;
   } catch {
-    return false;
+    return true;
   }
 }
 

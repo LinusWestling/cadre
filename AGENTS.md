@@ -3,6 +3,12 @@
 Read this before writing code. Then read the README of the area you touch. Architecture: `docs/ARCHITECTURE.md`
 (§2 module map, §9 known gaps). Decisions: `docs/DECISIONS.md`. Background research: `docs/research/`.
 
+## Website
+
+Edit and deploy `cadre.norrbits.com`, including its docs, from the Cadre app in
+[LinusWestling/norrbits-web](https://github.com/LinusWestling/norrbits-web) under apps/cadre.
+Keep installer names and release links in sync there when changing release packaging.
+
 ## Phone UI lives only in cadrePhone
 
 **This repo has no phone UI. Do not add any.** It holds the desktop UI, the daemon and the shared contracts the
@@ -187,8 +193,11 @@ in the app's Preview tab before anything else:
   `npx biome check <files>`. Run the full `npm test` once at the end, not after every edit.
 - Run `npm run check:boundaries` before finishing. Never add to `scripts/boundaries-allowlist.json`; fix the import
   instead (the list only shrinks: stale entries fail too).
-- Work on a branch and open a pull request; `main` is protected (owner approval + green CI). Merging releases the
-  next patch version; write `Version: X.Y.Z` in the PR description to release another (D43).
+- Branch from `origin/beta` and open the pull request against `beta` (D140). Every merge there releases the next
+  `X.Y.Z-beta.N` of Cadre Beta. Both branches refuse direct pushes and need the owner's approval: never approve,
+  bypass or merge for them. Never open or merge a pull request into `main` unless the owner asks for exactly
+  that in this conversation: it releases the official app. It accepts only `beta`, or `hotfix/...` for an urgent fix,
+  which is then merged back into `beta`. `Version: X.Y.Z` in the description sets the version (D43).
 - CI (`.github/workflows/ci.yml`) builds shared first, then requires lint (including formatting), typecheck,
   tests and boundary checks. It also runs PTY tests on Windows. Use `npm run format` for automatic fixes and
   review its diff. The PR should name the affected owner, regression coverage and any unverified paths.

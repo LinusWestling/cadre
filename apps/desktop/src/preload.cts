@@ -1,14 +1,42 @@
 // Sandboxed preload (must be CommonJS). Exposes the smallest possible bridge; no Node APIs leak.
 // Types only from @aieditor/shared: the import is erased, so the built preload requires nothing but electron.
-import type { DesktopBridge, MenuEvent, TitleBarOverlayColors, UpdateEvent } from '@aieditor/shared';
+import type {
+  CrashError,
+  CrashReportState,
+  DesktopBridge,
+  MenuEvent,
+  TitleBarOverlayColors,
+  UpdateEvent,
+} from '@aieditor/shared';
 
 const { contextBridge, ipcRenderer } = require('electron') as typeof import('electron');
 
 type Off = () => void;
 
+const crash = ipcRenderer.sendSync('desktop:crash-state') as CrashReportState | null;
+let crashGeneration = crash?.generation ?? 0;
+if (crash)
+  ipcRenderer.on('desktop:crash-generation', (_event, generation: number) => {
+    crashGeneration = generation;
+  });
+
 const bridge = {
   platform: process.platform,
   appVersion: ipcRenderer.sendSync('desktop:appVersion') as string,
+  ...(crash && {
+    crashReportChoice: crash.choice,
+    crashReportPromptDismissed: crash.dismissed,
+    dismissCrashReportPrompt: (): void => ipcRenderer.send('desktop:crash-dismiss'),
+    async saveCrashReportChoice(enabled: boolean): Promise<void> {
+      // Drop locally at once, even before main acknowledges the change.
+      if (!enabled) crashGeneration = 0;
+      await ipcRenderer.invoke('desktop:crash-save', enabled);
+    },
+    crashReportingEnabled: (): boolean => crashGeneration > 0,
+    reportCrash: (error: CrashError): void => {
+      if (crashGeneration) ipcRenderer.send('desktop:crash-error', crashGeneration, error);
+    },
+  }),
   readAppearance: (): string | null => ipcRenderer.sendSync('desktop:readAppearance'),
   saveAppearance: (json: string): Promise<void> => ipcRenderer.invoke('desktop:saveAppearance', json),
   pickFolder: (purpose?: 'worktrees'): Promise<string | null> =>
