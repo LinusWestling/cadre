@@ -21,6 +21,7 @@
       "/compare/*",
       "/integrations/*",
       "/privacy/*",
+      "/terms/*",
       "/index.html",
       "/sitemap.xml",
       "/robots.txt",
