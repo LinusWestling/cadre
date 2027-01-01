@@ -176,6 +176,7 @@ async function openWindow(url, results) {
     js,
     until,
     click,
+    settled,
     flash,
     watch,
     glass: async () => {
@@ -254,7 +255,8 @@ async function documents({ freeze, js, until, click, watch, type, glass, flash }
     async () => {
       await click(otherChat);
       await until(`!${shown(link)}`);
-      await click(otherChat);
+      // By name: the row just clicked can still count as the other one.
+      await click(text('[data-testid=session-row]', 'Write a tide note'));
     },
     link,
   );
@@ -302,7 +304,7 @@ async function documents({ freeze, js, until, click, watch, type, glass, flash }
   await watch('Preview: show the sidebar', label('Show sidebar'));
 }
 
-async function workspaces({ click, watch }) {
+async function workspaces({ until, settled, click, watch }) {
   for (const visit of ['first visit', 'again'])
     for (const [from, to, n] of [
       ['Agent', 'Code review', 1],
@@ -311,6 +313,9 @@ async function workspaces({ click, watch }) {
     ])
       await watch(`${from} → ${to}, ${visit}`, tab(n));
   await click(css('.me-btn'));
+  // The menu moves while it opens. A click aimed at where the item was misses it.
+  await until(shown(id('open-settings')));
+  await settled();
   await watch('Open Settings', id('open-settings'), shown(id('settings-page')));
   await watch('Close Settings', label('Close settings'));
 }
