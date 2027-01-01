@@ -52,6 +52,10 @@ const body = async (req: IncomingMessage) => {
 /** A streamable-HTTP MCP server that wants `x-api-key` when `key` is given; answers as an event stream. */
 async function httpServer(key?: string): Promise<string> {
   const server = createServer(async (req, res) => {
+    if (req.url === '/html') {
+      res.writeHead(200, { 'content-type': 'text/html' }).end('<html>hello</html>');
+      return;
+    }
     if (req.url !== '/mcp') {
       res.writeHead(404).end('<html>not here</html>');
       return;
@@ -181,11 +185,15 @@ describe('connector test', () => {
     expect(wrong.kind).toBe('not_mcp');
     expect(wrong.message).toContain('(404)');
     expect(wrong.hint).toContain('/mcp');
+    expect(await probeConnector(web(`${base}/html`))).toMatchObject({
+      kind: 'not_mcp',
+      hint: 'Check the server address.',
+    });
     const gone = await probeConnector(web('http://127.0.0.1:1/mcp'));
     expect(gone.kind).toBe('unreachable');
     // A modern server tried as an older (SSE) one.
-    const sse = await probeConnector(web(`${base}/nope`, {}, 'sse'));
-    expect(sse.ok).toBe(false);
+    const sse = await probeConnector(web(`${base}/html`, {}, 'sse'));
+    expect(sse).toMatchObject({ ok: false, hint: 'Check the server address.' });
   });
 
   it('tests a form before it is saved, using the stored key for a value left empty', async () => {

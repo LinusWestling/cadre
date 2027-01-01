@@ -172,14 +172,15 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Owns:** Tailscale/Cloudflare processes, pairing/device tokens, desktop-only notification consent per device (off until granted, including legacy pairings), per-device notification preferences,
   native APNs registrations and push notifications. Tunnels retry with backoff; the daemon
   opens and connects Tailscale once per run when it is down (D78).
+  Native sends use the current `remote.pushRelayUrl`. A 403 drops the registration so the phone can renew it on reconnect.
 - **Entry / public:** `remote/index.ts` → `registerRemote`, `mockRunner`.
 - **Files:** `service.ts` remote state; `provider.ts`, `proc.ts` provider/process contracts;
   `tailscale.ts`, `cloudflare.ts`, `serve-supervisor.ts` tunnels; `devices.ts`, `words.ts` pairing;
   `connect*.ts`, `network.ts` the managed relay (see Connect below);
   `notify.ts` what calls the user; `apns.ts` relay signing and AES-256-GCM alerts; `activity.ts` minimal ActivityKit pushes (one card per session tree, D121); `gather.ts` waits for more news before either sends (D123); `fake.ts` dev/QA provider double.
-- **RPCs:** `remote.status/providers/enable/disable`; `connect.*` (desktop only); `pairing.start/confirm/cancel`;
+- **RPCs:** `remote.status/providers/enable/disable`; `connect.*` (desktop only); `pairing.start/list/confirm/cancel` (desktop only);
   `devices.list/revoke/unpairSelf/setAccess`; `devices.access.get/set`; `devices.notificationPreferences.get/set`; `push.status`; `push.native.registration/register/summary/activity`.
-- **Events:** `remote.status`, `connect.changed`, `pairing.pending/resolved`, `devices.changed`.
+- **Events:** `remote.status`, `settings.changed` after saving the provider, `connect.changed`, `pairing.pending/resolved`, `devices.changed`.
 - **Talks to:** `ctx.auth.devices`, `ctx.repos`, `ctx.sessions` and session/permission/spawn events for push (when it
   calls the user: D104), **hub** for which requests a parent agent may answer.
 
@@ -195,7 +196,7 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 ### `knowledge`
 - **Owns:** read-only agent tool/harness capabilities, sanitized CLI import drafts and Claude project memory CRUD/share.
 - **Entry / public:** `knowledge/index.ts` → `registerKnowledge`; no contract exports.
-- **Files:** `tools.ts` built-in/MCP/plugin tools, `configSources.ts` CLI configuration readers, `import.ts` sanitized discovery; `memory.ts` memory files and sharing.
+- **Files:** `tools.ts` built-in/MCP/plugin tools, `configSources.ts` CLI configuration readers, `import.ts` sanitized discovery; `memory.ts` memory files and appending a summary to AGENTS.md. A read error leaves AGENTS.md untouched.
 - **RPCs:** `agents.tools`, desktop-only `agents.mcpImport`, `memory.list/save/delete/share`.
 - **Events:** none.
 - **Talks to:** **skills** plugins, `ctx.repos`; the connector list is passed in from `modules/index.ts`.
@@ -317,7 +318,8 @@ the UI shows nothing. There is no environment switch and no plaintext fallback.
 **Access.** A Connect phone has `full` access (what the same phone may do over Tailscale) or `limited` (the lists in
 `shared/connectAccess.ts`: read, reply and stop). `remote/devices.ts` stores it on the device record. The desktop changes
 it with `devices.setAccess`, the phone with `devices.access.set` unless the desktop locked it. The router, `server/ws.ts`
-and `session.prompt` read it again for every request, event and waiting message, so a change applies at once.
+and `session.prompt` read it again for every request, event and waiting message. Restrictions apply immediately.
+A grant or unlock takes effect only after a successful write.
 Desktop-only methods and topics stay closed in both. A message sent with `limited` access goes only to a reviewed ACP
 backend in a confirmed Ask, Plan or Accept edits mode, and a mode change cancels it. One sent with `full` access follows
 the rules of every paired device. Either is dropped when the phone was removed. A Connect message that still waits when

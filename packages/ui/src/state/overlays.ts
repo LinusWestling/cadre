@@ -5,8 +5,6 @@ import { type SettingsSection, settingsSection, settingsUrl } from './settingsSe
 
 export interface Overlays {
   settings: SettingsSection | null;
-  /** Open the prompts disclosure on arrival from the Agents or Help shortcut. */
-  expandPrompts: boolean;
   integrationDetail: string | null;
   pairing: boolean;
   quit: boolean;
@@ -17,7 +15,6 @@ export interface Overlays {
 
 let state: Overlays = {
   settings: typeof window === 'undefined' ? null : settingsSection(window.location.search),
-  expandPrompts: false,
   integrationDetail: null,
   pairing: false,
   quit: false,
@@ -33,7 +30,7 @@ function set(patch: Partial<Overlays>): void {
 
 function showSettings(
   section: SettingsSection | null,
-  target?: 'pairing' | 'prompts',
+  target?: 'pairing',
   integrationDetail: string | null = null,
 ) {
   const url = settingsUrl(new URL(window.location.href), section);
@@ -42,7 +39,6 @@ function showSettings(
     settings: section,
     integrationDetail,
     pairing: target === 'pairing',
-    expandPrompts: target === 'prompts',
   });
 }
 
@@ -50,7 +46,6 @@ if (typeof window !== 'undefined') {
   window.addEventListener('popstate', () => {
     set({
       settings: settingsSection(window.location.search),
-      expandPrompts: false,
       pairing: false,
       integrationDetail: null,
     });
@@ -60,7 +55,6 @@ if (typeof window !== 'undefined') {
 export const overlays = {
   openSettings: (page: SettingsSection = 'agents') => showSettings(page),
   openIntegrations: (name?: string) => showSettings('integrations', undefined, name ?? null),
-  openPrompts: () => showSettings('knowledge', 'prompts'),
   openPairing: () => showSettings('remote', 'pairing'),
   closePairing: () => set({ pairing: false }),
   closeSettings: () => showSettings(null),

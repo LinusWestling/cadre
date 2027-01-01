@@ -24,7 +24,7 @@ and a failed save puts the switch back where it was.
 
 One dialog tests the setup and then saves what answered. The test runs first: the daemon connects
 the way an agent would (an MCP handshake, then the tool list) and answers in plain words. A server
-that answers is saved with the settings that answered. Editing after a test asks for a new test.
+that answers is saved with the settings that answered. A disabled draft saves off without contacting the server. Editing after a test asks for a new test.
 
 A service from the catalog only asks for its key; its address is known. A server the user adds
 asks for a name, the transport, an address or a command, and the keys to send.
@@ -45,7 +45,7 @@ not run commands and does not edit the original files.
 
 A copy whose name or address matches an installed server is reviewed first: open the installed
 setup, or give the copy another name. Review each copy, enter the omitted values and test the
-connection before saving. Discovered drafts leave out saved credential values, arbitrary arguments,
+connection before saving an enabled integration. Discovered drafts leave out saved credential values, arbitrary arguments,
 executable paths and URLs that may carry credentials.
 
 ## Rules
@@ -65,7 +65,7 @@ executable paths and URLs that may carry credentials.
 
 `connectors.json` (mode 0600 on Unix) holds the servers with their environment and header values.
 One writer holds `connectors.json.lock` across the read and the write. The `npm run connectors`
-command edits the same file, and every agent launch reads it directly.
+command edits the same file, and every agent launch reads it directly. The desktop reports read errors with Retry. Phone lists and launches fall back to an empty list.
 
 ## Old files
 

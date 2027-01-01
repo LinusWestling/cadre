@@ -7,6 +7,8 @@ import {
   type ProviderId,
   type Settings,
 } from '@aieditor/shared';
+import { useMemo, useSyncExternalStore } from 'react';
+import { readPref, subscribePref, writePref } from '../../design/hooks/usePref.ts';
 import { clampEffort } from './effort.ts';
 import { providerStatus } from './providerStatus.ts';
 
@@ -52,9 +54,12 @@ export function newChatPreset(
   };
 }
 
-function readPicks(): Stored {
+const rawPicks = () => readPref(PICK_KEY, 'null');
+const subscribePicks = (listener: () => void) => subscribePref(PICK_KEY, listener);
+
+function readPicks(raw = rawPicks()): Stored {
   try {
-    const v = JSON.parse(localStorage.getItem(PICK_KEY) ?? 'null') as {
+    const v = JSON.parse(raw) as {
       provider?: string;
       model?: string;
       picks?: Partial<Record<string, Pick>>;
@@ -84,6 +89,24 @@ export function lastPickFor(provider: ProviderId): Pick {
   return readPicks().picks[provider] ?? {};
 }
 
+export function useLastPickFor(provider: ProviderId): Pick {
+  const raw = useSyncExternalStore(subscribePicks, rawPicks, rawPicks);
+  return useMemo(() => readPicks(raw).picks[provider] ?? {}, [provider, raw]);
+}
+
+/** Clear only the remembered approval mode. */
+export function clearRememberedModes(providers: Iterable<ProviderId>) {
+  const stored = readPicks();
+  let changed = false;
+  for (const provider of providers) {
+    const pick = stored.picks[provider];
+    if (!pick?.mode) continue;
+    delete pick.mode;
+    changed = true;
+  }
+  if (changed) writePref(PICK_KEY, JSON.stringify(stored));
+}
+
 /** Remember a manual pick so the next new chat starts on it. */
 export function rememberPick(provider: ProviderId, model: string | undefined, effort: string | undefined) {
   try {
@@ -91,7 +114,7 @@ export function rememberPick(provider: ProviderId, model: string | undefined, ef
     const prev = s.picks[provider] ?? {};
     const next: Pick = { ...prev, model: model ?? null, ...(effort ? { effort } : {}) };
     if (model && effort) next.efforts = { ...prev.efforts, [model]: effort };
-    localStorage.setItem(PICK_KEY, JSON.stringify({ provider, picks: { ...s.picks, [provider]: next } }));
+    writePref(PICK_KEY, JSON.stringify({ provider, picks: { ...s.picks, [provider]: next } }));
   } catch {}
 }
 
@@ -101,7 +124,7 @@ export function rememberMode(provider: ProviderId, mode: ApprovalMode) {
     const s = readPicks();
     const prev = s.picks[provider] ?? {};
     const next: Pick = { ...prev, mode };
-    localStorage.setItem(PICK_KEY, JSON.stringify({ ...s, picks: { ...s.picks, [provider]: next } }));
+    writePref(PICK_KEY, JSON.stringify({ ...s, picks: { ...s.picks, [provider]: next } }));
   } catch {}
 }
 
@@ -111,7 +134,7 @@ export function rememberBackend(provider: ProviderId, backend: BackendId | undef
     const s = readPicks();
     const { backend: _, ...prev } = s.picks[provider] ?? {};
     const next: Pick = { ...prev, model: null, ...(backend ? { backend } : {}) };
-    localStorage.setItem(PICK_KEY, JSON.stringify({ ...s, picks: { ...s.picks, [provider]: next } }));
+    writePref(PICK_KEY, JSON.stringify({ ...s, picks: { ...s.picks, [provider]: next } }));
   } catch {}
 }
 

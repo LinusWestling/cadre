@@ -58,6 +58,8 @@ export interface HarnessApiKey {
   signOut?: HarnessCommand;
   /** Saving a key ends the account sign-in: the CLI holds one or the other. */
   endsSignIn?: boolean;
+  /** What happens to the CLI account or key when the user removes it. */
+  keyRemoval?: 'sign-out' | 'stop-using';
   /** The CLI keeps the key itself: `save` gets it in `env`, or on stdin. */
   cli?: { save: HarnessCommand; stdin?: boolean; remove: HarnessCommand };
   /** For a CLI whose ACP does not say which one it uses: run like `loginCheck`, a match means the key. */
@@ -90,6 +92,7 @@ export const HARNESSES: Record<BackendId, HarnessSpec> = {
       url: 'https://platform.openai.com/api-keys',
       env: 'OPENAI_API_KEY',
       endsSignIn: true,
+      keyRemoval: 'sign-out',
       cli: {
         save: { argv: ['codex', 'login', '--with-api-key'] },
         stdin: true,
@@ -148,6 +151,7 @@ export const HARNESSES: Record<BackendId, HarnessSpec> = {
     apiKey: {
       url: 'https://platform.minimax.io/console/keys',
       env: 'MCODE_PROVIDER_API_KEY',
+      keyRemoval: 'stop-using',
       cli: {
         save: { launchArgs: ['provider', 'set-minimax-key'], drop: ['acp'] },
         // It has no command that forgets the key, only one that stops using it.
