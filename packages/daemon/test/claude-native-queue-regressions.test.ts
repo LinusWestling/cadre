@@ -73,6 +73,14 @@ async function rig(queueMs = 3000): Promise<Rig> {
 const submit = (r: Rig, prompt: string) =>
   r.session.onHook({ hook_event_name: 'UserPromptSubmit', prompt }, signal());
 
+/** A turn in which Claude has begun to work: before that, Esc would put its prompt back in the input box. */
+async function longTurn(r: Rig): Promise<void> {
+  await submit(r, 'long turn');
+  const call = { tool_name: 'Read', tool_input: {}, tool_use_id: 'begun' };
+  await r.session.onHook({ ...call, hook_event_name: 'PreToolUse' }, signal());
+  await r.session.onHook({ ...call, hook_event_name: 'PostToolUse' }, signal());
+}
+
 /** A turn runs ('first', typed in the terminal); the app sends 'repeat me', which Claude queues. */
 async function queuedPrompt(r: Rig): Promise<void> {
   await submit(r, 'first');
@@ -141,7 +149,7 @@ describe('Claude native sends during work', () => {
 
   it('interrupts once and delivers a slash prompt and the message behind it in order', async () => {
     const r = await rig();
-    await submit(r, 'long turn');
+    await longTurn(r);
     r.pty.emit(working());
     const delivered: string[] = [];
     let entered = 0;
@@ -174,9 +182,33 @@ describe('Claude native sends during work', () => {
     );
   });
 
+  it('does not interrupt a message Claude has just taken: the next one waits behind it', async () => {
+    const r = await rig();
+    await submit(r, 'first');
+    r.pty.emit(working());
+    const typed = (text: string) => r.pty.written.some((w) => w.includes(text));
+    void r.session.prompt('second', 'desktop', { itemId: 'second', whileWorking: 'interrupt' });
+    await until(() => typed('second') && r.pty.written.at(-1) === '\r');
+    // Send now is the user's own wish: it waits until Claude has begun to answer.
+    r.session.sendNow('second');
+    await tick(300);
+    expect(escapes(r)).toEqual([]);
+    r.pty.onWrite = (data) => {
+      if (data === '\x1b') r.pty.emit(tui({ above: [INTERRUPTED] }));
+    };
+    await r.session.onHook(
+      { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: {}, tool_use_id: 't' },
+      signal(),
+    );
+    await until(() => escapes(r).length === 1);
+    // Interrupted in its queue: typed again, and taken.
+    await until(() => r.pty.written.filter((w) => w.includes('second')).length === 2);
+    await submit(r, 'second');
+  });
+
   it('waits for the turn with queue mode and never sends Esc into a permission dialog', async () => {
     const r = await rig();
-    await submit(r, 'long turn');
+    await longTurn(r);
     r.pty.emit(working());
     const first = r.session.prompt('/delegate later', 'desktop', { itemId: 'first', whileWorking: 'queue' });
     const second = r.session.prompt('then verify', 'device', { itemId: 'second', whileWorking: 'queue' });
@@ -195,7 +227,7 @@ describe('Claude native sends during work', () => {
 
   it('replays a plain message from Claude’s queue when Send now interrupts', async () => {
     const r = await rig();
-    await submit(r, 'long turn');
+    await longTurn(r);
     r.pty.emit(working());
     let entered = 0;
     r.pty.onWrite = (data) => {
@@ -216,7 +248,7 @@ describe('Claude native sends during work', () => {
 
   it('also replays a queued message that nothing tracks', async () => {
     const r = await rig();
-    await submit(r, 'long turn');
+    await longTurn(r);
     r.pty.emit(working());
     let entered = 0;
     r.pty.onWrite = (data) => {
@@ -237,7 +269,7 @@ describe('Claude native sends during work', () => {
   it('interrupts once the user has stopped typing in the terminal', async () => {
     vi.useFakeTimers();
     const r = await rig();
-    await submit(r, 'long turn');
+    await longTurn(r);
     r.pty.emit(working());
     r.pty.onWrite = (data) => {
       if (data === '\x1b') r.pty.emit(tui({ above: [INTERRUPTED] }));
@@ -254,7 +286,7 @@ describe('Claude native sends during work', () => {
 
   it('interrupts after an older look for an interrupted turn has ended', async () => {
     const r = await rig();
-    await submit(r, 'long turn');
+    await longTurn(r);
     r.pty.emit(working());
     // Esc in the terminal that Claude did not act on: the app looks for its effect for a while.
     r.terminals.write(r.session.terminalId, '\x1b');
@@ -278,7 +310,7 @@ describe('Claude native sends during work', () => {
   it('holds a prompt after an unconfirmed interrupt and sends it at natural turn end', async () => {
     vi.useFakeTimers();
     const r = await rig();
-    await submit(r, 'long turn');
+    await longTurn(r);
     r.pty.emit(working());
     const sent = r.session.prompt('/delegate', 'desktop', { itemId: 'first', whileWorking: 'interrupt' });
     await vi.advanceTimersByTimeAsync(100);
@@ -294,7 +326,7 @@ describe('Claude native sends during work', () => {
 
   it('sees the interruption when an older one is still on screen', async () => {
     const r = await rig();
-    await submit(r, 'long turn');
+    await longTurn(r);
     r.pty.emit(tui({ above: [INTERRUPTED, '✻ Baking… (8s · ↓ 106 tokens)'] }));
     r.pty.onWrite = (data) => {
       // The earlier line has scrolled away: there is still just one.
@@ -307,7 +339,7 @@ describe('Claude native sends during work', () => {
 
   it('preserves explicit Stop for queued prompts', async () => {
     const r = await rig();
-    await submit(r, 'long turn');
+    await longTurn(r);
     r.pty.emit(working());
     const sent = r.session.prompt('/delegate', 'desktop', { itemId: 'first', whileWorking: 'queue' });
     const result = expect(sent).rejects.toMatchObject({ cancelled: true });
@@ -343,7 +375,7 @@ describe('Claude native sends during work', () => {
 
   it('keeps the interrupt through a blocked input and the final compaction redraw', async () => {
     const r = await rig();
-    await submit(r, 'long turn');
+    await longTurn(r);
     await r.session.onHook({ hook_event_name: 'PreCompact' }, signal());
     r.pty.emit(tui({ input: 'unfinished draft' }));
     const sent = r.session.prompt('change course', 'desktop', {
@@ -367,7 +399,7 @@ describe('Claude native sends during work', () => {
 
   it('honors wait mode during compaction until Send now advances the message', async () => {
     const r = await rig();
-    await submit(r, 'long turn');
+    await longTurn(r);
     await r.session.onHook({ hook_event_name: 'PreCompact' }, signal());
     r.pty.emit(tui({ above: ['✻ Compacting conversation…'] }));
     const sent = r.session.prompt('change course', 'device', { itemId: 'message', whileWorking: 'queue' });
@@ -383,7 +415,7 @@ describe('Claude native sends during work', () => {
 
   it('leaves compacting and an idle screen alone', async () => {
     const r = await rig();
-    await submit(r, 'long turn');
+    await longTurn(r);
     r.pty.emit(working());
     await r.session.onHook({ hook_event_name: 'PreCompact' }, signal());
     const sent = r.session.prompt('/delegate', 'desktop', { itemId: 'first', whileWorking: 'interrupt' });

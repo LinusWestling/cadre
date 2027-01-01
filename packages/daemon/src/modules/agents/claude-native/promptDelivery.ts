@@ -38,6 +38,8 @@ export interface DeliveryHost {
   /** Send a single Esc if the terminal still shows a safe, active turn. */
   interrupt(shouldSend: () => boolean): Promise<boolean | undefined>;
   turn(): number;
+  /** Claude took a typed prompt and has not begun to answer: Esc now would put it back in the input box. */
+  unanswered(): boolean;
   /** Bumped on every (re)spawn: a side answer from an older process is not waited for. */
   generation(): number;
   /** The live PTY; throws the gate's `exited` error when there is none. */
@@ -48,7 +50,8 @@ export interface DeliveryHost {
 
 interface Held {
   dropped: boolean;
-  interrupt?: boolean;
+  /** Wants the running turn stopped first: by the follow-up setting, or by Send now. */
+  interrupt?: 'setting' | 'now';
   delivery?: TrackedPrompt;
 }
 
@@ -155,7 +158,9 @@ export class PromptDelivery {
         hooks?.whileWorking === 'interrupt' &&
         this.#host.state() === 'running' &&
         !this.#interrupting &&
-        !isSideQuestion(clean),
+        !isSideQuestion(clean)
+          ? 'setting'
+          : undefined,
     };
     this.#held.add(held);
     void this.#serialize(async () => {
@@ -180,7 +185,7 @@ export class PromptDelivery {
     if (this.#interrupting || this.#host.state() !== 'running') return;
     const held = [...this.#held].find((h) => h.delivery?.itemId === itemId);
     if (held) {
-      held.interrupt = true;
+      held.interrupt = 'now';
     } else if (!this.#host.compacting() && this.#inClaude(itemId)) {
       this.#sendQueued = itemId;
       // If the head is already waiting, it sees the flag. Otherwise wake the delivery chain.
@@ -199,11 +204,20 @@ export class PromptDelivery {
       const target = this.#sendQueued;
       const requested = () =>
         (target && this.#inClaude(target)) || [...this.#held].some((h) => h.interrupt && !h.dropped);
+      if (state === 'running' && host.unanswered() && !host.compacting()) {
+        // Sent right behind a message Claude has just taken: it waits its turn. Send now waits for the answer.
+        for (const h of this.#held) if (h.interrupt === 'setting') h.interrupt = undefined;
+        if (requested()) {
+          await sleep(100);
+          continue;
+        }
+      }
       if (requested() && state === 'running' && !host.compacting()) {
         this.#sendQueued = undefined;
         this.#interrupting = true;
         const turn = host.turn();
-        const shouldSend = () => !held.dropped && host.turn() === turn && Boolean(requested());
+        const shouldSend = () =>
+          !held.dropped && host.turn() === turn && !host.unanswered() && Boolean(requested());
         // A hook can announce work just before the spinner appears. Give the screen a moment.
         const end = Date.now() + 3000;
         try {
@@ -219,7 +233,7 @@ export class PromptDelivery {
           )
             await sleep(100);
         } finally {
-          for (const h of this.#held) h.interrupt = false;
+          for (const h of this.#held) h.interrupt = undefined;
           this.#interrupting = false;
         }
         continue;
@@ -255,7 +269,7 @@ export class PromptDelivery {
     if (held.dropped) throw notSent();
     if (host.state() !== 'running') {
       // A natural turn boundary also satisfies the request that was made during that turn.
-      for (const h of this.#held) h.interrupt = false;
+      for (const h of this.#held) h.interrupt = undefined;
       this.#sendQueued = undefined;
     }
   }
