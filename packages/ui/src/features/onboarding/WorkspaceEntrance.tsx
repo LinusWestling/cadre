@@ -96,7 +96,9 @@ export function WorkspaceEntrance({
 
     const focus = () => {
       const field = host.querySelector<HTMLTextAreaElement>('.ag-draft [data-testid="composer"] textarea');
-      if (field?.getClientRects().length) field.focus({ preventScroll: true });
+      if (!field?.getClientRects().length) return;
+      field.focus({ preventScroll: true });
+      field.setSelectionRange(field.value.length, field.value.length);
     };
     const finish = (event?: Event) => {
       if (done) return;
@@ -110,7 +112,15 @@ export function WorkspaceEntrance({
         )
       )
         focus();
-      // Hide immediately. The triggering event keeps its native default (click, typing, shortcuts).
+      if (
+        event?.type === 'keydown' &&
+        event instanceof KeyboardEvent &&
+        ['Enter', 'Backspace', 'Delete'].includes(event.key)
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      // Hide immediately. Other input keeps its native default.
       element.hidden = true;
       onDone();
     };

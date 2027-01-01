@@ -76,12 +76,12 @@ export function Shell() {
   const savingSetup = useRef(false);
   const windowFrame = useRef<HTMLDivElement>(null);
   const endEntrance = useCallback(() => setEntrance(false), []);
-  const [draftRequest, setDraftRequest] = useState(0);
-  const returnToTask = (agent?: AgentBackendInfo) => {
+  const [draftRequest, setDraftRequest] = useState<{ firstRun: boolean }>();
+  const returnToTask = (agent?: AgentBackendInfo, firstRun = false) => {
     setConnectedBackends([]);
     chooseSetupAgent(agent?.backend, repo?.id);
     setTab('agent');
-    setDraftRequest((n) => n + 1);
+    setDraftRequest({ firstRun });
     overlays.closeOnboarding();
   };
   const finish = async (crash: boolean | undefined, shareAnalytics: boolean, agent?: AgentBackendInfo) => {
@@ -95,7 +95,7 @@ export function Shell() {
       overlays.closeSettings();
       setEntrance(true);
       setSetup(false);
-      returnToTask(agent);
+      returnToTask(agent, true);
     } catch {
       setFinishError('Couldn’t save your choices.');
     } finally {

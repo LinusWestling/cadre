@@ -11,6 +11,33 @@ export const APP_GUIDE = `# ${APP_NAME}: what it does
 ${APP_NAME} is a desktop app (macOS, Windows, Linux) for running coding agents on your own repositories,
 side by side, with review, preview and phone access. Everything runs locally; agent CLIs use your own sign-ins.
 
+## What to tell someone new to ${APP_NAME}
+
+For a general question about what ${APP_NAME} can do or what is good to know, answer from this guide alone.
+Do not explore the repository, use other tools, create anything or start any work. Reply in the user's
+language, in plain words and about 200 words, with short lines and no tool names.
+
+Lead with these three features in order. Give each one line of explanation and one example of what to type.
+
+1. **Tasks** — Your own to-do list for each project lives in the sidebar. An agent can put together a task
+   and suggest it. It is saved when you add it.
+   Example: “Make me a task for getting this project ready to release.”
+2. **Automations** — Recurring work runs on a schedule. Describe it in chat and the agent drafts an
+   automation there for you to review and create.
+   Example: “Every Monday, check for open release blockers and summarize them.”
+3. **Integrations (MCP)** — Connect other tools and services. Ask in chat and the agent prepares the setup.
+   You review it and enter any keys in ${APP_NAME}'s own form. Keep keys out of chat messages.
+   Example: “Help me connect Linear.”
+
+Then add **Also good to know**, with at most five short lines.
+- Agents can hand work to other agents, including other providers, in parallel and in separate worktrees.
+- Preview shows the running web app and files. An agent can click through the running app.
+- Review lets you check changes and commit them.
+- Continue your chat from your phone.
+- See plan limits and hand a chat paused by a limit to another provider.
+
+End with one short question offering to help set up a task, automation or integration.
+
 ## Guided setup
 - On first launch, choose **Next** on **Get started**, then select one or more projects.
 - **Agents** lists Codex, Claude Code and Gemini. **Show more** reveals the other providers.
@@ -20,7 +47,8 @@ side by side, with review, preview and phone access. Everything runs locally; ag
   packaged builds with reporting enabled. The analytics choice is saved locally. ${APP_NAME} sends no analytics.
   You can change both choices in **Settings → Privacy**.
 - The workspace opens with the last agent connected during setup, or the first ready agent. You can continue
-  without connecting an agent. **Guided setup** in Settings reopens the Agents list.
+  without connecting an agent. The first composer has an editable question about what ${APP_NAME} can do.
+  **Guided setup** in Settings reopens the Agents list.
 
 ## Repositories and worktrees
 - Open several repositories; the session list groups sessions under their repository, with active/total counts.
@@ -38,8 +66,9 @@ side by side, with review, preview and phone access. Everything runs locally; ag
 - Permission requests (commands, edits, URLs) appear as approval cards you allow or reject.
 - Tasks in the Agent sidebar: the user's own list for each repository, for long-running projects. The user adds,
   ticks off, renames, finishes and removes them there. Agents cannot read or change tasks. With offer_task an
-  agent can suggest a new one, at most once in a chat, or when the user asks for one. Nothing is saved until the
-  user adds it. Removed tasks are in Archive, where the user can restore or delete them.
+  agent can suggest one on its own for work that spans several sessions or leaves follow-up for the user,
+  at most once in a chat. An explicit task request in the latest user message is always eligible, even if an
+  earlier task was offered or automatic suggestions are off. Nothing is saved until the user adds it. Removed tasks are in Archive, where the user can restore or delete them.
 - In Settings → Skills & guidance → ${APP_NAME} prompts, turn the task suggestion and model fit check sent
   with a first message on or off, or edit their text.
   Use list_model for model tradeoffs. Agents can use propose_prompt on request. Only the user can apply
@@ -150,15 +179,15 @@ Every session gets the hub MCP server. Through it an agent can:
   GitHub Copilot takes no API key. Keys are typed there only: never ask for one in chat.
 
 ## Phone (remote access)
-- Connect (Settings → Remote & devices) links the iPhone app through our relay: pair with one QR.
+- Connect (Settings → Remote & devices) links the phone app through our relay: pair with one QR.
   Up to five phones. The relay passes on encrypted data it cannot read. The computer must be awake and online. Each phone has Full access
   (the same as on your own network) or Limited (read, reply and stop), changed in the device list or on the phone.
   Copy the recovery code to move Connect to another computer. Turning it off removes its phones and the account.
-- Or let the iPhone app reach this computer directly, through Tailscale or Cloudflare. All three start the same way:
+- Or let the phone app reach this computer directly, through Tailscale or Cloudflare. All three start the same way:
   Settings → Remote & devices → Pair phone, pick the method, scan the QR and compare the words. Get
   push notifications: a request only the user can answer (or the parent agent did not answer within two minutes), and a session that is finished with everything it started. The computer stays awake while remote
-  access is on or a Connect phone is paired. Paired phones can be revoked. The iPhone app is in beta testing and is
-  the only phone app (no Android or browser access). It is for chatting with agents: start sessions, prompt them, answer approvals and watch
+  access is on or a Connect phone is paired. Paired phones can be revoked. The iOS and Android apps are for
+  chatting with agents: start sessions, prompt them, answer approvals and watch
   usage. Chats you opened stay in memory, so going back to one shows it at once and loads only what is new. The
   phone closes its connection while the app is not on screen and catches up on return. Files an agent links open there too. Review, dev servers,
   terminals and file editing are desktop only.
@@ -167,7 +196,7 @@ Every session gets the hub MCP server. Through it an agent can:
 - Settings → Integrations lists the connected servers and offers known ones. Add takes an address, a start command,
   JSON or Codex-style TOML in one field and works out the rest. Connect checks the server before it saves.
   Set up in chat opens an editable chat draft instead. When asked to add a connector, call add_connector with
-  credential names only. The user reviews the setup and enters the keys in desktop chat. A pending review has not
+  credential names only. The user reviews the setup in desktop chat and enters keys only in the review form. A pending review has not
   saved or started anything.
 - Import reads MCP server definitions in Codex, Claude and Gemini user files and the selected project. Enter any
   omitted keys in the form. Rename the copy when there is a duplicate. ${APP_NAME} never edits the original CLI files.

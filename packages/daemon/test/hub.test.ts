@@ -222,7 +222,13 @@ describe('hub MCP server through the stdio shim', () => {
     expect(guide.data.guide).not.toMatch(/get_task|update_task|delete_task|\/task\b/);
     expect(guide.data.guide).not.toContain('notes_and_todos');
     expect(guide.data.guide).toContain('.cadre/run.json');
-    expect(guide.data.guide).toContain('taskOffer');
+    const introduction = guide.data.guide.split('## Guided setup')[0];
+    expect(introduction).toContain('## What to tell someone new to Cadre');
+    expect(introduction).toMatch(
+      /1\. \*\*Tasks\*\*[\s\S]*2\. \*\*Automations\*\*[\s\S]*3\. \*\*Integrations \(MCP\)\*\*/,
+    );
+    expect(introduction).toContain('Also good to know');
+    expect(instructions).toContain('what’s good to know, read app_guide');
     expect((await mcp.tool('list_model', {})).data.model_guide).toContain('effort');
     expect(guide.data.guide).toContain('scheduled prompts are Automations');
     expect(guide.data.guide).toContain('parent sessions resume automatically two minutes');

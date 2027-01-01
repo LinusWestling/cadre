@@ -35,7 +35,7 @@ import { useDefaultMode, useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { overlays, useOverlays } from '../../state/overlays.ts';
 import { Composer, type ComposerHandle, type ComposerImage } from './Composer.tsx';
-import { newDraftKey, rememberDraftRepo, unsentDraftRepo } from './composerDraft.ts';
+import { firstQuestionDraftKey, newDraftKey, rememberDraftRepo, unsentDraftRepo } from './composerDraft.ts';
 import { DraftRepoPicker } from './DraftRepoPicker.tsx';
 import { draftRepoId, promptArrived } from './draftRepo.ts';
 import { YoloConfirm } from './Modes.tsx';
@@ -171,7 +171,8 @@ export function DraftChat({
     setWt(null);
   }, [integration, wantRepo]);
   const repoId = draftRepoId(pickedRepo ?? first.repoId ?? null, repos);
-  const draftKey = integration?.key ?? newDraftKey(repoId);
+  const [firstQuestionKey] = useState(() => (integration || preset ? undefined : firstQuestionDraftKey()));
+  const draftKey = integration?.key ?? firstQuestionKey ?? newDraftKey(repoId);
   const reposKnown = repos.length > 0;
   useEffect(() => {
     if (reposKnown && !integration) rememberDraftRepo(repoId ?? null);

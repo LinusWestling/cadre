@@ -1,4 +1,4 @@
-import { plainText } from '@aieditor/shared';
+import { APP_NAME, plainText } from '@aieditor/shared';
 import { type PromptImage, restoreDraft } from '../../domains/sessions/logic.ts';
 
 /**
@@ -169,6 +169,25 @@ export function clearDraft(key: string, s: DraftStorage | null = local()): void 
 const DRAFT_REPO = 'new-session-repo';
 export const newDraftKey = (repoId: string | undefined): string => `new:${repoId ?? ''}`;
 
+// The onboarding draft belongs to the composer across project picks, including projects with their own draft.
+const FIRST_QUESTION_KEY = 'onboarding:first-question';
+
+export function firstQuestionDraftKey(s: DraftStorage | null = local()): string | undefined {
+  return readDraft(FIRST_QUESTION_KEY, s) || readDraftImages(FIRST_QUESTION_KEY).length
+    ? FIRST_QUESTION_KEY
+    : undefined;
+}
+
+export function prepareFirstQuestion(repoId: string | undefined, s: DraftStorage | null = local()): void {
+  const key = newDraftKey(repoId);
+  if (readDraft(key, s) || readDraftImages(key).length || firstQuestionDraftKey(s)) return;
+  writeDraft(
+    FIRST_QUESTION_KEY,
+    `What tools and functionality does ${APP_NAME} have that's good for me to know?`,
+    s,
+  );
+}
+
 /** Setup drafts use their own composer even when a normal draft uses the same repository. */
 export function prepareIntegrationDraft(
   service: string | undefined,
@@ -196,7 +215,7 @@ export function unsentDraftRepo(s: DraftStorage | null = local()): string | null
   } catch {}
   if (!id) return null;
   const key = newDraftKey(id);
-  return readDraft(key, s) || readDraftImages(key).length ? id : null;
+  return readDraft(key, s) || readDraftImages(key).length || firstQuestionDraftKey(s) ? id : null;
 }
 
 /** How long typing pauses before the text is written (every keystroke would write storage). */

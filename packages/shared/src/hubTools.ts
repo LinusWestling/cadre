@@ -119,7 +119,7 @@ export const HUB_TOOLS = {
   },
   offer_task: {
     description:
-      'Suggest a new task for the user’s own list. Only for work that will clearly run over several sessions or leaves parts the user must follow up themselves, at most once in a chat. Set requested: true only when the user asks for a task in their latest message. Only the user can add it. You cannot read or change tasks. Continue other work without waiting.',
+      'Suggest a new task for the user’s own list. Offer on your own at most once per chat, for multi-session work or user follow-up. Set requested: true whenever the latest user message asks for a task. Only the user can add it. You cannot read or change tasks. Continue other work without waiting.',
     input: z
       .object({
         title: z.string().trim().min(1).max(TASK_LIMITS.title),
@@ -221,7 +221,7 @@ export const HUB_TOOLS = {
   },
   app_guide: {
     description:
-      "Read this app's built-in user guide: every feature, and what it does not do. Call it before answering a question about what the app can do.",
+      "Read this app's built-in user guide: every feature, and what it does not do. Call it before answering questions about what the app can do or what’s good to know.",
     input: z.object({}).strict(),
   },
 } as const;

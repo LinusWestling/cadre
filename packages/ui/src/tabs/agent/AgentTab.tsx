@@ -39,10 +39,15 @@ import { hostSession } from '../../domains/sessions/subagents.ts';
 import { useSessionVisits } from '../../domains/sessions/visits.ts';
 import { Automations } from './automations/Automations.tsx';
 import { Chat } from './Chat.tsx';
-import { clearDraft, prepareIntegrationDraft } from './composerDraft.ts';
+import {
+  clearDraft,
+  prepareFirstQuestion,
+  prepareIntegrationDraft,
+  unsentDraftRepo,
+} from './composerDraft.ts';
 import { DraftChat } from './DraftChat.tsx';
 import { archiveDeletion, deleteArchived } from './deleteChats.ts';
-import { busyRepoIds } from './draftRepo.ts';
+import { busyRepoIds, draftRepoId } from './draftRepo.ts';
 import { HandoffHost } from './hub/index.ts';
 import { NativeSessionView } from './native/NativeSessionView.tsx';
 import { NativeSwitch } from './native/NativeSwitch.tsx';
@@ -86,10 +91,10 @@ export function AgentTab({
   deferDraftFocus,
 }: {
   status: GitStatus | undefined;
-  draftRequest?: number;
+  draftRequest?: { firstRun: boolean } | undefined;
   deferDraftFocus?: boolean;
 }) {
-  const { api, repo, setRepo, followChat, toast } = useApp();
+  const { api, repo, repos, setRepo, followChat, toast } = useApp();
   // The sidebar shows every repository's sessions; the rest of the tab only deals with the window's repository.
   const { list: all, loaded } = useSessionList();
   const visits = useSessionVisits(all, loaded);
@@ -180,12 +185,17 @@ export function AgentTab({
     setDraftActive(true);
   }, [switching]);
   const openDraft = useCallback(() => startDraft(), [startDraft]);
-  const lastDraftRequest = useRef(0);
+  const lastDraftRequest = useRef<typeof draftRequest>(undefined);
+  const pendingFirstQuestion = draftRequest?.firstRun && draftRequest !== lastDraftRequest.current;
   const integrationRequest = useIntegrationDraftRequest();
   useLayoutEffect(() => {
     const normal = !!draftRequest && lastDraftRequest.current !== draftRequest;
     if (draftRequest) lastDraftRequest.current = draftRequest;
     if (onboardingDraftNeeded(normal, !!integrationDraft, !!integrationRequest)) {
+      if (draftRequest?.firstRun) {
+        const initialRepo = unsentDraftRepo() ?? repo?.id ?? null;
+        prepareFirstQuestion(draftRepoId(initialRepo, repos));
+      }
       openDraft();
       setSetupDraft(true);
     }
@@ -197,7 +207,7 @@ export function AgentTab({
         ? integrationDraft.key
         : prepareIntegrationDraft(service, prompt);
     startDraft(undefined, undefined, { key, service, repoId: repo?.id });
-  }, [draftRequest, integrationDraft, integrationRequest, openDraft, repo?.id, startDraft]);
+  }, [draftRequest, integrationDraft, integrationRequest, openDraft, repo?.id, repos, startDraft]);
   const openDraftWith = useCallback((preset: DraftPreset) => startDraft(undefined, preset), [startDraft]);
   /** The + on a repository heading (All repositories): a new session that starts in that repository. */
   const openDraftIn = useCallback((repoId: string) => startDraft(repoId), [startDraft]);
@@ -387,7 +397,7 @@ export function AgentTab({
       },
     };
   const showDraft = draftActive || (loaded && !cur);
-  const mountDraft = showDraft || (draftOpen && draftUnsent);
+  const mountDraft = !pendingFirstQuestion && (showDraft || (draftOpen && draftUnsent));
   const busyRepos = useMemo(() => busyRepoIds(all), [all]);
   const pending =
     loadingRepo?.current() && loadingRepo.from === repo?.id
