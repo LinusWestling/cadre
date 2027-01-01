@@ -18,7 +18,7 @@ export function ChatFileLink(props: ChatFileLinkProps) {
 }
 
 function OpenFileLink({ sessionId, path, children, previewHref }: ChatFileLinkProps) {
-  const { api, repo, repos, checkout, showCheckout, setTab } = useApp();
+  const { api, repo, repos, checkout, setPreviewRepo, setTab } = useApp();
   const [openFile, busy] = useAction(async (origin: DOMRect | null) => {
     const current = beginPreviewLookup();
     const roots = [checkout?.info, repo, ...repos].filter((r) => r != null);
@@ -37,7 +37,7 @@ function OpenFileLink({ sessionId, path, children, previewHref }: ChatFileLinkPr
     if (item.repoId !== (checkout?.info ?? repo)?.id || (checkout && !checkout.info)) {
       const target = await api.call('repo.get', { repoId: item.repoId });
       if (!current()) return;
-      showCheckout(target);
+      setPreviewRepo(target);
     }
     requestPreview(item, origin);
     setTab('preview');

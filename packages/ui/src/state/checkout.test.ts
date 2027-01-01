@@ -41,6 +41,20 @@ describe('showIn', () => {
 });
 
 describe('viewOf', () => {
+  it('lets Preview show a nested repository without switching the chat workspace', () => {
+    const folder = repo('outer', '/code', { kind: 'folder' });
+    expect(viewOf(folder, null, home)).toEqual({ repo: home, pending: false });
+    expect(viewOf(folder, null, null)).toEqual({ repo: folder, pending: false });
+  });
+
+  it('keeps the chat worktree lookup independent of a linked document', () => {
+    const linked = repo('docs', '/docs');
+    expect(viewOf(home, { path: wt.path }, linked)).toEqual({ repo: linked, pending: false });
+    const checkout = { path: wt.path, info: wt };
+    expect(viewOf(home, checkout, linked)).toEqual({ repo: linked, pending: false });
+    expect(viewOf(home, checkout, null)).toEqual({ repo: wt, pending: false });
+  });
+
   it('never passes the main checkout off as the one that is being looked up', () => {
     expect(viewOf(home, { path: wt.path }).pending).toBe(true);
     expect(viewOf(home, { path: wt.path, info: wt })).toEqual({ repo: wt, pending: false });

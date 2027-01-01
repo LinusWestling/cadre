@@ -34,7 +34,7 @@ import { OutputsFeed } from './OutputsFeed.tsx';
 
 /** Preview tab: file list + agent outputs feed + viewers + dev server (W6). */
 export function PreviewTab() {
-  const { api, repo, showCheckout, toast, setTab } = useApp();
+  const { api, repo, setPreviewRepo, toast, setTab } = useApp();
   const dock = useContext(PreviewDock);
   const split = dock?.split;
   const list = usePreviewFiles(split ? undefined : repo?.id);
@@ -131,12 +131,12 @@ export function PreviewTab() {
           : await api.call('repo.open', { path: step.folder });
       if (pendingPreview() !== redirect) return;
       if (r.id === repo.id) return done(undefined, `Couldn’t preview ${want}`);
-      showCheckout(r);
+      setPreviewRepo(r);
     };
     void resolve().catch((error: Error) => {
       done(undefined, error.message);
     });
-  }, [ticket, list.data, repo, api, showCheckout, toast]);
+  }, [ticket, list.data, repo, api, setPreviewRepo, toast]);
   const outputs = useMemo(
     () => (items ?? []).filter((i) => i.origin === 'agent-output').sort((a, b) => b.mtimeMs - a.mtimeMs),
     [items],

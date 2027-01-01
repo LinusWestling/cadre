@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   beginPreviewLookup,
+  cancelPreview,
   dirOf,
   locateStep,
   PREVIEW_SCHEME,
@@ -84,6 +85,18 @@ it('keeps the click through path resolution and clears it on a competing request
   expect(previewOrigin()).toBeNull();
   beginPreviewLookup();
   expect(previewOrigin()).toBeUndefined();
+});
+
+it('drops late file and repository replies after returning to the chat', () => {
+  const current = beginPreviewLookup();
+  cancelPreview();
+  expect(current()).toBe(false);
+
+  requestPreview('docs/map.html');
+  const redirect = replacePreview('/outer/app/docs/map.html');
+  cancelPreview();
+  expect(pendingPreview()).toBeNull();
+  expect(takePreview(redirect)).toBeNull();
 });
 
 it('ignores a stale pointer lookup when the same path is requested from the keyboard', () => {

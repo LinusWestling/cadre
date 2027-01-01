@@ -38,10 +38,15 @@ export function previewPath(href: string): string {
 
 let revision = 0;
 
-/** Ignore a slow session file lookup after another link has been clicked. */
-export function beginPreviewLookup() {
-  const started = ++revision;
+/** Leaving Preview or choosing a workspace supersedes both file lookups and pending redirects. */
+export function cancelPreview() {
+  revision++;
   pending = null;
+}
+
+export function beginPreviewLookup() {
+  cancelPreview();
+  const started = revision;
   return () => revision === started;
 }
 
