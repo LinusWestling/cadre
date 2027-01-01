@@ -137,8 +137,7 @@ it('shows Connect pricing without JavaScript and does not offer checkout', () =>
   expect(page).toContain('<a href="#pricing">Pricing</a>');
   expect(section).toContain('$4.99');
   expect(section).toContain('$39.99');
-  expect(section).toContain('14 days free for new subscribers');
-  expect(section).toContain('Free during the beta');
+  expect(section).toMatch(/14 days free<\/strong> for new subscribers/);
   expect(section).toMatch(/id="yearly"[^>]*\schecked/);
   const plans = section.match(/<article[\s\S]*?<\/article>/g) ?? [];
   expect(plans).toHaveLength(2);
@@ -146,6 +145,14 @@ it('shows Connect pricing without JavaScript and does not offer checkout', () =>
   for (const plan of plans) {
     const links = [...plan.matchAll(/<a\b[^>]*href="([^"]+)"/g)].map(([, href]) => href);
     expect(links).toEqual(['#download']);
+  }
+  // Visitors cannot get the iPhone app yet, so nothing may promise it today.
+  expect(plans[1]).toMatch(/<h3[^>]*>[^<]*Connect <span class="soon">Coming soon<\/span><\/h3>/);
+  expect(section).not.toMatch(/pair your iPhone/i);
+  for (const path of ['index', 'features/mobile/index', 'compare/conductor/index']) {
+    const text = readFileSync(publicFile(`${path}.html`), 'utf8').replace(/ class="[^"]*"/g, '');
+    expect(text).toMatch(/coming soon/i);
+    expect(text).not.toMatch(/beta|testflight/i);
   }
   expect(section).not.toMatch(/buy now|subscribe now|checkout/i);
   expect(page).not.toMatch(/rev\.cat|stripe/i);

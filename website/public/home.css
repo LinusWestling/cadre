@@ -1480,6 +1480,22 @@ dialog p {
   line-height: 1.3;
   letter-spacing: -0.03em;
 }
+.connect h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.soon {
+  padding: 0 10px;
+  border: 1px solid #a6f4d54d;
+  border-radius: 99px;
+  background: #a6f4d51a;
+  color: var(--mint);
+  font-size: 13px;
+  line-height: 24px;
+  letter-spacing: 0;
+}
 .plan .for {
   margin-top: 4px;
   color: var(--sub);
@@ -1540,24 +1556,6 @@ dialog p {
 .plan li svg {
   margin-top: 2px;
   color: var(--mint);
-}
-/* Keep Launch readiness and both delegated checks in the pricing crop. */
-.desk {
-  flex: 1;
-  min-height: 150px;
-  margin: 32px -36px -36px 0;
-  position: relative;
-  overflow: hidden;
-  border-radius: 14px 0 23px;
-  border: solid #bcffe130;
-  border-width: 1px 0 0 1px;
-}
-.desk img {
-  position: absolute;
-  top: -130px;
-  left: -5px;
-  width: 752px;
-  max-width: none;
 }
 .connect {
   display: grid;
@@ -1731,13 +1729,9 @@ dialog p {
     margin-top: 32px;
   }
   .plan:not(.connect) ul {
-    grid-area: 1 / 2 / span 2;
+    grid-area: 1 / 2 / span 4;
     align-content: start;
     margin: 4px 0 0;
-  }
-  .desk {
-    grid-area: 3 / 2 / span 2;
-    margin-top: 28px;
   }
   .plan.connect {
     grid-template-columns: minmax(0, 1fr) 290px;
@@ -1773,28 +1767,25 @@ dialog p {
   .plan .cost b {
     font-size: 60px;
   }
-  .desk {
-    display: none;
-  }
   .plan.connect {
     margin-top: 0;
-    padding-top: 0;
-    gap: 28px;
+    padding-bottom: 0;
+    gap: 32px;
   }
   .plans {
     margin-top: 36px;
     gap: 16px;
   }
-  /* Only the question and its answer: the phone hangs in from the top of the card. */
+  /* The phone rises out of the card's bottom edge, which cuts it right below Launch readiness and its sub-sessions. */
   .handset {
-    order: -1;
-    height: 316px;
-    clip-path: inset(0 -24px -24px round 19px 19px 0 0);
+    width: min(296px, 100%);
+    aspect-ratio: 296 / 287;
+    margin-inline: auto;
+    clip-path: inset(-4px -4px 0);
   }
   .handset img {
-    left: 50%;
-    width: min(296px, 100%);
-    translate: -50%;
+    top: 0;
+    bottom: auto;
     box-shadow:
       inset 0 0 0 1px #ffffff2e,
       inset 0 0 0 3px #060a0a;
