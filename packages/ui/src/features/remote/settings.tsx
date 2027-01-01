@@ -1,6 +1,6 @@
 import type { RemoteProviderId } from '@aieditor/shared';
 import { useState } from 'react';
-import { Icon } from '../../design/Icon.tsx';
+import { PanelHeader } from '../../design/layout.tsx';
 import { overlays, useOverlays } from '../../state/overlays.ts';
 import { PairPhone } from './PairPhone.tsx';
 import { RemoteSettings as RemoteSettingsBody } from './RemoteSettings.tsx';
@@ -14,10 +14,7 @@ export function RemoteSettings() {
   if (pairing)
     return (
       <div className="stack rsub">
-        <button type="button" className="btn sm ghost rback" onClick={overlays.closePairing}>
-          <Icon name="cl" size="s" />
-          Pair phone
-        </button>
+        <PanelHeader title="Pair phone" onBack={overlays.closePairing} />
         <PairPhone onDone={overlays.closePairing} />
       </div>
     );

@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import { useAction } from '../../api/action.ts';
 import { Toggle } from '../../design/controls.tsx';
-import { SettingsGroup } from '../../design/layout.tsx';
+import { SettingsGroup, SettingsRow } from '../../design/layout.tsx';
 import { desktop } from '../../state/desktop.ts';
 
 export const CRASH_REPORT_TITLE = 'Send crash reports';
@@ -54,17 +54,13 @@ export function CrashReportSettings() {
   if (saved === undefined) return null;
   return (
     <SettingsGroup title="Crash reports">
-      <div className="settings-row">
-        <div>
-          <b>{CRASH_REPORT_TITLE}</b>
-          <div className="t3 sm">{CRASH_REPORT_DETAIL}</div>
-        </div>
+      <SettingsRow label={CRASH_REPORT_TITLE} hint={CRASH_REPORT_DETAIL} testId="crash-report-setting">
         {saved === null ? (
           question.toggle
         ) : (
           <Toggle on={saved} onChange={(on) => void save(on)} label={CRASH_REPORT_TITLE} disabled={busy} />
         )}
-      </div>
+      </SettingsRow>
       {saved === null && <div className="settings-block">{question.continueButton}</div>}
     </SettingsGroup>
   );

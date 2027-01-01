@@ -44,6 +44,43 @@ async function service(tailscale: RemoteProvider) {
 }
 
 describe('remote access keeps itself up', () => {
+  it('publishes the saved settings after enable and disable and clears only an explicitly removed email', async () => {
+    const { svc, ctx } = await service(provider(0).p);
+    const changes: unknown[] = [];
+    ctx.bus.onAny((topic, data) => topic === 'settings.changed' && changes.push(data));
+    await svc.enable('cloudflare', 'code.example.com', 'user@example.com');
+    expect(changes).toEqual([ctx.settings.get()]);
+    await svc.disable();
+    expect(changes[1]).toEqual(ctx.settings.get());
+    expect(changes[1]).toMatchObject({ remote: { provider: null, lastProvider: 'cloudflare' } });
+    await svc.enable('cloudflare');
+    expect(ctx.settings.get().remote.accessEmail).toBe('user@example.com');
+    await svc.enable('cloudflare', 'code.example.com', null);
+    expect(ctx.settings.get().remote).not.toHaveProperty('accessEmail');
+    expect(changes[3]).toEqual(ctx.settings.get());
+    await expect(svc.enable('cloudflare', 'code.example.com', 'bad email')).rejects.toThrow();
+    expect(changes).toHaveLength(4);
+  });
+
+  it('keeps the failed setup step for a thrown error and an early tunnel exit', async () => {
+    for (const early of [false, true]) {
+      const { svc } = await service({
+        ...provider(0).p,
+        start: async (o) => {
+          o.onStep('dns');
+          if (!early) throw new ProviderError('DNS failed');
+          o.onFailure('DNS failed');
+          return { appUrl: 'https://code.example.com' };
+        },
+      });
+      await svc.enable('cloudflare', 'code.example.com');
+      await svc.started(4321);
+      await svc.settled;
+      expect(svc.status()).toMatchObject({ state: 'error', step: 'dns', error: 'DNS failed' });
+      await svc.stop();
+    }
+  });
+
   it('tries again when the provider is not ready at launch, until it is on', async () => {
     const ts = provider(2);
     const { svc, statuses } = await service(ts.p);
@@ -73,7 +110,10 @@ describe('remote access keeps itself up', () => {
       detect: async (): Promise<RemoteProviderInfo> => ({ id: 'tailscale', installed: true, ready: true }),
       start: async (o) => {
         starts += 1;
-        if (starts === 1) throw new ProviderError('Tailscale is not running');
+        if (starts === 1) {
+          o.onStep('login');
+          throw new ProviderError('Tailscale is not running');
+        }
         o.onStep('serve', 'https://login.tailscale.com/consent');
         await new Promise<void>((resolve) => {
           finish = resolve;
@@ -87,7 +127,7 @@ describe('remote access keeps itself up', () => {
     await eventually(() => svc.status().actionUrl === 'https://login.tailscale.com/consent', {
       what: 'the consent link of the retry',
     });
-    expect(svc.status().state).toBe('error');
+    expect(svc.status()).toMatchObject({ state: 'error', step: 'login' });
     finish();
     await eventually(() => svc.status().state === 'on');
   });

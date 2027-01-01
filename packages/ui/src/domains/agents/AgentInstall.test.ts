@@ -29,7 +29,7 @@ const missing = {
 function Controls({ info, onReady }: { info: AgentBackendInfo; onReady: (install: () => void) => void }) {
   const connect = useConnect(vi.fn());
   onReady(() => connect.install(info));
-  return createElement(ConnectButtons, { info, connect, compact: true });
+  return createElement(ConnectButtons, { info, connect });
 }
 
 function renderInstallControls(info = missing) {

@@ -1,7 +1,8 @@
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ConnectAccess, SessionFileData } from '@aieditor/shared';
 import { expect, it, vi } from 'vitest';
+import type { Devices } from '../src/modules/remote/devices.ts';
 import { saveImages } from '../src/modules/sessions/images.ts';
 import { registerSessions } from '../src/modules/sessions/index.ts';
 import { computer } from './support/connectComputer.ts';
@@ -183,5 +184,34 @@ it('keeps a restriction that could not be saved, and takes back a widening', asy
   await block();
   expect(await set('full')).toMatchObject({ ok: false });
   expect(now()).toBe('limited');
+  const deviceId = phone.deviceId;
+  const change = (params: Partial<ConnectAccess>) => c.call('devices.setAccess', { deviceId, ...params });
+  const locked = () => c.ctx.auth.devices.access?.(deviceId);
+  const restricted = { access: 'limited', locked: true };
+  // A failed widening still applies the lock in the same request.
+  expect(await change({ access: 'full', locked: true })).toMatchObject({ ok: false });
+  expect(locked()).toEqual(restricted);
   await unblock();
+  expect(await change({ access: 'full' })).toMatchObject({ ok: true });
+  await block();
+  // Apply the restriction but never expose an unlock, even during the write.
+  const devices = c.ctx.auth.devices as Devices;
+  const saving = devices.setAccess(deviceId, { access: 'limited', locked: false }, 'desktop');
+  expect(locked()).toEqual(restricted);
+  await expect(saving).rejects.toThrow();
+  for (const access of [undefined, 'full'] as const) {
+    expect(await change({ locked: false, ...(access ? { access } : {}) })).toMatchObject({ ok: false });
+    expect(locked()).toEqual(restricted);
+    expect(await phone.call('devices.access.set', { access: 'full' })).toMatchObject({
+      error: { code: 'forbidden' },
+    });
+  }
+  await unblock();
+  // A write queued right behind the unlock keeps it.
+  await Promise.all([
+    devices.setAccess(deviceId, { locked: false }, 'desktop'),
+    devices.allowNotifications(deviceId, true),
+  ]);
+  expect(JSON.parse(await readFile(file, 'utf8')).devices[0].connectAccess).toMatchObject({ locked: false });
+  expect(await phone.call('devices.access.set', { access: 'full' })).toMatchObject({ ok: true });
 });

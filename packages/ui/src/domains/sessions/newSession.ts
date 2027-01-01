@@ -1,8 +1,7 @@
-import { useMemo } from 'react';
 import { useAgentList } from '../agents/data.ts';
 import { clampEffort } from '../agents/effort.ts';
 import { useHiddenModels } from '../agents/modelPrefs.ts';
-import { draftBackend, draftDefaults, draftProvider, lastPickFor } from '../agents/picks.ts';
+import { draftBackend, draftDefaults, draftProvider, useLastPickFor } from '../agents/picks.ts';
 import { backendReady } from '../agents/providerStatus.ts';
 import { useDefaultMode, useSettings } from '../settings/data.ts';
 import { resolveDraftMode } from './logic.ts';
@@ -16,11 +15,15 @@ export function useNewSessionDefaults() {
   const { agents } = useAgentList();
   const { settings } = useSettings();
   const provider = draftProvider(agents, settings?.defaultProvider);
-  const last = useMemo(() => lastPickFor(provider), [provider]);
+  const last = useLastPickFor(provider);
   const info = draftBackend(provider, agents, last.backend);
   // Readiness is the sent backend's own: a signed-in peer of the same provider does not make it ready.
   const status = backendReady(info);
-  const { hidden } = useHiddenModels(provider, info?.backend);
+  const { hidden } = useHiddenModels(
+    provider,
+    info?.backend,
+    info && settings?.backends[info.backend]?.defaultModel,
+  );
   const defaults = draftDefaults(last, info, settings, hidden);
   const effort = clampEffort(defaults.effort, info?.efforts, info?.defaultEffort);
   const mode = resolveDraftMode(null, last.mode, useDefaultMode(info?.backend), info?.modes);

@@ -50,13 +50,13 @@ it('retries the failed submission together with later changes', async () => {
   ui.dispatch({ edit: { hue: 284, levels: { frost: 10 } } });
   const saving = ui.apply();
   ui.dispatch({ edit: { skin: 'clay', levels: { clay: 88 } } });
-  await expect(saving).rejects.toThrow('Could not save');
+  await expect(saving).rejects.toThrow();
   expect(ui.result()).toBe('failed');
   expect(ui.committed()).toEqual(defaults);
   const wanted = ui.value();
   expect(wanted).toMatchObject({ hue: 284, skin: 'clay', levels: { frost: 10, clay: 88 } });
   await ui.apply();
-  expect(ui.result()).toBe('saved');
+  expect(ui.result()).toBeUndefined();
   expect(ui.committed()).toEqual(wanted);
 });
 

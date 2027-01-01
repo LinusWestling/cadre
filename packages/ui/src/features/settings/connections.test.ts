@@ -6,6 +6,7 @@ import {
   PROVIDER_IDS,
 } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
+import { apiKeyRemoval } from '../../domains/agents/data.ts';
 import { backendsOf, connectionLabel, connectionWays } from './connections.ts';
 
 function backend(
@@ -66,7 +67,7 @@ describe('provider connections', () => {
   });
 
   it('does not offer to remove a key that came from the environment', () => {
-    expect(ways(backend('claude-acp', key)).ways[1]).toEqual(['In use, from your environment', undefined]);
+    expect(ways(backend('claude-acp', key)).ways[1]).toEqual(['From your environment', undefined]);
   });
 
   it('keeps a saved key the CLI turns away in sight, to remove it', () => {
@@ -123,4 +124,12 @@ describe('provider connections', () => {
       ['Not offered', undefined],
     ]);
   });
+});
+
+it('describes the CLI-specific outcome before removing a key', () => {
+  expect(apiKeyRemoval('minimax-acp').label).toBe('Stop using key');
+  expect(apiKeyRemoval('codex-acp').confirmation).toBe(
+    'This signs the Codex CLI out everywhere on this computer.',
+  );
+  expect(apiKeyRemoval('claude-acp')).toMatchObject({ label: 'Remove API key', confirmation: undefined });
 });

@@ -1,4 +1,4 @@
-import type { RemoteProviderId, RemoteProviderInfo, RemoteStatus } from '@aieditor/shared';
+import type { RemoteProviderId, RemoteProviderInfo, RemoteSetupStep, RemoteStatus } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
 import { ProviderError, type RemoteProvider } from './provider.ts';
 
@@ -57,9 +57,13 @@ export class RemoteService {
     if (saved?.provider) this.#begin(saved.provider, saved.hostname, saved.accessEmail);
   }
 
-  async enable(provider: RemoteProviderId, hostname?: string, accessEmail?: string): Promise<RemoteStatus> {
+  async enable(
+    provider: RemoteProviderId,
+    hostname?: string,
+    accessEmail?: string | null,
+  ): Promise<RemoteStatus> {
     const prev = this.#ctx.settings.get().remote ?? { provider: null };
-    await this.#ctx.settings.patch({
+    const next = await this.#ctx.settings.patch({
       remote: {
         provider,
         ...(hostname
@@ -67,10 +71,11 @@ export class RemoteService {
           : provider === prev.provider && prev.hostname
             ? { hostname: prev.hostname }
             : {}),
-        ...(accessEmail ? { accessEmail } : {}),
+        ...(accessEmail !== undefined ? { accessEmail } : {}),
       },
     });
-    const r = this.#ctx.settings.get().remote;
+    this.#ctx.bus.emit('settings.changed', next);
+    const r = next.remote;
     this.#begin(provider, r.hostname, r.accessEmail);
     return this.status();
   }
@@ -79,9 +84,10 @@ export class RemoteService {
     this.#gen += 1;
     clearTimeout(this.#retryTimer);
     const { provider } = this.#ctx.settings.get().remote;
-    await this.#ctx.settings.patch({
+    const next = await this.#ctx.settings.patch({
       remote: { provider: null, ...(provider ? { lastProvider: provider } : {}) },
     });
+    this.#ctx.bus.emit('settings.changed', next);
     await this.#stopActive();
     this.#set({ provider: null, state: 'off' });
     return this.status();
@@ -123,6 +129,7 @@ export class RemoteService {
         ...(accessEmail ? { accessEmail } : {}),
         ...(provider.warning ? { warning: provider.warning } : {}),
       });
+    let step: RemoteSetupStep | undefined;
     let started = false;
     let failedEarly: string | undefined;
     this.settled = (async () => {
@@ -135,16 +142,18 @@ export class RemoteService {
           appPort: this.#appPort,
           hostname,
           accessEmail,
-          onStep: (step, actionUrl) => {
+          onStep: (current, actionUrl) => {
             // During a retry too: a sign-in or consent page the user must open has to reach the screen.
             if (gen !== this.#gen) return;
-            this.#set({ ...this.#status, step, ...(actionUrl ? { actionUrl } : { actionUrl: undefined }) });
+            step = current;
+            // Keep the failure and its step together while retrying.
+            this.#set({ ...this.#status, step: retry ? this.#status.step : step, actionUrl });
           },
           onFailure: (error) => {
             if (gen !== this.#gen) return;
             this.#ctx.log.warn('remote provider stopped', { provider: id, error });
             this.#dropOrigin();
-            this.#set({ ...this.#status, state: 'error', error, step: undefined, actionUrl: undefined });
+            this.#set({ ...this.#status, state: 'error', error, step, actionUrl: undefined });
             // A provider that fails while its start is still running is settled by that start (below): a second
             // attempt must not overlap the first one's cleanup.
             if (!started) {
@@ -179,6 +188,7 @@ export class RemoteService {
         this.#set({
           provider: id,
           state: 'error',
+          step,
           error,
           ...(e instanceof ProviderError && e.actionUrl ? { actionUrl: e.actionUrl } : {}),
           ...(accessEmail ? { accessEmail } : {}),

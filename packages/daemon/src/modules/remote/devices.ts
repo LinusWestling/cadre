@@ -355,7 +355,7 @@ export class Devices implements DeviceAuthority {
     return { access: access === 'full' ? 'full' : 'limited', locked: locked !== false };
   }
 
-  /** The phone's own change is refused while the desktop holds the lock. Applies before the disk has it. */
+  /** The phone's own change is refused while the desktop holds the lock. */
   async setAccess(
     id: string,
     change: Partial<ConnectAccess>,
@@ -363,19 +363,18 @@ export class Devices implements DeviceAuthority {
   ): Promise<ConnectAccess> {
     const d = this.get(id) ?? fail('not_found', 'No such device');
     if (!d.connectPeer) return fail('unsupported', 'This device does not use the managed connection.');
-    const previous = d.connectAccess;
     const current = this.access(id);
     if (by === 'device' && current.locked)
       return fail('forbidden', 'Access for this phone can only be changed on the computer.');
     const next = { ...current, ...change };
-    d.connectAccess = next;
+    // Restrictions apply immediately. Neither full access nor an unlock may be used before it is durable.
+    const restricted: ConnectAccess = {
+      access: current.access === 'limited' ? 'limited' : next.access,
+      locked: current.locked || next.locked,
+    };
+    d.connectAccess = restricted;
     try {
-      await this.#save(true);
-    } catch (error) {
-      // Keep a restriction that could not be saved. Undo a widening that could not.
-      if (d.connectAccess === next && next.access === 'full' && current.access !== 'full')
-        d.connectAccess = previous;
-      throw error;
+      await this.#save(true, { device: d, access: next, from: restricted });
     } finally {
       this.#changed();
     }
@@ -582,7 +581,9 @@ export class Devices implements DeviceAuthority {
 
   #save(
     strict = false,
-    permission?: { device: StoredDevice; allowed: boolean },
+    permission?:
+      | { device: StoredDevice; allowed: boolean }
+      | { device: StoredDevice; access: ConnectAccess; from: ConnectAccess },
     removalRetry = false,
   ): Promise<void> {
     if (this.#closed && !removalRetry)
@@ -596,10 +597,18 @@ export class Devices implements DeviceAuthority {
       const devices = records.map(({ device, snapshot }) => ({
         ...snapshot,
         notificationsAllowed:
-          permission?.device === device ? permission.allowed : device.notificationsAllowed,
+          permission?.device === device && 'allowed' in permission
+            ? permission.allowed
+            : device.notificationsAllowed,
+        connectAccess:
+          permission?.device === device && 'access' in permission ? permission.access : device.connectAccess,
       }));
       await writeJson(this.#file, { version: 1, devices } satisfies DevicesFile);
-      if (permission) permission.device.notificationsAllowed = permission.allowed;
+      // Before the next queued write, which saves what the device holds then.
+      if (permission && 'allowed' in permission) permission.device.notificationsAllowed = permission.allowed;
+      // A newer change wins: it may have restricted the phone meanwhile.
+      else if (permission && permission.device.connectAccess === permission.from)
+        permission.device.connectAccess = permission.access;
     });
     this.#write = write.catch((e) => {
       this.#deps.log.error('could not write devices.json', { error: String(e) });

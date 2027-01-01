@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { PanelHeader } from '../../design/layout.tsx';
 import { Pane } from '../../design/Pane.tsx';
-import { CrashReportSettings } from '../../domains/settings/CrashReports.tsx';
+import { CrashReportSettings, useCrashReportChoice } from '../../domains/settings/CrashReports.tsx';
 import { ThemeControl } from '../../domains/settings/ThemeControl.tsx';
 import { useApp } from '../../state/app.tsx';
 import { desktop } from '../../state/desktop.ts';
@@ -15,15 +15,18 @@ import { ApprovalsSettings } from './ApprovalsSettings.tsx';
 import { IntegrationsSettings } from './IntegrationsSettings.tsx';
 import { KnowledgeSettings } from './KnowledgeSettings.tsx';
 import { LimitsSettings } from './LimitsSettings.tsx';
-import { NotificationsSettings } from './NotificationsSettings.tsx';
-
-import { PromptFaq } from './PromptSettings.tsx';
 
 /** The settings pages (st-*): a side list and the page body. Replaces the tab body while open. */
 export function SettingsPage({ remote }: { remote: ReactNode }) {
   const { settings } = useOverlays();
   const { api } = useApp();
   const update = useUpdate();
+  // Privacy holds only the crash report switch, which a build without reporting does not have.
+  const reporting = useCrashReportChoice() !== undefined;
+  const groups = SETTINGS_GROUPS.map(({ label, sections }) => ({
+    label,
+    sections: sections.filter(([id]) => id !== 'privacy' || reporting),
+  }));
   const open = settings !== null;
   const scroll = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -47,20 +50,14 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
   if (!settings) return null;
   const page = SETTINGS_SECTIONS.find(([id]) => id === settings);
   const body = {
-    appearance: <ThemeControl grouped />,
+    appearance: <ThemeControl />,
     agents: <AgentsSettings />,
     approvals: <ApprovalsSettings />,
     limits: <LimitsSettings />,
-    notifications: <NotificationsSettings />,
     knowledge: <KnowledgeSettings />,
     integrations: <IntegrationsSettings />,
     remote,
-    faq: (
-      <>
-        <CrashReportSettings />
-        <PromptFaq />
-      </>
-    ),
+    privacy: <CrashReportSettings />,
   }[settings];
   const version = (
     <div className="t3 xs sets-ver">
@@ -80,7 +77,7 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
       <Pane as="aside" className="side sets" data-testid="settings-nav">
         <PanelHeader title={<b>Settings</b>} onBack={overlays.closeSettings} backLabel="Close settings" />
         <nav className="settings-nav-list" aria-label="Settings sections">
-          {SETTINGS_GROUPS.map(({ label, sections }) => (
+          {groups.map(({ label, sections }) => (
             <div className="settings-nav-group" key={label}>
               <h3>{label}</h3>
               {sections.map(([id, icon, name]) => (
@@ -114,7 +111,7 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
                 value={settings}
                 onChange={(event) => overlays.openSettings(event.currentTarget.value as SettingsSection)}
               >
-                {SETTINGS_GROUPS.map(({ label, sections }) => (
+                {groups.map(({ label, sections }) => (
                   <optgroup key={label} label={label}>
                     {sections.map(([id, , name]) => (
                       <option key={id} value={id}>
@@ -130,11 +127,7 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
         <div ref={scroll} className="fill settings-scroll" data-testid="settings-scroll">
           <div className="settings-body" data-section={settings} key={settings}>
             <header className="settings-hd">
-              <span className="settings-path">
-                {page?.[4]} / {page?.[2]}
-              </span>
               <h2>{page?.[2]}</h2>
-              <span className="t3 xs">{page?.[3]}</span>
             </header>
             {body}
             <div className="settings-compact-version">{version}</div>

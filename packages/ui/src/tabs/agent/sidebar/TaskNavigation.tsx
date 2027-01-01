@@ -1,8 +1,8 @@
 import type { RepoTaskSnapshot } from '@aieditor/shared';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { IconButton } from '../../../design/controls.tsx';
 import { Icon } from '../../../design/Icon.tsx';
 import { reducedMotion, settle } from '../../../design/motion.ts';
-import { RollingNumber } from '../../../design/RollingNumber.tsx';
 import { useTasks } from '../../../domains/sessions/data.ts';
 import type { RepoGroup } from '../../../domains/sessions/repoGroups.ts';
 import { taskRepo, tasksIn } from '../../../domains/sessions/task.ts';
@@ -21,6 +21,7 @@ const listOf = (group: Pick<Group, 'repoId' | 'sessions'>) =>
 export const openTasks = (group: Pick<Group, 'repoId' | 'sessions'>, active: RepoTaskSnapshot['active']) =>
   tasksIn(listOf(group), active).open;
 
+/** In a group's header, or (`rail`) among the collapsed sidebar's buttons. Accent while there is something to do. */
 export function TaskGroupButton({
   group,
   active,
@@ -34,26 +35,29 @@ export function TaskGroupButton({
 }) {
   const count = openTasks(group, active).length;
   const label = `${group.name} · ${count ? `${count} ${count === 1 ? 'task' : 'tasks'}` : 'Tasks'}`;
-  return (
+  const onClick = (e: MouseEvent<HTMLButtonElement>) => open(group, e.currentTarget);
+  const tone = count ? ' sx-tasks-on' : '';
+  return rail ? (
     <button
       type="button"
-      className={rail ? 'ib' : 'sx-tasks'}
-      role={rail ? undefined : 'treeitem'}
+      className={`ib${tone}`}
       aria-label={label}
       title={label}
-      onClick={(e) => open(group, e.currentTarget)}
+      onClick={onClick}
       data-testid="tasks-open"
     >
       <Icon name="layers" />
-      {!rail && (
-        <>
-          Tasks
-          <span className="sp" />
-          {count > 0 && <RollingNumber className="t2" value={count} />}
-          <Icon name="cr" size="s" />
-        </>
-      )}
     </button>
+  ) : (
+    <IconButton
+      icon="layers"
+      label={label}
+      size="s"
+      ghost
+      className={`sx-rg-tasks${tone}`}
+      onClick={onClick}
+      data-testid="tasks-open"
+    />
   );
 }
 

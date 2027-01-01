@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { useConnectors, useTurnOn } from '../../../domains/connectors/data.ts';
 import { IntegrationSetup } from '../../../domains/connectors/IntegrationSetup.tsx';
 import { toolNeeds, toolOf } from '../../../domains/connectors/tools.ts';
@@ -9,7 +9,8 @@ export function useToolSetup() {
   const { connectors } = useConnectors();
   const { toast } = useApp();
   const [turnOn, turning] = useTurnOn();
-  const [setup, setSetup] = useState<{ name: string; ready: (name: string) => void }>();
+  const serial = useRef(0);
+  const [setup, setSetup] = useState<{ id: number; name: string; ready: (name: string) => void }>();
   /** `ready` gets the name it is saved under. True when there is nothing to do. */
   const prepare = (name: string | undefined, ready: (name: string) => void): boolean => {
     const needs = toolNeeds(name, connectors);
@@ -22,18 +23,19 @@ export function useToolSetup() {
         toast(`${toolOf(name, connectors).label} is on.`);
         ready(name);
       });
-    else setSetup({ name, ready });
+    else setSetup({ id: ++serial.current, name, ready });
     return false;
   };
   const dialog: ReactNode = setup && (
     <IntegrationSetup
+      key={setup.id}
       name={setup.name}
-      onDone={(saved) => {
-        setSetup(undefined);
-        toast(`${toolOf(saved, connectors).label} connected.`);
-        setup.ready(saved);
+      onDone={(saved, enabled) => {
+        setSetup((current) => (current === setup ? undefined : current));
+        toast(`${toolOf(saved, connectors).label} ${enabled ? 'connected' : 'saved'}.`);
+        if (enabled) setup.ready(saved);
       }}
-      onClose={() => setSetup(undefined)}
+      onClose={() => setSetup((current) => (current === setup ? undefined : current))}
     />
   );
   return { connectors, prepare, dialog };

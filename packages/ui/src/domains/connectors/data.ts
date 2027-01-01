@@ -85,8 +85,7 @@ export function useConnectorSwitches() {
   );
 }
 
-/** A test's state: running, or what it found. Kept for the app's lifetime, per connector name. */
-export type CheckState = 'testing' | ConnectorCheck;
+/** A form test that could not reach the daemon. */
 const failed = (e: unknown): ConnectorCheck => ({
   ok: false,
   kind: 'unreachable',
@@ -101,10 +100,10 @@ export function createConnectorActivity(api: LiveApi) {
     name: string;
     revision: string;
     connected: boolean;
+    enabled: boolean;
   }
-  let checks: ReadonlyMap<string, CheckState> = new Map();
+  let checks: ReadonlyMap<string, ConnectorCheck> = new Map();
   const receipts = new Map<string, Receipt>();
-  const pending = new Map<string, Promise<ConnectorCheck>>();
   const responding = new Map<string, symbol>();
   let known: Map<string, string | undefined> | undefined;
   const configOf = (list: Connector[]) => new Map(list.map((c) => [c.name, c.revision]));
@@ -114,7 +113,6 @@ export function createConnectorActivity(api: LiveApi) {
   };
   api.onState(() => {
     checks = new Map();
-    pending.clear();
     responding.clear();
     receipts.clear();
     known = undefined;
@@ -124,14 +122,12 @@ export function createConnectorActivity(api: LiveApi) {
     const next = configOf(list);
     if (!known) {
       checks = new Map();
-      pending.clear();
     } else {
       const changed = new Set([...known.keys(), ...next.keys()]);
       for (const name of changed) {
         if (known.get(name) === next.get(name)) changed.delete(name);
       }
       checks = new Map([...checks].filter(([name]) => !changed.has(name)));
-      for (const name of changed) pending.delete(name);
     }
     known = next;
     for (const [sessionId, receipt] of receipts) {
@@ -144,7 +140,6 @@ export function createConnectorActivity(api: LiveApi) {
     if (receipts.delete(sessionId)) publish();
   });
   const record = (name: string, result: ConnectorCheck) => {
-    pending.delete(name);
     checks = new Map(checks).set(name, result);
     publish();
   };
@@ -160,7 +155,11 @@ export function createConnectorActivity(api: LiveApi) {
     observe: (list: Connector[]) => {
       known ??= configOf(list);
     },
-    async respond(sessionId: string, id: string, setup?: { draft: ConnectorDraft; check: ConnectorCheck }) {
+    async respond(
+      sessionId: string,
+      id: string,
+      setup?: { draft: ConnectorDraft; check: ConnectorCheck | undefined },
+    ) {
       const request = Symbol();
       responding.set(sessionId, request);
       try {
@@ -175,25 +174,18 @@ export function createConnectorActivity(api: LiveApi) {
           responding.get(sessionId) === request &&
           known?.get(saved.name) === saved.revision
         ) {
-          receipts.set(sessionId, { name: saved.name, revision: saved.revision, connected: setup.check.ok });
+          receipts.set(sessionId, {
+            name: saved.name,
+            revision: saved.revision,
+            connected: setup.check?.ok ?? false,
+            enabled: setup.draft.enabled,
+          });
           publish();
         }
         return true;
       } finally {
         if (responding.get(sessionId) === request) responding.delete(sessionId);
       }
-    },
-    test: (name: string): Promise<ConnectorCheck> => {
-      const current = pending.get(name);
-      if (current) return current;
-      const task = api.call('connectors.test', { name }).catch(failed);
-      pending.set(name, task);
-      checks = new Map(checks).set(name, 'testing');
-      publish();
-      void task.then((result) => {
-        if (pending.get(name) === task) record(name, result);
-      });
-      return task;
     },
   };
 }
@@ -237,8 +229,9 @@ export function useConnectorProposal(sessionId: string) {
   const activity = useConnectorActivity();
   const { value } = useLiveValue(connectorProposalsStore);
   const receipt = useSyncExternalStore(activity.watch, () => activity.receipt(sessionId));
-  const [respond, busy] = useAction((id: string, setup?: { draft: ConnectorDraft; check: ConnectorCheck }) =>
-    activity.respond(sessionId, id, setup),
+  const [respond, busy] = useAction(
+    (id: string, setup?: { draft: ConnectorDraft; check: ConnectorCheck | undefined }) =>
+      activity.respond(sessionId, id, setup),
   );
   return { proposal: value?.find((p) => p.sessionId === sessionId), receipt, respond, busy };
 }

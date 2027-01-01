@@ -43,7 +43,7 @@ export function ApiKeyForm({
         // biome-ignore lint/a11y/noAutofocus: it opens from its own button
         autoFocus={!!onClose}
         aria-label="API key"
-        placeholder="Paste your API key"
+        placeholder="API key"
         value={key}
         disabled={busy}
         aria-invalid={wrong || undefined}
@@ -69,11 +69,11 @@ export function ApiKeyForm({
         </button>
       )}
       <a className="key-form-link" href={spec.url} target="_blank" rel="noopener noreferrer">
-        Get a key
+        Get key
       </a>
       {wrong && (
         <p className="key-form-note bad-t" role="alert" id={note}>
-          That doesn’t look like an API key.
+          Invalid API key.
         </p>
       )}
       {spec.endsSignIn && signedIn && <p className="key-form-note">Signs you out of your account.</p>}

@@ -1,6 +1,6 @@
 import type { SkillInfo } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
-import { callName, skillKey } from './data.ts';
+import { skillKey } from './data.ts';
 
 const skill = (p: Partial<SkillInfo>): SkillInfo =>
   ({
@@ -14,11 +14,6 @@ const skill = (p: Partial<SkillInfo>): SkillInfo =>
   }) as SkillInfo;
 
 describe('skills', () => {
-  it('calls a plugin skill by plugin:name and the others by name', () => {
-    expect(callName(skill({}))).toBe('/review');
-    expect(callName(skill({ source: 'plugin', plugin: 'gh' }))).toBe('/gh:review');
-  });
-
   it('keys a skill by scope, source, plugin and name so same-named skills stay apart', () => {
     expect(skillKey(skill({}))).not.toBe(skillKey(skill({ scope: 'repo' })));
     expect(skillKey(skill({ source: 'plugin', plugin: 'a' }))).not.toBe(

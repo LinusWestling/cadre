@@ -34,7 +34,7 @@ workspace code. Domain data and wire contracts live here; product behavior stays
 | `desktop.ts` | Electron bridge contracts for appearance, updates and menu events, plus daemon-to-Electron keep-awake and login messages. |
 | `crashReport.ts` | Bounded local error data for the desktop preload and utility process. Main owns the Sentry payload. |
 | `git.ts` | Repositories, branches, status, diffs, history, stashes, conflicts, worktrees and editor file types. |
-| `harnesses.ts` | `HARNESSES` CLI capabilities plus install/login command helpers. |
+| `harnesses.ts` | `HARNESSES` CLI capabilities, key removal effects and install/login command helpers. |
 | `knowledge.ts` | Agent tools/MCP capabilities, sanitized discovery drafts and memory entries/types. |
 | `mcpToml.ts` | Reads Codex-style MCP tables for discovery and manual paste. |
 | `connectors.ts` | The MCP servers a user connected, their one switch and their launch eligibility. Shared checks require no credential values. |

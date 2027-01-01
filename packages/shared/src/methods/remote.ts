@@ -11,6 +11,7 @@ import type {
   ConnectStatus,
   PairedDevice,
   PairingInvitation,
+  PendingPairing,
   RemoteProviderInfo,
   RemoteStatus,
 } from '../domain/system.ts';
@@ -54,8 +55,8 @@ export const remoteMethods = {
       .object({
         provider: z.enum(['tailscale', 'cloudflare']),
         hostname: z.string().max(253).optional(),
-        /** Cloudflare: the email the Access policy allows (shown in setup; the policy lives in Cloudflare). */
-        accessEmail: z.email().max(254).optional(),
+        /** Cloudflare setup instructions only. Null clears the saved email. */
+        accessEmail: z.email().max(254).nullish(),
       })
       .strict(),
     'desktop',
@@ -64,6 +65,8 @@ export const remoteMethods = {
   'remote.providers': def<RemoteProviderInfo[]>()(empty, 'desktop'),
   /** A new invitation over Tailscale or Cloudflare. The previous one stops working. */
   'pairing.start': def<PairingInvitation>()(z.strictObject({ typed: z.literal(true).optional() }), 'desktop'),
+  /** Recover unresolved word checks when the desktop reconnects. */
+  'pairing.list': def<PendingPairing[]>()(empty, 'desktop'),
   /** Desktop compares the words with the phone's screen (ob-pair step 3). */
   'pairing.confirm': def<null>()(
     z.object({ pairingId: z.string().min(1).max(64), accept: z.boolean() }).strict(),

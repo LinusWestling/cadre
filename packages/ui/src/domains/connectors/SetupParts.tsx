@@ -6,7 +6,7 @@ export function SetupFailure({ check, saveFailed }: { check: ConnectorCheck | nu
   if (saveFailed)
     return (
       <div className="cn-check bad" role="alert">
-        Not saved. Your setup is still here.
+        Couldn’t save integration.
       </div>
     );
   if (!check || check.ok) return null;
@@ -36,12 +36,12 @@ export function SetupFooter({
   /** The server only wants a sign-in, which the agent does. */
   signIn: boolean;
   disabled?: boolean;
-  lead?: React.ReactNode;
+  lead?: ((disabled: boolean) => React.ReactNode) | undefined;
   onClose: () => void;
 }) {
   return (
     <>
-      {lead}
+      {lead?.(phase === 'saving')}
       <span className="sp" />
       <button type="button" className="btn" disabled={phase === 'saving'} onClick={onClose}>
         Cancel
@@ -61,18 +61,18 @@ export function SetupFooter({
             : signIn
               ? 'Save anyway'
               : saveFailed || (check && !check.ok)
-                ? 'Try again'
+                ? 'Retry'
                 : label}
       </button>
     </>
   );
 }
 
-export function SetupInChat({ onClick }: { onClick: () => void }) {
+export function SetupInChat({ onClick, disabled }: { onClick: () => void; disabled: boolean }) {
   return (
-    <button type="button" className="btn ghost" onClick={onClick}>
+    <button type="button" className="btn ghost" onClick={onClick} disabled={disabled}>
       <Icon name="agent" size="s" />
-      Set up in chat
+      Use chat
     </button>
   );
 }

@@ -73,3 +73,12 @@ it('never asks a command or an sse address a second time', async () => {
     expect(result, draft.transport).toEqual({ draft, check: notMcp });
   }
 });
+
+it('does not probe disabled commands or endpoints', async () => {
+  const { asked, test } = tester(ok);
+  for (const draft of [local, remote]) {
+    const off = { ...draft, enabled: false };
+    await expect(testSetup(off, test)).resolves.toEqual({ draft: off, check: undefined });
+  }
+  expect(asked).toEqual([]);
+});

@@ -1,10 +1,11 @@
 import { type AgentBackendInfo, type BackendId, PROVIDERS, type ProviderId } from '@aieditor/shared';
 import { type ReactNode, useState } from 'react';
-import { Avatar, Icon } from '../../design/Icon.tsx';
-import { Disclosure } from '../../design/layout.tsx';
+import { Avatar } from '../../design/Icon.tsx';
+import { Disclosure, SettingsRow } from '../../design/layout.tsx';
+import { ConfirmModal } from '../../design/Modal.tsx';
 import { ConnectButtons, ConnectHint, type useConnect } from '../../domains/agents/AgentConnect.tsx';
 import { ApiKeyForm } from '../../domains/agents/ApiKeyForm.tsx';
-import { useSetApiKey } from '../../domains/agents/data.ts';
+import { apiKeyRemoval, useSetApiKey } from '../../domains/agents/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { connectionLabel, connectionWays, type Way } from './connections.ts';
 import './connection.css';
@@ -21,57 +22,49 @@ export function Connection({
   provider: ProviderId;
   agents: ReadonlyMap<BackendId, AgentBackendInfo>;
   connect: ReturnType<typeof useConnect>;
-  options: (id: BackendId) => ReactNode;
+  options: (id: BackendId, variant: (typeof KIND)[keyof typeof KIND] | undefined) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const [shown, setShown] = useState<BackendId>();
   const { label, backends } = PROVIDERS[provider];
   const ways = connectionWays(provider, agents);
   const wait = connect.wait && backends.includes(connect.wait.backend) ? connect.wait : null;
   const status =
     wait && !wait.error ? (wait.kind === 'install' ? 'Installing…' : 'Signing in…') : connectionLabel(ways);
-  const connected = ways.some((way) => way.active);
   // A command that runs, or failed, stays in sight.
   const expanded = open || !!wait;
   return (
     <div className="agent-conn" data-testid={`agent-${provider}`}>
-      <button
-        type="button"
-        className="it agent-conn-hd"
-        aria-expanded={expanded}
-        onClick={() => setOpen(!expanded)}
+      <Disclosure
+        label={
+          <span className="row gap-2">
+            <Avatar provider={provider} />
+            {label}
+          </span>
+        }
+        meta={status}
+        warn={!!wait?.error || !!wait?.stalled || ways.some((way) => way.refused)}
+        open={expanded}
+        onToggle={() => setOpen(!expanded)}
       >
-        <Avatar provider={provider} />
-        <b className="grow">{label}</b>
-        <span className={connected ? 't2' : 't3'}>{status}</span>
-        <Icon name={expanded ? 'cd' : 'cr'} size="s" />
-      </button>
-      {expanded && (
-        <div className="agent-conn-bd">
-          {ways.map((way) => (
-            <WayRow
-              key={way.kind}
-              way={way}
-              connect={connect}
-              ownCli={way.kind === 'account' || way.backend !== ways[0].backend}
-            />
-          ))}
-          {backends.map((id) => (
-            <Disclosure
-              key={id}
-              label={
-                backends.length > 1
-                  ? `${KIND[id === ways[0].backend ? 'account' : 'api-key']} options`
-                  : 'Options'
-              }
-              open={shown === id}
-              onToggle={() => setShown(shown === id ? undefined : id)}
-            >
-              {options(id)}
-            </Disclosure>
-          ))}
-        </div>
-      )}
+        {ways.map((way) => (
+          <WayRow
+            key={way.kind}
+            way={way}
+            connect={connect}
+            ownsConnection={way.kind === 'account' || way.backend !== ways[0].backend}
+          />
+        ))}
+        {backends.map((id) => {
+          const variant =
+            backends.length > 1 ? KIND[id === ways[0].backend ? 'account' : 'api-key'] : undefined;
+          return (
+            <div key={id} className="agent-settings">
+              {variant && <h4 className="settings-block m0 sm">{variant} settings</h4>}
+              {options(id, variant)}
+            </div>
+          );
+        })}
+      </Disclosure>
     </div>
   );
 }
@@ -79,44 +72,70 @@ export function Connection({
 function WayRow({
   way,
   connect,
-  ownCli,
+  ownsConnection,
 }: {
   way: Way;
   connect: ReturnType<typeof useConnect>;
   /** Its CLI is installed and signed in from this line, not from the one above. */
-  ownCli: boolean;
+  ownsConnection: boolean;
 }) {
   const { api } = useApp();
   const [adding, setAdding] = useState(false);
+  const [confirmRemoval, setConfirmRemoval] = useState(false);
   const [setKey, busy] = useSetApiKey();
   const { backend, info, action, removable } = way;
+  const removal = backend && apiKeyRemoval(backend);
   const desktop = api.role === 'desktop';
   // A command keeps its Stop and its hint until it ends, also when a check already found what it installed.
-  const running = ownCli && !!backend && connect.wait?.backend === backend;
+  const running = ownsConnection && !!backend && connect.wait?.backend === backend;
   return (
     <>
-      <div className="agent-conn-way" data-testid={`way-${way.kind}`}>
-        <span className="t2">{KIND[way.kind]}</span>
-        <span className={`grow${way.active ? '' : ' t3'}`}>{way.text}</span>
-        {(action === 'connect' || running) && <ConnectButtons info={info} connect={connect} compact quiet />}
+      <SettingsRow
+        label={KIND[way.kind]}
+        hint={<span className={way.refused ? 'warn-t' : undefined}>{way.text}</span>}
+        testId={`way-${way.kind}`}
+      >
+        {(action === 'connect' || running) && <ConnectButtons info={info} connect={connect} />}
         {action === 'add-key' && desktop && !adding && (
-          <button type="button" className="btn sm" onClick={() => setAdding(true)} data-testid="add-key">
+          <button
+            type="button"
+            className="btn sm"
+            onClick={() => setAdding(true)}
+            aria-label="Add API key"
+            data-testid="add-key"
+          >
             Add key
           </button>
         )}
-        {removable && desktop && backend && (
+        {removable && desktop && backend && removal && (
           <button
             type="button"
             className="btn sm"
             disabled={busy}
             aria-busy={busy}
-            onClick={() => void setKey(backend, null)}
+            onClick={() => {
+              if (removal.confirmation) setConfirmRemoval(true);
+              else void setKey(backend, null);
+            }}
             data-testid="remove-key"
           >
-            {busy ? 'Removing…' : 'Remove'}
+            {removal.label}
           </button>
         )}
-      </div>
+      </SettingsRow>
+      {confirmRemoval && backend && removal?.confirmation && (
+        <ConfirmModal
+          title="Remove API key?"
+          body={removal.confirmation}
+          confirmLabel={removal.label}
+          danger
+          busy={busy}
+          onCancel={() => setConfirmRemoval(false)}
+          onConfirm={async () => {
+            if (await setKey(backend, null)) setConfirmRemoval(false);
+          }}
+        />
+      )}
       {adding && action === 'add-key' && backend && (
         <ApiKeyForm
           backend={backend}
