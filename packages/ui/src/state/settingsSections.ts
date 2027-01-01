@@ -1,38 +1,19 @@
-import { APP_NAME } from '@aieditor/shared';
-
+/** Id, icon, name and navigation group of every Settings page. */
 export const SETTINGS_SECTIONS = [
-  ['agents', 'agent', 'Agents & models', 'Manage the agents available on this computer.', 'Agents'],
-  ['approvals', 'shield', 'Approvals', 'Choose when agents ask before taking action.', 'Agents'],
-  [
-    'limits',
-    'clock',
-    'Limits & resources',
-    `Control how much work ${APP_NAME} runs on this computer.`,
-    'Agents',
-  ],
-  [
-    'knowledge',
-    'skill',
-    'Skills & guidance',
-    `Choose what agents know and how ${APP_NAME} guides them.`,
-    'Tools & guidance',
-  ],
-  [
-    'integrations',
-    'link',
-    'Integrations',
-    'Tools and services your agents can use, in chats and automations.',
-    'Tools & guidance',
-  ],
-  ['remote', 'phone', 'Remote & devices', 'Connect another device to this computer.', 'Devices'],
-  ['notifications', 'bell', 'Notifications', 'Get a push alert when your work needs attention.', 'Devices'],
-  ['appearance', 'sun', 'Appearance', `Choose how ${APP_NAME} looks on this computer.`, 'Application'],
-  ['faq', 'help', 'Help', 'Answers about tasks, model recommendations and prompts.', 'Application'],
+  ['agents', 'agent', 'Agents & models', 'Agents'],
+  ['approvals', 'shield', 'Approvals', 'Agents'],
+  ['limits', 'clock', 'Limits & resources', 'Agents'],
+  ['knowledge', 'skill', 'Skills & guidance', 'Tools & guidance'],
+  ['integrations', 'link', 'Integrations', 'Tools & guidance'],
+  ['remote', 'phone', 'Remote & devices', 'Devices'],
+  ['notifications', 'bell', 'Notifications', 'Devices'],
+  ['appearance', 'sun', 'Appearance', 'Application'],
+  ['faq', 'help', 'Help', 'Application'],
 ] as const;
 
-export const SETTINGS_GROUPS = [...new Set(SETTINGS_SECTIONS.map((section) => section[4]))].map((label) => ({
+export const SETTINGS_GROUPS = [...new Set(SETTINGS_SECTIONS.map((section) => section[3]))].map((label) => ({
   label,
-  sections: SETTINGS_SECTIONS.filter((section) => section[4] === label),
+  sections: SETTINGS_SECTIONS.filter((section) => section[3] === label),
 }));
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number][0];

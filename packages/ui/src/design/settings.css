@@ -3,7 +3,7 @@
   padding: var(--s3);
 }
 .settings-nav-group + .settings-nav-group { margin-top: var(--s4); }
-.settings-nav-group h3, .settings-path {
+.settings-nav-group h3 {
   color: var(--text-2);
   font-size: var(--t-sm);
   font-weight: 500;
@@ -67,10 +67,7 @@
   height: auto;
   text-align: center;
 }
-.settings-hd { display: grid; gap: var(--s1); }
-.settings-path { font-family: var(--mono); font-size: var(--t-xs); }
-.settings-hd h2 { margin: var(--s1) 0 0; color: var(--text); font-size: var(--t-2xl); font-weight: 600; line-height: 1.2; }
-.settings-hd .t3 { color: var(--text-2); font-size: var(--t-md); }
+.settings-hd h2 { margin: 0; color: var(--text); font-size: var(--t-2xl); font-weight: 600; line-height: 1.2; }
 .settings-group { min-width: 0; overflow-wrap: anywhere; }
 .settings-group h3 { margin: 0; font-size: var(--t-lg); font-weight: 600; }
 .settings-group > :is(h3, .settings-group-hd) { margin-bottom: var(--s2); }
