@@ -13,7 +13,6 @@ import type {
   SessionTask,
 } from '../domain/agents.ts';
 import { TASK_LIMITS } from '../domain/agents.ts';
-import { CONNECTOR_NAME_RE } from '../domain/connectors.ts';
 import type { GitOpResult } from '../domain/git.ts';
 import { API_KEY_RE } from '../domain/harnesses.ts';
 import type { PreviewItem } from '../domain/system.ts';
@@ -133,12 +132,8 @@ export const sessionMethods = {
       .object({
         repoId,
         provider: providerId,
-        connectorScope: z
-          .strictObject({
-            automation: z.boolean(),
-            names: z.array(z.string().regex(CONNECTOR_NAME_RE)).max(32),
-          })
-          .optional(),
+        /** Ignored. A window still open from before integrations stopped being a choice sends it. */
+        connectorScope: z.unknown().optional(),
         backend: backendId.optional(),
         mode: approvalMode.optional(),
         /** `main` checkout, a `new` worktree, or an existing worktree path. */

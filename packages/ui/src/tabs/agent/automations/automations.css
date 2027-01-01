@@ -6,10 +6,21 @@
   overflow-wrap: anywhere;
   container: automations / inline-size;
 }
+.automations:has(> .auto-editor) {
+  display: flex;
+  flex-direction: column;
+  scrollbar-gutter: stable both-edges;
+}
 .auto-wrap {
   max-width: 768px;
   margin-inline: auto;
   padding: 22px var(--s6) 40px;
+}
+.auto-editor {
+  width: 100%;
+  flex: none;
+  margin-block: auto;
+  padding-block: var(--s6);
 }
 .automations h1 {
   font-size: var(--t-xl);
@@ -214,6 +225,15 @@
 }
 .auto-pills > span {
   display: inline-flex;
+}
+.auto-editor .auto-pills button.ag-picker {
+  background: var(--btn);
+  border: var(--btn-bd);
+  font-size: var(--t-sm);
+  padding-inline: 9px;
+}
+.auto-editor .auto-pills .ag-picker .ell {
+  font-size: inherit;
 }
 .auto-pills .auto-tool {
   padding-inline: 9px;
@@ -524,6 +544,9 @@
 @container automations (max-width: 560px) {
   .auto-wrap {
     padding: var(--s4) var(--s4) var(--s8);
+  }
+  .auto-editor {
+    padding-block: var(--s4);
   }
   .auto-first > form {
     padding: 0 14px var(--s4);

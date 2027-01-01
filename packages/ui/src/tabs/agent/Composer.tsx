@@ -162,7 +162,8 @@ export const Composer = forwardRef<
   }, [draftKey, p.keepDraftUntilSent, showRecoveredDraft]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: tell the failed-send rows about text changes
   useEffect(draftTextChanged, [text]);
-  // What the floating menus are placed next to: the skills by the whole composer, the modes by their pill.
+  // What the floating menus are placed next to: the skills by the slash or button that opened them, the modes by
+  // their pill.
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [modeBox, setModeBox] = useState<HTMLSpanElement | null>(null);
   const [modeOpen, setModeOpen] = useState(false);
@@ -178,6 +179,14 @@ export const Composer = forwardRef<
   const matches = typing && trig && slashOff !== text ? slashMatches(skills, p.provider, trig.query) : null;
   // Mid-sentence, a slash that matches nothing (a path, "x /y") gets no "no skill matches" pop-up.
   const slashItems = matches && (matches.length || trig?.start === 0 || trig?.query === '') ? matches : null;
+  const slashOpen = slashItems !== null;
+  const skillsButton = useRef<HTMLButtonElement>(null);
+  const [slashMark, setSlashMark] = useState<HTMLSpanElement | null>(null);
+  const [byButton, setByButton] = useState(false);
+  useEffect(() => {
+    if (!slashOpen) setByButton(false);
+  }, [slashOpen]);
+  const slashFrom = byButton ? skillsButton.current : slashMark;
   const slashListId = useId();
   const activeSlash = Math.min(slashAt, (slashItems?.length ?? 0) - 1);
   // biome-ignore lint/correctness/useExhaustiveDependencies: back to the first match as the query changes
@@ -186,6 +195,7 @@ export const Composer = forwardRef<
   const tokens = useMemo(() => skillTokens(text, known), [text, known]);
   const ta = useRef<HTMLTextAreaElement>(null);
   const mirror = useRef<HTMLDivElement>(null);
+  const slashLayer = useRef<HTMLDivElement>(null);
   // Where the caret goes after an edit made here (applied once React has written the new value).
   const nextCaret = useRef<number | null>(null);
   const edit = (e: TextEdit) => {
@@ -236,14 +246,16 @@ export const Composer = forwardRef<
       ta.current?.focus();
     },
   }));
-  // The chip layer lies exactly under the textarea's text: same box, same scroll.
+  // Both layers follow the textarea's box and scroll position.
   const syncMirror = () => {
     const el = ta.current;
-    const m = mirror.current;
-    if (!el || !m) return;
-    m.style.width = `${el.clientWidth}px`;
-    m.style.height = `${el.clientHeight}px`;
-    m.scrollTop = el.scrollTop;
+    if (!el) return;
+    for (const m of [mirror.current, slashLayer.current]) {
+      if (!m) continue;
+      m.style.width = `${el.clientWidth}px`;
+      m.style.height = `${el.clientHeight}px`;
+      m.scrollTop = el.scrollTop;
+    }
   };
   // Native field sizing reflows when an inspector opens. Older browsers resize on edits.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the text changes
@@ -260,16 +272,17 @@ export const Composer = forwardRef<
     nextCaret.current = null;
   }, [text]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-align after the text or its chips change
-  useLayoutEffect(syncMirror, [text, tokens]);
+  useLayoutEffect(syncMirror, [text, tokens, slashOpen]);
   const hasTokens = tokens.length > 0;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: watch the box only while chips are drawn
+  const hasMirror = hasTokens || slashOpen;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: observe while either layer is mounted
   useEffect(() => {
     const el = ta.current;
-    if (!hasTokens || !el || typeof ResizeObserver === 'undefined') return;
+    if (!hasMirror || !el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(syncMirror);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [hasTokens]);
+  }, [hasMirror]);
   // Optimistic send: the box empties at once and the chat shows the message as pending. `onSend` resolves
   // false when it did not go out (RPC error, timeout, lost socket): the text and images come back below anything
   // typed meanwhile, and the chat keeps the failed send with Retry.
@@ -381,9 +394,10 @@ export const Composer = forwardRef<
         </div>
       )}
       {imgErr && <div className="xs t2 ag-attach-err">{imgErr}</div>}
-      {slashItems && box && (
+      {slashItems && box && slashFrom && (
         <SlashMenu
           anchor={box}
+          from={slashFrom}
           id={slashListId}
           items={slashItems}
           provider={p.provider}
@@ -395,6 +409,16 @@ export const Composer = forwardRef<
       )}
       <div className={`ag-cmp-field${hasTokens ? ' has-tok' : ''}`}>
         {hasTokens && <TokenLayer ref={mirror} text={text} tokens={tokens} />}
+        {slashOpen && trig && (
+          // The same text in the same box, unseen: where the typed slash is on screen.
+          <div ref={slashLayer} className="ag-cmp-mirror ag-slash-layer" aria-hidden="true">
+            {text.slice(0, trig.start)}
+            <span key={trig.start} ref={setSlashMark}>
+              /
+            </span>
+            {`${text.slice(trig.start + 1)}\u200b`}
+          </div>
+        )}
         <TextArea
           ref={ta}
           placeholder={ph ?? p.placeholder}
@@ -507,6 +531,7 @@ export const Composer = forwardRef<
               </span>
             )}
             <IconButton
+              ref={skillsButton}
               icon="slash"
               label="Skills"
               title={p.controlsLocked ?? 'Skills (type / in the box)'}
@@ -515,10 +540,11 @@ export const Composer = forwardRef<
               disabled={!!p.controlsLocked}
               className={p.controlsLocked ? 'ag-locked' : undefined}
               data-testid="slash-btn"
-              // Keep the text: a `/` goes in at the caret (as its own word) and the menu opens there.
+              // Keep the text: a `/` goes in at the caret (as its own word) and the menu opens at this button.
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 setSlashOff(null);
+                setByButton(true);
                 const el = ta.current;
                 const from = el ? el.selectionStart : text.length;
                 const to = el ? el.selectionEnd : text.length;

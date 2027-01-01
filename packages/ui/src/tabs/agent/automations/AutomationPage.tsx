@@ -54,7 +54,7 @@ export function AutomationPage({
   const next = existing && !existing.on ? null : draftNextTime(draft.schedule, now, existing?.job);
   return (
     <form
-      className="auto-wrap"
+      className="auto-wrap auto-editor"
       onSubmit={(e) => {
         e.preventDefault();
         if (!busy) onSubmit();

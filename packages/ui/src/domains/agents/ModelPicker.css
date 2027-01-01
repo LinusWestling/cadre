@@ -75,9 +75,6 @@ button.ag-picker > span {
   padding: 0;
   white-space: nowrap;
 }
-.ag-ml-group.off {
-  opacity: 0.55;
-}
 .ag-ml-note {
   padding: 2px var(--s2) var(--s2);
   font-size: var(--t-xs);

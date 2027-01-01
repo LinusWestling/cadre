@@ -69,6 +69,9 @@ it.skipIf(!chrome && !required)(
     expect(stdout).toContain('data-chat-copy="true"');
     // Names the steps that failed.
     expect(/data-tasks="([^"]*)"/.exec(stdout)?.[1]).toBe('true');
+    for (const attr of ['centered', 'pill-size', 'scroll']) {
+      expect.soft(stdout.match(new RegExp(`data-editor-${attr}="([^"]*)"`))?.[1], attr).toBe('true');
+    }
     expect(stdout).toContain('data-picker="true"');
     expect(stdout).toContain('data-connect="true"');
     expect(stdout).toContain('data-saved="true"');

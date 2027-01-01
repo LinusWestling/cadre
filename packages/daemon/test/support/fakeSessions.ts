@@ -101,12 +101,9 @@ export class FakeSessionRegistry implements SessionRegistry {
     const now = new Date().toISOString();
     const backend = req.backend ?? defaultBackend(req.provider);
     const root = req.taskRepoId ?? parent?.taskRepoId;
-    const source = parent ?? (req.handoffFromId ? this.get(req.handoffFromId) : undefined);
-    const connectorScope = req.connectorScope ?? source?.connectorScope;
     const summary: SessionSummary = {
       id: randomUUID(),
       repoId: req.repoId,
-      ...(connectorScope ? { connectorScope } : {}),
       ...(root && root !== req.repoId ? { taskRepoId: root } : {}),
       worktreePath: req.cwd,
       provider: req.provider,
@@ -339,10 +336,10 @@ export class FakeSessionRegistry implements SessionRegistry {
   }
   setUsageListener(): void {}
   /** The connectors reader, as the connectors module set it. */
-  mcpServers: ((scope?: SessionSummary['connectorScope']) => Promise<McpServerLaunch[]>) | null = null;
+  mcpServers: (() => Promise<McpServerLaunch[]>) | null = null;
   setCheckoutRecovery() {}
   setIntegrations(fn: ReadIntegrations): void {
-    this.mcpServers = (scope) => fn(scope);
+    this.mcpServers = fn;
   }
   observeUsage(): void {}
   setHubLimitReader(_read: HubLimitFor): void {}

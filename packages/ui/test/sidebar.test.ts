@@ -17,21 +17,31 @@ const chrome = [
 
 // Mount the real hook, controls and portal with a disposable profile. No daemon or agent.
 it.skipIf(!chrome)(
-  'restores folds, dispatches the plus actions and keeps the workspace tooltip reachable',
+  'restores folds, dispatches the plus actions and opens a menu at the slash, up or down by the room below',
   async () => {
     if (!chrome) return;
     const dir = await mkdtemp(path.join(tmpdir(), 'sidebar-interactions-'));
     try {
       await build({
         configFile: false,
+        resolve: {
+          alias: [
+            {
+              find: /^(?:\.\.\/)+state\/app\.tsx$/,
+              replacement: fileURLToPath(new URL('./support/workspaceApp.ts', import.meta.url)),
+            },
+          ],
+        },
         logLevel: 'error',
         publicDir: false,
         define: { 'process.env.NODE_ENV': '"development"' },
         build: {
           outDir: dir,
+          emptyOutDir: false,
           lib: {
             entry: fileURLToPath(new URL('./support/sidebar.tsx', import.meta.url)),
             name: 'SidebarTest',
+            cssFileName: 'sidebar',
             formats: ['iife'],
             fileName: () => 'sidebar.js',
           },
@@ -40,7 +50,7 @@ it.skipIf(!chrome)(
       const page = path.join(dir, 'index.html');
       await writeFile(
         page,
-        '<!doctype html><body class="win app"><div id="root"></div><script src="./sidebar.js"></script>',
+        '<!doctype html><body class="win app" style="margin:0;height:600px;position:relative"><link rel="stylesheet" href="./sidebar.css"><div id="root"></div><script src="./sidebar.js"></script>',
       );
       const { stdout } = await promisify(execFile)(
         chrome,
@@ -60,7 +70,14 @@ it.skipIf(!chrome)(
       expect.soft(result.folds).toEqual([false, false, true]);
       expect.soft(result.events).toEqual(['new', [42, 72], result.below, result.below]);
       expect.soft(result.defaults).toEqual([false, false, false, true]);
-      expect(result).toMatchObject({ hovered: true, left: false, focused: true, escaped: true });
+      // The slash is 20px high, the menu gap is 6px, and the host ends at 600px.
+      expect.soft(result.menus).toEqual([
+        { top: `${60 + 20 + 6}px`, bottom: '' },
+        { top: '', bottom: `${600 - 500 + 6}px` },
+      ]);
+      expect.soft(result.slashVisibility).toBe('hidden');
+      expect.soft(result.slashFollowsResize).toBe(true);
+      expect.soft(result.slashResizeStopped).toBe(true);
     } finally {
       await rm(dir, { recursive: true, maxRetries: 3 });
     }

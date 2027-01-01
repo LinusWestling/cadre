@@ -36,6 +36,16 @@ export function providerStatus(
   return { backend: undefined, line: 'not installed', ok: false };
 }
 
+/** The model menu's harnesses: those that can start a session, and the one in use. */
+export function pickableProviders(
+  providers: ProviderId[],
+  current: ProviderId,
+  agents: AgentBackendInfo[] | null,
+  settings?: Pick<Settings, 'backends'>,
+): ProviderId[] {
+  return providers.filter((p) => p === current || providerStatus(p, agents, settings).ok);
+}
+
 /**
  * Whether one backend can start a session now: the rule `providerStatus` applies to a provider's best
  * backend, for the backend that is actually sent (a remembered one may be signed out while another backend

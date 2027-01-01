@@ -8,10 +8,9 @@ import {
 } from '@aieditor/shared';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAction } from '../../api/action.ts';
-import { IconButton, Segmented } from '../../design/controls.tsx';
+import { Segmented } from '../../design/controls.tsx';
 import type { Origin } from '../../design/motion.ts';
 import { Pane } from '../../design/Pane.tsx';
-import { PortalPopover } from '../../design/Popover.tsx';
 import { StatusNote } from '../../design/StatusNote.tsx';
 import type { useAgentList } from '../../domains/agents/data.ts';
 import { clampEffort } from '../../domains/agents/effort.ts';
@@ -35,14 +34,7 @@ import { useDefaultMode, useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { overlays, useOverlays } from '../../state/overlays.ts';
 import { Composer, type ComposerHandle, type ComposerImage } from './Composer.tsx';
-import {
-  newDraftKey,
-  readDraftConnections,
-  rememberDraftRepo,
-  unsentDraftRepo,
-  writeDraftConnections,
-} from './composerDraft.ts';
-import { DraftConnections } from './DraftConnections.tsx';
+import { newDraftKey, rememberDraftRepo, unsentDraftRepo } from './composerDraft.ts';
 import { DraftRepoPicker } from './DraftRepoPicker.tsx';
 import { draftRepoId, promptArrived } from './draftRepo.ts';
 import { YoloConfirm } from './Modes.tsx';
@@ -171,13 +163,6 @@ export function DraftChat({
   }, [integration, wantRepo]);
   const repoId = draftRepoId(pickedRepo ?? first.repoId ?? null, repos);
   const draftKey = integration?.key ?? newDraftKey(repoId);
-  const [connections, setConnections] = useState(() => readDraftConnections(draftKey));
-  // The composer's layout effect moves a draft to an empty destination before this runs.
-  useLayoutEffect(() => setConnections(readDraftConnections(draftKey)), [draftKey]);
-  const changeConnections = (names: string[] | undefined) => {
-    writeDraftConnections(draftKey, names);
-    setConnections(names);
-  };
   const reposKnown = repos.length > 0;
   useEffect(() => {
     if (reposKnown && !integration) rememberDraftRepo(repoId ?? null);
@@ -219,7 +204,6 @@ export function DraftChat({
         repoId,
         provider,
         backend: info.backend,
-        ...(connections ? { connectorScope: { automation: false, names: connections } } : {}),
         mode,
         worktree: ownWt ? ('new' as const) : ('main' as const),
         ...(model ? { model } : {}),
@@ -387,20 +371,18 @@ export function DraftChat({
               header={
                 <>
                   <DraftRepoPicker repoId={repoId} onPick={pickRepo} />
-                  <DraftConnections names={connections} change={changeConnections} />
                   {!folder && repoId && (
                     <Segmented
                       value={ownWt ? 'new' : 'main'}
                       ariaLabel="Where the task works"
+                      className="ag-cmp-where"
                       options={[
-                        { value: 'main', label: 'Real checkout' },
-                        { value: 'new', label: 'New worktree', icon: 'wt' },
+                        { value: 'main', label: 'Checkout' },
+                        { value: 'new', label: 'Worktree', icon: 'wt' },
                       ]}
                       onChange={(value) => setWt(value === 'new')}
                     />
                   )}
-                  {folder && <span className="chip">In the folder</span>}
-                  {mainBusy && !folder && <WorkspaceInfo ownWt={ownWt} />}
                 </>
               }
               blocked={
@@ -413,14 +395,7 @@ export function DraftChat({
                       : undefined
               }
               onUnsent={onUnsent}
-              {...(onDiscard
-                ? {
-                    onEscapeEmpty: () => {
-                      changeConnections(undefined);
-                      onDiscard();
-                    },
-                  }
-                : {})}
+              {...(onDiscard ? { onEscapeEmpty: onDiscard } : {})}
               onMode={(m) => (m === 'yolo' ? setYoloAsk(true) : chooseMode(m))}
               measureSend
               onSend={async (text, images, origin) => !busy && (await send(text, images, origin)) === true}
@@ -441,63 +416,5 @@ export function DraftChat({
         />
       )}
     </Pane>
-  );
-}
-
-export function WorkspaceInfo({ ownWt }: { ownWt: boolean }) {
-  const [open, setOpen] = useState(false);
-  const message = ownWt
-    ? 'Another session is working in the project folder'
-    : 'Another session is working here';
-  // The portal sits a few pixels away from the button. Allow the pointer to cross that gap.
-  const button = useRef<HTMLButtonElement>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const keepOpen = () => clearTimeout(timer.current);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const show = () => {
-    keepOpen();
-    setOpen(true);
-  };
-  const close = () => {
-    keepOpen();
-    setOpen(false);
-  };
-  const leave = () => {
-    keepOpen();
-    timer.current = setTimeout(() => {
-      if (!button.current?.matches(':focus-visible')) setOpen(false);
-    }, 200);
-  };
-  return (
-    <>
-      <IconButton
-        ref={button}
-        className="ag-cmp-busy"
-        icon="info"
-        label={message}
-        title={undefined}
-        ghost
-        size="s"
-        onMouseEnter={show}
-        onMouseLeave={leave}
-        onFocus={show}
-        onClick={show}
-        onBlur={close}
-      />
-      {open && (
-        <PortalPopover
-          className="ag-workspace-tip"
-          anchor={button.current}
-          width={260}
-          fit={70}
-          align="right"
-          onClose={close}
-        >
-          <div role="tooltip" className="sm" onMouseEnter={keepOpen} onMouseLeave={leave}>
-            {message}
-          </div>
-        </PortalPopover>
-      )}
-    </>
   );
 }

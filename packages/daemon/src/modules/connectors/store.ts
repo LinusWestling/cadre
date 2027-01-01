@@ -7,7 +7,6 @@ import {
   connectorEndpoint,
   HUB_MCP_NAME,
   type ParsedParams,
-  type SessionSummary,
   setupCommandProblem,
 } from '@aieditor/shared';
 import { fail } from '../../core/errors.ts';
@@ -47,22 +46,15 @@ export function toPublic(c: StoredConnector): Connector {
 }
 
 /** What a CLI is started with: the enabled connectors, values included. */
-export function toLaunch(
-  list: StoredConnector[],
-  scope?: SessionSummary['connectorScope'],
-): McpServerLaunch[] {
+export function toLaunch(list: StoredConnector[]): McpServerLaunch[] {
   const out: McpServerLaunch[] = [];
   for (const c of list) {
-    if (scope && !scope.names.includes(c.name)) continue;
     if (!canLaunchConnector(c)) continue;
     if (c.transport === 'stdio' && c.command)
       out.push({ name: c.name, transport: 'stdio', command: c.command, args: c.args ?? [], env: c.env });
     else if (c.transport !== 'stdio' && c.url)
       out.push({ name: c.name, transport: c.transport, url: c.url, headers: c.headers });
   }
-  // A name repeated in a scope is still that one server, not a missing one.
-  if (scope && out.length !== new Set(scope.names).size)
-    fail('forbidden', 'A selected integration is unavailable. Check Integrations.');
   return out;
 }
 

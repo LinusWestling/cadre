@@ -228,8 +228,6 @@ export interface RepoTaskSnapshot {
 export const TASK_LIMITS = { title: 200, criteria: 32, text: 500, evidence: 1000 } as const;
 
 export interface SessionSummary {
-  /** Absent uses the enabled interactive connections. Explicit subsets survive CLI restarts. */
-  connectorScope?: { automation: boolean; names: string[] };
   id: string;
   repoId: string;
   /** Checkout the agent runs in: the main checkout or its own worktree (D5). */
