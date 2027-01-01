@@ -60,6 +60,9 @@ export function registerIpc(d: IpcDeps): void {
   ipcMain.on('desktop:appVersion', (e) => {
     e.returnValue = d.appVersion;
   });
+  ipcMain.on('desktop:defaultTheme', (e) => {
+    e.returnValue = d.appearance.defaultTheme;
+  });
   ipcMain.on('desktop:readAppearance', (e) => {
     e.returnValue = d.appearance.readAppearance();
   });

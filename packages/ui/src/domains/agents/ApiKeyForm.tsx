@@ -8,12 +8,16 @@ export function ApiKeyForm({
   backend,
   signedIn = false,
   onClose,
+  onSaved,
+  compact = false,
 }: {
   backend: BackendId;
   /** An account is signed in, which some CLIs give up for a key. */
   signedIn?: boolean;
   /** Closes the form: after a save, or without one. Absent: it stays, with no Cancel. */
   onClose?: () => void;
+  onSaved?: () => void;
+  compact?: boolean;
 }) {
   const [key, setKey] = useState('');
   const note = useId();
@@ -31,6 +35,7 @@ export function ApiKeyForm({
         if (!API_KEY_RE.test(typed)) return setWrong(true);
         if (await save(backend, typed)) {
           setKey('');
+          onSaved?.();
           onClose?.();
         }
       }}
@@ -61,16 +66,18 @@ export function ApiKeyForm({
         aria-busy={busy}
         data-testid="save-key"
       >
-        {busy ? 'Saving…' : 'Save'}
+        {busy && !compact ? 'Saving…' : 'Save'}
       </button>
       {onClose && (
         <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>
           Cancel
         </button>
       )}
-      <a className="key-form-link" href={spec.url} target="_blank" rel="noopener noreferrer">
-        Get key
-      </a>
+      {!compact && (
+        <a className="key-form-link" href={spec.url} target="_blank" rel="noopener noreferrer">
+          Get key
+        </a>
+      )}
       {wrong && (
         <p className="key-form-note bad-t" role="alert" id={note}>
           Invalid API key.

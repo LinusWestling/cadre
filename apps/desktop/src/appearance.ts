@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { DEFAULT_DESKTOP_THEME, parseThemePref, type ThemePref } from '@aieditor/shared';
 
 const MAX_BYTES = 4 * 1024;
 
 export interface AppearanceStore {
+  defaultTheme: ThemePref;
   readAppearance(): string | null;
   saveAppearance(json: unknown): Promise<void>;
 }
@@ -34,13 +36,45 @@ async function loadAppearance(file: string): Promise<string | null> {
   }
 }
 
+/** Retain the first startup choice across launches, including one made before the daemon writes its log. */
+async function defaultThemeFor(userData: string): Promise<ThemePref> {
+  const marker = path.join(userData, 'appearance-default-theme');
+  const saved = await readFile(marker, 'utf8').catch(() => null);
+  if (saved === 'system' || saved === DEFAULT_DESKTOP_THEME) return saved;
+  // The single-instance lock can create userData on a fresh install. Only data written by an earlier
+  // daemon is evidence of an upgrade.
+  const legacy = (
+    await Promise.all(
+      ['settings.json', 'logs/daemon.log', 'logs/daemon.log.1'].map(async (name) =>
+        (await stat(path.join(userData, name)).catch(() => null))?.isFile(),
+      ),
+    )
+  ).some(Boolean);
+  const preference = legacy ? 'system' : DEFAULT_DESKTOP_THEME;
+  try {
+    await mkdir(userData, { recursive: true, mode: 0o700 });
+    await writeFile(marker, preference, { mode: 0o600, flush: true });
+  } catch {
+    // Appearance must still load on a read-only profile.
+  }
+  return preference;
+}
+
 /** One store per main process, initialized before the first renderer loads. */
-export async function createAppearanceStore(userData: string): Promise<AppearanceStore> {
+export async function createAppearanceStore(
+  userData: string,
+  applyTheme?: (theme: ThemePref) => void,
+): Promise<AppearanceStore> {
   const file = path.join(userData, 'appearance.json');
+  const defaultTheme = await defaultThemeFor(userData);
   let current = await loadAppearance(file);
+  const updateTheme = () =>
+    applyTheme?.(current === null ? defaultTheme : parseThemePref(JSON.parse(current).theme, 'system'));
+  updateTheme();
   let pending = Promise.resolve();
 
   return {
+    defaultTheme,
     readAppearance: () => current,
     async saveAppearance(json) {
       if (!isAppearanceJson(json)) throw new Error('Appearance must be a JSON object of at most 4 KiB');
@@ -56,6 +90,7 @@ export async function createAppearanceStore(userData: string): Promise<Appearanc
           throw error;
         }
         current = json;
+        updateTheme();
       });
       pending = write.catch(() => {});
       await write;

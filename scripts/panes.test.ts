@@ -32,7 +32,7 @@ it('leaves drawing a pane to the kit, so a screen cannot have one that moves', (
   const own = sources.filter((file) =>
     /(?<!(?:icon|name)=)(["'`])(?:[a-z][\w-]* )*panel(?=["'`$ ])/.test(read(file)),
   );
-  expect(own, 'use Pane from design/Pane.tsx').toEqual(['design/Pane.tsx', 'design/SetupPanel.tsx']);
+  expect(own, 'use Pane from design/Pane.tsx').toEqual(['design/Pane.tsx']);
   // The setup card moves, so only onboarding may use it.
   expect(screens.filter((file) => read(file).includes('SetupPanel'))).toEqual([]);
 });

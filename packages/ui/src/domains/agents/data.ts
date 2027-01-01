@@ -33,23 +33,20 @@ export interface Agents {
 
 export function useAgents(): Agents {
   const { api } = useApp();
-  const { value, loaded, loading, error, reload, set } = useLiveValue(agentStore);
+  const { value, loaded, loading, error, reload } = useLiveValue(agentStore);
   const recheck = useCallback(
     async (refreshModels = false) => {
-      let list = await api.call('agents.list', { refresh: true });
-      set(list);
-      if (refreshModels) {
-        await Promise.allSettled(
-          list
-            .filter((a) => a.installed && a.login.status !== 'signed-out')
-            .map((a) => refreshModelStore(api, a.backend)),
-        );
-        list = await api.call('agents.list', {});
-        set(list);
-      }
-      return list;
+      const store = agentStore(api);
+      const list = (await store.refresh(() => api.call('agents.list', { refresh: true }))) ?? [];
+      if (!refreshModels) return list;
+      await Promise.allSettled(
+        list
+          .filter((a) => a.installed && a.login.status !== 'signed-out')
+          .map((a) => refreshModelStore(api, a.backend)),
+      );
+      return (await store.reload()) ?? [];
     },
-    [api, set],
+    [api],
   );
   const byBackend = useMemo(() => {
     const m = new Map<BackendId, AgentBackendInfo>();

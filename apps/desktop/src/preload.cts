@@ -5,6 +5,7 @@ import type {
   CrashReportState,
   DesktopBridge,
   MenuEvent,
+  ThemePref,
   TitleBarOverlayColors,
   UpdateEvent,
 } from '@aieditor/shared';
@@ -37,6 +38,7 @@ const bridge = {
       if (crashGeneration) ipcRenderer.send('desktop:crash-error', crashGeneration, error);
     },
   }),
+  defaultTheme: ipcRenderer.sendSync('desktop:defaultTheme') as ThemePref,
   readAppearance: (): string | null => ipcRenderer.sendSync('desktop:readAppearance'),
   saveAppearance: (json: string): Promise<void> => ipcRenderer.invoke('desktop:saveAppearance', json),
   pickFolder: (purpose?: 'worktrees'): Promise<string | null> =>

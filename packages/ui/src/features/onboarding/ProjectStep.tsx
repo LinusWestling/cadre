@@ -7,6 +7,8 @@ import { duplicateProjectNames, projectBranchLabel } from '../../domains/onboard
 import { useApp } from '../../state/app.tsx';
 import { desktop } from '../../state/desktop.ts';
 
+import { SetupSteps } from './SetupSteps.tsx';
+
 export function ProjectStep({
   active = true,
   single = false,
@@ -69,7 +71,7 @@ export function ProjectStep({
     }
   }
 
-  return (
+  const panel = (
     <Pane className="setup-project" aria-labelledby={title}>
       <div className="setup-project-content">
         {!single && (
@@ -190,5 +192,13 @@ export function ProjectStep({
         )}
       </div>
     </Pane>
+  );
+  return single ? (
+    panel
+  ) : (
+    <div className="setup-step">
+      <SetupSteps step="project" />
+      {panel}
+    </div>
   );
 }

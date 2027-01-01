@@ -1,4 +1,4 @@
-import type { AgentBackendInfo, GitStatus } from '@aieditor/shared';
+import type { AgentBackendInfo, BackendId, GitStatus } from '@aieditor/shared';
 import { Activity, useEffect, useState } from 'react';
 import { useEvent, useRpc } from '../api/hooks.ts';
 import { useDialogFocus } from '../design/hooks/useDialogFocus.ts';
@@ -7,12 +7,11 @@ import { reducedMotion } from '../design/motion.ts';
 import { Pane, Panes } from '../design/Pane.tsx';
 import { LoginNotices } from '../domains/agents/LoginNotices.tsx';
 import { chooseSetupAgent } from '../domains/onboarding/data.ts';
-import { crashQuestion, needsSetup } from '../domains/onboarding/logic.ts';
 import { PreviewDock, usePreviewDock } from '../domains/preview/workspace.ts';
 import { useCrashReportChoice } from '../domains/settings/CrashReports.tsx';
 import { useSettings } from '../domains/settings/data.ts';
 import { AgentSetup } from '../features/onboarding/AgentSetup.tsx';
-import { Onboarding, SetupBar } from '../features/onboarding/Onboarding.tsx';
+import { Onboarding, SetupBar, SetupConnection } from '../features/onboarding/Onboarding.tsx';
 import { ProjectStep } from '../features/onboarding/ProjectStep.tsx';
 import { RemoteOverlay } from '../features/remote/RemoteOverlay.tsx';
 import { RemoteSettings } from '../features/remote/settings.tsx';
@@ -27,6 +26,7 @@ import { PreviewTab } from '../tabs/preview/PreviewTab.tsx';
 import { FolderReview } from '../tabs/review/FolderReview.tsx';
 import { ReviewTab } from '../tabs/review/ReviewTab.tsx';
 import { CrashReportPrompt, QuitModal, UpdateChip, UpdatePrompt } from './Prompts.tsx';
+import { startupView, useConnectionNotice } from './startup.ts';
 import { TopBar } from './TopBar.tsx';
 import { TABS, useTabMotion, visitedTabs } from './tabMotion.ts';
 import { useGlobalShortcuts } from './useGlobalShortcuts.ts';
@@ -38,7 +38,7 @@ export function Shell() {
   useEvent('automations.notice', ({ name, problem }) =>
     notifyAutomation(`${name} did not start. ${problem}`, 'error'),
   );
-  const { settings, patch } = useSettings();
+  const { settings, error: settingsError, reload, patch } = useSettings();
   const crashChoice = useCrashReportChoice();
   const { settings: settingsPage, onboarding } = useOverlays();
   // Code review, Preview and the commands act on the checkout the open chat works in.
@@ -46,15 +46,33 @@ export function Shell() {
   const statusRpc = useRpc('git.status', view && view.kind === 'repo' ? { repoId: view.id } : null);
   const [latest, setStatus] = useState<GitStatus | undefined>();
   const status = !pending && latest?.repoId === view?.id ? latest : undefined;
-  const firstRun = needsSetup(api.role !== 'device', settings?.onboarded, !!repo);
-  const question = crashQuestion(crashChoice === null, conn === 'open', settings !== undefined);
+  const [setup, setSetup] = useState<boolean>();
+  const showConnection = useConnectionNotice(conn, setup !== undefined);
+  const startup = startupView(
+    setup,
+    conn,
+    settings?.onboarded,
+    api.role === 'device',
+    restoring,
+    showConnection,
+  );
+  if (startup === 'first-run') setSetup(true);
+  if (startup === 'workspace') setSetup(false);
+  useEffect(() => {
+    if (setup !== undefined || conn !== 'open' || settings || !settingsError) return;
+    const timer = setTimeout(() => void reload().catch(() => {}), 2000);
+    return () => clearTimeout(timer);
+  }, [setup, conn, settings, settingsError, reload]);
+  const firstRun = setup === true;
   const replay = onboarding && !firstRun && !settingsPage;
+  const [lastConnected, setLastConnected] = useState<BackendId>();
   const [changingProject, setChangingProject] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [finishError, setFinishError] = useState('');
   const [setupExit, setSetupExit] = useState(false);
   const [draftRequest, setDraftRequest] = useState(0);
   const returnToTask = (agent?: AgentBackendInfo) => {
+    setLastConnected(undefined);
     chooseSetupAgent(agent?.backend, repo?.id);
     setTab('agent');
     setDraftRequest((n) => n + 1);
@@ -65,9 +83,10 @@ export function Shell() {
     setFinishing(true);
     setFinishError('');
     if (await patch({ onboarded: true })) {
+      setSetup(false);
       setSetupExit(!reducedMotion());
       returnToTask(agent);
-    } else setFinishError('Check the connection and try again. Your project selection is saved.');
+    } else setFinishError('Couldn’t save setup.');
     setFinishing(false);
   };
   useEffect(() => {
@@ -77,6 +96,7 @@ export function Shell() {
   }, [setupExit]);
   const closeSetup = () => {
     setChangingProject(false);
+    setLastConnected(undefined);
     overlays.closeOnboarding();
   };
   const dock = usePreviewDock(pending ? undefined : view?.id);
@@ -113,6 +133,9 @@ export function Shell() {
       )}
     </div>
   );
+  if (setup === undefined) {
+    return <div className="win app">{startup === 'connection' && <SetupConnection />}</div>;
+  }
   return (
     <div className={`win app${firstRun ? ' setup-window' : ''}`}>
       {firstRun ? (
@@ -131,7 +154,7 @@ export function Shell() {
       )}
       {!firstRun && <LoginNotices />}
       {!firstRun && api.role === 'desktop' && settingsPage !== 'knowledge' && <PromptReviews notice />}
-      {!firstRun && conn !== 'open' && (
+      {!firstRun && showConnection && (
         <span className={`chip ${conn === 'unauthorized' ? 'bad' : 'warn'} conn`} data-testid="conn">
           {conn === 'unauthorized'
             ? 'Not authorized: reopen from the app or pair this device'
@@ -147,8 +170,9 @@ export function Shell() {
         <Onboarding
           leaving={!firstRun}
           onDone={(agent) => void finish(agent)}
-          hidden={!!settingsPage || question === 'wait'}
-          askCrashReports={question !== null}
+          hidden={!!settingsPage}
+          askCrashReports={crashChoice === null}
+          disconnected={showConnection}
           finishing={finishing}
           error={finishError}
         />
@@ -204,7 +228,9 @@ export function Shell() {
       )}
       {replay && !changingProject ? (
         <AgentSetup
-          replay
+          last={lastConnected}
+          onConnected={setLastConnected}
+          terminalButton={<TerminalButton />}
           onClose={closeSetup}
           onFinish={returnToTask}
           onBack={() => {

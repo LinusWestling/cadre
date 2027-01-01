@@ -49,7 +49,9 @@ traffic lights or the overlay buttons). The UI sends the overlay's colours for i
 
 Electron loads `<userData>/appearance.json` before opening the window. The cached value is available synchronously
 through `desktopBridge.readAppearance()` on every renderer load, regardless of the daemon port. Missing, unreadable
-or invalid files return `null`.
+or invalid files return `null`. Before creating the window, Electron applies the saved theme to native chrome.
+For a profile with no saved appearance, a durable default keeps fresh installations dark and retains **System**
+for profiles with settings or a daemon log from a previous launch (D143).
 
 The UI validates its appearance schema and calls `desktopBridge.saveAppearance(json)` when the user applies
 changes. Electron accepts JSON objects up to 4 KiB in UTF-8. Saves run in order and atomically replace the file.

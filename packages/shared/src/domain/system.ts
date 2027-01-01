@@ -275,6 +275,12 @@ export interface DiscoveredRepo {
 
 export type ThemePref = 'system' | 'dark' | 'light';
 
+export const DEFAULT_DESKTOP_THEME: ThemePref = 'dark';
+
+export function parseThemePref(value: unknown, fallback: ThemePref = DEFAULT_DESKTOP_THEME): ThemePref {
+  return value === 'dark' || value === 'light' || value === 'system' ? value : fallback;
+}
+
 export interface AgentBackendSettings {
   enabled: boolean;
   /** Override the launch command (else found on PATH). */

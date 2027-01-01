@@ -11,7 +11,7 @@ import {
   type UpdateEvent,
 } from '@aieditor/shared';
 import { versionFromGit } from '@aieditor/shared/version';
-import { app, dialog, powerMonitor, powerSaveBlocker } from 'electron';
+import { app, dialog, nativeTheme, powerMonitor, powerSaveBlocker } from 'electron';
 import { createAppearanceStore } from './appearance.ts';
 import { registerCrashIpc } from './crashIpc.ts';
 import { desktopCrashReports } from './crashReports.ts';
@@ -135,7 +135,9 @@ app.whenReady().then(async () => {
     origin: () => `http://127.0.0.1:${port}`,
     files: () => rendererFiles,
   });
-  const appearance = await createAppearanceStore(app.getPath('userData'));
+  const appearance = await createAppearanceStore(app.getPath('userData'), (pref) => {
+    nativeTheme.themeSource = pref;
+  });
   registerIpc({ appVersion, appearance, quit: quitNow, menuSubscribe, setOverlayColors, updater });
   installMenu({
     settings: () => {

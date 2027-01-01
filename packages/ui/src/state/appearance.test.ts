@@ -59,7 +59,13 @@ it('keeps valid fields and limits controls to known values', () => {
     parseAppearance(
       '{"skin":"constructor","base":"red","hue":370,"levels":{"liquid":-4,"neon":120},"compact":"false","off":true}',
     ),
-  ).toEqual({ ...defaults, hue: 360, levels: { ...defaults.levels, liquid: 0, neon: 100 }, off: true });
+  ).toEqual({
+    ...defaults,
+    theme: 'system',
+    hue: 360,
+    levels: { ...defaults.levels, liquid: 0, neon: 100 },
+    off: true,
+  });
   for (const skin of skins)
     expect(appearanceStyle({ ...defaults, skin })['--skin-level']).toBe(defaults.levels[skin] / 100);
 });
@@ -183,7 +189,11 @@ it('merges stale browser saves inside the same origin lock and isolates a failed
 it('uses the neutral default without migrating a fresh install', () => {
   vi.stubGlobal('localStorage', { getItem: () => null });
   const save = vi.fn(async () => {});
-  expect(readAppearance({ readAppearance: () => null, saveAppearance: save })).toEqual(defaults);
+  expect(readAppearance({ readAppearance: () => null, saveAppearance: save })).toMatchObject({
+    theme: 'dark',
+    skin: 'opaque',
+    off: true,
+  });
   expect(save).not.toHaveBeenCalled();
 });
 
@@ -202,4 +212,27 @@ it('preserves legacy accent choices', () => {
     expect(readAppearance({ readAppearance: () => null, saveAppearance: save }).off).toBe(off);
     expect(save).toHaveBeenCalledOnce();
   }
+});
+
+it('keeps the system theme for an upgraded profile without an appearance and leaves it unsaved', () => {
+  vi.stubGlobal('localStorage', { getItem: () => null });
+  const save = vi.fn(async () => {});
+  expect(
+    readAppearance({ readAppearance: () => null, saveAppearance: save, defaultTheme: 'system' }).theme,
+  ).toBe('system');
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('preserves an explicit System preference and resolves it against the current OS', () => {
+  const root = { style: { setProperty: vi.fn() }, dataset: {} };
+  vi.stubGlobal('document', { documentElement: root });
+  vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) });
+  const saved = readAppearance({
+    readAppearance: () => '{"theme":"system"}',
+    saveAppearance: async () => {},
+    defaultTheme: 'dark',
+  });
+  expect(saved.theme).toBe('system');
+  applyAppearance(saved);
+  expect(root.dataset).toMatchObject({ theme: 'light', pref: 'system' });
 });

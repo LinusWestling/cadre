@@ -164,8 +164,8 @@ You only need the ones you want to use. Each CLI keeps its own sign-in; Cadre do
 ## First run
 
 1. On **Get started**, choose **Next**. Select one or more projects, or use **Browse** to add a folder. The first project you select is active when setup continues.
-2. Cadre recommends an agent using the account you choose and the CLIs it finds. Install or sign in from setup if needed.
-3. Choose **Continue to first task**. Pick a project from the composer and write a prompt. Check the selected checkout before sending.
+2. In **Agents**, install the agents you want to use, then choose **API** or **Subscription**. Use **Show more** to see all providers.
+3. Choose **Next** to open the workspace. The last agent connected in setup is selected for your first task.
 4. Pair your phone later in Settings if you want to follow work remotely.
 
 ## Manage MCP connectors from a terminal

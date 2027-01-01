@@ -66,6 +66,7 @@ export function TerminalDrawer() {
   const { api, repo, toast, conn } = useApp();
   const open = useDrawerOpen();
   useFocusReturn(open, '.term-drawer');
+  const [launchError, setLaunchError] = useState<string>();
   const [retained, retain] = useState(open);
   const [shells, setShells] = useState<TerminalInfo[]>([]);
   const [active, setActive] = useState<string | null>(null);
@@ -192,6 +193,8 @@ export function TerminalDrawer() {
       const d = (e as CustomEvent<TerminalRunDetail>).detail;
       if (!d?.command.length || d.result) return;
       running.current = true;
+      setLaunchError(undefined);
+      if (d.reveal) drawer.set(true);
       d.result = api
         .call('terminal.run', {
           repoId: repo.id,
@@ -204,8 +207,11 @@ export function TerminalDrawer() {
         .then((terminal) => {
           setShells((s) => [...s.filter((x) => x.id !== terminal.id), terminal]);
           setActive(terminal.id);
-          if (d.reveal) drawer.set(true);
           return terminal;
+        })
+        .catch((error: Error) => {
+          if (d.reveal) setLaunchError(error.message);
+          throw error;
         })
         .finally(() => {
           running.current = false;
@@ -221,13 +227,13 @@ export function TerminalDrawer() {
     let live = true;
     refresh().then((list) => {
       if (!live) return;
-      if (list.length === 0 && !running.current) void openShell();
+      if (list.length === 0 && !running.current && !launchError) void openShell();
       else setActive((a) => (a && list.some((t) => t.id === a) ? a : (list[0]?.id ?? null)));
     });
     return () => {
       live = false;
     };
-  }, [open, repo, refresh, openShell]);
+  }, [open, repo, refresh, openShell, launchError]);
 
   useEvent('terminal.exit', (d) => {
     setShells((s) => {
@@ -370,7 +376,9 @@ export function TerminalDrawer() {
               onClick={() => drawer.set(false)}
             />
           </div>
-          {current ? (
+          {launchError ? (
+            <Empty>{launchError}</Empty>
+          ) : current ? (
             <XtermView key={current.id} terminalId={current.id} autoFocus />
           ) : (
             <Empty>Starting a shell…</Empty>

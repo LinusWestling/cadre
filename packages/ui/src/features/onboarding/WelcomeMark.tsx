@@ -122,7 +122,7 @@ export function WelcomeMark({ leaving, visible }: { leaving: boolean; visible: b
         const rotation = spins[point.node];
         let localX = 0;
         let localZ = point.z;
-        let illumination = 0.53;
+        let illumination = 0.63;
         let weight = 0.95;
         if (rotation) {
           const [cosine, sine] = rotation;
@@ -132,8 +132,8 @@ export function WelcomeMark({ leaving, visible }: { leaving: boolean; visible: b
           // hemisphere and the rim stay visible as fine, quiet points.
           const normal = (point.localY * sx + (localZ * cy - localX * sy) * cx) / dot;
           const front = clamp(normal);
-          illumination = 0.14 + front * 0.82;
-          weight = 0.64 + front * 1.05;
+          illumination = 0.13 + front ** 0.7 * 0.86;
+          weight = 0.65 + front * 1.17;
         }
         const expansion = progress + zoom * 3.8;
         const x = (point.x + localX) * expansion + point.fromX * (remain + zoom * 0.85);

@@ -1,4 +1,4 @@
-import { type AgentBackendInfo, APP_NAME } from '@aieditor/shared';
+import { type AgentBackendInfo, APP_NAME, type BackendId } from '@aieditor/shared';
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { IconButton } from '../../design/controls.tsx';
 import { useMedia } from '../../design/hooks/useMedia.ts';
@@ -68,6 +68,7 @@ export function Onboarding({
   hidden,
   leaving,
   askCrashReports,
+  disconnected,
   finishing,
   error,
 }: {
@@ -75,17 +76,20 @@ export function Onboarding({
   hidden: boolean;
   leaving: boolean;
   askCrashReports: boolean;
+  disconnected: boolean;
   finishing: boolean;
   error: string;
 }) {
-  const { api, conn, repo, restoring } = useApp();
+  const { conn, repo } = useApp();
   const reduced = useMedia('(prefers-reduced-motion: reduce)');
   const [motion, setMotion] = useState(() => initialMotion(repo ? 'agent' : 'welcome'));
   const crashQuestion = useCrashReportQuestion();
   const [started, setStarted] = useState(!!repo);
+  const [lastConnected, setLastConnected] = useState<BackendId>();
   const [seededPath, setSeededPath] = useState(repo?.path);
   const { step, previous, direction, duration } = motion;
   const online = conn === 'open';
+  const blocked = disconnected || askCrashReports;
   const projectLayer = useRef<HTMLDivElement>(null);
   const flow = useRef<HTMLDivElement>(null);
   const welcomeControls = useRef<{ opacity: string; transform: string }>(null);
@@ -137,19 +141,6 @@ export function Onboarding({
       };
     });
   };
-  if (askCrashReports) {
-    return (
-      <main className="setup-scroll" hidden={hidden} data-testid="onboarding-crash-reports">
-        <SetupPanel
-          title={CRASH_REPORT_TITLE}
-          description={CRASH_REPORT_DETAIL}
-          footer={crashQuestion.continueButton}
-        >
-          {crashQuestion.toggle}
-        </SetupPanel>
-      </main>
-    );
-  }
   return (
     <main
       className={`setup-scroll${leaving ? ' setup-workspace-exit' : ''}`}
@@ -157,47 +148,22 @@ export function Onboarding({
       inert={leaving}
       data-testid={`onboarding-${step === 'agent' ? 'agents' : step}`}
     >
-      {conn !== 'open' && (
-        <div className="setup-connection">
+      {disconnected ? (
+        <SetupConnection />
+      ) : askCrashReports ? (
+        <div className="setup-connection" data-testid="onboarding-crash-reports">
           <SetupPanel
-            title={
-              conn === 'connecting'
-                ? `Connecting to ${APP_NAME}…`
-                : `${APP_NAME} can’t reach its background service`
-            }
-            description="Your setup choices stay here while the connection recovers."
-            footer={
-              <button
-                type="button"
-                className="btn pri lg"
-                onClick={() => api.connect()}
-                disabled={conn === 'connecting'}
-                data-testid="conn-retry"
-              >
-                {conn === 'connecting' ? 'Connecting…' : 'Retry connection'}
-              </button>
-            }
+            title={CRASH_REPORT_TITLE}
+            description={CRASH_REPORT_DETAIL}
+            footer={crashQuestion.continueButton}
           >
-            <StatusNote
-              tone={conn === 'connecting' ? 'busy' : 'warn'}
-              title={
-                conn === 'unauthorized'
-                  ? 'Desktop authorization required'
-                  : conn === 'connecting'
-                    ? 'Contacting the background service'
-                    : 'Connection offline'
-              }
-            >
-              {conn === 'unauthorized'
-                ? 'Reopen the desktop app to authorize this window.'
-                : `If retrying fails, quit and reopen ${APP_NAME}.`}
-            </StatusNote>
+            {crashQuestion.toggle}
           </SetupPanel>
         </div>
-      )}
+      ) : null}
       <div
-        hidden={!online}
-        inert={!online || hidden}
+        hidden={blocked}
+        inert={blocked || hidden}
         className="setup-flow"
         ref={flow}
         data-from-welcome={previous === 'welcome' ? '' : undefined}
@@ -238,7 +204,7 @@ export function Onboarding({
                 <Welcome
                   onStart={() => go('project')}
                   leaving={leaving}
-                  visible={visible && online && !hidden}
+                  visible={visible && !blocked && !hidden}
                 />
               )}
               {name === 'project' && (
@@ -250,7 +216,9 @@ export function Onboarding({
               )}
               {name === 'agent' && (
                 <AgentSetup
-                  replay={restoring || !repo}
+                  last={lastConnected}
+                  onConnected={setLastConnected}
+                  active={active && !hidden && !leaving}
                   finishing={finishing}
                   finishError={error}
                   onBack={() => go('project')}
@@ -262,5 +230,47 @@ export function Onboarding({
         })}
       </div>
     </main>
+  );
+}
+
+export function SetupConnection() {
+  const { api, conn } = useApp();
+  return (
+    <div className="setup-connection">
+      <SetupPanel
+        title={
+          conn === 'connecting'
+            ? `Connecting to ${APP_NAME}…`
+            : `${APP_NAME} can’t reach its background service`
+        }
+        description="Your setup choices stay here while the connection recovers."
+        footer={
+          <button
+            type="button"
+            className="btn pri lg"
+            onClick={() => api.retry()}
+            disabled={conn === 'connecting'}
+            data-testid="conn-retry"
+          >
+            {conn === 'connecting' ? 'Connecting…' : 'Retry connection'}
+          </button>
+        }
+      >
+        <StatusNote
+          tone={conn === 'connecting' ? 'busy' : 'warn'}
+          title={
+            conn === 'unauthorized'
+              ? 'Desktop authorization required'
+              : conn === 'connecting'
+                ? 'Contacting the background service'
+                : 'Connection offline'
+          }
+        >
+          {conn === 'unauthorized'
+            ? 'Reopen the desktop app to authorize this window.'
+            : `If retrying fails, quit and reopen ${APP_NAME}.`}
+        </StatusNote>
+      </SetupPanel>
+    </div>
   );
 }

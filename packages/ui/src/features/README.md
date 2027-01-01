@@ -13,14 +13,15 @@ Shared behavior belongs in a domain, not in a feature.
 | `worktrees/WorktreeSection.tsx` | `WorktreeSection` inside the repository switcher. |
 
 The first-run onboarding displays the desktop crash-report choice when the packaged shell makes it
-available. Settings → Privacy uses the same switch to change the saved choice.
+available, after the daemon and settings load and before Get started. Settings → Privacy uses the same switch to change the saved choice.
 
 ## File map
 
 | Path | Purpose / entry points |
 |---|---|
 | `onboarding/ProjectStep.tsx` | First-run multi-select and single-project picking during setup replay. Discovery and the folder picker share the list, with a path fallback. |
-| `onboarding/AgentSetup.tsx` | Account-led agent choice, installation and sign-in progress, and focused recovery over the task draft. |
+| `onboarding/AgentSetup.tsx` | Provider rows shared by first-run and Guided setup. Installation and subscription sign-in open the terminal, while API setup opens a key form in the row. |
+| `onboarding/SetupSteps.tsx` | The shared numbered markers for Project and Agents. |
 | `settings/SettingsPage.tsx` | Grouped desktop navigation, compact section picker, URL/overlay state and section mounting. |
 | `settings/AgentsSettings.tsx` | Agent connections, defaults, model visibility and follow-up behaviour. |
 | `settings/Connection.tsx` | Provider disclosure with account and API key actions and each agent’s settings. `connections.ts` derives connection state from the agent probe. |

@@ -52,7 +52,7 @@ Keep action state independent of animation completion.
 | `PaneContent` | Pane.tsx | What a pane shows now. Replace it inside a mounted `Pane` rather than swapping panes. With `origin` it unfolds from what the pointer opened | `origin?`, `duration?`, element props |
 | `PanelHeader` | layout.tsx | Panel title row (`.ph`) with optional back button | `title`, `onBack?`, `backLabel?`, `actions?` |
 | `Disclosure` | layout.tsx | Collapsible group with a count | `label`, `meta?`, `warn?`, `open`, `onToggle`, `keepMounted?` to preserve drafts |
-| `SetupPanel` | SetupPanel.tsx | Centered setup card with optional Project and Agent progress | `title`, `description`, `step?`, `footer?`, children |
+| `SetupPanel` | SetupPanel.tsx | Centered setup card for consent and connection recovery | `title`, `description`, `footer?`, children |
 | `StatusNote` | StatusNote.tsx | Inline progress or an outcome with a live announcement | `title`, `tone?: info\|busy\|ok\|warn\|error`, children |
 | `Empty` | layout.tsx | Empty / loading / error state filling its parent | `children`, `tone?: t2\|t3`, `icon?`, `iconTone?: warn\|bad`, `title?`, `action?` |
 | `Glyph` | layout.tsx | Icon on a tinted tile (52px, or 36px with `size="l"`) | `icon`, `tone?: warn\|bad`, `size?` |

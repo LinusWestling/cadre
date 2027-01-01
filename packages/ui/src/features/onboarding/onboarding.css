@@ -2,11 +2,11 @@
 .setup-brand{display:flex;align-items:center;gap:var(--s2);font-size:var(--t-lg);font-weight:600}
 .setup-window{position:relative}
 .setup-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
-.setup-connection{display:grid;min-height:100%;padding:clamp(16px,4vw,48px)}
+.setup-connection{display:grid;flex:1;min-height:100%;padding:clamp(16px,4vw,48px)}
 .setup-scroll:has(.setup-connection){display:grid}
-.setup-window>.term-drawer-frame{position:absolute;inset:auto 0 0;z-index:11}
+.setup-window>.term-drawer-frame{z-index:11}
 .setup-window .drawer.term-drawer{background:var(--pop-solid);box-shadow:var(--pop-sh);height:min(250px,40vh);max-height:42vh}
-.setup-window:has(>.term-drawer-frame.is-open) .setup-scroll{padding-bottom:min(265px,42vh)}
+
 /* Each layer keeps its own scroll position. Leaving content is inert as soon as the next step starts. */
 .setup-flow{position:relative;min-height:100%;height:100%;overflow:hidden;isolation:isolate}
 .setup-flow[hidden],.setup-layer[hidden]{display:none}
@@ -40,32 +40,42 @@
 .setup-project-path{display:block;overflow-wrap:anywhere}
 .setup-project-footer{display:flex;justify-content:flex-end}
 @keyframes setup-row{from{opacity:.05;transform:translateY(8px)}to{opacity:1;transform:none}}
-.setup-path{overflow-wrap:anywhere;white-space:pre-wrap}
-.setup-agent.ready{border:1px solid var(--ac-line)}
-.setup-stages{padding:0;list-style-position:inside;display:flex;gap:var(--s3);flex-wrap:wrap;margin:0}
-.setup-stages li{border:1px solid var(--line);border-radius:var(--r1);padding:var(--s2) var(--s3)}
-.setup-recovery .bd{display:grid;gap:var(--s3)}
-.setup-recovery .term-drawer{margin:0;height:200px;max-height:38vh}
-.setup-scroll .btn,.setup-recovery .btn,.setup-scroll .choice{transition:background-color 160ms,transform 120ms}
-.setup-scroll .btn:active:not(:disabled),.setup-recovery .btn:active:not(:disabled),.setup-scroll .choice:active:not(:disabled){transform:translateY(1px)}
-@media (prefers-reduced-motion:reduce){.setup-scroll *,.setup-recovery *{animation:none!important;transition:none!important}}
-.setup-scroll[hidden]{display:none}
-.setup-output{padding:var(--s2) var(--s3)}
-.setup-output pre{margin:var(--s2) 0 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
-.setup-stages li[aria-current=step]{border-color:var(--ac-line);color:var(--text)}
-
-.setup-assembly{display:flex;justify-content:center;align-items:center;height:124px;isolation:isolate}
-.setup-assembly span{display:grid;place-items:center;position:relative;width:76px;height:86px;background:var(--pop-solid);border:1px solid var(--line-2);border-radius:var(--r3);color:var(--text-2);transform:translateY(7px) rotate(var(--angle,0deg));transition:translate .34s var(--settle);animation:setup-deal .56s var(--settle) backwards}
-.setup-assembly span:first-child{--angle:-15deg;--slide:65%}
-.setup-assembly span:last-child{--angle:15deg;--slide:-65%;animation-delay:60ms}
-.setup-assembly span:nth-child(2){z-index:1;margin:0 -16px;box-shadow:var(--pop-sh);border-color:var(--ac-line);color:var(--ac-text);transform:translateY(-6px);animation-delay:120ms}
-@keyframes setup-deal{from{opacity:0;transform:translate(var(--slide,0),24px) scale(.93) rotate(-5deg)}}
-@media(prefers-reduced-motion:reduce){.setup-assembly span{translate:none!important}}
-.setup-assembly-project span:nth-child(2),.setup-assembly-project span:last-child{opacity:.35;box-shadow:none;border-color:var(--line-2);color:var(--text-2)}
-.setup-assembly-project span:first-child,.setup-assembly-ready span:first-child{border-color:var(--ac-line);color:var(--ac-text)}
-.setup-assembly-ready span:last-child{border-color:var(--ac-line);color:var(--ac-text)}
-.setup-assembly span{transition:translate .34s var(--settle),opacity .34s,border-color .34s,color .34s}
-
 .setup-workspace-exit{position:absolute;inset:52px 0 0;z-index:5;pointer-events:none;background:var(--bg);animation:setup-workspace-exit 280ms var(--settle) both}
 @keyframes setup-workspace-exit{to{opacity:0;transform:translateY(-16px) scale(.99)}}
 @media(prefers-reduced-motion:reduce){.setup-workspace-exit{animation:none}}
+
+.setup-scroll[hidden]{display:none}
+.setup-step{--setup-step-top:clamp(8px,2vh,20px);width:min(580px,100%);margin:var(--setup-step-top) auto auto;min-width:0}
+.setup-layer.setup-layer-agent{grid-template-rows:minmax(0,1fr);padding-block-end:clamp(16px,3vw,36px)}
+.setup-layer-agent .setup-step{display:flex;flex-direction:column;max-height:calc(100% - var(--setup-step-top))}
+.setup-agent-panel .setup-project-content{display:flex;flex-direction:column;min-height:0}
+.setup-agent-list{display:flex;flex-direction:column;min-height:0}
+.setup-agent-rows{min-height:0;overflow:auto;overscroll-behavior:contain}
+.setup-agent-panel .setup-agent-footer{flex:none}
+.setup-steps{display:flex;justify-content:center;gap:8px;list-style:none;padding:0;margin:0 0 var(--s4)}
+.setup-steps li{width:28px;height:28px;display:grid;place-items:center;border:1px solid var(--line-2);border-radius:50%;color:var(--text-3);font-size:var(--t-sm)}
+.setup-steps li[data-complete=true],.setup-steps li[aria-current=step]{color:var(--text);background:var(--hover);border-color:var(--text-3)}
+.setup-agent-list ul{display:grid;gap:var(--s2);list-style:none;margin:0;padding:0}
+.setup-agent-row{border:1px solid var(--line-2);border-radius:var(--r2);background:var(--card);padding:0 var(--s3);transition:border-color 320ms,box-shadow 320ms}
+.setup-agent-row[data-installed=true]{border-color:var(--ok);animation:setup-agent-glow 400ms ease-out}
+@keyframes setup-agent-glow{0%{box-shadow:0 0 0 2px color-mix(in srgb,var(--ok) 36%,transparent)}to{box-shadow:none}}
+.setup-agent-line{display:flex;align-items:center;gap:var(--s2);min-height:46px}
+.setup-agent-line b{font-weight:550;min-width:0}
+.setup-agent-action{display:flex;align-items:center;justify-content:flex-end;gap:var(--s2);margin-left:auto;white-space:nowrap;animation:setup-action-in 160ms ease-out}
+.setup-agent-action>.btn,.setup-agent-ready{min-height:30px}
+.setup-agent-ready{color:var(--ok);display:inline-flex;align-items:center;gap:6px}
+.setup-agent-spinner{width:12px;height:12px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin 800ms linear infinite}
+.setup-agent-row .key-form{padding:0 0 var(--s3);animation:setup-action-in 160ms ease-out}
+@keyframes setup-action-in{from{opacity:0;translate:0 3px}to{opacity:1;translate:0}}
+.setup-agent-more{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows 260ms var(--settle),opacity 220ms;overflow:hidden}
+.setup-agent-more[data-expanded=true]{grid-template-rows:1fr;opacity:1}
+.setup-agent-more>ul{min-height:0;overflow:hidden}
+.setup-agent-more li:first-child{margin-top:var(--s2)}
+.setup-more-toggle{margin-top:var(--s2);align-self:flex-start;flex:none}
+.setup-agent-footer{display:flex;justify-content:space-between}
+.setup-recovery>.bd{display:flex;flex-direction:column;overflow:hidden}
+.setup-recovery .term-drawer{margin:0;height:200px;max-height:38vh}
+.setup-recovery>.ft{justify-content:space-between}
+.setup-scroll .btn,.setup-recovery .btn,.setup-scroll .choice{transition:background-color 160ms,transform 120ms}
+.setup-scroll .btn:active:not(:disabled),.setup-recovery .btn:active:not(:disabled),.setup-scroll .choice:active:not(:disabled){transform:translateY(1px)}
+@media(prefers-reduced-motion:reduce){.setup-scroll *,.setup-recovery *{animation:none!important;transition:none!important}}

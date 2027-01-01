@@ -3,6 +3,7 @@ import { mkdir, readFile, rename } from 'node:fs/promises';
 import path from 'node:path';
 import {
   DEFAULT_APPROVAL_MODE,
+  DEFAULT_DESKTOP_THEME,
   DEFAULT_PROMPTS,
   DEFAULT_PUSH_RELAY_URL,
   HUB_LIMITS,
@@ -20,7 +21,7 @@ export const DEFAULT_SETTINGS: Settings = {
   prompts: DEFAULT_PROMPTS,
   onboarded: false,
   checklist: { dismissed: false, reviewed: false, previewed: false },
-  theme: 'system',
+  theme: DEFAULT_DESKTOP_THEME,
   whileWorking: 'interrupt',
   defaultMode: DEFAULT_APPROVAL_MODE,
   perProviderMode: {},
@@ -82,7 +83,7 @@ export class SettingsStore {
       this.#value = structuredClone(DEFAULT_SETTINGS);
       return this.#value;
     }
-    this.#value = normalizeStored(parsed, DEFAULT_SETTINGS);
+    this.#value = normalizeStored(parsed, { ...DEFAULT_SETTINGS, theme: 'system' });
     return this.#value;
   }
 

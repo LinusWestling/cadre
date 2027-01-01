@@ -166,7 +166,12 @@ async function openWindow(url, results) {
   });
   await wc.insertCSS(PAINT);
   // A fresh run still shows onboarding.
-  const setup = text('button', 'Continue to first task');
+  const setup = shown(css('[data-testid="onboarding-agents"] [data-testid="ob-continue"]'));
+  const consent = css('[data-testid="onboarding-crash-reports"] footer button');
+  await until(
+    `${css('.top .tabs')}||${setup}||${consent}||${shown(id('ob-start'))}||${shown(id('onboarding-project'))}`,
+  );
+  if (await js(`!!${consent}`)) await click(consent);
   await until(`${css('.top .tabs')}||${setup}||${shown(id('ob-start'))}||${shown(id('onboarding-project'))}`);
   if (await js(shown(id('ob-start')))) await click(id('ob-start'));
   if (await js(shown(id('onboarding-project')))) {

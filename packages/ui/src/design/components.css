@@ -331,12 +331,6 @@ html[data-theme=light] .term.dark{background:#14172a;color:#c6cbe4}
 
 /* ---------- onboarding ---------- */
 .setup-layout{width:min(740px,100%);margin:auto;display:grid;gap:var(--s4)}
-.setup-layout .steps2{display:flex;justify-content:center;gap:var(--s2);margin:0;padding:0;list-style:none}
-.steps2 li{display:flex;align-items:center;gap:var(--s2);height:30px;padding:0 var(--s3);border-radius:var(--r1);font-size:var(--t-sm);color:var(--text-3)}
-.steps2 li i{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--line-2);font:500 11px/15px var(--font);text-align:center;font-style:normal}
-.steps2 li.on{color:var(--text);background:var(--sel);box-shadow:var(--sel-ring)}
-.steps2 li.on i{border-color:var(--ac);color:var(--ac-text)}
-.steps2 li.done i{background:var(--ac);border-color:var(--ac);color:var(--ac-ink)}
 .setup-panel{padding:clamp(16px,3vw,32px);display:grid;gap:var(--s5);overflow:visible}
 .setup-panel h1{margin:0;outline:none}
 .setup-content{display:grid;gap:var(--s3);min-width:0}

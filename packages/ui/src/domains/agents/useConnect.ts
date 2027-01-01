@@ -16,6 +16,8 @@ import {
   snapshotOutcome,
 } from './connectLogic.ts';
 
+export type CommandResult = (info: AgentBackendInfo | undefined) => void;
+
 type Watch = {
   wait: ConnectWait;
   terminalId?: string;
@@ -24,6 +26,7 @@ type Watch = {
   deadline?: ReturnType<typeof setTimeout>;
   off?: () => void;
   stopped?: boolean;
+  launch?: Promise<{ id: string }>;
 };
 
 const watches = new WeakMap<ApiClient, Watch>();
@@ -43,10 +46,7 @@ function clear(watch: Watch) {
 }
 
 /** A setup command and its probe belong to the connection, so Settings and setup can share their progress. */
-export function useConnect(
-  recheck: (refreshModels?: boolean) => Promise<AgentBackendInfo[]>,
-  inline = false,
-) {
+export function useConnect(recheck: (refreshModels?: boolean) => Promise<AgentBackendInfo[]>, quiet = false) {
   const { api, repo, toast } = useApp();
   const { refresh } = useUsage();
   const [checking, setChecking] = useState(false);
@@ -99,9 +99,13 @@ export function useConnect(
     info: Pick<AgentBackendInfo, 'backend' | 'provider'>,
     kind: ConnectWait['kind'],
     argv: string[],
+    resultCallback?: CommandResult,
   ) => {
     const previous = watches.get(api);
-    if (previous && !previous.wait.error && !previous.wait.stalled) return;
+    if (previous && !previous.wait.error && !previous.wait.stalled) {
+      resultCallback?.(undefined);
+      return;
+    }
     if (previous) clear(previous);
     const watch: Watch = { wait: { backend: info.backend, kind, repoId: repo?.id } };
     watches.set(api, watch);
@@ -112,6 +116,7 @@ export function useConnect(
       clear(watch);
       watch.wait = { ...watch.wait, stopping: false, error };
       notify();
+      resultCallback?.(undefined);
     };
     const close = async (terminalId: string) => {
       await api.call('terminal.close', { terminalId }).catch(() => {});
@@ -120,18 +125,13 @@ export function useConnect(
     if (previous?.terminalId && closesPrevious(previous.wait, watch.wait)) await close(previous.terminalId);
     const result =
       current() &&
-      runInTerminal(
-        argv,
-        repo?.path ?? '',
-        `${label} ${kind}`,
-        `setup:${info.backend}:${kind}`,
-        !inline || kind === 'sign-in',
-      );
+      runInTerminal(argv, repo?.path ?? '', `${label} ${kind}`, `setup:${info.backend}:${kind}`, true);
     if (!result) {
       if (current())
         fail('The terminal is unavailable. Copy the command, run it yourself, then check again.');
       return;
     }
+    watch.launch = result;
     let exiting = false;
     const verify = async (ended: boolean) => {
       const list = await recheck().catch(() => []);
@@ -143,14 +143,16 @@ export function useConnect(
         watches.delete(api);
         notify();
         if (!ended && watch.terminalId) void close(watch.terminalId);
-        toast(
-          kind === 'install'
-            ? `${label} installed`
-            : unconfirmed
-              ? `${label} finished sign-in. The CLI did not report account status.`
-              : `${label} signed in`,
-        );
+        if (!quiet)
+          toast(
+            kind === 'install'
+              ? `${label} installed`
+              : unconfirmed
+                ? `${label} finished sign-in. The CLI did not report account status.`
+                : `${label} signed in`,
+          );
         void refresh().catch(() => {});
+        resultCallback?.(a);
         return;
       }
       if (ended)
@@ -184,7 +186,7 @@ export function useConnect(
     try {
       const terminal = await result;
       if (!current()) {
-        await close(terminal.id);
+        if (!watch.stopped) await close(terminal.id);
         return;
       }
       watch.terminalId = terminal.id;
@@ -245,13 +247,15 @@ export function useConnect(
     summary,
     check,
     copy,
-    signIn(info: AgentBackendInfo) {
+    signIn(info: AgentBackendInfo, done?: CommandResult) {
       const argv = loginCommandFor(info);
-      if (argv) void run(info, 'sign-in', argv);
+      if (argv) void run(info, 'sign-in', argv, done);
+      else done?.(undefined);
     },
-    install(info: Pick<AgentBackendInfo, 'backend' | 'provider'>) {
+    install(info: Pick<AgentBackendInfo, 'backend' | 'provider'>, done?: CommandResult) {
       const { argv, line } = installerFor(info.backend, api.app?.platform);
-      if (argv && api.role === 'desktop') void run(info, 'install', argv);
+      if (argv && api.role === 'desktop') void run(info, 'install', argv, done);
+      else if (done) done(undefined);
       else if (argv) void copy(line, 'Install command');
       else window.open(HARNESSES[info.backend].install.url, '_blank', 'noopener');
     },
@@ -262,9 +266,10 @@ export function useConnect(
       notify();
       watch.stopped = true;
       clear(watch);
-      if (watch.terminalId) {
+      const terminalId = watch.terminalId ?? (await watch.launch?.catch(() => undefined))?.id;
+      if (terminalId) {
         try {
-          await api.call('terminal.close', { terminalId: watch.terminalId });
+          await api.call('terminal.close', { terminalId });
         } catch (e) {
           if (watches.get(api) !== watch) return;
           watch.wait = {
@@ -277,7 +282,8 @@ export function useConnect(
         }
       }
       if (watches.get(api) !== watch) return;
-      watch.wait = { ...watch.wait, stopping: false, error: commandFailure(watch.wait.kind, null, '') };
+      if (quiet) watches.delete(api);
+      else watch.wait = { ...watch.wait, stopping: false, error: commandFailure(watch.wait.kind, null, '') };
       notify();
     },
   };
