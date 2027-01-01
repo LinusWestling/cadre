@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { registerRepos } from '../src/modules/repos/index.ts';
@@ -51,5 +51,38 @@ describe('the list of known projects', () => {
     expect(reloaded.recent().map((entry) => entry.id)).toEqual(
       expect.arrayContaining(known.map(({ id }) => id)),
     );
+  });
+
+  it('keeps more than 30 setup projects addressable and listed after an ordinary open and reload', async () => {
+    const dataDir = await tempDir();
+    const repos = new RepoRegistry(dataDir);
+    const projects = await Promise.all(Array.from({ length: 31 }, () => tempDir()));
+    const opened = await Promise.all(
+      projects.map((project) => repos.open(project, true, { keepListed: true })),
+    );
+    const afterSetup = new RepoRegistry(dataDir);
+    await afterSetup.load();
+    await afterSetup.open(await tempDir(), true);
+    const restarted = new RepoRegistry(dataDir);
+    await restarted.load();
+    expect(restarted.recent()).toHaveLength(32);
+    for (const { id } of opened) expect(await restarted.requireLocation(id)).toMatchObject({ id });
+  });
+
+  it('publishes neither open nor forget after a failed write and allows retry', async () => {
+    const dataDir = await tempDir();
+    const filename = path.join(dataDir, 'repos.json');
+    const repos = new RepoRegistry(dataDir);
+    const existing = await repos.open(await tempDir(), true);
+    const another = await tempDir();
+    await rm(filename);
+    await mkdir(filename);
+    await expect(repos.open(another, true)).rejects.toThrow();
+    await expect(repos.forget(existing.id)).rejects.toThrow();
+    expect(repos.recent()).toMatchObject([{ id: existing.id }]);
+    expect(repos.recent()[0]?.hidden).toBeUndefined();
+    await rm(filename, { recursive: true });
+    await repos.open(another, true);
+    expect(repos.recent()).toHaveLength(2);
   });
 });

@@ -75,7 +75,7 @@ export function ProjectStep({
     <Pane className="setup-project" aria-labelledby={title}>
       <div className="setup-project-content">
         {!single && (
-          <h1 id={title} className="xxl" tabIndex={-1} ref={heading}>
+          <h1 id={title} className="xxl" tabIndex={-1} ref={heading} data-setup-focus>
             Project
           </h1>
         )}

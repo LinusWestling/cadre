@@ -49,7 +49,13 @@ function Welcome({ onStart, leaving, visible }: { onStart: () => void; leaving: 
       <WelcomeMark visible={visible} leaving={leaving} />
       <div className="setup-welcome-controls">
         <h1>Get started</h1>
-        <button type="button" className="btn pri lg" onClick={onStart} data-testid="ob-start">
+        <button
+          type="button"
+          className="btn pri lg"
+          onClick={onStart}
+          data-testid="ob-start"
+          data-setup-focus
+        >
           Next
         </button>
       </div>
@@ -87,7 +93,7 @@ export function Onboarding({
   const crash = savedCrash === undefined ? undefined : (crashDraft ?? savedCrash ?? true);
   const analytics = analyticsDraft ?? settings?.shareAnalytics ?? false;
   const [started, setStarted] = useState(!!repo);
-  const [lastConnected, setLastConnected] = useState<BackendId>();
+  const [connectedBackends, setConnectedBackends] = useState<BackendId[]>([]);
   const [seededPath, setSeededPath] = useState(repo?.path);
   const { step, previous, direction, duration } = motion;
   const online = conn === 'open';
@@ -97,6 +103,15 @@ export function Onboarding({
   const welcomeControls = useRef<{ opacity: string; transform: string }>(null);
   const handoff = useRef(new Map<string, { opacity: string; transform: string }>());
   const projectScroll = useRef(0);
+  const wasBlocked = useRef(false);
+  useLayoutEffect(() => {
+    if (wasBlocked.current && !blocked && !hidden) {
+      flow.current
+        ?.querySelector<HTMLElement>('.setup-layer:not([inert]) [data-setup-focus]')
+        ?.focus({ preventScroll: true });
+    }
+    wasBlocked.current = blocked;
+  }, [blocked, hidden]);
   useLayoutEffect(() => {
     if (step === 'project' && projectLayer.current) projectLayer.current.scrollTop = projectScroll.current;
   }, [step]);
@@ -207,8 +222,10 @@ export function Onboarding({
               )}
               {name === 'agent' && (
                 <AgentSetup
-                  last={lastConnected}
-                  onConnected={setLastConnected}
+                  connectedBackends={connectedBackends}
+                  onConnected={(id) =>
+                    setConnectedBackends((current) => [...current.filter((prior) => prior !== id), id])
+                  }
                   active={active && !hidden && !leaving}
                   finishing={finishing}
                   onBack={() => go('project')}
@@ -243,7 +260,7 @@ export function Onboarding({
   );
 }
 
-export function SetupConnection() {
+export function SetupConnection({ onRetry }: { onRetry?: () => void }) {
   const { api, conn } = useApp();
   return (
     <div className="setup-connection">
@@ -258,7 +275,7 @@ export function SetupConnection() {
           <button
             type="button"
             className="btn pri lg"
-            onClick={() => api.retry()}
+            onClick={onRetry ?? (() => api.retry())}
             disabled={conn === 'connecting'}
             data-testid="conn-retry"
           >

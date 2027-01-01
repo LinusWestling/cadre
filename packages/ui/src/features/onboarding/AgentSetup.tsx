@@ -27,7 +27,7 @@ import { SetupSteps } from './SetupSteps.tsx';
 export function AgentSetup({
   active = true,
   finishing = false,
-  last,
+  connectedBackends,
   onConnected,
   onBack,
   onFinish,
@@ -37,7 +37,7 @@ export function AgentSetup({
 }: {
   active?: boolean;
   finishing?: boolean;
-  last: BackendId | undefined;
+  connectedBackends: readonly BackendId[];
   onConnected: (backend: BackendId) => void;
   onBack: () => void;
   onFinish: (agent?: AgentBackendInfo) => void;
@@ -49,6 +49,8 @@ export function AgentSetup({
   const { settings } = useSettings();
   const { agents, byBackend, error, reload, recheck } = useAgents();
   const connect = useConnect(recheck, true);
+  const last = connectedBackends.at(-1);
+  const verified = new Set(connectedBackends);
   const [choosing, setChoosing] = useState<ProviderId>();
   const [attempt, setAttempt] = useState<SetupAttempt>();
   const [more, setMore] = useState(false);
@@ -78,7 +80,8 @@ export function AgentSetup({
       (info) =>
         info.provider === provider &&
         enabled(info.backend) &&
-        setupAgentReady(info, setupTargets(provider, enabled)),
+        setupTargets(provider, enabled).some((target) => target.backend === info.backend) &&
+        setupAgentReady(info, verified),
     ),
   );
   const selected = nextSetupAgent(ready, last);
@@ -166,7 +169,7 @@ export function AgentSetup({
 
   function row(provider: ProviderId) {
     const targets = setupTargets(provider, enabled);
-    const state = setupRow(error ? undefined : agents, targets, choosing === provider, last);
+    const state = setupRow(error ? undefined : agents, targets, choosing === provider, last, verified);
     const current = attempt?.target.provider === provider ? attempt : undefined;
     const working = current && !current.failed && current.phase !== 'key';
     const key = current && current.phase === 'key';
@@ -305,7 +308,7 @@ export function AgentSetup({
       <SetupSteps step={2} />
       <Pane className="setup-project setup-agent-panel" aria-labelledby="setup-agents-title">
         <div className="setup-project-content">
-          <h1 className="xxl" tabIndex={-1} ref={heading} id="setup-agents-title">
+          <h1 className="xxl" tabIndex={-1} ref={heading} data-setup-focus id="setup-agents-title">
             Agents
           </h1>
           {list}

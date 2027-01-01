@@ -46,7 +46,11 @@ export function Shell() {
   const [latest, setStatus] = useState<GitStatus | undefined>();
   const status = !pending && latest?.repoId === view?.id ? latest : undefined;
   const [setup, setSetup] = useState<boolean>();
-  const showConnection = useConnectionNotice(conn, setup !== undefined);
+  const showConnection = useConnectionNotice(
+    conn,
+    setup !== undefined,
+    setup === undefined && !settings && !!settingsError,
+  );
   const startup = startupView(
     setup,
     conn,
@@ -64,7 +68,7 @@ export function Shell() {
   }, [setup, conn, settings, settingsError, reload]);
   const firstRun = setup === true;
   const replay = onboarding && !firstRun && !settingsPage;
-  const [lastConnected, setLastConnected] = useState<BackendId>();
+  const [connectedBackends, setConnectedBackends] = useState<BackendId[]>([]);
   const [changingProject, setChangingProject] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [finishError, setFinishError] = useState('');
@@ -74,7 +78,7 @@ export function Shell() {
   const endEntrance = useCallback(() => setEntrance(false), []);
   const [draftRequest, setDraftRequest] = useState(0);
   const returnToTask = (agent?: AgentBackendInfo) => {
-    setLastConnected(undefined);
+    setConnectedBackends([]);
     chooseSetupAgent(agent?.backend, repo?.id);
     setTab('agent');
     setDraftRequest((n) => n + 1);
@@ -101,7 +105,7 @@ export function Shell() {
   };
   const closeSetup = () => {
     setChangingProject(false);
-    setLastConnected(undefined);
+    setConnectedBackends([]);
     overlays.closeOnboarding();
   };
   const dock = usePreviewDock(pending ? undefined : view?.id);
@@ -139,7 +143,13 @@ export function Shell() {
     </div>
   );
   if (setup === undefined) {
-    return <div className="win app">{startup === 'connection' && <SetupConnection />}</div>;
+    return (
+      <div className="win app">
+        {startup === 'connection' && (
+          <SetupConnection onRetry={conn === 'open' ? () => void reload().catch(() => {}) : undefined} />
+        )}
+      </div>
+    );
   }
   return (
     <div className={`win app${firstRun ? ' setup-window' : ''}`} ref={windowFrame}>
@@ -235,8 +245,10 @@ export function Shell() {
       )}
       {replay && !changingProject ? (
         <AgentSetup
-          last={lastConnected}
-          onConnected={setLastConnected}
+          connectedBackends={connectedBackends}
+          onConnected={(id) =>
+            setConnectedBackends((current) => [...current.filter((prior) => prior !== id), id])
+          }
           terminalButton={<TerminalButton />}
           onClose={closeSetup}
           onFinish={returnToTask}

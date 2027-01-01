@@ -16,14 +16,34 @@ export function registerTerminal(router: Router, ctx: DaemonContext): TerminalSe
   const terminals = new TerminalService(ctx.bus, ctx.log.child('terminal'));
   ctx.onStop.push(() => terminals.stopAll());
 
-  router.register('terminal.list', ({ repoId }) => terminals.list(repoId));
+  const starting = new Set<{ repoId: string; key: string; result: Promise<unknown> }>();
+  router.register('terminal.list', async ({ repoId, key }) => {
+    // When a caller lost the launch reply, wait for that command to register before answering.
+    if (key) {
+      await Promise.allSettled(
+        [...starting]
+          .filter((run) => run.key === key && (!repoId || run.repoId === repoId))
+          .map((run) => run.result),
+      );
+    }
+    return terminals.list(repoId, key);
+  });
   router.register('terminal.open', async ({ repoId, cwd, cols, rows }) => {
     const repo = await ctx.repos.require(repoId);
     return terminals.openShell({ repoId, repoPath: repo.path, cwd, cols, rows });
   });
   router.register('terminal.run', async ({ repoId, ...options }) => {
-    const repo = await ctx.repos.require(repoId);
-    return terminals.runCommand({ repoId, repoPath: repo.path, ...options });
+    const result = ctx.repos
+      .require(repoId)
+      .then((repo) => terminals.runCommand({ repoId, repoPath: repo.path, ...options }));
+    if (!options.key) return result;
+    const run = { repoId, key: options.key, result };
+    starting.add(run);
+    try {
+      return await result;
+    } finally {
+      starting.delete(run);
+    }
   });
   router.register('terminal.write', ({ terminalId, data }) => {
     terminals.write(terminalId, data);

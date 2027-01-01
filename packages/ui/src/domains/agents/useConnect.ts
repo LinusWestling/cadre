@@ -15,6 +15,7 @@ import {
   STALL_MS,
   snapshotOutcome,
 } from './connectLogic.ts';
+import { closeSetupTerminal, setupCommandKey } from './setupTerminal.ts';
 
 export type CommandResult = (info: AgentBackendInfo | undefined) => void;
 
@@ -27,6 +28,7 @@ type Watch = {
   off?: () => void;
   stopped?: boolean;
   launch?: Promise<{ id: string }>;
+  cancel?: () => Promise<void>;
 };
 
 const watches = new WeakMap<ApiClient, Watch>();
@@ -102,7 +104,7 @@ export function useConnect(recheck: (refreshModels?: boolean) => Promise<AgentBa
     resultCallback?: CommandResult,
   ) => {
     const previous = watches.get(api);
-    if (previous && !previous.wait.error && !previous.wait.stalled) {
+    if (previous && (previous.stopped || (!previous.wait.error && !previous.wait.stalled))) {
       resultCallback?.(undefined);
       return;
     }
@@ -125,7 +127,7 @@ export function useConnect(recheck: (refreshModels?: boolean) => Promise<AgentBa
     if (previous?.terminalId && closesPrevious(previous.wait, watch.wait)) await close(previous.terminalId);
     const result =
       current() &&
-      runInTerminal(argv, repo?.path ?? '', `${label} ${kind}`, `setup:${info.backend}:${kind}`, true);
+      runInTerminal(argv, repo?.path ?? '', `${label} ${kind}`, setupCommandKey(watch.wait), true);
     if (!result) {
       if (current())
         fail('The terminal is unavailable. Copy the command, run it yourself, then check again.');
@@ -261,30 +263,32 @@ export function useConnect(recheck: (refreshModels?: boolean) => Promise<AgentBa
     },
     async stopWaiting() {
       const watch = watches.get(api);
-      if (!watch || watch.stopped) return;
+      if (!watch) return;
+      if (watch.cancel) return watch.cancel();
       watch.wait = { ...watch.wait, stopping: true };
       notify();
       watch.stopped = true;
       clear(watch);
-      const terminalId = watch.terminalId ?? (await watch.launch?.catch(() => undefined))?.id;
-      if (terminalId) {
-        try {
-          await api.call('terminal.close', { terminalId });
-        } catch (e) {
-          if (watches.get(api) !== watch) return;
-          watch.wait = {
-            ...watch.wait,
-            stopping: false,
-            error: `Could not stop the terminal. ${(e as Error).message}`,
-          };
-          notify();
-          return;
+      const closed = () => {
+        if (watches.get(api) !== watch) return;
+        if (quiet) watches.delete(api);
+        else {
+          watch.wait = { ...watch.wait, stopping: false, error: commandFailure(watch.wait.kind, null, '') };
+          watch.stopped = false;
+          watch.cancel = undefined;
         }
-      }
-      if (watches.get(api) !== watch) return;
-      if (quiet) watches.delete(api);
-      else watch.wait = { ...watch.wait, stopping: false, error: commandFailure(watch.wait.kind, null, '') };
-      notify();
+        notify();
+      };
+      if (!watch.launch) return closed();
+      watch.cancel = closeSetupTerminal(api, watch.wait, watch.launch, closed, (e) => {
+        watch.wait = {
+          ...watch.wait,
+          stopping: false,
+          error: `Could not stop the terminal. ${e.message}`,
+        };
+        notify();
+      });
+      return watch.cancel();
     },
   };
 }

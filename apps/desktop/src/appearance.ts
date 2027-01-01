@@ -45,8 +45,20 @@ async function defaultThemeFor(userData: string): Promise<ThemePref> {
   // daemon is evidence of an upgrade.
   const legacy = (
     await Promise.all(
-      ['settings.json', 'logs/daemon.log', 'logs/daemon.log.1'].map(async (name) =>
-        (await stat(path.join(userData, name)).catch(() => null))?.isFile(),
+      [
+        'settings.json',
+        'repos.json',
+        'logs/daemon.log',
+        'logs/daemon.log.1',
+        'sessions',
+        'worktrees.json',
+        'agent-keys.json',
+        'devices.json',
+      ].map((name) =>
+        stat(path.join(userData, name)).then(
+          () => true,
+          (error: NodeJS.ErrnoException) => error.code !== 'ENOENT',
+        ),
       ),
     )
   ).some(Boolean);

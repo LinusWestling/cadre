@@ -3,16 +3,25 @@ import type { ConnState } from '../api/client.ts';
 
 export const CONNECTION_NOTICE_MS = 2000;
 
-export function connectionNotice(conn: ConnState, initialized: boolean, delayed: boolean) {
-  return conn === 'unauthorized' || (conn !== 'open' && (delayed || (!initialized && conn === 'offline')));
+export function connectionNotice(
+  conn: ConnState,
+  initialized: boolean,
+  delayed: boolean,
+  settingsFailed = false,
+) {
+  return (
+    conn === 'unauthorized' ||
+    (!initialized && conn === 'offline') ||
+    (delayed && (conn !== 'open' || settingsFailed))
+  );
 }
 
-export function useConnectionNotice(conn: ConnState, initialized: boolean) {
+export function useConnectionNotice(conn: ConnState, initialized: boolean, settingsFailed = false) {
   const [delayed, setDelayed] = useState(false);
-  const disconnected = conn !== 'open';
+  const waiting = conn !== 'open' || settingsFailed;
   const offlineStart = !initialized && conn === 'offline';
   useEffect(() => {
-    if (!disconnected) {
+    if (!waiting) {
       setDelayed(false);
       return;
     }
@@ -22,8 +31,8 @@ export function useConnectionNotice(conn: ConnState, initialized: boolean) {
     }
     const timer = setTimeout(() => setDelayed(true), CONNECTION_NOTICE_MS);
     return () => clearTimeout(timer);
-  }, [disconnected, offlineStart]);
-  return connectionNotice(conn, initialized, delayed);
+  }, [waiting, offlineStart]);
+  return connectionNotice(conn, initialized, delayed, settingsFailed);
 }
 
 export function startupView(

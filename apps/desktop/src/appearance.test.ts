@@ -139,7 +139,7 @@ it('sets dark before the first window and preserves that default after the daemo
   expect(native).toHaveBeenLastCalledWith('system');
 });
 
-it.each(['settings.json', 'logs/daemon.log', 'logs/daemon.log.1'])(
+it.each(['settings.json', 'repos.json', 'logs/daemon.log', 'logs/daemon.log.1'])(
   'keeps the system theme for an older profile with %s and no saved appearance',
   async (evidence) => {
     const file = path.join(dir, evidence);
@@ -154,3 +154,9 @@ it.each(['settings.json', 'logs/daemon.log', 'logs/daemon.log.1'])(
     expect(native).toHaveBeenLastCalledWith('light');
   },
 );
+
+it('preserves System when existing profile data cannot be inspected', async () => {
+  // A file in place of the log directory makes stat fail with ENOTDIR, not ENOENT.
+  await writeFile(path.join(dir, 'logs'), '');
+  expect((await createAppearanceStore(dir)).defaultTheme).toBe('system');
+});

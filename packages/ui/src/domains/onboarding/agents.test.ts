@@ -131,3 +131,18 @@ it('uses the last agent connected in setup, or the first ready agent', () => {
   expect(nextSetupAgent([codex], claude.backend)).toBe(codex);
   expect(nextSetupAgent([], undefined)).toBeUndefined();
 });
+
+it('only treats unknown login as connected after a successful setup sign-in or a saved key', () => {
+  const agent = info('grok-acp', true, 'unknown');
+  const methods = targets('grok');
+  expect(setupRow([agent], methods, false)).toMatchObject({ installed: true, action: 'methods' });
+  expect(setupRow([agent], methods, false, agent.backend, new Set([agent.backend]))).toMatchObject({
+    action: 'ready',
+    method: 'Subscription',
+  });
+  expect(setupRow([{ ...agent, savedKey: true }], methods, false)).toMatchObject({
+    action: 'ready',
+    method: 'API',
+  });
+  expect(setupRow([agent], methods, false, agent.backend).action).toBe('methods');
+});

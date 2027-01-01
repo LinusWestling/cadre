@@ -6,7 +6,7 @@
 // that instead of a server of its own.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { app, BrowserWindow } from 'electron';
@@ -54,12 +54,12 @@ let painted = 0;
 let watched = 0;
 
 /** One hidden window of the app: a pointer, and a check of every frame it paints. */
-async function openWindow(url, results) {
+async function openWindow(url, results, preload) {
   const win = new BrowserWindow({
     show: false,
     width: WIDTH,
     height: HEIGHT,
-    webPreferences: { offscreen: true, backgroundThrottling: false },
+    webPreferences: { offscreen: true, backgroundThrottling: false, ...(preload ? { preload } : {}) },
   });
   const wc = win.webContents;
   wc.setFrameRate(60);
@@ -182,7 +182,10 @@ async function openWindow(url, results) {
     await click(css('[data-testid="onboarding-project"] [data-testid="ob-continue"]'));
     await until(shown(setup));
   }
-  if (await js(shown(setup))) await click(setup);
+  if (await js(shown(setup))) {
+    await click(setup);
+    await until(`${shown(sharing)}||${css('.top .tabs')}`);
+  }
   if (await js(shown(sharing))) {
     await click(sharing);
     await until(id('workspace-entrance'));
@@ -200,6 +203,14 @@ async function openWindow(url, results) {
     assert.equal(pinned, true, 'the entrance leaves the workspace panes mounted and opaque');
   }
   await until(css('.top .tabs'));
+  if (preload) {
+    assert.equal(
+      await js('window.desktopBridge.getSavedCrashChoice()'),
+      true,
+      'Sharing saved the crash choice',
+    );
+    assert.equal(await js(shown(id('crash-report-prompt'))), false, 'no second crash question after setup');
+  }
   assert.equal(await js("matchMedia('(prefers-reduced-motion: reduce)').matches"), false);
   return {
     close: () => win.destroy(),
@@ -350,7 +361,7 @@ async function workspaces({ until, settled, click, watch }) {
   await watch('Close Settings', label('Close settings'));
 }
 
-async function review({ js, click, flash, watch }) {
+async function review({ js, click, flash, until, watch }) {
   await click(tab(1));
   await watch('Code review: Commits', id('tab-commits'), shown(id('log-view')));
   await watch('Code review: Files', id('tab-files'));
@@ -358,6 +369,17 @@ async function review({ js, click, flash, watch }) {
   await watch('Code review: hide the sidebar', label('Hide review sidebar'));
   await watch('Code review: show the sidebar', label('Show review sidebar'));
   await watch('Open the terminal', id('terminal-button'));
+  await until(css('.term-drawer [role=tab]'));
+  const failure = await js(`(async () => {
+    const detail = { command: ['/usr/bin/true'], cwd: '/proc/invalid-setup-checkout',
+      title: 'Setup test', reveal: true };
+    window.dispatchEvent(new CustomEvent('app:terminal-run', { detail }));
+    return detail.result?.then(() => null, (error) => error.message);
+  })()`);
+  assert(failure, 'the test command must fail before spawning');
+  await until(`document.querySelector('.term-drawer').innerText.includes(${literal(failure)})`);
+  await click(css('.term-drawer [role=tab]'));
+  await until(`!document.querySelector('.term-drawer').innerText.includes(${literal(failure)})`);
   await watch('Close the terminal', id('terminal-button'));
   const animate = (selector, frames) => () =>
     js(`document.querySelectorAll(${literal(selector)}).forEach(e=>e.animate(${literal(frames)},300));0`);
@@ -409,16 +431,32 @@ async function test() {
     const results = [];
     const freeze = server?.freeze;
     const flows = [documents, workspaces, review];
+    const consent = out ? path.join(out, 'consent.cjs') : undefined;
+    if (consent) {
+      writeFileSync(
+        consent,
+        `let saved;
+        require('electron').contextBridge.exposeInMainWorld('desktopBridge', {
+          crashReportChoice: null,
+          saveCrashReportChoice: async (choice) => { saved = choice; },
+          getSavedCrashChoice: () => saved,
+        });
+      `,
+      );
+    }
+    const first = await openWindow(url, results, consent);
     if (process.env.CI) {
       // Shared runners draw without a GPU: side by side, the windows paint too few frames to see a leak.
-      for (const flow of flows) {
+      await documents({ ...first, freeze });
+      first.close();
+      for (const flow of flows.slice(1)) {
         const window = await openWindow(url, results);
         await flow({ ...window, freeze });
         window.close();
       }
     } else {
-      const windows = [];
-      for (const _ of flows) windows.push(await openWindow(url, results));
+      const windows = [first];
+      for (const _ of flows.slice(1)) windows.push(await openWindow(url, results));
       await Promise.all(flows.map((flow, i) => flow({ ...windows[i], freeze })));
     }
     console.log(`${Math.round(painted / (watched / 1000))} frames a second`);

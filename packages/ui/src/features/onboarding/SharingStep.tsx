@@ -38,6 +38,7 @@ export function SharingStep({
         className="setup-project setup-sharing"
         aria-label="Sharing"
         tabIndex={-1}
+        data-setup-focus
         ref={section}
       >
         <div className="setup-project-content">

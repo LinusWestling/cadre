@@ -200,6 +200,7 @@ export function WorkspaceEntrance({
     const tick = (now: number) => {
       if (done) return;
       const elapsed = now - start;
+      if (elapsed >= HOLD_LIMIT + (DURATION - OPEN)) return finish();
       const timedOut = flightStart === undefined && elapsed >= HOLD_LIMIT;
       const ready = readTargets(timedOut || partialFlight);
       if (flightStart === undefined && (timedOut || (ready && (!ctx || elapsed >= OPEN)))) {

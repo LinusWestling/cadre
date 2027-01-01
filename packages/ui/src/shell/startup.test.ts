@@ -30,3 +30,11 @@ it('keeps the active onboarding step during a short reconnect', () => {
   expect(connectionNotice('open', true, true)).toBe(false);
   expect(startupView(true, 'connecting', undefined, false, true, false)).toBe('started');
 });
+
+it('shows recovery when initial settings fail over an open connection', () => {
+  expect(connectionNotice('open', false, false, true)).toBe(false);
+  const notice = connectionNotice('open', false, true, true);
+  expect(startupView(undefined, 'open', undefined, false, false, notice)).toBe('connection');
+  const recovered = connectionNotice('open', false, true, false);
+  expect(startupView(undefined, 'open', false, false, false, recovered)).toBe('first-run');
+});

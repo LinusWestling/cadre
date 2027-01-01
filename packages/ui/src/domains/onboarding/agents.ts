@@ -30,12 +30,13 @@ export function setupTargets(provider: ProviderId, enabled: (backend: BackendId)
   return result;
 }
 
-export function setupAgentReady(info: AgentBackendInfo, targets: readonly SetupTarget[]) {
+export function setupAgentReady(info: AgentBackendInfo, connected: ReadonlySet<BackendId>) {
   return (
-    setupReady(info) &&
+    info.installed &&
+    !info.error &&
     (info.login.status === 'signed-in' ||
       !!info.savedKey ||
-      targets.some((target) => target.backend === info.backend && target.method === 'Subscription'))
+      (info.login.status === 'unknown' && connected.has(info.backend)))
   );
 }
 
@@ -44,9 +45,10 @@ export function setupRow(
   targets: readonly SetupTarget[],
   choosing: boolean,
   preferred?: BackendId,
+  connected: ReadonlySet<BackendId> = new Set(),
 ) {
   const available = agents?.filter((info) => targets.some((target) => target.backend === info.backend)) ?? [];
-  const ready = available.filter((info) => setupAgentReady(info, targets));
+  const ready = available.filter((info) => setupAgentReady(info, connected));
   const best = ready.find((info) => info.backend === preferred) ?? ready[0];
   const installed = available.some((info) => info.installed);
   return {

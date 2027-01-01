@@ -63,8 +63,10 @@ export class TerminalService {
     this.#spawn = spawn;
   }
 
-  list(repoId?: string): TerminalInfo[] {
-    return [...this.#entries.values()].map((e) => e.info).filter((i) => !repoId || i.repoId === repoId);
+  list(repoId?: string, key?: string): TerminalInfo[] {
+    return [...this.#entries.values()]
+      .filter((entry) => (!repoId || entry.info.repoId === repoId) && (!key || entry.commandKey === key))
+      .map((entry) => entry.info);
   }
 
   get(id: string): TerminalInfo | undefined {

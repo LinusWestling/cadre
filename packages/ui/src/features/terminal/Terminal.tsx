@@ -66,10 +66,24 @@ export function TerminalDrawer() {
   const { api, repo, toast, conn } = useApp();
   const open = useDrawerOpen();
   useFocusReturn(open, '.term-drawer');
-  const [launchError, setLaunchError] = useState<string>();
+  const launchAttempt = useRef<object | undefined>(undefined);
+  const [launchFailure, setLaunchFailure] = useState<{ repoId: string; message: string }>();
+  const repoId = repo?.id;
+  const launchError = launchFailure?.repoId === repoId ? launchFailure?.message : undefined;
+  useEffect(() => {
+    setLaunchFailure((failure) => (failure?.repoId === repoId ? failure : undefined));
+    return () => {
+      launchAttempt.current = undefined;
+    };
+  }, [repoId]);
   const [retained, retain] = useState(open);
   const [shells, setShells] = useState<TerminalInfo[]>([]);
   const [active, setActive] = useState<string | null>(null);
+  const selectShell = useCallback((id: string) => {
+    launchAttempt.current = undefined;
+    setLaunchFailure(undefined);
+    setActive(id);
+  }, []);
   const [checkouts, setCheckouts] = useState<Checkout[]>([]);
   /** The "New shell" button while its checkout picker is open. */
   const [picking, setPicking] = useState<HTMLElement | null>(null);
@@ -160,12 +174,12 @@ export function TerminalDrawer() {
       try {
         const t = await startShell(repo.id, cwd);
         setShells((s) => [...s.filter((x) => x.id !== t.id), t]);
-        setActive(t.id);
+        selectShell(t.id);
       } catch (e) {
         toast((e as Error).message, 'error');
       }
     },
-    [repo, startShell, toast],
+    [repo, selectShell, startShell, toast],
   );
 
   useEffect(() => {
@@ -174,7 +188,7 @@ export function TerminalDrawer() {
       const id = (event as CustomEvent<string>).detail;
       // A terminal of another project is not in this drawer's list: never open an empty pane for it.
       if (!listed.current.some((t) => t.id === id)) return;
-      setActive(id);
+      selectShell(id);
       drawer.set(true);
       // Docked in a scrolling dialog (agent setup), the drawer may sit below the fold.
       requestAnimationFrame(() => root.current?.scrollIntoView({ block: 'nearest' }));
@@ -185,15 +199,17 @@ export function TerminalDrawer() {
       window.removeEventListener('app:terminal-hide', hide);
       window.removeEventListener('app:terminal-show', show);
     };
-  }, []);
+  }, [selectShell]);
 
   useEffect(() => {
     if (!desktop || !repo || conn !== 'open') return;
     const onRun = (e: Event) => {
       const d = (e as CustomEvent<TerminalRunDetail>).detail;
       if (!d?.command.length || d.result) return;
+      const attempt = {};
+      launchAttempt.current = attempt;
       running.current = true;
-      setLaunchError(undefined);
+      setLaunchFailure(undefined);
       if (d.reveal) drawer.set(true);
       d.result = api
         .call('terminal.run', {
@@ -206,11 +222,12 @@ export function TerminalDrawer() {
         })
         .then((terminal) => {
           setShells((s) => [...s.filter((x) => x.id !== terminal.id), terminal]);
-          setActive(terminal.id);
+          selectShell(terminal.id);
           return terminal;
         })
         .catch((error: Error) => {
-          if (d.reveal) setLaunchError(error.message);
+          if (d.reveal && launchAttempt.current === attempt)
+            setLaunchFailure({ repoId: repo.id, message: error.message });
           throw error;
         })
         .finally(() => {
@@ -219,7 +236,7 @@ export function TerminalDrawer() {
     };
     window.addEventListener('app:terminal-run', onRun);
     return () => window.removeEventListener('app:terminal-run', onRun);
-  }, [api, repo, desktop, conn]);
+  }, [api, repo, desktop, conn, selectShell]);
 
   // First open: show the existing shells, or start one in the main checkout.
   useEffect(() => {
@@ -315,8 +332,8 @@ export function TerminalDrawer() {
                   aria-selected={t.id === active}
                   title={t.command ? t.title : t.cwd}
                   className={t.id === active ? 'on' : ''}
-                  onClick={() => setActive(t.id)}
-                  onKeyDown={(e) => e.key === 'Enter' && setActive(t.id)}
+                  onClick={() => selectShell(t.id)}
+                  onKeyDown={(e) => e.key === 'Enter' && selectShell(t.id)}
                 >
                   {labelFor(t)}
                   <button
