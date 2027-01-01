@@ -1,9 +1,13 @@
+import { APP_NAME } from '@aieditor/shared';
+
 import { describe, expect, it } from 'vitest';
 import {
   clearDraft,
   clearSentDraft,
   type DraftStorage,
+  firstQuestionDraftKey,
   newDraftKey,
+  prepareFirstQuestion,
   prepareIntegrationDraft,
   readDraft,
   readDraftImages,
@@ -63,6 +67,41 @@ describe('composer drafts', () => {
     });
     expect(readDraft('new:r1', s)).toBe('typed in r1');
   });
+});
+
+describe('first-run question', () => {
+  it('keeps existing composer text', () => {
+    const s = mem();
+    const key = newDraftKey('first');
+    writeDraft(key, 'My own question', s);
+    prepareFirstQuestion('first', s);
+    expect(readDraft(key, s)).toBe('My own question');
+    expect(firstQuestionDraftKey(s)).toBeUndefined();
+  });
+
+  it.each(['clear', 'send'])(
+    'keeps the first question across project picks and stays gone after %s',
+    (action) => {
+      const s = mem();
+      const from = newDraftKey('first');
+      const to = newDraftKey('second');
+      prepareFirstQuestion('first', s);
+      const key = firstQuestionDraftKey(s);
+      expect(key).toBeDefined();
+      if (!key) throw Error('Missing first question draft');
+      const question = readDraft(key, s);
+      expect(question).toBe(`What tools and functionality does ${APP_NAME} have that's good for me to know?`);
+      writeDraft(to, 'Another draft', s);
+      rememberDraftRepo('second', s);
+      expect(unsentDraftRepo(s)).toBe('second');
+      expect(firstQuestionDraftKey(s)).toBe(key);
+      expect(readDraft(from, s)).toBe('');
+      expect(readDraft(to, s)).toBe('Another draft');
+      if (action === 'send') expect(clearSentDraft(key, question, s)).toBe(true);
+      else clearDraft(key, s);
+      expect(firstQuestionDraftKey(s)).toBeUndefined();
+    },
+  );
 });
 
 describe('recovering a failed send', () => {
