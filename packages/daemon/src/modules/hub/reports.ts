@@ -290,8 +290,11 @@ export class HubReports {
     if (s.archived) return;
     let parentId: string | undefined;
     if (s.origin === 'subagent') {
-      const parent = s.parentId ? this.#d.sessions.get(s.parentId) : undefined;
-      if (parent?.state === 'idle' && DONE_STATES.includes(s.state)) parentId = parent.id;
+      // The chat above it, also from a nested one: its end can be what a finished one above it waited for.
+      let chat = s.parentId ? this.#d.sessions.get(s.parentId) : undefined;
+      while (chat?.origin === 'subagent')
+        chat = chat.parentId ? this.#d.sessions.get(chat.parentId) : undefined;
+      if (chat?.state === 'idle' && DONE_STATES.includes(s.state)) parentId = chat.id;
     } else if (s.state === 'idle' && (prev === 'running' || prev === 'waiting')) {
       parentId = s.id;
     }
@@ -305,11 +308,19 @@ export class HubReports {
     );
   }
 
+  /** Archiving takes everything below along, so nothing there may still work. */
+  #finishedTree(s: SessionSummary): boolean {
+    return (
+      DONE_STATES.includes(s.state) &&
+      this.#d.sessions.list({ parentId: s.id }).every((c) => c.archived || this.#finishedTree(c))
+    );
+  }
+
   async #archiveFinishedSubagents(parentId: string) {
     if (!(this.#d.autoArchive?.() ?? true)) return;
     if (this.#d.sessions.get(parentId)?.state !== 'idle') return;
     for (const c of this.#d.sessions.list({ parentId })) {
-      if (c.origin !== 'subagent' || c.archived || !DONE_STATES.includes(c.state)) continue;
+      if (c.origin !== 'subagent' || c.archived || !this.#finishedTree(c)) continue;
       await this.#d.sessions.archive(c.id, true);
       this.#d.log.info('archived finished sub-agent', { parent: parentId, child: c.id });
     }

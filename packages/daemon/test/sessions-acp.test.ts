@@ -495,6 +495,28 @@ describe('ACP sessions against the fixture agent', () => {
     expect(reg.get(child)?.state).toBe('stopped');
   });
 
+  it('a sub-agent first named during a turn is not left working', async () => {
+    const { reg } = await make();
+    const s = await reg.create({
+      repoId: 'r',
+      cwd: repo.dir,
+      provider: 'codex',
+      backend: 'codex-acp',
+      mode: 'yolo',
+    });
+    await waitIdle(reg, s.id);
+    await reg.prompt(s.id, 'sub-state', 'desktop');
+    await waitIdle(reg, s.id);
+    const child = () => reg.list({ parentId: s.id })[0];
+    expect(child()?.state).toBe('done');
+    await reg.prompt(s.id, 'sub-state unknown', 'desktop');
+    await waitIdle(reg, s.id);
+    expect(child()?.state).toBe('done');
+    await reg.prompt(s.id, 'sub-state running', 'desktop');
+    await waitIdle(reg, s.id);
+    expect(child()?.state).toBe('running');
+  });
+
   it('a finished sub-agent stays finished when its thread is unloaded', async () => {
     const { reg } = await make();
     const s = await reg.create({

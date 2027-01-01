@@ -200,12 +200,12 @@ export interface BackendSink {
    * Returns the registry id of the child. The child's own updates arrive through
    * `childSink(childId)` so they land in the child's transcript.
    * A known child is set to work again, out of the archive if needed. With `named` the CLI only named it: a
-   * known child stays as it is, a new one starts in that state.
+   * known child stays as it is, a new one starts as done.
    */
   subSession(
     childExternalId: string,
     title: string,
-    extra?: { agentType?: string; model?: string; effort?: string; named?: 'running' | 'done' },
+    extra?: { agentType?: string; model?: string; effort?: string; named?: boolean },
   ): string;
   /** Sink for a child created by `subSession`. */
   childSink(childSessionId: string): BackendSink;

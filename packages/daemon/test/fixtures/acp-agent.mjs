@@ -206,9 +206,13 @@ async function prompt(params) {
     });
     return { stopReason: 'end_turn' };
   }
-  // A known sub-agent in another state: "sub-state running", "sub-state unknown" (its thread was unloaded).
+  // "sub-state running", "sub-state unknown" (its thread was unloaded), "sub-state" (only named, no state).
   if (cmd === 'sub-state') {
-    update(s, { sessionUpdate: 'subagent_update', sessionId: 'child-1', state: { state: rest[0] } });
+    update(s, {
+      sessionUpdate: 'subagent_update',
+      sessionId: 'child-1',
+      ...(rest[0] ? { state: { state: rest[0] } } : {}),
+    });
     return { stopReason: 'end_turn' };
   }
   if (cmd === 'subsub') {

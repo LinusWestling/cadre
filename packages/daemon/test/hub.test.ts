@@ -947,6 +947,23 @@ describe('hub MCP server through the stdio shim', () => {
       expect(r.sessions.get(live.id)?.archived).toBeFalsy();
       expect(r.sessions.get(parent.id)?.archived).toBeFalsy();
     });
+    it('a finished sub-agent stays while one below it works', async () => {
+      const r = await rig();
+      const parent = await r.session({});
+      const outer = await r.session({ parentId: parent.id, origin: 'subagent' });
+      const inner = await r.session({ parentId: outer.id, origin: 'subagent' });
+      const other = await r.session({ parentId: parent.id, origin: 'subagent' });
+      emit(r, parent.id, 'running');
+      emit(r, inner.id, 'running');
+      emit(r, outer.id, 'done');
+      emit(r, other.id, 'done');
+      emit(r, parent.id, 'idle');
+      await eventually(() => r.sessions.get(other.id)?.archived === true);
+      expect(r.sessions.get(outer.id)?.archived).toBeFalsy();
+      // The last one below it ends while the chat is idle: no later turn is needed to put it away.
+      emit(r, inner.id, 'done');
+      await eventually(() => r.sessions.get(outer.id)?.archived === true);
+    });
     it('autoArchive off leaves them in the tree', async () => {
       const r = await rig();
       await r.ctx.settings.patch({ hub: { autoArchive: false } });

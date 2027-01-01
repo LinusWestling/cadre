@@ -564,12 +564,12 @@ export class AcpSession implements BackendSession {
         const ended = st === 'idle' || st === 'unknown';
         let child = this.#byAcp.get(s.sessionId);
         if (!child) {
-          // A resumed Codex names every sub-agent it ever had, without a state: that is no sign of work.
+          // Codex also names sub-agents it knew from before, without a state: only a state says it works.
           const named = !st || ended;
           const childId = t.sink.subSession(
             s.sessionId,
             s.title || s.description || 'Sub-agent',
-            named ? { named: this.#promptActive ? 'running' : 'done' } : undefined,
+            named ? { named } : undefined,
           );
           child = this.#transcript(s.sessionId, childId, t.sink.childSink(childId));
           if (named) this.#childEnded.add(s.sessionId);
