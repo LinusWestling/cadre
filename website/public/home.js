@@ -81,7 +81,7 @@ selectService(0);
 const slides = {
   workspace: [
     'Chat',
-    'Switch between Orbit, relay-api and trail-mobile. Launch readiness has two delegated sessions open beneath it.',
+    'Follow two delegated checks in Orbit while relay-api runs a test and trail-mobile waits for approval.',
   ],
   map: ['Agent map', 'Follow the weekly totals and CSV export checks while both sessions run.'],
   review: [
@@ -107,7 +107,8 @@ const slides = {
 // Detail images open at the matching chapter without interrupting the main tour.
 const chapter = { staged: 'review', github: 'automations', sentry: 'automations' };
 const shotAlt = {
-  workspace: 'Launch readiness chat with two expanded sub-sessions and three repositories in the sidebar',
+  workspace:
+    'Orbit’s Launch readiness chat with the weekly totals and CSV export checks expanded in the sidebar',
   map: 'Agent map with two running checks and their activity feed',
   review: 'Split diff for metrics.ts with controls to stage each hunk',
   preview: 'The Orbit dashboard in Preview with visits, signups, conversion and a weekly chart',

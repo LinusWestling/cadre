@@ -1541,7 +1541,7 @@ dialog p {
   margin-top: 2px;
   color: var(--mint);
 }
-/* Crop the desktop workspace into the pricing card. */
+/* Keep Launch readiness and both delegated checks in the pricing crop. */
 .desk {
   flex: 1;
   min-height: 150px;
@@ -1554,9 +1554,9 @@ dialog p {
 }
 .desk img {
   position: absolute;
-  top: -214px;
-  left: -8px;
-  width: 1240px;
+  top: -130px;
+  left: -5px;
+  width: 752px;
   max-width: none;
 }
 .connect {
