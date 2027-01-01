@@ -12,6 +12,7 @@ import { RpcFailure } from '../../../core/errors.ts';
 import type { BackendSink } from '../backend.ts';
 import { DIALOG_TOOLS, type GateState } from './gate.ts';
 import type { HookPayload } from './hooks.ts';
+import { unsafeKill } from './killGuard.ts';
 import {
   answersText,
   askQuestions,
@@ -135,6 +136,18 @@ export class ToolHooks {
       this.#planId = item.id;
     }
     if (!agentId) host.setState(this.#perms.size ? 'waiting' : 'running', toolTitle(name, input, host.cwd));
+    const unsafe = name === 'Bash' ? unsafeKill(str(input.command) ?? '') : undefined;
+    if (unsafe) {
+      // Claude sends nothing more for a call a hook refused.
+      this.postTool({ ...p, tool_use_id: id, error: unsafe }, true);
+      return {
+        hookSpecificOutput: {
+          hookEventName: 'PreToolUse',
+          permissionDecision: 'deny',
+          permissionDecisionReason: unsafe,
+        },
+      };
+    }
     return {};
   }
 

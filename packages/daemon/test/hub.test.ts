@@ -208,6 +208,7 @@ describe('hub MCP server through the stdio shim', () => {
     expect(init.result).toMatchObject({ instructions: expect.stringContaining('dev_preview') });
     expect(init.result).toMatchObject({ instructions: expect.stringContaining('(preview:/absolute/path/') });
     const { instructions } = init.result as { instructions: string };
+    expect(instructions).toContain('put pkill options before the pattern');
     expect(instructions).toContain('an HTML page, image, PDF, Markdown or plain text file, save it');
     expect(guide.data.guide).toContain('The phone opens HTML, images, PDF, Markdown, JSON, .txt and .log.');
     for (const text of [instructions, guide.data.guide]) {
