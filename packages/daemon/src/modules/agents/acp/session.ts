@@ -64,7 +64,7 @@ export class AcpSession implements BackendSession {
   /** ACP session id → transcript (root + children). */
   #byAcp = new Map<string, Transcript>();
   #childCancel = new Set<string>();
-  /** Sub-agents that reported idle and have not worked since. */
+  /** Sub-agents not known to work: they ended, or the CLI only named them (after a resume). */
   readonly #childEnded = new Set<string>();
   #permissions = new AcpPermissions();
   #config: SessionConfig;
@@ -559,24 +559,36 @@ export class AcpSession implements BackendSession {
     switch (u.sessionUpdate) {
       case 'subagent_update': {
         const s = u as Extract<AcpSessionUpdate, { sessionUpdate: 'subagent_update'; title?: string | null }>;
+        const st = s.state?.state;
+        // `unknown`: Codex unloaded its thread, so nothing more comes from it.
+        const ended = st === 'idle' || st === 'unknown';
         let child = this.#byAcp.get(s.sessionId);
         if (!child) {
-          const childId = t.sink.subSession(s.sessionId, s.title || s.description || 'Sub-agent');
+          // A resumed Codex names every sub-agent it ever had, without a state: that is no sign of work.
+          const named = !st || ended;
+          const childId = t.sink.subSession(
+            s.sessionId,
+            s.title || s.description || 'Sub-agent',
+            named ? { named: this.#promptActive ? 'running' : 'done' } : undefined,
+          );
           child = this.#transcript(s.sessionId, childId, t.sink.childSink(childId));
+          if (named) this.#childEnded.add(s.sessionId);
         }
         if (s.capabilities !== undefined) {
           if (s.capabilities?.cancel) this.#childCancel.add(s.sessionId);
           else this.#childCancel.delete(s.sessionId);
         }
-        if (s.state) {
-          const st = s.state.state;
+        if (s.state && st) {
+          // Unloaded after it had ended: its result stands.
+          if (st === 'unknown' && this.#childEnded.has(s.sessionId)) return;
           const map: Record<string, SessionState> = {
             running: 'running',
             requires_action: 'waiting',
             idle: 'done',
+            unknown: 'stopped',
           };
           const next = map[st] ?? 'running';
-          if (st === 'idle') {
+          if (ended) {
             child.endTurn();
             this.#childEnded.add(s.sessionId);
           } else if (this.#childEnded.delete(s.sessionId)) {

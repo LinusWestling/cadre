@@ -487,7 +487,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     parent: Entry,
     childExternalId: string,
     title: string,
-    extra?: { agentType?: string; model?: string; effort?: string },
+    extra?: { agentType?: string; model?: string; effort?: string; named?: 'running' | 'done' },
   ): string {
     const existing = this.#store
       .all()
@@ -495,7 +495,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     // The session is being put away: what its CLI still reports goes straight to the archive with it.
     const putAway = parent.closing || !!parent.summary.archived;
     if (existing) {
-      if (putAway) return existing.summary.id;
+      if (putAway || extra?.named) return existing.summary.id;
       // Reported again: the CLI continued a sub-agent that had finished (and may be archived by now).
       const archived = !!existing.summary.archived;
       if (archived) {
@@ -515,7 +515,7 @@ export class LiveSessionRegistry implements SessionRegistry {
       provider: parent.summary.provider,
       backend: parent.summary.backend,
       title,
-      state: putAway ? 'done' : 'running',
+      state: putAway ? 'done' : (extra?.named ?? 'running'),
       ...(putAway ? { archived: true } : {}),
       mode: parent.summary.mode,
       ...(extra?.model || parent.summary.model ? { model: extra?.model ?? parent.summary.model } : {}),

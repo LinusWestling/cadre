@@ -206,6 +206,11 @@ async function prompt(params) {
     });
     return { stopReason: 'end_turn' };
   }
+  // A known sub-agent in another state: "sub-state running", "sub-state unknown" (its thread was unloaded).
+  if (cmd === 'sub-state') {
+    update(s, { sessionUpdate: 'subagent_update', sessionId: 'child-1', state: { state: rest[0] } });
+    return { stopReason: 'end_turn' };
+  }
   if (cmd === 'subsub') {
     const running = { sessionUpdate: 'subagent_update', state: { state: 'running' } };
     const idle = { sessionUpdate: 'subagent_update', state: { state: 'idle', stopReason: 'end_turn' } };
@@ -273,6 +278,9 @@ const handlers = {
     cwd = p.cwd;
     sid = p.sessionId;
     resumeModel(sid, 'resume');
+    // Codex names the sub-agents it knows again, without a state.
+    for (const child of process.env.FIXTURE_RESUME_SUBS?.split(',') ?? [])
+      update(sid, { sessionUpdate: 'subagent_update', sessionId: child, title: child, capabilities: {} });
     return {
       ...modelSetup(),
       modes: { currentModeId: mode, availableModes: modes.map((id) => ({ id, name: id })) },

@@ -459,6 +459,64 @@ describe('ACP sessions against the fixture agent', () => {
     expect(reg.list()).toEqual([]);
   });
 
+  it('a resumed CLI naming its finished sub-agents does not set them to work', async () => {
+    const env = { FIXTURE_RESUME_SUBS: 'child-1,child-9' };
+    const { reg: first, dataDir } = await make(env);
+    const s = await first.create({
+      repoId: 'r',
+      cwd: repo.dir,
+      provider: 'codex',
+      backend: 'codex-acp',
+      mode: 'yolo',
+    });
+    await waitIdle(first, s.id);
+    await first.prompt(s.id, 'sub', 'desktop');
+    await waitIdle(first, s.id);
+    const child = first.list({ parentId: s.id })[0]?.id ?? '';
+    await first.waitFor(child, ['done'], { timeoutMs: 3000 });
+    await first.archive(child, true);
+
+    await first.stopAll();
+    const { reg } = await make(env, dataDir);
+    await reg.prompt(s.id, 'hello', 'desktop');
+    await waitIdle(reg, s.id);
+    expect(reg.get(child)).toMatchObject({ archived: true, state: 'done' });
+    // One this app never saw has nothing running either.
+    expect(reg.list({ parentId: s.id }).find((c) => c.title === 'child-9')?.state).toBe('done');
+
+    // It really goes on: back in the list and working.
+    await reg.prompt(s.id, 'sub-state running', 'desktop');
+    await waitIdle(reg, s.id);
+    expect(reg.get(child)?.archived).toBeUndefined();
+    expect(reg.get(child)?.state).toBe('running');
+    // Its thread was unloaded while it worked: nothing more comes from it.
+    await reg.prompt(s.id, 'sub-state unknown', 'desktop');
+    await waitIdle(reg, s.id);
+    expect(reg.get(child)?.state).toBe('stopped');
+  });
+
+  it('a finished sub-agent stays finished when its thread is unloaded', async () => {
+    const { reg } = await make();
+    const s = await reg.create({
+      repoId: 'r',
+      cwd: repo.dir,
+      provider: 'codex',
+      backend: 'codex-acp',
+      mode: 'yolo',
+    });
+    await waitIdle(reg, s.id);
+    await reg.prompt(s.id, 'sub', 'desktop');
+    await waitIdle(reg, s.id);
+    const child = reg.list({ parentId: s.id })[0]?.id ?? '';
+    await reg.prompt(s.id, 'sub-state unknown', 'desktop');
+    await waitIdle(reg, s.id);
+    expect(reg.get(child)?.state).toBe('done');
+    await reg.archive(child, true);
+    await reg.prompt(s.id, 'sub-state unknown', 'desktop');
+    await waitIdle(reg, s.id);
+    expect(reg.get(child)).toMatchObject({ archived: true, state: 'done' });
+  });
+
   it('cancel stops a running turn', async () => {
     const { reg } = await make();
     const s = await reg.create({
