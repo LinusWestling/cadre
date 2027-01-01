@@ -19,6 +19,7 @@ export interface SupervisorOptions<P extends DaemonProcess> {
   /** Start the process; `port` 0 = let it pick one. */
   fork(port: number): P;
   log(line: string): void;
+  onUnexpectedExit?(code: number): void;
   /** It died too often (or could not be started again): the user has to restart the app. */
   gaveUp(code: number): void;
 }
@@ -77,6 +78,7 @@ export class DaemonSupervisor<P extends DaemonProcess> {
       clearTimeout(timer);
       if (this.#process === child) this.#process = null;
       if (this.#stopped) return;
+      this.#o.onUnexpectedExit?.(code);
       const what = `the daemon stopped unexpectedly (code ${describeExitCode(code)})`;
       // The very first start has someone waiting for it, who tells the user.
       if (onFailed && !ready) {

@@ -89,6 +89,27 @@ a pre-release. Cadre Beta reads `beta*.yml` in the fixed release `beta-feed`, wh
 `scripts/package/beta-feed.mjs` point at the newest beta and nothing else. Both on one computer cannot share
 Tailscale's port 443: turn remote access on in one of them.
 
+## Crash reports
+
+The Electron main process owns the choice in `crash-reports` under its app data folder and reads it before
+starting the daemon. The first-run step and the prompt for existing users start with the switch on and save
+only when the person presses Continue. Settings → Help can change that choice. Opt-out takes effect at once,
+including cancellation of in-flight requests. Nothing is queued on disk, retried or flushed on quit.
+
+Main sends the allowlisted error envelopes directly to Sentry. The renderer and daemon forward bounded
+local error data only while allowed. The one sender deduplicates and caps reports at 12 per app launch.
+It includes the beta or official channel, the release, OS version, CPU architecture, process and known
+app locations. Unrecognized functions, error text and paths are dropped. Terminated renderer and daemon
+processes can report a reason and code. Native crashes of main itself cannot run the sender.
+
+The release workflow injects the repository variable `CADRE_SENTRY_DSN` for official and beta tags. Enable
+**Prevent Storing of IP Addresses** in the project’s Security & Privacy settings before shipping. The envelope
+also disables IP inference. No DSN is read from the installed app’s environment.
+
+For readable stacks, optionally create an organization auth token with the `org:ci` scope and put it in the
+GitHub Actions secret `SENTRY_AUTH_TOKEN`. Tagged builds then upload the main, daemon and renderer source maps
+to the EU project under the app release. The maps stay out of packages. Absence of the secret skips the upload.
+
 ## Release signing
 
 Test the **release** workflow on a **branch** to keep the installers as artifacts. A v-prefixed

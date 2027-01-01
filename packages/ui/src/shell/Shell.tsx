@@ -8,6 +8,7 @@ import { LoginNotices } from '../domains/agents/LoginNotices.tsx';
 import { chooseSetupAgent } from '../domains/onboarding/data.ts';
 import { needsSetup } from '../domains/onboarding/logic.ts';
 import { PreviewDock, usePreviewDock } from '../domains/preview/workspace.ts';
+import { useCrashReportChoice } from '../domains/settings/CrashReports.tsx';
 import { useSettings } from '../domains/settings/data.ts';
 import { AgentSetup } from '../features/onboarding/AgentSetup.tsx';
 import { Onboarding, SetupBar } from '../features/onboarding/Onboarding.tsx';
@@ -24,7 +25,7 @@ import { AgentTab } from '../tabs/agent/AgentTab.tsx';
 import { PreviewTab } from '../tabs/preview/PreviewTab.tsx';
 import { FolderReview } from '../tabs/review/FolderReview.tsx';
 import { ReviewTab } from '../tabs/review/ReviewTab.tsx';
-import { QuitModal, UpdateChip, UpdatePrompt } from './Prompts.tsx';
+import { CrashReportPrompt, QuitModal, UpdateChip, UpdatePrompt } from './Prompts.tsx';
 import { TopBar } from './TopBar.tsx';
 import { TABS, useTabMotion, visitedTabs } from './tabMotion.ts';
 import { useGlobalShortcuts } from './useGlobalShortcuts.ts';
@@ -37,6 +38,7 @@ export function Shell() {
     notifyAutomation(`${name} did not start. ${problem}`, 'error'),
   );
   const { settings, patch } = useSettings();
+  const crashChoice = useCrashReportChoice();
   const { settings: settingsPage, onboarding } = useOverlays();
   // Code review, Preview and the commands act on the checkout the open chat works in.
   const { repo: view, pending } = useView();
@@ -135,7 +137,7 @@ export function Shell() {
       {firstRun && (
         <Onboarding
           onDone={(agent) => void finish(agent)}
-          hidden={!!settingsPage}
+          hidden={!!settingsPage || (settings === undefined && crashChoice === null)}
           finishing={finishing}
           error={finishError}
         />
@@ -209,6 +211,7 @@ export function Shell() {
         <TerminalDrawer />
       )}
       {api.role === 'desktop' && <RemoteOverlay />}
+      {settings?.onboarded === true && <CrashReportPrompt />}
       <UpdatePrompt />
       <QuitModal />
       {toast}

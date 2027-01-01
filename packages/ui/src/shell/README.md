@@ -18,3 +18,5 @@ The app frame that mounts tabs and features. `main.tsx` chooses `Shell` for a de
 State and native flow: `state/app.tsx` owns active repo/tab → `Shell` mounts `tabs/agent/AgentTab.tsx`,
 `tabs/review/ReviewTab.tsx` or `tabs/preview/PreviewTab.tsx`. Update UI uses `state/update.ts` →
 `state/desktop.ts` → `apps/desktop/src/preload.cts` → `apps/desktop/src/updater.ts`.
+
+The desktop crash-report prompt in `Prompts.tsx` asks existing users once per launch until they answer.

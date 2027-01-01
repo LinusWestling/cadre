@@ -38,5 +38,10 @@ export default defineConfig({
       '/ws': { target: DAEMON.replace('http', 'ws'), ws: true, changeOrigin: true },
     },
   },
-  build: { outDir: 'dist', emptyOutDir: true, sourcemap: true, target: 'es2023' },
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    sourcemap: process.env[envVar('BUILD_VERSION')] ? 'hidden' : true,
+    target: 'es2023',
+  },
 });

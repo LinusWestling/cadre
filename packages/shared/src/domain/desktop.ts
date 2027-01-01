@@ -1,3 +1,5 @@
+import type { CrashError } from './crashReport.ts';
+
 /**
  * The contract between the Electron preload (`window.desktopBridge`) and the UI. Types only, free of Electron:
  * the sandboxed preload imports them with `import type`. The bridge is absent in a browser and on the phone.
@@ -43,10 +45,24 @@ export interface TitleBarOverlayColors {
   symbolColor: string;
 }
 
+/** Main to the sandboxed preload. The reporting generation stays in the preload. */
+export interface CrashReportState {
+  choice: boolean | null;
+  generation: number;
+  dismissed: boolean;
+}
+
 export interface DesktopBridge {
   /** Node's `process.platform`: 'darwin', 'win32', 'linux', … */
   platform: string;
   appVersion: string;
+  /** Undefined when this build has no reporting, null until the person answers. */
+  crashReportChoice?: boolean | null;
+  crashReportPromptDismissed?: boolean;
+  dismissCrashReportPrompt?(): void;
+  saveCrashReportChoice?(enabled: boolean): Promise<void>;
+  crashReportingEnabled?(): boolean;
+  reportCrash?(error: CrashError): void;
   /** Latest successfully saved appearance, or null if unavailable. The UI validates its schema. */
   readAppearance(): string | null;
   /** Accepts a JSON object of at most 4 KiB (UTF-8). Rejects invalid input and failed writes. */
