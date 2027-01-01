@@ -1,5 +1,5 @@
 import type { RepoTaskSnapshot, SessionSummary, SessionTask } from '@aieditor/shared';
-import { sidebarSessions } from './lanes.ts';
+import { sidebarSessions } from './subagents.ts';
 
 /** What the user can change in a task. */
 export type TaskFields = Pick<SessionTask, 'title' | 'criteria' | 'completed'>;

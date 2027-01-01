@@ -3,8 +3,8 @@ import { type ReactNode, useId, useMemo, useRef } from 'react';
 import { useAction } from '../../api/action.ts';
 import { useNow } from '../../design/hooks/useNow.ts';
 import { useAgents } from '../agents/data.ts';
-import { subsTarget } from '../sessions/lanes.ts';
 import { buildTree, subCounts } from '../sessions/list.ts';
+import { subsTarget } from '../sessions/subagents.ts';
 import { ActivityView } from './ActivityView.tsx';
 import { ChatUsageMeters } from './ChatUsageMeters.tsx';
 import { useUsage } from './data.ts';
@@ -38,7 +38,6 @@ interface Props {
   /** Pending approvals (any session): this session’s, and sub-agents needing you count. */
   perms?: readonly PermissionRequest[];
   onSelect?: (id: string) => void;
-  onLanes?: (id: string) => void;
 }
 
 export function UsageStrip({
@@ -53,7 +52,6 @@ export function UsageStrip({
   firstResult,
   perms = [],
   onSelect,
-  onLanes,
 }: Props) {
   const snap = useUsage();
   const { agents } = useAgents();
@@ -94,9 +92,9 @@ export function UsageStrip({
   );
   const toggle = () => onOpenChange(!open);
   const startedAt = working ? turnStart(items) : undefined;
-  const chipTarget = subsTarget(snap.sessions, id, !!onLanes);
+  const chipTarget = subsTarget(snap.sessions, id);
   const openSubs = () => {
-    if (chipTarget) (chipTarget.opens === 'lane' ? onLanes : onSelect)?.(chipTarget.id);
+    if (chipTarget) onSelect?.(chipTarget.id);
   };
 
   return (
@@ -143,12 +141,7 @@ export function UsageStrip({
                     total: subs.total,
                     needs: subs.needs,
                     onClick: onSelect ? openSubs : undefined,
-                    hint:
-                      chipTarget?.opens === 'lane'
-                        ? 'Show them in the chat'
-                        : chipTarget?.opens === 'transcript'
-                          ? 'Open the transcript'
-                          : 'Open the sub-session',
+                    hint: chipTarget?.opens === 'transcript' ? 'Open the transcript' : 'Open the sub-session',
                   }
                 : undefined
             }

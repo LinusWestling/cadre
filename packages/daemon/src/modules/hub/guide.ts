@@ -62,8 +62,9 @@ Every session gets the hub MCP server. Through it an agent can:
   permission requests). Parents are notified when an answerable child permission arrives; Kimi requests
   require the Kimi agent-approval setting. Questions and limit raises remain user-only.
 - A child that has not worked for 15 minutes is put to its parent as a question: archive it (archive_session), or do
-  nothing to keep it. A CLI's own finished sub-agents are archived without a question. Archived agents leave the
-  agent board above the message box 15 minutes after they last worked; their chats are kept.
+  nothing to keep it. A CLI's own finished sub-agents are archived without a question. Sub-sessions and
+  sub-agents are stacked below their parent in the sidebar. An archived sub-agent leaves it; the step that
+  started it, in the parent's chat, still opens its transcript.
 - Parents are told when a provider's plan usage reaches the level under "Warn at" in the Usage panel (90% unless
   changed). Turning that switch off turns off the message too.
 - While the app is open, parent sessions resume automatically two minutes after their usage limit resets.

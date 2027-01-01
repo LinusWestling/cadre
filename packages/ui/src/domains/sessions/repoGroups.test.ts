@@ -81,21 +81,19 @@ describe('groupByRepo', () => {
 });
 
 describe('groupByRepo with sub-agents', () => {
-  it('leaves sub-agents out of the list and out of the counter', () => {
+  it('lists sub-agents below their session and counts only main sessions in the total', () => {
     const parent = mk('a', { state: 'running' });
     const sub = mk('a', { state: 'running', origin: 'subagent', parentId: parent.id, depth: 1 });
     const g = groupByRepo([parent, sub], repos)[0];
-    expect(g?.sessions.map((s) => s.id)).toEqual([parent.id]);
-    expect(g?.sessions.some((s) => s.origin === 'subagent')).toBe(false);
-    expect([g?.active, g?.sessions.length]).toEqual([1, 1]);
+    expect(g?.sessions.map((s) => s.id)).toEqual([parent.id, sub.id]);
+    expect(g).toMatchObject({ active: 2, total: 1, running: 1 });
   });
 
-  it('counts an idle session with a running sub-agent as active and as running', () => {
+  it('counts an idle session with a running sub-agent as running', () => {
     const parent = mk('a', { state: 'idle' });
     const sub = mk('a', { state: 'running', origin: 'subagent', parentId: parent.id, depth: 1 });
     const g = groupByRepo([parent, sub], repos)[0];
     expect(g).toMatchObject({ running: 1, needs: 0, total: 1, active: 1 });
-    expect([g?.active, g?.sessions.length]).toEqual([1, 1]);
   });
 
   it('never lists a sub-agent whose session is archived, not even as a group of its own', () => {

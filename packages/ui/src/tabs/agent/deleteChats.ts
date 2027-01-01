@@ -1,6 +1,6 @@
 import { BACKEND_PROVIDER, type BackendId, PROVIDERS, type SessionSummary } from '@aieditor/shared';
 import { deletionSet } from '../../domains/sessions/archive.ts';
-import { isSubagent } from '../../domains/sessions/lanes.ts';
+import { isSubagent } from '../../domains/sessions/subagents.ts';
 import type { ArchivedTasks } from './sidebar/archiveList.ts';
 
 export function archiveDeletion(all: SessionSummary[], requested: string[], tasks: ArchivedTasks = []) {

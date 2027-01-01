@@ -2,8 +2,8 @@ import type { PermissionRequest, SessionSummary } from '@aieditor/shared';
 import { createElement, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { anchorPermissions, sidebarSessions } from '../../../domains/sessions/lanes.ts';
 import { buildTree } from '../../../domains/sessions/list.ts';
+import { anchorPermissions, sidebarSessions } from '../../../domains/sessions/subagents.ts';
 import { directBranches } from '../AgentMap.tsx';
 import { writeRepoFolds } from '../scope.ts';
 import { RepositoryGroup } from './RepositoryGroup.tsx';
@@ -39,7 +39,7 @@ const makeSession = (id: string, patch: Partial<SessionSummary> = {}): SessionSu
 const title = 'Compare the full desktop session title at narrow widths with the widest model label';
 const parent = makeSession('parent', { title, model: 'claude-opus-5-5', effort: 'high' });
 const child = makeSession('Hub child', { parentId: parent.id, origin: 'hub', state: 'running' });
-const lane = makeSession('Chat lane', { parentId: parent.id, origin: 'subagent', state: 'running' });
+const agent = makeSession('Sub-agent row', { parentId: parent.id, origin: 'subagent', state: 'running' });
 const approval: PermissionRequest = {
   id: 'approval',
   sessionId: child.id,
@@ -77,7 +77,6 @@ function Branch({
   const env: RowEnv = {
     handoffs: new Set(),
     every,
-    everyTree: buildTree(every),
     ranks: new Map(),
     byBackend: new Map(),
     selected,
@@ -127,8 +126,8 @@ describe('desktop session cards', () => {
   });
 
   it('starts a branch collapsed with the full title, model, effort and both kinds of subs counted', () => {
-    const html = renderToStaticMarkup(createElement(Branch, { every: [parent, child, lane] }));
-    expect(html).toContain('class="sx-node folded"');
+    const html = renderToStaticMarkup(createElement(Branch, { every: [parent, child, agent] }));
+    expect(html).toContain('class="sx-node folded multi"');
     expect(html).toContain('class="sx-row t-run on"');
     expect(html).toContain(`>${title}</button>`);
     expect(html).toContain('Opus 5.5');
@@ -138,16 +137,16 @@ describe('desktop session cards', () => {
     const id = html.match(/aria-expanded="false" aria-controls="([^"]+)"[^>]+data-testid="subs-toggle"/)?.[1];
     expect(html).toContain(`class="sx-kids" role="group" id="${id}" hidden`);
     expect(html).not.toContain('>Hub child</button>');
-    expect(html).not.toContain('>Chat lane</button>');
+    expect(html).not.toContain('>Sub-agent row</button>');
   });
 
-  it('reveals only session rows when expanded and marks the selected child', () => {
+  it('stacks sub-sessions and sub-agents below their parent and marks the selected child', () => {
     const html = renderToStaticMarkup(
-      createElement(Branch, { every: [parent, child, lane], selected: child.id, expanded: true }),
+      createElement(Branch, { every: [parent, child, agent], selected: child.id, expanded: true }),
     );
     expect(html).toMatch(/aria-level="2" aria-selected="true"[^>]+>Hub child<\/button>/);
     expect(html).toMatch(/aria-expanded="true"[^>]+data-testid="subs-toggle"/);
-    expect(html).not.toContain('>Chat lane</button>');
+    expect(html).toMatch(/aria-level="2" aria-selected="false"[^>]+>Sub-agent row<\/button>/);
     expect(html).toContain('0 subs');
   });
 
@@ -158,12 +157,30 @@ describe('desktop session cards', () => {
     expect(html).toContain('Default effort');
   });
 
-  it('counts a lane by itself without drawing an expandable child stack', () => {
-    const html = renderToStaticMarkup(createElement(Branch, { every: [parent, lane] }));
-    expect(html).toContain('1 of 1 active · 1 sub-agent');
-    expect(html).toContain('data-testid="subs-open"');
-    expect(html).not.toContain('aria-expanded');
-    expect(html).not.toContain('sx-node folded');
+  it('unfolds a session with only sub-agents, and guesses no effort for them', () => {
+    const fold = renderToStaticMarkup(createElement(Branch, { every: [parent, agent] }));
+    expect(fold).toContain('1 of 1 active · 1 sub-agent');
+    expect(fold).toContain('data-testid="subs-toggle"');
+    const html = renderToStaticMarkup(createElement(Branch, { every: [parent, agent], expanded: true }));
+    expect(html).toContain('>Sub-agent row</button>');
+    expect(html).not.toContain('Default effort');
+  });
+
+  it('offers no Archive on a working sub-agent: only its parent can stop it', () => {
+    const acts = (child: SessionSummary) =>
+      renderToStaticMarkup(createElement(Branch, { every: [parent, child], expanded: true })).split(
+        'data-testid="session-archive"',
+      ).length - 1;
+    expect(acts(agent)).toBe(1);
+    expect(acts({ ...agent, state: 'done' })).toBe(2);
+  });
+
+  it('shows a sub-agent’s own request on its row', () => {
+    const request = { ...approval, sessionId: agent.id };
+    const html = renderToStaticMarkup(
+      createElement(Branch, { every: [parent, agent], requests: [request], expanded: true }),
+    );
+    expect(html).toContain('>Allow once</button>');
   });
 
   it('keeps a selected child and its approval discoverable after the branch closes', () => {
@@ -183,7 +200,7 @@ describe('desktop session cards', () => {
 
   it('offers inline Allow once only for a tool request owned by the selected session', () => {
     const render = (request: PermissionRequest) =>
-      renderToStaticMarkup(createElement(Branch, { every: [parent, lane], requests: [request] }));
+      renderToStaticMarkup(createElement(Branch, { every: [parent, agent], requests: [request] }));
     const own = { ...approval, sessionId: parent.id };
     expect(render(own)).toContain('Needs approval');
     expect(render(own)).toContain('>Allow once</button>');
@@ -191,7 +208,7 @@ describe('desktop session cards', () => {
     const question: PermissionRequest = { ...own, kind: 'question', questions: [] };
     expect(render(question)).toContain('Question');
     expect(render(question)).not.toContain('inline-ask');
-    expect(render({ ...own, sessionId: lane.id })).not.toContain('inline-ask');
+    expect(render({ ...own, sessionId: agent.id })).not.toContain('inline-ask');
   });
 
   it('routes a spawn approval to the parent chat without inline tool controls', () => {
@@ -271,8 +288,8 @@ it('clears a nonmatching search and reveals the already-selected approval across
 it('maps the session’s live hub children and sub-agents without archived or nested rows', () => {
   const nested = makeSession('nested', { parentId: child.id });
   expect(
-    directBranches([parent, child, lane, nested, { ...child, id: 'old', archived: true }], parent.id),
-  ).toEqual([child, lane]);
+    directBranches([parent, child, agent, nested, { ...child, id: 'old', archived: true }], parent.id),
+  ).toEqual([child, agent]);
 });
 
 function RestoredFolds() {

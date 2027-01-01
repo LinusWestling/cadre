@@ -1,9 +1,9 @@
 import type { SessionSummary } from '@aieditor/shared';
-import { isSubagent } from '../../domains/sessions/lanes.ts';
+import { isSubagent } from '../../domains/sessions/subagents.ts';
 
 /**
  * Where the user came from, while sub-agents' transcripts are open: the sessions opened on the way, oldest
- * first. A sub-agent has no row in the sidebar, so this is what its Back button follows.
+ * first. This is what a sub-agent's Back button follows.
  */
 export type Trail = readonly string[];
 

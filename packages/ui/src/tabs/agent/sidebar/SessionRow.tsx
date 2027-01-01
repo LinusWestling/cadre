@@ -3,8 +3,8 @@ import { useId, useLayoutEffect, useRef } from 'react';
 import { Icon } from '../../../design/Icon.tsx';
 import { reducedMotion, settle, useFoldMotion } from '../../../design/motion.ts';
 import { RollingNumber } from '../../../design/RollingNumber.tsx';
+import { finishedChildren } from '../../../domains/sessions/archive.ts';
 import { turnFinished } from '../../../domains/sessions/attention.ts';
-import { finishedRows } from '../../../domains/sessions/lanes.ts';
 import {
   agentParts,
   below,
@@ -22,17 +22,16 @@ import {
   toneOf,
 } from '../../../domains/sessions/list.ts';
 import { isQuestionRequest } from '../../../domains/sessions/logic.ts';
+import { canArchive, isSubagent } from '../../../domains/sessions/subagents.ts';
 import { chatKey } from './archiveList.ts';
 import { shouldAnimateChildren } from './childMotion.ts';
 import { ChildHistory, FinishedFold, InlineAsk, RetrySession, RowCommand } from './RowParts.tsx';
 
 /** What every row reads from the sidebar: the data, the user's folds and filter, and what a row can do. */
 export interface RowEnv {
-  /** All sessions, sub-agents included: work below a row counts although it has no row. */
+  /** All sessions, also those without a row. */
   every: SessionSummary[];
   handoffs: ReadonlySet<string>;
-  /** Every session with its sub-agents: a row whose own turn is over still says what they do. */
-  everyTree: Tree;
   ranks: ReadonlyMap<string, { rank: number }>;
   byBackend: ReadonlyMap<BackendId, AgentBackendInfo>;
   selected: string | null;
@@ -140,15 +139,14 @@ export function SessionRow({
   const perm = waiting ? perms.find((p) => p.sessionId === s.id) : undefined;
   const parent = s.parentId ? byId.get(s.parentId) : undefined;
   const all = t.kids.get(s.id) ?? [];
-  // Everything at work below the row: its sub-sessions and the sub-agents without a row of their own.
-  const counts = inArchive ? NO_COUNTS : subCounts(env.everyTree, s.id, permSet);
+  const counts = inArchive ? NO_COUNTS : subCounts(t, s.id, permSet);
   const descendants = inArchive ? [] : below(t, s.id);
   const folds = descendants.length > 0;
   const pickRef = useRef<HTMLButtonElement>(null);
   const kidsId = useId();
   const metaId = useId();
   const statusId = useId();
-  const fin = inArchive || s.archived || !all.length ? [] : finishedRows(env.every, s.id);
+  const fin = inArchive || s.archived || !all.length ? [] : finishedChildren(env.every, s.id);
   const finSet = new Set(fin.map((c) => c.id));
   const finOpen = q !== '' || env.finOpen(s.id);
   const foldedKids = folds && !env.kidsOpen(s.id);
@@ -180,7 +178,9 @@ export function SessionRow({
   const approvalId = hiddenApprovals.values().next().value;
   const backend = env.byBackend.get(s.backend);
   const parts = agentParts(s, backend?.models);
-  const effort = parts.effort ?? backend?.defaultEffort;
+  // A sub-agent's CLI may not say what it runs at. The agent's default would be a guess.
+  const agent = isSubagent(s);
+  const effort = parts.effort ?? (agent ? undefined : backend?.defaultEffort);
   const kind =
     s.agentType && !['general-purpose', 'Sub-agent'].includes(s.agentType) ? s.agentType : undefined;
   const title = [s.title, env.tags.get(s.id), kind].filter(Boolean).join(' · ');
@@ -200,7 +200,9 @@ export function SessionRow({
   const isPicked = picking && !!env.picked?.has(chatKey(s.id));
   const select = () => (picking ? env.togglePick(chatKey(s.id)) : env.onSelect(s.id));
   const archiveToggle = () => {
-    if (!leaving) s.archived ? env.onUnarchive(s) : env.onArchive(s);
+    if (leaving) return;
+    if (s.archived) env.onUnarchive(s);
+    else if (canArchive(s)) env.onArchive(s);
   };
 
   // Running or selected rows show their last two commands (current with a timer, then the one before with its outcome).
@@ -317,19 +319,21 @@ export function SessionRow({
         <div className="sx-meta">
           <span className="sx-ag" id={metaId}>
             <span>{parts.model}</span>
-            <span className="sx-effort">
-              <span aria-hidden="true"> · </span>
-              {effort ? (
-                <>
-                  <span className="vh">Effort </span>
-                  {effort}
-                </>
-              ) : backend && !backend.efforts?.length ? (
-                'No effort setting'
-              ) : (
-                'Default effort'
-              )}
-            </span>
+            {(effort || !agent) && (
+              <span className="sx-effort">
+                <span aria-hidden="true"> · </span>
+                {effort ? (
+                  <>
+                    <span className="vh">Effort </span>
+                    {effort}
+                  </>
+                ) : backend && !backend.efforts?.length ? (
+                  'No effort setting'
+                ) : (
+                  'Default effort'
+                )}
+              </span>
+            )}
           </span>
           {!s.archived &&
             (counts.total > 0 ? (
@@ -337,16 +341,14 @@ export function SessionRow({
                 type="button"
                 className={`sx-count${counts.needs ? ' need' : counts.active > 0 ? ' act' : ''}${hiddenSelection ? ' current' : ''}`}
                 title={countTitle(counts.active, counts.total, counts.kinds)}
-                aria-label={`${folds ? (foldedKids ? 'Expand children' : 'Collapse children') : 'Open the chat'} for ${s.title}, ${countTitle(counts.active, counts.total, counts.kinds)}${hiddenSelection ? ', contains selected session' : ''}`}
-                aria-expanded={folds ? !foldedKids : undefined}
-                aria-controls={folds ? kidsId : undefined}
-                data-testid={folds ? 'subs-toggle' : 'subs-open'}
+                aria-label={`${foldedKids ? 'Expand' : 'Collapse'} children for ${s.title}, ${countTitle(counts.active, counts.total, counts.kinds)}${hiddenSelection ? ', contains selected session' : ''}`}
+                aria-expanded={!foldedKids}
+                aria-controls={kidsId}
+                data-testid="subs-toggle"
                 onClick={(e) => {
-                  if (folds) {
-                    animateChildren.current = shouldAnimateChildren(foldedKids, e.detail);
-                    foldMotion.prepare(e);
-                    env.toggleKids(s.id);
-                  } else env.onSelect(s.id);
+                  animateChildren.current = shouldAnimateChildren(foldedKids, e.detail);
+                  foldMotion.prepare(e);
+                  env.toggleKids(s.id);
                 }}
               >
                 <Icon name="hub" size="s" />
@@ -354,7 +356,7 @@ export function SessionRow({
                   <RollingNumber value={counts.total} />
                 </span>
                 <span>{counts.total === 1 ? 'sub' : 'subs'}</span>
-                {folds && <Icon name="cr" size="s" />}
+                <Icon name="cr" size="s" />
               </button>
             ) : (
               <span className="sx-count">
@@ -401,16 +403,18 @@ export function SessionRow({
                 <Icon name="trash" size="s" />
               </button>
             )}
-            <button
-              type="button"
-              className="sx-ib"
-              title={s.archived ? 'Unarchive' : 'Archive (Delete)'}
-              aria-label={`${s.archived ? 'Unarchive' : 'Archive'} ${s.title}`}
-              data-testid={s.archived ? 'session-unarchive' : 'session-archive'}
-              onClick={archiveToggle}
-            >
-              <Icon name={s.archived ? 'undo' : 'archive'} size="s" />
-            </button>
+            {(s.archived || canArchive(s)) && (
+              <button
+                type="button"
+                className="sx-ib"
+                title={s.archived ? 'Unarchive' : 'Archive (Delete)'}
+                aria-label={`${s.archived ? 'Unarchive' : 'Archive'} ${s.title}`}
+                data-testid={s.archived ? 'session-unarchive' : 'session-archive'}
+                onClick={archiveToggle}
+              >
+                <Icon name={s.archived ? 'undo' : 'archive'} size="s" />
+              </button>
+            )}
             <button
               type="button"
               className="sx-ib"
