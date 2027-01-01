@@ -317,7 +317,7 @@ export const WOKEN_TEXT = 'Message received';
 export const hasTasks = (s: Pick<SessionSummary, 'background' | 'lingering'>): boolean =>
   !!(s.background || s.lingering);
 
-/** An agent inactive for this long leaves the agent board; its parent is asked to archive it (D102). */
+/** A parent is asked to archive a child inactive for this long; a finished sub-agent is archived (D102). */
 export const INACTIVE_AFTER_MS = 15 * 60_000;
 
 /** Epoch ms since when a session is inactive; undefined while it works, waits or is paused. */

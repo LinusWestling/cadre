@@ -26,9 +26,9 @@ import {
 } from '../../api/live.ts';
 import { useApp } from '../../state/app.tsx';
 import { useSettings } from '../settings/data.ts';
-import { type LaneSession, laneSessions } from './lanes.ts';
 import { autoResumeText } from './list.ts';
 import { transcriptSends } from './sends.ts';
+import { type HandedOff, handedOff } from './subagents.ts';
 import { newItem, taskRepo, tasksIn } from './task.ts';
 import { TaskEdits } from './taskEdits.ts';
 import { type OfferCard, offerCard, offerCards } from './taskOffers.ts';
@@ -434,8 +434,8 @@ export function useSend(sessionId: string) {
 }
 
 /** The same array while no sub-agent changed: the session list is new on every event of every session. */
-export function useLanes(sessions: SessionSummary[], id: string): LaneSession[] {
-  const next = useMemo(() => laneSessions(sessions, id), [sessions, id]);
+export function useHandedOff(sessions: SessionSummary[], id: string): HandedOff[] {
+  const next = useMemo(() => handedOff(sessions, id), [sessions, id]);
   const ref = useRef(next);
   const same =
     ref.current.length === next.length &&

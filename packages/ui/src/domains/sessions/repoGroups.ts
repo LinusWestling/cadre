@@ -1,15 +1,15 @@
 import type { RecentRepo, SessionSummary } from '@aieditor/shared';
 import { repoLabel } from '../../state/repoLabel.ts';
 import { isLive } from './archive.ts';
-import { sidebarAnchor, sidebarSessions } from './lanes.ts';
 import { buildTree, subCounts } from './list.ts';
+import { isSubagent, sidebarSessions } from './subagents.ts';
 
 /** Repository membership and active totals kept in name order. The sidebar orders the parent sessions inside each one. */
 export interface RepoGroup {
   repoId: string;
   name: string;
   folder: boolean;
-  /** Non-archived sessions of this repository, sub-sessions included; sub-agents are not listed (they are lanes in a chat). */
+  /** Non-archived sessions of this repository, sub-sessions and sub-agents included. */
   sessions: SessionSummary[];
   /** Top-level sessions that are working (or whose children are) and not blocked on the user. */
   running: number;
@@ -17,7 +17,7 @@ export interface RepoGroup {
   needs: number;
   /** All top-level sessions. */
   total: number;
-  /** Of `sessions`, how many are working or waiting on the user, themselves or through their sub-agents (the counter's first number). */
+  /** Of `sessions`, how many are working or waiting on the user (the counter's first number). */
   active: number;
   /** Latest activity, for ordering. */
   updatedAt: string;
@@ -56,9 +56,7 @@ export function groupByRepo(
     if (shown.length === 0 && !taskRepos?.has(repoId)) continue;
     const tree = buildTree(list);
     // A sub-agent whose session is archived or gone is a root here, but has no row and no count.
-    const roots = sidebarSessions(tree.roots);
-    const byId = new Map(list.map((s) => [s.id, s]));
-    const busy = new Set(list.filter(isLive).map((s) => sidebarAnchor(s.id, byId)));
+    const roots = tree.roots.filter((s) => !isSubagent(s));
     let running = 0;
     let needs = 0;
     for (const root of roots) {
@@ -77,7 +75,7 @@ export function groupByRepo(
       running,
       needs,
       total: roots.length,
-      active: shown.filter((s) => busy.has(s.id)).length,
+      active: shown.filter(isLive).length,
       updatedAt:
         list
           .map((s) => s.updatedAt)

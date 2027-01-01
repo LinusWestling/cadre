@@ -9,7 +9,7 @@ import { isLive } from '../../domains/sessions/archive.ts';
 import { toneOf } from '../../domains/sessions/list.ts';
 import { orderItems } from '../../domains/sessions/timeline.ts';
 
-// An archived agent leaves the map at once. Its result stays on the chat's lane board.
+// An archived agent leaves the map at once. Its step in the chat still opens it.
 export function directBranches(sessions: SessionSummary[], lead: string | ReadonlySet<string>) {
   const parents = typeof lead === 'string' ? new Set([lead]) : lead;
   return sessions.filter((s) => s.parentId && parents.has(s.parentId) && !s.archived);
@@ -52,7 +52,7 @@ export function tint(status: string) {
   return status === 'Working' ? 'working' : 'quiet';
 }
 
-// Keep the transcript fan-out within the same budget as the lane board. A focused
+// Keep the transcript fan-out small. A focused
 // branch always gets a slot, even in a long-lived session with many past turns.
 export function readers(branches: SessionSummary[], selected: string, waiting: Set<string>) {
   const rank = (s: SessionSummary) =>

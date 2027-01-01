@@ -34,9 +34,8 @@ import { useAgentList } from '../../domains/agents/data.ts';
 import type { DraftPreset } from '../../domains/agents/picks.ts';
 import { liveInSubtree } from '../../domains/sessions/archive.ts';
 import { archivedText, eachUntilError, undoSet } from '../../domains/sessions/archiving.ts';
-import type { LaneReveal } from '../../domains/sessions/components/AgentLanes.tsx';
 import { chatSwitch, useDeleteArchivedTasks, usePermissions } from '../../domains/sessions/data.ts';
-import { sidebarAnchor } from '../../domains/sessions/lanes.ts';
+import { hostSession } from '../../domains/sessions/subagents.ts';
 import { useSessionVisits } from '../../domains/sessions/visits.ts';
 import { overlays } from '../../state/overlays.ts';
 import { Automations } from './automations/Automations.tsx';
@@ -201,9 +200,8 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
 
   // Keep the destination read-only until the entire window switches repositories.
   // Opening a sub-agent's transcript remembers the session it was opened from, for its Back button; anything
-  // else the user selects starts afresh. `reveal`: the lane to show again after Back.
+  // else the user selects starts afresh.
   const [trail, setTrail] = useState<Trail>([]);
-  const [reveal, setReveal] = useState<LaneReveal | undefined>(undefined);
   const from = useRef<string | null>(null);
   from.current = automation ? 'automations' : draftActive ? null : selected;
   const go = useCallback(
@@ -245,21 +243,16 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
       const repoId = target?.repoId ?? repo?.id;
       // A restart opens the session, not one of its sub-agents.
       if (repoId && id)
-        writePref(lastKey(repoId), sidebarAnchor(id, new Map(allRef.current.map((s) => [s.id, s]))));
+        writePref(lastKey(repoId), hostSession(id, new Map(allRef.current.map((s) => [s.id, s]))));
       return true;
     },
     [api, repo, setRepo, toast, draftUnsent, switching],
   );
-  // The chat reads it when it opens; switching that chat to the terminal and back must not jump there again.
-  useEffect(() => {
-    if (reveal) setReveal(undefined);
-  }, [reveal]);
   const select = useCallback(
     async (id: string | null, lift?: OpeningSend, item?: string) => {
       const target = id ? allRef.current.find((s) => s.id === id) : undefined;
       const at = from.current;
       if (!(await go(id, lift, item))) return;
-      setReveal(undefined);
       setTrail((t) => follow(t, target, at));
     },
     [go],
@@ -379,7 +372,6 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
       title: backTo.title,
       run: () => {
         setTrail((t) => stepBack(t, backTo.id));
-        setReveal({ lane: cur.id, n: Date.now() });
         void go(backTo.id);
       },
     };
@@ -480,7 +472,6 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
                 perms={perms}
                 repoPath={repo?.path}
                 onSelect={select}
-                reveal={reveal}
                 headerExtra={x.headerExtra}
                 aboveComposer={x.aboveComposer}
                 initialOpening={initialOpening}
@@ -511,7 +502,6 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
             repoPath={repo?.path}
             onSelect={select}
             back={back}
-            reveal={reveal}
             initialOpening={initialOpening}
             onStartNew={openDraftWith}
           />

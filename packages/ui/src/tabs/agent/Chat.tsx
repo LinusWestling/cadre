@@ -12,7 +12,6 @@ import {
 } from '@aieditor/shared';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { IconButton } from '../../design/controls.tsx';
-import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
 import type { Origin } from '../../design/motion.ts';
 import { PaneContent, PaneSibling } from '../../design/Pane.tsx';
@@ -24,23 +23,22 @@ import { ConnectorOffer } from '../../domains/connectors/ConnectorOffer.tsx';
 import { useFirstTask } from '../../domains/onboarding/data.ts';
 import { firstTaskResult } from '../../domains/onboarding/logic.ts';
 import { PreviewCard } from '../../domains/preview/PreviewCard.tsx';
-import { AgentLanes, type LaneReveal } from '../../domains/sessions/components/AgentLanes.tsx';
 import { QuestionCard } from '../../domains/sessions/components/QuestionCard.tsx';
 import { SessionLimits } from '../../domains/sessions/components/SessionLimits.tsx';
 import { SpawnCards } from '../../domains/sessions/components/SpawnCard.tsx';
 import { TaskOffer } from '../../domains/sessions/components/TaskOffer.tsx';
 import { sessionControlLock } from '../../domains/sessions/composer.ts';
 import {
-  useLanes,
+  useHandedOff,
   useSend,
   useSessionActions,
   useSpawnRequests,
   useTranscript,
 } from '../../domains/sessions/data.ts';
-import { claimPermissions, laneBoard, linkAgentCalls, ownSubagents } from '../../domains/sessions/lanes.ts';
 import { agentParts } from '../../domains/sessions/list.ts';
 import { isBusy, isQuestionRequest, toolCalls, worktreeLabel } from '../../domains/sessions/logic.ts';
 import { useStopping } from '../../domains/sessions/stopping.ts';
+import { claimPermissions, linkAgentCalls, ownSubagents } from '../../domains/sessions/subagents.ts';
 import { makeRel, withoutAsked } from '../../domains/sessions/timeline.ts';
 import { useMarkSessionOpened } from '../../domains/sessions/visits.ts';
 import { UsageStrip } from '../../domains/usage/UsageStrip.tsx';
@@ -83,7 +81,6 @@ export function Chat({
   repoPath,
   onSelect,
   back,
-  reveal,
   headerExtra,
   aboveComposer,
   onSent,
@@ -101,8 +98,6 @@ export function Chat({
   onSelect: (id: string) => void;
   /** A sub-agent's transcript: the way back to where the user opened it. */
   back?: { id: string; title: string; run: () => void } | undefined;
-  /** Back from a sub-agent's transcript: its lane is brought into view. */
-  reveal?: LaneReveal | undefined;
   /** Claude native (W3): the Terminal toggle in the header. */
   headerExtra?: ReactNode;
   /** Claude native (W3): "Claude is asking you something" + the queued-message banner. */
@@ -138,30 +133,20 @@ export function Chat({
     openInReview({ paths, side: 'unstaged' });
     setTab('review');
   };
-  // Sub-agents have no row in the sidebar: their lanes are under the chat they run in, their requests in it.
-  const lanes = useLanes(sessions, s.id);
+  const agents = useHandedOff(sessions, s.id);
   // A sub-agent's requests are answered here; a sub-session's in its own chat.
   const agentTitle = useMemo(
-    () => new Map(ownSubagents(lanes, s.id).map((x) => [x.id, x.title])),
-    [lanes, s.id],
+    () => new Map(ownSubagents(agents, s.id).map((x) => [x.id, x.title])),
+    [agents, s.id],
   );
   const ownPerms = useMemo(
     () => (s.origin === 'subagent' ? claimPermissions(perms, s.id, items) : perms),
     [s.origin, s.id, perms, items],
   );
-  const linked = useMemo(() => linkAgentCalls(items, lanes), [items, lanes]);
-  const [shown, setShown] = useState<LaneReveal | undefined>(reveal);
-  const now = useNow(60_000, lanes.length > 0);
-  // Not before the chat is there: which agents are the newest depends on its turns.
-  const board = useMemo(
-    () =>
-      loaded ? laneBoard(items, lanes, new Set(ownPerms.map((p) => p.sessionId)), shown, now) : undefined,
-    [loaded, items, lanes, ownPerms, shown, now],
-  );
+  const linked = useMemo(() => linkAgentCalls(items, agents), [items, agents]);
   const map = useAgentView(s, sessions, ownPerms);
   const myPerms = ownPerms.filter((p) => p.sessionId === s.id || agentTitle.has(p.sessionId));
   const rows = useMemo(() => withoutAsked(linked, myPerms), [linked, myPerms]);
-  const showLane = (lane: string) => setShown({ lane, n: Date.now() });
   const spawnReqs = useSpawnRequests(s.id);
   const { finish, worktrees } = useFinishBar(s, sessions, items, loaded && !sends.pending.length);
   const reported = useMemo(() => reportedChildren(items, s.id), [items, s.id]);
@@ -443,19 +428,6 @@ export function Chat({
               </button>
             )}
           </div>
-          {board && (
-            <AgentLanes
-              key={board.id}
-              compact={map.branches.length > 0}
-              board={board}
-              lead={s.model ? agentParts(s, models ?? undefined).model : label}
-              leadEffort={s.effort}
-              leadItems={items}
-              perms={ownPerms}
-              reveal={shown}
-              onOpen={onSelect}
-            />
-          )}
         </AgentMap>
         <SessionLimits sessionId={s.id} />
         {aboveComposer}
@@ -493,10 +465,6 @@ export function Chat({
           onResume={!isChild && !s.archived && !working ? () => void actions.retry() : undefined}
           perms={ownPerms}
           onSelect={onSelect}
-          onLanes={(id) => {
-            map.chat();
-            showLane(id);
-          }}
         />
         {isChild && (
           <div className="t3 sm ag-subnote" data-testid="subagent-note">

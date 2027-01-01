@@ -15,9 +15,14 @@ import { Menu, type MenuItem } from '../../design/Popover.tsx';
 import { groupArchived, isLive } from '../../domains/sessions/archive.ts';
 import { attentionCounts, type SessionVisits } from '../../domains/sessions/attention.ts';
 import { useAutoResumeLabels } from '../../domains/sessions/data.ts';
-import { anchorPermissions, sidebarAnchor, sidebarSessions } from '../../domains/sessions/lanes.ts';
 import { buildTree, keeps, matchesFilter, sameTitleTags } from '../../domains/sessions/list.ts';
 import { isQuestionRequest } from '../../domains/sessions/logic.ts';
+import {
+  anchorPermissions,
+  canArchive,
+  sidebarAnchor,
+  sidebarSessions,
+} from '../../domains/sessions/subagents.ts';
 import { useApp } from '../../state/app.tsx';
 import { isFolded } from './scope.ts';
 import { ArchiveDock, ArchivedTask } from './sidebar/ArchiveDock.tsx';
@@ -118,15 +123,13 @@ export function SessionTree({
   onDelete: (ids: string[], tasks?: ArchivedTasks) => void;
 }) {
   const { repos, repo, labelOf } = useApp();
-  /* Sub-agents are lanes in their session's chat, not rows here: the row they run in carries their state and
-     their requests, and stays the selected one while a sub-agent's transcript is open. */
+  /* An archived sub-agent has no row: while its transcript is open, the row it ran in stays selected. */
   const everyById = useMemo(() => new Map(every.map((s) => [s.id, s])), [every]);
   const sessions = useMemo(() => sidebarSessions(every), [every]);
   const selected = open && sidebarAnchor(open, everyById);
   const selectedSession = selected ? everyById.get(selected) : undefined;
   const perms = useMemo(() => anchorPermissions(requests, everyById), [requests, everyById]);
   const requestById = useMemo(() => new Map(requests.map((p) => [p.id, p])), [requests]);
-  const everyTree = useMemo(() => buildTree(every), [every]);
   const now = useNow(every.some(isLive) ? 5000 : 30_000);
   const { active, archived } = useMemo(() => groupArchived(sessions), [sessions]);
   const tags = useMemo(
@@ -161,7 +164,13 @@ export function SessionTree({
       items: [
         s.archived
           ? { label: 'Unarchive', icon: 'undo', run: () => onUnarchive(s), testid: 'menu-unarchive' }
-          : { label: 'Archive', icon: 'archive', run: () => onArchive(s), testid: 'menu-archive' },
+          : {
+              label: 'Archive',
+              icon: 'archive',
+              run: () => onArchive(s),
+              disabled: !canArchive(s),
+              testid: 'menu-archive',
+            },
         ...(s.archived
           ? [
               {
@@ -227,7 +236,6 @@ export function SessionTree({
     reviewApproval,
     handoffs,
     every,
-    everyTree,
     ranks,
     byBackend,
     selected,

@@ -1,6 +1,6 @@
 import type { PermissionRequest, SessionSummary, SpawnRequest } from '@aieditor/shared';
 import { isLive } from '../domains/sessions/archive.ts';
-import { isSubagent, sidebarAnchor } from '../domains/sessions/lanes.ts';
+import { hostSession, isSubagent } from '../domains/sessions/subagents.ts';
 
 /**
  * What the top bar's status island says while the Agent tab is out of sight. One thing at a time, the most
@@ -44,7 +44,7 @@ export function islandOf({
   const asks: IslandAsk[] = [];
   for (const p of perms) {
     const asker = byId.get(p.sessionId);
-    const session = byId.get(sidebarAnchor(p.sessionId, byId));
+    const session = byId.get(hostSession(p.sessionId, byId));
     if (!asker || !session || session.archived) continue;
     asks.push({
       id: p.id,

@@ -32,7 +32,7 @@ const visits = { baseline: 2000, opened: { seen: 9000 } };
 
 const perm: PermissionRequest = {
   id: 'perm',
-  sessionId: 'lane',
+  sessionId: 'agent',
   kind: 'shell',
   source: 'acp',
   title: 'Run a command',
@@ -47,7 +47,7 @@ describe('attention ordering', () => {
       session('perm-parent'),
       session('child', { parentId: 'perm-parent', createdAt: at(2) }),
       session('old-child', { parentId: 'perm-parent', createdAt: at(1) }),
-      session('lane', { origin: 'subagent', parentId: 'child', state: 'waiting', updatedAt: at(18) }),
+      session('agent', { origin: 'subagent', parentId: 'child', state: 'waiting', updatedAt: at(18) }),
       session('login', { state: 'login-needed', loginNeededAt: at(11), updatedAt: at(30) }),
       session('failure', { state: 'error', inactiveAt: at(12) }),
       session('waiting', { state: 'waiting', waitingAt: at(9), updatedAt: at(24) }),
